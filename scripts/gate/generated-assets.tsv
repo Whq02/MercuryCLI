@@ -1,0 +1,30 @@
+# Generated assets: what regenerates each tracked asset, what proves it current, and which sources feed it.
+#
+# Columns (tab-separated): asset	generator	check	sources	[build]
+#   asset      the tracked file(s) the generator writes (space-separated paths or globs; one in a commit counts)
+#   generator  the command that regenerates the asset — never hand-edit the asset
+#   check      the command that is green iff the asset is current ('-' when the generator's output is the only check)
+#   sources    what the asset is derived from: path globs; `files-of:<json>` (every repo path named inside that
+#              file); `re:<pattern>` (any changed file whose content matches the pattern)
+#   build      optional fifth column, the word `build`: the product ships the asset, so `bun run build.ts` runs the
+#              row's check before it bundles and fails, naming the generator, when the asset is not current
+#
+# The commit gate reads this file: a commit whose files touch a row's sources must carry the row's asset or chain
+# the row's check with && before the commit.
+#
+# The rows are written by the generators themselves (scripts/lib/generated-assets-map.mjs): a generator registers
+# its row when it runs, one row per generator, and `<generator> --register` writes the row without regenerating.
+assets/splash/splash-core.mjs	bun scripts/splash/bake-menu.mjs	bun scripts/splash/bake-menu.mjs --check	src/platform/substrate/startupMenu.ts src/models/facts/builtInModelTable.ts src/models/facts/aliases.ts src/models/catalogue/engineModel.ts src/models/facts/pins/xaiPins.ts src/models/facts/pins/metaPins.ts src/models/facts/pins/mistralPins.ts src/models/facts/pins/minimaxPins.ts src/models/facts/pins/coherePins.ts src/models/facts/pins/groqPins.ts src/models/facts/pins/cerebrasPins.ts src/models/facts/pins/fireworksPins.ts src/models/facts/pins/bedrockPins.ts src/models/facts/pins/qwenPins.ts src/models/facts/pins/deepseekPins.ts src/models/facts/pins/kimiPins.ts src/models/roads/zai/zaiAdapter.ts	build
+assets/splash/splash-core.mjs	bun scripts/splash/bake-ramp.mjs	bun scripts/splash/bake-ramp.mjs --check	src/screen/theme/mercuryTokens.ts src/screen/widgets/focalRamp.ts src/screen/theme/mercuryPalette.ts src/screen/renderer/colorize.ts src/screen/renderer/cell-grid.ts src/platform/environment/envUtils.ts src/screen/cockpit/critterData.ts re:MERCURY_TRUECOLOR	build
+assets/completions/mercury.bash assets/completions/_mercury assets/completions/mercury.fish	bun run build.ts && bun scripts/project-services/gen-completions.ts	bun scripts/project-services/gen-completions.ts --check	src/boot/main.tsx src/boot/main/** src/commands/mcp/addCommand.ts
+docs/EXTENSIONS.md mercury-skills/extension-maker/references/CONTRACT.md src/integrations/skills/bundled/extension-maker/references/CONTRACT.md	bun scripts/extensions/gen-contract.ts	bun scripts/extensions/gen-contract.ts --check	src/integrations/extensions/manifest.ts src/integrations/extensions/catalogue.ts	build
+src/integrations/skills/bundled/**	bun scripts/skills/gen-bundled.ts	bun scripts/skills/gen-bundled.ts --check	mercury-skills/**	build
+THIRD_PARTY_NOTICES.md	bun scripts/distribution/generate-third-party-notices.ts	bun scripts/distribution/prove-distribution-notices.ts	package.json bun.lock vendor/*.lock.json scripts/vendor/patches/*.patch
+src/integrations/blender/bridgeFiles.generated.ts	node scripts/blender-bridge/regen-bridge.mjs	node scripts/blender-bridge/regen-bridge.mjs --check	assets/blender/bridge/** assets/blender/headless/**	build
+src/integrations/unity/bridgeFiles.generated.ts	node scripts/unity-bridge/regen-bridge.mjs	node scripts/unity-bridge/regen-bridge.mjs --check	assets/unity/bridge/**	build
+src/integrations/vulcan/addonFiles.generated.ts	node scripts/vulcan/regen-addon.mjs	node scripts/vulcan/regen-addon.mjs --check	assets/vulcan/addon/**	build
+src/integrations/vulcan-optable/optable.generated.ts assets/vulcan/addon/core/op_classes.gd	node scripts/vulcan/regen-optable.mjs	node scripts/vulcan/regen-optable.mjs --check	assets/vulcan/optable.json	build
+sdk/src/rows.ts sdk/src/door.ts sdk/src/wire.ts sdk-py/src/mercury_cli_sdk/generated.py sdk/README.md sdk-py/README.md	bun scripts/sdk/generate.ts	bun scripts/sdk/generate.ts --check	src/engine/connector/seatProjections.ts src/engine/connector/types.ts src/engine/connector/seatWire.ts src/daemon/control/protocol.ts src/daemon/runner/runnerArms.ts scripts/sdk/result-schemas.ts src/engine/rows/vocabulary.ts src/permissions/rules/permissions.ts src/models/effort/effortLadder.ts src/boot/main.tsx src/boot/main/rootOptions.ts src/boot/main/cli.ts src/boot/main/sessionDoors.ts src/boot/main/subcommands.ts src/daemon/runner-wire/methods.ts src/daemon/runner-wire/sessionVerbs.ts src/daemon/runner-wire/errors.ts src/permissions/rules/permissionMode.ts src/permissions/rules/PermissionUpdateSchema.ts src/engine/message-shapes/message.ts src/platform/async/deadline.ts src/platform/primitives/lazySchema.ts src/screen/theme/glyphs.ts src/screen/renderer/stringWidth.ts src/screen/renderer/wrap-text.ts src/screen/renderer/wrapAnsi.ts src/platform/text/textSegments.ts src/platform/text/sliceAnsi.ts src/platform/text/truncate.ts
+assets/host/llamacpp-engine.json	bun scripts/host/export-llamacpp-engine.ts	bun scripts/host/export-llamacpp-engine.ts --check	src/models/local-engine/server/identity.ts src/models/hosting/recipes.ts scripts/host/Dockerfile.llamacpp .github/workflows/engine-image.yml scripts/host/export-llamacpp-engine.ts	build
+src/integrations/extensions/bundled/content.generated.ts	bun scripts/extensions/gen-bundled.ts	bun scripts/extensions/gen-bundled.ts --check	src/integrations/extensions/bundled/*/mercury-extension.json src/integrations/extensions/bundled/*/server/** src/integrations/extensions/bundled/shared/**	build
+docs/ENGINES.md	bun scripts/docs/key-host-table.ts	bun scripts/docs/key-host-table.ts --check	src/models/hosts/** src/models/sign-in/slot/**	build

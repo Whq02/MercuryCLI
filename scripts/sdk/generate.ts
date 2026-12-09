@@ -29,7 +29,7 @@ const GENERATOR = 'scripts/sdk/generate.ts'
 const ROW = {
   assets: 'sdk/src/rows.ts sdk/src/door.ts sdk/src/wire.ts sdk-py/src/mercury_cli_sdk/generated.py sdk/README.md sdk-py/README.md',
   generator: `bun ${GENERATOR}`,
-  check: 'bun scripts/sdk/prove-rows-drift.ts',
+  check: 'bun scripts/sdk/generate.ts --check',
   sources: `${RESULT_SOURCES.join(' ')} ${VOCABULARY} ${PERMISSIONS} ${EFFORT} ${MAIN_SOURCES.join(' ')} ${WIRE} ${SESSION_VERBS} ${ERRORS} src/permissions/rules/permissionMode.ts src/permissions/rules/PermissionUpdateSchema.ts src/engine/message-shapes/message.ts src/platform/async/deadline.ts src/platform/primitives/lazySchema.ts src/screen/theme/glyphs.ts src/screen/renderer/stringWidth.ts src/screen/renderer/wrap-text.ts src/screen/renderer/wrapAnsi.ts src/platform/text/textSegments.ts src/platform/text/sliceAnsi.ts src/platform/text/truncate.ts`,
 }
 if (argv.includes('--register')) {

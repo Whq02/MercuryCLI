@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const GENERATED_ASSETS_MAP = 'scripts/lib/generated-assets.tsv'
+const GENERATED_ASSETS_MAP = 'scripts/gate/generated-assets.tsv'
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 function words(value) {
