@@ -9,6 +9,7 @@ import { PDF_MAX_EXTRACT_SIZE } from '../../models/roads/mediaLimits.js'
 import { normaliseForMatch } from '../../platform/text/normaliseForMatch.js'
 import { readRegularFile } from '../read/regularFile.js'
 import { ensureToolResultsDir, getToolResultsDir } from '../../engine/tool-dispatch/toolResultStorage.js'
+import { toError } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
@@ -61,7 +62,7 @@ export async function parsePdfText(bytes: Uint8Array, maxBytes = PDF_MAX_EXTRACT
       for (const diagnostic of message.diagnostics ?? []) logForDebugging(diagnostic)
       finish(message.result ? undefined : new Error(message.error ?? 'PDF text extraction failed.'), message.result)
     })
-    worker.once('error', error => finish(error))
+    worker.once('error', error => finish(toError(error)))
     worker.once('exit', code => { if (!settled) finish(new Error(`PDF text extraction stopped (exit ${code}).`)) })
     })
   } finally { await rm(inputPath, { force: true }) }

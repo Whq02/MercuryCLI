@@ -95,21 +95,19 @@ Hay archivos de versión disponibles para Mac Intel.
 
 ## Requisitos
 
-Los archivos de versión incluyen Node 24 LTS. El lanzador, `mercury install` y `mercury update` usan ese entorno de ejecución incluido; `git` es el único requisito aparte para la propia versión.
+Los archivos de versión incluyen Node 26 LTS. El lanzador, `mercury install` y `mercury update` usan ese entorno de ejecución incluido; `git` es el único requisito aparte para la propia versión.
 
 Para compilar desde el código fuente necesita:
 
-- **Node 24 LTS**, en el rango compatible `>=24.20.0 <25`. `.node-version` fija la revisión que se usa para las compilaciones y que se incluye en los archivos de versión.
+- **Node 26 LTS**, en el rango compatible `>=26.14.0 <27`. `.node-version` fija la revisión que se usa para las compilaciones y que se incluye en los archivos de versión.
 - **bun 1.4.4** para la compilación. No viene incluido en las versiones.
 - **git**. En Windows, ejecute PowerShell 7 dentro de Windows Terminal o de la terminal de VS Code. Consulte [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-La versión mínima de Node incluye la corrección de nodejs/node#56645. Por debajo de 24.20.0, los comandos `run` headless que llaman a una herramienta se abortan al salir en Windows.
 
 Los lanzadores eligen Node en este orden: el binario indicado en `MERCURY_NODE`, el entorno de ejecución incluido y, después, una instalación de Node compatible en PATH. Si falta el entorno de ejecución, el lanzador muestra un error.
 
 ## Compilar desde el código fuente
 
-Mercury se compila con bun y se ejecuta en Node 24 LTS. Instale [los requisitos para compilar desde el código fuente](#requisitos), incluido bun 1.4.4:
+Mercury se compila con bun y se ejecuta en Node 26 LTS. Instale [los requisitos para compilar desde el código fuente](#requisitos), incluido bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS y Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-La imagen incluye el paquete, su entorno de ejecución de Node 24 (en `PATH`), las herramientas incluidas de búsqueda, shell, depurador, lenguajes e imágenes, `git` y el almacén de certificados; no tiene pantalla de entrada ni flujo de inicio de sesión. Se ejecuta como el usuario no root `mercury`, con su directorio de configuración dentro del contenedor (`MERCURY_CONFIG_DIR`), y `/work` es su directorio de trabajo. El color y el ratón siguen la detección de terminal propia del producto, y `--user 0` se ejecuta como root con el único aviso de sovereign descrito arriba.
+La imagen incluye el paquete, su entorno de ejecución de Node 26 (en `PATH`), las herramientas incluidas de búsqueda, shell, depurador, lenguajes e imágenes, `git` y el almacén de certificados; no tiene pantalla de entrada ni flujo de inicio de sesión. Se ejecuta como el usuario no root `mercury`, con su directorio de configuración dentro del contenedor (`MERCURY_CONFIG_DIR`), y `/work` es su directorio de trabajo. El color y el ratón siguen la detección de terminal propia del producto, y `--user 0` se ejecuta como root con el único aviso de sovereign descrito arriba.
 
 Una clave de proveedor llega como variable de entorno, con los mismos nombres que el producto lee en todas partes: `ANTHROPIC_API_KEY` o `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` o `GOOGLE_API_KEY`, `XAI_API_KEY` (y `XAI_MANAGEMENT_API_KEY` para su medidor de uso), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (y `MISTRAL_ADMIN_API_KEY` para su medidor de organización), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` o `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` o `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` o `META_API_KEY`, `MERCURY_COMPAT_API_KEY` para un endpoint personalizado compatible con OpenAI y `MERCURY_LOCAL_API_KEY` para un servidor local. Sin clave, la ejecución se rechaza en una línea y sale con código 1. `docker run -i … mercury run -` lee el prompt desde stdin.
 

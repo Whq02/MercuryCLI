@@ -303,7 +303,7 @@ the values of the variables a runtime loads its code by, such as `PATH` and
 on stderr and in a `notice` row (`code: "mcp_server_skipped"`), and continues;
 `mercury mcp list` and `mercury mcp get` skip it the same way.
 
-### TypeScript (Node 24, zero dependencies)
+### TypeScript (Node 26, zero dependencies)
 
 ```ts
 import { spawn } from 'node:child_process'
@@ -539,7 +539,7 @@ The host sends `initialize` first and waits for the answer before sending work:
   asked, answers `-32603` with a sentence in `error.message`. A malformed JSON
   line answers `-32700`; three consecutive malformed lines end the runner.
 
-### TypeScript (Node 24, zero dependencies)
+### TypeScript (Node 26, zero dependencies)
 
 ```ts
 import { spawn } from 'node:child_process'
@@ -611,7 +611,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-The image carries the bundle, its Node 24 runtime (on `PATH`), the vendored
+The image carries the bundle, its Node 26 runtime (on `PATH`), the vendored
 search, shell, debugger, language and image tools, `git` and the certificate
 store; no enter screen and no sign-in flow. It runs as the non-root user
 `mercury` with its config home inside the container (`MERCURY_CONFIG_DIR`),

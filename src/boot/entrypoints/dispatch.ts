@@ -7,6 +7,8 @@ import { answersInRows, readSessionOption, type inspectSessionArgs } from '../se
 async function configsOn(): Promise<void> {
   const { enableConfigs } = await import('../../platform/settings/config.js')
   enableConfigs()
+  const { ensureDirectHttp1Dispatcher } = await import('../../platform/network/proxy.js')
+  ensureDirectHttp1Dispatcher()
 }
 
 async function tellTheBuiltInCommands(): Promise<void> {

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -30,6 +31,67 @@ function linuxSocketFilter(): Buffer {
   })
   return bytes
 }
+let cachedDisableUserns: boolean | undefined
+let cachedBwrapProbeError: string | null | undefined
+
+function bwrapSupportsDisableUserns(): boolean {
+  if (cachedDisableUserns !== undefined) return cachedDisableUserns
+  const probed = spawnSync('/usr/bin/bwrap', ['--help'], { encoding: 'utf8', timeout: 5_000 })
+  if (probed.status !== 0) return false
+  cachedDisableUserns = `${probed.stdout ?? ''}${probed.stderr ?? ''}`.includes('--disable-userns')
+  return cachedDisableUserns
+}
+
+function ensureBwrapUsable(supportsDisableUserns: boolean): void {
+  if (cachedBwrapProbeError === undefined) {
+    const probeCmd = existsSync('/bin/true') ? ['/bin/true'] : existsSync('/usr/bin/true') ? ['/usr/bin/true'] : ['/bin/sh', '-c', '']
+    const probed = spawnSync('/usr/bin/bwrap', [
+      '--unshare-all',
+      ...(supportsDisableUserns ? ['--unshare-user', '--disable-userns'] : []),
+      '--die-with-parent',
+      '--new-session',
+      '--ro-bind', '/', '/',
+      '--dev', '/dev',
+      '--proc', '/proc',
+      '--cap-drop', 'ALL',
+      '--',
+      ...probeCmd,
+    ], { encoding: 'utf8', timeout: 5_000 })
+    if (probed.status === 0) {
+      cachedBwrapProbeError = null
+    } else {
+      const firstLine = `${probed.stderr ?? ''}${probed.stdout ?? ''}`.trim().split(/\r?\n/)[0]
+      const detail = firstLine || (probed.error ? probed.error.message : `exit ${probed.status ?? probed.signal ?? 'unknown'}`)
+      if (probed.error === undefined && probed.signal === null) cachedBwrapProbeError = detail
+      throw new Error(`write confinement unavailable: ${detail}`)
+    }
+  }
+  if (cachedBwrapProbeError !== null) {
+    throw new Error(`write confinement unavailable: ${cachedBwrapProbeError}`)
+  }
+}
+
+export function classifyBwrapStartFailure(message: string): Error | null {
+  const match = /server said:\s*(bwrap:[^\r\n]*)/i.exec(message)
+  return match ? new Error(`write confinement unavailable: ${match[1]!.trim()}`) : null
+}
+export function bwrapReadOnlyArgs(command: string, args: readonly string[], supportsDisableUserns: boolean): string[] {
+  return [
+    '--unshare-all',
+    ...(supportsDisableUserns ? ['--unshare-user', '--disable-userns'] : []),
+    '--die-with-parent',
+    '--new-session',
+    '--ro-bind', '/', '/',
+    '--dev', '/dev',
+    '--proc', '/proc',
+    '--cap-drop', 'ALL',
+    '--seccomp', '3',
+    '--args', '4',
+    '--',
+    command,
+    ...args,
+  ]
+}
 
 export async function startReadOnly(client: LSPClient, server: LSPServerInstance, cwd: string): Promise<void> {
   const { command, args = [], env = {} } = server.config
@@ -39,6 +101,8 @@ export async function startReadOnly(client: LSPClient, server: LSPServerInstance
     return
   }
   if (process.platform !== 'linux' || !existsSync('/usr/bin/bwrap')) throw new Error('write confinement unavailable: no supported read-only language-server sandbox')
+  const supportsDisableUserns = bwrapSupportsDisableUserns()
+  ensureBwrapUsable(supportsDisableUserns)
   const dir = await mkdtemp(join(tmpdir(), 'lsp-filter-'))
   try {
     const path = join(dir, 'filter')
@@ -50,7 +114,7 @@ export async function startReadOnly(client: LSPClient, server: LSPServerInstance
     try {
       const argsFile = await open(envArgs, 'r')
       try {
-        await client.start('/usr/bin/bwrap', ['--unshare-all', '--disable-userns', '--die-with-parent', '--new-session', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--cap-drop', 'ALL', '--seccomp', '3', '--args', '4', '--', command, ...args], { cwd, env: {}, sandboxFds: [filter.fd, argsFile.fd] })
+        await client.start('/usr/bin/bwrap', bwrapReadOnlyArgs(command, args, supportsDisableUserns), { cwd, env: {}, sandboxFds: [filter.fd, argsFile.fd] })
       } finally { await argsFile.close() }
     } finally { await filter.close() }
   } finally { await rm(dir, { recursive: true, force: true }) }

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process'
 import http from 'node:http'
 import http2 from 'node:http2'
 import net from 'node:net'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as undici from 'undici'
@@ -128,6 +129,27 @@ server.on('stream', (stream, headers) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const origin = `https://127.0.0.1:${server.address().port}`
 
+section('hosting worker short path (configsOn without init) keeps bare fetch on HTTP/1.1 without honouring proxy env')
+{
+  const distEntry = join(process.cwd(), 'dist', 'mercury.mjs')
+  const probeHome = join(tlsDir, 'host-worker-home')
+  mkdirSync(probeHome, { recursive: true })
+  const preload = join(tlsDir, 'host-worker-fetch.cjs')
+  writeFileSync(
+    preload,
+    `let ran = false; process.on('beforeExit', () => { if (ran) return; ran = true; (async () => { for (const method of ['PUT', 'DELETE']) { const res = await fetch(process.env.HOST_WORKER_ORIGIN + '/host-worker-fresh', { method, headers: { Connection: 'close' } }); await res.text() } })().catch(e => { console.error(e); process.exitCode = 1 }) })\n`,
+  )
+  const workerEnv = { ...process.env, MERCURY_CONFIG_DIR: probeHome, MERCURY_HOME: probeHome, NODE_EXTRA_CA_CERTS: join(tlsDir, 'cert.pem'), HOST_WORKER_ORIGIN: origin, HTTPS_PROXY: 'http://127.0.0.1:1', HTTP_PROXY: 'http://127.0.0.1:1' }
+  delete workerEnv.NODE_OPTIONS
+  const workerExit = await new Promise(resolve => {
+    const child = spawn(process.execPath, ['--require', preload, distEntry, '--mercury-host-job', 'nonexistent', '0'], { env: workerEnv, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stderr = ''
+    child.stderr.on('data', chunk => { stderr += chunk.toString() })
+    child.on('exit', code => resolve({ code, stderr }))
+  })
+  const workerRows = seen.filter(r => r.path === '/host-worker-fresh')
+  check('hosting worker bare fetch negotiates HTTP/1.1 on distinct connections and ignores proxy env', workerExit.code === 0 && workerRows.length === 2 && workerRows.every(r => r.protocol === 'http/1.1') && workerRows[0].connection !== workerRows[1].connection, `rc=${workerExit.code} rows=${JSON.stringify(workerRows)} stderr=${workerExit.stderr.slice(0, 200)}`)
+}
 async function streamOnce(id, fetchOptions, path = '/sse') {
   const result = { id, bytes: 0, error: null, phase: 'request' }
   try {

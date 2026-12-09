@@ -30,10 +30,10 @@ if [ -z "$MERCURY_NODE_BIN" ]; then
     echo '╚════════════════════════════════════════════════════════════════════╝'
     printf '\033[0m'
     echo '  none of the three rungs answered:'
-    echo '  1. MERCURY_NODE : unset, or names no executable file (point it at a Node 24.x binary)'
+    echo '  1. MERCURY_NODE : unset, or names no executable file (point it at a Node 26.x binary)'
     echo "  2. vendored     : no runtime at $(dirname "$MERCURY_DIST")/vendor/node/bin/node"
     echo '                    (bun run scripts/vendor/fetch-node.ts && bun run build.ts, then redeploy)'
-    echo '  3. PATH         : no `node` on PATH (install Node 24 LTS from https://nodejs.org)'
+    echo '  3. PATH         : no `node` on PATH (install Node 26 LTS from https://nodejs.org)'
   } >&2
   exit 127
 fi

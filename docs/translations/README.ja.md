@@ -95,21 +95,19 @@ Intel Mac 向けのリリースアーカイブを利用できます。
 
 ## 必要条件
 
-リリースアーカイブには Node 24 LTS が含まれています。ランチャー、`mercury install`、`mercury update` はこの同梱ランタイムを使います。リリース版そのものに必要な別の依存関係は `git` だけです。
+リリースアーカイブには Node 26 LTS が含まれています。ランチャー、`mercury install`、`mercury update` はこの同梱ランタイムを使います。リリース版そのものに必要な別の依存関係は `git` だけです。
 
 ソースからビルドするには、次が必要です：
 
-- **Node 24 LTS**（対応範囲は `>=24.20.0 <25`）。`.node-version` は、ビルドに使われ、リリースアーカイブにも含まれるパッチバージョンを固定します。
+- **Node 26 LTS**（対応範囲は `>=26.14.0 <27`）。`.node-version` は、ビルドに使われ、リリースアーカイブにも含まれるパッチバージョンを固定します。
 - ビルド用の **bun 1.4.4**。リリースには同梱されていません。
 - **git**。Windows では、Windows Terminal または VS Code のターミナル内で PowerShell 7 を実行してください。[docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) を参照してください。
-
-Node の最小バージョンには、nodejs/node#56645 の修正が含まれています。24.20.0 より前では、ツールを呼び出すヘッドレスの `run` コマンドが Windows で終了時に中止されます。
 
 ランチャーは次の順序で Node を選びます：明示的に指定された `MERCURY_NODE` のバイナリ、同梱ランタイム、そして PATH 上の互換性のある Node インストール。ランタイムがない場合、ランチャーはエラーを報告します。
 
 ## ソースからのビルド
 
-Mercury は bun でビルドし、Node 24 LTS 上で動作します。bun 1.4.4 を含む、[ソースビルドの必要条件](#必要条件)をインストールしてください：
+Mercury は bun でビルドし、Node 26 LTS 上で動作します。bun 1.4.4 を含む、[ソースビルドの必要条件](#必要条件)をインストールしてください：
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS と Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-イメージには、バンドル、Node 24 ランタイム（`PATH` 上）、ベンダー同梱の検索・シェル・デバッガー・言語・画像ツール、`git`、証明書ストアが含まれます。開始画面もサインインの流れもありません。非 root ユーザー `mercury` として実行され、設定ホームはコンテナ内（`MERCURY_CONFIG_DIR`）にあります。作業ディレクトリは `/work` です。色とマウスは製品自身のターミナル検出に従います。`--user 0` を指定すると root として実行され、上記の sovereign 通知が 1 回表示されます。
+イメージには、バンドル、Node 26 ランタイム（`PATH` 上）、ベンダー同梱の検索・シェル・デバッガー・言語・画像ツール、`git`、証明書ストアが含まれます。開始画面もサインインの流れもありません。非 root ユーザー `mercury` として実行され、設定ホームはコンテナ内（`MERCURY_CONFIG_DIR`）にあります。作業ディレクトリは `/work` です。色とマウスは製品自身のターミナル検出に従います。`--user 0` を指定すると root として実行され、上記の sovereign 通知が 1 回表示されます。
 
 プロバイダーのキーは環境変数で渡します。名前は、製品があらゆる場所で読み取るものと同じです：`ANTHROPIC_API_KEY` または `ANTHROPIC_AUTH_TOKEN`、`OPENAI_API_KEY`、`GEMINI_API_KEY` または `GOOGLE_API_KEY`、`XAI_API_KEY`（使用量メーター用の `XAI_MANAGEMENT_API_KEY` も可）、`DEEPSEEK_API_KEY`、`MOONSHOT_API_KEY`、`ZAI_API_KEY`、`OPENROUTER_API_KEY`、`HF_TOKEN`、`MISTRAL_API_KEY`（組織の使用量メーター用の `MISTRAL_ADMIN_API_KEY` も可）、`NOUS_API_KEY`、`OPENCODE_API_KEY`、`MINIMAX_API_KEY`、`TOGETHER_API_KEY` または `TOGETHER_AI_API_KEY`、`COHERE_API_KEY` または `CO_API_KEY`、`GROQ_API_KEY`、`MELIOUS_API_KEY`、`ORCAROUTER_API_KEY`、`CEREBRAS_API_KEY`、`FIREWORKS_API_KEY`、`DASHSCOPE_API_KEY`、`WINDSURF_API_KEY`、`AWS_BEARER_TOKEN_BEDROCK`、`MODEL_API_KEY` または `META_API_KEY`、カスタムの OpenAI 互換エンドポイント用の `MERCURY_COMPAT_API_KEY`、ローカルサーバー用の `MERCURY_LOCAL_API_KEY`。キーがない場合、実行は 1 行で拒否され、終了コード 1 で終了します。`docker run -i … mercury run -` は、stdin からプロンプトを読み込みます。
 

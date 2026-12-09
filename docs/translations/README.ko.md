@@ -95,21 +95,19 @@ Intel Mac용 릴리스 아카이브가 제공됩니다.
 
 ## 요구 사항
 
-릴리스 아카이브에는 Node 24 LTS가 포함되어 있습니다. 런처, `mercury install`, `mercury update`는 이 번들 런타임을 사용하며, 릴리스 자체에 별도로 필요한 것은 `git`뿐입니다.
+릴리스 아카이브에는 Node 26 LTS가 포함되어 있습니다. 런처, `mercury install`, `mercury update`는 이 번들 런타임을 사용하며, 릴리스 자체에 별도로 필요한 것은 `git`뿐입니다.
 
 소스에서 빌드하려면 다음이 필요합니다:
 
-- **Node 24 LTS**(지원 범위 `>=24.20.0 <25`). `.node-version`은 빌드에 사용되고 릴리스 아카이브에 포함되는 패치 버전을 고정합니다.
+- **Node 26 LTS**(지원 범위 `>=26.14.0 <27`). `.node-version`은 빌드에 사용되고 릴리스 아카이브에 포함되는 패치 버전을 고정합니다.
 - **bun 1.4.4**: 빌드용입니다. 릴리스에는 포함되지 않습니다.
 - **git**. Windows에서는 Windows Terminal 또는 VS Code 터미널 안에서 PowerShell 7을 실행합니다. 자세한 내용은 [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md)를 참조합니다.
-
-Node 최소 버전에는 nodejs/node#56645 수정이 포함되어 있습니다. 24.20.0 미만에서는 도구를 호출하는 헤드리스 `run` 명령이 Windows에서 종료될 때 중단됩니다.
 
 런처는 다음 순서로 Node를 고릅니다. 명시적인 `MERCURY_NODE` 바이너리, 번들 런타임, 그리고 PATH에 있는 호환 Node 설치 순서입니다. 런타임이 없으면 런처가 오류를 보고합니다.
 
 ## 소스에서 빌드
 
-Mercury는 bun으로 빌드하며 Node 24 LTS에서 실행됩니다. bun 1.4.4를 포함한 [소스 빌드 요구 사항](#요구-사항)을 설치합니다:
+Mercury는 bun으로 빌드하며 Node 26 LTS에서 실행됩니다. bun 1.4.4를 포함한 [소스 빌드 요구 사항](#요구-사항)을 설치합니다:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS 및 Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-이미지에는 번들, Node 24 런타임(`PATH`에 있음), 포함된 검색, 셸, 디버거, 언어 및 이미지 도구, `git`, 인증서 저장소가 들어 있습니다. 진입 화면과 로그인 흐름은 없습니다. 이미지는 root가 아닌 사용자 `mercury`로 실행되며, 설정 홈은 컨테이너 안(`MERCURY_CONFIG_DIR`)에 있고, `/work`가 작업 디렉터리입니다. 색상과 마우스는 제품 고유의 터미널 감지를 따르며, `--user 0`으로 실행하면 root로 동작하면서 위에서 설명한 sovereign 알림이 함께 표시됩니다.
+이미지에는 번들, Node 26 런타임(`PATH`에 있음), 포함된 검색, 셸, 디버거, 언어 및 이미지 도구, `git`, 인증서 저장소가 들어 있습니다. 진입 화면과 로그인 흐름은 없습니다. 이미지는 root가 아닌 사용자 `mercury`로 실행되며, 설정 홈은 컨테이너 안(`MERCURY_CONFIG_DIR`)에 있고, `/work`가 작업 디렉터리입니다. 색상과 마우스는 제품 고유의 터미널 감지를 따르며, `--user 0`으로 실행하면 root로 동작하면서 위에서 설명한 sovereign 알림이 함께 표시됩니다.
 
 제공자 키는 환경 변수로 전달하며, 철자는 제품 전체에서 읽는 것과 같습니다. `ANTHROPIC_API_KEY` 또는 `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` 또는 `GOOGLE_API_KEY`, `XAI_API_KEY`(사용량 미터용 `XAI_MANAGEMENT_API_KEY` 포함), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY`(조직 미터용 `MISTRAL_ADMIN_API_KEY` 포함), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` 또는 `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` 또는 `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` 또는 `META_API_KEY`, 사용자 지정 OpenAI 호환 엔드포인트용 `MERCURY_COMPAT_API_KEY`, 로컬 서버용 `MERCURY_LOCAL_API_KEY`입니다. 키가 없으면 실행은 한 줄짜리 거부 메시지를 내고 종료 코드 1로 끝납니다. `docker run -i … mercury run -`는 표준 입력에서 프롬프트를 읽습니다.
 

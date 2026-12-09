@@ -101,21 +101,19 @@ mise use -g npm:mercury-tech-cli                   # mise، عبر حزمة npm
 
 ## المتطلبات
 
-تتضمن أرشيفات الإصدارات Node 24 LTS. يستخدم المُشغِّل و `mercury install` و `mercury update` بيئة التشغيل المرفقة؛ و `git` هو المتطلب المنفصل الوحيد للإصدار نفسه.
+تتضمن أرشيفات الإصدارات Node 26 LTS. يستخدم المُشغِّل و `mercury install` و `mercury update` بيئة التشغيل المرفقة؛ و `git` هو المتطلب المنفصل الوحيد للإصدار نفسه.
 
 للبناء من المصدر، تحتاج إلى:
 
-- **Node 24 LTS**، ضمن النطاق المدعوم `>=24.20.0 <25`. يُثبِّت `.node-version` الإصدار الفرعي (patch) المستخدم للبناء والمُضمَّن في أرشيفات الإصدارات.
+- **Node 26 LTS**، ضمن النطاق المدعوم `>=26.14.0 <27`. يُثبِّت `.node-version` الإصدار الفرعي (patch) المستخدم للبناء والمُضمَّن في أرشيفات الإصدارات.
 - **bun 1.4.4** للبناء، وهو غير مرفق مع الإصدارات.
 - **git**. على Windows، شغّل PowerShell 7 داخل Windows Terminal أو طرفية VS Code. راجع [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-يتضمّن الحدّ الأدنى لـ Node الإصلاح الخاص بـ nodejs/node#56645. وفي الإصدارات الأدنى من 24.20.0، تُجهَض أوامر `run` بلا واجهة التي تستدعي أداة عند الخروج على Windows.
 
 تختار المُشغِّلات Node بهذا الترتيب: الملف التنفيذي `MERCURY_NODE` المحدَّد صراحةً، ثم بيئة التشغيل المرفقة، ثم تثبيت Node متوافق موجود في PATH. وإذا كانت بيئة التشغيل مفقودة، يُبلغ المُشغِّل عن خطأ.
 
 ## البناء من المصدر
 
-يُبنى Mercury باستخدام bun ويعمل على Node 24 LTS. ثبّت [متطلبات البناء من المصدر](#المتطلبات)، بما فيها bun 1.4.4:
+يُبنى Mercury باستخدام bun ويعمل على Node 26 LTS. ثبّت [متطلبات البناء من المصدر](#المتطلبات)، بما فيها bun 1.4.4:
 
 <div dir="ltr">
 
@@ -345,7 +343,7 @@ docker run --rm mercury --version
 
 </div>
 
-تحمل الصورة الحزمة، وبيئة تشغيل Node 24 الخاصة بها (على `PATH`)، وأدوات البحث والصدفة ومصحّح الأخطاء واللغات والصور المُضمَّنة، و `git` ومخزن الشهادات؛ دون شاشة دخول وبلا تدفّق لتسجيل الدخول. تعمل الصورة بوصفها المستخدم غير الجذري `mercury` ومجلد الإعدادات الخاص بها داخل الحاوية (`MERCURY_CONFIG_DIR`)، و `/work` هو مجلد عملها. ويتبع اللون والفأرة اكتشاف الطرفية الخاص بالمنتج، ويعمل `--user 0` بصلاحيات root مع إشعار sovereign الواحد المذكور أعلاه.
+تحمل الصورة الحزمة، وبيئة تشغيل Node 26 الخاصة بها (على `PATH`)، وأدوات البحث والصدفة ومصحّح الأخطاء واللغات والصور المُضمَّنة، و `git` ومخزن الشهادات؛ دون شاشة دخول وبلا تدفّق لتسجيل الدخول. تعمل الصورة بوصفها المستخدم غير الجذري `mercury` ومجلد الإعدادات الخاص بها داخل الحاوية (`MERCURY_CONFIG_DIR`)، و `/work` هو مجلد عملها. ويتبع اللون والفأرة اكتشاف الطرفية الخاص بالمنتج، ويعمل `--user 0` بصلاحيات root مع إشعار sovereign الواحد المذكور أعلاه.
 
 يصل مفتاح المزوّد كمتغيّر بيئة، بالصيغ نفسها التي يقرؤها المنتج في كل مكان: `ANTHROPIC_API_KEY` أو `ANTHROPIC_AUTH_TOKEN`، و `OPENAI_API_KEY`، و `GEMINI_API_KEY` أو `GOOGLE_API_KEY`، و `XAI_API_KEY` (و `XAI_MANAGEMENT_API_KEY` لعدّاد استخدامه)، و `DEEPSEEK_API_KEY`، و `MOONSHOT_API_KEY`، و `ZAI_API_KEY`، و `OPENROUTER_API_KEY`، و `HF_TOKEN`، و `MISTRAL_API_KEY` (و `MISTRAL_ADMIN_API_KEY` لعدّاد المنظمة)، و `NOUS_API_KEY`، و `OPENCODE_API_KEY`، و `MINIMAX_API_KEY`، و `TOGETHER_API_KEY` أو `TOGETHER_AI_API_KEY`، و `COHERE_API_KEY` أو `CO_API_KEY`، و `GROQ_API_KEY`، و `MELIOUS_API_KEY`، و `ORCAROUTER_API_KEY`، و `CEREBRAS_API_KEY`، و `FIREWORKS_API_KEY`، و `DASHSCOPE_API_KEY`، و `WINDSURF_API_KEY`، و `AWS_BEARER_TOKEN_BEDROCK`، و `MODEL_API_KEY` أو `META_API_KEY`، و `MERCURY_COMPAT_API_KEY` لنقطة نهاية مخصصة متوافقة مع OpenAI، و `MERCURY_LOCAL_API_KEY` لخادم محلي. وبلا مفتاح، يرفض التشغيل في سطر واحد ويخرج برمز 1. ويقرأ `docker run -i … mercury run -` الموجّه من stdin.
 

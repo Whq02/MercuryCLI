@@ -95,21 +95,19 @@ Có sẵn các gói phát hành cho Mac Intel.
 
 ## Yêu cầu
 
-Các gói phát hành bao gồm Node 24 LTS. Trình khởi chạy, `mercury install` và `mercury update` dùng runtime đi kèm này; `git` là yêu cầu riêng duy nhất đối với chính bản phát hành.
+Các gói phát hành bao gồm Node 26 LTS. Trình khởi chạy, `mercury install` và `mercury update` dùng runtime đi kèm này; `git` là yêu cầu riêng duy nhất đối với chính bản phát hành.
 
 Để biên dịch từ mã nguồn, bạn cần:
 
-- **Node 24 LTS**, trong phạm vi được hỗ trợ `>=24.20.0 <25`. `.node-version` ghim phiên bản vá dùng khi biên dịch và có trong các gói phát hành.
+- **Node 26 LTS**, trong phạm vi được hỗ trợ `>=26.14.0 <27`. `.node-version` ghim phiên bản vá dùng khi biên dịch và có trong các gói phát hành.
 - **bun 1.4.4** để biên dịch. Bun không được đóng gói kèm bản phát hành.
 - **git**. Trên Windows, chạy PowerShell 7 trong Windows Terminal hoặc terminal của VS Code. Xem [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-Mức Node tối thiểu đã bao gồm bản sửa nodejs/node#56645. Dưới 24.20.0, các lệnh `run` headless gọi một công cụ sẽ bị hủy khi thoát trên Windows.
 
 Trình khởi chạy chọn Node theo thứ tự sau: binary `MERCURY_NODE` được chỉ định rõ, runtime đi kèm, rồi đến một cài đặt Node tương thích trên PATH. Nếu thiếu runtime, trình khởi chạy báo lỗi.
 
 ## Biên dịch từ mã nguồn
 
-Mercury biên dịch bằng bun và chạy trên Node 24 LTS. Cài đặt [các yêu cầu biên dịch từ mã nguồn](#yêu-cầu), bao gồm bun 1.4.4:
+Mercury biên dịch bằng bun và chạy trên Node 26 LTS. Cài đặt [các yêu cầu biên dịch từ mã nguồn](#yêu-cầu), bao gồm bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS và Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-Image chứa bundle, runtime Node 24 của nó (trên `PATH`), các công cụ tìm kiếm, shell, debugger, ngôn ngữ và xử lý ảnh được đóng gói sẵn, `git` và kho chứng chỉ; không có màn hình vào và không có luồng đăng nhập. Nó chạy với người dùng không phải root `mercury`, thư mục cấu hình nằm trong container (`MERCURY_CONFIG_DIR`), và `/work` là thư mục làm việc của nó. Màu sắc và chuột theo cách phát hiện terminal riêng của sản phẩm, còn `--user 0` chạy với quyền root kèm thông báo sovereign nêu trên.
+Image chứa bundle, runtime Node 26 của nó (trên `PATH`), các công cụ tìm kiếm, shell, debugger, ngôn ngữ và xử lý ảnh được đóng gói sẵn, `git` và kho chứng chỉ; không có màn hình vào và không có luồng đăng nhập. Nó chạy với người dùng không phải root `mercury`, thư mục cấu hình nằm trong container (`MERCURY_CONFIG_DIR`), và `/work` là thư mục làm việc của nó. Màu sắc và chuột theo cách phát hiện terminal riêng của sản phẩm, còn `--user 0` chạy với quyền root kèm thông báo sovereign nêu trên.
 
 Khóa nhà cung cấp được truyền qua biến môi trường, với cùng các cách viết mà sản phẩm đọc ở mọi nơi: `ANTHROPIC_API_KEY` hoặc `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` hoặc `GOOGLE_API_KEY`, `XAI_API_KEY` (và `XAI_MANAGEMENT_API_KEY` cho bộ đo mức sử dụng của nó), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (và `MISTRAL_ADMIN_API_KEY` cho bộ đo mức sử dụng của tổ chức), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` hoặc `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` hoặc `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` hoặc `META_API_KEY`, `MERCURY_COMPAT_API_KEY` cho một endpoint tương thích OpenAI tùy chỉnh và `MERCURY_LOCAL_API_KEY` cho một máy chủ cục bộ. Khi không có khóa, lần chạy từ chối bằng một dòng và thoát với mã 1. `docker run -i … mercury run -` đọc prompt từ stdin.
 
