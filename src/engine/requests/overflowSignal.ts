@@ -227,7 +227,7 @@ export function overflowGapTokens(signal: OverflowSignal): number | undefined {
   return gap > 0 ? gap : undefined
 }
 
-export function overflowNumbersClause(signal: OverflowSignal): string | undefined {
+function overflowNumbersClause(signal: OverflowSignal): string | undefined {
   const fmt = (n: number): string => n.toLocaleString('en-US')
   if (signal.actualTokens !== undefined && signal.limitTokens !== undefined) {
     return `${fmt(signal.actualTokens)} tokens > ${fmt(signal.limitTokens)}`
@@ -237,7 +237,7 @@ export function overflowNumbersClause(signal: OverflowSignal): string | undefine
   return undefined
 }
 
-export function overflowMeasuredClause(signal: OverflowSignal): string | undefined {
+function overflowMeasuredClause(signal: OverflowSignal): string | undefined {
   if (signal.measuredTokens === undefined || signal.measuredWindow === undefined) return undefined
   const fmt = (n: number): string => n.toLocaleString('en-US')
   return `about ${fmt(signal.measuredTokens)} tokens by Mercury's count against the ${fmt(signal.measuredWindow)}-token ${signal.measuredInputLimit === true ? 'input limit' : 'window'}`

@@ -83,12 +83,6 @@ export function proseSkippedLine(cause: string, unsectioned?: string): string {
   return `${line}\n${UNSECTIONED_ANSWER_LABEL}\n${boundSeamContext(unsectioned, 'fold-unsectioned-answer', UNSECTIONED_ANSWER_CAP_CHARS).text}`
 }
 
-export function isPartSummaryMessage(message: Message): boolean {
-  if (message.type !== 'user') return false
-  const user = message as UserMessage
-  return user.isMeta === true && typeof user.message.content === 'string' && user.message.content.startsWith(PART_SUMMARY_MARKER)
-}
-
 export function partCapsule(summary: string): UserMessage {
   return createUserMessage({ content: `${PART_SUMMARY_MARKER}\n\n${summary}`, isMeta: true })
 }
@@ -110,7 +104,7 @@ function messageAsText(message: Message): string {
   return `${message.type}: ${parts.join('\n')}`
 }
 
-export function splitTextForFold(text: string, chunkChars: number): string[] {
+function splitTextForFold(text: string, chunkChars: number): string[] {
   const chunks: string[] = []
   for (let at = 0; at < text.length; at += chunkChars) chunks.push(text.slice(at, at + chunkChars))
   return chunks.length === 0 ? [''] : chunks

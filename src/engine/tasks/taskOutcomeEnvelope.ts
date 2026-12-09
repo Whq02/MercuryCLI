@@ -44,7 +44,7 @@ export interface TaskOutcomeEnvelope {
 const MAX_ENVELOPES = 100
 const MAX_COMMAND_CHARS = 512
 
-export function taskOutcomesPath(sessionId: string): string {
+function taskOutcomesPath(sessionId: string): string {
   const transcript = getTranscriptPathForSession(sessionId)
   return join(dirname(transcript), `${sessionId}.task-outcomes.json`)
 }

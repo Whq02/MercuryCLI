@@ -4,7 +4,7 @@ import type {
   UserMessage,
 } from '../message-shapes/message.js'
 import { requestConversationPlan } from './apiPlan.js'
-export { ensureToolResultPairing, foldSplitTurnsForWire, orderToolResultsByUse, pairConversationMessages } from '../message-shapes/resultPairing.js'
+export { pairConversationMessages } from '../message-shapes/resultPairing.js'
 
 export function healWalkableForWire(
   messages: readonly { type: string }[],

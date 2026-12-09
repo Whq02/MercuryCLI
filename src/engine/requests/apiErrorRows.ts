@@ -15,7 +15,7 @@ import { NO_RESPONSE_REQUESTED } from '../message-shapes/rejectionText.js'
 import { createAssistantAPIErrorMessage } from '../message-shapes/factories.js'
 import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import { anthropicCarryWords, anthropicRefusalFactsOf, classifyAnthropicRefusal } from '../../models/roads/anthropicRefusal.js'
-import { clientContractGateText, modelRefusalFromError, noteModelRefusal, type ModelRefusalRequest } from '../../models/roads/anthropic/modelRefusal.js'
+import { modelRefusalFromError, noteModelRefusal, type ModelRefusalRequest } from '../../models/roads/anthropic/modelRefusal.js'
 import { classifyCredentialWall, credentialWallLine, type WireCredentialKind } from '../../models/roads/credentialWall.js'
 import { classifyOverflowFault, type OverflowFamily } from './overflowSignal.js'
 import type { AnthropicLimits, OverageDisabledReason, QuotaStatus } from '../../models/roads/anthropic/anthropicLimits.js'
@@ -48,7 +48,7 @@ export function malformedStreamFrameText(
   )
 }
 
-export const STREAM_FAULT_AFTER_PARTIAL_MARKER = 'stream fault after partial content'
+const STREAM_FAULT_AFTER_PARTIAL_MARKER = 'stream fault after partial content'
 
 export const STREAM_FAULT_RECOVERY_NUDGE =
   'The provider stream dropped mid-response after partial content. ' +
@@ -58,7 +58,7 @@ export const STREAM_FAULT_RECOVERY_NUDGE =
 
 const STREAM_FAULT_RECOVERY_TAIL_CHARS = 160
 
-export function streamFaultRecoveryTailLine(replyText: string): string | null {
+function streamFaultRecoveryTailLine(replyText: string): string | null {
   const settled = replyText.trimEnd()
   if (settled === '') return null
   const tail = settled.length > STREAM_FAULT_RECOVERY_TAIL_CHARS ? `…${settled.slice(-STREAM_FAULT_RECOVERY_TAIL_CHARS)}` : settled
@@ -102,9 +102,9 @@ export const CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE = 'Credit balance is too low'
 
 export const INVALID_API_KEY_ERROR_MESSAGE = 'Not logged in · Please run /logins'
 
-export const INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL = 'Invalid API key · Fix external API key'
+const INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL = 'Invalid API key · Fix external API key'
 
-export function invalidCredentialWords(source: WireCredentialSource): string {
+function invalidCredentialWords(source: WireCredentialSource): string {
   if (source.kind === 'env') {
     return source.name === 'ANTHROPIC_API_KEY'
       ? `Invalid API key · Fix ${source.name}`
@@ -224,16 +224,6 @@ export function getRequestTooLargeErrorMessage(): string {
 }
 
 
-export function isClientContractGateText(text: string): boolean {
-  return clientContractGateText(text)
-}
-
-export function clientContractGateLine(wireText: string, model: string): string {
-  const refusal = modelRefusalFromError({ status: 400, message: wireText }, model)
-  return `${API_ERROR_MESSAGE_PREFIX} (400): ${refusal?.words ?? `${model} was refused — pick another model with /model.`}`
-}
-
-
 export function streamFaultAfterPartialText(provider: string, code: string, message: string): string {
   return `${API_ERROR_MESSAGE_PREFIX}: ${provider} ${STREAM_FAULT_AFTER_PARTIAL_MARKER} (${code}) — ${message}`
 }
@@ -291,7 +281,7 @@ export function isStreamFaultRecoveryNudgeEcho(text: string): boolean {
   return text.trim().startsWith(STREAM_FAULT_RECOVERY_NUDGE)
 }
 
-export function isEmptyReplyRecoveryNudgeText(text: string): boolean {
+function isEmptyReplyRecoveryNudgeText(text: string): boolean {
   return text === EMPTY_REPLY_RECOVERY_NUDGE
 }
 

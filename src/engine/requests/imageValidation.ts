@@ -68,7 +68,7 @@ function limitsForRequest(model: string | undefined): { limits: ImageLimits; fam
   }
 }
 
-export function findOversizedImages(
+function findOversizedImages(
   messages: unknown[],
   limits: ImageLimits,
 ): { rule: ImageRule; limit: number; oversized: OversizedImage[] } | null {

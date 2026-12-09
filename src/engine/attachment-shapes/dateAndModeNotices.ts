@@ -9,12 +9,6 @@ import {
   type Attachment,
 } from './attachmentTypes.js'
 
-export function getDateChangeAttachments(
-  messages: Message[] | undefined,
-): Attachment[] {
-  return getCapsuleDateChange({}, messages)
-}
-
 export function getCapsuleDateChange(
   context: Pick<ToolUseContext, 'owner' | 'agentId'>,
   messages: Message[] | undefined,

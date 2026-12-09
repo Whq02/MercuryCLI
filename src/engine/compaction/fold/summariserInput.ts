@@ -1,14 +1,10 @@
 import type { CanUseToolFn } from '../../../tools/kit/tool.js'
 import type { Message, UserMessage } from '../../message-shapes/message.js'
 import { boundHookContext } from '../../../integrations/event-hooks/contextBound.js'
-import { createUserMessage, isFoldBoundaryMessage } from '../../messages/messages.js'
-import { getPromptTooLongTokenGap } from '../../requests/apiErrorRows.js'
-import { overflowGapTokens, overflowSignalOf } from '../../requests/overflowSignal.js'
-import { groupMessagesByApiRound } from '../groupByApiRound.js'
-import { estimateMessageTokens } from '../pruneToolResults.js'
+import { isFoldBoundaryMessage } from '../../messages/messages.js'
 import { PTL_TRUNCATION_MARKER, LEGACY_PTL_TRUNCATION_MARKER } from './foldLimits.js'
 
-export function boundedHookInstructions(hookInstructions: string | undefined): string | undefined {
+function boundedHookInstructions(hookInstructions: string | undefined): string | undefined {
   const words = hookInstructions?.trim() ?? ''
   return words === '' ? undefined : boundHookContext(words, 'compaction-before-instructions').text
 }
@@ -40,49 +36,6 @@ export function isFoldCapsuleMessage(message: Message): boolean {
   )
 }
 
-export function truncateHeadForPTLRetry(messages: Message[], ptlResponse: Message): Message[] | null {
-  const input = messages.filter(message => !isPtlMarkerMessage(message))
-  const groups = groupMessagesByApiRound(input)
-  if (groups.length < 2) return null
-
-  const signal = overflowSignalOf(ptlResponse)
-  const gap = getPromptTooLongTokenGap(ptlResponse) ?? (signal !== null ? overflowGapTokens(signal) : undefined)
-
-  let dropCount: number
-  if (gap !== undefined) {
-    dropCount = 0
-    let freed = 0
-    while (dropCount < groups.length - 1 && freed < gap) {
-      const nonCapsule = groups[dropCount]!.filter(message => !isFoldCapsuleMessage(message))
-      freed += estimateMessageTokens(nonCapsule)
-      dropCount++
-    }
-  } else {
-    dropCount = Math.max(1, Math.floor(groups.length * 0.2))
-  }
-
-  dropCount = Math.min(dropCount, groups.length - 1)
-  while (
-    dropCount < groups.length - 1 &&
-    groups.slice(0, dropCount).flat().every(isFoldCapsuleMessage)
-  ) {
-    dropCount++
-  }
-
-  const dropped = groups.slice(0, dropCount).flat()
-  if (dropCount === 0 || dropped.every(isFoldCapsuleMessage)) {
-    return null
-  }
-
-  const retained = dropped.filter(isFoldCapsuleMessage)
-  const surviving = groups.slice(dropCount).flat()
-  if (surviving[0]?.type === 'assistant') {
-    const marker = createUserMessage({ content: PTL_TRUNCATION_MARKER, isMeta: true })
-    return [...retained, marker, ...surviving]
-  }
-  return [...retained, ...surviving]
-}
-
 export function stripImagesFromMessages(messages: Message[]): Message[] {
   return messages.map(message => {
     if (message.type !== 'user') return message
@@ -109,10 +62,6 @@ export function stripImagesFromMessages(messages: Message[]): Message[] {
     if (!touched) return message
     return { ...message, message: { ...(message as UserMessage).message, content: rebuilt } } as Message
   })
-}
-
-export function stripReinjectedAttachments(messages: Message[]): Message[] {
-  return messages
 }
 
 export function createFoldCanUseTool(): CanUseToolFn {

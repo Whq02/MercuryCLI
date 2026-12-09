@@ -12,7 +12,7 @@ import type { RunEvent } from '../events.js'
 import { yieldStands } from './noToolReply.js'
 import type { IterationState, NextTurn, RunCtx, SettledDecision } from './turnState.js'
 
-export const MAX_TURNS_CLOSING_TEXT =
+const MAX_TURNS_CLOSING_TEXT =
   'The turn budget is spent: no further tool call will run. Answer in text only — what was done, what was found, and what remains.'
 
 function refreshTurnTools(context: ToolUseContext): ToolUseContext {

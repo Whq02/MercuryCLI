@@ -23,7 +23,7 @@ export function replyMarkOf(row: DrainedRow): ReplyMark | null {
   return { uuid: att.source_uuid, at: row.timestamp }
 }
 
-export function isReplyText(message: Pick<AssistantMessage, 'isApiErrorMessage' | 'message'>): boolean {
+function isReplyText(message: Pick<AssistantMessage, 'isApiErrorMessage' | 'message'>): boolean {
   if (message.isApiErrorMessage === true) return false
   return message.message.content.some(block => block.type === 'text' && block.text.trim() !== '' && block.text !== NO_CONTENT_MESSAGE)
 }

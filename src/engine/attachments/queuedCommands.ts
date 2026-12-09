@@ -58,7 +58,7 @@ export async function getQueuedCommandAttachments(queuedCommands: QueuedCommand[
   return Promise.all(eligible.map(queuedRow))
 }
 
-export function isMainChatAdvisorDrain(args: { agentId: string | undefined; querySource: QuerySource | undefined; localSubmission: boolean | undefined }): boolean {
+function isMainChatAdvisorDrain(args: { agentId: string | undefined; querySource: QuerySource | undefined; localSubmission: boolean | undefined }): boolean {
   if (args.agentId !== undefined && args.agentId !== '') return false
   if (args.localSubmission === true) return false
   const source = args.querySource

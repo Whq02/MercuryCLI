@@ -24,7 +24,7 @@ export function movedToBackgroundByOperator(result: unknown): boolean {
   return typeof result === 'object' && result !== null && (result as { backgroundedByUser?: unknown }).backgroundedByUser === true
 }
 
-export function shellToolRunning(records: readonly Message[], inProgress: ReadonlySet<string>): boolean {
+function shellToolRunning(records: readonly Message[], inProgress: ReadonlySet<string>): boolean {
   if (inProgress.size === 0) return false
   for (let i = records.length - 1; i >= 0; i--) {
     const row = records[i] as { type?: string; message?: { content?: unknown } }
@@ -36,7 +36,7 @@ export function shellToolRunning(records: readonly Message[], inProgress: Readon
   return false
 }
 
-export function foregroundShellInRoster(rows: ReadonlyArray<Pick<WorkRowV1, 'kind' | 'status' | 'foreground'>>): boolean {
+function foregroundShellInRoster(rows: ReadonlyArray<Pick<WorkRowV1, 'kind' | 'status' | 'foreground'>>): boolean {
   return rows.some(row => row.kind === 'shell' && row.status === 'running' && row.foreground === true)
 }
 
@@ -51,7 +51,7 @@ const subscribeFocusedShell = subscribeThroughFocused((connector, listener) => {
   }
 })
 
-export function focusedShellRunning(): boolean {
+function focusedShellRunning(): boolean {
   if (mainShellRunsNow() > 0) return true
   const connector = getFocusedSessionConnector()
   if (!hasSeatLive(connector)) return false
@@ -60,7 +60,7 @@ export function focusedShellRunning(): boolean {
   return shellToolRunning(connector.records(), live.inProgressToolUseIDs) || foregroundShellInRoster(connector.workRoster().rows)
 }
 
-export function focusedShellToolRunning(id: string): boolean {
+function focusedShellToolRunning(id: string): boolean {
   const connector = getFocusedSessionConnector()
   if (!hasSeatLive(connector)) return false
   const live = connector.live()

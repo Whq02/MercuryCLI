@@ -9,7 +9,7 @@ import { getConversationToolSchemas } from '../../models/roads/toolSchemaCache.j
 import type { Attachment } from '../attachment-shapes/attachmentTypes.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const TOOL_SCHEMA_DELTA_HEAD =
+const TOOL_SCHEMA_DELTA_HEAD =
   'These tools take different input now than the definition in your tool list shows. Call each with the parameters below; the tool list keeps the earlier definition for the life of this conversation.'
 
 function referencedNamesOf(messages: readonly Message[]): Set<string> {

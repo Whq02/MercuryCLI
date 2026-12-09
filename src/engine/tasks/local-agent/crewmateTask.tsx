@@ -115,7 +115,7 @@ export function createCrewmateLedger(): CrewmateLedger {
   return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, contextTokens: 0, costUSD: 0, unpricedTurns: 0 }
 }
 
-export function foldTurnProgressIntoTracker(tracker: ProgressTracker, event: unknown, nowMs: number = Date.now()): boolean {
+function foldTurnProgressIntoTracker(tracker: ProgressTracker, event: unknown, nowMs: number = Date.now()): boolean {
   const next = foldCrewmateWaitEvent(tracker.phase, event, nowMs)
   if (next === tracker.phase) return false
   tracker.phase = next
@@ -187,11 +187,6 @@ export function getTokenCountFromTracker(tracker: ProgressTracker): number {
     foldResponseIntoLedger(tracker.ledger, tracker.lastAssistant)
   }
   return tracker.ledger.inputTokens + tracker.ledger.outputTokens
-}
-
-export function getContextTokensFromTracker(tracker: ProgressTracker): number {
-  if (tracker.lastAssistant !== undefined) foldResponseIntoLedger(tracker.ledger, tracker.lastAssistant)
-  return tracker.ledger.contextTokens
 }
 
 export function createActivityDescriptionResolver(
@@ -333,8 +328,8 @@ export function isPanelCrewmateTask(task: unknown): task is CrewmateTaskState {
 
 export const CREWMATE_STOP_BY_OPERATOR = 'crew-stop'
 export const CREWMATE_INTERRUPT_BY_OPERATOR = 'operator-interrupt'
-export const CREWMATE_INTERRUPTED_STATUS_WORD = 'interrupted'
-export const CREWMATE_INTERRUPTED_WORDS = CREW_INTERRUPTED_BY_OPERATOR_WORDS
+const CREWMATE_INTERRUPTED_STATUS_WORD = 'interrupted'
+const CREWMATE_INTERRUPTED_WORDS = CREW_INTERRUPTED_BY_OPERATOR_WORDS
 export const CREWMATE_CUT_BY_LEAD = 'interrupted by the lead'
 export const CREWMATE_CUT_BY_LEAD_POST = "interrupted by the lead's urgent post"
 export const crewmateCutByLead = (signalReason: unknown): signalReason is string => signalReason === CREWMATE_CUT_BY_LEAD || signalReason === CREWMATE_CUT_BY_LEAD_POST
@@ -441,7 +436,7 @@ export function overloadPauseOf(messages: readonly Message[], model: string | nu
   return { pause: { why: 'provider overloaded', words: overloadPauseWords(who, undefined, status) }, who, status }
 }
 
-export const CREWMATE_STOPPED_WHILE_PAUSED = 'stopped while paused'
+const CREWMATE_STOPPED_WHILE_PAUSED = 'stopped while paused'
 
 export function stopPausedCrewmateTask(taskId: string, setAppState: SetAppState): { description: string; pause: CrewmatePauseV1 } | null {
   let stopped: { description: string; pause: CrewmatePauseV1 } | null = null
@@ -552,10 +547,6 @@ export function takeSiblingEnd(taskId: string): CrewmateSiblingEnd | null {
   const end = siblingEnds.get(taskId) ?? null
   siblingEnds.delete(taskId)
   return end
-}
-
-export function resetSiblingEnds(): void {
-  siblingEnds.clear()
 }
 
 const registrationReplyTargets = new WeakMap<AbortController, 'parent' | 'operator'>()
@@ -1006,13 +997,11 @@ export function appendMessageToCrewmate(
 }
 
 
-export { NOTIFICATION_RESULT_CAP_CHARS } from '../../../crew/agent-results/summaryRoom.js'
-
 function landedWritesWords(paths: readonly string[]): string {
   if (paths.length === 0) return 'no file writes landed'
   return `${paths.length} file write${paths.length === 1 ? '' : 's'} landed: ${paths.join(', ')}`
 }
-export function boundNotificationResult(finalMessage: string, cap: number = NOTIFICATION_RESULT_CAP_CHARS): string {
+function boundNotificationResult(finalMessage: string, cap: number = NOTIFICATION_RESULT_CAP_CHARS): string {
   if (finalMessage.length <= cap) return finalMessage
   const head = sliceHeadAtGrapheme(finalMessage, Math.floor(cap * 0.8))
   const tail = sliceTailAtGrapheme(finalMessage, cap - head.length)

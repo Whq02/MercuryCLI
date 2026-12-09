@@ -5,7 +5,7 @@ import { createUserMessage } from '../message-shapes/factories.js'
 export const CHECKPOINT_TOOL_NAME = 'Checkpoint'
 export const REWIND_TOOL_NAME = 'Rewind'
 
-export const REWIND_RECORD_TAG = 'mercury-rewind-record'
+const REWIND_RECORD_TAG = 'mercury-rewind-record'
 
 interface ActiveCheckpoint {
   id: string
@@ -73,7 +73,7 @@ export function findActiveCheckpoint(messages: readonly Message[]): ActiveCheckp
   return null
 }
 
-export function createRewindRecordMessage(args: {
+function createRewindRecordMessage(args: {
   checkpointId: string
   goal: string
   report: string

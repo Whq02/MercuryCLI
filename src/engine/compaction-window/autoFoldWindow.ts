@@ -3,11 +3,11 @@ import { getGlobalConfig } from '../../platform/settings/config.js'
 import { getContextWindowForModel, getModelInputCeiling, getModelMaxOutputTokens } from '../../models/facts/capabilities.js'
 import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
 
-export const MIN_AUTO_FOLD_WINDOW = 100_000
-export const MAX_AUTO_FOLD_WINDOW = 1_000_000
-export const WARNING_THRESHOLD_BUFFER_TOKENS = 20_000
+const MIN_AUTO_FOLD_WINDOW = 100_000
+const MAX_AUTO_FOLD_WINDOW = 1_000_000
+const WARNING_THRESHOLD_BUFFER_TOKENS = 20_000
 export const MANUAL_FOLD_BUFFER_TOKENS = 3_000
-export const AUTO_FOLD_BUFFER_TOKENS = 20_000
+const AUTO_FOLD_BUFFER_TOKENS = 20_000
 export const DEFAULT_FOLD_TAIL_TOKENS = 30_000
 export const MIN_FOLD_TAIL_TOKENS = 5_000
 export const MAX_FOLD_TAIL_TOKENS = 200_000

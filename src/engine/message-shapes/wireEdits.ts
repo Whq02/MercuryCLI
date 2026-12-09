@@ -18,10 +18,6 @@ interface AppliedEdit {
 
 const appliedByOwner = new Map<string, Map<string, AppliedEdit>>()
 
-export function resetWireEditsForTesting(): void {
-  appliedByOwner.clear()
-}
-
 function lastAssistantUuidOf(messages: readonly Row[]): string | null {
   for (let index = messages.length - 1; index >= 0; index--) {
     const row = messages[index]!

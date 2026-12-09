@@ -153,7 +153,7 @@ export function filterOrphanedThinkingOnlyMessages(messages: Message[]): Message
   })
 }
 
-export function filterUnresolvedToolUses(messages: Message[]): Message[] {
+function filterUnresolvedToolUses(messages: Message[]): Message[] {
   const called = new Set<string>()
   const answered = new Set<string>()
   for (const row of messages) {
