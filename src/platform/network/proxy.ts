@@ -292,6 +292,13 @@ function proxyRouteInterceptor(
 
 let globalInterceptorId: number | null = null
 let directFetchDispatcher: Dispatcher | undefined
+let globalTransportConfigured = false
+
+export function ensureDirectHttp1Dispatcher(): void {
+  if (!isBunRuntime() && !globalTransportConfigured) {
+    setGlobalDispatcher(directFetchDispatcher ??= new Agent({ allowH2: false }))
+  }
+}
 
 export function configureGlobalAgents(): void {
   if (globalInterceptorId !== null) {
@@ -306,16 +313,21 @@ export function configureGlobalAgents(): void {
     axios.defaults.proxy = false
     globalInterceptorId = axios.interceptors.request.use(proxyRouteInterceptor(getTunnelAgent(proxy), getMTLSAgent()))
     setGlobalDispatcher(getProxyAgent(proxy))
+    globalTransportConfigured = true
     return
   }
   const agent = getMTLSAgent()
   if (agent) {
     axios.defaults.httpsAgent = agent
     const { dispatcher } = getTLSFetchOptions()
-    if (dispatcher) setGlobalDispatcher(dispatcher)
+    if (dispatcher) {
+      setGlobalDispatcher(dispatcher)
+      globalTransportConfigured = true
+    }
     return
   }
-  if (!isBunRuntime()) setGlobalDispatcher(directFetchDispatcher ??= new Agent({ allowH2: false }))
+  globalTransportConfigured = false
+  ensureDirectHttp1Dispatcher()
 }
 
 export function clearProxyCache(): void {
