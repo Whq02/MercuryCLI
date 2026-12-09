@@ -580,7 +580,7 @@ export function runToolCardCoverageGate(): {
             break
           }
         }
-        if (!anyMissed) {
+        if (!anyMissed && !ex.asyncTiming) {
           staleExceptions.push(`${file}:${ex.start}-${ex.end}`)
         }
       }

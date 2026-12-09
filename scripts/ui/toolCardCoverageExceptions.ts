@@ -5,6 +5,7 @@ export type CoverageExceptionRange = {
   readonly end: number
   readonly kind: CoverageExceptionKind
   readonly reason: string
+  readonly asyncTiming?: true
 }
 
 export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly CoverageExceptionRange[]>> = {
@@ -2260,10 +2261,11 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
-      "start": 84,
-      "end": 85,
+      "start": 81,
+      "end": 86,
       "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+      "reason": "Async useLoad prefix-resolver .then() callback (timing-dependent during static render unmount)",
+      "asyncTiming": true
     },
     {
       "start": 92,

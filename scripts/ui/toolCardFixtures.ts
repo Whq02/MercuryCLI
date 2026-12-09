@@ -132,6 +132,7 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   Crewmate: {
     inputs: [
       { label: 'default', value: { description: 'Audit build seams', prompt: 'Check module boundaries', crewmate_type: 'research', model: 'claude-opus-5-5' } },
+      { label: 'non-default-model', value: { description: 'Check non-default model tag', prompt: 'Check tag', crewmate_type: 'research', model: 'claude-sonnet-4-5' } },
       { label: 'wide', value: { description: '检查中文边界 🚀', prompt: 'Inspect paths', name: 'scout-1', run_in_background: true } },
     ],
     outputs: [
