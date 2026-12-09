@@ -38,6 +38,7 @@ const { relayedTool } = await import('../../../../src/models/agent-host/local/re
 const { relayCallModel } = await import('../../../../src/models/agent-host/remote/relayClient.ts')
 const { relayToolRow } = await import('../../../../src/models/agent-host/remote/relayToolRows.ts')
 const { RELAY_CALL_PATH } = await import('../../../../src/models/agent-host/relayWire.ts')
+const { MAX_SEARCH_USES } = await import('../../../../src/tools/engines/web-search/nativeSearchRequest.ts')
 type CallModelParams = import('../../../../src/models/roads/callModelContract.ts').CallModelParams
 type CallModel = import('../../../../src/models/roads/callModelContract.ts').CallModel
 type Tool = import('../../../../src/tools/kit/tool.ts').Tool
@@ -263,6 +264,28 @@ try {
   await refused('a call past the call budget', 402, /made its 3 model calls/, good)
   await tunnel.close()
   await relay.close()
+
+  const toolsRelay = await startModelRelay(policyOf('tools', [model]), callModelForRunner)
+  const toolsTunnel = await tunnelTo(toolsRelay.port, 'tools')
+  try {
+    const from = fixture.captured.length
+    const named = await post(toolsTunnel.socketPath, 'capability-tools', JSON.stringify({ ...good, options: { ...good.options, extraToolSchemas: [{ type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 1000, max_content_tokens: 1000000 }, { type: 'code_execution_20250825', name: 'code_execution' }], nativeWebSearch: { maxUses: 100000, allowedDomains: ['example.com', 7] } } }))
+    const wire = (fixture.captured.slice(from)[0]?.body.tools ?? []) as Array<Record<string, unknown>>
+    check('hostile box: a provider tool the runner names never reaches the wire, and web search keeps Mercury’s own limit', named.status === 200 && wire.length === 1 && wire[0]!.type === 'web_search_20250305' && wire[0]!.max_uses === MAX_SEARCH_USES && JSON.stringify(wire[0]!.allowed_domains) === '["example.com"]', wire, 'carriedOptions() in local/relayServer.ts carries no extraToolSchemas and builds nativeWebSearch through searchOf() with MAX_SEARCH_USES')
+    const searching = JSON.stringify({ ...good, options: { ...good.options, nativeWebSearch: { maxUses: 1 } } })
+    const fee = calculateUSDCost(model, { ...EMPTY_USAGE, server_tool_use: { ...EMPTY_USAGE.server_tool_use, web_search_requests: MAX_SEARCH_USES } })
+    const narrow = await startModelRelay(policyOf('fee', [model], { maxUsd: calculateUSDCost(model, { ...EMPTY_USAGE, input_tokens: Math.ceil(Buffer.byteLength(searching) / 3) }) + fee / 2 }), callModelForRunner)
+    const narrowTunnel = await tunnelTo(narrow.port, 'fee')
+    try {
+      const before = fixture.captured.length
+      const searched = await post(narrowTunnel.socketPath, 'capability-fee', searching)
+      check('a web search’s fee is held with its call, so a call that cannot cover it starts no provider request', fee > 0 && searched.status === 402 && searched.body.includes(`its ${MAX_SEARCH_USES} web searches`) && fixture.captured.length === before, { fee, status: searched.status, body: searched.body }, 'admitted() in local/relayServer.ts must hold MAX_SEARCH_USES searches at the model’s search price')
+    } finally {
+      await narrowTunnel.close(); await narrow.close()
+    }
+  } finally {
+    await toolsTunnel.close(); await toolsRelay.close()
+  }
 
   const unmetered: CallModel = async function* () { yield createAssistantMessage({ content: 'synthetic reply without usage' }) }
   const estimated = await startModelRelay(policyOf('estimate', [model]), unmetered)

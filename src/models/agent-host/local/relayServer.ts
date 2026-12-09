@@ -15,6 +15,7 @@ import { imageLimitsForModel } from '../../../platform/images/imageResizer.js'
 import { isStoredImageRef } from '../../../platform/images/imageStore.js'
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { getEmptyToolPermissionContext } from '../../../tools/kit/tool.js'
+import { MAX_SEARCH_USES, type NativeWebSearchRequest } from '../../../tools/engines/web-search/nativeSearchRequest.js'
 import type { CallModel } from '../../roads/callModelContract.js'
 import { RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal } from '../relayWire.js'
 import { relayedTool } from './relayedTools.js'
@@ -113,6 +114,14 @@ function callOf(text: string): RelayCall {
   return { ...(parsed as RelayCall), tools: call.data.tools }
 }
 
+function searchOf(asked: unknown): NativeWebSearchRequest | undefined {
+  if (typeof asked !== 'object' || asked === null) return undefined
+  const domains = (list: unknown): string[] => Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : []
+  const { allowedDomains, blockedDomains } = asked as Record<string, unknown>
+  const allowed = domains(allowedDomains), blocked = domains(blockedDomains)
+  return { maxUses: MAX_SEARCH_USES, ...(allowed.length > 0 ? { allowedDomains: allowed } : {}), ...(blocked.length > 0 ? { blockedDomains: blocked } : {}) }
+}
+
 function carriedOptions(options: RelayCallOptions): RelayCarriedOptions {
   const named: { [Key in keyof Required<RelayCarriedOptions>]: RelayCarriedOptions[Key] } = {
     querySource: options.querySource,
@@ -134,8 +143,7 @@ function carriedOptions(options: RelayCallOptions): RelayCarriedOptions {
     outputFormat: options.outputFormat,
     toolChoice: options.toolChoice,
     strictTool: options.strictTool,
-    extraToolSchemas: options.extraToolSchemas,
-    nativeWebSearch: options.nativeWebSearch,
+    nativeWebSearch: searchOf(options.nativeWebSearch),
     callReference: options.callReference,
   }
   return Object.fromEntries(Object.entries(named).filter(([, value]) => value !== undefined)) as RelayCarriedOptions
@@ -190,9 +198,10 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
       if (call.build !== build) throw new Refusal(409, `The cloud runner runs Mercury build ${call.build ?? 'from source'} and this computer runs ${build ?? 'from source'}; mercury cloud agent installs this computer’s build on the runner.`)
       if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
       const inputTokens = Math.ceil(Buffer.byteLength(body) / 3)
-      const cost = calculateUSDCost(call.options.model, { ...EMPTY_USAGE, input_tokens: inputTokens })
+      const searches = searchOf(call.options.nativeWebSearch) === undefined ? 0 : MAX_SEARCH_USES
+      const cost = calculateUSDCost(call.options.model, { ...EMPTY_USAGE, input_tokens: inputTokens, server_tool_use: { ...EMPTY_USAGE.server_tool_use, web_search_requests: searches } })
       const committed = committedUsd()
-      if (committed + cost > policy.maxUsd) throw new Refusal(402, `This input is estimated at $${cost.toFixed(4)}; $${spentUsd.toFixed(4)} is spent and $${(committed - spentUsd).toFixed(4)} is held for other calls, against a $${policy.maxUsd.toFixed(2)} model budget. No model call was started. Start it again with a larger --model-budget.`)
+      if (committed + cost > policy.maxUsd) throw new Refusal(402, `This input${searches > 0 ? ` and its ${searches} web searches are` : ' is'} estimated at $${cost.toFixed(4)}; $${spentUsd.toFixed(4)} is spent and $${(committed - spentUsd).toFixed(4)} is held for other calls, against a $${policy.maxUsd.toFixed(2)} model budget. No model call was started. Start it again with a larger --model-budget.`)
       heldInput.set(call, cost)
       return { call, inputTokens }
     } catch (error) {

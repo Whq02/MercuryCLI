@@ -1,5 +1,7 @@
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 
+export const MAX_SEARCH_USES = 8
+
 export interface NativeWebSearchRequest {
   allowedDomains?: string[]
   blockedDomains?: string[]
