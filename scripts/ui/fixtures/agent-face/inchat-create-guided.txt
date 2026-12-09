@@ -1,5 +1,0 @@
-● create agent  →  <PATH><identifier>.md
-
-where should this agent live?
-❯ 1. Project (<PATH>)
-  2. Personal (<PATH>)

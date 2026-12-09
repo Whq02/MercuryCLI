@@ -34,7 +34,7 @@ const LAUNCHED = 'SEATS-LAUNCHED'
 const NOTED = 'SEATS-NOTED'
 const EARLY_NOTE = 'SEATS-EARLY-NOTE'
 const SEAT_MARK = 'seat-survey-seat:'
-const IDLE_WAITS = 'out · waiting for a seat'
+const IDLE_WAITS = 'context · waiting for a seat'
 const STATIONS = ['a', 'b', 'c', 'd'] as const
 type Station = (typeof STATIONS)[number]
 const labelOf = (s: Station): string => `seat-${s}`
@@ -381,10 +381,10 @@ const rowOf = (frame: string | undefined, s: Station): string => {
   if (bottom < 0) return ''
   return flat(lines.slice(top + 1, bottom).map(line => line.slice(left + 1, right)).find(line => line.includes(labelOf(s))) ?? '')
 }
-const treeOf = (frame: string | undefined, s: Station): string => {
-  const lines = (frame ?? '').split('\n')
-  const at = lines.findIndex(line => line.includes('crewmate') && line.includes(`(${labelOf(s)})`))
-  return at < 0 ? '' : flat((lines[at + 1] ?? '').replace(/[│├└─]/g, ' '))
+const lineOf = (frame: string | undefined, s: Station): string => {
+  const tag = `[${labelOf(s)}]`
+  const line = (frame ?? '').split('\n').find(row => row.includes(tag))
+  return line === undefined ? '' : flat(line.slice(line.indexOf(tag) + tag.length).split('│')[0] ?? '')
 }
 
 console.log('============================================================')
@@ -452,7 +452,7 @@ if (cap !== null) {
 
   console.log('\n— D1 the wire —')
   const allReached = STATIONS.every(s => firstCall(s) !== undefined)
-  check('D1 all four stations reached the wire', allReached, `${seatHits.map(h => `${h.station}:${h.kind}`).join(',')} — a station never reached the wire; the four agents launch through the Crewmate tool, read the launch card dumped above`)
+  check('D1 all four stations reached the wire', allReached, `${seatHits.map(h => `${h.station}:${h.kind}`).join(',')} — a station never reached the wire; the four agents launch through the Crewmate tool, read the chat-busy frame dumped above`)
   const heldStations = STATIONS.filter(s => s !== idle)
   const byArrival = heldStations.map(s => [s, firstCall(s)] as const).filter((pair): pair is readonly [Station, Hit] => pair[1] !== undefined).sort((x, y) => x[1].startMs - y[1].startMs)
   const holders = byArrival.slice(0, SEAT_CEILING).map(([s]) => s)
@@ -478,14 +478,14 @@ if (cap !== null) {
 
   console.log('\n— D2 the words at the busy moment —')
   const chat = m['chat-busy']
-  const said = STATIONS.map(s => treeOf(chat, s))
-  console.log(`  launch card: ${said.map((l, i) => `${labelOf(STATIONS[i]!)}: ${l.slice(0, 120) || '(none)'}`).join(' | ')}`)
+  const said = STATIONS.map(s => lineOf(chat, s))
+  console.log(`  crew lines in the chat: ${said.map((l, i) => `${labelOf(STATIONS[i]!)}: ${l.slice(0, 120) || '(none)'}`).join(' | ')}`)
   const heldBy = (line: string): string => /held (\([^)]*\))/.exec(line)?.[1] ?? ''
-  check('D2 the launch card carries every agent', said.every(l => l !== ''), `${said.map((l, i) => `${labelOf(STATIONS[i]!)}:${l === '' ? 'no line' : 'line'}`).join(',')} — an agent is missing from the launch card; read the chat-busy frame dumped above`)
-  check(`D2 the waiter's line (${labelOf(waiter)}) says why it waits — the seat sentence (2 of 2 held)`, /waiting for a seat — 2 of 2 held/.test(treeOf(chat, waiter)), `${treeOf(chat, waiter).slice(0, 200)} — the wait sentence comes from seatWaitWords in src/crew/capacity/seatWords.ts`)
-  check(`D2 the sentence names the two holders by their labels — the calls in flight (${holderLabels.join(', ')}), never a waiter`, holdersNamed.test(heldBy(treeOf(chat, waiter))), `${treeOf(chat, waiter).slice(0, 200)} — the holders come from seatWaitWords in src/crew/capacity/seatWords.ts (seatWaitFacts in src/crew/capacity/governor.ts)`)
-  check(`D2 the holders' lines (${holderLabels.join(', ')}) hold seats: neither waits for one`, holders.every(s => treeOf(chat, s) !== '' && !/waiting for a seat/.test(treeOf(chat, s))), `${holders.map(s => treeOf(chat, s)).join(' || ').slice(0, 300)} — a call in flight holds a seat and must not wait; check acquireModelPermit in src/crew/capacity/governor.ts`)
-  check(`D2 the second call of ${labelOf(idle)} waits for a seat like any other (its seat was free while its tool ran)`, treeOf(chat, idle).includes(IDLE_WAITS) && /waiting for a seat — 2 of 2 held/.test(treeOf(chat, idle)) && holdersNamed.test(heldBy(treeOf(chat, idle))), `${treeOf(chat, idle).slice(0, 200)} — the agent's seat is released between its calls; check releaseModelPermit in src/crew/capacity/governor.ts`)
+  check('D2 the chat has a line for every agent', said.every(l => l !== ''), `${said.map((l, i) => `${labelOf(STATIONS[i]!)}:${l === '' ? 'no line' : 'line'}`).join(',')} — an agent has no line in the chat; read the chat-busy frame dumped above`)
+  check(`D2 the waiter's line (${labelOf(waiter)}) says why it waits — the seat sentence (2 of 2 held)`, /waiting for a seat — 2 of 2 held/.test(lineOf(chat, waiter)), `${lineOf(chat, waiter).slice(0, 200)} — the wait sentence comes from seatWaitWords in src/crew/capacity/seatWords.ts`)
+  check(`D2 the sentence names the two holders by their labels — the calls in flight (${holderLabels.join(', ')}), never a waiter`, holdersNamed.test(heldBy(lineOf(chat, waiter))), `${lineOf(chat, waiter).slice(0, 200)} — the holders come from seatWaitWords in src/crew/capacity/seatWords.ts (seatWaitFacts in src/crew/capacity/governor.ts)`)
+  check(`D2 the holders' lines (${holderLabels.join(', ')}) hold seats: neither waits for one`, holders.every(s => lineOf(chat, s) !== '' && !/waiting for a seat/.test(lineOf(chat, s))), `${holders.map(s => lineOf(chat, s)).join(' || ').slice(0, 300)} — a call in flight holds a seat and must not wait; check acquireModelPermit in src/crew/capacity/governor.ts`)
+  check(`D2 the second call of ${labelOf(idle)} waits for a seat like any other (its seat was free while its tool ran)`, lineOf(chat, idle).includes(IDLE_WAITS) && /waiting for a seat — 2 of 2 held/.test(lineOf(chat, idle)) && holdersNamed.test(heldBy(lineOf(chat, idle))), `${lineOf(chat, idle).slice(0, 200)} — the agent's seat is released between its calls; check releaseModelPermit in src/crew/capacity/governor.ts`)
   const busy = m['run-busy']
   const rows = STATIONS.map(s => rowOf(busy, s))
   console.log(`  Crew view rows: ${rows.map((l, i) => `${labelOf(STATIONS[i]!)}: ${l.slice(0, 120) || '(none)'}`).join(' | ')}`)

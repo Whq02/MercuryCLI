@@ -34,7 +34,7 @@ fast tests. `bash scripts/test.sh --slow` runs the slow ones before a release.
   `bun run typecheck` is the floor.
 - One concern per commit, with a message that says why.
 - A test drives the built product and never imports `src/`.
-- Generated files (the third-party notices, the captured baselines) are
+- Generated files (the third-party notices, the bundled skills) are
   regenerated from their sources, never edited by hand. Every generator
   registers its output in `scripts/gate/generated-assets.tsv` when it runs
   (`<generator> --register` writes the row alone).
