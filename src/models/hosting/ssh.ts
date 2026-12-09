@@ -49,16 +49,17 @@ export const hostRunner: HostRunner = {
       const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: childEnv })
       children.add(child)
       let output = ''
+      let answer = ''
       let settled = false
       let stopping = false
       const grace = new AbortController()
-      const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(output) }
+      const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(answer) }
       const ended = (code: number | null): void => { if (!stopping) finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + powershellErrorWords(output).slice(-2000))) }
       const stop = (reason: Error): void => { if (stopping) return; stopping = true; onStop?.(); void withDeadline(child.exitCode === null && child.signalCode === null ? endProcessTree(child, 'SIGTERM').catch(passedOver) : Promise.resolve(), TREE_END_WAIT_MS, () => undefined, { unref: true }).then(() => finish(reason)) }
       const abort = (): void => stop(new Error('Stopped'))
       const timer = startTimeout(() => stop(new Error(command + ' timed out. ' + powershellErrorWords(output).slice(-2000))), timeoutMs)
       signal.addEventListener('abort', abort, { once: true })
-      child.stdout.on('data', data => { output = (output + String(data)).slice(-outputChars) })
+      child.stdout.on('data', data => { answer = (answer + String(data)).slice(-outputChars); output = (output + String(data)).slice(-outputChars) })
       child.stderr.on('data', data => { output = (output + String(data)).slice(-outputChars) })
       child.on('error', error => finish(error))
       child.on('close', ended)
