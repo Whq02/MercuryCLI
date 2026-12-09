@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -52,7 +53,7 @@ function runHeadless(fixtureUrl: string, home: string, cwd: string, mode: string
         cwd,
         env: {
           HOME: home,
-          PATH: `/usr/bin:/bin:${dirname(nodeBin!)}`,
+          PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin!)),
           TERM: 'dumb',
           MERCURY_CONFIG_DIR: join(home, '.mercury'),
           ANTHROPIC_BASE_URL: fixtureUrl,

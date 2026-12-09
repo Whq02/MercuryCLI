@@ -8,6 +8,7 @@ import { builtinModules } from 'module'
 import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { readDistCliChunks } from '../lib/copyDistChunks.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'iso-artifact-home-'))
 delete process.env.MERCURY_SESSION_ROOM
@@ -55,7 +56,7 @@ if (!nodeBin) {
 }
 const cleanEnv: Record<string, string> = {
   HOME: isoHome,
-  PATH: `/usr/bin:/bin:${dirname(nodeBin)}`,
+  PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)),
   TERM: 'dumb',
   MERCURY_LOCAL_PROBE_TARGETS: 'none',
 }
