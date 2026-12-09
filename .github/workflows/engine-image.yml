@@ -6,7 +6,7 @@ on:
       upstream_sha:
         description: llama.cpp commit (full SHA)
         required: true
-        default: 2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737
+        default: 5c28615b8266246ce5859320fad5ca622682e4aa
       arches:
         description: CUDA architectures (semicolon-separated, including 100, 103 and 120)
         required: true
@@ -32,7 +32,7 @@ jobs:
       - name: Validate image inputs
         id: image
         env:
-          UPSTREAM_SHA: ${{ inputs.upstream_sha || '2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737' }}
+          UPSTREAM_SHA: ${{ inputs.upstream_sha || '5c28615b8266246ce5859320fad5ca622682e4aa' }}
           ARCHES: ${{ inputs.arches || '100;103;120' }}
         shell: bash
         run: |
