@@ -44,7 +44,7 @@ try {
       const results = Array.from({ length: SEATS }, (_, seat) => (delivered.get(`launch-${seat}`) ?? '').split('\n\n<system-reminder>')[0]!)
       check(`all ${SEATS} reports reach the lead in one delivery, each from its start`, results.every((result, seat) => result.startsWith(`REPORT-${seat} first`)), results.map(result => JSON.stringify(result.slice(0, 120))).join(' | '))
       check(`with the lead ${LEFT.toLocaleString('en')} tokens from full, each report is cut to its share of half the room left (${SHARE.toLocaleString('en')} characters)`, results.every((result, seat) => result.length <= SHARE && result.length < report(seat).length), results.map(result => result.length).join(','))
-      const notes = results.map(result => /\[Report shortened to fit this delivery\. Full report: (mercury:\/\/agent\/[\w-]+\?child=report); full tool result: (\S+)\]/.exec(result))
+      const notes = results.map(result => /\[… [^\n]*omitted[^\n]*full report: Inspect\(ref: "(mercury:\/\/agent\/[\w-]+\?child=report)"\); full tool result: Read\(file_path: "([^"]+)"/.exec(result))
       check('every cut report says it was shortened and names its report ref and the file of its whole result', notes.every(note => note !== null) && new Set(notes.map(note => note?.[1])).size === SEATS, results.map(result => result.slice(result.indexOf('[Report'), result.indexOf('[Report') + 200)).join(' | '))
       const kept = notes.map(note => { try { return readFileSync(note?.[2] ?? '', 'utf8') } catch { return '' } })
       check('each named file keeps the whole result, every line of the report', kept.every((file, seat) => report(seat).split('\n').every(line => file.includes(line))), kept.map(file => file.length).join(','))

@@ -38,7 +38,7 @@ try {
       await runner.prompt(ASK)
       await runner.waitFor('the crewmates report back', row => row.type === 'outcome' && row.turn === 1, 60_000)
       const first = resultsIn(api).get('launch-0') ?? ''
-      const ref = /\[Report shortened to fit this delivery\. Full report: (mercury:\/\/agent\/[\w-]+\?child=report)/.exec(first)?.[1]
+      const ref = /\[… [^\n]*omitted[^\n]*full report: Inspect\(ref: "(mercury:\/\/agent\/[\w-]+\?child=report)"\)/.exec(first)?.[1]
       check('the first report reaches the lead cut, naming its report ref', ref !== undefined && reportLines(0).some(line => !first.includes(line)), first.slice(0, 300))
       reading.input.file_path = ref ?? ''
       await runner.prompt('Open the first report.')

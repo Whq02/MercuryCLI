@@ -7,6 +7,7 @@ import {
 import { runtimeKernel } from '../../engine/runtime-kernel/runtimeKernel.js'
 import { addAnchoredLineNumbers } from '../engines/change-transaction/lineAnchors.js'
 import { addLineNumbers } from '../../platform/files/file.js'
+import { cutForModel, readFileCall } from '../../platform/text/cutOutput.js'
 
 const OUTLINE_MAX_BYTES = 2 * 1024 * 1024
 const OUTLINE_MAX_LINES = 20_000
@@ -147,14 +148,14 @@ function collectElidedSpans(root: TSNode, languageName: string): ElidedSpan[] {
   return merged
 }
 
-function formatLineRow(lineText: string, lineNumber: number, anchored: boolean): string {
+function formatLineRow(lineText: string, lineNumber: number, anchored: boolean, filePath: string): string {
   const row = anchored
     ? addAnchoredLineNumbers({ content: lineText, startLine: lineNumber })
     : addLineNumbers({ content: lineText, startLine: lineNumber })
   const match = /^(\d+(?:#[0-9a-f]+)?\t)([\s\S]*)$/.exec(row)
   if (!match || match[2]!.length <= 2000) return row
   const text = match[2]!
-  return `${match[1]}${text.slice(0, 2000)}… [truncated ${text.length - 2000} characters]`
+  return `${match[1]}${cutForModel(text, { mode: 'line', maxChars: 2000, noun: 'line', road: readFileCall(filePath, { offset: lineNumber, limit: 1, lossless: true }) }).text}`
 }
 
 export async function buildOutlineNumberedWindow(
@@ -189,7 +190,7 @@ export async function buildOutlineNumberedWindow(
   const lines = content.split('\n')
   if (content.endsWith('\n') && lines.length === numLines + 1) lines.pop()
   if (spans.length === 0) {
-    const plain = lines.map((line, idx) => formatLineRow(line, startLine + idx, anchored)).join('\n')
+    const plain = lines.map((line, idx) => formatLineRow(line, startLine + idx, anchored, filePath)).join('\n')
     return rememberOutline(cacheKey, { body: plain, elided: [] })
   }
 
@@ -215,7 +216,7 @@ export async function buildOutlineNumberedWindow(
       spanIdx++
       continue
     }
-    out.push(formatLineRow(lines[i]!, startLine + i, anchored))
+    out.push(formatLineRow(lines[i]!, startLine + i, anchored, filePath))
     i++
   }
   return rememberOutline(cacheKey, {

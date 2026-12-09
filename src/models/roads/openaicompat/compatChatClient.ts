@@ -94,6 +94,7 @@ type CompatNamedToolChoice = { named: string; allowedTools: boolean }
 export interface CompatDeferralFacts {
   form: DeferralWireForm
   deferredNames: ReadonlySet<string>
+  foldReloadNames?: readonly string[]
   conversationKey?: string
   cacheDomainKey?: string
   imagesSupported: boolean

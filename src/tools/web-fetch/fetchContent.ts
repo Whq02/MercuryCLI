@@ -140,7 +140,13 @@ async function handleBinaryResponse(
         preview = renderPdfText(doc, 1, 1)
       }
       if (preview.length > PDF_PREVIEW_MAX_CHARS) {
-        preview = `${preview.slice(0, PDF_PREVIEW_MAX_CHARS)}\n\n[First-page preview cut at 4000 characters; Read the saved file for the rest.]`
+        const { cutForModel, readFileCall } = await import('../../platform/text/cutOutput.js')
+        preview = cutForModel(preview, {
+          maxChars: PDF_PREVIEW_MAX_CHARS,
+          headShare: 1,
+          noun: 'PDF',
+          road: readFileCall(persisted.filepath),
+        }).text
       }
       content = preview
     } catch (error) {

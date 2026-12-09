@@ -1,12 +1,11 @@
 import { readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { totalmem } from 'node:os'
 import { getGlobalConfig, saveGlobalConfig } from '../../../platform/config/globalConfig.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { getEngineModel } from '../../catalogue/engineModel.js'
 import { bankedHostRecipes, bankFolder } from '../../hosting/bank.js'
+import { evaluateLocalFit, localMachineFrom, PROMPT_CACHE_MAX_MIB, unifiedGpuOf, type LocalMachine } from '../../local-fit/index.js'
 import { gibWords, tokensWords } from '../../local-server/localServerMemory.js'
-import { defaultMachineTruth } from '../../local-server/localServerTruth.js'
 import type { ServiceSpec } from '../../../tools/engines/project-services/contracts.js'
 import { registerOwnerDisposer, unregisterOwnerDisposer } from '../../../engine/run-owner/ownerLifecycle.js'
 import { processMainOwner } from '../../../engine/run-owner/resolveOwner.js'
@@ -15,7 +14,7 @@ import type { ServeIo } from '../../local-engine/serve.js'
 import { LOCAL_MODEL_PREFIX, dedicatedHelperModelId, localModelIdOf, localRecordFor, localServerName } from './localCatalogue.js'
 import { cachedLocalModels, getCachedLocalDiscovery, localModelName, refreshLocalDiscovery, type LocalModelRecord } from './localDiscovery.js'
 import { ENGINE_WORDS, LLAMACPP_RELEASE, type GraphicsDrivers } from '../../local-engine/server/identity.js'
-import { ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, QWEN_2B_GGUF } from '../../local-engine/server/models.js'
+import { ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, QWEN_2B_GGUF, type EngineCheckpoint } from '../../local-engine/server/models.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
@@ -29,13 +28,11 @@ const HELPER_MODEL_SETTINGS: readonly HelperModelSetting[] = ['off', '2b', '4b',
 const HELPER_2B_REPO = QWEN_2B_GGUF.repo
 const HELPER_2B_NAME = QWEN_2B_GGUF.shortName
 const HELPER_2B_WINDOW = 32768
+const HELPER_4B_WINDOW = 32768
 const HELPER_2B_PROMPT_CACHE_GIB = 1
 const HELPER_4B_PATTERN = /qwen3[._-]?5[-_]4b/i
 const HELPER_SERVICE_NAME = 'mercury-helper'
-
-const GIB = 1024 ** 3
-const HELPER_2B_PROJECTED_BYTES = Math.round((1.6 + 0.4 + HELPER_2B_PROMPT_CACHE_GIB + 2) * GIB)
-const HELPER_4B_PROJECTED_BYTES = Math.round((2.5 + 4.5 + 1) * GIB)
+const HELPER_4B_CHECKPOINT: EngineCheckpoint = ENGINE_CHECKPOINTS.find(point => point.shortName === 'qwen3.5-4b') ?? QWEN_2B_GGUF
 
 export const HELPER_JOB_WORDS = {
   titles: 'titles and summaries',
@@ -123,8 +120,35 @@ export function nextHelperModelSetting(current: HelperModelSetting, direction: 1
   return current
 }
 
-function usableBytes(): number {
-  return defaultMachineTruth(process.platform, totalmem()).usableMemoryBytes
+function helperMachineOf(usable?: number): LocalMachine {
+  const base = localMachineFrom({})
+  if (usable !== undefined) {
+    return process.platform === 'darwin'
+      ? localMachineFrom({ ramBytes: base.ramBytes, ramUsableBytes: usable, gpu: unifiedGpuOf(base.chip, usable, 'machine') })
+      : localMachineFrom({ ramBytes: base.ramBytes, ramUsableBytes: usable, gpuState: 'none' })
+  }
+  if (process.platform === 'darwin') {
+    return localMachineFrom({ ramBytes: base.ramBytes, gpu: unifiedGpuOf(base.chip, base.ramUsableBytes, 'machine') })
+  }
+  return base
+}
+
+function helperCheckpointFit(point: EngineCheckpoint, window: number, machine: LocalMachine, reservedBytes: number) {
+  return evaluateLocalFit(machine, {
+    name: point.label,
+    weightsBytes: point.weightsBytes,
+    kv: { bytesPerToken: point.kvBytesPerToken },
+    window,
+    cacheTypes: point.kvCache,
+    gpu: {
+      weightsBytes: point.onGpu.weightsBytes,
+      contextBytes: point.onGpu.contextBytes,
+      computeBytes: point.onGpu.computeBytes,
+      computeBytesPerToken: point.onGpu.computeBytesPerToken,
+    },
+    promptCacheMaxMib: PROMPT_CACHE_MAX_MIB,
+    ...(reservedBytes > 0 ? { reserved: { gpuBytes: reservedBytes, ramBytes: reservedBytes } } : {}),
+  })
 }
 
 function sessionLocalRecord(): LocalModelRecord | undefined {
@@ -146,21 +170,23 @@ function banked4b(): { model: string; weightsGb: number } | undefined {
   }
 }
 
-export function helperModelChoices(reads: { usable?: number; session?: LocalModelRecord | null; banked4b?: boolean; twoBOnDisk?: boolean; engine?: HelperEngineRead } = {}): HelperModelChoice[] {
-  const usable = reads.usable ?? usableBytes()
+export function helperModelChoices(reads: { usable?: number; machine?: LocalMachine; session?: LocalModelRecord | null; banked4b?: boolean; twoBOnDisk?: boolean; engine?: HelperEngineRead } = {}): HelperModelChoice[] {
+  const machine = reads.machine ?? helperMachineOf(reads.usable)
   const session = reads.session === undefined ? sessionLocalRecord() : reads.session ?? undefined
+  const reserved = session?.servedBytes ?? 0
   const has4b = reads.banked4b ?? banked4b() !== undefined
   const twoBOnDisk = reads.twoBOnDisk ?? pinnedTwoBOnDisk ?? readHelper2bOnDisk()
   const engine = reads.engine ?? pinnedEngine ?? helperEngine
   if (engine?.found !== true) void refreshHelperEngine()
-  const fit = (bytes: number): 'fits' | 'does not fit' => (bytes <= usable ? 'fits' : 'does not fit')
-  const twoBFit = fit(HELPER_2B_PROJECTED_BYTES)
-  const fourBFit = fit(HELPER_4B_PROJECTED_BYTES)
+  const twoBResult = helperCheckpointFit(QWEN_2B_GGUF, HELPER_2B_WINDOW, machine, reserved)
+  const fourBResult = helperCheckpointFit(HELPER_4B_CHECKPOINT, HELPER_4B_WINDOW, machine, reserved)
+  const twoBFit: 'fits' | 'does not fit' = twoBResult.verdict === 'fits' || twoBResult.verdict === 'close-apps' ? 'fits' : 'does not fit'
+  const fourBFit: 'fits' | 'does not fit' = fourBResult.verdict === 'fits' || fourBResult.verdict === 'close-apps' ? 'fits' : 'does not fit'
   const twoB: HelperModelChoice = {
     size: '2b',
     label: `2B (${ENGINE_WORDS})`,
     engine: 'mercury',
-    memory: `~${gibWords(HELPER_2B_PROJECTED_BYTES)} · an estimate`,
+    memory: `~${gibWords(twoBResult.totalMemoryBytes)} · estimate`,
     fit: twoBFit,
     available: twoBOnDisk && engine?.found !== false && twoBFit === 'fits',
     ...(twoBFit !== 'fits' ? {} : !twoBOnDisk ? { reason: HELPER_2B_NOT_PULLED_REASON } : engine?.found === false && engine.reason !== undefined ? { reason: engine.reason } : {}),
@@ -170,7 +196,7 @@ export function helperModelChoices(reads: { usable?: number; session?: LocalMode
     size: '4b',
     label: '4B (llama.cpp)',
     engine: 'llamacpp',
-    memory: `~${gibWords(HELPER_4B_PROJECTED_BYTES)} · an estimate`,
+    memory: `~${gibWords(fourBResult.totalMemoryBytes)} · estimate`,
     fit: fourBFit,
     available: has4b && fourBFit === 'fits',
     ...(has4b || fourBFit !== 'fits' ? {} : { reason: 'pull it first · /localsetup' }),
@@ -401,7 +427,7 @@ async function start4b(): Promise<void> {
   if (folder === undefined || recipe === undefined) throw new Error('pull the 4B first · /localsetup')
   const { bankGgufModel, ggufModelName } = await import('../../local-setup/ggufModels.js')
   const { ggufServerPlan, startGgufServer } = await import('../../local-setup/ggufServer.js')
-  const model = await bankGgufModel(recipe, folder, totalmem(), process.platform)
+  const model = await bankGgufModel(recipe, folder, localMachineFrom({}).ramBytes, process.platform)
   const port = await freePort()
   const spec: ServiceSpec = { ...(await ggufServerPlan(model, folder, { port })), name: HELPER_SERVICE_NAME, lifecycle: 'session' }
   const started = await startGgufServer(model, spec, { port, owner: processMainOwner() })

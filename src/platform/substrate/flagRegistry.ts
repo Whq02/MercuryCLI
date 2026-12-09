@@ -1,3 +1,4 @@
+import { hostEnv } from '../environment/hostEnv.js'
 import { flagReadsOff } from './flagOff.js'
 import { ACCOUNTS_FLAGS } from './flags/accounts.js'
 import { API_FLAGS } from './flags/api.js'
@@ -53,7 +54,7 @@ export function flagEnv(env: string, ...from: [] | [Readonly<Record<string, stri
   const spec = byEnv.get(env)
   if (!spec) throw new Error(`flagEnv: unregistered flag ${env} — add it to FLAG_REGISTRY`)
   if (from.length > 0) return from[0] === undefined ? undefined : from[0][spec.env]
-  return process.env[spec.env]
+  return hostEnv()[spec.env]
 }
 
 export function flagEnabled(env: string): boolean {

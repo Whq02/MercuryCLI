@@ -162,15 +162,20 @@ async function rewriteOn(machine: Machine, engine: Engine): Promise<{ used: stri
   }
 }
 
-const air = await rewriteOn({ totalBytes: 8 * 1024 ** 3, usableBytes: 5_726_633_984, freeGib: 4.4 }, { id: 'humanizer-iq2-xs-qat', size: 'IQ2_XS-QAT', bytes: 3_893_632_896, sha256: '383e5ca8f1f48ab5f65013adbc1965fa70d1d1afa6c45d932c34b854e38edbb5' })
-check('the IQ2_XS-QAT engine is taken from the bank', air.used.includes('Copyedit is on with'), air.used.slice(0, 300))
-check('on an 8 GiB Mac with 4.4 GiB free, less than the 4.5 GiB llama.cpp b13082 projects for IQ2_XS-QAT at -c 4096 -np 1 with every layer on the GPU, Copyedit does not start the engine', air.starts.length === 0, air.starts.join(' · ').slice(0, 300))
-check('the refusal names the 4.5 GiB IQ2_XS-QAT needs and the 4.4 GiB free', air.said.includes('Humanizer · IQ2_XS-QAT needs 4.5 GiB free and 4.4 GiB is free right now'), air.said.slice(0, 400))
+const [air, sixteen, twentyFour] = await Promise.all([
+  rewriteOn({ totalBytes: 8 * 1024 ** 3, usableBytes: 5_726_633_984, freeGib: 4.4 }, { id: 'humanizer-iq2-xs-qat', size: 'IQ2_XS-QAT', bytes: 3_893_632_896, sha256: '383e5ca8f1f48ab5f65013adbc1965fa70d1d1afa6c45d932c34b854e38edbb5' }),
+  rewriteOn({ totalBytes: 16 * 1024 ** 3, usableBytes: 11_453_251_584, freeGib: 10.4 }, { id: 'humanizer-q6-k', size: 'Q6_K', bytes: 10_029_799_584, sha256: 'c98f03bb9e71456181f99b0e1d3391e07ce1afc357f9db4c33d6d379b8dd9f0d' }),
+  rewriteOn({ totalBytes: 24 * 1024 ** 3, usableBytes: 17_179_869_184, freeGib: 10.4 }, { id: 'humanizer-q6-k', size: 'Q6_K', bytes: 10_029_799_584, sha256: 'c98f03bb9e71456181f99b0e1d3391e07ce1afc357f9db4c33d6d379b8dd9f0d' }),
+])
 
-const sixteen = await rewriteOn({ totalBytes: 16 * 1024 ** 3, usableBytes: 11_453_251_584, freeGib: 10.4 }, { id: 'humanizer-q6-k', size: 'Q6_K', bytes: 10_029_799_584, sha256: 'c98f03bb9e71456181f99b0e1d3391e07ce1afc357f9db4c33d6d379b8dd9f0d' })
-check('the Q6_K engine is taken from the bank', sixteen.used.includes('Copyedit is on with'), sixteen.used.slice(0, 300))
-check("on a 16 GiB Mac with 10.4 GiB free, less than the 10.5 GiB llama.cpp b13082 projects for Q6_K with its 618 MiB of working buffers, Copyedit does not start the engine that a flat 512 MiB let start", sixteen.starts.length === 0, sixteen.starts.join(' · ').slice(0, 300))
-check('the refusal names the 10.5 GiB Q6_K needs and the 10.4 GiB free', sixteen.said.includes('Humanizer · Q6_K needs 10.5 GiB free and 10.4 GiB is free right now'), sixteen.said.slice(0, 400))
+check('the IQ2_XS-QAT engine is taken from the bank on an 8 GiB Mac', air.used.includes('Copyedit is on with'), air.used.slice(0, 300))
+check('on an 8 GiB Mac with 4.4 GiB free, less than the 4.6 GiB llama.cpp b13082 allocates for IQ2_XS-QAT (MTL0 + Host), Copyedit does not start the engine', air.starts.length === 0, air.starts.join(' · ').slice(0, 300))
+check('the refusal names the 4.6 GiB IQ2_XS-QAT needs and the 4.4 GiB free', air.said.includes('Humanizer · IQ2_XS-QAT needs 4.6 GiB free and 4.4 GiB is free right now'), air.said.slice(0, 400))
+
+check('on a 16 GiB Mac (10.7 GiB Metal working set), Q6_K is refused at /copyedit use because 10.0 GiB + 1.0 GiB Metal fit target > 10.7 GiB', sixteen.used.includes('pick a smaller engine in /copyedit') && sixteen.starts.length === 0, sixteen.used.slice(0, 300))
+
+check('on a 24 GiB Mac, Q6_K is taken from the bank', twentyFour.used.includes('Copyedit is on with'), twentyFour.used.slice(0, 300))
+check('on a 24 GiB Mac with 10.4 GiB free, less than Q6_K needs, Copyedit does not start the engine', twentyFour.starts.length === 0 && twentyFour.said.includes('10.4 GiB is free right now'), twentyFour.said.slice(0, 400))
 
 console.log(`copyedit memory floor: ${failures} failed`)
 process.exit(failures ? 1 : 0)

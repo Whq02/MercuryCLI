@@ -8,6 +8,8 @@
     "mercury/no-bare-create-require": "error",
     "mercury/no-code-comments": "error",
     "mercury/no-unused-imports": "error",
+    "mercury/no-local-fit-outside-module": "error",
+    "mercury/no-adhoc-model-cut": "error",
     "eslint/no-debugger": "error",
     "eslint/no-eval": "error",
     "eslint/no-implied-eval": "error",
@@ -90,6 +92,15 @@
       ],
       "rules": {
         "mercury/no-bare-create-require": "off"
+      }
+    },
+    {
+      "files": [
+        "**/src/screen/composer/inputTruncation.ts",
+        "**/src/engine/requests/dumpPrompts.ts"
+      ],
+      "rules": {
+        "mercury/no-adhoc-model-cut": "off"
       }
     }
   ]

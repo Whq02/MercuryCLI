@@ -90,6 +90,7 @@ export function anthropicReply(response: ServerResponse, streamed: boolean, repl
 type Machine = { fixture: string; runs: string[] }
 
 export const WITH_DOCKER: Machine = { fixture: 'cloud-dockerd', runs: ['--privileged'] }
+export const WITH_FETCH_TOOLS: Machine = { fixture: 'cloud-fetchd', runs: ['--add-host', 'nodejs.org:127.0.0.1'] }
 
 export function openCloudBox(label: string, providers: Record<string, string>, settings: Row = {}, machine: Machine = { fixture: 'cloud-sshd', runs: [] }): CloudBox {
   const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 30_000 })
