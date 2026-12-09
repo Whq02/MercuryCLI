@@ -1,7 +1,7 @@
 import { KV_CACHE_DEFAULT_TYPE, gibWords, kvCacheBytes, tokensWords, type KvGeometry } from './localServerMemory.js'
 import type { LocalServerTruth } from './localServerTruth.js'
 
-export const LOCAL_WINDOW_LADDER: readonly number[] = [32_768, 65_536, 131_072, 262_144]
+const LOCAL_WINDOW_LADDER: readonly number[] = [32_768, 65_536, 131_072, 262_144]
 
 export interface LocalWindowMeasured {
   bytes: number
@@ -74,7 +74,7 @@ export function localWindowLoad(input: LocalWindowLoadInput, window: number): Lo
   return { window, cacheBytes, totalBytes, fits: totalBytes <= input.usableBytes }
 }
 
-export function localWindowFitWords(fit: Omit<LocalWindowFit, 'words'>): string {
+function localWindowFitWords(fit: Omit<LocalWindowFit, 'words'>): string {
   const resident = localWindowResident(fit)
   const moreCache = resident.measured === undefined ? 0 : fit.totalBytes - resident.measured.bytes
   const delta = moreCache > 0 ? ` + ${gibWords(moreCache)} more cache` : moreCache < 0 ? ` − ${gibWords(-moreCache)} less cache` : ''
