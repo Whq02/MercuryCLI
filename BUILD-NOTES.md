@@ -162,12 +162,12 @@ produce the same bytes at this seam.
 Node keeps a module's whole text at two bytes a character once one character
 in the file is not ASCII, and it keeps that text for the life of every process
 that loads the file. The build therefore writes each character past ASCII in
-`mercury.mjs` and its chunks as an escape (`settledCliSource` in
-`scripts/build/cliChunks.ts`): in a string, a template, a regular expression
-and a name, where the escape means the same, and in a comment. It fails when
-one is left, which is a character in a template a tag reads raw
-(`String.raw`); write that one as the escape the text's reader takes. The
-NOTICE stamp is ASCII for the same reason.
+every bundled `.mjs` file (`mercury.mjs`, its chunks, and the standalone
+bundles) as an escape (`settledCliSource` in `scripts/build/cliChunks.ts`): in
+a string, a template, a regular expression and a name, where the escape means
+the same, and in a comment. It fails when one is left, which is a character in
+a template a tag reads raw (`String.raw`); write that one as the escape the
+text's reader takes. The NOTICE stamp is ASCII for the same reason.
 
 ## Vendored payloads
 
