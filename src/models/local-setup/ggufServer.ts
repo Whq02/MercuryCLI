@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { bankModelPath } from '../hosting/bank.js'
+import { parseDarwinVmStat, readLinuxMemAvailableBytes } from '../local-fit/availableMemory.js'
 import { startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import type { ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { probeLlamaCpp } from '../roads/local/localDiscovery.js'
@@ -35,10 +36,12 @@ export async function availableGgufMemory(seam: GgufServerIo): Promise<number> {
   const io = resolveSetupIo(seam)
   if (io.platform === 'darwin') {
     const result = await io.exec('/usr/bin/vm_stat', [], { timeoutMs: 5000 })
-    const page = Number(/page size of (\d+) bytes/.exec(result.stdout)?.[1])
-    const counts = ['free', 'inactive', 'speculative'].map(name => Number(new RegExp('Pages ' + name + ':\\s+(\\d+)').exec(result.stdout)?.[1]))
-    if (result.rc !== 0 || !page || counts.some(value => !Number.isFinite(value))) throw new Error('Cannot read available memory; try /localsetup again.')
-    return counts.reduce((sum, value) => sum + value, 0) * page
+    const bytes = result.rc === 0 ? parseDarwinVmStat(result.stdout) : undefined
+    if (bytes === undefined) throw new Error('Cannot read available memory; try /localsetup again.')
+    return bytes
+  }
+  if (io.platform === 'linux') {
+    return readLinuxMemAvailableBytes() ?? freemem()
   }
   return freemem()
 }
