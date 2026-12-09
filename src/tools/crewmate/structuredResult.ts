@@ -248,7 +248,7 @@ function reportParts(messages: readonly Message[], contract: Pick<StructuredCont
   const promoted = last.length === 0 && carried.length > 0
   if (worded) return { said: written, narrated: promoted, final, worded, summarised: answered && !found.own && found.summary !== '' }
   const narration = narrationOf(own)
-  if (!completed && narration.length > 0) return { said: narration, narrated: true, final, worded, summarised: false }
+  if (!completed) return { said: narration, narrated: narration.length > 0, final, worded: false, summarised: false }
   const summary = contract?.source === 'built-in' ? (crewmateOutcomeOf(settleStructuredYield(turn).data)?.summary.trim() ?? '') : ''
   if (summary !== '') return { said: [{ text: summary, road: false }], narrated: false, final, worded, summarised: true }
   if (written.length > 0) return { said: written, narrated: promoted, final, worded, summarised: false }

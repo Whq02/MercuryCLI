@@ -6,12 +6,6 @@ import { BUSY_RETRY_RUNGS_MS, busyRetryScale } from './busyRetry.js'
 
 export const EMPTY_STREAM_TRIES = 3
 
-const EMPTY_STREAM_CODES: ReadonlySet<string> = new Set(['no-finish', 'no-terminal-event', 'no-body', 'read-failed'])
-
-export function isEmptyStreamFault(fault: { code: string; retryable: boolean; status?: number; inStream?: true }): boolean {
-  return fault.retryable && fault.status === undefined && fault.inStream !== true && EMPTY_STREAM_CODES.has(fault.code)
-}
-
 export function emptyStreamRetryWaitMs(scale: number = busyRetryScale()): number {
   const rungMs = Math.max(1, Math.round(BUSY_RETRY_RUNGS_MS[0]! * scale))
   const floorMs = Math.max(1, Math.ceil(rungMs * 0.75))

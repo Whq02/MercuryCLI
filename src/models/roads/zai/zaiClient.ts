@@ -133,6 +133,7 @@ export interface ZaiFault {
   code: string
   message: string
   retryable: boolean
+  silentMs?: number
   status?: number
   retryAfterMs?: number
   stated?: true

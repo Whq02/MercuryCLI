@@ -19,17 +19,17 @@ import { isRevokedSignInText } from '../../models/roads/credentialWall.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { createSystemAPIErrorMessage } from '../messages/messages.js'
 import { isNonCustomOpusModel } from '../../models/catalogue/engineModel.js'
-import { disableKeepAlive } from '../../platform/network/proxy.js'
+import { disableKeepAlive, resetApiConnectionPool } from '../../platform/network/proxy.js'
 import { sleep } from '../../platform/async/sleep.js'
 import type { ThinkingConfig } from '../../models/effort/thinking.js'
-import { heldBusyRetryWait, nextBusyRetry, openBusyRetryLadder, takesBusyLadder, type BusyRetryLadder, type HeldBusyRetryWait } from '../../models/roads/busyRetry.js'
-import { EMPTY_STREAM_TRIES, emptyStreamRetryNotice, emptyStreamRetryWaitMs, emptyStreamSpentWords, isEmptyStreamFault } from '../../models/roads/emptyStreamRetry.js'
+import { heldBusyRetryWait, nextBusyRetry, openBusyRetryLadder, type BusyRetryLadder, type HeldBusyRetryWait } from '../../models/roads/busyRetry.js'
+import { EMPTY_STREAM_TRIES, emptyStreamRetryNotice, emptyStreamRetryWaitMs, emptyStreamSpentWords } from '../../models/roads/emptyStreamRetry.js'
 import { requestWaitLine, retryNoticeWait, retryReasonWords, streamReconnectWait, type RequestWaitV1 } from '../../models/roads/streamIdleBudget.js'
 import { isClientContractRefusalError } from '../request-parts/clientContractGate.js'
 import { cacheDiagnosticsRefusal, isCacheDiagnosticsRefusal, refuseCacheDiagnostics } from '../../models/roads/anthropic/cacheDiagnostics.js'
 import { healClientContractRefusal, noteClientContractHeal, type ClientContractHeal } from './clientContractLearned.js'
 import { REPEATED_529_ERROR_MESSAGE } from './apiErrorRows.js'
-import { isSdkConnectionError as isConnectionErrorLike, NetworkOutageError, nextReconnect, openReconnectLadder, outageCauseOf, ReconnectBudgetSpentError, streamReconnectCause, type OutageCause, type ReconnectLadder } from './reconnectLadder.js'
+import { isSdkConnectionError as isConnectionErrorLike, NetworkOutageError, nextReconnect, openReconnectLadder, outageCauseOf, ReconnectBudgetSpentError, reconnectScale, type OutageCause, type ReconnectLadder } from './reconnectLadder.js'
 import { isSpentUsageWindowAnswer, providerAskedWaitMs, providerWaitIsWindow, retrySeconds } from './recoveryBudget.js'
 import { errorHeaders, headerValue, providerRetryMs } from './retryAfter.js'
 import { jitterRetryDelay } from './retryJitter.js'
@@ -38,6 +38,8 @@ import { deepestErrorDetail, isStaleSocketCode, transportCutOf, transportCutWord
 import { messageEffortRefusedBy } from '../../models/roads/anthropic/messageEffort.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { fateOfFault, fateOfRefusal, type RequestGate } from '../../models/roads/requestGate.js'
+import type { CallModelRoute } from '../../models/roads/idSpaces.js'
+import { classifyStreamFault, nextStreamCutStep, openStreamCutLadder, openTurnWaitClock, roadStreamFaultPolicy, type StreamCutLadder, type StreamFaultKind, type TurnWaitClock } from '../../models/roads/streamFaultPolicy.js'
 const BASE_DELAY_MS = 500
 const MAX_DELAY_MS = 32_000
 const MAX_RETRY_AFTER_MS = 21_600_000
@@ -218,6 +220,7 @@ export async function* withRetry<T>(
   let previousError: unknown
   let attempted = false
   let consecutive529Errors = options.initialConsecutive529Errors ?? 0
+  const waitClock = openTurnWaitClock()
   let reconnectLadder: ReconnectLadder | undefined
   let busyLadder: BusyRetryLadder | undefined
   let authRecovered = false
@@ -258,7 +261,8 @@ export async function* withRetry<T>(
       const outage = maxRetries !== 0 && options.reconnect !== false ? outageCauseOf(error) : null
       if (outage !== null) {
         const now = Date.now()
-        const ladder = reconnectLadder ?? openReconnectLadder(now, outage)
+        if (waitClock.startedAtMs === undefined) waitClock.startedAtMs = now
+        const ladder = reconnectLadder ?? openReconnectLadder(now, outage, waitClock.remainingMs(now))
         reconnectLadder = ladder
         const step = nextReconnect(ladder, outage, now)
         const notice = createSystemAPIErrorMessage(
@@ -380,10 +384,13 @@ export async function* withRetry<T>(
 
       if (overloaded && isRetryableError(error)) {
         const now = Date.now()
+        if (waitClock.startedAtMs === undefined) waitClock.startedAtMs = now
+        const left = waitClock.remainingMs(now)
         const ladder = busyLadder ?? openBusyRetryLadder(now)
         busyLadder = ladder
-        const step = nextBusyRetry(ladder, providerAskedWaitMs(error, now), now)
-        if (step === null) {
+        const step = left > 0 ? nextBusyRetry(ladder, providerAskedWaitMs(error, now), now) : null
+        const boundedWaitMs = step === null ? 0 : waitClock.bound(step.waitMs, now)
+        if (step === null || boundedWaitMs <= 0) {
           if (options.fallbackModel !== undefined) {
             throw new FallbackTriggeredError(retryContext.model, options.fallbackModel, 'overloaded')
           }
@@ -394,16 +401,16 @@ export async function* withRetry<T>(
         }
         const notice = createSystemAPIErrorMessage(
           error instanceof Error ? error : new Error(errorMessage(error)),
-          step.waitMs,
+          boundedWaitMs,
           step.attempt,
           step.of,
         )
         if (step.quiet) {
-          options.onHeldWait?.(heldBusyRetryWait(step, notice, now))
+          options.onHeldWait?.(heldBusyRetryWait({ ...step, waitMs: boundedWaitMs }, notice, now))
         } else {
           yield notice
         }
-        await sleep(step.waitMs, options.signal)
+        await sleep(boundedWaitMs, options.signal)
         continue
       }
 
@@ -430,7 +437,11 @@ export async function* withRetry<T>(
         continue
       }
 
-      const delayMs = getRetryDelay(attempt, providerRetryMs(error))
+      const rawDelayMs = getRetryDelay(attempt, providerRetryMs(error))
+      const delayMs = waitClock.bound(rawDelayMs)
+      if (delayMs <= 0) {
+        throw new CannotRetryError(error, retryContext)
+      }
       const cut = transportCutOf(error)
       const noticeError =
         cut !== null
@@ -458,7 +469,7 @@ function paused(waitMs: number, signal: AbortSignal | undefined): Promise<boolea
 }
 
 export type RetryFault = {
-  kind: string
+  kind: StreamFaultKind
   code: string
   message: string
   retryable: boolean
@@ -475,6 +486,7 @@ type RetryVerdict =
   | { kind: 'outage-spent'; line: string }
 
 type TurnRetryRoad = {
+  route: CallModelRoute
   signal: AbortSignal
   maxAttempts: number
   backoffMs: (attempt: number) => number
@@ -482,7 +494,6 @@ type TurnRetryRoad = {
   log: string
   agent: boolean
   singleShot: boolean
-  streamReconnect?: boolean
   onWait?: (wait: RequestWaitV1 | null) => void
   gate?: RequestGate
 }
@@ -490,7 +501,6 @@ type TurnRetryRoad = {
 type FaultFacts = {
   typed: string
   retryEligible: boolean
-  invisibleOnly?: boolean
   reissue?: boolean
 }
 
@@ -515,12 +525,14 @@ function faultNoticeError(fault: RetryFault): Error {
 
 export async function* retryEmptyStream(
   counter: { emptyStreamEnds: number },
-  road: { provider: string; detail: string; cause?: unknown; log: string; signal: AbortSignal; onWait?: (wait: RequestWaitV1 | null) => void; whilePaused?: () => void },
+  road: { provider: string; detail: string; cause?: unknown; log: string; signal: AbortSignal; onWait?: (wait: RequestWaitV1 | null) => void; whilePaused?: () => void; clock?: TurnWaitClock },
 ): AsyncGenerator<SystemAPIErrorMessage, 'again' | 'cancelled' | 'spent'> {
   counter.emptyStreamEnds++
   if (counter.emptyStreamEnds >= EMPTY_STREAM_TRIES) return 'spent'
+  const rawWaitMs = emptyStreamRetryWaitMs()
+  const waitMs = road.clock !== undefined ? road.clock.bound(rawWaitMs) : rawWaitMs
+  if (waitMs <= 0) return 'spent'
   road.whilePaused?.()
-  const waitMs = emptyStreamRetryWaitMs()
   const notice = emptyStreamRetryNotice({ provider: road.provider, detail: road.detail, ...(road.cause !== undefined ? { cause: road.cause } : {}), attempt: counter.emptyStreamEnds + 1, waitMs })
   logForDebugging(`${road.log}${notice.error.message} — retrying in ${retrySeconds(waitMs)} (attempt ${counter.emptyStreamEnds + 1} of ${EMPTY_STREAM_TRIES})`, { level: 'warn' })
   yield notice
@@ -530,13 +542,16 @@ export async function* retryEmptyStream(
 
 export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): TurnRetries<F> {
   const { signal, log } = road
+  const policy = roadStreamFaultPolicy(road.route)
   const startedAtMs = Date.now()
+  const waitClock = openTurnWaitClock()
   const counter = { emptyStreamEnds: 0 }
   const again: RetryVerdict = { kind: 'again' }
   const cancelled: RetryVerdict = { kind: 'cancelled' }
   let attempt = 0
   let busy: { ladder: BusyRetryLadder; fault: F } | undefined
   let reconnect: ReconnectLadder | undefined
+  let cutLadder: StreamCutLadder | undefined
   let emptyEnd = false
   let rateLimited = false
 
@@ -552,84 +567,121 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
     const askedMs = fault.retryAfterMs
     const wireDetail = fault.message ? `${fault.code}: ${fault.message}` : fault.code
     const eligible = facts.retryEligible && !road.singleShot
-    const ladders = eligible && facts.invisibleOnly !== true
-    const streamCut = road.streamReconnect === true && ladders ? streamReconnectCause(fault) : null
-    if (streamCut !== null) {
-      const now = Date.now()
-      const ladder = reconnect ?? openReconnectLadder(now, streamCut)
-      reconnect = ladder
-      const step = nextReconnect(ladder, streamCut, now)
-      if (step.waitMs <= 0) return { kind: 'stream-reconnect-spent' }
-      const wait = streamReconnectWait(step.reconnect, step.of, step.waitMs, fault.silentMs)
-      const notice = createSystemAPIErrorMessage(Object.assign(new Error(requestWaitLine(wait)), { streamWait: wait }), step.waitMs, step.reconnect, step.of)
-      road.onWait?.(wait)
-      yield notice
-      if (!(await paused(step.waitMs, signal))) {
-        road.onWait?.(null)
-        return cancelled
-      }
-      attempt--
-      return again
-    }
-    const outage = ladders ? fault.outage : undefined
-    if (outage !== undefined) {
-      const now = Date.now()
-      const ladder = reconnect ?? openReconnectLadder(now, outage)
-      reconnect = ladder
-      const step = nextReconnect(ladder, outage, now)
-      const notice = createSystemAPIErrorMessage(new NetworkOutageError(step, Object.assign(new Error(fault.message), { code: outage.code })), step.waitMs, step.reconnect, step.of)
-      logForDebugging(`${log} network outage (${wireDetail}) — ${notice.error.message}`)
-      yield notice
-      road.onWait?.({ kind: 'retry', attempt: step.reconnect, of: step.of, reason: retryReasonWords(undefined, notice.error.message), delayMs: step.waitMs, sinceMs: now })
-      if (step.waitMs <= 0) return { kind: 'outage-spent', line: new ReconnectBudgetSpentError(ladder, now, undefined).message }
-      if (!(await paused(step.waitMs, signal))) return cancelled
-      attempt--
-      return again
-    }
-    if (fault.status !== undefined) reconnect = undefined
-    const waits = ladders && facts.reissue !== true && !providerWaitIsWindow(askedMs)
-    if (waits && takesBusyLadder(fault)) {
-      const ladder = busy?.ladder ?? openBusyRetryLadder(Date.now())
-      busy = { ladder, fault }
-      const step = nextBusyRetry(ladder, askedMs, Date.now())
-      if (step !== null) {
-        logForDebugging(`${log} busy refusal (${wireDetail}) — retry ${step.attempt} of ${step.of} after ${retrySeconds(step.waitMs)}${step.quiet ? ' inside the quiet window' : ''}`)
-        const notice = createSystemAPIErrorMessage(faultNoticeError(fault), step.waitMs, step.attempt, step.of)
-        if (!step.quiet) {
-          yield notice
-          road.onWait?.(retryNoticeWait(notice))
-        } else if (road.agent) road.onWait?.(heldBusyRetryWait(step, notice))
-        return (await paused(step.waitMs, signal)) ? again : cancelled
-      }
-      logForDebugging(`${log} busy refusal (${wireDetail}) — the retry ladder is spent after ${ladder.waitsMs.length} retries and ${retrySeconds(ladder.spentMs)} of waiting`)
-    } else if (waits && fault.retryable && facts.typed === 'rate_limit') {
-      const maxRetries = getDefaultMaxRetries()
-      if (!(attempt <= maxRetries)) return { kind: 'spent' }
-      rateLimited = true
-      const delayMs = getRetryDelay(attempt, askedMs)
-      logForDebugging(`${log} rate limit (${wireDetail}) — retry ${attempt} of ${maxRetries} after ${retrySeconds(delayMs)}`)
-      const notice = createSystemAPIErrorMessage(faultNoticeError(fault), delayMs, attempt, maxRetries)
+    emptyEnd = false
+    if (facts.reissue === true && !providerWaitIsWindow(askedMs, waitClock.remainingMs())) {
+      const delayMs = waitClock.bound(Math.max(road.backoffMs(attempt), askedMs ?? 0))
+      if (delayMs <= 0) return { kind: 'spent' }
+      const notice = createSystemAPIErrorMessage(faultNoticeError(fault), delayMs, attempt, Math.max(attempt, road.maxAttempts - 1))
       yield notice
       road.onWait?.(retryNoticeWait(notice))
       return (await paused(delayMs, signal)) ? again : cancelled
     }
-    emptyEnd = busy === undefined && ladders && facts.reissue !== true && isEmptyStreamFault(fault)
-    if (emptyEnd) {
-      const empty = yield* retryEmptyStream(counter, { provider: road.provider, detail: fault.code, log: `${log} `, signal, ...(road.onWait !== undefined ? { onWait: road.onWait } : {}) })
-      if (empty === 'cancelled') return cancelled
-      if (empty === 'again') {
+    if (!eligible) return { kind: 'spent' }
+    const classified = classifyStreamFault(fault, policy, facts.typed)
+    if (fault.status !== undefined) reconnect = undefined
+    switch (classified.kind) {
+      case 'terminal':
+        return { kind: 'spent' }
+      case 'outage': {
+        const now = Date.now()
+        if (waitClock.startedAtMs === undefined) waitClock.startedAtMs = now
+        const ladder = reconnect ?? openReconnectLadder(now, classified.cause, waitClock.remainingMs(now))
+        reconnect = ladder
+        const step = nextReconnect(ladder, classified.cause, now)
+        const notice = createSystemAPIErrorMessage(new NetworkOutageError(step, Object.assign(new Error(fault.message), { code: classified.cause.code })), step.waitMs, step.reconnect, step.of)
+        logForDebugging(`${log} network outage (${wireDetail}) — ${notice.error.message}`)
+        yield notice
+        road.onWait?.({ kind: 'retry', attempt: step.reconnect, of: step.of, reason: retryReasonWords(undefined, notice.error.message), delayMs: step.waitMs, sinceMs: now })
+        if (step.waitMs <= 0) return { kind: 'outage-spent', line: new ReconnectBudgetSpentError(ladder, now, undefined).message }
+        if (!(await paused(step.waitMs, signal))) return cancelled
         attempt--
         return again
       }
-      logForDebugging(`${log} ${emptyStreamSpentWords(road.provider, Date.now() - startedAtMs)} (${wireDetail})`, { level: 'error' })
+      case 'transport-cut': {
+        if (classified.staleSocket) resetApiConnectionPool()
+        const now = Date.now()
+        const ladder = cutLadder ?? openStreamCutLadder(reconnectScale())
+        cutLadder = ladder
+        const step = nextStreamCutStep(ladder, waitClock, now)
+        if (step === null) return { kind: 'stream-reconnect-spent' }
+        const wait = streamReconnectWait(step.attempt, step.of, step.waitMs, classified.silentMs ?? fault.silentMs)
+        const notice = createSystemAPIErrorMessage(Object.assign(new Error(requestWaitLine(wait)), { streamWait: wait }), step.waitMs, step.attempt, step.of)
+        road.onWait?.(wait)
+        yield notice
+        if (!(await paused(step.waitMs, signal))) {
+          road.onWait?.(null)
+          return cancelled
+        }
+        attempt--
+        return again
+      }
+      case 'empty-eof': {
+        emptyEnd = true
+        const empty = yield* retryEmptyStream(counter, {
+          provider: road.provider,
+          detail: fault.code,
+          log: `${log} `,
+          signal,
+          whilePaused: resetApiConnectionPool,
+          clock: waitClock,
+          ...(road.onWait !== undefined ? { onWait: road.onWait } : {}),
+        })
+        if (empty === 'cancelled') return cancelled
+        if (empty === 'again') {
+          attempt--
+          return again
+        }
+        logForDebugging(`${log} ${emptyStreamSpentWords(road.provider, Date.now() - startedAtMs)} (${wireDetail})`, { level: 'error' })
+        return { kind: 'spent' }
+      }
+      case 'busy': {
+        const now = Date.now()
+        if (providerWaitIsWindow(askedMs, waitClock.remainingMs(now))) return { kind: 'spent' }
+        if (waitClock.startedAtMs === undefined) waitClock.startedAtMs = now
+        const ladder = busy?.ladder ?? openBusyRetryLadder(now)
+        busy = { ladder, fault }
+        const left = waitClock.remainingMs(now)
+        const step = left > 0 ? nextBusyRetry(ladder, askedMs, now) : null
+        const waitMs = step === null ? 0 : waitClock.bound(step.waitMs, now)
+        if (step !== null && waitMs > 0) {
+          logForDebugging(`${log} busy refusal (${wireDetail}) — retry ${step.attempt} of ${step.of} after ${retrySeconds(waitMs)}${step.quiet ? ' inside the quiet window' : ''}`)
+          const notice = createSystemAPIErrorMessage(faultNoticeError(fault), waitMs, step.attempt, step.of)
+          if (!step.quiet) {
+            yield notice
+            road.onWait?.(retryNoticeWait(notice))
+          } else if (road.agent) road.onWait?.(heldBusyRetryWait({ ...step, waitMs }, notice))
+          return (await paused(waitMs, signal)) ? again : cancelled
+        }
+        logForDebugging(`${log} busy refusal (${wireDetail}) — the retry ladder is spent after ${ladder.waitsMs.length} retries and ${retrySeconds(ladder.spentMs)} of waiting`)
+        return { kind: 'spent' }
+      }
+      case 'rate-limit': {
+        if (providerWaitIsWindow(askedMs, waitClock.remainingMs())) return { kind: 'spent' }
+        const maxRetries = getDefaultMaxRetries()
+        if (!(attempt <= maxRetries)) return { kind: 'spent' }
+        const delayMs = waitClock.bound(getRetryDelay(attempt, askedMs))
+        if (delayMs <= 0) return { kind: 'spent' }
+        rateLimited = true
+        logForDebugging(`${log} rate limit (${wireDetail}) — retry ${attempt} of ${maxRetries} after ${retrySeconds(delayMs)}`)
+        const notice = createSystemAPIErrorMessage(faultNoticeError(fault), delayMs, attempt, maxRetries)
+        yield notice
+        road.onWait?.(retryNoticeWait(notice))
+        return (await paused(delayMs, signal)) ? again : cancelled
+      }
+      case 'server-retry': {
+        if (providerWaitIsWindow(askedMs, waitClock.remainingMs()) || busy !== undefined || !(attempt < road.maxAttempts)) return { kind: 'spent' }
+        const delayMs = waitClock.bound(Math.max(road.backoffMs(attempt), askedMs ?? 0))
+        if (delayMs <= 0) return { kind: 'spent' }
+        const notice = createSystemAPIErrorMessage(faultNoticeError(fault), delayMs, attempt, road.maxAttempts - 1)
+        yield notice
+        road.onWait?.(retryNoticeWait(notice))
+        return (await paused(delayMs, signal)) ? again : cancelled
+      }
+      default: {
+        const _exhaustive: never = classified
+        return _exhaustive
+      }
     }
-    const retryable = !emptyEnd && !providerWaitIsWindow(askedMs) && (facts.reissue === true || (busy === undefined && eligible && fault.retryable && attempt < road.maxAttempts))
-    if (!retryable) return { kind: 'spent' }
-    const delayMs = Math.max(road.backoffMs(attempt), askedMs ?? 0)
-    const notice = createSystemAPIErrorMessage(faultNoticeError(fault), delayMs, attempt, road.maxAttempts - 1)
-    yield notice
-    road.onWait?.(retryNoticeWait(notice))
-    return (await paused(delayMs, signal)) ? again : cancelled
   }
 
   return {

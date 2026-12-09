@@ -77,6 +77,7 @@ export async function* compatChatCallModel(
   const turnStartedAtMs = Date.now()
   let attemptStartedAtMs = turnStartedAtMs
   const retries = openTurnRetries<CompatFault>({
+    route: profile.lane,
     signal,
     maxAttempts: COMPAT_MAX_ATTEMPTS,
     backoffMs: attempt => COMPAT_RETRY_BACKOFF_MS * attempt,
@@ -84,7 +85,6 @@ export async function* compatChatCallModel(
     log: `[compat:${profile.lane}]`,
     agent: options.agentId !== undefined,
     singleShot: options.querySource === 'overload_probe',
-    streamReconnect: true,
     ...(options.onWait !== undefined ? { onWait: options.onWait } : {}),
     ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
   })
@@ -167,9 +167,9 @@ export async function* compatChatCallModel(
       } else if (fresh !== null) recovery = 'no-new-credential'
     }
     if (outcome.fault.outage !== undefined && profile.takesOverOnOutage !== undefined && (await profile.takesOverOnOutage(outcome.fault.outage))) return
-    const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, invisibleOnly: outcome.invisibleOnly === true })
+    const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible })
     if (verdict.kind === 'again') {
-      if (outcome.afterPartial === true) options.onStreamingFallback?.()
+      if (outcome.discardPartial === true) options.onStreamingFallback?.()
       continue
     }
     if (verdict.kind === 'cancelled') return

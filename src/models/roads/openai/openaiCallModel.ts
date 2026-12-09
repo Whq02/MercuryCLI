@@ -1,5 +1,6 @@
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
+import { streamReconnectSpentLine } from '../streamIdleBudget.js'
 import { classifyImageRefusalFault } from '../../../engine/request-parts/mediaRefusal.js'
 import { createAssistantMessage } from '../../../engine/messages/messages.js'
 import { normalizeModelStringForAPI } from '../../catalogue/engineModel.js'
@@ -148,8 +149,15 @@ async function* openaiTurn(
       return
     }
     const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, reissue: reissueAtServedWord })
-    if (verdict.kind === 'again') continue
+    if (verdict.kind === 'again') {
+      if (outcome.discardPartial === true) options.onStreamingFallback?.()
+      continue
+    }
     if (verdict.kind === 'cancelled') return
+    if (verdict.kind === 'stream-reconnect-spent') {
+      yield withEffort(turn, apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${streamReconnectSpentLine('OpenAI', outcome.fault.silentMs)}`, typed, 'stream-reconnect-spent'))
+      return
+    }
     if (verdict.kind === 'outage-spent') {
       yield withEffort(turn, apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${verdict.line}`, typed, outcome.fault.code))
       return

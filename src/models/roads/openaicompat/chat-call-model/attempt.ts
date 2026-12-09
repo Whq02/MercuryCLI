@@ -12,7 +12,7 @@ import type {
 } from '../../../../engine/message-shapes/message.js'
 import { streamFaultAfterPartialText } from '../../../../engine/requests/apiErrorRows.js'
 import { coldPrefixOf, estimateRequestTokens, streamIdleTimeoutMsForRoute, typedStreamEndOf } from '../../streamIdleBudget.js'
-import { streamReconnectCause } from '../../../../engine/requests/reconnectLadder.js'
+import { classifyStreamArrival, roadStreamFaultPolicy } from '../../streamFaultPolicy.js'
 import { type BusyRetryLadder } from '../../busyRetry.js'
 import { isTemporaryStreamFault } from '../../temporaryStreamError.js'
 import type { Options } from '../../anthropic/streamCore.js'
@@ -37,7 +37,7 @@ import { gateCompatToolCalls, paintedCallsOf, settleCompatUsage, terminationNote
 type AttemptOutcome =
   | { kind: 'done'; served?: string }
   | { kind: 'cancelled' }
-  | { kind: 'fault'; fault: CompatFault; retryEligible: boolean; invisibleOnly?: boolean; afterPartial?: true }
+  | { kind: 'fault'; fault: CompatFault; retryEligible: boolean; discardPartial?: boolean }
 
 export type CompatAttemptCtx = {
   profile: CompatLaneProfile
@@ -205,21 +205,10 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
     while (w.released < minted.length) yield minted[w.released++]!
     return { kind: 'cancelled' }
   }
-  const hasTool = w.toolFragmentSeen || (w.finish?.toolCalls.length ?? 0) > 0
-  if (fault && !w.finish && w.messageStarted && !w.visibleTextStarted && !hasTool) {
-    if (blocks.open) yield streamEvent({ type: 'content_block_stop', index: blocks.index })
-    yield streamEvent({ type: 'message_stop' })
-    return { kind: 'fault', fault, retryEligible: !isLocalLivenessCut(fault), invisibleOnly: true }
-  }
-  const nothingYielded = !w.contentStarted && minted.length === 0
-  const retryStream = fault !== undefined && !w.finish && !hasTool && streamReconnectCause(fault) !== null
-  const retryTemporary = fault !== undefined && isTemporaryStreamFault(fault) && !hasTool
-  if (fault && nothingYielded && (!w.finish || retryTemporary)) {
-    yield* closeOpenBlock()
-    return { kind: 'fault', fault, retryEligible: !hasTool && !isLocalLivenessCut(fault) }
-  }
+  const policy = roadStreamFaultPolicy(profile.lane)
+  const retryTemporary = fault !== undefined && isTemporaryStreamFault(fault) && (w.finish?.toolCalls.length ?? 0) === 0
   const typedEnd =
-    fault !== undefined && !w.finish && !retryTemporary && !retryStream
+    fault !== undefined && !w.finish && !retryTemporary
       ? typedStreamEndOf({
           fault,
           provider: profile.providerLabel,
@@ -227,6 +216,18 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
           silentMs: streamIdleTimeoutMsForRoute(profile.lane),
         })
       : null
+  const arrival = classifyStreamArrival({
+    visibleTextStarted: w.visibleTextStarted,
+    settledToolCalls: w.finish?.toolCalls.length ?? 0,
+    typedEnd,
+  })
+  if (fault && arrival === 'nothing-visible' && (!w.finish || retryTemporary)) {
+    if (w.messageStarted) {
+      if (blocks.open) yield streamEvent({ type: 'content_block_stop', index: blocks.index })
+      yield streamEvent({ type: 'message_stop' })
+    }
+    return { kind: 'fault', fault, retryEligible: !isLocalLivenessCut(fault), discardPartial: w.messageStarted }
+  }
 
   yield* ensureMessageStart()
   let completed = w.finish?.toolCalls ?? []
@@ -323,8 +324,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
   })
   yield streamEvent({ type: 'message_stop' })
 
-  if (fault && profile.partialFaultPolicy === 'stop') return { kind: 'fault', fault, retryEligible: false }
-  if (fault && (retryTemporary || retryStream)) return { kind: 'fault', fault, retryEligible: true, afterPartial: true }
+  if (fault && policy.afterVisible === 'stop') return { kind: 'fault', fault, retryEligible: false }
   if (fault && typedEnd === null) {
     const faultRow = apiErrorMessage(
       streamFaultAfterPartialText(profile.providerLabel, fault.code, fault.message),

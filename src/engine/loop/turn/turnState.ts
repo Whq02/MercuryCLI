@@ -45,6 +45,8 @@ export type TurnState = {
   pauseTurnContinuations?: number
   reasoningOnlyRecoveryCount?: number
   streamFaultRecoveryCount: number
+  streamFaultNoProgressCount?: number
+  streamFaultStartedAtMs?: number
   toolCallRefusalRecoveryCount: number
 }
 

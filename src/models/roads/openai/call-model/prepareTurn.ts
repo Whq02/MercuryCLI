@@ -268,6 +268,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     request,
     recovery: undefined,
     retries: openTurnRetries<OpenaiFault>({
+      route: 'openai',
       signal,
       maxAttempts: OPENAI_MAX_ATTEMPTS,
       backoffMs: openaiRetryDelayMs,

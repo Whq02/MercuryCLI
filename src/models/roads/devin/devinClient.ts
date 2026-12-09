@@ -23,7 +23,6 @@ import { ConnectFrameReader, connectFrame, connectStreamError, connectUnaryError
 import { decodeDevinChatResponse, devinUnaryRequest, encodeDevinChatRequest, type DevinTurn } from './devinCodec.js'
 
 const CHAT_PATH = '/exa.api_server_pb.ApiServerService/GetChatMessage'
-export const DEVIN_CUT_STREAM_POLICY = 'stop'
 const UNARY_TIMEOUT_MS = 30_000
 
 const CONNECT_CODES: Readonly<Record<string, { status: number; retried: boolean }>> = {

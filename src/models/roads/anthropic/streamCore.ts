@@ -533,8 +533,13 @@ async function* runStreamPass(
       }
       const cut = transportCutOf(streamingError)
 
+      const hasIncompleteToolOnly =
+        !pass.streamedToolUse &&
+        !keepsTheReply(ctx.messages, ctx.newMessages, ctx.contentBlocks, ctx.stoppedBlockIndices) &&
+        ctx.contentBlocks.some(block => block !== undefined && (block.type === 'tool_use' || block.type === 'thinking'))
+
       if (
-        !pass.sawFirstStreamEvent &&
+        (!pass.sawFirstStreamEvent || hasIncompleteToolOnly) &&
         !pass.streamIdleAborted &&
         !ctx.signal.aborted &&
         !spokenByProvider(streamingError)
@@ -550,7 +555,10 @@ async function* runStreamPass(
           cause: streamingError,
           log: '',
           signal: ctx.signal,
-          whilePaused: resetApiConnectionPool,
+          whilePaused: () => {
+            resetApiConnectionPool()
+            if (hasIncompleteToolOnly) ctx.options.onStreamingFallback?.()
+          },
           ...(ctx.options.onWait !== undefined ? { onWait: ctx.options.onWait } : {}),
         })
         if (emptyOutcome === 'cancelled') {
@@ -564,7 +572,7 @@ async function* runStreamPass(
         throw new Error(`${spent} — ${detail}; try again shortly`)
       }
 
-      if (!ctx.signal.aborted && keepsTheReply(ctx.messages, ctx.newMessages, ctx.contentBlocks, ctx.stoppedBlockIndices)) {
+      if (!ctx.signal.aborted && keepsTheReply(ctx.messages, ctx.newMessages, ctx.contentBlocks, ctx.stoppedBlockIndices, cut !== null)) {
         yield* ctx.yieldAbortedPartialText()
         yield keptReplyRow(call, pass, cut, watch.streamIdleWatchdog.fired()?.silentMs ?? watch.STREAM_IDLE_TIMEOUT_MS)
         return 'done'

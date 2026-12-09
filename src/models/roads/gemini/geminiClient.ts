@@ -69,6 +69,7 @@ const GEMINI_FILTER_FINISH: ReadonlySet<string> = new Set([
 ])
 
 const GEMINI_MALFORMED_FUNCTION_CALL = 'MALFORMED_FUNCTION_CALL'
+const GEMINI_MALFORMED_RESPONSE = 'MALFORMED_RESPONSE'
 
 function geminiMalformedCallName(finishMessage: string | undefined): string {
   const text = finishMessage ?? ''
@@ -307,6 +308,10 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
       return
     }
     if (options.signal?.aborted) return
+    if (finish === GEMINI_MALFORMED_RESPONSE) {
+      yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'finish:MALFORMED_RESPONSE', message: `Gemini ended the response: ${finish}`, retryable: true } }
+      return
+    }
     if (finish === GEMINI_MALFORMED_FUNCTION_CALL) {
       const detail = finishMessage ?? 'Gemini gave no detail'
       calls.push({ index: calls.length, id: `gemini_${randomUUID()}`, name: geminiMalformedCallName(finishMessage), argumentsRaw: finishMessage ?? '', malformed: true, providerRefusal: `Gemini could not parse the function call the model wrote (${GEMINI_MALFORMED_FUNCTION_CALL}): ${safe(detail)}` })

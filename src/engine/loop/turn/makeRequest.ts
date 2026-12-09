@@ -424,6 +424,8 @@ async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseContext:
       lastOutputLimitReply: state.lastOutputLimitReply,
       maxOutputTokensOverride: state.maxOutputTokensOverride,
       streamFaultRecoveryCount: state.streamFaultRecoveryCount,
+      streamFaultNoProgressCount: state.streamFaultNoProgressCount,
+      streamFaultStartedAtMs: state.streamFaultStartedAtMs,
       toolCallRefusalRecoveryCount: state.toolCallRefusalRecoveryCount,
       stopHookActive: state.stopHookActive,
       turnCount: state.turnCount,

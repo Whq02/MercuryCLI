@@ -1,0 +1,160 @@
+#!/usr/bin/env bun
+import {
+  ROAD_STREAM_FAULT_POLICY,
+  STREAM_FAULT_NO_PROGRESS_LIMIT,
+  classifyStreamArrival,
+  classifyStreamFault,
+  createAssistantAPIErrorMessage,
+  createAssistantMessage,
+  createUserMessage,
+  decideStreamFaultRecovery,
+  entryToRecord,
+  nextStreamCutStep,
+  openStreamCutLadder,
+  openTurnWaitClock,
+  recordToEntry,
+  reportOf,
+  roadStreamFaultPolicy,
+  type CallModelRoute,
+  type ClassifiedFaultInput,
+} from '../lib/streamFaultRoads.ts'
+
+let checks = 0
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  checks++
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail}` : ''}`)
+}
+
+const routes = Object.keys(ROAD_STREAM_FAULT_POLICY) as CallModelRoute[]
+check('ROAD_STREAM_FAULT_POLICY covers all 26 routes', routes.length === 26, `got ${routes.length}`)
+check('every route retries pre-header cuts', routes.every(r => ROAD_STREAM_FAULT_POLICY[r].beforeHeaders === 'retry'))
+check('melious declares empty200=stop, afterVisible=stop with reason and source',
+  ROAD_STREAM_FAULT_POLICY.melious.empty200 === 'stop' &&
+  ROAD_STREAM_FAULT_POLICY.melious.afterVisible === 'stop' &&
+  typeof ROAD_STREAM_FAULT_POLICY.melious.reason === 'string' &&
+  typeof ROAD_STREAM_FAULT_POLICY.melious.source === 'string')
+check('devin declares empty200=stop, afterVisible=stop with reason and source',
+  ROAD_STREAM_FAULT_POLICY.devin.empty200 === 'stop' &&
+  ROAD_STREAM_FAULT_POLICY.devin.afterVisible === 'stop' &&
+  typeof ROAD_STREAM_FAULT_POLICY.devin.reason === 'string' &&
+  typeof ROAD_STREAM_FAULT_POLICY.devin.source === 'string')
+
+const std = roadStreamFaultPolicy('gemini')
+const mel = roadStreamFaultPolicy('melious')
+const dev = roadStreamFaultPolicy('devin')
+
+const faultCases: Array<[string, ClassifiedFaultInput, string, string]> = [
+  ['fetch-failed (EPIPE)', { kind: 'transport-error', code: 'fetch-failed', retryable: true }, 'transport-cut', 'transport-cut'],
+  ['read-failed (transport)', { kind: 'transport-error', code: 'read-failed', retryable: true }, 'transport-cut', 'terminal'],
+  ['read-failed (truncated)', { kind: 'truncated-stream', code: 'read-failed', retryable: true }, 'transport-cut', 'terminal'],
+  ['no-body', { kind: 'transport-error', code: 'no-body', retryable: true }, 'transport-cut', 'terminal'],
+  ['first-byte-timeout', { kind: 'timeout', code: 'first-byte-timeout', retryable: true }, 'transport-cut', 'transport-cut'],
+  ['idle-timeout', { kind: 'timeout', code: 'idle-timeout', retryable: true, silentMs: 5000 }, 'transport-cut', 'terminal'],
+  ['silent-after-headers', { kind: 'timeout', code: 'silent-after-headers', retryable: true, silentMs: 30000 }, 'transport-cut', 'terminal'],
+  ['no-finish', { kind: 'truncated-stream', code: 'no-finish', retryable: true }, 'empty-eof', 'terminal'],
+  ['no-terminal-event', { kind: 'truncated-stream', code: 'no-terminal-event', retryable: true }, 'empty-eof', 'terminal'],
+  ['no-end-stream', { kind: 'truncated-stream', code: 'no-end-stream', retryable: true }, 'empty-eof', 'terminal'],
+  ['no-done', { kind: 'truncated-stream', code: 'no-done', retryable: false }, 'empty-eof', 'terminal'],
+  ['finish:MALFORMED_RESPONSE', { kind: 'truncated-stream', code: 'finish:MALFORMED_RESPONSE', retryable: true }, 'empty-eof', 'terminal'],
+  ['http 400 invalid_request', { kind: 'http-error', code: 'http-400', status: 400, retryable: false }, 'terminal', 'terminal'],
+  ['SAFETY provider-termination', { kind: 'provider-termination', code: 'finish:SAFETY', retryable: false }, 'terminal', 'terminal'],
+  ['local-dead-server', { kind: 'timeout', code: 'local-dead-server', retryable: false }, 'terminal', 'terminal'],
+  ['cancelled', { kind: 'cancelled', code: 'cancelled', retryable: false }, 'terminal', 'terminal'],
+  ['outage DNS', { kind: 'transport-error', code: 'fetch-failed', retryable: true, outage: { code: 'ENOTFOUND', words: 'host not found' } }, 'outage', 'outage'],
+]
+for (const [label, fault, expectedStd, expectedStop] of faultCases) {
+  const gotStd = classifyStreamFault(fault, std).kind
+  const gotMel = classifyStreamFault(fault, mel).kind
+  const gotDev = classifyStreamFault(fault, dev).kind
+  check(`classify ${label}: standard=${expectedStd}, melious/devin=${expectedStop}`, gotStd === expectedStd && gotMel === expectedStop && gotDev === expectedStop, `std=${gotStd} mel=${gotMel} dev=${gotDev}`)
+}
+
+check('arrival nothing-visible when only reasoning/incomplete tool arrived',
+  classifyStreamArrival({ visibleTextStarted: false, settledToolCalls: 0, typedEnd: null }) === 'nothing-visible')
+check('arrival partial-visible-text when visible text started',
+  classifyStreamArrival({ visibleTextStarted: true, settledToolCalls: 0, typedEnd: null }) === 'partial-visible-text')
+check('arrival settled-tool-calls when a tool call settled',
+  classifyStreamArrival({ visibleTextStarted: false, settledToolCalls: 1, typedEnd: null }) === 'settled-tool-calls')
+check('arrival completed-tail when typedEnd stands',
+  classifyStreamArrival({ visibleTextStarted: true, settledToolCalls: 0, typedEnd: { reason: 'closed-after-last-item', provider: 'OpenAI' } }) === 'completed-tail')
+
+{
+  const clock = openTurnWaitClock(10_000)
+  const ladder = openStreamCutLadder(1)
+  const t0 = 1_000_000
+  const s1 = nextStreamCutStep(ladder, clock, t0)
+  const s2 = nextStreamCutStep(ladder, clock, t0 + 9_500)
+  const s3 = nextStreamCutStep(ladder, clock, t0 + 10_000)
+  check('WaitClock starts on first wait, clamps near deadline, returns null when spent',
+    s1 !== null && s1.waitMs >= 750 && s1.waitMs <= 1250 &&
+    s2 !== null && s2.waitMs === 500 &&
+    s3 === null,
+    JSON.stringify({ s1, s2, s3 }))
+  const infClock = openTurnWaitClock(Infinity)
+  const infStep = nextStreamCutStep(openStreamCutLadder(1), infClock, t0)
+  check('WaitClock with 0 (Infinity) never expires', infStep !== null && infClock.remainingMs(t0 + 99_999_999) === Infinity)
+}
+
+{
+  check('STREAM_FAULT_NO_PROGRESS_LIMIT is 2', STREAM_FAULT_NO_PROGRESS_LIMIT === 2)
+  const c1 = decideStreamFaultRecovery({ continuableTail: true, recoveryCount: 0, noProgressStreak: 0, budgetElapsedMs: 100, budgetCapMs: 60_000 })
+  const c2 = decideStreamFaultRecovery({ continuableTail: true, recoveryCount: 5, noProgressStreak: 0, budgetElapsedMs: 1_000, budgetCapMs: 60_000 })
+  const c3 = decideStreamFaultRecovery({ continuableTail: true, recoveryCount: 6, noProgressStreak: 1, budgetElapsedMs: 2_000, budgetCapMs: 60_000 })
+  const sNoProg = decideStreamFaultRecovery({ continuableTail: true, recoveryCount: 7, noProgressStreak: 2, budgetElapsedMs: 3_000, budgetCapMs: 60_000 })
+  const sBudget = decideStreamFaultRecovery({ continuableTail: true, recoveryCount: 1, noProgressStreak: 0, budgetElapsedMs: 60_000, budgetCapMs: 60_000 })
+  check('progress resets allow >1 continuations; 2 no-progress stops; budget stops',
+    c1.kind === 'continue' && c1.attempt === 1 &&
+    c2.kind === 'continue' && c2.attempt === 6 &&
+    c3.kind === 'continue' && c3.attempt === 7 &&
+    sNoProg.kind === 'surface' && sNoProg.why === 'no-progress' &&
+    sBudget.kind === 'surface' && sBudget.why === 'budget',
+    JSON.stringify({ c1, c2, c3, sNoProg, sBudget }))
+}
+
+{
+  const errMsg = createAssistantAPIErrorMessage({ content: 'API Error: boom', error: 'server_error', errorDetails: 'fetch-failed' })
+  check('synthetic API error has stop_reason: null and stop_sequence: null',
+    errMsg.message.stop_reason === null && errMsg.message.stop_sequence === null)
+  const ctx = { sessionId: 'sess-1' as never, source: { channel: 'sdk' as const }, observedAt: '2026-12-09T00:00:00.000Z', nextOrdinal: () => '1' as never }
+  const rec = entryToRecord(errMsg as never, ctx)
+  const payload = rec.payload as { kind: string; outcome: { result: string; classification?: string; detail?: string } }
+  check('entryToRecord encodes synthetic API error as outcome.result === "error"',
+    payload.kind === 'output' && payload.outcome.result === 'error' && payload.outcome.classification === 'server_error' && payload.outcome.detail === 'fetch-failed',
+    JSON.stringify(payload.outcome))
+  const decoded = recordToEntry(rec) as { isApiErrorMessage?: boolean; error?: string; errorDetails?: string; message?: { stop_reason?: unknown } }
+  check('recordToEntry preserves isApiErrorMessage, error, errorDetails and stop_reason: null',
+    decoded.isApiErrorMessage === true && decoded.error === 'server_error' && decoded.errorDetails === 'fetch-failed' && decoded.message?.stop_reason === null,
+    JSON.stringify(decoded))
+  const oldRec = {
+    ...rec,
+    payload: {
+      ...(rec.payload as Record<string, unknown>),
+      outcome: { result: 'completed' as const, stopReason: 'stop_sequence', stopSequence: '' },
+    },
+  }
+  const decodedOld = recordToEntry(oldRec as never) as { isApiErrorMessage?: boolean; error?: string; message?: { stop_reason?: unknown } }
+  check('old v1.1.5 transcript record with outcome.result="completed" + isApiErrorMessage still decodes cleanly',
+    decodedOld.isApiErrorMessage === true && decodedOld.error === 'server_error' && decodedOld.message?.stop_reason === 'stop_sequence',
+    JSON.stringify(decodedOld))
+}
+
+{
+  const turn1User = createUserMessage({ content: 'first task' })
+  const turn1Assistant = createAssistantMessage({ content: 'earlier turn narration that must not leak' })
+  const turn2User = createUserMessage({ content: 'second task' })
+  const turn2Err = createAssistantAPIErrorMessage({ content: 'API Error: boom', error: 'server_error' })
+  const failedNoWords = reportOf([turn1User, turn1Assistant, turn2User, turn2Err], undefined, 'gemini-4-neon', false)
+  check('Condition 5: failed turn with no own words returns empty blocks (never earlier turn narration)',
+    failedNoWords.blocks.length === 0,
+    JSON.stringify(failedNoWords))
+  const turn2OwnWords = createAssistantMessage({ content: 'partial progress in turn two' })
+  const failedWithOwnWords = reportOf([turn1User, turn1Assistant, turn2User, turn2OwnWords, turn2Err], undefined, 'gemini-4-neon', false)
+  check('Condition 5: failed turn with own words returns only that turn\'s own words',
+    failedWithOwnWords.blocks.length === 1 && failedWithOwnWords.blocks[0] === 'partial progress in turn two',
+    JSON.stringify(failedWithOwnWords))
+}
+
+console.log(`\n${checks} checks, ${failures} failures`)
+process.exit(failures === 0 ? 0 : 1)

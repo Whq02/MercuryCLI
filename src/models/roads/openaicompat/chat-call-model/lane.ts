@@ -102,7 +102,6 @@ export interface CompatLaneProfile {
   recordsSignInRefusal?(fault: CompatFault): boolean
   takesOverOnOutage?(outage: NonNullable<CompatFault['outage']>): Promise<boolean>
   leadingNotes?: readonly string[]
-  partialFaultPolicy?: 'stop'
   providerLabel: string
   resolveCredential(): CompatCredential | undefined | Promise<CompatCredential | undefined>
   credentialHint: string
