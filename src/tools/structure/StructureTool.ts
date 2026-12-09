@@ -60,7 +60,7 @@ const inputSchema = lazySchema(() =>
 
 type SchemaType = ReturnType<typeof inputSchema>
 export type Input = z.infer<SchemaType>
-export type ChangeViewData = {
+type ChangeViewData = {
   state: 'proposed' | 'applied'
   action: string
   files: {
@@ -329,7 +329,6 @@ export const StructureTool = buildTool({
     latency: 'interactive',
     gate: 'MERCURY_STRUCTURE',
     conditions: ['a typescript compiler facility (workspace package or the vendored copy)'],
-    proof: 'scripts/builtin-tools/prove-structure-transform.ts',
   },
   maxResultSizeChars: 60_000,
   async description() {

@@ -6,7 +6,7 @@ import { buildTool } from '../../../../tools/kit/tool.js'
 import { renderToolResultMessage, renderToolUseMessage } from '../../../../tools/mcp/rows.js'
 import { activeFor, hasActiveSet } from '../../active.js'
 import { bundledMetadata } from '../content.generated.js'
-import type { ParaphraseEngineOptions, ParaphraseStatusResult } from './runtime/engine.js'
+import type { ParaphraseStatusResult } from './runtime/engine.js'
 
 const PARAPHRASE_DESCRIPTION =
   'Paraphrase user-facing prose: the text is sent to scribbr.co.uk, whose tool runs on QuillBot; a piece is up to 125 words and longer text goes in pieces; their terms apply.'
@@ -49,7 +49,7 @@ export function paraphraseExtensionOn(): boolean {
   )
 }
 
-function makeParaphraseTool(options: ParaphraseEngineOptions = {}) {
+function makeParaphraseTool() {
   return buildTool({
     name: 'Paraphrase',
     get searchHint() {
@@ -63,7 +63,6 @@ function makeParaphraseTool(options: ParaphraseEngineOptions = {}) {
       cancellation: 'cooperative',
       latency: 'interactive',
       conditions: ['the paraphrase@mercury bundled extension is enabled'],
-      proof: 'scripts/extensions/prove-paraphrase.ts',
     },
     maxResultSizeChars: 100_000,
     async description() {
@@ -113,7 +112,7 @@ function makeParaphraseTool(options: ParaphraseEngineOptions = {}) {
         import('./runtime/engine.js'),
         import('./runtime/check.js'),
       ])
-      const reply = await runScribbrParaphrase(draft, options, context.abortController.signal)
+      const reply = await runScribbrParaphrase(draft, {}, context.abortController.signal)
       if (!reply.ok) throw new Error(reply.sentence)
       const prose = reply.text.trim()
       const slips = paraphraseChecks(draft, prose)
@@ -142,7 +141,7 @@ function makeParaphraseTool(options: ParaphraseEngineOptions = {}) {
   })
 }
 
-function makeParaphraseStatusTool(options: ParaphraseEngineOptions = {}) {
+function makeParaphraseStatusTool() {
   return buildTool({
     name: 'ParaphraseStatus',
     get searchHint() {
@@ -155,7 +154,6 @@ function makeParaphraseStatusTool(options: ParaphraseEngineOptions = {}) {
       cancellation: 'cooperative',
       latency: 'fast',
       conditions: ['the paraphrase@mercury bundled extension is enabled'],
-      proof: 'scripts/extensions/prove-paraphrase.ts',
     },
     maxResultSizeChars: 4000,
     async description() {
@@ -178,7 +176,7 @@ function makeParaphraseStatusTool(options: ParaphraseEngineOptions = {}) {
     },
     async call(input: StatusInput, context): Promise<{ data: ParaphraseStatusResult }> {
       const { checkParaphraseStatus } = await import('./runtime/engine.js')
-      const data = await checkParaphraseStatus({ ...options, offline: input.offline }, context.abortController.signal)
+      const data = await checkParaphraseStatus({ offline: input.offline }, context.abortController.signal)
       return { data }
     },
     mapToolResultToToolResultBlockParam(data: ParaphraseStatusResult, toolUseId: string) {
@@ -194,13 +192,6 @@ function makeParaphraseStatusTool(options: ParaphraseEngineOptions = {}) {
       return data.summary
     },
   })
-}
-
-export function createParaphraseTools(options: ParaphraseEngineOptions = {}) {
-  return {
-    paraphraseTool: makeParaphraseTool(options),
-    statusTool: makeParaphraseStatusTool(options),
-  }
 }
 
 export const ParaphraseTool = makeParaphraseTool()

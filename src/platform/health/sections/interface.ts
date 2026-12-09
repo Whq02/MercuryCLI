@@ -59,48 +59,6 @@ export function interfaceChecks(): CheckSpec[] {
             }
       },
     },
-    {
-      id: 'iface-baseline',
-      label: 'Visual baseline',
-      run: () => {
-        const { readFileSync: rf, existsSync: ex } = require('node:fs') as typeof import('node:fs')
-        const { join: j } = require('node:path') as typeof import('node:path')
-        const manifestPath = j(process.cwd(), 'design-system', 'live', 'manifest.json')
-        if (!ex(manifestPath)) {
-          return { status: 'info', evidence: 'no design-system/live/manifest.json in this project (the Mercury repo carries the baseline)' }
-        }
-        try {
-          const m = JSON.parse(rf(manifestPath, 'utf8')) as { sourceSha?: unknown; entries?: unknown; generatedAt?: unknown }
-          const entries = Array.isArray(m.entries) ? m.entries : null
-          if (entries === null || entries.length === 0) {
-            return {
-              status: 'info',
-              evidence: 'manifest lists no entries — not a certified baseline (regenerate via scripts/ui/generate-visual-baseline.ts)',
-            }
-          }
-          if (typeof m.sourceSha !== 'string' || !/^[0-9a-f]{40}$/.test(m.sourceSha)) {
-            return {
-              status: 'warn',
-              evidence: `manifest sourceSha is not a commit sha (${String(m.sourceSha).slice(0, 16)}) — provenance unverifiable`,
-            }
-          }
-          const gridsDir = j(process.cwd(), 'design-system', 'live', 'grids')
-          if (!ex(gridsDir)) {
-            return {
-              status: 'warn',
-              evidence: `manifest lists ${entries.length} entries but design-system/live/grids is absent — the baseline's frames are not here`,
-            }
-          }
-          const generatedAt = typeof m.generatedAt === 'string' ? m.generatedAt.slice(0, 10) : 'undated'
-          return {
-            status: 'ok',
-            evidence: `${entries.length} entries @ ${m.sourceSha.slice(0, 8)} · ${generatedAt} · check: bun run scripts/ui/generate-visual-baseline.ts --check`,
-          }
-        } catch {
-          return { status: 'fail', evidence: 'manifest unreadable — regenerate via scripts/ui/generate-visual-baseline.ts' }
-        }
-      },
-    },
     browserReadinessCheck(),
     {
       id: 'iface-voice',
@@ -178,18 +136,6 @@ export function interfaceChecks(): CheckSpec[] {
           evidence: wanted ? resolved.reason : `${serving} serves the Bash tool (${shellEngineArmWords(resolved.arm)}); arm the vendored engine with the Shell engine setting or MERCURY_SHELL_ENGINE=brush`,
           ...(wanted ? { fix: packRemedy } : {}),
         }
-      },
-    },
-    {
-      id: 'iface-inventory',
-      label: 'Interaction inventory',
-      run: () => {
-        const { existsSync: ex } = require('node:fs') as typeof import('node:fs')
-        const { join: j } = require('node:path') as typeof import('node:path')
-        const p1 = j(process.cwd(), 'scripts', 'interaction', 'prove-interaction-coverage.ts')
-        return ex(p1)
-          ? { status: 'ok', evidence: 'interaction-coverage prover present — the inventory gates in the interaction suite' }
-          : { status: 'info', evidence: 'not the Mercury repo — the inventory gates in-repo' }
       },
     },
   ]

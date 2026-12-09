@@ -239,7 +239,7 @@ function HelmVitalsRailImpl({ width, availRows }: { width: number; availRows?: n
           <Box key={spec.key} width={rowW}>
             <Text wrap="truncate-end">
               <Text color={tok.textMuted}>{'  '}</Text>
-              {spec.fault ? <Text color={tok.failure}>{`${GLYPH.fail} ${spec.text}`}</Text> : <Text color={tok.textMuted}>{spec.text}</Text>}
+              <Text color={tok.failure}>{`${GLYPH.fail} ${spec.text}`}</Text>
             </Text>
           </Box>
         )

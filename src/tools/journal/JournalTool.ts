@@ -18,7 +18,7 @@ const journalSchema = lazySchema(() =>
 type JournalSchema = ReturnType<typeof journalSchema>
 type JournalOutput = JournalStageOutcome
 
-export function journalResultWords(output: JournalOutput): string {
+function journalResultWords(output: JournalOutput): string {
   if (!output.staged) return `journal entry refused: ${output.reason}`
   return `journal entry ${output.replaced ? 'replaced' : 'staged'} (${output.chars} characters): it is written to the journal when this session ends; another ${JOURNAL_TOOL_NAME} call replaces it.`
 }
@@ -45,7 +45,6 @@ export const JournalTool = buildTool({
     cancellation: 'not-applicable',
     latency: 'fast',
     conditions: ['memory.journal set to true in /config (the session journal is off by default)'],
-    proof: 'scripts/memory/prove-journal.ts',
   },
   async description() {
     return JOURNAL_DESCRIPTION

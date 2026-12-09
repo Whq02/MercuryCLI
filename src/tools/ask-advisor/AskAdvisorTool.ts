@@ -21,7 +21,7 @@ interface AskAdvisorOutput {
   model?: string
 }
 
-export function askAdvisorAgentId(context: Pick<ToolUseContext, 'agentId'>): string {
+function askAdvisorAgentId(context: Pick<ToolUseContext, 'agentId'>): string {
   return context.agentId !== undefined && context.agentId !== '' ? String(context.agentId) : String(getSessionId())
 }
 
@@ -52,7 +52,6 @@ export const AskAdvisorTool = buildTool({
     cancellation: 'cooperative',
     latency: 'interactive',
     conditions: ['Advisor on in /config with a model pinned in /submodels; the main chat alone, never crewmates; the advisor keeps its own memory beside the transcript'],
-    proof: 'scripts/advisor/run-all.sh',
   },
   get inputSchema(): InputSchema {
     return inputSchema()

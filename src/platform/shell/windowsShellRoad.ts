@@ -17,22 +17,22 @@ import { hasRequiredProgramExtension, pathDelimiter } from '../host-os/programs.
 import { envVarKey } from '../host-os/spawn.js'
 
 
-export type ShippedBash = { path: string; programsDir: string | null }
+type ShippedBash = { path: string; programsDir: string | null }
 
-export type RoadEngineArm = ShellEngineArm | 'fallback'
+type RoadEngineArm = ShellEngineArm | 'fallback'
 
-export type WindowsBashRoad =
+type WindowsBashRoad =
   | { kind: 'git-bash'; path: string }
   | { kind: 'shipped'; path: string }
   | { kind: 'engine'; path: string; arm: RoadEngineArm }
   | { kind: 'absent'; remedy: string }
 
-export type ShellEngineBinary = { path: string; arm: ShellEngineArm } | null
+type ShellEngineBinary = { path: string; arm: ShellEngineArm } | null
 
 export const WINDOWS_BASH_NOTICE =
   'Bash tool absent — no bash.exe found: install Git for Windows, set MERCURY_GIT_BASH_PATH=<path to bash.exe>, or turn the shell engine on'
 
-export const WINDOWS_BASH_NOTICE_NO_PACK =
+const WINDOWS_BASH_NOTICE_NO_PACK =
   'Bash tool absent — no bash.exe found and the bundled shell engine is unavailable: install Git for Windows, set MERCURY_GIT_BASH_PATH=<path to bash.exe>, or restore the bash pack or the shell engine pack (a release archive carries both; a source build makes them with bun run scripts/vendor/fetch-bash-win.ts and bun run scripts/vendor/build-brush.ts, then bun run build.ts)'
 
 export const NO_SHELL_WAYS_OUT = 'Install Git for Windows, set MERCURY_GIT_BASH_PATH to a bash.exe, or reinstall Mercury; then restart Mercury.'
@@ -50,7 +50,7 @@ export function windowsShellRoadActive(): boolean {
   return getPlatform() === 'windows' || roadProbe() !== null
 }
 
-export function composeWindowsBashRoad(gitBash: GitBashLocation, shipped: ShippedBash | null, engine: ShellEngineBinary): WindowsBashRoad {
+function composeWindowsBashRoad(gitBash: GitBashLocation, shipped: ShippedBash | null, engine: ShellEngineBinary): WindowsBashRoad {
   if (engine !== null && engine.arm !== 'no-bash') return { kind: 'engine', path: engine.path, arm: engine.arm }
   if ('path' in gitBash) return { kind: 'git-bash', path: gitBash.path }
   if (shipped !== null) return { kind: 'shipped', path: shipped.path }
@@ -72,15 +72,15 @@ export function windowsBashAbsent(): boolean {
   return windowsShellRoadActive() && !('path' in locatedWindowsBash()) && shippedWindowsBash() === null
 }
 
-export const BASH_COMPANION_PROGRAMS = ['grep', 'head', 'cat', 'sed', 'tail', 'ls', 'cut', 'find', 'wc', 'bash', 'env', 'rm', 'date'] as const
+const BASH_COMPANION_PROGRAMS = ['grep', 'head', 'cat', 'sed', 'tail', 'ls', 'cut', 'find', 'wc', 'bash', 'env', 'rm', 'date'] as const
 
-export const OLDEST_BASH_THAT_COUNTS = 5
+const OLDEST_BASH_THAT_COUNTS = 5
 
 const POSIX_RUNTIME_FILE = 'msys-2.0.dll'
 
-export type BashCandidate = { path: string; runtimeBeside: boolean; programsMissing: string[] }
+type BashCandidate = { path: string; runtimeBeside: boolean; programsMissing: string[] }
 
-export type WindowsShellWorld = {
+type WindowsShellWorld = {
   pinned: string | null
   installed: () => BashCandidate[]
   shipped: () => { path: string } | { absent: string }
@@ -92,7 +92,7 @@ export type WindowsShellWorld = {
   passed?: string[]
 }
 
-export type WindowsShellChoice = { origin: ShellOrigin | 'none'; path: string; version: string; pinned: boolean; passed: string[] }
+type WindowsShellChoice = { origin: ShellOrigin | 'none'; path: string; version: string; pinned: boolean; passed: string[] }
 
 export async function settleWindowsShell(world: WindowsShellWorld): Promise<WindowsShellChoice> {
   const passed: string[] = world.passed ?? []
@@ -148,7 +148,7 @@ function gitProgramsDir(bashPath: string): string {
   return basename(holder).toLowerCase() === 'bin' && basename(parent).toLowerCase() === 'usr' ? holder : join(parent, 'usr', 'bin')
 }
 
-export function describeBashCandidate(path: string, fileExists: (file: string) => boolean = existsSync): BashCandidate {
+function describeBashCandidate(path: string, fileExists: (file: string) => boolean = existsSync): BashCandidate {
   const dir = gitProgramsDir(path)
   return { path, runtimeBeside: fileExists(join(dir, POSIX_RUNTIME_FILE)), programsMissing: BASH_COMPANION_PROGRAMS.filter(name => !fileExists(join(dir, `${name}.exe`))) }
 }
@@ -177,7 +177,7 @@ const pathKeyOf = (env: NodeJS.ProcessEnv, platform: string): string => Object.k
 
 const pathLedBy = (dir: string, rest: string, platform: string): string => (rest === '' ? dir : `${dir}${pathDelimiter(platform)}${rest}`)
 
-export function toolPrograms(
+function toolPrograms(
   env: NodeJS.ProcessEnv,
   world: ProgramsWorld | null = windowsShellRoadActive() ? { platform: process.platform, gitBash: locatedWindowsBash(), packDir: shippedWindowsBash()?.programsDir ?? null } : null,
 ): ToolPrograms {
@@ -199,7 +199,7 @@ export function withGitPrograms(env: NodeJS.ProcessEnv, world?: ProgramsWorld | 
   return programs.from === 'git' || programs.from === 'pack' ? { ...env, [programs.key]: programs.path } : env
 }
 
-export function withProgramsFirst(env: NodeJS.ProcessEnv, dir: string, platform: string = process.platform): NodeJS.ProcessEnv {
+function withProgramsFirst(env: NodeJS.ProcessEnv, dir: string, platform: string = process.platform): NodeJS.ProcessEnv {
   const key = pathKeyOf(env, platform)
   const rest = env[key] ?? ''
   const separator = pathDelimiter(platform)
@@ -271,7 +271,7 @@ export function engineMayServe(): boolean {
 
 const firstWindowsBashRoad = memoize((): WindowsBashRoad => composeWindowsBashRoad(locatedWindowsBash(), shippedWindowsBash(), armedShellEngine()))
 
-export function roadOfRecord(first: WindowsBashRoad, settled: ShellRecord | null, noneStarts = false): WindowsBashRoad {
+function roadOfRecord(first: WindowsBashRoad, settled: ShellRecord | null, noneStarts = false): WindowsBashRoad {
   if (first.kind === 'engine' || first.kind === 'absent') return first
   if (noneStarts) return { kind: 'absent', remedy: GIT_BASH_REMEDY }
   if (settled === null) return first
@@ -380,7 +380,7 @@ export function describeWindowsShellRoad(): {
   }
 }
 
-export function shellEnvForRoad(road: WindowsBashRoad, gitBash: GitBashLocation): string | null {
+function shellEnvForRoad(road: WindowsBashRoad, gitBash: GitBashLocation): string | null {
   if (road.kind === 'git-bash' || road.kind === 'shipped') return road.path
   if (road.kind === 'engine' && 'path' in gitBash) return gitBash.path
   return null

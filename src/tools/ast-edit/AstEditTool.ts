@@ -471,7 +471,6 @@ export const AstEditTool = buildTool({
     latency: 'fast',
     gate: 'MERCURY_STRUCTURE_POLYGLOT',
     conditions: ['the packaged tree-sitter grammar engine (dist/vendor/treesitter beside the bundle, or the workspace package)'],
-    proof: 'scripts/ast-tools/run-all.sh',
   },
   inputSchema,
   outputSchema,
