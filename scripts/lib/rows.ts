@@ -65,6 +65,11 @@ export const isCompleted = (f: Frame | null | undefined): boolean => isOutcome(f
 export const outcomeError = (f: Frame | null | undefined): string | undefined => (isOutcome(f) ? ((f?.error as { message?: string } | undefined)?.message ?? undefined) : undefined)
 export const answerOf = (f: Frame | null | undefined): string => (isOutcome(f) && typeof f?.answer === 'string' ? f.answer : '')
 
+export const promptOutcome = (frames: readonly Frame[], promptId: string): Frame | undefined => {
+  const turn = frames.find(f => isTurnOpen(f) && Array.isArray(f.message_ids) && f.message_ids.includes(promptId))
+  return turn === undefined ? undefined : frames.find(f => isOutcome(f) && f.turn_id === turn.turn_id)
+}
+
 export const outcomeCount = (stdout: string): number => frameLines(stdout).filter(isOutcome).length
 export const lastOutcome = (frames: readonly Frame[]): Frame | undefined => frames.filter(isOutcome).at(-1)
 const completedAnswer = (stdout: string): string | undefined => {
