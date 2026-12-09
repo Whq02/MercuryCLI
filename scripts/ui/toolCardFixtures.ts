@@ -92,22 +92,27 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     ],
     errors: [
       { label: 'not-found', value: '<tool_use_error>String to replace not found in file.</tool_use_error>' },
-      { label: 'denied', value: 'Permission to use Edit has been denied.' },
+      { label: 'denied', value: DONT_ASK_REJECT_MESSAGE('Edit') },
     ],
   },
   Write: {
     inputs: [
       { label: 'create', value: { file_path: '/workspace/demo-repo/src/new.ts', content: 'export const ok = true\n' } },
+      { label: 'empty', value: { file_path: '/workspace/demo-repo/src/empty.ts', content: '' } },
       { label: 'wide', value: { file_path: WIDE_PATH, content: 'export const msg = "你好 🎉"\n' } },
     ],
     outputs: [
       { label: 'create', value: { type: 'create', filePath: '/workspace/demo-repo/src/new.ts', content: 'export const ok = true\n', structuredPatch: [], originalFile: null } },
+      { label: 'create-empty', value: { type: 'create', filePath: '/workspace/demo-repo/src/empty.ts', content: '', structuredPatch: [], originalFile: null } },
+      { label: 'create-long', value: { type: 'create', filePath: '/workspace/demo-repo/src/long.ts', content: Array.from({ length: 14 }, (_, i) => `export const line${i + 1} = ${i + 1}`).join('\n') + '\n', structuredPatch: [], originalFile: null } },
       { label: 'update', value: { type: 'update', filePath: STD_FILE, content: 'export const ok = 2\n', structuredPatch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-export const ok = 1', '+export const ok = 2'] }], originalFile: 'export const ok = 1\n' } },
       { label: 'no-change', value: { type: 'no-change', filePath: STD_FILE, content: 'export const ok = 1\n', structuredPatch: [], originalFile: 'export const ok = 1\n' } },
+      { label: 'sqlite-delete', value: { type: 'delete', filePath: '/workspace/demo-repo/app.db:users', content: 'id=42', structuredPatch: [], originalFile: null } },
+      { label: 'sqlite-not-found', value: { type: 'not-found', filePath: '/workspace/demo-repo/app.db:users', content: '', structuredPatch: [], originalFile: null } },
     ],
     errors: [
       { label: 'eacces', value: 'EACCES: permission denied' },
-      { label: 'denied', value: 'Permission to use Write has been denied.' },
+      { label: 'denied', value: DONT_ASK_REJECT_MESSAGE('Write') },
     ],
   },
   Read: {
@@ -121,12 +126,15 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
       { label: 'text', value: { type: 'text', file: { filePath: STD_FILE, content: 'export const x = 1\nexport const y = 2\n', numLines: 2, startLine: 1, totalLines: 10 } } },
       { label: 'image', value: { type: 'image', file: { base64: 'AAAA', type: 'image/png', originalSize: 1024 } } },
       { label: 'notebook', value: { type: 'notebook', file: { filePath: '/workspace/demo-repo/nb.ipynb', cells: [{ cell: 0, cellType: 'code', source: '1+1', language: 'python' }] } } },
+      { label: 'notebook-empty', value: { type: 'notebook', file: { filePath: '/workspace/demo-repo/empty.ipynb', cells: [] } } },
       { label: 'pdf', value: { type: 'pdf', file: { filePath: '/workspace/demo-repo/doc.pdf', base64: 'AAAA', originalSize: 2048 } } },
+      { label: 'parts', value: { type: 'parts', file: { filePath: '/workspace/demo-repo/doc.pdf', count: 3, originalSize: 4096, outputDir: '/tmp/parts' } } },
       { label: 'file-unchanged', value: { type: 'file_unchanged', file: { filePath: STD_FILE } } },
     ],
     errors: [
       { label: 'not-found', value: `<tool_use_error>File does not exist. ${FILE_NOT_FOUND_CWD_NOTE}</tool_use_error>` },
       { label: 'generic-tag', value: '<tool_use_error>Permission denied reading file</tool_use_error>' },
+      { label: 'denied', value: DONT_ASK_REJECT_MESSAGE('Read') },
     ],
   },
   Crewmate: {
@@ -198,12 +206,17 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   NotebookEdit: {
     inputs: [
       { label: 'replace', value: { notebook_path: '/workspace/demo-repo/nb.ipynb', cell_id: 'cell-1', new_source: 'print("hi")', cell_type: 'code', edit_mode: 'replace' } },
+      { label: 'delete', value: { notebook_path: '/workspace/demo-repo/nb.ipynb', cell_id: 'cell-2', new_source: '', cell_type: 'code', edit_mode: 'delete' } },
       { label: 'wide', value: { notebook_path: WIDE_PATH, new_source: '# 中文标题 🎉', cell_type: 'markdown', edit_mode: 'insert' } },
     ],
     outputs: [
       { label: 'replaced', value: { new_source: 'print("hi")', cell_id: 'cell-1', cell_type: 'code', language: 'python', edit_mode: 'replace', notebook_path: '/workspace/demo-repo/nb.ipynb', original_file: '{}', updated_file: '{}' } },
+      { label: 'with-error', value: { new_source: '', cell_id: 'cell-1', cell_type: 'code', language: 'python', edit_mode: 'replace', notebook_path: '/workspace/demo-repo/nb.ipynb', original_file: '{}', updated_file: '{}', error: 'Invalid cell index' } },
     ],
-    errors: [{ label: 'plain', value: 'Cell not found' }],
+    errors: [
+      { label: 'plain', value: 'Cell not found' },
+      { label: 'tag-error', value: '<tool_use_error>Cell not found</tool_use_error>' },
+    ],
   },
   WebFetch: {
     inputs: [

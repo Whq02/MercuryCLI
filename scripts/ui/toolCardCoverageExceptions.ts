@@ -368,14 +368,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
-  "src/permissions/cards/PermissionRequestTitle.tsx": [
-    {
-      "start": 32,
-      "end": 32,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
   "src/permissions/cards/PermissionRuleExplanation.tsx": [
     {
       "start": 21,
@@ -428,20 +420,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 156,
       "end": 157,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/RemotePathSubtitle.tsx": [
-    {
-      "start": 4,
-      "end": 16,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 18,
-      "end": 18,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
@@ -1846,12 +1824,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
   ],
   "src/permissions/cards/file-dialog/permissionOptions.tsx": [
     {
-      "start": 56,
-      "end": 59,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
       "start": 72,
       "end": 76,
       "kind": "unmigrated",
@@ -1866,24 +1838,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 86,
       "end": 86,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 110,
-      "end": 113,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 115,
-      "end": 115,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 117,
-      "end": 123,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
@@ -1906,26 +1860,8 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
-      "start": 150,
+      "start": 153,
       "end": 155,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 157,
-      "end": 160,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 162,
-      "end": 164,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 195,
-      "end": 198,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
@@ -1944,134 +1880,32 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
   ],
   "src/permissions/cards/file-edit/FileEditPermissionRequest.tsx": [
     {
-      "start": 39,
-      "end": 44,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 52,
-      "end": 55,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 57,
-      "end": 66,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 68,
-      "end": 68,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 71,
-      "end": 76,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 78,
-      "end": 84,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 86,
-      "end": 86,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 89,
-      "end": 103,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
       "start": 105,
       "end": 106,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 108,
-      "end": 108,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 113,
-      "end": 113,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 116,
-      "end": 116,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 119,
-      "end": 124,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 126,
-      "end": 133,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 177,
-      "end": 177,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+      "kind": "unrenderable",
+      "reason": "Defensive catch guard inside lastReadPreviewEditsFor()"
     }
   ],
   "src/permissions/cards/file-write/FileWritePermissionRequest.tsx": [
     {
       "start": 31,
       "end": 31,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+      "kind": "unrenderable",
+      "reason": "Defensive catch rethrow for non-ENOENT readFileSync errors"
     }
   ],
   "src/permissions/cards/file-write/WriteDiff.tsx": [
     {
-      "start": 47,
-      "end": 57,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 66,
+      "start": 82,
       "end": 85,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 87,
-      "end": 87,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 117,
-      "end": 121,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 124,
       "end": 126,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+      "kind": "unrenderable",
+      "reason": "Interactive ctrl+f confirm:toggleFullPreview expanded-toggle hint (requires keyboard event)"
     }
   ],
   "src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx": [
@@ -2080,12 +1914,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 31,
       "kind": "unrenderable",
       "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 35,
-      "end": 42,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 53,
@@ -2160,90 +1988,22 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
   ],
   "src/permissions/cards/notebook-edit/NotebookEditDiff.tsx": [
     {
-      "start": 60,
-      "end": 60,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 83,
+      "start": 88,
       "end": 89,
       "kind": "unrenderable",
       "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
-      "start": 100,
-      "end": 103,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 115,
-      "end": 119,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 123,
-      "end": 123,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 127,
-      "end": 127,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 129,
-      "end": 129,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 154,
+      "start": 166,
       "end": 169,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 171,
-      "end": 171,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 179,
-      "end": 183,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 186,
       "end": 188,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/notebook-edit/NotebookEditPermissionRequest.tsx": [
-    {
-      "start": 23,
-      "end": 24,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 40,
-      "end": 40,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 42,
-      "end": 42,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+      "kind": "unrenderable",
+      "reason": "Interactive ctrl+f confirm:toggleFullPreview expanded-toggle hint (requires keyboard event)"
     }
   ],
   "src/permissions/cards/powershell/PowerShellPermissionRequest.tsx": [
@@ -2802,7 +2562,7 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
-      "start": 315,
+      "start": 317,
       "end": 319,
       "kind": "unmigrated",
       "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
@@ -2832,14 +2592,8 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
-      "start": 365,
+      "start": 367,
       "end": 369,
-      "kind": "unmigrated",
-      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
-    },
-    {
-      "start": 378,
-      "end": 380,
       "kind": "unmigrated",
       "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
@@ -3654,14 +3408,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
-  "src/tools/edit/rows.tsx": [
-    {
-      "start": 90,
-      "end": 90,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
   "src/tools/eval/rows.tsx": [
     {
       "start": 34,
@@ -3856,26 +3602,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
-  "src/tools/notebook-edit/rows.tsx": [
-    {
-      "start": 71,
-      "end": 75,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 84,
-      "end": 84,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 91,
-      "end": 94,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
   "src/tools/powershell/rows.tsx": [
     {
       "start": 61,
@@ -3918,16 +3644,10 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
   ],
   "src/tools/read/rows.tsx": [
     {
-      "start": 33,
+      "start": 36,
       "end": 38,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 106,
-      "end": 111,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
+      "kind": "unrenderable",
+      "reason": "Defensive catch guard around getTaskOutputDir() in crewmateOutputTaskId"
     }
   ],
   "src/tools/record-convention/rows.tsx": [
@@ -4078,62 +3798,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 87,
       "end": 93,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/write/rows.tsx": [
-    {
-      "start": 105,
-      "end": 108,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 121,
-      "end": 123,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 138,
-      "end": 138,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 158,
-      "end": 169,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 221,
-      "end": 222,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 226,
-      "end": 234,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 240,
-      "end": 241,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 248,
-      "end": 251,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 255,
-      "end": 264,
       "kind": "unmigrated",
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
