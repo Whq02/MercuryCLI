@@ -30,6 +30,7 @@ interface RosterLatch {
   names: string[]
   tools: Tool[]
   deferred: Set<string>
+  wire: DeferralWireVerdict
 }
 const rosterLatches = new Map<string, RosterLatch>()
 const heldAtLastPlan = new Map<string, string[]>()
@@ -91,7 +92,7 @@ function armedRestoreFor(latchKey: string): RosterRestore | null {
   return list.find(entry => entry.key === latchKey) ?? list[list.length - 1]!
 }
 
-function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, tools: Tools): string[] {
+function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, tools: Tools, wire: DeferralWireVerdict): string[] {
   const byName = new Map((tools as ReadonlyArray<Tool>).map(t => [t.name, t] as const))
   const names: string[] = []
   const seededTools: Tool[] = []
@@ -123,7 +124,7 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
     seededTools.push(tool)
     if (mark.deferred) deferred.add(mark.name)
   }
-  rosterLatches.set(latchKey, { enabled: restore.enabled, names, tools: seededTools, deferred })
+  rosterLatches.set(latchKey, { enabled: restore.enabled, names, tools: seededTools, deferred, wire })
   return missingBound
 }
 
@@ -199,13 +200,13 @@ export function defersUnderLaw(tool: Tool, model: string): boolean {
 
 export async function planToolPayload(input: ToolPayloadPlanInput): Promise<ToolPayloadPlan> {
   const { model, tools, messages } = input
-  const wire = deferralWireFormFor(model)
+  const fresh = deferralWireFormFor(model)
   const latchKey = input.latchKey === undefined ? null : rosterLatchKey(input.latchKey, messages, model)
   let restoredMissingTools: string[] = []
   if (latchKey !== null && !rosterLatches.has(latchKey)) {
     const restore = armedRestoreFor(latchKey)
     if (restore !== null) {
-      restoredMissingTools = seedRosterLatchFromRestore(latchKey, restore, tools)
+      restoredMissingTools = seedRosterLatchFromRestore(latchKey, restore, tools, fresh)
       const moved = rosterCannotReplay(restoredMissingTools)
       if (moved !== null) {
         rosterLatches.delete(latchKey)
@@ -215,6 +216,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
     }
   }
   const latched = latchKey === null ? undefined : rosterLatches.get(latchKey)
+  const wire = latched?.wire.form === 'text' ? latched.wire : fresh
 
   let enabled: boolean
   if (latched !== undefined) {
@@ -248,7 +250,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
   }
 
   if (latchKey !== null && latched === undefined) {
-    rosterLatches.set(latchKey, { enabled, names: tools.map(t => t.name), tools: [...tools], deferred: new Set(deferredNames) })
+    rosterLatches.set(latchKey, { enabled, names: tools.map(t => t.name), tools: [...tools], deferred: new Set(deferredNames), wire })
   }
 
   const byName = new Map(tools.map(t => [t.name, t] as const))
