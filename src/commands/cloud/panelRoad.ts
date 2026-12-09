@@ -195,7 +195,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       }
       const askId = machine.vast?.askId
       const { offer } = await prepareVastRental(vastOffer(maxSeconds, askId), bounded)
-      return { ok: true, hourly: offer.dphTotal, words: `Vast.ai accepted the key · ${askId === undefined ? 'the cheapest machine Mercury will rent' : 'offer ' + askId} is ${money(offer.dphTotal)}/hr with its disk now · nothing is rented until a run starts` }
+      return { ok: true, hourly: offer.dphTotal, words: `Vast.ai accepted the key · ${askId === undefined ? 'the machine Mercury picks' : 'offer ' + askId} is ${money(offer.dphTotal)}/hr with its disk now · nothing is rented until a run starts` }
     } catch (error) {
       return { ok: false, words: (bounded.aborted && !signal.aborted ? `${machine.target} did not answer in 45 s` : errorMessage(error)) }
     }
@@ -215,7 +215,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       const id = choice as Rented
       if (!await connect(id)) { if (signal.aborted) return undefined; continue }
       if (id === 'vast') {
-        const offer = await typed('cloud-offer', 'Vast.ai offer id (blank takes the cheapest)', 'Blank rents the cheapest machine Mercury will rent, a small one. For more cores, find an offer at cloud.vast.ai and type its id.', '')
+        const offer = await typed('cloud-offer', 'Vast.ai offer id (blank lets Mercury pick)', 'Blank rents the machine Mercury picks from what is on offer, usually a small one; the next card shows its price. For more cores, find an offer at cloud.vast.ai and type its id.', '')
         if (offer === null) return undefined
         if (/^(?:[1-9][0-9]*)?$/.test(offer.trim())) return offer.trim() === '' ? { target: 'vast', vast: {} } : { target: 'vast:' + offer.trim(), vast: { askId: Number(offer) } }
         say('Vast.ai', 'An offer id is a whole number.')

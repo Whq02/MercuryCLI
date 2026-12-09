@@ -243,8 +243,8 @@ their machines, add it under `MY COMPUTERS`.
 1. Turn runners on, if the mode is `off`.
 2. Choose the machine: a saved computer, Modal with the compute cap for one
    run, or Vast.ai with a ceiling on the hourly price. For Vast.ai you can
-   name an offer id from its site to get a larger machine; blank takes the
-   cheapest Mercury will rent.
+   name an offer id from its site to get a larger machine; blank lets
+   Mercury pick one, and the card shows its price.
 3. Read the project's CI. Mercury reads it from the repository's workflow
    files, package scripts, devcontainer or Dockerfile: the command, its setup
    steps, its shards (a workflow's shard flag is mapped onto `CI_SHARD_INDEX`
