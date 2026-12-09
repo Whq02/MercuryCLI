@@ -9,10 +9,47 @@ import { modalComputeRate, runnerComputeSeconds } from '../../models/hosting/cos
 import { hostDirectory } from '../../models/hosting/store.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
+import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
+import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { formatDuration, formatFileSize } from '../../platform/text/format.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
 import { truncateToWidth } from '../../platform/text/truncate.js'
 import { stringWidth } from '../../screen/renderer/stringWidth.js'
+
+export const CLOUD_HELP_TEXT = `Usage: mercury cloud <command>
+
+Run a command or an agent on a Linux machine you rent or own, and bring the
+result back. Off until you turn it on: mercury cloud mode ask
+
+  mode [off|ask|auto]       Show or change whether runners may start.
+  ci --target T -- COMMAND  Run COMMAND there on this commit and your tracked
+                            changes. Prints its output; exits as it exits.
+  agent --target T --model-budget USD -- TASK
+                            Run a Mercury agent there on this commit. This
+                            computer makes its model calls, so no key goes
+                            there. Its commits come back as a ref; nothing is
+                            merged. Read them before you merge.
+  ls                        List the runners this computer started.
+  logs <runner> [--from N]  Print a runner's saved log.
+  attach <runner>           Follow an agent again. Ctrl-C leaves it running.
+  down <runner>             Stop a runner and remove its folder. A rented
+                            sandbox is ended.
+
+Targets
+  box:NAME     A Linux machine saved with mercury host add. Mercury rents
+               nothing, and the machine stays on when a runner ends.
+  modal:im-ID  Rents a Modal sandbox from that image. Needs --cap-usd USD and
+               a Modal token: /llmhost, MORE, Vendor keys, Connect Modal.
+  Whoever runs the machine can read what is sent and what runs there.
+
+Options
+  ci           --shards N  --parallel N  --image IMAGE | --runtime bare-ssh
+  agent        --model MODEL  --also-model A,B  --max-calls N
+  both         --cap-usd USD  --max-seconds N  --idle-seconds N
+               --cache-volume NAME  --json
+
+A terminal gets lines to read. A pipe, or --json, gets rows for a program.`
+
 export interface CloudStream {
   isTTY?: boolean
   columns: number
@@ -37,7 +74,7 @@ type AgentRow =
   | { type: 'started'; models: readonly string[]; modelBudgetUsd: number; maxCalls: number; ref: string }
   | { type: 'agent'; row?: Record<string, unknown>; text?: string }
   | { type: 'board'; kind?: string; about?: string; text: string }
-  | { type: 'commits'; ref?: string; head?: string; commits?: number; failed?: string; log?: readonly { id: string; subject: string }[]; steers?: readonly string[]; links?: readonly { path: string; target: string }[]; collides?: readonly [string, string][]; controlChars?: readonly string[] }
+  | { type: 'commits'; ref?: string; head?: string; commits?: number; failed?: string; uninspected?: string; log?: readonly { id: string; subject: string }[]; steers?: readonly string[]; links?: readonly { path: string; target: string }[]; collides?: readonly [string, string][]; controlChars?: readonly string[] }
   | { type: 'reconnecting'; words: string; waitMs: number }
   | { type: 'model'; calls: number; spentUsd: number; budgetUsd: number }
   | { type: 'returned'; code: number; ref?: string; head?: string; commits: number }
@@ -69,6 +106,7 @@ const inline = (text: string): string => terminalText(text).replace(/[\s\u2028\u
 const arg = (value: string): string => /^[a-zA-Z0-9_./:=+-]+$/.test(value) ? value : shQuote(inline(value))
 const money = (value: number): string => '$' + value.toFixed(2)
 const exactMoney = (value: number): string => Number(value.toFixed(2)) === value ? money(value) : '$' + String(value)
+const measuredDuration = (ms: number): string => ms < 1000 ? 'under 1s' : formatDuration(ms)
 const clock = (iso: string): string => { const d = new Date(iso); return [d.getHours(), d.getMinutes()].map(n => String(n).padStart(2, '0')).join(':') }
 const durationLimit = (s: number): string => s % 60 === 0 ? `${s / 60} min` : formatDuration(s * 1000)
 const join = (facts: string[]): string => facts.filter(Boolean).join(' · ')
@@ -156,9 +194,9 @@ const USAGE_LINES: Record<string, string> = {
 
 function presentCommandUsage(action: string | undefined, text: string): string[] | undefined {
   if (text === 'Give the runner id from cloud ls.') return ['No runner has that id. mercury cloud ls lists them.']
-  if (action && action !== '--help' && action !== '-h' && text.startsWith('Usage: mercury cloud ci ')) {
-    const line = USAGE_LINES[action]
-    if (line) return [line, 'mercury cloud --help lists every command']
+  if (action && action !== '--help' && action !== '-h' && (text === CLOUD_HELP_TEXT || text.startsWith('Usage: mercury cloud ci '))) {
+    const line = USAGE_LINES[action] ?? 'Usage: mercury cloud <command>'
+    return [line, 'mercury cloud --help lists every command']
   }
   return undefined
 }
@@ -380,7 +418,7 @@ export class CloudCiPresentation implements CloudSessionPresentation {
         this.phase(this.parts === 1 ? `running ${this.command}` : `running ${this.active} of ${this.parts} parts`, this.modal ? 'Ctrl+C ends the sandbox' : this.parts === 1 ? 'Ctrl+C stops it' : 'Ctrl+C stops them'); break
       case 'verdict':
         this.log(r.shard, '', true); this.active--; this.ended++; if (r.code === 0) this.passed++
-        say(`${this.parts === 1 ? (this.command || 'command') : `part ${r.shard + 1} of ${this.parts}`} ${r.code === 0 ? 'passed' : 'failed · exit ' + r.code} · ${formatDuration(r.wallMs)}`)
+        say(`${this.parts === 1 ? (this.command || 'command') : `part ${r.shard + 1} of ${this.parts}`} ${r.code === 0 ? 'passed' : 'failed · exit ' + r.code} · ${measuredDuration(r.wallMs)}`)
         if (this.ended === this.parts) this.phase(this.modal ? 'ending the sandbox…' : 'removing Mercury’s folder…', '')
         else { this.step = `running ${this.active} of ${this.parts} parts`; this.terminal.refresh(this.status) }
         break
@@ -403,7 +441,7 @@ export class CloudCiPresentation implements CloudSessionPresentation {
     if (!r) return
     const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
     const after = this.modal ? `the sandbox is ended · ~${money(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '') : (reason === 'cancelled' && this.active ? 'the command was killed there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
-    this.terminal.line(join([this.target, state, formatDuration(r.elapsedMs), after]))
+    this.terminal.line(join([this.target, state, measuredDuration(r.elapsedMs), after]))
     if (reason === 'failed' && this.startedAny) this.terminal.line(`Its log again: mercury cloud logs ${this.id}`)
     else if (reason === 'deadline') this.terminal.line('A longer run: add --max-seconds <N>')
     this.finish = undefined
@@ -542,7 +580,7 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
       `BILLS · model calls on your accounts · ${plan.models.join(', ')} · no new call once they have cost ${budget} or after ${plan.maxCalls} calls · calls already running can pass it${unpricedClause}`,
       this.modal
         ? `ENDS · when the agent finishes, on Ctrl+C, or when Modal stops it after ${durationLimit(this.life)}, with this computer on or off`
-        : `ENDS · when the agent finishes, or after ${durationLimit(this.life)} · Mercury removes its folder and the machine stays on`,
+        : `ENDS · when the agent finishes, on Ctrl+C, or after ${durationLimit(this.life)} · Mercury removes its folder and the machine stays on`,
       'RETURNS · its commits as refs/mercury/cloud/<runner>/head · nothing is merged or checked out · they were written on that machine: read them before you merge',
     ]
     this.tell(card.join('\n'))
@@ -655,7 +693,12 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
         if (r.failed) say(`could not fetch its commits · ${inline(r.failed)} · tried again when it ends`)
         else if (r.ref && r.head && r.commits !== undefined) {
           this.commits = r.commits; this.ref = r.ref
-          say(`${countWord(r.commits, 'commit')} fetched · ${r.head.slice(0, 7)} · ${r.ref}`)
+          if (r.uninspected) {
+            const cause = r.uninspected.match(/\(([^)]+)\)/)?.[1] ?? (r.uninspected.includes('too large') ? 'it is too large' : inline(r.uninspected))
+            say(`${countWord(r.commits, 'commit')} fetched, not inspected (${inline(cause)}) · nothing in them has been checked: read every file before you merge`)
+          } else {
+            say(`${countWord(r.commits, 'commit')} fetched · ${r.head.slice(0, 7)} · ${r.ref}`)
+          }
           const fresh = (r.log ?? []).filter(item => {
             if (this.seenCommits.has(item.id)) return false
             this.seenCommits.add(item.id)
@@ -790,22 +833,17 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
     const r = this.finish
     if (!r) return
     const reason = r.reason
-    const time = r.elapsedMs !== undefined ? formatDuration(r.elapsedMs) : ''
+    const time = r.elapsedMs !== undefined ? measuredDuration(r.elapsedMs) : ''
     const spend = this.spendWords()
-    if (reason === 'cancelled' && !this.modal) {
-      const until = this.expires ? ` until ${clock(this.expires)}` : ''
-      this.terminal.line(join([this.target, 'stopped following on Ctrl+C', time, spend, `the agent may still be running there${until}: check the machine`]))
-    } else {
-      const state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down' : reason === 'completed' ? 'done' : reason
-      const after = this.modal
-        ? r.estimatedComputeUsd !== undefined
-          ? `the sandbox is ended · ~${money(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
-          : 'the sandbox is ended'
-        : 'Mercury’s folder is removed · the machine stays on'
-      this.terminal.line(join([this.target, state, time, spend, after]))
-      if (reason === 'failed' && this.startedAny) this.terminal.line(`Its log again: mercury cloud logs ${this.id}`)
-      else if (reason === 'deadline' && !this.modal) this.terminal.line('A longer run: add --max-seconds <N>')
-    }
+    const state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down' : reason === 'completed' ? 'done' : reason
+    const after = this.modal
+      ? r.estimatedComputeUsd !== undefined
+        ? `the sandbox is ended · ~${money(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
+        : 'the sandbox is ended'
+      : (reason === 'cancelled' ? 'the agent was ended there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
+    this.terminal.line(join([this.target, state, time, spend, after]))
+    if (reason === 'failed' && this.startedAny) this.terminal.line(`Its log again: mercury cloud logs ${this.id}`)
+    else if (reason === 'deadline' && !this.modal) this.terminal.line('A longer run: add --max-seconds <N>')
     if (this.commits > 0 && this.ref) {
       this.terminal.line(`They were written on that machine. Read them before you merge: git diff HEAD...${this.ref} | cat -v`)
     }
@@ -863,8 +901,14 @@ export class CloudLsPresentation implements CloudSessionPresentation {
     }
     const now = this.now()
     const boxes = listBoxes()
-    const active = records.filter(r => r.status !== 'released')
-    const ended = records.filter(r => r.status === 'released')
+    const running: RunnerRecord[] = []
+    const toClear: RunnerRecord[] = []
+    const ended: RunnerRecord[] = []
+    for (const r of records) {
+      if (r.status === 'released') ended.push(r)
+      else if (r.status === 'unconfirmed' || (r.status === 'running' && Date.parse(r.expiresAt) <= now)) toClear.push(r)
+      else running.push(r)
+    }
     const cutoff = now - 24 * 60 * 60 * 1000
     const recentEnded = ended.filter(r => {
       const stamp = (r as { endedAt?: string }).endedAt ?? r.startedAt
@@ -873,17 +917,16 @@ export class CloudLsPresentation implements CloudSessionPresentation {
     })
     const olderCount = ended.length - recentEnded.length
 
-    if (active.length > 0) {
+    if (running.length > 0) {
       let modalRateSum = 0
       let modalComputeSum = 0
       let modelSpendSum = 0
       const rows: string[] = []
-      for (const record of active) {
+      for (const record of running) {
         const target = resolveTarget(record, boxes)
         const relay = readRelayLedger(record.id)
         const what = inferRunnerKind(record, relay !== undefined)
         const startedMs = Date.parse(record.startedAt)
-        const expiresMs = Date.parse(record.expiresAt)
         const elapsedMs = Math.max(0, now - startedMs)
         const modalCompute = record.vendor === 'modal'
           ? record.pricePerHour * Math.min(record.providerSeconds, elapsedMs / 1000) / 3600
@@ -895,19 +938,13 @@ export class CloudLsPresentation implements CloudSessionPresentation {
         if (relay) modelSpendSum += relay.spentUsd
         if (record.status === 'opening') {
           rows.push('  ' + join([target, what, 'opening', `started ${formatDuration(elapsedMs)} ago`, record.id]))
-        } else if (record.status === 'unconfirmed') {
-          const cause = shortCause(record.reason)
-          const mayBill = record.vendor === 'modal' ? `may bill ${money(record.pricePerHour)}/hr until ${clock(record.expiresAt)}` : ''
-          rows.push('  ' + join([target, what, 'cleanup not confirmed', cause, mayBill, `mercury cloud down ${record.id} tries again`, record.id]))
-        } else if (expiresMs <= now) {
-          rows.push('  ' + join([target, what, `past its time limit since ${clock(record.expiresAt)}`, `mercury cloud down ${record.id} checks and clears it`, record.id]))
         } else {
           const modalParts = record.vendor === 'modal' ? [`${money(record.pricePerHour)}/hr`, `~${money(modalCompute)} so far`] : []
           const spendPart = relay ? `${countWord(relay.calls, 'call')}, ~${money(relay.spentUsd)} of ${exactMoney(relay.maxUsd)}` : ''
           rows.push('  ' + join([target, what, `running ${formatDuration(elapsedMs)}`, ...modalParts, `ends by ${clock(record.expiresAt)}`, spendPart, record.id]))
         }
       }
-      const heading = ['RUNNING', String(active.length)]
+      const heading = ['RUNNING', String(running.length)]
       if (modalRateSum > 0) heading.push(`${money(modalRateSum)}/hr now`)
       if (modelSpendSum > 0 && modalComputeSum === 0) heading.push(`~${money(modelSpendSum)} of model calls so far`)
       else if (modelSpendSum + modalComputeSum > 0) heading.push(`~${money(modelSpendSum + modalComputeSum)} so far`)
@@ -915,6 +952,21 @@ export class CloudLsPresentation implements CloudSessionPresentation {
       for (const row of rows) this.terminal.line(row)
     }
 
+    if (toClear.length > 0) {
+      this.terminal.line(`TO CLEAR · ${toClear.length} · mercury cloud down <id> checks each and clears it`)
+      for (const record of toClear) {
+        const target = resolveTarget(record, boxes)
+        const relay = readRelayLedger(record.id)
+        const what = inferRunnerKind(record, relay !== undefined)
+        if (record.status === 'unconfirmed') {
+          const cause = shortCause(record.reason)
+          const mayBill = record.vendor === 'modal' ? `may bill ${money(record.pricePerHour)}/hr until ${clock(record.expiresAt)}` : ''
+          this.terminal.line('  ' + join([target, what, 'cleanup not confirmed', cause, mayBill, record.id]))
+        } else {
+          this.terminal.line('  ' + join([target, what, `past its time limit since ${clock(record.expiresAt)}`, record.id]))
+        }
+      }
+    }
     if (recentEnded.length > 0) {
       this.terminal.line(`ENDED · ${recentEnded.length} in the last 24 hours`)
       for (const record of recentEnded) {
@@ -1051,6 +1103,66 @@ export class CloudDownPresentation implements CloudSessionPresentation {
   }
 }
 
+export class CloudModePresentation implements CloudSessionPresentation {
+  private readonly terminal: CloudTerminal
+  private readonly requested?: string
+
+  constructor(rest: string[], out: CloudStream = process.stdout, private readonly currentMode: () => CloudRunnerMode = () => getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT) {
+    this.terminal = new CloudTerminal(out, false)
+    this.requested = rest[0]
+  }
+
+  readonly write = (line: string): void => { this.terminal.line(line) }
+
+  readonly print = (text: string): void => {
+    if (text === 'off') {
+      this.terminal.line(this.requested === 'off'
+        ? 'Cloud runners: off · nothing new starts · a runner already started goes on: mercury cloud ls'
+        : 'Cloud runners: off · mercury cloud ci and agent start nothing · turn on: mercury cloud mode ask')
+      return
+    }
+    if (text === 'ask') {
+      this.terminal.line('Cloud runners: ask · Mercury asks here before each start · change: mercury cloud mode off, or auto')
+      return
+    }
+    if (text === 'auto') {
+      this.terminal.line('Cloud runners: auto · starts are not asked, an agent’s included · change: mercury cloud mode ask, or off')
+      return
+    }
+    if (text === 'Cloud runner mode unchanged.') {
+      this.terminal.line(`Cloud runners stay ${this.currentMode()}.`)
+      return
+    }
+    if (text.startsWith('This needs your own yes.') && this.requested) {
+      this.terminal.line(`Turning cloud runners on needs your own yes, so the mode is unchanged. Run mercury cloud mode ${this.requested} in a terminal of your own, outside a Mercury session.`)
+      return
+    }
+    const lines = presentCommandUsage('mode', text)
+    if (lines) { for (const line of lines) this.terminal.line(line); return }
+    this.terminal.line(text)
+  }
+
+  close(): void {}
+}
+
+class CloudUnknownPresentation implements CloudSessionPresentation {
+  private readonly terminal: CloudTerminal
+
+  constructor(private readonly action: string, out: CloudStream = process.stdout) {
+    this.terminal = new CloudTerminal(out, false)
+  }
+
+  readonly write = (line: string): void => { this.terminal.line(line) }
+
+  readonly print = (text: string): void => {
+    const lines = presentCommandUsage(this.action, text)
+    if (lines) { for (const line of lines) this.terminal.line(line); return }
+    this.terminal.line(text)
+  }
+
+  close(): void {}
+}
+
 export function createCloudSession(action: string | undefined, rest: string[], out: CloudStream = process.stdout, tell?: (words: string) => void, now?: () => number): CloudSessionPresentation | undefined {
   if (action === 'ci') return new CloudCiPresentation(rest, out, tell, now)
   if (action === 'agent') return new CloudAgentPresentation(rest, out, tell, now)
@@ -1058,5 +1170,7 @@ export function createCloudSession(action: string | undefined, rest: string[], o
   if (action === 'ls') return new CloudLsPresentation(out, now)
   if (action === 'logs') return new CloudLogPresentation(out, now)
   if (action === 'down') return new CloudDownPresentation(out, now)
+  if (action === 'mode') return new CloudModePresentation(rest, out)
+  if (action && action !== '--help' && action !== '-h') return new CloudUnknownPresentation(action, out)
   return undefined
 }

@@ -147,9 +147,9 @@ cancelAgent.write(JSON.stringify({ runner: id, type: 'model', calls: 1, spentUsd
 cancelAgent.write(JSON.stringify({ runner: id, type: 'finished', reason: 'cancelled', elapsedMs: 12000, estimatedComputeUsd: 0 }))
 cancelAgent.print('cancelled')
 cancelAgent.close()
-assert.match(cancelFrames.join(''), /stopped following on Ctrl\+C · 12s · 1 model call, ~\$0\.12 of \$1\.00 · the agent may still be running there until \d\d:\d\d: check the machine/)
+assert.match(cancelFrames.join(''), /stopped by Ctrl\+C · 12s · 1 model call, ~\$0\.12 of \$1\.00 · the agent was ended there · Mercury’s folder is removed · the machine stays on/)
 assert.doesNotMatch(cancelFrames.join(''), /(?:^|\n)cancelled\n/)
-console.log('Agent card, staging, nested rows, reconnect, truthful Ctrl+C and review footer hold: PASS')
+console.log('Agent card, staging, nested rows, reconnect, post-UX-1 Ctrl+C and review footer hold: PASS')
 
 const { CloudAttachPresentation, CloudDownPresentation, CloudLogPresentation, CloudLsPresentation } = await import('../../../../src/commands/cloud/presentation.js')
 const runNow = Date.parse('2026-12-09T02:00:00.000Z')
@@ -172,10 +172,12 @@ ls.renderLs([
   { id: oldId, vendor: 'box', target: { host: '127.0.0.1', port: 2222, user: 'ci' }, workdir: '/tmp/mercury-' + oldId, startedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-01T01:00:00.000Z', status: 'released', reason: 'cancelled' },
 ])
 const lsText = lsLines.join('')
-assert.ok(lsText.includes('RUNNING · 2 · $0.38/hr now · ~$0.45 so far\n'))
+assert.ok(lsText.includes('RUNNING · 1 · ~$0.42 of model calls so far\n'))
 assert.ok(lsText.includes(`  box:ux · agent · running 12m 4s · ends by `))
 assert.ok(lsText.includes('3 calls, ~$0.42 of $1.00'))
-assert.ok(lsText.includes('cleanup not confirmed · Connection refused · may bill $0.38/hr until '))
+assert.ok(lsText.includes('TO CLEAR · 1 · mercury cloud down <id> checks each and clears it\n'))
+assert.ok(lsText.includes(`cleanup not confirmed · Connection refused · may bill $0.38/hr until `))
+assert.equal(lsText.split(unconfId).length - 1, 1)
 assert.ok(lsText.includes('ENDED · 1 in the last 24 hours\n'))
 assert.ok(lsText.includes(`  box:ux · ci · completed · `))
 assert.ok(lsText.includes('1 older runner is not shown · mercury cloud ls --json lists every one\n'))
@@ -194,6 +196,8 @@ assert.ok(logText.includes(`Log of runner ${id} · box:localhost · started `))
 assert.ok(logText.includes('… 4 earlier lines are no longer kept\n'))
 assert.ok(logText.includes('… one line too large to keep (80KB)\n'))
 assert.ok(logText.includes('Linux\nsecond\n'))
+assert.ok(logText.includes('box:localhost · command passed · under 1s\n'))
+assert.ok(logText.includes('box:localhost · done · under 1s · Mercury’s folder is removed · the machine stays on\n'))
 assert.ok(!logText.includes('Still running.'))
 
 const liveLogLines: string[] = []
@@ -245,3 +249,35 @@ assert.ok(capText.includes('box:ux · these change what Mercury runs or reads he
 assert.ok(capText.includes(`Every changed path: git diff --stat HEAD...refs/mercury/cloud/${id}/head | cat -v\n`))
 assert.ok(capText.includes('box:ux · file-0.md, file-1.md, file-2.md, file-3.md and 2 more hold characters a terminal hides · read it with cat -v\n'))
 console.log('Commit deduplication and 4-name advisory caps hold: PASS')
+
+const { CLOUD_HELP_TEXT, CloudModePresentation, createCloudSession } = await import('../../../../src/commands/cloud/presentation.js')
+assert.ok(CLOUD_HELP_TEXT.split('\n').every(line => line.length <= 80), 'every help line fits inside 80 columns')
+assert.ok(CLOUD_HELP_TEXT.includes('mode [off|ask|auto]') && CLOUD_HELP_TEXT.includes('Whoever runs the machine can read what is sent and what runs there.'))
+const modeOut: string[] = []
+const modeScreen = { isTTY: true, columns: 120, write: (s: string) => { modeOut.push(s) }, clearLine: () => {}, cursorTo: () => {} }
+new CloudModePresentation([], modeScreen, () => 'off').print('off')
+new CloudModePresentation(['off'], modeScreen, () => 'ask').print('off')
+new CloudModePresentation(['ask'], modeScreen, () => 'off').print('ask')
+new CloudModePresentation(['auto'], modeScreen, () => 'off').print('auto')
+new CloudModePresentation(['ask'], modeScreen, () => 'off').print('Cloud runner mode unchanged.')
+new CloudModePresentation(['ask'], modeScreen, () => 'off').print('This needs your own yes. Run it in a terminal of your own, outside a Mercury session.')
+assert.deepEqual(modeOut, [
+  'Cloud runners: off · mercury cloud ci and agent start nothing · turn on: mercury cloud mode ask\n',
+  'Cloud runners: off · nothing new starts · a runner already started goes on: mercury cloud ls\n',
+  'Cloud runners: ask · Mercury asks here before each start · change: mercury cloud mode off, or auto\n',
+  'Cloud runners: auto · starts are not asked, an agent’s included · change: mercury cloud mode ask, or off\n',
+  'Cloud runners stay off.\n',
+  'Turning cloud runners on needs your own yes, so the mode is unchanged. Run mercury cloud mode ask in a terminal of your own, outside a Mercury session.\n',
+])
+const bogusOut: string[] = []
+createCloudSession('bogus', [], { isTTY: true, columns: 80, write: (s: string) => { bogusOut.push(s) }, clearLine: () => {}, cursorTo: () => {} })!.print(CLOUD_HELP_TEXT)
+assert.deepEqual(bogusOut, ['Usage: mercury cloud <command>\n', 'mercury cloud --help lists every command\n'])
+console.log('mode and 80-column help match §6 and unknown verbs give short usage: PASS')
+
+const uninspFrames: string[] = []
+const uninspAgent = new CloudAgentPresentation(['--target', 'box:ux', '--model-budget', '1', '--', 'uninsp'], { isTTY: true, columns: 120, write: (s: string) => { uninspFrames.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => {}, () => 1000)
+assert.ok(await uninspAgent.confirm(aPlan))
+uninspAgent.write(JSON.stringify({ runner: id, type: 'commits', ref: `refs/mercury/cloud/${id}/head`, head: '931c6a1d21243355cbc25a1e31d9c6fe52ef17a6', commits: 2, uninspected: 'what came back could not be inspected (it is too large); nothing in it has been checked' }))
+uninspAgent.close()
+assert.ok(uninspFrames.join('').includes('box:ux · 2 commits fetched, not inspected (it is too large) · nothing in them has been checked: read every file before you merge\n'))
+console.log('Uninspected pull-back prints loud warning with cause: PASS')
