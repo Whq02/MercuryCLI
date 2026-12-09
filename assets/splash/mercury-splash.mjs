@@ -86,6 +86,11 @@ function readJson(path) {
   }
 }
 const out = process.stdout
+const TELL_FD = Number(process.env.MERCURY_SPLASH_TELL_FD)
+function tellParent(bytes) {
+  if (!Number.isInteger(TELL_FD) || TELL_FD < 3) return
+  try { fs.writeSync(TELL_FD, bytes) } catch { }
+}
 
 const TRUECOLOR_QUERY_MS = 50
 const TRUECOLOR_SENTINEL = '\x1b[c'
@@ -902,6 +907,7 @@ let view = ENV.MERCURY_SPLASH_VIEW === 'menu' && menuAvailable ? 'menu' : 'locku
 const _fsRaw = String(ENV.MERCURY_FULLSCREEN ?? '').toLowerCase().trim()
 const HOLD_ALT_FOR_HANDOFF = _fsRaw === '' || !['0', 'false', 'no', 'off'].includes(_fsRaw)
 const CINEMATIC = HOLD_ALT_FOR_HANDOFF && !ENV.MERCURY_SPLASH_VIEW
+if (CINEMATIC && !ONESHOT) tellParent('\x06')
 
 const OSC11_GROUND =
   TRUECOLOR && ENV.MERCURY_OASIS_BG !== '0'
@@ -1229,7 +1235,11 @@ function collapse(code, drainCapMs = 2000) {
   let exitCode = code
   if (cancelled) exitCode = 130
   else if (code === 0 && screenAtExit === 'restored') exitCode = 20
-  const bye = () => process.exit(exitCode)
+  const bye = () => {
+    process.stdin.pause()
+    if (!cancelled) tellParent(typedAhead)
+    process.exit(exitCode)
+  }
   setTimeout(bye, drainCapMs)
   out.write('', bye)
 }
@@ -1332,6 +1342,7 @@ const coalesceStep = (pending, chunk) => {
 }
 let pendingInput = ''
 let pendingTimer = null
+let typedAhead = ''
 function feedInput(text) {
   const step = coalesceStep(pendingInput, text)
   pendingInput = step.pending
@@ -1376,7 +1387,7 @@ function handleKey(s) {
   if (s === '\x03') { cancelExit(); return }
   if (CINEMATIC) {
     const isEnter = s === '\r' || s === '\n' || s === '\r\n'
-    if (!isEnter) return
+    if (!isEnter) { typedAhead += s; return }
     if (sweeping) { interruptSweep(); return }
     if (!leaving) { leaving = true; collapse(0) }
     return

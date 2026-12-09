@@ -5,6 +5,8 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { consoleNeedsUtf8Codepage } from '../../platform/host-os/terminal.js'
 import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/nodePolicy.js'
+import type { SplashLeft } from '../../platform/substrate/directSplash.js'
+import type { SplashTruecolorAnswer } from '../../platform/substrate/splashHandover.js'
 
 async function armCompileCache(home: string): Promise<void> {
   if (hostEnv().NODE_COMPILE_CACHE !== undefined || hostEnv().NODE_DISABLE_COMPILE_CACHE !== undefined) return
@@ -61,6 +63,8 @@ export async function preflight(): Promise<void> {
     await armCompileCache(home)
   }
   if (splashDelegated) deleteFlagEnv('MERCURY_SPLASH_DELEGATED')
+  let splashLeft: Promise<SplashLeft> | undefined
+  let splashTruecolor: SplashTruecolorAnswer | undefined
   if ((splashDelegated || args.length === 0) && process.stdout.isTTY && !projectGiven) {
     if (consoleWantsUtf8) {
       const { ensureWin32ConsoleUtf8 } = await import('../../platform/node-runtime/win32Console.js')
@@ -69,17 +73,23 @@ export async function preflight(): Promise<void> {
     const { startDirectSplash } = await import('../../platform/substrate/directSplash.js')
     const splash = startDirectSplash({ delegated: splashDelegated })
     if (splash.verdict === 'started') {
-      void import('./app.js').then(({ loadDispatch, loadSession }) => Promise.all([loadDispatch(), loadSession()])).catch(passedOver).finally(splash.ready)
-      const settled = await splash.settled
-      if (settled.verdict === 'cancel') process.exit(settled.code)
-      const { adoptLauncherAltHold } = await import('../../screen/renderer/launcherAltHold.js')
-      adoptLauncherAltHold()
+      void import('./app.js')
+        .then(async ({ loadDispatch, loadSession, loadSessionDoors }) => {
+          await Promise.all([loadDispatch(), loadSessionDoors()]).finally(splash.ready)
+          await loadSession()
+        })
+        .catch(passedOver)
+      const [{ adoptLauncherAltHold }, { consumeSplashHandover }] = await Promise.all([import('../../screen/renderer/launcherAltHold.js'), import('../../platform/substrate/splashHandover.js')])
+      const left = splash.settled.then(settled => {
+        if (settled.verdict === 'cancel') process.exit(settled.code)
+        adoptLauncherAltHold()
+        return { typed: settled.typed, truecolor: consumeSplashHandover() }
+      })
+      if (await splash.playsAlone) splashLeft = left
+      else splashTruecolor = (await left).truecolor
     }
   }
-  const splashTruecolor =
-    flagEnv('MERCURY_SPLASH_HANDOFF', env) === '1'
-      ? (await import('../../platform/substrate/splashHandover.js')).consumeSplashHandover()
-      : undefined
+  if (flagEnv('MERCURY_SPLASH_HANDOFF', env) === '1') splashTruecolor = (await import('../../platform/substrate/splashHandover.js')).consumeSplashHandover()
 
   const { applyBankedFlagSpellings } = await import('../../platform/substrate/argvSpellings.js')
   applyBankedFlagSpellings(process.argv)
@@ -90,5 +100,5 @@ export async function preflight(): Promise<void> {
       .catch(passedOver)
   }
   const { dispatch } = await loadDispatch()
-  return dispatch(args, invocation, consoleWantsUtf8, splashTruecolor)
+  return dispatch(args, invocation, consoleWantsUtf8, splashTruecolor, splashLeft)
 }

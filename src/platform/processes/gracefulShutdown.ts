@@ -14,6 +14,7 @@ import { isConsoleLent, isPeerGoneWriteError, registerProcessInputErrorHandler, 
 import { profileReport } from '../../boot/startupProfiler.js'
 import { pollUntil, withDeadline } from '../async/deadline.js'
 import { passedOver } from '../errors/passedOver.js'
+import { splashHoldsTheTerminal, stopSplashBeside } from '../substrate/splashBeside.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../async/timers.js'
 
 
@@ -75,6 +76,7 @@ function restorationAtHand(): ShutdownRestorationModule | undefined {
 
 function runTerminalRestoration(): void {
   if (terminalIsGone()) return
+  stopSplashBeside()
   const restoration = restorationAtHand()
   if (restoration) {
     restoration.cleanupTerminalModes()
@@ -347,7 +349,7 @@ function installSignalHandlers(): void {
     process.on(signal, () => {
       if (signal === 'SIGHUP') markTerminalGone()
       if (signal === 'SIGINT' && isConsoleLent()) return
-      if (runModeOwnsSignals()) return
+      if (runModeOwnsSignals() || splashHoldsTheTerminal()) return
       writePreflightSignal(codes[signal])
       gracefulShutdownSync(codes[signal])
     })

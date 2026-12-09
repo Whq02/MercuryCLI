@@ -1,7 +1,10 @@
 import { lastGrapheme } from '../platform/text/textSegments.js'
 import { passedOver } from '../platform/errors/passedOver.js'
+import type { SplashLeft } from '../platform/substrate/directSplash.js'
+import type { SplashTruecolorAnswer } from '../platform/substrate/splashHandover.js'
 import { startImmediate, startTimeout, stopTimeout } from '../platform/async/timers.js'
 import { TRUECOLOR_QUERY, takeTruecolorAnswer, truecolorAskable, truecolorEcho } from '../screen/renderer/colorize.js'
+import { holdTerminalUntil } from '../screen/renderer/launcherAltHold.js'
 import { interpretResponse } from '../screen/renderer/input/interpreter.js'
 import { isSessionRunArgv } from './sessionArgs.js'
 
@@ -95,7 +98,7 @@ function openDepthAnswer(): { onReply: () => ((reply: string) => void) | undefin
   }
 }
 
-export function startCapturingEarlyInput(askDepth = false, splashAnswered?: boolean | 'pending'): () => Promise<void> {
+export function startCapturingEarlyInput(askDepth = false, splashAnswered?: SplashTruecolorAnswer, typedAtTheSplash = ''): () => Promise<void> {
   const settled = (): Promise<void> => Promise.resolve()
   if (askDepth && typeof splashAnswered === 'boolean') takeTruecolorAnswer(splashAnswered)
   if (!process.stdin.isTTY || capturing || isSessionRunArgv()) return settled
@@ -105,9 +108,10 @@ export function startCapturingEarlyInput(askDepth = false, splashAnswered?: bool
     process.stdin.setEncoding('utf8')
     process.stdin.setRawMode?.(true)
     if (process.stdout.isTTY) process.stdout.write('\x1b[0m')
+    let held = readEarlyChunk(typedAtTheSplash)
+    if (!capturing) return settled
     process.stdin.ref()
     const depth = askDepth && (splashAnswered === undefined || splashAnswered === 'pending') && process.stdout.isTTY && truecolorAskable() ? openDepthAnswer() : null
-    let held = ''
     const drain = (): void => {
       let chunk: string | Buffer | null = process.stdin.read()
       while (chunk !== null) {
@@ -125,6 +129,10 @@ export function startCapturingEarlyInput(askDepth = false, splashAnswered?: bool
     capturing = false
     return settled
   }
+}
+
+export function takeTerminalAfter(splashLeft: Promise<SplashLeft>): void {
+  holdTerminalUntil(splashLeft.then(({ typed, truecolor }) => startCapturingEarlyInput(true, truecolor, typed)()))
 }
 
 export function stopCapturingEarlyInput(): void {

@@ -1,7 +1,8 @@
 import { writeSync } from 'node:fs'
 import { featureReached } from '../../platform/substrate/featureReached.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import type { consumeSplashHandover } from '../../platform/substrate/splashHandover.js'
+import type { SplashLeft } from '../../platform/substrate/directSplash.js'
+import type { SplashTruecolorAnswer } from '../../platform/substrate/splashHandover.js'
 import { answersInRows, readSessionOption, type inspectSessionArgs } from '../sessionArgs.js'
 
 async function configsOn(): Promise<void> {
@@ -35,7 +36,8 @@ export async function dispatch(
   args: string[],
   invocation: ReturnType<typeof inspectSessionArgs>,
   consoleWantsUtf8: boolean,
-  splashTruecolor: ReturnType<typeof consumeSplashHandover>,
+  splashTruecolor: SplashTruecolorAnswer | undefined,
+  splashLeft: Promise<SplashLeft> | undefined,
 ): Promise<void> {
   const { flagEnv, stampFlagEnv } = await import('../../platform/substrate/flagRegistry.js')
   if (consoleWantsUtf8 && process.stdout.isTTY) {
@@ -48,6 +50,13 @@ export async function dispatch(
     !args.includes('-h') &&
     !args.includes('--help') &&
     !['daemon', 'acp', 'runner', 'host', 'cloud', 'tune', 'extension-api'].includes(args[0])
+  const multiplexedWorktree =
+    !invocation.runner &&
+    readSessionOption(args, '--multiplex').present &&
+    (readSessionOption(args, '-w').present || readSessionOption(args, '--worktree').present)
+  const startsASession = (invocation.command === undefined || /\s/.test(invocation.command)) && !invocation.outputRequest
+  const playsBeside = takesTheTerminalOver && startsASession && !multiplexedWorktree && !readSessionOption(args, '--draft').present ? splashLeft : undefined
+  if (splashLeft !== undefined && playsBeside === undefined) splashTruecolor = (await splashLeft).truecolor
   if (flagEnv('MERCURY_ALT_HELD') === '1' && !takesTheTerminalOver) {
     const { releaseLauncherAltHoldNow } = await import('../../screen/renderer/launcherAltHold.js')
     releaseLauncherAltHoldNow()
@@ -138,10 +147,6 @@ export async function dispatch(
     refuseAcpArguments(given)
   }
 
-  const multiplexedWorktree =
-    !invocation.runner &&
-    readSessionOption(args, '--multiplex').present &&
-    (readSessionOption(args, '-w').present || readSessionOption(args, '--worktree').present)
   if (multiplexedWorktree) {
     await configsOn()
     const { execIntoTmuxWorktree } = await import('../../platform/git/worktree/worktree.js')
@@ -153,8 +158,12 @@ export async function dispatch(
     }
   }
   if (readSessionOption(args, '--lean').present) stampFlagEnv('MERCURY_BARE', '1')
-  const startsASession = (invocation.command === undefined || /\s/.test(invocation.command)) && !invocation.outputRequest
-  const settleDepth = startsASession ? (await import('../earlyInput.js')).startCapturingEarlyInput(true, splashTruecolor) : undefined
+  let settleDepth: (() => Promise<void>) | undefined
+  if (startsASession) {
+    const input = await import('../earlyInput.js')
+    if (playsBeside === undefined) settleDepth = input.startCapturingEarlyInput(true, splashTruecolor)
+    else input.takeTerminalAfter(playsBeside)
+  }
   profileCheckpoint('before_main_import')
   const session = await import('../main.js')
   profileCheckpoint('after_main_import')

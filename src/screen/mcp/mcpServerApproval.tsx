@@ -7,7 +7,7 @@ import { getProjectMcpConfigsFromCwd } from '../../integrations/mcp/serverConfig
 import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { getProjectMcpServerStatus } from '../../integrations/mcp/utils.js'
 
-export async function handleProjectMcpServerApprovals(root: Root): Promise<void> {
+export async function handleProjectMcpServerApprovals(ours: Promise<Root>): Promise<void> {
   const { servers } = getProjectMcpConfigsFromCwd()
   const pending: Record<string, ScopedMcpServerConfig> = {}
   for (const [name, config] of Object.entries(servers)) {
@@ -15,6 +15,7 @@ export async function handleProjectMcpServerApprovals(root: Root): Promise<void>
   }
   const names = Object.keys(pending)
   if (names.length === 0) return
+  const root = await ours
   await new Promise<void>(resolve => {
     const dialog =
       names.length === 1 ? (
