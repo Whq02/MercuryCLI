@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs'
 import { chmod, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -8,7 +9,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-type SessionKind = 'interactive' | 'bg' | 'daemon'
+type SessionKind = 'interactive' | 'headless'
 
 type SessionRecord = {
   pid: number
@@ -43,19 +44,41 @@ async function patchOwnRecord(patch: Partial<SessionRecord>): Promise<void> {
   }
 }
 
-export async function registerSession(): Promise<boolean> {
+export async function registerSession(kind: SessionKind): Promise<boolean> {
   registerCleanup(() => unlinkQuietly(recordPathOf(process.pid)))
   try {
     const dir = sessionsDir()
     await mkdir(dir, { recursive: true, mode: PRIVATE_DIR })
     await chmod(dir, PRIVATE_DIR)
-    await writeOwnRecord({ pid: process.pid, sessionId: getSessionId(), cwd: getOriginalCwd(), startedAt: Date.now(), kind: 'interactive', entrypoint: flagEnv('MERCURY_ENTRYPOINT') })
+    await writeOwnRecord({ pid: process.pid, sessionId: getSessionId(), cwd: getOriginalCwd(), startedAt: Date.now(), kind, entrypoint: flagEnv('MERCURY_ENTRYPOINT') })
     onSessionSwitch(sessionId => { void patchOwnRecord({ sessionId }) })
     return true
   } catch (error) {
     note('registration failed', error)
     return false
   }
+}
+
+export function recordedSessionStarts(): Map<number, number> {
+  const starts = new Map<number, number>()
+  let names: string[]
+  try {
+    names = readdirSync(sessionsDir())
+  } catch (error) {
+    passedOver(error)
+    return starts
+  }
+  for (const name of names) {
+    const pid = Number(/^(\d+)\.json$/.exec(name)?.[1])
+    if (!Number.isInteger(pid)) continue
+    try {
+      const record = JSON.parse(readFileSync(join(sessionsDir(), name), 'utf8')) as Partial<SessionRecord>
+      if (record.pid === pid && typeof record.startedAt === 'number') starts.set(pid, record.startedAt)
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  return starts
 }
 
 export async function updateSessionName(name: string | undefined): Promise<void> {

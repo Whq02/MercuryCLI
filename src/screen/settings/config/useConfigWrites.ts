@@ -46,7 +46,7 @@ export function useConfigWrites({
     const { error } = updateSettingsForSource(source, raw => {
       undo = configUndoLeaves(source, raw, partial, [], true)
       return partial
-    })
+    }, { byOperator: true })
     if (error !== null) {
       writeFailed(source, error)
       return false

@@ -4,6 +4,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { defaultMercuryHome, getAuthScope, getMercuryHome } from '../../platform/environment/envUtils.js'
 import { getPathsForPermissionCheck } from '../../platform/files/fsOperations.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { projectConsentFolder } from '../../platform/settings/projectConsent.js'
 
 export function spelling(path: string): string {
   const home = hostEnv().HOME || hostEnv().USERPROFILE || homedir()
@@ -35,6 +36,10 @@ const inside = (path: string, base: string): boolean => path === base || path.st
 export function credentialStorePath(path: string, cwd = getCwd()): string | null {
   const own = mercurySecretPath(path, cwd)
   if (own !== null) return own
+  const consent = [getMercuryHome(), getAuthScope(), defaultMercuryHome()].filter((home): home is string => !!home).flatMap(home => protectedPathForms(projectConsentFolder(home), cwd))
+  for (const candidate of protectedPathForms(path, cwd)) {
+    if (consent.some(folder => inside(candidate, folder))) return candidate
+  }
   const homes = [hostEnv().HOME, hostEnv().USERPROFILE, homedir()].filter((p): p is string => !!p).flatMap(p => protectedPathForms(p, cwd))
   for (const candidate of protectedPathForms(path, cwd)) {
     const system = candidate.replace(/^\/private\/etc(?=\/|$)/, '/etc')

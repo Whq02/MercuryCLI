@@ -10,6 +10,7 @@ import { isLocalShellTask } from '../../engine/tasks/local-shell/shellTaskState.
 import { killTask } from '../../engine/tasks/local-shell/killShellTasks.js'
 import { windowsShellRoadNotice } from '../../platform/shell/windowsShellRoad.js'
 import { registerBootDoors } from '../../boot/doors/registerDoors.js'
+import { registerSession } from '../../sessions/transcripts/concurrentSessions.js'
 
 
 type GetAppState = () => AppState
@@ -26,6 +27,7 @@ export async function runHeadless(
   options: HeadlessOptions,
 ): Promise<void> {
   registerBootDoors()
+  await registerSession('headless')
   const { ports, give } = createRunnerPorts(
     {
       live: createRunnerState(),

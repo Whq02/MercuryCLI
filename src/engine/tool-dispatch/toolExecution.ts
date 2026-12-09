@@ -64,7 +64,8 @@ import { McpAuthError, McpToolCallError } from '../../integrations/mcp/client.js
 import { createProgressMessage, turnCutOf, turnCutResultText } from '../messages/messages.js'
 import { ambientRound, closeRound, openRoundCall, recordToolCall, repeatedResultPointer, toolResultBlockOf, withResultContent } from './loopGuard.js'
 import { withActingLeaseHolder } from '../../crew/leases/door.js'
-import { getInitialSettings } from '../../platform/settings/settings.js'
+import { getSettingsForSource } from '../../platform/settings/settings.js'
+import { getEnabledSettingSources } from '../../platform/settings/settingSources.js'
 import { getScratchpadDir } from '../../permissions/rules/filesystem.js'
 
 
@@ -358,7 +359,7 @@ export async function* runToolUse(
   withActingLeaseHolder(
     toolUseContext.agentId,
     () => runTransactionBody({ tool, toolUse, toolUseID, roundHandle, rawInput, assistantMessage, canUseTool, toolUseContext, push: update => updates.enqueue(update) }),
-    { requireOwned: getInitialSettings().crew?.leases?.requireOwned === true, scratchpad: () => getScratchpadDir(toolUseContext.agentId) },
+    { requireOwned: getEnabledSettingSources().some(source => getSettingsForSource(source)?.crew?.leases?.requireOwned === true), scratchpad: () => getScratchpadDir(toolUseContext.agentId) },
   ).then(
     () => updates.done(),
     (error: unknown) => updates.error(error),

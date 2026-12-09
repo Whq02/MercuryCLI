@@ -39,6 +39,7 @@ import { expandEnvVarsInString } from './envExpansion.js'
 import { mcpStdioCommandRefusal } from './stdioCommandSafety.js'
 import { fetchAnthropicConnectorsIfEligible } from './anthropicConnectors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { consentedText } from '../../platform/settings/projectConsent.js'
 import { noteGlobalConfigRefusalSaid } from '../../platform/config/globalConfig.js'
 
 
@@ -77,15 +78,18 @@ type ConfigFileRead =
   | { kind: 'invalid-json'; message: string; contentLength: number; excerpt: string }
   | { kind: 'content'; value: unknown }
 
-function readConfigFile(filePath: string): ConfigFileRead {
+function readConfigFile(filePath: string, { asApplied = true }: { asApplied?: boolean } = {}): ConfigFileRead {
   const fs = getFsImplementation()
-  if (!fs.existsSync(filePath)) return { kind: 'absent' }
-  let raw: string
-  try {
-    raw = fs.readFileSync(filePath, { encoding: 'utf-8' })
-  } catch (error) {
-    return { kind: 'unreadable', message: error instanceof Error ? error.message : String(error) }
+  let found: string | null = null
+  if (fs.existsSync(filePath)) {
+    try {
+      found = fs.readFileSync(filePath, { encoding: 'utf-8' })
+    } catch (error) {
+      return { kind: 'unreadable', message: error instanceof Error ? error.message : String(error) }
+    }
   }
+  const raw = asApplied ? consentedText(filePath, found) : found
+  if (raw === null) return { kind: 'absent' }
   try {
     return { kind: 'content', value: JSON.parse(stripBOM(raw)) }
   } catch (error) {
@@ -880,7 +884,7 @@ function stripScope(config: McpServerConfig | ScopedMcpServerConfig): McpServerC
 type ProjectMcpDocument = Record<string, unknown> & { mcpServers: Record<string, unknown> }
 
 function readProjectMcpDocument(mcpJsonPath: string): ProjectMcpDocument {
-  const read = readConfigFile(mcpJsonPath)
+  const read = readConfigFile(mcpJsonPath, { asApplied: false })
   if (read.kind === 'absent') return { mcpServers: {} }
   if (read.kind === 'unreadable') throw new Error(`Failed to read MCP configuration file: ${read.message}`)
   if (read.kind === 'invalid-json') throw new Error(`MCP configuration file is not valid JSON: ${read.message}`)

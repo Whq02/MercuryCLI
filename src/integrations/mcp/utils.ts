@@ -362,7 +362,7 @@ export function recordProjectMcpServerChoices(
   const rejected = choices.rejected ?? []
   if (rejected.length > 0) kit.projectOff = [...new Set([...(current.projectOff ?? []), ...rejected])]
   if (choices.trustAll === true) kit.trustProjectServers = true
-  if (Object.keys(kit).length > 0) updateSettingsForSource(source, { kit })
+  if (Object.keys(kit).length > 0) updateSettingsForSource(source, { kit }, { byOperator: true })
 }
 
 function upgradeProjectMcpApproval(serverName: string, config: McpServerConfig | ScopedMcpServerConfig): void {

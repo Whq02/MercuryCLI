@@ -18,6 +18,11 @@ import { MercurySetupFrame, type SetupRailStep } from './first-run/MercurySetupF
 import { ApproveApiKey } from '../models/sign-in/flow-cards/ApproveApiKey.js'
 import { SovereignModeDialog } from './first-run/SovereignModeDialog.js'
 import { ExternalInstructionIncludesDialog } from '../screen/settings/config/ExternalInstructionIncludesDialog.js'
+import { ProjectSettingsChangedDialog } from '../screen/trust-dialog/ProjectSettingsChangedDialog.js'
+import { approveProjectChanges, pendingProjectChanges, sealProjectSettings } from '../platform/settings/projectConsent.js'
+import { callerInsideMercury } from '../platform/processes/operatorCaller.js'
+import { resetSettingsCache } from '../platform/settings/settingsCache.js'
+import { refreshHooksSnapshot } from '../integrations/event-hooks/hooksConfigSnapshot.js'
 import { KeybindingSetup } from '../screen/keys/KeybindingProviderSetup.js'
 import { AppStateProvider } from '../screen/app-state/AppState.js'
 import { clearCommandMemoizationCaches, getCommands, type Command } from '../commands/catalogue/commands.js'
@@ -89,6 +94,12 @@ export function SetupScreenHost({ children }: { children: React.ReactNode }): Re
       <GroundFill>{children}</GroundFill>
     </AlternateScreen>
   )
+}
+
+let projectSettingsApproved = false
+
+export function projectSettingsApprovedAtStart(): boolean {
+  return projectSettingsApproved
 }
 
 function showSetupDialog<T>(
@@ -238,6 +249,18 @@ export async function showSetupScreens(
     }
     setSessionTrustAccepted(true)
     await runStepsHeldForTrust()
+    sealProjectSettings(cwd)
+    const changes = pendingProjectChanges()
+    if (changes.length > 0 && (await callerInsideMercury()) === null) {
+      const approved = await showSetupDialog<boolean>(root, done => (
+        <ProjectSettingsChangedDialog folder={cwd} changes={changes} onDone={done} />
+      ))
+      if (approved && approveProjectChanges(changes).length > 0) {
+        resetSettingsCache()
+        refreshHooksSnapshot()
+        projectSettingsApproved = true
+      }
+    }
     if (!trustedBefore) {
       clearCommandMemoizationCaches()
       if (commands !== undefined) commands.splice(0, commands.length, ...await getCommands(cwd))
