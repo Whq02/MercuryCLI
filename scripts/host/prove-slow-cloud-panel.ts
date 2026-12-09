@@ -87,7 +87,10 @@ const fixture = await startFixtureApi([
   bash(BARE), said('THIRD-SEEN'),
   bash(FLAGGED), said('FLAGS-SEEN'),
   said('AGENT-RUNNING-LINE'), said('AGENT-ENDED-LINE'),
-  { kind: 'tool_use', name: 'Bash', input: { command: 'echo done > done.txt && git add done.txt && git commit -qm agent', description: 'the task' }, whenBody: TASK }, said('Done.', TASK),
+  said('ONE-READY-LINE'),
+  bash(BARE), said('ONE-RUN-REPORTED'),
+  bash(BARE), said('ONE-USED-UP-SEEN'),
+  { kind: 'tool_use', name: 'Bash', input: { command: 'echo done > done.txt && git add done.txt && git commit -qm agent && sleep 6', description: 'the task' }, whenBody: TASK }, said('Done.', TASK),
   bash(`${BARE}; '${node}' -e "$KNOCK"`, OTHER), said('OTHER-SEEN', OTHER),
   said('ok', '{"role":"user","content":"test"}'),
 ], { jsonForNonStream: true })
@@ -126,7 +129,7 @@ try {
   let leftovers = 'not read'
   const stopped = (async (): Promise<void> => {
     const end = Date.now() + 300_000
-    while (Date.now() < end && !fixture.messageRequests().some(request => JSON.stringify(request.body).includes('the operator started from /cloud has ended'))) await new Promise(tick => setTimeout(tick, 200))
+    while (Date.now() < end && !fixture.messageRequests().some(request => JSON.stringify(request.body).includes('one-run-used-up'))) await new Promise(tick => setTimeout(tick, 200))
     leftovers = await box.sh('ls -d /tmp/mercury-* 2>/dev/null; ps -eo args= | grep "ci.sh" | grep -v grep; true')
     spawnSync('docker', ['stop', '-t', '1', box.container], { stdio: 'ignore' })
   })()
@@ -183,8 +186,22 @@ try {
     gate('Start this agent', DOWN, 'agent-card'),
     gate('› Start the agent', '\r'),
     gate('The agent is running on box:proof', ESC, 'agent-started'),
+    gate('AGENT-RUNNING-LINE', '/cloud\r'),
+    { requireAwait: true, awaitText: 'RUNNERS', awaitPattern: 'agent run-[0-9a-f]{8}\\s+running\\s+\\S+\\s+(?:under \\$0\\.01|~\\$0\\.00)', data: '\x15', repeatEveryTicks: 5, mark: 'agent-running' },
+    gate('RUNNERS', ESC),
     gate('AGENT-ENDED-LINE', '/cloud\r'),
     { ...gate('RUNNERS', '\r', 'agent-after'), awaitPattern: 'agent run-[0-9a-f]{8}\\s+completed' },
+    gate('CI for this session', DOWN),
+    gate('› Set it up again', '\r'),
+    gate('Which machine?', '\r'),
+    gate('How many runs may this session start?', '\x7f1\r'),
+    gate('Grant this session CI runs', DOWN),
+    gate('› Grant 1 run on box:proof', '\r'),
+    gate('CI is set up for this session on box:proof', ESC),
+    gate('ONE-READY-LINE', 'one-run-go\r'),
+    gate('ONE-RUN-REPORTED', 'one-run-used-up\r'),
+    gate('ONE-USED-UP-SEEN', '/cloud\r'),
+    gate('0 of 1 run left', '\r'),
     gate('CI for this session', DOWN),
     gate('› Set it up again', '\r'),
     gate('Which machine?', '\r'),
@@ -228,23 +245,23 @@ try {
   check(`asked in the chat, the model’s bare mercury cloud ci runs the saved command on the granted box and returns ${report.split('\n').length} lines, ${tokens(report)} tokens: each part’s verdict, the failing test and its last lines, the log’s path`, report.includes('CI started on box:proof · runner run-') && report.includes('shard 1/2: pass (exit 0)') && report.includes('shard 2/2: fail (exit 1)') && report.includes('tests/alpha.test.ts') && report.includes('expected 4, got 5') && report.split('\n').length <= 40, report)
   check('no log is streamed into the conversation: the 600 lines the run printed are in the log file alone', !toolResults().some(text => text.includes('noise line 150')) && log.includes('noise line 150 of part 1') && log.includes('noise line 150 of part 2'), { logPath, log: log.slice(0, 300) })
   check('a profile the session’s shell changed after the grant starts nothing: the grant holds the profile he read', resultHolding('changed after the operator granted').includes('chooses the CI row in /cloud again'), toolResults().slice(-4))
-  check('the grant is two runs: the second runs and a third is refused in words that name /cloud', new Set(toolResults().filter(text => text.includes('· log: '))).size === 2 && resultHolding('grant is used up').includes('The operator chooses the CI row in /cloud to grant more'), toolResults().slice(-3))
+  check('the grant is two runs: the second runs and a third is refused in words that name /cloud, and a used-up one-run grant says its one run was started', new Set(toolResults().filter(text => text.includes('· log: '))).size === 3 && resultHolding('all 2 of its runs were started').includes('The operator chooses the CI row in /cloud to grant more') && resultHolding('its one run was started').includes('This session’s CI grant is used up: its one run was started.'), toolResults().slice(-5))
   check('mercury cloud ci with flags from the session’s shell is refused as before the panel existed', resultHolding('needs your own yes').includes('Mercury tool shell'), toolResults().slice(-2))
   const elsewhere = fixture.messageRequests().filter(request => JSON.stringify(request.body).includes(OTHER)).flatMap(request => resultsIn(request.body)).at(-1) ?? ''
   check('another session of this home, asking while the grant is live, is refused: the grant names its session', other.status === 0 && elsewhere.includes('This session has no cloud CI grant'), { other, elsewhere })
   check('that session’s shell, knocking on the granted session’s socket as itself and as each recorded session’s process, is told the grant is another session’s, and no run starts', elsewhere.includes('KNOCK-OWN: {"say":"This cloud CI grant is another Mercury session’s') && elsewhere.includes('KNOCK-AS-HOLDER: {"say":"This cloud CI grant is another Mercury session’s') && !elsewhere.includes('CI started') && !elsewhere.includes('"exit":0'), elsewhere)
   const stoppedRun = toolResults().find(text => text.includes('· log: ') && text !== report) ?? ''
   check('while the second run holds, RUNNERS lists it running, and Stop it now from the panel ends it: the box is left clean and the model is told the run was stopped', /ci run-[0-9a-f]{8}\s+running/.test(frame('running')) && frame('stopped').includes('runner stopped · Mercury’s folder and its processes are removed') && stoppedRun.includes('incomplete (operator)') && stoppedRun.includes('The operator stopped this run.') && leftovers === '', { stopped: frame('stopped'), stoppedRun, leftovers })
-  check('the panel then lists both runs under RUNNERS with their state, and CI with no run left', /ci run-[0-9a-f-]{8}\s+failed/.test(frame('after')) && /ci run-[0-9a-f-]{8}\s+stopped/.test(frame('after')) && frame('after').includes('0 of 2 runs left'), frame('after'))
+  check('the panel then lists both runs under RUNNERS with their state, and CI with no run left telling the operator to choose the row to grant more', /ci run-[0-9a-f-]{8}\s+failed/.test(frame('after')) && /ci run-[0-9a-f-]{8}\s+stopped/.test(frame('after')) && frame('after').includes('0 of 2 runs left · choose this row to grant more'), frame('after'))
   check('the runner’s log opens in the panel at its end', frame('log').includes('box:proof · 1 of 2 parts passed') && frame('log').includes('Its log again: mercury cloud logs run-'), frame('log'))
   const card = frame('agent-card').replace(/\s+/g, ' ')
   check('the Agent row shows the task, what is sent, that no key goes there, the model budget and what returns, before he confirms', [`Start an agent on box:proof · ${TASK}`, 'SENDS · every file of this commit', 'RUNS · without permission prompts', 'no key or sign-in goes there', 'no new call once they have cost $5', 'RETURNS · its commits as refs/mercury/cloud/<runner>/head'].every(words => card.includes(words)), frame('agent-card'))
   const runner = /The operator started a cloud agent from \/cloud: runner (run-[0-9a-f-]{36})/.exec(JSON.stringify(fixture.messageRequests().map(request => request.body)))?.[1] ?? ''
   const returned = runner ? spawnSync('git', ['log', '--format=%s', '-1', `refs/mercury/cloud/${runner}/head`], { cwd: repo, encoding: 'utf8' }).stdout.trim() : ''
-  check('his Enter starts the agent from the panel: it runs on the box with its model calls made here, its commit comes back as a ref, and the session is told when it starts and ends', runner !== '' && returned === 'agent' && frame('agent-started').includes('The agent is running on box:proof') && fixture.messageRequests().some(request => JSON.stringify(request.body).includes(`The cloud agent ${runner} the operator started from /cloud has ended`)), { runner, returned, frame: frame('agent-started') })
-  check('RUNNERS lists the ended agent beside the two CI runs, and these three are every runner this home started', /agent run-[0-9a-f]{8}\s+completed/.test(frame('agent-after')) && (frame('agent-after').match(/ci run-[0-9a-f]{8}\s+(failed|stopped)/g) ?? []).length === 2 && runnerRecords().length === 3, { frame: frame('agent-after'), runners: runnerRecords() })
+  check('his Enter starts the agent from the panel: it runs on the box with its model calls made here, a sub-cent spend reads under $0.01 while it runs, its commit comes back as a ref, and the session is told when it starts and ends', runner !== '' && returned === 'agent' && frame('agent-started').includes('The agent is running on box:proof') && frame('agent-running').includes('under $0.01') && !frame('agent-running').includes('~$0.00') && fixture.messageRequests().some(request => JSON.stringify(request.body).includes(`The cloud agent ${runner} the operator started from /cloud has ended`)), { runner, returned, frame: frame('agent-started'), running: frame('agent-running') })
+  check('RUNNERS lists the ended agent beside the two CI runs, and these four are every runner this home started', /agent run-[0-9a-f]{8}\s+completed/.test(frame('agent-after')) && (frame('agent-after').match(/ci run-[0-9a-f]{8}\s+(failed|stopped)/g) ?? []).length === 2 && runnerRecords().length === 4, { frame: frame('agent-after'), runners: runnerRecords() })
   const unreachable = frame('unreachable').replace(/\s+/g, ' ')
-  check('with the box stopped, choosing CI again grants nothing and says the machine does not answer; the earlier grant stands as it was', unreachable.includes('box:proof · no answer from 127.0.0.1 port') && unreachable.includes('nothing was granted · fix it and choose CI again') && unreachable.includes('0 of 2 runs left'), frame('unreachable'))
+  check('with the box stopped, choosing CI again grants nothing and says the machine does not answer; the earlier grant stands as it was', unreachable.includes('box:proof · no answer from 127.0.0.1 port') && unreachable.includes('nothing was granted · fix it and choose CI again') && unreachable.includes('0 of 1 run left'), frame('unreachable'))
 } finally {
   await fixture.close()
   box.close()

@@ -16,7 +16,7 @@ export const CLOUD_WORDS = {
   profileChanged: '.mercury/cloud-ci.json changed after the operator granted this session, so nothing was started. The operator reads it and chooses the CI row in /cloud again.',
   profileFix: 'Nothing was started. Once the file is right, the operator chooses the CI row in /cloud again.',
   screenLeft: 'The Mercury window that held this session’s grant closed, so its run was stopped. The operator opens /cloud and chooses the CI row again.',
-  grantUsed: (runs: number): string => `This session’s CI grant is used up: all ${runs} of its runs were started. The operator chooses the CI row in /cloud to grant more.`,
+  grantUsed: (runs: number): string => `This session’s CI grant is used up: ${runs === 1 ? 'its one run was started' : `all ${runs} of its runs were started`}. The operator chooses the CI row in /cloud to grant more.`,
   vastDearer: (now: number, ceiling: number): string => `The Vast.ai machine is $${now.toFixed(2)}/hr now, above the $${ceiling.toFixed(2)}/hr the operator granted, so nothing was rented. The operator chooses the CI row in /cloud to grant at today’s price, or try again later.`,
   stopped: 'The operator stopped this run.',
   started: (runner: string, target: string, left: number): string => `CI started on ${target} · runner ${runner} · ${left} more ${left === 1 ? 'run' : 'runs'} granted`,

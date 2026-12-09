@@ -20,7 +20,7 @@ import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { formatDuration } from '../../platform/text/format.js'
 import { ciGrantOf, grantCi, vastOffer, withdrawCiGrant, type CiGrant } from './grant.js'
 import { cloudCommand } from './index.js'
-import { cloudLogLines, inferRunnerKind, readRelayLedger, reasonWords, resolveTarget, shortCause, type CloudStream } from './presentation.js'
+import { approxMoney, cloudLogLines, inferRunnerKind, readRelayLedger, reasonWords, resolveTarget, shortCause, type CloudStream } from './presentation.js'
 import { CLOUD_WORDS as words } from './words.js'
 
 type Ask = Parameters<LlmHostRoad>[0]
@@ -70,8 +70,8 @@ function runnersGroup(now: number): LlmHostListGroup {
     if (standing !== 'ended' && hourly !== undefined) rate += hourly
     const state = standing === 'ended' ? endedWords(record.reason) : standing === 'clear' ? record.status === 'unconfirmed' ? 'cleanup not confirmed' : 'past its time limit' : record.status === 'opening' ? 'opening' : 'running ' + formatDuration(elapsed, { mostSignificantOnly: true })
     const spent = compute + (relay?.spentUsd ?? 0)
-    const line = [target, kind, state, ...(standing === 'clear' && record.status === 'unconfirmed' ? [shortCause(record.reason)] : []), hourly === undefined ? 'rents nothing' : `${money(hourly)}/hr · ~${money(compute)} of compute`, ...(relay ? [`${plural(relay.calls, 'model call')}, ${money(relay.spentUsd)} of ${money(relay.maxUsd)}`] : []), ...(standing === 'running' ? ['ends by ' + clock(record.expiresAt)] : []), record.id].filter(Boolean).join(' · ')
-    return row('runner:' + record.id, target, line, standing === 'ended' ? 'read its log' : 'follow it or stop it', { needs: kind + ' ' + record.id.slice(0, 12), weights: state, price: spent > 0 ? '~' + money(spent) : '$0', dim: standing === 'ended' })
+    const line = [target, kind, state, ...(standing === 'clear' && record.status === 'unconfirmed' ? [shortCause(record.reason)] : []), hourly === undefined ? 'rents nothing' : `${money(hourly)}/hr · ${approxMoney(compute)} of compute`, ...(relay ? [`${plural(relay.calls, 'model call')}, ${relay.spentUsd > 0 && relay.spentUsd < 0.01 ? 'under $0.01' : money(relay.spentUsd)} of ${money(relay.maxUsd)}`] : []), ...(standing === 'running' ? ['ends by ' + clock(record.expiresAt)] : []), record.id].filter(Boolean).join(' · ')
+    return row('runner:' + record.id, target, line, standing === 'ended' ? 'read its log' : 'follow it or stop it', { needs: kind + ' ' + record.id.slice(0, 12), weights: state, price: spent > 0 ? approxMoney(spent) : '$0', dim: standing === 'ended' })
   })
   const running = shown.filter(entry => entry.standing === 'running').length
   const clear = shown.filter(entry => entry.standing === 'clear').length
@@ -88,7 +88,7 @@ function cloudList(session: string, now: number, landing: string | undefined): L
     id: 'cloud:start', name: 'START',
     status: mode === 'off' ? 'mode off · choosing a row turns runners on' : mode === 'ask' ? 'mode ask · a row you choose here is your yes' : 'mode auto · starts are not asked',
     rows: [
-      row('ci', 'CI', grant ? `CI is set up for this session on ${grant.target} · ${grant.runsLeft} of ${plural(grant.runs, 'run')} left · ask for a run in the chat` : 'Run this project’s CI on a machine · you choose the machine and its bounds once, then ask for runs in the chat', grant ? 'change it or take it back' : 'set it up', { needs: grant?.target ?? 'no machine yet', weights: grant ? `${grant.runsLeft} of ${plural(grant.runs, 'run')} left` : 'not set up', price: bound }),
+      row('ci', 'CI', grant ? `CI is set up for this session on ${grant.target} · ${grant.runsLeft} of ${plural(grant.runs, 'run')} left · ${grant.runsLeft > 0 ? 'ask for a run in the chat' : 'choose this row to grant more'}` : 'Run this project’s CI on a machine · you choose the machine and its bounds once, then ask for runs in the chat', grant ? 'change it or take it back' : 'set it up', { needs: grant?.target ?? 'no machine yet', weights: grant ? `${grant.runsLeft} of ${plural(grant.runs, 'run')} left` : 'not set up', price: bound }),
       row('agent', 'Agent', 'Start a Mercury agent on a machine with a task you type · this computer makes its model calls, so no key goes there · its commits come back as a ref, never merged', 'start one', { needs: 'a task you type', weights: 'committed work only', price: 'a budget' }),
     ],
   }

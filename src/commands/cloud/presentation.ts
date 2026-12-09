@@ -170,7 +170,7 @@ const terminalText = (text: string): string => stripTerminalControls(text).repla
 const inline = (text: string): string => terminalText(text).replace(/[\s\u2028\u2029]+/gu, ' ').trim()
 const arg = (value: string): string => /^[a-zA-Z0-9_./:=+-]+$/.test(value) ? value : shQuote(inline(value))
 const money = (value: number): string => '$' + value.toFixed(2)
-const approxMoney = (value: number): string => value > 0 && value < 0.01 ? 'under $0.01' : '~' + money(value)
+export const approxMoney = (value: number): string => value > 0 && value < 0.01 ? 'under $0.01' : '~' + money(value)
 const exactMoney = (value: number): string => Number(value.toFixed(2)) === value ? money(value) : '$' + String(value)
 const perGb = (value: number): string => value > 0 && value < 0.0001 ? 'under $0.0001' : '$' + String(Number(value.toPrecision(3)))
 const measuredDuration = (ms: number): string => ms < 1000 ? 'under 1s' : formatDuration(ms)
