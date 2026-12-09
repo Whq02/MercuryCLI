@@ -9,7 +9,6 @@ import {
   checkBoardSeatIdentity,
   type BoardEvent,
   type BoardPost,
-  type BoardSeat,
   type BoardStore,
   type CloudBoardEvent,
   type CloudDoor,
@@ -439,14 +438,9 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
       const team = ctx.teamOf(agent)
       const captain = team === undefined ? undefined : ctx.captainId(team)
       const captainSeat = captain === undefined ? undefined : seatById.get(captain)
-
-      const deliveredAuthors = new Map<string, BoardSeat>()
-      for (const row of ctx.db.prepare('SELECT DISTINCT e.author FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ?').all(agent)) {
-        const authorId = String(row.author)
-        if (authorId === agent || authorId === 'owner') continue
-        const authorSeat = seatById.get(authorId)
-        if (authorSeat !== undefined) deliveredAuthors.set(authorId, authorSeat)
-      }
+      const replyAuthorSeat = replyTo !== undefined && targetEvent !== undefined && targetEvent.authorRole !== 'owner' && targetEvent.author.agentId !== agent
+        ? seatById.get(targetEvent.author.agentId)
+        : undefined
 
       const resolved = new Set<string>()
       const addresses: string[] = []
@@ -478,10 +472,9 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
           addAddress(captainSeat.name)
           continue
         }
-        const authorMatches = [...deliveredAuthors.values()].filter(seat => folded(seat.agent) === lowered || folded(seat.name) === lowered)
-        if (authorMatches.length === 1) {
-          resolved.add(authorMatches[0]!.agent)
-          addAddress(authorMatches[0]!.name)
+        if (replyAuthorSeat !== undefined && (folded(replyAuthorSeat.agent) === lowered || folded(replyAuthorSeat.name) === lowered)) {
+          resolved.add(replyAuthorSeat.agent)
+          addAddress(replyAuthorSeat.name)
           continue
         }
         return { ok: false, reason: ADDRESS_REFUSAL }
@@ -494,10 +487,15 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
           addAddress(replyTarget === 'main' ? 'main' : seatById.get(replyTarget)!.name)
         }
       } else if (corrects !== undefined && targetEvent !== undefined && mentionsInput.length === 0) {
+        let origReplyAuthor: string | undefined
+        if (targetEvent.replyTo !== undefined) {
+          const deliveredOrig = ctx.db.prepare('SELECT e.author FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.event = ?').get(agent, targetEvent.replyTo)
+          if (deliveredOrig != null) origReplyAuthor = String(deliveredOrig.author)
+        }
         for (const prev of targetEvent.mentions) {
           if (prev === agent || !seatById.has(prev)) continue
           const seat = seatById.get(prev)!
-          const allowed = prev === 'main' || prev === captain || (team !== undefined && seat.team !== undefined && boardLabelKey(seat.team) === boardLabelKey(team)) || deliveredAuthors.has(prev)
+          const allowed = prev === 'main' || prev === captain || (team !== undefined && seat.team !== undefined && boardLabelKey(seat.team) === boardLabelKey(team)) || (origReplyAuthor !== undefined && prev === origReplyAuthor)
           if (allowed) {
             resolved.add(prev)
             addAddress(prev === 'main' ? 'main' : seat.name)

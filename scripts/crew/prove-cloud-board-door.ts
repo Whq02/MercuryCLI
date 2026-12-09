@@ -422,6 +422,10 @@ try {
   const allowedViewKeys = new Set(['eventId', 'kind', 'from', 'role', 'thread', 'replyTo', 'about', 'text', 'at'])
   check('condition 1 & 20: read event carries only allowed keys (no seq, recipients, waits, roster or payloads)', Object.keys(firstView).every(k => allowedViewKeys.has(k)) && !('seq' in firstView) && !('recipients' in firstView) && !('payloads' in firstView) && firstView.from === 'latecomer' && firstView.role === 'peer', firstView)
 
+  const bareDeliveredAuthor = door.post({ key: 'bare-late-1', kind: 'ask', mentions: ['latecomer'], text: 'Bare mention without replyTo.' })
+  const bareTeamAuthor = door.post({ key: 'bare-alpha-1', kind: 'ask', mentions: ['alpha'], text: 'Bare mention of team poster without replyTo.' })
+  check('S4: bare mention of an author who wrote to this seat or its team without replyTo is refused', !bareDeliveredAuthor.ok && bareDeliveredAuthor.reason === ADDRESS_REFUSAL && !bareTeamAuthor.ok && bareTeamAuthor.reason === ADDRESS_REFUSAL, { bareDeliveredAuthor, bareTeamAuthor })
+
   const replyToLatecomer = door.post({ key: 'reply-late-1', kind: 'answer', replyTo: namingCloud.eventId, mentions: ['latecomer'], text: 'Checked line 42.' })
   check('condition 4: cloud seat can reply to author of an event delivered to it', replyToLatecomer.ok && !replyToLatecomer.replay, replyToLatecomer)
 
