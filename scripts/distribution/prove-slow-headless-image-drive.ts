@@ -5,10 +5,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isHandoffRequest, startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 
+const { parseEnginesNode, posixLauncher } = (await import('../release/launcherTemplates.mjs')) as {
+  parseEnginesNode: (range: string | undefined) => unknown
+  posixLauncher: (policy: unknown) => string
+}
+
 const ROOT = join(import.meta.dir, '..', '..')
 const PLATFORM = 'linux/amd64'
 const TAG = `mercury:proof-${process.pid}`
-const VERSION = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string }).version
+const PACKAGE = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string; engines: { node: string } }
+const VERSION = PACKAGE.version
 const PINNED_NODE = readFileSync(join(ROOT, '.node-version'), 'utf8').trim()
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -146,6 +152,47 @@ try {
     check(`docker stop reaches the run as SIGTERM: exit 143 with the interrupted outcome flushed (stop ${stopped.at}ms, run ${hung.ms}ms)`, stopped.rc === 0 && exitCode === '143' && rows.at(-1)?.type === 'outcome' && rows.at(-1)?.status === 'interrupted', JSON.stringify({ exitCode, last: rows.at(-1), err: hung.err }))
   } finally {
     await api.close()
+  }
+
+  console.log('\non a machine without libatomic.so.1, the release launcher starts the vendored Node with the library its pack carries')
+  const bare = `${TAG}-no-libatomic`
+  const stripped = spawnSync('docker', ['build', '--platform', PLATFORM, '-t', bare, '-'], { input: `FROM ${TAG}\nUSER 0\nRUN rm -f /usr/lib/x86_64-linux-gnu/libatomic.so.1* && ldconfig\nUSER mercury\n`, encoding: 'utf8', timeout: 10 * 60_000 })
+  check('an image of the same payload without the system libatomic.so.1 builds', stripped.status === 0, (stripped.stderr ?? '').split('\n').slice(-6).join(' | '))
+  const launcher = join(scratch, 'mercury')
+  writeFileSync(launcher, posixLauncher(parseEnginesNode(PACKAGE.engines.node)), { mode: 0o755 })
+  const released = ['--platform', PLATFORM, '-v', `${launcher}:/opt/mercury/mercury:ro`]
+  try {
+    const node = await dockerRun(['run', '--rm', '--platform', PLATFORM, '--entrypoint', '/opt/mercury/vendor/node/bin/node', bare, '--version'])
+    check('the vendored Node alone does not load there, for want of libatomic.so.1', node.code !== 0 && node.err.includes('libatomic.so.1'), JSON.stringify(node))
+    const launched = await dockerRun(['run', '--rm', ...released, '--entrypoint', '/opt/mercury/mercury', bare, '--version'])
+    check(`the release launcher starts it and answers Mercury ${VERSION}`, launched.code === 0 && launched.out.trim() === `Mercury ${VERSION}`, JSON.stringify(launched))
+    const planted = await dockerRun(['run', '--rm', ...released, '--entrypoint', 'sh', bare, '-c', 'mkdir -p /tmp/planted && cd /tmp/planted && printf x > libm.so.6 && /opt/mercury/mercury --version'])
+    check('a libm.so.6 planted in the start folder is not loaded: the loader path the launcher sets has no empty part', planted.code === 0 && planted.out.trim() === `Mercury ${VERSION}`, JSON.stringify(planted))
+
+    const shown = 'env | grep -E "^(LD_LIBRARY_PATH|MERCURY_NODE_LIBRARIES)=" || echo "no loader path"'
+    const envTurns: ScriptedTurn[] = [
+      { kind: 'tool_use', name: 'Bash', input: { command: shown, description: 'Show the loader path' } },
+      { kind: 'text', text: 'Shown.' },
+      { kind: 'tool_use', name: 'Bash', input: { command: shown, description: 'Show the loader path' } },
+      { kind: 'text', text: 'Shown.' },
+    ]
+    const envApi = await startFixtureApi(envTurns)
+    try {
+      const envBase = `http://${hostRoad.hostName}:${new URL(envApi.url).port}`
+      const toolOutput = async (extra: string[]): Promise<string> => {
+        const ran = await dockerRun(['run', '--rm', ...released, ...hostRoad.network, '-e', `ANTHROPIC_BASE_URL=${envBase}`, ...key, ...extra, '--entrypoint', '/opt/mercury/mercury', bare, 'run', 'Show the loader path.', '--format', 'rows', '--allowed-tools', 'Bash'])
+        const results = ran.out.split('\n').flatMap(line => { try { const row = JSON.parse(line) as { type?: string; output?: unknown }; return row.type === 'tool_result' ? [String(row.output)] : [] } catch { return [] } })
+        return results.join('\n') || JSON.stringify(ran)
+      }
+      const none = await toolOutput([])
+      check('with no LD_LIBRARY_PATH of the person\'s own, a tool shell sees none and no MERCURY_NODE_LIBRARIES', none.includes('no loader path') && !none.includes('LD_LIBRARY_PATH=') && !none.includes('MERCURY_NODE_LIBRARIES='), none)
+      const theirs = await toolOutput(['-e', 'LD_LIBRARY_PATH=/opt/theirs'])
+      check('with the person\'s own LD_LIBRARY_PATH, a tool shell sees exactly it', theirs.includes('LD_LIBRARY_PATH=/opt/theirs\n') && !theirs.includes('/opt/mercury/vendor/node/lib') && !theirs.includes('MERCURY_NODE_LIBRARIES='), theirs)
+    } finally {
+      await envApi.close()
+    }
+  } finally {
+    docker(['rmi', bare], 60_000)
   }
 } finally {
   for (const name of containers) docker(['rm', '-f', name], 60_000)

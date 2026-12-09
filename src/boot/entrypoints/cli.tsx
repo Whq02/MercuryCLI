@@ -8,6 +8,7 @@ import { evaluateNodeRuntime, nodeRefusalMessage } from '../../platform/node-run
 hostEnv().COREPACK_ENABLE_AUTO_PIN = '0'
 
 async function main(): Promise<void> {
+  if (hostEnv().MERCURY_NODE_LIBRARIES !== undefined) (await import('../../platform/node-runtime/nodeLibraries.js')).adoptNodeLibraries()
   if (process.versions.bun === undefined) {
     const decision = evaluateNodeRuntime(process.versions.node)
     if (decision.verdict !== 'supported') {

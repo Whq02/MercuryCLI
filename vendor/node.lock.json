@@ -36,5 +36,38 @@
       "sha256": "0ac064b041fe012ca8f95ee97f021f1d9538bb01b891d069a26a1874d1a17c20"
     }
   },
-  "notes": "The vendored Node runtime — the fifth pack, so a release install needs only git (bun stays the build runtime and is never vendored). The version equals .node-version (prover-pinned: the runtime a release ships is the calibration runtime the build and hosted verification run on). One official nodejs.org archive per platform; every sha256 is taken from that release's SHASUMS256.txt (the checksums url above), never computed locally. The fetch (bun run scripts/vendor/fetch-node.ts) verifies the archive digest BEFORE extraction and installs only the runtime binary (bin/node · node.exe) and Node's LICENSE into vendor/node/extracted/<platform>/ — npm, corepack, headers and man pages are deliberately left out; the host platform by default, --platform <p> / --all for other caches. The build vendors the host platform's cache at the fixed path dist/vendor/node, which every launcher resolves after MERCURY_NODE and before a PATH node; the release archive carries it beside mercury.mjs, the manifest records version · platform · archive digest · shipped-binary digest, and install/update smoke the payload on that runtime before activating it. Node's LICENSE file carries the notices of every component it bundles (V8, libuv, OpenSSL, ICU, zlib, c-ares, nghttp2, simdjson and the rest) and ships whole. Update procedure: bump .node-version and this version, rewrite every platform's archive name and url, take each sha256 from the new SHASUMS256.txt, run `bun run scripts/vendor/fetch-node.ts --all`, rebuild, re-run `bash scripts/updater/run-all.sh` and `bash scripts/node-runtime/run-all.sh`."
+  "libraries": {
+    "lib/libatomic.so.1": {
+      "name": "libatomic1",
+      "version": "12.3.0-1ubuntu1~22.04.3",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "licenseDir": "vendor/libatomic-licences",
+      "licenseFiles": {
+        "COPYING3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+        "COPYING.RUNTIME": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+      },
+      "source": "https://launchpad.net/ubuntu/+source/gcc-12/12.3.0-1ubuntu1~22.04.3",
+      "platforms": {
+        "linux-x64": {
+          "urls": [
+            "https://launchpad.net/ubuntu/+archive/primary/+files/libatomic1_12.3.0-1ubuntu1~22.04.3_amd64.deb",
+            "https://mirrors.edge.kernel.org/ubuntu/pool/main/g/gcc-12/libatomic1_12.3.0-1ubuntu1~22.04.3_amd64.deb"
+          ],
+          "packageSha256": "56573c81b5dd84817882400cfea49fe671f5e6cfdd0f88b5d3a894c08b150462",
+          "member": "./usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0",
+          "sha256": "d4a3c900a38ad280bb34003fbf8326fff53229d4bc4fc368bd48783b74680a36"
+        },
+        "linux-arm64": {
+          "urls": [
+            "https://launchpad.net/ubuntu/+archive/primary/+files/libatomic1_12.3.0-1ubuntu1~22.04.3_arm64.deb",
+            "https://mirror.us.leaseweb.net/ubuntu-ports/pool/main/g/gcc-12/libatomic1_12.3.0-1ubuntu1~22.04.3_arm64.deb"
+          ],
+          "packageSha256": "936154d57c566aebc0842cf0451b694539e61ca65617d707aa89b4db07285eb1",
+          "member": "./usr/lib/aarch64-linux-gnu/libatomic.so.1.2.0",
+          "sha256": "6328b9396fd7a61a949701dee67fd522671b8ef531d9fb5b9fa8ccd7a05eb8a0"
+        }
+      }
+    }
+  },
+  "notes": "The vendored Node runtime — the fifth pack, so a release install needs only git (bun stays the build runtime and is never vendored). The version equals .node-version (prover-pinned: the runtime a release ships is the calibration runtime the build and hosted verification run on). One official nodejs.org archive per platform; every sha256 is taken from that release's SHASUMS256.txt (the checksums url above), never computed locally. The fetch (bun run scripts/vendor/fetch-node.ts) verifies the archive digest BEFORE extraction and installs only the runtime binary (bin/node · node.exe) and Node's LICENSE into vendor/node/extracted/<platform>/ — npm, corepack, headers and man pages are deliberately left out; the host platform by default, --platform <p> / --all for other caches. The build vendors the host platform's cache at the fixed path dist/vendor/node, which every launcher resolves after MERCURY_NODE and before a PATH node; the release archive carries it beside mercury.mjs, the manifest records version · platform · archive digest · shipped-binary digest, and install/update smoke the payload on that runtime before activating it. Node's LICENSE file carries the notices of every component it bundles (V8, libuv, OpenSSL, ICU, zlib, c-ares, nghttp2, simdjson and the rest) and ships whole. The Linux archives of Node 26 need libatomic.so.1, which a stock Debian or Ubuntu install lacks; the Linux packs carry it at lib/libatomic.so.1 from Ubuntu 22.04's libatomic1 (GCC 12's runtime library, which needs glibc 2.17 at most, below Node's own floor of 2.28). The two packages' sha256 are the ones Ubuntu's jammy-updates Packages index lists, read on 2026-12-09 from an InRelease whose signature verified against the Ubuntu Archive Automatic Signing Key (2018); the fetch checks the package digest before it opens the package and the library's digest after, and writes the GCC licence texts (vendor/libatomic-licences, from GCC's releases/gcc-12.3.0 tag) and a SOURCE note naming Ubuntu's gcc-12 source package under licenses/libatomic/. The launchers put lib/ on the loader path only when the Node beside it will not start without it. Update procedure: bump .node-version and this version, rewrite every platform's archive name and url, take each sha256 from the new SHASUMS256.txt, run `bun run scripts/vendor/fetch-node.ts --all`, rebuild, re-run `bash scripts/updater/run-all.sh` and `bash scripts/node-runtime/run-all.sh`."
 }

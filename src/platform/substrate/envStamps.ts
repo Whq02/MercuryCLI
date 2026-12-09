@@ -4,6 +4,7 @@ import { getMercuryHome } from '../environment/envUtils.js'
 import { FLAG_REGISTRY, flagSpellings, selfWrittenFlagEnv, stampFlagOnEnv } from './flagRegistry.js'
 import { bootEnvSelfApplied } from './startupMenu.js'
 import { hostEnv } from '../environment/hostEnv.js'
+import { withoutNodeLibraries } from '../node-runtime/nodeLibraries.js'
 import { samePathCase } from '../host-os/paths.js'
 
 export const SPAWN_STAMP_RECEIPT = 'MERCURY_SPAWNED_ENV'
@@ -98,7 +99,7 @@ export function sessionEnvStamps(env: NodeJS.ProcessEnv = hostEnv()): string[] {
 export function scrubSessionEnvStamps(env: NodeJS.ProcessEnv): { env: NodeJS.ProcessEnv; scrubbed: string[] } {
   const scrubbed = sessionEnvStamps(env)
   if (scrubbed.length === 0) return { env, scrubbed }
-  const clone: NodeJS.ProcessEnv = { ...env }
+  const clone: NodeJS.ProcessEnv = { ...withoutNodeLibraries(env) }
   for (const name of scrubbed) {
     const previous = ownEnvWrites.get(name)
     if (previous !== undefined) clone[name] = previous

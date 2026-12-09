@@ -655,7 +655,7 @@ let jsDebugMeta: { version: string; tarball: string; sha512: string } | null = n
 
 const { RUNTIME_PACK_PATH: nodeRelPath, nodePackPlatform, runtimeBinaryFor } = await import('./src/platform/update-channel/vendoredRuntime.ts');
 let nodeVendored = false;
-let nodeMeta: { version: string; platform: string; license: string; archiveSha256: string; binary: string; binarySha256: string } | null = null;
+let nodeMeta: { version: string; platform: string; license: string; archiveSha256: string; binary: string; binarySha256: string; libraries: Array<{ path: string; sha256: string }> } | null = null;
 {
   const nodeDest = resolve(OUT, nodeRelPath);
   rmSync(nodeDest, { recursive: true, force: true });
@@ -666,7 +666,7 @@ let nodeMeta: { version: string; platform: string; license: string; archiveSha25
   const vendorManifestPath = extractedDir ? resolve(extractedDir, '.vendor-manifest.json') : null;
   if (!forceNo && packPlatform && extractedDir && vendorManifestPath && statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
     try {
-      const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { version: string; license: string; platforms: Record<string, { sha256: string }> };
+      const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { version: string; license: string; platforms: Record<string, { sha256: string }>; libraries: Record<string, { platforms: Record<string, { sha256: string } | undefined> }> };
       const vman = JSON.parse(readFileSync(vendorManifestPath, 'utf8')) as { version: string; platform: string; archiveSha256: string; binary: string };
       const pinned = lock.platforms[packPlatform];
       const binary = runtimeBinaryFor(packPlatform);
@@ -684,6 +684,13 @@ let nodeMeta: { version: string; platform: string; license: string; archiveSha25
           archiveSha256: pinned.sha256,
           binary,
           binarySha256: createHash('sha256').update(readFileSync(shipped)).digest('hex'),
+          libraries: Object.entries(lock.libraries).flatMap(([path, library]) => {
+            const pinned = library.platforms[packPlatform];
+            if (pinned === undefined) return [];
+            const carried = createHash('sha256').update(readFileSync(resolve(nodeDest, ...path.split('/')))).digest('hex');
+            if (carried !== pinned.sha256) throw new Error(`${path} in the node cache does not match vendor/node.lock.json`);
+            return [{ path, sha256: carried }];
+          }),
         };
         console.log(`VENDORED node ${lock.version} ${packPlatform} (pinned nodejs.org archive, sha256-verified cache)\n  -> ${nodeDest}`);
       } else {
