@@ -479,9 +479,8 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
         }
         if (team !== undefined && boardLabelKey(mention) === boardLabelKey(team)) {
           const teamMembers = allSeats.filter(seat => seat.agent !== agent && seat.team !== undefined && boardLabelKey(seat.team) === boardLabelKey(team))
-          if (teamMembers.length === 0) return { ok: false, reason: ADDRESS_REFUSAL }
           for (const member of teamMembers) resolved.add(member.agent)
-          addAddress(team)
+          if (teamMembers.length > 0) addAddress(team)
           continue
         }
         if (captainSeat !== undefined && (folded(captainSeat.agent) === lowered || folded(captainSeat.name) === lowered)) {
