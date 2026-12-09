@@ -44,7 +44,7 @@
   <a href="docs/translations/README.vi.md">Tiếng Việt</a>
 </p>
 
-An agent reads and modifies files, runs shell commands, steps through tests and debuggers and checks the results. You get to pick the model provider, model and what the agent is allowed to do. Mercury is used to build Mercury with parallel sessions and models. Each session creates a handoff note at the end. The next session reads it once at startup with your pinned rules. No context poisoning between sessions.
+An agent reads and edits files, runs shell commands, steps through tests and debuggers and checks the results. You pick the model provider, the model and what the agent may do. Each session ends with a handoff note, and the next session reads it once at startup together with your pinned rules.
 
 ![Structural search that found 3 calls to console.log by shape in 3 files and structural edit that rewrote them to logger.debug in dry run and then made the change](docs/media/syntax-search-edit-clean.gif)
 
@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-If you want to run a Windows archive without installing it, just extract it and then run `mercury\mercury.exe` from PowerShell / Command Prompt. You'll find `mercury.cmd` and `mercury.ps1` in there too.
+To run a Windows archive without installing it, extract it and run `mercury\mercury.exe` from PowerShell or Command Prompt. The archive also holds `mercury.cmd` and `mercury.ps1`.
 
 The install addresses keep an approximate count of script requests by source and UTC day (it doesn't count completed installs). The counter doesn't keep any IP address, user-agent string or cookie. Open a new terminal (or run the `export PATH=…` line from the shell installer's printout), verify `mercury --version`. Run `mercury` in a repo. Read [docs/INSTALL.md](docs/INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](docs/INSTALL-WINDOWS-FROM-SOURCE.md) and [AGENTS.md](AGENTS.md) for `mercury update`, release verification, requirements and build from source.
 
@@ -76,7 +76,7 @@ The install addresses keep an approximate count of script requests by source and
 - **Keyless `WebSearch` and markdown `WebFetch`:** cascades through provider-native search, Brave or Tavily keys, official APIs (Stack Exchange, npm, PyPI, crates.io, GitHub, Hacker News, Wikipedia), SearXNG and keyless DuckDuckGo, and reads public pages as markdown within a 38,000-character call budget ([docs/ENGINES.md](docs/ENGINES.md)).
 - **Computer use, Whisper voice, Saturn, video and editor bridges:** desktop control with `Computer` ([docs/COMPUTER-USE.md](docs/COMPUTER-USE.md)), on-device Whisper dictation with `/voice` ([docs/VOICE.md](docs/VOICE.md)), recurring or one-shot schedules with `/schedule` ([docs/SATURN.md](docs/SATURN.md)), MiniMax video generation ([docs/VIDEO.md](docs/VIDEO.md)), and bridges for VS Code (`mercury acp`), [Unity](docs/UNITY-BRIDGE.md), [Blender](docs/BLENDER-BRIDGE.md), [Godot](docs/VULCAN-GODOT-TOOLS.md) and [Aseprite](docs/ASEPRITE-BRIDGE.md).
 
-Check out [docs/README.md](docs/README.md) for the full doc catalogue ([docs/TRUST.md](docs/TRUST.md), [docs/KIT.md](docs/KIT.md), [docs/EXTENSIONS.md](docs/EXTENSIONS.md), [docs/HEALTH-CERTIFICATE.md](docs/HEALTH-CERTIFICATE.md), [docs/APOLLO-MODE.md](docs/APOLLO-MODE.md), [docs/DURABILITY.md](docs/DURABILITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
+[docs/README.md](docs/README.md) lists every document ([docs/TRUST.md](docs/TRUST.md), [docs/KIT.md](docs/KIT.md), [docs/EXTENSIONS.md](docs/EXTENSIONS.md), [docs/HEALTH-CERTIFICATE.md](docs/HEALTH-CERTIFICATE.md), [docs/APOLLO-MODE.md](docs/APOLLO-MODE.md), [docs/DURABILITY.md](docs/DURABILITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
 ## Slash commands
 
