@@ -51,7 +51,7 @@ function toOutput(result: CaptureResult): RecordConventionOutput {
   }
 }
 
-export const UNANSWERED_ASK = 'unansweredAsk'
+const UNANSWERED_ASK = 'unansweredAsk'
 type CallInput = z.infer<InputSchema> & { [UNANSWERED_ASK]?: string }
 
 export function unansweredConventionNote(rule: string, path: string): string {

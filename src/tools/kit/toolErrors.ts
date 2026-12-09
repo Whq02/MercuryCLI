@@ -149,7 +149,7 @@ const PARAMETER_STAND_INS: Readonly<Record<string, Readonly<Record<string, strin
   },
 }
 
-export function parameterStandIn(toolName: string, key: string): string | undefined {
+function parameterStandIn(toolName: string, key: string): string | undefined {
   return PARAMETER_STAND_INS[toolName]?.[key]
 }
 

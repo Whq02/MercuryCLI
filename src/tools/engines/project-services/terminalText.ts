@@ -21,7 +21,7 @@ function renderLine(line: string): string {
   return out
 }
 
-export function readableTerminalText(text: string): string {
+function readableTerminalText(text: string): string {
   return text
     .replace(CONTROL_SEQUENCE, '')
     .replace(/\r\n/g, '\n')

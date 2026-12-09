@@ -265,7 +265,7 @@ function persistEntry(sessionId: InterviewSessionId, entry: PendingPersist): Pro
   return run
 }
 
-export async function flushInterviewLog(): Promise<InterviewFlushReceipt> {
+async function flushInterviewLog(): Promise<InterviewFlushReceipt> {
   const jobs: Array<Promise<InterviewSettlement>> = []
   for (const [sessionId, entry] of [...pendingBySession]) {
     if (entry.timer) {
@@ -434,52 +434,4 @@ export function adoptDurableSessionSync(keys: {
     return true
   }
   return false
-}
-
-export async function resumeInterviewSession(sessionId: InterviewSessionId): Promise<boolean> {
-  const inflight = pendingBySession.get(sessionId)?.inflight
-  if (inflight) await inflight
-  const pending = pendingBySession.get(sessionId)
-  if (pending) {
-    liveEvents = [...pending.events]
-    liveState = pendingStateFor(sessionId, liveEvents)
-    notify()
-    return true
-  }
-  const file = await interviewStore().read()
-  const entry = file.sessions[sessionId]
-  if (!entry) return false
-  if (entry.checkpoint) noteLiveCheckpoint(sessionId, entry.checkpoint)
-  else liveCheckpoints.delete(sessionId)
-  liveEvents = [...entry.events]
-  liveState = rebuildEntry({ ...entry, events: liveEvents })
-  notify()
-  return true
-}
-
-export async function listInterviewSessions(): Promise<
-  { sessionId: string; updatedAtMs: number; state: InterviewSessionState }[]
-> {
-  const file = await interviewStore().read()
-  return Object.entries(file.sessions)
-    .map(([sessionId, e]) => ({
-      sessionId,
-      updatedAtMs: e.updatedAtMs,
-      state: rebuildEntry(e),
-    }))
-    .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
-}
-
-export function _resetInterviewForProofs(): void {
-  for (const entry of pendingBySession.values()) {
-    if (entry.timer) stopTimeout(entry.timer)
-    entry.timer = null
-  }
-  pendingBySession.clear()
-  liveCheckpoints.clear()
-  lastDegradedSettlement = null
-  adoptDegradeRecorded = false
-  liveEvents = []
-  liveState = emptyInterviewState()
-  listeners.clear()
 }

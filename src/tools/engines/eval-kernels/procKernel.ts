@@ -72,7 +72,7 @@ export type CellEnd =
 
 type DataStream = 'stdout' | 'stderr'
 
-export function cellEndMark(cellId: string, token: string): string {
+function cellEndMark(cellId: string, token: string): string {
   return `\x1fmercury-eval-end ${cellId} ${token}\x1f`
 }
 

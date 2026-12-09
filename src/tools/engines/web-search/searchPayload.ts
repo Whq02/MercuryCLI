@@ -1,8 +1,8 @@
 import { normaliseHits, type SearchHit } from './searchContract.js'
 
-export const SEARCH_PAYLOAD_TOKEN_CEILING = 2000
-export const SEARCH_PAYLOAD_NOTES_TOKEN_CAP = 200
-export const searchTokenEstimate = (text: string): number => Math.ceil(text.length / 4)
+const SEARCH_PAYLOAD_TOKEN_CEILING = 2000
+const SEARCH_PAYLOAD_NOTES_TOKEN_CAP = 200
+const searchTokenEstimate = (text: string): number => Math.ceil(text.length / 4)
 
 export function searchPayload(hits: readonly SearchHit[], notes: readonly string[] = [], reserved: readonly string[] = []): string {
   const kept = normaliseHits(hits)

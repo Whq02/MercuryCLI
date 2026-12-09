@@ -103,8 +103,3 @@ export function recordToolDiscovery(loaded: string[]): void {
     passedOver(error)
   }
 }
-
-export function __resetCooccurForTest(): void {
-  sessionDiscovered.clear()
-  tableCache = null
-}

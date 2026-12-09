@@ -4,8 +4,8 @@ export const BURST_WINDOW_MS = 200
 export const DELIVERY_INTERVAL_MS = 30_000
 export const WALL_RECHECK_MS = 60_000
 export const REOPEN_GRACE_MS = 1_000
-export const LISTED_LINES_CAP = 40
-export const HELD_LINES_CAP = 400
+const LISTED_LINES_CAP = 40
+const HELD_LINES_CAP = 400
 
 export type WatchWall = { closed: boolean; reopensAtMs?: number }
 
@@ -23,7 +23,7 @@ type WatchMailbox = {
   dispose: () => void
 }
 
-export function heldHeader(count: number): string {
+function heldHeader(count: number): string {
   return `[${count} line${count === 1 ? '' : 's'} arrived while the usage window was closed and waited for this turn]`
 }
 

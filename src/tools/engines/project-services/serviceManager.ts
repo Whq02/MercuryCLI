@@ -52,7 +52,7 @@ function projectSlug(cwd: string): string {
   return path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-').slice(-80)
 }
 
-export function servicesDir(cwd: string): string {
+function servicesDir(cwd: string): string {
   return path.join(getMercuryHome(), 'services', projectSlug(cwd))
 }
 
@@ -531,7 +531,7 @@ registerOwnerScopedStore({
   },
 })
 
-export function validateSpec(spec: ServiceSpec): string | null {
+function validateSpec(spec: ServiceSpec): string | null {
   if (!SERVICE_NAME_RE.test(spec.name)) {
     return `invalid service name '${spec.name}' (want ${SERVICE_NAME_RE})`
   }
@@ -680,9 +680,9 @@ function signalPid(pid: number, signal: NodeJS.Signals): void {
   }
 }
 
-export type ServiceStrikeVerdict = 'no-process' | 'strike' | 'refuse-unverified' | 'refuse-reused'
+type ServiceStrikeVerdict = 'no-process' | 'strike' | 'refuse-unverified' | 'refuse-reused'
 
-export function decideServiceStrike(facts: {
+function decideServiceStrike(facts: {
   pid: number | null
   startToken: string | null
   currentToken: string | null

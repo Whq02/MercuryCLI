@@ -10,7 +10,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 type OcrResult = { ok: true; engine: string; languages: string[]; text: string } | { ok: false; message: string }
 type NativeOcr = { recognise: (bytes: Buffer, page?: number) => Promise<string>; languages: string[] }
 type OcrEngine = ({ kind: 'native'; name: string } & NativeOcr) | { kind: 'tesseract'; name: 'Tesseract'; languages: string[] } | { kind: 'unavailable'; message: string }
-export function ocrInstallHint(platform: string = process.platform): string {
+function ocrInstallHint(platform: string = process.platform): string {
   if (platform === 'darwin') return 'Install Tesseract with `brew install tesseract` to read its text.'
   if (platform === 'win32') return 'Add an OCR language in Settings › Time & language › Language & region, or run `Add-WindowsCapability -Online -Name Language.OCR~~~en-US~0.0.1.0` as Administrator.'
   return 'Install Tesseract with your package manager (Debian/Ubuntu: `sudo apt-get install tesseract-ocr`) to read its text.'

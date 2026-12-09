@@ -175,13 +175,6 @@ export function emptyInterviewState(): InterviewSessionState {
   }
 }
 
-export function foldInterview(
-  state: InterviewSessionState,
-  event: InterviewEvent,
-): InterviewSessionState {
-  return foldInterviewShared(state, event, new Set(state.seenEventIds))
-}
-
 export function foldInterviewShared(
   state: InterviewSessionState,
   event: InterviewEvent,

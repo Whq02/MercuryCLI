@@ -33,7 +33,7 @@ export function resolveTavilyApiKey(
 
 type TavilyDecode = { kind: 'results'; hits: SearchHit[] } | { kind: 'unrecognised'; reason: string }
 
-export function decodeTavilySearch(body: unknown): TavilyDecode {
+function decodeTavilySearch(body: unknown): TavilyDecode {
   if (typeof body !== 'object' || body === null) return { kind: 'unrecognised', reason: 'the body is not a JSON object' }
   const o = body as Record<string, unknown>
   if (!Array.isArray(o.results)) return { kind: 'unrecognised', reason: 'no results array in the body' }
@@ -52,7 +52,7 @@ export function decodeTavilySearch(body: unknown): TavilyDecode {
   return { kind: 'results', hits }
 }
 
-export function tavilyRequestBodyFor(request: SearchRequest): Record<string, unknown> {
+function tavilyRequestBodyFor(request: SearchRequest): Record<string, unknown> {
   const allowed = (request.allowedDomains ?? []).filter(d => d.trim() !== '')
   const blocked = (request.blockedDomains ?? []).filter(d => d.trim() !== '')
   return {

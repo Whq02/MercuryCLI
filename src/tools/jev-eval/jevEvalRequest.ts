@@ -28,7 +28,7 @@ type JevEvalAssembly =
   | { ok: true; items: JevEvalItemRequest[]; questions: Record<string, JevQuestion>; order: string[]; sources: JevEvalSource[] }
   | { ok: false; reason: string }
 
-export function jevEvalTokenEstimate(text: string): number {
+function jevEvalTokenEstimate(text: string): number {
   return Math.ceil(Buffer.byteLength(text, 'utf8') / JEV_EVAL_BYTES_PER_TOKEN)
 }
 

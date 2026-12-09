@@ -14,7 +14,7 @@ const MATCH_TEXT_LINES = 4
 const MATCH_LINE_CHARS = 160
 const CAPTURE_CHARS = 80
 
-export function matchLocation(m: AstMatch): string {
+function matchLocation(m: AstMatch): string {
   return m.startLine === m.endLine ? `${m.rel}:${m.startLine}:${m.startCol}` : `${m.rel}:${m.startLine}:${m.startCol}-${m.endLine}:${m.endCol}`
 }
 

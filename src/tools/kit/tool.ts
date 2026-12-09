@@ -30,15 +30,9 @@ import type {
   PermissionDecision,
   PermissionResult,
   PermissionRuleSource,
-  ToolPermissionRulesBySource,
 } from '../../permissions/rules/permissions.js'
 import type {
-  CrewmateToolProgress,
-  BashProgress,
-  MCPProgress,
-  SkillToolProgress,
   ToolProgressData,
-  WebSearchProgress,
 } from './toolProgress.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import type { SystemPrompt } from '../../engine/system-prompt/systemPromptType.js'
@@ -46,14 +40,8 @@ import type { StrictToolAsk } from '../../models/roads/toolRules.js'
 
 
 export type {
-  CrewmateToolProgress,
-  BashProgress,
-  MCPProgress,
-  SkillToolProgress,
   ToolProgressData,
-  WebSearchProgress,
 }
-export type { ToolPermissionRulesBySource }
 
 export type AnyObject = { [key: string]: unknown }
 
@@ -86,7 +74,7 @@ export function advanceToolCallChain(
   }
 }
 
-export type ToolTerminalFrame = {
+type ToolTerminalFrame = {
   jsx: React.ReactNode | null
   shouldHideComposer: boolean
   shouldContinueAnimation?: true
@@ -142,7 +130,7 @@ export type FoldProgressEvent =
 
 export type Progress = ToolProgressData | HookProgress
 
-export type ToolProgress<P extends ToolProgressData = ToolProgressData> = {
+type ToolProgress<P extends ToolProgressData = ToolProgressData> = {
   toolUseID: string
   data: P
 }
@@ -181,14 +169,14 @@ export type ToolResult<TOutput = unknown> = {
   }
 }
 
-export type McpToolInfo = {
+type McpToolInfo = {
   serverName: string
   toolName: string
   effectiveMaxPermission?: 'ask' | 'blocked' | string
   [key: string]: any
 }
 
-export type ToolInterruptBehavior = 'cancel' | 'block'
+type ToolInterruptBehavior = 'cancel' | 'block'
 
 export type SearchOrReadClassification = {
   isSearch: boolean
@@ -205,13 +193,13 @@ export type SettledToolUseHead = {
 
 type MaybePromise<T> = T | Promise<T>
 
-export type AgentDefinitionsState = {
+type AgentDefinitionsState = {
   activeAgents: AgentDefinition[]
   allowedAgentTypes?: string[]
   [key: string]: any
 }
 
-export type ToolSessionOptions = {
+type ToolSessionOptions = {
   commands: Command[]
   debug?: boolean
   verbose: boolean
@@ -234,7 +222,7 @@ export type ToolSessionOptions = {
   [key: string]: any
 }
 
-export type ToolTerminalOptions = {
+type ToolTerminalOptions = {
   setProgressMessage?: (message: string | null) => void
   setStreamMode?: (mode: any) => void
   setInProgressToolUseIDs?: (f: (prev: Set<string>) => Set<string>) => void
@@ -439,7 +427,7 @@ export type CanUseToolFn<
   forceDecision?: PermissionDecision,
 ) => Promise<PermissionDecision>
 
-export type ToolInputOf<T> = T extends ZodType ? ZodOutput<T> : T
+type ToolInputOf<T> = T extends ZodType ? ZodOutput<T> : T
 
 export function buildTool<D extends ToolDef<any, any, any>>(def: D): D & ToolDefaults {
   return {
@@ -496,7 +484,7 @@ export function findToolByName(tools: Tools, name: string): Tool | undefined {
   return tools.find(tool => toolMatchesName(tool, name)) ?? findToolByFoldedName(tools, name)
 }
 
-export const TOOL_NAME_SUGGESTION_MAX_DISTANCE = 2
+const TOOL_NAME_SUGGESTION_MAX_DISTANCE = 2
 
 const TOOL_NAME_HEAD_MIN_LENGTH = 4
 

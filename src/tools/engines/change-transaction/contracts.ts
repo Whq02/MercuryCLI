@@ -45,7 +45,7 @@ const MUTATION_OPERATION_PREFIXES = [
   'git.resolve',
 ] as const
 
-export function isMutationOperation(operation: string): boolean {
+function isMutationOperation(operation: string): boolean {
   return MUTATION_OPERATION_PREFIXES.some(p => operation.startsWith(p))
 }
 

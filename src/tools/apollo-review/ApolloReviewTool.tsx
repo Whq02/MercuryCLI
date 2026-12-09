@@ -20,7 +20,7 @@ import * as UI from './rows.js'
 
 const RESULT_SIZE_CAP = 100_000
 
-export function apolloReviewRefusal(mode: PermissionMode): string {
+function apolloReviewRefusal(mode: PermissionMode): string {
   const now = permissionModeTitle(mode)
   const exit = lastModeTransitionFrom('apollo')
   if (exit !== undefined) {

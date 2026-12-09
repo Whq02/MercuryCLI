@@ -21,14 +21,14 @@ import { signInDoor } from '../../../models/sign-in/slot/words.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 
-export type SearchDoor =
+type SearchDoor =
   | { kind: 'native'; family: NativeSearchFamily }
   | { kind: 'keyed'; backend: 'brave' | 'tavily' | 'perplexity'; keySource: SearchKeySource }
   | { kind: 'official'; backend: OfficialSearchSource; words: string }
   | { kind: 'metasearch' }
   | { kind: 'keyless' }
-export const SEARCH_BACKEND_OVERRIDES = ['auto', 'brave', 'tavily', 'perplexity', 'duckduckgo'] as const
-export type SearchBackendOverride = (typeof SEARCH_BACKEND_OVERRIDES)[number]
+const SEARCH_BACKEND_OVERRIDES = ['auto', 'brave', 'tavily', 'perplexity', 'duckduckgo'] as const
+type SearchBackendOverride = (typeof SEARCH_BACKEND_OVERRIDES)[number]
 export interface SearchDoorReads {
   braveKey?: SearchKeySource
   tavilyKey?: SearchKeySource
@@ -41,7 +41,7 @@ export interface SearchDoorReads {
 export interface SearchDoorPlan { doors: SearchDoor[]; closed: string[]; override: SearchBackendOverride }
 export const NO_METASEARCH_INSTANCE = 'no metasearch instance configured; MERCURY_SEARCH_SEARXNG_INSTANCES adds permitted JSON APIs'
 
-export function parseSearchBackendOverride(raw: string | undefined): SearchBackendOverride | { invalid: string } {
+function parseSearchBackendOverride(raw: string | undefined): SearchBackendOverride | { invalid: string } {
   const word = (raw ?? '').trim().toLowerCase()
   if (word === '') return 'auto'
   return isOneOf(SEARCH_BACKEND_OVERRIDES, word) ? word : { invalid: raw ?? '' }
@@ -88,7 +88,7 @@ export function liveSearchDoorReads(env: Record<string, string | undefined> = ho
     metasearchInstances: configuredSearxngInstances(flagEnv('MERCURY_SEARCH_SEARXNG_INSTANCES', env) ?? '').instances.length,
   }
 }
-export function searchDoorLabel(door: SearchDoor): string {
+function searchDoorLabel(door: SearchDoor): string {
   switch (door.kind) {
     case 'native': return `${searchBackendLabel(nativeBackendIdFor(door.family))} (native, session account)`
     case 'keyed': return `${searchBackendLabel(door.backend)} (${door.backend === 'perplexity' && door.keySource === 'stored' ? 'signed in' : `keyed, ${door.keySource === 'env' ? 'env key' : 'stored key'}`})`
@@ -134,11 +134,11 @@ async function openDoor(door: SearchDoor, request: SearchRequest, io: WebSearchR
     case 'keyless': return io.backends?.keyless ? io.backends.keyless(request) : keylessSearch(request, { clock })
   }
 }
-export interface WalkFailureContext { nativeFamily?: NativeSearchFamily; emptyAnswers?: ReadonlySet<SearchFailure> }
-export function emptyAnswerLine(failure: SearchFailure, answered: boolean): string {
+interface WalkFailureContext { nativeFamily?: NativeSearchFamily; emptyAnswers?: ReadonlySet<SearchFailure> }
+function emptyAnswerLine(failure: SearchFailure, answered: boolean): string {
   return `${failure.message}; ${answered ? 'the next source answered' : 'no later source answered'}`
 }
-export function walkFailureLine(failures: readonly SearchFailure[], plan: SearchDoorPlan, walk: WalkFailureContext = {}): string {
+function walkFailureLine(failures: readonly SearchFailure[], plan: SearchDoorPlan, walk: WalkFailureContext = {}): string {
   let line = 'No source answered; try another wording or another source.'
   if (failures.some(failure => failure.message.includes(DUCKDUCKGO_TERMS))) line += ` ${DUCKDUCKGO_TERMS}`
   for (const fact of [...failures.map(failure => walk.emptyAnswers?.has(failure) ? emptyAnswerLine(failure, false) : failureLine(failure)), ...plan.closed]) {

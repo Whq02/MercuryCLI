@@ -9,7 +9,7 @@ export function lineAnchorsEnabled(): boolean {
   return changeTransactionEnabled() && !isEnvDefinedFalsy(flagEnv('MERCURY_LINE_ANCHORS'))
 }
 
-export const LINE_ANCHOR_HEX = 4
+const LINE_ANCHOR_HEX = 4
 
 const NEIGHBORHOOD_CONTEXT_LINES = 2
 
@@ -19,7 +19,7 @@ const RELOCATION_SEARCH_RADIUS = 40
 
 const RELOCATION_CANDIDATE_CAP = 3
 
-export function mintLineHash(lineText: string): string {
+function mintLineHash(lineText: string): string {
   return runtimeKernel().hash.sha256Hex(lineText).slice(0, LINE_ANCHOR_HEX)
 }
 
@@ -60,7 +60,7 @@ export interface LineRef {
 
 const LINE_REF_RE = new RegExp(`^(\\d+)#([0-9a-f]{${LINE_ANCHOR_HEX}})$`)
 
-export function parseLineRef(spelling: string): LineRef | null {
+function parseLineRef(spelling: string): LineRef | null {
   const m = LINE_REF_RE.exec(spelling)
   if (!m) return null
   const line = Number(m[1])
@@ -117,7 +117,7 @@ export function verifyLineRef(domainLines: string[], ref: LineRef): LineRefCheck
 }
 
 
-export function neighborhoodRows(
+function neighborhoodRows(
   domainLines: string[],
   spanStart: number,
   spanEnd: number,
@@ -196,7 +196,7 @@ export function formatFreshAnchorBlocks(
   return out.join('\n')
 }
 
-export function findRelocationCandidates(
+function findRelocationCandidates(
   domainLines: string[],
   expectedHash: string,
   aim: number,

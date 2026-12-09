@@ -1,4 +1,4 @@
-export const MAX_FETCH_PAGE_CHARS = 38_000
+const MAX_FETCH_PAGE_CHARS = 38_000
 
 export function pageSlice(markdown: string, from = 0, maxBytes = Infinity): { text: string; notice: string; end: number } {
   if (!Number.isSafeInteger(from) || from < 0 || from > markdown.length) {

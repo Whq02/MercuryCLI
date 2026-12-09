@@ -19,5 +19,3 @@ export function FilePathLink({
     </Link>
   )
 }
-
-export default FilePathLink

@@ -37,5 +37,3 @@ export function MessageResponse({
   if (height !== undefined) return row
   return <Ratchet lock="offscreen">{row}</Ratchet>
 }
-
-export default MessageResponse

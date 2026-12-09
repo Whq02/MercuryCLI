@@ -258,7 +258,7 @@ function paginationNote(appliedLimit?: number, appliedOffset?: number): string {
   return ` (showing ${parts.join(', ')} — use offset to paginate)`
 }
 
-export function prefixSplitIndex(line: string, splitOn: 'first' | 'last'): number {
+function prefixSplitIndex(line: string, splitOn: 'first' | 'last'): number {
   const searchFrom = /^[A-Za-z]:[\\/]/.test(line) ? 2 : 0
   return splitOn === 'first' ? line.indexOf(':', searchFrom) : line.lastIndexOf(':')
 }
@@ -304,7 +304,7 @@ function relativizeContentLines(lines: readonly string[], from: number, count: n
 const SINGLE_QUOTE_CLASS = `['${LEFT_SINGLE_CURLY_QUOTE}${RIGHT_SINGLE_CURLY_QUOTE}]`
 const DOUBLE_QUOTE_CLASS = `["${LEFT_DOUBLE_CURLY_QUOTE}${RIGHT_DOUBLE_CURLY_QUOTE}]`
 
-export function quoteTolerantPattern(pattern: string): string {
+function quoteTolerantPattern(pattern: string): string {
   if (!pattern.includes("'") && !pattern.includes('"')) return pattern
   let out = ''
   let depth = 0
@@ -339,7 +339,7 @@ export function quoteTolerantPattern(pattern: string): string {
   return out
 }
 
-export function realSearchRoot(root: string): string {
+function realSearchRoot(root: string): string {
   try {
     return realpathSync(root)
   } catch {
@@ -406,7 +406,7 @@ async function buildArgs(input: Input, context: ToolUseContext, searchRoot: stri
 
 type PcreOnlyConstruct = 'lookaround' | 'a backreference' | 'lookaround and a backreference'
 
-export function pcreOnlyConstruct(pattern: string): PcreOnlyConstruct | null {
+function pcreOnlyConstruct(pattern: string): PcreOnlyConstruct | null {
   let lookaround = false
   let backreference = false
   let depth = 0

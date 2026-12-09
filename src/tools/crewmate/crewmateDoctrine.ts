@@ -67,12 +67,3 @@ export function buildCrewmateMercurySectionsWithOutcome(args: {
   ]
   return memory.error !== undefined ? { sections, memoryLoadError: memory.error } : { sections }
 }
-
-export function buildCrewmateMercurySections(args: {
-  agentDefinition: Pick<AgentDefinition, 'agentType'>
-  toolUseContext?: Pick<ToolUseContext, 'options'>
-  toolNames?: ReadonlySet<string>
-  seat?: MercuryCrewmateSeat
-}): string[] {
-  return buildCrewmateMercurySectionsWithOutcome(args).sections
-}

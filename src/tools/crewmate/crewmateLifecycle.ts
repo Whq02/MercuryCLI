@@ -87,7 +87,7 @@ import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
 import type { AgentDefinition, SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource } from '../structured-output/contract.js'
-import { declaredOutcomeOf, reportOf, responsesOf, settleStructuredYield, structuredBlockShown, structuredFactsOf, structuredResultBlock, withoutRepairTurns } from './structuredResult.js'
+import { declaredOutcomeOf, reportOf, settleStructuredYield, structuredBlockShown, structuredFactsOf, structuredResultBlock, withoutRepairTurns } from './structuredResult.js'
 import type { RunEnd } from './resultFile.js'
 import type { OutcomeStatus } from '../../engine/rows/vocabulary.js'
 import type { CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
@@ -230,7 +230,7 @@ export type CrewmateTerminalOutcome =
 
 const GENERIC_API_ERROR_PHRASE = 'API error'
 
-export function getLastRealAssistantMessage(
+function getLastRealAssistantMessage(
   messages: readonly Message[],
 ): Message | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -242,7 +242,7 @@ export function getLastRealAssistantMessage(
   return undefined
 }
 
-export function loopStoppedRecordOf(
+function loopStoppedRecordOf(
   messages: readonly Message[],
 ): { cycle: string[]; message: string } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -255,7 +255,7 @@ export function loopStoppedRecordOf(
   return null
 }
 
-export function deriveCrewmateTerminalOutcome(
+function deriveCrewmateTerminalOutcome(
   messages: readonly Message[],
 ): CrewmateTerminalOutcome {
   const stopped = loopStoppedRecordOf(messages)
@@ -290,11 +290,7 @@ function stamped(messages: Message[]): { messages: Message[]; stopReason: string
   return { messages, stopReason: last?.type === 'assistant' ? (last.message.stop_reason ?? null) : null }
 }
 
-export function finalResponseOf(messages: readonly Message[]): { messages: Message[]; stopReason: string | null } {
-  return stamped(responsesOf(messages).at(-1) ?? [])
-}
-
-export function stoppedPartWay(response: { messages: readonly Message[]; stopReason: string | null }): boolean {
+function stoppedPartWay(response: { messages: readonly Message[]; stopReason: string | null }): boolean {
   if (response.stopReason === null || !SETTLED_STOP_REASONS.has(response.stopReason)) return true
   return response.messages.some(
     message => message.type === 'assistant' && Array.isArray(message.message.content) && message.message.content.some(block => block.type === 'tool_use'),
@@ -779,7 +775,7 @@ export function closeOverloadEpisode(taskId: string): void {
   overloadEpisodes.delete(taskId)
 }
 
-export async function probeProviderAnswers(model: string, deadlineMs: number = overloadProbeRequestMs()): Promise<boolean> {
+async function probeProviderAnswers(model: string, deadlineMs: number = overloadProbeRequestMs()): Promise<boolean> {
   const { routedCallModel } = await import('../../models/roads/callModelRouter.js')
   const controller = new AbortController()
   const cut = startTimeout(() => controller.abort(), deadlineMs)
@@ -924,7 +920,7 @@ function taskStateReader(
   )
 }
 
-export async function deliverOperatorMessagesAfterStop(
+async function deliverOperatorMessagesAfterStop(
   taskId: string,
   description: string,
   toolUseContext: ToolUseContext,

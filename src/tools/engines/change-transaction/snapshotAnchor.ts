@@ -37,7 +37,7 @@ export function mintRangeAnchor(
   return `ra:${digest12(normalizeForAnchor(rangeContent))}:L${startLine}+${lineCount}`
 }
 
-export function anchorSpellingFault(anchor: string): string {
+function anchorSpellingFault(anchor: string): string {
   if (/\(\s*anchor\s*:/i.test(anchor) || /^\s*anchor\s*:/i.test(anchor)) {
     return 'carries the "(anchor: …)" wrapper around the value; pass only the fa:… or ra:… value'
   }
@@ -68,7 +68,7 @@ export function parseAnchor(anchor: string): ParsedAnchor | null {
   return { kind: 'range', digest: m[1]!, startLine, lineCount }
 }
 
-export function sliceRange(
+function sliceRange(
   normalizedContent: string,
   startLine: number,
   lineCount: number,
