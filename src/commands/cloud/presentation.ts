@@ -26,6 +26,9 @@ result back. Off until you turn it on: mercury cloud mode ask
   mode [off|ask|auto]       Show or change whether runners may start.
   ci --target T -- COMMAND  Run COMMAND there on this commit and your tracked
                             changes. Prints its output; exits as it exits.
+  ci                        In a Mercury session you set up in /cloud: run the
+                            project's saved CI on the machine you granted and
+                            print each part's verdict.
   agent --target T --model-budget USD -- TASK
                             Run a Mercury agent there on this commit. This
                             computer makes its model calls, so no key goes
@@ -143,11 +146,11 @@ export interface CloudSessionPresentation {
   close(): void
 }
 
-export function cloudOutputArgs(args: string[], tty = process.stdout.isTTY === true): { args: string[]; readable: boolean } {
+export function cloudOutputArgs(args: string[], tty = process.stdout.isTTY === true): { args: string[]; readable: boolean; json: boolean } {
   const boundary = args.indexOf('--')
   const options = boundary < 0 ? args : args.slice(0, boundary)
-  if (!options.includes('--json')) return { args, readable: tty }
-  return { args: [...options.filter(arg => arg !== '--json'), ...args.slice(options.length)], readable: false }
+  if (!options.includes('--json')) return { args, readable: tty, json: false }
+  return { args: [...options.filter(arg => arg !== '--json'), ...args.slice(options.length)], readable: false, json: true }
 }
 
 const ALLOWED_CI_SGR = new Set([0, 1, 22, 31, 32, 33, 34, 35, 36, 39, 91, 92, 93, 94, 95, 96])
@@ -288,7 +291,7 @@ function presentCommandUsage(action: string | undefined, text: string): string[]
   return undefined
 }
 
-function reasonWords(reason: string | undefined): string {
+export function reasonWords(reason: string | undefined): string {
   switch (reason) {
     case 'completed': return 'completed'
     case 'failed': return 'failed'
@@ -300,14 +303,14 @@ function reasonWords(reason: string | undefined): string {
   }
 }
 
-function shortCause(raw: string | undefined): string {
+export function shortCause(raw: string | undefined): string {
   if (!raw) return ''
   return inline(raw.trim().split('\n').at(-1)!.replace(/^.*before renting again: /u, '').replace(/^(?:Error: )?(?:ssh exited \d+: )?/u, ''))
 }
 
 type RelayLedger = { calls: number; spentUsd: number; maxUsd: number }
 
-function readRelayLedger(id: string): RelayLedger | undefined {
+export function readRelayLedger(id: string): RelayLedger | undefined {
   const file = pathJoin(hostDirectory(), 'runners', id + '.relay')
   if (!existsSync(file)) return undefined
   try {
@@ -319,7 +322,7 @@ function readRelayLedger(id: string): RelayLedger | undefined {
   return undefined
 }
 
-function resolveTarget(record: AnyRunnerRecord, boxes: readonly HostBox[]): string {
+export function resolveTarget(record: AnyRunnerRecord, boxes: readonly HostBox[]): string {
   const labelled = (record as { targetLabel?: unknown }).targetLabel
   if (typeof labelled === 'string' && labelled) return labelled
   if (record.vendor === 'box') {
@@ -331,7 +334,7 @@ function resolveTarget(record: AnyRunnerRecord, boxes: readonly HostBox[]): stri
   return record.resourceId ? `modal:${record.resourceId}` : 'modal'
 }
 
-function inferRunnerKind(record: AnyRunnerRecord, hasRelay: boolean): 'agent' | 'ci' | '' {
+export function inferRunnerKind(record: AnyRunnerRecord, hasRelay: boolean): 'agent' | 'ci' | '' {
   const kind = (record as { kind?: unknown }).kind
   if (kind === 'agent' || kind === 'ci') return kind
   if (hasRelay) return 'agent'
@@ -579,6 +582,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
         else say(`connected · runner ${this.id} · ends by ${clock(this.expires)}`)
         this.phase('sending your commit…'); break
       case 'runtime': {
+        this.parts = r.shards
         const image = flagOf(this.flags, '--image')
         const runtime = r.mode === 'bare-ssh' ? 'runs on the machine itself' : r.mode === 'dockerfile' ? 'runs in an image built from its Dockerfile' : r.mode === 'devcontainer' ? 'runs in the repository’s devcontainer' : image ? `runs in the image ${image}` : 'runs in a container'
         say(join([`commit ${r.commit.slice(0, 7)} sent with your tracked changes`, runtime, r.shards > 1 ? `${r.shards} parts, ${r.parallel} at a time` : '']))
@@ -1495,4 +1499,13 @@ export function createCloudSession(action: string | undefined, rest: string[], o
   if (action === 'profile') return undefined
   if (action && action !== '--help' && action !== '-h') return new CloudUnknownPresentation(action, out)
   return undefined
+}
+
+export function cloudLogLines(id: string, columns: number): string[] {
+  const lines: string[] = []
+  const view = new CloudLogPresentation({ columns, write: words => { lines.push(...words.replace(/\n$/u, '').split('\n')) }, cursorTo: () => {}, clearLine: () => {} })
+  view.beginLogs(id)
+  for (const line of readRunnerEvents(id).lines) view.write(line)
+  view.close()
+  return lines
 }

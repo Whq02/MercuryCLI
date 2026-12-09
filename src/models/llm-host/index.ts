@@ -32,6 +32,7 @@ export interface LlmHostQuestion {
   initial?: string
   secret?: boolean
   fullDetails?: boolean
+  tail?: boolean
   search?: { placeholder: string; query: string; note?: string }
   list?: LlmHostList
 }

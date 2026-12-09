@@ -4,7 +4,7 @@ import { stringWidth } from '../renderer/stringWidth.js'
 import wrapText from '../renderer/wrap-text.js'
 import { createSignal } from '../../platform/async/signal.js'
 
-type SettingsPopupView = 'config' | 'usage' | 'status' | 'jev' | 'localsetup' | 'imagesetup' | 'llmhost' | 'logins' | 'memory' | 'model'
+type SettingsPopupView = 'config' | 'usage' | 'status' | 'jev' | 'localsetup' | 'imagesetup' | 'llmhost' | 'cloud' | 'logins' | 'memory' | 'model'
 
 export type SettingsPopupGeometry = { width: number; inner: number; rowBudget: number; compact: boolean }
 

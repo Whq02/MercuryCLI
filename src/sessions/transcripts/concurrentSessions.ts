@@ -62,8 +62,8 @@ export async function registerSession(kind: SessionKind): Promise<boolean> {
   }
 }
 
-export function recordedSessionStarts(): Map<number, number> {
-  const starts = new Map<number, number>()
+export function recordedSessionStarts(): Map<number, { startedAt: number; sessionId: string }> {
+  const starts = new Map<number, { startedAt: number; sessionId: string }>()
   let names: string[]
   try {
     names = readdirSync(sessionsDir())
@@ -76,7 +76,7 @@ export function recordedSessionStarts(): Map<number, number> {
     if (!Number.isInteger(pid)) continue
     try {
       const record = JSON.parse(readFileSync(join(sessionsDir(), name), 'utf8')) as Partial<SessionRecord>
-      if (record.pid === pid && typeof record.startedAt === 'number') starts.set(pid, record.startedAt)
+      if (record.pid === pid && typeof record.startedAt === 'number' && typeof record.sessionId === 'string') starts.set(pid, { startedAt: record.startedAt, sessionId: record.sessionId })
     } catch (error) {
       passedOver(error)
     }
@@ -116,8 +116,8 @@ function noteToolShells(pids: readonly number[]): void {
   }
 }
 
-export function recordedToolShells(): Map<number, number> {
-  const shells = new Map<number, number>()
+export function recordedToolShells(): Map<number, { at: number; owner: number }> {
+  const shells = new Map<number, { at: number; owner: number }>()
   let names: string[]
   try {
     names = readdirSync(sessionsDir())
@@ -126,11 +126,12 @@ export function recordedToolShells(): Map<number, number> {
     return shells
   }
   for (const name of names) {
-    if (!/^\d+\.shells$/.test(name)) continue
+    const owner = Number(/^(\d+)\.shells$/.exec(name)?.[1])
+    if (!Number.isInteger(owner)) continue
     try {
       for (const line of readFileSync(join(sessionsDir(), name), 'utf8').split('\n')) {
         const [pid, at] = line.split(' ').map(Number)
-        if (Number.isInteger(pid) && Number.isFinite(at)) shells.set(pid!, at!)
+        if (Number.isInteger(pid) && Number.isFinite(at)) shells.set(pid!, { at: at!, owner })
       }
     } catch (error) {
       passedOver(error)
