@@ -8,7 +8,7 @@ import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.j
 import { documentSchema, type DocumentInput, type DocumentProduct } from './schema.js'
 import { captureDestinations, commitDocuments, digest, documentPath, documentPaths, documentPermission } from './files.js'
 
-export const DOCUMENT_TOOL_NAME = 'Document'
+const DOCUMENT_TOOL_NAME = 'Document'
 const DOCUMENT_WIRE = 'Create and handle local research documents. Ops: create, convert, merge, split, inspect, cite. output selects the format; source names an input. Writes use file permissions; replacing an output needs its expectedSha256 from inspect. DOI resolution contacts Crossref only when dois is supplied.'
 const DOCUMENT_MANUAL = `Inputs, templates and images use read permissions; destinations use write permissions. Replacing an existing file requires expectedSha256 keyed by absolute path from inspect; changed destinations refuse.
 

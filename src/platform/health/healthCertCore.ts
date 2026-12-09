@@ -1,24 +1,24 @@
 
 export type HealthStatus = 'ok' | 'warn' | 'fail' | 'stale' | 'unknown' | 'off' | 'info'
 
-export type CertVerdict = 'certified' | 'caution' | 'fault'
+type CertVerdict = 'certified' | 'caution' | 'fault'
 
-export type RemedyClass = 'safe' | 'destructive'
+type RemedyClass = 'safe' | 'destructive'
 
 export interface RemedyOutcome {
   ok: boolean
   note: string
 }
 
-export interface HealthRemedy {
+interface HealthRemedy {
   plan: string
   class: RemedyClass
   apply: () => Promise<RemedyOutcome>
   verify: () => Promise<RemedyOutcome>
 }
 
-export type HealthProbeKind = 'functional' | 'configuration'
-export type HealthDepth = 'fast' | 'deep'
+type HealthProbeKind = 'functional' | 'configuration'
+type HealthDepth = 'fast' | 'deep'
 
 export interface HealthCheck {
   id: string
@@ -47,7 +47,7 @@ export interface CertHead {
   dirty: boolean | null
 }
 
-export interface NodeRuntimeFacts {
+interface NodeRuntimeFacts {
   observed: string | null
   label: string
   range: string
@@ -155,7 +155,7 @@ export interface LastCertSummary {
   depth?: HealthDepth
 }
 
-export const ATTENTION_ROWS_MAX = 12
+const ATTENTION_ROWS_MAX = 12
 const ATTENTION_SEVERITY: readonly HealthStatus[] = ['fail', 'stale', 'warn']
 
 export function attentionRows(
@@ -185,7 +185,7 @@ export function summarizeCert(cert: HealthCertificate): LastCertSummary {
 
 const VERDICT_RANK: Record<CertVerdict, number> = { certified: 0, caution: 1, fault: 2 }
 
-export function worseVerdict(a: CertVerdict, b: CertVerdict): CertVerdict {
+function worseVerdict(a: CertVerdict, b: CertVerdict): CertVerdict {
   return VERDICT_RANK[a] >= VERDICT_RANK[b] ? a : b
 }
 
@@ -269,16 +269,16 @@ export function decodeLastCertSummary(raw: unknown): LastCertSummary | null {
   }
 }
 
-export const CERT_CHIP_STALE_MS = 24 * 60 * 60 * 1000
+const CERT_CHIP_STALE_MS = 24 * 60 * 60 * 1000
 
-export interface CertChip {
+interface CertChip {
   verdict: CertVerdict | null
   ageMs: number | null
   ageLabel: string
   stale: boolean
 }
 
-export function chipFromLastCert(summary: LastCertSummary | null, nowMs: number): CertChip {
+function chipFromLastCert(summary: LastCertSummary | null, nowMs: number): CertChip {
   if (summary === null) {
     return { verdict: null, ageMs: null, ageLabel: 'never', stale: false }
   }

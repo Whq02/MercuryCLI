@@ -107,7 +107,7 @@ function msys2Packages(value: unknown): BashMsys2Package[] | null {
   return out
 }
 
-export function readBashPackManifest(dir: string): BashPackManifest | null {
+function readBashPackManifest(dir: string): BashPackManifest | null {
   let raw: unknown
   try {
     raw = JSON.parse(readFileSync(path.join(dir, BASH_PACK_MANIFEST_FILE), 'utf8'))

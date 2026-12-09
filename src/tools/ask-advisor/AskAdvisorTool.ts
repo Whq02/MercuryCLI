@@ -21,7 +21,7 @@ interface AskAdvisorOutput {
   model?: string
 }
 
-export function askAdvisorAgentId(context: Pick<ToolUseContext, 'agentId'>): string {
+function askAdvisorAgentId(context: Pick<ToolUseContext, 'agentId'>): string {
   return context.agentId !== undefined && context.agentId !== '' ? String(context.agentId) : String(getSessionId())
 }
 

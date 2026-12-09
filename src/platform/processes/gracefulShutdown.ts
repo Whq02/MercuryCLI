@@ -17,12 +17,12 @@ import { passedOver } from '../errors/passedOver.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../async/timers.js'
 
 
-export type GracefulShutdownOptions = {
+type GracefulShutdownOptions = {
   finalMessage?: string
 }
 
 const CLEANUP_TIMEOUT_MS = 2000
-export type SessionEndReason = (typeof SESSION_END_REASONS)[number]
+type SessionEndReason = (typeof SESSION_END_REASONS)[number]
 const SESSION_END_HOOK_BUDGET_MS = 1_500
 
 const FAILSAFE_FLOOR_MS = 5000
@@ -36,7 +36,7 @@ type ShutdownRestorationModule = typeof import('../../screen/renderer/terminal-s
 let restorationModule: ShutdownRestorationModule | undefined
 
 let terminalGoneFlag = false
-export function markTerminalGone(): void {
+function markTerminalGone(): void {
   terminalGoneFlag = true
 }
 function terminalIsGone(): boolean {
@@ -45,11 +45,11 @@ function terminalIsGone(): boolean {
 
 export const TERMINAL_GONE_EXIT_CODE = 129
 
-export function terminalGoneReadLine(code: string): string {
+function terminalGoneReadLine(code: string): string {
   return `terminal gone: stdin read ${code} — the session closes like a hangup (exit ${TERMINAL_GONE_EXIT_CODE})`
 }
 
-export function editorHandoverStdinFaultLine(code: string, syscall: string): string {
+function editorHandoverStdinFaultLine(code: string, syscall: string): string {
   return `stdin ${syscall} ${code} while the terminal was lent to an editor — the terminal is still here, so the session stays and input is re-armed (never a hangup)`
 }
 
@@ -141,14 +141,14 @@ const MODULE_LOAD_CODES = new Set([
   'ERR_DLOPEN_FAILED',
 ])
 
-export function isModuleLoadFailure(reason: unknown): boolean {
+function isModuleLoadFailure(reason: unknown): boolean {
   if (!(reason instanceof Error)) return false
   const code = (reason as { code?: unknown }).code
   if (typeof code === 'string' && MODULE_LOAD_CODES.has(code)) return true
   return /^Cannot find (?:module|package) /.test(reason.message)
 }
 
-export type LoudFailureOrigin = 'boot' | 'unhandled-rejection' | 'uncaught-exception'
+type LoudFailureOrigin = 'boot' | 'unhandled-rejection' | 'uncaught-exception'
 
 export function failLoud(error: unknown, origin: LoudFailureOrigin): void {
   const err = error instanceof Error ? error : new Error(String(error))
@@ -227,7 +227,7 @@ const breaker = {
   ring: [] as CrashRecord[],
 }
 
-export function recordUncaughtAndCheckBreaker(nowMs: number): boolean {
+function recordUncaughtAndCheckBreaker(nowMs: number): boolean {
   if (breaker.tripped) return false
   if (nowMs - breaker.windowStartMs > BREAKER_WINDOW_MS) {
     breaker.windowStartMs = nowMs
@@ -509,7 +509,7 @@ export async function gracefulShutdown(
   forceExit(code === 0 && !drained ? 1 : code)
 }
 
-export const CRASH_SHUTDOWN_BUDGET_MS = 1500
+const CRASH_SHUTDOWN_BUDGET_MS = 1500
 const CRASH_CLEANUP_CAP_MS = 700
 
 export async function crashShutdown(exitCode: number): Promise<void> {
@@ -542,8 +542,8 @@ export async function crashShutdown(exitCode: number): Promise<void> {
   forceExit(exitCode)
 }
 
-export const EXIT_QUIESCENCE_MS = 400
-export async function quiesceCleanupBeforeExit(
+const EXIT_QUIESCENCE_MS = 400
+async function quiesceCleanupBeforeExit(
   cleanupRun: Promise<unknown>,
   graceMs: number = EXIT_QUIESCENCE_MS,
 ): Promise<void> {
@@ -560,7 +560,7 @@ function wakePressureWaiters(pressure: PressureState): void {
   for (const wake of waiters) wake()
 }
 
-export function observeStdoutPressure(stdout: PressureObserved = process.stdout): void {
+function observeStdoutPressure(stdout: PressureObserved = process.stdout): void {
   if (stdoutPressure.has(stdout)) return
   const pressure: PressureState = { pending: false, readerGone: false, waiters: new Set() }
   stdoutPressure.set(stdout, pressure)
@@ -628,7 +628,7 @@ function waitForStdoutEvent(
   })
 }
 
-export async function drainPipedStdoutForExit(
+async function drainPipedStdoutForExit(
   stdout: DrainableStdout = process.stdout,
   pollMs: number = STDOUT_DRAIN_POLL_MS,
 ): Promise<{ drained: boolean; remainingBytes: number }> {

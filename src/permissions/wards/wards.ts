@@ -135,7 +135,7 @@ const GENERATED_DECLARATION =
   `\\b(?:generated|composed|managed) by[ \\t]+${GENERATOR_RUNNER}${GENERATOR_SCRIPT}\\b` +
   `|"(?:generatedBy|composedBy|generator)"[ \\t]*:[ \\t]*"${GENERATOR_SCRIPT}"` +
   `|^[ \\t]*>?[ \\t]*Regenerate:[ \\t]+${GENERATOR_RUNNER}${GENERATOR_SCRIPT}\\b`
-export const GENERATED_HEAD_LINES = 12
+const GENERATED_HEAD_LINES = 12
 const GENERATED_HEAD_CHARS = 4096
 
 const BUNDLED_SKILLS = [
@@ -508,7 +508,7 @@ const WINDOWS_MSYS_TARGETS = [
   '/(?:mnt/)?[a-z]/' + WINDOWS_SYSTEM_FOLDER + '(?:/[^\\s"\']*)?',
 ]
 
-export function windowsRemovalPatterns(): RegExp[] {
+function windowsRemovalPatterns(): RegExp[] {
   const home = (hostEnv().USERPROFILE || hostEnv().HOME || '').replace(/\\/g, '/').replace(/\/+$/, '')
   if (windowsRootPatterns?.home === home) return windowsRootPatterns.patterns
   const escape = (path: string): string => path.split(/[\\/]/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]')
@@ -1159,18 +1159,6 @@ export function parseProjectWardsWithReport(jsonText: string): {
   return dropped > 0
     ? { rules: out, problems, loss: `${dropped} of ${parsed.length} rules unreadable — dropped` }
     : { rules: out, problems }
-}
-
-export function parseProjectWardsDetailed(jsonText: string): {
-  rules: WardRule[]
-  problem?: string
-} {
-  const { rules, loss } = parseProjectWardsWithReport(jsonText)
-  return loss === undefined ? { rules } : { rules, problem: loss }
-}
-
-export function parseProjectWards(jsonText: string): WardRule[] {
-  return parseProjectWardsWithReport(jsonText).rules
 }
 
 export function buildWardDenial(

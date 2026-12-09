@@ -40,7 +40,7 @@ function unavailable(status: JevStatus, road: JevRoad = readJevSettings().road):
   return { status: status.kind, text: jevEvalUnavailableText(status, takeJevNotice(status.kind, road)) }
 }
 
-export async function jevEvalCall(input: JevEvalInput, signal?: AbortSignal): Promise<JevEvalOutput> {
+async function jevEvalCall(input: JevEvalInput, signal?: AbortSignal): Promise<JevEvalOutput> {
   const agent = jevAgentIdentity()
   const settings = readJevSettings()
   const road = settings.road

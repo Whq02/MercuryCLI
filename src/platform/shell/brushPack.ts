@@ -86,7 +86,7 @@ export function brushPackTreeDigest(dir: string): { fileCount: number; treeDiges
   return { fileCount: lines.length, treeDigest: createHash('sha256').update(lines.join('\n')).digest('hex') }
 }
 
-export function readBrushPackManifest(dir: string): BrushPackManifest | null {
+function readBrushPackManifest(dir: string): BrushPackManifest | null {
   let raw: unknown
   try {
     raw = JSON.parse(readFileSync(path.join(dir, BRUSH_PACK_MANIFEST_FILE), 'utf8'))

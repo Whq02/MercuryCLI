@@ -382,12 +382,12 @@ async function collectBundledExtensionFolders(budget: LifecycleBudget): Promise<
   return receipt
 }
 
-export const BASH_AUDIT_ROTATE_BYTES = 16 * 1024 * 1024
+const BASH_AUDIT_ROTATE_BYTES = 16 * 1024 * 1024
 const BASH_AUDIT_KEEP_ROTATED = 4
 const BASH_AUDIT_ROTATED_BYTES = 256 * 1024 * 1024
 const BASH_AUDIT_ROTATED = /^bash-audit\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.jsonl$/
 
-export function bashAuditRotatedName(atMs: number): string {
+function bashAuditRotatedName(atMs: number): string {
   return `bash-audit.${new Date(atMs).toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/:/g, '-')}.jsonl`
 }
 
@@ -501,7 +501,7 @@ async function collectPrivateCopies(budget: LifecycleBudget): Promise<LifecycleC
 }
 
 
-export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
+const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
   {
     id: 'crew-obligations',
     lane: 'semantic-state',
@@ -920,7 +920,3 @@ export async function runLifecyclePass(opts?: {
   return pass
 }
 
-export async function _resetLifecycleForProofs(): Promise<void> {
-  lastPass = null
-  await unlink(cursorPath()).catch(passedOver)
-}

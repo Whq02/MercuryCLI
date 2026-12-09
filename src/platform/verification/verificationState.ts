@@ -55,9 +55,9 @@ export interface EvidenceRecord {
   inherited?: true
 }
 
-export type VerificationStateWord = 'verified' | 'stale' | 'failed' | 'unverified'
+type VerificationStateWord = 'verified' | 'stale' | 'failed' | 'unverified'
 
-export interface VerificationSnapshot {
+interface VerificationSnapshot {
   state: VerificationStateWord
   detail: string
   lastEvidence: EvidenceRecord | null
@@ -118,18 +118,8 @@ export function subscribeVerification(cb: () => void): () => void {
   }
 }
 
-export function _resetVerificationStateForTesting(): void {
-  ownerStates.clearAllForShutdown()
-  digestCache.clear()
-  treeScanRecords.clear()
-}
-
 export function disposeVerificationOwner(owner: OwnerKey): void {
   ownerStates.dispose(owner)
-}
-
-export function _verificationOwnerCountForTesting(): number {
-  return ownerStates.size
 }
 
 const digestCache = new Map<string, { digest: string | null; at: number }>()
@@ -146,9 +136,9 @@ const SHAPE_PROBE = ['rev-parse', '--show-prefix', '--git-path', 'objects', '--a
 const REPOSITORY_WATCH_MS = 250
 const COUNT_PROBE = ['ls-files', '-z', '-c', '-o', '--exclude-standard', '--', '.']
 
-export type TreeScanFault = { kind: 'timeout' | 'error'; detail: string; at: number }
+type TreeScanFault = { kind: 'timeout' | 'error'; detail: string; at: number }
 
-export interface TreeScanRecord {
+interface TreeScanRecord {
   prefix: string
   indexFile: string
   objectsDir: string
@@ -236,10 +226,6 @@ function repositoryStillThere(rec: TreeScanRecord): boolean {
 function forgetRepository(cwd: string): void {
   treeScanRecords.delete(cwd)
   digestCache.delete(cwd)
-}
-
-export function _treeScanChildrenForTesting(cwd: string): number {
-  return activeChildren.get(cwd)?.size ?? 0
 }
 
 function gitTextSync(cwd: string, env: NodeJS.ProcessEnv, args: string[]): string {
@@ -570,7 +556,7 @@ function withinBudget(rec: TreeScanRecord): boolean {
   return rec.minIntervalMs > 0 && rec.lastDigest !== undefined && Date.now() - rec.lastScanAt < rec.minIntervalMs
 }
 
-export type TreeScanStatus =
+type TreeScanStatus =
   | { state: 'unknown' }
   | { state: 'measured'; fileCount: number; scans: number; lastScanMs: number; minIntervalMs: number; notice: string | null }
   | { state: 'unmeasured'; reason: 'ceiling' | 'timeout' | 'error'; detail: string; fileCount: number; notice: string | null }
@@ -586,7 +572,7 @@ export function treeScanStatus(cwd: string): TreeScanStatus {
   return { state: 'measured', fileCount: rec.fileCount, scans: rec.scans, lastScanMs: rec.lastScanMs, minIntervalMs: rec.minIntervalMs, notice: rec.notice }
 }
 
-export function treeScanNote(cwd: string): string | null {
+function treeScanNote(cwd: string): string | null {
   const s = treeScanStatus(cwd)
   if (s.state === 'unmeasured') return `tree unmeasured — ${s.detail}`
   if (s.state === 'measured' && s.notice !== null) return s.notice
@@ -728,11 +714,11 @@ function persist(cwd: string, state: OwnerVerificationState): void {
 
 const MUTATION_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
 
-export function isMutationToolCall(toolName: string, _input: unknown): boolean {
+function isMutationToolCall(toolName: string, _input: unknown): boolean {
   return MUTATION_TOOLS.has(toolName)
 }
 
-export function canonicalEvidencePath(p: string): string {
+function canonicalEvidencePath(p: string): string {
   const resolved = path.resolve(p)
   try {
     return realpathSync(resolved)
@@ -946,18 +932,18 @@ function stripVerificationPrefixes(segment: string): string {
   return tokens.join(' ')
 }
 
-export function leadingShellCommandToken(segment: string): string {
+function leadingShellCommandToken(segment: string): string {
   const tok = stripVerificationPrefixes(segment).split(/\s+/)[0] ?? ''
   return tok.replace(/^.*[\\/]/, '').toLowerCase()
 }
 
-export const NOOP_COMMAND_HEADS: ReadonlySet<string> = new Set([
+const NOOP_COMMAND_HEADS: ReadonlySet<string> = new Set([
   'echo', 'printf', 'true', 'false', ':', 'cat', 'ls', 'pwd', 'test', '[',
   'grep', 'rg', 'head', 'tail', 'sed', 'awk', 'wc', 'cut', 'sort', 'uniq', 'diff', 'cmp', 'sleep', 'wait',
 ])
 
-export type ShellChainOp = '&&' | 'pipe' | 'or' | 'break'
-export interface ShellCommandSegment {
+type ShellChainOp = '&&' | 'pipe' | 'or' | 'break'
+interface ShellCommandSegment {
   text: string
   opBefore: ShellChainOp | 'start'
 }
@@ -1008,7 +994,7 @@ function parseProjectVerifyPattern(): { pattern: RegExp | null; error: string | 
   }
 }
 
-export function projectVerifyPattern(): RegExp | null {
+function projectVerifyPattern(): RegExp | null {
   return parseProjectVerifyPattern().pattern
 }
 
@@ -1037,7 +1023,7 @@ const NPM_VERB_RE = new RegExp(
 const MAKE_VERB_RE = new RegExp(`\\bmake\\s+(${GENERIC_VERBS})\\b`, 'i')
 const JUST_VERB_RE = new RegExp(`\\bjust\\s+(${GENERIC_VERBS})\\b`, 'i')
 
-export interface VerifyClassification {
+interface VerifyClassification {
   exitCode?: number
   scope: VerificationScope
   coverage: string
@@ -1045,7 +1031,7 @@ export interface VerifyClassification {
   minRuns?: number
 }
 
-export function classifyVerifySegment(
+function classifyVerifySegment(
   segment: string,
   cwd?: string,
 ): VerifyClassification | null {
@@ -1133,7 +1119,7 @@ function safeTailSegment(segment: string): boolean {
   return SAFE_TAIL_HEADS.has(leadingShellCommandToken(segment))
 }
 
-export function classifyVerificationCommand(
+function classifyVerificationCommand(
   command: string,
   cwd?: string,
   outcome?: { code: number; pipelineStatus?: number[] },
@@ -1238,7 +1224,7 @@ export function captureVerificationStart(command: string, cwd: string, owner?: O
   return { treeDigest: computeWorkingTreeDigest(cwd, { fresh: true }), startedAt: Date.now(), mutationSeq: ownerStates.get(effectiveOwner(owner)).mutationSeq }
 }
 
-export function recordEvidence(
+function recordEvidence(
   cwd: string,
   e: {
     command: string
