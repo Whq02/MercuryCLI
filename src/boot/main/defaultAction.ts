@@ -18,8 +18,6 @@ import { readBriefFile, readRunFormats, refuseMissingTmux, refuseModeAndBriefCla
 import { agentsWithCliDefs, mainThreadAgentOf, resolvePermissions, thinkingConfigOf } from './sessionChoices.js'
 import { noStdinChunks, readStdinChunks, readStdinWithPeek, refuseEmptyRunPrompt, refuseSwallowedPrompt } from './runPrompt.js'
 import { resolveMcpConfigs } from './mcpConfigs.js'
-import { interactiveLaunch } from './interactiveLaunch.js'
-import { runLaunch } from './runLaunch.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { liftAgySuspensionAtStart } from '../../integrations/antigravity/agyFailures.js'
 
@@ -119,7 +117,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
     userSpecifiedModel = mainThreadAgentDefinition.model
   }
   if (userSpecifiedModel) setEngineModelOverride(userSpecifiedModel)
-  if (runMode) {
+  if (runMode && userSpecifiedModel === undefined) {
     const { readComputedDefaultCatalogue } = await import('../../models/catalogue/computedDefault.js')
     await readComputedDefaultCatalogue()
   }
@@ -215,6 +213,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
   }
 
   if (!isNonInteractiveSession) {
+    const { interactiveLaunch } = await import('./interactiveLaunch.js')
     await interactiveLaunch({
       opts,
       commands,
@@ -234,7 +233,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
     })
     return
   }
-
+  const { runLaunch } = await import('./runLaunch.js')
   await runLaunch({
     opts,
     commands,

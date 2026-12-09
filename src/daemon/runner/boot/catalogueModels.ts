@@ -40,8 +40,8 @@ export function runnableModels(catalogue: readonly ModelCatalogueEntry[]): Array
 }
 
 function run(): BootMade<'modelInfos'> {
-  const modelInfos = buildModelCatalogue()
-  return { modelInfos }
+  let cached: ModelCatalogueEntry[] | null = null
+  return { modelInfos: () => (cached ??= buildModelCatalogue()) }
 }
 
 export const catalogueModels: BootStep<'modelInfos'> = { name: 'catalogueModels', makes: ['modelInfos'], run }
