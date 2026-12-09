@@ -1,4 +1,4 @@
-import { freemem, totalmem } from 'node:os'
+import { freemem } from 'node:os'
 import { partiallySanitizeUnicode } from '../../platform/text/unicodeSanitization.js'
 import type { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
 import { inspectWorkspaceKind, workspaceGitCheckNote } from './concourseWorktrees.js'
@@ -11,8 +11,8 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const FIRST_LINE_PATIENCE_MS = 3_000
 
-export function hostMemory(): { totalBytes: number; availableBytes: number } {
-  return { totalBytes: totalmem(), availableBytes: process.availableMemory?.() ?? freemem() }
+export function hostMemory(): number {
+  return process.availableMemory?.() ?? freemem()
 }
 
 export function rewarmAfterFirstLine(deps: ConcourseAdmitDeps, runnerId: string | undefined, workspaceId: string, kit: SessionKitV1, bypassConsent: boolean): void {
@@ -21,8 +21,8 @@ export function rewarmAfterFirstLine(deps: ConcourseAdmitDeps, runnerId: string 
   const rewarm = (): void => {
     stopTimeout(patience)
     unheard?.()
-    const memory = deps.memory?.()
-    if (memory !== undefined && (memory.totalBytes <= 8 * 2 ** 30 || memory.availableBytes < 2 ** 30)) return
+    const available = deps.memory?.()
+    if (available !== undefined && available < 2 ** 30) return
     ensureWarm(workspaceId, kit, bypassConsent)
   }
   const patience = startTimeout(rewarm, FIRST_LINE_PATIENCE_MS)
