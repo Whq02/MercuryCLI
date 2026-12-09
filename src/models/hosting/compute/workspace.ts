@@ -13,9 +13,9 @@ for f in "$d"/group-* "$d/watch"; do
   if ! p=$(cat "$f" 2>/dev/null); then [ -e "$f" ] || continue; echo "Could not read runner process file: $f" >&2; exit 1; fi
   case $p in ''|*[!0-9]*|0|1) exit 1;; esac
   if [ "$p" != "$$" ] && [ -r "/proc/$p/environ" ] && tr '\\0' '\\n' < "/proc/$p/environ" | grep -Fxq MERCURY_RUNNER_ID=${id}; then
-    /bin/kill -TERM -- -"$p" 2>/dev/null || [ ! -e "/proc/$p" ]
-    i=0; while [ $i -lt 5 ] && /bin/kill -0 -- -"$p" 2>/dev/null; do sleep 0.2; i=$((i + 1)); done
-    if /bin/kill -0 -- -"$p" 2>/dev/null; then /bin/kill -KILL -- -"$p" 2>/dev/null || ! /bin/kill -0 -- -"$p" 2>/dev/null; fi
+    kill -TERM -"$p" 2>/dev/null || [ ! -e "/proc/$p" ]
+    i=0; while [ $i -lt 5 ] && kill -0 -"$p" 2>/dev/null; do sleep 0.2; i=$((i + 1)); done
+    if kill -0 -"$p" 2>/dev/null; then kill -KILL -"$p" 2>/dev/null || ! kill -0 -"$p" 2>/dev/null; fi
   fi
 done
 if [ -f "$d/docker" ]; then
@@ -29,5 +29,5 @@ rm -rf -- "$d"`
 export function openWorkspace(id: string, seconds: number): string {
   const d = q(workspaceFor(id))
   const watch = `${publishRunnerPid(workspaceFor(id), 'watch')}; sleep ${seconds}; ${closeWorkspace(id)}`
-  return `set -eu; test "$(uname -s)" = Linux || { echo 'Runner requires Linux' >&2; exit 1; }; for t in git setsid timeout nohup; do command -v "$t" >/dev/null || { echo "Install $t on the runner" >&2; exit 1; }; done; umask 077; mkdir ${d}; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
+  return `set -eu; test "$(uname -s)" = Linux || { echo 'Runner requires Linux. Nothing was started.' >&2; exit 1; }; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep; do command -v "$t" >/dev/null || { echo "Install $t on the runner before starting again. Nothing was started." >&2; exit 1; }; done; umask 077; mkdir ${d}; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
 }

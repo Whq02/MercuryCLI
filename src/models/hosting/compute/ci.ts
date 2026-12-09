@@ -66,7 +66,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       const launch = launchCommand(mode, lease.id, shard, shards, selected, command)
       const expires = Math.max(1, Math.ceil((Date.parse(lease.expiresAt) - Date.now()) / 1000))
       const child = `${publishRunnerPid(lease.workdir, 'group-' + shard)}; exec timeout -k 2 ${expires} sh -ec ${q('unset MERCURY_RUNNER_ID; ' + launch)}`
-      const script = `set -eu; umask 077; cp -a ${q(worktree)} ${q(dir)}; cd ${q(dir)}; cache=${cachedir}; home=${q(lease.workdir)}/home-${shard}; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; exec setsid --wait sh -ec ${q(child)}`
+      const script = `set -eu; umask 077; cp -a ${q(worktree)} ${q(dir)}; cd ${q(dir)}; cache=${cachedir}; home=${q(lease.workdir)}/home-${shard}; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; (setsid sh -ec ${q(child)})`
       event({ type: 'start', shard })
       const { code } = await execute('ssh', [...runnerSshArgs(lease.target), script], { signal: lease.signal, log: (stream, text) => { event({ type: 'log', shard, stream, text }) } })
       event({ type: 'verdict', shard, code, wallMs: Math.round(performance.now() - start) }); return code

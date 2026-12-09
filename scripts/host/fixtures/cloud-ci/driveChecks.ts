@@ -46,6 +46,7 @@ try {
   docker('run', '-d', '--name', box, '-p', '127.0.0.1::22', '-v', key + '.pub:/proof.pub:ro', image); started = true
   docker('exec', box, 'timeout', '20', 'sh', '-ec', 'until ssh-keyscan -T 1 -t ed25519 localhost >/dev/null 2>&1; do sleep 0.1; done')
   const race = 'run-' + randomUUID(), place = workspaceFor(race), close = closeWorkspace(race)
+  assert.equal(close.includes('/bin/kill'), false, 'closeWorkspace must use shell builtin kill so slim Debian without procps still tears down')
   docker('exec', '-u', 'ci', box, 'sh', '-ec', `mkdir "$2"; echo 2147483647 > "$2/watch"; peer=$1; cat() { sh -ec "$peer"; command cat "$@"; }; eval "$peer"`, 'sh', close, place)
   docker('exec', '-u', 'ci', box, 'sh', '-ec', 'mkdir "$2"; echo 2147483647 > "$2/watch"; chmod 000 "$2/watch"; if sh -ec "$1"; then exit 1; fi; test -d "$2"; chmod 600 "$2/watch"; sh -ec "$1"', 'sh', close, place)
   docker('exec', '-u', 'ci', box, 'sh', '-ec', 'mkdir "$2"; if sh -ec "trap \"\" XFSZ; ulimit -f 0; $1"; then exit 1; fi; test ! -e "$2/watch"; sh -ec "$3"', 'sh', publishRunnerPid(place, 'watch'), place, close)
