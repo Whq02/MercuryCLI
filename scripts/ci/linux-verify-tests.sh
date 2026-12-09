@@ -23,7 +23,6 @@ fi
 umask 022
 export PATH="$HOME/.bun/bin:${CARGO_HOME:-$HOME/.cargo}/bin:/usr/local/bin:$PATH"
 export CI=1 LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm-256color
-export MERCURY_VSHOT_BUDGET_SCALE="${MERCURY_VSHOT_BUDGET_SCALE:-2}"
 
 effective_cpus() {
   local host quota period cg
