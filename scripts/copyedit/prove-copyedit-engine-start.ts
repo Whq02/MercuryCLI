@@ -121,10 +121,10 @@ const [air, mac16] = await Promise.all([runOn(8, 5461, 6), runOn(16, 10923, 12)]
 
 const airArgs = air.starts[0] ?? []
 check('8 GiB Mac: engine taken from the bank and rewrite returned', air.used.includes('Copyedit is on with') && air.said.includes(REWRITTEN), `${air.used.slice(0, 150)} · ${air.said.slice(0, 150)}`)
-check('8 GiB Mac: Copyedit starts with --n-gpu-layers all and sizes --cache-ram 0 from tight headroom (never 8 GiB default)', air.starts.length === 1 && flagOf(airArgs, '-c') === '4096' && flagOf(airArgs, '--n-gpu-layers') === 'all' && flagOf(airArgs, '--cache-ram') === '0', JSON.stringify(airArgs))
+check('8 GiB Mac: Copyedit starts with --n-gpu-layers all and no prompt cache (--cache-ram 0, never the 8 GiB default)', air.starts.length === 1 && flagOf(airArgs, '-c') === '4096' && flagOf(airArgs, '--n-gpu-layers') === 'all' && flagOf(airArgs, '--cache-ram') === '0', JSON.stringify(airArgs))
 
 const mac16Args = mac16.starts[0] ?? []
-check('16 GiB Mac: Copyedit starts with --n-gpu-layers all and sizes --cache-ram 1024 when >=1 GiB headroom remains', mac16.starts.length === 1 && flagOf(mac16Args, '-c') === '4096' && flagOf(mac16Args, '--n-gpu-layers') === 'all' && flagOf(mac16Args, '--cache-ram') === '1024', JSON.stringify(mac16Args))
+check('16 GiB Mac: Copyedit starts with --n-gpu-layers all and no prompt cache (--cache-ram 0) though more than 1 GiB of headroom remains', mac16.starts.length === 1 && flagOf(mac16Args, '-c') === '4096' && flagOf(mac16Args, '--n-gpu-layers') === 'all' && flagOf(mac16Args, '--cache-ram') === '0', JSON.stringify(mac16Args))
 
 console.log(`copyedit engine start: ${failures} failed`)
 process.exit(failures ? 1 : 0)
