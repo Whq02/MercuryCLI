@@ -37,6 +37,7 @@ let cachedBwrapProbeError: string | null | undefined
 function bwrapSupportsDisableUserns(): boolean {
   if (cachedDisableUserns !== undefined) return cachedDisableUserns
   const probed = spawnSync('/usr/bin/bwrap', ['--help'], { encoding: 'utf8', timeout: 5_000 })
+  if (probed.status !== 0) return false
   cachedDisableUserns = `${probed.stdout ?? ''}${probed.stderr ?? ''}`.includes('--disable-userns')
   return cachedDisableUserns
 }
@@ -60,7 +61,9 @@ function ensureBwrapUsable(supportsDisableUserns: boolean): void {
       cachedBwrapProbeError = null
     } else {
       const firstLine = `${probed.stderr ?? ''}${probed.stdout ?? ''}`.trim().split(/\r?\n/)[0]
-      cachedBwrapProbeError = firstLine || (probed.error ? probed.error.message : `exit ${probed.status ?? probed.signal ?? 'unknown'}`)
+      const detail = firstLine || (probed.error ? probed.error.message : `exit ${probed.status ?? probed.signal ?? 'unknown'}`)
+      if (probed.error === undefined && probed.signal === null) cachedBwrapProbeError = detail
+      throw new Error(`write confinement unavailable: ${detail}`)
     }
   }
   if (cachedBwrapProbeError !== null) {
