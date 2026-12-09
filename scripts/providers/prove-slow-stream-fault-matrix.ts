@@ -118,6 +118,7 @@ type StepAction =
   | { kind: 'cut-reasoning-billed'; reasoning: string; promptTokens: number; completionTokens: number }
   | { kind: 'cut-text'; text: string; delayMs?: number }
   | { kind: 'http-400'; message: string }
+  | { kind: 'http-529' }
   | { kind: 'tcp-rst' }
   | { kind: 'nonstream-rst' }
 
@@ -258,6 +259,11 @@ function sendStep(road: WireRoad, res: ServerResponse, step: StepAction, stream:
   if (step.kind === 'http-400') {
     res.writeHead(400, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ error: { type: 'invalid_request_error', code: 'invalid_request', message: step.message } }))
+    return
+  }
+  if (step.kind === 'http-529') {
+    res.writeHead(529, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }))
     return
   }
   if (step.kind === 'eof-empty') {
@@ -900,12 +906,12 @@ if (ONLY_ROAD === undefined) {
         { kind: 'cut-text', text: 'first-kept ' },
         { kind: 'tcp-rst' },
         { kind: 'cut-text', text: 'second-reissue ', delayMs: 1350 },
-        { kind: 'cut-text', text: 'third-fallback ', delayMs: 250 },
-        ...Array.from({ length: 20 }, () => ({ kind: 'nonstream-rst' as const })),
+        { kind: 'cut-text', text: 'third-fallback ', delayMs: 300 },
+        ...Array.from({ length: 20 }, () => ({ kind: 'http-529' as const })),
       ],
-      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.02' } },
+      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.02', MERCURY_BUSY_RETRY_SCALE: '0.005' } },
     )
-    const nonStreamReqs = anthRun.seen.filter(s => s.step === 'nonstream-rst' && !s.stream).length
+    const nonStreamReqs = anthRun.seen.filter(s => s.step === 'http-529' && !s.stream).length
     const anthSynth = syntheticErrorsOf(anthRun.transcript)
     const anthOutcome = (anthSynth[0]?.payload as { outcome?: { result?: string } } | undefined)?.outcome?.result
     check(
