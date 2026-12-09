@@ -29,7 +29,7 @@ export type TranscriptFoldState = {
   prNumbers: Map<UUID, number>
   prUrls: Map<UUID, string>
   prRepositories: Map<UUID, string>
-  modes: Map<UUID, 'coordinator' | 'normal'>
+  modes: Map<UUID, string>
   advisorSwitches: Map<UUID, boolean>
   swarmSwitches: Map<UUID, boolean>
   sessionModels: Map<UUID, string>

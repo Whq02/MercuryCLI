@@ -95,7 +95,6 @@ export const CrewmateTool = buildTool({
     const availableNames = new Set(tools.map(tool => tool.name))
     return getPrompt(
       eligible,
-      false,
       allowedAgentTypes,
       availableNames,
       refusals,

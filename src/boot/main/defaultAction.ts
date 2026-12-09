@@ -213,9 +213,6 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
     const lastSwitch = [...process.argv].reverse().find(a => a === '--concourse-off' || a === '--concourse-on')
     setConcourseEnabled(lastSwitch === '--concourse-on')
   }
-  if (opts.coordinatorOff === true || opts.coordinatorOn === true) {
-    process.stderr.write('The Session Manager coordinator has been removed, so --coordinator-on and --coordinator-off change nothing: n on the board starts a session.\n')
-  }
 
   if (!isNonInteractiveSession) {
     await interactiveLaunch({
