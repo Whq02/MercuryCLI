@@ -37,6 +37,7 @@ type Answer = { status: number; text: string; frames: Row[] }
 type CloudBox = {
   readonly work: string
   mercury(...args: string[]): Promise<Ran>
+  mercuryIn(cwd: string, ...args: string[]): Promise<Ran>
   agent(flags: string[], task: string): AgentRun
   call(model: string, content: unknown[], options?: Row): string
   asRunner(runner: string, bodies: string[]): Promise<Answer[]>
@@ -150,6 +151,7 @@ export function openCloudBox(label: string, providers: Record<string, string>): 
     work,
     close,
     mercury: (...args) => ran(node, [dist, ...args], { cwd: repo, env }, ''),
+    mercuryIn: (cwd, ...args) => ran(node, [dist, ...args], { cwd, env }, ''),
     sh: command => onBox(command, [], ''),
     agent: (flags, task) => {
       const rows: Row[] = [], stray: string[] = []

@@ -17,7 +17,7 @@ async function withCommitSnapshot<T>(spec: Selection, signal: AbortSignal, use: 
     const shallow = join(scratch, 'shallow'), pack = join(scratch, 'pack'), patch = join(scratch, 'patch')
     writeFileSync(shallow, commit + '\n')
     await checked('git', ['--shallow-file', shallow, 'pack-objects', '--revs', '--stdout'], { ...run, inputFile: shallow, outputFile: pack })
-    if (spec.trackedPatch) await checked('git', ['diff', '--no-textconv', '--no-ext-diff', '--no-renames', '--binary', '--full-index', commit, '--'], { cwd: root, signal, outputFile: patch })
+    if (spec.trackedPatch) await checked('git', ['diff', '--no-textconv', '--no-ext-diff', '--no-renames', '--submodule=short', '--binary', '--full-index', commit, '--'], { cwd: root, signal, outputFile: patch })
     return await use({ commit, pack, patch: spec.trackedPatch && statSync(patch).size ? patch : undefined })
   } finally { rmSync(scratch, { recursive: true, force: true }) }
 }
