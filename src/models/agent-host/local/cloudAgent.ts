@@ -1,9 +1,12 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
+import { sleep } from '../../../platform/async/sleep.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
+import { acquirePidLock, holderAlive, releasePidLock, type PidLockHolder } from '../../../platform/substrate/pidLock.js'
 import { getEngineModel, parseUserSpecifiedModel } from '../../catalogue/engineModel.js'
 import { isChooseAModel } from '../../facts/chooseAModel.js'
 import { runnerEventWriter } from '../../hosting/compute/events.js'
@@ -42,7 +45,40 @@ const DEFAULT_MAX_CALLS = 1000
 const USAGE = 'Use cloud agent --target TARGET --model-budget USD [--model MODEL] [--also-model MODEL,…] [--max-calls N] [--cap-usd USD] [--max-seconds N] [--idle-seconds N] [--cache-volume NAME] -- TASK.'
 
 const recordPath = (id: string): string => join(hostDirectory(), 'runners', id + '.relay')
+const followerLockPath = (id: string): string => join(hostDirectory(), 'runners', id + '.follower.lock')
 const save = (id: string, record: AgentRecord): void => { publishAtomicSync(recordPath(id), JSON.stringify(record) + '\n', { mode: 0o600 }) }
+
+async function acquireFollower(id: string): Promise<() => Promise<void>> {
+  const path = followerLockPath(id)
+  const owner = randomUUID()
+  const claim = await acquirePidLock(path, owner, { liveness: 'assume-alive' })
+  if (!claim.held) {
+    const who = claim.by?.pid ? ` (PID ${claim.by.pid})` : ''
+    throw new Error(`Another terminal${who} is already following runner ${id}. Switch to it, press Ctrl+C there to detach, or run mercury cloud down ${id} to stop the runner.`)
+  }
+  return async () => { await releasePidLock(path, owner) }
+}
+
+export async function stopCloudAgentFollower(id: string): Promise<void> {
+  const path = followerLockPath(id)
+  if (!existsSync(path)) return
+  let holder: PidLockHolder | null = null
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<PidLockHolder>
+    if (typeof parsed.pid === 'number' && typeof parsed.owner === 'string') {
+      holder = { owner: parsed.owner, pid: parsed.pid, acquiredAt: typeof parsed.acquiredAt === 'number' ? parsed.acquiredAt : 0, ...(typeof parsed.procStart === 'string' ? { procStart: parsed.procStart } : {}) }
+    }
+  } catch { return }
+  if (!holder || holder.pid === process.pid) return
+  const token = holder.procStart ? await getProcessStartTokenAsync(holder.pid, holder.procStart) : undefined
+  if (!holderAlive(holder, 'assume-dead', token)) return
+  try { process.kill(holder.pid, 'SIGTERM') } catch { return }
+  for (let i = 0; i < 50; i++) {
+    const live = holder.procStart ? await getProcessStartTokenAsync(holder.pid, holder.procStart) : undefined
+    if (!holderAlive(holder, 'assume-dead', live)) return
+    await sleep(100)
+  }
+}
 
 export function forgetCloudAgent(id: string): void {
   rmSync(recordPath(id), { force: true })
@@ -196,8 +232,10 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
   }
   let reason: 'completed' | 'failed' = 'failed'
   let lost: RunnerLost | undefined
+  let releaseFollower: (() => Promise<void>) | undefined
   const scratch = mkdtempSync(join(tmpdir(), 'runner-launch-'))
   try {
+    releaseFollower = await acquireFollower(lease.id)
     return await lease.active(async () => {
       event({ type: 'lease', vendor: lease.vendor, pricePerHour: lease.vendor === 'modal' ? lease.pricePerHour : undefined, expiresAt: lease.expiresAt })
       const { worktree, commit } = await syncCommit(lease, { repo, commit: 'HEAD' }, lease.signal)
@@ -234,33 +272,42 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
         event({ type: 'detached', words: lostWords(lease.vendor, lease.id, lost), expiresAt: lease.expiresAt })
       }
     } finally {
+      await releaseFollower?.()
       writer.close()
     }
   }
 }
 
 export async function attachCloudAgent(id: string, io: AgentIo): Promise<number> {
-  const lease = readRunnerRecord(id)
-  if (lease.status !== 'running' || lease.target === undefined) throw new Error(`Runner ${id} is ${lease.status}; mercury cloud ls lists the runners that still run.`)
+  const preLease = readRunnerRecord(id)
+  if (preLease.status !== 'running' || preLease.target === undefined) throw new Error(`Runner ${id} is ${preLease.status}; mercury cloud ls lists the runners that still run.`)
   if (!existsSync(recordPath(id))) throw new Error(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
-  const record = JSON.parse(readFileSync(recordPath(id), 'utf8')) as AgentRecord
-  const writer = runnerEventWriter(id)
-  const event = (row: object): void => {
-    const line = JSON.stringify({ runner: id, ...row })
-    writer.append(line)
-    io.write(line + '\n')
-  }
+  const releaseFollower = await acquireFollower(id)
   try {
-    event({ type: 'attached', offset: record.offset, calls: record.calls, spentUsd: record.spentUsd })
-    const followed = await follow({ id, target: lease.target, workdir: lease.workdir, worktree: record.worktree }, record, event, io.signal).catch((error: unknown) => {
-      throw error instanceof RunnerLost ? new Error(lostWords(lease.vendor, id, error)) : error
-    })
-    event({ type: 'returned', code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits, ...returnAdvisories(followed) })
-    await releaseRunnerRecord(id, followed.code === 0 ? 'completed' : 'failed')
-    forgetCloudAgent(id)
-    event({ type: 'finished', reason: followed.code === 0 ? 'completed' : 'failed' })
-    return followed.code
+    const lease = readRunnerRecord(id)
+    if (lease.status !== 'running' || lease.target === undefined) throw new Error(`Runner ${id} is ${lease.status}; mercury cloud ls lists the runners that still run.`)
+    if (!existsSync(recordPath(id))) throw new Error(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
+    const record = JSON.parse(readFileSync(recordPath(id), 'utf8')) as AgentRecord
+    const writer = runnerEventWriter(id)
+    const event = (row: object): void => {
+      const line = JSON.stringify({ runner: id, ...row })
+      writer.append(line)
+      io.write(line + '\n')
+    }
+    try {
+      event({ type: 'attached', offset: record.offset, calls: record.calls, spentUsd: record.spentUsd })
+      const followed = await follow({ id, target: lease.target, workdir: lease.workdir, worktree: record.worktree }, record, event, io.signal).catch((error: unknown) => {
+        throw error instanceof RunnerLost ? new Error(lostWords(lease.vendor, id, error)) : error
+      })
+      event({ type: 'returned', code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits, ...returnAdvisories(followed) })
+      await releaseRunnerRecord(id, followed.code === 0 ? 'completed' : 'failed')
+      forgetCloudAgent(id)
+      event({ type: 'finished', reason: followed.code === 0 ? 'completed' : 'failed' })
+      return followed.code
+    } finally {
+      writer.close()
+    }
   } finally {
-    writer.close()
+    await releaseFollower()
   }
 }

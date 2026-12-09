@@ -181,16 +181,23 @@ try {
   if (await until('the second runner waits inside its tool', () => lost.rows.some(row => row.type === 'agent' && row.row?.type === 'tool_call') && Number(JSON.parse(readFileSync(join(config, 'host', 'runners', runnerOf(lost) + '.relay'), 'utf8')).offset) > 0 && inBox('pgrep -f "^sleep 0.2$" || true') !== '', lost)) {
     const id = runnerOf(lost)
     check('a box that holds Node and this build is sent neither again', JSON.stringify(lost.rows.find(row => row.type === 'staged')?.uploaded) === '[]' && lost.rows.find(row => row.type === 'staged')?.uploadedBytes === 0, lost.rows.find(row => row.type === 'staged'), 'stageRunnerPayload() must reuse the cache folder it filled')
+    const duplicate = cloud(['attach', id])
+    const dupCode = await duplicate.done
+    check('attach refuses while the original follower is alive and names its PID', dupCode === 1 && /already following runner/.test(JSON.stringify(duplicate.rows)) && new RegExp(`PID ${lost.child.pid}`).test(JSON.stringify(duplicate.rows)), { dupCode, rows: duplicate.rows, pid: lost.child.pid })
     for (const pid of execFileSync('pgrep', ['-f', `/tmp/mercury-${id}/relay.sock:127.0.0.1`], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)) process.kill(Number(pid), 'SIGKILL')
     lost.child.kill('SIGKILL')
     await lost.done
     check('the runner outlives the computer that started it', inBox(`test -d /tmp/mercury-${id} && pgrep -f mercury.mjs >/dev/null && echo alive`) === 'alive' && existsSync(join(config, 'host', 'runners', id + '.relay')), inBox('ls /tmp'))
-    const back = cloud(['attach', id])
-    await until('attach follows the runner again', () => kinds(back).includes('attached'), back, 30_000)
+    const [raceA, raceB] = [cloud(['attach', id]), cloud(['attach', id])]
+    const raceDeadline = Date.now() + 30_000
+    while (Date.now() < raceDeadline && !kinds(raceA).includes('attached') && !kinds(raceB).includes('attached') && (raceA.child.exitCode === null || raceB.child.exitCode === null)) await new Promise(resolve => setTimeout(resolve, 100))
+    const [back, loser] = kinds(raceA).includes('attached') ? [raceA, raceB] : [raceB, raceA]
+    const loserCode = await loser.done
+    check('concurrent attach admits exactly one follower and refuses the other with words', loserCode === 1 && /already following runner/.test(JSON.stringify(loser.rows)), { loserCode, rows: loser.rows })
     inBox('touch /tmp/go /tmp/go2')
     const code = await back.done
     const returned = back.rows.find(row => row.type === 'returned')
-    check('attach brings the lost run home: its rows, its commit and its teardown', code === 0 && returned?.commits === 1 && git('show', `refs/mercury/cloud/${id}/head:made.txt`) === 'made on Linux' && back.rows.at(-1)?.reason === 'completed' && noRunners() && !existsSync(join(config, 'host', 'runners', id + '.relay')), { code, tail: back.rows.slice(-4), err: back.err().slice(-400) }, 'attachCloudAgent() restarts the relay with the saved capability and counts, then follows from the saved offset')
+    check('attach brings the lost run home: its rows, its commit and its teardown', code === 0 && returned?.commits === 1 && git('show', `refs/mercury/cloud/${id}/head:made.txt`) === 'made on Linux' && back.rows.at(-1)?.reason === 'completed' && noRunners() && !existsSync(join(config, 'host', 'runners', id + '.relay')) && !existsSync(join(config, 'host', 'runners', id + '.follower.lock')), { code, tail: back.rows.slice(-4), err: back.err().slice(-400) }, 'attachCloudAgent() restarts the relay with the saved capability and counts, then follows from the saved offset')
     const seqs = [...lost.rows, ...back.rows].filter(row => row.type === 'agent').map(row => Number(row.row?.seq))
     check('across the loss every runner row was saved once, in order', seqs.length > 5 && seqs.every((seq, at) => at === 0 || seq > seqs[at - 1]!) && back.rows.every(row => row.row?.type !== 'session'), seqs, 'attachCloudAgent() must follow from the byte offset the lost follower saved')
   }

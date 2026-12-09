@@ -1,4 +1,4 @@
-import { attachCloudAgent, forgetCloudAgent, runCloudAgent, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
+import { attachCloudAgent, forgetCloudAgent, runCloudAgent, stopCloudAgentFollower, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { runCloudCi } from '../../models/hosting/compute/ci.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
@@ -145,6 +145,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     },
     down: async rest => {
       const id = one(rest)
+      await stopCloudAgentFollower(id)
       await releaseRunnerRecord(id, 'operator')
       forgetCloudAgent(id)
       print(`Runner ${id} is down.`)
