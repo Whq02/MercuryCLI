@@ -80,7 +80,12 @@ account, in about a minute.
 ones Mercury will rent, and destroys it when the run ends; `vast:ID` rents
 the offer you name. When the cheapest machine bills its network by the GB
 and one with free network is on offer, the card names that one's price and
-its `vast:ID`. It needs a Vast.ai key. Vast.ai has no
+its `vast:ID`. On any machine whose network is priced, Mercury checks
+Vast.ai's per-instance network charges every 15 seconds while the run is
+active, warns once after three failed reads, and stops the run and destroys
+the machine at `--max-network-usd` ($1.00 by default) or after five minutes
+unable to read them; traffic billed between checks, or while this computer
+is gone, can pass it. It needs a Vast.ai key. Vast.ai has no
 stop of its own, so `--cap-usd` is refused there: the card before the start
 shows the hourly price with its disk and what the time limit costs at it, an
 estimate and not a cap. A rented machine can take several minutes to start,

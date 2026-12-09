@@ -6,6 +6,7 @@ import { listBoxes, type HostBox } from '../../models/hosting/boxes.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
 import type { CloudRentalProgress } from '../../models/hosting/compute/rental.js'
+import { chargeMoney, VAST_DEFAULT_MAX_NETWORK_USD } from '../../models/hosting/compute/vastNetworkWatch.js'
 import { modalComputeRate, runnerComputeSeconds } from '../../models/hosting/costs.js'
 import { hostDirectory } from '../../models/hosting/store.js'
 import { vendorKeyNotice } from '../../models/hosting/vendors/client.js'
@@ -60,8 +61,8 @@ Targets
 Options
   ci           --shards N  --parallel N  --image IMAGE | --runtime bare-ssh
   agent        --model MODEL  --also-model A,B  --max-calls N
-  both         --cap-usd USD  --max-seconds N  --idle-seconds N
-               --cache-volume NAME  --json
+  both         --cap-usd USD  --max-network-usd USD  --max-seconds N
+               --idle-seconds N  --cache-volume NAME  --json
 
 A terminal gets lines to read. A pipe, or --json, gets rows for a program.`
 
@@ -80,6 +81,7 @@ type VastFactsLike = {
   readonly estimatedComputeUsd: number
   readonly inetUpCostPerGb?: number
   readonly inetDownCostPerGb?: number
+  readonly maxNetworkUsd?: number
   readonly freeNetworkOffer?: { readonly listed: false } | { readonly listed: true; readonly id: number; readonly ratePerHourUsd: number }
   readonly unconfirmedNotices?: readonly string[]
 }
@@ -93,6 +95,7 @@ type RentalPlanExtras = {
   estimatedComputeUsd?: number
   inetUpCostPerGb?: number
   inetDownCostPerGb?: number
+  maxNetworkUsd?: number
   unconfirmedNotices?: readonly string[]
 }
 type CiPlan = { target: string; vendor: CloudVendor; capUsd?: number; shards: number; command: string[] } & RentalPlanExtras
@@ -101,8 +104,9 @@ type ExtendedAgentPlan = (Omit<AgentPlan, 'vendor'> & { vendor: CloudVendor }) &
 const NODE_DOWNLOAD = 'DOWNLOADS · a machine that does not hold Mercury’s Node yet gets it from nodejs.org itself, if it has curl or wget · used only if it is the archive this build pins · this computer sends it otherwise'
 const VAST_START_WAIT = ' · a rented machine can take several minutes to start, and the wait is billed'
 
-function vastNetworkLine(up: number, down: number, free: VastFactsLike['freeNetworkOffer']): string {
-  const bills = `bills ${perGb(up)}/GB out and ${perGb(down)}/GB in, with no limit · whoever runs that machine can move data, and it bills here`
+function vastNetworkLine(up: number, down: number, free: VastFactsLike['freeNetworkOffer'], maxNetworkUsd = VAST_DEFAULT_MAX_NETWORK_USD): string {
+  const bound = chargeMoney(maxNetworkUsd)
+  const bills = `bills ${perGb(up)}/GB out and ${perGb(down)}/GB in · Mercury checks Vast.ai’s charges every 15 s and destroys the machine at ${bound} or after 5 min unable to read them · traffic billed between checks, or while this computer is gone, can pass it`
   if (free === undefined) return `NETWORK · this machine ${bills}`
   if (!free.listed) return `NETWORK · no machine with free network was on offer · this one ${bills}`
   return `NETWORK · this machine ${bills} · one with free network is on offer at ${money(free.ratePerHourUsd)}/hr: --target vast:${free.id}`
@@ -123,6 +127,7 @@ type CiRow =
   | { type: 'build' | 'log'; text: string; shard?: number }
   | { type: 'start'; shard: number }
   | { type: 'verdict'; shard: number; wallMs: number; code: number }
+  | { type: 'warning'; words: string }
   | { type: 'failed'; words: string }
   | { type: 'finished'; reason: string; elapsedMs: number; estimatedComputeUsd: number }
   | CloudRentalProgress
@@ -142,6 +147,7 @@ type AgentRow =
   | { type: 'model-wait'; waiting: number; spentUsd: number; heldUsd: number; budgetUsd: number }
   | { type: 'returned'; code: number; ref?: string; head?: string; commits: number }
   | { type: 'detached'; words: string; expiresAt: string }
+  | { type: 'warning'; words: string }
   | { type: 'failed'; words: string }
   | { type: 'finished'; reason: string; elapsedMs?: number; estimatedComputeUsd?: number }
   | CloudRentalProgress
@@ -306,6 +312,7 @@ export function reasonWords(reason: string | undefined): string {
     case 'deadline': return 'stopped at its time limit'
     case 'idle': return 'stopped after no use'
     case 'operator': return 'stopped by mercury cloud down'
+    case 'network-limit': return 'stopped at its network charge limit'
     default: return reason ? inline(reason) : 'ended'
   }
 }
@@ -513,7 +520,8 @@ class CloudCiPresentation implements CloudSessionPresentation {
         : pricedNet
           ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
           : `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is extra, at the host’s price · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
-      const netLine = pricedNet ? [vastNetworkLine(up, down, vast?.freeNetworkOffer)] : []
+      const maxNet = vast?.maxNetworkUsd ?? plan.maxNetworkUsd ?? VAST_DEFAULT_MAX_NETWORK_USD
+      const netLine = pricedNet ? [vastNetworkLine(up, down, vast?.freeNetworkOffer, maxNet)] : []
       const card = [
         join([`Run on ${this.target}`, this.command, this.parts > 1 ? `${this.parts} parts, ${parallel} at a time` : '']),
         'SENDS · every file of this commit and your changes to tracked files, secrets in them included · not its history, no untracked file, nothing from outside this repository',
@@ -527,7 +535,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
       ]
       this.tell(card.join('\n'))
       const q = pricedNet
-        ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB with no limit, and run ${this.command}?`
+        ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB (watched to ${chargeMoney(maxNet)}), and run ${this.command}?`
         : `Rent a Vast.ai machine at ${money(rate)}/hr and run ${this.command}?`
       if (ask && !await ask(q)) return false
       this.started = this.lastOutput = this.now()
@@ -609,6 +617,9 @@ class CloudCiPresentation implements CloudSessionPresentation {
         if (this.ended === this.parts) this.phase(this.vendor === 'modal' ? 'ending the sandbox…' : this.vendor === 'vast' ? 'destroying the machine…' : 'removing Mercury’s folder…', '')
         else { this.step = `running ${this.active} of ${this.parts} parts`; this.terminal.refresh(this.status) }
         break
+      case 'warning':
+        this.terminal.line(inline(r.words))
+        this.terminal.refresh(this.status); break
       case 'failed':
         if (this.replayed) for (const words of presentSharedError('ci', this.target, this.id, this.vendor, this.rate, this.expires, r.words) ?? [`${this.target} · ${inline(r.words)}`]) this.terminal.line(words)
         break
@@ -634,7 +645,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
     for (const shard of this.fragments.keys()) this.log(shard, '', true)
     const r = this.finish
     if (!r) return
-    const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
+    const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : reason === 'network-limit' ? 'stopped at its network charge limit' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
     const after = this.vendor === 'modal'
       ? `the sandbox is ended · ${approxMoney(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
       : this.vendor === 'vast'
@@ -847,7 +858,8 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         : pricedNet
           ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
           : `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is extra, at the host’s price · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
-      const netLine = pricedNet ? [vastNetworkLine(up, down, vast?.freeNetworkOffer)] : []
+      const maxNet = vast?.maxNetworkUsd ?? plan.maxNetworkUsd ?? VAST_DEFAULT_MAX_NETWORK_USD
+      const netLine = pricedNet ? [vastNetworkLine(up, down, vast?.freeNetworkOffer, maxNet)] : []
       const card = [
         join([`Start an agent on ${this.target}`, this.task]),
         'SENDS · every file of this commit, secrets in them included, the task, and this build of Mercury · not its history, nothing uncommitted, nothing from outside this repository',
@@ -864,7 +876,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
       ]
       this.tell(card.join('\n'))
       const q = pricedNet
-        ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB with no limit, and start the agent, with up to ${budget} of model calls?`
+        ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB (watched to ${chargeMoney(maxNet)}), and start the agent, with up to ${budget} of model calls?`
         : `Rent a Vast.ai machine at ${money(rate)}/hr and start the agent, with up to ${budget} of model calls?`
       if (ask && !await ask(q)) return false
       this.started = this.lastRow = this.now()
@@ -1095,6 +1107,9 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         this.emitDetached(r.words, r.expiresAt)
         break
       }
+      case 'warning':
+        this.terminal.line(inline(r.words))
+        this.terminal.refresh(this.status); break
       case 'failed':
         if (this.replayed) for (const words of presentSharedError('agent', this.target, this.id, this.vendor, this.rate, this.expires, r.words) ?? [`${this.target} · ${inline(r.words)}`]) this.terminal.line(words)
         break
@@ -1172,7 +1187,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
     const reason = r.reason
     const time = r.elapsedMs !== undefined ? measuredDuration(r.elapsedMs) : ''
     const spend = this.spendWords()
-    const state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : reason === 'completed' ? 'done' : reason
+    const state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : reason === 'network-limit' ? 'stopped at its network charge limit' : reason === 'completed' ? 'done' : reason
     const after = this.vendor === 'modal'
       ? r.estimatedComputeUsd !== undefined
         ? `the sandbox is ended · ${approxMoney(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')

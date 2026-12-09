@@ -12,18 +12,19 @@ import { failedRow, runnerEventWriter } from './events.js'
 import { syncCommit } from './sync.js'
 import { detectRuntime, buildImage, launchCommand } from './runtime.js'
 import { checked, execute, remote, runnerSshArgs } from './transport.js'
+import { NetworkLimitError } from './vastNetworkWatch.js'
 
 type CiConsent = { target: string; shards: number; command: string[] } & (
   | { vendor: 'box'; capUsd?: never }
   | { vendor: 'modal'; capUsd: number; buildsDefaultImage?: boolean; defaultImageBuildEstimateSeconds?: number; defaultImageCountsAgainstLimit?: boolean; cachedImageId?: string }
-  | { vendor: 'vast'; capUsd?: never; vast: VastRentalCardFacts; ratePerHourUsd: number; limitSeconds: number; estimatedComputeUsd: number; inetUpCostPerGb: number; inetDownCostPerGb: number; unconfirmedNotices: readonly string[] }
+  | { vendor: 'vast'; capUsd?: never; vast: VastRentalCardFacts; ratePerHourUsd: number; limitSeconds: number; estimatedComputeUsd: number; inetUpCostPerGb: number; inetDownCostPerGb: number; maxNetworkUsd: number; unconfirmedNotices: readonly string[] }
 )
 interface CiIo { cwd: string; signal: AbortSignal; write(line: string): void; confirm?(plan: CiConsent): Promise<boolean>; onProgress?(event: CloudRentalProgress): void }
 function parse(args: string[]) {
   const split = args.indexOf('--'), command = args.slice(split + 1)
   if (split < 0 || command.length === 0 || !command[0]) throw new Error('Use cloud ci --target TARGET [--cap-usd USD] [--shards N] -- COMMAND [ARG …].')
   const flags = new Map<string, string>()
-  const allowed = ['--target', '--cap-usd', '--shards', '--image', '--idle-seconds', '--max-seconds', '--cache-volume', '--runtime', '--parallel']
+  const allowed = ['--target', '--cap-usd', '--max-network-usd', '--shards', '--image', '--idle-seconds', '--max-seconds', '--cache-volume', '--runtime', '--parallel']
   for (let i = 0; i < split; i += 2) {
     const name = args[i]!, value = args[i + 1]
     if (!allowed.includes(name) || flags.has(name) || !value || i + 1 >= split) throw new Error('Unknown, repeated or incomplete cloud ci option: ' + name)
@@ -40,7 +41,7 @@ function parse(args: string[]) {
   const image = flags.get('--image')
   if (image && !/^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/.test(image)) throw new Error('Give a container image name, not Docker arguments.')
   if (image && /^vast(?::|$)/.test(target)) throw new Error('A Vast.ai machine is itself a container and runs no Docker, so --image cannot be used with --target vast: the command runs on the machine itself. Leave --image off. Nothing was rented.')
-  return { target, command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
+  return { target, command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), maxNetworkUsd: flags.has('--max-network-usd') ? Number(flags.get('--max-network-usd')) : undefined, idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
 }
 function repositoryCacheId(commonDir: string): string {
   const dir = join(hostDirectory(), 'ci-caches')
@@ -83,30 +84,35 @@ async function openCi(args: string[], io: CiIo) {
           estimatedComputeUsd: preparedVast!.facts.estimatedComputeUsd,
           inetUpCostPerGb: preparedVast!.facts.inetUpCostPerGb,
           inetDownCostPerGb: preparedVast!.facts.inetDownCostPerGb,
+          maxNetworkUsd: preparedVast!.facts.maxNetworkUsd,
           unconfirmedNotices: preparedVast!.facts.unconfirmedNotices,
         }
     if (!await io.confirm({ target, shards, command: [...command], ...charge })) return undefined
   }
   const key = repositoryCacheId(commonDir)
   sealProjectSettings(cwd)
-  const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: target, kind: 'ci' })
-  return { lease, spec, cwd, key, command, shards, parallel, requested, image }
+  const pendingWarnings: string[] = []
+  let warnSink: ((words: string) => void) | undefined
+  const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress, onWarning: words => { if (warnSink) warnSink(words); else pendingWarnings.push(words) }, prepared: preparedVast, targetLabel: target, kind: 'ci' })
+  return { lease, spec, cwd, key, command, shards, parallel, requested, image, bindWarnings: (sink: (words: string) => void) => { warnSink = sink; for (const words of pendingWarnings.splice(0)) sink(words) } }
 }
 
 export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
   const opened = await openCi(args, io).catch((error: unknown) => { io.write(JSON.stringify(failedRow(error)) + '\n'); throw error })
   if (opened === undefined) return 0
-  const { lease, spec, cwd, key, command, shards, parallel, requested, image } = opened
+  const { lease, spec, cwd, key, command, shards, parallel, requested, image, bindWarnings } = opened
   let writer: ReturnType<typeof runnerEventWriter> | undefined
   const event = (row: object) => { const line = JSON.stringify({ runner: lease.id, ...row }); writer?.append(line); io.write(line + '\n') }
   let reason: 'completed' | 'failed' = 'failed'
+  let networkError: NetworkLimitError | undefined
   try { return await lease.active(async () => {
     writer = runnerEventWriter(lease.id)
+    bindWarnings(words => { event({ type: 'warning', words }) })
     event({
       type: 'lease',
       vendor: lease.vendor,
       pricePerHour: lease.vendor === 'box' ? undefined : lease.pricePerHour,
-      ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree } : {}),
+      ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree, maxNetworkUsd: lease.maxNetworkUsd } : {}),
       expiresAt: lease.expiresAt,
       ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
     })
@@ -151,15 +157,20 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
     const ok = outcomes.every(result => result.status === 'fulfilled' && result.value === 0)
     reason = ok ? 'completed' : 'failed'; return ok ? 0 : 1
   }) } catch (error) {
+    if (lease.signal.reason instanceof NetworkLimitError) {
+      networkError = lease.signal.reason
+      throw networkError
+    }
     if (lease.signal.aborted || stoppedByOperator(lease.id)) return 1
     event(failedRow(error))
     throw error
   } finally {
     try {
       const down = stoppedByOperator(lease.id)
-      await lease.release(down ? 'operator' : reason)
+      await lease.release(down ? 'operator' : networkError !== undefined ? 'network-limit' : reason)
+      if (networkError !== undefined) event(failedRow(networkError))
       const elapsedMs = Date.now() - Date.parse(lease.startedAt)
-      const finishedReason = down ? 'operator' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason
+      const finishedReason = down ? 'operator' : networkError !== undefined ? 'network-limit' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason
       event({ type: 'finished', reason: finishedReason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
     } finally { writer?.close() }
   }
