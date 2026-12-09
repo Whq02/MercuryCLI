@@ -3,10 +3,9 @@
 Mercury's `Aseprite` tool drives the local Aseprite pixel-art and
 2D-sprite application through its built-in batch mode: every operation is one
 bounded background run of `aseprite -b`, and the GUI is never launched.
-Unlike the Unity and Blender bridges there is no persistent socket connection:
-Aseprite ships a batch CLI (exports, sprite sheets, list flags, Lua
-scripts), so the CLI handles every operation with no add-on, port, or token to
-install.
+There is no persistent socket connection: every operation runs Aseprite's
+batch CLI (exports, sprite sheets, list flags, Lua scripts), with no add-on,
+port or token to install.
 
 ## Arming
 
@@ -21,8 +20,8 @@ empty repository works. Armed with neither, a repository without sprites or Asep
 
 ## Finding the app
 
-One resolution law, every rung a filesystem fact (the app is never executed
-to be found, and never installed):
+Mercury looks for the app in this order, by file checks alone (the app is not
+run to find it, and not installed):
 
 1. `MERCURY_ASEPRITE_BIN`: your explicit binary path (a broken path
    refuses by name, never falling back silently; use this for source
@@ -140,7 +139,7 @@ that may touch files outside the working tree, gated by its permission prompt.
 Bundled Lua for the fixed verbs is written to private temporary files per run
 and removed afterwards; `run-script` is the only path that runs custom Lua.
 
-## Bounds and honesty
+## Bounds
 
 Every spawn has a deadline (`status`/`info` 15s · `create` 30s ·
 `export` and the art verbs 60s · `run-script` 60s default) with output capped

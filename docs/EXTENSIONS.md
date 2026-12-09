@@ -1,11 +1,11 @@
 # Extensions
 
-An **extension** is a folder with ONE manifest, `mercury-extension.json`, that names it,
+An **extension** is a folder with one manifest, `mercury-extension.json`, that names it,
 versions it, says what it adds to Mercury and what it needs from the machine. Everything
 else in the folder is content the manifest points at; Mercury reads nothing that is not
 declared. Extensions come from **sources** you add: a git repository on any
-host, a local folder, or an archive. Mercury ships with no source and never adds one on
-its own.
+host, a local folder, or an archive. Mercury ships with no source and adds none by
+itself.
 
 This page is for extension authors: how to write an extension, publish a source, and what
 users see when installing and managing it. The interactive board is `/extensions` (two sections:

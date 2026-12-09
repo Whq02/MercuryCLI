@@ -178,7 +178,7 @@ come back unchanged.
 
 `LspRequest` takes `filePath`, `method` and optional JSON-text `params`. Params
 are sent as given; document and position fields are not filled in. The tool
-always takes write permission because an arbitrary method may have effects.
+always takes write permission.
 Known edit-class methods are refused in favor of the typed tools, and nothing
 returned by a raw request is applied.
 

@@ -6,7 +6,7 @@ Browser drives a separate browser session for each agent, with as many named tab
 
 Child browsers are not counted by default: every crewmate that opens a page gets its own, and the machine is the limit. Setting `MERCURY_BROWSER_MAX_SESSIONS` to a positive number caps the child browsers of one parent session at that number, with an additional slot reserved for the lead. Children cannot consume the lead's slot, and separate parent sessions have separate allowances.
 
-A browser closes after five minutes without an operation. This leaves time to read and reason between acts while releasing unused browsers. Running operations keep their browser alive; the five-minute lease starts again when the last operation finishes. Closing or expiry clears origin approvals and secret-fill approvals. Use `op:"open"` to start another browser, or `op:"close"` to release one immediately.
+A browser closes after five minutes without an operation. Running operations keep their browser alive; the five-minute lease starts again when the last operation finishes. Closing or expiry clears origin approvals and secret-fill approvals. Use `op:"open"` to start another browser, or `op:"close"` to release one immediately.
 
 `persist: true` on `open` keeps that tab, and the browser that holds it, past the lease until it is closed or the agent ends. The lease then closes the other tabs, and the session goes on with the kept ones and its approvals. `persist: false` gives the tab back to the lease.
 
@@ -28,7 +28,7 @@ A tab whose page crashed says so at once: a call on it answers that the page cra
 
 ## Attaching to a browser you started
 
-`attach` joins a Chromium-family browser that is already running with remote debugging on, instead of launching the isolated one. It is the road into a browser where you are signed in. Mercury never launches an installed browser and never turns remote debugging on: you start the browser, and you give its address.
+`attach` joins a Chromium-family browser that is already running with remote debugging on, instead of launching the isolated one. Use it for a browser where you are signed in. Mercury does not launch an installed browser or turn remote debugging on; you start the browser and give its address.
 
 Start it with a debugging port and a profile folder of its own. Since Chrome 136, Chrome ignores `--remote-debugging-port` on its default profile, so `--user-data-dir` has to name another folder; what you sign in to there stays in that folder.
 
@@ -56,7 +56,7 @@ Windows, in Command Prompt:
 start chrome --remote-debugging-port=9222 --user-data-dir=%TEMP%\chrome-profile-stable
 ```
 
-`endpoint` is `http://127.0.0.1:<port>` or `http://localhost:<port>`, or the browser's WebSocket address under it (`ws://127.0.0.1:<port>/devtools/browser/<id>`). Any other host is refused, and the refusal says why: a debugging port hands over the whole browser with every signed-in session in it and asks for no password, so Mercury reaches one on this machine only. The address the port answers with is held to the same rule. Chrome 144 and later can also turn remote debugging on in a running browser at `chrome://inspect/#remote-debugging`; that browser answers at its WebSocket address alone and shows its own dialog for each connection, so give the `ws://` form, whose port and path are the two lines of the `DevToolsActivePort` file in the profile folder.
+`endpoint` is `http://127.0.0.1:<port>` or `http://localhost:<port>`, or the browser's WebSocket address under it (`ws://127.0.0.1:<port>/devtools/browser/<id>`). Any other host is refused, and the refusal says why. The address the port answers with is held to the same rule. Chrome 144 and later can also turn remote debugging on in a running browser at `chrome://inspect/#remote-debugging`; that browser answers at its WebSocket address alone and shows its own dialog for each connection, so give the `ws://` form, whose port and path are the two lines of the `DevToolsActivePort` file in the profile folder.
 
 What Mercury asks:
 
@@ -67,7 +67,7 @@ What Mercury asks:
 
 The answer to `attach` lists the open tabs as `tab-1`, `tab-2` and so on, each with its address and title; `status` lists them again and takes in tabs opened since. `open` adds a tab to that browser, `main` unless named, and `open` on a listed tab loads the address in it. A tab that a page opens stays open and is listed. An act or a screenshot brings its tab to the front of the browser's window.
 
-What Mercury never does:
+What Mercury does not do:
 
 - `close` detaches. It never closes the browser, a tab you opened, or the profile; it closes the tabs Mercury itself opened there. `close` with `tab` lets a tab of yours go and leaves it open. The five-minute idle lease detaches in the same way.
 - It does not follow downloads there: the browser saves them where you set them to go, and `download` with `url` or `selector` is refused.
@@ -88,7 +88,7 @@ Emulation belongs to the page. It survives navigation, it comes along when openi
 
 ## Downloads
 
-A download that one of the agent's acts starts is saved: a click, a key, a submitted form, or an `open` whose address is a file. The answer to that act says where the file is, its size, the type the server declared or that none was declared, the name the site suggested, the address it came from and the SHA-256 of the saved bytes. Each file gets a folder of its own under the session scratchpad, `browser-downloads/d1`, then `d2` and so on, so two files with one name never meet and a suggested name with a path in it stays in its folder. The scratchpad belongs to the session and goes with it; a file that should stay is copied or moved with the ordinary file tools, under their rules.
+A download that one of the agent's acts starts is saved: a click, a key, a submitted form, or an `open` whose address is a file. The answer to that act says where the file is, its size, the type the server declared or that none was declared, the name the site suggested, the address it came from and the SHA-256 of the saved bytes. Each file gets a folder of its own under the session scratchpad, `browser-downloads/d1`, then `d2` and so on, and a suggested name with a path in it stays inside that folder. The scratchpad belongs to the session and goes with it; a file that should stay is copied or moved with the ordinary file tools, under their rules.
 
 A page often starts the file after the act has returned: an export that is prepared first, or a page that says the download begins in a few seconds. Such a download is saved when the agent has clicked, typed, selected or pressed a key on that tab since its last `open`, and the next answer on that tab names it once. A tab that was only opened and read saves nothing that a page pushes by itself: its next answer and its console say that a file was offered and not saved, and name the road. That road is `download` with `url` or `selector`: it opens the address or clicks the control, waits `timeoutMs` for a file to begin, and the tab is followed from then on.
 
@@ -100,7 +100,7 @@ A transfer belongs to the agent that started it, and no other agent's list shows
 
 `upload` takes a `selector` and `files`, a list of local paths, absolute or relative to the session's working folder. The selector names a file input, a control that opens a file chooser when clicked, or a zone that takes dropped files, and `frame` names the frame it is in. A file input receives the files directly, whether or not it is visible, with the `input` and `change` events a person's choice gives; an empty list clears it. A control that opens a chooser is clicked and the files go to the input the chooser belongs to. A drop zone receives the drag and the drop. A folder is sent to a folder input (`webkitdirectory`) with the relative paths of its files.
 
-Two existing decisions stand before any byte moves. Every file, and every file inside a folder, meets the decision `Read` has for it: a deny rule denies the upload in every mode, a file `Read` would ask about asks in the same words, and a link is judged by where it leads. The page or frame that receives the files meets the act approval of its own origin, as a click there does. An upload gives no read coverage of the file. What was judged is what is sent: a link that leads elsewhere, a folder that gained a file, or a frame that went to another origin between the check and the upload is refused, and the upload can be issued again.
+Two checks run before any byte moves. Every file, and every file inside a folder, meets the decision `Read` has for it: a deny rule denies the upload in every mode, a file `Read` would ask about asks in the same words, and a link is judged by where it leads. The page or frame that receives the files meets the act approval of its own origin, as a click there does. An upload gives no read coverage of the file. What was judged is what is sent: a link that leads elsewhere, a folder that gained a file, or a frame that went to another origin between the check and the upload is refused, and the upload can be issued again.
 
 The browser reads copies that are made in the session scratchpad when the upload runs, so the page still has the whole file if the original changes or is removed afterwards, with its name, size, type and modification time. The copies are removed when the agent's last browser closes. No size limit applies.
 
@@ -108,7 +108,7 @@ The answer says what the page holds: the files an input has after the call, or t
 
 ## Frames
 
-`extract` lists child-frame indices and URLs. Pass `frame: 1` for the first child frame, `frame: 0` for the main frame, or a unique URL substring such as `frame: "/embedded-form"`. Use this with click, type, scroll, waitFor, select, hover, extract or an element screenshot. CSS, accessible-name, text, XPath and `>>>` shadow selectors resolve inside the selected frame. A missing or ambiguous frame fails the act; the main page is never targeted by mistake.
+`extract` lists child-frame indices and URLs. Pass `frame: 1` for the first child frame, `frame: 0` for the main frame, or a unique URL substring such as `frame: "/embedded-form"`. Use this with click, type, scroll, waitFor, select, hover, extract or an element screenshot. CSS, accessible-name, text, XPath and `>>>` shadow selectors resolve inside the selected frame. A missing or ambiguous frame fails the act.
 
 Frame acts require approval for the frame's own origin. The embedding page's approval does not cover a different origin; secret fills keep their separate secret-origin approval. An opaque sandboxed frame cannot borrow the embedding page's origin for a secret fill.
 

@@ -257,8 +257,7 @@ on Linux and Windows the maths runs a
 vectorised kernel, so a Recall by meaning takes about a tenth of a second (a
 few hundredths on macOS, which uses Accelerate). If a native build
 lacks its tools, setup skips it and the health check reports the missing
-addon. The Windows shell engine is compiled on your machine too because
-upstream has no Windows binary.
+addon. The Windows shell engine is compiled on your machine too.
 
 See [Windows shells](#windows-shells) and
 [TERMINAL-RUNTIME.md](TERMINAL-RUNTIME.md) for the `brush` shell
