@@ -1,5 +1,6 @@
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { CLOUD_CI_PROFILE_REL, composeCloudCiArgs, loadSavedCiProfile, prepareProjectCiSkill, renderCloudCiSkill, type CloudCiProfile } from '../../integrations/skills/cloudCiSkill.js'
+import { parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
 import { boxTargetSummary, discoverBox, listBoxes, readBox, removeBox, type HostBox } from '../../models/hosting/boxes.js'
 import { hostKeySavedWords, reachBox } from '../../models/hosting/compute/firstContact.js'
 import { listRunnerRecords, readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
@@ -11,6 +12,7 @@ import { hostRunner, localKeyPath } from '../../models/hosting/ssh.js'
 import { askVendorKey, checkVendorKey, manageVendorKey, setupVendorTool } from '../../models/hosting/vendorKeys.js'
 import { saveVendorKey, vendorKey } from '../../models/hosting/vendors/client.js'
 import type { LlmHostList, LlmHostListGroup, LlmHostListRow, LlmHostResult, LlmHostRoad } from '../../models/llm-host/index.js'
+import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { scratchpadDirFor } from '../../permissions/rules/filesystem.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { errorMessage } from '../../platform/errors/errors.js'
@@ -306,9 +308,17 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     if (task === '') return ''
     const model = await typed('cloud-model', 'Model for the agent', 'This computer makes the agent’s model calls on your accounts. Blank uses your default model.', connector.modelFacts().effective)
     if (model === null) return ''
+    const chosenModel = model.trim()
+    const effectiveModel = chosenModel ? parseUserSpecifiedModel(chosenModel) : connector.modelFacts().effective
     const budget = usd(await typed('cloud-budget', 'Model budget, in USD', 'No new call once the agent’s model calls have cost this. Up to 4 calls already running can pass it.', '5') ?? '')
     if (budget === undefined) return signal.aborted ? '' : 'Give a budget above zero · nothing was started'
-    const args = ['agent', '--target', machine.target, ...(machine.capUsd === undefined ? [] : ['--cap-usd', String(machine.capUsd)]), '--model-budget', String(budget), ...(model.trim() ? ['--model', model.trim()] : []), '--', task]
+    let maxCalls: number | undefined
+    if (modelPricingBasis(effectiveModel) === 'unpriced') {
+      const count = Number((await typed('cloud-max-calls', 'Model call limit', `Mercury has no price for ${effectiveModel}, so a dollar budget cannot limit it. No new call after this many.`, '60') ?? '').trim())
+      if (!Number.isInteger(count) || count < 1) return signal.aborted ? '' : 'Give a whole number of model calls, one or more · nothing was started'
+      maxCalls = count
+    }
+    const args = ['agent', '--target', machine.target, ...(machine.capUsd === undefined ? [] : ['--cap-usd', String(machine.capUsd)]), '--model-budget', String(budget), ...(maxCalls === undefined ? [] : ['--max-calls', String(maxCalls)]), ...(chosenModel ? ['--model', chosenModel] : []), '--', task]
     const stop = new AbortController()
     const sink = lineSink()
     let card: string[] = []
