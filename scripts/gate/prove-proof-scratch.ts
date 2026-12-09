@@ -394,6 +394,24 @@ process.exit(process.argv[3] === 'red' ? 1 : 0);
             `pid=${decoyNeighbour}`,
           )
 
+          const distNodeBin = join(root, 'dist', 'vendor', 'node', process.platform === 'win32' ? 'node.exe' : 'bin/node')
+          if (existsSync(distNodeBin)) {
+            const distNeighDir = join(short, 'dist-node-neighbour-marker')
+            mkdirSync(join(distNeighDir, 'daemon'), { recursive: true })
+            const d = spawn(distNodeBin, ['-e', 'setInterval(() => {}, 1000)', `${root}-neighbour/x`], { detached: true, stdio: 'ignore' })
+            d.unref()
+            const decoyDistNode = d.pid ?? 0
+            if (decoyDistNode > 1) decoyPids.push(decoyDistNode)
+            await new Promise(r => setTimeout(r, 120))
+            writeFileSync(join(distNeighDir, 'daemon', 'daemon.json'), JSON.stringify({ pid: decoyDistNode }))
+            scratchMod.reapDaemonFoldersSync([distNeighDir], 400)
+            check(
+              'decoy started from dist/vendor/node with a neighbour arg (<repoRoot>-neighbour/x): program path does not count as repo ownership',
+              nonZombieAlive(decoyDistNode),
+              `pid=${decoyDistNode}`,
+            )
+          }
+
           const explicitStaleDir = join(short, 'explicit-stale')
           const explicitNeighDir = join(short, 'explicit-neigh')
           mkdirSync(explicitStaleDir, { recursive: true })
@@ -438,10 +456,10 @@ process.exit(process.argv[3] === 'red' ? 1 : 0);
             [
               '#!/bin/sh',
               'case "$*" in',
-              `  *"ProcessId=${decoyUnreadable}"*) printf "not-a-date\\t${root}\\\\dist\\\\x\\n" ;;`,
-              `  *"ProcessId=${decoyWinAfter}"*) printf "${new Date(Date.now() + 20_000).toISOString()}\\t${root}\\\\dist\\\\x\\n" ;;`,
-              `  *"ProcessId=${decoyWinNeigh}"*) printf "${new Date(Date.now() - 5_000).toISOString()}\\t${root}-neighbour\\\\x\\n" ;;`,
-              `  *"ProcessId=${winOwned}"*) printf "${new Date(Date.now() - 5_000).toISOString()}\\t${root}\\\\dist\\\\x\\n" ;;`,
+              `  *"ProcessId=${decoyUnreadable}"*) printf "not-a-date\\t\\"${root}\\\\vendor\\\\node\\\\extracted\\\\win-x64\\\\node.exe\\" ${root}\\\\dist\\\\x\\n" ;;`,
+              `  *"ProcessId=${decoyWinAfter}"*) printf "${new Date(Date.now() + 20_000).toISOString()}\\t\\"${root}\\\\vendor\\\\node\\\\extracted\\\\win-x64\\\\node.exe\\" ${root}\\\\dist\\\\x\\n" ;;`,
+              `  *"ProcessId=${decoyWinNeigh}"*) printf "${new Date(Date.now() - 5_000).toISOString()}\\t\\"${root}\\\\vendor\\\\node\\\\extracted\\\\win-x64\\\\node.exe\\" ${root}-neighbour\\\\x\\n" ;;`,
+              `  *"ProcessId=${winOwned}"*) printf "${new Date(Date.now() - 5_000).toISOString()}\\t\\"${root}\\\\vendor\\\\node\\\\extracted\\\\win-x64\\\\node.exe\\" ${root}\\\\dist\\\\x\\n" ;;`,
               '  *) exit 0 ;;',
               'esac',
               '',
