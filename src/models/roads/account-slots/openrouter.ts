@@ -4,7 +4,7 @@ import { readStoredOpenrouterApiKey } from '../../sign-in/account-ledger/provide
 import { openrouterObservedKeyUsage } from '../openrouter/openrouterUsageState.js'
 import { readSignInRefusal, signInRefusalWords } from '../signInRefusal.js'
 import { label } from './keyLane.js'
-import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
+import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 export function openrouterSlots(reads: AccountSlotReads = {}): AccountSlot[] {
@@ -28,6 +28,7 @@ export function openrouterSlots(reads: AccountSlotReads = {}): AccountSlot[] {
       id: 'openrouter:env-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(envKey),
       kindLabel: 'API key · env',
       identity: label(['OPENROUTER_API_KEY (env)', maskedKeyTail(envKey)]),
       active: true,
@@ -43,6 +44,7 @@ export function openrouterSlots(reads: AccountSlotReads = {}): AccountSlot[] {
       id: 'openrouter:oauth-key',
       name: 'oauth',
       kind: 'oauth',
+      keyFingerprint: credentialFingerprint(minted.key),
       kindLabel: 'OAuth-minted key',
       identity: label([
         `minted ${new Date(minted.mintedAtMs).toLocaleDateString()}`,
@@ -64,6 +66,7 @@ export function openrouterSlots(reads: AccountSlotReads = {}): AccountSlot[] {
       id: 'openrouter:stored-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(storedKey),
       kindLabel: 'API key',
       identity: label(['stored key (auth-scoped)', maskedKeyTail(storedKey)]),
       active: !envKey && !usableMinted,

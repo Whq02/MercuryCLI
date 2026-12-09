@@ -90,6 +90,8 @@ type LastSessionRecord = { [Figure in LastSessionFigure]?: number } & {
   lastUnpricedTurns?: Record<string, number>
   lastWorkloadUsage?: Record<string, Record<string, UsageFigures>>
   lastWorkloadUnpricedTurns?: Record<string, Record<string, number>>
+  lastCredentialUsage?: Record<string, Record<string, Record<string, UsageFigures>>>
+  lastCredentialUnpricedTurns?: Record<string, Record<string, Record<string, number>>>
   lastSessionMetrics?: Record<string, number>
 }
 

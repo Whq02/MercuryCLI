@@ -1,6 +1,7 @@
 import type { ProviderFamilyPresence } from '../providerUsage.js'
 import type { ProviderSnapshot } from '../modelRegistry.js'
 import type { AccountSlot, AccountSlotKind } from './shapes.js'
+import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 
 export function genericSlots(
   family: ProviderFamilyPresence,
@@ -19,7 +20,7 @@ export function genericSlots(
       family: family.id,
       id: `${family.id}:account`,
       name: 'account',
-      kind,
+      ...(kind === 'api-key' ? { kind, keyFingerprint: credentialFingerprint(account.label) } : { kind }),
       kindLabel: kind === 'api-key' ? 'API key' : kind === 'subscription' ? 'subscription' : 'OAuth',
       identity: account.label,
       active: true,

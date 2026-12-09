@@ -3,7 +3,7 @@ import type { AccountSlotReads, AccountSlot } from './shapes.js'
 import { geminiAiPlanFacts, geminiExpiredSignIns, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, geminiPlanLabel } from '../gemini/geminiAccounts.js'
 import { GEMINI_AI_PLAN_LABEL } from '../gemini/geminiAiPlan.js'
 import { readStoredGeminiApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
-import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
+import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const GEMINI_SIGNIN_EXPIRED_NOTE = 'sign-in expired — /logins gemini signs in again'
@@ -84,6 +84,7 @@ export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'gemini:env-google-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(envGoogle),
       kindLabel: 'API key · env',
       identity: label(['GOOGLE_API_KEY (env)', maskedKeyTail(envGoogle)]),
       active: active?.kind === 'api-key' && active.keySource === 'env-google',
@@ -98,6 +99,7 @@ export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'gemini:env-gemini-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(envGemini),
       kindLabel: 'API key · env',
       identity: label(['GEMINI_API_KEY (env)', maskedKeyTail(envGemini)]),
       active: active?.kind === 'api-key' && active.keySource === 'env-gemini',
@@ -115,6 +117,7 @@ export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'gemini:stored-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(storedKey),
       kindLabel: 'API key',
       identity: label(['stored key (auth-scoped)', maskedKeyTail(storedKey)]),
       active: active?.kind === 'api-key' && active.keySource === 'stored',

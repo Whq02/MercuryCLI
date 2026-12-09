@@ -2,10 +2,12 @@ import { signInLedgerEpoch } from '../sign-in/account-ledger/signInLedger.js'
 import { credentialEnvNames } from '../sign-in/account-ledger/providerSecrets.js'
 import { accountIdentityShown, familyAccountWord } from '../wallet/identityWords.js'
 import { catalogueEpoch } from './catalogueEpoch.js'
-import { deriveFamilySlotGroups, type AccountSlot, type AccountSlotReads, type FamilySlotGroup } from './accountSlots.js'
+import { deriveFamilySlotGroups, deriveOneFamilySlotGroup, type AccountSlot, type AccountSlotReads, type FamilySlotGroup } from './accountSlots.js'
+import { credentialGeneration } from '../wallet/wallet.js'
 import { presenceIdentityWords, providerFamilyPresences, type ProviderFamilyPresence } from './providerUsage.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import type { SpendCredential } from '../usage/spendCredential.js'
 
 const NO_ACCOUNT_WORDS = 'no account'
 const SIGNED_IN_AS_WORDS = 'Signed in as'
@@ -30,6 +32,11 @@ function isKeySlot(slot: AccountSlot): boolean {
   return slot.kind === 'api-key' || slot.kindLabel === 'OAuth-minted key'
 }
 
+function sendingSlot(slots: readonly AccountSlot[]): AccountSlot | undefined {
+  const signedIn = slots.filter(slot => slot.signedIn)
+  return signedIn.find(slot => slot.active) ?? signedIn[0]
+}
+
 function providerIdentityLineOf(
   family: Pick<ProviderFamilyPresence, 'credentialed' | 'credentialLabel' | 'identity'> & { id: string },
   slots: readonly AccountSlot[],
@@ -40,8 +47,7 @@ function providerIdentityLineOf(
   if (identity !== undefined && identity !== '') {
     return shown ? { kind: 'account', text: identity } : { kind: 'label', text: familyAccountWord(family.id) ?? 'signed in' }
   }
-  const signedIn = slots.filter(slot => slot.signedIn)
-  const active = signedIn.find(slot => slot.active) ?? signedIn[0]
+  const active = sendingSlot(slots)
   if (active !== undefined && isKeySlot(active)) {
     const tail = keyTailOf(active)
     if (tail !== undefined) return { kind: 'label', text: shown ? `${doorWordOf(active)} · ${tail}` : doorWordOf(active) }
@@ -99,6 +105,41 @@ export function providerIdentityLine(family: string, reads?: AccountSlotReads): 
   const group = familyGroups(reads).find(candidate => candidate.family.id === family)
   if (group === undefined) return { kind: 'none', text: NO_ACCOUNT_WORDS }
   return providerIdentityLineOf(group.family, group.slots)
+}
+
+function slotCredential(slot: AccountSlot): SpendCredential {
+  return slot.keyFingerprint === undefined ? 'sign-in' : `key:${slot.keyFingerprint}`
+}
+
+const familySlotMemo = new Map<string, { key: string; group: FamilySlotGroup | undefined }>()
+
+function familySlotGroup(family: string): FamilySlotGroup | undefined {
+  const key = `${credentialGeneration()}:${catalogueEpoch()}`
+  const hit = familySlotMemo.get(family)
+  if (hit !== undefined && hit.key === key) return hit.group
+  let group: FamilySlotGroup | undefined
+  try {
+    group = deriveOneFamilySlotGroup(family)
+  } catch (error) {
+    passedOver(error)
+    group = undefined
+  }
+  familySlotMemo.set(family, { key, group })
+  return group
+}
+
+export function familySpendCredential(family: string): SpendCredential | undefined {
+  const group = familySlotGroup(family)
+  if (group === undefined || !group.family.credentialed) return undefined
+  const slot = sendingSlot(group.slots)
+  return slot === undefined ? undefined : slotCredential(slot)
+}
+
+export function credentialOfSentSecrets(family: string, fingerprints: readonly string[]): SpendCredential | undefined {
+  const slots = familySlotGroup(family)?.slots.filter(slot => slot.signedIn) ?? []
+  const key = slots.find(slot => slot.keyFingerprint !== undefined && fingerprints.includes(slot.keyFingerprint))
+  if (key !== undefined) return slotCredential(key)
+  return slots.some(slot => slot.keyFingerprint === undefined) ? 'sign-in' : undefined
 }
 
 export function shownIdentityWords(family: string, words: string, shown: boolean = accountIdentityShown(), reads?: AccountSlotReads): string {
