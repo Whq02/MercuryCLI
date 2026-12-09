@@ -9,7 +9,6 @@ export interface FlagSpec {
   off: string
   consumer: string
   tier?: FlagTier
-  evidence?: string
   requires?: string[]
   excludes?: string[]
   interactsWith?: string[]
