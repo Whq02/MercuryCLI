@@ -28,11 +28,13 @@ as_root() {
 
 link_system_bin() {
   local src="$1" name="$2"
+  local dest="/usr/local/bin/$name"
   [ -x "$src" ] || return 0
+  [ "$src" -ef "$dest" ] && return 0
   if [ -w /usr/local/bin ]; then
-    ln -sf "$src" "/usr/local/bin/$name"
+    ln -sf "$src" "$dest"
   elif command -v sudo >/dev/null 2>&1; then
-    sudo ln -sf "$src" "/usr/local/bin/$name"
+    sudo ln -sf "$src" "$dest"
   fi
 }
 
