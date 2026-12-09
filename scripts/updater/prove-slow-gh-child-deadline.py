@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-import os, sys, pty, time, select, signal, subprocess, tempfile, shutil, json, re, fcntl, termios, struct
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from platform_skip import skip_on_windows
+skip_on_windows("gh-child-deadline", "requires POSIX pty/termios and ps process semantics")
+import pty, time, select, signal, subprocess, tempfile, shutil, json, re, fcntl, termios, struct
 
 ESCAPES = re.compile(rb"\x1b\[[0-9;?<>=]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>]|[\x00-\x08\x0b-\x1f]")
 
@@ -32,9 +36,6 @@ def check(name, ok, detail=""):
 if not os.path.exists(BIN):
     print("FAIL  the built bundle is missing at " + BIN + " — run `bun run build.ts`")
     sys.exit(1)
-if sys.platform == "win32":
-    print("SKIP  gh-child-deadline: POSIX process semantics only")
-    sys.exit(0)
 
 scratch = os.path.realpath(tempfile.mkdtemp(prefix="gh-deadline-"))
 HANG_GH = os.path.join(scratch, "hang-gh.mjs")
