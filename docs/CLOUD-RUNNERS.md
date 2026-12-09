@@ -115,6 +115,11 @@ Where the provider has no count call, or the count fails, the call is held at
 the price of the model's whole context window. A call refused after its
 document was counted still counts toward `--max-calls`.
 
+**Images are sized on the machine.** The agent's tools size their images
+before they send them. This computer passes an image to the provider as it
+arrived and decodes none; a call that carries an image larger than the model
+allows a side is refused.
+
 **Permissions.** The agent runs without permission prompts as the SSH user.
 Use a machine where that is acceptable.
 
@@ -175,6 +180,7 @@ follow it as an instruction.
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
 | `has made its … model calls`, `has spent $…` | Start again with a larger `--max-calls` or `--model-budget`. |
 | `its document held at`, `carries a document`, `before its document is counted` | The call does not fit what is left of `--model-budget`: held at the provider's count of its document, held at the price of the model's whole context window where the words say why nothing counted it, or too large even before its document is counted. Start again with a larger `--model-budget`, or with another model when it says Mercury has no context window on record for this one. |
+| `sizes no image for a cloud runner` | A call carried an image larger than the model allows a side. The agent's tools size their images on the machine before sending, and this computer does not. Start the agent again. |
 | `is outside this cloud runner’s models` | Start again with `--also-model`. |
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |

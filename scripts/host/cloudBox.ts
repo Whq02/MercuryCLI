@@ -31,7 +31,7 @@ process.stdin.setEncoding('utf8').on('data', text => { asked += text }).on('end'
 type Row = Record<string, unknown>
 type Ran = { status: number | null; stdout: string; stderr: string }
 type Ended = { code: number | null; rows: Row[]; stray: string[]; err: string }
-type AgentRun = { rows: Row[]; ended: Promise<Ended>; runner(): Promise<string> }
+type AgentRun = { pid: number; rows: Row[]; ended: Promise<Ended>; runner(): Promise<string> }
 type Answer = { status: number; text: string; frames: Row[] }
 
 type CloudBox = {
@@ -57,14 +57,16 @@ export const rowsOf = (run: { rows: Row[] }, type: string): Row[] => run.rows.fi
 
 export const holdOpen = (flag: string): string => `while [ ! -e ${flag} ]; do sleep 0.2; done`
 
-type AnthropicReply = { model: string; usage: { input_tokens: number; output_tokens: number }; text?: string; shell?: string; stop?: string; cut?: true }
+type AnthropicReply = { model: string; usage: { input_tokens: number; output_tokens: number }; text?: string; shell?: string; reads?: string; stop?: string; cut?: true }
 
 export function anthropicReply(response: ServerResponse, streamed: boolean, reply: AnthropicReply): void {
   const usage = { ...reply.usage, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
   const id = randomUUID().slice(0, 12)
   const message = { id: `msg_${id}`, type: 'message', role: 'assistant', model: reply.model, content: [], stop_reason: null, stop_sequence: null, usage }
-  const block = reply.shell === undefined ? { type: 'text', text: reply.text ?? 'Done.' } : { type: 'tool_use', id: `toolu_${id}`, name: 'Bash', input: { command: reply.shell, description: reply.text ?? 'proof step' } }
-  const stop = reply.stop ?? (reply.shell === undefined ? 'end_turn' : 'tool_use')
+  const block = reply.reads !== undefined ? { type: 'tool_use', id: `toolu_${id}`, name: 'Read', input: { file_path: reply.reads } }
+    : reply.shell !== undefined ? { type: 'tool_use', id: `toolu_${id}`, name: 'Bash', input: { command: reply.shell, description: reply.text ?? 'proof step' } }
+    : { type: 'text', text: reply.text ?? 'Done.' }
+  const stop = reply.stop ?? (block.type === 'text' ? 'end_turn' : 'tool_use')
   if (!streamed) return void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...message, content: [block], stop_reason: stop }))
   const opening: [string, unknown][] = [
     ['message_start', { type: 'message_start', message }],
@@ -166,6 +168,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
       })
       child.stderr.setEncoding('utf8').on('data', (text: string) => { err += text })
       return {
+        pid: child.pid!,
         rows,
         ended: new Promise(done => child.on('close', code => done({ code, rows, stray, err }))),
         runner: async () => {
