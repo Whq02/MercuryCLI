@@ -1,6 +1,7 @@
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { wrapFetchWithWireDump } from '../../../engine/requests/dumpPrompts.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
+import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { SseDecoder } from '../sseDecoder.js'
@@ -137,7 +138,7 @@ export async function* streamOpenaiResponses(
               kind: 'transport-error',
               code: 'fetch-failed',
               message: errorMessageWithCause(error),
-              retryable: true,
+              retryable: !isPermanentFetchFailure(error),
               ...(outage !== null ? { outage } : {}),
             },
       }

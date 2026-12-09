@@ -59,6 +59,8 @@ const faultCases: Array<[string, ClassifiedFaultInput, string, string]> = [
   ['no-done', { kind: 'truncated-stream', code: 'no-done', retryable: false }, 'empty-eof', 'terminal'],
   ['finish:MALFORMED_RESPONSE', { kind: 'truncated-stream', code: 'finish:MALFORMED_RESPONSE', retryable: true }, 'empty-eof', 'terminal'],
   ['http 400 invalid_request', { kind: 'http-error', code: 'http-400', status: 400, retryable: false }, 'terminal', 'terminal'],
+  ['permanent fetch-failed (bad port)', { kind: 'transport-error', code: 'fetch-failed', message: 'fetch failed (cause: bad port)', retryable: true }, 'terminal', 'terminal'],
+  ['permanent fetch-failed (non-retryable SSL)', { kind: 'transport-error', code: 'fetch-failed', message: 'self-signed certificate', retryable: false }, 'terminal', 'terminal'],
   ['SAFETY provider-termination', { kind: 'provider-termination', code: 'finish:SAFETY', retryable: false }, 'terminal', 'terminal'],
   ['local-dead-server', { kind: 'timeout', code: 'local-dead-server', retryable: false }, 'terminal', 'terminal'],
   ['cancelled', { kind: 'cancelled', code: 'cancelled', retryable: false }, 'terminal', 'terminal'],

@@ -6,6 +6,7 @@ import { buildApiAgentOptions, getApiDispatcher, getApiFetch } from '../../../pl
 import { localFetchOptions, type LocalHop } from './localFetch.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
+import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
 import { markEmptyReply, type EmptyReplyKind } from '../emptyReply.js'
 import {
   createStreamActivityRelay,
@@ -440,7 +441,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       yield fault(
         cancelled
           ? { kind: 'cancelled', code: 'cancelled', message: 'cancelled before response', retryable: false }
-          : { kind: 'transport-error', code: 'fetch-failed', message: describeTransportFailure(error, hop.left ?? options.url), retryable: true, ...(outage !== null ? { outage } : {}) },
+          : { kind: 'transport-error', code: 'fetch-failed', message: describeTransportFailure(error, hop.left ?? options.url), retryable: !isPermanentFetchFailure(error), ...(outage !== null ? { outage } : {}) },
       )
       return
     }

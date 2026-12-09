@@ -4,6 +4,7 @@ import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/pro
 import { getUserAgent } from '../requestHeaders.js'
 import { wrapFetchWithWireDump } from '../../../engine/requests/dumpPrompts.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
+import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
 import { assistantMessageToMessageParam, userMessageToMessageParam } from '../anthropic/messageParams.js'
 import { mapMessagesToOpenaiInput, type BridgeMessage, type OpenaiTurnRecord } from '../openai/responsesBridge.js'
 import { mapOpenaiHttpFailure, ResponsesStreamFold, type OpenaiFault, type OpenaiInputItem, type OpenaiStreamEvent } from '../openai/openaiWire.js'
@@ -313,7 +314,7 @@ export async function* streamOpenrouterResponses(options: CompatStreamOptions, b
         type: 'stream-fault',
         fault: cancelled
           ? { kind: 'cancelled', code: 'cancelled', message: 'cancelled before response', retryable: false }
-          : { kind: 'transport-error', code: 'fetch-failed', message: describeTransportFailure(error, url), retryable: true, ...(outage !== null ? { outage } : {}) },
+          : { kind: 'transport-error', code: 'fetch-failed', message: describeTransportFailure(error, url), retryable: !isPermanentFetchFailure(error), ...(outage !== null ? { outage } : {}) },
       }
       return
     }

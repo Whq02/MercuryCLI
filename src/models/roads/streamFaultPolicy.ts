@@ -1,7 +1,9 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { extractConnectionErrorDetails } from '../../engine/requests/apiErrorDetails.js'
 import { recoveryBudgetMs } from '../../engine/requests/recoveryBudget.js'
 import { jitterRetryDelay } from '../../engine/requests/retryJitter.js'
 import type { OutageCause } from '../../engine/requests/reconnectLadder.js'
+import { deepestErrorDetail } from '../../engine/request-parts/transportEvidence.js'
 import { takesBusyLadder } from './busyRetry.js'
 import type { CallModelRoute } from './idSpaces.js'
 import type { StreamEndV1 } from './streamIdleBudget.js'
@@ -110,6 +112,7 @@ export type TimeoutCode =
 export interface ClassifiedFaultInput {
   kind: StreamFaultKind
   code: string
+  message?: string
   retryable: boolean
   status?: number
   inStream?: true
@@ -133,9 +136,34 @@ const TRANSIENT_TERMINATION_CODES: ReadonlySet<string> = new Set([
   'finish:insufficient_system_resource',
 ])
 
-function classifyTransportError(code: TransportErrorCode, policy: RoadStreamFaultPolicy): StreamFaultClass {
+const PERMANENT_FETCH_CODES: ReadonlySet<string> = new Set([
+  'ERR_INVALID_URL',
+  'ERR_INVALID_PROTOCOL',
+  'ERR_UNESCAPED_CHARACTERS',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+])
+
+const PERMANENT_FETCH_WORDS = /\bbad port\b|unsupported protocol|invalid url|unable to verify the first certificate|self[- ]signed certificate|certificate has expired|ERR_TLS_CERT/i
+
+export function isPermanentFetchFailure(error: unknown): boolean {
+  if (extractConnectionErrorDetails(error)?.isSSLError === true) return true
+  const deep = deepestErrorDetail(error)
+  if (deep.code !== undefined && PERMANENT_FETCH_CODES.has(deep.code)) return true
+  const causeMsg = error instanceof Error && error.cause instanceof Error ? error.cause.message : ''
+  const topMsg = error instanceof Error ? error.message : String(error ?? '')
+  return PERMANENT_FETCH_WORDS.test(`${topMsg} ${causeMsg}`)
+}
+
+function classifyTransportError(code: TransportErrorCode, retryable: boolean, message: string | undefined, policy: RoadStreamFaultPolicy): StreamFaultClass {
+  if (!retryable) return { kind: 'terminal' }
   switch (code) {
     case 'fetch-failed':
+      if (message !== undefined && PERMANENT_FETCH_WORDS.test(message)) return { kind: 'terminal' }
       return { kind: 'transport-cut', phase: 'before-headers', staleSocket: true }
     case 'read-failed':
       return policy.empty200 === 'stop'
@@ -206,7 +234,7 @@ export function classifyStreamFault(
     case 'cancelled':
       return { kind: 'terminal' }
     case 'transport-error':
-      return classifyTransportError(fault.code as TransportErrorCode, policy)
+      return classifyTransportError(fault.code as TransportErrorCode, fault.retryable, fault.message, policy)
     case 'timeout':
       return classifyTimeout(fault.code as TimeoutCode, fault.silentMs, policy)
     case 'truncated-stream':

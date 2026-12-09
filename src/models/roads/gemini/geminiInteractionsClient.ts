@@ -3,6 +3,7 @@ import type { Message } from '../../../engine/message-shapes/message.js'
 import { geminiInteractionsUsage } from './geminiInteractionsUsage.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
+import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
 import {
   createStreamActivityRelay, createStreamIdleWatchdog, firstByteBudgetMs, firstByteTimeoutLine, streamIdleTimeoutMs, StreamIdleTimeoutError, streamIdleFaultWords,
   SILENT_AFTER_HEADERS_CODE, silentAfterHeadersFaultWords,
@@ -385,7 +386,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
           ? { kind: 'timeout', code: SILENT_AFTER_HEADERS_CODE, silentMs: error.silentMs, message: silentAfterHeadersFaultWords(wait.model, error.silentMs, wait.promptTokens), retryable: true }
           : idle
             ? { kind: 'timeout', code: 'idle-timeout', silentMs: error.silentMs, message: streamIdleFaultWords(idleMs), retryable: true }
-            : { kind: headersReceived ? 'truncated-stream' : 'transport-error', code: headersReceived ? 'read-failed' : 'fetch-failed', message: safe(describeTransportFailure(error, options.url)), retryable: true, ...(outage !== null ? { outage } : {}) } }
+            : { kind: headersReceived ? 'truncated-stream' : 'transport-error', code: headersReceived ? 'read-failed' : 'fetch-failed', message: safe(describeTransportFailure(error, options.url)), retryable: headersReceived || !isPermanentFetchFailure(error), ...(outage !== null ? { outage } : {}) } }
   } finally {
     if (firstTimer) stopTimeout(firstTimer)
     options.firstByte?.onWait?.(null)
