@@ -100,7 +100,7 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
   const { renderOptions, getFpsMetrics, stats } = getRenderContext(false)
   const { createRoot } = await import('../../screen/themedRenderer.js')
   const root = createRoot(renderOptions)
-  root.catch(passedOver)
+  root.then(() => profileCheckpoint('action_after_create_root'), passedOver)
 
   const onboardingShown = await showSetupScreens(
     root,

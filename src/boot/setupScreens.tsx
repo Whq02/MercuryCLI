@@ -167,7 +167,6 @@ export async function renderAndRun(
 ): Promise<void> {
   profileCheckpoint('render_and_run_start')
   const root = await ours
-  profileCheckpoint('render_and_run_terminal_ours')
   root.render(element)
   profileCheckpoint('render_and_run_after_render')
   await root.waitUntilExit()
