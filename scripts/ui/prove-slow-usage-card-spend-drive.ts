@@ -44,7 +44,7 @@ const CREDITS_LINE = 'credits: Anthropic publishes no balance for an API key —
 const REFUSAL = 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'
 const REFUSED_ASK = 'pay'
 const REFUSED_ROW = "Anthropic says this account's credit balance is too low · Add funds at https://platform.claude.com/settings/billing"
-const WITHHELD = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'ZAI_API_KEY', 'OPENROUTER_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MOONSHOT_API_KEY', 'DEEPSEEK_API_KEY', 'HF_TOKEN', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'NODE_ENV']
+const WITHHELD = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'ZAI_API_KEY', 'OPENROUTER_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MOONSHOT_API_KEY', 'DEEPSEEK_API_KEY', 'HF_TOKEN', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'NODE_ENV', 'CI']
 type Send = Record<string, unknown>
 type Grid = Array<Array<{ c: string }>>
 const textOf = (grid: Grid): string => grid.map(row => row.map(cell => cell.c).join('')).join('\n')
