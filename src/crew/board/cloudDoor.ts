@@ -276,8 +276,11 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
             const seat = seatById.get(recipient)
             if (seat !== undefined && seat.cloud === undefined && seat.state === 'parked') {
               const event = JSON.parse(String(held.record)) as BoardEvent
-              if (boardNamesSeat(event, seat)) {
+              const teamForCaptain = seat.captain === true && seat.team !== undefined && (event.addresses ?? []).some(address => boardLabelKey(address.replace(/^@/, '')) === boardLabelKey(seat.team!))
+              if (boardNamesSeat(event, seat) || teamForCaptain) {
                 ctx.db.prepare('INSERT OR IGNORE INTO wake_events VALUES (?, ?, ?, 0)').run(recipient, eventId, Number(held.seq))
+              } else if (seat.wait !== undefined && matchesBoardWait(event, seat.wait, recipient)) {
+                ctx.db.prepare('INSERT OR IGNORE INTO wake_events VALUES (?, ?, ?, ?)').run(recipient, eventId, Number(held.seq), seat.wait.version)
               }
             }
           }

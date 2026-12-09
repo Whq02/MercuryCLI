@@ -431,6 +431,19 @@ try {
   const capBoundary = store.boundary(captainP, new Set())
   if (capBoundary) store.presented(captainP, capBoundary.eventIds, 'req-cap-after-minute')
 
+  const captainP2: BoardPrincipal = { author: { sessionId, agentId: 'a-cap', executionId: 'exec-cap-2' }, name: 'ops-cap', team: 'ops' }
+  store.enroll(captainP2)
+  nowMs += 1_000
+  const heldWhileCapRunning = door.post({ key: 'held-cap-running', kind: 'ask', mentions: ['ops'], text: 'team ops update while captain running' })
+  assert(heldWhileCapRunning.ok)
+  check('F4 + re-arm: post right after flush is held for 1 minute (next_wake_at re-armed)', store.boundary(captainP2, new Set()) === null && store.pendingWakes().length === 0, { capBoundary: store.boundary(captainP2, new Set()), wakes: store.pendingWakes() })
+  store.complete(captainP2, 'completed')
+  advanceTo(nowMs + 60_000)
+  const wakesAfterCapParked = store.pendingWakes()
+  check('F4: captain that parks during the 1-minute hold is woken when the held team post flushes', wakesAfterCapParked.some(w => w.agent === 'a-cap' && w.eventId === heldWhileCapRunning.eventId), wakesAfterCapParked)
+  const capBoundary2 = store.boundary(captainP2, new Set())
+  if (capBoundary2) store.presented(captainP2, capBoundary2.eventIds, 'req-cap-after-f4')
+
   const namingCloud = store.post(lateP, { clientOpId: 'ask-cloud-1', kind: 'ask', text: '@cloud-1 please check line 42', mentions: ['cloud-1'], about: 'check-42' })
   assert(namingCloud.ok)
   const teamToCloud = store.post(alphaP, { clientOpId: 'team-ops-1', kind: 'ask', text: '@ops sync on status', mentions: ['ops'] })
@@ -496,7 +509,7 @@ try {
   check('S5: re-acknowledging an already-acknowledged event publishes zero notify signals and per-second rate limit bounds ops/s across reads and posts', !notifyCreated && noopOk === 10 && rateLimited === 10 && rateLimitReason.includes('Too many board operations per second'), { notifyCreated, noopOk, rateLimited, rateLimitReason })
 
   advanceTo(nowMs + 2_000)
-  const alreadySent = 6
+  const alreadySent = 7
   for (let i = alreadySent + 1; i <= 20; i++) {
     advanceTo(nowMs + 200)
     const res = resumedDoor.post({ key: `win-${i}`, kind: 'result', mentions: ['main'], text: `post ${i}` })
