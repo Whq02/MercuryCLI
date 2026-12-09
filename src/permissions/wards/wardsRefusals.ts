@@ -142,8 +142,13 @@ function protectedRoot(path: string, world: RefusalWorld): string | null {
   return underStart(whole, world, content) ? null : whole
 }
 
+function underOwnHome(segments: readonly string[], home: readonly string[], world: RefusalWorld): boolean {
+  return home.length >= 2 && segments.length >= home.length && home.every((segment, at) => same(segments[at], segment, world))
+}
+
 function otherUserHome(path: string, world: RefusalWorld): boolean {
   const segments = segmentsOf(path)
+  if (world.homes.some(home => underOwnHome(segments, segmentsOf(posixPath(home, undefined, world) ?? home), world))) return false
   for (const root of homesRoots(world)) {
     const base = segmentsOf(root)
     if (segments.length <= base.length || !base.every((segment, at) => same(segments[at], segment, world))) continue
@@ -226,6 +231,8 @@ function windowsRoot(path: string, world: RefusalWorld): string | null {
 function windowsOtherUser(path: string, world: RefusalWorld): boolean {
   const { share, segments } = windowsSegments(path)
   if (share || segments[0] !== 'users' || segments.length < 2) return false
+  const own = [world.windowsHome, ...world.homes].flatMap(home => (home === undefined ? [] : (windowsPath(home, world) ?? [])))
+  if (own.some(home => home.slice(0, 2) === path.slice(0, 2) && underOwnHome(segments, windowsSegments(home).segments, world))) return false
   return !world.ownNames.some(name => name.toLowerCase() === segments[1])
 }
 
