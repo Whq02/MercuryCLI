@@ -51,11 +51,11 @@ function list(labels: SetupStepLabel[]): string {
   return labels.length > 0 ? labels.join(', ') : 'none'
 }
 
-export function pickOf(consent: SetupConsent): string | undefined {
+function pickOf(consent: SetupConsent): string | undefined {
   return typeof consent === 'object' && consent !== null && typeof consent.pick === 'string' && consent.pick.trim() !== '' ? consent.pick.trim() : undefined
 }
 
-export function summaryWords(summary: Omit<SetupSummary, 'words'>): string {
+function summaryWords(summary: Omit<SetupSummary, 'words'>): string {
   const parts: string[] = []
   if (summary.reason === 'stopped' && summary.stoppedAt !== undefined) parts.push(`stopped at step ${summary.stoppedAt}`)
   if (summary.reason === 'ended' && summary.failed.length > 0) parts.push(`step ${summary.failed[summary.failed.length - 1]} failed`)

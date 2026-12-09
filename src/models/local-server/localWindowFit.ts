@@ -59,7 +59,7 @@ export function localWindowRungs(trainedMax?: number): number[] {
 
 export type LocalWindowLoadInput = Pick<LocalWindowFitInput, 'weightsBytes' | 'geometry' | 'usableBytes' | 'slots' | 'cacheType' | 'measured'>
 
-export function localWindowResident(input: LocalWindowLoadInput): { bytes: number; measured: LocalWindowMeasured | undefined } {
+function localWindowResident(input: LocalWindowLoadInput): { bytes: number; measured: LocalWindowMeasured | undefined } {
   const measured = input.measured
   if (measured === undefined) return { bytes: input.weightsBytes, measured: undefined }
   const slots = Math.max(1, Math.floor(measured.slots ?? input.slots ?? 1))
@@ -123,15 +123,15 @@ export function localWindowRefusal(fit: LocalWindowFit, window: number): string 
   return `${gibWords(load.totalBytes)} does not fit ${gibWords(fit.usableBytes)} usable · ${fit.fits ? `${tokensWords(fit.window)} fits` : 'no rung fits'}`
 }
 
-export const SMALL_MACHINE_BYTES = 16 * 1024 ** 3
-export const LOCAL_WINDOW_ROOM_FRACTION = 0.1
-export const LOCAL_WINDOW_ROOM_FLOOR_BYTES = 1024 ** 3
+const SMALL_MACHINE_BYTES = 16 * 1024 ** 3
+const LOCAL_WINDOW_ROOM_FRACTION = 0.1
+const LOCAL_WINDOW_ROOM_FLOOR_BYTES = 1024 ** 3
 
-export function smallMachine(machineBytes: number): boolean {
+function smallMachine(machineBytes: number): boolean {
   return machineBytes < SMALL_MACHINE_BYTES
 }
 
-export function localWindowRoomFloor(usableBytes: number): number {
+function localWindowRoomFloor(usableBytes: number): number {
   return Math.max(usableBytes * LOCAL_WINDOW_ROOM_FRACTION, LOCAL_WINDOW_ROOM_FLOOR_BYTES)
 }
 
@@ -160,7 +160,7 @@ export function serverSlotsOf(truth: LocalServerTruth | null): number {
   return truth?.runners[0]?.slots ?? envNumber(truth?.process?.env['OLLAMA_NUM_PARALLEL']) ?? envNumber(truth?.launchForm.env?.['OLLAMA_NUM_PARALLEL']) ?? 1
 }
 
-export function serverMeasuredOf(truth: LocalServerTruth | null, name: string): LocalWindowMeasured | undefined {
+function serverMeasuredOf(truth: LocalServerTruth | null, name: string): LocalWindowMeasured | undefined {
   const loaded = truth?.loaded.find(model => model.name === name)
   const bytes = loaded?.sizeBytes ?? loaded?.sizeVramBytes
   if (loaded === undefined || bytes === undefined || !(bytes > 0) || loaded.contextLength === undefined) return undefined

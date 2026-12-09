@@ -39,7 +39,7 @@ function modelsOf(server: LocalServerRecord): string[] {
 
 const LISTED_IN_WORDS = 4
 
-export function listedWords(models: string[]): string {
+function listedWords(models: string[]): string {
   const count = `${models.length} model${models.length === 1 ? '' : 's'}`
   if (models.length === 0) return 'no model'
   const shown = models.slice(0, LISTED_IN_WORDS).join(', ')
