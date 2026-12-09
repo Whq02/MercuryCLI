@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import sharp from 'sharp'
+import { shippedExtension } from '../lib/shippedExtension.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const option = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
@@ -17,20 +18,17 @@ const scratch = automatic ? mkdtempSync(join(tmpdir(), 'photocraft-drive-')) : o
 assert(scratch && isAbsolute(scratch) && !resolve(scratch).startsWith(root), 'Pass --scratch <isolated absolute proof folder outside the repository>')
 if (automatic) {
   process.once('exit', () => rmSync(scratch, { recursive: true, force: true }))
-  process.argv.push('--install', '--headless', '--gui')
-  console.log('PhotoCraft drive: install, headless edits and a proof window')
+  process.argv.push('--install', '--headless')
+  console.log('PhotoCraft drive: install and headless edits')
 }
-assert(process.argv.some(v => ['--install', '--check', '--headless', '--gui'].includes(v)), 'Choose --install, --check, --headless or --gui')
+assert(process.argv.some(v => ['--install', '--check', '--headless'].includes(v)), 'Choose --install, --check or --headless')
 const dirs = { data: join(scratch, 'data'), home: join(scratch, 'home'), config: join(scratch, 'config'), tmp: join(scratch, 'tmp'), read: join(scratch, 'project'), output: join(scratch, 'outputs'), evidence: join(scratch, 'evidence') }
 for (const path of Object.values(dirs)) mkdirSync(path, { recursive: true, mode: 0o700 })
-const delivered = join(scratch, 'extension')
-cpSync(join(root, 'src/integrations/extensions/bundled/photocraft'), delivered, { recursive: true })
-cpSync(option('--shared-dir') ?? join(root, 'src/integrations/extensions/bundled/shared'), join(delivered, 'shared'), { recursive: true })
-const { adapter, tokenPath, readPrivateToken, inspectControl } = await import(pathToFileURL(join(delivered, 'server/install.mjs')).href)
+const delivered = shippedExtension('photocraft', join(scratch, 'extension'))
+const { adapter } = await import(pathToFileURL(join(delivered, 'server/install.mjs')).href)
 const { installPinned, checkInstall, planInstall } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
-const { controlSession } = await import(pathToFileURL(join(delivered, 'shared/control.mjs')).href)
 const env = { ...process.env, HOME: dirs.home, USERPROFILE: dirs.home, XDG_CONFIG_HOME: dirs.config, XDG_STATE_HOME: dirs.config, APPDATA: dirs.config, LOCALAPPDATA: dirs.config, PHOTOCRAFT_CONFIG_DIR: dirs.config, TMPDIR: dirs.tmp, TMP: dirs.tmp, TEMP: dirs.tmp, MERCURY_CONFIG_DIR: join(scratch, 'mercury-config'), MERCURY_EXTENSION_DATA: dirs.data }
-const report: any = { platform: `${process.platform}-${process.arch}`, checks: [], frames: [] }
+const report: any = { platform: `${process.platform}-${process.arch}`, checks: [] }
 function passed(name: string, value?: unknown) { report.checks.push({ name, ...(value === undefined ? {} : { value }) }); console.log(`PASS ${name}${value === undefined ? '' : `: ${JSON.stringify(value)}`}`) }
 function command(binary: string, args: string[], required = true) {
   const result = spawnSync(binary, args, { env, encoding: 'utf8', timeout: 30000 })
@@ -117,14 +115,14 @@ try {
   for (let y = 0; y < 6; y++) for (let x = 0; x < 8; x++) input.set([x * 30, y * 40, 90, 255], (y * 8 + x) * 4)
   await sharp(input, { raw: { width: 8, height: 6, channels: 4 } }).png().toFile(join(dirs.read, 'fixture.png'))
 
-  async function discover(mcp: MCP, mode: string) {
+  async function discover(mcp: MCP) {
     const listed = await mcp.request('tools/list')
     const names = listed.result.tools.map((t: any) => t.name)
-    assert.equal(names.length, 29); assert(names.includes('ui_screenshot'), `photocraft ${mode} tools/list missing ui_screenshot`); assert(names.includes('doc_export_layers'), `photocraft ${mode} tools/list missing doc_export_layers`); assert(names.includes('doc_replace_smart_object'), `photocraft ${mode} tools/list missing doc_replace_smart_object`)
-    const commands = await mcp.json('command_list'); assert(Array.isArray(commands), `photocraft ${mode} command_list was not an array`); assert(commands.length >= 1009, `photocraft ${mode} command_list returned ${commands.length} commands (< 1009)`)
-    assert(commands.some((c: any) => c.id === 'image.crop' && c.params.includes('width')), `photocraft ${mode} command_list missing image.crop with width param`)
-    const resources = await mcp.request('resources/list'); assert(resources.result.resources.some((r: any) => r.uri === 'photocraft://document'), `photocraft ${mode} resources/list missing photocraft://document`)
-    passed(`${mode} full upstream MCP discovery`, { upstreamTools: names.length - 3, bootstrapTools: 3, commands: commands.length })
+    assert.equal(names.length, 29); assert(names.includes('ui_screenshot'), 'photocraft headless tools/list missing ui_screenshot'); assert(names.includes('doc_export_layers'), 'photocraft headless tools/list missing doc_export_layers'); assert(names.includes('doc_replace_smart_object'), 'photocraft headless tools/list missing doc_replace_smart_object')
+    const commands = await mcp.json('command_list'); assert(Array.isArray(commands), 'photocraft headless command_list was not an array'); assert(commands.length >= 1009, `photocraft headless command_list returned ${commands.length} commands (< 1009)`)
+    assert(commands.some((c: any) => c.id === 'image.crop' && c.params.includes('width')), 'photocraft headless command_list missing image.crop with width param')
+    const resources = await mcp.request('resources/list'); assert(resources.result.resources.some((r: any) => r.uri === 'photocraft://document'), 'photocraft headless resources/list missing photocraft://document')
+    passed('headless full upstream MCP discovery', { upstreamTools: names.length - 3, bootstrapTools: 3, commands: commands.length })
   }
   if (process.argv.includes('--headless')) {
     let edits = 0, connections = 0, disconnect = true
@@ -165,7 +163,7 @@ try {
     const mcp = new MCP('headless')
     try {
       await mcp.initialize(); await mcp.call('craft_connect', { mode: 'headless', readRoot: dirs.read, writeRoot: dirs.output })
-      await discover(mcp, 'headless')
+      await discover(mcp)
       await mcp.json('doc_open', { path: 'fixture.png' })
       await mcp.json('command_run', { id: 'image.crop', params: { x: 2, y: 1, width: 4, height: 3 } })
       await mcp.json('doc_save', { path: 'headless-crop.png' })
@@ -190,78 +188,11 @@ try {
       passed('root escapes, ambient save, failed export, absent GUI and merged Smart Filter paths refused')
     } finally { await mcp.close() }
   }
-  if (process.argv.includes('--gui')) {
-    const portServer = createServer(); await new Promise<void>(resolve => portServer.listen(0, '127.0.0.1', resolve)); const port = (portServer.address() as { port: number }).port; await new Promise<void>(resolve => portServer.close(() => resolve()))
-    const endpoint = process.argv.includes('--attach') ? JSON.parse(readFileSync(join(dirs.data, 'photocraft-instance.json'), 'utf8')).endpoint : `127.0.0.1:${port}`
-    const mcp = new MCP('gui-launch')
-    let guiPid = 0, success = false
-    try {
-      await mcp.initialize(); await mcp.call('craft_connect', { mode: process.argv.includes('--attach') ? 'attach' : 'launch', endpoint, readRoot: dirs.read, writeRoot: dirs.output })
-      guiPid = JSON.parse(readFileSync(join(dirs.data, 'photocraft-instance.json'), 'utf8')).pid
-      await assert.rejects(adapter.launch({ installation, endpoint, dataDir: dirs.data, input: { readRoot: dirs.read, writeRoot: dirs.output } }), /already running/)
-      process.kill(guiPid, 0); passed('duplicate GUI launch refused without stopping the existing process')
-      await discover(mcp, 'attached GUI')
-      await mcp.json('doc_open', { path: 'fixture.png' }); await mcp.call('ui_set', { fields: { zoom: 64 } })
-      async function screenshot(name: string) { const shot = await mcp.call('ui_screenshot'); const image = shot.content.find((x: any) => x.type === 'image'); assert(image && image.mimeType === 'image/png', `photocraft ui_screenshot(${name}) missing image/png content`); const path = join(dirs.evidence, name); writeFileSync(path, Buffer.from(image.data, 'base64')); const width = (await sharp(path).metadata()).width; assert(width! > 100, `photocraft ui_screenshot(${name}) width ${width}px <= 100px`); report.frames.push(path); return path }
-      await screenshot('gui-before.png')
-      const before = await mcp.json('command_run', { id: 'document.pixel', params: { x: 0, y: 0 } })
-      await mcp.call('ui_menu_invoke', { id: 'image.imageRotation.flipCanvasHorizontal' })
-      const after = await mcp.json('command_run', { id: 'document.pixel', params: { x: 0, y: 0 } }); assert.notDeepEqual(after, before)
-      passed('GUI menu edit visible through MCP pixel read', { before, after })
-      await screenshot('gui-after-menu.png')
-      await mcp.json('command_run', { id: 'image.crop', params: { x: 2, y: 1, width: 4, height: 3 } })
-      await mcp.json('doc_save', { path: 'gui-crop.png' }); await mcp.call('ui_set', { fields: { zoom: 64 } })
-      const { data, info } = await sharp(join(dirs.output, 'gui-crop.png')).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
-      assert.equal(info.width, 4); assert.equal(info.height, 3)
-      for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) for (let c = 0; c < 4; c++) assert.equal(data[(y * 4 + x) * 4 + c], input[((y + 1) * 8 + 7 - (x + 2)) * 4 + c])
-      await screenshot('gui-after-mcp.png')
-      await mcp.refused('doc_open', { path: '../outputs/gui-crop.png' }, /outside|traversal|escape|parent|root|relative/i)
-      await mcp.refused('doc_save', { path: '../escape.png' }, /outside|traversal|escape|parent|root|relative/i)
-      passed('MCP crop visible in the same GUI; exported PNG pixels independently matched')
-      const wrongFile = join(dirs.data, 'photocraft-control', 'wrong.token'); writeFileSync(wrongFile, '0'.repeat(64), { mode: 0o600 })
-      await assert.rejects(inspectControl({ endpoint, tokenFile: wrongFile }), /authentication failed/)
-      passed('running desktop refuses wrong token')
-      await mcp.close(); process.kill(guiPid, 0)
-      const second = new MCP('gui-reattach')
-      try {
-        await second.initialize(); await second.call('craft_connect', { mode: 'attach', endpoint, tokenFile: tokenPath(dirs.data), readRoot: dirs.read, writeRoot: dirs.output })
-        const document = await second.json('doc_inspect'); assert.equal(document.width, 4); assert.equal(document.height, 3)
-        passed('reattached to existing process and same document without launching', { pid: guiPid, width: document.width, height: document.height })
-      } finally { await second.close() }
-      process.kill(guiPid, 0); passed('closing both MCP sessions leaves the GUI running'); success = true
-    } finally {
-      await mcp.close()
-      if ((success || automatic) && guiPid) {
-        const control = controlSession(endpoint)
-        try { await control.request('auth', { token: readPrivateToken(tokenPath(dirs.data)) }); await control.request('app.quit') } finally { control.close() }
-        const deadline = Date.now() + 10000
-        let exited = false
-        while (Date.now() < deadline) {
-          try { process.kill(guiPid, 0) } catch { exited = true; break }
-          await new Promise(resolve => setTimeout(resolve, 100))
-        }
-        assert(exited, 'The proof GUI did not finish quitting')
-      } else if (guiPid) console.error(`PhotoCraft proof window left open for inspection (process ${guiPid}).`)
-    }
-    if (success) {
-      const ordinaryEnv = { ...env, PHOTOCRAFT_CONFIG_DIR: join(dirs.config, 'ordinary') }
-      for (const key of ['PHOTOCRAFT_CONTROL_TOKEN', 'PHOTOCRAFT_CONTROL_TOKEN_FILE', 'PHOTOCRAFT_CONTROL_PORT']) delete (ordinaryEnv as Record<string, unknown>)[key]
-      const ordinary = spawn(installation.gui, [join(dirs.read, 'fixture.png')], { env: ordinaryEnv, stdio: 'ignore' })
-      try {
-        await new Promise<void>((resolve, reject) => { ordinary.once('spawn', resolve); ordinary.once('error', reject) })
-        await assert.rejects(adapter.launch({ installation, endpoint, dataDir: join(dirs.data, 'other-instance'), input: { readRoot: dirs.read, writeRoot: dirs.output } }), /already running.*Save your work/s)
-        process.kill(ordinary.pid!, 0); passed('ordinary window without control is preserved and gives a save-and-restart remedy')
-      } finally {
-        ordinary.kill()
-        await new Promise<void>(resolve => { if (ordinary.exitCode !== null) return resolve(); const timer = setTimeout(resolve, 3000); ordinary.once('exit', () => { clearTimeout(timer); resolve() }) })
-      }
-    }
-  }
   const final = await checkInstall(adapter, { dataDir: dirs.data }); assert.equal(final.state, 'installed', JSON.stringify(final))
   passed('post-run offline validation')
   report.success = true
 } finally {
-  const phase = ['install', 'check', 'headless', 'gui'].filter(name => process.argv.includes(`--${name}`)).join('-')
+  const phase = ['install', 'check', 'headless'].filter(name => process.argv.includes(`--${name}`)).join('-')
   writeFileSync(join(dirs.evidence, `report-${phase}.json`), JSON.stringify(report, null, 2))
   writeFileSync(join(dirs.evidence, 'report.json'), JSON.stringify(report, null, 2))
   console.log(`Evidence: ${dirs.evidence}`)

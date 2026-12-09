@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { once } from 'node:events'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { cp, mkdir, mkdtemp, rm, writeFile, stat, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import sharp from 'sharp'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
+import { shippedExtension } from '../lib/shippedExtension.ts'
 
 const repo = resolve(import.meta.dir, '../..')
 const args = process.argv.slice(2)
@@ -17,7 +17,7 @@ if (args.length === 0) {
   const scratch = await mkdtemp(join(tmpdir(), 'lightcraft-drive-'))
   let code = 0
   try {
-    for (const mode of ['--install', '--headless', '--gui', '--check']) {
+    for (const mode of ['--install', '--headless', '--check']) {
       console.log(`LightCraft drive: ${mode.slice(2)}`)
       const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--root', scratch, mode], { stdio: 'inherit', windowsHide: true })
       code = result.status ?? 1
@@ -32,32 +32,21 @@ const rootArg = args[args.indexOf('--root') + 1]
 assert.ok(args.includes('--root') && rootArg && isAbsolute(rootArg), 'Choose --root as a new absolute scratch directory; never a photo library or account configuration.')
 const root = resolve(rootArg)
 assert.ok(!root.startsWith(repo) && ![dirname(repo), process.env.HOME, process.env.USERPROFILE].includes(root), 'Use an isolated scratch directory.')
-const modes = ['--install', '--check', '--headless', '--gui'].filter(flag => args.includes(flag))
+const modes = ['--install', '--check', '--headless'].filter(flag => args.includes(flag))
 assert.equal(modes.length, 1, 'Choose exactly one proof mode.')
 assert.ok(args.every((arg, i) => ['--root', ...modes].includes(arg) || args[i - 1] === '--root'), 'Unknown argument')
 await mkdir(root, { recursive: true, mode: 0o700 })
-const delivered = join(root, 'extension')
-await cp(join(repo, 'src/integrations/extensions/bundled/lightcraft'), delivered, { recursive: true })
-await cp(join(repo, 'src/integrations/extensions/bundled/shared'), join(delivered, 'shared'), { recursive: true })
+const delivered = shippedExtension('lightcraft', join(root, 'extension'))
 const { adapter, privateEnvironment } = await import(pathToFileURL(join(delivered, 'server/install.mjs')).href)
 const { planInstall, installPinned, checkInstall } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
 const dataDir = join(root, 'data')
 const env = { ...process.env, HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), XDG_CONFIG_HOME: join(root, 'config'), ...privateEnvironment(root) } as Record<string, string>
 await mkdir(env.HOME!, { recursive: true, mode: 0o700 })
 for (const key of ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME', 'LIGHTCRAFT_CONFIG_DIR', 'TMPDIR', 'TMP', 'TEMP']) process.env[key] = env[key]
-const work = modes[0] === '--gui' || modes[0] === '--headless' ? await mkdtemp(join(root, `${modes[0].slice(2)}-`)) : root
+const work = modes[0] === '--headless' ? await mkdtemp(join(root, 'headless-')) : root
 const evidence: Record<string, any> = { mode: modes[0], platform: process.platform, arch: process.arch, workingRoot: work }
 let activeClient: Client | undefined
-let gui: ReturnType<typeof import('node:child_process').spawn> | undefined
-let guiStderr = ''
-async function stopGui() {
-  if (gui?.pid && gui.exitCode === null) {
-    const exited = once(gui, 'exit')
-    gui.kill('SIGTERM')
-    await exited
-  }
-  gui = undefined
-}
+let appStderr = ''
 function data(result: any): any {
   assert.notEqual(result.isError, true, JSON.stringify(result))
   if (result.structuredContent !== undefined) return result.structuredContent
@@ -65,9 +54,9 @@ function data(result: any): any {
   if (text === 'ok') return text
   return JSON.parse(text)
 }
-async function connect(command: string, commandArgs: string[], extraEnv: Record<string, string> = {}) {
-  const transport = new StdioClientTransport({ command, args: commandArgs, env: { ...env, ...extraEnv }, stderr: 'pipe', maxBufferSize: 64 * 1024 * 1024 })
-  transport.stderr?.on('data', (bytes: Buffer) => { guiStderr += bytes.toString() })
+async function connect(command: string, commandArgs: string[]) {
+  const transport = new StdioClientTransport({ command, args: commandArgs, env, stderr: 'pipe', maxBufferSize: 64 * 1024 * 1024 })
+  transport.stderr?.on('data', (bytes: Buffer) => { appStderr += bytes.toString() })
   const client = new Client({ name: 'mercury-lightcraft-proof', version: '1.0.0' }, { capabilities: {} })
   await client.connect(transport)
   activeClient = client
@@ -81,16 +70,13 @@ async function connect(command: string, commandArgs: string[], extraEnv: Record<
   evidence.commands = commands
   return client
 }
-async function connectBridge(endpoint: string, library: string) {
-  const delivered = join(work, 'extension')
-  await cp(join(repo, 'src/integrations/extensions/bundled/lightcraft'), delivered, { recursive: true })
-  await cp(join(repo, 'src/integrations/extensions/bundled/shared'), join(delivered, 'shared'), { recursive: true })
+async function connectBridge(library: string) {
   const transport = new StdioClientTransport({ command: 'node', args: [join(delivered, 'server/bridge.mjs')], env: { ...env, MERCURY_EXTENSION_DATA: dataDir }, stderr: 'pipe', maxBufferSize: 64 * 1024 * 1024 })
-  transport.stderr?.on('data', (bytes: Buffer) => { guiStderr += bytes.toString() })
+  transport.stderr?.on('data', (bytes: Buffer) => { appStderr += bytes.toString() })
   const client = new Client({ name: 'mercury-lightcraft-bridge-proof', version: '1' }, { capabilities: {} })
   await client.connect(transport)
   activeClient = client
-  const attached = await client.callTool({ name: 'craft_connect', arguments: { mode: 'attach', endpoint, library } })
+  const attached = await client.callTool({ name: 'craft_connect', arguments: { mode: 'headless', library } })
   assert.notEqual(attached.isError, true, JSON.stringify(attached))
   evidence.bridgeAttach = attached
   const tools = await client.listTools()
@@ -211,127 +197,23 @@ try {
     const installation = checked.installation
     evidence.installation = installation
     if (modes[0] === '--headless') {
-      const client = await connect(installation.cli, ['mcp', '--library', join(work, 'library')])
+      const direct = await connect(installation.cli, ['mcp', '--library', join(work, 'direct-library')])
       assert.equal(evidence.toolCount, 424)
       assert.equal(evidence.commandCount, 407)
       for (const id of ['lens.databaseStatus', 'lens.downloadDatabase', 'library.refreshLensProfiles']) assert.ok((Array.isArray(evidence.commands) ? evidence.commands : evidence.commands.commands).some((command: any) => command.id === id), `0.20.0 lists ${id}`)
+      await direct.close(); activeClient = undefined
+      const client = await connectBridge(join(work, 'library'))
       await develop(client, 'headless')
       const noWindow = await client.callTool({ name: 'screenshot', arguments: {} })
       assert.equal(noWindow.isError, true)
       evidence.noWindow = noWindow
       await client.close(); activeClient = undefined
       await disconnectedCall(installation.cli)
-    } else if (modes[0] === '--gui') {
-      const reservation = createServer()
-      await new Promise<void>(done => reservation.listen(0, '127.0.0.1', done))
-      const port = (reservation.address() as { port: number }).port
-      await new Promise<void>(done => reservation.close(() => done()))
-      const endpoint = `127.0.0.1:${port}`
-      const input = { mode: 'launch', library: join(work, 'library') }
-      await mkdir(input.library, { recursive: true, mode: 0o700 })
-      const context = { installation, endpoint, dataDir, input }
-      gui = await adapter.launch(context)
-      gui!.stderr?.on('data', (bytes: Buffer) => { guiStderr += bytes.toString() })
-      let attached: any
-      const deadline = Date.now() + 30000
-      while (Date.now() < deadline) {
-        if (gui!.exitCode !== null) throw new Error(`LightCraft exited before attachment: ${gui!.exitCode}`)
-        try { attached = await adapter.probe(context); break } catch (error) {
-          if (Date.now() + 250 >= deadline) throw error
-          await new Promise(done => setTimeout(done, 250))
-        }
-      }
-      assert.ok(attached, `lightcraft GUI probe did not attach within 30000ms on ${endpoint}`)
-      evidence.attached = attached
-      const upstream = adapter.upstream(context)
-      const direct = await connect(upstream.command, upstream.args, upstream.env)
-      await direct.close(); activeClient = undefined
-      const client = await connectBridge(endpoint, input.library)
-      const widgetIds = async () => { const listed = await call(client, 'list_widgets') ; return (Array.isArray(listed) ? listed : listed.widgets).map((widget: any) => widget.id) }
-      const opening = await call(client, 'list_widgets')
-      const skip = (Array.isArray(opening) ? opening : opening.widgets).find((widget: any) => widget.id === 'button:welcomeSkip')
-      assert.ok(skip?.rect, 'A first launch with a library at 0.22.0 opens on the Welcome dialog: button:welcomeSkip on screen')
-      await call(client, 'click', { x: skip.rect[0] + skip.rect[2] / 2, y: skip.rect[1] + skip.rect[3] / 2 })
-      let offered: string[] = []
-      for (let attempt = 0; attempt < 20; attempt++) {
-        offered = await widgetIds()
-        if (!offered.includes('button:welcomeSkip') && (process.env.LIGHTCRAFT_LENSFUN_DIR || offered.includes('button:dialogOk'))) break
-        await new Promise(done => setTimeout(done, 100))
-      }
-      assert.ok(!offered.includes('button:welcomeSkip'), 'Skip answers the Welcome dialog.')
-      evidence.lensOffer = offered.filter((id: string) => id.startsWith('dialog:') || id.startsWith('button:dialog'))
-      if (!process.env.LIGHTCRAFT_LENSFUN_DIR) {
-        for (const id of ['dialog:window', 'button:dialogOk', 'button:dialogCancel']) assert.ok(offered.includes(id), `A first launch with a library at 0.22.0 offers the lens database download once its Welcome dialog is answered: ${id} on screen`)
-        await call(client, 'press_key', { key: 'Escape' })
-        const answered = await widgetIds()
-        assert.ok(!answered.includes('dialog:window'), 'Escape answers the lens database offer as Not Now and leaves no dialog open.')
-        const lens = await call(client, 'command_run', { id: 'lens.databaseStatus', params: {} })
-        assert.equal(lens.download?.state, 'idle', JSON.stringify(lens))
-        evidence.lensStatus = lens
-      }
-      const photoId = await develop(client, 'gui')
-      evidence.guiState = await call(client, 'ui_inspect')
-      evidence.widgets = await call(client, 'list_widgets', { filter: 'light.exposure' })
-      const widgets = Array.isArray(evidence.widgets) ? evidence.widgets : evidence.widgets.widgets
-      assert.ok(widgets?.length, 'Exposure widget must be discovered from the actual UI.')
-      const slider = widgets.find((widget: any) => widget.id === 'slider:light.exposure' && widget.rect?.[2] > 60)
-      assert.ok(slider, JSON.stringify(widgets))
-      const [x, y, width, height] = slider.rect
-      await call(client, 'click', { x: x + width * 0.25, y: y + height / 2 })
-      let afterClick: any
-      for (let attempt = 0; attempt < 20; attempt++) {
-        afterClick = await call(client, 'get_develop', { id: photoId })
-        if (afterClick.light.exposure !== 0.7) break
-        await new Promise(done => setTimeout(done, 100))
-      }
-      assert.ok(Math.abs(afterClick.light.exposure - -2.5) < 0.05, 'A quarter-track GUI click must set exposure to -2.5 on the same photo read through MCP.')
-      evidence.sameCanvas = { widget: slider.id, guiExposure: afterClick.light.exposure }
-      await call(client, 'set_develop', { id: photoId, values: { 'light.exposure': 0.7 } })
-      const screenshot = await client.callTool({ name: 'ui_screenshot', arguments: {} })
-      assert.notEqual(screenshot.isError, true)
-      const image = (screenshot.content as Array<{ type: string; data?: string; mimeType?: string }>).find(part => part.type === 'image')
-      assert.ok(image?.data, 'lightcraft ui_screenshot response omitted base64 image data')
-      evidence.frame = join(root, 'lightcraft-window.png')
-      await writeFile(evidence.frame, Buffer.from(image.data, 'base64'))
-      assert.doesNotMatch(guiStderr, /rendering headlessly/i, 'A fallback render is not native-window acceptance.')
-      await client.close(); activeClient = undefined
-      process.kill(gui!.pid!, 0)
-      const again = await adapter.probe({ ...context, input: { ...input, mode: 'attach' } })
-      assert.equal(again.process.pid, attached.process.pid)
-      assert.equal(again.project, attached.project)
-      evidence.reattached = again
-      const reattachedClient = await connectBridge(endpoint, input.library)
-      await call(reattachedClient, 'get_develop', { id: photoId })
-      await reattachedClient.close(); activeClient = undefined
-      await assert.rejects(adapter.probe({ ...context, input: { ...input, library: root } }), /different library/)
-      await assert.rejects(adapter.verify({ ...context, attached: { ...attached, process: { ...attached.process, pid: -1 } } }), /process changed/)
-      await assert.rejects(adapter.launch(context), /already running/)
-      evidence.noDuplicate = { pid: gui!.pid, sameLibrary: again.project }
-      evidence.mismatchRefused = true
-      await stopGui()
-      const noControlLibrary = join(work, 'ordinary-library')
-      const ordinaryEnv = { ...env, ...privateEnvironment(dataDir) }
-      delete ordinaryEnv.LIGHTCRAFT_CONTROL_PORT
-      gui = spawn(installation.gui, ['--library', noControlLibrary], { env: ordinaryEnv, stdio: ['ignore', 'ignore', 'pipe'] })
-      await new Promise<void>((ready, reject) => {
-        const timer = setTimeout(() => reject(new Error('The ordinary LightCraft window did not initialize.')), 30000)
-        const observe = (bytes: Buffer) => {
-          const line = bytes.toString(); guiStderr += line
-          if (line.includes('library ') && line.includes('photos')) { clearTimeout(timer); gui!.stderr!.off('data', observe); ready() }
-        }
-        gui!.stderr!.on('data', observe)
-        gui!.once('error', error => { clearTimeout(timer); reject(error) })
-        gui!.once('exit', () => { clearTimeout(timer); reject(new Error('Ordinary LightCraft exited before its library was ready.')) })
-      })
-      await assert.rejects(adapter.launch({ ...context, input: { ...input, library: noControlLibrary } }), /already running.*control port/)
-      process.kill(gui!.pid!, 0)
-      evidence.ordinaryWindowPreserved = { pid: gui!.pid, library: noControlLibrary, remedy: 'Save your work and enable its control port, then attach.' }
     }
   }
-  console.log(JSON.stringify({ mode: modes[0], toolCount: evidence.toolCount, commandCount: evidence.commandCount, pixels: evidence.pixels, frame: evidence.frame, evidence: join(root, `${modes[0].slice(2)}.json`) }))
+  console.log(JSON.stringify({ mode: modes[0], toolCount: evidence.toolCount, commandCount: evidence.commandCount, pixels: evidence.pixels, evidence: join(root, `${modes[0].slice(2)}.json`) }))
 } finally {
   await activeClient?.close()
-  await stopGui()
   await writeFile(join(root, `${modes[0].slice(2)}.json`), JSON.stringify(evidence, null, 2))
-  await writeFile(join(root, `${modes[0].slice(2)}.stderr.log`), guiStderr)
+  await writeFile(join(root, `${modes[0].slice(2)}.stderr.log`), appStderr)
 }

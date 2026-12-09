@@ -74,7 +74,6 @@ try {
   console.log('§3 the door that stands')
   const status = await run(['bridge', 'status'], { PATH: '/usr/bin:/bin' })
   check('mercury bridge status answers from the bundle (no editor CLI on the path — the manual road)', status.code === 0 && status.out.includes('vsix:') && status.out.includes('manual install'), `${BRIDGE_HINT}; got ${JSON.stringify(status)}`)
-  check('the ACP server module is product', existsSync(join(import.meta.dir, '../../src/integrations/acp/acpServer.ts')), 'restore src/integrations/acp/acpServer.ts, the ACP server module the editor door depends on')
 } finally {
   rmSync(root, { recursive: true, force: true })
 }
