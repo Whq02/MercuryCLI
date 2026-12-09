@@ -32,12 +32,12 @@ export function describeToolError(error: unknown): string {
   return text === '' ? 'Error' : text
 }
 
-export function armServedSession(): void {
+function armServedSession(): void {
   registerWardsGuard(() => {}, getSessionId())
   engageCommitGate(getSessionId())
 }
 
-export async function servedCallRefusal(tool: Pick<Tool, 'name' | 'shellCommandOf'>, input: Record<string, unknown>, callId: string, signal?: AbortSignal): Promise<string | null> {
+async function servedCallRefusal(tool: Pick<Tool, 'name' | 'shellCommandOf'>, input: Record<string, unknown>, callId: string, signal?: AbortSignal): Promise<string | null> {
   const judgement = await judgeToolCall(getSessionId(), { tool: tool.name, input, callId, messages: [], toolRef: tool as Tool, asksAnswerable: false }, signal)
   return judgement.refused ? judgement.reason : null
 }

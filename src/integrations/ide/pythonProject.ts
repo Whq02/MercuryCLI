@@ -177,10 +177,6 @@ function selectionKey(root: string): string {
   ].join('\0')
 }
 
-export function _resetPythonProjectForTesting(): void {
-  selectionCache = null
-}
-
 type InterpreterCandidate = { command: string; envKind: PythonEnvKind; source: string }
 
 export function pythonEnvironmentInterpreters(root: string): InterpreterCandidate[] {

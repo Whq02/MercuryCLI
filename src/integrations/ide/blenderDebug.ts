@@ -1,9 +1,9 @@
 
 import { debugpyVendorRoot } from '../debugger/debugpyResolver.js'
 
-export const BLENDER_DEBUG_DEFAULT_PORT = 5678
+const BLENDER_DEBUG_DEFAULT_PORT = 5678
 
-export function blenderDebugListenExpr(
+function blenderDebugListenExpr(
   port: number = BLENDER_DEBUG_DEFAULT_PORT,
   vendorRoot: string | null = debugpyVendorRoot(),
 ): string {

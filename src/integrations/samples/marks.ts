@@ -34,7 +34,7 @@ export function parseMarksBody(raw: unknown, latestVersion: number): SampleMarks
   return { version: version as number, pins, note, verdict }
 }
 
-export function verdictWord(verdict: SampleVerdict): string {
+function verdictWord(verdict: SampleVerdict): string {
   if (verdict === 'approve') return 'approved'
   if (verdict === 'changes-needed') return 'changes needed'
   return 'no verdict'

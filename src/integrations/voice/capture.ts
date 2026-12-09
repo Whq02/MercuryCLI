@@ -15,7 +15,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export const CAPTURE_BOUND_MS = 5 * 60_000
+const CAPTURE_BOUND_MS = 5 * 60_000
 
 export function captureBoundMs(): number {
   const raw = (flagEnv('MERCURY_VOICE_BOUND_MS') ?? '').trim()
@@ -24,7 +24,7 @@ export function captureBoundMs(): number {
   return ms > 0 && ms <= CAPTURE_BOUND_MS ? ms : CAPTURE_BOUND_MS
 }
 
-export const NO_BACKEND_RECEIPT =
+const NO_BACKEND_RECEIPT =
   'no microphone backend — the voice pack is absent on this install; run `bun run setup` (needs cargo) or put sox/ffmpeg on PATH'
 
 function recorderInstallHint(platform: string = process.platform): string {
@@ -36,7 +36,7 @@ function recorderInstallHint(platform: string = process.platform): string {
 const NO_BACKEND_RECEIPT_RELEASE =
   'no microphone backend — this install carries no voice pack; put ffmpeg or sox on PATH'
 
-export function noBackendReceipt(checkoutRoot: string | null = nativeCheckoutRoot(), platform: string = process.platform): string {
+function noBackendReceipt(checkoutRoot: string | null = nativeCheckoutRoot(), platform: string = process.platform): string {
   return checkoutRoot !== null ? NO_BACKEND_RECEIPT : `${NO_BACKEND_RECEIPT_RELEASE} (${recorderInstallHint(platform)})`
 }
 
@@ -48,7 +48,7 @@ export type CaptureBackendResolution =
   | { state: 'ok'; kind: CaptureBackendKind; detail: string; pinned: boolean }
   | { state: 'none'; note: string; tried: string[] }
 
-export function findOnPath(name: string, env: NodeJS.ProcessEnv = hostEnv()): string | null {
+function findOnPath(name: string, env: NodeJS.ProcessEnv = hostEnv()): string | null {
   const dirs = (env.PATH ?? '').split(delimiter).filter(d => d !== '')
   const suffixes = executableSuffixes(['.exe', '.cmd', '.bat', ''])
   for (const dir of dirs) {

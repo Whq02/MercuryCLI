@@ -27,14 +27,9 @@ export function recordHookFailure(extensionId: string, hookLabel: string, reason
   byHook.set(hookLabel, entry)
 }
 
-export function hookFailuresFor(extensionId: string): Map<string, HookFailure> {
+function hookFailuresFor(extensionId: string): Map<string, HookFailure> {
   return hookFailures.get(extensionId) ?? new Map()
 }
-
-export function resetRuntimeCounters(): void {
-  hookFailures.clear()
-}
-
 
 function versionFloorUnmet(floor: string | undefined): string | null {
   if (!floor) return null

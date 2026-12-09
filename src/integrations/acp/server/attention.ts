@@ -38,7 +38,7 @@ interface AttentionWire {
   }>
 }
 
-export function attentionWire(view: {
+function attentionWire(view: {
   v: 1
   version: number
   atMs: number

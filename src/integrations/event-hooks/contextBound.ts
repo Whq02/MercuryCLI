@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { sliceHeadAtGrapheme, sliceTailAtGrapheme } from '../../platform/text/textSegments.js'
 import { getToolResultsDir } from '../../engine/tool-dispatch/toolResultStorage.js'
 
-export const HOOK_CONTEXT_CAP_CHARS = 24_000
+const HOOK_CONTEXT_CAP_CHARS = 24_000
 const HEAD_SHARE = 0.7
 
 interface BoundedHookContext {
@@ -15,7 +15,7 @@ interface BoundedHookContext {
   spilledTo?: string
 }
 
-export function shapeBoundedContext(
+function shapeBoundedContext(
   text: string,
   cap: number,
   spill: { path?: string; error?: string },

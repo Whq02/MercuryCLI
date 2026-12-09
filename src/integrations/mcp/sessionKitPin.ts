@@ -118,8 +118,3 @@ export function noteRefusedKitOnSessionReceipt(home: string, sessionId: string):
     return false
   }
 }
-
-export function _resetSessionKitPinForTesting(): void {
-  latched = null
-  refusalNoted = false
-}

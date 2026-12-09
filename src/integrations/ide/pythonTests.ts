@@ -114,10 +114,6 @@ export function probePytest(from: string = getCwd()): { available: boolean; vers
   return result
 }
 
-export function _resetPytestProbeForTesting(): void {
-  pytestProbeCache = null
-}
-
 function resolveFramework(from: string = getCwd(), explicit?: TestFramework): TestFramework {
   if (explicit) return explicit
   const profile = buildPythonProjectProfile(from)
@@ -272,7 +268,7 @@ def pytest_addoption(parser):
     parser.addoption("--mercury-report", action="store", default="mercury-report.ndjson")
 `
 
-export const UNITTEST_RUNNER_SOURCE = `
+const UNITTEST_RUNNER_SOURCE = `
 import importlib, json, os, sys, time, unittest
 
 def selection_plan(start_dir, items, osp=os.path, isfile=None, isdir=None):
@@ -441,7 +437,7 @@ if __name__ == "__main__":
 `
 
 
-export function testRunsDir(root: string): string {
+function testRunsDir(root: string): string {
   return projectHomeStore(root, 'test-runs')
 }
 

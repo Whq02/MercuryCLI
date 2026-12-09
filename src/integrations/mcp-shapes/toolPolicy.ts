@@ -87,7 +87,7 @@ export function getMaxExposedRisk(): McpRisk {
   return parseRiskPolicy().fallback
 }
 
-export function getMaxExposedRiskForServer(serverName: string): McpRisk {
+function getMaxExposedRiskForServer(serverName: string): McpRisk {
   const { fallback, perServer } = parseRiskPolicy()
   const override = perServer.get((typeof serverName === 'string' ? serverName : '').trim().toLowerCase())
   return override ?? fallback

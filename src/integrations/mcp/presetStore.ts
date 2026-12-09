@@ -11,7 +11,7 @@ const _schemaPresetValueIsKitDeltasV1: SchemaPresetValue extends KitDeltasV1
 void _schemaPresetValueIsKitDeltasV1
 
 export const PRESET_NAME_MAX = 40
-export const PRESET_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/
+const PRESET_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/
 
 export function presetNameProblem(name: string): string | null {
   const trimmed = name.trim()
@@ -20,8 +20,8 @@ export function presetNameProblem(name: string): string | null {
   return null
 }
 
-export const KIT_PRESET_CAP = 200
-export const PRESET_LIST_CAP = 2000
+const KIT_PRESET_CAP = 200
+const PRESET_LIST_CAP = 2000
 
 type KitPresetReceipt = { ok: true; receipt: string } | { ok: false; reason: string }
 type KitPresetResolve = { ok: true; deltas: KitDeltasV1 } | { ok: false; reason: string }

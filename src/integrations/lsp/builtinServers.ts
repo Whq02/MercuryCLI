@@ -22,7 +22,7 @@ import { resolveWorkspaceCompiler } from './ts-sidecar/sidecar/workspaceCompiler
 import type { ScopedLspServerConfig } from './types.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const MERCURY_TS_SERVER_NAME = 'mercury-ts'
+const MERCURY_TS_SERVER_NAME = 'mercury-ts'
 
 const TS_EXTENSION_TO_LANGUAGE: Record<string, string> = {
   '.ts': 'typescript',

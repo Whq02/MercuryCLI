@@ -41,7 +41,7 @@ interface UnityProjectVersion {
   reason?: string
 }
 
-export function readUnityProjectVersion(root: string): UnityProjectVersion {
+function readUnityProjectVersion(root: string): UnityProjectVersion {
   const file = path.join(root, 'ProjectSettings', 'ProjectVersion.txt')
   let text: string
   try {

@@ -6,13 +6,13 @@ import { CONCOURSE_SESSION_STATES } from '../../daemon/concourse-workers/concour
 import { ERROR_CLASSES, OUTCOME_STATUSES, STOP_WORDS, UsageSchema } from '../../engine/rows/vocabulary.js'
 import { keysOf } from '../../platform/primitives/entriesOf.js'
 
-export const HOOK_ROADS = ['runner', 'crewmate', 'daemon', 'cockpit'] as const
+const HOOK_ROADS = ['runner', 'crewmate', 'daemon', 'cockpit'] as const
 export type HookRoad = (typeof HOOK_ROADS)[number]
 
 export const HOOK_KINDS = ['run', 'question', 'crewmate'] as const
 export type HookKind = (typeof HOOK_KINDS)[number]
 
-export const HOOK_ANSWER_FIELDS = [
+const HOOK_ANSWER_FIELDS = [
   'block',
   'stop',
   'context',
@@ -33,16 +33,16 @@ export const HOOK_TIMEOUT_DEFAULT_S: Readonly<Record<HookKind, number>> = { run:
 export const HOOK_TIMEOUT_MAX_S = 2_147_483
 export const HOOK_CUT_BUDGET_MS = 1500
 
-export const CUT_REASONS = ['operator', 'idle-timeout', 'parent-stop', 'cut'] as const satisfies readonly TurnCutKind[]
+const CUT_REASONS = ['operator', 'idle-timeout', 'parent-stop', 'cut'] as const satisfies readonly TurnCutKind[]
 export const SESSION_STATE_HOOK_STATES = ['needs-you', 'stalled', 'ready-to-review', 'paused', 'completed', 'failed', 'cancelled'] as const
 export const SESSION_BOARD_STATES = [...CONCOURSE_SESSION_STATES, 'attached', 'stopped', 'parked'] as const
-export const CREWMATE_END_STATUSES = ['finished', 'failed', 'stopped'] as const
-export const FOLD_METHODS = ['summary', 'notes', 'digest'] as const
-export const FOLD_TRIGGERS = ['manual', 'auto', 'overflow'] as const
-export const SESSION_START_REASONS = ['new', 'resumed'] as const
+const CREWMATE_END_STATUSES = ['finished', 'failed', 'stopped'] as const
+const FOLD_METHODS = ['summary', 'notes', 'digest'] as const
+const FOLD_TRIGGERS = ['manual', 'auto', 'overflow'] as const
+const SESSION_START_REASONS = ['new', 'resumed'] as const
 export const SESSION_END_REASONS = ['quit', 'logout', 'closed'] as const
-export const PERMISSION_DECIDERS = ['rule', 'mode', 'hook', 'operator', 'safety', 'other'] as const
-export const PERMISSION_DECISIONS = ['allowed', 'denied'] as const
+const PERMISSION_DECIDERS = ['rule', 'mode', 'hook', 'operator', 'safety', 'other'] as const
+const PERMISSION_DECISIONS = ['allowed', 'denied'] as const
 
 const baseFields = {
   session_id: z.string().describe('The session the event happened in'),
@@ -52,8 +52,8 @@ const baseFields = {
   crewmate_id: z.string().optional().describe('Set when the moment happened inside a crewmate'),
   crewmate_type: z.string().optional().describe("The crewmate's type, when the moment happened inside one"),
 }
-export const HookBasePayloadSchema = lazySchema(() => z.object(baseFields))
-export type HookBasePayload = z.infer<ReturnType<typeof HookBasePayloadSchema>>
+const HookBasePayloadSchema = lazySchema(() => z.object(baseFields))
+type HookBasePayload = z.infer<ReturnType<typeof HookBasePayloadSchema>>
 
 const errorShape = () => z.object({ message: z.string(), class: z.enum(ERROR_CLASSES) })
 const cutShape = () =>
@@ -63,7 +63,7 @@ const cutShape = () =>
     tools: z.array(z.string()).describe('The tool calls the cut ended'),
   })
 
-export type HookBudget = { ms: number; when: 'cut' | 'always' }
+type HookBudget = { ms: number; when: 'cut' | 'always' }
 
 export type HookEventRow = {
   moment: string
@@ -299,14 +299,10 @@ export function isHookEvent(name: string): name is HookEvent {
   return Object.prototype.hasOwnProperty.call(hookEventTableRows, name)
 }
 
-export type HookEventFields<E extends HookEvent> = z.infer<ReturnType<(typeof hookEventTableRows)[E]['payload']>>
+type HookEventFields<E extends HookEvent> = z.infer<ReturnType<(typeof hookEventTableRows)[E]['payload']>>
 export type HookPayload<E extends HookEvent = HookEvent> = E extends HookEvent
   ? HookBasePayload & { event: E } & HookEventFields<E>
   : never
-
-export function hookPayloadSchema(event: HookEvent): z.ZodObject<z.ZodRawShape> {
-  return z.object({ ...baseFields, event: z.literal(event), ...hookEventTable[event].payload().shape })
-}
 
 export function hookMatchValue(event: HookEvent, payload: Record<string, unknown>): string | undefined {
   const field = hookEventTable[event].match
@@ -340,7 +336,7 @@ const answerFields = () => ({
   watch: z.array(z.string()).optional().describe('The files to watch, replacing the list'),
 })
 
-export const HookAnswerSchema = lazySchema(() => z.strictObject(answerFields()))
+const HookAnswerSchema = lazySchema(() => z.strictObject(answerFields()))
 export type HookAnswer = z.infer<ReturnType<typeof HookAnswerSchema>>
 
 export function hookAnswerSchema(event: HookEvent): z.ZodObject<z.ZodRawShape> {

@@ -103,15 +103,3 @@ export function pcmIsSilent(pcm: Buffer | Int16Array, peak = SILENCE_PEAK): bool
   }
   return true
 }
-
-export function synthesizeToneWav(opts: { seconds?: number; hz?: number; amplitude?: number } = {}): Buffer {
-  const seconds = opts.seconds ?? 1
-  const hz = opts.hz ?? 440
-  const amplitude = Math.min(1, Math.max(0, opts.amplitude ?? 0.25))
-  const count = Math.round(seconds * VOICE_SAMPLE_RATE)
-  const pcm = new Int16Array(count)
-  for (let i = 0; i < count; i++) {
-    pcm[i] = Math.round(Math.sin((2 * Math.PI * hz * i) / VOICE_SAMPLE_RATE) * amplitude * 32767)
-  }
-  return encodeWav(pcm)
-}
