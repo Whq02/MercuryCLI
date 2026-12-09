@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { join } from 'node:path'
 import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
 import { CURRENT_NOTICE_SLOTS } from '../../src/platform/product/legalNotice.js'
-import { sourceAttributionLines } from './sourceAttributions.ts'
+import { inlinedCodeClause, sourceAttributionLines } from './sourceAttributions.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const ROW = {
@@ -177,7 +177,7 @@ for (const [license, list] of [...byLicense.entries()].sort((a, b) => a[0].local
   lines.push(`### ${license}`)
   lines.push('')
   for (const r of list.sort((a, b) => a.name.localeCompare(b.name))) {
-    lines.push(`- **${r.name}** ${r.version}${r.homepage ? ` — ${r.homepage}` : ''}${patchClause(r)}`)
+    lines.push(`- **${r.name}** ${r.version}${r.homepage ? ` — ${r.homepage}` : ''}${patchClause(r)}${inlinedCodeClause(r.name)}`)
   }
   lines.push('')
 }
