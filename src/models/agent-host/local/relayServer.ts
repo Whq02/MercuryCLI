@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { z } from 'zod/v4'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
-import { estimateFaultedRequestUsage } from '../../roads/faultUsageEstimate.js'
+import { EMPTY_USAGE } from '../../../engine/request-parts/emptyUsage.js'
 import { calculateUSDCost } from '../../usage/modelCost.js'
 import { addToTotalSessionCost } from '../../usage/sessionCost.js'
 import { withOwnerContext, type OwnerSpend } from '../../../engine/run-owner/ownerContext.js'
@@ -149,6 +149,9 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
   let inFlight = 0
   let calls = opening.calls
   let spentUsd = opening.spentUsd
+  const heldInput = new Map<RelayCall, number>()
+  const committedUsd = (): number => [...heldInput.values()].reduce((total, cost) => total + cost, spentUsd)
+  const checkpoint = (): void => settled({ calls, spentUsd: committedUsd() })
 
   const slot = async (signal: AbortSignal): Promise<void> => {
     if (signal.aborted) throw new Refusal(499, 'The runner left before its call was admitted.')
@@ -176,23 +179,28 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     else next()
   }
 
-  const admitted = async (request: IncomingMessage): Promise<RelayCall> => {
+  const admitted = async (request: IncomingMessage) => {
     if (calls >= policy.maxCalls) throw new Refusal(402, `This cloud runner has made its ${policy.maxCalls} model calls; start it again with a larger --max-calls to go on.`)
     if (spentUsd >= policy.maxUsd) throw new Refusal(402, `This cloud runner has spent $${spentUsd.toFixed(2)} of its $${policy.maxUsd.toFixed(2)} model budget; start it again with a larger --model-budget to go on.`)
     calls += 1
     try {
-      const call = callOf(await bodyOf(request, bodyLimitBytes))
+      const body = await bodyOf(request, bodyLimitBytes)
+      const call = callOf(body)
       const build = runningBuildTree()
       if (call.build !== build) throw new Refusal(409, `The cloud runner runs Mercury build ${call.build ?? 'from source'} and this computer runs ${build ?? 'from source'}; mercury cloud agent installs this computer’s build on the runner.`)
       if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
-      return call
+      const inputTokens = Math.ceil(Buffer.byteLength(body) / 3)
+      const cost = calculateUSDCost(call.options.model, { ...EMPTY_USAGE, input_tokens: inputTokens })
+      if (committedUsd() + cost > policy.maxUsd) throw new Refusal(402, `The estimated input and calls already in flight would exceed this runner's $${policy.maxUsd.toFixed(2)} model budget. No model call was started.`)
+      heldInput.set(call, cost)
+      return { call, inputTokens }
     } catch (error) {
       calls -= 1
       throw error
     }
   }
 
-  const serve = async (call: RelayCall, response: ServerResponse, signal: AbortSignal): Promise<void> => {
+  const serve = async (call: RelayCall, inputTokens: number, response: ServerResponse, signal: AbortSignal): Promise<void> => {
     let written: Promise<void> = Promise.resolve()
     const send = (line: string): Promise<void> => {
       written = written.then(async () => {
@@ -207,7 +215,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     const listens = new Set<RelayCarriedCallback>(call.options.listens)
     const spend: OwnerSpend[] = []
     const minted: AssistantMessage[] = []
-    let streamedChars = 0
+    let streamedBytes = 0
     const held: { row: unknown; sent: string }[] = []
     const revise = async (): Promise<void> => {
       for (const [index, entry] of held.entries()) {
@@ -242,9 +250,9 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
             if (row.type === 'assistant') minted.push(row)
             if (row.type === 'stream_event' && row.event.type === 'content_block_delta') {
               const delta = row.event.delta
-              if (delta.type === 'text_delta') streamedChars += delta.text.length
-              if (delta.type === 'thinking_delta') streamedChars += delta.thinking.length
-              if (delta.type === 'input_json_delta') streamedChars += delta.partial_json.length
+              if (delta.type === 'text_delta') streamedBytes += Buffer.byteLength(delta.text)
+              if (delta.type === 'thinking_delta') streamedBytes += Buffer.byteLength(delta.thinking)
+              if (delta.type === 'input_json_delta') streamedBytes += Buffer.byteLength(delta.partial_json)
             }
             if (!relayHolds(row)) {
               await write({ yield: row })
@@ -258,8 +266,8 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
         } finally {
           if (!spend.length) {
             const model = call.options.model
-            const usage = estimateFaultedRequestUsage({ lane: 'cloud relay', model, request: call, minted, faultCode: 'no usage' })
-            usage.output_tokens = Math.max(usage.output_tokens, Math.ceil(streamedChars / 4))
+            const messageBytes = minted.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row.message.content)), 0)
+            const usage = { ...EMPTY_USAGE, usage_source: 'estimated' as const, input_tokens: inputTokens, output_tokens: Math.ceil(Math.max(streamedBytes, messageBytes) / 3) }
             addToTotalSessionCost(calculateUSDCost(model, usage), usage, model)
           }
         }
@@ -270,7 +278,8 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
       if (!signal.aborted) await write({ failed: errorMessage(error) }).catch(passedOver)
     } finally {
       spentUsd += spend.reduce((sum, row) => sum + row.costUSD, 0)
-      settled({ calls, spentUsd })
+      heldInput.delete(call)
+      checkpoint()
     }
     await written.catch(passedOver)
     response.end()
@@ -287,11 +296,15 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     if (request.method !== 'POST' || request.url !== RELAY_CALL_PATH) throw new Refusal(404, 'This relay answers model calls only.')
     await slot(signal)
     try {
-      const call = await admitted(request)
-      settled({ calls, spentUsd })
-      response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
-      response.socket?.setNoDelay(true)
-      await serve(call, response, signal)
+      const { call, inputTokens } = await admitted(request)
+      try {
+        checkpoint()
+        response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+        response.socket?.setNoDelay(true)
+        await serve(call, inputTokens, response, signal)
+      } finally {
+        if (heldInput.delete(call)) checkpoint()
+      }
     } finally {
       free()
     }

@@ -30,6 +30,7 @@ const { ReadTool } = await import('../../../../src/tools/read/ReadTool.ts')
 const { MCPTool } = await import('../../../../src/tools/mcp/MCPTool.ts')
 const { getTotalCostUSD } = await import('../../../../src/boot/process-state/processState.ts')
 const { addToTotalSessionCost } = await import('../../../../src/models/usage/sessionCost.ts')
+const { calculateUSDCost } = await import('../../../../src/models/usage/modelCost.ts')
 const { EMPTY_USAGE } = await import('../../../../src/engine/request-parts/emptyUsage.ts')
 const { STORED_IMAGE_SOURCE_TYPE, storeImage, storedImageRefBlock } = await import('../../../../src/platform/images/imageStore.ts')
 const { startModelRelay } = await import('../../../../src/models/agent-host/local/relayServer.ts')
@@ -265,17 +266,43 @@ try {
     throw new DOMException('Fixture stream cancelled', 'AbortError')
   }
   const pricedModel = 'gpt-5.6-sol'
-  const opening = { calls: 0, spentUsd: 0.999999 }
+  const body = JSON.stringify({ ...good, options: { ...good.options, model: pricedModel } })
+  const quote = calculateUSDCost(pricedModel, { ...EMPTY_USAGE, input_tokens: Math.ceil(Buffer.byteLength(body) / 3) })
+  const opening = { calls: 0, spentUsd: 1 - quote - 0.000001 }
   let saved = opening
   const cancelled = await startModelRelay(policyOf('cancelled', [pricedModel], { maxUsd: 1 }), interrupted, opening, ledger => { saved = ledger })
   const cancelledTunnel = await tunnelTo(cancelled.port, 'cancelled')
   try {
-    const body = JSON.stringify({ ...good, options: { ...good.options, model: pricedModel } })
     const cut = await post(cancelledTunnel.socketPath, 'capability-cancelled', body)
     const next = await post(cancelledTunnel.socketPath, 'capability-cancelled', body)
     check('an interrupted priced stream persists its estimate before another dispatch', cut.body.includes('Fixture stream cancelled') && saved.spentUsd >= 1 && saved.spentUsd === cancelled.spentUsd() && saved.calls === 1 && attempts === 1 && next.status === 402, { saved, attempts, next: next.status })
   } finally {
     await cancelledTunnel.close(); await cancelled.close()
+  }
+
+  const entered = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const metered: CallModel = async function* (params) {
+    entered.resolve()
+    await finish.promise
+    addToTotalSessionCost(0, EMPTY_USAGE, params.options.model)
+    yield createAssistantMessage({ content: 'fixture reply' })
+  }
+  const held = await startModelRelay(policyOf('hold', [pricedModel], { maxUsd: quote * 1.5 }), metered)
+  const heldTunnel = await tunnelTo(held.port, 'hold')
+  try {
+    const send = () => post(heldTunnel.socketPath, 'capability-hold', body)
+    const first = send()
+    await entered.promise
+    const second = send()
+    const deadline = setTimeout(() => finish.resolve(), 2000)
+    const busy = await second
+    finish.resolve(); clearTimeout(deadline)
+    await first
+    const after = await send()
+    check('a pending input reservation blocks a second prompt and is released on metered completion', busy.status === 402 && after.status === 200 && held.calls() === 2 && held.spentUsd() === 0, { busy: busy.status, after: after.status, calls: held.calls(), spend: held.spentUsd() })
+  } finally {
+    finish.resolve(); await heldTunnel.close(); await held.close()
   }
 
   const charging: CallModel = async function* (params) {
@@ -382,6 +409,8 @@ try {
   const rentedDeclined = await cloudCommand(['agent', '--target', 'modal:im-example', '--cap-usd', '0.25', '--model', model, '--model-budget', '5', '--', 'a task'], asking)
   const records = existsSync(join(home, 'host', 'runners')) ? readdirSync(join(home, 'host', 'runners')) : []
   check('the agent question for a rented sandbox says who bills it and names its compute cap, and a no rents nothing', rentedDeclined === 0 && questions.length === 3 && questions[2]!.includes('modal:im-example') && questions[2]!.endsWith('Modal bills your account for the sandbox, up to the compute cap of $0.25.') && said.at(-1) === 'Nothing was started.' && records.length === 0, { rentedDeclined, question: questions[2], said: said.slice(-2), records }, 'rented() in src/commands/cloud/index.ts; runCloudAgent() must ask before openRunnerLease()')
+  const unpriced = await cloudCommand(['agent', '--target', 'box:proof', '--model', model, '--also-model', 'local/fixture', '--model-budget', '1', '--', 'task'], asking)
+  check('an unpriced alternate needs a chosen call limit before enrollment', unpriced === 1 && said.at(-1)?.includes('--max-calls') === true && said.at(-1)?.includes('local/fixture') === true, said.at(-1))
   const offWords: string[] = []
   const offCode = await cloudCommand(['ci', '--target', 'box:proof', '--', 'true'], { cwd: repo, print: text => { offWords.push(text) }, write: () => {}, confirm: async () => true })
   check('with no setting, cloud runners are off whatever would answer the question', offCode === 1 && /Cloud runners are off/.test(offWords.join(' ')), { offCode, offWords })

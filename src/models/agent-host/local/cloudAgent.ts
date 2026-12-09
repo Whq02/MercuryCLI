@@ -13,6 +13,7 @@ import { checked } from '../../hosting/compute/transport.js'
 import { hostRunner } from '../../hosting/ssh.js'
 import { hostDirectory } from '../../hosting/store.js'
 import { callModelForRunner, modelRefusalBeforeAnyRequest } from '../../roads/callModelRouter.js'
+import { modelPricingBasis } from '../../usage/modelCost.js'
 import { stageRunnerPayload } from './payload.js'
 import { pullBack, pullBackRef } from './pullBack.js'
 import { startModelRelay } from './relayServer.js'
@@ -70,6 +71,8 @@ function parse(args: string[]) {
   const cap = flags.get('--cap-usd')
   const seconds = (name: string): number | undefined => flags.has(name) ? Number(flags.get(name)) * 1000 : undefined
   const models: [string, ...string[]] = [model, ...also.filter((name, at) => name !== model && also.indexOf(name) === at)]
+  const unpriced = models.filter(name => modelPricingBasis(name) === 'unpriced')
+  if (unpriced.length && !flags.has('--max-calls')) throw new Error(`Give --max-calls for ${unpriced.join(', ')}: Mercury has no price for this model, so a dollar budget cannot limit it.`)
   return { target, task, maxUsd, maxCalls, models, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: seconds('--idle-seconds'), maxMs: seconds('--max-seconds'), cacheVolume: flags.get('--cache-volume') }) }
 }
 

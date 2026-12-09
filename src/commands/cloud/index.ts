@@ -1,5 +1,6 @@
 import { attachCloudAgent, forgetCloudAgent, runCloudAgent, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { runCloudCi } from '../../models/hosting/compute/ci.js'
+import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { listRunnerRecords, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -36,7 +37,11 @@ const rented = (plan: { vendor: 'box' | 'modal'; capUsd?: number }): string => p
 
 const ciQuestion = (plan: CiPlan): string => `${plan.shards === 1 ? `Run ${plan.command[0]}` : `Start ${plan.command[0]} ${plan.shards} times`} on ${plan.target} now? It gets your commit and your tracked changes.${rented(plan)}`
 
-const agentQuestion = (plan: AgentPlan): string => `Start an agent on ${plan.target} now? It gets your committed work and runs without permission prompts on that machine. This computer makes its model calls (${plan.models.join(', ')}) on your accounts until they have cost $${plan.modelBudgetUsd} or number ${plan.maxCalls}; up to ${plan.callsInFlight} calls already running can pass the cost.${rented(plan)}`
+const agentQuestion = (plan: AgentPlan): string => {
+  const unpriced = plan.models.filter(name => modelPricingBasis(name) === 'unpriced')
+  const noPrice = unpriced.length ? ` Mercury has no price for ${unpriced.join(', ')}; only the ${plan.maxCalls}-call limit applies there.` : ''
+  return `Start an agent on ${plan.target} now? It gets your committed work and runs without permission prompts on that machine. This computer makes its model calls (${plan.models.join(', ')}) on your accounts until they have cost $${plan.modelBudgetUsd} or number ${plan.maxCalls}; up to ${plan.callsInFlight} calls already running can pass the cost.${noPrice}${rented(plan)}`
+}
 
 function userMode(): CloudRunnerMode {
   return getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT
