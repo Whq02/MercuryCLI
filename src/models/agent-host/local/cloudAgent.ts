@@ -84,14 +84,15 @@ function advisoriesOf(source: PulledAdvisories): PulledAdvisories {
     ...(source.links?.length ? { links: source.links } : {}),
     ...(source.collides?.length ? { collides: source.collides } : {}),
     ...(source.controlChars?.length ? { controlChars: source.controlChars } : {}),
+    ...(source.uninspected ? { uninspected: source.uninspected } : {}),
   }
 }
 
 function returnAdvisories(source: PulledAdvisories): PulledAdvisories & { warning?: string } {
   const found = advisoriesOf(source)
+  if (found.uninspected) return { ...found, warning: found.uninspected }
   return Object.keys(found).length > 0 ? { ...found, warning: 'these run or steer on this computer once merged; read them first' } : {}
 }
-
 function lostWords(vendor: 'box' | 'modal', id: string, lost: RunnerLost): string {
   const kept = `Commits fetched so far are at ${pullBackRef(id)}.`
   return vendor === 'modal'
