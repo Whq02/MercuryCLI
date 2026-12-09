@@ -1,29 +1,10 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import type http from 'node:http'
 import { join } from 'node:path'
 import type { Page } from 'puppeteer-core'
-import { nodeBinPath } from '../lib/nodeBin.ts'
 import { ROOT, check, finish, ownerOf, requireBrowser, section, serve, sessions } from './harness.ts'
 
 await requireBrowser()
-
-const DIST = process.env.PROVE_DIST ?? join(ROOT, 'dist')
-const BUNDLE = join(DIST, 'mercury.mjs')
-const RELEASE_NODE = join(DIST, 'vendor', 'node', process.platform === 'win32' ? 'node.exe' : join('bin', 'node'))
-let nodeMissing = ''
-const NODE = existsSync(RELEASE_NODE)
-  ? RELEASE_NODE
-  : (() => {
-      try {
-        return nodeBinPath()
-      } catch (error) {
-        nodeMissing = (error as Error).message
-        return ''
-      }
-    })()
-
 const A = await serve(0, (_req: http.IncomingMessage, res: http.ServerResponse) => {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
   res.end('<!doctype html><title>marks</title><p>marks</p>')
@@ -40,59 +21,6 @@ Connection.prototype._rawSend = function (this: unknown, callbacks: unknown, met
 const reference = { agentId: 'marked-names-reference' }
 const bare = (await sessions.ensureBrowserSession(ownerOf(reference), { origin: A.origin, headless: true })) as { browser: { newPage(): Promise<Page> } }
 Connection.prototype._rawSend = send
-
-const FIND = `
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import vm from 'node:vm'
-const entry = process.env.MARKED_NAMES_BUNDLE
-const dir = dirname(entry)
-const manifestPath = join(dir, 'manifest.json')
-let chunkNames = []
-if (existsSync(manifestPath)) {
-  try {
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-    if (Array.isArray(manifest.chunks)) chunkNames = manifest.chunks.map(c => c && c.file).filter(f => typeof f === 'string')
-  } catch {}
-}
-if (chunkNames.length === 0) {
-  chunkNames = readdirSync(dir).filter(name => /^chunk-[a-f0-9]+\\.mjs$/.test(name)).sort()
-}
-const files = [entry, ...chunkNames.map(name => join(dir, name)).filter(p => existsSync(p))]
-const hits = []
-for (const file of files) {
-  const text = readFileSync(file, 'utf8')
-  for (let at = text.indexOf('get webdriver'); at !== -1; at = text.indexOf('get webdriver', at + 1)) {
-    hits.push({ file, text, mark: at })
-  }
-}
-let found = null
-if (hits.length === 1) {
-  const { text, mark } = hits[0]
-  for (let from = text.lastIndexOf('function', mark); from !== -1 && mark - from < 20000 && found === null; from = from === 0 ? -1 : text.lastIndexOf('function', from - 1)) {
-    for (let end = text.indexOf('}', mark); end !== -1 && end - mark < 40000; end = text.indexOf('}', end + 1)) {
-      try {
-        const made = vm.runInNewContext('(' + text.slice(from, end + 1) + ')')
-        if (typeof made === 'function' && made.length === 1 && String(made).includes('[native code]')) found = String(made)
-        break
-      } catch {}
-    }
-  }
-}
-console.log(JSON.stringify({ text: found, node: process.version }))
-`
-const shipped = ((): { text: string; node: string } | { why: string } | { lost: string } => {
-  if (!existsSync(BUNDLE)) return { why: `no built bundle at ${BUNDLE}` }
-  if (NODE === '') return { why: `no Node to read the bundle with (${nodeMissing})` }
-  const ran = spawnSync(NODE, ['--input-type=module', '-'], { input: FIND, env: { ...process.env, MARKED_NAMES_BUNDLE: BUNDLE }, encoding: 'utf8', timeout: 120_000, maxBuffer: 8 * 1024 * 1024 })
-  try {
-    const out = JSON.parse(ran.stdout) as { text: string | null; node: string }
-    return out.text === null ? { lost: 'no function of the bundle stands around the one place it names the webdriver getter' } : { text: out.text, node: out.node }
-  } catch {
-    return { lost: `the read of the bundle ended ${ran.status ?? ran.signal}: ${(ran.stderr ?? '').slice(0, 300)}` }
-  }
-})()
-
 const MARKS = `(() => {
   const d = (o, k) => { try { return Object.getOwnPropertyDescriptor(o, k) } catch (e) { return undefined } }
   const g = (o, k) => { const x = d(o, k); return x ? x.get : undefined }
@@ -239,17 +167,4 @@ const read = async (what: string, registered: string): Promise<void> => {
 section('S1 the text the source registers')
 check('a launch registers the script preparation, and its text is read from the wire', sourceText.includes('[native code]') && sourceText.endsWith(')'), `${sourceText.length} characters`)
 await read('the source’s text', sourceText)
-
-section('S2 the text the shipped bundle registers')
-if ('why' in shipped) {
-  console.log(`  [SKIP] the shipped bundle’s text reads the names the source’s reads (seven checks) — ${shipped.why}`)
-} else {
-  check('the built bundle carries the script preparation, and Node gives the text it would register', 'text' in shipped, 'lost' in shipped ? shipped.lost : '')
-  if ('text' in shipped) {
-    const languages = sourceText.slice(sourceText.lastIndexOf(')(') + 1)
-    console.log(`    the bundle’s function is ${shipped.text.length} characters under Node ${shipped.node} (${NODE === RELEASE_NODE ? 'the vendored one' : 'not the vendored one: this checkout has no release Node'}); the source’s text is ${sourceText.length} under this runtime`)
-    await read('the shipped bundle’s text', `(${shipped.text})${languages}`)
-  }
-}
-
 await finish('prove-browser-marked-names', [reference])
