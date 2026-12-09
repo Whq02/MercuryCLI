@@ -2626,12 +2626,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 456,
       "kind": "unmigrated",
       "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
-    },
-    {
-      "start": 459,
-      "end": 459,
-      "kind": "unmigrated",
-      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     }
   ],
   "src/screen/messages/collapsed-read-search/views.tsx": [

@@ -31,7 +31,9 @@ export async function runToolCardDump(options: {
   onlyTools?: Set<string> | null
   declaredAll?: boolean
 }): Promise<DumpRunResult> {
-  const dumpHome = mkdtempSync(join(tmpdir(), 'dump-cards-home-'))
+  const dumpRoot = mkdtempSync(join(tmpdir(), 'dump-cards-root-'))
+  const dumpHome = join(dumpRoot, 'home')
+  mkdirSync(dumpHome, { recursive: true })
   const prevConfigDir = process.env.MERCURY_CONFIG_DIR
   const prevHome = process.env.HOME
   process.env.MERCURY_CONFIG_DIR = dumpHome
@@ -108,7 +110,11 @@ export async function runToolCardDump(options: {
         AppStateProvider,
         { initialState: getDefaultAppState(), children: React.createElement(ThemeProvider, { initialState: 'dark', children: node as React.ReactElement }) },
       )
-      return (await renderStatic(wrapped, cols, rows)).split(dumpHome).join('<DUMP_HOME>')
+      return (await renderStatic(wrapped, cols, rows))
+        .split(dumpHome)
+        .join('<DUMP_HOME>')
+        .split(dumpRoot)
+        .join('<DUMP_ROOT>')
     }
 
     function resolveMember(tool: Record<string, unknown>, key: string): unknown {
@@ -350,6 +356,8 @@ export async function runToolCardDump(options: {
       )
       const badNbFile = join(dumpHome, 'broken.ipynb')
       writeFileSync(badNbFile, '{"not_a_notebook": true}')
+      const liveUnreadableDir = join(dumpRoot, 'unreadable-dir')
+      mkdirSync(liveUnreadableDir, { recursive: true })
       const liveDbFile = join(dumpHome, 'app.db')
       const db = new DatabaseSync(liveDbFile)
       db.exec('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)')
@@ -450,7 +458,7 @@ export async function runToolCardDump(options: {
         ['FilesystemPermissionRequest(Glob)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env', path: '/tmp/secret' }, 'p-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120, 44]],
         ['PermissionRequest(Edit,append-local)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: liveScratchFile, append: 'export const v25 = 25\n' }, 'pr-edit-append'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Edit,section-local)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: liveDocFile, section: '# Notes', new_string: '# Notes\nupdated\n' }, 'pr-edit-section'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
-        ['PermissionRequest(Edit,section-unreadable)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: dumpHome, append: 'nope\n' }, 'pr-edit-unreadable'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,section-unreadable)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: liveUnreadableDir, append: 'nope\n' }, 'pr-edit-unreadable'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Edit,hunks-local)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: liveScratchFile, hunks: [{ lines: '1-2', replace: 'export const v1 = 100\nexport const v2 = 200' }] }, 'pr-edit-hunks'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Edit,hunks-missing-file)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: join(dumpHome, 'missing.ts'), hunks: [{ lines: '1', replace: 'x = 1' }] }, 'pr-edit-hunks-miss'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Edit,remote-uncached-old)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/other.ts', old_string: 'a', new_string: 'b' }, 'pr-edit-rem-old'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
@@ -479,6 +487,7 @@ export async function runToolCardDump(options: {
         ['FallbackPermissionRequest(Glob)', () => React.createElement(FallbackPermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env' }, 'fb-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['AssistantToolUseMessage(Grep)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-grep-1', name: 'Grep', input: { pattern: 'findToolView', path: '/workspace/demo-repo/src' } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120, 44]],
         ['AssistantToolUseMessage(Glob)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-glob-1', name: 'Glob', input: { pattern: 'src/**/*.tsx', path: '/workspace/demo-repo/src' } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120, 44]],
+        ['AssistantToolUseMessage(Bash,queued)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-bash-queued', name: 'Bash', input: { command: 'echo queued' } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120]],
         ['AssistantToolUseMessage(dynamic-mcp)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-mcp-1', name: 'mcp__github__search', input: { query: 'mercury' } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120]],
         ['UserToolSuccessMessage(dynamic-mcp)', () => React.createElement(UserToolSuccessMessage as any, { message: emptyLookups.toolResultByToolUseID.get('tu-mcp-1'), toolUseID: 'tu-mcp-1', tool: dynamicMcpTool, tools: wrapperTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: false, isTranscriptMode: false, width: 120 }), [120]],
         ['FallbackPermissionRequest(dynamic-mcp)', () => React.createElement(FallbackPermissionRequest as any, { toolUseConfirm: makeConfirm(dynamicMcpTool, { query: 'mercury' }, 'fb-mcp'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
@@ -657,7 +666,7 @@ export async function runToolCardDump(options: {
     if (prevHome === undefined) delete process.env.HOME
     else process.env.HOME = prevHome
     try {
-      rmSync(dumpHome, { recursive: true, force: true })
+      rmSync(dumpRoot, { recursive: true, force: true })
     } catch {
     }
   }
