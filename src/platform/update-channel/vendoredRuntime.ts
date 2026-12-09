@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, win32 as pathWin32 } from 'node:path'
 
 export const RUNTIME_PACK_PATH = 'vendor/node'
+export const RUNNER_LICENCES_PATH = 'vendor/runner-licences'
 
 export const NODE_PACK_PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'win-x64', 'win-arm64'] as const
 export type NodePackPlatform = (typeof NODE_PACK_PLATFORMS)[number]
@@ -35,9 +36,10 @@ export interface VendoredRuntimeRecord {
   license: string
   archiveSha256: string
   binarySha256: string
+  libraries: Array<{ path: string; sha256: string }>
 }
 
-export interface AbsentRuntimeRecord {
+interface AbsentRuntimeRecord {
   vendored: false
   path: string
   remedy: string
@@ -61,6 +63,7 @@ export function readRuntimeRecord(manifest: unknown): RuntimeRecord | null {
   }
   if (r.vendored !== true) return null
   const platform = NODE_PACK_PLATFORMS.find(known => known === r.platform) ?? null
+  const libraries = r.libraries ?? []
   if (
     platform === null ||
     r.name !== 'node' ||
@@ -70,7 +73,9 @@ export function readRuntimeRecord(manifest: unknown): RuntimeRecord | null {
     typeof r.archiveSha256 !== 'string' ||
     !HEX64.test(r.archiveSha256) ||
     typeof r.binarySha256 !== 'string' ||
-    !HEX64.test(r.binarySha256)
+    !HEX64.test(r.binarySha256) ||
+    !Array.isArray(libraries) ||
+    !libraries.every(library => typeof library?.path === 'string' && /^lib\/[^/\\]+$/.test(library.path) && typeof library.sha256 === 'string' && HEX64.test(library.sha256))
   ) {
     return null
   }
@@ -84,6 +89,7 @@ export function readRuntimeRecord(manifest: unknown): RuntimeRecord | null {
     license: typeof r.license === 'string' ? r.license : '',
     archiveSha256: r.archiveSha256,
     binarySha256: r.binarySha256,
+    libraries: libraries.map(({ path, sha256 }: { path: string; sha256: string }) => ({ path, sha256 })),
   }
 }
 
@@ -100,7 +106,7 @@ export function standsInsidePayload(payloadDir: string, binaryPath: string): boo
   return climb !== '' && !climb.startsWith('..') && !isAbsolute(climb)
 }
 
-export function vendoredRuntimeBinaryPath(payloadDir: string, record: VendoredRuntimeRecord): string {
+function vendoredRuntimeBinaryPath(payloadDir: string, record: VendoredRuntimeRecord): string {
   return payloadBinaryPath(payloadDir, record)
 }
 
@@ -126,6 +132,13 @@ export function checkVendoredRuntime(payloadDir: string, record: VendoredRuntime
         state: 'mismatch',
         binaryPath,
         note: `the vendored runtime ${record.path}/${record.binary} does not match the manifest record (expected ${record.binarySha256.slice(0, 12)}…, got ${actual.slice(0, 12)}…)`,
+      }
+    }
+    for (const library of record.libraries) {
+      const at = join(payloadDir, ...lockPathParts(record.path), ...lockPathParts(library.path))
+      const carried = existsSync(at) ? createHash('sha256').update(readFileSync(at)).digest('hex') : null
+      if (carried !== library.sha256) {
+        return { state: 'mismatch', binaryPath, note: `the library ${record.path}/${library.path} the vendored runtime carries does not match the manifest record` }
       }
     }
   }

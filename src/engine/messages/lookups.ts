@@ -39,7 +39,7 @@ function emptyLookups(): MessageLookups {
   }
 }
 
-export const EMPTY_LOOKUPS: MessageLookups = emptyLookups()
+const EMPTY_LOOKUPS: MessageLookups = emptyLookups()
 export const EMPTY_STRING_SET: ReadonlySet<string> = Object.freeze(new Set<string>())
 
 function indexRawCalls(lookups: MessageLookups, messages: Message[]): void {
@@ -206,56 +206,6 @@ export function hasUnresolvedHooksFromLookup(toolUseID: string, hookEvent: HookE
   return (lookups.inProgressHookCounts.get(toolUseID)?.get(hookEvent) ?? 0) > (lookups.resolvedHookCounts.get(toolUseID)?.get(hookEvent) ?? 0)
 }
 
-export function hasUnresolvedHooks(messages: NormalizedMessage[], toolUseID: string, hookEvent: HookEvent): boolean {
-  let balance = 0
-  for (const row of messages) {
-    if (row.type !== 'progress' || row.parentToolUseID !== toolUseID) continue
-    const { data } = row
-    if (data.type !== 'hook_progress' || data.event !== hookEvent) continue
-    if (data.state === 'running') balance += 1
-    else if (data.state === 'ran') balance -= 1
-  }
-  return balance > 0
-}
-
-export function getToolResultIDs(normalizedMessages: NormalizedMessage[]): { [toolUseID: string]: boolean } {
-  const results: [string, boolean][] = []
-  for (const row of normalizedMessages) {
-    if (row.type !== 'user') continue
-    const first = row.message.content[0]
-    if (first?.type === 'tool_result') results.push([first.tool_use_id, first.is_error ?? false])
-  }
-  return Object.fromEntries(results)
-}
-
-export function getToolUseIDs(normalizedMessages: NormalizedMessage[]): Set<string> {
-  const ids = new Set<string>()
-  for (const row of normalizedMessages) {
-    if (row.type !== 'assistant' || !Array.isArray(row.message.content)) continue
-    const first = row.message.content[0]
-    if (first?.type === 'tool_use') ids.add(first.id)
-  }
-  return ids
-}
-
-export function getSiblingToolUseIDs(message: NormalizedMessage, messages: Message[]): Set<string> {
-  const siblings = new Set<string>()
-  const id = getToolUseID(message)
-  const callsOf = (row: AssistantMessage): string[] => contentBlocksOf(row.message.content).flatMap(block => (block.type === 'tool_use' ? [block.id] : []))
-  const owner = id === null ? undefined : messages.find((row): row is AssistantMessage => row.type === 'assistant' && callsOf(row).includes(id))
-  if (owner === undefined) return siblings
-  for (const row of messages) {
-    if (row.type !== 'assistant' || row.message.id !== owner.message.id) continue
-    for (const call of callsOf(row)) siblings.add(call)
-  }
-  return siblings
-}
-
 export function getLastAssistantMessage(messages: Message[]): AssistantMessage | undefined {
   return messages.findLast((message): message is AssistantMessage => message.type === 'assistant')
-}
-
-export function hasToolCallsInLastAssistantTurn(messages: Message[]): boolean {
-  const last = messages.findLast((message): message is AssistantMessage => message?.type === 'assistant' && Array.isArray(message.message.content))
-  return last !== undefined && last.message.content.some(block => block.type === 'tool_use')
 }

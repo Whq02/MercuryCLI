@@ -48,10 +48,6 @@ export function getHookRunContext(): HookRunContext | undefined {
   return runContext.getStore()
 }
 
-export function withHookRunContext<T>(context: HookRunContext, run: () => Promise<T>): Promise<T> {
-  return runContext.run({ ...runContext.getStore(), ...context }, run)
-}
-
 function deliver(event: HookExecutionEvent): void {
   const handler = getHookRunContext()?.handler
   handler?.(event)

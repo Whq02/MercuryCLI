@@ -38,7 +38,7 @@ export function resolveBraveSearchApiKey(
 
 type BraveDecode = { kind: 'results'; hits: SearchHit[] } | { kind: 'unrecognised'; reason: string }
 
-export function decodeBraveWebSearch(body: unknown): BraveDecode {
+function decodeBraveWebSearch(body: unknown): BraveDecode {
   if (typeof body !== 'object' || body === null) return { kind: 'unrecognised', reason: 'the body is not a JSON object' }
   const o = body as Record<string, unknown>
   const web = typeof o.web === 'object' && o.web !== null ? (o.web as Record<string, unknown>) : undefined

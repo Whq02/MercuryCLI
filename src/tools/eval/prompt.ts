@@ -3,9 +3,6 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { primeEvalAvailability } from '../engines/eval-kernels/interpreters.js'
 import { EVAL_WALL_CEILING_MS } from '../engines/eval-kernels/contracts.js'
 import { samplesEnabled } from '../../integrations/sample-contracts/contracts.js'
-import { EVAL_TOOL_NAME } from './constants.js'
-
-export { EVAL_TOOL_NAME }
 
 export const EVAL_DESCRIPTION =
   'Run one code cell in a retained Python or JavaScript runtime: state persists across cells, and code can call session tools, spawn crewmates, and make model completions from inside the cell.'

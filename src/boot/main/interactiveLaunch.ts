@@ -13,14 +13,18 @@ import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import {
   exitWithError,
   getRenderContext,
+  projectSettingsApprovedAtStart,
   renderAndRun,
   showSetupScreens,
 } from '../setupScreens.js'
+import { loadAllPermissionRulesFromDisk } from '../../permissions/rules/permissionsLoader.js'
+import { syncPermissionRulesFromDisk } from '../../permissions/rules/permissionDoor.js'
 import { launchInvalidSettingsDialog, launchResumeChooser } from '../dialogLaunchers.js'
 import { validateForceLoginOrg } from '../../models/sign-in/lifecycle/oauthLifecycle.js'
 import { startBackgroundHousekeeping } from '../../platform/housekeeping/backgroundHousekeeping.js'
 import { getGlobalConfig, saveGlobalConfigDeferred, flushDeferredGlobalConfigSaves, binaryName, getRemoteControlAtStartup } from '../../platform/settings/config.js'
 import { registerSession, updateSessionName } from '../../sessions/transcripts/concurrentSessions.js'
+import { callerInsideMercury } from '../../platform/processes/operatorCaller.js'
 import { lastCrashReportPath } from '../../platform/logs/crashReport.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { describeEffortEnvOverride, type EffortLevel } from '../../models/effort/effort.js'
@@ -50,6 +54,9 @@ import { resolveSessionIdPrefix } from '../../sessions/resume/sessionIdentifier.
 import { typedString, writeErr, type RootOptions } from './cli.js'
 import { startDeferredPrefetches } from './deferredPrefetches.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
 
 let abandonAnnounced = false
@@ -133,7 +140,7 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
     })
   }
 
-  const effectiveContext = args.toolPermissionContext
+  const effectiveContext = projectSettingsApprovedAtStart() ? syncPermissionRulesFromDisk(args.toolPermissionContext, loadAllPermissionRulesFromDisk()) : args.toolPermissionContext
 
   const config = getGlobalConfig()
   const effortLevel = (opts.effort as EffortLevel | undefined) ?? getInitialSettings().engine?.effort
@@ -170,6 +177,20 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
     await flushDeferredGlobalConfigSaves()
     try {
       recordInvocation()
+    } catch (error) {
+      passedOver(error)
+    }
+    try {
+      const hostRoot = join(getMercuryHome(), 'host')
+      const hasJson = (dir: string) => existsSync(dir) && readdirSync(dir).some(file => file.endsWith('.json'))
+      if (hasJson(join(hostRoot, 'vast-unconfirmed')) || hasJson(join(hostRoot, 'runners'))) {
+        const { unconfirmedVastRentalNotices } = await import('../../models/hosting/compute/rental.js')
+        const notices = unconfirmedVastRentalNotices()
+        if (notices.length > 0) {
+          const { mintImmediateReceipt } = await import('../../models/facts/seatReceipts.js')
+          for (const notice of notices) mintImmediateReceipt(notice, 'warning')
+        }
+      }
     } catch (error) {
       passedOver(error)
     }
@@ -231,7 +252,8 @@ function registerBootBackgroundNodes(args: { sessionTitle: string | undefined })
     await refreshExampleCommands()
   })
   registerBackgroundNode('session-registry', async () => {
-    await registerSession()
+    await registerSession('interactive')
+    void callerInsideMercury()
     if (args.sessionTitle) await updateSessionName(args.sessionTitle)
     try {
       const { readSessionWorkers } = await import('../../daemon/concourse-workers/concourseWorkers.js')

@@ -2,7 +2,7 @@ import { getInitialSettings } from '../settings/settings.js'
 import { plural } from '../text/strings.js'
 import { passedOver } from '../errors/passedOver.js'
 
-export const SHELL_OUTPUT_FILTER_SETTING = 'shell.filterOutput'
+const SHELL_OUTPUT_FILTER_SETTING = 'shell.filterOutput'
 const REPEAT_RUN_FLOOR = 3
 
 type OutputFilterLeftOut = { progress: number; noise: number; repeats: number }

@@ -1,12 +1,12 @@
 
 export const SHIMMER_TICK_MS = 80
-export const SHIMMER_GREETING_MS = 2_700
+const SHIMMER_GREETING_MS = 2_700
 const SHIMMER_EASE_IN_MS = 350
-export const SHIMMER_EASE_OUT_MS = 600
+const SHIMMER_EASE_OUT_MS = 600
 const SHIMMER_LIFT = 0.45
-export const SHIMMER_GAIN_LEVELS = 5
+const SHIMMER_GAIN_LEVELS = 5
 
-export function shimmerRadius(spanCells: number): number {
+function shimmerRadius(spanCells: number): number {
   return Math.max(3, Math.min(8, Math.round(spanCells * 0.28)))
 }
 

@@ -16,13 +16,13 @@ export function pythonBinaryFor(packPlatform: string): string {
   return packPlatform.startsWith('win-') ? 'python.exe' : 'bin/python3'
 }
 
-export function pythonMinorOf(version: string): string {
+function pythonMinorOf(version: string): string {
   const m = /^(\d+)\.(\d+)\./.exec(version)
   if (!m) throw new Error(`pythonMinorOf: ${version} is not a CPython version`)
   return `${m[1]}.${m[2]}`
 }
 
-export function pythonStdlibFor(packPlatform: string, version: string): string {
+function pythonStdlibFor(packPlatform: string, version: string): string {
   return packPlatform.startsWith('win-') ? 'Lib' : `lib/python${pythonMinorOf(version)}`
 }
 

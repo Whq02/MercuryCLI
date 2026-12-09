@@ -24,7 +24,7 @@ const KEY_ALIASES: Record<string, string> = {
   '→': 'right',
 }
 
-export function parseKeystroke(input: string): ParsedKeystroke {
+function parseKeystroke(input: string): ParsedKeystroke {
   const stroke: ParsedKeystroke = { key: '', ctrl: false, alt: false, shift: false, meta: false, super: false }
   for (const part of input.split('+')) {
     const token = part.trim().toLowerCase()

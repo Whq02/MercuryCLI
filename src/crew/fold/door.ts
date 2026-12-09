@@ -9,7 +9,7 @@ import { DEFAULT_VERIFY_LIMIT_MS, type FoldPorts, type FoldRequest, type FoldVer
 import { laneLeaseDoor } from './leases.js'
 import { foldLane } from './queue.js'
 
-export { FOLD_STEPS, laneBranchOf, laneIdOf, type FoldPorts, type FoldRequest, type FoldStep, type FoldVerdict, type FoldWaiting, type QueueRow, type ReconcileRequest } from './contracts.js'
+export { type FoldPorts, type FoldRequest, type FoldVerdict, type FoldWaiting } from './contracts.js'
 export { foldLane, foldQueueRows, foldRecover } from './queue.js'
 export { foldReconcilerOf } from './reconcilerLaunch.js'
 export { sessionLeaseDoor } from './leases.js'

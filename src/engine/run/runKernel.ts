@@ -10,10 +10,10 @@ import {
 
 export const RUN_SCHEMA_VERSION = 1
 
-export const MAX_RECENT_EVENTS = 40
-export const MAX_RECENT_EFFECTS = 24
-export const MAX_CHANGED_PATHS = 200
-export const MAX_DELIVERABLES = 100
+const MAX_RECENT_EVENTS = 40
+const MAX_RECENT_EFFECTS = 24
+const MAX_CHANGED_PATHS = 200
+const MAX_DELIVERABLES = 100
 
 export type RunLifecycle =
   | 'idle'
@@ -40,7 +40,7 @@ export interface RunBlocker {
   at: number
 }
 
-export interface RunToolEffectRecord {
+interface RunToolEffectRecord {
   toolName: string
   toolUseId: string | undefined
   operation: string
@@ -49,7 +49,7 @@ export interface RunToolEffectRecord {
   at: number
 }
 
-export type IdeFeedbackState = 'clean' | 'dirty' | 'pending' | 'unknown'
+type IdeFeedbackState = 'clean' | 'dirty' | 'pending' | 'unknown'
 
 export type RunEvent =
   | {

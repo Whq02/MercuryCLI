@@ -9,7 +9,7 @@ import { liveRecordBySession, seatBusy, type SeatRosterPort, liveRecordByShort }
 import { publishSeatFacts, requestSessionFacts } from './facts.js'
 import type { SeatVerbOutcome } from './door.js'
 
-export const KIT_DIAL_QUEUED_DETAIL = 'the dials apply when this turn ends'
+const KIT_DIAL_QUEUED_DETAIL = 'the dials apply when this turn ends'
 
 export function setSessionKitDial(
   sessionId: string,

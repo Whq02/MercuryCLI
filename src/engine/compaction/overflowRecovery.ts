@@ -23,7 +23,7 @@ export function overflowLadderArmed(querySource: string | undefined): boolean {
 export type OverflowEpisode = { readonly pruned: boolean; readonly folded: boolean }
 export const FRESH_OVERFLOW_EPISODE: OverflowEpisode = Object.freeze({ pruned: false, folded: false })
 
-export const PRUNE_COVER_MARGIN = 1.2
+const PRUNE_COVER_MARGIN = 1.2
 
 export type FoldUnavailableWhy =
   | 'compaction-off'
@@ -118,8 +118,6 @@ export function splitCarriedOperatorTail(messages: readonly Message[]): {
   return { head, carry: tail.slice(answered), hasHistory: lastAssistant !== -1 }
 }
 
-
-export { overflowMeasuredClause, overflowWhoClause } from '../requests/overflowSignal.js'
 
 export { foldRemedyIsHeadless }
 

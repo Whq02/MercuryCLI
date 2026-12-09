@@ -50,11 +50,11 @@ export type FaceKeyLegId =
   | 'qwen'
   | `compat/${string}`;
 
-export function geminiPickOptions(facts: GeminiConnectFacts): Array<{ label: string; value: string }> {
+function geminiPickOptions(facts: GeminiConnectFacts): Array<{ label: string; value: string }> {
   return [...geminiConnectRows(facts), agyConnectRow(agyRowFacts())];
 }
 
-export function metaPickOptions(facts: MetaConnectFacts): Array<{ label: string; value: string }> {
+function metaPickOptions(facts: MetaConnectFacts): Array<{ label: string; value: string }> {
   return metaConnectRows(facts);
 }
 
@@ -218,7 +218,7 @@ export function keyLegTitle(leg: FaceKeyLegId): string {
   }
 }
 
-export function keyLegStoreLine(leg: FaceKeyLegId): string {
+function keyLegStoreLine(leg: FaceKeyLegId): string {
   switch (leg) {
     case 'anthropic-key': return 'Paste your Anthropic API key';
     case 'anthropic-workspace': return ANTHROPIC_WORKSPACE_PROMPT;

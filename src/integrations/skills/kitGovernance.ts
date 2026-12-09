@@ -21,11 +21,6 @@ function isBootRosterSkill(name: string): boolean {
   return bootRoster !== null && bootRoster.has(name)
 }
 
-export function _resetKitGovernanceForTesting(): void {
-  bootRoster = null
-}
-
-
 function kitSkillStateOf(kit: SessionKitV1, name: string, bornLater: boolean): 'on' | 'invocable' | 'off' | 'ungoverned' {
   if (kit.resolved === false) {
     const state = kit.deltas?.skillStates[name]

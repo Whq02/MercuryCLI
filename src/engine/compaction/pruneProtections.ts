@@ -18,7 +18,7 @@ function normalizedReadPath(path: string): string {
   return path.replace(/\\/g, '/').toLowerCase()
 }
 
-export const PLACEHOLDER_COST_FLOOR_TOKENS = 50
+const PLACEHOLDER_COST_FLOOR_TOKENS = 50
 
 export function isProtectedFromPruning(
   toolName: string | undefined,

@@ -1,4 +1,4 @@
-export const OFFICIAL_SEARCH_SOURCES = ['stackexchange', 'npm', 'pypi', 'crates', 'github', 'hackernews', 'wikipedia'] as const
+const OFFICIAL_SEARCH_SOURCES = ['stackexchange', 'npm', 'pypi', 'crates', 'github', 'hackernews', 'wikipedia'] as const
 export type OfficialSearchSource = (typeof OFFICIAL_SEARCH_SOURCES)[number]
 
 export const SEARCH_SOURCE_POLICIES = {

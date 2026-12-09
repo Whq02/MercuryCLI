@@ -51,22 +51,22 @@ function workerTitlesBySession(recordsDir?: string): ReadonlyMap<string, string>
   return out
 }
 
-export function rowLabel(log: SessionListing, workerTitle?: string): string {
+function rowLabel(log: SessionListing, workerTitle?: string): string {
   return sanitizeLabel(listedSessionName(log, workerTitle) ?? newSessionTitle(log.projectPath || currentProject().dir))
 }
 
-export function rowProject(log: SessionListing): string {
+function rowProject(log: SessionListing): string {
   const p = log.projectPath || currentProject().dir
   return p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
 }
 
-export function resumableNewestFirst(all: SessionListing[], currentSessionId: string): SessionListing[] {
+function resumableNewestFirst(all: SessionListing[], currentSessionId: string): SessionListing[] {
   const resumable = listedSessionsOf(all, currentSessionId)
   resumable.sort(compareSessionListings)
   return resumable
 }
 
-export interface SessionPickerFacts {
+interface SessionPickerFacts {
   scope: SessionScope
   projectDir: string
   boardHomed: ReadonlySet<string>
@@ -76,7 +76,7 @@ export interface SessionPickerFacts {
   filterDir?: string
 }
 
-export function projectSessionPickerRows(
+function projectSessionPickerRows(
   logs: SessionListing[],
   facts: SessionPickerFacts,
 ): { flat: SessionPickerFlatRow[]; elsewhereCount: number } {

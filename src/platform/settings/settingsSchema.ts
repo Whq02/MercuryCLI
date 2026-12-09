@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
 
 import { VideoProviderSettingsSchema } from '../../integrations/video-shapes/types.js'
+import type { CloudRunnerMode } from './cloudRunnerModes.js'
 import { CompatProviderSchema } from './compatProvider.js'
 import { ModelFactsSchema } from './modelFacts.js'
 import { EFFORT_LEVELS } from '../../models/effort/effortLadder.js'
@@ -14,7 +15,7 @@ export type { HookEntry, HooksSettings } from '../../integrations/event-hook-sch
 
 export const CUSTOMIZATION_SURFACES = ['skills', 'agents', 'hooks', 'mcp'] as const
 
-export const EnvironmentVariablesSchema = lazySchema(() =>
+const EnvironmentVariablesSchema = lazySchema(() =>
   z.record(
     z.string(),
     z.union([z.string(), z.number(), z.boolean()]).transform(value => String(value)),
@@ -43,15 +44,15 @@ function requireExactlyOneField(
   }
 }
 
-export const AllowedMcpServerEntrySchema = lazySchema(() => z.object(mcpEntryShape).superRefine(requireExactlyOneField))
-export const DeniedMcpServerEntrySchema = lazySchema(() => z.object(mcpEntryShape).superRefine(requireExactlyOneField))
+const AllowedMcpServerEntrySchema = lazySchema(() => z.object(mcpEntryShape).superRefine(requireExactlyOneField))
+const DeniedMcpServerEntrySchema = lazySchema(() => z.object(mcpEntryShape).superRefine(requireExactlyOneField))
 
 const modeLockSchema = () => z.preprocess(
   value => value === undefined || typeof value === 'boolean' ? value : true,
   z.boolean(),
 ).optional()
 
-export const PermissionsSchema = lazySchema(() =>
+const PermissionsSchema = lazySchema(() =>
   z.object({
     allow: z.array(PermissionRuleSchema()).optional(),
     deny: z.array(PermissionRuleSchema()).optional(),
@@ -92,7 +93,7 @@ function preprocessExclusive(value: unknown): unknown {
   return true
 }
 
-export const ExtensionsSettingsSchema = lazySchema(() =>
+const ExtensionsSettingsSchema = lazySchema(() =>
   z.object({
     enabled: z.record(z.string(), z.boolean()).optional(),
     wanted: z.array(
@@ -117,6 +118,9 @@ export const SettingsSchema = lazySchema(() => {
     swarm: z.object({
       enabled: z.boolean().optional().describe('On unless false; the Swarm row in /config writes it'),
     }).optional().describe('Shows crew board messages in the chat; user settings only, on by default'),
+    cloudRunners: z.object({
+      mode: z.enum(['off', 'ask', 'auto'] satisfies [CloudRunnerMode, CloudRunnerMode, CloudRunnerMode]).optional().describe('off refuses mercury cloud ci and mercury cloud agent, ask starts one only after your yes at a terminal, auto starts without asking'),
+    }).optional().describe('Who may start work on a computer you rent or own; user settings only, off by default'),
     models: ModelFactsSchema().optional().describe('Model facts keyed by the full id: contextWindow, maxOutputTokens, prices, efforts, images, reasoning and thinkingBudget (the thinking-token cap a wire that documents one takes); _default maps provider families to facts for unknown ids; recorded capabilities are never reduced'),
     compatProvider: CompatProviderSchema().optional().describe('Custom endpoints keyed by name, or one endpoint named default: baseUrl, label, models, headers, sessionAffinityHeader and dialect; keys are kept by /logins, not in settings'),
     videoProvider: VideoProviderSettingsSchema.optional().describe('Named video generators: kind (minimax), optional baseUrl and model; billable calls use the existing /logins minimax key, never a key in settings'),

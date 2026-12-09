@@ -33,11 +33,11 @@ import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { resolveWatchRoot } from '../../platform/processes/watchRoot.js'
 
-export const DESKTOP_CLAIM_FILE = 'desktop.lock'
-export const DESKTOP_CLAIM_IDLE_RELEASE_MS = 30_000
+const DESKTOP_CLAIM_FILE = 'desktop.lock'
+const DESKTOP_CLAIM_IDLE_RELEASE_MS = 30_000
 const DESKTOP_CLAIM_POLL_MS = 500
 
-export function desktopClaimPath(): string {
+function desktopClaimPath(): string {
   return join(daemonDir(), DESKTOP_CLAIM_FILE)
 }
 
@@ -176,17 +176,13 @@ export function renewDesktopClaim(): void {
   idleTimer.unref?.()
 }
 
-export function desktopClaimHeld(): boolean {
-  return held
-}
-
-export async function releaseDesktopClaim(): Promise<void> {
+async function releaseDesktopClaim(): Promise<void> {
   releaseEpoch++
   clearIdleTimer()
   return serializeClaim(releaseOwnedClaim)
 }
 
-export async function releaseDesktopClaimForIdle(): Promise<void> {
+async function releaseDesktopClaimForIdle(): Promise<void> {
   if (!held || pendingClaims > 0 || actInFlight) return
   logForDebugging(`desktop claim: no act for ${DESKTOP_CLAIM_IDLE_RELEASE_MS / 1000}s — released for other sessions`)
   await releaseDesktopClaim()
@@ -210,7 +206,7 @@ function recordFromText(text: string): DesktopClaimRecord | null {
   return recordOf(named, typeof parsed.since === 'number' ? parsed.since : 0)
 }
 
-export async function readDesktopClaimFile(): Promise<DesktopSnapshot> {
+async function readDesktopClaimFile(): Promise<DesktopSnapshot> {
   const holder = await probePidLock(desktopClaimPath(), { liveness: 'assume-dead', cachedLiveness: true })
   if (holder === null || holder.owner !== `${conversationIdHere()}:${holder.pid}`) return IDLE_DESKTOP_SNAPSHOT
   let raw: string

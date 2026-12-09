@@ -23,7 +23,7 @@ const progressToStderr: Progress = (state, detail) => {
 const emitJson = (value: unknown): never => cliOk(jsonStringify(value, null, 1) ?? '{}')
 const failJson = (value: unknown): never => cliJsonError(jsonStringify(value, null, 1) ?? '{}')
 
-export function describePathOutcome(path: PathEntryOutcome, isWindows: boolean, home: string = homedir(), repeat = false): string {
+function describePathOutcome(path: PathEntryOutcome, isWindows: boolean, home: string = homedir(), repeat = false): string {
   const targets = (list: string[]): string => list.map(t => describePathTarget(t, home)).join(' and ')
   const openNew = isWindows ? 'open a new terminal' : `open a new terminal, or run: ${path.line}`
   let line: string
@@ -58,7 +58,7 @@ export function describePathOutcome(path: PathEntryOutcome, isWindows: boolean, 
   return 'note' in path && path.note ? `${line}\n${path.note}` : line
 }
 
-export function describePathRemoval(path: PathRemovalOutcome, isWindows: boolean, home: string = homedir()): string | null {
+function describePathRemoval(path: PathRemovalOutcome, isWindows: boolean, home: string = homedir()): string | null {
   switch (path.state) {
     case 'removed':
       return isWindows ? `removed: ${path.dir} from your user PATH` : `removed: the PATH line in ${path.targets.map(t => describePathTarget(t, home)).join(' and ')}`

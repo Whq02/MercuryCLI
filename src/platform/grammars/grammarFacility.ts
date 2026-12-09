@@ -322,15 +322,6 @@ function probeFragileGrammarOnce(
   return verdict
 }
 
-export function _resetFragileProbeForTesting(): void {
-  fragileProbeVerdicts.clear()
-}
-
-export function _resetGrammarEngineForTesting(): void {
-  enginePromise = null
-}
-
-
 export interface ParseErrorRegion {
   type: string
   missing: boolean

@@ -32,7 +32,7 @@ export function serializeTextResult(file: TextFile, data: object): string {
   return `${resolvedNote}${prefix}${capNote}${numbered}${conflictMark(file.content)}${cutMark(file, outline !== undefined)}${anchorSuffix}${queryHint}${profileHint}`
 }
 
-export function unresolvedConflictBlocks(content: string): number {
+function unresolvedConflictBlocks(content: string): number {
   let count = 0
   let open = false
   for (const line of content.split('\n')) {

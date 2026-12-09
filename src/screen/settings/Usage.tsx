@@ -14,10 +14,6 @@ import { EngineUsageSection } from './usage/sections.js'
 import { AnthropicUsageSection } from './usage/anthropicSection.js'
 import { usageColumns, usageWindow, jevUsageRowShown, jevUsageRow, usageBodyRows, UsageCompact } from './usage/compact.js'
 
-export { humanizeUsageError, SESSION_SPEND_LABEL, SCHEDULED_SPEND_LABEL, ADVISOR_SPEND_LABEL, SESSION_SPEND_NONE, MODEL_ROW_INDENT, sessionSpendLines, absentSlotLine, INACTIVE_SLOT_LINE, UsageCredits, carryTail, fullWindowLine } from './usage/lines.js'
-export { type UsageSection, orderUsageSections, usageSectionPlan } from './usage/plan.js'
-export { usageColumns, usageWindow, JEV_USAGE_LABEL, jevUsageRowShown, jevUsageRow, usageBodyRows, type UsageCompactLine, type UsageCompactReads, usageCompactLines } from './usage/compact.js'
-
 export function Usage({ openToken, width = 146, rowBudget = 22, compact = false }: { openToken?: number; width?: number; rowBudget?: number; compact?: boolean }): React.ReactNode {
   const frame = useSettingsPopupFrameIfAny()
   const usageVersion = useSyncExternalStore(subscribeUsageRecord, getUsageRecordVersion, getUsageRecordVersion)

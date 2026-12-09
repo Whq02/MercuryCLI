@@ -72,7 +72,7 @@ const SHELL_OUTPUT_PATH = /Output: (\S+\.output)/
 const DEAD_SHELL = /\[Background shell (\S+?)(?: "[^"\n]*")? did not survive/g
 const DEAD_SHELLS = /\[Background shells (\S+?(?:, \S+?)*) did not survive/g
 
-export function watchReceipts(messages: readonly Message[]): WatchReceipt[] {
+function watchReceipts(messages: readonly Message[]): WatchReceipt[] {
   const launches = new Map<string, { description: string; command: string; persistent: boolean; armedAt: number }>()
   const receipts: WatchReceipt[] = []
   for (const message of messages) {
@@ -139,7 +139,7 @@ function backgroundShellReceipts(messages: readonly Message[]): BackgroundShellR
   return receipts
 }
 
-export function settledWatchIds(messages: readonly Message[]): Set<string> {
+function settledWatchIds(messages: readonly Message[]): Set<string> {
   const settled = new Set<string>()
   const taskIdTag = new RegExp(`<${TASK_ID_TAG}>([\\s\\S]*?)</${TASK_ID_TAG}>`, 'g')
   const toolUseIdTag = new RegExp(`<${TOOL_USE_ID_TAG}>([\\s\\S]*?)</${TOOL_USE_ID_TAG}>`, 'g')
@@ -201,7 +201,7 @@ function fatesOf(ledger: readonly OrphanedLaunch[], ended: ReadonlySet<string>):
   return fates
 }
 
-export function orphanedWatches(messages: readonly Message[], liveTaskIds: ReadonlySet<string>, ledger: readonly OrphanedLaunch[] = [], ended: ReadonlySet<string> = new Set()): WatchReceipt[] {
+function orphanedWatches(messages: readonly Message[], liveTaskIds: ReadonlySet<string>, ledger: readonly OrphanedLaunch[] = [], ended: ReadonlySet<string> = new Set()): WatchReceipt[] {
   const settled = settledWatchIds(messages)
   const fates = fatesOf(ledger, ended)
   const fromTranscript = watchReceipts(messages)
@@ -269,7 +269,7 @@ function restartEndedWords(reason?: RunnerRestartReason): string {
               : "the session's pause"
 }
 
-export function deadWatchLine(receipt: WatchReceipt, reason?: RunnerRestartReason): string {
+function deadWatchLine(receipt: WatchReceipt, reason?: RunnerRestartReason): string {
   const cmd = commandWords(receipt.command)
   return `[Monitor "${receipt.description}" (task ${receipt.taskId}) did not survive ${restartEndedWords(reason)}: ${processFateWords(receipt.process)}, so nothing it would have reported since then is known. Start it again by calling Monitor with the same command${cmd !== '' ? ` (${cmd})` : ''} if the watch is still wanted.]`
 }

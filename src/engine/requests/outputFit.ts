@@ -8,7 +8,7 @@ export const OUTPUT_FIT_FLOOR_TOKENS = 3_000
 
 export type OutputFit = { tokens: number; asked: number; room: number; clamped: boolean }
 
-export function fitOutputTokens(input: { asked: number; window: number; promptTokens: number; least?: number }): OutputFit {
+function fitOutputTokens(input: { asked: number; window: number; promptTokens: number; least?: number }): OutputFit {
   const { asked, window, promptTokens } = input
   const room = window - promptTokens - OUTPUT_FIT_HEADWAY_TOKENS
   const positive = (n: number): boolean => Number.isFinite(n) && n > 0
@@ -17,7 +17,7 @@ export function fitOutputTokens(input: { asked: number; window: number; promptTo
   return { tokens, asked, room, clamped: tokens < asked }
 }
 
-export function promptRoomOf(messages: readonly Message[], model: string, fixed: unknown, betas?: string[]): { window: number; promptTokens: number } {
+function promptRoomOf(messages: readonly Message[], model: string, fixed: unknown, betas?: string[]): { window: number; promptTokens: number } {
   const gauge = readRequestGauge(messages, model)
   if (gauge !== null) return { window: getContextWindowForModel(model, betas), promptTokens: gauge.tokens }
   const fill = messageContextFill(messages, model)

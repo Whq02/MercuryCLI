@@ -141,19 +141,3 @@ export function consumeEarlyInput(): string {
   capturedBuffer = ''
   return text
 }
-
-export function hasEarlyInput(): boolean {
-  return capturedBuffer.trim() !== ''
-}
-
-export function seedEarlyInput(text: string): void {
-  capturedBuffer = text
-}
-
-export function __processEarlyChunkForTest(chunk: string): string {
-  return readEarlyChunk(chunk)
-}
-
-export function isCapturingEarlyInput(): boolean {
-  return capturing
-}

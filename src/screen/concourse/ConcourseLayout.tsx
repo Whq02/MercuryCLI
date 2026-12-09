@@ -18,7 +18,7 @@ import { type ConcourseProfile, NEW_SESSION_ROW_ID, type ConcourseRegion, type S
 import { listPaneOf } from './layout/listPane.js'
 import { livePaneOf } from './layout/livePane.js'
 
-export { NEW_SESSION_ROW_ID, NEW_SESSION_DOOR_WORDS, newSessionDoorWords, newSessionDoorTail, rowNeedsOperator, type ConcourseRegion, STATE_GLYPH, STATE_WORD, STATE_WORD_RESERVE, stateWordCell } from './layout/shared.js'
+export { NEW_SESSION_ROW_ID, type ConcourseRegion, STATE_GLYPH, STATE_WORD } from './layout/shared.js'
 
 export const ROW_PEEK_DESIRED_ROWS = 8
 
@@ -26,8 +26,8 @@ export function newSessionLineShown(facts: { newSession: boolean; sessionRows: n
   return facts.newSession && facts.sessionRows > 0 && facts.filterText.trim().length === 0
 }
 
-export const CONCOURSE_TWO_PANE_MIN_COLS = 100
-export const MANAGER_MIN_COLS = 43
+const CONCOURSE_TWO_PANE_MIN_COLS = 100
+const MANAGER_MIN_COLS = 43
 const MANAGER_SHARE_PCT = 36
 export const REDUCED_NOTICE_ROWS = 5
 const MANAGER_FLOOR_ROWS = 8
@@ -35,7 +35,7 @@ const LIVE_FLOOR_ROWS = 6
 const MIRROR_FLOOR_ROWS = 2
 const MANAGER_CHROME_ROWS = 6
 
-export function resolveConcourseProfile(cols: number, _rows?: number): ConcourseProfile {
+function resolveConcourseProfile(cols: number, _rows?: number): ConcourseProfile {
   return cols >= CONCOURSE_TWO_PANE_MIN_COLS ? 'wide' : 'stacked'
 }
 

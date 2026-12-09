@@ -288,7 +288,7 @@ type MaybeFn = <T>(
 
 const producerInFlight = new Map<string, Promise<unknown[]>>()
 
-export function makeMaybe(deadlineAt: number, owner?: OwnerKey): MaybeFn {
+function makeMaybe(deadlineAt: number, owner?: OwnerKey): MaybeFn {
   return async <T>(
     label: string,
     fn: () => Promise<T[]> | T[],

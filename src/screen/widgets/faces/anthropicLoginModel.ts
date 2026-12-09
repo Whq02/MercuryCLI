@@ -27,15 +27,15 @@ import { afterMicrotask, startTimeout, stopTimeout, type TimerHandle } from '../
 
 
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60
-export const PASTE_PROMPT_DELAY_MS = 3000
-export const NO_CODE_DELAY_MS = 30_000
-export const COPY_ACK_MS = 2000
-export const RETRY_DELAY_MS = 1000
-export const TOKEN_FINISH_MS = 500
+const PASTE_PROMPT_DELAY_MS = 3000
+const NO_CODE_DELAY_MS = 30_000
+const COPY_ACK_MS = 2000
+const RETRY_DELAY_MS = 1000
+const TOKEN_FINISH_MS = 500
 
-export const BROWSER_OPENED_WORDS = 'A browser window has been opened — finish signing in there.'
-export const BROWSER_DID_NOT_OPEN_WORDS = 'The browser did not open. Press c to copy the sign-in URL and open it yourself; the code goes in the field below.'
-export const NO_CODE_ARRIVED_WORDS = 'No code arrived from the browser yet. If no window opened, press c to copy the sign-in URL and open it yourself; the code goes in the field below.'
+const BROWSER_OPENED_WORDS = 'A browser window has been opened — finish signing in there.'
+const BROWSER_DID_NOT_OPEN_WORDS = 'The browser did not open. Press c to copy the sign-in URL and open it yourself; the code goes in the field below.'
+const NO_CODE_ARRIVED_WORDS = 'No code arrived from the browser yet. If no window opened, press c to copy the sign-in URL and open it yourself; the code goes in the field below.'
 
 export type AnthropicFlowState =
   | { name: 'idle' }
@@ -63,14 +63,14 @@ export function waitingHeadline(snap: Pick<AnthropicLoginSnapshot, 'noCodeYet' |
   return { words: BROWSER_OPENED_WORDS, warns: false }
 }
 
-export const MANUAL_CODE_ERROR =
+const MANUAL_CODE_ERROR =
   'That is not the full code — copy the complete authorization code (it contains a # separator).'
 
-export const MINT_NO_KEY_ERROR = 'the server accepted the API key request but returned no key'
+const MINT_NO_KEY_ERROR = 'the server accepted the API key request but returned no key'
 
-export const EXCHANGE_RETRY_ERROR = 'The token exchange failed — try again.'
+const EXCHANGE_RETRY_ERROR = 'The token exchange failed — try again.'
 
-export function parseManualAuthCode(
+function parseManualAuthCode(
   raw: string,
 ): { ok: true; authorizationCode: string; state: string } | { ok: false; message: string } {
   const trimmed = raw.trim()
@@ -79,7 +79,7 @@ export function parseManualAuthCode(
   return { ok: true, authorizationCode, state: stateHalf }
 }
 
-export function sslHint(error: unknown): string | null {
+function sslHint(error: unknown): string | null {
   const text = String((error as { message?: string })?.message ?? error)
   if (/SSL|certificate|CERT|TLS|self[- ]signed/i.test(text)) {
     return 'The token exchange failed on a TLS/SSL error — a corporate proxy or TLS interception layer is likely rewriting certificates. Configure NODE_EXTRA_CA_CERTS with your organisation root certificate and retry.'
@@ -87,7 +87,7 @@ export function sslHint(error: unknown): string | null {
   return null
 }
 
-export function exchangeFailureMessage(error: unknown): string {
+function exchangeFailureMessage(error: unknown): string {
   return (
     sslHint(error) ??
     (/exchange/i.test(String(error))
@@ -96,14 +96,14 @@ export function exchangeFailureMessage(error: unknown): string {
   )
 }
 
-export const LOGIN_SUCCESS_NOTICE = {
+const LOGIN_SUCCESS_NOTICE = {
   key: 'login-success',
   text: 'Signed in',
   priority: 'immediate',
   timeoutMs: 4000,
 } as const
 
-export interface AnthropicOAuthServiceLike {
+interface AnthropicOAuthServiceLike {
   startOAuthFlow(
     urlCallback: (url: string, manualUrl?: string) => void,
     options: {
@@ -174,7 +174,7 @@ export interface AnthropicLoginMachineOptions {
   onDone: () => void
 }
 
-export interface AnthropicLoginMachine {
+interface AnthropicLoginMachine {
   snapshot(): AnthropicLoginSnapshot
   wake(): void
   start(loginWithClaudeAi: boolean): void
@@ -185,7 +185,7 @@ export interface AnthropicLoginMachine {
   dispose(): void
 }
 
-export function createAnthropicLoginMachine(
+function createAnthropicLoginMachine(
   options: AnthropicLoginMachineOptions,
   onChange: (snapshot: AnthropicLoginSnapshot) => void,
   injected?: Partial<AnthropicLoginDeps>,

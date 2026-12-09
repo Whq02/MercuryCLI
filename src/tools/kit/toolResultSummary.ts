@@ -3,7 +3,7 @@ import { displayWidth } from '../../screen/theme/glyphs.js'
 import { resultResolvedNames } from '../read/ReadTool.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const MAX_INLINE_SUMMARY = 64
+const MAX_INLINE_SUMMARY = 64
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : null

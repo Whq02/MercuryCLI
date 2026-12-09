@@ -9,7 +9,6 @@ import { join as joinPath } from 'node:path'
 import { gitArgs } from '../git/spawnArgs.js'
 import {
   classifyAsyncFailure,
-  gitWorktreesAsync,
   notARepoNote,
   parseWorktreeList,
   tryGitAsync,
@@ -25,7 +24,6 @@ import type {
   GitWorktreeInfo,
 } from './contracts.js'
 
-export { gitWorktreesAsync }
 const MAX_BUFFER = 16 * 1024 * 1024
 const MAX_HUNKS = 200
 const MAX_HUNK_LINES = 120
@@ -252,10 +250,6 @@ function readsAsOption(revision: string): boolean {
 }
 
 let gitVersion: [number, number] | undefined
-
-export function forgetGitVersion(): void {
-  gitVersion = undefined
-}
 
 function endOfOptions(root: string, command: 'walk' | 'parse'): string[] {
   if (gitVersion === undefined) {

@@ -34,13 +34,14 @@ fn main() {
     config.define("GGML_VULKAN", if vulkan { "ON" } else { "OFF" });
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
-        let crt = if features.split(',').any(|feature| feature == "crt-static") {
-            "/MT"
+        let (crt, runtime) = if features.split(',').any(|feature| feature == "crt-static") {
+            ("/MT", "MultiThreaded")
         } else {
-            "/MD"
+            ("/MD", "MultiThreadedDLL")
         };
         let release = format!("{crt} /O2 /Ob2 /DNDEBUG");
         config
+            .define("CMAKE_MSVC_RUNTIME_LIBRARY", runtime)
             .define("CMAKE_C_FLAGS_RELEASE", &release)
             .define("CMAKE_CXX_FLAGS_RELEASE", format!("{release} /EHsc"));
     }

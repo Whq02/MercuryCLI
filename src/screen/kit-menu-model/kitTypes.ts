@@ -1,11 +1,11 @@
 
-export type McpState = 'on' | 'off'
-export type SkillState = 'on' | 'invocable' | 'off'
-export const MCP_STATES: readonly McpState[] = ['on', 'off']
-export const SKILL_STATES: readonly SkillState[] = ['on', 'invocable', 'off']
+type McpState = 'on' | 'off'
+type SkillState = 'on' | 'invocable' | 'off'
+const MCP_STATES: readonly McpState[] = ['on', 'off']
+const SKILL_STATES: readonly SkillState[] = ['on', 'invocable', 'off']
 
 export type KitSection = 'mcp' | 'skill'
-export const KIT_SECTIONS: readonly KitSection[] = ['mcp', 'skill']
+const KIT_SECTIONS: readonly KitSection[] = ['mcp', 'skill']
 export const KIT_SECTION_TITLE: Readonly<Record<KitSection, string>> = { mcp: 'MCPs', skill: 'Skills' }
 
 export type KitRow =
@@ -19,8 +19,6 @@ export interface KitCatalogue {
   readonly rows: readonly KitRow[]
 }
 
-export const EMPTY_KIT_CATALOGUE: KitCatalogue = { rows: [] }
-
 export const LOADING_KIT_CATALOGUE: KitCatalogue = {
   rows: [
     { kind: 'empty', section: 'mcp', text: 'reading the MCP configs…' },
@@ -32,7 +30,7 @@ export function isKitMember(row: KitRow): row is Extract<KitRow, { kind: 'mcp' |
   return row.kind === 'mcp' || row.kind === 'skill' || row.kind === 'extension'
 }
 
-export function emptySectionText(section: KitSection): string {
+function emptySectionText(section: KitSection): string {
   return section === 'mcp'
     ? 'no added MCPs (/mcp add); mercury / ide not listed'
     : 'no added skills — create one under .mercury/skills/'

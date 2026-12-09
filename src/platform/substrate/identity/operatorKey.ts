@@ -42,7 +42,7 @@ interface OperatorKey {
   createdAt: number
 }
 
-export function operatorKeyPath(home: string = getMercuryHome()): string {
+function operatorKeyPath(home: string = getMercuryHome()): string {
   return join(home, 'identity', 'operator.json')
 }
 
@@ -51,10 +51,6 @@ function deriveOperatorIdFromPublicKey(publicKeyRaw: Buffer): string {
 }
 
 const keyByHome = new Map<string, OperatorKey>()
-
-export function _resetOperatorKeyMemoForTesting(): void {
-  keyByHome.clear()
-}
 
 function corruptKeyError(path: string, cause: unknown): Error {
   return new Error(
@@ -183,7 +179,7 @@ function readOrBirthKey(path: string): OperatorKey {
   throw corruptKeyError(path, lastCause ?? 'unreadable after bounded retries')
 }
 
-export function ensureOperatorKey(): OperatorKey {
+function ensureOperatorKey(): OperatorKey {
   const home = getMercuryHome()
   const cached = keyByHome.get(home)
   if (cached) return cached

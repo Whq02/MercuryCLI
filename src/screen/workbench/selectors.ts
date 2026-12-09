@@ -181,7 +181,7 @@ export function laneDisplayName(args: {
   return args.laneId ?? '(lane)'
 }
 
-export function deriveLaneRows(inputs: WorkbenchSourceInputs): WorkbenchLaneRow[] {
+function deriveLaneRows(inputs: WorkbenchSourceInputs): WorkbenchLaneRow[] {
   const rows: WorkbenchLaneRow[] = []
   const seen = new Set<string>()
   const threadLike: Array<{ id: string; worktreePath?: string; state: string }> = []
@@ -224,7 +224,7 @@ export function deriveLaneRows(inputs: WorkbenchSourceInputs): WorkbenchLaneRow[
 }
 
 
-export function deriveNextAction(args: {
+function deriveNextAction(args: {
   reviewQueue: WorkbenchSnapshot['reviewQueue']
   root: WorkbenchThreadRow
   threads: WorkbenchThreadRow[]

@@ -49,7 +49,7 @@ const realFolderOr = (spelling: string): string => {
   }
 }
 
-export function projectConfigKeyForWorkspace(workspaceDir: string): string {
+function projectConfigKeyForWorkspace(workspaceDir: string): string {
   return projectConfigKeyOf(realFolderOr(workspaceDir))
 }
 

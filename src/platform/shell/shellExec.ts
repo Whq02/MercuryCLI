@@ -38,7 +38,7 @@ import { windowsShellRoadActive, withRoadPrograms } from './windowsShellRoad.js'
 import { passedOver } from '../errors/passedOver.js'
 import { startImmediate } from '../async/timers.js'
 
-export const getShellConfig = memoize(async (): Promise<{ provider: ShellProvider }> => ({
+const getShellConfig = memoize(async (): Promise<{ provider: ShellProvider }> => ({
   provider: await createBashShellProvider(await systemShellRecord()),
 }))
 

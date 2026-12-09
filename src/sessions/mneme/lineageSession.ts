@@ -132,8 +132,3 @@ export async function closeLineageSession(outcome: string, budgetMs: number = SE
   open = null
   return settle(session, outcome, budgetMs, kept)
 }
-
-export function _resetLineageSessionForTesting(): void {
-  open = null
-  seen = null
-}

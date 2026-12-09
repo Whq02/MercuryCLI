@@ -207,10 +207,6 @@ let globalConfigCache: { config: GlobalConfig | null; mtime: number } = {
 
 let globalConfigWriteCount = 0
 
-export function getGlobalConfigWriteCount(): number {
-  return globalConfigWriteCount
-}
-
 let configLocklessFallbackCount = 0
 
 export function getConfigLocklessFallbackCount(): number {
@@ -218,10 +214,6 @@ export function getConfigLocklessFallbackCount(): number {
 }
 
 let configContentionRefusalCount = 0
-
-export function getConfigContentionRefusalCount(): number {
-  return configContentionRefusalCount
-}
 
 export function noteConfigContentionRefusal(writer: string): void {
   configContentionRefusalCount++
@@ -281,7 +273,7 @@ export function getGlobalConfigFieldDrops(): readonly GlobalConfigFieldDrop[] {
   return globalConfigFieldDrops
 }
 
-export function decodeGlobalConfigFields(parsed: unknown): unknown {
+function decodeGlobalConfigFields(parsed: unknown): unknown {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed
   const defaults: Record<string, unknown> = createDefaultGlobalConfig()
   const source = parsed as Record<string, unknown>
@@ -728,13 +720,4 @@ export function getConfig<A>(file: string, createDefault: () => A, throwOnInvali
     reportConfigCorruption(file, failure, disk)
     return createDefault()
   }
-}
-
-export const _getConfigForTesting = getConfig
-export const _wouldLoseAuthStateForTesting = wouldLoseAuthState
-export function _setGlobalConfigCacheForTesting(
-  config: GlobalConfig | null,
-): void {
-  globalConfigCache.config = config
-  globalConfigCache.mtime = config ? Date.now() : 0
 }

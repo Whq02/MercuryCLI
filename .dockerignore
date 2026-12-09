@@ -18,4 +18,5 @@
 !vendor/python-licences
 !vendor/document-licences
 !vendor/grammar-licences
+!vendor/libatomic-licences
 !sdk/src

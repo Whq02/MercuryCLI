@@ -11,7 +11,7 @@ import {
   stripQuotedShellArgs,
   verificationSummary,
 } from '../../platform/verification/verificationState.js'
-import { engageToolGuard, disengageToolGuard, type ToolCallUnderGuard } from './guards.js'
+import { engageToolGuard, type ToolCallUnderGuard } from './guards.js'
 import { createSystemMessage } from '../../engine/message-shapes/systemMessages.js'
 import type { SystemInformationalMessage } from '../../engine/message-shapes/message.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
@@ -31,7 +31,7 @@ import {
 } from './generatedAssets.js'
 
 
-export const COMMIT_GATE_ID = 'commit-gate'
+const COMMIT_GATE_ID = 'commit-gate'
 
 
 function isGitCommit(segment: string): boolean {
@@ -58,7 +58,7 @@ interface CommitGateVerdict {
   reason: string
 }
 
-export function evaluateCommitGate(
+function evaluateCommitGate(
   command: string,
   opts?: {
     freshReceipt?: boolean
@@ -234,7 +234,7 @@ function assetCommandSegments(command: string): ReturnType<typeof splitShellCont
   return segments
 }
 
-export function chainedSegmentsBeforeCommit(command: string): string[] {
+function chainedSegmentsBeforeCommit(command: string): string[] {
   const segments = assetCommandSegments(command)
   const commitIdx = segments.findIndex(s => isGitCommit(s.text))
   if (commitIdx <= 0 || segments[commitIdx]!.opBefore !== '&&') return []
@@ -269,7 +269,7 @@ function leftUnchecked(what: string, error: unknown): null {
   return null
 }
 
-export function commitRepositoryRoot(commitSegment: string, cwd: string): string | null {
+function commitRepositoryRoot(commitSegment: string, cwd: string): string | null {
   const prefix = commitRepositoryArguments(commitSegment)
   try { return gitLines(cwd, [...prefix, 'rev-parse', '--show-toplevel'])[0] ?? null } catch (error) {
     if (gitAnswered(error) || isENOENT(error)) return null
@@ -350,7 +350,7 @@ function commitSelection(segment: string): { all: boolean; include: boolean; pat
   return { all, include, paths }
 }
 
-export function commitPathsOf(root: string, commitSegment: string, cwd = root): string[] {
+function commitPathsOf(root: string, commitSegment: string, cwd = root): string[] {
   const { prefix } = commitArguments(commitSegment)
   const selection = commitSelection(commitSegment)
   const git = (args: string[]): string[] => gitLines(cwd, [...prefix, ...args])
@@ -363,7 +363,7 @@ export function commitPathsOf(root: string, commitSegment: string, cwd = root): 
   return [...paths].sort()
 }
 
-export function generatedAssetsRefusal(command: string, cwd: string): string | null {
+function generatedAssetsRefusal(command: string, cwd: string): string | null {
   const segments = assetCommandSegments(command)
   const commitIndex = segments.findIndex(s => isGitCommit(s.text))
   if (commitIndex < 0) return null
@@ -485,22 +485,11 @@ export function generatedAssetsRefusal(command: string, cwd: string): string | n
   return owed.length === 0 ? null : describeOwedAssets(owed)
 }
 
-function unregisterCommitGate(sessionId: string): void {
-  disengageToolGuard(sessionId, COMMIT_GATE_ID)
-}
-
-
 export function commitGateEnabled(): boolean {
   return isEnvTruthy(flagEnv('MERCURY_COMMIT_GATE'))
 }
 
 const commitGateEngagedSessions = new Set<string>()
-
-export function isCommitGateEngaged(
-  sessionId: string = getSessionId(),
-): boolean {
-  return commitGateEngagedSessions.has(sessionId)
-}
 
 export function engageCommitGate(sessionId: string = getSessionId()): boolean {
   if (!commitGateEnabled()) return false
@@ -509,16 +498,6 @@ export function engageCommitGate(sessionId: string = getSessionId()): boolean {
   commitGateEngagedSessions.add(sessionId)
   logForDebugging(
     `[commit-gate] engaged for session ${sessionId}`,
-  )
-  return true
-}
-
-export function disengageCommitGate(sessionId: string = getSessionId()): boolean {
-  if (!commitGateEngagedSessions.has(sessionId)) return false
-  unregisterCommitGate(sessionId)
-  commitGateEngagedSessions.delete(sessionId)
-  logForDebugging(
-    `[commit-gate] disengaged for session ${sessionId}`,
   )
   return true
 }

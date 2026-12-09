@@ -3,10 +3,10 @@ import { recordEntries, type RecordEntry } from './mnemeContradiction.js'
 import { mnemeLibraryDir } from './mnemeGates.js'
 import { containment, contentStems, countInWords, sentencesOf, shingles, wordsOf } from './mnemeText.js'
 
-export const NOVELTY_SENTENCE_SHARE = 0.5
-export const NOVELTY_REASK_SHARE = 0.5
-export const NOVELTY_REASK_MIN_REPEATED = 2
-export const PREVIOUS_NOTE_LABEL = 'the previous note'
+const NOVELTY_SENTENCE_SHARE = 0.5
+const NOVELTY_REASK_SHARE = 0.5
+const NOVELTY_REASK_MIN_REPEATED = 2
+const PREVIOUS_NOTE_LABEL = 'the previous note'
 const NOTHING_NEW_HINT = 'if nothing is new, say so'
 
 interface RecordUnit {
@@ -88,7 +88,7 @@ function sourcesInWords(sources: readonly RecordUnit[]): string {
 
 const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1)
 
-export function repetitionInWords(measure: NoveltyMeasure): string {
+function repetitionInWords(measure: NoveltyMeasure): string {
   const count = measure.repeated === measure.sentences ? (measure.sentences === 2 ? 'Both of your sentences' : `All ${countInWords(measure.sentences)} of your sentences`) : `${capital(countInWords(measure.repeated))} of your ${countInWords(measure.sentences)} sentences`
   return `${count} are already on record (${sourcesInWords(measure.sources)}).`
 }

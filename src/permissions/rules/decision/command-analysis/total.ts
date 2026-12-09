@@ -220,10 +220,6 @@ async function readInto(reading: Reading, text: string, frame: Frame, depth: num
 
 let failing = false
 
-export function failShellReadingForTesting(fail: boolean): void {
-  failing = fail
-}
-
 async function followed(first: Reading, text: string, dialect: ShellDialect): Promise<Reading> {
   const again = new Reading(first.world)
   again.roots = first.roots

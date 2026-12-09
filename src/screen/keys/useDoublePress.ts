@@ -2,7 +2,7 @@ import { useCallback, useRef } from 'react'
 import { useClaim } from '../effects/effects.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export const DOUBLE_PRESS_TIMEOUT_MS = 800
+const DOUBLE_PRESS_TIMEOUT_MS = 800
 export const EXIT_CHORD_WINDOW_MS = 3000
 
 export function useDoublePress(

@@ -30,11 +30,11 @@ function nameWords(name: string): string[] {
     .filter(word => word.length >= 3)
 }
 
-export function branchWords(branch: string): string[] {
+function branchWords(branch: string): string[] {
   return [branch, ...branch.split(/[/._-]+/).filter(word => word.length >= 3)]
 }
 
-export function fileWords(path: string, root: string | null): string[] {
+function fileWords(path: string, root: string | null): string[] {
   const out = [path]
   if (root !== null && isAbsolute(path)) {
     const rel = relative(root, path)
@@ -46,7 +46,7 @@ export function fileWords(path: string, root: string | null): string[] {
   return out
 }
 
-export function stateUnits(state: ProjectState, root: string | null): string[] {
+function stateUnits(state: ProjectState, root: string | null): string[] {
   const out: string[] = []
   if (state.branch !== null) out.push(...branchWords(state.branch))
   for (const file of state.files) out.push(...fileWords(file, root))
@@ -79,7 +79,7 @@ export function stateQuery(state: ProjectState, root: string | null): string[] {
   return stateQueryChunks(stateUnits(state, root))
 }
 
-export function lastNoteOf(previous: readonly LedgerEntry[]): ProjectState['note'] {
+function lastNoteOf(previous: readonly LedgerEntry[]): ProjectState['note'] {
   const noted = [...previous].reverse().find(entry => entry.handoff !== null) ?? null
   if (noted === null || noted.handoff === null) return null
   return { text: noted.handoff.text, session: noted.ordinal, at: noted.handoff.at }
@@ -112,7 +112,7 @@ async function readBranch(root: string): Promise<string | null> {
   }
 }
 
-export function parseStatusPaths(porcelain: string): string[] {
+function parseStatusPaths(porcelain: string): string[] {
   const out: string[] = []
   for (const line of porcelain.split('\n')) {
     if (line.length < 4) continue

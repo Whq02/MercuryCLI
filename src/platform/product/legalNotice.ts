@@ -15,7 +15,7 @@ export const CURRENT_NOTICE_SLOTS: NoticeSlots = {
 
 const RULE = '// ' + '═'.repeat(75)
 
-export function composeNoticeStamp(version: string, slots: NoticeSlots = CURRENT_NOTICE_SLOTS): string {
+function composeNoticeStamp(version: string, slots: NoticeSlots = CURRENT_NOTICE_SLOTS): string {
   const lines = [
     RULE,
     `// Mercury ${version} — NOTICE`,

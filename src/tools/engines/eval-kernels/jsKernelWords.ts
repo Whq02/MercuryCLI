@@ -1,4 +1,4 @@
-export const JS_KERNEL_MODULE_WORDS =
+const JS_KERNEL_MODULE_WORDS =
   "this kernel is an ES module: `module`, `exports`, `__dirname` and `__filename` are not defined; `require()` resolves from the working directory; use `import { readFileSync } from 'node:fs'` at a cell's top level (it persists across cells) or `const fs = await import('node:fs')` anywhere; `process.cwd()` is the working directory"
 
 const JS_KERNEL_CRYPTO_WORDS =

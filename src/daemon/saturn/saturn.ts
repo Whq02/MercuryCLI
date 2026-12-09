@@ -34,7 +34,7 @@ export type SaturnWhenV1 =
   | { kind: 'at'; atMs: number; spelling?: string }
   | { kind: 'every'; cron: string; spelling?: string }
 
-export type SaturnActionV1 =
+type SaturnActionV1 =
   | { kind: 'fire'; prompt: string; onParked?: 'wake' | 'queue' }
   | { kind: 'birth'; birth: SaturnBirthSpecV1 }
 
@@ -91,10 +91,10 @@ export const SATURN_ID_PATTERN = /^[0-9a-f]{8}$/
 export const SATURN_SCHEDULE_CAP = 50
 export const SATURN_PROMPT_CAP = 20_000
 export const SATURN_SPELLING_CAP = 200
-export const SATURN_NOTE_CAP = 500
-export const SATURN_TITLE_CAP = 200
-export const SATURN_MODEL_CAP = 200
-export const SATURN_PATH_CAP = 4096
+const SATURN_NOTE_CAP = 500
+const SATURN_TITLE_CAP = 200
+const SATURN_MODEL_CAP = 200
+const SATURN_PATH_CAP = 4096
 export const SATURN_HELD_CAP = 200
 export const SATURN_EDIT_BURST_CAP = 20
 
@@ -265,7 +265,7 @@ export function saturnNextFireMs(when: SaturnWhenV1, fromMs: number): number | n
 }
 
 
-export type ScheduleOp = 'add' | 'remove' | 'pause' | 'resume'
+type ScheduleOp = 'add' | 'remove' | 'pause' | 'resume'
 
 export interface ScheduleOpRequestV1 {
   op: ScheduleOp

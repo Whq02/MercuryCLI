@@ -43,7 +43,7 @@ function contentMatchesDangerousPattern(content: string | undefined, patterns: s
   })
 }
 
-export function isDangerousBashPermission(toolName: string, ruleContent?: string): boolean {
+function isDangerousBashPermission(toolName: string, ruleContent?: string): boolean {
   if (toolName !== BASH_TOOL_NAME) return false
   return contentMatchesDangerousPattern(ruleContent, DANGEROUS_BASH_PATTERNS) || runsAnotherProgram(ruleContent)
 }
@@ -89,7 +89,7 @@ const POWERSHELL_DANGEROUS_NAMES: string[] = [
   'new-object',
 ]
 
-export function isDangerousPowerShellPermission(toolName: string, ruleContent?: string): boolean {
+function isDangerousPowerShellPermission(toolName: string, ruleContent?: string): boolean {
   if (toolName !== POWERSHELL_TOOL_NAME) return false
   if (contentMatchesDangerousPattern(ruleContent, POWERSHELL_DANGEROUS_NAMES)) return true
   const withExe = POWERSHELL_DANGEROUS_NAMES.map(name => {
@@ -99,7 +99,7 @@ export function isDangerousPowerShellPermission(toolName: string, ruleContent?: 
   return contentMatchesDangerousPattern(ruleContent, withExe)
 }
 
-export function isDangerousTaskPermission(toolName: string, _ruleContent?: string): boolean {
+function isDangerousTaskPermission(toolName: string, _ruleContent?: string): boolean {
   return toolName === CREWMATE_TOOL_NAME
 }
 
@@ -129,7 +129,7 @@ function isDangerousRule(toolName: string, ruleContent?: string): boolean {
   )
 }
 
-export function findDangerousPermissions(
+function findDangerousPermissions(
   rules: PermissionRule[],
   cliAllowedTools: string[],
 ): DangerousPermissionInfo[] {
@@ -203,7 +203,7 @@ export function stripDangerousPermissionsForFlow(
   return next
 }
 
-export function restoreDangerousPermissions(context: ToolPermissionContext): ToolPermissionContext {
+function restoreDangerousPermissions(context: ToolPermissionContext): ToolPermissionContext {
   if (!context.strippedDangerousRules) return context
   const next = cloneContext(context)
   for (const [source, rules] of entriesOf(context.strippedDangerousRules)) {
@@ -260,7 +260,7 @@ export function setPermissionModeWithGuards(
   return { ok: true, mode }
 }
 
-export function validateModeEntry(mode: PermissionMode, context: ToolPermissionContext): SetPermissionModeResult {
+function validateModeEntry(mode: PermissionMode, context: ToolPermissionContext): SetPermissionModeResult {
   if (mode === 'sovereign') {
     if (isSovereignDisabled()) {
       return { ok: false, error: 'Sovereign Mode is disabled by settings or organisation policy.' }
@@ -289,14 +289,14 @@ export function isFlowGateEnabled(): boolean {
   return !isFlowDisabledBySettings()
 }
 
-export type FlowUnavailableReason = 'settings'
+type FlowUnavailableReason = 'settings'
 
-export function getFlowUnavailableReason(): FlowUnavailableReason | null {
+function getFlowUnavailableReason(): FlowUnavailableReason | null {
   if (isFlowDisabledBySettings()) return 'settings'
   return null
 }
 
-export function getFlowUnavailableNotification(reason: FlowUnavailableReason): string {
+function getFlowUnavailableNotification(reason: FlowUnavailableReason): string {
   switch (reason) {
     case 'settings':
       return 'Flow is closed by your settings.'
@@ -374,7 +374,7 @@ export type SessionPermissionModeResolution = {
   notification?: string
 }
 
-export function sessionPermissionModeSourceWords(source: SessionPermissionModeSource): string {
+function sessionPermissionModeSourceWords(source: SessionPermissionModeSource): string {
   switch (source) {
     case 'launch-flag':
       return 'the launch flag'
@@ -398,7 +398,7 @@ export function describeSessionPermissionMode(resolution: {
   return `${permissionModeTitle(resolution.mode)} · from ${sessionPermissionModeSourceWords(resolution.source)}`
 }
 
-export function resolveSessionPermissionMode({
+function resolveSessionPermissionMode({
   permissionModeCli,
   dangerouslySkipPermissions,
   envSovereignArmed,
@@ -424,7 +424,7 @@ export function resolveSessionPermissionMode({
   return { ...result, source: winner.source }
 }
 
-export function resolvePermissionModeCandidates(
+function resolvePermissionModeCandidates(
   candidates: readonly PermissionMode[],
   { dangerouslySkipPermissions }: { dangerouslySkipPermissions: boolean },
 ): { mode: PermissionMode; notification?: string } {
@@ -452,7 +452,7 @@ export function resolvePermissionModeCandidates(
   return notification ? { mode: resolvedMode, notification } : { mode: resolvedMode }
 }
 
-export function savedPermissionModeCandidate(): PermissionMode | undefined {
+function savedPermissionModeCandidate(): PermissionMode | undefined {
   const { settings, errors } = getSettingsWithErrors()
   const raw = settings.guardrails?.mode
   if (!raw) return errors.some(error => error.path === 'guardrails.mode') ? 'default' : undefined

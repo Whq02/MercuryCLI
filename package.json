@@ -9,7 +9,7 @@
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=24.20.0 <25"
+    "node": ">=26.14.0 <27"
   },
   "scripts": {
     "setup": "bun install && bun run scripts/vendor/fetch-pdfjs.ts && bun run scripts/vendor/fetch-json-query.ts && bun run scripts/vendor/fetch-pyright.ts && bun run scripts/vendor/fetch-debugpy.ts && bun run scripts/vendor/fetch-js-debug.ts && bun run scripts/vendor/fetch-grammars.ts && bun run scripts/vendor/fetch-node.ts && bun run scripts/vendor/fetch-python.ts && bun run scripts/vendor/fetch-brush.ts && bun run scripts/vendor/build-bash.ts && bun run scripts/vendor/fetch-bash-win.ts && bun run scripts/vendor/build-native.ts && bun run scripts/vendor/fetch-embed-models.ts --default",
@@ -94,7 +94,7 @@
     "@napi-rs/cli": "3.11.1",
     "@oxlint/plugins": "1.96.0",
     "@types/lodash-es": "^4.17.12",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.0.0",
     "@types/react": "19.2.18",
     "@types/react-reconciler": "0.33.0",
     "@types/semver": "^7.8.0",

@@ -15,10 +15,10 @@ import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../async/timers.js'
 
-export const UPDATE_NOTICE_CACHE_FILE = 'update-notice.json'
-export const UPDATE_NOTICE_DAILY_MS = 24 * 60 * 60 * 1000
-export const UPDATE_NOTICE_FIRST_DELAY_MS = 8_000
-export const UPDATE_NOTICE_CHECK_LIMIT_MS = 20_000
+const UPDATE_NOTICE_CACHE_FILE = 'update-notice.json'
+const UPDATE_NOTICE_DAILY_MS = 24 * 60 * 60 * 1000
+const UPDATE_NOTICE_FIRST_DELAY_MS = 8_000
+const UPDATE_NOTICE_CHECK_LIMIT_MS = 20_000
 export const UPDATE_NOTICE_STAY_MS = 5 * 60 * 1000
 export const UPDATE_NOTICE_KEY = 'update-available'
 
@@ -30,12 +30,12 @@ export interface UpdateNoticeCacheV1 {
   faceAnnounced?: string
 }
 
-export type QuietCheckDecision =
+type QuietCheckDecision =
   | { action: 'notify-from-cache'; available: { version: string; tag: string } }
   | { action: 'skip'; reason: 'fresh-and-current' }
   | { action: 'check' }
 
-export function decideQuietCheck(
+function decideQuietCheck(
   cache: UpdateNoticeCacheV1 | null,
   nowMs: number,
   runningVersion: string,
@@ -51,11 +51,11 @@ export function decideQuietCheck(
   return { action: 'skip', reason: 'fresh-and-current' }
 }
 
-export function updateNoticeText(version: string): string {
+function updateNoticeText(version: string): string {
   return `v${version} available — mercury update`
 }
 
-export function faceUpdateNoticeText(version: string): string {
+function faceUpdateNoticeText(version: string): string {
   return `v${version} available · mercury update`
 }
 
@@ -65,7 +65,7 @@ function newerThanRunning(available: string, runningVersion: string): boolean {
   return a !== null && r !== null ? comparePrivateVersions(a, r) > 0 : available !== runningVersion
 }
 
-export function updateVersionStillAvailable(
+function updateVersionStillAvailable(
   available: string,
   runningVersion: string,
   installedVersion: string | null = null,
@@ -86,7 +86,7 @@ function installedVersionFor(roots: LayoutRoots): string | null {
   return readCurrentVersion(dir === roots.versionsDir ? roots : { ...roots, versionsDir: dir })
 }
 
-export function decideFaceNotice(
+function decideFaceNotice(
   cache: UpdateNoticeCacheV1 | null,
   runningVersion: string,
   installedVersion: string | null = null,
@@ -123,11 +123,11 @@ export function takeFaceUpdateNotice(
   return faceUpdateNoticeText(version)
 }
 
-export function updateNoticeCachePath(home: string = getMercuryHome()): string {
+function updateNoticeCachePath(home: string = getMercuryHome()): string {
   return join(home, UPDATE_NOTICE_CACHE_FILE)
 }
 
-export function readUpdateNoticeCache(path: string = updateNoticeCachePath()): UpdateNoticeCacheV1 | null {
+function readUpdateNoticeCache(path: string = updateNoticeCachePath()): UpdateNoticeCacheV1 | null {
   try {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<UpdateNoticeCacheV1>
     if (raw.schema !== 1 || typeof raw.checkedAtMs !== 'number' || typeof raw.runningVersion !== 'string') return null
@@ -149,7 +149,7 @@ export function readUpdateNoticeCache(path: string = updateNoticeCachePath()): U
   }
 }
 
-export function writeUpdateNoticeCache(cache: UpdateNoticeCacheV1, path: string = updateNoticeCachePath()): void {
+function writeUpdateNoticeCache(cache: UpdateNoticeCacheV1, path: string = updateNoticeCachePath()): void {
   try {
     mkdirSync(join(path, '..'), { recursive: true })
     const tmp = `${path}.tmp-${process.pid}`
@@ -160,7 +160,7 @@ export function writeUpdateNoticeCache(cache: UpdateNoticeCacheV1, path: string 
   }
 }
 
-export interface QuietCheckDeps {
+interface QuietCheckDeps {
   check: () => Promise<CheckOutcome>
   readCache: () => UpdateNoticeCacheV1 | null
   writeCache: (cache: UpdateNoticeCacheV1) => void
@@ -171,9 +171,9 @@ export interface QuietCheckDeps {
   limitMs?: number
 }
 
-export type QuietCheckResult = 'notified' | 'notified-from-cache' | 'current' | 'skipped' | 'failed'
+type QuietCheckResult = 'notified' | 'notified-from-cache' | 'current' | 'skipped' | 'failed'
 
-export async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResult> {
+async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResult> {
   const cache = deps.readCache()
   const installed = deps.installedVersion ?? null
   const carried = cache?.faceAnnounced ? { faceAnnounced: cache.faceAnnounced } : {}

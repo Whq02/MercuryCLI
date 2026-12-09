@@ -196,22 +196,6 @@ export function settleExternalSeatAsk(askId: string): boolean {
   return seats.removeAskById(askId)
 }
 
-export function onSeatTurnSettled(
-  seatId: string,
-  listener: (settlement: SeatTurnSettlement) => void,
-): () => void {
-  let set = seats.turnListeners.get(seatId)
-  if (!set) {
-    set = new Set()
-    seats.turnListeners.set(seatId, set)
-  }
-  set.add(listener)
-  return () => {
-    set?.delete(listener)
-    if (set && set.size === 0) seats.turnListeners.delete(seatId)
-  }
-}
-
 export function lastSeatTurn(seatId: string): SeatTurnSettlement | null {
   return seats.lastTurns.get(seatId) ?? null
 }
@@ -539,19 +523,4 @@ function toView(live: LiveSeat): AttachedSeat {
     lifecycle: live.lifecycle,
     declaresIdempotentDelivery: live.declaresIdempotentDelivery,
   }
-}
-
-export function _resetSeatBridgeForTesting(): void {
-  for (const live of seats.live.values()) {
-    live.eventUnsub?.()
-    live.lifecycleUnsub?.()
-    live.sessionIdentityUnsub?.()
-    live.turnSettledUnsub?.()
-  }
-  seats.live.clear()
-  seats.externalAsks.length = 0
-  seats.externalAsksSnapshot = []
-  seats.askListeners.clear()
-  seats.turnListeners.clear()
-  seats.lastTurns.clear()
 }

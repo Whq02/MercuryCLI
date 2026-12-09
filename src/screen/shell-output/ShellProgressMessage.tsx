@@ -8,7 +8,7 @@ import { ShellTimeDisplay } from './ShellTimeDisplay.js'
 
 const TAIL_LINES = 5
 
-export function reserveShellRows(shown: number, latched: number): { latch: number; pad: number } {
+function reserveShellRows(shown: number, latched: number): { latch: number; pad: number } {
   const latch = Math.min(TAIL_LINES, Math.max(shown, latched))
   return { latch, pad: latch - shown }
 }

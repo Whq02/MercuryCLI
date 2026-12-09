@@ -555,5 +555,3 @@ export function VirtualMessageList({
     </>
   )
 }
-
-export default VirtualMessageList

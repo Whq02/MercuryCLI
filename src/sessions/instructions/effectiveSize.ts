@@ -10,12 +10,12 @@ import {
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startMicrotask } from '../../platform/async/timers.js'
 
-export const PROJECT_INSTRUCTION_TRIM_LINE_THRESHOLD = 400
+const PROJECT_INSTRUCTION_TRIM_LINE_THRESHOLD = 400
 
 const ENTRY_BASENAMES_BY_RANK = [NATIVE_INSTRUCTION_FILE_NAMES[0], SHARED_INSTRUCTION_FILE, NATIVE_INSTRUCTION_FILE_NAMES[1]]
 const ENTRY_BASENAMES = new Set(ENTRY_BASENAMES_BY_RANK)
 
-export function measuredGuideName(files: readonly InstructionSourceEntry[]): string {
+function measuredGuideName(files: readonly InstructionSourceEntry[]): string {
   const entries = new Set(
     files
       .filter(file => (file.type === 'Project' || file.type === 'Local') && file.content.trim() !== '')
@@ -24,7 +24,7 @@ export function measuredGuideName(files: readonly InstructionSourceEntry[]): str
   return ENTRY_BASENAMES_BY_RANK.find(name => entries.has(name)) ?? ENTRY_BASENAMES_BY_RANK[0]!
 }
 
-export function measureEffectiveProjectInstructionLines(
+function measureEffectiveProjectInstructionLines(
   files: readonly InstructionSourceEntry[],
 ): number {
   let lines = 0

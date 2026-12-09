@@ -23,7 +23,6 @@ import {
 } from '../../platform/substrate/sourceState.js'
 import { relocateAnchor, validateAnchor } from '../artifacts/anchors.js'
 import {
-  canTransitionStatus,
   type ReviewActorRef,
   type ReviewAnchor,
   type ReviewArtifactBody,
@@ -76,7 +75,7 @@ export function reviewArtifactJournalExists(id: string): boolean {
 const LOCK_TIMEOUT_MS = 5000
 const LOCK_STALE_MS = 30_000
 
-export function artifactLockOwnedBy(lock: string, token: string): boolean {
+function artifactLockOwnedBy(lock: string, token: string): boolean {
   try {
     return readFileSync(path.join(lock, 'owner'), 'utf8') === token
   } catch (error) {
@@ -521,46 +520,6 @@ function reviseReviewArtifactLocked(input: {
   appendEvents(input.id, events)
   mirrorReviewStatusToCrew(input.id, record.title, 'ready-for-review', version)
   return { ok: true, value: { version, relocation } }
-}
-
-export function setReviewArtifactStatus(input: {
-  id: string
-  version: number
-  status: ReviewArtifactStatus
-  by?: string
-}): ReviewWriteResult<{ status: ReviewArtifactStatus }> {
-  return fencedWrite(input.id, () => setReviewArtifactStatusLocked(input))
-}
-
-function setReviewArtifactStatusLocked(input: {
-  id: string
-  version: number
-  status: ReviewArtifactStatus
-  by?: string
-}): ReviewWriteResult<{ status: ReviewArtifactStatus }> {
-  const state = readReviewArtifactStateStrict(input.id)
-  if (!state) return { ok: false, reason: `no review artifact '${input.id}'` }
-  if (input.version < 1 || input.version > state.latestVersion) {
-    return { ok: false, reason: `no version ${input.version} (latest is ${state.latestVersion})` }
-  }
-  if (input.status === 'superseded') {
-    return { ok: false, reason: "'superseded' is set by revision, never manually" }
-  }
-  const current = state.statuses[input.version] ?? 'draft'
-  if (!canTransitionStatus(current, input.status)) {
-    return { ok: false, reason: `illegal status transition ${current} → ${input.status}` }
-  }
-  const event: ReviewJournalEvent = {
-    v: 1,
-    at: Date.now(),
-    type: 'status',
-    version: input.version,
-    status: input.status,
-    ...(input.by !== undefined && { by: input.by }),
-  }
-  appendEvents(input.id, [event])
-  mirrorReviewStatusToCrew(input.id, state.title, input.status, input.version)
-  return { ok: true, value: { status: input.status } }
 }
 
 export function addReviewComment(input: {

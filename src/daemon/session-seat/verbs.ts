@@ -31,7 +31,7 @@ interface SeatVerbPolicy<K extends HostRequestVerbKey, Out extends SeatVerbOutco
   readonly onFailure?: (failure: DoorFailure, id: number | null) => SeatVerbOutcome
 }
 
-export const REWIND_ANSWER_DEADLINE_MS = SESSION_VERBS.rewind.runner.deadlineMs
+const REWIND_ANSWER_DEADLINE_MS = SESSION_VERBS.rewind.runner.deadlineMs
 
 function refusedRewind(mode: SessionRewindMode, refusal: NonNullable<SessionRewindOutcomeV1['refusal']>, detail: string): SessionRewindOutcomeV1 {
   return { outcome: 'refused', mode, refusal, detail }
@@ -70,7 +70,7 @@ export async function rewindSession(
   return refusedRewind(req.mode, 'restore-failed', failure.words)
 }
 
-export const CREWMATE_VERB_ANSWER_DEADLINE_MS = SESSION_VERBS.stopAgent.runner.deadlineMs
+const CREWMATE_VERB_ANSWER_DEADLINE_MS = SESSION_VERBS.stopAgent.runner.deadlineMs
 
 export type SessionCrewmateVerb = typeof SESSION_VERBS.stopAgent.daemon.action | typeof SESSION_VERBS.resumeAgent.daemon.action
 
@@ -221,7 +221,7 @@ export async function postSessionBoard(
   })
 }
 
-export const LEAVE_ANSWER_DEADLINE_MS = 30_000
+const LEAVE_ANSWER_DEADLINE_MS = 30_000
 
 export async function leaveSession(
   sessionId: string,
@@ -241,7 +241,7 @@ export async function leaveSession(
   })
 }
 
-export const QUIESCE_ANSWER_DEADLINE_MS = SESSION_VERBS.quiesce.runner.deadlineMs
+const QUIESCE_ANSWER_DEADLINE_MS = SESSION_VERBS.quiesce.runner.deadlineMs
 
 export async function quiesceSessionRunner(
   runnerId: string,
@@ -259,7 +259,7 @@ export async function quiesceSessionRunner(
   return { ok: true, token: request.token, phase }
 }
 
-export const WITHDRAW_ANSWER_DEADLINE_MS = SESSION_VERBS.withdrawSend.runner.deadlineMs
+const WITHDRAW_ANSWER_DEADLINE_MS = SESSION_VERBS.withdrawSend.runner.deadlineMs
 
 export type SeatWithdrawOutcome = SeatVerbOutcome & { withdrawn?: boolean; text?: string; reason?: 'taken' | 'unknown' }
 
@@ -315,7 +315,7 @@ export async function listSessionMcpTools(
   })
 }
 
-export const PERMISSION_MODE_ANSWER_DEADLINE_MS = SESSION_VERBS.setPermissionMode.runner.deadlineMs
+const PERMISSION_MODE_ANSWER_DEADLINE_MS = SESSION_VERBS.setPermissionMode.runner.deadlineMs
 
 export async function setSessionPermissionMode(
   sessionId: string,

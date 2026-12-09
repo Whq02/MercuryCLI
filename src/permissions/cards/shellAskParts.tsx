@@ -13,7 +13,7 @@ function folderSpelling(): FolderSpelling {
   return getPlatform() === 'windows' ? 'windows' : 'posix'
 }
 
-export function displayFolderOfRule(cleaned: string, spelling: FolderSpelling = folderSpelling()): string {
+function displayFolderOfRule(cleaned: string, spelling: FolderSpelling = folderSpelling()): string {
   const anchored = cleaned.startsWith('//') ? cleaned.slice(1) : cleaned
   if (spelling !== 'windows') return anchored
   const drive = /^\/([A-Za-z])(?:\/(.*))?$/.exec(anchored) ?? /^([A-Za-z]):\/(.*)$/.exec(anchored)
@@ -22,7 +22,7 @@ export function displayFolderOfRule(cleaned: string, spelling: FolderSpelling = 
   return `${(drive[1] as string).toUpperCase()}:\\${rest}`
 }
 
-export function folderSeparator(spelling: FolderSpelling = folderSpelling()): string {
+function folderSeparator(spelling: FolderSpelling = folderSpelling()): string {
   return spelling === 'windows' ? '' : posix.sep
 }
 

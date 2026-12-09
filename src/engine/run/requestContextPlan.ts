@@ -105,10 +105,6 @@ function digestAndCharsOfMessages(messages: Message[]): { digest: string; chars:
   return { digest: h.digest('hex'), chars }
 }
 
-export function digestOfMessages(messages: Message[]): string {
-  return digestAndCharsOfMessages(messages).digest
-}
-
 function placeholdersOf(view: Message[], ids: ReadonlySet<string>): Map<string, string> {
   const out = new Map<string, string>()
   for (const message of view) {
@@ -178,10 +174,6 @@ const lastAppliedPlans = new OwnerScopedStore<{ plan: AppliedPlan | null }>({
   create: () => ({ plan: null }),
 })
 registerOwnerScopedStore(lastAppliedPlans)
-
-export function getLastAppliedPlan(owner: OwnerKey): AppliedPlan | null {
-  return lastAppliedPlans.peek(owner)?.plan ?? null
-}
 
 export function reconcileAppliedPlanUsage(owner: OwnerKey, measuredTokens: number): void {
   const est = lastAppliedPlans.peek(owner)?.plan?.tokenEstimate

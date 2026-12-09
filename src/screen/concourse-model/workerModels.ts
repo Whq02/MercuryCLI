@@ -17,7 +17,7 @@ type WorkerArmAvailabilityV1 =
   | { availability: 'available' }
   | { availability: 'refused'; refusal: WorkerModelRefusal; detail?: string; action?: string }
 
-export interface WorkerModelEntryV1 {
+interface WorkerModelEntryV1 {
   modelId: string
   displayName: string
   session: WorkerArmAvailabilityV1
@@ -61,7 +61,7 @@ interface SeatFamilyChoiceV1 {
   row: string
 }
 
-export function neutralSeatDefault(): SeatFamilyChoiceV1 | null {
+function neutralSeatDefault(): SeatFamilyChoiceV1 | null {
   try {
     const { computedDefault } =
       require('../../models/catalogue/computedDefault.js') as typeof import('../../models/catalogue/computedDefault.js')
@@ -74,7 +74,7 @@ export function neutralSeatDefault(): SeatFamilyChoiceV1 | null {
   }
 }
 
-export function seatFamilyChoices(): SeatFamilyChoiceV1[] {
+function seatFamilyChoices(): SeatFamilyChoiceV1[] {
   try {
     const { computedDefault } =
       require('../../models/catalogue/computedDefault.js') as typeof import('../../models/catalogue/computedDefault.js')
@@ -113,7 +113,7 @@ function noCredentialAction(family: string, compatEndpoint?: string): string {
   return `${door} — or ${name} is signed in: leave the model out for its newest row (${other.row}), or name '${other.family}' to pick that family`
 }
 
-export function defaultProviderDriftNote(
+function defaultProviderDriftNote(
   refusal: WorkerModelRefusal,
   configuredProvider: string | undefined,
   credentialed: (family: string) => boolean,
@@ -129,11 +129,11 @@ export function defaultProviderDriftNote(
   }
 }
 
-export const NO_ACCOUNT_REFUSAL = 'no-credential:any' satisfies WorkerModelRefusal
+const NO_ACCOUNT_REFUSAL = 'no-credential:any' satisfies WorkerModelRefusal
 const NO_ACCOUNT_DETAIL = 'no provider is signed in on this account'
 const NO_ACCOUNT_ACTION = '/logins to choose an account or connect an API key'
 
-export function noAccountRefusal(
+function noAccountRefusal(
   refusal: WorkerModelRefusal,
   configuredProvider: string | undefined,
   anyCredentialed: boolean,

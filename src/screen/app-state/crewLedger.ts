@@ -10,9 +10,9 @@ type CrewSeen = { facts: CrewmateFacts; hosted: boolean }
 
 type SetAppState = (updater: (prevState: AppState) => AppState) => void
 
-export const CREW_UNLISTED_STOP_WORDS = 'its runner no longer lists it'
+const CREW_UNLISTED_STOP_WORDS = 'its runner no longer lists it'
 
-export function crewFactsStamp(facts: CrewmateFacts): string {
+function crewFactsStamp(facts: CrewmateFacts): string {
   return JSON.stringify(facts)
 }
 
@@ -125,7 +125,7 @@ function crewLedgerClearable(row: Pick<CrewLedgerRow, 'facts'> | undefined): boo
   return row !== undefined && crewSettled(row.facts)
 }
 
-export function clearCrewLedgerRow(ledger: CrewLedger, id: string): CrewLedger {
+function clearCrewLedgerRow(ledger: CrewLedger, id: string): CrewLedger {
   const row = ledger[id]
   if (row === undefined || row.cleared) return ledger
   if (!row.listed) {

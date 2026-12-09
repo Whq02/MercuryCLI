@@ -58,5 +58,3 @@ export function SovereignModeDialog({
     </Box>
   )
 }
-
-export default SovereignModeDialog

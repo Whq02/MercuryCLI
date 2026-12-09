@@ -62,7 +62,7 @@ function recordCreatedPaths(paths: readonly string[], cwd?: string): void {
   }
 }
 
-export function createdByThisRun(path: string): boolean {
+function createdByThisRun(path: string): boolean {
   const resolved = canonical(path)
   for (const created of ledger()) if (pathInWorkingPath(resolved, created)) return true
   return false

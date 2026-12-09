@@ -49,7 +49,7 @@ const orcarouterLaneProfile: CompatLaneProfile = {
   requestUrl: () => `${orcarouterApiBase()}/chat/completions`,
   wireModelId: orcarouterWireId,
   buildExtras: buildOrcarouterExtras,
-  extraHeaders: conversationKey => ({ 'X-OrcaRouter-Include-Cost': 'true', ...(conversationKey === undefined ? {} : { 'X-OrcaRouter-Session-Id': mintConversationCacheKey(conversationKey) }) }),
+  extraHeaders: (_conversationKey, sessionKey) => ({ 'X-OrcaRouter-Include-Cost': 'true', 'X-OrcaRouter-Session-Id': mintConversationCacheKey(sessionKey) }),
   streamTransport: options => ({ events: orcarouterEvents(options) }),
   classifyFault: fault => {
     if (fault.code === 'api-insufficient_user_quota') return 'billing_error'

@@ -41,7 +41,7 @@ const bootLaunchId: string | undefined = (() => {
   return undefined
 })()
 
-export function launchMilestonesPath(): string {
+function launchMilestonesPath(): string {
   return join(getMercuryHome(), 'launch-milestones.json')
 }
 
@@ -147,10 +147,6 @@ function readAllStrict(): LaunchMilestoneRowV1[] {
   return raw.rows
 }
 
-export function readLaunchMilestones(): LaunchMilestoneRowV1[] {
-  return readAllSafe()
-}
-
 export function lastInteractiveBootSpine(options?: { strict?: boolean }): LaunchMilestoneRowV1[] {
   const rows = options?.strict ? readAllStrict() : readAllSafe()
   const headless = new Set(rows.filter(r => r.boot === 'headless').map(r => r.pid))
@@ -166,9 +162,4 @@ export function lastBootReachedInputLive(options?: { strict?: boolean }): boolea
   const spine = lastInteractiveBootSpine(options)
   if (spine.length === 0) return null
   return spine.some(r => r.milestone === 'input-live')
-}
-
-export function _resetLaunchMilestonesForTesting(): void {
-  seenThisProcess.clear()
-  launchBegun = false
 }

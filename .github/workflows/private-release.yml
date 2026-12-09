@@ -226,13 +226,16 @@ jobs:
           foreach ($name in @('PATH', 'INCLUDE', 'LIB', 'LIBPATH')) {
             "$name=$([Environment]::GetEnvironmentVariable($name))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
+      - name: Install pinned Windows x64 Vulkan build SDK
+        if: matrix.target == 'windows-x64'
+        uses: ./.github/actions/windows-vulkan-sdk
       - name: Build the voice capture pack
         continue-on-error: true
         run: bun run scripts/vendor/build-native.ts --pack voice --target ${{ matrix.target }}
       - name: Build the on-device transcriber pack
         run: |
-          bun run scripts/vendor/build-native.ts --pack whisper --target ${{ matrix.target }}
-          bun run scripts/vendor/build-native.ts --pack whisper --check --target ${{ matrix.target }}
+          bun run scripts/vendor/build-native.ts --pack whisper --target ${{ matrix.target }} ${{ matrix.target == 'windows-x64' && '--vulkan' || '' }}
+          bun run scripts/vendor/build-native.ts --pack whisper --check --target ${{ matrix.target }} ${{ matrix.target == 'windows-x64' && '--vulkan' || '' }}
       - name: Build the desktop driver pack
         continue-on-error: true
         run: bun run scripts/vendor/build-native.ts --pack desktop --target ${{ matrix.target }}
@@ -487,7 +490,7 @@ jobs:
               assets/mercury-*.tar.gz assets/mercury-*.zip assets/SHA256SUMS.txt "${SIGNATURES[@]}"
           else
             RANGE="$(python3 -c 'import json;print(json.load(open("package.json"))["engines"]["node"])')"
-            NOTES=$(printf '%s\n\nPrivate collaborator build of commit %s.\n\nVerification: before this release was created, CI ran the typecheck, the lint, the build and both test tiers, the per-OS package and friend-path smoke (spaced-path unpack, --version with no node on PATH, --help, no dev residue), and the update from the previous release into each archive.\n\nInstall: download your OS archive, extract, run mercury/mercury (mercury\\mercury.exe on Windows). The archive carries its own Node 24 LTS runtime, so no Node install is needed; MERCURY_NODE or a PATH Node inside %s may stand in for it. See README-FIRST.md inside the archive.' "$PROVENANCE_NOTE" "$GITHUB_SHA" "$RANGE")
+            NOTES=$(printf '%s\n\nPrivate collaborator build of commit %s.\n\nVerification: before this release was created, CI ran the typecheck, the lint, the build and both test tiers, the per-OS package and friend-path smoke (spaced-path unpack, --version with no node on PATH, --help, no dev residue), and the update from the previous release into each archive.\n\nInstall: download your OS archive, extract, run mercury/mercury (mercury\\mercury.exe on Windows). The archive carries its own Node 26 LTS runtime, so no Node install is needed; MERCURY_NODE or a PATH Node inside %s may stand in for it. See README-FIRST.md inside the archive.' "$PROVENANCE_NOTE" "$GITHUB_SHA" "$RANGE")
             gh release create "$TAG" $PRERELEASE \
               --title "Mercury $TAG" \
               --notes "$NOTES" \

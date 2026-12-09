@@ -86,7 +86,7 @@ export function copyeditOn(): boolean {
   return copyeditEngineOfSession() !== undefined
 }
 
-export async function closeCopyeditEngine(): Promise<void> {
+async function closeCopyeditEngine(): Promise<void> {
   if (session.idle !== undefined) stopTimeout(session.idle)
   session.idle = undefined
   const open = session.open
@@ -145,9 +145,4 @@ async function rewriteNow(text: string, signal: AbortSignal): Promise<CopyeditRe
 
 export function copyeditRewrite(text: string, signal: AbortSignal): Promise<CopyeditReply> {
   return inTurn(() => rewriteNow(text, signal))
-}
-
-export function __pinCopyeditForTest(seam: CopyeditSeam): void {
-  session.seam = seam
-  session.epoch++
 }

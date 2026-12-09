@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { vendoredNodeBeside, selfScriptPath } from '../../daemon/control/daemonBuild.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { withNodeLibraries } from '../../platform/node-runtime/nodeLibraries.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const QUERY_BOUND_MS = 10 * 60_000
@@ -160,7 +161,7 @@ export async function runSqliteQuery(job: SqliteQueryJob, signal: AbortSignal): 
   const child = spawn(executable, ['--input-type=module', '-e', `(${sqliteQueryChild.toString()})(${JSON.stringify(sqliteQueryWork.toString())})`], {
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
     windowsHide: true,
-    env: { LANG: 'C.UTF-8', ...(executable === 'node' && hostEnv().PATH ? { PATH: hostEnv().PATH! } : {}), ...(hostEnv().SystemRoot ? { SystemRoot: hostEnv().SystemRoot! } : {}), ...(hostEnv().WINDIR ? { WINDIR: hostEnv().WINDIR! } : {}) },
+    env: withNodeLibraries({ LANG: 'C.UTF-8', ...(executable === 'node' && hostEnv().PATH ? { PATH: hostEnv().PATH! } : {}), ...(hostEnv().SystemRoot ? { SystemRoot: hostEnv().SystemRoot! } : {}), ...(hostEnv().WINDIR ? { WINDIR: hostEnv().WINDIR! } : {}) }),
   }) as ChildProcessWithoutNullStreams
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
   let output = '', diagnostic = '', completed = false, late = false

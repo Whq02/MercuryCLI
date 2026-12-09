@@ -148,7 +148,7 @@ export function sweepScratchpadDir(dir: string): ScratchpadSweep {
   return { swept: true, dir }
 }
 
-export function sweepOwnScratchpad(): ScratchpadSweep {
+function sweepOwnScratchpad(): ScratchpadSweep {
   return sweepScratchpadDir(getScratchpadDir())
 }
 
@@ -182,8 +182,4 @@ export function armScratchpadSweep(): boolean {
   })
   process.once('exit', removeOwnEmptyTempDirectories)
   return true
-}
-
-export function _resetScratchpadSweepForTesting(): void {
-  armed = false
 }

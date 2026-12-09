@@ -37,7 +37,7 @@ export function useFocusedSamples(): readonly SampleRowV1[] {
   return useMemo(() => JSON.parse(stamp) as SampleRowV1[], [stamp])
 }
 
-export function focusedWorkRows(
+function focusedWorkRows(
   tasks: AppState['tasks'] | undefined,
   roster: WorkRosterV1,
 ): WorkRowV1[] {
@@ -79,7 +79,7 @@ export type CompactWorkCounts = Readonly<{
   samples?: number
 }>
 
-export function compactWorkCounts(input: {
+function compactWorkCounts(input: {
   sessions: SessionGlanceSnapshot
   focusedSessionId: string | null
   carrier: EngineCarrierKind

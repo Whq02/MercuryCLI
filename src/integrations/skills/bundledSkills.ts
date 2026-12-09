@@ -34,10 +34,6 @@ type BundledSkillDefinition = {
 
 const skillFolders = new Map<string, string>()
 
-export function getBundledSkillExtractDir(skillName: string): string {
-  return skillFolders.get(skillName) ?? join(getBundledSkillsRoot(), skillName)
-}
-
 type SkillFileTarget = {
   path: string
   content: string

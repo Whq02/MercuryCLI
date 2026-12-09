@@ -20,7 +20,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import type { DiffData } from './useDiffData.js'
 
 
-export function buildAnchorForHunk(
+function buildAnchorForHunk(
   path: string,
   hunk: StructuredPatchHunk,
   hunkIndex: number,
@@ -70,7 +70,7 @@ export function buildAnchorForHunk(
 
 const sourceArtifacts = new Map<string, string>()
 
-export function diffDataToBodyFiles(diffData: DiffData): DiffBodyFile[] {
+function diffDataToBodyFiles(diffData: DiffData): DiffBodyFile[] {
   const files: DiffBodyFile[] = []
   for (const f of diffData.files) {
     const hunks = diffData.hunks.get(f.path)
@@ -130,11 +130,6 @@ export function boundArtifactId(sourceKey: string): string | null {
   const id = sourceArtifacts.get(boundKey(sourceKey))
   return id && readReviewArtifactState(id) ? id : null
 }
-
-export function _resetReviewLayerForTesting(): void {
-  sourceArtifacts.clear()
-}
-
 
 interface FileReviewMarks {
   byHunk: Map<number, ReviewComment[]>
@@ -260,7 +255,7 @@ export function resolveHunkComments(args: {
 const SEND_MAX_COMMENTS = 24
 const SEND_MAX_BODY = 400
 
-export function buildReviewTurnMessage(
+function buildReviewTurnMessage(
   state: ReviewArtifactState,
   comments: ReviewComment[],
 ): string {

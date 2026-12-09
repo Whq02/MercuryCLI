@@ -4,6 +4,7 @@ import { getMercuryHome } from '../environment/envUtils.js'
 import { FLAG_REGISTRY, flagSpellings, selfWrittenFlagEnv, stampFlagOnEnv } from './flagRegistry.js'
 import { bootEnvSelfApplied } from './startupMenu.js'
 import { hostEnv } from '../environment/hostEnv.js'
+import { withoutNodeLibraries } from '../node-runtime/nodeLibraries.js'
 import { samePathCase } from '../host-os/paths.js'
 
 export const SPAWN_STAMP_RECEIPT = 'MERCURY_SPAWNED_ENV'
@@ -17,7 +18,7 @@ export const LAUNCHER_STAMPS: readonly string[] = [
   'MBAD',
 ]
 
-export const COMPILE_CACHE_ENV = 'NODE_COMPILE_CACHE'
+const COMPILE_CACHE_ENV = 'NODE_COMPILE_CACHE'
 
 const samePath = (a: string, b: string): boolean => {
   const left = resolve(a)
@@ -35,10 +36,6 @@ const ownEnvWrites = new Map<string, string | undefined>()
 
 export function recordOwnEnvWrite(name: string, previous: string | undefined): void {
   if (!ownEnvWrites.has(name)) ownEnvWrites.set(name, previous)
-}
-
-export function resetOwnEnvWritesForTesting(): void {
-  ownEnvWrites.clear()
 }
 
 export function spawnSelfStamped(env: NodeJS.ProcessEnv = hostEnv()): ReadonlyMap<string, string> {
@@ -71,7 +68,7 @@ export function stampSpawnReceipt(env: Record<string, string | undefined>, names
   stampFlagOnEnv(env, SPAWN_STAMP_RECEIPT, JSON.stringify(receipt))
 }
 
-export function sessionEnvStamps(env: NodeJS.ProcessEnv = hostEnv()): string[] {
+function sessionEnvStamps(env: NodeJS.ProcessEnv = hostEnv()): string[] {
   const stamps = new Set<string>()
   for (const spec of FLAG_REGISTRY) {
     if (spec.selfStamped === true && env[spec.env] !== undefined) stamps.add(spec.env)
@@ -98,7 +95,7 @@ export function sessionEnvStamps(env: NodeJS.ProcessEnv = hostEnv()): string[] {
 export function scrubSessionEnvStamps(env: NodeJS.ProcessEnv): { env: NodeJS.ProcessEnv; scrubbed: string[] } {
   const scrubbed = sessionEnvStamps(env)
   if (scrubbed.length === 0) return { env, scrubbed }
-  const clone: NodeJS.ProcessEnv = { ...env }
+  const clone: NodeJS.ProcessEnv = { ...withoutNodeLibraries(env) }
   for (const name of scrubbed) {
     const previous = ownEnvWrites.get(name)
     if (previous !== undefined) clone[name] = previous

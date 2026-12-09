@@ -150,16 +150,3 @@ export function selectBranchIds(lines: readonly IndexedLine[], read: (r: Indexed
   if (chainBytes - liveBytes < Math.floor(len / 2)) return null
   return kept
 }
-
-export function pruneRecordBranchesBeforeParse(buf: Buffer): Buffer {
-  const lines: IndexedLine[] = []
-  for (let from = 0; from < buf.length;) {
-    const nl = buf.indexOf(10, from)
-    const to = nl < 0 ? buf.length : nl + 1
-    lines.push(indexLine(buf.subarray(from, to), from))
-    from = to
-  }
-  const read = (row: IndexedLine): Buffer => buf.subarray(row.from, row.to)
-  const kept = selectBranchIds(lines, read)
-  return kept ? Buffer.concat(lines.filter(row => row.id === null || kept.has(row.id)).map(read)) : buf
-}

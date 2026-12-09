@@ -37,7 +37,7 @@ import type { PermissionMode } from '../../permissions/rules/permissions.js'
 import { bootBirthFacts, landingWordsOf } from '../../daemon/switchboard/bootBirthFacts.js'
 import { installEmptyDetailControlMethods } from './emptyDetailControls.js'
 
-export const NO_CHAT_OPEN = 'no chat is open — ↵ New Session on the boot menu starts one'
+const NO_CHAT_OPEN = 'no chat is open — ↵ New Session on the boot menu starts one'
 
 const REFUSED_NO_CHAT: SendReceiptV1 = Object.freeze({ state: 'refused', detail: NO_CHAT_OPEN })
 const ASK_REFUSED_NO_CHAT: AskReceiptV1 = Object.freeze({ ok: false, detail: NO_CHAT_OPEN })

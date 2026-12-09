@@ -22,7 +22,7 @@ export function pauseCountdownWords(ms: number): string {
   return rem > 0 ? `${h}h${rem}m` : `${h}h`
 }
 
-export const CREWMATE_PAUSE_DOORS = 'a message resumes it now (/model first runs it on another model); the crew view stops it'
+const CREWMATE_PAUSE_DOORS = 'a message resumes it now (/model first runs it on another model); the crew view stops it'
 
 export const CREWMATE_WINDOW_RESUME_NOTE =
   'The usage window reset and you were resumed by yourself after it paused you. Continue from where your transcript ends — the work before the pause stands; do not redo it.'

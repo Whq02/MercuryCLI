@@ -10,18 +10,18 @@ import { hostEnv } from '../environment/hostEnv.js'
 import { killSignalForChild } from '../host-os/processes.js'
 import { adoptLauncherFrame, releaseLauncherFrame, SCREEN_RESTORE } from './launcherFrame.js'
 
-export const SPLASH_EXIT = {
+const SPLASH_EXIT = {
   HANDOFF_HELD: 0,
   HANDOFF_RESTORED: 20,
   CANCEL: 130,
 } as const
 
-export const SPLASH_ABNORMAL_HEAL = SCREEN_RESTORE
+const SPLASH_ABNORMAL_HEAL = SCREEN_RESTORE
 
-export const SPLASH_DRIVER = 'splash.mjs'
-export const SPLASH_CORE = 'splash-core.mjs'
+const SPLASH_DRIVER = 'splash.mjs'
+const SPLASH_CORE = 'splash-core.mjs'
 
-export type DirectSplashSkip =
+type DirectSplashSkip =
   | 'argv'
   | 'not-a-tty'
   | 'launcher-handed-over'
@@ -30,7 +30,7 @@ export type DirectSplashSkip =
   | 'no-banner'
   | 'asset-absent'
 
-export interface DirectSplashFacts {
+interface DirectSplashFacts {
   args: readonly string[]
   delegated: boolean
   stdinTTY: boolean
@@ -38,7 +38,7 @@ export interface DirectSplashFacts {
   env: Readonly<Record<string, string | undefined>>
 }
 
-export type DirectSplashDecision = { run: true } | { run: false; reason: DirectSplashSkip }
+type DirectSplashDecision = { run: true } | { run: false; reason: DirectSplashSkip }
 
 export function decideDirectSplash(f: DirectSplashFacts): DirectSplashDecision {
   if (f.args.length > 0 && !f.delegated) return { run: false, reason: 'argv' }
@@ -52,7 +52,7 @@ export function decideDirectSplash(f: DirectSplashFacts): DirectSplashDecision {
   return { run: true }
 }
 
-export type SplashAssetRung = 'payload' | 'home' | 'source'
+type SplashAssetRung = 'payload' | 'home' | 'source'
 
 export interface SplashAssetHit {
   driver: string
@@ -87,7 +87,7 @@ export function resolveSplashAsset(f: {
   return null
 }
 
-export type SplashHandoverVerdict = 'boot' | 'cancel'
+type SplashHandoverVerdict = 'boot' | 'cancel'
 
 export function applySplashExit(
   code: number | null,
@@ -106,7 +106,7 @@ export function applySplashExit(
   return 'boot'
 }
 
-export function shellExitCodeOf(r: { status: number | null; signal: NodeJS.Signals | null; error?: Error }): number {
+function shellExitCodeOf(r: { status: number | null; signal: NodeJS.Signals | null; error?: Error }): number {
   if (r.error) return 127
   if (r.status !== null) return r.status
   if (r.signal !== null) {
@@ -116,7 +116,7 @@ export function shellExitCodeOf(r: { status: number | null; signal: NodeJS.Signa
   return 127
 }
 
-export type SplashSettled = { verdict: 'boot' } | { verdict: 'cancel'; code: number }
+type SplashSettled = { verdict: 'boot' } | { verdict: 'cancel'; code: number }
 
 export type DirectSplashStart =
   | { verdict: 'skipped'; reason: DirectSplashSkip }

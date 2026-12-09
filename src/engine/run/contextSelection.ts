@@ -142,8 +142,8 @@ function isRealUserMessage(m: Message): boolean {
 }
 
 
-export const MAX_CANDIDATES = 4096
-export const MAX_RECORDED_EXCLUSIONS = 200
+const MAX_CANDIDATES = 4096
+const MAX_RECORDED_EXCLUSIONS = 200
 const MAX_FILE_EDGES = 32
 const ACCESS_DECAY = 0.5
 
@@ -186,16 +186,12 @@ function cloneCandidateIndex(state: CandidateIndexState): CandidateIndexState {
   }
 }
 
-export function peekCandidateIndex(owner: OwnerKey): Readonly<CandidateIndexState> | null {
-  return candidateIndexes.peek(owner) ?? null
-}
-
 export function candidateIndexFor(owner: OwnerKey, mode: 'apply' | 'inspect'): CandidateIndexState {
   const live = candidateIndexes.get(owner)
   return mode === 'apply' ? live : cloneCandidateIndex(live)
 }
 
-export function updateCandidateIndex(
+function updateCandidateIndex(
   state: CandidateIndexState,
   view: Message[],
 ): { visited: number; mode: ContextSelectionPlan['indexMode'] } {

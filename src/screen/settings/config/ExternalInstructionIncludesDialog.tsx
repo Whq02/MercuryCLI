@@ -1,5 +1,8 @@
 import * as React from 'react';
+import { relative } from 'node:path';
 import { Box, Text } from '../../themedRenderer.js';
+import { getOriginalCwd } from '../../../boot/process-state/processState.js';
+import { escapeControlCharacters } from '../../../platform/text/hiddenCodePoints.js';
 import type { ExternalInstructionInclude } from '../../../sessions/instructions/instructionFiles.js';
 import { saveCurrentProjectConfig } from '../../../platform/settings/config.js';
 import type { ProjectConfig } from '../../../platform/settings/config.js';
@@ -26,6 +29,10 @@ export function ExternalInstructionIncludesDialog({
     onDone();
   };
 
+  const shown = (path: string): string => escapeControlCharacters(relative(getOriginalCwd(), path) || path);
+  const holders = [...new Set((externalIncludes ?? []).map(item => item.parent))];
+  const reader = holders.length === 1 ? `${shown(holders[0]!)} reads` : holders.length > 1 ? `${holders.length} instruction files of this project read` : "This project's instruction files read";
+
   return (
     <Dialog
       title="Allow external instruction file imports?"
@@ -35,15 +42,14 @@ export function ExternalInstructionIncludesDialog({
       hideInputGuide={!isStandaloneDialog}
     >
       <Text>
-        This project's MERCURY.md imports files outside the current working
-        directory. Never allow this for third-party repositories.
+        {`${reader} files outside the current working directory. Never allow this for third-party repositories.`}
       </Text>
       {externalIncludes && externalIncludes.length > 0 && (
         <Box flexDirection="column">
           <Text dimColor>External imports:</Text>
           {externalIncludes.map((item, index) => (
             <Text key={`${item.path}-${index}`} dimColor>
-              {`  ${item.path}`}
+              {`  ${shown(item.parent)} → ${escapeControlCharacters(item.path)}`}
             </Text>
           ))}
         </Box>

@@ -74,12 +74,9 @@ let accentEpoch = 0
 function bumpAccentEpoch(): void {
   accentEpoch++
 }
-export function getAccentEpoch(): number {
-  return accentEpoch
-}
 let accentOverride: Critter | null = null
 
-export function deepOf(hex: string): string {
+function deepOf(hex: string): string {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim())
   if (!m) return hex
   const down = (h: string): string =>
@@ -167,7 +164,7 @@ export function persistSessionCritter(key: string): void {
   }
 }
 
-export function subscribeSessionCritter(onChange: () => void): () => void {
+function subscribeSessionCritter(onChange: () => void): () => void {
   listeners.add(onChange)
   return () => {
     listeners.delete(onChange)
@@ -177,7 +174,7 @@ export function subscribeSessionCritter(onChange: () => void): () => void {
 let snapshotMemo: { key: string; override: Critter | null; value: string } | null = null
 let snapshotBuilds = 0
 
-export function getSessionAccentSnapshotKey(): string {
+function getSessionAccentSnapshotKey(): string {
   const key = currentKey()
   const memo = snapshotMemo
   if (memo !== null && memo.key === key && memo.override === accentOverride) return memo.value
@@ -185,10 +182,6 @@ export function getSessionAccentSnapshotKey(): string {
   const value = `${key}:${accentOverride ? accentOverride.accent : ''}`
   snapshotMemo = { key, override: accentOverride, value }
   return value
-}
-
-export function accentStoreStatsForProofs(): { listeners: number; snapshotBuilds: number } {
-  return { listeners: listeners.size, snapshotBuilds }
 }
 
 export function useSessionAccent(): Critter {

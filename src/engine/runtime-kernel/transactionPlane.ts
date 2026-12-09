@@ -30,7 +30,7 @@ const store = new OwnerScopedStore<OwnerTransactions>({
 })
 registerOwnerScopedStore(store)
 
-export class TransactionIntegrityError extends Error {
+class TransactionIntegrityError extends Error {
   constructor(id: string, message: string) {
     super(`transaction '${id}': ${message}`)
     this.name = 'TransactionIntegrityError'
@@ -204,8 +204,4 @@ export function transactionsFor(owner: OwnerKey): readonly TransactionRecord[] {
 
 export function transactionById(owner: OwnerKey, id: string): TransactionRecord | undefined {
   return store.peek(owner)?.records.get(id)
-}
-
-export function _resetTransactionPlaneForTesting(): void {
-  store.clearAllForShutdown()
 }

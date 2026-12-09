@@ -49,7 +49,7 @@ export function turnCutLine(cut: TurnCut, toolUse: boolean): string {
   return cut.kind === 'idle-timeout' ? `[Request cut off${during} by ${why}]` : `[Request cut off${during}: ${why}]`
 }
 
-export const INTERRUPTED_RESULT_LEAD = 'Interrupted by user'
+const INTERRUPTED_RESULT_LEAD = 'Interrupted by user'
 const INTERRUPTED_RESULT_FACTS =
   'An aborted command may have partially executed (check before re-running it), and any background task or process it launched keeps running unless it was stopped.'
 

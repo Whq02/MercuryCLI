@@ -29,12 +29,12 @@ const FOLD_STAGE_WORDS: Readonly<Record<FoldStage, string>> = {
   summarising: 'summarising',
   restoring: 'restoring',
 }
-export const FOLD_EXIT_WORDS: Readonly<Record<FoldExit, string>> = {
+const FOLD_EXIT_WORDS: Readonly<Record<FoldExit, string>> = {
   landed: 'compacted',
   cancelled: 'cancelled',
   failed: 'failed',
 }
-export const FOLD_BAR_CELLS_PER_STAGE = 3
+const FOLD_BAR_CELLS_PER_STAGE = 3
 export const FOLD_EXIT_LINGER_MS = 5000
 export const FOLD_STAMP_THROTTLE_MS = 250
 
@@ -142,23 +142,6 @@ export function decodeFoldStatus(raw: unknown): FoldStatusV1 | null {
   }
 }
 
-const FOLD_WIRE_KEYS: Readonly<Record<string, string>> = {
-  startedAtMs: 'started_at_ms',
-  summaryTokens: 'summary_tokens',
-  summaryCapTokens: 'summary_cap_tokens',
-  endedAtMs: 'ended_at_ms',
-}
-function renamedKeys(value: unknown, table: Readonly<Record<string, string>>): unknown {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
-  const out: Record<string, unknown> = {}
-  for (const [key, inner] of Object.entries(value as Record<string, unknown>)) out[table[key] ?? key] = inner
-  return out
-}
-
-export function foldStatusToWire(status: FoldStatusV1): Record<string, unknown> {
-  return renamedKeys(status, FOLD_WIRE_KEYS) as Record<string, unknown>
-}
-
 type FoldBarCell = 'done' | 'fill' | 'pulse' | 'empty'
 export function foldBarCells(status: FoldStatusV1): FoldBarCell[] {
   const per = FOLD_BAR_CELLS_PER_STAGE
@@ -198,7 +181,7 @@ export function foldBarCells(status: FoldStatusV1): FoldBarCell[] {
   return cells
 }
 
-export function foldBarText(cells: readonly FoldBarCell[]): string {
+function foldBarText(cells: readonly FoldBarCell[]): string {
   return cells.map(cell => (cell === 'empty' ? '░' : cell === 'pulse' ? '◐' : '█')).join('')
 }
 

@@ -19,7 +19,7 @@ function statusColor(status: string | null, accent: string): string {
   }
 }
 
-export function partialResultOf(text: string): string | null {
+function partialResultOf(text: string): string | null {
   if (extractTag(text, FOLDED_COUNT_TAG) !== null) return null
   const status = extractTag(text, 'status')
   if (status !== 'failed' && status !== 'killed') return null
@@ -65,5 +65,3 @@ export function UserCrewmateNotificationMessage({
     </MessageMetaProvider>
   ) : body
 }
-
-export default UserCrewmateNotificationMessage

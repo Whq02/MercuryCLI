@@ -265,7 +265,7 @@ const jsonAgentSchema = z.object({
   schemaMode: z.enum(['permissive', 'strict']).optional(),
 })
 
-export function parseAgentFromJson(
+function parseAgentFromJson(
   name: string,
   definition: unknown,
   source: Exclude<AgentSource, 'built-in' | 'extension'> = 'flagSettings',

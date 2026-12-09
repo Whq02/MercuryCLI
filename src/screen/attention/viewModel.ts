@@ -108,20 +108,3 @@ export function cachedAttentionView(): AttentionViewV1 {
   }
   return last
 }
-
-export function _attentionViewStateForTesting(): {
-  listeners: number
-  timerArmed: boolean
-} {
-  return { listeners: listeners.size, timerArmed: timer !== null }
-}
-
-export function resetAttentionViewForTesting(): void {
-  teardownAttentionView()
-  listeners.clear()
-  last = null
-  lastAttention = null
-  lastRelations = null
-  version = 0
-  dirty = false
-}

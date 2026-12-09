@@ -178,5 +178,3 @@ export const StructuredDiff: React.NamedExoticComponent<StructuredDiffProps> =
       />
     )
   })
-
-export default StructuredDiff

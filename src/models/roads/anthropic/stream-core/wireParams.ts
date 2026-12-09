@@ -95,7 +95,7 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
     if (outputFit.clamped) {
       logForDebugging(outputFitWords(outputFit, wire.options.model))
     }
-    const maxTokens = outputFit.tokens
+    const maxTokens = Math.min(outputFit.tokens, wire.options.outputAllowance ?? Infinity)
 
     const rawThinking: BetaMessageStreamParams['thinking'] = thinkingEnabled
       ? isAdaptiveThinking

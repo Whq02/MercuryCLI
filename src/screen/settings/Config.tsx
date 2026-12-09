@@ -33,8 +33,7 @@ import { useConfigKeys } from './config/useConfigKeys.js'
 import { usePendingWindow } from './config/usePendingWindow.js'
 import { configSubMenuView, configListView } from './config/ConfigViews.js'
 
-export { CONFIG_POPUP_WIDTH, CONFIG_POPUP_ROWS, CONFIG_POPUP_HINT, CONFIG_SEARCH_PLACEHOLDER, CONFIG_LIST_CHROME_ROWS, CONFIG_ROW_MARK, configPopupLine, configPopupFolder, configMoreRow, configWarningRows, configListWindow, type ConfigListWindow } from './config/configLayout.js'
-export { configRowApplicability, thinkingRowApplicability, mainLoopPointerText, localModelWindowRow, configProviderRows, type ConfigProviderRow } from './config/configRowFacts.js'
+export { CONFIG_POPUP_WIDTH, CONFIG_POPUP_ROWS, CONFIG_POPUP_HINT, configPopupFolder } from './config/configLayout.js'
 
 export function Config({
   onClose,

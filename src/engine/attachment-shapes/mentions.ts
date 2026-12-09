@@ -33,7 +33,7 @@ interface ParsedMentions {
 let lastInput: string | undefined
 let lastParsed: ParsedMentions | undefined
 
-export function parseMentions(content: string): ParsedMentions {
+function parseMentions(content: string): ParsedMentions {
   if (lastParsed && content === lastInput) return lastParsed
   const matches = (rule: RegExp) => Array.from(content.matchAll(rule), match => match[1]!)
   const quotedFiles = matches(/(?:^|\s)@"([^"]+)"/g).filter(value => !value.endsWith(' (agent)'))

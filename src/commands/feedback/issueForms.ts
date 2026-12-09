@@ -25,7 +25,7 @@ export interface IssueForm {
 
 export const ISSUE_KINDS: readonly IssueKind[] = ['tester', 'bug', 'provider', 'feature']
 
-export const NOT_STATED = '(not stated)'
+const NOT_STATED = '(not stated)'
 
 const VERSION_FIELD: IssueField = { id: 'version', label: 'Version', source: 'auto' }
 const PLATFORM_FIELD: IssueField = { id: 'platform', label: 'OS and terminal', source: 'auto' }
@@ -159,10 +159,10 @@ export function fullIssueTitle(form: IssueForm, drafted: string): string {
 }
 
 
-export const SECTION_HEADING = '### '
+const SECTION_HEADING = '### '
 
-export const RECENT_ERRORS_MAX = 20
-export const RECENT_ERROR_CHARS = 500
+const RECENT_ERRORS_MAX = 20
+const RECENT_ERROR_CHARS = 500
 
 interface IssueBodyInput {
   values: Readonly<Partial<Record<string, string>>>
@@ -210,15 +210,6 @@ export function composeIssueBody(form: IssueForm, input: IssueBodyInput): string
   return `${parts.join('\n\n')}\n`
 }
 
-export function issueSectionLabels(body: string): string[] {
-  const out: string[] = []
-  for (const line of body.split('\n')) {
-    if (line.startsWith(SECTION_HEADING)) out.push(line.slice(SECTION_HEADING.length).trim())
-  }
-  return out
-}
-
-
 interface NoGhParagraphInput {
   note: string
   remedy: string
@@ -236,9 +227,9 @@ export function noGhParagraph(i: NoGhParagraphInput): string {
 }
 
 
-export const ISSUE_FORM_URL_CAP = 7250
+const ISSUE_FORM_URL_CAP = 7250
 
-export const URL_CUT_NOTE = ' … (cut to fit the link; the local draft has the rest)'
+const URL_CUT_NOTE = ' … (cut to fit the link; the local draft has the rest)'
 
 function percentSafeCut(encoded: string, budget: number): string {
   if (encoded.length <= budget) return encoded

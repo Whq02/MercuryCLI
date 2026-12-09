@@ -10,16 +10,13 @@ import { type AstRewriteRule, type AstRewriteFile, type AstLeftOutFile, type Ast
 import { planAstBatchRewrite } from './ast-patterns/batchRewrite.js'
 import { spansTerminator, shapeFor, releaseCompiled } from './ast-patterns/singleRewrite.js'
 
-export { AST_BOUNDS, availableAstLanguages, astLanguageNames, GRAMMAR_PACK_REMEDY, resolveAstLanguage, PATTERN_GRAMMAR_LINES, PATTERN_EXAMPLES, LANGUAGE_PATTERN_EXAMPLES } from './ast-patterns/languages.js'
-export { isAstRefusal, resolveAstScope, describeSkipped } from './ast-patterns/scope.js'
-export type { AstScopeFile, AstScope, AstRefusal } from './ast-patterns/scope.js'
+export { AST_BOUNDS, availableAstLanguages, astLanguageNames, GRAMMAR_PACK_REMEDY, resolveAstLanguage } from './ast-patterns/languages.js'
+export { isAstRefusal, resolveAstScope } from './ast-patterns/scope.js'
+export type { AstScope, AstRefusal } from './ast-patterns/scope.js'
 export { searchAstPattern, patternRefusedEverywhere, patternErrorText } from './ast-patterns/search.js'
-export type { AstCapture, AstMatch, AstSearchResult } from './ast-patterns/search.js'
-export { rewritePlanToken, unifiedDiff } from './ast-patterns/rewriteParts.js'
-export type { AstRewriteRule, AstRewriteFile, AstLeftOutFile, AstRewritePlan } from './ast-patterns/rewriteParts.js'
-export { renderLeftOut, matchLocation, renderMatch, renderSearchTrailer } from './ast-patterns/render.js'
-
-export { digestOf }
+export type { AstMatch } from './ast-patterns/search.js'
+export type { AstRewriteRule, AstRewritePlan } from './ast-patterns/rewriteParts.js'
+export { renderLeftOut, renderMatch, renderSearchTrailer } from './ast-patterns/render.js'
 
 export async function planAstRewrite(
   scope: AstScope,

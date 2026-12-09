@@ -11,11 +11,6 @@ import { MercuryStreamingNameplate } from './ChatLine.js'
 import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export function openFenceOf(prefix: string): string | null {
-  const open = foldFenceRange(prefix, 0, prefix.length, null)
-  return open ? open.line : null
-}
-
 type OpenFence = { char: string; len: number; line: string }
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 
@@ -53,7 +48,7 @@ function foldFenceRange(text: string, from: number, to: number, open: OpenFence 
   return open
 }
 
-export const fenceFoldCensus = { lines: 0, carries: 0, resets: 0 }
+const fenceFoldCensus = { lines: 0, carries: 0, resets: 0 }
 
 const fenceCarry: { text: string; cut: number; open: OpenFence | null } = { text: '', cut: 0, open: null }
 
@@ -74,7 +69,7 @@ function openFenceBefore(text: string, cut: number): string | null {
   return open ? open.line : null
 }
 
-export function boundTailForInline(
+function boundTailForInline(
   text: string,
   rows: number,
   columns: number,
@@ -97,7 +92,7 @@ export function boundTailForInline(
   return { text: text.slice(cut), truncated: true, openFence: openFenceBefore(text, cut) }
 }
 
-export const SETTLE_LINGER_MS = 2000
+const SETTLE_LINGER_MS = 2000
 
 const TEXT_FLOWING = 'text-flowing'
 

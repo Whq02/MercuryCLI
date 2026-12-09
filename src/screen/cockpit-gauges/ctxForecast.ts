@@ -9,8 +9,6 @@ export function ctxForecastEnabled(): boolean {
   return flagEnabled('MERCURY_CTX_FORECAST')
 }
 
-const GROWTH_SAMPLES = 8
-const MIN_STEP = 0.1
 const RESET_DROP = 5
 
 interface ForecastState {
@@ -47,17 +45,6 @@ export function recordCtxSample(usedPct: number | null, owner?: OwnerKey): void 
   s.lastPct = usedPct
 }
 
-export function noteCtxTurnBoundary(owner?: OwnerKey): void {
-  const s = stateFor(owner)
-  if (s.lastPct == null || s.turnAnchorPct == null) return
-  const d = s.lastPct - s.turnAnchorPct
-  if (d >= MIN_STEP) {
-    s.deltas.push(d)
-    if (s.deltas.length > GROWTH_SAMPLES) s.deltas.shift()
-  }
-  s.turnAnchorPct = s.lastPct
-}
-
 export function estimateTurnsToFold(
   currentPct: number | null,
   compactAtPct: number | null,
@@ -75,8 +62,4 @@ export function estimateTurnsToFold(
 export function ctxGrowthHistory(owner?: OwnerKey): readonly number[] {
   if (!ctxForecastEnabled()) return []
   return stateFor(owner).deltas
-}
-
-export function resetCtxForecastForTest(): void {
-  forecasts.clearAllForShutdown()
 }

@@ -88,7 +88,7 @@ function diffRemoteEdits(filePath: string, edits: CompleteEdit[]): LoadedDiff {
   }
 }
 
-export async function loadDiff(
+async function loadDiff(
   filePath: string,
   rawEdits: Edit[],
 ): Promise<LoadedDiff> {
@@ -222,5 +222,3 @@ export function EditDiff({
     </Box>
   )
 }
-
-export default EditDiff

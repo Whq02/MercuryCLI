@@ -28,7 +28,7 @@ export interface InterviewBoundary {
   onReject: () => void
 }
 
-export function encodeAnswerValue(value: InterviewAnswerValue, question: InterviewQuestion): string {
+function encodeAnswerValue(value: InterviewAnswerValue, question: InterviewQuestion): string {
   const labels = value.optionIds
     .map(id => question.options.find(o => o.id === id)?.label)
     .filter((l): l is string => typeof l === 'string')
@@ -40,7 +40,7 @@ export function encodeAnswerValue(value: InterviewAnswerValue, question: Intervi
   return selected
 }
 
-export function adoptQuestions(questions: Question[]): InterviewQuestion[] {
+function adoptQuestions(questions: Question[]): InterviewQuestion[] {
   return questions.map(q => {
     const declared = q as Question & { id?: string; decisionId?: string }
     const id = declared.id ?? mintInterviewId('iq')
@@ -205,7 +205,7 @@ export async function buildContextBlocks(
 }
 
 
-export function buildUpdatedInput(
+function buildUpdatedInput(
   state: InterviewSessionState,
   originalInput: Record<string, unknown>,
   outcome: NonNullable<Record<string, unknown>> & { kind: string },

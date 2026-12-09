@@ -5,7 +5,7 @@ export type ContinuationDirectoryFacts = {
   recordedCwd?: string
 }
 
-export const PARENT_CHECKOUT_NOTE =
+const PARENT_CHECKOUT_NOTE =
   ' NOTE: its worktree is gone (already folded or cleaned) — the revived crewmate runs in the PARENT checkout; anything it edits lands in the real tree.'
 
 export function continuationDirectoryNote(resumed: ContinuationDirectoryFacts, sessionDirectory: string = getCwdState()): string {

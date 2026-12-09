@@ -17,7 +17,7 @@ import type { PermissionDecisionReason } from '../../permissions/rules/permissio
 import type { PermissionResult, PermissionRule } from '../../permissions/rules/permissions.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { isPreapprovedHost } from './preapproved.js'
-import { DESCRIPTION, getPrompt, WEB_FETCH_TOOL_NAME } from './prompt.js'
+import { getPrompt, WEB_FETCH_TOOL_NAME } from './prompt.js'
 import { getToolUseSummary, renderToolResultMessage, renderToolUseMessage, renderToolUseProgressMessage } from './rows.js'
 import { applyPromptToMarkdown, getURLMarkdownContent, isPreapprovedUrl } from './fetchContent.js'
 import { pageSlice } from './pageBudget.js'
@@ -415,5 +415,3 @@ export const WebFetchTool = buildTool({
   renderToolUseRejectedMessage: () => null,
   renderToolUseErrorMessage: () => null,
 })
-
-export { DESCRIPTION }

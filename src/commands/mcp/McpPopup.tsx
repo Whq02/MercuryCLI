@@ -133,7 +133,7 @@ function mcpToolsFailureWords(server: string, detail: string): string {
   return text ? text[0]!.toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? '' : '.') : 'The tool list is unavailable. Return to the servers list and reconnect.'
 }
 
-export function mcpServerState(server: McpRosterEntryV1): string {
+function mcpServerState(server: McpRosterEntryV1): string {
   if (server.signingIn) return 'signing in… (browser)'
   if (server.type === 'needs-auth') return 'needs sign-in'
   if (server.type === 'disabled') return 'off'

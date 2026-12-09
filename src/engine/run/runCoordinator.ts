@@ -77,10 +77,6 @@ function notify(owner: OwnerKey): void {
   }
 }
 
-export function _runOwnerCountForTesting(): number {
-  return runs.size
-}
-
 function shouldPersist(owner: OwnerKey, snapshot: RunSnapshot): boolean {
   if (!snapshot.substantive) return false
   try {
@@ -118,15 +114,6 @@ function rememberDegraded(owner: OwnerKey, settlement: LaneSettlement): void {
     if (oldest === undefined) break
     degradedReceipts.delete(oldest)
   }
-}
-
-export function runSettlement(owner: OwnerKey): LaneSettlement | null {
-  const live = runs.peek(owner)?.persistence.settlement()
-  if (live) {
-    rememberDegraded(owner, live)
-    return live
-  }
-  return degradedReceipts.get(owner) ?? null
 }
 
 const LIFECYCLE_EVENT_TYPES = new Set<RunEvent['type']>([

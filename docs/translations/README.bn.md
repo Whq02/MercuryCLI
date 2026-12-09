@@ -95,21 +95,19 @@ Intel Mac-এর জন্য রিলিজ আর্কাইভ পাওয
 
 ## প্রয়োজনীয়তা
 
-রিলিজ আর্কাইভে Node 24 LTS অন্তর্ভুক্ত থাকে। লঞ্চার, `mercury install` ও `mercury update` সেই সঙ্গে থাকা runtime ব্যবহার করে; রিলিজের জন্য শুধু `git` আলাদা প্রয়োজন।
+রিলিজ আর্কাইভে Node 26 LTS অন্তর্ভুক্ত থাকে। লঞ্চার, `mercury install` ও `mercury update` সেই সঙ্গে থাকা runtime ব্যবহার করে; রিলিজের জন্য শুধু `git` আলাদা প্রয়োজন।
 
 সোর্স থেকে বিল্ড করতে আপনার লাগবে:
 
-- **Node 24 LTS**, সমর্থিত পরিসর `>=24.20.0 <25`-এর মধ্যে। `.node-version` বিল্ডের জন্য ব্যবহৃত প্যাচ সংস্করণটি পিন করে, যেটি রিলিজ আর্কাইভেও অন্তর্ভুক্ত থাকে।
+- **Node 26 LTS**, সমর্থিত পরিসর `>=26.14.0 <27`-এর মধ্যে। `.node-version` বিল্ডের জন্য ব্যবহৃত প্যাচ সংস্করণটি পিন করে, যেটি রিলিজ আর্কাইভেও অন্তর্ভুক্ত থাকে।
 - **bun 1.4.4**, বিল্ডের জন্য। এটি রিলিজের সঙ্গে আসে না।
 - **git**। Windows-এ Windows Terminal বা VS Code টার্মিনালের ভেতরে PowerShell 7 চালান। দেখুন [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md)।
-
-Node-এর ন্যূনতম সংস্করণে nodejs/node#56645-এর ফিক্স অন্তর্ভুক্ত। 24.20.0-এর নিচে Windows-এ, কোনো টুল ডাকে এমন headless `run` কমান্ড প্রস্থান করার সময় বাতিল (abort) হয়ে যায়।
 
 লঞ্চার এই ক্রমে Node বেছে নেয়: স্পষ্টভাবে নির্দিষ্ট `MERCURY_NODE` বাইনারি, সঙ্গে থাকা runtime, তারপর PATH-এ একটি উপযুক্ত Node ইনস্টলেশন। runtime না থাকলে লঞ্চার একটি ত্রুটি জানায়।
 
 ## সোর্স থেকে বিল্ড
 
-Mercury bun দিয়ে বিল্ড হয় এবং Node 24 LTS-এ চলে। bun 1.4.4-সহ [সোর্স-বিল্ডের প্রয়োজনীয়তা](#প্রয়োজনীয়তা) ইনস্টল করুন:
+Mercury bun দিয়ে বিল্ড হয় এবং Node 26 LTS-এ চলে। bun 1.4.4-সহ [সোর্স-বিল্ডের প্রয়োজনীয়তা](#প্রয়োজনীয়তা) ইনস্টল করুন:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS ও Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-ইমেজে থাকে বান্ডল, তার Node 24 runtime (`PATH`-এ), সঙ্গে থাকা search, shell, debugger, language ও image টুল, `git` এবং certificate store। কোনো enter স্ক্রিন ও সাইন-ইন প্রবাহ থাকে না। এটি `mercury` নামের non-root ব্যবহারকারী হিসেবে চলে, এবং তার কনফিগ হোম কন্টেইনারের ভেতরে থাকে (`MERCURY_CONFIG_DIR`); `/work` তার কার্যকরী ডিরেক্টরি। রং ও মাউস পণ্যের নিজস্ব টার্মিনাল শনাক্তকরণ অনুসরণ করে। `--user 0` root হিসেবে চালায়, সঙ্গে উপরে উল্লেখিত একটি sovereign নোটিশ।
+ইমেজে থাকে বান্ডল, তার Node 26 runtime (`PATH`-এ), সঙ্গে থাকা search, shell, debugger, language ও image টুল, `git` এবং certificate store। কোনো enter স্ক্রিন ও সাইন-ইন প্রবাহ থাকে না। এটি `mercury` নামের non-root ব্যবহারকারী হিসেবে চলে, এবং তার কনফিগ হোম কন্টেইনারের ভেতরে থাকে (`MERCURY_CONFIG_DIR`); `/work` তার কার্যকরী ডিরেক্টরি। রং ও মাউস পণ্যের নিজস্ব টার্মিনাল শনাক্তকরণ অনুসরণ করে। `--user 0` root হিসেবে চালায়, সঙ্গে উপরে উল্লেখিত একটি sovereign নোটিশ।
 
 প্রদানকারীর key আসে একটি এনভায়রনমেন্ট ভেরিয়েবল হিসেবে; পণ্য সর্বত্র যে বানানগুলো পড়ে সেগুলোই: `ANTHROPIC_API_KEY` বা `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` বা `GOOGLE_API_KEY`, `XAI_API_KEY` (এবং তার usage meter-এর জন্য `XAI_MANAGEMENT_API_KEY`), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (এবং তার organisation meter-এর জন্য `MISTRAL_ADMIN_API_KEY`), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` বা `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` বা `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` বা `META_API_KEY`, কাস্টম OpenAI-সামঞ্জস্যপূর্ণ endpoint-এর জন্য `MERCURY_COMPAT_API_KEY`, এবং স্থানীয় সার্ভারের জন্য `MERCURY_LOCAL_API_KEY`। কোনো key না থাকলে রান এক লাইনে প্রত্যাখ্যান করে এবং 1 কোডে বের হয়। `docker run -i … mercury run -` stdin থেকে prompt পড়ে।
 

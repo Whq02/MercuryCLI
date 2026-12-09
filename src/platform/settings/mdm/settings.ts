@@ -40,7 +40,7 @@ function registryValueOf(stdout: string): string | null {
   return null
 }
 
-export function parseCommandOutputAsSettings(stdout: string, sourcePath: string): MdmTierResult {
+function parseCommandOutputAsSettings(stdout: string, sourcePath: string): MdmTierResult {
   const parsed = safeParseJSON(stdout)
   if (!isRecord(parsed)) return { settings: {}, errors: [] }
   const warnings = filterInvalidPermissionRules(parsed, sourcePath)
@@ -123,12 +123,6 @@ export function getMdmSettings(): MdmTierResult {
 
 export function getHkcuSettings(): MdmTierResult {
   return hkcuCache ?? EMPTY_TIER
-}
-
-export function clearMdmSettingsCache(): void {
-  mdmCache = null
-  hkcuCache = null
-  loadInFlight = null
 }
 
 export function setMdmSettingsCache(mdm: MdmTierResult, hkcu: MdmTierResult): void {

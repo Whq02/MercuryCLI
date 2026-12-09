@@ -67,10 +67,10 @@ import {
 import { resolveOpenrouterAccount } from '../../models/roads/openrouter/openrouterAccounts.js'
 import { refreshOpenrouterCatalogue } from '../../models/roads/openrouter/openrouterCatalogue.js'
 
-export const ENGINE_DISPATCH_MODELS = ['gpt', 'glm', 'kimi', 'deepseek', 'grok', 'muse', 'compat', 'huggingface', 'local', 'gemini', 'openrouter', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock'] as const
+const ENGINE_DISPATCH_MODELS = ['gpt', 'glm', 'kimi', 'deepseek', 'grok', 'muse', 'compat', 'huggingface', 'local', 'gemini', 'openrouter', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock'] as const
 type EngineDispatchModel = (typeof ENGINE_DISPATCH_MODELS)[number]
 
-export function isEngineDispatchModel(v: unknown): v is EngineDispatchModel {
+function isEngineDispatchModel(v: unknown): v is EngineDispatchModel {
   if (typeof v !== 'string' || !isOneOf(ENGINE_DISPATCH_MODELS, v)) return false
   const route = v === 'gpt' ? 'openai' : v === 'glm' ? 'zai' : v === 'kimi' ? 'moonshot' : v === 'grok' ? 'xai' : v === 'muse' ? 'meta' : v === 'compat' ? 'openai-compat' : v
   return !isProviderDisabled(route)
@@ -92,7 +92,7 @@ function isGoogleRosterModelId(v: string): boolean {
   return qualifiedIdSpaceOf(v)?.route === 'gemini'
 }
 
-export function isExactEngineModelId(v: unknown): v is string {
+function isExactEngineModelId(v: unknown): v is string {
   if (typeof v !== 'string') return false
   if (isModelFromDisabledProvider(v)) return false
   return (

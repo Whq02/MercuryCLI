@@ -115,10 +115,6 @@ export function probeBuiltinClangd(testOpts?: {
   return result
 }
 
-export function _resetClangdProbeCacheForTesting(): void {
-  probeCache = undefined
-}
-
 interface CompileDbProbe {
   compileDb?: string
   cmakeLists?: string

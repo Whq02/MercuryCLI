@@ -2,7 +2,7 @@
 import type { PermissionMode } from './permissions.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 
-export const MODE_TRANSITION_ROADS = [
+const MODE_TRANSITION_ROADS = [
   'boot',
   'claim',
   'control-door',
@@ -67,10 +67,6 @@ export function auditModeChange(from: PermissionMode, to: PermissionMode): ModeT
   return push({ from, to, road: 'unnamed', atMs: Date.now() })
 }
 
-export function modeTransitions(): readonly ModeTransition[] {
-  return [...record]
-}
-
 export function lastModeTransitionFrom(mode: PermissionMode): ModeTransition | undefined {
   for (let i = record.length - 1; i >= 0; i--) {
     const entry = record[i]
@@ -81,11 +77,6 @@ export function lastModeTransitionFrom(mode: PermissionMode): ModeTransition | u
 
 export function bootModeTransition(): ModeTransition | undefined {
   return record.find(entry => entry.road === 'boot')
-}
-
-export function clearModeTransitions(): void {
-  record = []
-  announced = null
 }
 
 export function describeModeRoad(road: ModeTransitionRoad): string {

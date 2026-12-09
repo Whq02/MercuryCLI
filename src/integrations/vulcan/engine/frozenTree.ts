@@ -233,14 +233,14 @@ const NON_ASSET_SUFFIXES = [
   '.editorconfig',
 ]
 
-export function isEngineAssetPath(rel: string): boolean {
+function isEngineAssetPath(rel: string): boolean {
   if (rel === 'project.godot') return true
   const lower = rel.toLowerCase()
   if (isEngineInternalPath(lower)) return false
   return !NON_ASSET_SUFFIXES.some(suffix => lower.endsWith(suffix))
 }
 
-export function scriptHeadSignature(text: string): string {
+function scriptHeadSignature(text: string): string {
   const head = text.length > SCRIPT_HEAD_BYTES ? text.slice(0, SCRIPT_HEAD_BYTES) : text
   const out: string[] = []
   for (const line of head.split(/\r?\n/)) {

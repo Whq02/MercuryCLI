@@ -105,7 +105,7 @@ export function receiptPaneLines(receipt: string, ok: boolean, backToPicker = fa
   return [...body, signedInWayOut(ok && backToPicker)];
 }
 
-export function signedInWayOut(backToPicker: boolean): string {
+function signedInWayOut(backToPicker: boolean): string {
   return backToPicker ? '↵ done — back to the picker' : '↵ done — the roster refreshes';
 }
 

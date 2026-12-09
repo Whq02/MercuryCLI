@@ -1,7 +1,7 @@
 
 import { projectDisplayName } from '../boot-face/bootCardFacts.js'
 
-export const UNNAMED_SESSION_WORD = 'new session'
+const UNNAMED_SESSION_WORD = 'new session'
 
 export function newSessionTitle(workspaceDir: string): string {
   return `${UNNAMED_SESSION_WORD} · ${projectDisplayName(workspaceDir)} · ready`

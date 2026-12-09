@@ -16,9 +16,7 @@ import { plainTextStorage } from './plainTextStorage.js'
 import { startSealedStore } from './sealedStoreStart.js'
 import { sealsUnder, systemProtectorFor } from './systemProtector.js'
 import { credentialStoreWaitNote } from '../host-os/words.js'
-import { otherBuildAliveProbe, registerOtherBuildAliveProbe } from './otherBuildsRegistry.js'
-
-export { registerOtherBuildAliveProbe }
+import { otherBuildAliveProbe } from './otherBuildsRegistry.js'
 
 type PrefetchLookupResult = { stdout: string | null; timedOut: boolean }
 
@@ -43,7 +41,7 @@ function lookup(serviceName: string): Promise<PrefetchLookupResult> {
   })
 }
 
-export function sealedStoreStartFor(
+function sealedStoreStartFor(
   platform: NodeJS.Platform,
   storeFlag: string | undefined,
 ): { warmed: Promise<void>; settled: Promise<string> } | null {

@@ -18,11 +18,11 @@ import { stripTerminalControls } from '../../../platform/text/strings.js'
 import { listCrewmateMetadata } from '../../../sessions/transcripts/paths.js'
 import { PANEL_GRACE_MS } from '../../task-framework/taskRegistry.js'
 import { notifyTasksUpdated } from '../../task-framework/tasks.js'
-import { isRestartCarryText, RESTART_CARRY_ROW_PREFIX } from '../../../screen/composer/input-core/command-queue.js'
+import { RESTART_CARRY_ROW_PREFIX } from '../../../screen/composer/input-core/command-queue.js'
 import { CREWMATE_STOP_BY_OPERATOR, crewmateStopReasonOf, enqueueCrewmateNotification, type CrewmateTaskState } from './crewmateTask.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export const BACKGROUND_LAUNCH_LINE = 'Crewmate launched in the background.'
+const BACKGROUND_LAUNCH_LINE = 'Crewmate launched in the background.'
 
 const RECORDED_DESCRIPTION_MAX = 200
 const RECORDED_PROMPT_MAX = 20_000
@@ -70,7 +70,7 @@ function restartBecause(reason?: RunnerRestartReason): string {
               : ''
 }
 
-export function restartStopSummary(description: string, reason?: RunnerRestartReason): string {
+function restartStopSummary(description: string, reason?: RunnerRestartReason): string {
   const because = restartBecause(reason)
   return `Crewmate "${recordedDescription(description)}" was stopped — the session's runner restarted${because} before it finished, so nothing it started will be delivered; relaunch it if the result is still wanted`
 }
@@ -114,7 +114,7 @@ function pickTag(text: string, tag: string): string | undefined {
   return match?.[1]?.trim()
 }
 
-export function backgroundLaunchReceipts(messages: readonly Message[]): BackgroundLaunchReceipt[] {
+function backgroundLaunchReceipts(messages: readonly Message[]): BackgroundLaunchReceipt[] {
   const launches = new Map<string, { description: string; prompt: string; agentType: string; launchedAt: number }>()
   const receipts: BackgroundLaunchReceipt[] = []
   for (const message of messages) {
@@ -226,7 +226,7 @@ export async function recordedLaunchesNamed(name: string): Promise<NamedLaunch[]
   return carriedName(await recordedNamedLaunches(), name)
 }
 
-export function settledLaunchIds(messages: readonly Message[]): Set<string> {
+function settledLaunchIds(messages: readonly Message[]): Set<string> {
   const settled = new Set<string>()
   for (const message of messages) {
     if (message.type !== 'user') continue
@@ -256,7 +256,7 @@ export function orphanedBackgroundLaunches(
   )
 }
 
-export function stoppedRecordFor(receipt: BackgroundLaunchReceipt, now: number = Date.now()): CrewmateTaskState {
+function stoppedRecordFor(receipt: BackgroundLaunchReceipt, now: number = Date.now()): CrewmateTaskState {
   return {
     ...createTaskStateBase({ task_id: receipt.agentId, task_type: 'local_agent', description: receipt.description, call_id: receipt.toolUseId }),
     type: 'local_agent',
@@ -312,10 +312,6 @@ export type RestartCarryCounts = { relaunched: number; delivered: number; stoppe
 export function restartCarryRow(reason: RunnerRestartReason | undefined, counts: RestartCarryCounts): string {
   const because = reason === 'stop' ? 'after a stop' : reason === 'update' ? 'after an update' : reason === 'ended' ? 'after it ended around an update' : 'after a crash'
   return `${RESTART_CARRY_ROW_PREFIX}${because}: ${counts.relaunched} background crewmates relaunched, ${counts.delivered} delivered from their receipts, ${counts.stopped} stopped`
-}
-
-export function isRestartCarryRow(text: string): boolean {
-  return isRestartCarryText(text)
 }
 
 type QueueLogRow = {
@@ -383,7 +379,7 @@ export function queueLogRows(lines: Iterable<string>): QueueLogRow[] {
 
 const TAKING_OPERATIONS: ReadonlySet<string> = new Set(['dequeue', 'remove', 'pop', 'popAll'])
 
-export function pendingQueueLogRows(rows: readonly QueueLogRow[]): QueueLogRow[] {
+function pendingQueueLogRows(rows: readonly QueueLogRow[]): QueueLogRow[] {
   const pending: QueueLogRow[] = []
   for (const row of rows) {
     if (row.operation === 'enqueue') {

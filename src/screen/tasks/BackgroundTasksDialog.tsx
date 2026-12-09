@@ -29,7 +29,7 @@ import { type BoardItem, type RowKind, WINDOW } from './background-tasks/rows.js
 import { taskDetailView, workDetailView, boardListView } from './background-tasks/views.js'
 import { openDetailOf, stopSelectedOf, boardKeyDownOf } from './background-tasks/actions.js'
 import type { BoardContext } from './background-tasks/context.js'
-export { boardRowElapsedMs, RosterWorkDetail } from './background-tasks/rows.js'
+export { RosterWorkDetail } from './background-tasks/rows.js'
 
 const LEAD_ROW_ID = 'lead'
 
@@ -42,7 +42,7 @@ function kindOf(task: TaskState): RowKind {
   )
 }
 
-export function rosterRowsOf(
+function rosterRowsOf(
   rows: readonly WorkRowV1[],
   kind: WorkRowV1['kind'],
   excludeIds?: ReadonlySet<string>,
@@ -57,7 +57,7 @@ export function rosterRowsOf(
     })
 }
 
-export function boardCrewmateRowsOf(
+function boardCrewmateRowsOf(
   rows: readonly WorkRowV1[],
   crew: readonly CrewmateFacts[],
   excludeIds?: ReadonlySet<string>,

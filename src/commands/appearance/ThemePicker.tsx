@@ -258,5 +258,3 @@ export function ThemePicker({
     </Box>
   )
 }
-
-export default ThemePicker

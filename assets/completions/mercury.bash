@@ -2,7 +2,7 @@ _mercury_completions() {
   local cur prev
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[1]}"
-  local subcommands="acp auth bridge daemon extension-api extensions godot health help host image install lsp mcp mcp-server models roster run runner sessions tune update upgrade usage version"
+  local subcommands="acp auth bridge cloud daemon extension-api extensions godot health help host image install lsp mcp mcp-server models roster run runner sessions tune update upgrade usage version"
   local root_opts="--advise --agent --agent-defs --allow-sovereign --allowed-tools --backup-model --block-tools --brief --brief-add --budget --chat --concourse-off --concourse-on --config --config-layers --continue --debug --default-brief --effort --ephemeral --extension --fork --format --help --input --lean --log-file --max-time --mcp --mode --model --multiplex --no-commands --only-mcp --partial --pr --project --provider-preview --resume --schema --session-id --sovereign --title --toolset --version --worktree"
   case "$prev" in
     acp)
@@ -15,6 +15,10 @@ _mercury_completions() {
       ;;
     bridge)
       COMPREPLY=( $(compgen -W "--help" -- "$cur") )
+      return 0
+      ;;
+    cloud)
+      COMPREPLY=( $(compgen -W "--also-model --cache-volume --cap-usd --idle-seconds --image --json --max-calls --max-seconds --model --model-budget --parallel --runtime --shards --target" -- "$cur") )
       return 0
       ;;
     daemon)

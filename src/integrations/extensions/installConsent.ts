@@ -32,7 +32,7 @@ export function installPermission(plan: { title: string; version: string; bytes:
   return { behavior: 'ask', message, decisionReason: { type: 'safetyCheck', reason: message, operatorOnly: true } }
 }
 
-export async function bundledAppInstallPermission(tool: Tool, input: Record<string, unknown>): Promise<PermissionResult | null> {
+async function bundledAppInstallPermission(tool: Tool, input: Record<string, unknown>): Promise<PermissionResult | null> {
   const target = tool.mcpInfo?.toolName === 'craft_install' ? installs.get(tool.mcpInfo.serverName) : undefined
   if (!target) return null
   try {

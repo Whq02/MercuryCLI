@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { gitArgs } from '../git/spawnArgs.js'
 
-export function sweepProbeDir(
+function sweepProbeDir(
   dir: string,
   remover: (path: string) => void = path => rmSync(path, { recursive: true, force: true }),
   attempts = 4,

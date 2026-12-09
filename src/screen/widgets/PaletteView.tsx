@@ -27,7 +27,7 @@ type PaletteRow = {
 
 const MAX_VISIBLE = 12
 
-export async function loadPaletteRows(
+async function loadPaletteRows(
   cwd: string,
 ): Promise<{ ok: true; rows: PaletteRow[] } | { ok: false; error: string }> {
   try {
@@ -45,7 +45,7 @@ export async function loadPaletteRows(
   }
 }
 
-export function paletteLoadErrorLine(error: string): string {
+function paletteLoadErrorLine(error: string): string {
   return `Could not read the command roster (${error})`
 }
 

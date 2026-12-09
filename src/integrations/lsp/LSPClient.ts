@@ -44,7 +44,7 @@ export type LSPClient = {
 type QueuedNotification = { method: string; handler: GenericNotificationHandler }
 type QueuedRequest = { method: string; handler: GenericRequestHandler<unknown, unknown> }
 
-export function createLspMessageWriter(output: Writable): MessageWriter {
+function createLspMessageWriter(output: Writable): MessageWriter {
   const writer = new StreamMessageWriter(output)
   const write = writer.write.bind(writer)
   writer.write = async (message: Message) => {

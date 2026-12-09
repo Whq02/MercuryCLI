@@ -3,7 +3,6 @@ import { clamp } from 'lodash-es'
 export {
   MODEL_CONTEXT_WINDOW_DEFAULT,
   has1mContext,
-  modelSupports1M,
   getContextWindowForModel,
   getModelMaxOutputTokens,
   getMaxThinkingTokensForModel,

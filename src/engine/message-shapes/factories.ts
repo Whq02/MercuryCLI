@@ -47,15 +47,6 @@ export function createUserMessage(input: {
   }
 }
 
-export function prepareUserContent(input: {
-  inputString: string
-  precedingInputBlocks: ContentBlockParam[]
-}): string | ContentBlockParam[] {
-  return input.precedingInputBlocks.length
-    ? Array.from(input.precedingInputBlocks).concat({ type: 'text', text: input.inputString })
-    : input.inputString
-}
-
 export function createUserInterruptionMessage(input: { toolUse?: boolean; reason?: unknown }): UserMessage {
   const cut = turnCutOf(input.reason)
   return createUserMessage({ content: [textBlock(turnCutLine(cut, input.toolUse ?? false))] })
@@ -94,7 +85,7 @@ export function switchClockWords(date: Date, locale?: string): string {
   return `${clock} ${zone}`.trim()
 }
 
-export function modelSwitchStdoutText(resolvedDisplay: string, facts?: ModelSwitchFacts): string {
+function modelSwitchStdoutText(resolvedDisplay: string, facts?: ModelSwitchFacts): string {
   if (facts === undefined) return `Model now: ${resolvedDisplay}`
   const replaced =
     facts.savedAsDefault &&
@@ -124,7 +115,7 @@ export function createModelSwitchBreadcrumbs(modelArg: string, resolvedDisplay: 
   return trail.map(row => ({ ...row, isVirtual: true }))
 }
 
-export function engineSwitchNoticeText(modelId: string, resolvedDisplay: string, at: string): string {
+function engineSwitchNoticeText(modelId: string, resolvedDisplay: string, at: string): string {
   const display = [modelId, ''].includes(resolvedDisplay) ? '' : ` (${resolvedDisplay})`
   return `The engine running this seat changed at ${at}: it is now \`${modelId}\`${display}. The replies above this line were written by the engine before it. When repeating a switch time to the user, say the time with its zone as the seat page gives it.`
 }

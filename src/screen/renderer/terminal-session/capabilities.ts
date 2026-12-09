@@ -14,11 +14,6 @@ export function isSyncOutputForcedOff(): boolean {
   return isEnvTruthy(flagEnv('MERCURY_NO_SYNC_OUTPUT'))
 }
 
-export function isSynchronizedOutputSupported(): boolean {
-  if (isSyncOutputForcedOff()) return false
-  return sniffSynchronizedOutput()
-}
-
 const SYNC_PROGRAMS = new Set([
   'iTerm.app', 'WezTerm', 'WarpTerminal', 'ghostty', 'contour', 'vscode', 'alacritty',
 ])
@@ -100,7 +95,7 @@ export function isXtermJs(): boolean {
 
 const EXTENDED_KEYS_TERMINALS = ['iTerm.app', 'kitty', 'WezTerm', 'ghostty', 'tmux', 'windows-terminal']
 
-export function supportsExtendedKeys(): boolean {
+function supportsExtendedKeys(): boolean {
   return EXTENDED_KEYS_TERMINALS.includes(detectedEnv.terminal ?? '')
 }
 
@@ -112,28 +107,11 @@ export function extendedKeysSupportedNow(): boolean {
   return extendedKeysSupported
 }
 
-export function extendedKeysProvedNow(): boolean {
-  return extendedKeysProved
-}
-
 export function upgradeExtendedKeysSupport(): void {
   if (extendedKeysSupported && extendedKeysProved) return
   extendedKeysSupported = true
   extendedKeysProved = true
   for (const listener of [...extendedKeysListeners]) listener()
-}
-
-export function subscribeExtendedKeysSupport(listener: () => void): () => void {
-  extendedKeysListeners.add(listener)
-  return () => {
-    extendedKeysListeners.delete(listener)
-  }
-}
-
-
-export type Progress = {
-  state: 'completed' | 'error' | 'indeterminate' | 'running'
-  percentage?: number
 }
 
 export function isProgressReportingAvailable(
@@ -152,7 +130,7 @@ export function isProgressReportingAvailable(
 }
 
 
-export function hasCursorUpViewportYankBug(): boolean {
+function hasCursorUpViewportYankBug(): boolean {
   return isWindowsTerminalHost(hostEnv())
 }
 

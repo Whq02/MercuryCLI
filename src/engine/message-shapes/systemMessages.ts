@@ -56,23 +56,6 @@ function resultIn(row: Rows.Message | undefined, id: string): ToolResultBlockPar
   return row.message.content.find((block): block is ToolResultBlockParam => block.type === 'tool_result' && block.tool_use_id === id)
 }
 
-function* toolCallingRows(rows: Rows.Message[], name: string): IterableIterator<Rows.Message> {
-  for (const row of rows) {
-    const content = row?.type === 'assistant' ? row.message.content : undefined
-    if (Array.isArray(content) && content.some(block => block.type === 'tool_use' && block.name === name)) yield row
-  }
-}
-
-export function countToolCalls(messages: Rows.Message[], toolName: string, maxCount?: number): number {
-  const callers = toolCallingRows(messages, toolName)
-  let found = 0
-  while (!callers.next().done) {
-    found += 1
-    if (maxCount && found >= maxCount) break
-  }
-  return found
-}
-
 export function hasSuccessfulToolCall(messages: Rows.Message[], toolName: string): boolean {
   const caller = messages.findLast(row => !!callIn(row, toolName))
   const id = callIn(caller, toolName)?.id
@@ -158,10 +141,6 @@ export function createThinkingNoteMessage(content: string, level: Rows.SystemMes
   return systemRow('thinking_note', { level, content })
 }
 
-export function createThinkingDeadMessage(dead: Rows.DeadThinkingMark[], content: string): Rows.SystemThinkingDeadMessage {
-  return systemRow('thinking_dead', { level: 'info', content, dead })
-}
-
 export function createSeatReceiptMessage(content: string, level: Rows.SystemMessageLevel = 'info', copyText?: string): Rows.SystemSeatReceiptMessage {
   return systemRow('seat_receipt', { level, content, ...(copyText !== undefined ? { copyText } : {}) })
 }
@@ -186,29 +165,6 @@ export function createCommandInputMessage(content: string, markdown = false): Ro
   return systemRow('local_command', { level: 'info', content, ...(markdown ? {} : { asWritten: true }) })
 }
 
-export function createScheduledTaskFireMessage(content: string): Rows.SystemScheduledTaskFireMessage {
-  return systemRow('scheduled_task_fire', { content })
-}
-
 export function createAwaySummaryMessage(content: string, recapMetadata?: Rows.AwayRecapMetadata): Rows.SystemAwaySummaryMessage {
   return systemRow('away_summary', { content, ...(recapMetadata ? { recapMetadata } : {}) })
-}
-
-export function createMemorySavedMessage(writtenPaths: string[]): Rows.SystemMemorySavedMessage {
-  return systemRow('memory_saved', { writtenPaths })
-}
-
-export function createAgentsKilledMessage(): Rows.SystemAgentsKilledMessage {
-  return systemRow('agents_killed', {})
-}
-
-export function createTurnDurationMessage(durationMs: number, budget?: { tokens: number; limit: number; nudges: number }, messageCount?: number): Rows.SystemTurnDurationMessage {
-  return systemRow('turn_duration', { durationMs, messageCount, budgetTokens: budget?.tokens, budgetLimit: budget?.limit, budgetNudges: budget?.nudges })
-}
-
-export function createApiMetricsMessage(metrics: {
-  ttftMs: number; otps: number; isP50?: boolean; hookDurationMs?: number; turnDurationMs?: number;
-  toolDurationMs?: number; toolCount?: number; hookCount?: number; configWriteCount?: number
-}): Rows.SystemApiMetricsMessage {
-  return systemRow('api_metrics', select(metrics, ['ttftMs', 'otps', 'isP50', 'hookDurationMs', 'turnDurationMs', 'toolDurationMs', 'toolCount', 'hookCount', 'configWriteCount']))
 }

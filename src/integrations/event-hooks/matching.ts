@@ -101,7 +101,7 @@ function hookId(hook: LayeredHook): string {
 
 const spent = new Set<string>()
 
-export function markHookSpent(id: string, scope: HookScope): void {
+function markHookSpent(id: string, scope: HookScope): void {
   spent.add(`${scope.sessionId}\0${id}`)
 }
 
@@ -113,10 +113,6 @@ export function claimOnceHook(id: string, scope: HookScope): boolean {
   if (isHookSpent(id, scope)) return false
   markHookSpent(id, scope)
   return true
-}
-
-export function forgetSpentHooks(): void {
-  spent.clear()
 }
 
 function extensionHooksFor(event: HookEvent): LayeredHook[] {

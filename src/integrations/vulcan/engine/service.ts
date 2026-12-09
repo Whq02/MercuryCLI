@@ -210,7 +210,7 @@ export function engineWorkerCount(): { count: number; source: 'flag' | 'cores' }
   return { count: Math.min(3, Math.max(1, Math.floor(cores / 2))), source: 'cores' }
 }
 
-export function priorityRank(p: EnginePriority): number {
+function priorityRank(p: EnginePriority): number {
   return ENGINE_PRIORITIES.indexOf(p)
 }
 

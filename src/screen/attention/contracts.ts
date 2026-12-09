@@ -8,7 +8,7 @@ export const ATTENTION_BUCKETS = [
 ] as const
 export type AttentionBucket = (typeof ATTENTION_BUCKETS)[number]
 
-export type AttentionOwner =
+type AttentionOwner =
   | 'command-queue'
   | 'work-queue'
   | 'review-queue'
@@ -41,7 +41,7 @@ export type AttentionReasonCode =
   | 'ticket-decided'
   | 'settled'
 
-export type AttentionUrgency = 0 | 1 | 2
+type AttentionUrgency = 0 | 1 | 2
 
 export interface AttentionFact {
   subjectId: string
@@ -106,11 +106,11 @@ export function foldAttention(
   return items ? { items } : state
 }
 
-export function attentionItems(state: AttentionState): AttentionItem[] {
+function attentionItems(state: AttentionState): AttentionItem[] {
   return [...state.items.values()]
 }
 
-export function sortAttention(items: readonly AttentionItem[], _nowMs?: number): AttentionItem[] {
+function sortAttention(items: readonly AttentionItem[], _nowMs?: number): AttentionItem[] {
   return [...items].sort((a, b) => {
     if (a.urgency !== b.urgency) return a.urgency - b.urgency
     if (a.sinceMs !== b.sinceMs) return a.sinceMs - b.sinceMs

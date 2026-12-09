@@ -6,9 +6,9 @@ import { capFailoverLaneOf, getCapHandoffVersion, subscribeCapHandoff } from '..
 import { declaredRouteOf } from '../../models/roads/callModelRouter.js'
 import { useFocusedServedModel } from '../model-picker/useDisplayedSessionModel.js'
 
-export const FAILOVER_MARK = 'failover'
+const FAILOVER_MARK = 'failover'
 
-export function failoverMarkFor(model: string): string | null {
+function failoverMarkFor(model: string): string | null {
   return capFailoverLaneOf(declaredRouteOf(model)) === null ? null : FAILOVER_MARK
 }
 

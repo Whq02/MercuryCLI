@@ -15,7 +15,7 @@ export const CONCOURSE_SESSION_STATES = [
 
 export type ConcourseSessionState = (typeof CONCOURSE_SESSION_STATES)[number]
 
-export const TERMINAL_STATES: ReadonlySet<ConcourseSessionState> = new Set([
+const TERMINAL_STATES: ReadonlySet<ConcourseSessionState> = new Set([
   'completed',
   'failed',
   'cancelled',

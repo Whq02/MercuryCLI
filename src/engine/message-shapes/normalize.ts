@@ -16,7 +16,7 @@ export function contentBlocksOf(content: unknown): (ContentBlock | ContentBlockP
   return storedBlocksOf(content)
 }
 
-export let _normalizePassesForProof = 0
+let _normalizePassesForProof = 0
 
 type RowsByLatch = { chained?: NormalizedMessage[]; unchained?: NormalizedMessage[] }
 

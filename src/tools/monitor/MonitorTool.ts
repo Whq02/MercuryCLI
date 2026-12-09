@@ -19,8 +19,6 @@ import { monitorNoticeBlock, WATCH_STARTED_LINE } from './watchReceipts.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { startImmediate, startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export { MONITOR_TOOL_NAME }
-
 const DEFAULT_TIMEOUT_MS = 300_000
 const MIN_TIMEOUT_MS = 1_000
 const MAX_TIMEOUT_MS = 3_600_000
@@ -34,11 +32,11 @@ const DESCRIPTION = `Starts a background watch on a command and delivers each li
 const COMMAND_DESCRIPTION =
   'The shell command; each stdout line is an event, and its exit ends the watch.'
 
-export function monitorExpiryNotice(description: string, taskId: string, timeoutMs: number, events: number): string {
+function monitorExpiryNotice(description: string, taskId: string, timeoutMs: number, events: number): string {
   return `[Monitor "${description}" (task ${taskId}) expired after ${Math.round(timeoutMs / 1000)}s with ${events} event${events === 1 ? '' : 's'}. Re-arm it by calling Monitor again with the same command if the watch is still wanted; set persistent: true for a watch that must outlive the deadline.]`
 }
 
-export function monitorDeadline(timeoutMs: number | undefined, persistent: boolean | undefined): { timeoutMs: number; clamped: string | null } {
+function monitorDeadline(timeoutMs: number | undefined, persistent: boolean | undefined): { timeoutMs: number; clamped: string | null } {
   if (persistent) return { timeoutMs: 0, clamped: null }
   const wait = clampWait('timeout_ms', timeoutMs ?? DEFAULT_TIMEOUT_MS, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, 'ms')
   return { timeoutMs: wait.value, clamped: wait.clause }

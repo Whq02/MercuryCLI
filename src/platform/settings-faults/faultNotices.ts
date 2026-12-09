@@ -23,7 +23,3 @@ export function untoldSettingsFaults(): ValidationError[] {
 export function untoldSettingsFaultLines(): string[] {
   return untoldSettingsFaults().map(settingsFaultLine)
 }
-
-export function resetToldSettingsFaults(): void {
-  told.clear()
-}

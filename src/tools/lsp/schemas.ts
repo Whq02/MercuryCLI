@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import type { LspToolName } from '../kit/names/lsp.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export const LSP_READ_OPERATIONS = ['goToDefinition', 'findReferences', 'hover', 'goToImplementation', 'typeDefinition', 'incomingCalls', 'outgoingCalls', 'documentSymbol', 'workspaceSymbol', 'diagnostics', 'serverStatus'] as const
+const LSP_READ_OPERATIONS = ['goToDefinition', 'findReferences', 'hover', 'goToImplementation', 'typeDefinition', 'incomingCalls', 'outgoingCalls', 'documentSymbol', 'workspaceSymbol', 'diagnostics', 'serverStatus'] as const
 
 export const WORKSPACE_DIAG_FILE_CAP = 500
 

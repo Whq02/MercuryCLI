@@ -15,7 +15,7 @@ export function isStopSignal(signal: string): signal is StopSignal {
   return isOneOf(POSIX_STOP_SIGNALS, signal)
 }
 
-export function stopIsForeground(signal: StopSignal): boolean {
+function stopIsForeground(signal: StopSignal): boolean {
   return signal === 'SIGTSTP'
 }
 

@@ -11,7 +11,7 @@ interface SampleSpec {
   source: SampleHtmlSource
 }
 
-export const SAMPLE_DOC_REFUSAL = 'sample() takes doc: { parts: [...] } — raw html is retired'
+const SAMPLE_DOC_REFUSAL = 'sample() takes doc: { parts: [...] } — raw html is retired'
 
 export async function handleSampleCall(owner: OwnerKey, payload: unknown): Promise<SampleItem> {
   if (!samplesEnabled()) throw new Error('samples are off in this session (MERCURY_SAMPLES=0)')
@@ -41,7 +41,7 @@ export async function keepSample(sessionId: string, spec: SampleSpec): Promise<S
   }
 }
 
-export function specOf(payload: unknown): SampleSpec {
+function specOf(payload: unknown): SampleSpec {
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new Error('sample() takes one object: { name, title?, doc, ask? }')
   }

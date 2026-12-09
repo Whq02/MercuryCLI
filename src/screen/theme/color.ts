@@ -4,7 +4,7 @@ import { getTheme, type Theme, type ThemeName } from './theme.js'
 
 const RAW_COLOR_PREFIXES = ['rgb(', '#', 'ansi256(', 'ansi:'] as const
 
-export function isRawColorValue(value: string): boolean {
+function isRawColorValue(value: string): boolean {
   return RAW_COLOR_PREFIXES.some(prefix => value.startsWith(prefix))
 }
 

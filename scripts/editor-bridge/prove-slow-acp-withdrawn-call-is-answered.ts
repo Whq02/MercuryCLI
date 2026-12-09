@@ -21,7 +21,7 @@ if (!existsSync(DIST) || nodeBin === null) {
 const scratch = mkdtempSync(join(tmpdir(), 'withdrawn-call-'))
 let failures = 0
 let checks = 0
-const withdrawnCallHint = 'a reply the turn withdraws must answer every call it had announced; for the rows checks (sections A and B) look at how tool_result and retracted rows are projected in src/engine/rows/project.ts, for the editor checks (section C) at the ACP tool_call updates the editor receives. '
+const withdrawnCallHint = 'a reply the turn withdraws must answer every call it had announced, and a reply cut after its words or finished calls is kept and its calls run once each; for the rows checks (sections A, B and E) look at how tool_result and retracted rows are projected in src/engine/rows/project.ts and at which cut replies are kept in src/models/roads/anthropic/stream-core/keptReply.ts, for the editor checks (section C) at the ACP tool_call updates the editor receives. '
 function check(label: string, cond: boolean, detail = ''): void {
   checks++
   if (!cond) failures++
@@ -185,23 +185,27 @@ const shape = (rows: Row[]): string[] =>
 const resultsFor = (rows: Row[], callId: string): Row[] => rows.filter(row => row.type === 'tool_result' && row.call_id === callId)
 
 console.log('============================================================')
-console.log(' a reply the turn withdraws answers the calls it had announced')
+console.log(' a reply the turn withdraws answers the calls it had announced; a kept reply runs them')
 console.log('============================================================')
 
 try {
-  const cutScript = (seen: string, never: string) => {
-    let cutOnce = false
+  const KEPT_TEXT = 'KEPT-TEXT before the first cut.'
+  const CONTINUE_NOTE = 'The provider stream dropped mid-response'
+  const cutTwice = (prompt: string, withdrawn: () => string, open: number, oneShot: (asked: Ask) => void) => {
+    let cuts = 0
     return (asked: Ask): void => {
-      if (!asked.last.includes('CUT-PROMPT')) return say(asked, `AUX-${asked.n}.`)
-      if (asked.stream && !cutOnce) {
-        cutOnce = true
-        return cut(asked, 'msg_cut', textWhole(0, 'CUT-REPLY-TEXT before the calls.') + toolWhole(1, 'toolu_cut_read', 'Read', { file_path: seen }) + toolWhole(2, 'toolu_cut_write', 'Write', { file_path: never, content: 'never' }), 3)
+      if (!asked.last.includes(prompt) && !asked.last.includes(CONTINUE_NOTE)) return say(asked, `AUX-${asked.n}.`)
+      if (asked.stream && cuts < 2) {
+        cuts++
+        return cuts === 1 ? cut(asked, 'msg_kept', textWhole(0, KEPT_TEXT), 1) : cut(asked, 'msg_cut', withdrawn(), open)
       }
-      say(asked, 'ONE-SHOT WHOLE REPLY.')
+      oneShot(asked)
     }
   }
+  const cutScript = (seen: string, never: string) =>
+    cutTwice('CUT-PROMPT', () => textWhole(0, 'CUT-REPLY-TEXT before the calls.') + toolWhole(1, 'toolu_cut_read', 'Read', { file_path: seen }) + toolWhole(2, 'toolu_cut_write', 'Write', { file_path: never, content: 'never' }), 3, asked => say(asked, 'ONE-SHOT WHOLE REPLY.'))
 
-  section('A — mercury run --format rows, whole rows: a reply cut after settled text, a read and a write, asked again as one completion')
+  section('A — mercury run --format rows, whole rows: a reply cut after its words is kept and continued; the continuation, cut after settled text, a read and a write, is withdrawn and asked again as one completion')
   {
     let script: (asked: Ask) => void = () => {}
     const api = await startProvider(asked => script(asked))
@@ -245,19 +249,16 @@ try {
       check('B: the turn reached its whole answer', ran.exit === 0 && outcome?.status === 'completed' && outcome?.answer === 'ONE-SHOT WHOLE REPLY.', `exit ${ran.exit}; ${ran.stderr.slice(-300)}`)
       check('B: the stream withdraws the cut reply by a retracted row', ran.rows.some(row => row.type === 'retracted' && row.message_id === 'msg_cut'), j(shape(ran.rows)))
       check('B: …and carries no result row for the withdrawn calls', resultsFor(ran.rows, 'toolu_cut_read').length === 0 && resultsFor(ran.rows, 'toolu_cut_write').length === 0, j(shape(ran.rows)))
+      check('B: the reply kept at the first cut is never withdrawn', ran.rows.some(row => row.type === 'text' && row.message_id === 'msg_kept') && !ran.rows.some(row => row.type === 'retracted' && row.message_id === 'msg_kept'), j(shape(ran.rows)))
     } finally {
       await api.close()
     }
   }
 
-  section('C — an editor over ACP watches the cut reply, then a second whole turn')
+  section('C — an editor over ACP watches a kept reply and the withdrawn continuation, then a second whole turn')
   {
-    const api = await startProvider(asked => {
-      if (asked.last.includes('CUT-PROMPT-TWO')) return say(asked, 'SECOND TURN REPLY.')
-      if (!asked.last.includes('CUT-PROMPT-ONE')) return say(asked, `AUX-${asked.n}.`)
-      if (asked.stream) return cut(asked, 'msg_cut', textWhole(0, 'CUT-REPLY-TEXT before the call.') + toolWhole(1, 'toolu_cut', 'Write', { file_path: join(arena.cwd, 'never-written.txt'), content: 'never' }), 2)
-      say(asked, 'ONE-SHOT WHOLE REPLY.')
-    })
+    const firstTurn = cutTwice('CUT-PROMPT-ONE', () => textWhole(0, 'CUT-REPLY-TEXT before the call.') + toolWhole(1, 'toolu_cut', 'Write', { file_path: join(arena.cwd, 'never-written.txt'), content: 'never' }), 2, asked => say(asked, 'ONE-SHOT WHOLE REPLY.'))
+    const api = await startProvider(asked => (asked.last.includes('CUT-PROMPT-TWO') ? say(asked, 'SECOND TURN REPLY.') : firstTurn(asked)))
     const arena = makeArena('editor', api.url)
     const server = spawnInOwnGroup(nodeBin!, [DIST, 'acp'], { cwd: arena.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: arena.env })
     servers.push(server)
@@ -291,7 +292,7 @@ try {
         if (update.toolCallId === undefined || update.status === undefined) continue
         if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') held.set(update.toolCallId, String(update.status))
       }
-      check('C: both turns ended, and the editor was shown the cut words, the reply that replaced them and the second reply', first.stopReason === 'end_turn' && second.stopReason === 'end_turn' && said.join('|').includes('CUT-REPLY-TEXT') && said.join('|').includes('ONE-SHOT WHOLE REPLY.') && said.join('|').includes('SECOND TURN REPLY.'), j({ first: first.stopReason, second: second.stopReason, said }))
+      check('C: both turns ended, and the editor was shown the kept words, the cut words, the reply that replaced them and the second reply', first.stopReason === 'end_turn' && second.stopReason === 'end_turn' && said.join('|').includes(KEPT_TEXT) && said.join('|').includes('CUT-REPLY-TEXT') && said.join('|').includes('ONE-SHOT WHOLE REPLY.') && said.join('|').includes('SECOND TURN REPLY.'), j({ first: first.stopReason, second: second.stopReason, said }))
       check('C: the editor was shown the cut reply\'s call', updates.some(update => update.sessionUpdate === 'tool_call' && update.toolCallId === 'toolu_cut'), j(updates.filter(update => update.toolCallId !== undefined).map(update => [update.sessionUpdate, update.toolCallId, update.status])))
       check('C: …and that it failed: with the session idle the editor holds no call in progress', j([...held]) === j([['toolu_cut', 'failed']]), j([...held]))
     } finally {
@@ -311,16 +312,12 @@ try {
       retryOut = done
     })
     let heldRetry: ServerResponse | null = null
-    let cutOnce = false
-    const api = await startProvider(asked => {
-      if (!asked.last.includes('CUT-PROMPT')) return say(asked, `AUX-${asked.n}.`)
-      if (asked.stream && !cutOnce) {
-        cutOnce = true
-        return cut(asked, 'msg_cut', textWhole(0, 'CUT-REPLY-TEXT before the call.') + toolWhole(1, 'toolu_cut', 'Write', { file_path: join(arena.cwd, 'never-written.txt'), content: 'never' }), 2)
-      }
-      heldRetry = asked.res
-      retryOut()
-    })
+    const api = await startProvider(
+      cutTwice('CUT-PROMPT', () => textWhole(0, 'CUT-REPLY-TEXT before the call.') + toolWhole(1, 'toolu_cut', 'Write', { file_path: join(arena.cwd, 'never-written.txt'), content: 'never' }), 2, asked => {
+        heldRetry = asked.res
+        retryOut()
+      }),
+    )
     const arena = makeArena('interrupted', api.url)
     const ends = join(scratch, 'interrupted', 'turn-ends.jsonl')
     writeFileSync(join(arena.home, 'settings.json'), JSON.stringify({ events: { hooks: { 'turn.end': [{ name: 'end facts', run: `cat >> '${ends}'` }] } } }))
@@ -346,11 +343,41 @@ try {
       await api.close()
     }
   }
+
+  section('E — mercury run --partial: a reply cut after settled text, a read and a write is kept, its two calls run once each, and the turn continues')
+  {
+    let cutOnce = false
+    const api = await startProvider(asked => {
+      if (asked.last.includes('toolu_kept_')) return say(asked, 'CONTINUED AFTER THE CUT.')
+      if (!asked.last.includes('CUT-PROMPT')) return say(asked, `AUX-${asked.n}.`)
+      if (asked.stream && !cutOnce) {
+        cutOnce = true
+        return cut(asked, 'msg_kept', textWhole(0, KEPT_TEXT) + toolWhole(1, 'toolu_kept_read', 'Read', { file_path: seen }) + toolWhole(2, 'toolu_kept_write', 'Write', { file_path: written, content: 'WRITTEN-BY-THE-KEPT-REPLY\n' }), 3)
+      }
+      say(asked, 'A SECOND ASK THE KEPT REPLY NEVER NEEDED.')
+    })
+    const arena = makeArena('kept', api.url)
+    const seen = join(arena.cwd, 'seen.txt')
+    const written = join(arena.cwd, 'written.txt')
+    writeFileSync(seen, 'SEEN-FILE-CONTENT\n')
+    try {
+      const ran = await run(arena, ['CUT-PROMPT kept calls.', '--partial', '--allowed-tools', 'Write'])
+      const outcome = ran.rows.find(row => row.type === 'outcome')
+      check('E: the turn kept the cut reply and reached the answer that continues it', ran.exit === 0 && outcome?.status === 'completed' && outcome?.answer === 'CONTINUED AFTER THE CUT.', `exit ${ran.exit}; ${j(shape(ran.rows))}; ${ran.stderr.slice(-300)}`)
+      check('E: the stream never withdraws the kept reply', ran.rows.some(row => row.type === 'text' && row.message_id === 'msg_kept') && !ran.rows.some(row => row.type === 'retracted'), j(shape(ran.rows)))
+      const read = resultsFor(ran.rows, 'toolu_kept_read')
+      check('E: the kept Read is answered once with the file it read', read.length === 1 && read[0]!.status === 'ok' && j(read[0]!.output).includes('SEEN-FILE-CONTENT'), j(read.map(row => ({ status: row.status, output: row.output }))))
+      const write = resultsFor(ran.rows, 'toolu_kept_write')
+      check('E: the kept Write is answered once, ok, and the file holds what it wrote', write.length === 1 && write[0]!.status === 'ok' && existsSync(written) && readFileSync(written, 'utf8') === 'WRITTEN-BY-THE-KEPT-REPLY\n', j(write.map(row => ({ status: row.status, output: row.output }))))
+    } finally {
+      await api.close()
+    }
+  }
 } finally {
   for (const server of servers) endProcessGroup(server)
   rmSync(scratch, { recursive: true, force: true })
 }
 
 console.log('\n============================================================')
-console.log(failures === 0 ? ` ✅ WITHDRAWN CALLS ANSWERED (${checks} checks)` : ` ❌ ${failures} of ${checks} WITHDRAWN-CALL CHECK(S) FAILED`)
+console.log(failures === 0 ? ` ✅ WITHDRAWN AND KEPT CALLS ANSWERED (${checks} checks)` : ` ❌ ${failures} of ${checks} WITHDRAWN-OR-KEPT-CALL CHECK(S) FAILED`)
 process.exit(failures === 0 ? 0 : 1)

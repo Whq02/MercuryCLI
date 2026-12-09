@@ -50,7 +50,7 @@ import {
 export type Unstamped<R extends Row> = Omit<R, 'seq' | 'timestamp'>
 export type RowDraft = Unstamped<Row>
 
-export interface MessageStamp {
+interface MessageStamp {
   timestamp: string
   uuid: CryptoUUID
 }
@@ -149,7 +149,7 @@ type ContentBlock = { type?: string; text?: string; thinking?: string; id?: stri
 
 export type ItemRow = Unstamped<TextRow> | Unstamped<ReasoningRow> | Unstamped<ToolCallRow>
 
-export function replyMarkRowsOf(marks: readonly ReplyMark[] | undefined): { in_reply_to: ReplyMarkRow[] } | Record<never, never> {
+function replyMarkRowsOf(marks: readonly ReplyMark[] | undefined): { in_reply_to: ReplyMarkRow[] } | Record<never, never> {
   if (marks === undefined || marks.length === 0) return {}
   return { in_reply_to: marks.map(mark => ({ id: mark.uuid, at: mark.at })) }
 }
@@ -205,7 +205,7 @@ export function itemRowsOf(scope: RowScope, messageId: string, content: unknown,
   return rows
 }
 
-export function toolResultText(content: unknown): string {
+function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return content === undefined || content === null ? '' : JSON.stringify(content)
   const texts: string[] = []

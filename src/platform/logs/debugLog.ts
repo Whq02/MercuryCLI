@@ -212,11 +212,6 @@ function getWriter(): BufferedWriter {
   return writer
 }
 
-export async function flushDebugLogs(): Promise<void> {
-  debugWriter?.flush()
-  await pendingMaintenance
-}
-
 export function logForDebugging(message: string, opts?: { level: DebugLogLevel }): void {
   const level = opts?.level ?? 'debug'
   if (LEVEL_ORDER.indexOf(level) < LEVEL_ORDER.indexOf(getMinDebugLogLevel())) return

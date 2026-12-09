@@ -18,7 +18,7 @@ export function formatPrivateVersion(v: PrivateVersion): string {
 const TAG_RE = /^v(\d+)\.(\d+)\.(\d+)(?:-([a-z]+)\.([1-9]\d*))?$/
 const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([a-z]+)\.([1-9]\d*))?$/
 
-export function parsePrivateTag(tag: string): PrivateVersion | null {
+function parsePrivateTag(tag: string): PrivateVersion | null {
   const m = TAG_RE.exec(tag)
   if (!m) return null
   return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), label: m[4] ?? '', counter: m[5] === undefined ? 0 : Number(m[5]) }
@@ -106,12 +106,12 @@ export type ReleaseSelection =
 export const CHECKSUM_MANIFEST_NAME = 'SHA256SUMS.txt'
 export const SIGNED_ARCHIVES_FIRST_VERSION = '1.1.1'
 
-export function assetNameFor(version: string, platform: string, arch: string): string | null {
+function assetNameFor(version: string, platform: string, arch: string): string | null {
   const target = releaseTargetFor(platform, arch)
   return target === null ? null : archiveNameFor(version, target)
 }
 
-export function platformNote(platform: string, arch: string): string {
+function platformNote(platform: string, arch: string): string {
   return `no release archive is published for ${platform}/${arch} — the archives are ${RELEASE_TARGETS.join(', ')}; build from source (README.md)`
 }
 

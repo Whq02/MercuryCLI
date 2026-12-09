@@ -94,8 +94,3 @@ export function getHarnessMapDelta(
   if (added.length === 0 && removed.length === 0) return null
   return { added, removed }
 }
-
-export function resetHarnessMapForTest(): void {
-  memo = undefined
-  announcedLines = null
-}

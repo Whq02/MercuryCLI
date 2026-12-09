@@ -67,7 +67,7 @@ const RELATIVE_UNITS = [
   { unit: 'second', seconds: 1, narrow: 's' },
 ] as const
 
-export function formatRelativeTime(
+function formatRelativeTime(
   date: Date,
   options?: {
     style?: 'long' | 'short' | 'narrow'

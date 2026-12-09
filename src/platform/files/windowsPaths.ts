@@ -12,12 +12,10 @@ import { logForDebugging } from '../logs/debugLog.js'
 import { memoizeWithLRU } from '../async/memoize.js'
 import { passedOver } from '../errors/passedOver.js'
 import {
-  nativeCwdFromRecordedShell,
   pathExists,
   posixToWin32Path,
   stripExtendedLengthPrefixForPlatform,
   win32ToPosixPath,
-  type RecordedCwd,
 } from '../host-os/paths.js'
 
 
@@ -69,7 +67,7 @@ function findExecutableCandidates(name: string): string[] {
 
 const GIT_TOOLCHAIN_FOLDERS: ReadonlySet<string> = new Set(['mingw64', 'mingw32', 'ucrt64', 'clang64', 'clangarm64', 'usr'])
 
-export function gitBashCandidatePaths(gitPaths: string[]): string[] {
+function gitBashCandidatePaths(gitPaths: string[]): string[] {
   const candidates: string[] = []
   const seen = new Set<string>()
   const add = (candidate: string): void => {
@@ -146,10 +144,6 @@ export const windowsPathToPosixPath = memoizeWithLRU(
   windowsPath => windowsPath,
   500,
 )
-
-export function nativeCwdFromShellRecord(record: string): RecordedCwd {
-  return nativeCwdFromRecordedShell(record, true, 'windows')
-}
 
 export const WINDOWS_STARTS_A_PROGRAM_IN = 258
 

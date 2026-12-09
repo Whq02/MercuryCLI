@@ -9,7 +9,7 @@ type Headroom = {
   source: 'vm_stat' | 'meminfo' | 'node:os'
 }
 
-export function parseVmStat(text: string): number | null {
+function parseVmStat(text: string): number | null {
   const page = /page size of (\d+) bytes/.exec(text)
   const pageSize = page ? Number(page[1]) : NaN
   if (!Number.isFinite(pageSize) || pageSize <= 0) return null
@@ -25,7 +25,7 @@ export function parseVmStat(text: string): number | null {
   return (free + inactive + speculative + purgeable) * pageSize
 }
 
-export function parseMemAvailable(text: string): number | null {
+function parseMemAvailable(text: string): number | null {
   const m = /MemAvailable:\s+(\d+)\s*kB/.exec(text)
   return m ? Number(m[1]) * 1024 : null
 }

@@ -50,11 +50,7 @@ function seedStamp(id: string, at: number): void {
   toolStartStamps.set(id, at)
 }
 
-export function _seedToolStartStamp(id: string, at: number): void {
-  seedStamp(id, at)
-}
-
-export function RunningToolElapsed({
+function RunningToolElapsed({
   id,
   running,
   startedAtMs = null,
@@ -460,5 +456,3 @@ export function AssistantToolUseMessage({
     </Box>
   )
 }
-
-export default AssistantToolUseMessage

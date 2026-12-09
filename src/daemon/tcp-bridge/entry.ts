@@ -11,12 +11,12 @@ const CONNECT_TIMEOUT_MS = 1500
 
 type BridgeTarget = { host: string; port: number }
 
-export function isLoopbackHost(host: string): boolean {
+function isLoopbackHost(host: string): boolean {
   const h = host.replace(/^\[|\]$/g, '').toLowerCase()
   return h === '127.0.0.1' || h === 'localhost' || h === '::1'
 }
 
-export function parseBridgeTarget(
+function parseBridgeTarget(
   raw: string | undefined,
 ): BridgeTarget | { error: string } {
   const trimmed = raw?.trim()

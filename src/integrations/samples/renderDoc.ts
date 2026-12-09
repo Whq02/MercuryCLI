@@ -482,7 +482,7 @@ const SVG_TOKEN = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<(?:[^<>
 const TAG = /^<(\/?)([a-zA-Z][\w.-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'|[^\s"'`=<>/]+))*)\s*(\/?)>$/
 const ATTR = /([\w:.-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s"'`=<>/]+)/g
 
-export function sanitizeSvg(svg: string): string {
+function sanitizeSvg(svg: string): string {
   return svg.replace(SVG_TOKEN, token => {
     if (token.startsWith('<![CDATA[')) return escapeHtml(token.slice(9).replace(/\]\]>$/, ''))
     const tag = TAG.exec(token)
@@ -740,7 +740,7 @@ function renderDiff(part: SampleDiffPartV1, n: number, numeral: string | undefin
   return out.join('\n')
 }
 
-export function diffTones(before: string[], after: string[]): { before: boolean[]; after: boolean[] } {
+function diffTones(before: string[], after: string[]): { before: boolean[]; after: boolean[] } {
   const n = before.length
   const m = after.length
   const changedBefore = new Array<boolean>(n).fill(true)
@@ -866,7 +866,7 @@ function renderQuestion(part: SampleQuestionPartV1, n: number, numeral: string |
 
 const ROMAN: Array<[number, string]> = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]
 
-export function roman(n: number): string {
+function roman(n: number): string {
   let rest = Math.max(1, Math.min(3999, Math.floor(n)))
   let out = ''
   for (const [value, glyph] of ROMAN) {
@@ -878,7 +878,7 @@ export function roman(n: number): string {
   return out
 }
 
-export function inline(text: string): string {
+function inline(text: string): string {
   const parts = text.split('`')
   if (parts.length % 2 === 0) return bold(escapeHtml(text))
   return parts.map((p, i) => (i % 2 === 1 ? (p === '' ? '``' : `<code>${escapeHtml(p)}</code>`) : bold(escapeHtml(p)))).join('')

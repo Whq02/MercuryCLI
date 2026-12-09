@@ -38,7 +38,7 @@ function matchPositions(s: string, q: string): Set<number> {
   return qi === ql.length ? out : new Set()
 }
 
-export function NameHighlight({
+function NameHighlight({
   name,
   query,
   here,

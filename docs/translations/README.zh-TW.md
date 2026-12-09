@@ -95,21 +95,19 @@ npm 啟動器採用與安裝程式相同的發行版本目錄配置，並會將�
 
 ## 環境需求
 
-發行壓縮檔內建 Node 24 LTS。啟動器、`mercury install` 與 `mercury update` 都會使用這個內建執行階段；就發行版本本身而言，`git` 是唯一需要另行安裝的需求。
+發行壓縮檔內建 Node 26 LTS。啟動器、`mercury install` 與 `mercury update` 都會使用這個內建執行階段；就發行版本本身而言，`git` 是唯一需要另行安裝的需求。
 
 從原始碼建置需要以下條件：
 
-- **Node 24 LTS**，支援範圍為 `>=24.20.0 <25`。`.node-version` 會固定建置時所用、並隨發行壓縮檔一併提供的修補版本。
+- **Node 26 LTS**，支援範圍為 `>=26.14.0 <27`。`.node-version` 會固定建置時所用、並隨發行壓縮檔一併提供的修補版本。
 - **bun 1.4.4**，用於建置。發行版本不包含 bun。
 - **git**。在 Windows 上，請於 Windows Terminal 或 VS Code 終端機中執行 PowerShell 7。參見 [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md)。
-
-Node 的最低版本已包含 nodejs/node#56645 的修正。低於 24.20.0 時，在 Windows 上呼叫工具的無頭 `run` 指令會在結束時中止。
 
 啟動器依下列順序選擇 Node：明確指定的 `MERCURY_NODE` 執行檔、內建執行階段，然後是 PATH 上相容的 Node 安裝。若執行階段遺失，啟動器會回報錯誤。
 
 ## 從原始碼建置
 
-Mercury 使用 bun 建置，並在 Node 24 LTS 上執行。請先安裝[原始碼建置所需的需求](#環境需求)，包括 bun 1.4.4：
+Mercury 使用 bun 建置，並在 Node 26 LTS 上執行。請先安裝[原始碼建置所需的需求](#環境需求)，包括 bun 1.4.4：
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS 與 Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-映像檔內含建置套件、其 Node 24 執行階段（位於 `PATH` 上）、內附的搜尋、shell、偵錯器、語言與圖像工具、`git`，以及憑證存放區；沒有進入畫面，也沒有登入流程。它以非 root 使用者 `mercury` 執行，設定目錄位於容器內（`MERCURY_CONFIG_DIR`），工作目錄為 `/work`。色彩與滑鼠遵循產品本身的終端機偵測；`--user 0` 會以 root 執行，並顯示上述的 sovereign 通知。
+映像檔內含建置套件、其 Node 26 執行階段（位於 `PATH` 上）、內附的搜尋、shell、偵錯器、語言與圖像工具、`git`，以及憑證存放區；沒有進入畫面，也沒有登入流程。它以非 root 使用者 `mercury` 執行，設定目錄位於容器內（`MERCURY_CONFIG_DIR`），工作目錄為 `/work`。色彩與滑鼠遵循產品本身的終端機偵測；`--user 0` 會以 root 執行，並顯示上述的 sovereign 通知。
 
 供應商金鑰以環境變數傳入，拼寫與產品各處讀取的完全相同：`ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN`、`OPENAI_API_KEY`、`GEMINI_API_KEY` 或 `GOOGLE_API_KEY`、`XAI_API_KEY`（用量計量另可使用 `XAI_MANAGEMENT_API_KEY`）、`DEEPSEEK_API_KEY`、`MOONSHOT_API_KEY`、`ZAI_API_KEY`、`OPENROUTER_API_KEY`、`HF_TOKEN`、`MISTRAL_API_KEY`（組織用量計量另可使用 `MISTRAL_ADMIN_API_KEY`）、`NOUS_API_KEY`、`OPENCODE_API_KEY`、`MINIMAX_API_KEY`、`TOGETHER_API_KEY` 或 `TOGETHER_AI_API_KEY`、`COHERE_API_KEY` 或 `CO_API_KEY`、`GROQ_API_KEY`、`MELIOUS_API_KEY`、`ORCAROUTER_API_KEY`、`CEREBRAS_API_KEY`、`FIREWORKS_API_KEY`、`DASHSCOPE_API_KEY`、`WINDSURF_API_KEY`、`AWS_BEARER_TOKEN_BEDROCK`、`MODEL_API_KEY` 或 `META_API_KEY`、自訂 OpenAI 相容端點使用的 `MERCURY_COMPAT_API_KEY`，以及本機伺服器使用的 `MERCURY_LOCAL_API_KEY`。若沒有任何金鑰，執行會以一行訊息拒絕，並以代碼 1 結束。`docker run -i … mercury run -` 會從 stdin 讀取提示詞。
 

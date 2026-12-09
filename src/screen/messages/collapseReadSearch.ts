@@ -72,7 +72,7 @@ function inputField(toolInput: unknown, field: string): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-export function getToolSearchOrReadInfo(
+function getToolSearchOrReadInfo(
   toolName: string,
   toolInput: unknown,
   tools: Tools,
@@ -232,7 +232,7 @@ const STATUS_UPDATE_TOOLS: ReadonlySet<string> = new Set([
   TASK_LIST_TOOL_NAME,
 ])
 
-export function isStatusUpdateTool(toolName: string): boolean {
+function isStatusUpdateTool(toolName: string): boolean {
   return STATUS_UPDATE_TOOLS.has(toolName)
 }
 
@@ -521,71 +521,6 @@ export function collapseReadSearchGroups(
 }
 
 
-type MemoryCounts = {
-  memorySearchCount?: number
-  memoryReadCount?: number
-  memoryWriteCount?: number
-}
-
-function pluralize(count: number, singular: string, plural: string): string {
-  return count === 1 ? singular : plural
-}
-
-export function getSearchReadSummaryText(
-  searchCount: number,
-  readCount: number,
-  isActive: boolean,
-  memoryCounts?: MemoryCounts,
-  listCount?: number,
-): string {
-  const clauses: string[] = []
-  const addClause = (activeVerb: string, completedVerb: string, rest: string, recase: boolean): void => {
-    let verb = isActive ? activeVerb : completedVerb
-    if (recase && clauses.length > 0) {
-      verb = verb.charAt(0).toLowerCase() + verb.slice(1)
-    }
-    clauses.push(rest.length > 0 ? `${verb} ${rest}` : verb)
-  }
-
-  if (memoryCounts) {
-    const recalls = memoryCounts.memoryReadCount ?? 0
-    if (recalls > 0) {
-      addClause('Recalling', 'Recalled', `${recalls} ${pluralize(recalls, 'memory', 'memories')}`, true)
-    }
-    const memorySearches = memoryCounts.memorySearchCount ?? 0
-    if (memorySearches > 0) {
-      addClause('Searching', 'Searched', 'memories', true)
-    }
-    const memoryWrites = memoryCounts.memoryWriteCount ?? 0
-    if (memoryWrites > 0) {
-      addClause('Writing', 'Wrote', `${memoryWrites} ${pluralize(memoryWrites, 'memory', 'memories')}`, true)
-    }
-  }
-  if (searchCount > 0) {
-    addClause(
-      'Searching for',
-      'Searched for',
-      `${searchCount} ${pluralize(searchCount, 'pattern', 'patterns')}`,
-      true,
-    )
-  }
-  if (readCount > 0) {
-    addClause('Reading', 'Read', `${readCount} ${pluralize(readCount, 'file', 'files')}`, true)
-  }
-  if (listCount !== undefined && listCount > 0) {
-    addClause(
-      'Listing',
-      'Listed',
-      `${listCount} ${pluralize(listCount, 'directory', 'directories')}`,
-      true,
-    )
-  }
-
-  const text = clauses.join(', ')
-  return isActive ? `${text}…` : text
-}
-
-
 export function collapsedGroupShowsNothing(group: CollapsedReadSearchGroup): boolean {
   const operations =
     group.readCount +
@@ -602,22 +537,4 @@ export function collapsedGroupShowsNothing(group: CollapsedReadSearchGroup): boo
     (group.branches?.length ?? 0) +
     (group.prs?.length ?? 0)
   return operations === 0 && gitOperations === 0
-}
-
-export function getToolUseIdsFromCollapsedGroup(message: CollapsedReadSearchGroup): string[] {
-  const ids: string[] = []
-  for (const member of message.messages) {
-    if (member.type === 'grouped_tool_use') {
-      for (const inner of member.messages) {
-        const block = toolUseFromAssistant(inner)
-        if (block) ids.push(block.id)
-      }
-      continue
-    }
-    if (member.type === 'assistant') {
-      const block = toolUseFromAssistant(member)
-      if (block) ids.push(block.id)
-    }
-  }
-  return ids
 }

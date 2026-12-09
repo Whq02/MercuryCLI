@@ -37,5 +37,3 @@ export function ContextSuggestions({
     </Box>
   )
 }
-
-export default ContextSuggestions

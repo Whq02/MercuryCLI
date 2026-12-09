@@ -80,7 +80,7 @@ async function renderChunk(
   )
 }
 
-export async function streamRenderedMessages(
+async function streamRenderedMessages(
   messages: Message[],
   tools: Tools,
   sink: (chunk: string) => Promise<void> | void,

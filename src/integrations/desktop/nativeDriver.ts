@@ -74,7 +74,7 @@ const DESKTOP_TYPE_GAP_CAP_MS = 1_000
 const DESKTOP_BUILD_COMMAND = nativeBuildCommandFor('desktop')
 const OPEN_DESKTOP = nativeChildOpen('desktop')
 
-export function desktopPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
+function desktopPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
   return checkoutRoot !== null
     ? `absent on this checkout — bun run setup builds it with cargo (${DESKTOP_BUILD_COMMAND} alone rebuilds it), then bun run build.ts`
     : 'absent — this build shipped without it; a release archive carries the driver when its packaging host could build it, so mercury update to a release that does, or build from source'
@@ -955,10 +955,6 @@ export function resolveNativeDesktopDriver(): DesktopDriverLoad {
   const facts: DesktopDriverFacts = { kind: 'native', version: load.record.version, platform: load.manifest.platform, source: load.source }
   driverLoad = { state: 'ok', driver: new NativeDesktopDriver(load.addon, facts, load.file) }
   return driverLoad
-}
-
-export function resetNativeDesktopDriverForTest(): void {
-  driverLoad = null
 }
 
 function computerUseSwitchOn(): boolean {

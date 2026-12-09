@@ -48,10 +48,6 @@ const CMAKE_PROBE_TTL_MS = 30_000
 
 let cmakeCache: { at: number; key: string; path: string | null } | null = null
 
-export function _resetCppBuildForTesting(): void {
-  cmakeCache = null
-}
-
 function probeCmake(): string | null {
   const key = hostEnv().PATH ?? ''
   if (cmakeCache && cmakeCache.key === key && Date.now() - cmakeCache.at < CMAKE_PROBE_TTL_MS) {
@@ -181,7 +177,7 @@ async function runCmake(options: {
 }
 
 
-export function listCMakePresets(from: string = getCwd()): CMakePresetListing {
+function listCMakePresets(from: string = getCwd()): CMakePresetListing {
   const profile = buildCppProjectProfile(from)
   const parsed = parseCMakePresets(profile.projectRoot)
   if (parsed.presetsError) {
@@ -321,25 +317,5 @@ export async function buildTarget(
     from,
     expectDbDir: buildDir,
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-  })
-}
-
-export async function clean(
-  profile: CppProjectProfile,
-  opts?: { timeoutMs?: number },
-): Promise<CppBuildRun> {
-  const buildDir = firstConfiguredBuildDir(profile)
-  if (!buildDir) {
-    return refusal('clean', 'no configured build directory — nothing to clean (this op never deletes paths itself)')
-  }
-  const cmakePath = probeCmake()
-  if (!cmakePath) return refusal('clean', CMAKE_REMEDY)
-  return runCmake({
-    op: 'clean',
-    cmakePath,
-    args: ['--build', buildDir, '--target', 'clean'],
-    cwd: profile.projectRoot,
-    from: profile.projectRoot,
-    ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
   })
 }

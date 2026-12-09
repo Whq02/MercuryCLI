@@ -51,7 +51,7 @@ import { queueTerminalWidthProbe } from '../terminal-session/widthProbe.js'
 import { termWrite } from '../terminalOut.js'
 import { HIDE_CURSOR, SHOW_CURSOR } from '../termio/dec.js'
 import AppContext from './AppContext.js'
-import { AppInputLoop, coalesceWheelRun } from './AppInputLoop.js'
+import { AppInputLoop } from './AppInputLoop.js'
 import { ClockProvider } from './ClockContext.js'
 import CursorDeclarationContext, {
   type CursorDeclarationSetter,
@@ -65,8 +65,7 @@ import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
 const MULTI_CLICK_WINDOW_MS = 500
 const MULTI_CLICK_TOLERANCE_CELLS = 1
-export const REFOCUS_CLICK_WINDOW_MS = 200
-export { coalesceWheelRun }
+const REFOCUS_CLICK_WINDOW_MS = 200
 
 const OSC_BACKGROUND_COLOR = 11
 
@@ -412,12 +411,12 @@ function toCell(atom: ParsedMouse): { col: number; row: number } {
   return { col: atom.col - 1, row: atom.row - 1 }
 }
 
-export function isRefocusPress(state: { focused: boolean; refocusedAt: number; now: number }): boolean {
+function isRefocusPress(state: { focused: boolean; refocusedAt: number; now: number }): boolean {
   if (!state.focused) return true
   return state.refocusedAt >= 0 && state.now - state.refocusedAt <= REFOCUS_CLICK_WINDOW_MS
 }
 
-export function handleMouseEvent(app: App, atom: ParsedMouse): void {
+function handleMouseEvent(app: App, atom: ParsedMouse): void {
   if (isMouseClicksDisabled()) return
 
   bumpInputEventSeqForMouse()

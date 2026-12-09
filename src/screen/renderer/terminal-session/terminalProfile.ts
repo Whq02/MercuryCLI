@@ -13,9 +13,7 @@ import {
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export const TERMINAL_PROFILE_VERSION = 1
-
-export { terminalTextCells } from './terminalTextCells.js'
+const TERMINAL_PROFILE_VERSION = 1
 
 type ProfileRequirement = 'required' | 'recommended'
 

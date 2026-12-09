@@ -3,7 +3,7 @@ import { listCapabilityKills } from '../../permissions/rules/capabilityGate.js'
 import { withState, type Snapshot } from '../cockpit/types.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 
-export type PermissionsData = {
+type PermissionsData = {
   mode: string
   mcpMaxRisk: string
   mcpPolicyActive: boolean

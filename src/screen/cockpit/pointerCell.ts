@@ -34,23 +34,8 @@ export function setPointerCell(col: number, row: number): void {
   notify()
 }
 
-export function clearPointerCell(): void {
-  if (idleTimer) {
-    stopTimeout(idleTimer)
-    idleTimer = null
-  }
-  if (cell !== null) {
-    cell = null
-    notify()
-  }
-}
-
 export function getPointerCell(): PointerCell | null {
   return cell
-}
-
-export function getPointerCellKey(): string {
-  return cell ? `${cell.col},${cell.row}` : ''
 }
 
 export function getPointerVersion(): number {

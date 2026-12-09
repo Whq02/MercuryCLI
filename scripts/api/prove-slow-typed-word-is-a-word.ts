@@ -77,7 +77,7 @@ if (!existsSync(DIST)) {
 } else {
   const nodeBin = Bun.which('node')
   if (!nodeBin) {
-    check('a node binary on PATH', false, 'install Node (>=24.20.0) or put it on PATH before running this proof')
+    check('a node binary on PATH', false, 'install the Node pinned in .node-version or put it on PATH before running this proof')
   } else {
     const turns: ScriptedTurn[] = [...Array.from({ length: 40 }, () => ({ kind: 'text' as const, text: 'seven' })), ...Array.from({ length: 40 }, () => handoffTurn())]
     const fixture = await startFixtureApi(turns)

@@ -5,10 +5,10 @@ import { SLEEP_PHASES, SWAY_PHASES } from './critterData.js'
 export const EYE_OPEN = '●'
 export const EYE_SHUT = '—'
 
-export const BLINK_CYCLE = 5200
-export const LID_MS = 150
-export const SECOND_LID_AT = 280
-export const IDLE_TICK_MS = 80
+const BLINK_CYCLE = 5200
+const LID_MS = 150
+const SECOND_LID_AT = 280
+const IDLE_TICK_MS = 80
 
 export function critterIdleEnabled(): boolean {
   return flagEnabled('MERCURY_CRITTER_IDLE')
@@ -28,16 +28,16 @@ function pupilForTime(time: number): string {
 }
 
 
-export const SWAY_TICK_MS = 700
+const SWAY_TICK_MS = 700
 
-export const SLEEP_SWAY_TICK_MS = SWAY_TICK_MS * 3
+const SLEEP_SWAY_TICK_MS = SWAY_TICK_MS * 3
 
-export const SLEEP_TICK_MS = 900
+const SLEEP_TICK_MS = 900
 
 
 export type SwayAnchor = { phase: number; at: number }
 
-export const ZERO_SWAY_ANCHOR: SwayAnchor = { phase: 0, at: 0 }
+const ZERO_SWAY_ANCHOR: SwayAnchor = { phase: 0, at: 0 }
 
 export function swayPhaseAt(
   time: number,

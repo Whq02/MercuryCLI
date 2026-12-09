@@ -7,9 +7,9 @@ import { expandSeqRange, type MnemeEntry, type MnemeTopicDoc } from './mnemeTopi
 import { readUsage, type UsageRecord } from './mnemeUsage.js'
 import type { LedgerEntry } from './types.js'
 
-export const RULING_LIFT_PLACES = 2
+const RULING_LIFT_PLACES = 2
 
-export function liftLinked(order: readonly string[], linked: ReadonlySet<string>, places: number = RULING_LIFT_PLACES): string[] {
+function liftLinked(order: readonly string[], linked: ReadonlySet<string>, places: number = RULING_LIFT_PLACES): string[] {
   const out = [...order]
   for (let i = 1; i < out.length; i++) {
     const id = out[i]!
@@ -67,13 +67,13 @@ function newestRuling(rows: readonly RulingRecord[]): RulingRecord | undefined {
   return best
 }
 
-export function currentRuling(ctx: FootnoteContext, sessionId: string): string | undefined {
+function currentRuling(ctx: FootnoteContext, sessionId: string): string | undefined {
   const ordinal = sessionOrdinal(sessionId, ctx.sessions)
   const own = ordinal === undefined ? undefined : newestRuling(ctx.rulings.filter(r => r.ordinal === ordinal))
   return own === undefined ? undefined : `seq:${own.seq}`
 }
 
-export function rulingLinkedIds(pool: readonly LookupCandidate[], ruling: string, ctx: FootnoteContext, dir: string): Set<string> {
+function rulingLinkedIds(pool: readonly LookupCandidate[], ruling: string, ctx: FootnoteContext, dir: string): Set<string> {
   const entries = new Map<number, MnemeEntry>()
   for (const doc of [...listTopicDocs(dir), ...listArchiveDocs(dir)]) for (const section of doc.sections) for (const entry of section.entries) entries.set(entry.seq, entry)
   const pending = new Map(pendingRows(dir).map(row => [`pending:${row.ts}`, row]))

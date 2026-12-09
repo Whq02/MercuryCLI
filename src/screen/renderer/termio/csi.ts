@@ -63,10 +63,10 @@ const counted =
   (n = 1): string =>
     n === 0 ? '' : csi(n, final)
 
-export const cursorUp = counted(FINAL_LETTERS.CUU)
-export const cursorDown = counted(FINAL_LETTERS.CUD)
-export const cursorForward = counted(FINAL_LETTERS.CUF)
-export const cursorBack = counted(FINAL_LETTERS.CUB)
+const cursorUp = counted(FINAL_LETTERS.CUU)
+const cursorDown = counted(FINAL_LETTERS.CUD)
+const cursorForward = counted(FINAL_LETTERS.CUF)
+const cursorBack = counted(FINAL_LETTERS.CUB)
 export const scrollUp = counted(FINAL_LETTERS.SU)
 export const scrollDown = counted(FINAL_LETTERS.SD)
 
@@ -86,7 +86,6 @@ export const eraseToEndOfLine = (): string => csi(FINAL_LETTERS.EL)
 export const eraseToEndOfScreen = (): string => csi(FINAL_LETTERS.ED)
 const ERASE_WHOLE_LINE = csi(2, FINAL_LETTERS.EL)
 export const ERASE_SCREEN = csi(2, FINAL_LETTERS.ED)
-export const ERASE_SCROLLBACK = csi(3, FINAL_LETTERS.ED)
 export const BIDI_EXPLICIT = csi(8, FINAL_LETTERS.RM)
 export const BIDI_IMPLICIT = csi(8, FINAL_LETTERS.SM)
 

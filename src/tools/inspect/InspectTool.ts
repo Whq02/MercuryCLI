@@ -18,7 +18,7 @@ import {
   renderToolUseMessage,
 } from './rows.js'
 
-export const INSPECT_TOOL_NAME = 'Inspect' as const
+const INSPECT_TOOL_NAME = 'Inspect' as const
 
 const inputSchema = lazySchema(() =>
   z.strictObject({

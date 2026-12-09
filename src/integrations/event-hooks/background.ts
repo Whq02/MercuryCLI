@@ -70,18 +70,9 @@ export function takeBackgroundHookOutcomes(): HookOutcome[] {
   return settled.splice(0, settled.length)
 }
 
-export function backgroundHooksRunning(): number {
-  return running.size
-}
-
 export async function endBackgroundHooks(): Promise<void> {
   const open = [...running.values()]
   for (const hook of open) hook.process.kill()
   await Promise.all(open.map(hook => hook.process.result.catch(passedOverAs(undefined))))
   running.clear()
-}
-
-export function resetBackgroundHooksForTesting(): void {
-  running.clear()
-  settled.length = 0
 }

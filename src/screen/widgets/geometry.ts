@@ -11,7 +11,7 @@ export type FrameSpec = {
   marginX?: number
 }
 
-export function frameCells(spec: FrameSpec = {}): number {
+function frameCells(spec: FrameSpec = {}): number {
   const border = spec.border === false ? 0 : 2
   return border + 2 * (spec.paddingX ?? 0) + 2 * (spec.marginX ?? 0)
 }
@@ -92,9 +92,9 @@ export function cockpitBottomSlotReserve(termRows: number): number {
 }
 export type CompactBandForm = 'dock' | 'line' | 'none'
 
-export const COMPACT_BAND_DOCK_MIN_ROWS = 20
-export const COMPACT_BAND_LINE_MIN_ROWS = 14
-export const COMPACT_BAND_CRITTER_MIN_COLUMNS = CR_COLS + 3 + 12
+const COMPACT_BAND_DOCK_MIN_ROWS = 20
+const COMPACT_BAND_LINE_MIN_ROWS = 14
+const COMPACT_BAND_CRITTER_MIN_COLUMNS = CR_COLS + 3 + 12
 
 export function compactBandForm(columns: number, rows: number): CompactBandForm {
   if (rows < COMPACT_BAND_LINE_MIN_ROWS) return 'none'

@@ -38,6 +38,7 @@ import { APIError, APIUserAbortError } from '../request-parts/sdkErrors.js'
 import { deepestErrorDetail, isStaleSocketCode, transportCutOf, transportCutWords } from '../request-parts/transportEvidence.js'
 import { messageEffortRefusedBy } from '../../models/roads/anthropic/messageEffort.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
+import { fateOfFault, fateOfRefusal, type RequestGate } from '../../models/roads/requestGate.js'
 const BASE_DELAY_MS = 500
 const MAX_DELAY_MS = 32_000
 const MAX_RETRY_AFTER_MS = 21_600_000
@@ -58,7 +59,7 @@ const FOREGROUND_QUERY_SOURCES: ReadonlySet<string> = new Set([
   'side_question',
 ])
 
-export function isForegroundQuerySource(source: string): boolean {
+function isForegroundQuerySource(source: string): boolean {
   return FOREGROUND_QUERY_SOURCES.has(source) || source.startsWith('agent:')
 }
 
@@ -179,7 +180,7 @@ function parseMaxTokensContextOverflowError(
 }
 
 
-export function getRetryDelay(
+function getRetryDelay(
   attempt: number,
   retryAfterHeader?: string | null,
   maxDelayMs: number = MAX_DELAY_MS,
@@ -202,6 +203,7 @@ type WithRetryOptions = {
   onHeldWait?: (wait: HeldBusyRetryWait) => void
   healClientContract?: boolean
   reconnect?: boolean
+  gate?: RequestGate
 }
 
 export async function* withRetry<T>(
@@ -229,6 +231,9 @@ export async function* withRetry<T>(
     if (options.signal?.aborted) {
       throw new APIUserAbortError()
     }
+    if (attempted && options.gate !== undefined && !(await options.gate.another())) {
+      throw new CannotRetryError(lastError, retryContext)
+    }
 
     if (client === undefined || (previousError !== undefined && isStaleConnectionError(previousError))) {
       if (previousError !== undefined && isStaleConnectionError(previousError)) {
@@ -243,6 +248,7 @@ export async function* withRetry<T>(
     attempted = true
 
     try {
+      options.gate?.sent()
       return await operation(client, attempt, retryContext)
     } catch (error) {
       lastError = error
@@ -251,6 +257,7 @@ export async function* withRetry<T>(
       logForDebugging(`API error (attempt ${attempt}): ${statusPrefix}${errorMessage(error)}`)
 
       const status = statusOf(error)
+      options.gate?.ended(fateOfRefusal(status, outageCauseOf(error) !== null))
       const outage = maxRetries !== 0 && options.reconnect !== false ? outageCauseOf(error) : null
       if (outage !== null) {
         const now = Date.now()
@@ -466,7 +473,7 @@ export type RetryFault = {
   silentMs?: number
 }
 
-export type RetryVerdict =
+type RetryVerdict =
   | { kind: 'again' | 'cancelled' | 'spent' | 'stream-reconnect-spent' }
   | { kind: 'outage-spent'; line: string }
 
@@ -480,6 +487,7 @@ type TurnRetryRoad = {
   singleShot: boolean
   streamReconnect?: boolean
   onWait?: (wait: RequestWaitV1 | null) => void
+  gate?: RequestGate
 }
 
 type FaultFacts = {
@@ -496,6 +504,7 @@ export type TurnRetries<F extends RetryFault> = {
   readonly emptyEnd: boolean
   next(): boolean
   uncounted(): void
+  again(fault: F): Promise<boolean>
   afterFault(fault: F, facts: FaultFacts): AsyncGenerator<SystemAPIErrorMessage, RetryVerdict>
 }
 
@@ -535,6 +544,14 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
   let rateLimited = false
 
   async function* afterFault(fault: F, facts: FaultFacts): AsyncGenerator<SystemAPIErrorMessage, RetryVerdict> {
+    const fate = fateOfFault(fault)
+    road.gate?.ended(fate)
+    if (road.gate !== undefined && fate === 'streamed') return { kind: 'spent' }
+    const verdict = yield* decide(fault, facts)
+    return verdict.kind === 'again' && road.gate !== undefined && !(await road.gate.another()) ? { kind: 'spent' } : verdict
+  }
+
+  async function* decide(fault: F, facts: FaultFacts): AsyncGenerator<SystemAPIErrorMessage, RetryVerdict> {
     const askedMs = fault.retryAfterMs
     const wireDetail = fault.message ? `${fault.code}: ${fault.message}` : fault.code
     const eligible = facts.retryEligible && !road.singleShot
@@ -631,9 +648,18 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
     get emptyEnd() {
       return emptyEnd
     },
-    next: () => ++attempt <= road.maxAttempts || busy !== undefined || rateLimited,
+    next: () => {
+      const going = ++attempt <= road.maxAttempts || busy !== undefined || rateLimited
+      if (going) road.gate?.sent()
+      return going
+    },
     uncounted: () => {
       attempt--
+    },
+    again: async fault => {
+      if (road.gate === undefined) return true
+      road.gate.ended(fateOfFault(fault))
+      return road.gate.another()
     },
     afterFault,
   }

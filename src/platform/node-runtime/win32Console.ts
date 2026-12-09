@@ -6,7 +6,7 @@ import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { consoleNeedsUtf8Codepage } from '../host-os/terminal.js'
 
-export const UTF8_CODEPAGE = 65001
+const UTF8_CODEPAGE = 65001
 
 type Win32Utf8Decision =
   | { engage: false; reason: 'not-win32' | 'no-tty' | 'opted-out' | 'launcher-preset' }
@@ -24,7 +24,7 @@ export function decideWin32ConsoleUtf8(
   return { engage: true }
 }
 
-export function parseChcpCodepage(output: string | null): number | null {
+function parseChcpCodepage(output: string | null): number | null {
   if (output === null) return null
   const m = /(\d+)\D*$/.exec(output.trim())
   if (!m) return null
@@ -36,7 +36,7 @@ export interface Win32ConsoleSyscalls {
   chcp: (arg?: string) => string | null
 }
 
-export function chcpSpawnShape(env: Record<string, string | undefined> = hostEnv()): {
+function chcpSpawnShape(env: Record<string, string | undefined> = hostEnv()): {
   exe: string
   options: { encoding: 'utf8'; timeout: number; windowsHide: false; env: NodeJS.ProcessEnv }
 } {
@@ -107,14 +107,9 @@ export function ensureWin32ConsoleUtf8(
   return outcome
 }
 
-export function restoreWin32ConsoleNow(syscalls: Win32ConsoleSyscalls = defaultSyscalls): void {
+function restoreWin32ConsoleNow(syscalls: Win32ConsoleSyscalls = defaultSyscalls): void {
   if (restored) return
   if (!outcome || !outcome.restoreArmed || outcome.previous === null) return
   restored = true
   syscalls.chcp(String(outcome.previous))
-}
-
-export function _resetWin32ConsoleForTest(): void {
-  outcome = null
-  restored = false
 }

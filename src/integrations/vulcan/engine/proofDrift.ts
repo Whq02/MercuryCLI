@@ -230,7 +230,7 @@ function declaredCheckCounts(text: string, file: string): Array<{ name: string; 
   return counts
 }
 
-export function compareProofAssertions(file: string, before: string, after: string): ProofDriftRow[] {
+function compareProofAssertions(file: string, before: string, after: string): ProofDriftRow[] {
   const old = logicalAssertions(before, file)
   const next = logicalAssertions(after, file)
   const remaining = [...next]

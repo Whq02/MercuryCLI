@@ -28,10 +28,6 @@ export function capsuleContinuationLine(ownerKey: string, maxRefs = 8): string |
   return `Working set (context capsule ${last.digest}): ${paths.join(', ')}${more}`
 }
 
-export function _resetContextCapsuleForTesting(): void {
-  lastAttached.clear()
-}
-
 const CARRIER_PREFIXES = [
   '<system-reminder',
   '<local-command',
@@ -85,7 +81,7 @@ function rememberAttached(ownerKey: string, digest: string, refs: string[]): voi
   lastAttached.set(ownerKey, { digest, refs })
 }
 
-export function priorCapsuleFromTranscript(messages: readonly Message[] | undefined): PriorCapsule | null {
+function priorCapsuleFromTranscript(messages: readonly Message[] | undefined): PriorCapsule | null {
   const capsule = visibleCapsule(messages)
   if (!capsule) return null
   return {
@@ -95,7 +91,7 @@ export function priorCapsuleFromTranscript(messages: readonly Message[] | undefi
   }
 }
 
-export function capsuleShouldEmit(
+function capsuleShouldEmit(
   prior: PriorCapsule | null,
   next: { digest: string; semDigest: string; refs: readonly string[] },
 ): boolean {

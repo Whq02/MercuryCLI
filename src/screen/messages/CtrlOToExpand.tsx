@@ -27,5 +27,3 @@ export function CtrlOToExpand(): React.ReactNode {
   }
   return <Text dimColor>({chord} to expand)</Text>
 }
-
-export default CtrlOToExpand

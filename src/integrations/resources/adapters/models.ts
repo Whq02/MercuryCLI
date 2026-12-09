@@ -18,15 +18,15 @@ import type { ParsedRef, ResourceAdapter, ResourceContext, ResourceResult } from
 import { configuredCompatEndpoints, resolveCompatAccount } from '../../../models/roads/openaicompat/compatAccounts.js'
 import { cachedCompatCatalogue } from '../../../models/roads/openaicompat/compatCatalogue.js'
 
-export const MODELS_REF = 'mercury://models'
-export const KNOWN_MODELS_REF = 'mercury://models/known'
+const MODELS_REF = 'mercury://models'
+const KNOWN_MODELS_REF = 'mercury://models/known'
 
-export type LiveListFacts =
+type LiveListFacts =
   | { kind: 'live'; count: number; readAt: string }
   | { kind: 'unread'; error?: string }
   | { kind: 'static'; words: string }
 
-export interface LiveModelRow {
+interface LiveModelRow {
   id: string
   displayName: string
   current?: boolean
@@ -37,7 +37,7 @@ export interface LiveModelRow {
   liveUnknown?: boolean
 }
 
-export interface LiveProviderPage {
+interface LiveProviderPage {
   provider: string
   providerName: string
   account: string
@@ -52,7 +52,7 @@ export interface LiveModelsReference {
   notSignedIn: string[]
 }
 
-export interface KnownProviderPage {
+interface KnownProviderPage {
   provider: string
   providerName: string
   familyWord?: string
@@ -60,7 +60,7 @@ export interface KnownProviderPage {
   models: BareFamilyWordRow[]
 }
 
-export interface KnownModelsReference {
+interface KnownModelsReference {
   version: string
   providers: KnownProviderPage[]
 }
@@ -319,7 +319,7 @@ export function liveModelsReferenceText(reference: LiveModelsReference): string 
   return lines.join('\n')
 }
 
-export async function knownModelsReference(): Promise<KnownModelsReference> {
+async function knownModelsReference(): Promise<KnownModelsReference> {
   const providers: KnownProviderPage[] = []
   const { ALL_MODEL_CONFIGS, FAMILY_GENERATIONS } = await import('../../../models/facts/builtInModelTable.js')
   const { getMarketingNameForModel } = await import('../../../models/catalogue/engineModel.js')
@@ -359,7 +359,7 @@ export async function knownModelsReference(): Promise<KnownModelsReference> {
   return { version: MERCURY_VERSION, providers: providers.map(page => ({ ...page, models: page.models.map(row => ({ ...row, displayName: deriveLiveModelName(row.id, row.displayName) })) })) }
 }
 
-export function knownModelsReferenceText(reference: KnownModelsReference): string {
+function knownModelsReferenceText(reference: KnownModelsReference): string {
   const lines: string[] = [
     `what this build knows (Mercury ${reference.version}), not what is reachable now — the pin tables this build ships. mercury://models shows the live lists; a model here runs only when its provider is signed in and its live list names it, or the list could not be read:`,
   ]
@@ -376,7 +376,7 @@ export function knownModelsReferenceText(reference: KnownModelsReference): strin
   return lines.join('\n')
 }
 
-export function knownDefaultOf(route: string): (BareFamilyWordRow & { familyWord: string }) | undefined {
+function knownDefaultOf(route: string): (BareFamilyWordRow & { familyWord: string }) | undefined {
   const family = bareFamilyWordOfRoute(route)
   const pinned = family?.pinnedDefault()
   return family !== undefined && pinned !== undefined ? { ...pinned, familyWord: family.word } : undefined

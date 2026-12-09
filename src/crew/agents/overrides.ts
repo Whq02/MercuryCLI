@@ -31,7 +31,7 @@ type AgentOverridesFile = {
 
 const EMPTY: AgentOverridesFile = { version: 1, disabled: [], agents: {} }
 
-export function userOverridesPath(): string {
+function userOverridesPath(): string {
   return join(getMercuryHome(), AGENT_OVERRIDES_BASENAME)
 }
 

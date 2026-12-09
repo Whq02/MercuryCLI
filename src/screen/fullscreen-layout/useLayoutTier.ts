@@ -36,10 +36,6 @@ export function computeChromeMode(
 const COCKPIT_EXIT_HYST_COLS = 3
 let cockpitLatched = false
 
-export function resetChromeModeLatchForTests(): void {
-  cockpitLatched = false
-}
-
 export function chromeModeLive(
   realColumns: number,
   realRows?: number,

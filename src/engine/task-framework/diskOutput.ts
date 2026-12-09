@@ -15,7 +15,7 @@ import { resolveWatchRoot } from '../../platform/processes/watchRoot.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 
 
-export const TASK_OUTPUT_RETRY_DELAY_MS = 50
+const TASK_OUTPUT_RETRY_DELAY_MS = 50
 
 export const MAX_TASK_OUTPUT_BYTES: number = 5 * 1024 * 1024 * 1024
 export const MAX_TASK_OUTPUT_BYTES_DISPLAY: string = '5GB'
@@ -121,10 +121,6 @@ async function linkWhenAwaited(transcriptPath: string): Promise<void> {
 export function linkTaskOutputToTranscript(transcriptPath: string): void {
   if (outputsAwaitingTranscript.size === 0) return
   void track(linkWhenAwaited(transcriptPath))
-}
-
-export async function settleTaskOutputOperations(): Promise<void> {
-  while (pendingOperations.size > 0) await Promise.allSettled([...pendingOperations])
 }
 
 async function awaitTranscriptFor(outputPath: string, transcriptPath: string): Promise<void> {

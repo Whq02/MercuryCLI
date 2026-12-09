@@ -43,8 +43,3 @@ export function writerEpoch(): Promise<number> {
 export function currentWriterEpoch(): number {
   return resolved
 }
-
-export function _resetWriterEpochForTesting(): void {
-  claimed = null
-  resolved = FALLBACK_EPOCH
-}

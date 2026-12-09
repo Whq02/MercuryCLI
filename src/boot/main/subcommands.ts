@@ -390,6 +390,13 @@ function registerHelpVerbs(program: CommanderCommand, cliName: string): void {
       target.outputHelp()
       process.exit(0)
     })
+  program.command('trust')
+    .description("Show what changed in this project's settings since you approved them, and approve it")
+    .option('--yes', 'Approve without asking, for a terminal with no one at it')
+    .action(async options => {
+      const { trustVerb } = await import('../../commands/verbs/trustVerb.js')
+      await gracefulShutdown(await trustVerb({ yes: options.yes === true }))
+    })
   program.command('health [topic]')
     .description('Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury\'s own processes as JSON')
     .option('--json', 'The full health report as JSON (the certificate)')
@@ -433,7 +440,8 @@ function registerToolVerbs(program: CommanderCommand, cliName: string): void {
   for (const [name, description, usage] of [
     ['daemon [subcommand]', 'The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart', `Usage: ${cliName} daemon <run|status|stop|restart>`],
     ['acp', 'Serve an editor over the Agent Client Protocol on stdio', `Usage: ${cliName} acp`],
-    ['host [subcommand]', 'Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | recipes', `Usage: ${cliName} host --help`],
+    ['host [subcommand]', 'Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | remove | recipes', `Usage: ${cliName} host --help`],
+    ['cloud [subcommand]', 'Run a command or an agent on a Linux computer you rent or own: mode | ci | agent | ls | logs | attach | down', `Usage: ${cliName} cloud --help`],
   ] as const) {
     program
       .command(name)

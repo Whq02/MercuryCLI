@@ -16,12 +16,9 @@ import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { useClaim } from '../../effects/effects.js'
 import { scanOf, type Reader } from './scan.js'
 
-export const HISTORY_SCAN_DEBOUNCE_MS = 33
+const HISTORY_SCAN_DEBOUNCE_MS = 33
 const liveScanTimers = new Set<ReturnType<typeof setTimeout>>()
-export function historyScanTimerCensus(): number {
-  return liveScanTimers.size
-}
-export function armHistoryScanTimer(
+function armHistoryScanTimer(
   run: () => void,
   delayMs: number,
 ): ReturnType<typeof setTimeout> {
@@ -32,7 +29,7 @@ export function armHistoryScanTimer(
   liveScanTimers.add(timer)
   return timer
 }
-export function disarmHistoryScanTimer(
+function disarmHistoryScanTimer(
   timer: ReturnType<typeof setTimeout> | null,
 ): void {
   if (timer === null) return
@@ -40,7 +37,7 @@ export function disarmHistoryScanTimer(
   liveScanTimers.delete(timer)
 }
 
-export function findHistoryMatchSync(
+function findHistoryMatchSync(
   corpus: HistoryCorpus,
   query: string,
   seen: ReadonlySet<string>,
@@ -53,7 +50,7 @@ export function findHistoryMatchSync(
   return undefined
 }
 
-export function resolveFixedMatch(
+function resolveFixedMatch(
   record: HistoryRecord,
   settle: (entry: HistoryEntry | undefined) => void,
 ): void {

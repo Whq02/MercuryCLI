@@ -51,12 +51,12 @@ interface KitMenuScreenProps {
   workspaceDir?: string;
 }
 
-export const KIT_LEGEND_PRESET = '↑↓ move · pgup/pgdn page · ↵ change (saved) · ⌫ default · p save as preset… · w presets… · esc back';
-export const KIT_LEGEND_PROMPT = 'type a name · ↵ save · esc cancel';
-export const KIT_LEGEND_PRESETS = '↑↓ move · pgup/pgdn page · ↵ wear next session · ⌫ delete · esc back';
-export const PRESET_LAYER_EMPTY = "no presets saved — 'p' on the menu saves the current record under a name";
+const KIT_LEGEND_PRESET = '↑↓ move · pgup/pgdn page · ↵ change (saved) · ⌫ default · p save as preset… · w presets… · esc back';
+const KIT_LEGEND_PROMPT = 'type a name · ↵ save · esc cancel';
+const KIT_LEGEND_PRESETS = '↑↓ move · pgup/pgdn page · ↵ wear next session · ⌫ delete · esc back';
+const PRESET_LAYER_EMPTY = "no presets saved — 'p' on the menu saves the current record under a name";
 
-export function presetPromptLines(name: string, note: string | null): string[] {
+function presetPromptLines(name: string, note: string | null): string[] {
   return [
     'save as preset',
     '',
@@ -69,7 +69,7 @@ export function presetPromptLines(name: string, note: string | null): string[] {
   ];
 }
 
-export function kitStatusLine(changed: number): string {
+function kitStatusLine(changed: number): string {
   return changed > 0
     ? `${changed} choice${changed === 1 ? '' : 's'} saved — applies to the next session`
     : 'everything on; changes apply to new sessions only';
@@ -77,7 +77,7 @@ export function kitStatusLine(changed: number): string {
 
 export type PresetRowFact = { name: string; count: number | null };
 
-export function presetLayerEntryOf(fact: PresetRowFact, armed: string | null): KitEntry {
+function presetLayerEntryOf(fact: PresetRowFact, armed: string | null): KitEntry {
   return {
     label: fact.name,
     group: 'saved presets',
@@ -100,7 +100,7 @@ export function presetLayerEntryOf(fact: PresetRowFact, armed: string | null): K
   };
 }
 
-export function presetLayerSummaryRows(saved: number, armed: string | null): Array<{ key: string; value: string; tone?: 'teal' }> {
+function presetLayerSummaryRows(saved: number, armed: string | null): Array<{ key: string; value: string; tone?: 'teal' }> {
   return [
     { key: 'Saved', value: `${saved} preset${saved === 1 ? '' : 's'}` },
     armed !== null
@@ -132,14 +132,14 @@ type KitEntry = {
 
 const DEFAULT_VIEW: KitRowView = { own: 'on', effective: 'on', masterOff: false };
 
-export function kitValueLabel(row: KitRow, view: KitRowView = DEFAULT_VIEW): string {
+function kitValueLabel(row: KitRow, view: KitRowView = DEFAULT_VIEW): string {
   if (row.kind === 'note') return '';
   if (!isKitMember(row)) return '—';
   if (view.masterOff) return 'off (extension)';
   return view.own;
 }
 
-export function kitSummaryRows(counts: KitCounts): Array<{ key: string; value: string; tone?: 'teal' }> {
+function kitSummaryRows(counts: KitCounts): Array<{ key: string; value: string; tone?: 'teal' }> {
   return [
     { key: 'MCPs', value: `${counts.mcp.on} on · ${counts.mcp.off} off` },
     { key: 'Skills', value: `${counts.skill.on} on · ${counts.skill.invocable} invocable · ${counts.skill.off} off` },

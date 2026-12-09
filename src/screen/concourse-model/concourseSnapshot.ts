@@ -34,13 +34,12 @@ import {
   transcriptTitleOf,
   transcriptWindowLines,
   type OlderChatFact,
-  type OlderChatsCensusV1,
 } from './olderChats.js'
 import type { ConcourseElsewhereV1, ConcourseRowV1, ConcourseSnapshotV1 } from '../concourse/contracts.js'
 import { ELSEWHERE_CAP, elsewhereLine, projectActivity } from './projectActivity.js'
 import { sessionTitleOf } from './sessionNaming.js'
 
-export { headBriefLabel, olderChatsCensus, sanitizeLabel, type OlderChatFact, type OlderChatsCensusV1 }
+export { headBriefLabel, olderChatsCensus, sanitizeLabel, type OlderChatFact }
 import { keyHintLabel } from '../widgets/keyHintLabel.js'
 import { concourseRecordState, type ConcourseWorkerRecordV1 } from '../../daemon/concourse-workers/concourseWorkers.js'
 import type { DaemonSessionRecordV1 } from '../../engine/connector/daemonConnector.js'
@@ -54,7 +53,7 @@ import { entriesOf } from '../../platform/primitives/entriesOf.js'
 export const PARKING_NOW_LEAD = 'parking — '
 export const PARK_REFUSED_NOW_LEAD = 'park refused — '
 
-export function concourseNowLabel(
+function concourseNowLabel(
   rec: Parameters<typeof concourseRecordState>[0] & Pick<ConcourseWorkerRecordV1, 'sessionId' | 'workspaceId' | 'spawnedAt' | 'parkReason' | 'parkIntent' | 'parkRefused' | 'retired'>,
   liveness: { needsYou: boolean; alive: boolean },
   nowMs: number,
@@ -169,16 +168,16 @@ export function tailActivity(rec: { sessionId: string; workspaceId: string }): T
   }
 }
 
-export function activityNowLabel(activity: TailActivity | null): string | null {
+function activityNowLabel(activity: TailActivity | null): string | null {
   if (activity === null) return null
   return activity.kind === 'tool' && activity.settled === true ? MODEL_TURN_NOW_WORD : activity.label
 }
 
-export function nowWordsAreLive(activity: TailActivity | null | undefined, nowLabel: string | null): boolean {
+function nowWordsAreLive(activity: TailActivity | null | undefined, nowLabel: string | null): boolean {
   return activity !== null && activity !== undefined && activity.kind === 'tool' && nowLabel !== null && nowLabel === activityNowLabel(activity)
 }
 
-export function tailActivityLabel(rec: { sessionId: string; workspaceId: string }): string | null {
+function tailActivityLabel(rec: { sessionId: string; workspaceId: string }): string | null {
   return activityNowLabel(tailActivity(rec))
 }
 
@@ -226,7 +225,7 @@ const decodeParkedCleared = (raw: unknown): Record<string, number> | undefined =
   return entries.length > 0 ? Object.fromEntries(entries) : undefined
 }
 
-export function clampAgentNameGraphemes(raw: string): string {
+function clampAgentNameGraphemes(raw: string): string {
   let end = 0
   let n = 0
   for (const seg of getGraphemeSegmenter().segment(raw)) {
@@ -406,10 +405,6 @@ export async function markParkedCleared(sessionId: string, dir?: string): Promis
   })
 }
 
-export async function readParkedCleared(dir?: string): Promise<ReadonlySet<string>> {
-  return new Set(Object.keys((await draftStore(dir).read()).parkedCleared ?? {}))
-}
-
 export async function markSessionSeen(sessionId: string, dir?: string): Promise<void> {
   await draftStore(dir).mutate(prev => {
     const map = { ...(prev.sessionSeenAt ?? {}) }
@@ -420,7 +415,7 @@ export async function markSessionSeen(sessionId: string, dir?: string): Promise<
   })
 }
 
-export async function readSessionSeenAt(dir?: string): Promise<Readonly<Record<string, number>>> {
+async function readSessionSeenAt(dir?: string): Promise<Readonly<Record<string, number>>> {
   return (await draftStore(dir).read()).sessionSeenAt ?? {}
 }
 
@@ -534,13 +529,9 @@ export async function readConcourseHeldDeliveries(
   return (await draftStore(dir).read()).heldDeliveries ?? {}
 }
 
-export async function readConcourseDraft(dir?: string): Promise<string> {
-  return (await draftStore(dir).read()).draft
-}
-
 const PROCESS_START_MS = Date.now() - Math.floor(process.uptime() * 1000)
 
-export function bootScopedSeedOverrides(
+function bootScopedSeedOverrides(
   seeds: ConcourseSeedOverridesV1,
   processStartMs: number = PROCESS_START_MS,
 ): ConcourseSeedOverridesV1 {
@@ -568,10 +559,6 @@ export async function readHarnessGround(dir?: string): Promise<{ ground: string;
     return { ground: getCwd(), unread: error instanceof Error ? error.message : String(error) }
   }
   return { ground: getCwd() }
-}
-
-export async function resolveHarnessGround(dir?: string): Promise<string> {
-  return (await readHarnessGround(dir)).ground
 }
 
 export async function writeConcourseDraft(draft: string, dir?: string, caret?: number): Promise<void> {
@@ -617,44 +604,7 @@ export function subscribeConcourseDraft(cb: () => void, dir?: string): () => voi
   return draftStore(dir).subscribe(() => cb(), { immediate: false })
 }
 
-export async function readConcourseSessionDraft(sessionId: string, dir?: string): Promise<string> {
-  return (await draftStore(dir).read()).sessionDrafts?.[sessionId] ?? ''
-}
-
-export async function readConcourseSessionDraftState(
-  sessionId: string,
-  dir?: string,
-): Promise<{ text: string; caret: number }> {
-  const file = await draftStore(dir).read()
-  const text = file.sessionDrafts?.[sessionId] ?? ''
-  const caret = file.sessionDraftCarets?.[sessionId]
-  return { text, caret: caret !== undefined ? Math.max(0, Math.min(text.length, caret)) : text.length }
-}
-
-export async function writeConcourseSessionDraft(sessionId: string, text: string, dir?: string, caret?: number): Promise<void> {
-  await draftStore(dir).mutate(prev => {
-    const next: Record<string, string> = { ...(prev.sessionDrafts ?? {}) }
-    delete next[sessionId]
-    if (text.length > 0) next[sessionId] = text.slice(0, 4000)
-    const keys = Object.keys(next)
-    for (const k of keys.slice(0, Math.max(0, keys.length - SESSION_DRAFT_CAP))) delete next[k]
-    const carets: Record<string, number> = {}
-    for (const [k, v] of Object.entries(prev.sessionDraftCarets ?? {})) {
-      if (next[k] !== undefined) carets[k] = v
-    }
-    if (next[sessionId] !== undefined && caret !== undefined && Number.isFinite(caret)) {
-      carets[sessionId] = Math.max(0, Math.min(next[sessionId].length, Math.floor(caret)))
-    }
-    return {
-      ...prev,
-      updatedAtMs: Date.now(),
-      ...(Object.keys(next).length > 0 ? { sessionDrafts: next } : { sessionDrafts: undefined }),
-      ...(Object.keys(carets).length > 0 ? { sessionDraftCarets: carets } : { sessionDraftCarets: undefined }),
-    }
-  })
-}
-
-export function resolveIsolationSeed(
+function resolveIsolationSeed(
   seeds: ConcourseSeedOverridesV1,
 ): 'isolated-worktree' | 'exclusive' | 'shared-read-only' {
   if (seeds.isolation !== undefined) return seeds.isolation
@@ -698,7 +648,7 @@ const PARKED_SCAN_SLACK = 4
 
 export const OLDER_CHATS_ROW_PREFIX = 'older:'
 
-export function olderChatsRow(projectDir: string, projectLabel: string, older: number): ConcourseRowV1 {
+function olderChatsRow(projectDir: string, projectLabel: string, older: number): ConcourseRowV1 {
   return {
     sessionId: `${OLDER_CHATS_ROW_PREFIX}${projectDir}`,
     title: `${older} older chat${older === 1 ? '' : 's'} · ↵ to browse`,
@@ -712,7 +662,7 @@ export function olderChatsRow(projectDir: string, projectLabel: string, older: n
 }
 
 
-export function parkedBoardRows(
+function parkedBoardRows(
   projectDir: string,
   liveSessionIds: ReadonlySet<string>,
   cleared: ReadonlySet<string>,

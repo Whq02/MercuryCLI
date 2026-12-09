@@ -187,7 +187,7 @@ export function crewmateWaitWords(wait: CrewmateWaitV1 | null | undefined, nowMs
 
 const CHARS_PER_TOKEN = 4
 
-export function streamedTokensWords(streamedChars: number | undefined): string | null {
+function streamedTokensWords(streamedChars: number | undefined): string | null {
   if (streamedChars === undefined || !Number.isFinite(streamedChars)) return null
   const tokens = Math.round(streamedChars / CHARS_PER_TOKEN)
   if (tokens < 10) return null

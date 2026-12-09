@@ -20,7 +20,7 @@ import {
 import { DEFERRED_TOOLS_ANNOUNCEMENT_HEAD } from '../../tools/kit/names/toolSearch.js'
 import type { Attachment } from '../attachment-shapes/attachmentTypes.js'
 
-export const SERVER_SEARCH_ANNOUNCEMENT_HEAD =
+const SERVER_SEARCH_ANNOUNCEMENT_HEAD =
   'The following tools are available in this session but their definitions are not loaded yet. Before the first call to one, load it with the tool-search tool: pass the tool name as the pattern (a plain unanchored name such as WebFetch — the pattern is matched against the name and description together, so never use ^ or $), then call the tool as usual. A tool the search has returned stays loaded: call it directly from then on. A later search that returns nothing for it means it is already loaded, not that it is gone. The tools:'
 
 export async function getPlannedDeferredToolsAttachment(
@@ -54,7 +54,7 @@ export async function getPlannedDeferredToolsAttachment(
   return getDeferredToolsDeltaAttachment(tools, model, messages, scanContext, plan)
 }
 
-export function getDeferredToolsDeltaAttachment(
+function getDeferredToolsDeltaAttachment(
   tools: Tools,
   model: string,
   messages: Message[] | undefined,
@@ -78,7 +78,7 @@ export function getDeferredToolsDeltaAttachment(
   return [{ type: 'deferred_tools_delta', ...delta, body: parts.join('\n\n') }]
 }
 
-export function heldToolsBody(names: readonly string[]): string {
+function heldToolsBody(names: readonly string[]): string {
   return `The following tools joined this session after its first request and are held out of your tool list until the next compaction or /clear (the tool list a conversation starts with is kept for its life). They cannot be called yet:
 ${names.join(String.fromCharCode(10))}`
 }

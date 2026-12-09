@@ -459,8 +459,3 @@ export async function requestVulcanInstance(root: string, op: string, args: Reco
     return err('INSTANCE_CREDENTIALS', 'the selected instance credentials are unavailable or not private')
   }
 }
-
-export function resetVulcanClientForTest(): void {
-  for (const client of clients.values()) client.close()
-  clients.clear()
-}

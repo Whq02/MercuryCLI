@@ -1,5 +1,5 @@
 import { flagEnabled, flagEnv } from '../../../platform/substrate/flagRegistry.js'
-import { getGlobalConfig, isConfigReadingAllowed, saveGlobalConfig } from '../../../platform/settings/config.js'
+import { getGlobalConfig, isConfigReadingAllowed } from '../../../platform/settings/config.js'
 
 export const DUCKDUCKGO_SETTING_KEY = 'duckduckgoScraping'
 export const DUCKDUCKGO_SETTING_LABEL = 'DuckDuckGo page scraping'
@@ -9,8 +9,5 @@ export const DUCKDUCKGO_TERMS = "DuckDuckGo page scraping is on; its terms and a
 export function duckduckgoScrapingEnabled(): boolean {
   if (duckduckgoScrapingPinned()) return flagEnabled('MERCURY_SEARCH_KEYLESS')
   return !isConfigReadingAllowed() || getGlobalConfig()[DUCKDUCKGO_SETTING_KEY] !== false
-}
-export function setDuckduckgoScraping(enabled: boolean): void {
-  saveGlobalConfig(config => ({ ...config, [DUCKDUCKGO_SETTING_KEY]: enabled }))
 }
 export function duckduckgoScrapingPinned(): boolean { return flagEnv('MERCURY_SEARCH_KEYLESS') !== undefined }

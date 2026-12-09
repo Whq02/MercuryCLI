@@ -2,7 +2,7 @@ import { DEFAULT_MAX_RESULTS, filterHitsByDomain, normaliseHits, searchFailure, 
 import { liveSearchClock, noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn, type SearchClock } from './searchPacing.js'
 import { signInDoor } from '../../../models/sign-in/slot/words.js'
 
-export interface PerplexityFeed {
+interface PerplexityFeed {
   login: { accessToken: string }
   source: 'env' | 'stored'
   fetch: typeof fetch

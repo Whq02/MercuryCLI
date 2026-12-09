@@ -13,12 +13,12 @@ import { getMercuryUserAgent } from '../../platform/network/userAgent.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export const CLIENT_CONTRACT_RECORD_FILE = 'client-contract.json'
-export const NPM_REGISTRY_DEFAULT_BASE = 'https://registry.npmjs.org'
-export const CLIENT_CONTRACT_REGISTRY_PATH = '/@anthropic-ai/claude-code/latest'
-export const REGISTRY_READ_DEADLINE_MS = 3_000
-export const REGISTRY_QUIET_WINDOW_MS = 10 * 60 * 1000
-export const CLIENT_CONTRACT_PEEK_EVERY_MS = 24 * 60 * 60 * 1000
+const CLIENT_CONTRACT_RECORD_FILE = 'client-contract.json'
+const NPM_REGISTRY_DEFAULT_BASE = 'https://registry.npmjs.org'
+const CLIENT_CONTRACT_REGISTRY_PATH = '/@anthropic-ai/claude-code/latest'
+const REGISTRY_READ_DEADLINE_MS = 3_000
+const REGISTRY_QUIET_WINDOW_MS = 10 * 60 * 1000
+const CLIENT_CONTRACT_PEEK_EVERY_MS = 24 * 60 * 60 * 1000
 
 const RECORD_MAX_BYTES = 16_384
 const ANSWER_MAX_BYTES = 256 * 1024
@@ -32,9 +32,9 @@ const LOCK_LOST = 'the record lock was lost'
 
 export type ClientContractSource = 'constant' | 'learned' | 'override'
 export type ClientContractPresented = { presented: string; source: ClientContractSource }
-export type ClientContractActor = 'heal' | 'peek'
-export type RegistryFailure = { kind: 'timeout' | 'status' | 'shape' | 'network'; words: string }
-export type RegistryAnswer = { ok: true; version: string } | { ok: false; failure: RegistryFailure }
+type ClientContractActor = 'heal' | 'peek'
+type RegistryFailure = { kind: 'timeout' | 'status' | 'shape' | 'network'; words: string }
+type RegistryAnswer = { ok: true; version: string } | { ok: false; failure: RegistryFailure }
 
 export type LearnedClientContract = {
   version: string
@@ -43,14 +43,14 @@ export type LearnedClientContract = {
   by: ClientContractActor
 }
 
-export type ClientContractRead = {
+type ClientContractRead = {
   atMs: number
   by: ClientContractActor
   from: string
   answer?: { version: string } | { failure: RegistryFailure }
 }
 
-export type ClientContractRecord = {
+type ClientContractRecord = {
   learned?: LearnedClientContract
   lastRead?: ClientContractRead
   lastPeekAtMs?: number
@@ -65,7 +65,7 @@ export type ClientContractHeal =
   | { kind: 'unclaimed'; sent: ClientContractPresented; why: string }
   | { kind: 'off'; sent: ClientContractPresented; why: string }
 
-export type ClientContractPeekSkip = 'override' | 'traffic-off' | 'no-credential' | 'lane' | 'today' | 'window' | 'unclaimed' | 'cancelled' | 'error'
+type ClientContractPeekSkip = 'override' | 'traffic-off' | 'no-credential' | 'lane' | 'today' | 'window' | 'unclaimed' | 'cancelled' | 'error'
 
 export type ClientContractPeek =
   | { kind: 'read'; answer: RegistryAnswer; learned: boolean; unsaved?: string }
@@ -168,7 +168,7 @@ function decodeRecord(value: unknown): ClientContractRecord | null {
   return record
 }
 
-export function clientContractRecordPath(home: string = getMercuryHome()): string {
+function clientContractRecordPath(home: string = getMercuryHome()): string {
   return join(home, CLIENT_CONTRACT_RECORD_FILE)
 }
 
@@ -265,11 +265,11 @@ function namedRegistryBase(): string | undefined {
   return pinned && /^https?:\/\//i.test(pinned) ? pinned.replace(/\/+$/, '') : undefined
 }
 
-export function npmRegistryBase(): string {
+function npmRegistryBase(): string {
   return namedRegistryBase() ?? NPM_REGISTRY_DEFAULT_BASE
 }
 
-export function clientContractRegistryUrl(): string {
+function clientContractRegistryUrl(): string {
   return `${npmRegistryBase()}${CLIENT_CONTRACT_REGISTRY_PATH}`
 }
 
@@ -316,7 +316,7 @@ export async function readAnswerText(response: Response, maxBytes: number): Prom
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export async function readClientContractFromRegistry(signal?: AbortSignal): Promise<RegistryAnswer> {
+async function readClientContractFromRegistry(signal?: AbortSignal): Promise<RegistryAnswer> {
   if (isProofShapeRun() && !isLoopbackUrl(clientContractRegistryUrl())) return { ok: false, failure: { kind: 'network', words: proofShapeReason() } }
   const controller = new AbortController()
   let timedOut = false
@@ -553,7 +553,7 @@ function settlePeeks(): Promise<unknown> {
 
 const peekSeam: ExitCliffSeam = { name: 'client-contract-peek', phase: 2, settle: settlePeeks }
 
-export function peekClientContract(clock: () => number = Date.now): Promise<ClientContractPeek> {
+function peekClientContract(clock: () => number = Date.now): Promise<ClientContractPeek> {
   registerExitCliffSeam(peekSeam)
   const run = runPeek(clock, peekExit.signal)
   peeksInFlight.add(run)
@@ -628,10 +628,6 @@ export function startClientContractPeek(): Promise<ClientContractPeek> {
     registerExitCliffSeam(peekSeam)
     bootPeek = sleep(0, undefined, { unref: true }).then(() => peekClientContract())
   }
-  return bootPeek
-}
-
-export function pendingClientContractPeek(): Promise<ClientContractPeek> | null {
   return bootPeek
 }
 

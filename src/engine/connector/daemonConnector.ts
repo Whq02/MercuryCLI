@@ -101,7 +101,7 @@ export interface DaemonSessionRecordV1 {
   worktreePath?: string
 }
 
-export function permissionModeOf(facts: Pick<SessionFactsV1, 'permissionMode'> | null, birth: Pick<BootBirthFacts, 'permissionMode'>): PermissionMode | null {
+function permissionModeOf(facts: Pick<SessionFactsV1, 'permissionMode'> | null, birth: Pick<BootBirthFacts, 'permissionMode'>): PermissionMode | null {
   const spoken = facts?.permissionMode
   if (spoken !== undefined) return spoken
   const born = birth.permissionMode
@@ -109,7 +109,7 @@ export function permissionModeOf(facts: Pick<SessionFactsV1, 'permissionMode'> |
 }
 
 export const RECALL_TAKEN_LINE = 'already taken — esc interrupts the turn'
-export const RECALL_UNKNOWN_LINE = 'nothing queued to take back — esc interrupts the turn'
+const RECALL_UNKNOWN_LINE = 'nothing queued to take back — esc interrupts the turn'
 const QUOTED_WORDS_MAX = 32
 function quoteWords(words: string): string {
   const folded = words.replace(/\s+/g, ' ').trim()
@@ -118,7 +118,7 @@ function quoteWords(words: string): string {
 export function lostLine(words: string): string {
   return `the session did not take ${quoteWords(words)}; type it again`
 }
-export function lostWithRunnerLine(lines: readonly string[]): string {
+function lostWithRunnerLine(lines: readonly string[]): string {
   const named = lines.map(quoteWords).join(' · ')
   return lines.length === 1 ? `the runner restarted (${named} not taken); type it again` : `the runner restarted (${named} not taken); type them again`
 }
@@ -140,12 +140,11 @@ export function imageBlocksOf(pastes: Record<number, PastedContent>): Dispatched
         },
     )
 }
-export { HEARTBEAT_MS, PROJECTION_ABSENT, ProjectionFeed, projectionChangeKey } from './projectionFeed.js'
+export { ProjectionFeed } from './projectionFeed.js'
 const RPC_TIMEOUT_MS = 15_000
-export const IDLE_PROJECTION_FLOOR_MS = 10_000
+const IDLE_PROJECTION_FLOOR_MS = 10_000
 const TURN_END_SETTLE_MS = 4000
-export { SEAT_VERB_SETTLE_MS } from './daemon/dials.js'
-export const CARRIER_GONE_WORDS = 'the background daemon ended — the next prompt starts a new one'
+const CARRIER_GONE_WORDS = 'the background daemon ended — the next prompt starts a new one'
 
 const SEAT_BY = `operator:${process.pid}`
 

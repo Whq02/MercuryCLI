@@ -9,7 +9,7 @@ type LaunchAuthority =
   | { allowed: true; posture: 'attached-or-plain' | 'focused' | 'tagged-background' | 'background-by-setting' }
   | { allowed: false; reason: string; cause: 'session-switch' | 'backgrounded' }
 
-export function backgroundedLaunchRefusal(kind: SpawnSwitchKind): string {
+function backgroundedLaunchRefusal(kind: SpawnSwitchKind): string {
   return `this session is backgrounded — ${kind} wait until the operator visits it, until it holds the crewmates-allowed tag (granted by choosing keep-and-background on leave, or the manual-start option), or until the operator turns on ${BACKGROUND_LAUNCH_LABEL} (/config, or the boot menu's Agents section). Keep working on the task single-handed.`
 }
 

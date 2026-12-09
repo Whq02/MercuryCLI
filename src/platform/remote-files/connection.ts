@@ -382,7 +382,7 @@ export function remoteOpening(authority: RemoteAuthority): number {
   return connections.get(authorityText(authority))?.opening ?? 0
 }
 
-export function closeRemoteConnections(): number {
+function closeRemoteConnections(): number {
   const open = connections.size
   for (const connection of connections.values()) connection.close()
   connections.clear()

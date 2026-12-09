@@ -13,7 +13,7 @@ import type { PermissionDecision } from '../../permissions/rules/permissionResul
 import { checkUncPathPermission } from '../../permissions/rules/filesystem.js'
 import { renderToolResultMessage, renderToolUseErrorMessage, renderToolUseMessage, userFacingName } from './rows.js'
 
-export const TRANSACTION_TOOL_NAME = 'Transaction'
+const TRANSACTION_TOOL_NAME = 'Transaction'
 const OPS = ['status', 'finish'] as const
 const FINISH_VERDICTS = ['completed', 'failed', 'abandoned'] as const
 const inputSchema = lazySchema(() =>

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { reachesTool } from '../lib/toolReach.ts'
 
 const REPO = path.resolve(import.meta.dir, '../..')
 const DIST = path.join(REPO, 'dist/mercury.mjs')
@@ -198,8 +199,8 @@ async function driveBranch(branch: Branch, cols: number): Promise<void> {
     check('the drive completed (vshot exit 0 — every awaited surface appeared)', res.status === 0, `status=${res.status} tail=${(res.stdout ?? '').split('\n').slice(-4).join(' | ')}`)
     check('four model calls — interview, review, action, finish', anthropic.length >= 4, `calls=${anthropic.length}`)
     check(
-      "the ApolloReview schema shipped on the wire roster (no discovery round-trip in apollo)",
-      bodyOf(anthropic[0]).includes('"ApolloReview"'),
+      'ApolloReview is offered from the first request, listed or named among the deferred tools (the fixture calls it with no ToolSearch round trip)',
+      reachesTool(anthropic[0]?.body, 'ApolloReview'),
     )
 
     if (branch === 'build') {

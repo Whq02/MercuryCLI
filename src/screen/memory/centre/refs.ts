@@ -116,7 +116,7 @@ export function topicRef(row: IndexLine): MemoryRef {
   }
 }
 
-export function factRef(entry: MnemeEntry, slug: string, opts: Parameters<typeof factMemoryState>[1] = {}): MemoryRef {
+function factRef(entry: MnemeEntry, slug: string, opts: Parameters<typeof factMemoryState>[1] = {}): MemoryRef {
   return {
     refId: `mneme:${entry.seq}`,
     kind: 'mneme-fact',

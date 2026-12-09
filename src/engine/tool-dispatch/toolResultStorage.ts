@@ -21,7 +21,7 @@ export const PERSISTED_OUTPUT_CLOSING_TAG = '</persisted-output>'
 export const TOOL_RESULT_CLEARED_MESSAGE = '[stale tool result pruned — content cleared]'
 
 export const PREVIEW_SIZE_CHARS = 2000
-export const PREVIEW_MAX_LINE_CHARS = 400
+const PREVIEW_MAX_LINE_CHARS = 400
 
 type PersistedToolResult = { filepath: string; originalSize: number; isJson: boolean; preview: string; hasMore: boolean }
 
@@ -177,7 +177,7 @@ export function buildLargeToolResultMessage(result: PersistedToolResult, cutWord
 
 export type ResultRoomShare = { shareChars: number; words: string }
 
-export function clampResultToRoom(content: string, share: ResultRoomShare): string {
+function clampResultToRoom(content: string, share: ResultRoomShare): string {
   if (content.length <= share.shareChars) return content
   const { preview } = generatePreview(content, share.shareChars)
   const cut = content.length - share.shareChars

@@ -6,7 +6,7 @@ import { logForDebugging } from '../logs/debugLog.js'
 import { passedOver } from '../errors/passedOver.js'
 import { terminalSupportsJobControl } from '../host-os/terminal.js'
 
-export type TtyAddon = NativeAddon<'tty'>
+type TtyAddon = NativeAddon<'tty'>
 
 type HandbackReason =
   | 'already foreground'
@@ -30,15 +30,7 @@ export const TERMINAL_HANDBACK_FLAG = 'MERCURY_TERMINAL_HANDBACK'
 
 let addonForTest: TtyAddon | null | undefined = undefined
 
-export function setTerminalHandbackAddonForTest(addon: TtyAddon | null | undefined): void {
-  addonForTest = addon
-}
-
 let descriptorForTest: number | 'none' | undefined = undefined
-
-export function setTerminalHandbackDescriptorForTest(fd: number | 'none' | undefined): void {
-  descriptorForTest = fd
-}
 
 type AddonLookup = { addon: TtyAddon } | { addon: null; note: string }
 

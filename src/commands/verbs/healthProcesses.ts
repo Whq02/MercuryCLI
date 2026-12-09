@@ -1,7 +1,7 @@
 import { PROCESS_SWEEP_WORDS, processSweepCounts, processSweepLine, type ProcessSweepCensus } from '../../daemon/process-sweep/processSweep.js'
 import { endStaleProcesses, processSweepOutcomeLine, readMercuryProcesses } from '../../daemon/process-sweep/processSweepRun.js'
 
-export interface HealthProcessesReport {
+interface HealthProcessesReport {
   row: string
   readAt: number
   complete: boolean
@@ -14,7 +14,7 @@ export interface HealthProcessesReport {
   result?: string
 }
 
-export function healthProcessesReport(census: ProcessSweepCensus, ended: boolean): HealthProcessesReport {
+function healthProcessesReport(census: ProcessSweepCensus, ended: boolean): HealthProcessesReport {
   const counts = processSweepCounts(census.entries)
   const listed = census.entries.filter(entry => entry.classification === 'stale' || entry.classification === 'cannot-end')
   return {

@@ -36,7 +36,7 @@ import {
 import { commitCommentOf, copyActionOf, diffDialogViewOf, openActionOf, sendActionOf, sourceStripOf } from './diff-dialog/views.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export function hunkPatchText(path: string, hunk: StructuredPatchHunk): string {
+function hunkPatchText(path: string, hunk: StructuredPatchHunk): string {
   return (
     [
       `--- a/${path}`,

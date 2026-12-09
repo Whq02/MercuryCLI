@@ -9,13 +9,13 @@ import type { MnemeMaintenanceReceipt } from '../../sessions/mneme/mnemeMaintena
 export const MEMORY_POPUP_WIDTH = 92
 export const MEMORY_POPUP_ROWS = 36
 export const MEMORY_POPUP_TITLE_VIEW = 'memory'
-export const MEMORY_SEARCH_PLACEHOLDER = 'type to search facts, rules and instruction files'
+const MEMORY_SEARCH_PLACEHOLDER = 'type to search facts, rules and instruction files'
 export const MEMORY_SEARCH_READS = 'the search reads topic pages, pinned rules, recent facts and the instruction files'
-export const MEMORY_CLOSE_HINT = 'esc or click outside closes'
-export const MEMORY_ROOMY_BUDGET = 12
-export const NO_DATE = '—'
+const MEMORY_CLOSE_HINT = 'esc or click outside closes'
+const MEMORY_ROOMY_BUDGET = 12
+const NO_DATE = '—'
 
-export const MEMORY_TWO_LINE_BUDGET = 16
+const MEMORY_TWO_LINE_BUDGET = 16
 
 export function memoryBodySpacing(rowBudget: number): { roomy: boolean; fixedRows: number; detailLines: 1 | 2 } {
   const roomy = rowBudget >= MEMORY_ROOMY_BUDGET
@@ -145,7 +145,7 @@ export interface OverviewFacts {
   files: { count: number; profile: string } | null
 }
 
-export function factsRow(facts: Pick<OverviewFacts, 'enabled' | 'offStep' | 'entryCount' | 'recent' | 'historyCount' | 'topicCount' | 'newestFact'>): OverviewRow {
+function factsRow(facts: Pick<OverviewFacts, 'enabled' | 'offStep' | 'entryCount' | 'recent' | 'historyCount' | 'topicCount' | 'newestFact'>): OverviewRow {
   if (!facts.enabled) {
     return {
       id: 'facts',
@@ -169,7 +169,7 @@ export function factsRow(facts: Pick<OverviewFacts, 'enabled' | 'offStep' | 'ent
   }
 }
 
-export function pinnedRow(status: OverviewFacts['pinned'], limit: number, newestPin: string | null): OverviewRow {
+function pinnedRow(status: OverviewFacts['pinned'], limit: number, newestPin: string | null): OverviewRow {
   if (status === null || status.pinned === 0) {
     return {
       id: 'pinned',
@@ -193,7 +193,7 @@ export function pinnedRow(status: OverviewFacts['pinned'], limit: number, newest
   }
 }
 
-export function topicsRow(count: number, newestTopic: string | null): OverviewRow {
+function topicsRow(count: number, newestTopic: string | null): OverviewRow {
   if (count === 0) {
     return { id: 'topics', section: 'topics', count: 'none', newest: NO_DATE, state: 'none', detail: 'the first fact Mercury saves opens one', action: null }
   }
@@ -208,7 +208,7 @@ export function topicsRow(count: number, newestTopic: string | null): OverviewRo
   }
 }
 
-export function lineageRow(entries: readonly LedgerEntry[], sessionId: string): OverviewRow {
+function lineageRow(entries: readonly LedgerEntry[], sessionId: string): OverviewRow {
   const previous = entries.filter(entry => entry.sessionId !== sessionId)
   if (previous.length === 0) {
     return { id: 'lineage', section: 'lineage', count: 'first session', newest: NO_DATE, state: 'first', detail: 'first session of this work — no record before it', action: 'open the sessions' }
@@ -228,7 +228,7 @@ export function lineageRow(entries: readonly LedgerEntry[], sessionId: string): 
   }
 }
 
-export function journalRow(journal: OverviewFacts['journal']): OverviewRow {
+function journalRow(journal: OverviewFacts['journal']): OverviewRow {
   if (!journal.enabled) {
     return { id: 'journal', section: 'journal', count: NO_DATE, newest: NO_DATE, state: 'off', detail: 'memory.journal in /config turns it on', action: null }
   }
@@ -246,7 +246,7 @@ export function journalRow(journal: OverviewFacts['journal']): OverviewRow {
   }
 }
 
-export function intakeRow(intake: OverviewFacts['intake']): OverviewRow | null {
+function intakeRow(intake: OverviewFacts['intake']): OverviewRow | null {
   if (intake === null) return null
   if (intake.kind === 'due') {
     return { id: 'intake', section: 'notes to take in', count: NO_DATE, newest: NO_DATE, state: 'due', detail: 'the existing notes are not in memory yet', action: 'take them in now' }
@@ -265,7 +265,7 @@ export function intakeRow(intake: OverviewFacts['intake']): OverviewRow | null {
   }
 }
 
-export function maintenanceRow(m: OverviewFacts['maintenance']): OverviewRow {
+function maintenanceRow(m: OverviewFacts['maintenance']): OverviewRow {
   const last = m.receipts[0] ?? null
   const state = m.due ? 'due' : m.running ? 'running' : m.degraded.length > 0 ? 'degraded' : 'idle'
   const lastWords = last ? `last run ${humanStamp(last.ts)} (${last.trigger}): ${last.reason}${last.entries ? ` — ${plural(last.entries, 'entry', 'entries')}` : ''}` : 'no run yet'
@@ -281,7 +281,7 @@ export function maintenanceRow(m: OverviewFacts['maintenance']): OverviewRow {
   }
 }
 
-export function filesRow(files: OverviewFacts['files']): OverviewRow {
+function filesRow(files: OverviewFacts['files']): OverviewRow {
   const profile = files?.profile ?? 'auto'
   return {
     id: 'files',
@@ -389,7 +389,7 @@ export function wrapText(text: string, width: number): string[] {
   return out
 }
 
-export type PageLineKind = 'heading' | 'text' | 'item' | 'blank' | 'meta'
+type PageLineKind = 'heading' | 'text' | 'item' | 'blank' | 'meta'
 
 export interface PageLine {
   kind: PageLineKind
@@ -450,7 +450,7 @@ export interface ConventionHit {
   text: string
 }
 
-export function searchWords(query: string): string[] {
+function searchWords(query: string): string[] {
   return query.toLowerCase().split(/\s+/).map(w => w.trim()).filter(w => w.length >= 2)
 }
 

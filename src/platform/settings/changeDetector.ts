@@ -305,16 +305,6 @@ async function reground(): Promise<void> {
   await initialize()
 }
 
-export function _watchTargetsForTesting(): string[] {
-  return [...knownSettingsFiles.keys()]
-}
-
-export function _watchRootsForTesting(): { roots: string[]; awaited: string[] } {
-  return { roots: [...watchedRoots].sort(), awaited: [...awaitedParents].sort() }
-}
-
-export { initialize, dispose, subscribe, notifyChange, reground, resetForTesting }
-
 export const settingsChangeDetector = {
   initialize,
   dispose,

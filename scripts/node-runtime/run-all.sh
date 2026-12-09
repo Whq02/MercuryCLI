@@ -9,13 +9,13 @@ root="$PWD"
 here="scripts/node-runtime"
 fail=0
 
-echo "── Node 24 LTS runtime-contract proofs ──"
+echo "── Node runtime-contract proofs ──"
 drive_members node-runtime 'scripts/node-runtime/$name' - || fail=1
 
 if [[ -f "$root/dist/mercury.mjs" ]]; then
   echo ""
-  echo "▶ qualify-artifact (expect-supported, ambient node)"
-  __t=$SECONDS; __rc=0; bash "$here/qualify-artifact.sh" "$root/dist/mercury.mjs" expect-supported || { __rc=$?; fail=1; }; prover_mark "$here/qualify-artifact.sh" "$__t" "$__rc"
+  echo "▶ qualify-artifact (ambient node)"
+  __t=$SECONDS; __rc=0; bash "$here/qualify-artifact.sh" "$root/dist/mercury.mjs" || { __rc=$?; fail=1; }; prover_mark "$here/qualify-artifact.sh" "$__t" "$__rc"
 else
   echo "  [SKIP] dist/mercury.mjs absent — the pooled gate prebuilds it"
 fi

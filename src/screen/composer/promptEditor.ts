@@ -10,7 +10,7 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { classifyGuiEditor, editorDisplayName, editorRefusalLine, resolveExternalEditor, shownEditorValue, type EditorVariable } from '../../platform/editor/externalEditor.js'
-import { editorInvocationOf, editorShellCommandLine, promptEditorSpawnSpec } from '../../platform/host-os/spawn.js'
+import { editorInvocationOf, promptEditorSpawnSpec } from '../../platform/host-os/spawn.js'
 import { generateTempFilePath } from '../../platform/files/tempFilePath.js'
 import { reclaimTerminalAfterChild } from '../../platform/shell/terminalHandback.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -148,10 +148,6 @@ async function editFileInEditorInner(filePath: string): Promise<EditorResult> {
     }
     simulateConsoleFaultAfterHandback()
   }
-}
-
-export function editorCommandLine(editorExe: string, args: readonly string[], filePath: string, platform: NodeJS.Platform = process.platform): string {
-  return editorShellCommandLine(editorExe, args, filePath, platform)
 }
 
 function editorNamed(variable: EditorVariable, value: string, executable: string): string {

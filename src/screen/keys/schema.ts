@@ -46,7 +46,7 @@ export const KEYBINDING_CONTEXT_DESCRIPTIONS: Record<(typeof KEYBINDING_CONTEXTS
   Atlas: 'The /keys input atlas is open',
 }
 
-export const KeybindingBlockSchema = lazySchema(() =>
+const KeybindingBlockSchema = lazySchema(() =>
   z.object({
     context: z.enum(KEYBINDING_CONTEXTS).describe('The UI context in which these bindings apply'),
     bindings: z

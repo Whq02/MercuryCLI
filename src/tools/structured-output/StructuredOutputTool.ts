@@ -85,7 +85,7 @@ export const StructuredOutputTool = buildTool({
   },
 } satisfies ToolDef<InputSchema, Output>)
 
-export class SchemaMismatchError extends Error {
+class SchemaMismatchError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'SchemaMismatchError'
