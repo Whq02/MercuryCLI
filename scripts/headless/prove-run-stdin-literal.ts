@@ -12,14 +12,17 @@ if (!existsSync(dist)) { console.error(`FAIL run bundle exists: ${dist}`); proce
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'run-literal-')))
 seedFirstRun(home, [home])
 const note = join(home, 'note.txt')
+const argNote = join(home, 'arg-note.txt')
 const marker = 'THE_FILE_ATTACHMENT_MARKER'
+const argMarker = 'THE_ARG_ATTACHMENT_MARKER'
 writeFileSync(note, marker)
-const api = await startFixtureApi([...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'The literal input answered.' })), ...Array.from({ length: 12 }, () => handoffTurn())])
+writeFileSync(argNote, argMarker)
+const api = await startFixtureApi([...Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'The literal input answered.' })), ...Array.from({ length: 8 }, () => handoffTurn())])
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : `: ${detail} (what to change: text piped on stdin to mercury run must reach the model as literal text, with no slash command invoked and no @path expanded, while an @path or slash command in the prompt argument keeps its normal road; the evidence above gives the exit code, output and whether the file marker reached the request)`}`); if (!ok) failures++ }
 async function run(prompt: string | undefined, input: string) {
   const before = api.messageRequests().length
-  const child = spawn('node', [dist, 'run', ...(prompt === undefined ? [] : [prompt])], { cwd: home, env: { HOME: home, PATH: process.env.PATH, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home, 'daemon'), ANTHROPIC_API_KEY: 'fixture-key', ANTHROPIC_BASE_URL: api.url }, stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn('node', [dist, 'run', ...(prompt === undefined ? [] : [prompt])], { cwd: home, env: { HOME: home, PATH: process.env.PATH, TMPDIR: tmpdir(), ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}), MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home, 'daemon'), ANTHROPIC_API_KEY: 'fixture-key', ANTHROPIC_BASE_URL: api.url }, stdio: ['pipe', 'pipe', 'pipe'] })
   let out = '', err = ''
   child.stdout.on('data', data => { out += data })
   child.stderr.on('data', data => { err += data })
@@ -31,16 +34,16 @@ async function run(prompt: string | undefined, input: string) {
   return { code, out, err, bodies: JSON.stringify(api.messageRequests().slice(before).map(request => request.body)) }
 }
 const spelled = (text: string): string => JSON.stringify(text).slice(1, -1)
-const evidence = (result: Awaited<ReturnType<typeof run>>) => JSON.stringify({ code: result.code, out: result.out, err: result.err, requests: JSON.parse(result.bodies).length, expandedFile: result.bodies.includes(marker) })
+const evidence = (result: Awaited<ReturnType<typeof run>>) => JSON.stringify({ code: result.code, out: result.out, err: result.err, requests: JSON.parse(result.bodies).length, expandedFile: result.bodies.includes(marker), expandedArgFile: result.bodies.includes(argMarker) })
 try {
-  for (const [prompt, input] of [['-', '/help'], [undefined, `@${note}`], ['-', `/help\n@${note}`]] as const) {
+  for (const prompt of ['-', undefined] as const) {
+    const input = `/help\n@${note}`
     const result = await run(prompt, input)
-    check('stdin prompt text does not invoke a command or expand a path', result.code === 0 && result.out.trim() === 'The literal input answered.' && result.bodies.includes(spelled(input.split('\n')[0]!)) && !result.bodies.includes(marker), evidence(result))
+    check('stdin prompt text does not invoke a command or expand a path', result.code === 0 && result.out.trim() === 'The literal input answered.' && result.bodies.includes(spelled('/help')) && result.bodies.includes(spelled(note)) && !result.bodies.includes(marker), evidence(result))
   }
-  const context = await run('summarize this input', `@${note}`)
-  check('piped context stays literal beside an argument', context.code === 0 && context.bodies.includes(spelled(note)) && !context.bodies.includes(marker), evidence(context))
-  const argument = await run(`summarize @${note}`, '')
-  check('a path in the prompt argument still expands', argument.code === 0 && argument.bodies.includes(marker), evidence(argument))
+  const combined = await run(`summarize @${argNote}`, `@${note}`)
+  check('piped context stays literal beside an argument', combined.code === 0 && combined.bodies.includes(spelled(note)) && !combined.bodies.includes(marker), evidence(combined))
+  check('a path in the prompt argument still expands', combined.code === 0 && combined.bodies.includes(argMarker), evidence(combined))
   const command = await run('/help', `@${note}`)
   check('a command argument still takes its command road', command.code === 1 && command.err.includes('/help') && command.bodies === '[]', evidence(command))
 } finally {
