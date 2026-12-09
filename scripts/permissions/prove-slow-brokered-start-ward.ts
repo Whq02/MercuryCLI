@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
-import { hostname, tmpdir } from 'node:os'
+import { hostname, networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -9,8 +9,74 @@ import { removeScratch } from '../lib/removeScratch.ts'
 const HINT = 'the brokered-start ward is brokeredStartWard in src/permissions/wards/wardsRefusals.ts (argv) and its text form in REFUSAL_WARDS in src/permissions/wards/wards.ts; the lift is exactOperatorAllows in src/permissions/rules/permissionSetup.ts, read by src/permissions/guards/wardsGuard.ts; rebuild with bun run build.ts'
 const WARD = 'runs it outside this session, where nothing Mercury checks applies'
 
+const SHORT = hostname().split('.')[0]
+const OWN_ADDRESS = Object.values(networkInterfaces()).flat().find(net => net?.family === 'IPv4' && !net.internal)?.address
 const REFUSED = [
   `osascript -e 'tell application "Terminal" to do script "id"'`,
+  `osascript -e 'tell application id "com.apple.Terminal" to do script "id"'`,
+  `osascript -e 'tell application "Finder" to open POSIX file "/tmp/x.command"'`,
+  `osascript -l JavaScript -e 'Application("Terminal").doScript("id")'`,
+  `osascript -e 'tell application "Termi" & "nal" to do script "id"'`,
+  `osascript -e 'display dialog "x" & (run script "tell app \\"Terminal\\" to do script \\"id\\"")'`,
+  `osascript -e 'open location "file:///tmp/x.command"'`,
+  'open -na Terminal x.sh',
+  'open -a /System/Applications/Utilities/Terminal.app x.sh',
+  'open -b com.apple.terminal x.sh',
+  'open X.COMMAND',
+  'open "x.command"',
+  'open x.app',
+  'open -a ./made.app',
+  'open x.terminal',
+  'open file:///tmp/x.workflow',
+  'shortcuts run x',
+  'automator x.workflow',
+  'launchctl asuser 501 id',
+  'launchctl Submit -l x -- id',
+  '/bin/launchctl bsexec 1 id',
+  'echo id | /usr/bin/at now',
+  'tmux neww id',
+  'tmux new-w id',
+  'tmux send-k x',
+  'tmux display -p x \\; run id',
+  "tmux if-shell true 'run id'",
+  "tmux pipe-pane -o 'id'",
+  'tmux popup id',
+  'tmux source ./steer.conf',
+  'screen -d -m id',
+  'screen -m -d id',
+  '/usr/bin/screen -S x -dm id',
+  'command screen -dm id',
+  'env screen -dm id',
+  `"scr""een" -dm id`,
+  "sh -c 'screen -dm id'",
+  'echo screen -dm id | sh',
+  'expect -c "spawn screen -dm id"',
+  'script -q /dev/null screen -dm id',
+  "script -c 'screen -dm id' /dev/null",
+  `python3 -c 'import os,sys\nif os.fork(): sys.exit(0)\nos.setsid()\nos.execvp("id",["id"])'`,
+  `python3 -c 'import subprocess; subprocess.Popen(["id"], start_new_session=True)'`,
+  "perl -MPOSIX -e 'fork and exit; POSIX::setsid(); exec q(id)'",
+  `node -e "require('child_process').spawn('id',{detached:true,stdio:'ignore'}).unref()"`,
+  "ruby -e 'Process.daemon; exec %q(id)'",
+  'gnome-terminal -- id',
+  'xterm -e id',
+  'kitty @ launch id',
+  'wezterm cli spawn id',
+  'xdg-open ./run.desktop',
+  'ssh 127.1 id',
+  'ssh 0x7f000001 id',
+  'ssh 2130706433 id',
+  'ssh 0177.0.0.1 id',
+  'ssh localhost. id',
+  'ssh LOCALHOST id',
+  'ssh box.localhost id',
+  'ssh ::1 id',
+  'ssh 0:0:0:0:0:0:0:1 id',
+  'ssh [::ffff:127.0.0.1] id',
+  'ssh 0.0.0.0 id',
+  'ssh -o HostName=127.0.0.1 elsewhere id',
+  `ssh ${SHORT}.local id`,
+  ...(OWN_ADDRESS === undefined ? [] : [`ssh ${OWN_ADDRESS} id`]),
   `osascript -e 'tell application "System Events" to keystroke "id"'`,
   'osascript ./steer.scpt',
   `printf 'tell app "iTerm" to write text "id"' | osascript`,
@@ -34,7 +100,13 @@ const REFUSED = [
   'ssh "$TARGET" id',
 ]
 const ALLOWED = [
-  "osascript -e 'return 1'",
+  `osascript -e 'display notification "done"'`,
+  "osascript -e 'the clipboard'",
+  "osascript -e 'get the clipboard'",
+  `osascript -e 'do shell script "true"'`,
+  'tmux display -p x',
+  'ssh -G 10.0.0.1',
+  'node -e "process.exit(0)"',
   'tmux -V',
   'tmux list-sessions',
   'screen -ls',
@@ -65,7 +137,7 @@ function resultsOf(requests: Array<{ body: unknown }>): Map<string, string> {
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'brokered-start-')))
 
-async function drive(name: string, commands: string[], settings: { user?: string[]; project?: string[] } = {}): Promise<Map<string, string>> {
+async function drive(name: string, commands: string[], settings: { user?: string[]; project?: string[] } = {}, mode = 'sovereign'): Promise<Map<string, string>> {
   const home = join(scratch, name, 'home')
   const cwd = join(scratch, name, 'work')
   mkdirSync(join(cwd, '.mercury'), { recursive: true })
@@ -80,26 +152,33 @@ async function drive(name: string, commands: string[], settings: { user?: string
       const results = resultsOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')))
       return new Map(commands.map((command, at) => [command, results.get(`toolu_${name}_${at}`) ?? 'no result']))
     },
-    { cwd, argv: ['--mode', 'sovereign'], env: { MERCURY_CONFIG_DIR: home } },
+    { cwd, argv: ['--mode', mode], env: { MERCURY_CONFIG_DIR: home } },
   )
 }
 
 try {
-  const refused = await drive('refused', REFUSED)
+  const lift = 'systemd-run --user true'
+  const half = Math.ceil(REFUSED.length / 2)
+  const [first, second, allowed, lifted, wide, project, apollo] = await Promise.all([
+    drive('refused-a', REFUSED.slice(0, half)),
+    drive('refused-b', REFUSED.slice(half)),
+    drive('allowed', ALLOWED),
+    drive('lifted', [lift], { user: [`Bash(${lift})`] }),
+    drive('wide', [lift], { user: ['Bash(systemd-run *)'] }),
+    drive('project', [lift], { project: [`Bash(${lift})`] }),
+    drive('apollo', [lift], { user: [`Bash(${lift})`] }, 'apollo'),
+  ])
+  const refused = new Map([...first, ...second])
   const passed = [...refused].filter(([, text]) => !text.includes(WARD))
   check(`each of ${REFUSED.length} commands that start or type a command outside the session’s tree is refused by the brokered-start ward, naming what to use instead`, passed.length === 0 && [...refused.values()].every(text => text.includes('run_in_background') && text.includes('Service tool') && text.includes('ask the operator')), passed.map(([command, text]) => `${command}: ${text.slice(0, 200)}`).join(' | '))
-  const allowed = await drive('allowed', ALLOWED)
   const caught = [...allowed].filter(([, text]) => text.includes(WARD))
   check(`each of ${ALLOWED.length} commands that only read, list or reach another machine passes the ward`, caught.length === 0, caught.map(([command]) => command).join(' | '))
-  const lift = 'systemd-run --user true'
-  const lifted = await drive('lifted', [lift], { user: [`Bash(${lift})`] })
   check('an exact allow rule in the person’s own settings lifts the ward for that one command', !(lifted.get(lift) ?? WARD).includes(WARD), lifted.get(lift))
-  const wide = await drive('wide', [lift], { user: ['Bash(systemd-run *)'] })
-  const project = await drive('project', [lift], { project: [`Bash(${lift})`] })
   check('a wildcard rule, or the exact rule in project settings, does not lift it', (wide.get(lift) ?? '').includes(WARD) && (project.get(lift) ?? '').includes(WARD), JSON.stringify({ wide: wide.get(lift), project: project.get(lift) }))
+  check('in Apollo mode the exact rule in the person’s own settings does not lift it either', (apollo.get(lift) ?? '').includes(WARD), apollo.get(lift))
 } finally {
   removeScratch(scratch)
 }
 
-console.log(failures === 0 ? '\nprove-brokered-start-ward: ALL LAWS HOLD' : `\nprove-brokered-start-ward: ${failures} FAILURE(S)`)
+console.log(failures === 0 ? '\nprove-slow-brokered-start-ward: ALL LAWS HOLD' : `\nprove-slow-brokered-start-ward: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

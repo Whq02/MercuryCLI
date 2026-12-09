@@ -3,8 +3,8 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { standInMachineEnv } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -56,49 +56,6 @@ server.listen(Number(after('--port')), '127.0.0.1')
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0))
 `
 
-const STAND_IN_MACHINE = `import childProcess from 'node:child_process'
-import { syncBuiltinESMExports } from 'node:module'
-import os from 'node:os'
-import { promisify } from 'node:util'
-const TOTAL_BYTES = 32 * 1024 ** 3
-const USABLE_BYTES = 24 * 1024 ** 3
-const FREE_BYTES = 16 * 1024 ** 3
-const PAGE_BYTES = 16384
-const VM_STAT = [
-  \`Mach Virtual Memory Statistics: (page size of \${PAGE_BYTES} bytes)\`,
-  \`Pages free: \${Math.floor(FREE_BYTES / PAGE_BYTES)}.\`,
-  'Pages inactive: 0.',
-  'Pages speculative: 0.',
-  '',
-].join('\\n')
-os.totalmem = () => TOTAL_BYTES
-os.freemem = () => FREE_BYTES
-const realExecFile = childProcess.execFile
-function standInExecFile(...call) {
-  const [file, args, options, callback] = call
-  const done = typeof args === 'function' ? args : typeof options === 'function' ? options : callback
-  const argv = Array.isArray(args) ? args : []
-  const answer =
-    file === '/usr/bin/vm_stat' || file === 'vm_stat'
-      ? VM_STAT
-      : file === 'osascript' && argv.some(arg => String(arg).includes('recommendedMaxWorkingSetSize'))
-        ? \`\${USABLE_BYTES} Stand-in GPU\\n\`
-        : file === 'sysctl' && (argv.includes('iogpu.wired_limit_mb') || argv.includes('machdep.cpu.brand_string'))
-          ? ''
-          : file === 'nvidia-smi'
-            ? ''
-            : undefined
-  if (answer !== undefined) {
-    if (typeof done === 'function') process.nextTick(() => done(null, answer, ''))
-    return undefined
-  }
-  return realExecFile.apply(this, call)
-}
-standInExecFile[promisify.custom] = realExecFile[promisify.custom]
-childProcess.execFile = standInExecFile
-syncBuiltinESMExports()
-`
-
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
@@ -137,8 +94,6 @@ writeFileSync(join(bankModel, 'SHA256SUMS'), `${SHA256}  ${FILE}\n`)
 writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${FILE}`]: { path: bankModel, bytes: BYTES, verifiedAt: new Date().toISOString(), sha256: SHA256, check: 'manifest' } } }))
 writeFileSync(join(scratch, 'voice.json'), JSON.stringify(VOICE))
 writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-const machine = join(scratch, 'stand-in-machine.mjs')
-writeFileSync(machine, STAND_IN_MACHINE)
 if (process.platform === 'win32') {
   const built = spawnSync(process.execPath, ['build', '--compile', join(scratch, 'stand-in.mjs'), '--outfile', join(bin, 'llama-server.exe')], { encoding: 'utf8', windowsHide: true, timeout: 120_000 })
   if (built.status !== 0) throw new Error(`the stand-in llama-server.exe did not compile (${process.execPath} build --compile): ${built.stderr}`)
@@ -180,7 +135,7 @@ try {
       check('the engine was asked four times for the leaking paragraph and once for the honest one', asked.filter(row => row.key === 'A browser closes').length === 4 && asked.filter(row => row.key === 'Closing or expiry').length === 1, JSON.stringify(asked))
       check('every request carried the voice example', asked.length > 0 && asked.every(row => row.voiced), JSON.stringify(asked))
     },
-    { env: { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, PATH: [bin, ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin', dirname(nodeBinPath())])].join(delimiter), STAND_IN_CAPTURE: capture, NODE_OPTIONS: `--import=${pathToFileURL(machine).href}` } },
+    { env: { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, PATH: [bin, ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin', dirname(nodeBinPath())])].join(delimiter), STAND_IN_CAPTURE: capture, ...standInMachineEnv({ kind: 'mac', ramGib: 32, metalMib: 24576, freeRamGib: 16, chip: 'Stand-in GPU' }) } },
   )
 } finally {
   removeScratch(scratch)

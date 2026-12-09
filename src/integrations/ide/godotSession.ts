@@ -23,11 +23,8 @@ import {
   resolveAdapter,
 } from '../debugger/dapClient.js'
 import { vulcanEnabled } from '../vulcan/vulcanGates.js'
-import {
-  vulcanInstallStatus,
-  type VulcanInstallStatus,
-  sectionSpan,
-} from '../vulcan/addonInstaller.js'
+import type { VulcanInstallStatus } from '../vulcan/addonInstaller.js'
+import { sectionSpan } from '../vulcan/godotConfigSection.js'
 import { presenceNudge, probeVulcanEditorPresence } from '../vulcan/editorPresence.js'
 import { formatUnreadableVulcanInstance, scanVulcanInstances } from '../vulcan/instances.js'
 import { resolveVulcanClient, type VulcanClient, type VulcanResult } from '../vulcan/vulcanClient.js'
@@ -274,6 +271,7 @@ async function probeVulcanState(root: string | undefined): Promise<GodotVulcanSt
       detail: `armed, but no project.godot here — VULCAN activates only inside a Godot project`,
     }
   }
+  const { vulcanInstallStatus } = await import('../vulcan/addonInstaller.js')
   const addon = vulcanInstallStatus(root)
   const presence = await probeVulcanEditorPresence(root)
   port = presence.port

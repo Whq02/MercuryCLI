@@ -148,6 +148,11 @@ export class TaskRoster {
     return undefined
   }
 
+  sessionOfRunner(short: string): string | undefined {
+    const ll = this.handles.get(short)?.longLived
+    return ll?.claimedSession ?? ll?.spec.sessionPin?.sessionId
+  }
+
   list(): WireRosterEntry[] {
     return Array.from(this.handles.values()).map(h => wireEntry(h, this.retargetPart))
   }
@@ -360,7 +365,7 @@ export class TaskRoster {
 
   patchSeatClaim(
     short: string,
-    patch: { model: string; agyGeneration?: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
+    patch: { sessionId: string; model: string; agyGeneration?: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
   ): RunnerChildSpec | null {
     return this.retargetPart.patchSeatClaim(short, patch)
   }

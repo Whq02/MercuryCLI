@@ -179,6 +179,7 @@ export declare namespace embed {
 }
 
 export declare namespace tty {
+  export function adoptOrphans(): string | null
   export function ownProcessGroup(): tty.ProcessGroupAnswer
   export function peerProcess(fd: number): tty.PeerProcessAnswer
   export interface PeerProcessAnswer {
@@ -191,6 +192,7 @@ export declare namespace tty {
     pgid?: number
     reason?: string
   }
+  export function reapChild(pid: number): boolean
   export function reclaimTerminal(fd: number): tty.TerminalReclaimAnswer
   export interface TerminalReclaimAnswer {
     reclaimed: boolean

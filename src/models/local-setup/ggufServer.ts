@@ -6,6 +6,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { bankModelPath } from '../hosting/bank.js'
 import { ENGINE_ADMISSION_SHARE } from '../local-engine/server/models.js'
 import { parseDarwinVmStat, readLinuxMemAvailableBytes } from '../local-fit/availableMemory.js'
+import { readStandInAvailableRamBytes } from '../local-fit/standIn.js'
 import { PROMPT_CACHE_MAX_MIB, sizedPromptCacheMib } from '../local-fit/promptCache.js'
 import { startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import type { ServiceSpec } from '../../tools/engines/project-services/contracts.js'
@@ -35,6 +36,8 @@ async function engineOf(seam: GgufServerIo): Promise<{ command: string; flags: R
 }
 export async function availableGgufMemory(seam: GgufServerIo): Promise<number> {
   if (seam.availableMemory) return seam.availableMemory()
+  const standIn = readStandInAvailableRamBytes()
+  if (standIn !== undefined) return standIn
   const io = resolveSetupIo(seam)
   if (io.platform === 'darwin') {
     const result = await io.exec('/usr/bin/vm_stat', [], { timeoutMs: 5000 })

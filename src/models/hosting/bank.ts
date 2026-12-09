@@ -1,8 +1,9 @@
-import shippedManifests from '../../../assets/host/weights.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, statfsSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, posix, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { z } from 'zod/v4'
+import { readBundledAsset } from '../../platform/product/bundledAsset.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -139,10 +140,20 @@ export function bankModelPath(folder: string, recipe: HostRecipe): string {
   return matching.length === 1 ? matching[0]! : canonical
 }
 const manifestsSchema = z.array(z.object({ model: z.string(), include: z.string(), revision: z.string(), files: z.array(z.object({ path: z.string(), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(), git: z.string().regex(/^[a-f0-9]{40}$/).optional() })) }))
+let shippedManifestsMemo: WeightManifest[] | undefined
+function loadShippedManifests(): WeightManifest[] {
+  if (shippedManifestsMemo !== undefined) return shippedManifestsMemo
+  const text =
+    typeof MERCURY_HOST_WEIGHTS_ASSET === 'string'
+      ? readBundledAsset(MERCURY_HOST_WEIGHTS_ASSET)!
+      : readFileSync(fileURLToPath(new URL('../../../assets/host/weights.json', import.meta.url)), 'utf8')
+  shippedManifestsMemo = JSON.parse(text) as WeightManifest[]
+  return shippedManifestsMemo
+}
 function weightManifests(): WeightManifest[] {
   const localPath = flagEnv('MERCURY_HOST_WEIGHTS_FILE')?.trim()
   if (localPath) return manifestsSchema.parse(JSON.parse(readFileSync(resolve(localPath), 'utf8')))
-  return shippedManifests
+  return loadShippedManifests()
 }
 const manifestFits = (row: WeightManifest, recipe: HostRecipe): boolean => row.model === recipe.model && row.include === (recipe.include ?? '') && bytesMatchRecipe(manifestBytes(row), recipe.weightsGb)
 export const shippedWeightManifest = (recipe: HostRecipe): WeightManifest | undefined => weightManifests().find(row => row.model === recipe.model && row.include === (recipe.include ?? ''))

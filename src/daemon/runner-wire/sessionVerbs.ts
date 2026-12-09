@@ -402,7 +402,7 @@ export const SESSION_VERBS = {
     runner: { name: 'elicitation/request', from: 'runner', kind: 'request', scope: 'none', deadlineMs: null, capability: 'elicitation', params: elicitationRequestParamsShape, result: elicitationAnswerShape },
   },
   answerCloudSeatAsk: {
-    daemon: { op: 'sessionControl', action: 'answer-cloud-seat', caller: 'operator' },
+    daemon: { op: 'sessionControl', action: 'answer-cloud-seat', bornAt: 21, caller: 'operator' },
     runner: { name: 'cloud_seat/ask', from: 'runner', kind: 'request', scope: 'none', deadlineMs: null, params: cloudSeatAskParamsShape, result: cloudSeatAskResultShape },
   },
   fsReadTextFile: {
@@ -458,10 +458,14 @@ export const SESSION_VERBS = {
   restartWhenIdle: { daemon: { op: 'restart-when-idle', bornAt: 2, caller: 'operator' } },
   signIns: { daemon: { op: 'signIns', bornAt: 7, caller: 'keyholder' } },
   processSweep: { daemon: { op: 'processSweep', bornAt: 10, caller: 'operator' } },
+  processSweepFacts: { daemon: { op: 'processSweep', action: 'facts', bornAt: 10, caller: 'keyholder' } },
+  processSweepEnd: { daemon: { op: 'processSweep', action: 'end', bornAt: 10, caller: 'operator' } },
   ping: { daemon: { op: 'ping', caller: 'anyone' } },
   nudge: { daemon: { op: 'nudge', caller: 'anyone' } },
   leases: { daemon: { op: 'leases', caller: 'anyone' } },
   shutdown: { daemon: { op: 'shutdown', caller: 'operator' } },
+  processSession: { daemon: { op: 'process-session', bornAt: 21, caller: 'keyholder' } },
+  screenPresence: { daemon: { op: 'screen-presence', bornAt: 21, caller: 'operator' } },
   rosterList: { daemon: { op: 'list', caller: 'keyholder' } },
   rosterHas: { daemon: { op: 'has', caller: 'keyholder' } },
   status: { daemon: { op: 'status', caller: 'keyholder' } },

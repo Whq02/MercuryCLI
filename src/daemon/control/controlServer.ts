@@ -33,13 +33,13 @@ import {
   currentVersion,
   ownsControlPlaneSync,
   daemonStatePath,
+  predecessorSockPidOf,
 } from './controlSocket.js'
 import { SESSION_VERBS, type DaemonOpFor, type SessionControlAction, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
-import { gateControlRequest, isServedOp, stampedReport } from './controlGate.js'
-import { peerRoad, readPeerProcess, type PeerRead } from '../../platform/processes/peerProcess.js'
+import { gateControlRequest, isServedOp, sessionOfProcess, stampedReport, type GateNeeds } from './controlGate.js'
+import { readPeerProcess, type PeerRead } from '../../platform/processes/peerProcess.js'
 import { isProcessAlive } from './ownerWatch.js'
-import { predecessorSockPidOf } from './handover.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
 import { validateSessionKit, validateSessionKitEdit, type SessionKitEditV1, type SessionKitV1 } from '../session-seat/sessionKit.js'
 import { validateSaturnSubmission, SATURN_ID_PATTERN, type ScheduleOpRequestV1 } from '../saturn/saturn.js'
@@ -75,7 +75,7 @@ export interface ControlServerDeps {
   isReady: () => boolean
   whenReady?: () => Promise<void>
   startingHoldMs?: number
-  onShutdown: (reapWorkers: boolean, forwarded: boolean) => ShutdownReceipt | Promise<ShutdownReceipt>
+  onShutdown: (reapWorkers: boolean) => ShutdownReceipt | Promise<ShutdownReceipt>
   hello?: () => DaemonHelloFacts
   restartWhenIdle?: (by: string) => { state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
   signIns?: (opts: { refresh: boolean; forwarded: boolean; readOnly: boolean }) => DaemonSignInViewV1
@@ -83,6 +83,7 @@ export interface ControlServerDeps {
   processSweep?: (request: { action: 'facts' | 'end'; expected?: ProcessSweepEntry }) => Promise<Extract<DaemonReply, { op: DaemonOpFor<'processSweep'> }>>
   handover?: {
     roadOf: (op: string, raw: Record<string, unknown>) => 'here' | 'predecessor'
+    gatedHostOf: (raw: Record<string, unknown>) => number | null
     forward: (line: string) => Promise<DaemonReply>
   }
   concourseAdmit?: (req: {
@@ -557,9 +558,6 @@ async function routeControlRequest(
   }
   if (op === SESSION_VERBS.hello.daemon.op) {
     const facts = deps.hello?.()
-    const presenceKind = clientPresenceKindOf(raw.clientKind)
-    const presencePid = 'unread' in peer ? (peerRoad() === 'key-only' && typeof raw.clientPid === 'number' ? raw.clientPid : undefined) : peer.pid
-    if (presenceKind !== undefined && presencePid !== undefined) noteClientPresence(presencePid, presenceKind)
     logForDebugging(
       `[daemon] hello from client v${typeof raw.clientVersion === 'string' ? raw.clientVersion : '?'} proto ${
         typeof raw.proto === 'number' ? raw.proto : '?'
@@ -596,37 +594,6 @@ async function routeControlRequest(
   if (op === 'leases') {
     return answer(sock, { ok: true, op: 'leases', clients: Array.from(leases.values()) })
   }
-  const verdict = await gateControlRequest(
-    { controlKey: deps.controlKey, runnerOf: pid => deps.roster.runnerOf(pid), serviceOf: serviceChildNamed, daemonPids: () => deps.hello?.().predecessorPids ?? [] },
-    peer,
-    op,
-    raw,
-  )
-  if (!verdict.admit) return answer(sock, { ok: false, code: verdict.code, error: verdict.error })
-  if (op === SESSION_VERBS.sendWords.daemon.op && isOutsideReportOrigin(raw.origin)) {
-    raw.origin = await stampedReport(raw.origin, verdict.passage)
-    line = JSON.stringify(raw)
-  }
-  if (op === 'shutdown') {
-    const reapWorkers = raw.reapWorkers !== false
-    const { reaped, workers } = await deps.onShutdown(reapWorkers, raw.forwarded === true)
-    return answer(sock, { ok: true, op: 'shutdown', reaped, workers })
-  }
-
-  if (!deps.isReady()) {
-    const holdMs = !PROMPT_WHILE_STARTING.has(op) ? (deps.startingHoldMs ?? ESTARTING_HOLD_MS) : 0
-    if (holdMs <= 0 || !(await awaitReadiness(deps, holdMs))) {
-      return answer(sock, {
-        ok: false,
-        code: 'ESTARTING',
-        error:
-          holdMs > 0
-            ? `daemon starting (adoption / lock acquisition in progress) — held ${holdMs}ms for readiness; retry`
-            : 'daemon starting (adoption / lock acquisition in progress)',
-      })
-    }
-  }
-
   const proto = raw.proto
   if (
     typeof proto !== 'number' ||
@@ -643,6 +610,42 @@ async function routeControlRequest(
       serverProto: MERCURY_DAEMON_PROTO,
       serverVersion: currentVersion(),
     })
+  }
+
+  const gateNeeds: GateNeeds = {
+    controlKey: deps.controlKey,
+    runnerOf: pid => {
+      const short = deps.roster.runnerOf(pid)
+      return short === undefined ? undefined : { short, session: deps.roster.sessionOfRunner(short) }
+    },
+    serviceOf: serviceChildNamed,
+    daemonPids: () => deps.hello?.().predecessorPids ?? [],
+    gatedHostOf: raw => deps.handover?.gatedHostOf(raw) ?? null,
+  }
+  const verdict = await gateControlRequest(gateNeeds, peer, op, raw)
+  if (!verdict.admit) return answer(sock, { ok: false, code: verdict.code, error: verdict.error, ...(verdict.code === 'EREDIRECT' ? { host: verdict.host } : {}) })
+  if (op === SESSION_VERBS.sendWords.daemon.op && isOutsideReportOrigin(raw.origin)) {
+    raw.origin = await stampedReport(raw.origin, verdict.passage)
+    line = JSON.stringify(raw)
+  }
+  if (op === 'shutdown') {
+    const reapWorkers = raw.reapWorkers !== false
+    const { reaped, workers } = await deps.onShutdown(reapWorkers)
+    return answer(sock, { ok: true, op: 'shutdown', reaped, workers })
+  }
+
+  if (!deps.isReady()) {
+    const holdMs = !PROMPT_WHILE_STARTING.has(op) ? (deps.startingHoldMs ?? ESTARTING_HOLD_MS) : 0
+    if (holdMs <= 0 || !(await awaitReadiness(deps, holdMs))) {
+      return answer(sock, {
+        ok: false,
+        code: 'ESTARTING',
+        error:
+          holdMs > 0
+            ? `daemon starting (adoption / lock acquisition in progress) — held ${holdMs}ms for readiness; retry`
+            : 'daemon starting (adoption / lock acquisition in progress)',
+      })
+    }
   }
 
   if (deps.handover !== undefined && deps.handover.roadOf(op, raw) === 'predecessor') {
@@ -795,6 +798,19 @@ async function routeControlRequest(
         return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon relays no extensions change' })
       }
       return answer(sock, { ok: true, op: SESSION_VERBS.extensionsChanged.daemon.op, told: await deps.extensionsChanged(raw.forwarded === true) })
+    }
+
+    case SESSION_VERBS.screenPresence.daemon.op: {
+      const kind = clientPresenceKindOf(raw.clientKind)
+      const pid = verdict.passage === 'unread' ? (typeof raw.clientPid === 'number' ? raw.clientPid : undefined) : verdict.passage?.pid
+      if (kind === undefined || pid === undefined) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'screen-presence needs clientKind screen or client' })
+      noteClientPresence(pid, kind)
+      return answer(sock, { ok: true, op: SESSION_VERBS.screenPresence.daemon.op })
+    }
+
+    case SESSION_VERBS.processSession.daemon.op: {
+      if (!Number.isInteger(raw.pid) || typeof raw.startedAtMs !== 'number') return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'process-session needs the pid and start time of the process to place' })
+      return answer(sock, { ok: true, op: SESSION_VERBS.processSession.daemon.op, session: await sessionOfProcess(gateNeeds, { pid: raw.pid as number, startedAtMs: raw.startedAtMs }) })
     }
 
     case SESSION_VERBS.processSweep.daemon.op: {

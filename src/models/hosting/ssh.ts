@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, posix, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { sleep } from '../../platform/async/sleep.js'
 import { pollUntil, withDeadline } from '../../platform/async/deadline.js'
-import { hostDirectory } from './store.js'
+import { hostDirectory, podKnownHostsFile } from './store.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { recipeFits, type HostRecipe } from './recipes.js'
@@ -92,6 +92,15 @@ export function sshArguments(target: SshTarget): string[] {
 }
 export function scpArguments(target: SshTarget): string[] {
   return sshArguments({ ...target, user: undefined }).slice(0, -1).map(arg => arg === '-p' ? '-P' : arg)
+}
+export async function pinPodSshTarget(id: string, target: SshTarget, command: string, runner: HostRunner, signal: AbortSignal): Promise<SshTarget> {
+  const pinnedHostsFile = target.pinnedHostsFile ?? podKnownHostsFile(id)
+  if (!existsSync(pinnedHostsFile)) writeFileSync(pinnedHostsFile, '', { mode: 0o600 })
+  const firstContact = statSync(pinnedHostsFile).size === 0
+  const pinned: SshTarget = { ...target, pinnedHostsFile }
+  const args = sshArguments(pinned).map(arg => firstContact && arg === 'StrictHostKeyChecking=yes' ? 'StrictHostKeyChecking=accept-new' : arg)
+  await runner.run('ssh', [...args, command], signal)
+  return pinned
 }
 export function sshAliases(): string[] {
   try { return [...readFileSync(join(homedir(), '.ssh/config'), 'utf8').matchAll(/^\s*Host\s+([^#\n]+)/gmi)].flatMap(match => match[1]!.trim().split(/\s+/)).filter(name => /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name)) } catch (error) { passedOver(error); return [] }

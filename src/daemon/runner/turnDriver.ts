@@ -346,6 +346,7 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
         }
       } while (waitingForAgents)
       announceWait(0)
+      if (!ports.isShuttingDown()) flushSdkEvents()
       releaseHeldResults(ports, state)
     } catch (error) {
       failed = true

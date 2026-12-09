@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "setup": [
+    "bash scripts/ci/linux-verify-setup.sh"
+  ],
+  "build": [
+    "bun run typecheck",
+    "bun run lint",
+    "bun run build.ts"
+  ],
+  "command": "CI_SHARD_INDEX=${CI_SHARD_INDEX:-0} CI_SHARD_TOTAL=${CI_SHARD_TOTAL:-1} bash scripts/ci/linux-verify-tests.sh",
+  "shards": null,
+  "runtime": {
+    "kind": "bare-ssh"
+  },
+  "env": {
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8",
+    "TERM": "xterm-256color",
+    "COLORTERM": "truecolor",
+    "GIT_AUTHOR_NAME": "mercury-ci",
+    "GIT_AUTHOR_EMAIL": "ci@mercury.invalid",
+    "GIT_COMMITTER_NAME": "mercury-ci",
+    "GIT_COMMITTER_EMAIL": "ci@mercury.invalid",
+    "CI": "1"
+  },
+  "limits": {
+    "timeoutMinutes": 40,
+    "maxSeconds": 2400
+  },
+  "extraChecks": [
+    "node scripts/release/releaseDocuments.mjs check"
+  ],
+  "requirements": [
+    "ubuntu-latest",
+    "node 26.14.0 (from .node-version)",
+    "bun 1.4.4"
+  ],
+  "sources": {
+    ".github/workflows/ci.yml": "060ea2d892e31d7329372abc7f5d999ec8fee5da560ffe9276fb9fcc8b6708f8",
+    ".github/workflows/private-release.yml": "f45a8cbabb856d27b51fb76cb6d953751f1d453174d0af0c1f2fcb061b05eb05",
+    ".node-version": "8b63fe5b52bd454d83cf9b49e4327ffdd50378dbf5f7292e3b93c6ba13249743",
+    "Dockerfile": "81f90b4f229cd59f09344b73b495c1e7ab4ab5ae926e89c5bc7a881168b84053"
+  },
+  "checked": [
+    ".github/workflows/*.yml",
+    ".github/workflows/*.yaml",
+    "package.json",
+    ".devcontainer/devcontainer.json",
+    ".devcontainer.json",
+    "Dockerfile"
+  ],
+  "unknown": []
+}

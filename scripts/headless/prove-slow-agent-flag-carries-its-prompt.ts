@@ -53,7 +53,7 @@ async function run(args: string[]): Promise<Seen> {
     const blocks = Array.isArray(body.system) ? body.system as Array<{ text?: string }> : [{ text: typeof body.system === 'string' ? body.system : '' }]
     let status: string | undefined
     try { status = (JSON.parse(out) as { status?: string }).status } catch { status = undefined }
-    return { code, err, status, system: blocks.map(block => block.text ?? '').at(-1) ?? '', said: JSON.stringify(body.messages ?? []), requests: asked.length }
+    return { code, err, status, system: blocks.map(block => block.text ?? '').join('\n\n'), said: JSON.stringify(body.messages ?? []), requests: asked.length }
   } finally {
     await api.close()
   }
@@ -104,7 +104,7 @@ try {
     await host.prompt('RUNNER_PROMPT')
     const outcome = await host.waitFor('the first outcome', row => row.type === 'outcome', 90_000) as { status?: string }
     const asked = api.requests.filter(request => request.path.includes('/v1/messages') && !request.path.includes('count_tokens') && !isHandoffRequest(request))
-    const system = ((asked[0]?.body ?? {}) as { system?: Array<{ text?: string }> }).system?.map(block => block.text ?? '').at(-1) ?? ''
+    const system = ((asked[0]?.body ?? {}) as { system?: Array<{ text?: string }> }).system?.map(block => block.text ?? '').join('\n\n') ?? ''
     check("the turn completes and its request's system prompt carries the agent's prompt", outcome.status === 'completed' && system.includes(AGENT_BRIEF), `${outcome.status} · ${head(system)} — the runner door must take --agent the same way; ${agentWhere}`)
   } finally {
     await host.stop()

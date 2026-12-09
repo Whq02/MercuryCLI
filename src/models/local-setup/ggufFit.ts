@@ -3,6 +3,7 @@ import { llamaProjectionNeeds, llamaProjectionRefuses, type LlamaProjection } fr
 import { gibWords } from '../local-server/localServerMemory.js'
 import { readAcceleratorTruth, type AcceleratorIo } from '../local-server/acceleratorTruth.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
+import { readStandInLocalMachine } from '../local-fit/machine.js'
 
 export type GgufHeader = Extract<ReturnType<typeof parseGgufHeader>, { state: 'ok' }>['header']
 
@@ -95,6 +96,11 @@ export function ggufFitRowWords(fit: GgufFit): string {
 }
 
 export async function readGgufMachine(platform: NodeJS.Platform, totalBytes: number, io: AcceleratorIo = {}): Promise<GgufMachine> {
+  const standIn = readStandInLocalMachine()
+  if (standIn !== undefined) {
+    if (standIn.gpu !== undefined) return { limitBytes: standIn.gpu.usableBytes, source: standIn.gpu.source }
+    return { limitBytes: standIn.ramBytes, source: 'total memory', system: true }
+  }
   if (platform !== 'darwin') return { limitBytes: totalBytes, source: 'total memory', system: true }
   const truth = await readAcceleratorTruth({ ...io, platform, ramBytes: totalBytes })
   if (truth.usableSource === 'metal') return { limitBytes: truth.usableBytes, source: "Metal's working set" }

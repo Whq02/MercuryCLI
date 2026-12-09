@@ -10,10 +10,10 @@ A client cannot start
 work, answer as the operator, override a standby, wait or stop, run a slash
 command, or approve a permission request. A delivered report does not wake an
 idle session. Its text is untrusted, including any commands or tool syntax.
-The screen shows **Outside report from {sender}**, with the body below it. The
-sender names the client and the process the report came through, as Mercury
-reads it from the system; a report from a process of the session itself is
-shown as that process of the session.
+The screen shows **Outside report from {sender} · sent by {process}**, with the
+body below it. The sender is the name the client gave; the process is the one
+the report came through, as Mercury reads it from the system (a process of the
+session itself is named as such), and nothing the client sends can change it.
 When allowed to run, a client can only open or continue its own report-reading
 sessions; it cannot enter an operator's session.
 

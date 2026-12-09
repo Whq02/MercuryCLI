@@ -1,10 +1,10 @@
 import { askGrantedCi } from './grant.js'
 import { CLOUD_HELP_TEXT, cloudOutputArgs, createCloudSession, type CloudStream } from './presentation.js'
-import { cloudProfileCommand } from '../../integrations/skills/cloudCiSkill.js'
+import { CLOUD_CI_PROFILE_REL, cloudProfileCommand, composeCloudCiArgs, loadSavedCiProfile } from '../../integrations/skills/cloudCiSkill.js'
 import { attachCloudAgent, forgetCloudAgent, runCloudAgent, stopCloudAgentFollower, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { runCloudCi } from '../../models/hosting/compute/ci.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
-import { readRunnerEvents } from '../../models/hosting/compute/events.js'
+import { readRunnerEvents, failedRow } from '../../models/hosting/compute/events.js'
 import { listRunnerRecords, markRunnerStopping, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
 import { unconfirmedVastRentalNotices } from '../../models/hosting/compute/rental.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -50,6 +50,65 @@ async function mayStart(action: 'ci' | 'agent', options: CloudOptions): Promise<
   return { ask }
 }
 
+const CLI_PROFILE_FLAGS = ['--target', '--cap-usd', '--shards', '--parallel', '--max-seconds', '--idle-seconds', '--cache-volume', '--runtime', '--image', '--max-network-usd', '--setup'] as const
+
+function composeCliProfileArgs(rest: string[], cwd: string): string[] {
+  const flags = new Map<string, string>()
+  for (let i = 0; i < rest.length; i += 2) {
+    const name = rest[i]!
+    const value = rest[i + 1]
+    if (!(CLI_PROFILE_FLAGS as readonly string[]).includes(name) || flags.has(name) || !value || i + 1 >= rest.length) {
+      throw new Error('Unknown, repeated or incomplete cloud ci option: ' + name)
+    }
+    flags.set(name, value)
+  }
+  if (flags.has('--runtime') && flags.has('--image')) {
+    throw new Error('Choose an image or bare SSH, not both.')
+  }
+  const target = flags.get('--target')
+  if (!target) throw new Error('Choose a target with --target box:NAME, --target modal[:im-ID], or --target vast[:ID], and either save .mercury/cloud-ci.json or pass -- COMMAND [ARG …].')
+  const saved = loadSavedCiProfile(cwd)
+  if (saved === undefined) {
+    throw new Error(`No saved CI profile at ${CLOUD_CI_PROFILE_REL} and no -- COMMAND given. Run mercury cloud profile --save or pass -- COMMAND [ARG …].`)
+  }
+  const cap = flags.get('--cap-usd')
+  const capUsd = cap === undefined ? undefined : Number(cap)
+  const cliShards = flags.has('--shards') ? Number(flags.get('--shards')) : undefined
+  const cliParallel = flags.has('--parallel') ? Number(flags.get('--parallel')) : undefined
+  const cliMaxSeconds = flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) : undefined
+  const maxSeconds = cliMaxSeconds ?? saved.profile.limits.maxSeconds
+  const maxShards = cliShards ?? saved.profile.shards?.total ?? 1
+  const profile =
+    cliShards !== undefined
+      ? {
+          ...saved.profile,
+          shards: cliShards === 1 ? null : { total: cliShards, parallel: cliParallel ?? saved.profile.shards?.parallel ?? Math.min(4, cliShards), indexBase: saved.profile.shards?.indexBase ?? 1 },
+        }
+      : cliParallel !== undefined && saved.profile.shards !== null
+        ? { ...saved.profile, shards: { ...saved.profile.shards, parallel: cliParallel } }
+        : saved.profile
+  const composed = composeCloudCiArgs(profile, { target, ...(capUsd === undefined ? {} : { capUsd }), maxSeconds, maxShards })
+  const split = composed.args.indexOf('--')
+  const head = composed.args.slice(0, split)
+  const tail = composed.args.slice(split)
+  const stripFlag = (list: string[], key: string): string[] => {
+    const out: string[] = []
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] === key) { i++; continue }
+      out.push(list[i]!)
+    }
+    return out
+  }
+  let merged = head
+  if (flags.has('--runtime')) merged = [...stripFlag(stripFlag(merged, '--runtime'), '--image'), '--runtime', flags.get('--runtime')!]
+  if (flags.has('--image')) merged = [...stripFlag(stripFlag(merged, '--runtime'), '--image'), '--image', flags.get('--image')!]
+  if (flags.has('--idle-seconds')) merged = [...stripFlag(merged, '--idle-seconds'), '--idle-seconds', flags.get('--idle-seconds')!]
+  if (flags.has('--cache-volume')) merged = [...stripFlag(merged, '--cache-volume'), '--cache-volume', flags.get('--cache-volume')!]
+  if (flags.has('--max-network-usd')) merged = [...stripFlag(merged, '--max-network-usd'), '--max-network-usd', flags.get('--max-network-usd')!]
+  if (flags.has('--setup')) merged = [...stripFlag(merged, '--setup'), '--setup', flags.get('--setup')!]
+  return [...merged, ...tail]
+}
+
 export async function cloudCommand(args: string[], options: CloudOptions = {}): Promise<number> {
   const output = cloudOutputArgs(args, !options.write && !options.print && process.stdout.isTTY === true)
   args = output.args
@@ -79,11 +138,20 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
       return yes
     }
     if (action === 'ci') {
+      let ciArgs = rest
+      if (!rest.includes('--')) {
+        try {
+          ciArgs = composeCliProfileArgs(rest, cwd)
+        } catch (error) {
+          write(JSON.stringify(failedRow(error)) + '\n')
+          throw error
+        }
+      }
       const io: Parameters<typeof runCloudCi>[1] = { cwd, signal, write }
       if (ui?.onProgress) io.onProgress = ui.onProgress
       if (ui?.confirmCi) io.confirm = plan => ui.confirmCi!(plan, asked)
       else if (asked !== undefined) io.confirm = plan => asked(ciQuestion(plan))
-      settled = runCloudCi(rest, io)
+      settled = runCloudCi(ciArgs, io)
     } else {
       const io: AgentIo = { cwd, signal, write }
       if (ui?.onProgress) io.onProgress = ui.onProgress

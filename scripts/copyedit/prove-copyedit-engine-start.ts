@@ -2,8 +2,8 @@
 import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { standInMachineEnv } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -40,49 +40,6 @@ server.listen(Number(after('--port')), '127.0.0.1')
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0))
 `
 
-const MACHINE = `import childProcess from 'node:child_process'
-import { syncBuiltinESMExports } from 'node:module'
-import os from 'node:os'
-import { promisify } from 'node:util'
-const TOTAL_BYTES = Number(process.env.STAND_IN_TOTAL_BYTES)
-const USABLE_BYTES = Number(process.env.STAND_IN_USABLE_BYTES)
-const PAGE_BYTES = 16384
-const FREE_PAGES = Math.floor((Number(process.env.STAND_IN_FREE_GIB) * 1024 ** 3) / PAGE_BYTES)
-const VM_STAT = [
-  \`Mach Virtual Memory Statistics: (page size of \${PAGE_BYTES} bytes)\`,
-  \`Pages free: \${FREE_PAGES}.\`,
-  'Pages inactive: 0.',
-  'Pages speculative: 0.',
-  '',
-].join('\\n')
-os.totalmem = () => TOTAL_BYTES
-os.freemem = () => FREE_PAGES * PAGE_BYTES
-const realExecFile = childProcess.execFile
-function standInExecFile(...call) {
-  const [file, args, options, callback] = call
-  const done = typeof args === 'function' ? args : typeof options === 'function' ? options : callback
-  const argv = Array.isArray(args) ? args : []
-  const answer =
-    file === '/usr/bin/vm_stat' || file === 'vm_stat'
-      ? VM_STAT
-      : file === 'osascript' && argv.some(arg => String(arg).includes('recommendedMaxWorkingSetSize'))
-        ? \`\${USABLE_BYTES} Apple M1\\n\`
-        : file === 'sysctl' && (argv.includes('iogpu.wired_limit_mb') || argv.includes('machdep.cpu.brand_string'))
-          ? ''
-          : file === 'nvidia-smi'
-            ? ''
-            : undefined
-  if (answer !== undefined) {
-    if (typeof done === 'function') process.nextTick(() => done(null, answer, ''))
-    return undefined
-  }
-  return realExecFile.apply(this, call)
-}
-standInExecFile[promisify.custom] = realExecFile[promisify.custom]
-childProcess.execFile = standInExecFile
-syncBuiltinESMExports()
-`
-
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
@@ -102,8 +59,8 @@ function resultOf(requests: Array<{ body: unknown }>, id: string): string {
   return ''
 }
 
-async function runOn(totalGib: number, usableBytes: number, freeGib: number) {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), `copyedit-engine-start-${totalGib}-`)))
+async function runOn(ramGib: number, metalMib: number, freeRamGib: number) {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), `copyedit-engine-start-${ramGib}-`)))
   const home = join(scratch, 'home')
   const config = join(home, '.mercury')
   const bin = join(scratch, 'bin')
@@ -121,8 +78,6 @@ async function runOn(totalGib: number, usableBytes: number, freeGib: number) {
   writeFileSync(join(bankModel, 'SHA256SUMS'), `${SHA256}  ${FILE}\n`)
   writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${FILE}`]: { path: bankModel, bytes: BYTES, verifiedAt: new Date().toISOString(), sha256: SHA256, check: 'manifest' } } }))
   writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-  const preload = join(scratch, 'machine.mjs')
-  writeFileSync(preload, MACHINE)
   writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
   chmodSync(join(bin, 'llama-server'), 0o755)
   try {
@@ -151,10 +106,7 @@ async function runOn(totalGib: number, usableBytes: number, freeGib: number) {
           MERCURY_CONFIG_DIR: config,
           PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`,
           STAND_IN_CAPTURE: capture,
-          STAND_IN_TOTAL_BYTES: String(totalGib * 1024 ** 3),
-          STAND_IN_USABLE_BYTES: String(usableBytes),
-          STAND_IN_FREE_GIB: String(freeGib),
-          NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+          ...standInMachineEnv({ kind: 'mac', ramGib, metalMib, freeRamGib, chip: 'Apple M1' }),
         },
       },
     )
@@ -165,7 +117,7 @@ async function runOn(totalGib: number, usableBytes: number, freeGib: number) {
 
 const flagOf = (argv: readonly string[], name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined)
 
-const [air, mac16] = await Promise.all([runOn(8, 5_726_633_984, 6), runOn(16, 11_453_251_584, 12)])
+const [air, mac16] = await Promise.all([runOn(8, 5461, 6), runOn(16, 10923, 12)])
 
 const airArgs = air.starts[0] ?? []
 check('8 GiB Mac: engine taken from the bank and rewrite returned', air.used.includes('Copyedit is on with') && air.said.includes(REWRITTEN), `${air.used.slice(0, 150)} · ${air.said.slice(0, 150)}`)

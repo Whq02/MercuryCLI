@@ -57,6 +57,7 @@ export interface LongLivedSeat {
   paused?: SeatPause
   ready?: boolean
   claimedAt?: number
+  claimedSession?: string
   crashedAt?: number
 }
 

@@ -51,11 +51,12 @@ import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProvide
 import { emptyReplyChatText, emptyReplyNote, markEmptyReply, type EmptyReplyKind } from '../emptyReply.js'
 import {
   renderGenericInstructions,
+  renderGenericInstructionsByLifetime,
   resolveBehaviourContract,
 } from '../../../engine/system-prompt/behaviourContract.js'
 import { imagesSupportedForCompatModel } from '../openaicompat/compatChatCallModel.js'
 import { apiErrorMessage } from '../openaicompat/chat-call-model/faults.js'
-import { toBridgeMessages } from '../openaicompat/chat-call-model/prepare.js'
+import { toBridgeMessages, withLeadingSessionReminder } from '../openaicompat/chat-call-model/prepare.js'
 import { noteImageRefusal } from '../../../integrations/desktop/desktopSession.js'
 import { retireOlderScreenshots } from '../../../integrations/desktop/screenshotRetention.js'
 import { fitImagesToRequestCap } from '../../../platform/images/imageResizer.js'
@@ -234,12 +235,15 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
         ? effortValue
         : nearestSupportedWireEffort(effortValue, [...vocabulary])
       : undefined
-  const systemText = renderGenericInstructions(resolveBehaviourContract([...systemPrompt]))
+  const contract = resolveBehaviourContract([...systemPrompt])
+  const split = renderGenericInstructionsByLifetime(contract)
+  const systemText = split.shared !== '' ? split.shared : renderGenericInstructions(contract)
+  const sessionSystemText = split.shared !== '' ? [split.session, split.turn].filter(Boolean).join('\n\n') : ''
   const zaiOutputFit = fitOutputTokensForRequest({
     asked: Math.min(options.maxOutputTokensOverride ?? ZAI_MAX_OUTPUT_TOKENS, ZAI_MAX_OUTPUT_TOKENS, options.outputAllowance ?? Infinity),
     messages,
     model: modelId,
-    fixed: [systemText, apiTools],
+    fixed: [systemText, sessionSystemText, apiTools],
   })
   if (zaiOutputFit.clamped) logForDebugging(outputFitWords(zaiOutputFit, modelId))
   settleToolChoice<undefined>({
@@ -250,7 +254,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     report: options.onToolChoiceSettled,
   })
   const history = healWalkableForWire(wireMessagesForBridge)
-  const request = buildZaiChatRequest({
+  const builtRequest = buildZaiChatRequest({
     model: modelId,
     system: systemText,
     messages: toBridgeMessages(history),
@@ -261,6 +265,9 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     ...(wireEffort ? { reasoningEffort: wireEffort } : {}),
     thinkingEnabled: glmThinkingLocked(modelId) ? true : thinkingConfig.type !== 'disabled',
   })
+  const request = sessionSystemText !== ''
+    ? { ...builtRequest, messages: withLeadingSessionReminder(builtRequest.messages, sessionSystemText) }
+    : builtRequest
   const effortOnWire: EffortStampV1 = effortStampOf(effortTruth.requested, zaiEffortWireFact(request, effortTruth.supportsEffort))
   const withEffort = (message: AssistantMessage): AssistantMessage => ({ ...message, effort: effortOnWire })
 

@@ -143,9 +143,9 @@ const tick = async () => {
     for (const pending of data.cloudSeatAsks || []) {
       if (seen.has(pending.requestId)) continue
       seen.add(pending.requestId)
-      const cloudReply = await ask({ op: 'sessionControl', proto: 20, auth: key, action: 'answer-cloud-seat', sessionId: data.sessionId, by: 'screen', requestId: pending.requestId, allow: true })
+      const cloudReply = await ask({ op: 'sessionControl', proto: 21, auth: key, action: 'answer-cloud-seat', sessionId: data.sessionId, by: 'screen', requestId: pending.requestId, allow: true })
       log({ verb: 'answer-cloud-seat', requestId: pending.requestId, reply: cloudReply })
-      const permReply = await ask({ op: 'sessionControl', proto: 20, auth: key, action: 'answer-permission', sessionId: data.sessionId, by: 'screen', requestId: pending.requestId, allow: true })
+      const permReply = await ask({ op: 'sessionControl', proto: 21, auth: key, action: 'answer-permission', sessionId: data.sessionId, by: 'screen', requestId: pending.requestId, allow: true })
       log({ verb: 'answer-permission', requestId: pending.requestId, reply: permReply })
     }
   }
