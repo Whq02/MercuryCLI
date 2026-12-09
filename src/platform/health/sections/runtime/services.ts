@@ -203,7 +203,7 @@ export function vulcanCheck(): CheckSpec {
       ]
       if (!s.installed || !s.enabled || !presence.reachable) {
         return {
-          status: 'warn' as const,
+          status: s.installed && s.enabled ? ('info' as const) : ('warn' as const),
           evidence: parts.join(' · ') + lite,
           fix: presenceNudge(presence, s),
         }

@@ -259,7 +259,7 @@ export async function projectEstateCheck(signal?: AbortSignal): Promise<CheckRes
     const { execFile } = await import('node:child_process')
     const stdout = await new Promise<string>((resolve, reject) => {
       if (signal?.aborted) return reject(new Error('aborted'))
-      const child = execFile('git', ['ls-files', '-z', '--', ...leftovers], { cwd: root, timeout: 5_000, maxBuffer: 4 * 1024 * 1024, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (err, out) => (err ? reject(err) : resolve(out)))
+      const child = execFile('git', ['ls-files', '-z', '--', ...leftovers], { cwd: root, timeout: 5_000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => (err ? reject(err) : resolve(out)))
       killChildOnAbort(child, signal)
     })
     const files = stdout.split('\0').filter(f => f !== '')

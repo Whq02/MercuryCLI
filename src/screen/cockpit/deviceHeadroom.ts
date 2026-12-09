@@ -20,7 +20,7 @@ export async function deviceHeadroom(signal?: AbortSignal): Promise<Headroom> {
   try {
     if (process.platform === 'darwin' && !signal?.aborted) {
       const text = await new Promise<string>((resolve, reject) => {
-        const child = execFile('vm_stat', [], { windowsHide: true, timeout: 2000, env: { ...subprocessEnv() }, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (err, stdout) =>
+        const child = execFile('vm_stat', [], { windowsHide: true, timeout: 2000, env: { ...subprocessEnv() } }, (err, stdout) =>
           err ? reject(err) : resolve(stdout),
         )
         killChildOnAbort(child, signal)

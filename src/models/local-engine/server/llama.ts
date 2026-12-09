@@ -72,7 +72,7 @@ function runLlamaServer(binary: string, args: readonly string[], env: NodeJS.Pro
   if (signal?.aborted) return Promise.resolve({ said: '', code: 1, failed: 'aborted' })
   return new Promise(resolve => {
     try {
-      const child = execFile(binary, [...args], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 22, windowsHide: true, env, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (error, stdout, stderr) => {
+      const child = execFile(binary, [...args], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 22, windowsHide: true, env }, (error, stdout, stderr) => {
         const said = `${String(stdout)}\n${String(stderr)}`
         if (error === null) return resolve({ said, code: 0 })
         const line = String(stderr).trim().split('\n')[0]!
@@ -142,7 +142,7 @@ function readLlamaServerVersion(binary: string, env: NodeJS.ProcessEnv = hostEnv
   if (signal?.aborted) return Promise.resolve({})
   return new Promise(resolve => {
     try {
-      const child = execFile(binary, ['--version'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20, windowsHide: true, env, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (_error, stdout, stderr) => resolve(parseLlamaServerVersion(`${String(stdout)}\n${String(stderr)}`)))
+      const child = execFile(binary, ['--version'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20, windowsHide: true, env }, (_error, stdout, stderr) => resolve(parseLlamaServerVersion(`${String(stdout)}\n${String(stderr)}`)))
       killChildOnAbort(child, signal)
     } catch {
       resolve({})
@@ -167,7 +167,7 @@ function readLlamaGpu(binary: string, env: NodeJS.ProcessEnv = hostEnv(), signal
   if (signal?.aborted) return Promise.resolve(undefined)
   return new Promise(resolve => {
     try {
-      const child = execFile(binary, ['--list-devices'], { encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 20, windowsHide: true, env, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (_error, stdout, stderr) => resolve(llamaGpuOf(`${String(stdout)}\n${String(stderr)}`)))
+      const child = execFile(binary, ['--list-devices'], { encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 20, windowsHide: true, env }, (_error, stdout, stderr) => resolve(llamaGpuOf(`${String(stdout)}\n${String(stderr)}`)))
       killChildOnAbort(child, signal)
     } catch {
       resolve(undefined)

@@ -213,7 +213,6 @@ function probeInterpreterAsync(interpreter: string, vendorRoot: string | null, s
           timeout: PROBE_TIMEOUT_MS,
           encoding: 'utf8',
           env: pythonSpawnEnv(),
-          ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}),
         },
         (error, stdout, stderr) => {
           if (error) {

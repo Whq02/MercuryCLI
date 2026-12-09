@@ -32,7 +32,7 @@ function runProbe(path: string, versionArgs: string[], signal?: AbortSignal): Pr
       const child = execFile(
         path,
         versionArgs,
-        { windowsHide: true, timeout: PROBE_TIMEOUT_MS, encoding: 'utf8', env: { ...subprocessEnv() }, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) },
+        { windowsHide: true, timeout: PROBE_TIMEOUT_MS, encoding: 'utf8', env: { ...subprocessEnv() } },
         (error, stdout, stderr) => {
           if (error) {
             const code = (error as NodeJS.ErrnoException & { code?: number | string }).code

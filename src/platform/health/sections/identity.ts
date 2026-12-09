@@ -25,7 +25,7 @@ async function execGit(args: string[], cwd: string, timeoutMs = 1500, signal?: A
   if (signal?.aborted) return null
   return new Promise(resolve => {
     try {
-      const child = execFile('git', argv, { windowsHide: true, cwd, timeout: timeoutMs, env: { ...subprocessEnv() }, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (err, stdout) => {
+      const child = execFile('git', argv, { windowsHide: true, cwd, timeout: timeoutMs, env: { ...subprocessEnv() } }, (err, stdout) => {
         resolve(err ? null : stdout.trim())
       })
       killChildOnAbort(child, signal)

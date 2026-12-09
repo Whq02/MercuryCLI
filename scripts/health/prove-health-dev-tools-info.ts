@@ -38,9 +38,15 @@ try {
   const binDir = join(scratch, 'bin')
   mkdirSync(home, { recursive: true })
   mkdirSync(join(work, 'scripts', 'ui'), { recursive: true })
+  mkdirSync(join(work, 'addons', 'mercury_vulcan'), { recursive: true })
   mkdirSync(binDir, { recursive: true })
   writeFileSync(join(home, '.mercury.json'), JSON.stringify({ theme: 'dark', hasCompletedOnboarding: true, numStartups: 1 }))
   writeFileSync(join(work, 'scripts', 'ui', 'render-tui.ts'), 'export {}\n')
+  writeFileSync(
+    join(work, 'project.godot'),
+    '[editor_plugins]\n\nenabled=PackedStringArray("res://addons/mercury_vulcan/plugin.cfg")\n',
+  )
+  writeFileSync(join(work, 'addons', 'mercury_vulcan', 'plugin.cfg'), '[plugin]\nname="Mercury Vulcan"\n')
 
   if (process.platform === 'darwin') {
     const devToolsShim = join(binDir, 'DevToolsSecurity')
@@ -66,6 +72,9 @@ try {
       MERCURY_LOCAL_PROBE_TARGETS: 'none',
       MERCURY_CREDENTIAL_STORE: 'file',
       MERCURY_BUN: join(scratch, 'no-such-bun'),
+      MERCURY_SKIP_PERMISSIONS: '1',
+      MERCURY_GODOT_TOOLS: '1',
+      MERCURY_VULCAN_PORT: '1',
       ANTHROPIC_API_KEY: 'fixture-anthropic-key',
     },
   })
@@ -73,7 +82,7 @@ try {
   let cert: HealthCert | null = null
   try { cert = JSON.parse(r.stdout) as HealthCert } catch {}
 
-  console.log('── absent developer tools read info, not warn/caution ──')
+  console.log('── absent developer tools and standing posture read info, not warn/caution ──')
   check('health --json parsed cleanly', r.status === 0 && cert !== null, `rc=${r.status} ${r.stderr.slice(-200)}`)
   if (cert !== null) {
     const renders = findCheck(cert, 'renders')
@@ -92,9 +101,21 @@ try {
         JSON.stringify(ide),
       )
     }
+    const posture = findCheck(cert, 'permission-posture')
+    check(
+      'permission-posture reads info (not warn) when standing sovereign consent is armed in an unbooted folder',
+      posture?.status === 'info' && Boolean(posture.evidence.includes('standing consent')),
+      JSON.stringify(posture),
+    )
+    const vulcan = findCheck(cert, 'vulcan')
+    check(
+      'vulcan reads info (not warn) when tools are armed with addon installed/enabled and editor is simply not open',
+      vulcan?.status === 'info' && Boolean(vulcan.evidence.includes('addon installed')) && Boolean(vulcan.evidence.includes('addon enabled')),
+      JSON.stringify(vulcan),
+    )
     const warns = cert.sections.flatMap(s => s.checks).filter(c => c.status === 'warn' || c.status === 'fail' || c.status === 'unknown')
     check(
-      'signed-in home with absent dev tools does not read caution',
+      'signed-in home with absent dev tools, standing posture, and closed Godot editor does not read caution',
       cert.verdict === 'certified',
       `verdict=${cert.verdict} non-ok=${JSON.stringify(warns.map(w => `${w.id}:${w.status}`))}`,
     )

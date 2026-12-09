@@ -27,8 +27,11 @@ export function killChildOnAbort(child: ChildProcess, signal: AbortSignal | unde
   const stop = (): void => {
     const pid = child.pid
     if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return
-    try { process.kill(pid, 'SIGKILL') } catch {}
-    if (processTreeEndMethod() === 'win32-taskkill') void endProcessTree(child, 'SIGKILL')
+    if (processTreeEndMethod() === 'win32-taskkill') {
+      const { file, args } = win32TaskkillCommand(pid)
+      try { spawnSync(file, args, { windowsHide: true, timeout: 3_000 }) } catch {}
+    }
+    try { child.kill('SIGKILL') } catch {}
   }
   if (signal.aborted) {
     stop()

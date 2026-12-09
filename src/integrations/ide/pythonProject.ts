@@ -183,7 +183,6 @@ function probeInterpreterAsync(command: string, signal?: AbortSignal): Promise<I
           timeout: PROBE_TIMEOUT_MS,
           encoding: 'utf8',
           env: { ...subprocessEnv() },
-          ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}),
         },
         (error, stdout, stderr) => {
           if (error) {
