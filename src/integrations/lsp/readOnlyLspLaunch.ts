@@ -32,6 +32,7 @@ function linuxSocketFilter(): Buffer {
   return bytes
 }
 let cachedDisableUserns: boolean | undefined
+let cachedBwrapProbeError: string | null | undefined
 
 function bwrapSupportsDisableUserns(): boolean {
   if (cachedDisableUserns !== undefined) return cachedDisableUserns
@@ -40,6 +41,37 @@ function bwrapSupportsDisableUserns(): boolean {
   return cachedDisableUserns
 }
 
+function ensureBwrapUsable(supportsDisableUserns: boolean): void {
+  if (cachedBwrapProbeError === undefined) {
+    const probeCmd = existsSync('/bin/true') ? ['/bin/true'] : existsSync('/usr/bin/true') ? ['/usr/bin/true'] : ['/bin/sh', '-c', '']
+    const probed = spawnSync('/usr/bin/bwrap', [
+      '--unshare-all',
+      ...(supportsDisableUserns ? ['--unshare-user', '--disable-userns'] : []),
+      '--die-with-parent',
+      '--new-session',
+      '--ro-bind', '/', '/',
+      '--dev', '/dev',
+      '--proc', '/proc',
+      '--cap-drop', 'ALL',
+      '--',
+      ...probeCmd,
+    ], { encoding: 'utf8', timeout: 5_000 })
+    if (probed.status === 0) {
+      cachedBwrapProbeError = null
+    } else {
+      const firstLine = `${probed.stderr ?? ''}${probed.stdout ?? ''}`.trim().split(/\r?\n/)[0]
+      cachedBwrapProbeError = firstLine || (probed.error ? probed.error.message : `exit ${probed.status ?? probed.signal ?? 'unknown'}`)
+    }
+  }
+  if (cachedBwrapProbeError !== null) {
+    throw new Error(`write confinement unavailable: ${cachedBwrapProbeError}`)
+  }
+}
+
+export function classifyBwrapStartFailure(message: string): Error | null {
+  const match = /server said:\s*(bwrap:[^\r\n]*)/i.exec(message)
+  return match ? new Error(`write confinement unavailable: ${match[1]!.trim()}`) : null
+}
 export function bwrapReadOnlyArgs(command: string, args: readonly string[], supportsDisableUserns: boolean): string[] {
   return [
     '--unshare-all',
@@ -66,6 +98,8 @@ export async function startReadOnly(client: LSPClient, server: LSPServerInstance
     return
   }
   if (process.platform !== 'linux' || !existsSync('/usr/bin/bwrap')) throw new Error('write confinement unavailable: no supported read-only language-server sandbox')
+  const supportsDisableUserns = bwrapSupportsDisableUserns()
+  ensureBwrapUsable(supportsDisableUserns)
   const dir = await mkdtemp(join(tmpdir(), 'lsp-filter-'))
   try {
     const path = join(dir, 'filter')
@@ -77,7 +111,7 @@ export async function startReadOnly(client: LSPClient, server: LSPServerInstance
     try {
       const argsFile = await open(envArgs, 'r')
       try {
-        await client.start('/usr/bin/bwrap', bwrapReadOnlyArgs(command, args, bwrapSupportsDisableUserns()), { cwd, env: {}, sandboxFds: [filter.fd, argsFile.fd] })
+        await client.start('/usr/bin/bwrap', bwrapReadOnlyArgs(command, args, supportsDisableUserns), { cwd, env: {}, sandboxFds: [filter.fd, argsFile.fd] })
       } finally { await argsFile.close() }
     } finally { await filter.close() }
   } finally { await rm(dir, { recursive: true, force: true }) }

@@ -192,11 +192,14 @@ process.env.MERCURY_LSP_SERVERS = JSON.stringify(fixtureServer('command', FAILIN
       check('command with no reverse request is reported honestly', /emitted no workspace edit/.test(none.text), none.text)
     }
     check('the server cannot write an unreviewed neighbouring file', !existsSync(path.join(project, 'unreviewed.txt')))
-    const { bwrapReadOnlyArgs } = await import(path.join(import.meta.dir, '../../src/integrations/lsp/readOnlyLspLaunch.ts'))
+    const { bwrapReadOnlyArgs, classifyBwrapStartFailure } = await import(path.join(import.meta.dir, '../../src/integrations/lsp/readOnlyLspLaunch.ts'))
     const modernBwrap = bwrapReadOnlyArgs('tsserver', ['--stdio'], true)
     check('bubblewrap >=0.8 argv pairs --disable-userns with --unshare-user and keeps read-only confinement', modernBwrap.includes('--unshare-all') && modernBwrap.includes('--unshare-user') && modernBwrap.includes('--disable-userns') && modernBwrap.includes('--ro-bind') && modernBwrap.includes('--seccomp') && modernBwrap.includes('--cap-drop'), modernBwrap.join(' '))
     const legacyBwrap = bwrapReadOnlyArgs('tsserver', ['--stdio'], false)
     check('bubblewrap <0.8 argv omits --disable-userns and keeps --unshare-all, --ro-bind, --cap-drop, --seccomp', legacyBwrap.includes('--unshare-all') && !legacyBwrap.includes('--disable-userns') && legacyBwrap.includes('--ro-bind') && legacyBwrap.includes('--seccomp') && legacyBwrap.includes('--cap-drop'), legacyBwrap.join(' '))
+    const bwrapDenied = classifyBwrapStartFailure('LSP server ts:code-action crashed with exit code 1 — server said: bwrap: No permissions to create new namespace')
+    check('a bubblewrap failure before the server starts maps to write confinement unavailable', bwrapDenied !== null && /write confinement unavailable: bwrap: No permissions/.test(bwrapDenied.message), bwrapDenied?.message ?? 'null')
+    check('a normal language-server crash is not reclassified as a bubblewrap refusal', classifyBwrapStartFailure('LSP server ts:code-action crashed with exit code 1 — server said: fixture-ts: missing compiler') === null)
   } finally { await door.close() }
 }
 
