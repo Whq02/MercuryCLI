@@ -6,10 +6,11 @@ import { boardNamesSeat } from '../waits.js'
 import type { StoreContext } from './context.js'
 
 export function read(ctx: StoreContext, p: BoardPrincipal, input: BoardRead): BoardPacket {
-  const { transaction, checkPrincipal, db, latest, events, eventLabels } = ctx
+  const { transaction, checkPrincipal, db, latest, events, eventLabels, isCloudSeat } = ctx
   return transaction(() => {
     checkPrincipal(p)
     const agent = p.author.agentId
+    if (isCloudSeat(agent)) throw new Error('A cloud seat must read through its cloud door.')
     const state = db.prepare('SELECT joined, cursor FROM seat_state WHERE agent = ?').get(agent)!
     const top = Math.min(input.snapshot ?? latest(), latest())
     const cursor = input.since ?? Number(state.cursor)
@@ -33,7 +34,7 @@ export function read(ctx: StoreContext, p: BoardPrincipal, input: BoardRead): Bo
 
 export function leadPosts(ctx: StoreContext, since: number): BoardEvent[] {
   const { events, db } = ctx
-  return events(db.prepare("SELECT e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = 'main' AND d.mode LIKE 'mention-%' AND e.seq > ? ORDER BY e.seq").all(since))
+  return events(db.prepare("SELECT e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = 'main' AND d.mode LIKE 'mention-%' AND d.mode != 'mention-held' AND e.seq > ? ORDER BY e.seq").all(since))
 }
 
 export function leadPainted(ctx: StoreContext): number {
@@ -49,10 +50,11 @@ export function markLeadPainted(ctx: StoreContext, seq: number): void {
 }
 
 export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet<string>): { text: string; eventIds: string[]; named: boolean; lead: boolean; from: string[] } | null {
-  const { transaction, checkPrincipal, wakes, seats, db, packetText, events } = ctx
+  const { transaction, checkPrincipal, wakes, seats, db, packetText, events, isCloudSeat, hasCloudTables } = ctx
   return transaction(() => {
     checkPrincipal(p)
     const agent = p.author.agentId
+    if (isCloudSeat(agent)) return null
     const parts: string[] = []
     const ids: string[] = []
     if (agent === 'main') {
@@ -71,7 +73,13 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
       if (seen.has(String(row.id))) continue
       parts.push(`${CREW_FRAMES.heads.event}${row.id}\n${crewFrameJson({ roster: JSON.parse(String(row.record)) })}`); ids.push(String(row.id))
     }
-    const pending = db.prepare("SELECT e.record, e.payloads, d.mode FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY CASE WHEN d.mode LIKE 'mention-%' THEN 0 WHEN d.mode LIKE 'thread-%' THEN 1 ELSE 2 END, e.seq").all(agent)
+    if (hasCloudTables()) {
+      for (const row of db.prepare('SELECT id, text FROM cloud_join_notices WHERE recipient = ? AND presented = 0 ORDER BY rowid').all(agent)) {
+        if (seen.has(String(row.id))) continue
+        parts.push(`${CREW_FRAMES.heads.event}${row.id}\n${crewFrameJson({ notice: row.text })}`); ids.push(String(row.id))
+      }
+    }
+    const pending = db.prepare("SELECT e.record, e.payloads, d.mode FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND d.mode != 'mention-held' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY CASE WHEN d.mode LIKE 'mention-%' THEN 0 WHEN d.mode LIKE 'thread-%' THEN 1 ELSE 2 END, e.seq").all(agent)
     const own = seats().find(seat => seat.agent === agent)
     const naming: string[] = []
     const from: string[] = []
@@ -88,7 +96,7 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
 export function waiting(ctx: StoreContext): Map<string, number> {
   const { db, seats } = ctx
   const counts = new Map<string, number>()
-  const pending = db.prepare("SELECT d.recipient, e.id, e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.state = 'pending' AND d.mode LIKE 'mention-%' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event)").all()
+  const pending = db.prepare("SELECT d.recipient, e.id, e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.state = 'pending' AND d.mode LIKE 'mention-%' AND d.mode != 'mention-held' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event)").all()
   if (pending.length === 0) return counts
   const seated = new Map(seats().map(seat => [seat.agent, seat]))
   const read = new Map<string, BoardEvent>()
@@ -103,17 +111,17 @@ export function waiting(ctx: StoreContext): Map<string, number> {
 }
 
 export function presented(ctx: StoreContext, p: BoardPrincipal, ids: string[], requestId: string, packets: string[]): void {
-  const { transaction, checkPrincipal, db, markSeen, advance, publish } = ctx
+  const { transaction, checkPrincipal, db, markSeen, advance, publish, hasCloudTables } = ctx
   transaction(() => {
     checkPrincipal(p)
     const agent = p.author.agentId
     for (const id of new Set(ids)) {
       db.prepare('DELETE FROM roster_changes WHERE recipient = ? AND id = ?').run(agent, id)
       if (agent === 'main') db.prepare('UPDATE lead_notices SET presented = 1 WHERE id = ?').run(id)
+      if (hasCloudTables()) db.prepare('UPDATE cloud_join_notices SET presented = 1 WHERE recipient = ? AND id = ?').run(agent, id)
       db.prepare("UPDATE deliveries SET state = 'presented', request = ? WHERE recipient = ? AND event = ? AND state = 'pending'").run(requestId, agent, id)
       if (db.prepare('SELECT event FROM deliveries WHERE recipient = ? AND event = ?').get(agent, id)) markSeen(agent, id)
     }
-    for (const id of new Set(packets)) for (const event of db.prepare('SELECT event FROM read_events WHERE recipient = ? AND packet = ?').all(agent, id)) markSeen(agent, String(event.event))
     advance(agent)
   })
   publish()

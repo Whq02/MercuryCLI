@@ -6,7 +6,7 @@ import type { StoreContext } from './context.js'
 
 function unreadBy(ctx: StoreContext, agent: string): BoardEvent[] {
   const { db, events } = ctx
-  return events(db.prepare("SELECT e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY e.seq").all(agent))
+  return events(db.prepare("SELECT e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND d.mode != 'mention-held' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY e.seq").all(agent))
 }
 
 export function settle(ctx: StoreContext, p: BoardPrincipal): void {

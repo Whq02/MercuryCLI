@@ -12,14 +12,17 @@ function seatsNamed(seats: readonly BoardSeat[]): string {
 }
 
 export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, delivery?: 'mirror'): BoardReceipt {
-  const { transaction, sessionId, db, checkPrincipal, resolveMentions, teamOf, now, seats, captainId, boardId, waveId, appendEvent, wakes, roster, publish } = ctx
+  const { transaction, sessionId, db, checkPrincipal, resolveMentions, teamOf, now, seats, captainId, boardId, waveId, appendEvent, wakes, roster, publish, isCloudSeat } = ctx
   let result: BoardReceipt
   try {
     result = transaction(() => {
       if (input.kind === 'message' || input.kind === 'notice') {
         if (p.author.sessionId !== sessionId) throw new Error('This message belongs to another session.')
         db.prepare('INSERT INTO members (agent, name, execution, enrolled) VALUES (?, ?, ?, 0) ON CONFLICT(agent) DO NOTHING').run(p.author.agentId, p.name, p.author.executionId)
-      } else checkPrincipal(p)
+      } else {
+        checkPrincipal(p)
+        if (isCloudSeat(p.author.agentId)) return { ok: false, reason: 'A cloud seat must post through its cloud door.' }
+      }
       const post = normalize(input)
       const mirrored = delivery === 'mirror' && (post.kind === 'message' || post.kind === 'notice')
       if (!['ask', 'answer', 'blocker', 'result', 'correction', 'message', 'notice'].includes(post.kind)) return { ok: false, reason: 'The board accepts questions, answers, blockers, results and corrections, not ownership or control commands.' }
@@ -54,17 +57,28 @@ export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, del
       let reach: BoardReach | undefined
       if (delivery !== 'mirror') {
         if (declared) wakes.declare(p.author.agentId, event, declared)
-        const waiting = new Set(wakes.posted(event, seats()))
+        const allSeats = seats()
+        const seatById = new Map(allSeats.map(seat => [seat.agent, seat]))
+        const folded = (word: string): string => word.replace(/^@/, '').toLowerCase()
+        const cloudReceives = (seat: BoardSeat): boolean => {
+          if (seat.cloud === undefined) return true
+          if (post.mentions.some(name => folded(name) === folded(seat.agent) || folded(name) === folded(seat.name))) return true
+          if (seat.team !== undefined && post.mentions.some(name => boardLabelKey(name) === boardLabelKey(seat.team!))) return true
+          return question !== undefined && question.author.agentId === seat.agent
+        }
+        const waiting = new Set(wakes.posted(event, allSeats.filter(seat => seat.cloud === undefined)))
         const root = db.prepare('SELECT author FROM events WHERE thread = ? ORDER BY seq LIMIT 1').get(thread)
         const replies = new Set([...(question ? [question.author.agentId] : []), ...(root ? [String(root.author)] : [])])
         const queued = new Set(wakes.pending().filter(wake => wake.eventId === eventId).map(wake => wake.agent))
-        const addressed = seats().filter(seat => seat.agent !== p.author.agentId && (event.mentions.includes(seat.agent) || replies.has(seat.agent) || waiting.has(seat.agent)))
+        const addressed = allSeats.filter(seat => seat.agent !== p.author.agentId && cloudReceives(seat) && (event.mentions.includes(seat.agent) || replies.has(seat.agent) || waiting.has(seat.agent)))
         const idle = addressed.filter(seat => seat.state === 'parked' && !queued.has(seat.agent))
         reach = { running: addressed.filter(seat => seat.state !== 'parked').map(seat => seat.name), wakes: addressed.filter(seat => queued.has(seat.agent)).map(seat => seat.name), held: idle.filter(seat => boardAddressesSeat(event, seat)).map(seat => seat.name), parked: idle.filter(seat => !boardAddressesSeat(event, seat)).length }
-        const captains = new Set((post.kind === 'ask' || post.kind === 'blocker') ? seats().filter(seat => seat.captain && seat.team && (seat.team === team || event.recipients?.some(recipient => recipient.team === seat.team))).map(seat => seat.agent) : [])
+        const captains = new Set((post.kind === 'ask' || post.kind === 'blocker') ? allSeats.filter(seat => seat.captain && seat.team && (seat.team === team || event.recipients?.some(recipient => recipient.team === seat.team))).map(seat => seat.agent) : [])
         const recipients = new Set([...event.mentions, ...replies, ...waiting, ...captains, ...roster().map(row => String(row.agent))])
         recipients.delete(p.author.agentId)
         for (const recipient of recipients) {
+          const targetSeat = seatById.get(recipient)
+          if (targetSeat?.cloud !== undefined && !cloudReceives(targetSeat)) continue
           const named = (names: readonly string[]): boolean => post.mentions.some(name => names.includes(name.toLowerCase()))
           const captain = captainId(team) === recipient && !named(['all']) && ((post.kind === 'ask' || post.kind === 'blocker') || (['result', 'answer', 'correction'].includes(post.kind) && named([recipient.toLowerCase(), String(db.prepare('SELECT name FROM members WHERE agent = ?').get(recipient)?.name).toLowerCase()])))
           const wake = recipient === 'main' && ((post.kind === 'ask' || post.kind === 'blocker') ? named(['main', 'all']) : named(['main'])) || captain || captains.has(recipient) || waiting.has(recipient)
@@ -100,7 +114,7 @@ export function postOwner(ctx: StoreContext, p: BoardPrincipal, input: OwnerPost
       const target = (input.target ?? '').replace(/^@/, '')
       let recipients: BoardSeat[], channel: BoardChannel, address: string
       if (input.channel === 'general') {
-        recipients = roster; channel = { kind: 'general' }; address = 'all'
+        recipients = roster.filter(seat => seat.cloud === undefined); channel = { kind: 'general' }; address = 'all'
       } else if (input.channel === 'team') {
         const labels = [...new Set(roster.flatMap(seat => seat.team ? [seat.team] : []))]
         const label = labels.find(label => boardLabelKey(label) === boardLabelKey(target))
@@ -116,7 +130,7 @@ export function postOwner(ctx: StoreContext, p: BoardPrincipal, input: OwnerPost
       } else return { ok: false, reason: 'Use general, team or whisper.' }
       const event: BoardEvent = { schema: 1, boardId, waveId, seq: 0, eventId: randomUUID(), author: { ...p.author, agentId: 'owner' }, authorName: 'owner', authorRole: 'owner', kind: 'ask', text: input.text, clientOpId: input.clientOpId, channel, addresses: [address, 'main'], mentions: [...new Set(['main', ...recipients.map(seat => seat.agent)])], recipients: seats().filter(seat => seat.agent === 'main' || recipients.some(recipient => recipient.agent === seat.agent)), relatedTasks: [], files: [], refs: [], createdAt: new Date(now()).toISOString(), payloadDigest: hash, threadId: randomUUID(), policyRevision: 1 }
       appendEvent(event)
-      const waiting = wakes.posted(event, seats())
+      const waiting = wakes.posted(event, seats().filter(seat => seat.cloud === undefined))
       for (const recipient of new Set([...event.mentions, ...waiting])) db.prepare('INSERT INTO deliveries (recipient, event, mode) VALUES (?, ?, ?)').run(recipient, event.eventId, recipient === 'main' || waiting.includes(recipient) ? 'mention-wake-body' : 'mention-body')
       return { ok: true, eventId: event.eventId, seq: event.seq, replay: false, channel, recipients: event.mentions }
     })

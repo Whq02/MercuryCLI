@@ -4,6 +4,7 @@ import type { Tool, ToolDef } from '../../tools/kit/tool.js'
 import { boardLabelKey, boardReachWords, type BoardEvent, type BoardHost, type BoardModule, type BoardPost, type BoardPrincipal, type BoardRead, type BoardSeat, type BoardStore } from './contracts.js'
 import { WHEEL_STEP_ROWS } from '../../screen/widgets/composerFloor.js'
 import { open } from './store.js'
+import { openCloudDoor } from './cloudDoor.js'
 import { normalize } from './store/shared.js'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -11,7 +12,7 @@ import { chatKindColor, chatNameColor, chatRows } from './chat.js'
 import { displayWidth, padTo } from '../../screen/theme/glyphs.js'
 import { truncateToWidthNoEllipsis } from '../../platform/text/truncate.js'
 import { crewPayloadsField, sentPayloads, writtenPayloads } from '../payloads/contracts.js'
-export { open }
+export { open, openCloudDoor }
 
 const TIMELINE_LINES = 3
 const LAUNCH = 'Launch swarm seats with the Crewmate tool; ToolSearch select:Crewmate loads it. Posting here does not launch agents.'
