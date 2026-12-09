@@ -123,5 +123,5 @@ const escaped = await firstRun('Esc', [atTheThemeStep('\u001b')], 'esc exits', S
 check('Esc ends it too, as its footer says (holds on the parent too)', escaped.endReason === 'eof' && escaped.endedAtTick > 0, `change the Esc handling of the first-run theme step in src/boot/first-run/Onboarding.tsx so it exits. the watch ended by ${escaped.endReason} at tick ${escaped.endedAtTick}. ${escaped.note}`)
 
 console.log(`\n${4 - failures} of 4 checks hold`)
-console.log(failures === 0 ? 'prove-first-run-exit-chord-drive: ALL HOLD' : `prove-first-run-exit-chord-drive: ${failures} FAILURE(S)`)
+console.log(failures === 0 ? 'prove-slow-first-run-exit-chord-drive: ALL HOLD' : `prove-slow-first-run-exit-chord-drive: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

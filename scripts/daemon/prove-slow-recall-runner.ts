@@ -201,5 +201,5 @@ else {
   console.log(stderrText.split('\n').slice(-20).join('\n'))
 }
 console.log(`\n${checks} checks, ${failures} failures`)
-console.log(failures === 0 ? 'prove-recall-runner: ALL LAWS HOLD' : `prove-recall-runner: ${failures} FAILURE(S)`)
+console.log(failures === 0 ? 'prove-slow-recall-runner: ALL LAWS HOLD' : `prove-slow-recall-runner: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

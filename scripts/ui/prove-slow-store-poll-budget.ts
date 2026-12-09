@@ -51,7 +51,7 @@ function check(label: string, cond: boolean, detail = '', fixHint = ''): void {
 
 const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') {
-  console.error(`prove-store-poll-budget: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
+  console.error(`prove-slow-store-poll-budget: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
   process.exit(1)
 }
 seedFirstRun(CFG, [FOLDER])

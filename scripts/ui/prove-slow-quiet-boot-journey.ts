@@ -24,11 +24,11 @@ function check(label: string, cond: boolean, detail = '', hint = ''): void {
 
 const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') {
-  console.log(`prove-quiet-boot-journey: SKIPPED — no POSIX pty capture driver on this host (${driver.kind})`)
+  console.log(`prove-slow-quiet-boot-journey: SKIPPED — no POSIX pty capture driver on this host (${driver.kind})`)
   process.exit(0)
 }
 if (!existsSync(DIST)) {
-  console.log('prove-quiet-boot-journey: SKIPPED — dist/mercury.mjs absent (bun run build.ts first)')
+  console.log('prove-slow-quiet-boot-journey: SKIPPED — dist/mercury.mjs absent (bun run build.ts first)')
   process.exit(0)
 }
 

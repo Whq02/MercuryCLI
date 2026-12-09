@@ -17,7 +17,7 @@ const { vshotBudgetMs, vshotBudgetScale, resolveCaptureDriver } = await import('
 const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
 const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') {
-  console.error(`prove-seats-drive: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
+  console.error(`prove-slow-seats-drive: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
   process.exit(1)
 }
 

@@ -158,5 +158,5 @@ try {
 } finally {
   if (!process.argv.includes('--keep')) rmSync(SCRATCH, { recursive: true, force: true })
 }
-console.log(failures === 0 ? 'prove-worktree-prepare-after-trust-drive: ALL HOLD' : `prove-worktree-prepare-after-trust-drive: ${failures} FAILURE(S)`)
+console.log(failures === 0 ? 'prove-slow-worktree-prepare-after-trust-drive: ALL HOLD' : `prove-slow-worktree-prepare-after-trust-drive: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

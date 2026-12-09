@@ -8,7 +8,7 @@ import { stageInstall } from '../lib/stagedInstall.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-install-dry-run-writes-nothing: [SKIP] the staged release archive is the POSIX one; the Windows launchers are walked by hand')
+  console.log('prove-slow-install-dry-run-writes-nothing: [SKIP] the staged release archive is the POSIX one; the Windows launchers are walked by hand')
   process.exit(0)
 }
 

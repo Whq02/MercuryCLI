@@ -7,12 +7,12 @@ while [ $# -gt 0 ]; do
   case "$1" in
     (-j) jobs=${2:?-j wants a number}; shift 2 ;;
     (--slow) tier=slow; shift ;;
-    (--limit) export MERCURY_TEST_SECONDS=${2:?--limit wants seconds}; shift 2 ;;
+    (--limit) export MERCURY_SUITE_SECONDS=${2:?--limit wants seconds}; shift 2 ;;
     (-*) echo 'usage: bash scripts/test.sh [-j N] [--slow] [--limit seconds] [suite ...]' >&2; exit 2 ;;
     (*) break ;;
   esac
 done
-export MERCURY_TEST_TIER=$tier
+export MERCURY_SUITE_TIER=$tier
 in_tier() {
   local f slow=0 fast=0
   for f in "scripts/$1"/prove-*; do
