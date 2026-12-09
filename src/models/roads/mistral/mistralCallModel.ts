@@ -11,11 +11,14 @@ import { mistralChatCompletionsUrl, resolveMistralAccount, resolveMistralApiKey 
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { getCachedMistralCatalogue, mistralListedModel, mistralModelFacts, newestMistralModel } from './mistralCatalogue.js'
 import { isMistralChatModelId } from '../../facts/pins/mistralPins.js'
+import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 
 function buildMistralExtras(args: LaneExtrasArgs, outputFormat?: CallModelParams['options']['outputFormat']): Record<string, unknown> {
   const facts = mistralModelFacts(args.wireModel)
+  const asked = args.effortValue ?? 'high'
+  const levels = facts.efforts.filter(level => level !== 'none')
   const effort = args.thinkingEnabled
-    ? args.effortValue ?? 'high'
+    ? levels.includes(asked) ? asked : nearestSupportedWireEffort(asked, levels) ?? asked
     : facts.efforts.includes('none') ? 'none' : facts.efforts[0]
   return {
     ...(args.conversationKey !== undefined ? { prompt_cache_key: createHash('sha256').update(args.conversationKey).digest('hex') } : {}),

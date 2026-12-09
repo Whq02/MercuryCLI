@@ -1,5 +1,6 @@
 
 const GLM_MODEL_EFFORTS: Readonly<Record<string, ReadonlySet<string>>> = {
+  'glm-5.4': new Set(['low', 'high', 'max']),
   'glm-5.2': new Set(['max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none']),
   'glm-5.3': new Set(['low', 'high', 'max']),
   'glm-5.3-flash': new Set(['low', 'high', 'max']),
@@ -25,7 +26,7 @@ export function glmAcceptsEffort(model: string, effort: string): boolean {
   return glmEffortsFor(model)?.has(effort) === true
 }
 
-const GLM_THINKING_LOCKED: ReadonlySet<string> = new Set(['glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx'])
+const GLM_THINKING_LOCKED: ReadonlySet<string> = new Set(['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx'])
 
 export function glmThinkingLocked(model: string): boolean {
   return GLM_THINKING_LOCKED.has(model.trim().toLowerCase())
@@ -42,6 +43,7 @@ interface GlmDisplayPin {
 }
 
 export const GLM_DISPLAY_PINS: readonly GlmDisplayPin[] = [
+  { id: 'glm-5.4', displayName: 'GLM-5.4', observedAt: '2026-12-09', source: 'https://docs.z.ai/guides/llm/glm-5.4', contextWindow: 1_000_000, outputMax: 131_072, images: true },
   { id: 'glm-5.3', displayName: 'GLM-5.3', observedAt: '2026-10-05', contextWindow: 1_000_000, outputMax: 131_072 },
   { id: 'glm-5.3-flash', displayName: 'GLM-5.3-Flash', observedAt: '2026-10-25', source: 'https://docs.z.ai/api-reference/llm/chat-completion', contextWindow: 1_000_000, outputMax: 131_072, images: true },
   { id: 'glm-5.3-flashx', displayName: 'GLM-5.3-FlashX', observedAt: '2026-10-25', source: 'https://docs.z.ai/api-reference/llm/chat-completion', contextWindow: 1_000_000, outputMax: 131_072, images: true },
@@ -66,7 +68,7 @@ export const GLM_DISPLAY_PINS: readonly GlmDisplayPin[] = [
   { id: 'glm-4-32b-0414-128k', displayName: 'GLM-4-32B-0414-128K', observedAt: '2026-10-05', contextWindow: 128_000 },
 ]
 
-export const GLM_STATIC_FLOOR_IDS: readonly string[] = ['glm-5.3', 'glm-5.3-flash', 'glm-5.2']
+export const GLM_STATIC_FLOOR_IDS: readonly string[] = ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-5.2']
 
 export function glmDisplayPin(id: string): GlmDisplayPin | undefined {
   const lower = id.trim().toLowerCase()

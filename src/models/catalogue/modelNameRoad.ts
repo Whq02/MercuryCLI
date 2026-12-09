@@ -3,6 +3,7 @@ import { DECLARED_GENERATION_STEMS } from '../facts/builtInModelTable.js'
 import { isModelFamilyWord } from './modelFamilies.js'
 import { matchModelName, type ModelNameEntry, type ModelNameMatch } from '../facts/modelNameMatcher.js'
 import { getModelOptions, isProviderActionRow } from './modelOptions.js'
+import { recognizeModelId } from '../roads/idSpaces.js'
 
 const CLASS_WORDS = new Set(['default', 'gpt', 'glm', 'kimi', 'deepseek', 'grok', 'compat', 'huggingface', 'local', 'gemini', 'openrouter', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock', 'meta', 'inherit'])
 
@@ -10,6 +11,17 @@ function reachableModelEntries(): ModelNameEntry[] {
   return getModelOptions()
     .filter(option => !isProviderActionRow(option.value))
     .map(option => ({ id: option.value, name: option.label }))
+}
+
+function routeOf(id: string): string | undefined {
+  const recognition = recognizeModelId(id)
+  return recognition.kind === 'declared' ? recognition.route : undefined
+}
+
+function entriesOnRoadOf(typed: string): ModelNameEntry[] {
+  const road = routeOf(typed)
+  const entries = reachableModelEntries()
+  return road === undefined ? entries : entries.filter(entry => routeOf(entry.id) === road)
 }
 
 const WINDOW_SUFFIX = /\[1m\]$/i
@@ -26,7 +38,7 @@ export function matchReachableModelName(typed: string, unlistedIds: 'ask' | 'pas
   if (/^(compat|huggingface|local|openrouter|nous|zen)\//.test(lowered)) return null
   const window = WINDOW_SUFFIX.exec(typed.trim())?.[0] ?? ''
   const bare = typed.trim().replace(WINDOW_SUFFIX, '')
-  const matched = matchModelName(bare, reachableModelEntries(), id => DECLARED_GENERATION_STEMS.has(id))
+  const matched = matchModelName(bare, entriesOnRoadOf(bare), id => DECLARED_GENERATION_STEMS.has(id))
   if (matched.kind === 'exact') return window === '' ? matched : { ...matched, id: `${matched.id}${window}` }
   if (matched.kind === 'match') return window === '' ? matched : { ...matched, id: `${matched.id}${window}`, said: `${typed.trim()} → ${matched.id}${window}` }
   if (matched.kind === 'none' && unlistedIds === 'pass' && isIdShapedModelWord(typed)) return null
