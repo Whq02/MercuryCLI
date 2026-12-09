@@ -310,7 +310,11 @@ function foldProjectConfigHomeTail(dir: string): string {
   return parent
 }
 
-const storeSpellingRules: StoreSpellingRules = { fold: foldProjectConfigHomeTail, slugMatches: projectSlugMatches }
+const storeSpellingRules: StoreSpellingRules = {
+  fold: foldProjectConfigHomeTail,
+  slugMatches: projectSlugMatches,
+  foldCanMergeDistinctDirs: (_canonical, spelling) => foldProjectConfigHomeTail(spelling) !== spelling,
+}
 
 const reportedStoreReadFailures = new Set<string>()
 
