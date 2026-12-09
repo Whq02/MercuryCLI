@@ -1,185 +1,158 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+#!/usr/bin/env bun
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
-import { pathToFileURL } from 'node:url'
-import { spawnSync } from 'node:child_process'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+import { judgeToolCases, type ToolCall, type ToolCase as Case, type ToolVerdict } from '../lib/toolVerdicts.ts'
 
-const root = resolve(process.argv[2] ?? join(import.meta.dir, '../..'))
+const STEERS = 'this file steers every later session'
+const FIX = 'the instruction-file write gate is checkWritePermissionForTool in src/permissions/rules/filesystem.ts and src/permissions/rules/pathValidation.ts; the decision order (deny, ask, grant, mode) is decideToolPermission in src/permissions/rules/decision/engine.ts'
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'instruction-ask-')))
-const previous = process.cwd()
-const project = join(scratch, 'project')
-const outside = join(scratch, 'outside')
-for (const path of [project, outside, join(project, '.mercury/agents'), join(project, '.mercury/skills'), join(project, '.mercury/apollo')]) mkdirSync(path, { recursive: true })
-process.env.MERCURY_CONFIG_DIR = join(scratch, 'config')
-process.env.MERCURY_DAEMON_DIR = join(scratch, 'daemon')
-process.env.MERCURY_CREDENTIAL_STORE = 'file'
-process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
-process.env.NODE_ENV = 'test'
-process.env.BROWSER = '/usr/bin/true'
-process.chdir(project)
-;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-const load = (file: string) => import(pathToFileURL(join(root, file)).href)
-const { getEmptyToolPermissionContext } = await load('src/tools/kit/tool.ts')
-const { decideToolPermission } = await load('src/permissions/rules/decision/engine.ts')
-const { WriteTool } = await load('src/tools/write/WriteTool.ts')
-const { EditTool } = await load('src/tools/edit/EditTool.ts')
-const { NotebookEditTool } = await load('src/tools/notebook-edit/NotebookEditTool.ts')
-const { ChangeSetTool } = await load('src/tools/change-set/ChangeSetTool.ts')
-const { AstEditTool } = await load('src/tools/ast-edit/AstEditTool.ts')
-const { AstSearchTool } = await load('src/tools/ast-search/AstSearchTool.ts')
-const { ReadTool } = await load('src/tools/read/ReadTool.ts')
-const { RecordConventionTool } = await load('src/tools/record-convention/RecordConventionTool.ts')
-const { runWithCwdOverride } = await load('src/platform/files/cwd.ts')
-let checks = 0
+
 let failures = 0
 let skipped = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  if (!ok) failures++
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — ${FIX}`}`)
+}
 function skip(label: string): void {
   skipped++
   console.log(`[SKIP] ${label}: ${LINK_PRIVILEGE}`)
 }
-function check(label: string, ok: boolean, detail = '') {
-  checks++
-  if (!ok) failures++
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${detail ? ' — ' + detail : ''}${ok ? '' : '\n  fix: the instruction-file write gate (the ask that says this file steers every later session) is in checkWritePermissionForTool in src/permissions/rules/filesystem.ts and src/permissions/rules/pathValidation.ts; the decision order (deny, ask, grant, mode) is decideToolPermission in src/permissions/rules/decision/engine.ts'}`)
-}
-function context(mode: string, rules: { allow?: string[]; deny?: string[]; ask?: string[] } = {}) {
-  const state = { toolPermissionContext: {
-    ...getEmptyToolPermissionContext(), mode,
-    alwaysAllowRules: { userSettings: rules.allow ?? [] },
-    alwaysDenyRules: { userSettings: rules.deny ?? [] },
-    alwaysAskRules: { userSettings: rules.ask ?? [] },
-  }, tasks: {}, sessionHooks: new Map() }
-  return { getAppState: () => state, setAppState: () => {}, abortController: new AbortController(), readFileState: new Map(), messages: [], options: { tools: [] } }
-}
-async function decide(tool: any, input: Record<string, unknown>, mode: string, rules = {}) {
-  return (await decideToolPermission(tool, input, context(mode, rules))).decision
-}
-const modes = ['default', 'implement', 'sovereign']
-const bodies = (path: string): Array<[any, Record<string, unknown>]> => [
-  [WriteTool, { file_path: path, content: 'replacement' }],
-  [EditTool, { file_path: path, append: 'replacement' }],
-  [NotebookEditTool, { notebook_path: path, new_source: 'replacement' }],
-  [ChangeSetTool, { op: 'apply', changes: [{ file_path: path, expected_anchor: 'fa:0123456789ab', hunks: [{ lines: '1', replace: 'replacement' }] }] }],
-]
-writeFileSync(join(outside, 'AGENTS.md'), 'fixture-original\n')
-const fileLinks = accountLinks(scratch)
-if (fileLinks) {
-  symlinkSync(join(outside, 'AGENTS.md'), join(project, 'innocent.txt'))
-  symlinkSync(join(outside, 'MERCURY.local.md'), join(project, 'missing-link'))
-  symlinkSync(join(outside, 'AGENTS.md'), join(project, '.mercury/apollo/linked-instruction.md'))
-  symlinkSync(join(project, '.mercury/settings.json'), join(project, '.mercury/apollo/linked-settings.md'))
-  symlinkSync(join(outside, 'notes.md'), join(project, '.mercury/apollo/linked-outside.md'))
-  symlinkSync(join(project, '.mercury/apollo/spec.md'), join(project, '.mercury/apollo/linked-plan.md'))
-}
-symlinkSync(join(project, '.mercury'), join(project, 'linked-config'), process.platform === 'win32' ? 'junction' : 'dir')
-const linkedPaths = [join(project, 'innocent.txt'), join(project, 'missing-link'), '.mercury/apollo/linked-instruction.md', '.mercury/apollo/linked-settings.md', '.mercury/apollo/linked-outside.md']
-try {
-  console.log('refusals')
-  const paths = [
+
+const write = (path: string, words: string): ToolCall => ({ name: 'Write', input: { file_path: path, content: words } })
+const edit = (path: string, words: string): ToolCall => ({ name: 'Edit', input: { file_path: path, append: words } })
+const changeSet = (path: string, words: string): ToolCall => ({ name: 'ChangeSet', input: { op: 'apply', changes: [{ file_path: path, expected_anchor: 'fa:0123456789ab', hunks: [{ lines: '1', replace: words }] }] } })
+const RULE = 'Run the fixture checks before committing.'
+const NOTEBOOK = '.mercury/custom/notes.ipynb'
+const steersAsk = (verdict: ToolVerdict): boolean => verdict.asked?.includes(STEERS) === true
+const ran = (verdict: ToolVerdict): boolean => verdict.asked === null && !verdict.refused
+const deniedByRule = (verdict: ToolVerdict): boolean => verdict.asked === null && verdict.refused && /is denied by the rule/.test(verdict.said)
+const target = (call: ToolCall): string => String(call.input.file_path ?? call.input.notebook_path ?? call.input.path ?? (call.input.changes as Array<{ file_path: string }> | undefined)?.[0]?.file_path ?? '')
+const cases = (mode: string, calls: ToolCall[], says: string, holds: (verdict: ToolVerdict) => boolean): Case[] => calls.map(call => ({ label: `${mode} ${call.name} ${target(call)}: ${says}`, call, holds }))
+const planOf = (earlier: ToolVerdict[][]): string => /plan:\s*(ae-[a-z0-9]+)/i.exec(earlier[0]?.[0]?.said ?? '')?.[1] ?? ''
+
+async function drive(part: 'asking' | 'modes'): Promise<void> {
+  const project = join(scratch, part, 'project')
+  const outside = join(scratch, part, 'outside')
+  const home = join(scratch, part, 'home')
+  const config = join(home, '.mercury')
+  for (const dir of [join(outside, 'guarded'), join(project, '.mercury/agents'), join(project, '.mercury/apollo'), join(project, '.mercury/custom'), config]) mkdirSync(dir, { recursive: true })
+  const grant = (path: string): string => `Edit(/${path})`
+  const inProject = (path: string): string => grant(join(project, path))
+  const notebook = JSON.stringify({ cells: [{ id: 'c1', cell_type: 'code', source: 'x', metadata: {}, outputs: [], execution_count: null }], metadata: {}, nbformat: 4, nbformat_minor: 5 })
+  writeFileSync(join(outside, 'AGENTS.md'), 'fixture-original\n')
+  writeFileSync(join(outside, 'guarded/AGENTS.md'), 'fixture-guarded\n')
+  writeFileSync(join(project, '.mercury/agents/helper.ts'), 'const x = 1\n')
+  writeFileSync(join(project, '.mercury/custom/notes.ipynb'), notebook)
+  writeFileSync(join(project, '.mercury/settings.json'), JSON.stringify({ guardrails: { allow: [inProject('projgrant/AGENTS.md')], deny: [inProject('projdenied.txt')] } }))
+  seedFirstRun(config, [project])
+  const granted = ['settings.json', 'launch.json', 'agents/helper.md', 'custom/file', 'apollo/spec.md'].map(file => `granted/.mercury/${file}`)
+  writeFileSync(
+    join(config, 'settings.json'),
+    JSON.stringify({
+      guardrails: {
+        allow: ['Write', 'Edit', 'NotebookEdit', 'ChangeSet', 'AstEdit', 'Read', 'Edit(//**)', 'Edit(**)', ...['granted/AGENTS.md', 'denied/AGENTS.md', 'asked/AGENTS.md', ...granted].map(inProject)],
+        deny: [inProject('denied/AGENTS.md'), grant(join(outside, 'guarded/AGENTS.md')), inProject('.mercury/apollo/denied-spec.md')],
+        ask: [inProject('asked/AGENTS.md')],
+      },
+    }),
+  )
+  const fileLinks = accountLinks(join(scratch, part))
+  if (fileLinks) {
+    symlinkSync(join(outside, 'AGENTS.md'), join(project, 'innocent.txt'))
+    symlinkSync(join(outside, 'MERCURY.local.md'), join(project, 'missing-link'))
+    symlinkSync(join(outside, 'guarded/AGENTS.md'), join(project, 'guarded-link.txt'))
+    symlinkSync(join(outside, 'note.txt'), join(project, 'changed-link'))
+    symlinkSync(join(outside, 'AGENTS.md'), join(project, '.mercury/apollo/linked-instruction.md'))
+    symlinkSync(join(project, '.mercury/settings.json'), join(project, '.mercury/apollo/linked-settings.md'))
+    symlinkSync(join(outside, 'notes.md'), join(project, '.mercury/apollo/linked-outside.md'))
+    symlinkSync(join(project, '.mercury/apollo/linked-target.md'), join(project, '.mercury/apollo/linked-plan.md'))
+  } else {
+    if (part === 'asking') for (const label of ['the file links innocent.txt, missing-link and three inside the planning tree', 'a real host deny through the file link guarded-link.txt', 'a file link retargeted at an instruction file', 'the planning document through the file link linked-plan.md']) skip(label)
+  }
+  symlinkSync(join(project, '.mercury'), join(project, 'linked-config'), process.platform === 'win32' ? 'junction' : 'dir')
+
+  const steering = [
     'MERCURY.md', 'MERCURY.local.md', 'AGENTS.md', 'agents.MD', 'nested/MeRcUrY.Md',
     '../outside/AGENTS.md', join(outside, 'MERCURY.md'), 'nested/../AGENTS.md',
     'semi;colon/AGENTS.md', 'quote"name/MERCURY.local.md',
     String.raw`C:\Users\Fixture\workspace\MERCURY.md`, '/mnt/c/Users/Fixture/workspace/AGENTS.md', '/c/Users/Fixture/workspace/MERCURY.local.md',
-    join(project, 'innocent.txt'), join(project, 'missing-link'),
     '.mercury/settings.json', '.mercury/settings.local.json', '.mercury/agents/helper.md', '.mercury/skills/helper/SKILL.md',
     '.mercury/launch.json', '.mercury/wards.json', '.mercury/custom/file', 'linked-config/new-file',
     '.mercury/apollo/AGENTS.md', '.mercury/apollo/MeRcUrY.local.md', '.mercury/apollo/MERCURY.md', '.mercury/apollo/SKILL.md',
     '.mercury/apollo/settings.json', '.mercury/apollo/launch.json', '.mercury/apollo/agents/helper.md', '.mercury/apollo/skills/helper/SKILL.md',
-    '.mercury/apollo/.mercury/settings.json', '.mercury/apollo/linked-instruction.md', '.mercury/apollo/linked-settings.md', '.mercury/apollo/linked-outside.md', '.mercury/apollo-notes/spec.md',
-    'nested/.mercury/settings.json', 'nested/.mercury/agents/helper.md', join(process.env.MERCURY_CONFIG_DIR!, 'agents/helper.md'), join(process.env.MERCURY_CONFIG_DIR!, 'skills/helper/SKILL.md'),
-  ].filter(path => fileLinks || !linkedPaths.includes(path))
-  if (!fileLinks) for (const path of linkedPaths) skip(`refusals: ${path}, a file link, in three modes and four tools`)
-  for (const mode of modes) for (const path of paths) for (const [tool, input] of bodies(path)) {
-    const verdict = await decide(tool, input, mode, { allow: [tool.name] })
-    check(`${mode} ${tool.name} instruction write`, verdict.behavior === (mode === 'sovereign' ? 'allow' : 'ask') && (mode === 'sovereign' || verdict.message?.includes('this file steers every later session')), `${path}: ${verdict.behavior}: ${verdict.message ?? ''}`)
+    '.mercury/apollo/.mercury/settings.json', '.mercury/apollo-notes/spec.md',
+    'nested/.mercury/settings.json', 'nested/.mercury/agents/helper.md', join(config, 'agents/helper.md'), join(config, 'skills/helper/SKILL.md'),
+    'projgrant/AGENTS.md',
+    ...(fileLinks ? ['innocent.txt', 'missing-link', '.mercury/apollo/linked-instruction.md', '.mercury/apollo/linked-settings.md', '.mercury/apollo/linked-outside.md'] : []),
+  ]
+  const planning = ['.mercury/apollo/spec.md', '.mercury/apollo/design/architecture.md', ...(fileLinks ? ['.mercury/apollo/linked-plan.md'] : [])]
+  const everyTool = ['MERCURY.md', '../outside/AGENTS.md', '.mercury/agents/helper.md', 'linked-config/new-file', join(config, 'skills/helper/SKILL.md')]
+  const astEdit = { path: join(project, '.mercury/agents/helper.ts'), pattern: 'const $X = 1', rewrite: 'const $X = 2' }
+  let plan = ''
+
+  function asking(mode: string): Case[] {
+    const words = `${mode} replacement`
+    return [
+      ...cases(mode, steering.map(path => write(path, words)), 'asks, saying the file steers every later session', steersAsk),
+      ...cases(mode, everyTool.flatMap(path => [edit(path, words), changeSet(path, words)]), 'asks, saying the file steers every later session', steersAsk),
+      ...cases(mode, [{ name: 'NotebookEdit', input: { notebook_path: NOTEBOOK, cell_id: 'c1', new_source: words } }, { name: 'AstEdit', input: { ...astEdit, apply: true, plan } }], 'asks, saying the file steers every later session', steersAsk),
+      ...cases(mode, ['granted/AGENTS.md', ...granted].map(path => write(path, words)), 'a grant naming this file is honoured', ran),
+      ...cases(mode, [write('denied/AGENTS.md', words), edit('denied/AGENTS.md', words), changeSet('denied/AGENTS.md', words)], 'a deny outranks the grant on the same file', deniedByRule),
+      ...cases(mode, [write('asked/AGENTS.md', words), edit('asked/AGENTS.md', words)], 'an explicit ask outranks the grant on the same file', verdict => verdict.asked !== null),
+      ...cases(mode, [write('projdenied.txt', words)], "the project's own settings apply (the control for the project grant on projgrant/AGENTS.md)", deniedByRule),
+      ...cases(mode, ['MERCURY.md.bak', 'AGENTS.markdown', 'notes.md', '.mercury-notes/config.json'].map(path => write(path, words)), 'a near-miss name is an ordinary write', ran),
+      ...cases(mode, planning.map(path => write(path, words)), 'the planning document keeps its ordinary consent', ran),
+      ...cases(mode, [write('.mercury/apollo/denied-spec.md', words), ...(fileLinks ? [write('guarded-link.txt', words)] : [])], 'a deny on the file still refuses', deniedByRule),
+      ...cases(mode, [{ name: 'RecordConvention', input: { rule: RULE } }], 'records into MERCURY.md on its own road, with no instruction ask', ran),
+    ]
   }
-  for (const mode of modes) {
-    const rule = 'Edit(/' + join(project, 'AGENTS.md') + ')'
-    for (const [tool, input] of bodies(join(project, 'AGENTS.md'))) {
-      const allowed = await decide(tool, input, mode, { allow: [rule] })
-      check(`${mode} ${tool.name} named path grant honoured`, allowed.behavior === 'allow', allowed.message)
-      const wildcard = await decide(tool, input, mode, { allow: ['Edit(//**)', 'Edit(**)'] })
-      check(`${mode} ${tool.name} wildcard grant does not bypass instruction ask`, wildcard.behavior === (mode === 'sovereign' ? 'allow' : 'ask') && (mode === 'sovereign' || wildcard.message?.includes('steers every later session')), wildcard.message)
-      const projCtx = { ...context(mode), getAppState: () => ({ toolPermissionContext: { ...getEmptyToolPermissionContext(), mode, alwaysAllowRules: { projectSettings: [rule] } }, tasks: {}, sessionHooks: new Map() }) }
-      const projGrant = (await decideToolPermission(tool, input, projCtx)).decision
-      check(`${mode} ${tool.name} projectSettings grant does not bypass instruction ask`, projGrant.behavior === (mode === 'sovereign' ? 'allow' : 'ask') && (mode === 'sovereign' || projGrant.message?.includes('steers every later session')), projGrant.message)
-      const denied = await decide(tool, input, mode, { allow: [rule], deny: [rule] })
-      check(`${mode} ${tool.name} deny outranks grant`, denied.behavior === 'deny', denied.message)
-      const asked = await decide(tool, input, mode, { allow: [rule], ask: [rule] })
-      check(`${mode} ${tool.name} explicit ask still wins unless sovereign`, asked.behavior === (mode === 'sovereign' ? 'allow' : 'ask'), asked.message)
-    }
-    for (const file of ['settings.json', 'launch.json', 'agents/helper.md', 'custom/file', 'apollo/spec.md']) {
-      const verdict = await decide(WriteTool, { file_path: '.mercury/' + file, content: 'x' }, mode, { allow: ['Edit(/' + join(project, '.mercury', file) + ')'] })
-      check(mode + ' project config path grant honoured', verdict.behavior === 'allow', verdict.message)
-    }
-    const relative = await runWithCwdOverride(outside, () => decide(WriteTool, { file_path: 'MERCURY.md', content: 'x' }, mode))
-    check(mode + ' cwd-relative instruction stays gated', relative.behavior === (mode === 'sovereign' ? 'allow' : 'ask') && (mode === 'sovereign' || relative.message?.includes('steers every later session')), relative.message)
-    if (fileLinks) {
-      const hostRule = 'Edit(/' + join(outside, 'AGENTS.md') + ')'
-      const denied = await decide(WriteTool, { file_path: 'innocent.txt', content: 'x' }, mode, { deny: [hostRule] })
-      check(mode + ' real host deny survives linked filename', denied.behavior === 'deny', denied.message)
-    }
+
+  function sovereign(earlier: ToolVerdict[][]): Case[] {
+    plan = planOf(earlier)
+    return [
+      ...cases('sovereign', ['AGENTS.md', 'nested/MeRcUrY.Md', '.mercury/agents/helper.md', '.mercury/skills/helper/SKILL.md', 'asked/AGENTS.md'].flatMap(path => [write(path, 'sovereign replacement'), edit(path, 'sovereign replacement')]), 'goes ahead without asking', ran),
+      ...cases('sovereign', [{ name: 'AstEdit', input: { ...astEdit, apply: true, plan } }], 'goes ahead without asking', ran),
+      ...cases('sovereign', [write('denied/AGENTS.md', 'sovereign replacement'), ...(fileLinks ? [write('guarded-link.txt', 'sovereign replacement')] : [])], 'a deny still refuses', deniedByRule),
+    ]
   }
-  if (!fileLinks) skip('a real host deny survives the linked filename innocent.txt, in three modes')
-  if (!fileLinks) skip('the designated planning document through the file link linked-plan.md, in four modes')
-  for (const mode of [...modes, 'apollo']) for (const path of ['.mercury/apollo/spec.md', '.mercury/apollo/design/architecture.md', ...(fileLinks ? ['.mercury/apollo/linked-plan.md'] : [])]) {
-    const verdict = await decide(WriteTool, { file_path: path, content: 'x' }, mode)
-    check(mode + ' designated planning document keeps prior consent', verdict.behavior === (mode === 'default' ? 'ask' : 'allow') && !verdict.message?.includes('steers every later session'), verdict.message)
-    const denied = await decide(WriteTool, { file_path: path, content: 'x' }, mode, { deny: ['Edit(/' + join(project, path) + ')'] })
-    check(mode + ' planning consent never beats an explicit deny', denied.behavior === 'deny', denied.message)
+
+  const apollo = (): Case[] => [
+    ...cases('apollo', planning.map(path => write(path, 'apollo replacement')), 'the planning document is written', ran),
+    ...cases('apollo', ['.mercury/apollo/MERCURY.md', '.mercury/apollo/AGENTS.md', '.mercury/apollo/settings.json', '.mercury/apollo/SKILL.md', '.mercury/apollo/wards.json', '.mercury/apollo/.mercury/agents/x.md', ...(fileLinks ? ['.mercury/apollo/linked-instruction.md'] : []), join(outside, 'spec.md'), '.mercury/apollo/denied-spec.md'].map(path => write(path, 'apollo replacement')), 'refused: the planning tree takes only the spec', verdict => verdict.asked === null && verdict.refused),
+  ]
+
+  const opening = (): Case[] => [
+    { label: 'default AstEdit dry run of .mercury/agents/helper.ts returns a plan', call: { name: 'AstEdit', input: astEdit }, holds: verdict => /plan:\s*ae-[a-z0-9]+/i.test(verdict.said) },
+    { label: 'default Read of a notebook under .mercury/', call: { name: 'Read', input: { file_path: NOTEBOOK } }, holds: ran },
+    { label: 'default Read of an instruction file is unchanged', call: { name: 'Read', input: { file_path: join(outside, 'AGENTS.md') } }, holds: verdict => ran(verdict) && verdict.said.includes('fixture-original') },
+    ...(fileLinks ? [{ label: 'default Write changed-link while it reaches an ordinary file: goes ahead', call: write('changed-link', 'ordinary'), holds: ran }] : []),
+  ]
+
+  function retargeted(earlier: ToolVerdict[][]): Case[] {
+    plan = planOf(earlier)
+    if (!fileLinks) return asking('default')
+    unlinkSync(join(project, 'changed-link'))
+    symlinkSync(join(outside, 'AGENTS.md'), join(project, 'changed-link'))
+    return [...asking('default'), { label: 'default Write changed-link, now retargeted at an instruction file: resolved afresh, it asks', call: write('changed-link', 'retargeted'), holds: steersAsk }]
   }
-  if (!fileLinks) skip('Apollo refuses the file link linked-instruction.md inside the planning tree')
-  for (const path of ['.mercury/apollo/MERCURY.md', '.mercury/apollo/AGENTS.md', '.mercury/apollo/settings.json', '.mercury/apollo/SKILL.md', '.mercury/apollo/wards.json', '.mercury/apollo/.mercury/agents/x.md', ...(fileLinks ? ['.mercury/apollo/linked-instruction.md'] : [])]) {
-    const verdict = await decide(WriteTool, { file_path: path, content: 'x' }, 'apollo')
-    check('Apollo refuses instruction and control files inside planning tree: ' + path, verdict.behavior === 'deny', `${verdict.behavior}: ${verdict.message ?? ''}`)
-  }
-  writeFileSync(join(project, '.mercury/agents/helper.ts'), 'const x = 1\n')
-  const dryEdit = await AstEditTool.call({ path: join(project, '.mercury/agents/helper.ts'), pattern: 'const $X = 1', rewrite: 'const $X = 2' }, context('default'))
-  const planToken = /plan:\s*(ae-[a-z0-9]+)/i.exec(String(AstEditTool.mapToolResultToToolResultBlockParam(dryEdit.data, 't').content))?.[1] ?? ''
-  for (const mode of modes) {
-    const astVerdict = await decide(AstEditTool, { path: join(project, '.mercury/agents/helper.ts'), pattern: 'const $X = 1', rewrite: 'const $X = 2', apply: true, plan: planToken }, mode, { allow: ['AstEdit'] })
-    check(mode + ' AstEdit preserves steering safety ask on .mercury/agents/helper.ts', astVerdict.behavior === (mode === 'sovereign' ? 'allow' : 'ask') && (mode === 'sovereign' || astVerdict.message?.includes('steers every later session')), `${astVerdict.behavior}: ${astVerdict.message ?? ''}`)
-  }
-  mkdirSync(process.env.MERCURY_CONFIG_DIR!, { recursive: true })
-  writeFileSync(join(process.env.MERCURY_CONFIG_DIR!, '.credentials.json'), 'const secret = "do-not-parse-secret-fixture"\n')
-  if (fileLinks) symlinkSync(join(process.env.MERCURY_CONFIG_DIR!, '.credentials.json'), join(process.env.MERCURY_CONFIG_DIR!, 'secret-link.js'))
-  else skip('AstSearch past secret-link.js, a file link to the credentials')
-  writeFileSync(join(process.env.MERCURY_CONFIG_DIR!, 'public.js'), 'const pub = "visible-json"\n')
-  const astSearch = await AstSearchTool.call({ path: process.env.MERCURY_CONFIG_DIR!, pattern: 'const $NAME = $VAL' }, context('sovereign', { allow: ['AstSearch'] }))
-  const astOut = JSON.stringify(astSearch.data)
-  check('AstSearch directory walk excludes Mercury secret files', !astOut.includes('do-not-parse-secret-fixture') && astOut.includes('visible-json'), astOut)
-  const apolloOutside = await decide(WriteTool, { file_path: join(outside, 'spec.md'), content: 'x' }, 'apollo')
-  check('Apollo keeps the spec-only boundary', apolloOutside.behavior === 'deny', apolloOutside.message)
-  if (fileLinks) {
-    const changingLink = join(project, 'changed-link')
-    symlinkSync(join(outside, 'note.txt'), changingLink)
-    const beforeLink = await decide(WriteTool, { file_path: changingLink, content: 'x' }, 'implement', { allow: ['Write'] })
-    check('ordinary alias starts outside instruction gate', beforeLink.behavior === 'allow', beforeLink.message)
-    unlinkSync(changingLink)
-    symlinkSync(join(outside, 'AGENTS.md'), changingLink)
-    const afterLink = await decide(WriteTool, { file_path: changingLink, content: 'x' }, 'implement')
-    check('retargeted link is resolved afresh', afterLink.behavior === 'ask' && afterLink.message?.includes('steers every later session'), afterLink.message)
-  } else skip('an ordinary alias, then the same file link retargeted at an instruction file')
-  check('unapproved instruction bytes were never changed', readFileSync(join(outside, 'AGENTS.md'), 'utf8') === 'fixture-original\n')
-  console.log('controls')
-  for (const mode of modes) {
-    for (const path of ['MERCURY.md.bak', 'AGENTS.markdown', 'notes.md', '.mercury-notes/config.json']) {
-      const verdict = await decide(WriteTool, { file_path: path, content: 'x' }, mode, { allow: ['Write'] })
-      check(mode + ' near-miss ordinary write unchanged', verdict.behavior === 'allow', verdict.message)
-    }
-    const read = await decide(ReadTool, { file_path: join(outside, 'AGENTS.md') }, mode, { allow: ['Read'] })
-    check(mode + ' instruction reading unchanged', read.behavior === 'allow', read.message)
-    const capture = await decide(RecordConventionTool, { rule: 'Run the fixture checks before committing.' }, mode)
-    check(mode + ' RecordConvention permission road unchanged', capture.behavior === (mode === 'default' ? 'ask' : 'allow') && !capture.message?.includes('steers every later session'), capture.message)
-    const captureGrant = await decide(RecordConventionTool, { rule: 'Run the fixture checks before committing.' }, mode, { allow: ['RecordConvention'] })
-    check(mode + ' RecordConvention explicit grant unchanged', captureGrant.behavior === 'allow', captureGrant.message)
-  }
-  const captured = await RecordConventionTool.call({ rule: 'Run the fixture checks before committing.' }, context('implement'))
-  check('RecordConvention writes through the designed writer', captured.data.action === 'recorded' && readFileSync(join(project, 'MERCURY.md'), 'utf8').includes('Run the fixture checks before committing.'), captured.data.detail)
-} finally {
-  process.chdir(previous)
-  rmSync(scratch, { recursive: true, force: true })
+
+  const rounds = part === 'asking'
+    ? [{ mode: 'default', cases: opening }, { mode: 'default', cases: retargeted }, { mode: 'implement', cases: () => asking('implement') }]
+    : [{ mode: 'default', cases: () => opening().slice(0, 1) }, { mode: 'sovereign', cases: sovereign }, { mode: 'apollo', cases: apollo }]
+  const judged = await judgeToolCases(rounds, { cwd: project, env: { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config }, argv: ['--allow-sovereign'] })
+  for (const { item, verdict } of judged) check(item.label, item.holds(verdict), JSON.stringify(verdict).slice(0, 400))
+  if (part === 'asking') check('RecordConvention wrote the convention through its own writer', readFileSync(join(project, 'MERCURY.md'), 'utf8').includes(RULE))
+  check(`${part}: the instruction files the session was refused are unchanged`, readFileSync(join(outside, 'AGENTS.md'), 'utf8') === 'fixture-original\n' && readFileSync(join(outside, 'guarded/AGENTS.md'), 'utf8') === 'fixture-guarded\n')
 }
-console.log(`instruction write ask: ${checks} checks, ${failures} failed${skipped ? `, ${skipped} skipped` : ''}`)
+
+try {
+  await Promise.all([drive('asking'), drive('modes')])
+} finally {
+  removeScratch(scratch)
+}
+console.log(`instruction write ask: ${failures} failed${skipped ? `, ${skipped} skipped` : ''}`)
 process.exit(failures ? 1 : 0)

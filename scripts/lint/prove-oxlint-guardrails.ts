@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +11,6 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const OXLINT_BIN = join(REPO, 'node_modules', '.bin', 'oxlint')
 const CONFIG_PATH = join(REPO, 'scripts', 'lint', 'oxlint.json')
 const RATCHET_PATH = join(REPO, 'scripts', 'lint', 'ratchet.json')
-const CAPABILITY_TABLE = 'src/screen/renderer/terminal-session/capabilities.ts'
 const MAX_TERMINAL_CHECK_FILES = 16
 const MAX_BARE_CREATE_REQUIRE_FILES = 1
 
@@ -50,13 +49,13 @@ function check(label: string, cond: boolean, detail = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
 }
 
-function runOxlint(configPath: string, targets: string[]): { status: number; diagnostics: OxlintDiag[]; raw: string; ms: number } {
+function runOxlint(configPath: string, targets: string[], cwd = REPO): { status: number; diagnostics: OxlintDiag[]; raw: string; ms: number } {
   const t0 = performance.now()
   const r = spawnSync(
     OXLINT_BIN,
     ['-c', configPath, '--disable-nested-config', '--ignore-pattern', 'src/integrations/extensions/bundled/**', '--format', 'json', ...targets],
     {
-      cwd: REPO,
+      cwd,
       encoding: 'utf8',
       timeout: 60_000,
     },
@@ -170,9 +169,10 @@ try {
       .filter(o => o.rules['mercury/no-terminal-name-check'] === 'off')
       .flatMap(o => o.files.map(norm))
       .sort()
-    const expectedTermOverrides = [...ratchet.noTerminalNameCheck, CAPABILITY_TABLE].sort()
+    const capabilityTable = /belongs in (\S+)\.$/.exec(badRun.diagnostics.find(d => d.code === 'mercury(no-terminal-name-check)')?.message ?? '')?.[1] ?? ''
+    const expectedTermOverrides = [...ratchet.noTerminalNameCheck, capabilityTable].sort()
     check(
-      'oxlint terminal-name overrides equal ratchet list plus capabilities.ts',
+      'oxlint terminal-name overrides equal ratchet list plus the capability table the rule sends authors to',
       JSON.stringify(termOverrides) === JSON.stringify(expectedTermOverrides),
       `config=${termOverrides.length} expected=${expectedTermOverrides.length}`,
     )
@@ -228,6 +228,34 @@ try {
         `remove cured files from ratchet.json and oxlint.json: ${stale.join(', ')}`,
       )
     }
+
+    const tree = join(work, 'tree')
+    const suite = join(tree, 'scripts', 'suite', 'deep')
+    for (const dir of [join(tree, 'scripts', 'lint'), join(tree, 'src', 'kitbox'), suite]) mkdirSync(dir, { recursive: true })
+    for (const file of ['mercury-plugin.mjs', 'oxlint-tests.json']) copyFileSync(join(REPO, 'scripts', 'lint', file), join(tree, 'scripts', 'lint', file))
+    writeFileSync(join(tree, 'src', 'kitbox', 'kit.ts'), 'export const kit = 1\n')
+    writeFileSync(join(suite, 'kitLoader.ts'), "export const kit = await import(join(import.meta.dir, '../../../src/kitbox/kit.ts'))\n")
+    writeFileSync(join(suite, 'kitReader.ts'), "export const surface = readFileSync(new URL('../../../src/kitbox/kit.ts', import.meta.url), 'utf8')\n")
+    const reaching: Record<string, string> = {
+      'prove-loader.ts': "const root = join(import.meta.dir, '..', '..', '..')\nconst load = (file: string) => import(join(root, file))\nawait load('src/kitbox/kit.ts')\n",
+      'prove-source-root.ts': "const root = join(import.meta.dir, '../../../src')\nawait import(join(root, 'kitbox/kit.ts'))\n",
+      'prove-joined-root.ts': "const ROOT = resolve(import.meta.dir, '..', '..', '..')\nconst T = join(ROOT, 'src') + '/'\n",
+      'prove-joined-segments.ts': "readFileSync(join(copy, 'src', 'kitbox', 'kit.ts'))\n",
+      'prove-child-code.ts': "spawnSync(process.execPath, ['-e', `await import('${ROOT}/src/kitbox/kit.ts')`])\n",
+      'prove-cwd-code.ts': "spawnSync(process.execPath, ['-e', \"await import('./src/kitbox/kit.ts')\"])\n",
+      'prove-read.ts': "readFileSync(new URL('../../../src/kitbox/kit.ts', import.meta.url), 'utf8')\n",
+      'prove-helper.ts': "import { kit } from './kitLoader.ts'\nconsole.log(kit)\n",
+      'prove-spawned-helper.ts': "spawnSync(process.execPath, [join(import.meta.dir, 'kitLoader.ts')])\n",
+    }
+    for (const [name, text] of Object.entries(reaching)) writeFileSync(join(suite, name), text)
+    writeFileSync(
+      join(suite, 'prove-honest.ts'),
+      "import { surface } from './kitReader.ts'\nmkdirSync(join(work, 'src'))\nwriteFileSync(join(work, 'src', 'a.ts'), '')\nconst listed = ['src/a.ts', '../../sdk/src/index.ts']\nconst said = notices.includes('src/kitbox')\nconsole.log(surface, listed, said, 'fix it in src/kitbox/kit.ts')\n",
+    )
+    const sourceRun = runOxlint(join(tree, 'scripts', 'lint', 'oxlint-tests.json'), ['scripts'], tree)
+    const refused = new Set(sourceRun.diagnostics.filter(d => d.code === 'mercury(no-source-in-tests)').map(d => d.filename!.replace(/\\/g, '/').split('/').pop()))
+    for (const name of Object.keys(reaching)) check(`no-source-in-tests refuses ${name}`, refused.has(name), sourceRun.raw.slice(0, 240))
+    check('no-source-in-tests passes a test that only names src/ as a fixture path, a search word or a hint, and imports tooling that reads src/', !refused.has('prove-honest.ts'), sourceRun.raw.slice(0, 240))
 
     const treeRun = runOxlint(CONFIG_PATH, ['src'])
     check(

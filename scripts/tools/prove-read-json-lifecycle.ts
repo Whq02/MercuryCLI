@@ -6,10 +6,9 @@ import { fileURLToPath } from 'node:url'
 
 const script = fileURLToPath(import.meta.url)
 const tree = resolve(dirname(script), '../..')
-const root = process.env.PROVE_ROOT ?? tree
 const node = join(tree, 'dist/vendor/node', process.platform === 'win32' ? 'node.exe' : 'bin/node')
-const processScript = join(root, 'src/tools/read/jsonQueryProcess.mjs')
-const pack = join(tree, 'vendor/json-query/extracted')
+const pack = join(tree, 'dist/vendor/json-query')
+const processScript = join(pack, 'jsonQueryProcess.mjs')
 const mode = process.argv[2]
 if (mode === '--owner') {
   const home = process.env.READ_QUERY_HOME!
@@ -44,7 +43,7 @@ if (mode === '--owner') {
   mustStart(node)
   let passed = 0, failed = 0
   const check = (name: string, ok: boolean, detail = '') => { ok ? passed++ : failed++; console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${ok ? '' : ` ${detail}`}`) }
-  check('the disposable query process ships in source', existsSync(processScript))
+  check('the disposable query process ships in the build', existsSync(processScript))
   check('the release Node is present for the lifecycle reading', existsSync(node))
   const base = process.env.RP_SCRATCH ?? process.env.MERCURY_TMPDIR ?? process.env.MERCURY_CONFIG_DIR
   if (!base) throw new Error('The proof needs its scratch root')

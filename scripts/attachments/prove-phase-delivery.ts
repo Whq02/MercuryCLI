@@ -1,58 +1,62 @@
-import assert from 'node:assert/strict'
-import { spyOn } from 'bun:test'
-import { join, resolve } from 'node:path'
+#!/usr/bin/env bun
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { withFixtureRunner } from '../lib/builtProduct.ts'
+import type { ScriptedTurn } from '../lib/fixtureApi.ts'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
-const root = process.env.PROVE_SRC ?? join(import.meta.dir, '../../src')
-;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-const engine = await import(join(root, 'sessions/instructions/instructionFiles.ts'))
-const bootstrap = await import(join(root, 'boot/process-state/processState.ts'))
-const permissions = await import(join(root, 'permissions/rules/filesystem.ts'))
-const framework = await import(join(root, 'engine/task-framework/taskRegistry.ts'))
-const { getNestedInstructionAttachmentsForFile, getDirectoriesToProcess } = await import(join(root, 'engine/attachments/nestedInstructions.ts'))
-const { getUnifiedTaskAttachments } = await import(join(root, 'engine/attachment-shapes/taskStatus.ts'))
-const base = resolve(process.env.MERCURY_CONFIG_DIR!, 'project')
-const file = join(base, 'sub', 'deep', 'file.ts')
-const context = { readFileState: new Map(), loadedNestedMemoryPaths: new Set() }
-const events: string[] = []
-const ledgers: Set<string>[] = []
-let allowed = true
-let failAt = ''
-const entry = (key: string) => ({ path: join(base, key + '.md'), content: key, type: 'Project' })
-const spies = [
-  spyOn(bootstrap, 'getOriginalCwd').mockReturnValue(base),
-  spyOn(permissions, 'pathInAllowedWorkingPath').mockImplementation(() => allowed),
-  spyOn(engine, 'getManagedAndUserConditionalInstructionRules').mockImplementation(async (_path, seen) => { events.push('managed'); ledgers.push(seen); return [entry('managed')] as never }),
-  spyOn(engine, 'getInstructionFilesForNestedDirectory').mockImplementation(async (directory, _path, seen) => {
-    assert(context.readFileState.has(join(base, 'managed.md')), 'managed instruction file was not admitted into readFileState before nested directory load in src/engine/attachments/nestedInstructions.ts')
-    events.push('nested:' + directory); ledgers.push(seen)
-    if (directory === failAt) throw new Error('fixture phase failure')
-    return [entry('nested-' + events.length)] as never
-  }),
-  spyOn(engine, 'getConditionalInstructionRulesForCwdLevelDirectory').mockImplementation(async (directory, _path, seen) => { events.push('root:' + directory); ledgers.push(seen); return [entry('root-' + events.length)] as never }),
-]
+const WHERE = 'nested instructions are gathered by getNestedInstructionAttachmentsForFile in src/engine/attachments/nestedInstructions.ts, gated by pathInAllowedWorkingPath in src/permissions/rules/filesystem.ts'
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  if (!ok) failures++
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 500)} — ${WHERE}`}`)
+}
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phase-delivery-')))
+const project = join(scratch, 'project')
+const outside = join(scratch, 'outside')
+const home = join(scratch, 'home')
+const config = join(home, '.mercury')
+for (const dir of [join(project, 'sub', 'deep'), outside]) mkdirSync(dir, { recursive: true })
+writeFileSync(join(project, 'MERCURY.md'), 'ROOT-RULE-NEEDLE\n')
+writeFileSync(join(project, 'sub', 'MERCURY.md'), 'SUB-RULE-NEEDLE\n')
+writeFileSync(join(project, 'sub', 'deep', 'MERCURY.md'), 'DEEP-RULE-NEEDLE\n')
+writeFileSync(join(project, 'sub', 'deep', 'file.ts'), 'export const deep = 1\n')
+writeFileSync(join(project, 'sub', 'other.ts'), 'export const other = 2\n')
+writeFileSync(join(outside, 'MERCURY.md'), 'OUTSIDE-RULE-NEEDLE\n')
+writeFileSync(join(outside, 'file.ts'), 'export const outside = 3\n')
+seedFirstRun(config, [project])
+const read = (file: string, said: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Read', input: { file_path: file }, whenSaid: said })
+const count = (text: string, needle: string): number => text.split(needle).length - 1
+
 try {
-  const directories = getDirectoriesToProcess(file, base)
-  const rows = await getNestedInstructionAttachmentsForFile(file, context as never, { toolPermissionContext: {} } as never)
-  assert.deepEqual(events, ['managed', ...directories.nestedDirs.map((directory: string) => 'nested:' + directory), ...directories.cwdLevelDirs.map((directory: string) => 'root:' + directory)])
-  assert.equal(rows.length, events.length)
-  assert(ledgers.every(seen => seen === ledgers[0]), 'nested memory phases did not share one dedup ledger Set in src/engine/attachments/nestedInstructions.ts')
-  assert.equal(context.readFileState.size, events.length)
-  events.length = 0; ledgers.length = 0; context.readFileState.clear(); context.loadedNestedMemoryPaths.clear()
-  failAt = directories.nestedDirs[0]!
-  const partial = await getNestedInstructionAttachmentsForFile(file, context as never, { toolPermissionContext: {} } as never)
-  assert.equal(partial.length, 1)
-  assert.deepEqual(events, ['managed', 'nested:' + failAt])
-  allowed = false; events.length = 0
-  assert.deepEqual(await getNestedInstructionAttachmentsForFile(file, context as never, { toolPermissionContext: {} } as never), [])
-  assert.deepEqual(events, [])
-  console.log('PASS nested phase order, live admission before next load, shared ledger, partial failure and allowed-path gate')
-  const state = { fixture: true }
-  const offsets = new Map([['task', 9]])
-  const evictions = ['finished']
-  const setState = () => {}
-  spies.push(spyOn(framework, 'generateTaskAttachments').mockImplementation(async value => { assert.equal(value, state); events.push('generate'); return { updatedTaskOffsets: offsets, evictedTaskIds: evictions, attachments: [] } as never }))
-  spies.push(spyOn(framework, 'applyTaskOffsetsAndEvictions').mockImplementation((setter, positions, removed) => { assert.equal(setter, setState); assert.equal(positions, offsets); assert.equal(removed, evictions); events.push('apply') }))
-  assert.deepEqual(await getUnifiedTaskAttachments({ getAppState: () => { events.push('state'); return state }, setAppState: setState } as never), [])
-  assert.deepEqual(events, ['state', 'generate', 'apply'])
-  console.log('PASS task sweep awaits generation, applies exact offsets/evictions and attaches nothing')
-} finally { for (const spy of spies) spy.mockRestore() }
+  await withFixtureRunner(
+    [
+      read(join(project, 'sub', 'deep', 'file.ts'), 'Read the deep file.'), { kind: 'text', text: 'Deep read.', whenBody: 'export const deep' },
+      read(join(project, 'sub', 'other.ts'), 'Read the other file.'), { kind: 'text', text: 'Other read.', whenBody: 'export const other' },
+      read(join(outside, 'file.ts'), 'Read the outside file.'), { kind: 'text', text: 'Outside read.', whenBody: 'export const outside' },
+    ],
+    async (runner, api) => {
+      const last = (): string => api.messageRequests().filter(request => !request.path.includes('count_tokens')).map(request => request.raw ?? JSON.stringify(request.body)).at(-1) ?? ''
+      const turn = async (n: number, words: string): Promise<string> => {
+        await runner.prompt(words)
+        await runner.waitFor(`turn ${n} ends`, row => row.type === 'outcome' && row.turn === n, 60_000)
+        return last()
+      }
+      const first = await turn(1, 'Read the deep file.')
+      check('a read of a deep file brings each folder\'s instructions on its way down, once each', count(first, 'SUB-RULE-NEEDLE') === 1 && count(first, 'DEEP-RULE-NEEDLE') === 1, `sub ${count(first, 'SUB-RULE-NEEDLE')}, deep ${count(first, 'DEEP-RULE-NEEDLE')}`)
+      check('the folder nearer the project comes first', first.indexOf('SUB-RULE-NEEDLE') < first.indexOf('DEEP-RULE-NEEDLE'))
+      check('the project root\'s own instructions are not delivered again with the nested ones', count(first, 'ROOT-RULE-NEEDLE') === 1, `${count(first, 'ROOT-RULE-NEEDLE')} copies`)
+      const second = await turn(2, 'Read the other file.')
+      check('a read in a folder already delivered brings no second copy', count(second, 'SUB-RULE-NEEDLE') === 1 && count(second, 'DEEP-RULE-NEEDLE') === 1, `sub ${count(second, 'SUB-RULE-NEEDLE')}, deep ${count(second, 'DEEP-RULE-NEEDLE')}`)
+      const third = await turn(3, 'Read the outside file.')
+      check('a read outside the working folders brings none of that folder\'s instructions', third.includes('export const outside') && !third.includes('OUTSIDE-RULE-NEEDLE'), third.slice(-400))
+    },
+    { cwd: project, argv: ['--allowed-tools', 'Read'], env: { HOME: home, MERCURY_CONFIG_DIR: config } },
+  )
+} finally {
+  removeScratch(scratch)
+}
+console.log(`phase delivery: ${failures} failed`)
+process.exit(failures ? 1 : 0)
