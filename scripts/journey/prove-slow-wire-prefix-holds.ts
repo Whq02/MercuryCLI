@@ -10,6 +10,7 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { slashed } from '../lib/platformPath.ts'
 import {
   comparePrefix,
   conversationRows,
@@ -514,7 +515,7 @@ async function drive(): Promise<void> {
       numStartups: 10,
       theme: 'dark',
       compactTailTokens: 5_000,
-      projects: { [FIXTURE_CWD]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+      projects: { [slashed(FIXTURE_CWD)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
       customApiKeyResponses: { approved: [PROBE_KEY.slice(-20)], rejected: [] },
     }),
   )
