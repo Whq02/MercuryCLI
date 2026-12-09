@@ -31,7 +31,7 @@ process.stdin.setEncoding('utf8').on('data', text => { asked += text }).on('end'
 type Row = Record<string, unknown>
 type Ran = { status: number | null; stdout: string; stderr: string }
 type Ended = { code: number | null; rows: Row[]; stray: string[]; err: string }
-type AgentRun = { rows: Row[]; ended: Promise<Ended>; runner(): Promise<string> }
+type AgentRun = { pid: number; rows: Row[]; ended: Promise<Ended>; runner(): Promise<string> }
 type Answer = { status: number; text: string; frames: Row[] }
 
 type CloudBox = {
@@ -186,6 +186,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
       })
       child.stderr.setEncoding('utf8').on('data', (text: string) => { err += text })
       return {
+        pid: child.pid!,
         rows,
         ended: new Promise(done => child.on('close', code => done({ code, rows, stray, err }))),
         runner: async () => {
@@ -210,7 +211,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
       const socketPath = `${record<{ workdir: string }>(runner, 'json').workdir}/relay.sock`
       const { capability } = record<{ capability: string }>(runner, 'relay')
       const answers = JSON.parse(await onBox('node=$(ls -d "$HOME"/.cache/mercury-runner/node-*/ | head -n 1); LD_LIBRARY_PATH="${node}lib" exec "${node}bin/node" -e "$0"', [POST_FROM_THE_BOX], JSON.stringify({ socketPath, capability, bodies }))) as { status: number; text: string }[]
-      return answers.map(answer => ({ ...answer, frames: answer.text.split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as Row) }))
+      return answers.map(answer => ({ ...answer, frames: answer.status === 0 ? [] : answer.text.split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as Row) }))
     },
   }
 }

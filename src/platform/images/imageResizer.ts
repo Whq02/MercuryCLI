@@ -13,6 +13,7 @@ import type { Base64ImageSource, ImageBlockParam } from '../../engine/message-sh
 import { logForDebugging } from '../logs/debugLog.js'
 import { formatFileSize } from '../text/format.js'
 import { conversationEditKey, settleWireEdits, type WireEdit } from '../../engine/message-shapes/wireEdits.js'
+import { getOwnerContext } from '../../engine/run-owner/ownerContext.js'
 import { passedOver } from '../errors/passedOver.js'
 
 
@@ -581,6 +582,7 @@ async function sizedImageSource(
     return { kind: 'left-out', note: imageUnreadableNote(block.source.media_type, sidePx, imagesInRequest), key: `unreadable:${sizedImageKey(block.source.data, sidePx, limits, hash)}`, hash }
   }
   if (Math.max(dims.width, dims.height) <= sidePx) return { kind: 'as-is' }
+  if (getOwnerContext()?.relay !== undefined) throw new Error(`The request carries an image of ${dims.width}x${dims.height} px${block.source.media_type ? ` (${block.source.media_type})` : ''}, over this request’s ${sidePx} px a side. This computer sizes no image for a cloud runner, so the runner sends its images within the limit. No model request was sent.`)
   const hash = imageHash(block.source.data)
   const key = sizedImageKey(block.source.data, sidePx, limits, hash)
   const remembered = sizedImageCache.get(key)
