@@ -15,6 +15,7 @@ if (!existsSync(BIN)) {
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 const { vshotBudgetMs, resolveCaptureDriver } = await import('../lib/captureDriver.ts')
 const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
+const { reachesTool } = await import('../lib/toolReach.ts')
 const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') {
   console.error(`prove-slow-agent-truth-drive: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
@@ -53,10 +54,6 @@ const itemsOf = (body: unknown): Item[] => {
 const blocksOf = (content: unknown): Block[] => (Array.isArray(content) ? (content as Block[]) : [])
 const textOf = (content: unknown): string =>
   typeof content === 'string' ? content : blocksOf(content).filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text as string).join('\n')
-const offersTool = (body: unknown, name: string): boolean => {
-  const tools = (body as { tools?: unknown[] })?.tools
-  return Array.isArray(tools) && tools.some(t => (t as { name?: string })?.name === name)
-}
 const resultTextOf = (content: unknown): string =>
   typeof content === 'string' ? content : blocksOf(content).filter(b => typeof b.text === 'string').map(b => b.text as string).join('\n')
 function answeredTool(items: Item[]): string | null {
@@ -258,7 +255,7 @@ async function startFixture(port: number, cwd: string): Promise<{ base: string; 
           if (at >= 0 && (newest === null || at > newest.at || (at === newest.at && word.length > (asks.find(a => a[1] === newest!.route)?.[0].length ?? 0)))) newest = { at, route: askRoute }
         }
         let route: Route
-        if (!offersTool(body, 'Crewmate')) route = 'side'
+        if (!reachesTool(body, 'Crewmate')) route = 'side'
         else if (newest !== null) route = newest.route
         else if (lastUserText.includes('task-notification')) route = 'note'
         else if (answered === 'Crewmate' || answered === 'CrewBoard' || answered === 'ResumeCrewmate') route = 'ack'

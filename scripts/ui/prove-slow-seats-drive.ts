@@ -15,6 +15,7 @@ if (!existsSync(BIN)) {
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 const { vshotBudgetMs, vshotBudgetScale, resolveCaptureDriver } = await import('../lib/captureDriver.ts')
 const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
+const { reachesTool } = await import('../lib/toolReach.ts')
 const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') {
   console.error(`prove-slow-seats-drive: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
@@ -52,10 +53,6 @@ const itemsOf = (body: unknown): Item[] => {
 const blocksOf = (content: unknown): Block[] => (Array.isArray(content) ? (content as Block[]) : [])
 const textOf = (content: unknown): string =>
   typeof content === 'string' ? content : blocksOf(content).filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text as string).join('\n')
-const offersTool = (body: unknown, name: string): boolean => {
-  const tools = (body as { tools?: unknown[] })?.tools
-  return Array.isArray(tools) && tools.some(t => (t as { name?: string })?.name === name)
-}
 function answeredTool(items: Item[]): string | null {
   const last = items[items.length - 1]
   if (!last || last.role !== 'user') return null
@@ -145,7 +142,7 @@ async function startFixture(port: number): Promise<{ base: string; hits: Hit[]; 
       if (station !== null) route = 'seat'
       else if (lastUserText.includes('task-notification')) route = 'note'
       else if (answered === 'Crewmate') route = 'launched'
-      else if (lastUserText.includes(ASK) && offersTool(body, 'Crewmate')) route = 'launch'
+      else if (lastUserText.includes(ASK) && reachesTool(body, 'Crewmate')) route = 'launch'
       else route = 'side'
       let blocks: Answer[]
       let holdMs = 0
