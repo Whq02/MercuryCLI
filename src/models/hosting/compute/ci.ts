@@ -136,6 +136,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       const script = `set -eu; umask 077; cp -a ${q(worktree)} ${q(dir)}; cd ${q(dir)}; cache=${cachedir}; home=${q(lease.workdir)}/home-${shard}; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; rc=0; (exec 3>&2; setsid sh -ec ${q(child)} 2>/dev/null) || rc=$?; exit "$rc"`
       event({ type: 'start', shard })
       const { code } = await execute('ssh', [...runnerSshArgs(lease.target), script], { signal: lease.signal, log: (stream, text) => { event({ type: 'log', shard, stream, text }) } })
+      if (code === 255) event({ type: 'log', shard, stream: 'stderr', text: 'exit 255: ssh lost its connection to the machine, or the command itself exited 255\n' })
       if (stoppedByDown(lease.id)) throw new Error('operator')
       event({ type: 'verdict', shard, code, wallMs: Math.round(performance.now() - start) }); return code
     }

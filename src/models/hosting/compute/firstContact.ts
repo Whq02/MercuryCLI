@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { shQuote } from '../boxExecution.js'
-import type { SshTarget } from '../ssh.js'
+import { SSH_SAID_NOTHING, sshSaidNothing, type SshTarget } from '../ssh.js'
 import { hostDirectory } from '../store.js'
 import { checked, execute, reach, runnerSshArgs, stripTerminalControls } from './transport.js'
 
@@ -46,7 +46,7 @@ export async function reachBox(label: string, target: SshTarget, signal: AbortSi
   const changed = hostKeyChangedWords(label, probe.stderr, 'nothing was started')
   if (changed !== undefined) throw new Error(changed)
   const said = probe.stderr.split('\n').map(stripTerminalControls).filter(Boolean)
-  const last = said.at(-1) ?? `ssh exited ${probe.code}`
+  const last = said.at(-1) ?? (sshSaidNothing('ssh', probe.code, probe.stderr) ? SSH_SAID_NOTHING : `ssh exited ${probe.code}`)
   const denied = said.find(line => line.includes('Permission denied'))
   if (denied !== undefined) throw new Error(`${label} · could not sign in · ${denied.replace(/^[^:]*: /, '').replace(/\.$/, '')} · nothing was started\nThe machine refused the key saved for ${label}. ${testIt(target)}`)
   if (probe.code !== 255) throw new Error(`${label} · signed in, and the machine ran no command for this account · ${last} · nothing was started\n${testIt(target)}`)

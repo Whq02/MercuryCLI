@@ -295,6 +295,9 @@ A session that never opens `/cloud` carries nothing for it.
   the SSH session begins is tried again every two seconds for twenty seconds;
   a rented machine can drop one in its first seconds. A session that had
   begun is never sent twice.
+- Mercury's own SSH sessions leave a machine's login banner and SSH's
+  warnings out of a runner's log and out of what it tells you. When SSH ends
+  a connection without a word, the log says the connection was lost.
 - A dropped connection reconnects by itself and continues where it stopped.
   After about ten minutes without the machine the command exits 1 and tears
   nothing down. A runner on a box goes on until its time limit. A Modal

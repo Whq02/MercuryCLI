@@ -39,6 +39,8 @@ function powershellErrorWords(output: string): string {
     return said.length > 0 ? '\n' + said.join('\n') : ''
   })
 }
+export const SSH_SAID_NOTHING = 'the connection to the machine was lost, and ssh gave no reason'
+export const sshSaidNothing = (command: string, code: number | null, said: string): boolean => command === 'ssh' && code === 255 && said.trim() === ''
 process.once('exit', () => { for (const child of children) child.kill() })
 export const hostRunner: HostRunner = {
   run(command, args, signal, timeoutMs = 30_000, env, onStop, outputChars = 12000) {
@@ -54,7 +56,7 @@ export const hostRunner: HostRunner = {
       let stopping = false
       const grace = new AbortController()
       const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(answer) }
-      const ended = (code: number | null): void => { if (!stopping) finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + powershellErrorWords(output).slice(-2000))) }
+      const ended = (code: number | null): void => { if (!stopping) finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + (sshSaidNothing(command, code, output) ? SSH_SAID_NOTHING : powershellErrorWords(output).slice(-2000)))) }
       const stop = (reason: Error): void => { if (stopping) return; stopping = true; onStop?.(); void withDeadline(child.exitCode === null && child.signalCode === null ? endProcessTree(child, 'SIGTERM').catch(passedOver) : Promise.resolve(), TREE_END_WAIT_MS, () => undefined, { unref: true }).then(() => finish(reason)) }
       const abort = (): void => stop(new Error('Stopped'))
       const timer = startTimeout(() => stop(new Error(command + ' timed out. ' + powershellErrorWords(output).slice(-2000))), timeoutMs)
@@ -86,7 +88,7 @@ export function sshArguments(target: SshTarget): string[] {
   const userKnownHosts = target.pinnedHostsFile
     ? quoteSshPath(knownHosts)
     : `${quoteSshPath(knownHosts)} ${quoteSshPath(target.extraKnownHostsFile ?? '~/.ssh/known_hosts')}`
-  return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=' + (target.pinnedHostsFile || target.strictHostKey ? 'yes' : 'accept-new'), '-o', 'UserKnownHostsFile=' + userKnownHosts, ...(target.key ? ['-i', target.key] : []), ...(target.port ? ['-p', String(target.port)] : []), ...(target.user ? ['-l', target.user] : []), target.host]
+  return ['-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=' + (target.pinnedHostsFile || target.strictHostKey ? 'yes' : 'accept-new'), '-o', 'UserKnownHostsFile=' + userKnownHosts, ...(target.key ? ['-i', target.key] : []), ...(target.port ? ['-p', String(target.port)] : []), ...(target.user ? ['-l', target.user] : []), target.host]
 }
 export function scpArguments(target: SshTarget): string[] {
   return sshArguments({ ...target, user: undefined }).slice(0, -1).map(arg => arg === '-p' ? '-P' : arg)
