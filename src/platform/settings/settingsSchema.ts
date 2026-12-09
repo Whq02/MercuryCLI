@@ -239,7 +239,8 @@ export const SettingsSchema = lazySchema(() => {
       }).optional().describe('OpenRouter routing policy: denies data collection and requires every parameter by default, even when absent, with fallbacks on and zero data retention off; an explicit all-off setting (dataCollection: allow, requireParameters: false, allowFallbacks: true, zeroDataRetention: false) sends no routing preference'),
       openai: z.object({
         transport: z.enum(['http', 'websocket']).optional(),
-      }).optional().describe('The OpenAI API-key road\'s transport: http (the default) posts every request; websocket keeps one connection per conversation and sends only the new input against the previous response, falling back to http on any connect or stream fault before the response begins'),
+        promptCacheTtl: z.enum(['30m', '12h']).optional(),
+      }).optional().describe('The OpenAI API-key road: transport http (the default) posts every request while websocket keeps one connection per conversation and falls back to http on a fault; promptCacheTtl defaults to 30m (automatic caching) and 12h opts into an explicit 12-hour prefix breakpoint on GPT-5.6+ API-key requests (2.5x write rate, shared across sessions)'),
     }).passthrough().optional(),
     apollo: z.object({ preflightQuestions: z.number().int().min(1).max(20).optional() }).optional().describe('Apollo Mode: pre-flight interview poll budget (default 7)'),
     fold: z.object({

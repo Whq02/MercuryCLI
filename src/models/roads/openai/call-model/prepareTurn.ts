@@ -1,6 +1,7 @@
 import { processOwnerForLane } from '../../../../engine/run-owner/resolveOwner.js'
 import { createHash } from 'node:crypto'
 import { getStartingCwd } from '../../../../platform/files/cwd.js'
+import { getInitialSettings } from '../../../../platform/settings/settings.js'
 import { mintCacheDomainKey } from '../../../../platform/cache-clock/cacheDomain.js'
 import type { Tools } from '../../../../tools/kit/tool.js'
 import type {
@@ -192,7 +193,8 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   const { imagesRide, bridge } = bridgeFittedMessages(fittedImages, options, modelId, candidate, settlementNotes)
 
   const contract = resolveBehaviourContract([...systemPrompt])
-  const systemText = openaiSystemText(contract, modelId, auth.account.kind)
+  const promptCacheTtl = getInitialSettings().routing?.openai?.promptCacheTtl ?? '30m'
+  const systemText = openaiSystemText(contract, modelId, auth.account.kind, promptCacheTtl)
   const promptCacheKey = mintCacheDomainKey({
     providerScope: `openai:${auth.account.kind}`,
     servedModel: modelId,
