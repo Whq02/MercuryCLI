@@ -2,16 +2,10 @@ import type { z } from 'zod/v4'
 
 import { describeInvalidArgTypeError, isAbortError, ShellError } from '../../platform/errors/errors.js'
 import { INTERRUPT_MESSAGE, turnCutLine, turnCutOf } from '../../engine/message-shapes/rejectionText.js'
-import { OUTPUT_HEAD_SHARE } from '../../platform/shell/outputLimits.js'
+import { cutForModel, ERROR_SPILL_THRESHOLD_CHARS, PERSISTED_PREVIEW_HEAD_SHARE } from '../../platform/text/cutOutput.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-
-const MAX_ERROR_LENGTH = 10_000
-const ERROR_HEAD = 5_000
-const ERROR_TAIL = 5_000
-
-const SPILL_NOTICE = /\n\n\[(\d+) bytes truncated from the middle — the head and the tail of the output are shown; the complete output is saved at [^\n]*?\]\n\n/
-
+const MAX_ERROR_LENGTH = ERROR_SPILL_THRESHOLD_CHARS
 const windowedErrors = new WeakSet<Error>()
 
 export function windowedError<E extends Error>(error: E): E {
@@ -19,24 +13,6 @@ export function windowedError<E extends Error>(error: E): E {
   return error
 }
 
-export function cutAroundSpillNotice(content: string, maxLength: number): string | null {
-  const match = SPILL_NOTICE.exec(content)
-  if (match === null) return null
-  if (content.length <= maxLength) return content
-  const before = content.slice(0, match.index)
-  const after = content.slice(match.index + match[0].length)
-  const headBudget = Math.floor(maxLength * OUTPUT_HEAD_SHARE)
-  const tailBudget = maxLength - headBudget
-  let head = before.slice(0, headBudget)
-  const headNewline = head.lastIndexOf('\n')
-  if (head.length < before.length && headNewline > headBudget / 2) head = head.slice(0, headNewline)
-  let tail = after.slice(Math.max(0, after.length - tailBudget))
-  const tailNewline = tail.indexOf('\n')
-  if (tail.length < after.length && tailNewline !== -1 && tailNewline < tailBudget / 2) tail = tail.slice(tailNewline + 1)
-  const dropped = Buffer.byteLength(before, 'utf8') - Buffer.byteLength(head, 'utf8') + Buffer.byteLength(after, 'utf8') - Buffer.byteLength(tail, 'utf8')
-  const notice = match[0].replace(match[1] as string, String(Number(match[1]) + dropped))
-  return head + notice + tail
-}
 
 function getErrorParts(error: Error, cutReason: unknown): string[] {
   if (error instanceof ShellError) {
@@ -71,12 +47,11 @@ export function formatError(error: unknown, cutReason?: unknown): string {
   if (combined.length <= MAX_ERROR_LENGTH || windowedErrors.has(error)) {
     return combined
   }
-  const spillCut = cutAroundSpillNotice(combined, MAX_ERROR_LENGTH)
-  if (spillCut !== null) {
-    return spillCut
-  }
-  const removed = combined.length - ERROR_HEAD - ERROR_TAIL
-  return `${combined.slice(0, ERROR_HEAD)}\n\n… [${removed} characters removed] …\n\n${combined.slice(-ERROR_TAIL)}`
+  return cutForModel(combined, {
+    maxChars: MAX_ERROR_LENGTH,
+    headShare: PERSISTED_PREVIEW_HEAD_SHARE,
+    noun: 'error output',
+  }).text
 }
 
 function formatIssuePath(path: ReadonlyArray<PropertyKey>): string {

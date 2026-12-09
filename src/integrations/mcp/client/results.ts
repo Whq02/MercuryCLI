@@ -1,12 +1,11 @@
 import isEqual from 'lodash-es/isEqual.js'
 import type { ContentBlockParam } from '../../../engine/message-shapes/wire.js'
-import { flagEnabled } from '../../../platform/substrate/flagRegistry.js'
 import { imageDimensionsFromHeader } from '../../../platform/images/imageProcessorJs.js'
 import { createImageMetadataText, type ImageDimensions, ImageResizeError, maybeResizeAndDownsampleImageBuffer } from '../../../platform/images/imageResizer.js'
 import { logMCPError } from '../../../platform/logs/errorLog.js'
-import { getBinaryBlobSavedMessage, getFormatDescription, getLargeOutputInstructions, persistBinaryContent } from '../mcpOutputStorage.js'
-import { mcpContentNeedsTruncation, truncateMcpContent, type MCPToolResult } from '../mcpOutputTruncation.js'
-import { persistToolResult } from '../../../engine/tool-dispatch/toolResultStorage.js'
+import { getBinaryBlobSavedMessage, persistBinaryContent } from '../mcpOutputStorage.js'
+import { fitMcpMediaContent, mcpContentNeedsTruncation, type MCPToolResult } from '../mcpOutputTruncation.js'
+import { buildLargeToolResultMessage, persistToolResult } from '../../../engine/tool-dispatch/toolResultStorage.js'
 import { normalizeNameForMCP } from '../../mcp-shapes/normalization.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
@@ -281,12 +280,11 @@ export async function processMCPResult(result: unknown, tool: string, name: stri
   const transformed = await transformMCPResult(result, tool, name)
   if (transformed.content === undefined) return transformed.content
   if (!(await mcpContentNeedsTruncation(transformed.content))) return transformed.content
-  if (!flagEnabled('MERCURY_MCP_LARGE_OUTPUT_FILES')) return truncateMcpContent(transformed.content)
-  if (transformed.isImage) return truncateMcpContent(transformed.content)
+  if (transformed.isImage && Array.isArray(transformed.content)) return fitMcpMediaContent(transformed.content)
   const serialized = typeof transformed.content === 'string' ? transformed.content : JSON.stringify(transformed.content, null, 2)
   const persisted = await persistToolResult(serialized, persistId(name, tool))
   if ('error' in persisted) {
     return `MCP tool result exceeded the maximum allowed tokens (${serialized.length} characters), and saving it to disk failed: ${persisted.error}. If the server offers pagination or filtering tools, use them.`
   }
-  return getLargeOutputInstructions(persisted.filepath, serialized.length, getFormatDescription(transformed.type, transformed.schema))
+  return buildLargeToolResultMessage(persisted)
 }
