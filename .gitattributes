@@ -24,7 +24,5 @@ scripts/vendor/patches/*.patch text eol=lf
 vendor/document-licences/** -text
 vendor/python-licences/** -text
 vendor/grammar-licences/** -text
-scripts/host/fixtures/*.sha256 -text
-scripts/host/fixtures/*.sha256.sig binary
 src/models/hosts/all.ts merge=union
 src/models/sign-in/slot/all.ts merge=union
