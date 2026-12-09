@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { builtRun } from '../lib/builtProduct.ts'
+import { withLiveRunner } from '../lib/builtProduct.ts'
 
 const WHERE = 'the cache_control breakpoints per model family are placed by openrouterChatCache and openrouterResponsesCache in src/models/roads/openrouter/openrouterCache.ts; the Responses body is built in src/models/roads/openrouter/openrouterResponsesTransport.ts'
 const MODELS = ['anthropic/claude-fable-5-1', 'qwen/qwen3-coder-plus', 'deepseek/deepseek-v3.2', 'qwen/qwen3.5-plus-02-15', 'google/gemini-4-argon-high', 'openai/gpt-6-astra']
@@ -26,17 +26,29 @@ const server = Bun.serve({
   },
 })
 
-const ask = (model: string, road: 'chat' | 'responses') =>
-  builtRun(['run', '--model', `openrouter/${model}`, '--format', 'rows', `Say done on the ${road} road.`], {
-    env: { OPENROUTER_API_KEY: 'proof-key-openrouter-not-real', MERCURY_OPENROUTER_API_BASE: `http://127.0.0.1:${server.port}/api/v1`, ...(road === 'chat' ? { MERCURY_TOOL_SEARCH: 'off' } : {}) },
-    timeoutMs: 60_000,
-  })
+const askOf = (model: string, road: 'chat' | 'responses'): string => `Say done on the ${road} road for ${model}.`
+const session = (road: 'chat' | 'responses') =>
+  withLiveRunner(
+    async runner => {
+      const outcomes: Array<{ status?: string }> = []
+      for (const [index, model] of MODELS.entries()) {
+        if (index > 0) await runner.request('session/set_model', { model: `openrouter/${model}` })
+        await runner.prompt(askOf(model, road))
+        outcomes.push((await runner.waitFor(`turn ${index + 1} on the ${road} road ends`, row => row.type === 'outcome' && row.turn === index + 1, 60_000)) as { status?: string })
+      }
+      return outcomes
+    },
+    { argv: ['--model', `openrouter/${MODELS[0]}`], env: { OPENROUTER_API_KEY: 'proof-key-openrouter-not-real', MERCURY_OPENROUTER_API_BASE: `http://127.0.0.1:${server.port}/api/v1`, ...(road === 'chat' ? { MERCURY_TOOL_SEARCH: 'off' } : {}) } },
+  )
 const marked = (parts: string | Part[]): boolean => Array.isArray(parts) && parts.some(part => part.cache_control !== undefined)
 const textOf = (parts: string | Part[]): string => (typeof parts === 'string' ? parts : parts.map(part => part.text ?? '').join(''))
 
 try {
-  const runs = await Promise.all([...MODELS.map(model => ask(model, 'chat')), ...MODELS.map(model => ask(model, 'responses'))])
-  for (const [index, run] of runs.entries()) check(`the ${index < MODELS.length ? 'chat' : 'Responses'} run on ${MODELS[index % MODELS.length]} ends`, run.status === 0, run.stderr)
+  const [chatTurns, responsesTurns] = await Promise.all([session('chat'), session('responses')])
+  for (const [index, model] of MODELS.entries()) {
+    check(`the chat turn on ${model} completes`, chatTurns[index]?.status === 'completed', JSON.stringify(chatTurns[index]))
+    check(`the Responses turn on ${model} completes`, responsesTurns[index]?.status === 'completed', JSON.stringify(responsesTurns[index]))
+  }
   for (const model of MODELS) {
     const chat = seen.find(entry => entry.path.endsWith('/chat/completions') && entry.body.model === model)?.body
     const messages = chat?.messages ?? []
@@ -48,7 +60,7 @@ try {
     const detail = JSON.stringify({ system: system && marked(system.content), last: last && marked(last.content), middle: middle.filter(message => marked(message.content)).length, markedTools })
     if (family === 'none') check(`${model} on the chat road carries no cache_control at all`, chat !== undefined && !JSON.stringify(chat).includes('cache_control'), detail)
     else check(`${model} on the chat road marks the system prompt and the last message${family === 'anthropic' ? ' and the tool list' : ', and no tool'}, and nothing between`, chat !== undefined && marked(system!.content) && marked(last!.content) && middle.every(message => !marked(message.content)) && (family === 'anthropic' ? markedTools === 1 : markedTools === 0), detail)
-    check(`${model} on the chat road keeps the conversation text as asked`, messages.some(message => message.role === 'user' && textOf(message.content).includes('Say done on the chat road.')), JSON.stringify(messages.map(message => textOf(message.content).slice(0, 80))))
+    check(`${model} on the chat road keeps the conversation text as asked`, messages.some(message => message.role === 'user' && textOf(message.content).includes(askOf(model, 'chat'))), JSON.stringify(messages.map(message => textOf(message.content).slice(0, 80))))
     const responses = seen.find(entry => entry.path.endsWith('/responses') && entry.body.model === model)?.body
     check(`${model} on the Responses road carries ${model.startsWith('anthropic/') ? 'only the top-level automatic control' : 'no cache control'}`, responses !== undefined && (model.startsWith('anthropic/') ? JSON.stringify(responses.cache_control) === '{"type":"ephemeral"}' : responses.cache_control === undefined), JSON.stringify(responses?.cache_control))
     check(`${model} on the Responses road puts no cache_control inside the input`, responses !== undefined && !JSON.stringify(responses.input).includes('cache_control'))
