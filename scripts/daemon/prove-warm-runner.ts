@@ -350,7 +350,9 @@ console.log('\n── W-bound: the seat reading ──')
     refused.detail ?? refused.state,
   )
   pinSeatCeiling(liveNow + 2)
-  const headroom = await warm.ensureWarmRunner({ workspaceDir: wsE }, warmDeps)
+  const pressure = await warm.ensureWarmRunner({ workspaceDir: wsE }, { ...warmDeps, availableMemory: () => 2 ** 30 - 1 })
+  check('W-bound a live session with less than 1 GiB available gets no speculative sibling', pressure.state === 'refused' && warm.warmRunnerCount() === 0, pressure.detail ?? '')
+  const headroom = await warm.ensureWarmRunner({ workspaceDir: wsE }, { ...warmDeps, availableMemory: () => 2 ** 30 })
   check('W-bound with headroom the warm spawn proceeds', headroom.state === 'warmed', headroom.detail ?? '')
 }
 

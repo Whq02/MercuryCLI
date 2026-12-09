@@ -108,7 +108,6 @@ const wsB = mkdtempSync(join(tmpdir(), 'reactivate-ws-b-'))
 const wsC = mkdtempSync(join(tmpdir(), 'reactivate-ws-c-'))
 const wsD = mkdtempSync(join(tmpdir(), 'reactivate-ws-d-'))
 const wsE = mkdtempSync(join(tmpdir(), 'reactivate-ws-e-'))
-const GIB = 2 ** 30
 const roster = new FakeRoster()
 const warmDeps = { roster: () => roster, dir }
 const rewarmed: string[] = []
@@ -194,16 +193,6 @@ console.log('\n── R1: ↵ on a parked row rides the warm claim ──')
   await new Promise(r => setTimeout(r, 20))
   check('R1 the pool re-warms the workspace behind the answer', rewarmed.includes(wsId))
   check('R1 the seat hook fired for the claimed short', spawned.some(s => s.runnerId === warmShort))
-  const { rewarmAfterFirstLine } = await import('../../src/daemon/concourse-workers/admitWarm.ts')
-  const { materializedWholeConfigKit } = await import('../../src/daemon/session-seat/sessionKit.ts')
-  const keptBehind = (short: string, available: number): number => {
-    const kept: string[] = []
-    rewarmAfterFirstLine({ roster: () => roster, ensureWarm: workspaceDir => void kept.push(workspaceDir), memory: () => available }, short, wsId, materializedWholeConfigKit(), false)
-    roster.deliverFirstLine(short)
-    return kept.length
-  }
-  check('R1 exactly 1 GiB available admits the spare', keptBehind('host-at-floor', GIB) === 1)
-  check('R1 under 1 GiB available holds the spare back', keptBehind('host-below-floor', GIB - 1) === 0)
 }
 
 console.log('\n── R2: no warm runner ⇒ the same record respawns with --resume ──')

@@ -1,6 +1,7 @@
 import { agyExemptGeneration } from '../../platform/environment/agyRunGeneration.js'
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
+import { freemem } from 'node:os'
 import { join } from 'node:path'
 
 import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
@@ -22,6 +23,10 @@ import type { RunnerDoor } from './runnerConnection.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const DEFAULT_WARM_RUNNER_IDLE_RETIRE_MINUTES = 5
+
+export function availableHostMemory(): number {
+  return process.availableMemory?.() ?? freemem()
+}
 
 export function warmRunnerIdleRetireMs(): number {
   return minutesKnobToMs(flagEnv('MERCURY_WARM_RUNNER_IDLE_RETIRE_MINUTES'), DEFAULT_WARM_RUNNER_IDLE_RETIRE_MINUTES)
@@ -88,6 +93,7 @@ export interface WarmRosterPort {
 }
 
 export interface WarmRunnerDeps {
+  availableMemory?: () => number
   roster: () => WarmRosterPort | undefined
   dir?: string
   onWarmSpawned?: (short: string, workspaceId: string, pid: number | undefined) => void
@@ -271,9 +277,13 @@ async function ensureWarmRunnerFlight(
   }
   if (!stat.isDirectory()) return { state: 'refused', detail: `workspace is not a directory: ${workspaceId}` }
   const ceiling = effectiveSeatCeiling()
-  const seatsHeld = liveSeatCount(deps.dir, roster) + livePoolEntries(roster).length
+  const liveSeats = liveSeatCount(deps.dir, roster)
+  const seatsHeld = liveSeats + livePoolEntries(roster).length
   if (seatsHeld + 1 > ceiling) {
     return { state: 'refused', detail: `seat reading: ${seatsHeld} held of ${ceiling} — no headroom for a warm runner` }
+  }
+  if (liveSeats > 0 && deps.availableMemory !== undefined && deps.availableMemory() < 2 ** 30) {
+    return { state: 'refused', detail: 'under 1 GiB available — the next session starts on demand' }
   }
   const signIn = await import('../session-seat/signInView.js')
   await signIn.signInStoreOpened()
