@@ -4,7 +4,7 @@ import { getOriginalCwd, getSessionId } from '../../boot/process-state/processSt
 import { getFsImplementation, safeResolvePath } from '../../platform/files/fsOperations.js'
 import { MERCURY_PROJECT_DIR } from '../../platform/settings/projectConfig.js'
 import { preparedSecurityParse, type SimpleCommand } from './decision/commandAnalysis.js'
-import { getProjectTempDir, getScratchpadDir, MERCURY_WORKING_FOLDERS, pathInWorkingPath } from './filesystem.js'
+import { getProjectTempDir, getScratchpadDir, isGuardedWritePath, MERCURY_WORKING_FOLDERS, pathInWorkingPath } from './filesystem.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const OWN_GROUND_SCRATCHPAD = "the session's scratchpad"
@@ -71,7 +71,7 @@ function createdByThisRun(path: string): boolean {
 export function ownGroundCategory(path: string): string | null {
   const resolved = canonical(path)
   if (pathInWorkingPath(resolved, getScratchpadDir())) return OWN_GROUND_SCRATCHPAD
-  if (createdByThisRun(resolved)) return OWN_GROUND_CREATED
+  if (createdByThisRun(resolved) && !isGuardedWritePath(resolved)) return OWN_GROUND_CREATED
   const estate = join(getOriginalCwd(), MERCURY_PROJECT_DIR)
   for (const folder of MERCURY_WORKING_FOLDERS) {
     if (pathInWorkingPath(resolved, join(estate, folder))) return OWN_GROUND_WORKING_FILES
