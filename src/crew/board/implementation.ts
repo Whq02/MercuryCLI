@@ -1,3 +1,4 @@
+import { crewFrameJson, proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { z } from 'zod/v4'
 import type { Tool, ToolDef } from '../../tools/kit/tool.js'
 import { boardLabelKey, boardReachWords, type BoardEvent, type BoardHost, type BoardModule, type BoardPost, type BoardPrincipal, type BoardRead, type BoardSeat, type BoardStore } from './contracts.js'
@@ -124,8 +125,8 @@ export function tool(host: BoardHost, store: () => BoardStore | null): Tool {
       } catch (error) { return { data: { ok: false, reason: error instanceof Error ? error.message : String(error) } } }
     },
     mapToolResultToToolResultBlockParam(result, toolUseId) {
-      if ('ok' in result && result.ok === false && result.reason?.startsWith('no seat named ')) return { type: 'tool_result', tool_use_id: toolUseId, content: result.reason, is_error: true }
-      return { type: 'tool_result', tool_use_id: toolUseId, content: JSON.stringify(result) }
+      if ('ok' in result && result.ok === false && result.reason?.startsWith('no seat named ')) return { type: 'tool_result', tool_use_id: toolUseId, content: proseForCaller(result.reason), is_error: true }
+      return { type: 'tool_result', tool_use_id: toolUseId, content: crewFrameJson(result) }
     },
     renderToolUseMessage(input) { return input.op },
     renderToolResultMessage(result) { return 'reason' in result ? String(result.reason ?? '') : 'events' in result ? `${result.events.length} posts` : 'reach' in result && result.reach ? `Posted · ${boardReachWords(result.reach)}` : 'Posted' },

@@ -1,3 +1,4 @@
+import { crewFrameJson, proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../kit/names/structuredOutput.js'
 import { STRUCTURED_TAG } from '../../engine/message-shapes/messageTags.js'
 import type { AssistantMessage, Message, UserMessage } from '../../engine/message-shapes/message.js'
@@ -454,8 +455,8 @@ function structuredStatusOf(structured: Pick<StructuredFacts, 'error' | 'repairT
 
 export function structuredResultBlock(structured: Pick<StructuredFacts, 'data' | 'error' | 'mode' | 'repairTurns'>): string {
   const status = structuredStatusOf(structured)
-  const body = status === 'valid' || status === 'repaired' ? (JSON.stringify(structured.data) ?? 'null') : structuredMissWords(status, structured.error ?? '', structured.mode)
-  return `<${STRUCTURED_TAG} status="${status}">\n${body.replaceAll(`</${STRUCTURED_TAG}`, `<\\/${STRUCTURED_TAG}`)}\n</${STRUCTURED_TAG}>`
+  const body = status === 'valid' || status === 'repaired' ? crewFrameJson(structured.data ?? null) : proseForCaller(structuredMissWords(status, structured.error ?? '', structured.mode))
+  return `<${STRUCTURED_TAG} status="${status}">\n${body}\n</${STRUCTURED_TAG}>`
 }
 
 export function declaredOutcomeOf(structured: StructuredFacts | undefined): CrewmateOutcome | undefined {

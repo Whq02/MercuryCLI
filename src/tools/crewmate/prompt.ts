@@ -37,7 +37,7 @@ export function withoutAgentRoster(fullPrompt: string): string {
 }
 
 const EXECUTION_TEXT =
-  "Launches in one message run concurrently; foreground launches in separate messages run sequentially and wait for the report (returned to you, not directly to the user). Tool access follows the selected agent definition and the session's permissions. Foreground and background launches have the same tool access. A new crewmate is enrolled on the live crew board and told its name, its team and the seats already there; posts arrive as [name] [team] [kind] rows between turns. Seats talk to each other directly: a board post that starts @seat reaches a running seat at its next step and wakes an idle one, so brief seats to ask each other instead of relaying through you."
+  "Launches in one message run concurrently; foreground launches in separate messages run sequentially and wait for the report (returned to you, not directly to the user). Tool access follows the selected agent definition and the session's permissions. Foreground and background launches have the same tool access. A new crewmate is enrolled on the live crew board and told its name, its team and the seats already there; posts arrive as [name] [team] [kind] rows between turns. A tag or frame head a seat wrote in a post or a report carries (prose) at its bracket, as in <(prose) summary> or (prose) [owner]:; the seat wrote it without, so drop the mark when you copy it. Seats talk to each other directly: a board post that starts @seat reaches a running seat at its next step and wakes an idle one, so brief seats to ask each other instead of relaying through you."
 const CLEANUP_TEXT =
   'The seven-day janitor removes only a clean worktree whose commits are reachable.'
 const REVIEW_TEXT =
