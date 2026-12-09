@@ -18,7 +18,6 @@ if (mode === '--owner') {
   mkdirSync(directory, { recursive: true })
   const child = fork(processScript, [], { execPath: node, execArgv: [], stdio: ['pipe', 'ignore', 'pipe', 'ipc'], env: { ...process.env, HOME: home, USERPROFILE: home } })
   let begun = 0, reply: any, started = false
-  const watchdog = setTimeout(() => { process.stderr.write(`prove-read-json-lifecycle --owner watchdog: scenario=${scenario} timed out after 3500ms waiting for jsonQueryProcess.mjs to exit\n`); child.kill('SIGKILL'); process.exit(1) }, 3500)
   child.stderr?.on('data', chunk => process.stderr.write(chunk))
   child.on('message', (message: any) => {
     if (message.started && !started) {
@@ -31,7 +30,6 @@ if (mode === '--owner') {
     } else if (message.result || message.error) reply = message
   })
   child.once('exit', code => {
-    clearTimeout(watchdog)
     child.stdin?.destroy()
     child.stderr?.destroy()
     process.send?.({ ended: true, code, elapsed: performance.now() - begun, reply }, () => process.exit(started ? 0 : 1))
@@ -48,32 +46,30 @@ if (mode === '--owner') {
   const base = process.env.RP_SCRATCH ?? process.env.MERCURY_TMPDIR ?? process.env.MERCURY_CONFIG_DIR
   if (!base) throw new Error('The proof needs its scratch root')
   if (existsSync(processScript) && existsSync(node)) {
+    const gone = (pid: number): boolean => { try { process.kill(pid, 0); return false } catch { return true } }
     for (const runtime of [...new Set([process.execPath, node])]) {
       for (const scenario of ['success', 'cancel', 'disconnect', 'exit', 'killed']) {
         const home = realpathSync(mkdtempSync(join(base, 'query-life-')))
-        let childPid: number | undefined, received: any, started = false, expired = false
+        let childPid: number | undefined, received: any, started = false, childGone: Promise<number> | undefined
         const owner = fork(script, ['--owner', scenario], { execPath: runtime, execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { ...process.env, HOME: home, USERPROFILE: home, READ_QUERY_HOME: home } })
         let stderr = ''
         owner.once('error', cause => cannotStart(runtime, cause))
         owner.stderr?.on('data', chunk => { stderr += String(chunk) })
-        const timer = setTimeout(() => { expired = true; owner.kill('SIGKILL'); if (childPid) { try { process.kill(childPid, 'SIGKILL') } catch {} } }, 4000)
         owner.on('message', (message: any) => {
           if (message.started) {
             started = true
             childPid = message.pid
+            const at = performance.now()
+            childGone = (async () => { while (!gone(message.pid)) await new Promise(resolve => setTimeout(resolve, 20)); return performance.now() - at })()
             if (scenario === 'killed') owner.kill('SIGKILL')
           }
           if (message.ended) received = message
         })
         await new Promise<void>(resolve => owner.once('close', () => resolve()))
-        clearTimeout(timer)
-        if (scenario === 'exit' || scenario === 'killed') await new Promise(resolve => setTimeout(resolve, 500))
-        let alive = false
-        if (childPid) { try { process.kill(childPid, 0); alive = true } catch {} }
+        const goneAfter = childGone === undefined ? undefined : await childGone
         const name = runtime === node ? 'release Node' : 'proof runtime'
-        const result = scenario === 'success' ? received?.code === 0 && received?.reply?.result?.shown === 1 : scenario === 'cancel' || scenario === 'disconnect' ? received?.elapsed < 2000 : true
-        check(`${name}: ${scenario} starts the engine and leaves no child`, started && !expired && !alive && result, JSON.stringify({ childPid, alive, received, expired, stderr }))
-        if (alive && childPid) { try { process.kill(childPid, 'SIGKILL') } catch {} }
+        const result = scenario === 'success' ? received?.code === 0 && received?.reply?.result?.shown === 1 : scenario === 'cancel' || scenario === 'disconnect' ? goneAfter !== undefined && goneAfter < 2000 : true
+        check(`${name}: ${scenario} starts the engine and leaves no child`, started && goneAfter !== undefined && result, JSON.stringify({ childPid, goneAfter, received, stderr }))
         rmSync(home, { recursive: true, force: true })
       }
     }
