@@ -108,7 +108,10 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
     const failed = outcomes.find(result => result.status === 'rejected'); if (failed?.status === 'rejected') throw failed.reason
     const ok = outcomes.every(result => result.status === 'fulfilled' && result.value === 0)
     reason = ok ? 'completed' : 'failed'; return ok ? 0 : 1
-  }) } finally {
+  }) } catch (error) {
+    if (lease.signal.aborted) return 1
+    throw error
+  } finally {
     try {
       let storedReason: string | undefined
       try { storedReason = readRunnerRecord(lease.id).reason } catch {}

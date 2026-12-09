@@ -323,6 +323,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       return followed.code
     })
   } catch (error) {
+    if (lease.signal.aborted) return 1
     if (!(error instanceof RunnerLost)) throw error
     lost = error
     return 1
