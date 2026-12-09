@@ -113,7 +113,6 @@ export const ContextLeftTool = buildTool({
     class: 'observation',
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/tools/prove-context-left-tool.ts',
   },
   get inputSchema(): InputSchema {
     return inputSchema()

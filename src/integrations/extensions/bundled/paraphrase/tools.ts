@@ -63,7 +63,6 @@ function makeParaphraseTool(options: ParaphraseEngineOptions = {}) {
       cancellation: 'cooperative',
       latency: 'interactive',
       conditions: ['the paraphrase@mercury bundled extension is enabled'],
-      proof: 'scripts/extensions/prove-paraphrase.ts',
     },
     maxResultSizeChars: 100_000,
     async description() {
@@ -155,7 +154,6 @@ function makeParaphraseStatusTool(options: ParaphraseEngineOptions = {}) {
       cancellation: 'cooperative',
       latency: 'fast',
       conditions: ['the paraphrase@mercury bundled extension is enabled'],
-      proof: 'scripts/extensions/prove-paraphrase.ts',
     },
     maxResultSizeChars: 4000,
     async description() {

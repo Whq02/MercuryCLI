@@ -130,7 +130,6 @@ export const JevEvalTool = buildTool({
     cancellation: 'cooperative',
     latency: 'interactive',
     conditions: ['JEV on: official key in /jev or OpenRouter key in /logins; crewmates on by default, off by choice in /jev'],
-    proof: 'scripts/jev/run-all.sh',
   },
   get inputSchema(): JevEvalInputSchema {
     return jevEvalInputSchema()

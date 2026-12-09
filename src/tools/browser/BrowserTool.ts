@@ -134,7 +134,6 @@ export const BrowserTool = buildTool({
     cancellation: 'cooperative',
     latency: 'interactive',
     gate: 'MERCURY_BROWSER',
-    proof: 'scripts/browser/prove-browser-drive.ts',
   },
   keepEmptyInputs: ['files'],
   maxResultSizeChars: 20_000,

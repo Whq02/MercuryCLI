@@ -434,7 +434,6 @@ export const AsepriteTool = buildTool({
     latency: 'interactive',
     gate: 'MERCURY_ASEPRITE',
     conditions: ['the aseprite binary located (pin > PATH > app bundle > Steam > win32 installer/itch)'],
-    proof: 'scripts/aseprite/run-all.sh',
   },
   maxResultSizeChars: 100_000,
   async description() {

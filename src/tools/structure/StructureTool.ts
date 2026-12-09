@@ -329,7 +329,6 @@ export const StructureTool = buildTool({
     latency: 'interactive',
     gate: 'MERCURY_STRUCTURE',
     conditions: ['a typescript compiler facility (workspace package or the vendored copy)'],
-    proof: 'scripts/builtin-tools/prove-structure-transform.ts',
   },
   maxResultSizeChars: 60_000,
   async description() {
