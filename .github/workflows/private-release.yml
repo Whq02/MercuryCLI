@@ -69,6 +69,7 @@ jobs:
       - name: the tools the tests drive beside the product
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ripgrep gdb
+          rustup target add "$(uname -m)-unknown-linux-musl"
           /usr/bin/python3 -m pip install --break-system-packages -q pyte pillow ruff==0.15.22 pytest
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Fetch pinned vendor artifacts (hash-verified)
