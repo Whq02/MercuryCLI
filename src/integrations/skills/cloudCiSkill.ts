@@ -1578,18 +1578,19 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
 
   const orderedIndices = [...shards.keys()].sort((a, b) => a - b)
   const effectiveTotal = Math.max(totalShards, orderedIndices.length)
+  const stoppedByOperator = hasFinished && finishedReason === 'operator'
   const failedIndices = orderedIndices.filter(idx => {
     const acc = shards.get(idx)!
-    return acc.code !== 0
+    return acc.code !== 0 && !(stoppedByOperator && acc.code === null)
   })
   const allPassed =
     hasFinished &&
     finishedReason === 'completed' &&
     orderedIndices.length > 0 &&
-    failedIndices.length === 0
+    orderedIndices.every(idx => shards.get(idx)!.code === 0)
 
   const headerParts = [
-    `CI ${allPassed ? 'passed' : 'failed'}`,
+    `CI ${allPassed ? 'passed' : stoppedByOperator ? 'stopped' : 'failed'}`,
     `(${[runnerId ?? 'runner', formatSeconds(elapsedMs), formatUsd(estimatedComputeUsd)].join(', ')})`,
     `· log: ${logPath}`,
   ]
@@ -1609,7 +1610,7 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
     const verdictWord = acc.code === null ? `incomplete (${finishedReason})` : passed ? 'pass (exit 0)' : `fail (exit ${acc.code})`
     lines.push(`shard ${idx + 1}/${effectiveTotal}: ${verdictWord}, ${formatSeconds(acc.wallMs)}, ${formatUsd(shardUsd)}`)
 
-    if (!passed && perFailedBudget > 0) {
+    if (!passed && !(stoppedByOperator && acc.code === null) && perFailedBudget > 0) {
       let used = 0
       if (acc.failedTests.length > 0 && used < perFailedBudget) {
         lines.push(`  failed: ${acc.failedTests.join(', ')}`)
@@ -1623,7 +1624,7 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
     }
   }
 
-  if (orderedIndices.length === 0 && buildTail.length > 0) {
+  if (orderedIndices.length === 0 && !stoppedByOperator && buildTail.length > 0) {
     const slots = Math.max(1, MAX_SUMMARY_LINES - lines.length - 1)
     lines.push(`build failed (${finishedReason}):`)
     for (const t of buildTail.slice(-slots)) lines.push(`  ${t}`)

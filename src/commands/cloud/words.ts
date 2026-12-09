@@ -18,7 +18,11 @@ export const CLOUD_WORDS = {
   screenLeft: 'The Mercury window that held this session’s grant closed, so its run was stopped. The operator opens /cloud and chooses the CI row again.',
   grantUsed: (runs: number): string => `This session’s CI grant is used up: ${runs === 1 ? 'its one run was started' : `all ${runs} of its runs were started`}. The operator chooses the CI row in /cloud to grant more.`,
   vastDearer: (now: number, ceiling: number): string => `The Vast.ai machine is $${now.toFixed(2)}/hr now, above the $${ceiling.toFixed(2)}/hr the operator granted, so nothing was rented. The operator chooses the CI row in /cloud to grant at today’s price, or try again later.`,
-  stopped: 'The operator stopped this run.',
+  stopped: (vendor?: unknown): string => vendor === 'vast'
+    ? 'The operator stopped this run. The Vast.ai machine was destroyed.'
+    : vendor === 'modal'
+      ? 'The operator stopped this run. The Modal sandbox was ended.'
+      : 'The operator stopped this run.',
   started: (runner: string, target: string, left: number): string => `CI started on ${target} · runner ${runner} · ${left} more ${left === 1 ? 'run' : 'runs'} granted`,
   inside: (why: string): string => `This Mercury was started inside another Mercury session (${why}), so it cannot give a yes of yours. Open /cloud in a Mercury you started from your own terminal.`,
   ready: (target: string, runs: number): string => `The operator set up cloud CI for this session in /cloud: ${target}, ${runs} ${runs === 1 ? 'run' : 'runs'}. Reply with one line saying CI is ready and how to ask for a run; start nothing now.`,
