@@ -37,6 +37,7 @@ export const ALL_CRITTERS: Critter[] = [
 ]
 
 let activeKey: string | null = null
+let critterShown: boolean | null = null
 
 function poolKeyOr(key: string): string {
   if (Object.hasOwn(CRITTERS, key)) return key
@@ -191,4 +192,35 @@ export function useSessionAccent(): Critter {
     getSessionAccentSnapshotKey,
   )
   return getSessionAccent()
+}
+
+export function isCritterShown(): boolean {
+  if (critterShown !== null) return critterShown
+  try {
+    critterShown = getGlobalConfig().showCritter !== false
+    return critterShown
+  } catch {
+    return true
+  }
+}
+
+export function setCritterShown(shown: boolean): void {
+  const prev = isCritterShown()
+  critterShown = shown
+  try {
+    saveGlobalConfig(current => ({ ...current, showCritter: shown }))
+  } catch (error) {
+    passedOver(error)
+  }
+  if (prev !== shown) {
+    for (const l of listeners) l()
+  }
+}
+
+export function useCritterShown(): boolean {
+  return useSyncExternalStore(
+    subscribeSessionCritter,
+    isCritterShown,
+    isCritterShown,
+  )
 }

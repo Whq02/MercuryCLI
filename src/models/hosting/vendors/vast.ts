@@ -202,7 +202,7 @@ export class VastClient implements HostVendor {
       verified: { eq: true }, rentable: { eq: true }, rented: { eq: false }, reliability: { gte: 0.99 }, direct_port_count: { gte: 1 },
       disk_space: { gte: diskGb }, allocated_storage: diskGb,
       inet_up_cost: { lte: maxNet }, inet_down_cost: { lte: maxNet },
-      ...(options.askId !== undefined ? { id: { eq: options.askId } } : {}),
+      ...(options.askId !== undefined ? { ask_contract_id: { eq: options.askId } } : {}),
       type: 'ondemand', order: [['dph_total', 'asc']],
     }, signal)
     const offers: VastComputeOffer[] = []

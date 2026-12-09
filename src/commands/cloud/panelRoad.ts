@@ -1,9 +1,9 @@
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { CLOUD_CI_PROFILE_REL, composeCloudCiArgs, loadSavedCiProfile, prepareProjectCiSkill, renderCloudCiSkill, type CloudCiProfile } from '../../integrations/skills/cloudCiSkill.js'
 import { boxTargetSummary, discoverBox, listBoxes, readBox, removeBox, type HostBox } from '../../models/hosting/boxes.js'
-import { reachBox } from '../../models/hosting/compute/firstContact.js'
+import { hostKeySavedWords, reachBox } from '../../models/hosting/compute/firstContact.js'
 import { listRunnerRecords, readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
-import { prepareVastRental } from '../../models/hosting/compute/rental.js'
+import { modalDefaultImageFacts, prepareVastRental } from '../../models/hosting/compute/rental.js'
 import { checked, remote } from '../../models/hosting/compute/transport.js'
 import { runnerNeeds } from '../../models/hosting/compute/workspace.js'
 import { modalComputeRate, runnerComputeSeconds } from '../../models/hosting/costs.js'
@@ -18,18 +18,19 @@ import { callerInsideMercury } from '../../platform/processes/operatorCaller.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { formatDuration } from '../../platform/text/format.js'
-import { ciGrantOf, grantCi, withdrawCiGrant, type CiGrant } from './grant.js'
+import { ciGrantOf, grantCi, vastOffer, withdrawCiGrant, type CiGrant } from './grant.js'
 import { cloudCommand } from './index.js'
-import { cloudLogLines, inferRunnerKind, readRelayLedger, reasonWords, resolveTarget, shortCause } from './presentation.js'
+import { cloudLogLines, inferRunnerKind, readRelayLedger, reasonWords, resolveTarget, shortCause, type CloudStream } from './presentation.js'
 import { CLOUD_WORDS as words } from './words.js'
 
 type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
 type Rented = 'modal' | 'vast'
-type Machine = { target: string; capUsd?: number; maxHourlyUsd?: number }
+type Machine = { target: string; capUsd?: number; vast?: { askId?: number; maxHourlyUsd?: number } }
 type Standing = 'running' | 'clear' | 'ended'
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const REREAD_MS = 3000
 const SENDS = 'SENDS · every file of this commit and your changes to tracked files, secrets in them included · not its history, no untracked file, nothing from outside this repository'
 const money = (usd: number): string => '$' + usd.toFixed(2)
 const minutes = (seconds: number): string => seconds % 60 === 0 ? `${seconds / 60} min` : formatDuration(seconds * 1000)
@@ -39,7 +40,14 @@ const usd = (text: string): number | undefined => { const value = Number(text.tr
 const userMode = (): CloudRunnerMode => getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT
 const linuxBoxes = (): HostBox[] => listBoxes().filter(box => box.kind === 'ssh' && box.os === 'linux')
 const row = (value: string, name: string, line: string, enter: string, cells: Partial<Pick<LlmHostListRow, 'needs' | 'weights' | 'price' | 'dim'>> = {}): LlmHostListRow => ({ value, name, needs: cells.needs ?? '', weights: cells.weights ?? '', ctx: '', price: cells.price ?? '', line, enter, ...(cells.dim ? { dim: true } : {}) })
-const seenBy = (target: string): string => target === 'modal' ? 'SEEN BY · Modal runs the sandbox and can read what is sent and everything that runs there' : target === 'vast' ? 'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there' : `SEEN BY · whoever runs ${target} can read what is sent and everything that runs there`
+const seenBy = (target: string): string => target === 'modal' ? 'SEEN BY · Modal runs the sandbox and can read what is sent and everything that runs there' : target.startsWith('vast') ? 'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there' : `SEEN BY · whoever runs ${target} can read what is sent and everything that runs there`
+
+function lineSink(): { lines: string[]; out: CloudStream } {
+  const lines: string[] = []
+  return { lines, out: { isTTY: true, columns: 200, write: text => { if (text.endsWith('\n')) lines.push(text.trimEnd()) }, cursorTo: () => {}, clearLine: () => {} } }
+}
+
+const endedWords = (reason: string | undefined): string => reason === 'operator' || reason === 'cancelled' ? 'stopped' : reasonWords(reason)
 
 function standingOf(record: RunnerRecord, now: number): Standing {
   const expired = Date.parse(record.expiresAt) <= now
@@ -47,7 +55,7 @@ function standingOf(record: RunnerRecord, now: number): Standing {
   return record.status === 'unconfirmed' || record.status === 'running' && expired ? 'clear' : 'running'
 }
 
-function runnersGroup(now: number): { group: LlmHostListGroup; live: boolean } {
+function runnersGroup(now: number): LlmHostListGroup {
   const boxes = listBoxes()
   let records: RunnerRecord[] = []
   let unread = ''
@@ -62,7 +70,7 @@ function runnersGroup(now: number): { group: LlmHostListGroup; live: boolean } {
     const hourly = record.vendor === 'box' ? undefined : record.pricePerHour
     const compute = record.vendor === 'box' ? 0 : record.pricePerHour * Math.min(record.providerSeconds, elapsed / 1000) / 3600
     if (standing !== 'ended' && hourly !== undefined) rate += hourly
-    const state = standing === 'ended' ? reasonWords(record.reason) : standing === 'clear' ? record.status === 'unconfirmed' ? 'cleanup not confirmed' : 'past its time limit' : record.status === 'opening' ? 'opening' : 'running ' + formatDuration(elapsed, { mostSignificantOnly: true })
+    const state = standing === 'ended' ? endedWords(record.reason) : standing === 'clear' ? record.status === 'unconfirmed' ? 'cleanup not confirmed' : 'past its time limit' : record.status === 'opening' ? 'opening' : 'running ' + formatDuration(elapsed, { mostSignificantOnly: true })
     const spent = compute + (relay?.spentUsd ?? 0)
     const line = [target, kind, state, ...(standing === 'clear' && record.status === 'unconfirmed' ? [shortCause(record.reason)] : []), hourly === undefined ? 'rents nothing' : `${money(hourly)}/hr · ~${money(compute)} of compute`, ...(relay ? [`${plural(relay.calls, 'model call')}, ${money(relay.spentUsd)} of ${money(relay.maxUsd)}`] : []), ...(standing === 'running' ? ['ends by ' + clock(record.expiresAt)] : []), record.id].filter(Boolean).join(' · ')
     return row('runner:' + record.id, target, line, standing === 'ended' ? 'read its log' : 'follow it or stop it', { needs: kind + ' ' + record.id.slice(0, 12), weights: state, price: spent > 0 ? '~' + money(spent) : '$0', dim: standing === 'ended' })
@@ -70,15 +78,14 @@ function runnersGroup(now: number): { group: LlmHostListGroup; live: boolean } {
   const running = shown.filter(entry => entry.standing === 'running').length
   const clear = shown.filter(entry => entry.standing === 'clear').length
   const status = unread || (shown.length === 0 ? 'none yet · a run you ask for appears here' : [running ? `${running} running` : 'none running', ...(rate > 0 ? [money(rate) + '/hr now'] : []), ...(clear ? [`${clear} to clear`] : [])].join(' · '))
-  return { group: { id: 'cloud:runners', name: 'RUNNERS', status, rows }, live: running > 0 }
+  return { id: 'cloud:runners', name: 'RUNNERS', status, rows }
 }
 
-function cloudList(session: string, now: number, landing: string | undefined): { list: LlmHostList; live: boolean } {
+function cloudList(session: string, now: number, landing: string | undefined): LlmHostList {
   const mode = userMode()
   const grant = ciGrantOf(session)
   const boxes = linuxBoxes()
-  const runners = runnersGroup(now)
-  const bound = grant === undefined ? '' : grant.capUsd !== undefined ? `≤ ${money(grant.capUsd)}/run` : grant.maxHourlyUsd !== undefined ? `≤ ${money(grant.maxHourlyUsd)}/hr` : '$0 new'
+  const bound = grant === undefined ? '' : grant.capUsd !== undefined ? `≤ ${money(grant.capUsd)}/run` : grant.vast !== undefined ? `≤ ${money(grant.vast.maxHourlyUsd)}/hr` : '$0 new'
   const start: LlmHostListGroup = {
     id: 'cloud:start', name: 'START',
     status: mode === 'off' ? 'mode off · choosing a row turns runners on' : mode === 'ask' ? 'mode ask · a row you choose here is your yes' : 'mode auto · starts are not asked',
@@ -98,13 +105,13 @@ function cloudList(session: string, now: number, landing: string | undefined): {
     : { id: 'cloud:' + id, name, status: missing, act: { value: 'connect:' + id, words: `attach a ${word}` }, folded: true, rows: [] }
   const groups = [
     start,
-    runners.group,
+    runnersGroup(now),
     computers,
     rented('modal', 'MODAL', 'token connected · rents a sandbox · Modal stops it at your cap', 'no token — ↵ attaches one · rents a sandbox · Modal stops it at your cap', 'token'),
     rented('vast', 'VAST.AI', 'key connected · rents a machine at a price you bound · Mercury destroys it', 'no key — ↵ attaches one · rents a machine at a price you bound', 'key'),
     { id: 'cloud:mode', name: 'MODE', status: `${mode} — ↵ changes it`, act: { value: 'mode', words: 'change the mode' }, folded: true, rows: [] },
   ]
-  return { list: { groups, ...(landing ? { landing } : {}) }, live: runners.live }
+  return { groups, ...(landing ? { landing } : {}) }
 }
 
 function profileLines(profile: CloudCiProfile): string[] {
@@ -153,6 +160,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
 
   const connect = async (id: Rented): Promise<boolean> => {
     if (!await setupVendorTool(id, question, emit, signal)) return false
+    if (vendorKey(id)) return true
     const entered = await askVendorKey(id, question, signal, { willRun: words.keyGoes, failed: ' · nothing was saved' })
     if (!entered) return false
     saveVendorKey(id, entered.key)
@@ -167,7 +175,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     const key = await typed('ssh-key', 'Private key path (blank uses SSH config or agent)', host, ''); if (key === null) return ''
     try {
       const box = await discoverBox({ name: name.trim(), kind: 'ssh', os: 'linux', target: { host: host.trim(), ...(user.trim() ? { user: user.trim() } : {}), ...(port.trim() ? { port: Number(port) } : {}), key: localKeyPath(key.trim()) } }, hostRunner, signal)
-      return `box:${box.name} is saved · ${boxTargetSummary(box)} · /llmhost lists it under MY COMPUTERS too`
+      return [...(box.hostKeySaved ? [hostKeySavedWords(box.hostKeySaved)] : []), `box:${box.name} is saved · ${boxTargetSummary(box)} · /llmhost lists it under MY COMPUTERS too`].join(' · ')
     } catch (error) { return errorMessage(error) }
   }
 
@@ -177,16 +185,17 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       if (machine.target.startsWith('box:')) {
         const box = readBox(machine.target.slice(4))
         if (!box?.target) return { ok: false, words: `${machine.target} is no longer saved. Add it again under MY COMPUTERS.` }
-        await reachBox(machine.target, box.target, bounded)
+        const firstKey = await reachBox(machine.target, box.target, bounded)
         await remote(box.target, `set -eu; ${runnerNeeds()}`, { signal: bounded })
-        return { ok: true, words: `${machine.target} answers · it is Linux and has what a runner needs` }
+        return { ok: true, words: [...(firstKey ? [hostKeySavedWords(firstKey)] : []), `${machine.target} answers · it is Linux and has what a runner needs`].join(' · ') }
       }
       if (machine.target === 'modal') {
         const checkedKey = await checkVendorKey('modal', vendorKey('modal') ?? '', undefined, bounded)
         return typeof checkedKey === 'string' ? { ok: false, words: checkedKey + ' · replace the token under MODAL' } : { ok: true, words: 'Modal accepted the token · nothing is rented until a run starts' }
       }
-      const { offer } = await prepareVastRental({ vendor: 'vast', maxMs: maxSeconds * 1000, idleMs: 300_000 }, bounded)
-      return { ok: true, hourly: offer.dphTotal, words: `Vast.ai accepted the key · the cheapest machine Mercury will rent is ${money(offer.dphTotal)}/hr with its disk now · nothing is rented until a run starts` }
+      const askId = machine.vast?.askId
+      const { offer } = await prepareVastRental(vastOffer(maxSeconds, askId), bounded)
+      return { ok: true, hourly: offer.dphTotal, words: `Vast.ai accepted the key · ${askId === undefined ? 'the cheapest machine Mercury will rent' : 'offer ' + askId} is ${money(offer.dphTotal)}/hr with its disk now · nothing is rented until a run starts` }
     } catch (error) {
       return { ok: false, words: (bounded.aborted && !signal.aborted ? `${machine.target} did not answer in 45 s` : errorMessage(error)) }
     }
@@ -204,8 +213,14 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       if (choice === 'add-box') { const said = await addBox(); if (said) say('My computers', said); continue }
       if (choice.startsWith('box:')) return { target: choice }
       const id = choice as Rented
-      if (!vendorKey(id) && !await connect(id)) { if (signal.aborted) return undefined; continue }
-      if (id === 'vast') return { target: 'vast' }
+      if (!await connect(id)) { if (signal.aborted) return undefined; continue }
+      if (id === 'vast') {
+        const offer = await typed('cloud-offer', 'Vast.ai offer id (blank takes the cheapest)', 'Blank rents the cheapest machine Mercury will rent, a small one. For more cores, find an offer at cloud.vast.ai and type its id.', '')
+        if (offer === null) return undefined
+        if (/^(?:[1-9][0-9]*)?$/.test(offer.trim())) return offer.trim() === '' ? { target: 'vast', vast: {} } : { target: 'vast:' + offer.trim(), vast: { askId: Number(offer) } }
+        say('Vast.ai', 'An offer id is a whole number.')
+        continue
+      }
       const cap = usd(await typed('cloud-cap', 'Compute cap for one run, in USD', `Modal bills ${money(modalComputeRate)}/hr for the sandbox. Mercury turns the cap into a lifetime set when the sandbox is made, so Modal stops it even with this computer off. A volume and network are outside it.`, '1') ?? '')
       if (cap !== undefined) return { target: 'modal', capUsd: cap }
       if (signal.aborted) return undefined
@@ -217,10 +232,15 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
   const billLines = (machine: Machine, maxSeconds: number, runs: number, hourly: number | undefined): string[] => {
     if (machine.capUsd !== undefined) {
       const life = runnerComputeSeconds(machine.capUsd, modalComputeRate, maxSeconds * 1000)
-      return [`BILLS · Modal bills your account for a sandbox · ${money(modalComputeRate)}/hr · at most ${money(machine.capUsd)} of compute a run, ${money(machine.capUsd * runs)} for all ${runs}: Modal stops each after ${minutes(life)} · a volume and network are extra`]
+      const image = modalDefaultImageFacts()
+      return [
+        ...(image.buildsDefaultImage ? [`FIRST TIME · the first run builds Mercury’s image on Modal, about ${minutes(image.defaultImageBuildEstimateSeconds)}, once · its time counts in the same limit`] : []),
+        `BILLS · Modal bills your account for a sandbox · ${money(modalComputeRate)}/hr · at most ${money(machine.capUsd)} of compute a run, ${money(machine.capUsd * runs)} for all ${runs}: Modal stops each after ${minutes(life)} · a volume and network are extra`,
+      ]
     }
-    if (machine.maxHourlyUsd !== undefined) return [
-      `BILLS · Vast.ai bills your account for the machine · ${money(hourly ?? machine.maxHourlyUsd)}/hr with its disk now · a run rents only at ${money(machine.maxHourlyUsd)}/hr or less · at most ~${money(machine.maxHourlyUsd * maxSeconds / 3600)} a run of ${minutes(maxSeconds)} · network may be extra, at the host’s price`,
+    const ceiling = machine.vast?.maxHourlyUsd
+    if (ceiling !== undefined) return [
+      `BILLS · Vast.ai bills your account for the machine · ${money(hourly ?? ceiling)}/hr with its disk now · a run rents only at ${money(ceiling)}/hr or less · at most ~${money(ceiling * maxSeconds / 3600)} a run of ${minutes(maxSeconds)} · network may be extra, at the host’s price`,
       'IF THIS COMPUTER IS GONE · billing goes on until you next run Mercury, or until your Vast.ai balance runs out · a saved card removes that last limit',
       `KEY · ${vendorKeyNotice('vast')}`,
     ]
@@ -245,7 +265,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     if (repo === undefined) return words.notARepo
     const chosen = await chooseMachine(standing?.target)
     if (!chosen) return ''
-    let prepared = await prepareProjectCiSkill(repo)
+    const prepared = await prepareProjectCiSkill(repo)
     if (prepared.needsApproval) {
       const kept = prepared.status === 'stale' ? [{ value: 'keep', label: 'Keep the saved one' }] : []
       const answer = await question({ step: 'rent-confirm', title: 'This project’s CI', found: prepared.summary, lines: profileLines(prepared.profile), willRun: `Saved as ${CLOUD_CI_PROFILE_REL} in the project, where you can edit it. Later setups load it without asking.`, rows: [{ value: 'save', label: prepared.hasCommand ? 'Save it and go on' : 'Save it to edit' }, ...kept, { value: 'cancel', label: 'Cancel' }] })
@@ -260,9 +280,9 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     say(chosen.target, check.words)
     let machine = chosen
     if (check.hourly !== undefined) {
-      const ceiling = usd(await typed('cloud-ceiling', 'Hourly price ceiling, in USD', `Vast.ai’s cheapest machine Mercury will rent is ${money(check.hourly)}/hr with its disk now. Prices move: a run rents only when the price then is at or under this.`, (Math.ceil(check.hourly * 120) / 100).toFixed(2)) ?? '')
+      const ceiling = usd(await typed('cloud-ceiling', 'Hourly price ceiling, in USD', `That machine is ${money(check.hourly)}/hr with its disk now. Prices move: a run rents only when the price then is at or under this.`, (Math.ceil(check.hourly * 120) / 100).toFixed(2)) ?? '')
       if (ceiling === undefined) return ''
-      machine = { ...chosen, maxHourlyUsd: ceiling }
+      machine = { ...chosen, vast: { ...chosen.vast, maxHourlyUsd: ceiling } }
     }
     const runs = Number((await typed('cloud-runs', 'How many runs may this session start?', `Each run starts the saved command on ${machine.target}. The grant ends with this session, or when you take it back here.`, '5') ?? '').trim())
     if (!Number.isInteger(runs) || runs < 1 || runs > 100) return signal.aborted ? '' : 'Give a whole number of runs from 1 to 100 · nothing was granted'
@@ -278,7 +298,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       `ENDS · each run when its command ends or after ${minutes(composed.maxSeconds)} · the grant with this session · stop a run under RUNNERS, or with mercury cloud down <runner>`,
     ], willRun: 'Nothing is rented now. A run starts when you ask for one in the chat.', rows: [{ value: 'grant', label: `Grant ${plural(runs, 'run')} on ${machine.target}` }, { value: 'cancel', label: 'Cancel' }] })
     if (granted !== 'grant') return ''
-    const grant: CiGrant = { session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.maxHourlyUsd === undefined ? {} : { maxHourlyUsd: machine.maxHourlyUsd }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
+    const grant: CiGrant = { session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.vast?.maxHourlyUsd === undefined ? {} : { vast: { ...(machine.vast.askId === undefined ? {} : { askId: machine.vast.askId }), maxHourlyUsd: machine.vast.maxHourlyUsd } }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
     await grantCi(grant, (args, io) => cloudCommand(args, { ...io, mode: 'auto' }))
     const receipt = await connector.sendWords(`${renderCloudCiSkill(saved.profile)}\n${words.ready(machine.target, runs)}`, { metaFrom: { command: 'cloud' } })
     return { ok: true, words: `CI is set up for this session on ${machine.target} · ${plural(runs, 'run')} · ${receipt.state === 'refused' ? 'the session did not take the note (' + receipt.detail + '): tell it to run mercury cloud ci' : 'ask for a run in the chat'}` }
@@ -301,7 +321,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     if (budget === undefined) return signal.aborted ? '' : 'Give a budget above zero · nothing was started'
     const args = ['agent', '--target', machine.target, ...(machine.capUsd === undefined ? [] : ['--cap-usd', String(machine.capUsd)]), '--model-budget', String(budget), ...(model.trim() ? ['--model', model.trim()] : []), '--', task]
     const stop = new AbortController()
-    const said: string[] = []
+    const sink = lineSink()
     let card: string[] = []
     let runner = ''
     let leased: (id: string) => void = () => {}
@@ -311,15 +331,15 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     const run = cloudCommand(args, {
       cwd: repo, mode: 'ask', signal: stop.signal,
       confirm: async asked => (await question({ step: 'rent-confirm', title: 'Start this agent', found: card[0] ?? '', lines: card.slice(1), willRun: asked, rows: [{ value: 'start', label: 'Start the agent' }, { value: 'cancel', label: 'Cancel' }] })) === 'start',
-      screen: { out: { columns: 200, write: text => { said.push(...text.split('\n').filter(Boolean)) }, cursorTo: () => {}, clearLine: () => {} }, tell: told => { card = told.split('\n') } },
+      screen: { out: sink.out, tell: told => { card = told.split('\n') } },
       write: line => { const read = JSON.parse(line) as { type?: string; runner?: string }; if (read.type === 'lease' && read.runner) { runner = read.runner; leased(runner) } },
     })
     void run.then(() => {
-      if (runner !== '') void connector.sendWords(words.agentEnded(runner, said.at(-1) ?? 'no closing line'), { metaFrom: { command: 'cloud' } })
+      if (runner !== '') void connector.sendWords(words.agentEnded(runner, sink.lines.at(-1) ?? 'no closing line'), { metaFrom: { command: 'cloud' } })
     })
     const id = await Promise.race([lease, run.then(() => '')])
     signal.removeEventListener('abort', closing)
-    if (id === '') return said.slice(-3).join(' · ') || 'Nothing was started.'
+    if (id === '') return sink.lines.slice(-3).join(' · ') || 'Nothing was started.'
     void connector.sendWords(words.agentStarted(id, machine.target), { metaFrom: { command: 'cloud' } })
     return { ok: true, words: words.agentRuns(id, machine.target) }
   }
@@ -332,18 +352,22 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       const target = resolveTarget(record, listBoxes())
       const live = standing === 'running'
       const ending = record.vendor === 'modal' ? 'the sandbox is ended' : record.vendor === 'vast' ? 'the machine is destroyed' : 'Mercury removes its folder and the machine stays on'
-      const picked = await question({ step: 'cloud-runner', title: `${target} · ${id.slice(0, 12)}`, found: [standing === 'ended' ? reasonWords(record.reason) : live ? 'running · ends by ' + clock(record.expiresAt) : 'needs clearing', id].join(' · '), willRun: '', rows: [
+      const picked = await question({ step: 'cloud-runner', title: `${target} · ${id.slice(0, 12)}`, found: [standing === 'ended' ? endedWords(record.reason) : live ? 'running · ends by ' + clock(record.expiresAt) : 'needs clearing', id].join(' · '), willRun: '', rows: [
         { value: 'log', label: live ? 'Follow it' : 'Read its log' },
         ...(standing === 'ended' ? [] : [{ value: 'stop', label: `Stop it now · ${ending}` }]),
         { value: 'back', label: 'Back' },
       ] })
       if (!picked || picked === 'back') return ''
-      if (picked === 'stop') return told(['down', id])
+      if (picked === 'stop') {
+        const sink = lineSink()
+        await cloudCommand(['down', id], { screen: { out: sink.out, tell: () => {} } })
+        return sink.lines.join(' · ')
+      }
       for (;;) {
         const lines = cloudLogLines(id, 160)
         const following = standingOf(readRunnerRecord(id), Date.now()) === 'running'
         const tick = new AbortController()
-        const left = await Promise.race([question({ step: 'pod-logs', tail: true, title: `${target} · ${id.slice(0, 12)} · log`, found: lines.join('\n') || 'No lines yet.', willRun: '', rows: [] }), ...(following ? [sleep(2000, tick.signal).then(() => undefined)] : [])])
+        const left = await Promise.race([question({ step: 'pod-logs', tail: true, title: `${target} · ${id.slice(0, 12)} · log`, found: lines.join('\n') || 'No lines yet.', willRun: '', rows: [] }), ...(following ? [sleep(REREAD_MS, tick.signal).then(() => undefined)] : [])])
         tick.abort()
         if (left !== undefined) break
       }
@@ -362,16 +386,18 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
   }
 
   let note = ''
+  let query = ''
   let landing: string | undefined
   for (;;) {
     if (signal.aborted) return closed
     const session = getFocusedSessionConnector().sessionId()
-    const { list, live } = cloudList(session, Date.now(), landing)
+    const list = cloudList(session, Date.now(), landing)
     const tick = new AbortController()
-    const choice = await Promise.race([question({ step: 'cloud', title: words.opening, found: note, willRun: '', list }), ...(live ? [sleep(3000, tick.signal).then(() => undefined)] : [])])
+    const choice = await Promise.race([question({ step: 'cloud', title: words.opening, found: note, willRun: '', search: { placeholder: words.search, query }, list }), sleep(REREAD_MS, tick.signal).then(() => undefined)])
     tick.abort()
     if (choice === undefined || choice === 'refresh') continue
     if (choice === null) return closed
+    if (choice.startsWith('search:')) { query = choice.slice(7); continue }
     landing = choice.startsWith('connect:') || choice.startsWith('key:') ? 'heading:cloud:' + choice.slice(choice.indexOf(':') + 1) : choice === 'mode' ? 'heading:cloud:mode' : choice === 'add-box' ? 'heading:cloud:computers' : choice
     let next: LlmHostResult | string = ''
     try {

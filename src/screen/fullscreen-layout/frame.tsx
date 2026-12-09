@@ -30,8 +30,9 @@ import { CrewViewSlot } from './CrewViewSlot.js'
 import type { useViewedCrewmate } from '../tasks/useCrewmateView.js'
 import { ModalPaneBody, JumpPill, PromptOverlayStrip } from './panes.js'
 
-export function fullscreenFrame({ host, bottom, bottomFloat, centerFrame, centreBoxRef, chrome, cockpit, columns, commandPopup, commandPopupUp, compactBudget, crewDoor, dividerYRef, elevatedRef, fullscreen, hidePill, isCompact, modal, modalMounted, modalScrollRef, modalUp, newMessageCount, onPillClick, overlay, plan, popupUp, rows, scrollRef, scrollable, setCompactFooterNotice, sizeVal, statusBand, statusBandActive, statusBandRef, terminalRows, tokens, transcriptGutter, transcriptSize, viewedCrewmate }: { host: MeasuredHost | null; bottom: React.ReactNode; bottomFloat: React.ReactNode; centerFrame: boolean; centreBoxRef: React.RefObject<DOMElement | null>; chrome: ReturnType<typeof useLayoutChrome>['chrome']; cockpit: boolean; columns: number; commandPopup: ReturnType<typeof commandPopupClaim>; commandPopupUp: boolean; compactBudget: ReturnType<typeof compactFrameBudget> | null; crewDoor: CommandPopupShape | null; dividerYRef: React.MutableRefObject<number | null> | undefined; elevatedRef: ReturnType<typeof useElevatedSurface>; fullscreen: boolean; hidePill: boolean; isCompact: boolean; modal: React.ReactNode; modalMounted: boolean; modalScrollRef: React.RefObject<ScrollBoxHandle | null> | undefined; modalUp: boolean; newMessageCount: number | undefined; onPillClick: (() => void) | undefined; overlay: React.ReactNode; plan: ReturnType<typeof railPlan>; popupUp: boolean; rows: number; scrollRef: React.RefObject<ScrollBoxHandle | null> | undefined; scrollable: React.ReactNode; setCompactFooterNotice: React.Dispatch<React.SetStateAction<number>>; sizeVal: { columns: number; rows: number }; statusBand: React.ReactNode; statusBandActive: boolean; statusBandRef: React.RefObject<DOMElement | null>; terminalRows: number; tokens: ReturnType<typeof useMercuryTokens>; transcriptGutter: number; transcriptSize: { columns: number; rows: number }; viewedCrewmate: ReturnType<typeof useViewedCrewmate> }) {
+export function fullscreenFrame({ host, bottom, bottomFloat, centerFrame, centreBoxRef, chrome, cockpit, columns, commandPopup, commandPopupUp, compactBudget, crewDoor, critterShown, dividerYRef, elevatedRef, fullscreen, hidePill, isCompact, modal, modalMounted, modalScrollRef, modalUp, newMessageCount, onPillClick, overlay, plan, popupUp, rows, scrollRef, scrollable, setCompactFooterNotice, sizeVal, statusBand, statusBandActive, statusBandRef, terminalRows, tokens, transcriptGutter, transcriptSize, viewedCrewmate }: { host: MeasuredHost | null; bottom: React.ReactNode; bottomFloat: React.ReactNode; centerFrame: boolean; centreBoxRef: React.RefObject<DOMElement | null>; chrome: ReturnType<typeof useLayoutChrome>['chrome']; cockpit: boolean; columns: number; commandPopup: ReturnType<typeof commandPopupClaim>; commandPopupUp: boolean; compactBudget: ReturnType<typeof compactFrameBudget> | null; crewDoor: CommandPopupShape | null; critterShown: boolean; dividerYRef: React.MutableRefObject<number | null> | undefined; elevatedRef: ReturnType<typeof useElevatedSurface>; fullscreen: boolean; hidePill: boolean; isCompact: boolean; modal: React.ReactNode; modalMounted: boolean; modalScrollRef: React.RefObject<ScrollBoxHandle | null> | undefined; modalUp: boolean; newMessageCount: number | undefined; onPillClick: (() => void) | undefined; overlay: React.ReactNode; plan: ReturnType<typeof railPlan>; popupUp: boolean; rows: number; scrollRef: React.RefObject<ScrollBoxHandle | null> | undefined; scrollable: React.ReactNode; setCompactFooterNotice: React.Dispatch<React.SetStateAction<number>>; sizeVal: { columns: number; rows: number }; statusBand: React.ReactNode; statusBandActive: boolean; statusBandRef: React.RefObject<DOMElement | null>; terminalRows: number; tokens: ReturnType<typeof useMercuryTokens>; transcriptGutter: number; transcriptSize: { columns: number; rows: number }; viewedCrewmate: ReturnType<typeof useViewedCrewmate> }) {
   const bandFits = !host || host.rows >= host.bandRows
+  const showStatusBand = centerFrame && Boolean(statusBand) && (critterShown || statusBandActive)
   const railRows = host?.outerRows
   const divider =
     newMessageCount !== undefined && newMessageCount > 0
@@ -152,7 +153,7 @@ export function fullscreenFrame({ host, bottom, bottomFloat, centerFrame, centre
                 >
                   <TerminalSizeContext.Provider value={sizeVal}>
                     {isCompact ? <CompactIdentityBand /> : null}
-                    {centerFrame && statusBand ? (
+                    {showStatusBand ? (
                       <Box
                         ref={statusBandRef}
                         display={bandFits ? 'flex' : 'none'}
@@ -165,24 +166,26 @@ export function fullscreenFrame({ host, bottom, bottomFloat, centerFrame, centre
                         borderLeft={false}
                         borderRight={false}
                         borderColor={t.borderStrong}
-                        paddingX={1}
-                        gap={1}
+                        paddingX={critterShown ? 1 : 0}
+                        gap={critterShown ? 1 : 0}
                       >
-                        <Box
-                          flexDirection="column"
-                          flexShrink={0}
-                          width={CR_COLS}
-                          justifyContent="center"
-                        >
-                          <PinnedCritterBerth />
-                        </Box>
+                        {critterShown ? (
+                          <Box
+                            flexDirection="column"
+                            flexShrink={0}
+                            width={CR_COLS}
+                            justifyContent="center"
+                          >
+                            <PinnedCritterBerth />
+                          </Box>
+                        ) : null}
                         <Box
                           flexDirection="column"
                           flexGrow={1}
                           minWidth={0}
                           justifyContent="center"
                         >
-                          <WorkCapsule active={!!statusBandActive} width={sizeVal.columns - 4 - 1 - CR_COLS}>
+                          <WorkCapsule active={!!statusBandActive} width={Math.max(0, critterShown ? sizeVal.columns - 4 - 1 - CR_COLS : sizeVal.columns - 2)}>
                             {statusBand}
                           </WorkCapsule>
                         </Box>
