@@ -4,13 +4,14 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { captureEngineEntry, posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { builtDist, builtRun } from '../lib/builtProduct.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
+const driver = posixCaptureDriverOrSkip('bedrock-key-card-drive')
 const REPO = join(import.meta.dir, '..', '..')
 const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(name)
@@ -24,8 +25,6 @@ const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'bedrock-key-card-drive-'))
 const CWD = join(ROOT, 'project')
 mkdirSync(CWD)
 const NODE = existsSync(vendoredNodeIn(dirname(BIN))) ? vendoredNodeIn(dirname(BIN)) : 'node'
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') throw new Error(`capture unavailable: ${driver.kind}`)
 const ESC = '\x1b'
 const click = `${ESC}[<0;{X};{Y}M${ESC}[<0;{X};{Y}m`
 const BEDROCK_ROW = 'Amazon Bedrock — API key'

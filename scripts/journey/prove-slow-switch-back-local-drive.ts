@@ -5,8 +5,10 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+
+const driver = posixCaptureDriverOrSkip('switch-back-local-drive')
 
 const REPO = path.resolve(import.meta.dir, '../..')
 const argAfter = (flag: string): string | undefined => {
@@ -168,7 +170,7 @@ async function runArm(arm: Arm): Promise<Run> {
   delete childEnv.MERCURY_AUTO_COMPACT
   delete childEnv.MERCURY_COMPACT
 
-  const res = spawnSync('/usr/bin/python3', [VSHOT, cfgPath], { encoding: 'utf-8', timeout: vshotBudgetMs(360_000 + (arm === 'queued' ? HOLD_MS : 0)), cwd: FIXTURE_CWD, env: childEnv })
+  const res = spawnSync(driver.python, [VSHOT, cfgPath], { encoding: 'utf-8', timeout: vshotBudgetMs(360_000 + (arm === 'queued' ? HOLD_MS : 0)), cwd: FIXTURE_CWD, env: childEnv })
   try {
     fixture.kill('SIGTERM')
   } catch {

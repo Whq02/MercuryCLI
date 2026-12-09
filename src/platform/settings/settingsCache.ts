@@ -50,7 +50,14 @@ export function forgetLastGoodParsedFile(path: string): void {
   lastGoodParsedFile.delete(path)
 }
 
+let held = false
+
+export function holdSettingsCache(): void {
+  held = true
+}
+
 export function resetSettingsCache(): void {
+  if (held) return
   sessionSettingsCache = null
   perSourceCache.clear()
   parsedFileCache.clear()

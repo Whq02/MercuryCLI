@@ -53,7 +53,7 @@ import {
   permissionModeSymbol,
   permissionModeTitle,
 } from '../../permissions/rules/permissionMode.js'
-import { useSessionAccent } from '../widgets/sessionAccent.js'
+import { useCritterShown, useSessionAccent } from '../widgets/sessionAccent.js'
 import { useFocusedTranscript } from '../focused-session/useFocusedTranscript.js'
 import { useFocusedWorkspaceBranch } from '../focused-session/useFocusedWorkspaceBranch.js'
 import { hasSeatLive } from '../../engine/connector/seatLive.js'
@@ -109,6 +109,7 @@ function MercuryFrameImpl({ model, routeSurface = false }: Props): React.ReactNo
   const modelName = crewmateModel === null ? sessionModelName : crewmateModel.model === null ? 'model unreported' : renderModelChip(crewmateModel.model)
   const branchMax = tier.branchMax
   useSessionAccent()
+  const critterShown = useCritterShown()
   const helmActive = useContext(CockpitActiveContext) && !routeSurface
   useSyncExternalStore(subscribeUsageRecord, getUsageRecordVersion, getUsageRecordVersion)
   const deckPresent = !routeSurface && isDeckPaneActive() && !helmActive
@@ -326,7 +327,7 @@ function MercuryFrameImpl({ model, routeSurface = false }: Props): React.ReactNo
     if ((compactBudget?.modelRows ?? 1) === 0) return null
     const chip = compactModeChip(permMode)
     const attentionCount = attentionView.needsYou > 0 ? needsYouCount(attentionView.needsYou) : ''
-    const modelReturns = compactBandForm(cols, tier.rows) === 'none'
+    const modelReturns = compactBandForm(cols, tier.rows, critterShown) === 'none'
     const chosen = shedToFit([
       ...(chip !== null ? [{ id: 'mode', text: chip.text, priority: 4 }] : []),
       ...(zen && !routeSurface ? [{ id: 'zen', text: 'zen', priority: 0 }] : []),

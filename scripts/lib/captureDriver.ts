@@ -66,12 +66,14 @@ export function vshotBudgetMs(baseMs: number, env: NodeJS.ProcessEnv = process.e
   return Math.round(baseMs * vshotBudgetScale(env))
 }
 
+export const WINDOWS_CAPTURE_PACKAGES = ['pywinpty', 'pyte'] as const
+
 export function resolveCaptureDriver(
   opts: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {},
 ): CaptureDriver {
   const platform = opts.platform ?? process.platform
   const env = opts.env ?? process.env
-  const pin = (env.MERCURY_PYTHON ?? env.MERCURY_PYTHON ?? '').trim()
+  const pin = (env.MERCURY_PYTHON ?? '').trim()
   if (platform === 'win32') {
     const python =
       (pin !== '' ? pin : null) ?? findOnPath('python', env, platform) ?? findOnPath('python3', env, platform)
@@ -80,12 +82,12 @@ export function resolveCaptureDriver(
         kind: 'unavailable',
         reason: 'no Windows python found on PATH (PATHEXT probe: python/python3)',
         remedy:
-          'install Python 3 or pin one (MERCURY_PYTHON=<path>); local capture then uses the ConPTY engine (scripts/winreg, maintainer-pinned pywinpty) — or use the hosted windows-ui workflow',
+          `install Python 3 or pin one (MERCURY_PYTHON=<path>); local capture then uses the ConPTY engine (scripts/winreg, requiring ${WINDOWS_CAPTURE_PACKAGES.join(' and ')}) — or use the hosted windows-ui workflow`,
       }
     }
     return { kind: 'windows-conpty', python, tempRoot: env.RUNNER_TEMP ?? env.TEMP ?? env.TMP ?? '.', engine: 'scripts/winreg' }
   }
-  const python = pin !== '' ? pin : '/usr/bin/python3'
+  const python = pin !== '' ? pin : (existsSync('/usr/bin/python3') ? '/usr/bin/python3' : (findOnPath('python3', env, platform) ?? '/usr/bin/python3'))
   if (!existsSync(python)) {
     return {
       kind: 'unavailable',
@@ -102,18 +104,44 @@ function noPosixPtyWords(driver: CaptureDriver): string {
   return driver.kind === 'unavailable' ? driver.reason : `the ${driver.kind} driver serves vshot captures, not the pty drive`
 }
 
+function noPosixCaptureWords(driver: CaptureDriver): string {
+  return driver.kind === 'unavailable' ? `${driver.reason} (${driver.remedy})` : `host uses ${driver.kind}, not POSIX scripts/ui/vshot.py`
+}
+
 export function ptyDriverPython(what: string, driver: CaptureDriver = resolveCaptureDriver()): string {
   if (driver.kind === 'posix-pty') return driver.python
   throw new Error(`${what} drives a POSIX pty through scripts/streaming/ptydrive.py and this host has no posix-pty capture driver (${noPosixPtyWords(driver)}); a proof that only drives the pty skips before setup through posixPtyDriverOrSkip`)
 }
 
+export function noteProofSkip(proof: string, reason: string, opts?: { hostedFail?: boolean }): void {
+  const line = `${proof} (${process.platform}): ${reason}`
+  if (opts?.hostedFail && process.platform !== 'win32' && resolveExecutionProfile(join(import.meta.dir, '..', '..')).kind === 'hosted-gate') {
+    console.error(`  [FAIL] the hosted gate cannot skip — ${line}`)
+    process.exit(1)
+  }
+  console.log(`__SUITE_SKIPPED ${line}`)
+}
+
+export function skipProof(proof: string, reason: string, opts?: { hostedFail?: boolean }): never {
+  noteProofSkip(proof, reason, opts)
+  process.exit(0)
+}
+
 export function posixPtyDriverOrSkip(proof: string, driver: CaptureDriver = resolveCaptureDriver()): PosixPtyDriver {
   if (driver.kind === 'posix-pty') return driver
   const why = `no posix-pty capture driver on this host (${noPosixPtyWords(driver)}) — the proof drives a POSIX pty through scripts/streaming/ptydrive.py`
-  if (resolveExecutionProfile(join(import.meta.dir, '..', '..')).kind === 'hosted-gate') {
-    console.error(`  [FAIL] the hosted gate cannot drive the pty — ${why}`)
-    process.exit(1)
-  }
-  console.log(`__SUITE_SKIPPED ${proof}: ${why}`)
-  process.exit(0)
+  skipProof(proof, why, { hostedFail: true })
+}
+
+export function posixCaptureDriverOrSkip(proof: string, driver: CaptureDriver = resolveCaptureDriver()): PosixPtyDriver {
+  if (driver.kind === 'posix-pty') return driver
+  const why = `no posix-pty capture driver on this host (${noPosixCaptureWords(driver)}) — the proof drives scripts/ui/vshot.py`
+  skipProof(proof, why, { hostedFail: true })
+}
+
+export function posixCaptureOrNoteSkip(proof: string, driver: CaptureDriver = resolveCaptureDriver()): PosixPtyDriver | null {
+  if (driver.kind === 'posix-pty') return driver
+  const why = `no posix-pty capture driver on this host (${noPosixCaptureWords(driver)}) — the interactive leg drives scripts/ui/vshot.py`
+  noteProofSkip(proof, why, { hostedFail: true })
+  return null
 }

@@ -7,10 +7,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checker } from '../engine-durability/harness.ts'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { spawnCaptureSync } from '../lib/spawnCapture.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
+const driver = posixCaptureDriverOrSkip('input-fidelity')
 const t = checker()
 const scratch = mkdtempSync(join(tmpdir(), 'hz-fid-'))
 
@@ -53,7 +54,7 @@ if (!existsSync(BIN)) {
   }
   const cfgPath = join(scratch, 'fid-cfg.json')
   writeFileSync(cfgPath, JSON.stringify(cfg))
-  const r = spawnCaptureSync('/usr/bin/python3', ['scripts/ui/vshot.py', cfgPath], {
+  const r = spawnCaptureSync(driver.python, ['scripts/ui/vshot.py', cfgPath], {
     env: {
       ...process.env,
       TERM: 'xterm-256color',

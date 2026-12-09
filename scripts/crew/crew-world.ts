@@ -67,7 +67,7 @@ type Session = {
   stdout: () => string
   stderr: () => string
   exited: Promise<number | null>
-  submit: (text: string) => void
+  submit: (text: string, id?: string) => void
   waitFor: (label: string, test: () => boolean, timeoutMs?: number) => Promise<void>
   end: () => Promise<number | null>
   terminate: () => Promise<number | null>
@@ -122,8 +122,8 @@ export function bootLead(world: World, extraArgv: string[], allowedTools: string
     stdout: () => out,
     stderr: () => err,
     exited,
-    submit: text => {
-      child.stdin!.write(JSON.stringify({ type: 'prompt', content: text }) + '\n')
+    submit: (text, id) => {
+      child.stdin!.write(JSON.stringify({ type: 'prompt', content: text, id }) + '\n')
     },
     waitFor,
     end: async () => {
@@ -200,8 +200,8 @@ function bootLeadOnDoor(world: World, extraArgv: string[], allowedTools: string[
     stdout: () => out,
     stderr: () => err,
     exited,
-    submit: text => {
-      void host.prompt(text).catch(() => undefined)
+    submit: (text, id) => {
+      void host.prompt(text, { id }).catch(() => undefined)
     },
     waitFor,
     end: async () => {

@@ -1,4 +1,5 @@
 import { shQuote as q } from '../boxExecution.js'
+import { runnerBuilder } from './runtime.js'
 
 export const workspaceFor = (id: string): string => '/tmp/mercury-' + id
 export function publishRunnerPid(dir: string, name: string): string {
@@ -23,11 +24,15 @@ if [ -f "$d/docker" ]; then
   images() { docker image ls -q --filter label=mercury.runner=${id}; }
   ids=$(containers); if [ -n "$ids" ]; then docker rm -f $ids >/dev/null || { ids=$(containers); test -z "$ids"; }; fi
   ids=$(images); if [ -n "$ids" ]; then docker image rm $ids >/dev/null || { ids=$(images); test -z "$ids"; }; fi
+  docker buildx rm -f ${runnerBuilder(id)} >/dev/null 2>&1 || ! docker buildx inspect ${runnerBuilder(id)} >/dev/null 2>&1
 fi
 rm -rf -- "$d"`
+}
+export function runnerNeeds(): string {
+  return `test "$(uname -s)" = Linux || { echo 'That machine is not Linux, and a runner needs Linux. Nothing was started.' >&2; exit 1; }; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep; do command -v "$t" >/dev/null || { echo "Install $t on the machine before starting again. Nothing was started." >&2; exit 1; }; done`
 }
 export function openWorkspace(id: string, seconds: number): string {
   const d = q(workspaceFor(id))
   const watch = `${publishRunnerPid(workspaceFor(id), 'watch')}; sleep ${seconds}; ${closeWorkspace(id)}`
-  return `set -eu; test "$(uname -s)" = Linux || { echo 'That machine is not Linux, and a runner needs Linux. Nothing was started.' >&2; exit 1; }; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep; do command -v "$t" >/dev/null || { echo "Install $t on the machine before starting again. Nothing was started." >&2; exit 1; }; done; umask 077; mkdir ${d}; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
+  return `set -eu; ${runnerNeeds()}; umask 077; mkdir ${d}; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
 }

@@ -3,7 +3,9 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { vshotBudgetMs as S } from '../lib/captureDriver.ts'
+import { posixPtyDriverOrSkip, vshotBudgetMs as S } from '../lib/captureDriver.ts'
+
+const driver = posixPtyDriverOrSkip('agent-resume-visibility')
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
@@ -106,7 +108,7 @@ t.section("§2 words typed at main while a crewmate runs are the session's own t
 
   const offsets = Array.from({ length: 50 }, (_, i) => String(S(6000 + i * 300)))
   const grab = spawnSync(
-    '/usr/bin/python3',
+    driver.python,
     [SCREENGRAB, run.paths.drive, '120', '40', ...offsets, '-1'],
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   )
@@ -231,7 +233,7 @@ t.section('§3 one composer, one draft: the draft rides the view swap into eithe
   const offsets: string[] = []
   for (let ms = S(6000); ms <= S(25500); ms += S(250)) offsets.push(String(ms))
   const grab = spawnSync(
-    '/usr/bin/python3',
+    driver.python,
     [SCREENGRAB, run.paths.drive, '120', '40', ...offsets, '-1'],
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   )

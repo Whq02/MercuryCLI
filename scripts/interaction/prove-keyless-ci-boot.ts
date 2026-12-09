@@ -4,7 +4,9 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
+
+const driver = posixCaptureDriverOrSkip('keyless-ci-boot')
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = '', hint = ''): void => {
@@ -48,7 +50,7 @@ console.log('\n── §2 REAL BINARY: CI=true, zero credentials, seeded home �
   delete env.ANTHROPIC_API_KEY
   delete env.MERCURY_OAUTH_TOKEN
   delete env.MERCURY_OAUTH_TOKEN_FILE_DESCRIPTOR
-  const res = spawnSync('/usr/bin/python3', ['scripts/ui/vshot.py', cfgPath], {
+  const res = spawnSync(driver.python, ['scripts/ui/vshot.py', cfgPath], {
     encoding: 'utf-8',
     timeout: vshotBudgetMs(90_000),
     env: {

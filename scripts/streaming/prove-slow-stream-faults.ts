@@ -3,8 +3,10 @@
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { runArtifactArena, type ArenaOpts, type ArenaRun } from './artifactArena.ts'
 
+const driver = posixPtyDriverOrSkip('stream-faults')
 const HERE = dirname(fileURLToPath(import.meta.url))
 
 let failures = 0
@@ -15,7 +17,7 @@ function check(name: string, ok: boolean, detail = ''): void {
 
 function finalScreen(run: ArenaRun, cols = 120, rows = 40): string {
   const res = spawnSync(
-    '/usr/bin/python3',
+    driver.python,
     [join(HERE, 'screengrab.py'), run.paths.drive, String(cols), String(rows), '-1'],
     { encoding: 'utf8', timeout: 60_000 },
   )

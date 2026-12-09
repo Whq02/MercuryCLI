@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { getOwnerContext } from '../../../engine/run-owner/ownerContext.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { getWebSocketTLSOptions } from '../../../platform/network/mtls.js'
@@ -234,6 +235,7 @@ function socketCreateFrame(request: OpenaiResponsesRequest, previousResponseId: 
 }
 
 export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOptions): AsyncGenerator<OpenaiStreamEvent, SocketRoadOutcome> {
+  getOwnerContext()?.relay?.requestHeaders(new Headers(options.headers))
   const now = options.now ?? Date.now
   const key = socketRoadKey(options.baseUrl, options.headers, options.owner)
   const ledger = ledgerOf(key)

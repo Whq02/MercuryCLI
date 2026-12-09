@@ -6,10 +6,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { join, resolve } from 'node:path'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { recordPty, type PtyRecord } from '../lib/ptyRecorder.ts'
-import { resolveCaptureDriver } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip } from '../lib/captureDriver.ts'
 import { gridToPng } from '../ui/gridToPng.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
+const driver = posixCaptureDriverOrSkip('clear-model-notice')
 const repo = resolve(import.meta.dir, '../..')
 const option = (flag: string): string | undefined => { const at = process.argv.indexOf(flag); return at < 0 ? undefined : process.argv[at + 1] }
 const bundle = resolve(option('--bundle') ?? join(repo, 'dist/mercury.mjs'))
@@ -17,8 +18,6 @@ const parent = process.env.MERCURY_CONFIG_DIR
 assert(parent, 'set MERCURY_CONFIG_DIR to a scratch directory')
 assert(!process.env.MERCURY_HOME || process.env.MERCURY_HOME !== join(homedir(), '.mercury'), 'MERCURY_HOME must not be the real home')
 assert(existsSync(bundle), `build first: ${bundle}`)
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') throw new Error('This capture uses the POSIX PTY; run the Windows repro with the box\'s ConPTY driver.')
 const root = mkdtempSync(join(parent, 'clear-model-'))
 const frames = option('--frames') ?? join(root, 'frames')
 mkdirSync(frames, { recursive: true })

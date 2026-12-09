@@ -5,6 +5,7 @@ import { boxEngineLogs, boxEngineStatus, restartBoxEngine, startBoxEngine, stopB
 import { boxServiceLifetimeWords, readBoxService } from './boxService.js'
 import { registerBoxServer, stopBoxTunnel } from './boxRegistration.js'
 import { boxHardwareWords, discoverBox, listBoxes, readBox, type HostBox } from './boxes.js'
+import { hostKeySavedWords } from './compute/firstContact.js'
 import { hostRunner, localKeyPath, type HostRunner } from './ssh.js'
 
 export function createBoxRoad(runner: HostRunner = hostRunner): LlmHostRoad {
@@ -23,7 +24,9 @@ export function createBoxRoad(runner: HostRunner = hostRunner): LlmHostRoad {
         const key = await question({ step: 'ssh-key', title: 'Private key path (blank uses SSH config or agent)', found: host, willRun: '' }); if (key === null) return stopped
         const os = await question({ step: 'box-os', title: 'Operating system on this computer', found: host, willRun: 'Windows uses PowerShell over SSH.', rows: [{ value: 'darwin', label: 'macOS' }, { value: 'linux', label: 'Linux' }, { value: 'windows', label: 'Windows' }] }); if (!os) return stopped
         if (!['darwin', 'linux', 'windows'].includes(os)) throw new Error('Choose a listed operating system.')
-        box = await discoverBox({ name: name.trim(), kind: 'ssh', os: os as HostBox['os'], target: { host: host.trim(), ...(user.trim() ? { user: user.trim() } : {}), ...(port.trim() ? { port: Number(port) } : {}), key: localKeyPath(key.trim()) } }, runner, signal)
+        const added = await discoverBox({ name: name.trim(), kind: 'ssh', os: os as HostBox['os'], target: { host: host.trim(), ...(user.trim() ? { user: user.trim() } : {}), ...(port.trim() ? { port: Number(port) } : {}), key: localKeyPath(key.trim()) } }, runner, signal)
+        if (added.hostKeySaved) emit({ title: added.name, words: hostKeySavedWords(added.hostKeySaved) })
+        box = added
       } else {
         const saved = readBox(selected)
         if (!saved && selected !== 'this-computer') throw new Error('That computer is no longer saved.')
@@ -69,6 +72,6 @@ export function createBoxRoad(runner: HostRunner = hostRunner): LlmHostRoad {
         const model = await registerBoxServer(box, runner, signal)
         emit({ title: 'Model ready', words: model + ' · available in /model in every session' })
       }
-    } catch (error) { return { ok: false, words: signal.aborted ? 'Setup closed; an installed service may still run. mercury host status lists it.' : String(error) } }
+    } catch (error) { return { ok: false, words: signal.aborted ? 'Setup closed; an installed service may still run. mercury host status lists it.' : error instanceof Error ? error.message : String(error) } }
   }
 }

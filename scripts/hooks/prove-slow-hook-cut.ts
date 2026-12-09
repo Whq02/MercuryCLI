@@ -1,7 +1,12 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { skipProof } from '../lib/captureDriver.ts'
 import { dist, quote, runDoor, sceneRoot, type Row } from './lib/runDoor.ts'
+
+if (process.platform === 'win32') {
+  skipProof('hook-cut', 'POSIX SIGINT delivery (exit 130 and interrupted hooks) does not exist for child.kill on Windows')
+}
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 let failures = 0

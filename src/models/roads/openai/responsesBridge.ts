@@ -353,6 +353,7 @@ interface BuildOpenaiRequestInput {
   deferredToolNames?: ReadonlySet<string>
   toolSearch?: boolean
   maxOutputTokens?: number
+  maxBuiltInToolCalls?: number
   toolChoice?: OpenaiResponsesRequest['tool_choice']
 }
 
@@ -397,6 +398,7 @@ export function buildOpenaiResponsesRequest(
     stream: true,
     include: ['reasoning.encrypted_content'],
     ...(i.maxOutputTokens !== undefined ? { max_output_tokens: i.maxOutputTokens } : {}),
+    ...(i.maxBuiltInToolCalls !== undefined ? { max_tool_calls: i.maxBuiltInToolCalls } : {}),
     ...(i.promptCacheKey ? { prompt_cache_key: i.promptCacheKey } : {}),
     ...(i.outputFormat
       ? {

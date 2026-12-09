@@ -439,7 +439,12 @@ sprite follows its middle. The same small sprite is the critter everywhere
 it appears (the session box, the compact layout's band, and the header above the chat),
 and clicking it or running `/critter` chooses the
 creature (on a new config home, the default is the crab in its red; the first-run
-theme fitting chooses only the colour theme). The view runs from the top of the screen down to the status row
+theme fitting chooses only the colour theme). Running `/critter off` (or
+toggling `show critter` in `/critter`, remembered across relaunches;
+`/critter on` brings it back) hides the critter on those working surfaces:
+the status band shows only while a turn runs with the working line at its
+left edge, the compact band takes its one-line form, and clicking the
+thinking verb changes the session's creature and accent colour. The view runs from the top of the screen down to the status row
 above the composer; the rails beside it run the same height.
 
 The status row above the composer keeps the session's model and the

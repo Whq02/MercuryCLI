@@ -2,8 +2,10 @@
 // gate-watch: src/screen/messages/CollapsedReadSearchContent.tsx src/screen/messages/MessageRow.tsx src/screen/messages/Messages.tsx
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { grabScreens, requireDist, runArtifactArena, sendStamp } from '../streaming/artifactArena.ts'
 
+posixPtyDriverOrSkip('pending-card-not-ran-drive')
 requireDist()
 
 const CAPTURE_DIR = process.env.MERCURY_PENDING_CARD_CAPTURE_DIR ?? null

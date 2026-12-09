@@ -4,12 +4,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { captureEngineEntry, posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 import { installStandIn, metaOf, readStandInLog, sentBy } from '../antigravity/standIn.ts'
 
+const driver = posixCaptureDriverOrSkip('gemini-plan-drive')
 const REPO = join(import.meta.dir, '..', '..')
 const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(name)
@@ -21,8 +22,6 @@ const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'gemini-plan-drive-')))
 const CWD = join(ROOT, 'project')
 mkdirSync(CWD)
 const NODE = existsSync(vendoredNodeIn(dirname(BIN))) ? vendoredNodeIn(dirname(BIN)) : 'node'
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') throw new Error(`capture unavailable: ${driver.kind}`)
 const ESC = '\x1b'
 const SHIFT_RIGHT = `${ESC}[1;2C`
 const click = `${ESC}[<0;{X};{Y}M${ESC}[<0;{X};{Y}m`

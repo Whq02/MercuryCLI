@@ -6,9 +6,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
+const driver = posixCaptureDriverOrSkip('mission-continue-live')
 const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as {
   reapDaemonFoldersSync: (folders: string[], graceMs?: number) => void
 }
@@ -16,7 +17,7 @@ const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofSc
 const REPO = path.resolve(import.meta.dir, '../..')
 const DIST = path.join(REPO, 'dist/mercury.mjs')
 const VSHOT = path.join(REPO, 'scripts/ui/vshot.py')
-const BUN = process.env.BUN ?? path.join(process.env.HOME ?? '', '.bun/bin/bun')
+const BUN = process.env.BUN || Bun.which('bun') || process.execPath
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = '', fixHint = ''): void => {
@@ -150,7 +151,7 @@ function drive(
   }
   const cfgPath = path.join(world.home, `cfg-${name}.json`)
   writeFileSync(cfgPath, JSON.stringify(cfg))
-  const res = spawnSync('/usr/bin/python3', [VSHOT, cfgPath], {
+  const res = spawnSync(driver.python, [VSHOT, cfgPath], {
     encoding: 'utf-8',
     timeout: vshotBudgetMs(150_000),
     cwd: world.cwd,

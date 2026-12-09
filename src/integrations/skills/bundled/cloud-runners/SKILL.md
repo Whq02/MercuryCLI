@@ -7,9 +7,12 @@ argument-hint: "[ci|agent|ls|logs|attach|down]"
 
 `mercury cloud` runs work on a Linux machine the operator rents or owns, and brings the result back. `docs/CLOUD-RUNNERS.md` is the full page; `mercury cloud --help` is the exact syntax.
 
+The operator's own screen for this is `/cloud`: the mode, the keys and machines, a CI row, an Agent row and the runners. When this skill is loaded with nothing asked of it, say that in one line and stop.
+
 ## Before starting one
 
 - The setting `cloudRunners.mode` in the operator's user settings decides. `off` (the default) refuses. `ask` needs the operator's yes at a terminal, so a command you run yourself is refused: give the operator the exact command to run. `auto` starts.
+- In a session the operator set up in `/cloud` (they chose the CI row there), run `mercury cloud ci` with no arguments and `run_in_background`: it runs the project's saved CI on the machine they granted and prints each shard's verdict, the failing tests and the path of the full log. You add no flags; the machine, the command and the bounds are theirs.
 - `ci` and `agent` follow the runner until it ends. Start them with `run_in_background` and read the JSON rows from the task output.
 
 ## Targets
@@ -24,7 +27,7 @@ Hugging Face is not a target: it has model endpoints, no shell. Mercury rents on
 ## Two money limits, never one
 
 - `--cap-usd` bounds compute on a new Modal sandbox. It does not cover volumes, network or the account balance.
-- `--model-budget` (agent only) stops new calls and is no ceiling: once the runner's model calls have cost that much on the operator's accounts, this computer takes no new one, and up to 4 calls already running can pass it. A model with no price on file, such as a subscription sign-in, is stopped by `--max-calls` (default 1000) instead.
+- `--model-budget` (agent only) stops new calls and is no ceiling: once the runner's model calls have cost that much on the operator's accounts, this computer takes no new one, and up to 4 calls already running can pass it. A subscription sign-in is priced by its model, as an API key is. A model with no price on file (one on a custom endpoint, a local model on another machine, an id its provider's price list in Mercury lacks) is stopped by `--max-calls` (default 1000) alone, and the start asks for that flag.
 
 ## `mercury cloud ci`
 
@@ -52,6 +55,7 @@ Hugging Face is not a target: it has model endpoints, no shell. Mercury rents on
 | Words | Do |
 |---|---|
 | `Cloud runners are off` or `no terminal here to ask at` | The setting above. Do not change it for the operator unasked. |
+| `no cloud CI grant`, `grant is used up` or `changed after the operator granted` | Only the operator can grant runs: they open `/cloud` and choose the CI row. Tell them which of the three it said. |
 | It asks for `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's sshd_config. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |

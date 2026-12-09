@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { bootLead, closeWorld, findFiles, LEAD_MODEL, makeWorld, ROOT, toolResultOf } from '../crew/crew-world.ts'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
+import { promptOutcome } from '../lib/rows.ts'
 
 const WHERE = 'fix: the CrewPayload union and its validator under src/crew/board/ and src/crew/agent-results/; `payloads` on the CrewBoard input (src/crew/board/implementation.ts) and on the stored event (src/crew/board/store/posting.ts); `payloads` on ResumeCrewmate (src/tools/resume-crewmate/); observed payloads attached where a helper\'s result settles'
 
@@ -136,11 +137,10 @@ const resultPayloadsOf = (opening: string): Payload[] => {
 }
 
 const session = bootLead(world, ['--sovereign', '--session-id', randomUUID()], ['Crewmate', 'CrewBoard', 'ResumeCrewmate', 'Bash'])
-let outcomes = 0
 const ask = async (words: string): Promise<void> => {
-  session.submit(words)
-  outcomes++
-  await session.waitFor(`the lead settled "${words}"`, () => session.frames.filter(row => row.type === 'outcome').length >= outcomes)
+  const id = randomUUID()
+  session.submit(words, id)
+  await session.waitFor(`the lead settled "${words}"`, () => promptOutcome(session.frames, id) !== undefined)
 }
 
 try {

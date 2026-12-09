@@ -1,4 +1,6 @@
-import { CLOUD_HELP_TEXT, cloudOutputArgs, createCloudSession } from './presentation.js'
+import { askGrantedCi } from './grant.js'
+import { CLOUD_HELP_TEXT, cloudOutputArgs, createCloudSession, type CloudStream } from './presentation.js'
+import { cloudProfileCommand } from '../../integrations/skills/cloudCiSkill.js'
 import { attachCloudAgent, forgetCloudAgent, runCloudAgent, stopCloudAgentFollower, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { runCloudCi } from '../../models/hosting/compute/ci.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
@@ -6,13 +8,13 @@ import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { listRunnerRecords, markRunnerStopping, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
 import { unconfirmedVastRentalNotices } from '../../models/hosting/compute/rental.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { callerInsideMercury } from '../../platform/processes/operatorCaller.js'
+import { callerInsideMercury, callerSessionId } from '../../platform/processes/operatorCaller.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
 import { askYesNo } from '../../platform/update-channel/installerUpgrade.js'
 
-type CloudOptions = { cwd?: string; signal?: AbortSignal; print?: (text: string) => void; write?: (line: string) => void; mode?: CloudRunnerMode; confirm?: (question: string) => Promise<boolean> }
+type CloudOptions = { cwd?: string; signal?: AbortSignal; print?: (text: string) => void; write?: (line: string) => void; mode?: CloudRunnerMode; confirm?: (question: string) => Promise<boolean>; screen?: { out: CloudStream; tell(words: string): void } }
 
 type CiPlan = { target: string; vendor: 'box' | 'modal' | 'vast'; capUsd?: number; ratePerHourUsd?: number; shards: number; command: string[] }
 
@@ -50,9 +52,10 @@ async function mayStart(action: 'ci' | 'agent', options: CloudOptions): Promise<
 export async function cloudCommand(args: string[], options: CloudOptions = {}): Promise<number> {
   const output = cloudOutputArgs(args, !options.write && !options.print && process.stdout.isTTY === true)
   args = output.args
-  const ui = output.readable ? createCloudSession(args[0], args.slice(1)) : undefined
+  const ui = options.screen ? createCloudSession(args[0], args.slice(1), options.screen.out, options.screen.tell) : output.readable ? createCloudSession(args[0], args.slice(1)) : undefined
   const print = ui?.print ?? options.print ?? console.log
-  const write = ui?.write ?? options.write ?? ((line: string) => { process.stdout.write(line) })
+  const heard = options.write
+  const write = ui === undefined ? heard ?? ((line: string) => { process.stdout.write(line) }) : heard === undefined ? ui.write : (line: string) => { heard(line); ui.write(line) }
   if (ui === undefined && !options.print) for (const notice of unconfirmedVastRentalNotices()) process.stderr.write(notice + '\n')
   const cwd = options.cwd ?? process.cwd()
   const stop = new AbortController()
@@ -94,8 +97,12 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     return rest[0]
   }
   const actions: Record<string, (rest: string[]) => Promise<number>> = {
-    ci: rest => start('ci', rest),
+    ci: async rest => {
+      const session = rest.length === 0 ? await callerSessionId() : null
+      return session === null ? start('ci', rest) : askGrantedCi(session, print)
+    },
     agent: rest => start('agent', rest),
+    profile: rest => cloudProfileCommand(rest, { cwd, print, json: output.json }),
     mode: async rest => {
       if (!rest.length) { print(userMode()); return 0 }
       const [mode] = rest

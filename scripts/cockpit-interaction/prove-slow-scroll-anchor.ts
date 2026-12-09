@@ -3,7 +3,7 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { spawn } from 'node:child_process'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import { checker } from '../engine-durability/harness.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
+const driver = posixCaptureDriverOrSkip('scroll-anchor')
 const t = checker()
 const scratch = mkdtempSync(join(tmpdir(), 'hz-anchor-'))
 
@@ -56,7 +57,7 @@ if (!existsSync(BIN)) {
   }
   const cfgPath = join(scratch, 'anchor-cfg.json')
   writeFileSync(cfgPath, JSON.stringify(cfg))
-  const child = spawn('/usr/bin/python3', ['scripts/ui/vshot.py', cfgPath], {
+  const child = spawn(driver.python, ['scripts/ui/vshot.py', cfgPath], {
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -76,7 +77,10 @@ if (!existsSync(BIN)) {
   child.stdout.on('data', (d: Buffer) => (driverOut += String(d)))
   child.stderr.on('data', (d: Buffer) => (driverOut += String(d)))
   const killer = setTimeout(() => child.kill('SIGKILL'), vshotBudgetMs(200_000))
-  const status = await new Promise<number | null>(resolve => child.on('exit', code => resolve(code)))
+  const status = await new Promise<number | null>(resolve => {
+    child.on('error', err => { driverOut += String(err); resolve(null) })
+    child.on('exit', code => resolve(code))
+  })
   clearTimeout(killer)
   await fixture.close()
 

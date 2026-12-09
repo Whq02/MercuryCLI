@@ -4,6 +4,7 @@ import { boxNameSchema, boxTargetSummary, discoverBox, listBoxes, readBox, remov
 import { BOX_RECIPES, boxFitWords, boxWeightsWords, fitsBox } from '../../models/hosting/boxRecipes.js'
 import { boxEngineLogs, boxEngineStatus, restartBoxEngine, startBoxEngine, stopBoxEngine } from '../../models/hosting/boxEngine.js'
 import { boxServiceLifetimeWords } from '../../models/hosting/boxService.js'
+import { hostKeySavedWords } from '../../models/hosting/compute/firstContact.js'
 import { hostRunner, localKeyPath, type HostRunner } from '../../models/hosting/ssh.js'
 
 const HOST_HELP = 'Usage: mercury host start <box|this-computer> <recipe> (--bank <folder> | --download <folder>) [--yes]\n       mercury host add <name> --ssh <host> --os darwin|linux|windows [--user <user>] [--port <port>] [--key <path>] [--replace]\n       mercury host remove <box>\n       mercury host status [box]\n       mercury host stop|restart|logs|uninstall <box>\n       mercury host recipes [box]\n\nBank paths belong to the selected computer. Without --yes, start prints the size and destination only. Uninstall removes the service, never weights. Remove forgets a saved SSH computer on this computer without touching the machine. A service runs while you are logged in on that computer and returns at login after a reboot; on Linux, loginctl enable-linger keeps it running without a login.\n'
@@ -29,7 +30,9 @@ export async function hostCommand(args: string[], options: { runner?: HostRunner
       const previous = readBox(name)
       const box = await discoverBox({ name, kind: 'ssh', os: value.os as HostBox['os'], target: { host: value.ssh, user: value.user, key: value.key ? localKeyPath(value.key) : undefined, port: value.port ? Number(value.port) : undefined } }, runner, signal, { replace: value.replace === true })
       const changed = previous !== undefined && JSON.stringify(previous.target) !== JSON.stringify(box.target)
-      print(changed ? `Updated computer ${box.name} · now ${boxTargetSummary(box)}, was ${boxTargetSummary(previous)}` : 'Saved computer ' + box.name); return 0
+      print(changed ? `Updated computer ${box.name} · now ${boxTargetSummary(box)}, was ${boxTargetSummary(previous)}` : 'Saved computer ' + box.name)
+      if (box.hostKeySaved) print(hostKeySavedWords(box.hostKeySaved))
+      return 0
     }
     if (action === 'remove') {
       if (!name) throw new Error('Name a saved computer to remove.')

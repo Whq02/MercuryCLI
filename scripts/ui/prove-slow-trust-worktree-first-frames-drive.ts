@@ -3,8 +3,10 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+
+const driver = posixCaptureDriverOrSkip('trust-worktree-first-frames-drive')
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -145,11 +147,6 @@ function runChild(command: string, args: string[], timeoutMs: number, extraEnv: 
 }
 
 async function boot(size: string, cols: number, rows: number): Promise<{ marks: Mark[]; tee: TeeFrame[] } | null> {
-  const driver = resolveCaptureDriver()
-  if (driver.kind !== 'posix-pty') {
-    console.log(`  [SKIP] capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
-    return null
-  }
   const out = join(SCRATCH, `boot-${size}.json`)
   const sends: Array<Record<string, unknown>> = [{ atTick: 1, data: '', mark: 'f001' }]
   for (let tick = 2; tick <= FIRST_TICKS; tick++) sends.push({ afterPrevTicks: 1, data: '', mark: `f${String(tick).padStart(3, '0')}` })
@@ -171,11 +168,6 @@ async function boot(size: string, cols: number, rows: number): Promise<{ marks: 
 const consentHint = 'the card is ProjectSettingsChangedDialog in src/screen/trust-dialog/ProjectSettingsChangedDialog.tsx, shown by src/boot/setupScreens.tsx when pendingProjectChanges in src/platform/settings/projectConsent.ts finds a held change'
 
 async function bootIn(name: string, cwd: string, steps: Array<Record<string, unknown>>): Promise<{ marks: Mark[] } | null> {
-  const driver = resolveCaptureDriver()
-  if (driver.kind !== 'posix-pty') {
-    console.log(`  [SKIP] capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
-    return null
-  }
   const out = join(SCRATCH, `${name}.json`)
   const cfgPath = join(SCRATCH, `${name}-cfg.json`)
   writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN], cwd, cols: 100, rows: 30, sends: steps, total: 240, out }))

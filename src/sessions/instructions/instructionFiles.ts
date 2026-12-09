@@ -7,7 +7,6 @@ import {
   getSdkBetas,
 } from '../../boot/process-state/processState.js'
 import { getCurrentProjectConfig } from '../../platform/settings/config.js'
-import { untrustedWorkspaceHeadless } from '../../platform/config/trust.js'
 import {
   getContextWindowForModel,
   MODEL_CONTEXT_WINDOW_DEFAULT,
@@ -20,6 +19,7 @@ import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { pathInWorkingPath } from '../../permissions/rules/filesystem.js'
 import { isSettingSourceEnabled } from '../../platform/settings/settingSources.js'
 import { forgetHiddenCharacters } from '../../platform/text/hiddenCharacterFindings.js'
+import { checkoutInstructionsHeld, checkoutInstructionsOn } from './checkoutInstructions.js'
 import { adapterForProfile, folderSources, hasPrimaryProjectFile } from './adapters/index.js'
 import { offeredRulesText } from './attachedText.js'
 import { conventionsForProfile } from './compositionOrder.js'
@@ -277,7 +277,7 @@ async function walkConventions(
     origin: InstructionOrigin,
     ancestry: boolean,
   ): Promise<void> => {
-    if (untrustedWorkspaceHeadless()) {
+    if (checkoutInstructionsHeld()) {
       await composeNamed(conventions.filter(c => c.fallback), [])
       return
     }
@@ -322,7 +322,7 @@ async function walkConventions(
           pathInWorkingPath(dir, canonicalRoot) &&
           !pathInWorkingPath(dir, gitRoot)
 
-        if (isSettingSourceEnabled('projectSettings') && !skipProject) {
+        if (checkoutInstructionsOn('projectSettings') && !skipProject) {
           for (const convention of set) {
             if (!own.reads(convention, dir)) continue
             if (convention.nearestOnly && nearestHolders[convention.id] !== dir) continue
@@ -363,7 +363,7 @@ async function walkConventions(
           }
         }
 
-        if (isSettingSourceEnabled('localSettings')) {
+        if (checkoutInstructionsOn('localSettings')) {
           for (const convention of set) {
             if (!own.reads(convention, dir)) continue
             const localPaths =
@@ -605,7 +605,7 @@ export async function getInstructionFilesForNestedDirectory(
   processedPaths: Set<string>,
   diagnostics?: InstructionDiagnostic[],
 ): Promise<InstructionSourceEntry[]> {
-  if (untrustedWorkspaceHeadless()) return []
+  if (checkoutInstructionsHeld()) return []
   await getInstructionFiles()
 
   const conventions = activeConventions()
@@ -625,7 +625,7 @@ export async function getInstructionFilesForNestedDirectory(
     if (!own.reads(convention, dir)) continue
     const convEntries: InstructionSourceEntry[] = []
 
-    if (isSettingSourceEnabled('projectSettings')) {
+    if (checkoutInstructionsOn('projectSettings')) {
       for (const projectPath of own.guides(convention, dir)) {
         convEntries.push(
           ...(await processInstructionFile(
@@ -642,7 +642,7 @@ export async function getInstructionFilesForNestedDirectory(
       }
     }
 
-    if (isSettingSourceEnabled('localSettings')) {
+    if (checkoutInstructionsOn('localSettings')) {
       const localPaths =
         convention.localDirFiles?.(dir) ??
         (convention.localDirFile(dir) !== null ? [convention.localDirFile(dir) as string] : [])
@@ -662,7 +662,7 @@ export async function getInstructionFilesForNestedDirectory(
       }
     }
 
-    if (isSettingSourceEnabled('projectSettings')) {
+    if (checkoutInstructionsOn('projectSettings')) {
       const unconditionalSeen = new Set(processedPaths)
       for (const rulesDir of own.rules(convention, dir)) {
         convEntries.push(
@@ -704,9 +704,9 @@ export async function getConditionalInstructionRulesForCwdLevelDirectory(
   targetPath: string,
   processedPaths: Set<string>,
 ): Promise<InstructionSourceEntry[]> {
-  if (untrustedWorkspaceHeadless()) return []
+  if (checkoutInstructionsHeld()) return []
   await getInstructionFiles()
-  if (!isSettingSourceEnabled('projectSettings')) return []
+  if (!checkoutInstructionsOn('projectSettings')) return []
 
   const conventions = activeConventions()
   const resolvedDir = resolve(dir)

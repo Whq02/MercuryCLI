@@ -42,10 +42,14 @@ function hostListRows(list: LlmHostList, searching: boolean): { models: ModelCho
   return { models, headings, groups: list.groups.map(group => group.id), folded: list.groups.filter(group => group.folded).map(group => group.id) }
 }
 
-export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onHint, onOwnsEscape, onClose }: {
+export type HostDialogFace = { reading: string; ended: string; searching: string; refresh: string }
+const LLM_HOST_FACE: HostDialogFace = { reading: 'Reading models and prices…', ended: words.ended, searching: words.listSearching, refresh: words.listRefresh }
+
+export function LlmHostDialog({ width, rowBudget, road = runLlmHost, face = LLM_HOST_FACE, onLine, onHint, onOwnsEscape, onClose }: {
   width: number
   rowBudget: number
   road?: LlmHostRoad
+  face?: HostDialogFace
   onLine?: (line: string) => void
   onHint?: (hint: string | null) => void
   onOwnsEscape?: (owns: boolean) => void
@@ -83,10 +87,10 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       if (plan.step === 'rent-confirm') setHistory(rows => rows.filter(row => row.title !== 'Tune'))
       setValue(plan.initial ?? '')
       setOffset(plan.initial?.length ?? 0)
-      setLogOffset(0)
+      const again = shownRef.current === plan.step + '\n' + plan.title
+      if (!(plan.tail && again)) setLogOffset(0)
       const nextQuery = !plan.search ? '' : searchingRef.current ? queryRef.current : plan.search.query
       const visible = visibleRowsOf(plan, nextQuery)
-      const again = shownRef.current === plan.step + '\n' + plan.title
       const kept = plan.search && searchingRef.current || again ? visible.find(row => row.value === selectedRef.current) : undefined
       const initialRow = plan.initial !== undefined ? visible.find(row => row.value === plan.initial) : undefined
       setQuery(nextQuery)
@@ -111,8 +115,8 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     })
     return () => { controller.abort(); answerRef.current?.(null); answerRef.current = null }
   }, [road])
-  const pending = history.length === 0 ? 'Reading models and prices…' : words.running
-  const line = result ? words.ended : question?.list ? listLine : question?.title ?? pending
+  const pending = history.length === 0 ? face.reading : words.running
+  const line = result ? face.ended : question?.list ? listLine : question?.title ?? pending
   useLayoutPublish(() => { onLine?.(line) }, [line, onLine])
   useClaim(() => { onOwnsEscape?.(true); return () => onOwnsEscape?.(false) }, [onOwnsEscape])
   const answer = (next: string | null): void => {
@@ -186,7 +190,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const detailMarker = scrollDetails && detailRoom > 1
   const detailPage = scrollDetails ? Math.max(0, detailRoom - (detailMarker ? 1 : 0)) : allDetails.length
   const maxDetailOffset = scrollDetails ? Math.max(0, allDetails.length - detailPage) : 0
-  const detailOffset = Math.min(logOffset, maxDetailOffset)
+  const detailOffset = question?.tail ? maxDetailOffset - Math.min(logOffset, maxDetailOffset) : Math.min(logOffset, maxDetailOffset)
   const detailLines = scrollDetails ? allDetails.slice(detailOffset, detailOffset + detailPage) : allDetails
   const fixed = titleLines.length + detailLines.length + hostLines.length + searchLines + (question && !compact ? 1 : 0) + (detailMarker ? 1 : 0)
   const detailsFit = !question?.fullDetails || !compact && budget >= fixed + rowsHeight
@@ -222,7 +226,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     }
     if (key.pageUp || key.pageDown) {
       event.stopImmediatePropagation()
-      setLogOffset(current => scrollDetails ? Math.max(0, Math.min(maxDetailOffset, current + (key.pageDown ? 1 : -1) * detailPage)) : Math.max(0, Math.min(maxLogOffset, current + (key.pageUp ? 1 : -1) * Math.max(1, historyBudget))))
+      setLogOffset(current => scrollDetails ? Math.max(0, Math.min(maxDetailOffset, current + (key.pageDown === !question?.tail ? 1 : -1) * detailPage)) : Math.max(0, Math.min(maxLogOffset, current + (key.pageUp ? 1 : -1) * Math.max(1, historyBudget))))
       return
     }
     if (question?.search && question.rows) {
@@ -250,8 +254,8 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       folded: listRows.folded,
       ...(question.list.landing ? { landing: question.list.landing } : {}),
       ...(listNote ? { note: listNote } : {}),
-      words: { search: question.search?.placeholder ?? words.listSearch, searching: words.listSearching, open: words.listOpen, exit },
-      chords: { [HOST_REFRESH_CHORD]: { value: 'refresh', words: words.listRefresh } },
+      words: { search: question.search?.placeholder ?? words.listSearch, searching: face.searching, open: words.listOpen, exit },
+      chords: { [HOST_REFRESH_CHORD]: { value: 'refresh', words: face.refresh } },
       onLegend: setListLegend,
       onLine: setListLine,
       onFilter: setQuery,

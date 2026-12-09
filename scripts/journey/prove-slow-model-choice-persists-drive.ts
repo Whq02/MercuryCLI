@@ -5,10 +5,11 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
+const driver = posixCaptureDriverOrSkip('model-choice-persists-drive')
 const REPO = path.resolve(import.meta.dir, '../..')
 const argAfter = (flag: string): string | undefined => {
   const at = process.argv.indexOf(flag)
@@ -18,7 +19,7 @@ const DIST = argAfter('--dist') ?? path.join(REPO, 'dist/mercury.mjs')
 const VENDORED_NODE = vendoredNodeIn(path.dirname(DIST))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 const VSHOT = path.join(REPO, 'scripts/ui/vshot.py')
-const BUN = process.env.BUN ?? path.join(process.env.HOME ?? '', '.bun/bin/bun')
+const BUN = process.env.BUN || Bun.which('bun') || process.execPath
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -142,7 +143,7 @@ function drive(world: World, name: string, argvTail: string[], sends: unknown[],
   const cfg = { argv: [NODE, DIST, ...argvTail], cwd: world.cwd, sends, readyText, readySettleTicks: 4, total, cols: 110, rows: 44, out }
   const cfgPath = path.join(world.home, `cfg-${name}.json`)
   writeFileSync(cfgPath, JSON.stringify(cfg))
-  const res = spawnSync('/usr/bin/python3', [VSHOT, cfgPath], {
+  const res = spawnSync(driver.python, [VSHOT, cfgPath], {
     encoding: 'utf-8',
     timeout: vshotBudgetMs(180_000),
     cwd: world.cwd,

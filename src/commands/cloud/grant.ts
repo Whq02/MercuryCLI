@@ -1,0 +1,187 @@
+import { randomUUID } from 'node:crypto'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { connect, createServer, type Server, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { composeCloudCiArgs, loadSavedCiProfile, summarizeCloudCiRun } from '../../integrations/skills/cloudCiSkill.js'
+import { prepareVastRental } from '../../models/hosting/compute/rental.js'
+import { hostDirectory } from '../../models/hosting/store.js'
+import { errorMessage } from '../../platform/errors/errors.js'
+import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
+import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
+import { sessionRuns } from '../../platform/processes/operatorCaller.js'
+import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
+import { getSettingsForSource } from '../../platform/settings/settings.js'
+import { stripTerminalControls } from '../../platform/text/strings.js'
+import { CLOUD_WORDS as words } from './words.js'
+
+export type CiGrant = {
+  readonly session: string
+  readonly repo: string
+  readonly logDir: string
+  readonly digest: string
+  readonly target: string
+  readonly capUsd?: number
+  readonly maxHourlyUsd?: number
+  readonly maxSeconds: number
+  readonly maxShards: number
+  readonly runs: number
+  runsLeft: number
+}
+
+type StartCi = (args: string[], io: { cwd: string; signal: AbortSignal; write(line: string): void; print(text: string): void }) => Promise<number>
+type Held = { grant: CiGrant; server: Server; folder?: string }
+type Frame = { say: string } | { exit: number }
+
+const ASKER_WAIT_MS = 5000
+const SAID_MAX = 1500
+const BARE_CI = /(?:^|\s)cloud\s+ci(?:\s+--json)?\s*$/
+const held = new Map<string, Held>()
+let swept = false
+
+function addressFile(session: string): string {
+  if (!/^[0-9a-f-]{36}$/.test(session)) throw new Error('A cloud grant is named by a session id.')
+  return join(hostDirectory(), 'grants', session)
+}
+
+export const ciGrantOf = (session: string): CiGrant | undefined => held.get(session)?.grant
+
+export function withdrawCiGrant(session: string): void {
+  const entry = held.get(session)
+  if (entry === undefined) return
+  held.delete(session)
+  entry.server.close()
+  rmSync(addressFile(session), { force: true })
+  if (entry.folder !== undefined) rmSync(entry.folder, { recursive: true, force: true })
+}
+
+export async function grantCi(grant: CiGrant, start: StartCi): Promise<void> {
+  withdrawCiGrant(grant.session)
+  const folder = process.platform === 'win32' ? undefined : mkdtempSync(join(tmpdir(), 'mercury-cloud-'))
+  const address = folder === undefined ? `\\\\.\\pipe\\mercury-cloud-${randomUUID()}` : join(folder, 'grant.sock')
+  const server = createServer(socket => { void answer(grant, start, socket) })
+  try {
+    await new Promise<void>((listening, failed) => { server.once('error', failed); server.listen(address, listening) })
+    mkdirSync(dirname(addressFile(grant.session)), { recursive: true, mode: 0o700 })
+    publishAtomicSync(addressFile(grant.session), address + '\n', { mode: 0o600 })
+  } catch (error) {
+    server.close()
+    if (folder !== undefined) rmSync(folder, { recursive: true, force: true })
+    throw error
+  }
+  held.set(grant.session, { grant, server, ...(folder === undefined ? {} : { folder }) })
+  if (swept) return
+  swept = true
+  registerCleanup(async () => { for (const session of [...held.keys()]) withdrawCiGrant(session) })
+}
+
+function refusal(grant: CiGrant): string | undefined {
+  if (held.get(grant.session)?.grant !== grant) return words.noGrant
+  if ((getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT) === 'off') return words.offForGrant
+  if (grant.runsLeft < 1) return words.grantUsed(grant.runs)
+  return undefined
+}
+
+async function composed(grant: CiGrant, signal: AbortSignal): Promise<string[] | { refused: string }> {
+  const refused = refusal(grant)
+  if (refused !== undefined) return { refused }
+  const unfit = (error: unknown): { refused: string } => ({ refused: `${errorMessage(error)} ${words.profileFix}` })
+  let saved: ReturnType<typeof loadSavedCiProfile>
+  try { saved = loadSavedCiProfile(grant.repo) } catch (error) { return unfit(error) }
+  if (saved === undefined) return { refused: words.profileGone }
+  if (saved.digest !== grant.digest) return { refused: words.profileChanged }
+  let target = grant.target
+  if (grant.maxHourlyUsd !== undefined) {
+    try {
+      const { offer } = await prepareVastRental({ vendor: 'vast', maxMs: grant.maxSeconds * 1000, idleMs: 300_000 }, signal)
+      if (offer.dphTotal > grant.maxHourlyUsd) return { refused: words.vastDearer(offer.dphTotal, grant.maxHourlyUsd) }
+      target = `vast:${offer.id}`
+    } catch (error) { return { refused: errorMessage(error) } }
+  }
+  try {
+    return composeCloudCiArgs(saved.profile, { target, ...(grant.capUsd === undefined ? {} : { capUsd: grant.capUsd }), maxSeconds: grant.maxSeconds, maxShards: grant.maxShards }).args
+  } catch (error) { return unfit(error) }
+}
+
+function askerOf(socket: Socket): Promise<number | null> {
+  return new Promise(resolve => {
+    let text = ''
+    const timer = startTimeout(() => resolve(null), ASKER_WAIT_MS)
+    socket.setEncoding('utf8')
+    socket.on('data', (chunk: string) => {
+      text += chunk
+      const end = text.indexOf('\n')
+      if (end < 0) return
+      stopTimeout(timer)
+      try {
+        const { pid } = JSON.parse(text.slice(0, end)) as { pid?: unknown }
+        resolve(typeof pid === 'number' && Number.isInteger(pid) ? pid : null)
+      } catch { resolve(null) }
+    })
+    socket.on('close', () => { stopTimeout(timer); resolve(null) })
+  })
+}
+
+async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<void> {
+  const send = (frame: Frame): void => { if (!socket.destroyed) socket.write(JSON.stringify(frame) + '\n') }
+  const stop = new AbortController()
+  socket.on('error', () => stop.abort(new Error('cancelled')))
+  socket.on('close', () => stop.abort(new Error('cancelled')))
+  let code = 1
+  try {
+    const asker = await askerOf(socket)
+    if (asker === null || !await sessionRuns(asker, grant.session, BARE_CI)) { send({ say: words.notThisSession }); return }
+    const args = await composed(grant, stop.signal)
+    if (!Array.isArray(args)) { send({ say: args.refused }); return }
+    grant.runsLeft -= 1
+    const rows: Record<string, unknown>[] = []
+    const said: string[] = []
+    let log = ''
+    mkdirSync(grant.logDir, { recursive: true, mode: 0o700 })
+    const keep = (row: Record<string, unknown>): void => {
+      rows.push(row)
+      if (row.type === 'lease' && typeof row.runner === 'string') {
+        log = join(grant.logDir, row.runner + '.log')
+        send({ say: words.started(row.runner, grant.target, grant.runsLeft) })
+      }
+      if (log === '') return
+      const text = typeof row.text === 'string' ? stripTerminalControls(row.text) : ''
+      if ((row.type === 'log' || row.type === 'build') && text !== '') appendFileSync(log, text.split('\n').map(line => `[${row.type === 'build' ? 'build' : 'shard ' + String(row.shard)}] ${line}\n`).join(''), { mode: 0o600 })
+      if (row.type === 'verdict') appendFileSync(log, `[shard ${String(row.shard)}] exit ${String(row.code)} after ${String(row.wallMs)} ms\n`, { mode: 0o600 })
+    }
+    code = await start(['ci', ...args], { cwd: grant.repo, signal: stop.signal, write: line => keep(JSON.parse(line) as Record<string, unknown>), print: text => { said.push(text) } })
+    const told = said.join('\n')
+    send({ say: [...(rows.some(row => row.type === 'verdict') ? [summarizeCloudCiRun(rows, log)] : []), told.length > SAID_MAX ? told.slice(0, SAID_MAX) + '…' : told].filter(Boolean).join('\n') })
+  } catch (error) {
+    send({ say: errorMessage(error) })
+  } finally {
+    send({ exit: code })
+    socket.end()
+  }
+}
+
+export function askGrantedCi(session: string, print: (text: string) => void): Promise<number> {
+  return new Promise(done => {
+    let code: number | undefined
+    let pending = ''
+    let address: string
+    try { address = readFileSync(addressFile(session), 'utf8').trim() } catch { print(words.noGrant); done(1); return }
+    const socket = connect(address, () => { socket.write(JSON.stringify({ pid: process.pid }) + '\n') })
+    socket.setEncoding('utf8')
+    socket.on('data', (text: string) => {
+      const lines = (pending + text).split('\n')
+      pending = lines.pop() ?? ''
+      for (const line of lines) {
+        const frame = JSON.parse(line) as Frame
+        if ('say' in frame) { if (frame.say !== '') print(frame.say) } else code = frame.exit
+      }
+    })
+    socket.on('error', () => { print(words.noGrant); done(1) })
+    socket.on('close', hadError => {
+      if (hadError) return
+      if (code === undefined) print(words.screenLeft)
+      done(code ?? 1)
+    })
+  })
+}
