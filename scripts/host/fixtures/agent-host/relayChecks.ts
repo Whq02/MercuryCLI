@@ -125,7 +125,7 @@ function postInHalves(socketPath: string, capability: string, body: string, gapM
 
 const policyOf = (lease: string, models: readonly [string, ...string[]], over: Partial<RelayPolicy> = {}): RelayPolicy => ({ lease, capability: `capability-${lease}`, models, maxUsd: 5, maxCalls: 64, maxInFlight: 4, ...over })
 
-async function turnsOf(call: (params: CallModelParams) => AsyncGenerator<unknown, void>, model: string, owner: string, tools: Tool[]): Promise<{ rows: any[][]; waits: number }> {
+async function turnsOf(call: (params: CallModelParams) => AsyncGenerator<unknown, void>, model: string, owner: string, tools: Tool[], opening: ReturnType<typeof createUserMessage>): Promise<{ rows: any[][]; waits: number }> {
   let waits = 0
   const options = (): CallModelParams['options'] => ({
     model,
@@ -138,7 +138,7 @@ async function turnsOf(call: (params: CallModelParams) => AsyncGenerator<unknown
     getToolPermissionContext: permission,
     onWait: () => { waits++ },
   })
-  const messages: any[] = [createUserMessage({ content: 'Read /tmp/relay-fixture.txt and say what it holds.' })]
+  const messages: any[] = [opening]
   const rows: any[][] = []
   for (let turn = 0; turn < 2; turn++) {
     const seen: any[] = []
@@ -183,21 +183,37 @@ try {
 
   const parityTools = [ReadTool as unknown as Tool, mcpTool]
   for (const { lane, model } of LANES) {
+    const opening = createUserMessage({ content: 'Read /tmp/relay-fixture.txt and say what it holds.' })
     const relay = await startModelRelay(policyOf(`relay-${lane}`, [model]), callModelForRunner)
     const tunnel = await tunnelTo(relay.port, `parity-${lane}`)
     try {
       script()
       const before = fixture.captured.length
-      const direct = await turnsOf(routedCallModel, model, `agenthost:direct-${lane}:main`, parityTools)
+      const direct = await turnsOf(routedCallModel, model, `agenthost:relay-${lane}:main`, parityTools, opening)
       const directBodies = fixture.captured.slice(before).map(row => JSON.stringify(row.body))
       script()
       const mid = fixture.captured.length
-      const relayed = await turnsOf(params => relayCallModel(params, { socketPath: tunnel.socketPath, capability: `capability-relay-${lane}` }), model, 'main', parityTools)
+      const relayed = await turnsOf(params => relayCallModel(params, { socketPath: tunnel.socketPath, capability: `capability-relay-${lane}` }), model, 'main', parityTools, opening)
       const relayedBodies = fixture.captured.slice(mid).map(row => JSON.stringify(row.body))
+      const affinity = lane === 'xai' ? 'prompt_cache_key' : lane === 'openrouter' ? 'session_id' : undefined
+      if (affinity !== undefined) {
+        const lease = `other-${lane}`
+        const other = await startModelRelay(policyOf(lease, [model]), callModelForRunner)
+        const second = await tunnelTo(other.port, lease)
+        try {
+          const from = fixture.captured.length
+          await turnsOf(params => relayCallModel(params, { socketPath: second.socketPath, capability: `capability-${lease}` }), model, 'main', parityTools, opening)
+          const ids = relayedBodies.map(body => JSON.parse(body)[affinity])
+          const otherIds = fixture.captured.slice(from).map(row => row.body[affinity])
+          check(`${lane}: the conversation id is stable across two turns and belongs to one lease`, [ids, otherIds].every(pair => pair.length === 2 && typeof pair[0] === 'string' && /^mercury-conversation:[0-9a-f]{24}$/.test(pair[0]) && pair[0] === pair[1]) && ids[0] !== otherIds[0], { ids, otherIds })
+        } finally {
+          await second.close(); await other.close()
+        }
+      }
       const shape = (turns: any[][]): string => JSON.stringify(turns.map(turn => turn.filter(row => row.type === 'assistant').map(row => ({ content: row.message.content.map((block: any) => block.type === 'tool_use' ? { type: block.type, name: block.name, input: block.input } : { type: block.type, text: block.text }), stop: row.message.stop_reason, usage: [row.message.usage?.input_tokens, row.message.usage?.output_tokens], error: row.isApiErrorMessage === true }))))
       check(`${lane}: two turns reach the provider through the relay`, relayedBodies.length === directBodies.length && directBodies.length >= 2, { direct: directBodies.length, relayed: relayedBodies.length }, 'the relay must make exactly the provider requests the direct call makes')
       for (let turn = 0; turn < Math.min(directBodies.length, relayedBodies.length); turn++) {
-        const same = directBodies[turn]!.replaceAll(`direct-${lane}`, 'OWNER') === relayedBodies[turn]!.replaceAll(`relay-${lane}`, 'OWNER')
+        const same = directBodies[turn] === relayedBodies[turn]
         check(`${lane}: request ${turn + 1} through the relay is byte-identical to the direct request`, same, same ? '' : firstDifference(directBodies[turn]!, relayedBodies[turn]!), 'a field of CallModelParams was lost or changed between relayCallOf (remote/relayClient.ts) and serve (local/relayServer.ts)')
       }
       check(`${lane}: the runner receives the reply the direct call receives`, shape(direct.rows) === shape(relayed.rows), firstDifference(shape(direct.rows), shape(relayed.rows)), 'relay frames must carry every row routedCallModel yields')
