@@ -101,6 +101,19 @@ check "a runner with no BROWSER of its own opens nothing: the guard exports BROW
 out="$(clean MERCURY_SYNTH_KNOB=1 BROWSER=/opt/own-browser bash -c '. "$1"; suite_env_guard "$2" >/dev/null; printf %s "$BROWSER"' _ "$scratch/scripts/lib/suite-env.sh" "$runner" 2>/dev/null)"; rc=$?
 check "…and never overrides an explicit BROWSER" "$([ "$rc" = 0 ] && [ "$out" = /opt/own-browser ] && echo 0 || echo 1)" "rc=$rc BROWSER=$out"
 
+echo "── the Node pin"
+mkdir -p "$scratch/pin-check/scripts/lib" "$scratch/pin-check/scripts/synth" "$scratch/pin-check/wrong-bin"
+for f in suite-env.sh process-ledger.sh proofScratch.cjs proofBrowser.cjs python3.sh dead-letter-env.sh; do cp "$root/scripts/lib/$f" "$scratch/pin-check/scripts/lib/$f"; done
+cp "$runner" "$scratch/pin-check/scripts/synth/run-all.sh"
+printf '{}\n' >"$scratch/pin-check/package.json"
+out="$(clean bash "$scratch/pin-check/scripts/synth/run-all.sh" 2>&1)"; rc=$?
+check "a checkout with package.json and no .node-version refuses with exit 78" "$([ "$rc" = 78 ] && case "$out" in *".node-version"*) echo 0;; *) echo 1;; esac || echo 1)" "rc=$rc $out"
+cp "$root/.node-version" "$scratch/pin-check/.node-version"
+printf '#!/bin/sh\necho v24.22.1\n' >"$scratch/pin-check/wrong-bin/node"
+chmod +x "$scratch/pin-check/wrong-bin/node"
+out="$(env -i PATH="$scratch/pin-check/wrong-bin:$PATH" HOME="$scratch/home" MERCURY_SUITE_ENV=any bash "$scratch/pin-check/scripts/synth/run-all.sh" 2>&1)"; rc=$?
+check "a pinned checkout refuses the wrong Node even under MERCURY_SUITE_ENV=any" "$([ "$rc" = 78 ] && case "$out" in *"v24.22.1"*) echo 0;; *) echo 1;; esac || echo 1)" "rc=$rc $out"
+
 echo "── the census"
 missing=""
 for r in "$root"/scripts/*/run-all.sh; do
