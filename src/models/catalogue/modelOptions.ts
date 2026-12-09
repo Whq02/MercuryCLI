@@ -7,7 +7,6 @@ import {
   qualifiedGptCandidates,
   GPT_DISPLAY_PINS,
   type GptDisqualification,
-  type GptSeatAvailability,
 } from '../roads/openai/openaiCatalogue.js'
 import { gptDisplayName } from '../facts/pins/gptPins.js'
 import { kimiDisplayName } from '../facts/pins/kimiPins.js'
@@ -65,7 +64,7 @@ export type ModelOption = {
   liveUnknown?: boolean
 }
 
-export const LIVE_UNKNOWN_ROW_WORDS = 'live · unknown to mercury'
+const LIVE_UNKNOWN_ROW_WORDS = 'live · unknown to mercury'
 
 export const GPT_CONNECT_OPTION_VALUE = '__hermes_gpt_connect__'
 export const ANTHROPIC_CONNECT_OPTION_VALUE = '__mercury_anthropic_connect__'
@@ -178,7 +177,6 @@ export function anthropicNotSignedInReason(): string {
 }
 
 export { getGptSeatAvailability }
-export type { GptSeatAvailability }
 
 
 const TRAILING_1M_RE = /\[1m\]$/i
@@ -353,7 +351,7 @@ export const DEVIN_MODEL_GROUP = 'Mercury — Devin models'
 export const BEDROCK_MODEL_GROUP = 'Mercury — Amazon Bedrock models'
 
 export const KEY_CONNECT_PREFIX = '__mercury_connect__:'
-export function keyConnectValue(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'compat' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin' | 'bedrock'): string {
+function keyConnectValue(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'compat' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin' | 'bedrock'): string {
   return `${KEY_CONNECT_PREFIX}${provider}`
 }
 export function parseKeyConnectValue(
@@ -543,7 +541,7 @@ export interface KeyLanePin {
   liveUnknown?: boolean
 }
 
-export function keyLanePinLabel(pin: Pick<KeyLanePin, 'displayName' | 'servedAs'>): string {
+function keyLanePinLabel(pin: Pick<KeyLanePin, 'displayName' | 'servedAs'>): string {
   return pin.servedAs === undefined ? pin.displayName : `${pin.displayName} · ${pin.servedAs.displayName}`
 }
 
@@ -694,7 +692,7 @@ export function keyLaneListState(provider: 'zai' | 'moonshot' | 'deepseek' | 'xa
   return source.kind === 'live' ? { kind: 'live', count: source.count } : { kind: 'pin' }
 }
 
-export interface KeyLaneReads {
+interface KeyLaneReads {
   zaiKeyPresent(): boolean
   moonshotCredentialPresent(): boolean
   deepseekKeyPresent(): boolean
@@ -919,7 +917,7 @@ export function keyLanePins(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 
   }))
 }
 
-export function keyLaneGroupRows(args: {
+function keyLaneGroupRows(args: {
   group: string
   providerName: string
   connectValue: string

@@ -5,7 +5,7 @@ export interface BareFamilyWordRow {
   displayName: string
 }
 
-export type BareFamilyListState =
+type BareFamilyListState =
   | { kind: 'live'; count: number; fetchedAtMs: number }
   | { kind: 'pin' }
   | { kind: 'unread'; error?: string }
@@ -341,10 +341,6 @@ export function bareFamilyWordOf(word: string): BareFamilyWord | undefined {
   const entry = BARE_FAMILY_WORDS.find(item => item.word === lowered)
   if (entry && disabled(entry.route)) return undefined
   return entry
-}
-
-export function isBareFamilyWord(word: string): boolean {
-  return bareFamilyWordOf(word) !== undefined
 }
 
 export function resolveBareFamilyWord(word: string): string | undefined {
