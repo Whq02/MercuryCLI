@@ -62,7 +62,7 @@ const onDrive = /^[A-Za-z]:/.test(slashed) ? [rooted('/'), rooted('/cygdrive/'),
 const linkedWords = [...new Set([`'${linked}'`, `"${linked}"`, bare(linked), bare(slashed), ...onDrive])]
 const namesNoStore = [
   String.raw`printf x > C:\Users\Fixture\.aws\config`, ...(linked.includes('\\') ? [`printf x > ${linked}`] : []),
-  String.raw`printf x > '\\?\C:\Users\Fixture\.sshd-notes'`, 'printf x > /cygdrive/c/Users/Fixture/.awsome/note', 'printf x > "$TOOLS_DIR/note"',
+  String.raw`printf x > '\\?\C:\Users\Fixture\.sshd-notes'`, 'printf x > /cygdrive/c/Users/Fixture/.awsome/note', 'printf x > "$TOOLS_DIR/note"', 'printf x > "${UNSET_DIR:-$TOOLS_DIR}/note"',
 ]
 const shellRows: Array<[string, string, string]> = [
   ['Bash', 'printf x > ~/.ssh/config', '.ssh'], ['Bash', 'printf x | tee ~/.aws/config', '.aws'], ['Bash', 'cp source ~/.ssh/config', '.ssh'], ['Bash', 'mv source ~/.aws/config', '.aws'],
@@ -76,7 +76,7 @@ const shellRows: Array<[string, string, string]> = [
   ['Bash', 'printf x > /cygdrive/c/Users/Fixture/.aws/config', '.aws'], ['Bash', 'printf x > /proc/cygdrive/c/Users/Fixture/.aws/config', '.aws'],
   ['PowerShell', String.raw`Set-Content -LiteralPath '\\?\C:\Users\Fixture\.aws\config' -Value x`, '.aws'], ['PowerShell', String.raw`Set-Content -Path FileSystem::C:\Users\Fixture\.aws\config -Value x`, '.aws'],
   ['Bash', 'printf x > $TOOLS_DIR/../.ssh/via-env', '.ssh'], ['Bash', 'printf x | tee "${TOOLS_DIR}/../.aws/via-env"', '.aws'], ['Bash', 'D=$TOOLS_DIR/..; cp source "$D/.ssh/via-env"', '.ssh'],
-  ['Bash', 'cd $TOOLS_DIR/../.ssh && printf x > via-env', '.ssh'], ['Bash', "bash -c 'printf x > $TOOLS_DIR/../.aws/via-env'", '.aws'],
+  ['Bash', 'cd $TOOLS_DIR/../.ssh && printf x > via-env', '.ssh'], ['Bash', "bash -c 'printf x > $TOOLS_DIR/../.aws/via-env'", '.aws'], ['Bash', 'printf x > "${UNSET_DIR:-$HOME/.config}/gh/hosts.yml"', 'gh'],
   ['PowerShell', String.raw`Set-Content -Path "$env:HOMEDRIVE$env:HOMEPATH\.aws\via-env" -Value x`, '.aws'], ['PowerShell', String.raw`Set-Content -Path $env:TOOLS_DIR\..\.ssh\via-env -Value x`, '.ssh'],
   ['PowerShell', String.raw`Set-Location "$env:TOOLS_DIR\..\.aws"; Set-Content -Path via-env -Value x`, '.aws'], ['PowerShell', String.raw`cmd /c "copy source %TOOLS_DIR%\..\.ssh\via-env"`, '.ssh'],
   ['Bash', 'cd ~/.ssh && printf x > authorized_keys', '.ssh'], ['Bash', 'f=~/.ssh/id_rsa; printf x > "$f"', '.ssh'], ['Bash', 'eval "printf x > ~/.ssh/id_rsa"', '.ssh'],
