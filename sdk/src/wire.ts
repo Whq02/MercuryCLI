@@ -34,6 +34,7 @@ export type SessionFactsResult = {
     model_spend?: Array<{
       model: string
       workload?: string
+      sentOn?: string
       input_tokens: number
       output_tokens: number
       cache_read_input_tokens: number

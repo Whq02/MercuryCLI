@@ -15,6 +15,22 @@ export type ModelUsage = {
 export type WorkloadUsage = { [workload: string]: { [modelName: string]: ModelUsage } }
 export type WorkloadUnpricedTurns = { [workload: string]: { [modelName: string]: number } }
 
+export const EVERY_WORKLOAD = ''
+export type CredentialUsage = { [credential: string]: WorkloadUsage }
+export type CredentialUnpricedTurns = { [credential: string]: WorkloadUnpricedTurns }
+
+function addUsage(byModel: { [modelName: string]: ModelUsage }, delta: ModelUsage, model: string): void {
+  const entry = (byModel[model] ??= { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0 })
+  entry.inputTokens += delta.inputTokens
+  entry.outputTokens += delta.outputTokens
+  entry.cacheReadInputTokens += delta.cacheReadInputTokens
+  entry.cacheCreationInputTokens += delta.cacheCreationInputTokens
+  entry.webSearchRequests += delta.webSearchRequests
+  entry.costUSD += delta.costUSD
+}
+
+const workloadsOf = (workload: string | undefined): string[] => (workload === undefined ? [EVERY_WORKLOAD] : [EVERY_WORKLOAD, workload])
+
 export class UsageLedgerOwner {
   totalCostUSD: number = 0
   totalAPIDuration: number = 0
@@ -28,6 +44,8 @@ export class UsageLedgerOwner {
   unpricedTurns: { [modelName: string]: number } = {}
   workloadUsage: WorkloadUsage = {}
   workloadUnpricedTurns: WorkloadUnpricedTurns = {}
+  credentialUsage: CredentialUsage = {}
+  credentialUnpricedTurns: CredentialUnpricedTurns = {}
 
   addToTotalDurationState(
     duration: number,
@@ -47,29 +65,20 @@ export class UsageLedgerOwner {
   }
 
   addToWorkloadUsageState(workload: string, delta: ModelUsage, model: string): void {
-    let byModel = this.workloadUsage[workload]
-    if (!byModel) {
-      byModel = {}
-      this.workloadUsage[workload] = byModel
+    addUsage((this.workloadUsage[workload] ??= {}), delta, model)
+  }
+
+  addToCredentialUsageState(credential: string, workload: string | undefined, delta: ModelUsage, model: string): void {
+    const byWorkload = (this.credentialUsage[credential] ??= {})
+    for (const key of workloadsOf(workload)) addUsage((byWorkload[key] ??= {}), delta, model)
+  }
+
+  recordCredentialUnpricedTurn(credential: string, workload: string | undefined, model: string): void {
+    const byWorkload = (this.credentialUnpricedTurns[credential] ??= {})
+    for (const key of workloadsOf(workload)) {
+      const byModel = (byWorkload[key] ??= {})
+      byModel[model] = (byModel[model] ?? 0) + 1
     }
-    let entry = byModel[model]
-    if (!entry) {
-      entry = {
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheReadInputTokens: 0,
-        cacheCreationInputTokens: 0,
-        webSearchRequests: 0,
-        costUSD: 0,
-      }
-      byModel[model] = entry
-    }
-    entry.inputTokens += delta.inputTokens
-    entry.outputTokens += delta.outputTokens
-    entry.cacheReadInputTokens += delta.cacheReadInputTokens
-    entry.cacheCreationInputTokens += delta.cacheCreationInputTokens
-    entry.webSearchRequests += delta.webSearchRequests
-    entry.costUSD += delta.costUSD
   }
 
   recordWorkloadUnpricedTurn(workload: string, model: string): void {
@@ -131,6 +140,8 @@ export class UsageLedgerOwner {
     this.unpricedTurns = {}
     this.workloadUsage = {}
     this.workloadUnpricedTurns = {}
+    this.credentialUsage = {}
+    this.credentialUnpricedTurns = {}
   }
 
   setCostStateForRestore(arg0: {
@@ -145,6 +156,8 @@ export class UsageLedgerOwner {
     unpricedTurns?: { [modelName: string]: number } | undefined
     workloadUsage?: WorkloadUsage | undefined
     workloadUnpricedTurns?: WorkloadUnpricedTurns | undefined
+    credentialUsage: CredentialUsage
+    credentialUnpricedTurns: CredentialUnpricedTurns
   }): void {
     this.totalCostUSD = arg0.totalCostUSD
     this.totalAPIDuration = arg0.totalAPIDuration
@@ -167,5 +180,7 @@ export class UsageLedgerOwner {
     if (arg0.workloadUnpricedTurns !== undefined) {
       this.workloadUnpricedTurns = arg0.workloadUnpricedTurns
     }
+    this.credentialUsage = arg0.credentialUsage
+    this.credentialUnpricedTurns = arg0.credentialUnpricedTurns
   }
 }

@@ -13,7 +13,6 @@ import { openaiLimitWindow } from './openaiLimitState.js'
 import { refreshProviderUsage } from '../providerUsage.js'
 import { recordLaneBillingRefusal } from '../laneBillingState.js'
 import { captureSignInRequest, observeSignInResponse } from '../signInRefusal.js'
-import { rejectOpenaiCacheRetention } from './openaiCacheRetention.js'
 import { busyRefusalFact } from '../busyRetry.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import {
@@ -97,11 +96,6 @@ async function* openaiTurn(
       return
     }
     if (outcome.kind === 'cancelled') return
-    if (turn.request.prompt_cache_retention !== undefined && rejectOpenaiCacheRetention(modelId, outcome.fault) && await retries.again(outcome.fault)) {
-      delete turn.request.prompt_cache_retention
-      retries.uncounted()
-      continue
-    }
     observeSignInResponse(signInRequest, outcome.fault.status, outcome.fault.wireMessage ?? outcome.fault.message)
     const typed = openaiFaultToTypedError(outcome.fault)
     if (

@@ -1,4 +1,5 @@
 import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { keyLaneSlots } from './keyLane.js'
 import { readStoredCompatApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
@@ -13,7 +14,7 @@ function signInSlots(signIn: SignIn): AccountSlot[] {
   const pinned = standing.state === 'signed-in' && standing.source === 'env' ? standing.envName : undefined
   const slots: AccountSlot[] = []
   if (pinned !== undefined) {
-    slots.push({ family: 'openai-compat', id: `openai-compat:${signIn.id}:env-token`, name: signIn.id, kind: 'api-key', kindLabel: `${signIn.label} · token · env`, identity: `${pinned} (env)`, active: true, envPinned: true, signedIn: true, removal: { route: 'env', envVar: pinned } })
+    slots.push({ family: 'openai-compat', id: `openai-compat:${signIn.id}:env-token`, name: signIn.id, kind: 'api-key', keyFingerprint: credentialFingerprint(hostEnv()[pinned]), kindLabel: `${signIn.label} · token · env`, identity: `${pinned} (env)`, active: true, envPinned: true, signedIn: true, removal: { route: 'env', envVar: pinned } })
   }
   if (stored.state !== 'absent') {
     const ended = stored.state === 'ended'

@@ -72,12 +72,12 @@ const PROJECT_MARKERS = [
 export function findPythonProjectRoot(from: string = getCwd()): { root: string; markers: string[] } {
   let dir = path.resolve(from)
   for (let depth = 0; depth < ROOT_WALK_LIMIT; depth++) {
+    const parent = path.dirname(dir)
+    if (parent === dir) break
     const markers: string[] = PROJECT_MARKERS.filter(m => existsSync(path.join(dir, m)))
     if (existsSync(path.join(dir, '.venv'))) markers.push('.venv')
     else if (existsSync(path.join(dir, 'venv'))) markers.push('venv')
     if (markers.length > 0) return { root: dir, markers }
-    const parent = path.dirname(dir)
-    if (parent === dir) break
     dir = parent
   }
   return { root: path.resolve(from), markers: [] }

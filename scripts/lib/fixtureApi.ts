@@ -135,7 +135,7 @@ type ScriptedTurnBody =
     }
   | { kind: 'error'; status: number; errorType: string; message: string; headers?: Record<string, string> }
   | { kind: 'hang'; deltas: string[] }
-  | { kind: 'paced'; deltas: string[]; gapMs: number; stopReason?: string; startDelayMs?: number; settleDelayMs?: number; gate?: Promise<void> }
+  | { kind: 'paced'; deltas: string[]; gapMs: number; stopReason?: string; startDelayMs?: number; settleDelayMs?: number; gate?: Promise<void>; usage?: FixtureUsage }
   | { kind: 'die'; deltas: string[]; settled?: Array<string | { thinking: string }>; gapMs?: number }
   | {
       kind: 'paced_tool_use'
@@ -1048,7 +1048,7 @@ export async function startFixtureApi(
         const turnNo = msgSeq
         const serve = (): void => {
         openResponses.add(res)
-        res.write(messageStart(`msg_fixture_${msgSeq}`))
+        res.write(messageStart(`msg_fixture_${msgSeq}`, turn.usage))
         res.write(
           sseEvent('content_block_start', {
             type: 'content_block_start',
@@ -1071,7 +1071,7 @@ export async function startFixtureApi(
                 return
               }
               res.write(sseEvent('content_block_stop', { type: 'content_block_stop', index: 0 }))
-              res.end(messageEnd(turn.stopReason ?? 'end_turn'))
+              res.end(messageEnd(turn.stopReason ?? 'end_turn', turn.usage))
               openResponses.delete(res)
             }
             if (turn.settleDelayMs) {

@@ -1,4 +1,4 @@
-import { getOwnerContext } from '../../../engine/run-owner/ownerContext.js'
+import { noteRequestHeaders } from '../../../engine/run-owner/ownerContext.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { getWebSocketTLSOptions } from '../../../platform/network/mtls.js'
 import { getApiFetch, getProxyFetchOptions, getWebSocketProxyAgent } from '../../../platform/network/proxy.js'
@@ -113,7 +113,7 @@ export async function signInSocket(
   for (const signal of [init.signal, init.handshake]) if (signal?.aborted) throw stopped(signal, signIn.label, host)
   const target = rooted(address).replace(/^http/, 'ws')
   const headers = new Headers(init.headers)
-  getOwnerContext()?.relay?.requestHeaders(headers)
+  noteRequestHeaders(headers)
   if (!headers.has('user-agent')) headers.set('user-agent', getUserAgent())
   const { default: WebSocket } = await import('ws')
   const agent = getWebSocketProxyAgent(target)

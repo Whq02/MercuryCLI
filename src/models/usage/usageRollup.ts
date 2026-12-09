@@ -3,6 +3,8 @@ import { servedModelOfAssistantRow } from '../catalogue/retainedModel.js'
 import { calculateUSDCost, modelPricingBasis } from './modelCost.js'
 import { listCrewmateTranscriptPaths } from '../../sessions/transcripts/paths.js'
 import { scanTranscriptEntriesForward } from '../../sessions/transcripts/transcriptReader.js'
+import { EVERY_WORKLOAD } from '../../boot/process-state/processState.js'
+import { recordedCredential, type SpendCredential } from './spendCredential.js'
 
 type RolledModelUsage = {
   inputTokens: number
@@ -18,6 +20,8 @@ export type TranscriptUsageRollup = {
   unpricedTurns: { [modelName: string]: number }
   workloadUsage: { [workload: string]: { [modelName: string]: RolledModelUsage } }
   workloadUnpricedTurns: { [workload: string]: { [modelName: string]: number } }
+  credentialUsage: { [credential: string]: { [workload: string]: { [modelName: string]: RolledModelUsage } } }
+  credentialUnpricedTurns: { [credential: string]: { [workload: string]: { [modelName: string]: number } } }
   totalCostUSD: number
   responses: number
   files: number
@@ -33,7 +37,7 @@ type CountedUsage = {
   cache_creation?: { ephemeral_1h_input_tokens: number }
 }
 
-type CountedRow = { seq: number; key: string; model: string; usage: CountedUsage; workload?: string }
+type CountedRow = { seq: number; key: string; model: string; usage: CountedUsage; workload?: string; credential?: SpendCredential }
 
 function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
@@ -67,7 +71,8 @@ function countedRowOf(entry: Entry, seq: number): CountedRow | null {
   if (usage === null) return null
   const id = message.id
   const workload = (entry as { workload?: unknown }).workload
-  return { seq, key: typeof id === 'string' && id !== '' ? id : entry.uuid, model, usage, ...(typeof workload === 'string' && workload !== '' ? { workload } : {}) }
+  const credential = recordedCredential(entry as { sentOn?: unknown })
+  return { seq, key: typeof id === 'string' && id !== '' ? id : entry.uuid, model, usage, ...(typeof workload === 'string' && workload !== '' ? { workload } : {}), ...(credential !== undefined ? { credential } : {}) }
 }
 
 function emptyRolledUsage(): RolledModelUsage {
@@ -92,6 +97,15 @@ function foldResponse(rollup: TranscriptUsageRollup, row: CountedRow): void {
   const unpriced = modelPricingBasis(row.model) === 'unpriced'
   if (unpriced) {
     rollup.unpricedTurns[row.model] = (rollup.unpricedTurns[row.model] ?? 0) + 1
+  }
+  if (row.credential !== undefined) {
+    for (const workload of row.workload === undefined ? [EVERY_WORKLOAD] : [EVERY_WORKLOAD, row.workload]) {
+      const bucket = ((rollup.credentialUsage[row.credential] ??= {})[workload] ??= {})
+      bucket[row.model] = foldUsage(bucket[row.model] ?? emptyRolledUsage(), row.usage, cost)
+      if (!unpriced) continue
+      const turns = ((rollup.credentialUnpricedTurns[row.credential] ??= {})[workload] ??= {})
+      turns[row.model] = (turns[row.model] ?? 0) + 1
+    }
   }
   if (row.workload === undefined) return
   const bucket = (rollup.workloadUsage[row.workload] ??= {})
@@ -124,7 +138,7 @@ function rollupTranscriptUsage(rollup: TranscriptUsageRollup, path: string): boo
 }
 
 function emptyUsageRollup(): TranscriptUsageRollup {
-  return { modelUsage: {}, unpricedTurns: {}, workloadUsage: {}, workloadUnpricedTurns: {}, totalCostUSD: 0, responses: 0, files: 0 }
+  return { modelUsage: {}, unpricedTurns: {}, workloadUsage: {}, workloadUnpricedTurns: {}, credentialUsage: {}, credentialUnpricedTurns: {}, totalCostUSD: 0, responses: 0, files: 0 }
 }
 
 export async function rollupSessionUsage(transcriptPath: string, sessionId: string): Promise<TranscriptUsageRollup> {
