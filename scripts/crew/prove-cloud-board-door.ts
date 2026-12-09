@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, watch } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -239,63 +239,65 @@ try {
   check('condition 1 & 20: general owner post, @all local post and unaddressed local posts never reach cloud seat; door count is 0', readBeforeAnyDelivery.ok && readBeforeAnyDelivery.events.length === 0 && readBeforeAnyDelivery.count === 0, readBeforeAnyDelivery)
 
   const countBeforeHostile = store.view().snapshot
+  const hp = (raw: unknown) => { nowMs += 200; return door.post(raw) }
+  const hr = (raw?: unknown) => { nowMs += 200; return door.read(raw) }
 
-  const authorRoleRes = door.post({ key: 'h-role', kind: 'ask', text: 'promote me', mentions: ['main'], authorRole: 'owner' })
+  const authorRoleRes = hp({ key: 'h-role', kind: 'ask', text: 'promote me', mentions: ['main'], authorRole: 'owner' })
   check('hostile: authorRole in op is refused before writing', !authorRoleRes.ok && authorRoleRes.reason.includes('authorRole') && authorRoleRes.reason.includes('nothing was posted'), authorRoleRes)
 
-  const lifecycleRes = door.post({ key: 'h-life', kind: 'result', text: 'system spoof', mentions: ['main'], lifecycle: { kind: 'done' } })
+  const lifecycleRes = hp({ key: 'h-life', kind: 'result', text: 'system spoof', mentions: ['main'], lifecycle: { kind: 'done' } })
   check('hostile R6: lifecycle in op is refused before writing', !lifecycleRes.ok && lifecycleRes.reason.includes('lifecycle'), lifecycleRes)
 
-  const allMentionRes = door.post({ key: 'h-all-m', kind: 'ask', text: 'hello', mentions: ['all'] })
+  const allMentionRes = hp({ key: 'h-all-m', kind: 'ask', text: 'hello', mentions: ['all'] })
   check('hostile: @all in mentions is refused with exact sentence', !allMentionRes.ok && allMentionRes.reason === ADDRESS_REFUSAL, allMentionRes)
 
-  const atAllMentionRes = door.post({ key: 'h-at-all-m', kind: 'ask', text: 'hello', mentions: ['@all'] })
+  const atAllMentionRes = hp({ key: 'h-at-all-m', kind: 'ask', text: 'hello', mentions: ['@all'] })
   check('hostile: @all with @ prefix in mentions is refused', !atAllMentionRes.ok && atAllMentionRes.reason === ADDRESS_REFUSAL, atAllMentionRes)
 
-  const allTextAloneRes = door.post({ key: 'h-all-t-only', kind: 'ask', text: '@all hello everyone' })
+  const allTextAloneRes = hp({ key: 'h-all-t-only', kind: 'ask', text: '@all hello everyone' })
   check('hostile: @all in text with no mentions is refused', !allTextAloneRes.ok && allTextAloneRes.reason === ADDRESS_REFUSAL, allTextAloneRes)
 
-  const sinceReadRes = door.read({ since: 0 })
+  const sinceReadRes = hr({ since: 0 })
   check('hostile: since on read is refused', !sinceReadRes.ok && sinceReadRes.reason.includes('since'), sinceReadRes)
 
-  const payloadRes = door.post({ key: 'h-pay', kind: 'result', text: 'steal observed', mentions: ['main'], payloads: ['{"schema":1,"from":"main"}'] })
+  const payloadRes = hp({ key: 'h-pay', kind: 'result', text: 'steal observed', mentions: ['main'], payloads: ['{"schema":1,"from":"main"}'] })
   check('hostile: payload in op is refused before anything resolves it', !payloadRes.ok && payloadRes.reason.includes('payloads'), payloadRes)
 
-  const threadJoinRes = door.post({ key: 'h-thread', kind: 'ask', text: 'hijack thread', mentions: ['main'], threadId: store.read(mainP, { since: 0 }).events.find(event => event.eventId === bystanderPost.eventId)!.threadId })
+  const threadJoinRes = hp({ key: 'h-thread', kind: 'ask', text: 'hijack thread', mentions: ['main'], threadId: store.read(mainP, { since: 0 }).events.find(event => event.eventId === bystanderPost.eventId)!.threadId })
   check('hostile R5: threadId in op is refused before writing', !threadJoinRes.ok && threadJoinRes.reason.includes('threadId'), threadJoinRes)
 
   const oneMbRaw = JSON.stringify({ key: 'h-1mb', kind: 'result', mentions: ['main'], text: 'x'.repeat(1024 * 1024) })
-  const oneMbRes = door.post(oneMbRaw)
+  const oneMbRes = hp(oneMbRaw)
   check('hostile: 1 MB JSON string op is refused before parsing', !oneMbRes.ok && oneMbRes.reason.includes('64 KB'), oneMbRes)
 
-  const oneMbBufRes = door.post(Buffer.from(oneMbRaw, 'utf8'))
+  const oneMbBufRes = hp(Buffer.from(oneMbRaw, 'utf8'))
   check('hostile: 1 MB Buffer op is refused before parsing', !oneMbBufRes.ok && oneMbBufRes.reason.includes('64 KB'), oneMbBufRes)
 
-  const overTextRes = door.post({ key: 'h-9kb', kind: 'result', mentions: ['main'], text: 'a'.repeat(8193) })
+  const overTextRes = hp({ key: 'h-9kb', kind: 'result', mentions: ['main'], text: 'a'.repeat(8193) })
   check('hostile: >8 KB text is refused', !overTextRes.ok && overTextRes.reason.includes('8 KB'), overTextRes)
 
-  const overAboutRes = door.post({ key: 'h-about', kind: 'result', mentions: ['main'], text: 'ok', about: 'a'.repeat(201) })
+  const overAboutRes = hp({ key: 'h-about', kind: 'result', mentions: ['main'], text: 'ok', about: 'a'.repeat(201) })
   check('hostile: >200 char about is refused', !overAboutRes.ok && overAboutRes.reason.includes('200'), overAboutRes)
 
-  const overMentionsRes = door.post({ key: 'h-m9', kind: 'result', mentions: ['main', 'main', 'main', 'main', 'main', 'main', 'main', 'main', 'main'], text: 'ok' })
+  const overMentionsRes = hp({ key: 'h-m9', kind: 'result', mentions: ['main', 'main', 'main', 'main', 'main', 'main', 'main', 'main', 'main'], text: 'ok' })
   check('hostile: >8 mentions is refused', !overMentionsRes.ok && overMentionsRes.reason.includes('8 mentions'), overMentionsRes)
 
-  const unknownMentionRes = door.post({ key: 'h-roster', kind: 'ask', mentions: ['nobody'], text: 'who is here?' })
+  const unknownMentionRes = hp({ key: 'h-roster', kind: 'ask', mentions: ['nobody'], text: 'who is here?' })
   check('hostile R7: unknown mention refusal leaks no seat names', !unknownMentionRes.ok && unknownMentionRes.reason === ADDRESS_REFUSAL && !unknownMentionRes.reason.includes('alpha') && !unknownMentionRes.reason.includes('latecomer'), unknownMentionRes)
 
-  const unaddressedPeerRes = door.post({ key: 'h-unaddr', kind: 'ask', mentions: ['latecomer'], text: 'hello latecomer' })
+  const unaddressedPeerRes = hp({ key: 'h-unaddr', kind: 'ask', mentions: ['latecomer'], text: 'hello latecomer' })
   check('hostile R7: unaddressed peer gets identical refusal to nonexistent seat', !unaddressedPeerRes.ok && unaddressedPeerRes.reason === ADDRESS_REFUSAL, unaddressedPeerRes)
 
-  const correctsOtherRes = door.post({ key: 'h-corr-other', kind: 'correction', corrects: mainThreadPost.eventId, mentions: ['main'], text: 'overwriting main' })
-  const correctsOwnerRes = door.post({ key: 'h-corr-owner', kind: 'correction', corrects: ownerGeneral.eventId, mentions: ['main'], text: 'overwriting owner' })
-  const correctsMissingRes = door.post({ key: 'h-corr-miss', kind: 'correction', corrects: '00000000-0000-4000-8000-000000000000', mentions: ['main'], text: 'overwriting missing' })
+  const correctsOtherRes = hp({ key: 'h-corr-other', kind: 'correction', corrects: mainThreadPost.eventId, mentions: ['main'], text: 'overwriting main' })
+  const correctsOwnerRes = hp({ key: 'h-corr-owner', kind: 'correction', corrects: ownerGeneral.eventId, mentions: ['main'], text: 'overwriting owner' })
+  const correctsMissingRes = hp({ key: 'h-corr-miss', kind: 'correction', corrects: '00000000-0000-4000-8000-000000000000', mentions: ['main'], text: 'overwriting missing' })
   check('hostile R4: corrects on main, owner or nonexistent event all get identical refusal', !correctsOtherRes.ok && !correctsOwnerRes.ok && !correctsMissingRes.ok && correctsOtherRes.reason === CORRECTS_REFUSAL && correctsOwnerRes.reason === CORRECTS_REFUSAL && correctsMissingRes.reason === CORRECTS_REFUSAL, { correctsOtherRes, correctsOwnerRes, correctsMissingRes })
 
-  const replyUndeliveredRes = door.post({ key: 'h-reply-undeliv', kind: 'answer', replyTo: bystanderPost.eventId, mentions: ['main'], text: 'answering unseen ask' })
-  const replyMissingRes = door.post({ key: 'h-reply-miss', kind: 'answer', replyTo: '00000000-0000-4000-8000-000000000000', mentions: ['main'], text: 'answering missing ask' })
+  const replyUndeliveredRes = hp({ key: 'h-reply-undeliv', kind: 'answer', replyTo: bystanderPost.eventId, mentions: ['main'], text: 'answering unseen ask' })
+  const replyMissingRes = hp({ key: 'h-reply-miss', kind: 'answer', replyTo: '00000000-0000-4000-8000-000000000000', mentions: ['main'], text: 'answering missing ask' })
   check('hostile R4: replyTo/answer on undelivered or nonexistent event gets identical refusal', !replyUndeliveredRes.ok && !replyMissingRes.ok && replyUndeliveredRes.reason === REPLY_REFUSAL && replyMissingRes.reason === REPLY_REFUSAL, { replyUndeliveredRes, replyMissingRes })
 
-  const ackUndeliveredRes = door.read({ acknowledge: [bystanderPost.eventId] })
+  const ackUndeliveredRes = hr({ acknowledge: [bystanderPost.eventId] })
   check('hostile: acknowledge on undelivered event is refused', !ackUndeliveredRes.ok && ackUndeliveredRes.reason === 'acknowledge must name posts this seat was sent.', ackUndeliveredRes)
 
   check('hostile: nothing was written to the board by any refused op', store.view().snapshot === countBeforeHostile, { before: countBeforeHostile, after: store.view().snapshot })
@@ -448,12 +450,31 @@ try {
   const resumedRead = resumedDoor.read({})
   check('Resume keeps unacknowledged deliveries and door count', resumedRead.ok && resumedRead.count === 4 && resumedRead.events.length === 2 && resumedRead.events[0]!.eventId === replyToCloud.eventId, resumedRead)
 
+  let noopNotifies = 0
+  const watcher = watch(work, (_e, file) => { if (file === 'board.sqlite.notify') noopNotifies++ })
+  advanceTo(nowMs + 2_000)
+  let noopOk = 0
+  let rateLimited = 0
+  let rateLimitReason = ''
+  for (let i = 0; i < 20; i++) {
+    const r = resumedDoor.read({ acknowledge: [namingCloud.eventId] })
+    if (r.ok) noopOk++
+    else { rateLimited++; rateLimitReason = r.reason }
+  }
+  await new Promise(resolve => setTimeout(resolve, 150))
+  watcher.close()
+  check('S5: re-acknowledging an already-acknowledged event publishes zero notify signals and per-second rate limit bounds ops/s across reads and posts', noopNotifies === 0 && noopOk === 10 && rateLimited === 10 && rateLimitReason.includes('Too many board operations per second'), { noopNotifies, noopOk, rateLimited, rateLimitReason })
+
+  advanceTo(nowMs + 2_000)
   const alreadySent = 6
   for (let i = alreadySent + 1; i <= 20; i++) {
+    advanceTo(nowMs + 200)
     const res = resumedDoor.post({ key: `win-${i}`, kind: 'result', mentions: ['main'], text: `post ${i}` })
     assert(res.ok, `expected post ${i} to succeed: ${JSON.stringify(res)}`)
   }
+  advanceTo(nowMs + 200)
   const overWindow1 = resumedDoor.post({ key: 'win-21', kind: 'result', mentions: ['main'], text: 'post 21' })
+  advanceTo(nowMs + 200)
   const overWindow2 = resumedDoor.post({ key: 'win-22', kind: 'result', mentions: ['main'], text: 'post 22' })
   check('condition 5: 21st post in 10 minutes is refused in exact UX words', !overWindow1.ok && /^A cloud seat posts 20 times in 10 minutes; nothing was posted\. Post again in \d+ min, or put it in your result\.$/.test(overWindow1.reason) && !overWindow2.ok, { overWindow1, overWindow2 })
 
@@ -465,12 +486,14 @@ try {
   for (let batch = 1; batch < 10; batch++) {
     advanceTo(nowMs + 10 * 60_000 + 1_000)
     for (let i = 1; i <= 20; i++) {
+      advanceTo(nowMs + 200)
       const res = resumedDoor.post({ key: `run-${batch}-${i}`, kind: 'result', mentions: ['main'], text: `batch ${batch} post ${i}` })
       assert(res.ok, `batch ${batch} post ${i}: ${JSON.stringify(res)}`)
     }
   }
   advanceTo(nowMs + 10 * 60_000 + 1_000)
   const overRun1 = resumedDoor.post({ key: 'run-201', kind: 'result', mentions: ['main'], text: 'post 201' })
+  advanceTo(nowMs + 200)
   const overRun2 = resumedDoor.post({ key: 'run-202', kind: 'result', mentions: ['main'], text: 'post 202' })
   check('condition 5: 201st post in a run is refused in exact UX words (count persisted across Resume)', !overRun1.ok && overRun1.reason === 'A cloud seat posts 200 times a run and this run has; nothing was posted. Put what is left in your result.' && !overRun2.ok, { overRun1, overRun2 })
 

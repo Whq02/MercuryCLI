@@ -29,6 +29,8 @@ export const CLOUD_WINDOW_POSTS = 20
 export const CLOUD_WINDOW_MS = 10 * 60_000
 export const CLOUD_RUN_POSTS = 200
 export const CLOUD_WAKE_INTERVAL_MS = 60_000
+export const CLOUD_OPS_PER_SECOND = 10
+export const CLOUD_OPS_WINDOW_MS = 1_000
 
 export const CLOUD_DOOR_STOPPED = 'This cloud seat was stopped; it can no longer post or read.'
 const ADDRESS_REFUSAL = 'A cloud seat posts to main, its captain and its team, or in reply to a post it was sent; nothing was posted.'
@@ -36,7 +38,8 @@ const REPLY_REFUSAL = 'replyTo must name a post this seat was sent; nothing was 
 const CORRECTS_REFUSAL = 'corrects must name one of this seat’s own posts; nothing was posted.'
 const RUN_LIMIT_REFUSAL = 'A cloud seat posts 200 times a run and this run has; nothing was posted. Put what is left in your result.'
 const ACK_REFUSAL = 'acknowledge must name posts this seat was sent.'
-
+const RATE_LIMIT_POST = 'Too many board operations per second; nothing was posted. Wait a second and try again.'
+const RATE_LIMIT_READ = 'Too many board operations per second. Wait a second and try again.'
 const KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 const CONTROL_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Bidi_Control}]/gu
 const ALLOWED_POST_FIELDS = new Set(['key', 'kind', 'text', 'mentions', 'about', 'replyTo', 'corrects'])
@@ -333,11 +336,22 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
     }
   }
 
+  const opTimes: number[] = []
+  const withinOpRate = (): boolean => {
+    const now = ctx.now()
+    const cutoff = now - CLOUD_OPS_WINDOW_MS
+    while (opTimes.length > 0 && opTimes[0]! <= cutoff) opTimes.shift()
+    if (opTimes.length >= CLOUD_OPS_PER_SECOND) return false
+    opTimes.push(now)
+    return true
+  }
+
   const post = (raw: unknown): CloudPostResult => {
     if (!isLive()) {
       stopTimer()
       return { ok: false, reason: CLOUD_DOOR_STOPPED }
     }
+    if (!withinOpRate()) return { ok: false, reason: RATE_LIMIT_POST }
     const parsed = parseBoundedObject(raw, false, '; nothing was posted.')
     if (!parsed.ok) return parsed
     const obj = parsed.value
@@ -648,6 +662,7 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
       stopTimer()
       return { ok: false, reason: CLOUD_DOOR_STOPPED }
     }
+    if (!withinOpRate()) return { ok: false, reason: RATE_LIMIT_READ }
     const parsed = parseBoundedObject(raw, true, '.')
     if (!parsed.ok) return parsed
     const obj = parsed.value
@@ -665,28 +680,37 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
       ackIds = [...new Set(obj.acknowledge as string[])]
     }
 
-    let published = false
-    const outcome = ctx.transaction((): CloudReadResult => {
-      if (!leaseMatches()) return { ok: false, reason: CLOUD_DOOR_STOPPED }
+    if (!leaseMatches()) return { ok: false, reason: CLOUD_DOOR_STOPPED }
 
-      for (const id of ackIds) {
-        const owned = ctx.db.prepare('SELECT 1 FROM deliveries WHERE recipient = ? AND event = ?').get(agent, id)
-        if (owned == null) return { ok: false, reason: ACK_REFUSAL }
-      }
-      for (const id of ackIds) {
-        ctx.db.prepare("UPDATE deliveries SET state = 'acknowledged' WHERE recipient = ? AND event = ?").run(agent, id)
-        ctx.markSeen(agent, id)
-      }
-      if (ackIds.length > 0) published = true
+    const pendingToAck: string[] = []
+    for (const id of ackIds) {
+      const delivery = ctx.db.prepare('SELECT state FROM deliveries WHERE recipient = ? AND event = ?').get(agent, id)
+      if (delivery == null) return { ok: false, reason: ACK_REFUSAL }
+      if (String(delivery.state) !== 'acknowledged') pendingToAck.push(id)
+    }
 
-      const rows = ctx.db.prepare("SELECT e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state != 'acknowledged' AND NOT EXISTS (SELECT 1 FROM mirror_events m WHERE m.event = e.id) ORDER BY e.seq ASC").all(agent)
-      const count = Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM deliveries WHERE recipient = ?').get(agent)!.n)
-      const items = rows.map(row => readEventView(JSON.parse(String(row.record)) as BoardEvent))
-      return { ok: true, count, events: items, ...(ackIds.length > 0 ? { acknowledged: ackIds.length } : {}) }
-    })
+    let acknowledged = 0
+    if (pendingToAck.length > 0) {
+      let stoppedDuringAck = false
+      ctx.transaction(() => {
+        if (!leaseMatches()) { stoppedDuringAck = true; return }
+        for (const id of pendingToAck) {
+          const delivery = ctx.db.prepare('SELECT state FROM deliveries WHERE recipient = ? AND event = ?').get(agent, id)
+          if (delivery != null && String(delivery.state) !== 'acknowledged') {
+            ctx.db.prepare("UPDATE deliveries SET state = 'acknowledged' WHERE recipient = ? AND event = ?").run(agent, id)
+            ctx.markSeen(agent, id)
+            acknowledged += 1
+          }
+        }
+      })
+      if (stoppedDuringAck) return { ok: false, reason: CLOUD_DOOR_STOPPED }
+      if (acknowledged > 0) ctx.publish()
+    }
 
-    if (published) ctx.publish()
-    return outcome
+    const rows = ctx.db.prepare("SELECT e.record FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state != 'acknowledged' AND NOT EXISTS (SELECT 1 FROM mirror_events m WHERE m.event = e.id) ORDER BY e.seq ASC").all(agent)
+    const count = Number(ctx.db.prepare('SELECT COUNT(*) AS n FROM deliveries WHERE recipient = ?').get(agent)!.n)
+    const items = rows.map(row => readEventView(JSON.parse(String(row.record)) as BoardEvent))
+    return { ok: true, count, events: items, ...(acknowledged > 0 ? { acknowledged } : {}) }
   }
 
   return {
