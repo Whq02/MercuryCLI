@@ -16,7 +16,7 @@ export function emptyKitDeltas(): KitDeltasV1 {
   return { mcpOff: [], skillStates: {}, extensionsOff: [] }
 }
 
-export function kitDeltasOf(slice: ProjectConfig): KitDeltasV1 {
+function kitDeltasOf(slice: ProjectConfig): KitDeltasV1 {
   const skillStates: Record<string, SkillMenuState> = {}
   for (const [name, state] of Object.entries(slice.skillStates ?? {})) {
     if (state === 'off' || state === 'invocable') skillStates[name] = state
@@ -32,7 +32,7 @@ export function kitDeltasForWorkspace(workspaceDir: string): KitDeltasV1 {
   return kitDeltasOf(getProjectConfigForWorkspace(workspaceDir))
 }
 
-export function withSkillState(current: ProjectConfig, name: string, state: SkillKitState): ProjectConfig {
+function withSkillState(current: ProjectConfig, name: string, state: SkillKitState): ProjectConfig {
   const states = current.skillStates ?? {}
   const standing: SkillKitState = states[name] ?? 'on'
   if (standing === state) return current
@@ -44,7 +44,7 @@ export function withSkillState(current: ProjectConfig, name: string, state: Skil
   return { ...current, skillStates: { ...states, [name]: state } }
 }
 
-export function withExtensionState(current: ProjectConfig, name: string, on: boolean): ProjectConfig {
+function withExtensionState(current: ProjectConfig, name: string, on: boolean): ProjectConfig {
   const states = current.extensionStates ?? {}
   const standingOn = states[name] !== 'off'
   if (standingOn === on) return current

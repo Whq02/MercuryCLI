@@ -13,7 +13,7 @@ import { passedOver } from '../errors/passedOver.js'
 
 const gitDirCache = new Map<string, string | null>()
 
-export function clearResolveGitDirCache(): void {
+function clearResolveGitDirCache(): void {
   gitDirCache.clear()
 }
 

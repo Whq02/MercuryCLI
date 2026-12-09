@@ -26,8 +26,3 @@ export function subscribeTerminalFocus(cb: () => void): () => void {
     subscribers.delete(cb)
   }
 }
-
-export function resetTerminalFocusState(): void {
-  state = 'unknown'
-  tellSubscribers()
-}

@@ -214,7 +214,7 @@ export function Markdown({
   )
 }
 
-export function advanceStableBoundary(
+function advanceStableBoundary(
   stripped: string,
   boundary: number,
 ): number {
@@ -238,7 +238,7 @@ export function advanceStableBoundary(
   return boundary + advance
 }
 
-export function computeSeamRows(
+function computeSeamRows(
   stablePrefix: string,
   theme: Parameters<typeof formatToken>[1],
 ): number {
@@ -265,7 +265,7 @@ export function computeSeamRows(
   return Math.max(0, run - 1)
 }
 
-export function pendingRowsOf(live: string): number {
+function pendingRowsOf(live: string): number {
   const m = live.match(/((?:\n[ \t]*)+)$/)
   if (!m) return 0
   const rows = (m[1]!.match(/\n/g) ?? []).length
@@ -352,5 +352,3 @@ export function StreamingMarkdown({
     </Box>
   )
 }
-
-export default Markdown

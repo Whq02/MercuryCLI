@@ -15,7 +15,7 @@ function containedInConfigHome(p: string): boolean {
   return t.startsWith(root.endsWith(sep) ? root : root + sep)
 }
 
-export async function reconcileProvisionalSession(
+async function reconcileProvisionalSession(
   previousId: string,
   nextId: string,
 ): Promise<void> {

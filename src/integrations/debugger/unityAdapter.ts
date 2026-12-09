@@ -96,7 +96,7 @@ export function resolveUnityDebugAdapter(testOpts?: {
   return { dll, dotnet, source }
 }
 
-export function unityDebugPortForPid(pid: number): number {
+function unityDebugPortForPid(pid: number): number {
   return 56000 + (Math.abs(Math.trunc(pid)) % 1000)
 }
 
@@ -112,7 +112,7 @@ export function unityEditorHint(root?: string): string {
   return `is the Unity editor running with this project open? (${where} exists while it is; attach reads the editor pid there — port 56000 + pid % 1000)`
 }
 
-export function unityEditorEndpoint(root: string): UnityEditorEndpoint | { reason: string } {
+function unityEditorEndpoint(root: string): UnityEditorEndpoint | { reason: string } {
   const file = path.join(root, 'Library', 'EditorInstance.json')
   let raw: string
   try {

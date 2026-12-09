@@ -14,7 +14,6 @@ export const JEV_EVAL_PARAGRAPH_FACT = 'text'
 export const JEV_EVAL_ROW_POSITION_PREFIX = '#'
 export const JEV_EVAL_BYTES_PER_TOKEN = 4
 export const JEV_EVAL_TOKENIZER_NOTE = 'bytes/4 — the provider publishes no tokenizer'
-export const JEV_EVAL_FORBIDDEN_FIELDS: readonly string[] = ['approve', 'allow', 'verdict', 'safe', 'gate', 'advice', 'explain']
 export const JEV_EVAL_FILE_KEY = 'file'
 export const JEV_EVAL_TABLE_KEY = 'table'
 export const JEV_EVAL_ID_COLUMN = 'id'

@@ -32,10 +32,6 @@ export function boardModalOwner(facts: BoardModalFactsV1): BoardModalOwnerV1 | n
   return null
 }
 
-export function boardModalArmed(facts: BoardModalFactsV1): boolean {
-  return boardModalOwner(facts) !== null
-}
-
 export function mayArmBoardModal(facts: BoardModalFactsV1, target: BoardModalOwnerV1): boolean {
   const owner = boardModalOwner(facts)
   return owner === null || owner === target

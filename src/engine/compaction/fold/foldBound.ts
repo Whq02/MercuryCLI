@@ -9,17 +9,11 @@ const FOLD_STALL_MS = 120_000
 export const ERROR_MESSAGE_FOLD_TIMEOUT =
   'The summary call stalled and was stopped; the conversation is unchanged. Try again, or start fresh with /clear.'
 
-export type FoldBounds = { stallMs: number; ingestMsPer1kTokens: number }
+type FoldBounds = { stallMs: number; ingestMsPer1kTokens: number }
 
 let foldBoundsOverride: { stallMs: number; ingestMsPer1kTokens?: number } | null = null
-export function setFoldBoundsForTests(bounds: { stallMs: number; ingestMsPer1kTokens?: number } | null): void {
-  foldBoundsOverride = bounds
-}
 
 let foldFloorOverrideMs: number | null = null
-export function setFoldFloorForTests(floorMs: number | null): void {
-  foldFloorOverrideMs = floorMs
-}
 
 function foldBounds(): FoldBounds {
   return {
@@ -28,7 +22,7 @@ function foldBounds(): FoldBounds {
   }
 }
 
-export function foldStallMsFor(model: string, floorMs: number = FOLD_STALL_MS): number {
+function foldStallMsFor(model: string, floorMs: number = FOLD_STALL_MS): number {
   const verdict = classifyModelRoute(model)
   return Math.max(floorMs, streamIdleTimeoutMsForRoute(verdict.kind === 'route' ? verdict.route : null))
 }
@@ -37,12 +31,12 @@ function foldStallAfterFirstEventMs(model: string): number {
   return foldBoundsOverride === null ? foldStallMsFor(model, foldFloorOverrideMs ?? FOLD_STALL_MS) : foldBoundsOverride.stallMs
 }
 
-export function foldFirstByteAllowanceMs(estTokens: number, bounds: FoldBounds = foldBounds()): number {
+function foldFirstByteAllowanceMs(estTokens: number, bounds: FoldBounds = foldBounds()): number {
   const tokens = Number.isFinite(estTokens) && estTokens > 0 ? estTokens : 0
   return bounds.stallMs + Math.round((tokens / 1000) * bounds.ingestMsPer1kTokens)
 }
 
-export type FoldCut = 'silence'
+type FoldCut = 'silence'
 
 export type FoldBound = {
   controller: AbortController
@@ -110,7 +104,7 @@ export function shouldRideCacheSharingFork(model: string, _thinkingConfig?: { ty
   return verdict.route === 'anthropic'
 }
 
-export function foldFamilyOf(model: string): string {
+function foldFamilyOf(model: string): string {
   const verdict = classifyModelRoute(model)
   return verdict.kind === 'route' ? verdict.route : verdict.kind
 }

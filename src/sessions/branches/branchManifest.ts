@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, closeSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { appendFileSync, closeSync, openSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import {
   decodeTranscriptBuffer,
@@ -10,7 +10,6 @@ import { applyTranscriptEntry, emptyFoldState } from '../transcripts/fold.js'
 import { materializationDigest } from '../transcripts/materialize.js'
 import { encodeTranscriptLine } from '../transcripts/vnext.js'
 import type { Entry } from '../transcripts/transcriptEntries.js'
-import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { bringBackups } from '../../tools/engines/change-transaction/fileHistory.js'
 
@@ -177,16 +176,4 @@ export function completeBranchSession(branchTranscriptPath: string): number {
   const owed = (facts.get(parentSessionId) ?? []).filter(entry => !own.has(entry.type))
   for (const entry of owed) appendFileSync(branchTranscriptPath, encodeTranscriptLine(branchTranscriptPath, { ...entry, sessionId: branchSessionId }).line)
   return owed.length
-}
-
-export function readBranchManifest(branchTranscriptPath: string): BranchManifest | null {
-  let rawText: string
-  try {
-    rawText = readFileSync(branchManifestPathFor(branchTranscriptPath), 'utf8')
-  } catch (error) {
-    if (isENOENT(error)) return null
-    throw error
-  }
-  const raw = JSON.parse(rawText) as BranchManifest
-  return raw && raw.v === 1 ? raw : null
 }

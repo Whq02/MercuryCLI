@@ -29,7 +29,7 @@ function windowSourceWords(plan: TransitionPlan): string {
   }
 }
 
-export function windowRowWords(plan: TransitionPlan, fromLabel: string, toLabel: string): string | null {
+function windowRowWords(plan: TransitionPlan, fromLabel: string, toLabel: string): string | null {
   const fact = plan.window
   if (fact === undefined || fact.fits) return null
   const counted = fact.countModel !== undefined ? `the last count on ${renderModelName(fact.countModel)}` : 'estimated'

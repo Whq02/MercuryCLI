@@ -34,6 +34,8 @@ import { TOOL_WITHHELD_CODE } from '../../engine/rows/vocabulary.js'
 import { advisorMainRound } from '../../models/advisor/index.js'
 import { mentionDropped, turnOpened } from '../../engine/rows/read.js'
 import { untoldHiddenCharacterLines } from '../../platform/text/hiddenCharacterFindings.js'
+import { projectChangeNotices } from '../../platform/settings/projectConsent.js'
+import { untoldHeldInstructionLinkLines } from '../../sessions/instructions/discovery.js'
 import { GLYPH } from '../../screen/theme/glyphs.js'
 import { holdQueuedWordsForTurnEnd } from './messageQueueManager.js'
 import { logError } from '../../platform/logs/errorLog.js'
@@ -310,7 +312,7 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
         turnWatchdog.touch()
         if (turnOpened(message)) {
           live.currentTurnId = message.turn_id
-          if (options.door !== 'wire') for (const line of untoldHiddenCharacterLines()) process.stderr.write(`${GLYPH.warn} ${line}\n`)
+          if (options.door !== 'wire') for (const line of [...untoldHiddenCharacterLines(), ...untoldHeldInstructionLinkLines(), ...projectChangeNotices(true).lines]) process.stderr.write(`${GLYPH.warn} ${line}\n`)
         }
         if (options.door !== 'wire' && mentionDropped(message)) process.stderr.write(`${GLYPH.warn} ${message.text}\n`)
         onMessage(message)

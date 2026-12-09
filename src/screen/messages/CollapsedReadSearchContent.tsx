@@ -453,5 +453,3 @@ export function CollapsedReadSearchContent({
     memberResultText,
   })
 }
-
-export default CollapsedReadSearchContent

@@ -123,7 +123,7 @@ function admittedAssistant(row: AssistantMessage, admitted: Set<string>): { row:
   return { row: { ...row, message: { ...row.message, content: kept as ContentBlock[] } }, calls, tookOut }
 }
 
-export function ensureToolResultPairing(messages: PairingRow[]): PairingRow[] {
+function ensureToolResultPairing(messages: PairingRow[]): PairingRow[] {
   const out: PairingRow[] = []
   const admitted = new Set<string>()
   let repaired = false
@@ -180,7 +180,7 @@ function resultsAlone(row: UserMessage): ContentBlockParam[] | null {
   return Array.isArray(content) && content.length > 0 && content.every(block => block.type === 'tool_result') ? content : null
 }
 
-export function foldSplitTurnsForWire(
+function foldSplitTurnsForWire(
   messages: (UserMessage | AssistantMessage)[],
 ): (UserMessage | AssistantMessage)[] {
   const out: PairingRow[] = []
@@ -285,7 +285,7 @@ function repairResultAdjacency(
   return out
 }
 
-export function orderToolResultsByUse(
+function orderToolResultsByUse(
   rows: (UserMessage | AssistantMessage)[],
 ): (UserMessage | AssistantMessage)[] {
   let changed = false

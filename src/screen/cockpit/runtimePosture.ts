@@ -43,10 +43,10 @@ export function markSessionPermissionModeAtClaim(permissionMode: string | undefi
   memo = undefined
 }
 
-export const OCULUS_POSTURE_LINE =
+const OCULUS_POSTURE_LINE =
   '- Session: oculus (a screen belongs to this session): the operator is on the screen; ask them as you normally would — a question to the operator (AskUserQuestion) or a tool call that needs approval travels to the screen and waits for their answer, and nothing expires it. They may be away for a while, so a slow answer is not "nobody is here". A denial is policy, not tool failure: prefer tools your rules allow.'
 
-export const OCULUS_DOCTRINE_LINE =
+const OCULUS_DOCTRINE_LINE =
   'Runtime posture: this process is an oculus session: a screen belongs to it, so a permission ask or a question travels to the operator\'s screen and waits for their answer (they may be away for a while — a slow answer is not "nobody is here"); a denial is policy, not tool failure; a file-lease denial means another agent holds those paths (coordinate, do not force).'
 
 const PUSH_PROBE = 'git push'
@@ -102,7 +102,7 @@ function pushClause(mode: string, verdict: PermissionResult | null): string | nu
   return `${unruled}, so a push waits on the operator — ${PUSH_ROADS} lets it run without the channel`
 }
 
-export function composeOperatorNeedsLine(mode: string | undefined, context: ToolPermissionContext | undefined): string | null {
+function composeOperatorNeedsLine(mode: string | undefined, context: ToolPermissionContext | undefined): string | null {
   if (context === undefined) return null
   const road = mode ?? context.mode
   const push = pushClause(road, pushVerdictAtBoot(context))

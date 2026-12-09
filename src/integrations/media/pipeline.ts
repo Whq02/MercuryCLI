@@ -25,7 +25,7 @@ function isMediaPipelineTool(serverName: string, toolName: string): boolean {
   return serverName === MEDIA_SERVER_NAME && ['pipeline_validate', 'pipeline_describe', 'pipeline_run', 'pipeline_import_workflow', 'pipeline_export_workflow'].includes(toolName)
 }
 
-export async function discoverMediaPipelines(cwd: string): Promise<string[]> {
+async function discoverMediaPipelines(cwd: string): Promise<string[]> {
   const paths: string[] = []
   const pending = [resolve(cwd)]
   while (pending.length) {
@@ -47,7 +47,7 @@ async function readMediaPipelineFile(path: string, cwd: string): Promise<unknown
   return JSON.parse(await readFile(resolve(cwd, path), 'utf8')) as unknown
 }
 
-export async function readMediaPipelineRunRecord(path: string, cwd: string): Promise<MediaPipelineRunRecord> {
+async function readMediaPipelineRunRecord(path: string, cwd: string): Promise<MediaPipelineRunRecord> {
   return runRecord.parse(await readMediaPipelineFile(path, cwd))
 }
 

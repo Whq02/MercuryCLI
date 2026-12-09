@@ -455,8 +455,3 @@ export function getBlenderBridgeClient(): BlenderBridgeClient | null {
   singleton = { client, key }
   return client
 }
-
-export function resetBlenderBridgeClientForTest(): void {
-  singleton?.client.close()
-  singleton = null
-}

@@ -130,7 +130,7 @@ function toNormalizedUser(message: UserMessage): NormalizedUserMessage {
   } as NormalizedUserMessage
 }
 
-export function applySchemaToReply(text: string, schema: unknown, strict: boolean): BridgeAnswer {
+function applySchemaToReply(text: string, schema: unknown, strict: boolean): BridgeAnswer {
   if (schema === null || schema === undefined) return { ok: true, value: text }
   const compiled = compileJsonSchema(schema)
   if (!compiled.ok) {

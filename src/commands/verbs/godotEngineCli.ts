@@ -18,7 +18,7 @@ interface GodotCliParse {
 
 const VALUE_FLAGS = new Set(['tree', 'priority', 'budget-ms', 'label', 'tail-chars', 'tail', 'parallel', 'project', 'wait-ms', 'threshold', 'max-lag', 'grid', 'request', 'run', 'source'])
 
-export function parseGodotCliArgs(argv: readonly string[]): GodotCliParse {
+function parseGodotCliArgs(argv: readonly string[]): GodotCliParse {
   const positional: string[] = []
   const flags: Record<string, string | true> = {}
   let verb = ''

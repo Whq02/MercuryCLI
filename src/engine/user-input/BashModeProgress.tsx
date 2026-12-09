@@ -42,5 +42,3 @@ export function BashModeProgress({
     </Box>
   )
 }
-
-export default BashModeProgress

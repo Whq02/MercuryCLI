@@ -210,7 +210,7 @@ export function editorInvocationOf(
   return parseLegacyCommandString(editorCommand)
 }
 
-export function editorShellCommandLine(
+function editorShellCommandLine(
   editorExe: string,
   args: readonly string[],
   filePath: string,

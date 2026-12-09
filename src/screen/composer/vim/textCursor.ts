@@ -962,29 +962,13 @@ export function getLastKill(): string {
   return killRing[0] ?? ''
 }
 
-export function getKillRingItem(index: number): string {
-  const size = killRing.length
-  return size ? killRing[((index % size) + size) % size]! : ''
-}
-
-export function getKillRingSize(): number {
-  return killRing.length
-}
-
-export function clearKillRing(): void {
-  killRing.length = 0
-  resetKillAccumulation()
-  resetYankState()
-  ringCursor = 0
-}
-
 export function recordYank(start: number, length: number): void {
   yankRegion = { start, length }
   lastActionWasYank = true
   ringCursor = 0
 }
 
-export function canYankPop(): boolean {
+function canYankPop(): boolean {
   return lastActionWasYank && killRing.length > 1
 }
 

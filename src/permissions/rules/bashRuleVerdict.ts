@@ -16,7 +16,7 @@ import {
 
 const TOOL_NAME = 'Bash'
 
-export function stripAllLeadingEnvVars(command: string, blocklist?: RegExp): string {
+function stripAllLeadingEnvVars(command: string, blocklist?: RegExp): string {
   let previous: string
   let current = command
   do {

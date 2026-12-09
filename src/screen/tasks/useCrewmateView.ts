@@ -18,7 +18,7 @@ export type CrewmateInView = {
   running: number
 }
 
-export function crewmateFacts(
+function crewmateFacts(
   taskId: string,
   local: TaskState | undefined,
   rosterRows: readonly WorkRowV1[],
@@ -35,7 +35,7 @@ export function crewmateLive(crewmate: Pick<CrewmateInView, 'facts'> | null): bo
   return crewmate === null || crewmate.facts === null || crewmate.facts.running
 }
 
-export function crewmateName(taskId: string, local: TaskState | undefined, facts: CrewmateFacts | null): string {
+function crewmateName(taskId: string, local: TaskState | undefined, facts: CrewmateFacts | null): string {
   if (facts !== null) return facts.name
   if (local !== undefined && isCrewmateTask(local)) return local.description !== '' ? local.description : local.agentType
   return taskId

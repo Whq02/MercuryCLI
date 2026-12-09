@@ -11,7 +11,7 @@ const SUBSTITUTE_CHARACTER = '0'
 
 const SYSTEM_REMINDER_OPEN = '<system-reminder>'
 
-export function extractFirstMessageText(messages: readonly Message[]): string {
+function extractFirstMessageText(messages: readonly Message[]): string {
   for (const message of messages) {
     if (message.type !== 'user' || message.isMeta === true) continue
     const content = message.message.content

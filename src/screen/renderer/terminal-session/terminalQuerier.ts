@@ -12,10 +12,7 @@ type TerminalQuery<T extends TerminalResponse = TerminalResponse> = {
 }
 
 type DecrpmResponse = Extract<TerminalResponse, { type: 'decrpm' }>
-type Da1Response = Extract<TerminalResponse, { type: 'da1' }>
-type Da2Response = Extract<TerminalResponse, { type: 'da2' }>
 type KittyResponse = Extract<TerminalResponse, { type: 'kittyKeyboard' }>
-type CursorPosResponse = Extract<TerminalResponse, { type: 'cursorPosition' }>
 type OscResponse = Extract<TerminalResponse, { type: 'osc' }>
 type XtversionResponse = Extract<TerminalResponse, { type: 'xtversion' }>
 
@@ -26,31 +23,10 @@ export function decrqm(mode: number): TerminalQuery<DecrpmResponse> {
   }
 }
 
-export function da1(): TerminalQuery<Da1Response> {
-  return {
-    request: csi('c'),
-    match: (r): r is Da1Response => r.type === 'da1',
-  }
-}
-
-export function da2(): TerminalQuery<Da2Response> {
-  return {
-    request: csi('>c'),
-    match: (r): r is Da2Response => r.type === 'da2',
-  }
-}
-
 export function kittyKeyboard(): TerminalQuery<KittyResponse> {
   return {
     request: csi('?u'),
     match: (r): r is KittyResponse => r.type === 'kittyKeyboard',
-  }
-}
-
-export function cursorPosition(): TerminalQuery<CursorPosResponse> {
-  return {
-    request: csi('?6n'),
-    match: (r): r is CursorPosResponse => r.type === 'cursorPosition',
   }
 }
 

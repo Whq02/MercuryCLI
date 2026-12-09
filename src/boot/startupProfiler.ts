@@ -22,11 +22,7 @@ export function profileCheckpoint(name: string): void {
   memorySnapshots.push({ rss, heapUsed })
 }
 
-export function isDetailedProfilingEnabled(): boolean {
-  return DETAILED_PROFILING
-}
-
-export function getStartupPerfLogPath(): string {
+function getStartupPerfLogPath(): string {
   return join(getMercuryHome(), 'startup-perf', `${getSessionId()}.txt`)
 }
 

@@ -22,7 +22,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export const DOOR_CLOSED_CAUSE = 'the host closed the runner door while the ask was pending'
+const DOOR_CLOSED_CAUSE = 'the host closed the runner door while the ask was pending'
 
 export function unansweredAskCause(reason: unknown): string | undefined {
   if (turnCutOf(reason).kind !== 'idle-timeout') return undefined
@@ -88,7 +88,7 @@ function describeToolAction(tool: Tool, input: Record<string, unknown>): string 
   }
 }
 
-export function decisionOfAnswer(
+function decisionOfAnswer(
   answer: AskAnswer,
   tool: Tool,
   originalInput: Record<string, unknown>,
@@ -99,7 +99,7 @@ export function decisionOfAnswer(
     const updatedInput = answer.input !== undefined ? answer.input : originalInput
     const updates = (answer.rules ?? []) as PermissionUpdate[]
     if (updates.length > 0) {
-      persistPermissionUpdates(updates)
+      persistPermissionUpdates(updates, { byOperator: true })
       let changed = false
       toolUseContext.setAppState(previous => {
         const updated = applyPermissionUpdates(previous.toolPermissionContext, updates)
@@ -368,7 +368,7 @@ export function createRunnerAsks(peer: Peer, capabilities: () => Capabilities): 
   }
 }
 
-export function settleUnansweredAsk(tool: Pick<Tool, 'settleUnansweredAsk'>, input: Record<string, unknown>, decision: PermissionDecision): PermissionDecision {
+function settleUnansweredAsk(tool: Pick<Tool, 'settleUnansweredAsk'>, input: Record<string, unknown>, decision: PermissionDecision): PermissionDecision {
   if (decision.behavior !== 'ask' || typeof tool.settleUnansweredAsk !== 'function') return decision
   return tool.settleUnansweredAsk(input, decision) ?? decision
 }

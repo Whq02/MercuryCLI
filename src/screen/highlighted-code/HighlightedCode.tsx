@@ -78,5 +78,3 @@ export const HighlightedCode: React.NamedExoticComponent<HighlightedCodeProps> =
     )
   },
 )
-
-export default HighlightedCode

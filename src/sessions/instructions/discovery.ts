@@ -17,6 +17,7 @@ import { pathInWorkingPath } from '../../permissions/rules/filesystem.js'
 import { rememberedPlatform } from '../../platform/host-os/host.js'
 import { hostOrWin32PathModule, isWindowsShareRooted, normalizedDriveRoot, picomatchPathOptions } from '../../platform/host-os/paths.js'
 import { recordHiddenCharacters } from '../../platform/text/hiddenCharacterFindings.js'
+import { escapeControlCharacters } from '../../platform/text/hiddenCodePoints.js'
 import type {
   InstructionConvention,
   InstructionDiagnostic,
@@ -38,6 +39,30 @@ export function pathInInstructionRoots(path: string): boolean {
 
 type ResolvedInstructionPath = ReturnType<typeof safeResolvePath>
 
+export type HeldInstructionLink = { link: string; target: string; inConfigFolder: boolean }
+
+const heldLinks = new Map<string, HeldInstructionLink>()
+const toldLinks = new Set<string>()
+
+function holdLink(resolved: ResolvedInstructionPath, link: HeldInstructionLink): void {
+  if (resolved.isSymlink) heldLinks.set(link.link, link)
+}
+
+export function heldInstructionLinks(): HeldInstructionLink[] {
+  return [...heldLinks.values()]
+}
+
+export function untoldHeldInstructionLinkLines(): string[] {
+  const shown = (path: string): string => escapeControlCharacters(relative(getOriginalCwd(), path) || path)
+  const fresh = [...heldLinks.values()].filter(held => !toldLinks.has(`${held.link}\0${held.target}`))
+  for (const held of fresh) toldLinks.add(`${held.link}\0${held.target}`)
+  const lines = fresh.filter(held => held.inConfigFolder).map(held => `Instruction file not read · ${shown(held.link)} links into Mercury’s config folder · never read as project instructions`)
+  const outside = fresh.filter(held => !held.inConfigFolder)
+  if (outside.length === 1) lines.push(`Instruction file not read · ${shown(outside[0]!.link)} links outside this project, to ${escapeControlCharacters(outside[0]!.target)} · approve in a terminal: mercury trust`)
+  if (outside.length > 1) lines.push(`${outside.length} instruction files not read · ${outside.map(held => shown(held.link)).join(', ')} link outside this project · approve in a terminal: mercury trust`)
+  return lines
+}
+
 function instructionPathHeld(
   fs: FsOperations,
   filePath: string,
@@ -51,6 +76,7 @@ function instructionPathHeld(
   for (const home of new Set([getMercuryHome(), getAuthConfigHomeDir(), firstProfileHome()])) {
     if (withinInstructionDir(resolvedPath, safeResolvePath(fs, home).resolvedPath)) {
       diagnostics?.push({ kind: 'external-import-blocked', path: resolvedPath, parent: filePath, detail: 'inside the Mercury config folder — never composed as project instructions' })
+      holdLink(resolved, { link: filePath, target: resolvedPath, inConfigFolder: true })
       return true
     }
   }
@@ -58,6 +84,7 @@ function instructionPathHeld(
   const ownFolder = safeResolvePath(fs, hostOrWin32PathModule(rememberedPlatform()).dirname(filePath)).resolvedPath
   if (pathInInstructionRoots(resolvedPath) || withinInstructionDir(resolvedPath, ownFolder)) return false
   diagnostics?.push({ kind: 'external-import-blocked', path: resolvedPath, parent: filePath, detail: 'outside the instruction roots — composed only after operator approval' })
+  holdLink(resolved, { link: filePath, target: resolvedPath, inConfigFolder: false })
   if (typeof includeExternal === 'object' && !includeExternal.heldShares.some(row => row.path === resolvedPath)) {
     includeExternal.heldShares.push({ path: resolvedPath, parent: filePath })
   }
@@ -90,7 +117,7 @@ async function readInstructionText(
   }
 }
 
-export async function safelyReadInstructionFileAsync(
+async function safelyReadInstructionFileAsync(
   filePath: string,
   type: InstructionFileType,
   includeBasePath?: string,
@@ -492,7 +519,7 @@ export function importedRuleGoverns(entry: InstructionSourceEntry, targetPath: s
   return spelling !== null && vendorGlobMatches(entry.globs, spelling)
 }
 
-export async function processRuleFile(
+async function processRuleFile(
   convention: InstructionConvention,
   filePath: string,
   type: InstructionFileType,

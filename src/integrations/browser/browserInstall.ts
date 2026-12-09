@@ -79,7 +79,7 @@ export async function planBrowserInstall(pinnedBuildId?: string): Promise<Instal
 }
 
 
-export const INSTALL_PLAN_TTL_MS = 10 * 60 * 1000
+const INSTALL_PLAN_TTL_MS = 10 * 60 * 1000
 
 function installPlanPath(): string {
   return path.join(browserPlanDir(), '.install-plan.json')

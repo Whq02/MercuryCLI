@@ -29,7 +29,7 @@ import {
 
 const DEFAULT_RESULT_LIMIT = 100
 
-export function ignoredPathsLine(ignored: number): string {
+function ignoredPathsLine(ignored: number): string {
   return `· ${ignored.toLocaleString('en-US')} ${ignored === 1 ? 'path' : 'paths'} under ignore rules not listed`
 }
 

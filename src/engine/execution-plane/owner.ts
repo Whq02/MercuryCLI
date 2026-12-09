@@ -8,8 +8,6 @@ import {
 } from '../run-owner/ownerKey.js'
 
 export {
-  agentLane,
-  isOwnerKey,
   MAIN_LANE,
   makeOwnerKey,
   ownerEquals,
@@ -39,10 +37,6 @@ const MACHINE_SESSION = '@machine'
 
 export function projectOwner(workspace: string): OwnerKey {
   return makeOwnerKey({ workspace, sessionId: PROJECT_SESSION, lane: MAIN_LANE })
-}
-
-export function machineOwner(): OwnerKey {
-  return makeOwnerKey({ workspace: '', sessionId: MACHINE_SESSION, lane: MAIN_LANE })
 }
 
 export function describeOwner(key: OwnerKey): OwnerDescriptor {

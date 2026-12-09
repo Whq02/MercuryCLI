@@ -17,7 +17,7 @@ import { useOpenEventGate } from '../widgets/useOpenEventGate.js'
 
 type FileLoader = (query: string) => Promise<SuggestionItem[]>
 
-export function runFileOpenLoad(
+function runFileOpenLoad(
   query: string,
   loadFiles: FileLoader,
 ): Promise<{ results: SuggestionItem[]; error: string | null }> {

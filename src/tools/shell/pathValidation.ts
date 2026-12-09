@@ -680,7 +680,7 @@ const COMMAND_ACTION: Record<PathCommand, string> = {
   expand: 'read', unexpand: 'read', tsort: 'read', info: 'read', man: 'read', date: 'inspect', pyright: 'read', test: 'inspect',
 }
 
-export function createPathChecker(command: PathCommand, operationTypeOverride?: FileOperationType) {
+function createPathChecker(command: PathCommand, operationTypeOverride?: FileOperationType) {
   return (
     args: string[],
     cwd: string,

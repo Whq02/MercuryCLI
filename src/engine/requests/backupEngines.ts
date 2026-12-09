@@ -13,7 +13,7 @@ const CAUSE_WORDS: Record<FailoverCause, string> = {
   'unknown-model': 'is not a model its provider serves',
 }
 
-export function failoverCauseOf(error: AssistantMessageError | undefined, code: string | undefined, busy: boolean): FailoverCause | undefined {
+function failoverCauseOf(error: AssistantMessageError | undefined, code: string | undefined, busy: boolean): FailoverCause | undefined {
   if (busy) return 'overloaded'
   if (error === 'authentication_failed') return 'sign-in'
   if (error === 'server_error') return 'unreachable'
@@ -25,12 +25,12 @@ export function markUnknownModel<T extends AssistantMessage>(message: T, status:
   return status === 404 ? { ...message, failover: 'unknown-model' } : message
 }
 
-export function failoverCauseOfMessage(message: AssistantMessage): FailoverCause | undefined {
+function failoverCauseOfMessage(message: AssistantMessage): FailoverCause | undefined {
   if (message.isApiErrorMessage !== true) return undefined
   return message.failover ?? failoverCauseOf(message.error, message.errorDetails, message.busyRefusal !== undefined && message.busyRefusal !== null)
 }
 
-export function backupEngineLadder(flagModel: string | undefined): string[] {
+function backupEngineLadder(flagModel: string | undefined): string[] {
   const setting = getInitialSettings().engine?.backups
   const configured = Array.isArray(setting) ? setting : []
   const out: string[] = []

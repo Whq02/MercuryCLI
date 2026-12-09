@@ -19,10 +19,10 @@ type ProjectionFeedOptions = {
   filename?: string
 }
 
-export function projectionChangeKey(stat: { mtimeMs: number; size: number; ino: number }): string {
+function projectionChangeKey(stat: { mtimeMs: number; size: number; ino: number }): string {
   return `${stat.mtimeMs}:${stat.size}:${stat.ino}`
 }
-export const PROJECTION_ABSENT = 'absent'
+const PROJECTION_ABSENT = 'absent'
 
 export class ProjectionFeed {
   private watcher: FSWatcher | null = null

@@ -10,7 +10,7 @@ import { gitArgs, gitFilterSkipMessages } from '../git/spawnArgs.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { filesFor, readConflictRegions, store, type ConflictRegion } from './conflictRegionStore.js'
 
-export { readConflictRegions, type ConflictRegion } from './conflictRegionStore.js'
+export { type ConflictRegion } from './conflictRegionStore.js'
 
 type ConflictSide = 'ours' | 'theirs' | 'base' | 'both'
 type RegionChoice = { region: string; take?: ConflictSide; content?: string }

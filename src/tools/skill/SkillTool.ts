@@ -49,7 +49,7 @@ import { processPromptSlashCommand } from '../../engine/user-input/processSlashC
 import type { PermissionUpdate } from '../../permissions/rules/permissions.js'
 
 
-export const inputSchema = lazySchema(() =>
+const inputSchema = lazySchema(() =>
   z.object({
     skill: z.string().describe('The skill\'s name, or "<extension>:<skill>" for an extension skill'),
     args: z.string().optional().describe('Optional arguments passed to the skill'),
@@ -57,7 +57,7 @@ export const inputSchema = lazySchema(() =>
 )
 type InputSchema = ReturnType<typeof inputSchema>
 
-export const outputSchema = lazySchema(() =>
+const outputSchema = lazySchema(() =>
   z.union([
     z.object({
       success: z.boolean().describe('Whether the skill loaded'),
@@ -80,7 +80,7 @@ type OutputSchema = ReturnType<typeof outputSchema>
 export type Output = z.infer<OutputSchema>
 
 
-export const READ_ONLY_SKILL_TOOLS: ReadonlySet<string> = new Set([
+const READ_ONLY_SKILL_TOOLS: ReadonlySet<string> = new Set([
   READ_TOOL_NAME,
   GREP_TOOL_NAME,
   GLOB_TOOL_NAME,
@@ -126,7 +126,7 @@ function isEmptyPlainObject(value: unknown): boolean {
   return Object.keys(value).length === 0
 }
 
-export function skillHasOnlySafeProperties(command: Command): boolean {
+function skillHasOnlySafeProperties(command: Command): boolean {
   for (const [key, value] of Object.entries(command)) {
     if (SAFE_COMMAND_PROPERTIES.has(key)) continue
     if (value === undefined || value === null) continue
@@ -215,7 +215,7 @@ function isPromptCommand(command: Command): command is Command & PromptCommand {
   return command.type === 'prompt'
 }
 
-export function expansionBodyOf(message: Message): string | null {
+function expansionBodyOf(message: Message): string | null {
   if (message.type !== 'user' || message.isMeta !== true || !Array.isArray(message.message.content)) return null
   const text = message.message.content
     .map(block => (block.type === 'text' ? (block as { text: string }).text : ''))
@@ -234,7 +234,7 @@ function messageCarriesToolActivity(message: Message): boolean {
 }
 
 
-export function refusedExpansionError(
+function refusedExpansionError(
   name: string,
   processed: { messages: ReadonlyArray<{ type: string; message?: { content?: unknown } }>; resultText?: string },
 ): Error {

@@ -61,7 +61,7 @@ export function armComposerSeed(): () => void {
   }
 }
 
-export function isSeedableInput(input: string, key: Key): boolean {
+function isSeedableInput(input: string, key: Key): boolean {
   if (!input || input.trim().length === 0) return false
   if (key.ctrl || key.meta || key.super || key.escape || key.return || key.tab) return false
   if (key.backspace || key.delete) return false
@@ -70,12 +70,6 @@ export function isSeedableInput(input: string, key: Key): boolean {
   if (key.wheelUp || key.wheelDown) return false
   if (/^[0-9]+$/.test(input)) return false
   if (/[\x00-\x1f\x7f]/.test(input)) return false
-  return true
-}
-
-export function seedComposerDirect(text: string): boolean {
-  if (!seeder || !text) return false
-  seeder(text)
   return true
 }
 
@@ -88,12 +82,4 @@ export function trySeedComposer(input: string, key: Key): boolean {
   if (!isSeedableInput(input, key)) return false
   seeder(input)
   return true
-}
-
-export function __composerSeedResetForTest(): void {
-  armed = 0
-  seeder = null
-  trimmer = null
-  declineRow = null
-  declineReporter = null
 }

@@ -1,11 +1,4 @@
 import { requestShellBackground } from '../../tools/shell/backgroundRequest.js'
-import {
-  removeInterruptedMessage,
-} from './resume.js'
-import {
-  canBatchWith,
-  joinPromptValues,
-} from './turnDriver.js'
 import { createRunnerPorts, createRunnerState, type HeadlessOptions } from './runnerPorts.js'
 import { BOOT_STEPS, runBootSteps } from './boot/bootList.js'
 import { hydrateResumedRun } from './resumeHydration.js'
@@ -17,10 +10,8 @@ import { isLocalShellTask } from '../../engine/tasks/local-shell/shellTaskState.
 import { killTask } from '../../engine/tasks/local-shell/killShellTasks.js'
 import { windowsShellRoadNotice } from '../../platform/shell/windowsShellRoad.js'
 import { registerBootDoors } from '../../boot/doors/registerDoors.js'
+import { registerSession } from '../../sessions/transcripts/concurrentSessions.js'
 
-
-export { joinPromptValues, canBatchWith }
-export { removeInterruptedMessage }
 
 type GetAppState = () => AppState
 type SetAppState = (updater: (prev: AppState) => AppState) => void
@@ -36,6 +27,7 @@ export async function runHeadless(
   options: HeadlessOptions,
 ): Promise<void> {
   registerBootDoors()
+  await registerSession('headless')
   const { ports, give } = createRunnerPorts(
     {
       live: createRunnerState(),

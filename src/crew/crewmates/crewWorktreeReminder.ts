@@ -1,14 +1,13 @@
 import { stat } from 'node:fs/promises'
-import { basename, dirname } from 'node:path'
 
 import { execFileNoThrowWithCwd } from '../../platform/processes/execFileNoThrow.js'
-import { findCanonicalGitRoot, gitExe } from '../../platform/git/git.js'
-import { isCrewmateLane, worktreeBranchName, worktreeRemovalSafe } from '../../platform/git/worktree/worktree.js'
+import { gitExe } from '../../platform/git/git.js'
+import { worktreeRemovalSafe } from '../../platform/git/worktree/worktree.js'
 
-export const CREW_JANITOR_DAYS = 7
+const CREW_JANITOR_DAYS = 7
 const DAY_MS = 86_400_000
 
-export type CrewWorktreeLeftoverState = 'clean' | 'uncommitted' | 'unreachable' | 'unowned'
+type CrewWorktreeLeftoverState = 'clean' | 'uncommitted' | 'unreachable' | 'unowned'
 
 export interface CrewWorktreeLeftoverV1 {
   name: string
@@ -22,13 +21,13 @@ export interface CrewWorktreeLeftoverV1 {
   janitorAt: number
 }
 
-export const CREW_WORKTREE_NEVER_REMOVED = 'never removed by the machine'
+const CREW_WORKTREE_NEVER_REMOVED = 'never removed by the machine'
 
 export function crewWorktreeLeftWords(path: string): string {
   return folded.get(path)?.words ?? `worktree left: ${path}`
 }
 
-export function crewWorktreeAgeWords(ms: number): string {
+function crewWorktreeAgeWords(ms: number): string {
   const minutes = Math.floor(ms / 60_000)
   if (minutes < 60) return `${Math.max(0, minutes)} minute${minutes === 1 ? '' : 's'}`
   const hours = Math.floor(ms / 3_600_000)
@@ -66,16 +65,12 @@ export async function crewWorktreeLeftoverOf(
   }
 }
 
-export function crewWorktreeReminderTail(leftover: CrewWorktreeLeftoverV1, nowMs: number): string {
+function crewWorktreeReminderTail(leftover: CrewWorktreeLeftoverV1, nowMs: number): string {
   const age = crewWorktreeAgeWords(Math.max(0, nowMs - leftover.changedAt))
   if (leftover.state === 'clean') {
     return `${age} old, ${leftover.detail}; the seven-day janitor removes it on ${dayOf(leftover.janitorAt)} unless you keep it`
   }
   return `${age} old; ${leftover.detail} — ${CREW_WORKTREE_NEVER_REMOVED}: decide what to keep`
-}
-
-export function crewWorktreeReminderLine(leftover: CrewWorktreeLeftoverV1, nowMs: number): string {
-  return `${leftover.name} left its worktree ${leftover.path}${leftover.branch !== null ? ` (branch ${leftover.branch})` : ''} — ${crewWorktreeReminderTail(leftover, nowMs)}`
 }
 
 const noted = new Map<string, CrewWorktreeLeftoverV1>()
@@ -101,21 +96,4 @@ export function noteCrewWorktreeLeftover(leftover: CrewWorktreeLeftoverV1): void
 
 export function crewWorktreeLeftoverNoted(path: string): CrewWorktreeLeftoverV1 | null {
   return noted.get(path) ?? null
-}
-
-export async function crewLeftoverWorktrees(from: string, nowMs: number): Promise<CrewWorktreeLeftoverV1[]> {
-  const gitRoot = findCanonicalGitRoot(from)
-  if (!gitRoot) return []
-  const listed = await execFileNoThrowWithCwd(gitExe(), ['worktree', 'list', '--porcelain'], { cwd: gitRoot })
-  if (listed.code !== 0) return []
-  const out: CrewWorktreeLeftoverV1[] = []
-  for (const line of listed.stdout.split('\n')) {
-    if (!line.startsWith('worktree ')) continue
-    const path = line.slice('worktree '.length).trim()
-    if (path === gitRoot || basename(dirname(path)) !== 'worktrees') continue
-    const slug = basename(path)
-    if (!(await isCrewmateLane(slug, path))) continue
-    out.push(await crewWorktreeLeftoverOf({ name: slug, path, branch: worktreeBranchName(slug), gitRoot }, nowMs))
-  }
-  return out
 }

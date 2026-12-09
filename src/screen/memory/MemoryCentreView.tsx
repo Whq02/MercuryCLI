@@ -24,8 +24,6 @@ import { type CentreActions, openPageOf, runMaintenanceOf, runIntakeOf, togglePi
 import { type CentreKeys, correctingKeys, openKeys, listKeys } from './centre/keys.js'
 import { centreView } from './centre/views.js'
 
-export { NEXT_SESSION_WORDS, type OpenRef, sourceWords, fileWords, journalEntryRows, journalRowLabel, topicRef, factRef, pinnedRuleRow, factListRows, pendingRef, refHeader, refWhyLine, printable } from './centre/refs.js'
-
 const VIEW_OF_SECTION: Partial<Record<string, Exclude<View, 'overview'>>> = {
   facts: 'facts',
   pinned: 'pinned',
@@ -34,9 +32,9 @@ const VIEW_OF_SECTION: Partial<Record<string, Exclude<View, 'overview'>>> = {
   journal: 'journal',
 }
 
-export const MEMORY_DEFAULT_INNER = 76
+const MEMORY_DEFAULT_INNER = 76
 
-export const MEMORY_DEFAULT_ROWS = 30
+const MEMORY_DEFAULT_ROWS = 30
 
 function slugOf(ref: MemoryRef): string | null {
   if (ref.kind === 'mneme-topic') return ref.refId.slice('mneme-topic:'.length)
@@ -47,7 +45,7 @@ function slugOf(ref: MemoryRef): string | null {
   return null
 }
 
-export function missingPinRef(seq: number): OpenRef {
+function missingPinRef(seq: number): OpenRef {
   return {
     refId: `mneme:${seq}`,
     kind: 'mneme-fact',
@@ -62,18 +60,18 @@ export function missingPinRef(seq: number): OpenRef {
   }
 }
 
-export function topicTitle(doc: Pick<MnemeTopicDoc, 'slug' | 'summary'>): string {
+function topicTitle(doc: Pick<MnemeTopicDoc, 'slug' | 'summary'>): string {
   const summary = doc.summary.replace(/ \(split\)$/, '').trim()
   const bare = summary === '' || summary.toLowerCase() === doc.slug || summary.toLowerCase().replace(/[^a-z0-9]+/g, '-') === doc.slug
   return bare ? doc.slug : `${doc.slug} — ${summary}`
 }
 
-export function entryWords(e: MnemeEntry): string {
+function entryWords(e: MnemeEntry): string {
   const by = e.supersededBy !== undefined ? ` · superseded by ${e.supersededBy}` : ''
   return `${e.text} ${`(seq ${e.seq} · ${humanStamp(e.time)} · ${sourceWords(e.source, e.text)}${by})`.replace(/ /g, '\u00a0')}`
 }
 
-export function topicPageLines(doc: MnemeTopicDoc, width: number): PageLine[] {
+function topicPageLines(doc: MnemeTopicDoc, width: number): PageLine[] {
   const out: PageLine[] = []
   for (const section of doc.sections) {
     out.push({ kind: 'heading', text: section.heading }, { kind: 'blank', text: '' })
@@ -92,7 +90,7 @@ function topicPageDocs(): MnemeTopicDoc[] {
   return [...listTopicDocs(), ...listArchiveDocs().map(doc => ({ ...doc, slug: doc.id }))]
 }
 
-export function topicPage(slug: string, width: number, docs: MnemeTopicDoc[] = topicPageDocs()): Page {
+function topicPage(slug: string, width: number, docs: MnemeTopicDoc[] = topicPageDocs()): Page {
   const doc = docs.find(d => d.slug === slug)
   if (!doc) return { kind: 'topic', crumb: `topics › ${slug}`, title: slug, meta: 'topic page unavailable', lines: [] }
   const facts = doc.sections.reduce((n, s) => n + s.entries.length, 0)
@@ -108,7 +106,7 @@ export function topicPage(slug: string, width: number, docs: MnemeTopicDoc[] = t
   }
 }
 
-export function notePage(row: LineageTableRow, width: number): Page {
+function notePage(row: LineageTableRow, width: number): Page {
   const entry = row.entry
   const engines = [...new Set(entry.engines.map(engine => engine.model))].join(', ')
   const note = entry.handoff
@@ -121,11 +119,11 @@ export function notePage(row: LineageTableRow, width: number): Page {
   }
 }
 
-export function journalStamp(at: string): string {
+function journalStamp(at: string): string {
   return at.slice(0, 16).replace('T', ' ')
 }
 
-export function journalPage(entry: JournalEntry, width: number): Page {
+function journalPage(entry: JournalEntry, width: number): Page {
   return {
     kind: 'journal',
     crumb: `journal › ${humanStamp(entry.at)}`,
@@ -135,7 +133,7 @@ export function journalPage(entry: JournalEntry, width: number): Page {
   }
 }
 
-export function filePage(hit: ConventionHit, text: string, width: number): Page {
+function filePage(hit: ConventionHit, text: string, width: number): Page {
   const lines = filePageLines(text, width, hit.line)
   const focus = lines.findIndex(line => line.marked === true)
   return {
@@ -149,7 +147,7 @@ export function filePage(hit: ConventionHit, text: string, width: number): Page 
   }
 }
 
-export function factSignalLine(ref: OpenRef, dir: string = mnemeLibraryDir()): string | null {
+function factSignalLine(ref: OpenRef, dir: string = mnemeLibraryDir()): string | null {
   const seq = seqOf(ref)
   const id = seq !== null ? `seq:${seq}` : ref.kind === 'mneme-pending' && ref.capturedAt !== undefined ? `pending:${ref.capturedAt}` : null
   if (id === null) return null
@@ -157,7 +155,7 @@ export function factSignalLine(ref: OpenRef, dir: string = mnemeLibraryDir()): s
   return `offered ${counts.offered} · opened ${counts.opened} · cited ${counts.cited} (last ${SIGNAL_TURN_LIMIT} turns)`
 }
 
-export function factPageLines(ref: OpenRef, width: number, docs: MnemeTopicDoc[] = topicPageDocs()): PageLine[] {
+function factPageLines(ref: OpenRef, width: number, docs: MnemeTopicDoc[] = topicPageDocs()): PageLine[] {
   if (ref.missing) return [{ kind: 'meta', text: 'pinned, but no topic page holds this fact any more · u unpins it' }]
   const slug = slugOf(ref)
   const signal = factSignalLine(ref)

@@ -5,7 +5,7 @@ import type { PopupBand, PopupBounds } from './PopupGutter.js'
 
 export type MeasuredHost = PopupBounds & { band: PopupBand | null; bandRows: number; outerRows: number | undefined }
 
-export function popupHostBounds(element: DOMElement, framed: boolean): PopupBounds {
+function popupHostBounds(element: DOMElement, framed: boolean): PopupBounds {
   const inset = framed ? 1 : 0
   const { width, height } = measureElement(element)
   return { left: elementScreenLeft(element) + inset, top: elementScreenTop(element) + inset, columns: Math.max(0, width - 2 * inset), rows: Math.max(0, height - 2 * inset) }

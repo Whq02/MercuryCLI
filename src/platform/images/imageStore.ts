@@ -100,7 +100,7 @@ function missingStoredImageWords(imageId: number, path: string): string {
 }
 
 
-export const STORED_IMAGE_SOURCE_TYPE = 'mercury-stored-image'
+const STORED_IMAGE_SOURCE_TYPE = 'mercury-stored-image'
 
 interface StoredImageRefBlock {
   type: 'image'

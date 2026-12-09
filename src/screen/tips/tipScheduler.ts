@@ -4,7 +4,7 @@ import { recordTipShown } from './tipHistory.js'
 import { getSessionsSinceLastShown } from './tipHistory.js'
 import type { Tip, TipContext } from './types.js'
 
-export function selectTipWithLongestTimeSinceShown(tips: Tip[]): Tip | undefined {
+function selectTipWithLongestTimeSinceShown(tips: Tip[]): Tip | undefined {
   if (tips.length === 0) return undefined
   if (tips.length === 1) return tips[0]
   let selected = tips[0]!

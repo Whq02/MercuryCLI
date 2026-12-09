@@ -13,14 +13,18 @@ import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import {
   exitWithError,
   getRenderContext,
+  projectSettingsApprovedAtStart,
   renderAndRun,
   showSetupScreens,
 } from '../setupScreens.js'
+import { loadAllPermissionRulesFromDisk } from '../../permissions/rules/permissionsLoader.js'
+import { syncPermissionRulesFromDisk } from '../../permissions/rules/permissionDoor.js'
 import { launchInvalidSettingsDialog, launchResumeChooser } from '../dialogLaunchers.js'
 import { validateForceLoginOrg } from '../../models/sign-in/lifecycle/oauthLifecycle.js'
 import { startBackgroundHousekeeping } from '../../platform/housekeeping/backgroundHousekeeping.js'
 import { getGlobalConfig, saveGlobalConfigDeferred, flushDeferredGlobalConfigSaves, binaryName, getRemoteControlAtStartup } from '../../platform/settings/config.js'
 import { registerSession, updateSessionName } from '../../sessions/transcripts/concurrentSessions.js'
+import { callerInsideMercury } from '../../platform/processes/operatorCaller.js'
 import { lastCrashReportPath } from '../../platform/logs/crashReport.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { describeEffortEnvOverride, type EffortLevel } from '../../models/effort/effort.js'
@@ -136,7 +140,7 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
     })
   }
 
-  const effectiveContext = args.toolPermissionContext
+  const effectiveContext = projectSettingsApprovedAtStart() ? syncPermissionRulesFromDisk(args.toolPermissionContext, loadAllPermissionRulesFromDisk()) : args.toolPermissionContext
 
   const config = getGlobalConfig()
   const effortLevel = (opts.effort as EffortLevel | undefined) ?? getInitialSettings().engine?.effort
@@ -248,7 +252,8 @@ function registerBootBackgroundNodes(args: { sessionTitle: string | undefined })
     await refreshExampleCommands()
   })
   registerBackgroundNode('session-registry', async () => {
-    await registerSession()
+    await registerSession('interactive')
+    void callerInsideMercury()
     if (args.sessionTitle) await updateSessionName(args.sessionTitle)
     try {
       const { readSessionWorkers } = await import('../../daemon/concourse-workers/concourseWorkers.js')

@@ -28,7 +28,7 @@ export function createNoticeRow(value: string, atMs: number, origin?: import('..
 
 const TASK_ID_FRAME = /<task-id>([\s\S]*?)<\/task-id>/
 
-export function noticeTaskId(value: string): string | undefined {
+function noticeTaskId(value: string): string | undefined {
   const id = TASK_ID_FRAME.exec(value)?.[1]?.trim()
   return id === undefined || id === '' ? undefined : id
 }

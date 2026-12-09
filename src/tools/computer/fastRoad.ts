@@ -251,7 +251,7 @@ export function nearestOnScreen(screens: ScreenFacts, point: { x: number; y: num
 
 const BROWSERS = /(?:chrome|chromium|firefox|safari|brave|vivaldi|msedge|microsoftedge|edgemac|opera|orion|arc)(?:[.\s-]|$)/i
 
-export function isBrowserApplication(app: DesktopApplication): boolean {
+function isBrowserApplication(app: DesktopApplication): boolean {
   return BROWSERS.test(`${app.identity} ${app.name}`)
 }
 

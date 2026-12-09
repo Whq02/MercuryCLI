@@ -13,8 +13,8 @@ import { ctxForecastEnabled } from './ctxForecast.js'
 import { thisMercuryCommand } from '../../platform/update-channel/installPath.js'
 import { type Snapshot } from '../cockpit/types.js'
 
-export type Capability = { name: string; on: boolean; hint: string }
-export type SubstrateSection = { title: string; rows: Capability[] }
+type Capability = { name: string; on: boolean; hint: string }
+type SubstrateSection = { title: string; rows: Capability[] }
 export type SubstrateData = {
   sections: SubstrateSection[]
   active: number

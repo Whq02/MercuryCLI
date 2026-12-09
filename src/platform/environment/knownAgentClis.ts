@@ -11,7 +11,7 @@ interface AgentCliSignature {
   tokenFdEnvVar?: string
 }
 
-export const KNOWN_AGENT_CLIS: readonly AgentCliSignature[] = [
+const KNOWN_AGENT_CLIS: readonly AgentCliSignature[] = [
   {
     id: 'claude-code',
     displayName: 'Claude Code',
@@ -48,7 +48,7 @@ export const AGENT_CLI_TOKEN_FD_ENV_VARS: readonly string[] = KNOWN_AGENT_CLIS.f
   tool => (tool.tokenFdEnvVar !== undefined ? [tool.tokenFdEnvVar] : []),
 )
 
-export function recognizeAgentCli(text: string): AgentCliSignature | null {
+function recognizeAgentCli(text: string): AgentCliSignature | null {
   for (const tool of KNOWN_AGENT_CLIS) {
     if (tool.pattern.test(text)) return tool
   }

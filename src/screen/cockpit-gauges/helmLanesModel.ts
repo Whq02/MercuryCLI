@@ -17,13 +17,12 @@ import type { MercuryThemeTokens } from '../theme/mercuryTokens.js'
 import { crewSection, workSection, runsSection, recentSection, missionSection, workbenchSection, nextSection, filesSection, saturnSection, glanceSection } from './helm-lanes-model/sections.js'
 import type { CrewEntry, CrewRow, LanesInput, LanesSectionSpec, RunKind, RunRow, WorkDigest, WorkLedgerRow } from './helm-lanes-model/types.js'
 
-export { recentLaneLabel } from './helm-lanes-model/sections.js'
 export type { LanesInput, LanesRowSpec, LanesSectionSpec } from './helm-lanes-model/types.js'
 
 const CREW_ROWS = 6
 const RUNS_ROWS = 4
 
-export function wrapRailRows(text: string, width: number, maxRows: number): string[] {
+function wrapRailRows(text: string, width: number, maxRows: number): string[] {
   const words = text.split(/\s+/).filter(Boolean)
   const rows: string[] = []
   let line = ''

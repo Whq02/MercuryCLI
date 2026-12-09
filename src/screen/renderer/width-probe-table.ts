@@ -44,7 +44,7 @@ function textWidthClass(cluster: string, cells: number): TextWidthClass | undefi
   return undefined
 }
 
-export function measuredWidthAgreement(
+function measuredWidthAgreement(
   cluster: string,
   measured?: Measurements,
   cells?: number,

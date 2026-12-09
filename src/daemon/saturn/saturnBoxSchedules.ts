@@ -32,7 +32,7 @@ export function saturnBoxSchedulesPath(dir: string = daemonDir()): string {
   return join(dir, 'saturn-box-schedules.json')
 }
 
-export function boxScheduleProblem(raw: unknown): string | null {
+function boxScheduleProblem(raw: unknown): string | null {
   if (typeof raw !== 'object' || raw === null) return 'not an object'
   const row = raw as Record<string, unknown>
   if (row.schema !== 1) return 'schema must be 1'
@@ -54,7 +54,7 @@ export function boxScheduleProblem(raw: unknown): string | null {
 
 const HELD_REASONS = new Set(['sign-in-expired', 'signed-out', 'unreachable', 'rate-limited', 'account-mismatch', 'parked-queued', 'admission-refused'])
 
-export function boxHeldFireProblem(raw: unknown): string | null {
+function boxHeldFireProblem(raw: unknown): string | null {
   if (typeof raw !== 'object' || raw === null) return 'not an object'
   const row = raw as Record<string, unknown>
   if (typeof row.scheduleId !== 'string' || !SATURN_ID_PATTERN.test(row.scheduleId)) return 'scheduleId must be eight hex characters'
@@ -99,7 +99,7 @@ const BOX_LOCK_WAIT_MS = 500
 const BOX_LOCK_STALE_MS = 10_000
 const BOX_LOCK_POLL_MS = 10
 
-export function saturnBoxLockPath(dir?: string): string {
+function saturnBoxLockPath(dir?: string): string {
   return `${saturnBoxSchedulesPath(dir)}.lock`
 }
 

@@ -1,6 +1,6 @@
-export type StripHeightLatch = { epoch: number; lines: number }
+type StripHeightLatch = { epoch: number; lines: number }
 
-export function stripLinesForEpoch(latch: StripHeightLatch, epoch: number, wanted: number): number {
+function stripLinesForEpoch(latch: StripHeightLatch, epoch: number, wanted: number): number {
   const lines = Math.max(1, Math.floor(wanted))
   if (latch.epoch !== epoch) {
     latch.epoch = epoch

@@ -7,7 +7,7 @@ import { PARK_REFUSED_NOW_LEAD } from '../../concourse-model/concourseSnapshot.j
 export type ConcourseProfile = 'stacked' | 'wide'
 
 export const NEW_SESSION_ROW_ID = 'new-session'
-export const NEW_SESSION_DOOR_WORDS = 'n starts a blank session in this project'
+const NEW_SESSION_DOOR_WORDS = 'n starts a blank session in this project'
 
 export function newSessionDoorWords(opts: { region: string; filtering: boolean }): string {
   return opts.region === 'list' && !opts.filtering ? NEW_SESSION_DOOR_WORDS : `tab to the list, then ${NEW_SESSION_DOOR_WORDS}`
@@ -83,7 +83,7 @@ export const STATE_WORD: Record<string, string> = {
   elsewhere: 'a door',
 }
 
-export const STATE_WORD_RESERVE = Math.max(
+const STATE_WORD_RESERVE = Math.max(
   ...Object.values(STATE_WORD).map(word => word.length),
 )
 

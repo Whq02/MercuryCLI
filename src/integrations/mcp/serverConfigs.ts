@@ -24,7 +24,7 @@ import { getEnabledSettingsForSource, getInitialSettings, getSettingsForSource }
 import { settingsFaultLine } from '../../platform/settings/validation.js'
 import { getExtensionMcpServers } from '../extensions/load/servers.js'
 import { parseServerRuntimeName } from '../extensions/manifest.js'
-import { isMcpServerDisabledIn, withMcpServerEnabled } from './disabledRecord.js'
+import { isMcpServerDisabledIn } from './disabledRecord.js'
 import {
   McpServerConfigSchema,
   type ConfigScope,
@@ -39,6 +39,7 @@ import { expandEnvVarsInString } from './envExpansion.js'
 import { mcpStdioCommandRefusal } from './stdioCommandSafety.js'
 import { fetchAnthropicConnectorsIfEligible } from './anthropicConnectors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { consentedText } from '../../platform/settings/projectConsent.js'
 import { noteGlobalConfigRefusalSaid } from '../../platform/config/globalConfig.js'
 
 
@@ -77,15 +78,18 @@ type ConfigFileRead =
   | { kind: 'invalid-json'; message: string; contentLength: number; excerpt: string }
   | { kind: 'content'; value: unknown }
 
-function readConfigFile(filePath: string): ConfigFileRead {
+function readConfigFile(filePath: string, { asApplied = true }: { asApplied?: boolean } = {}): ConfigFileRead {
   const fs = getFsImplementation()
-  if (!fs.existsSync(filePath)) return { kind: 'absent' }
-  let raw: string
-  try {
-    raw = fs.readFileSync(filePath, { encoding: 'utf-8' })
-  } catch (error) {
-    return { kind: 'unreadable', message: error instanceof Error ? error.message : String(error) }
+  let found: string | null = null
+  if (fs.existsSync(filePath)) {
+    try {
+      found = fs.readFileSync(filePath, { encoding: 'utf-8' })
+    } catch (error) {
+      return { kind: 'unreadable', message: error instanceof Error ? error.message : String(error) }
+    }
   }
+  const raw = asApplied ? consentedText(filePath, found) : found
+  if (raw === null) return { kind: 'absent' }
   try {
     return { kind: 'content', value: JSON.parse(stripBOM(raw)) }
   } catch (error) {
@@ -165,7 +169,7 @@ function expandServerConfig(
 }
 
 const SCHEMA_MISMATCH = 'does not match the MCP server configuration schema'
-export const MCP_SERVERS_MAX_PER_DOCUMENT = 64
+const MCP_SERVERS_MAX_PER_DOCUMENT = 64
 
 export function parseMcpConfig({
   configObject,
@@ -351,8 +355,6 @@ function projectDirectoryChain(): string[] {
   }
   return chain
 }
-
-export { PROJECT_MCP_FILE, getEnterpriseMcpFilePath, projectMcpFilePath }
 
 function lockedProjectMcpFile(): string {
   const path = projectMcpFilePath(getCwd())
@@ -546,7 +548,7 @@ function getDenyList(): PolicyEntry[] {
   return entries
 }
 
-export function shouldAllowManagedMcpServersOnly(): boolean {
+function shouldAllowManagedMcpServersOnly(): boolean {
   return getSettingsForSource('policySettings')?.kit?.managedOnly === true
 }
 
@@ -665,7 +667,7 @@ type DedupResult = {
   suppressed: Array<{ name: string; duplicateOf: string }>
 }
 
-export function dedupExtensionMcpServers(
+function dedupExtensionMcpServers(
   extensionServers: Record<string, ScopedMcpServerConfig>,
   manualServers: Record<string, McpServerConfig | ScopedMcpServerConfig>,
 ): DedupResult {
@@ -700,7 +702,7 @@ export function dedupExtensionMcpServers(
   return { servers, suppressed }
 }
 
-export function dedupAnthropicConnectors(
+function dedupAnthropicConnectors(
   connectorServers: Record<string, ScopedMcpServerConfig>,
   manualServers: Record<string, McpServerConfig | ScopedMcpServerConfig>,
 ): DedupResult {
@@ -882,7 +884,7 @@ function stripScope(config: McpServerConfig | ScopedMcpServerConfig): McpServerC
 type ProjectMcpDocument = Record<string, unknown> & { mcpServers: Record<string, unknown> }
 
 function readProjectMcpDocument(mcpJsonPath: string): ProjectMcpDocument {
-  const read = readConfigFile(mcpJsonPath)
+  const read = readConfigFile(mcpJsonPath, { asApplied: false })
   if (read.kind === 'absent') return { mcpServers: {} }
   if (read.kind === 'unreadable') throw new Error(`Failed to read MCP configuration file: ${read.message}`)
   if (read.kind === 'invalid-json') throw new Error(`MCP configuration file is not valid JSON: ${read.message}`)
@@ -1079,8 +1081,4 @@ export async function removeMcpConfig(name: string, scope: ConfigScope, beforeRe
 
 export function isMcpServerDisabled(name: string): boolean {
   return isMcpServerDisabledIn(getCurrentProjectConfig(), name)
-}
-
-export function setMcpServerEnabled(name: string, enabled: boolean): void {
-  saveCurrentProjectConfig(current => withMcpServerEnabled(current, name, enabled))
 }

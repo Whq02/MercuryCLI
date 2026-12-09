@@ -1,8 +1,8 @@
-export const RESULT_ROOM_LINE_SHARE = 0.8
-export const RESULT_ROOM_TURN_CEILING_TOKENS = 60_000
-export const RESULT_ROOM_FLOOR_MAX_TOKENS = 4_000
-export const RESULT_ROOM_FLOOR_MIN_TOKENS = 1_000
-export const RESULT_ROOM_FLOOR_DIVISOR = 8
+const RESULT_ROOM_LINE_SHARE = 0.8
+const RESULT_ROOM_TURN_CEILING_TOKENS = 60_000
+const RESULT_ROOM_FLOOR_MAX_TOKENS = 4_000
+const RESULT_ROOM_FLOOR_MIN_TOKENS = 1_000
+const RESULT_ROOM_FLOOR_DIVISOR = 8
 export const RESULT_ROOM_WRAPPER_TOKENS = 250
 export const RESULT_ROOM_WORDS = 'the context is near its fold'
 
@@ -25,7 +25,7 @@ export function resultRoomBudget(facts: ResultRoomFacts): ResultRoomBudget {
   return { awake: true, line, gauge: facts.gauge, room, ceiling, floor }
 }
 
-export type ResultRoomTake = { id: string; granted: number; landed: number }
+type ResultRoomTake = { id: string; granted: number; landed: number }
 
 export type ResultRoom = {
   readonly budget: Extract<ResultRoomBudget, { awake: true }>

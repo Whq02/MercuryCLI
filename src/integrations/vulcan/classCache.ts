@@ -212,7 +212,7 @@ function unresolvedTypesIn(output: string): string[] {
   return out
 }
 
-export function explainHeadlessFailure(output: string, report: ClassCacheReport): string | undefined {
+function explainHeadlessFailure(output: string, report: ClassCacheReport): string | undefined {
   const missing = unresolvedTypesIn(output)
   if (missing.length === 0) return undefined
   const declared = new Set(report.declared.map(d => d.class))
@@ -226,7 +226,7 @@ export function explainHeadlessFailure(output: string, report: ClassCacheReport)
   return `"Could not find type" for ${explained.map(t => `"${t}"`).join(', ')}: the script declares it, but ${CLASS_CACHE_RELATIVE} ${cacheState} — rebuild the cache with op:"${REFRESH_CLASSES_OP}" and rerun`
 }
 
-export function refreshInvocation(executable: string, projectRoot: string): { file: string; args: string[] } {
+function refreshInvocation(executable: string, projectRoot: string): { file: string; args: string[] } {
   return { file: executable, args: ['--headless', '--import', '--path', projectRoot] }
 }
 

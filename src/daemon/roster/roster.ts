@@ -13,7 +13,6 @@ import { RetargetPart } from './retarget.js'
 import { DispatchPart } from './dispatch.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { stopTimeout } from '../../platform/async/timers.js'
-export { RUNNER_ASK_BOUND_MS, decideRunnerEnd } from './end.js'
 
 const DELIVERED_ID_CAP = 500
 

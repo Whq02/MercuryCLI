@@ -5,8 +5,8 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import lock from '../../../vendor/whisper-models.lock.json' with { type: 'json' }
 
-export const WHISPER_MODELS_LOCK_PATH = 'vendor/whisper-models.lock.json'
-export const WHISPER_MODELS_SEGMENTS = ['models', 'whisper'] as const
+const WHISPER_MODELS_LOCK_PATH = 'vendor/whisper-models.lock.json'
+const WHISPER_MODELS_SEGMENTS = ['models', 'whisper'] as const
 export const WHISPER_MODELS_VENDOR_PATH = 'vendor/whisper-models'
 
 export type WhisperModelLanguage = 'en' | 'multilingual'
@@ -32,7 +32,7 @@ interface WhisperModelCatalogue {
 
 const HEX64 = /^[0-9a-f]{64}$/
 
-export function decodeWhisperModelsLock(raw: unknown): WhisperModelCatalogue {
+function decodeWhisperModelsLock(raw: unknown): WhisperModelCatalogue {
   if (typeof raw !== 'object' || raw === null) throw new Error(`${WHISPER_MODELS_LOCK_PATH}: not an object`)
   const m = raw as Record<string, unknown>
   if (typeof m.license !== 'string' || typeof m.licenseNote !== 'string' || typeof m.source !== 'string' || typeof m.default !== 'string') {

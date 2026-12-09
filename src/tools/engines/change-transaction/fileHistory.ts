@@ -29,7 +29,7 @@ const MAX_FAILURES_LISTED = 10
 
 const RACY_MTIME_WINDOW_MS = 2_000
 
-export const fileHistoryIoCensus = { stats: 0, reads: 0, copies: 0 }
+const fileHistoryIoCensus = { stats: 0, reads: 0, copies: 0 }
 type StatResult = Stats
 const statCounted = (path: string): Promise<StatResult> => {
   fileHistoryIoCensus.stats++
@@ -57,7 +57,7 @@ function isSessionRunnerProcess(): boolean {
   return flagEnv('MERCURY_CONCOURSE_WORKER') === '1'
 }
 
-export const FILE_CHECKPOINT_SOURCES = ['interactive', 'seat', 'initialize', 'setting', 'headless'] as const
+const FILE_CHECKPOINT_SOURCES = ['interactive', 'seat', 'initialize', 'setting', 'headless'] as const
 type FileCheckpointSource = (typeof FILE_CHECKPOINT_SOURCES)[number]
 
 let fileCheckpointsRequested = false

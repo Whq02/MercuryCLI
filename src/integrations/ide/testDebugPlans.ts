@@ -56,7 +56,7 @@ function rustSourceFiles(dir: string, depth: number, out: string[]): void {
   }
 }
 
-export function locateRustTest(root: string, testPath: string): Array<{ file: string; line: number }> {
+function locateRustTest(root: string, testPath: string): Array<{ file: string; line: number }> {
   const fnName = testPath.split('::').pop() ?? testPath
   const decl = new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(?:async\\s+)?fn ${escapeRegExp(fnName)}\\s*[(<]`)
   const files: string[] = []
@@ -148,7 +148,7 @@ export async function buildCargoTestDebugPlan(nodeId: string, opts?: { from?: st
   }
 }
 
-export const DLV_INSTALL_REMEDY = 'install delve: go install github.com/go-delve/delve/cmd/dlv@latest'
+const DLV_INSTALL_REMEDY = 'install delve: go install github.com/go-delve/delve/cmd/dlv@latest'
 
 export interface GoTestDebugPlan {
   framework: 'go'
@@ -179,7 +179,7 @@ function goTestFiles(dir: string, depth: number, out: string[]): void {
   }
 }
 
-export function locateGoTest(root: string, dir: string | null, topLevel: string): Array<{ file: string; line: number }> {
+function locateGoTest(root: string, dir: string | null, topLevel: string): Array<{ file: string; line: number }> {
   const files: string[] = []
   goTestFiles(dir === null ? root : path.resolve(root, dir), dir === null ? 4 : 0, files)
   const decl = new RegExp(`^func ${escapeRegExp(topLevel)}\\s*\\(`)
@@ -242,7 +242,7 @@ export function buildGoTestDebugPlan(nodeId: string, opts?: { from?: string }): 
   }
 }
 
-export interface TestStop {
+interface TestStop {
   file: string
   line: number
   column?: number

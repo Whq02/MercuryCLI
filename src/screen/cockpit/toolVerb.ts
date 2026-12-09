@@ -18,7 +18,7 @@ function host(url: string): string {
   }
 }
 
-export function toolVerbFor(
+function toolVerbFor(
   toolName: string,
   input: Record<string, unknown> | undefined,
 ): string | undefined {
@@ -81,7 +81,7 @@ export function activeToolVerb(
   return active === undefined ? undefined : toolVerbFor(active.name, active.input)
 }
 
-export function activeToolCall(
+function activeToolCall(
   messages: readonly unknown[],
   inProgress: ReadonlySet<string>,
   scanLimit = 30,
@@ -160,8 +160,4 @@ export function lastToolKind(messages: readonly unknown[]): ToolKind | undefined
     }
   }
   return undefined
-}
-
-export function isDelegationToolName(name: string | undefined): boolean {
-  return name === 'Crewmate'
 }

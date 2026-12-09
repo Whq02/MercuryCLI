@@ -95,7 +95,7 @@ export function structureIdExpired(owner: OwnerKey, id: string): boolean {
 }
 
 let installed = false
-export function installStructureReceiptBackref(): void {
+function installStructureReceiptBackref(): void {
   if (installed) return
   installed = true
   subscribeChangeReceipts(receipt => {
@@ -117,7 +117,3 @@ export function installStructureReceiptBackref(): void {
   })
 }
 installStructureReceiptBackref()
-
-export function _resetStructureStoreForTesting(): void {
-  store.clearAllForShutdown()
-}

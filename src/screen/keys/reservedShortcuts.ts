@@ -6,7 +6,7 @@ export type ReservedShortcut = {
   severity: 'error' | 'warning'
 }
 
-export const NON_REBINDABLE: ReservedShortcut[] = [
+const NON_REBINDABLE: ReservedShortcut[] = [
   { key: 'ctrl+c', reason: 'interrupt/exit is hardcoded', severity: 'error' },
   { key: 'ctrl+d', reason: 'exit is hardcoded', severity: 'error' },
   { key: 'ctrl+m', reason: 'identical to Enter in terminals (both send CR)', severity: 'error' },
@@ -17,7 +17,7 @@ const TERMINAL_RESERVED: ReservedShortcut[] = [
   { key: 'ctrl+\\', reason: 'terminal quit signal', severity: 'error' },
 ]
 
-export const WINDOWS_RESERVED: ReservedShortcut[] = [
+const WINDOWS_RESERVED: ReservedShortcut[] = [
   { key: 'ctrl+z', reason: 'Windows shells read ctrl+z as end-of-input; not a suspend', severity: 'warning' },
   { key: 'ctrl+v', reason: 'Windows console paste (the host delivers the clipboard, not the chord)', severity: 'warning' },
   { key: 'ctrl+shift+c', reason: 'Windows Terminal copy (arrives as plain ctrl+c)', severity: 'warning' },
@@ -35,7 +35,7 @@ export const WINDOWS_RESERVED: ReservedShortcut[] = [
   { key: 'alt+shift+d', reason: 'Windows Terminal split pane', severity: 'warning' },
 ]
 
-export function reservedShortcutsFor(platform: ReturnType<typeof getPlatform>): ReservedShortcut[] {
+function reservedShortcutsFor(platform: ReturnType<typeof getPlatform>): ReservedShortcut[] {
   if (platform === 'windows') {
     const posixSignalRows = new Set(['ctrl+z', 'ctrl+\\'])
     return [...NON_REBINDABLE, ...TERMINAL_RESERVED.filter(s => !posixSignalRows.has(s.key)), ...WINDOWS_RESERVED]
@@ -45,7 +45,7 @@ export function reservedShortcutsFor(platform: ReturnType<typeof getPlatform>): 
   return out
 }
 
-export const MACOS_RESERVED: ReservedShortcut[] = [
+const MACOS_RESERVED: ReservedShortcut[] = [
   { key: 'cmd+c', reason: 'system copy', severity: 'error' },
   { key: 'cmd+v', reason: 'system paste', severity: 'error' },
   { key: 'cmd+x', reason: 'system cut', severity: 'error' },

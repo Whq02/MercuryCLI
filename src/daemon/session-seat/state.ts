@@ -76,10 +76,6 @@ export const seats = new Map<string, SeatState>()
 
 export const seatGenerations = new Map<string, number>()
 
-export function seatGenerationOf(short: string): number {
-  return seats.get(short)?.generation ?? seatGenerations.get(short) ?? 0
-}
-
 export function seatOf(short: string): SeatState {
   let s = seats.get(short)
   if (!s) {
@@ -120,7 +116,7 @@ export function publishActivity(short: string, roster: SeatRosterPort | undefine
   }, dir)
 }
 
-export function switchAppliesWhileAgentsHold(turnOpen: boolean, stateWord: SeatState['stateWord']): boolean {
+function switchAppliesWhileAgentsHold(turnOpen: boolean, stateWord: SeatState['stateWord']): boolean {
   if (!turnOpen) return true
   return stateWord === 'waiting-on-agents'
 }

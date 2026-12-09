@@ -19,11 +19,11 @@ export function publishCockpitActivity(next: ActivityState): void {
   changed.emit()
 }
 
-export function getCockpitActivity(): ActivityState {
+function getCockpitActivity(): ActivityState {
   return state
 }
 
-export const subscribeCockpitActivity = changed.subscribe
+const subscribeCockpitActivity = changed.subscribe
 
 export function useCockpitActivity(): ActivityState {
   return useSyncExternalStore(
@@ -31,9 +31,4 @@ export function useCockpitActivity(): ActivityState {
     getCockpitActivity,
     getCockpitActivity,
   )
-}
-
-export function resetCockpitActivityForTests(): void {
-  state = 'calm'
-  changed.clear()
 }

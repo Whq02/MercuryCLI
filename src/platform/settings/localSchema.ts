@@ -7,7 +7,7 @@ import { generateSettingsJSONSchema } from './schemaOutput.js'
 import { passedOver } from '../errors/passedOver.js'
 
 
-export function settingsSchemaLocalPath(): string {
+function settingsSchemaLocalPath(): string {
   return join(getMercuryHome(), 'schema', 'settings.schema.json')
 }
 

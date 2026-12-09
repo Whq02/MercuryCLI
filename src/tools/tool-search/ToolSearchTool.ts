@@ -120,7 +120,7 @@ function probeEnabled(tool: Tool): boolean {
   }
 }
 
-export const getToolDescriptionMemoized = memoize(
+const getToolDescriptionMemoized = memoize(
   async (toolName: string, tools: Tools): Promise<string> => {
     const tool = tools.find(t => t.name === toolName)
     if (!tool) return ''
@@ -143,7 +143,7 @@ export const getToolDescriptionMemoized = memoize(
 
 let deferredSetCacheKey: string | null = null
 
-export function maybeInvalidateCache(deferredTools: Tools): void {
+function maybeInvalidateCache(deferredTools: Tools): void {
   const key = deferredTools
     .map(tool => tool.name)
     .sort()
@@ -153,11 +153,6 @@ export function maybeInvalidateCache(deferredTools: Tools): void {
     getToolDescriptionMemoized.cache.clear?.()
     logForDebugging('tool search: deferred set changed, description cache cleared')
   }
-}
-
-export function clearToolSearchDescriptionCache(): void {
-  deferredSetCacheKey = null
-  getToolDescriptionMemoized.cache.clear?.()
 }
 
 export async function searchToolsWithKeywords(

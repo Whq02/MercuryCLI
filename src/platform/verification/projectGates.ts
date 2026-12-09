@@ -96,10 +96,6 @@ export function loadDeclaredGates(cwd: string): DeclaredGate[] {
   return gates
 }
 
-export function _resetDeclaredGatesForTesting(): void {
-  cache.clear()
-}
-
 function segmentCarriesArgv(segment: string, argv: string[]): boolean {
   const hay = segment.replace(/["']/g, '')
   let from = 0

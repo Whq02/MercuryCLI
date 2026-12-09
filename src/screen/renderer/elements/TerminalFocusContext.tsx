@@ -6,8 +6,6 @@ import {
   type TerminalFocusState,
 } from '../terminal-session/terminalFocusStore.js'
 
-export type { TerminalFocusState }
-
 type TerminalFocusContextProps = {
   readonly isTerminalFocused: boolean
   readonly focusState: TerminalFocusState

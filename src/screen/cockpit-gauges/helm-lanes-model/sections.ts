@@ -13,7 +13,7 @@ import { LEAD_ROW_NAME } from '../../cockpit/crewmateWords.js'
 import type { MercuryThemeTokens } from '../../theme/mercuryTokens.js'
 import type { CrewEntry, GlanceReads, LanesInput, LanesRowSpec, LanesSectionSpec, RunRow, WorkDigest } from './types.js'
 
-export function recentLaneLabel(log: SessionListing): string {
+function recentLaneLabel(log: SessionListing): string {
   const cleaned = Array.from(getListingDisplayTitle(log, 'untitled'), ch => (ch.charCodeAt(0) < 0x20 ? ' ' : ch))
     .join('')
     .replace(/\s+/g, ' ')

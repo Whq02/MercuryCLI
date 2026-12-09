@@ -8,7 +8,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const ELSEWHERE_CAP = 3
 
-export function isRunningState(state: ConcourseRowV1['state'], alive: boolean): boolean {
+function isRunningState(state: ConcourseRowV1['state'], alive: boolean): boolean {
   return state === 'working' || state === 'ready-to-review' || state === 'attached' || (state === 'needs-you' && alive)
 }
 

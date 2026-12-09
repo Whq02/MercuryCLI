@@ -6,7 +6,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const MERCURY_IDE_EXTENSION_ID = 'mercury.mercury-vscode'
 
-export const BRIDGE_VSIX_NAME = 'mercury-vscode.vsix'
+const BRIDGE_VSIX_NAME = 'mercury-vscode.vsix'
 
 export function locateBridgeVsix(): string | null {
   const bundleDir = process.argv[1] ? dirname(process.argv[1]) : null

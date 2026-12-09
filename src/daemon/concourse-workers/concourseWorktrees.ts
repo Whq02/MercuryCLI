@@ -14,13 +14,13 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export const WORKTREE_RUNTIME_HOMES: readonly string[] = PROJECT_CONFIG_DIR_NAMES
+const WORKTREE_RUNTIME_HOMES: readonly string[] = PROJECT_CONFIG_DIR_NAMES
 
-export function workerWorktreeRoot(dir: string = daemonDir()): string {
+function workerWorktreeRoot(dir: string = daemonDir()): string {
   return join(dir, 'worktrees')
 }
 
-export function workerWorktreePath(runnerId: string, dir?: string): string {
+function workerWorktreePath(runnerId: string, dir?: string): string {
   return join(workerWorktreeRoot(dir), runnerId)
 }
 
@@ -319,7 +319,7 @@ function dirtProbe(path: string): string[] {
   return ['status', '--porcelain', '--untracked-files=normal', ...projectScopePathspec(path)]
 }
 
-export function classifyWorktreeDirt(path: string): WorktreeDirt {
+function classifyWorktreeDirt(path: string): WorktreeDirt {
   return classifyStatusRows(git(path, ...dirtProbe(path)))
 }
 
@@ -347,7 +347,7 @@ interface ForkCommitState {
   dirt: WorktreeDirt | null
 }
 
-export function forkCommitState(
+function forkCommitState(
   workspaceId: string,
   branchName: string,
   worktreePath?: string,

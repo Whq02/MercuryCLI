@@ -2,7 +2,6 @@ import type { TaskState } from '../../engine/tasks/taskState.js'
 import type { TaskType } from '../../engine/tasks/taskBase.js'
 import {
   isPanelCrewmateTask,
-  type CrewmateTaskState,
 } from '../../engine/tasks/local-agent/crewmateTask.js'
 import type { AppState } from './AppStateStore.js'
 
@@ -12,25 +11,9 @@ export function composerTargetTaskId(
   return appState.mainChatTaskId ?? appState.viewingCrewmateTaskId
 }
 
-type ActiveAgentForInput =
-  | { type: 'leader' }
-  | { type: 'named_agent'; task: CrewmateTaskState }
+const VIEWABLE_TASK_TYPES = ['local_agent'] as const
 
-export function getActiveAgentForInput(
-  appState: Pick<AppState, 'viewingCrewmateTaskId' | 'mainChatTaskId' | 'tasks'>,
-): ActiveAgentForInput {
-  const taskId = composerTargetTaskId(appState)
-  if (!taskId) return { type: 'leader' }
-  const task = appState.tasks[taskId]
-  if (!task) return { type: 'leader' }
-  if (isPanelCrewmateTask(task)) return { type: 'named_agent', task }
-  return { type: 'leader' }
-}
-
-
-export const VIEWABLE_TASK_TYPES = ['local_agent'] as const
-
-export const NON_VIEWABLE_TASK_TYPES = [
+const NON_VIEWABLE_TASK_TYPES = [
   'local_bash',
   'remote_agent',
   'monitor_mcp',
@@ -66,7 +49,7 @@ function getViewedEscAction(_task: TaskState): 'interrupt' | 'main' {
   return 'main'
 }
 
-export function projectViewedCrewmate(
+function projectViewedCrewmate(
   task: TaskState,
   agentNameRegistry: ReadonlyMap<string, string>,
 ): ViewedCrewmate | undefined {

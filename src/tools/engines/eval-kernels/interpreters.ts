@@ -24,10 +24,6 @@ interface ProbeEntry {
 }
 const probeCache = new Map<string, ProbeEntry>()
 
-export function _resetInterpreterProbeCacheForTesting(): void {
-  probeCache.clear()
-}
-
 function runProbe(path: string, versionArgs: string[]): Promise<ProbeResult> {
   return new Promise(resolve => {
     try {
@@ -76,7 +72,7 @@ function pythonVersionTuple(version: string): [number, number] | null {
   return [Number(match[1]), Number(match[2])]
 }
 
-export function pythonCandidates(cwd: string, env: NodeJS.ProcessEnv = hostEnv(), platform: NodeJS.Platform = process.platform): string[] {
+function pythonCandidates(cwd: string, env: NodeJS.ProcessEnv = hostEnv(), platform: NodeJS.Platform = process.platform): string[] {
   const candidates: string[] = []
   const explicit = evalPythonOverride()
   if (explicit) candidates.push(explicit)
@@ -92,7 +88,7 @@ export function pythonCandidates(cwd: string, env: NodeJS.ProcessEnv = hostEnv()
   return candidates
 }
 
-export function discoverPython(cwd: string): EvalLanguageAvailability {
+function discoverPython(cwd: string): EvalLanguageAvailability {
   let lastWhy = 'no python3 found on PATH'
   for (const candidate of pythonCandidates(cwd)) {
     const probe = readProbe(candidate, ['--version'])
@@ -113,7 +109,7 @@ export function discoverPython(cwd: string): EvalLanguageAvailability {
   return { language: 'py', available: false, whyNot: lastWhy }
 }
 
-export function nodeBinaryForKernels(): { path: string; version: string } | { whyNot: string } | { probing: true } {
+function nodeBinaryForKernels(): { path: string; version: string } | { whyNot: string } | { probing: true } {
   const own = process.execPath
   if (/node/i.test(basename(own))) return { path: own, version: process.version }
   const probe = readProbe('node', ['--version'])
@@ -122,7 +118,7 @@ export function nodeBinaryForKernels(): { path: string; version: string } | { wh
   return { whyNot: `no node binary reachable (host: ${own}; PATH probe failed: ${probe.whyNot})` }
 }
 
-export function discoverJs(): EvalLanguageAvailability {
+function discoverJs(): EvalLanguageAvailability {
   const node = nodeBinaryForKernels()
   if ('probing' in node) return { language: 'js', available: false, probing: true, whyNot: 'probing node (the first answer is pending)' }
   if ('whyNot' in node) return { language: 'js', available: false, whyNot: node.whyNot }

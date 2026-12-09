@@ -24,7 +24,7 @@ export function gitOfferFolderHeld(
   return rowHolds || elsewhereHolds
 }
 
-export function gitOfferNoLabel(folderHeld: boolean): string {
+function gitOfferNoLabel(folderHeld: boolean): string {
   return folderHeld ? 'No, keep the folder as it is (esc)' : 'No — run here as it is, alone (esc)'
 }
 

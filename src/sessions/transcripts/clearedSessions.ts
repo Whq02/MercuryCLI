@@ -97,16 +97,6 @@ function failMark(sessionId: string, error: unknown): ClearedMarkResult {
   return { ok: false, kind, error: detail }
 }
 
-export function markSessionCleared(sessionId: string | null | undefined): ClearedMarkResult {
-  if (!sessionId) return { ok: true }
-  try {
-    writeClearedMarkSync(sessionId)
-    return { ok: true }
-  } catch (error) {
-    return failMark(sessionId, error)
-  }
-}
-
 export async function markSessionClearedRidingOut(sessionId: string | null | undefined): Promise<ClearedMarkResult> {
   if (!sessionId) return { ok: true }
   try {
@@ -137,8 +127,4 @@ export function clearedSessionAt(sessionId: string | null | undefined): number |
   if (!sessionId) return null
   const at = readMap()[sessionId]
   return typeof at === 'number' ? at : null
-}
-
-export function resetClearedSessionsMemo(): void {
-  memo = null
 }

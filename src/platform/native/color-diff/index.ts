@@ -3,7 +3,6 @@ import { diffArrays } from 'diff'
 import type { HLJSApi } from 'highlight.js'
 import { colorDepth, rgbSgr } from '../../../screen/renderer/colorize.js'
 import { stringWidth } from '../../../screen/renderer/stringWidth.js'
-import { expandTabs } from '../../../screen/renderer/tabstops.js'
 import { logError } from '../../logs/errorLog.js'
 
 function charWidth(char: string): number {
@@ -711,38 +710,6 @@ export class ColorDiff {
       gutterWidth,
       true,
       wordRanges,
-    )
-  }
-}
-
-export class ColorFile {
-  private source: string
-  private filePath: string
-
-  constructor(source: string, filePath: string) {
-    this.source = source
-    this.filePath = filePath
-  }
-
-  render(themeName: string, width: number, dim: boolean): string[] | null {
-    const split = expandTabs(this.source).split('\n')
-    if (split.length > 0 && split[split.length - 1] === '') split.pop()
-    const gutterWidth = String(split.length).length
-    const lines: RenderLine[] = split.map((code, index) => ({
-      marker: null,
-      lineNumber: index + 1,
-      code,
-    }))
-    return renderLines(
-      lines,
-      themeName,
-      width,
-      dim,
-      this.filePath,
-      split[0],
-      gutterWidth,
-      false,
-      new Map(),
     )
   }
 }

@@ -14,9 +14,9 @@ import { JEV_EVAL_CONFIDENCE_FLOOR, JEV_EVAL_LEVEL_LABEL_CLIP, JEV_EVAL_UNSURE }
 import { type JevEvalSource, jevEvalSourceLine, count } from './jevEvalEvidence.js'
 import type { JevEvalKind } from './jevEvalSchema.js'
 
-export const JEV_EVAL_FINAL_NOTICE = 'no further call will succeed this session for this reason; do not retry; carry on unaided'
+const JEV_EVAL_FINAL_NOTICE = 'no further call will succeed this session for this reason; do not retry; carry on unaided'
 
-export type JevEvalRowOutcome =
+type JevEvalRowOutcome =
   | { kind: 'pending' }
   | { kind: 'answered'; response: JevResponse; requestId?: string; chargeUsd: number }
   | { kind: 'failed'; failure: JevWireFailure }
@@ -34,12 +34,12 @@ export interface JevEvalTable {
   sources?: readonly JevEvalSource[]
 }
 
-export function jevEvalProbability(value: number): string {
+function jevEvalProbability(value: number): string {
   const fixed = value.toFixed(2)
   return fixed.startsWith('0.') ? fixed.slice(1) : fixed
 }
 
-export function jevEvalScore(value: number): string {
+function jevEvalScore(value: number): string {
   return String(Number(value.toFixed(2)))
 }
 
@@ -50,7 +50,7 @@ function levelIndices(answer: Extract<JevAnswer, { type: 'score' }>): number[] {
     .sort((a, b) => a - b)
 }
 
-export function jevEvalUnsure(answer: JevAnswer, floor: number = JEV_EVAL_CONFIDENCE_FLOOR): boolean {
+function jevEvalUnsure(answer: JevAnswer, floor: number = JEV_EVAL_CONFIDENCE_FLOOR): boolean {
   if (answer.type === 'noul') return answer.noul >= 1 - floor - 1e-9 && answer.noul <= floor + 1e-9
   return answer.confidence < floor - 1e-9
 }
@@ -61,7 +61,7 @@ function jevEvalNumbers(answer: JevAnswer): string {
   return `${jevEvalScore(answer.score)} of 0..${Math.max(0, levelIndices(answer).length - 1)} conf ${jevEvalProbability(answer.confidence)}`
 }
 
-export function jevEvalCell(answer: JevAnswer, floor: number = JEV_EVAL_CONFIDENCE_FLOOR): string {
+function jevEvalCell(answer: JevAnswer, floor: number = JEV_EVAL_CONFIDENCE_FLOOR): string {
   const numbers = jevEvalNumbers(answer)
   return jevEvalUnsure(answer, floor) ? `${JEV_EVAL_UNSURE} · ${numbers}` : numbers
 }
@@ -71,7 +71,7 @@ export function jevEvalFailureEvidence(failure: JevWireFailure): string {
   return `${status}${failure.detail}${failure.requestId ? ` | id=${failure.requestId}` : ''}`
 }
 
-export function jevEvalRowLine(row: JevEvalRow, order: readonly string[]): string {
+function jevEvalRowLine(row: JevEvalRow, order: readonly string[]): string {
   const outcome = row.outcome
   if (outcome.kind === 'answered') return `${row.label} | ${order.map(id => (id in outcome.response.answers ? jevEvalCell(outcome.response.answers[id]!) : '?')).join(' | ')}`
   if (outcome.kind === 'failed') return `${row.label} | unavailable — ${outcome.failure.kind} — ${jevEvalFailureEvidence(outcome.failure)}`
@@ -79,7 +79,7 @@ export function jevEvalRowLine(row: JevEvalRow, order: readonly string[]): strin
   return `${row.label} | unavailable — no answer was read`
 }
 
-export function jevEvalLegendLines(table: JevEvalTable): string[] {
+function jevEvalLegendLines(table: JevEvalTable): string[] {
   const first = table.rows.find(row => row.outcome.kind === 'answered')
   if (first === undefined || first.outcome.kind !== 'answered') return []
   const lines: string[] = []
@@ -92,7 +92,7 @@ export function jevEvalLegendLines(table: JevEvalTable): string[] {
 }
 
 
-export function jevEvalStatedUsd(answered: ReadonlyArray<Extract<JevEvalRowOutcome, { kind: 'answered' }>>): number | undefined {
+function jevEvalStatedUsd(answered: ReadonlyArray<Extract<JevEvalRowOutcome, { kind: 'answered' }>>): number | undefined {
   if (answered.length === 0 || answered.some(outcome => outcome.response.usage.cost === undefined)) return undefined
   if (answered.length === 1) return answered[0]!.response.usage.cost
   return Number(answered.reduce((sum, outcome) => sum + (outcome.response.usage.cost ?? 0), 0).toFixed(8))
@@ -111,7 +111,7 @@ export function jevEvalTableText(table: JevEvalTable): string {
   return [header, columns, ...table.rows.map(row => jevEvalRowLine(row, table.order)), ...jevEvalLegendLines(table), ...(table.sources ?? []).map(jevEvalSourceLine)].join('\n')
 }
 
-export function jevEvalNoticeSentence(status: JevStatus): string {
+function jevEvalNoticeSentence(status: JevStatus): string {
   if (jevStatusIsFinalForSession(status.kind)) return JEV_EVAL_FINAL_NOTICE
   if (status.retryInMs !== undefined) return `the next attempt is admitted in ${jevWaitLabel(status.retryInMs)}; do not retry before then`
   return 'do not retry until /jev reads ready'

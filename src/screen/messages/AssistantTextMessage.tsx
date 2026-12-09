@@ -334,5 +334,3 @@ export function AssistantTextMessage({
     </Box>
   )
 }
-
-export default AssistantTextMessage

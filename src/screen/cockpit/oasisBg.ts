@@ -32,7 +32,7 @@ export function oasisBgEnabled(
   return true
 }
 
-export function oasisBgExit(): string {
+function oasisBgExit(): string {
   return `\x1b]111\x07`
 }
 
@@ -165,15 +165,4 @@ function splashCouldHaveRecoloured(): boolean {
   const forceColor = hostEnv().FORCE_COLOR
   if (noColor && noColor.length > 0 && !(forceColor && forceColor.length > 0)) return false
   return isEnvTruthy(depth) || truecolorFingerprint(hostEnv()) !== null
-}
-
-export function _resetGroundForTest(): void {
-  painted = false
-  paintedBy = null
-  paintedSpec = undefined
-  exactOriginal = undefined
-  paintedAtQuerySend = undefined
-  exitRestored = false
-  channelHealed = false
-  groundChanged()
 }

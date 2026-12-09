@@ -217,7 +217,7 @@ async function taskGate(p: LaunchProfile, context: ToolUseContext): Promise<{ re
   return { ranLine: `preLaunchTask '${outcome.label}' ran: ${outcome.argv.join(' ')} (exit 0${outcome.matcherIgnored ? '; its problem matcher is not run' : ''})\n` }
 }
 
-export function operatorRunRefusal(p: LaunchProfile): { result: string; outcome: ToolEffectOutcome } | null {
+function operatorRunRefusal(p: LaunchProfile): { result: string; outcome: ToolEffectOutcome } | null {
   const payload = p.unityHeadless ?? p.blenderHeadless
   if (!payload) return null
   const engine = p.unityHeadless ? 'unity' : 'blender'

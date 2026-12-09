@@ -19,7 +19,7 @@ export type DisplayedSessionModel = {
   pendingNext: string | null
 }
 
-export function resolveDisplayedSessionModel(
+function resolveDisplayedSessionModel(
   mainModel: string,
   pendingSwitch?: { setting: string | null } | null,
   ride?: string | null,

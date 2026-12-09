@@ -36,7 +36,7 @@ function actionShape(action: WireCodeAction): 'edit' | 'command-only' | 'lazy' {
   return 'lazy'
 }
 
-export function actionIdentity(action: WireCodeAction): string {
+function actionIdentity(action: WireCodeAction): string {
   const material = JSON.stringify([action.title, action.kind ?? '', actionShape(action), ...(!action.edit && action.command ? [commandOf(action)] : [])])
   return `ca-${createHash('sha256').update(material).digest('hex').slice(0, 8)}`
 }

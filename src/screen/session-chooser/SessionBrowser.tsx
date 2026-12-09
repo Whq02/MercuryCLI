@@ -32,7 +32,7 @@ import { sessionBrowserView } from './views.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isSessionIdPrefix } from '../../sessions/resume/sessionIdentifier.js'
 
-export function commitListingRename(
+function commitListingRename(
   target: Pick<SessionListing, 'sessionId' | 'fullPath'>,
   trimmed: string,
   io: {
@@ -145,7 +145,7 @@ function matchesQuery(log: SessionListing, needle: string): boolean {
   )
 }
 
-export function groupListings(logs: SessionListing[], renaming: boolean): ListingGroup[] {
+function groupListings(logs: SessionListing[], renaming: boolean): ListingGroup[] {
   if (!renaming) return logs.map((listing): ListingGroup => ({ listing, children: [] }))
   const groups: ListingGroup[] = []
   const bySession = new Map<string, SessionListing[]>()

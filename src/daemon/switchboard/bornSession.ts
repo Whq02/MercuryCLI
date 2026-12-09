@@ -29,7 +29,7 @@ export function bornSession(req: BirthRequest): Promise<BirthOutcome> {
   return withLanding(birth(req))
 }
 
-export const SEAT_WAIT_MS = 20_000
+const SEAT_WAIT_MS = 20_000
 const SEAT_LEVERS = 'stop or park a session in the Session Manager, or /seats N raises the ceiling'
 
 function seatReasonParts(reply: Record<string, unknown>): { head: string; tail: string } {
@@ -43,12 +43,12 @@ function seatRefusalWords(reply: Record<string, unknown>): string {
   return `${SEAT_LEVERS} — ${head}${tail === '' ? '' : ` — ${tail}`} · ↵ waits for a seat again`
 }
 
-export function seatWaitWords(reply: Record<string, unknown>): string {
+function seatWaitWords(reply: Record<string, unknown>): string {
   const { head, tail } = seatReasonParts(reply)
   return `${head} — waiting up to ${Math.round(SEAT_WAIT_MS / 1000)} s for one to free — ${SEAT_LEVERS}${tail === '' ? '' : ` — ${tail}`}`
 }
 
-export function operatorFacingBirthReason(reason: string): string {
+function operatorFacingBirthReason(reason: string): string {
   return reason
     .replace(/\bask the operator to /g, '')
     .replace(/leave the model out for its newest row \(([^)]+)\), or name '[a-z-]+' to pick that family/g, '/model $1 picks its newest row')
@@ -63,7 +63,7 @@ function savedDefaultRoad(resolved: string): boolean {
   return typeof saved === 'string' && saved.trim() !== '' && parseUserSpecifiedModel(saved) === resolved
 }
 
-export function settledCatalogueRefusal(family: string): string | null {
+function settledCatalogueRefusal(family: string): string | null {
   if (family === 'gemini') {
     const { getGeminiAvailability } = require('../../models/roads/gemini/geminiCatalogue.js') as typeof import('../../models/roads/gemini/geminiCatalogue.js')
     const a = getGeminiAvailability()
@@ -160,7 +160,7 @@ async function birth(req: BirthRequest): Promise<BirthOutcome> {
   }
 }
 
-export async function admitWithDaemonRecheck<T extends { ok?: unknown; code?: unknown }>(
+async function admitWithDaemonRecheck<T extends { ok?: unknown; code?: unknown }>(
   send: () => Promise<T>,
   recheckDaemon: () => Promise<boolean>,
 ): Promise<T> {

@@ -34,5 +34,3 @@ export function UserMemoryInputMessage({
     </Box>
   )
 }
-
-export default UserMemoryInputMessage

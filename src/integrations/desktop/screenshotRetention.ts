@@ -10,17 +10,17 @@ import { noteScreenshot, screenshotInUse, screenshotPathForToolUse } from './des
 import { COMPUTER_TOOL_NAME } from './toolName.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const SCREENSHOT_KEEP_RECENT = 3
-export const SCREENSHOT_WIRE_HIGH_WATER = 12
-export const SCREENSHOT_WIRE_CEILING = 96
+const SCREENSHOT_KEEP_RECENT = 3
+const SCREENSHOT_WIRE_HIGH_WATER = 12
+const SCREENSHOT_WIRE_CEILING = 96
 const SCREENSHOT_BYTES_HIGH_WATER = 0.75
 const SCREENSHOT_BYTES_LOW_WATER = 0.5
 
-export function screenshotStubText(filePath: string): string {
+function screenshotStubText(filePath: string): string {
   return `[screenshot not kept in the conversation file — the image is at ${filePath}; take a new screenshot before acting]`
 }
 
-export function earlierScreenshotText(filePath: string): string {
+function earlierScreenshotText(filePath: string): string {
   return `[earlier screenshot — no longer in view; the image is at ${filePath}; act on the latest screenshot]`
 }
 
@@ -55,7 +55,7 @@ function screenshotPathOf(block: ToolResultBlockParam & { content: ResultBlock[]
   return ''
 }
 
-export function computerToolUseIdsBefore(transcript: readonly Message[], index: number): ReadonlySet<string> {
+function computerToolUseIdsBefore(transcript: readonly Message[], index: number): ReadonlySet<string> {
   const ids = new Set<string>()
   for (let at = index - 1; at >= 0; at--) {
     const earlier = transcript[at]
@@ -167,10 +167,6 @@ interface RetirementMoment {
 
 const retiredByConversation = new Map<string, Set<string>>()
 
-export function resetScreenshotRetirementForTesting(): void {
-  retiredByConversation.clear()
-}
-
 function lastAssistantTimestamp(messages: readonly Message[]): number | null {
   for (let index = messages.length - 1; index >= 0; index--) {
     const row = messages[index]!
@@ -181,7 +177,7 @@ function lastAssistantTimestamp(messages: readonly Message[]): number | null {
   return null
 }
 
-export function prefixIsCold(messages: readonly Message[], now: number = Date.now()): boolean {
+function prefixIsCold(messages: readonly Message[], now: number = Date.now()): boolean {
   const lastCompletion = Math.max(getLastApiCompletionTimestamp() ?? -Infinity, lastAssistantTimestamp(messages) ?? -Infinity)
   const ttl = cacheClockSnapshot().ttl ?? '5m'
   return now - lastCompletion > TTL_MS[ttl]

@@ -14,7 +14,7 @@ export function ideLoopEnabled(): boolean {
 }
 
 
-export const TX_STEP_KINDS = [
+const TX_STEP_KINDS = [
   'profile',
   'diagnose',
   'select',
@@ -32,9 +32,9 @@ export const TX_STEP_KINDS = [
 
 export type TxStepKind = (typeof TX_STEP_KINDS)[number]
 export type TxStepOutcome = 'ok' | 'failed' | 'indeterminate' | 'info'
-export type TxVerdict = 'open' | 'completed' | 'failed' | 'abandoned'
+type TxVerdict = 'open' | 'completed' | 'failed' | 'abandoned'
 
-export interface TxStepAuto {
+interface TxStepAuto {
   toolUseId: string
 }
 

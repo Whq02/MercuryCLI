@@ -44,7 +44,7 @@ const SCENE_TREE_ANSWER_MS = 5000
 const VIEW_HAS_VISIBLE_METHOD = 1
 const VIEW_VISIBLE = 2
 
-export function decodeGodotSceneTree(data: unknown[]): GodotSceneTreeNode {
+function decodeGodotSceneTree(data: unknown[]): GodotSceneTreeNode {
   if (data.length === 0 || data.length % SCENE_TREE_VALUES !== 0) throw new Error(`Godot debugger scene tree must carry ${SCENE_TREE_VALUES} values per node; received ${data.length}`)
   let i = 0
   const read = (depth: number): GodotSceneTreeNode => {
@@ -127,7 +127,7 @@ function text(value: unknown, name: string): string {
   return value
 }
 
-export function decodeGodotProfileFrame(data: unknown[]): ProfileFrame {
+function decodeGodotProfileFrame(data: unknown[]): ProfileFrame {
   let i = 0
   const integer = (name: string): number => count(data[i++], name)
   const ms = (name: string): number => number(data[i++], name) * 1000

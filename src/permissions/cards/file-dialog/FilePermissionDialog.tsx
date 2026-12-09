@@ -29,7 +29,7 @@ type FilePermissionDialogProps<T extends ToolInput> = {
   canApprove?: boolean
 }
 
-export function resolveSymlinkTarget(path: string | null): string | undefined {
+function resolveSymlinkTarget(path: string | null): string | undefined {
   if (path === null || isRemotePath(path)) return undefined
   try {
     const expanded = expandPath(path)

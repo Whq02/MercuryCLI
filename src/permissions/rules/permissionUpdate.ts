@@ -165,7 +165,7 @@ function isEditableDestination(
   )
 }
 
-export function persistPermissionUpdate(update: PermissionUpdate): PersistVerdict {
+export function persistPermissionUpdate(update: PermissionUpdate, by: { byOperator?: boolean } = {}): PersistVerdict {
   if (!isEditableDestination(update.destination)) {
     return LANDED
   }
@@ -176,7 +176,7 @@ export function persistPermissionUpdate(update: PermissionUpdate): PersistVerdic
         noteAllowRulesGranted(update.destination, serialized)
       }
       const key = settingsBehaviorKey(update.behavior)
-      return writePartial(update.destination, rawBase => {
+      return writePartial(update.destination, by, rawBase => {
         const existing = rawPermissionArray(rawBase, key)
         const merged = [...existing]
         for (const rule of serialized) {
@@ -193,12 +193,12 @@ export function persistPermissionUpdate(update: PermissionUpdate): PersistVerdic
         noteAllowRulesGranted(update.destination, serialized)
       }
       const key = settingsBehaviorKey(update.behavior)
-      return writePartial(update.destination, guardrailsPatch(key, serialized))
+      return writePartial(update.destination, by, guardrailsPatch(key, serialized))
     }
     case 'removeRules': {
       const key = settingsBehaviorKey(update.behavior)
       const toRemove = new Set(update.rules.map(ruleString))
-      return writePartial(update.destination, rawBase => {
+      return writePartial(update.destination, by, rawBase => {
         const existing = rawPermissionArray(rawBase, key)
         const remaining = existing.filter(entry => {
           try {
@@ -213,17 +213,17 @@ export function persistPermissionUpdate(update: PermissionUpdate): PersistVerdic
       })
     }
     case 'setMode': {
-      return writePartial(update.destination, { guardrails: { mode: update.mode } })
+      return writePartial(update.destination, by, { guardrails: { mode: update.mode } })
     }
     default:
       return LANDED
   }
 }
 
-export function persistPermissionUpdates(updates: PermissionUpdate[]): PersistVerdict {
+export function persistPermissionUpdates(updates: PermissionUpdate[], by: { byOperator?: boolean } = {}): PersistVerdict {
   let firstError: Error | null = null
   for (const update of updates) {
-    const verdict = persistPermissionUpdate(update)
+    const verdict = persistPermissionUpdate(update, by)
     if (firstError === null && verdict.error !== null) {
       firstError = verdict.error
     }
@@ -305,9 +305,10 @@ function cloneReasonMap(map: NonNullable<ToolPermissionContext['ruleReasons']>):
 
 function writePartial(
   source: EditableSettingSource,
+  by: { byOperator?: boolean },
   partial: SettingsPatch | ((rawBase: Record<string, unknown>) => SettingsPatch),
 ): PersistVerdict {
-  const verdict = updateSettingsForSource(source, partial)
+  const verdict = updateSettingsForSource(source, partial, by)
   if (verdict.error !== null) {
     logForDebugging(
       `permission update not saved to ${source}: ${verdict.error.message} — it applies for this session only`,

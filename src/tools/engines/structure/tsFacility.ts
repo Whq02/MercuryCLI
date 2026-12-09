@@ -137,7 +137,7 @@ const EXT_TO_KIND: Record<string, string> = {
   '.tsx': 'TSX',
 }
 
-export function scriptKindFor(ts: TsModule, fileName: string): TS.ScriptKind | undefined {
+function scriptKindFor(ts: TsModule, fileName: string): TS.ScriptKind | undefined {
   const ext = path.extname(fileName).toLowerCase()
   const key = EXT_TO_KIND[ext]
   if (!key) return undefined

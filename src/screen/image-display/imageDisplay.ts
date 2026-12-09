@@ -4,7 +4,6 @@ import * as path from 'node:path'
 import { colorDepth, rgbSgr } from '../renderer/colorize.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { groundRgb } from './spriteToAnsi.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 type ImageProtocol = 'iterm' | 'kitty' | 'sixel' | 'cells' | 'link'
@@ -35,18 +34,13 @@ export function detectImageProtocol(): ImageProtocol {
   return detected
 }
 
-export function _resetImageProtocolForTesting(): void {
-  detected = null
-}
-
-
-export function encodeItermImage(png: Buffer, name = 'image.png'): string {
+function encodeItermImage(png: Buffer, name = 'image.png'): string {
   const b64 = png.toString('base64')
   const nameB64 = Buffer.from(name, 'utf8').toString('base64')
   return `${ESC}]1337;File=name=${nameB64};size=${png.byteLength};inline=1:${b64}${BEL}`
 }
 
-export function encodeKittyImage(png: Buffer): string {
+function encodeKittyImage(png: Buffer): string {
   const b64 = png.toString('base64')
   const chunks: string[] = []
   const CHUNK = 4096
@@ -72,7 +66,7 @@ function sixelPaletteIndex(r: number, g: number, b: number): number {
   return ri * SIXEL_LEVELS_G * SIXEL_LEVELS_B + bi * SIXEL_LEVELS_G + gi
 }
 
-export function encodeSixel(rgba: Buffer, width: number, height: number): string {
+function encodeSixel(rgba: Buffer, width: number, height: number): string {
   const paletteDefs: string[] = []
   for (let ri = 0; ri < SIXEL_LEVELS_R; ri++) {
     for (let bi = 0; bi < SIXEL_LEVELS_B; bi++) {
@@ -137,16 +131,7 @@ const loadSharp = (): Promise<Sharp> => {
   return sharpLoad
 }
 
-export function _setSharpUnavailableForTesting(message = 'sharp native binding unavailable'): void {
-  sharpLoad = Promise.reject(new Error(message))
-  sharpLoad.catch(passedOver)
-}
-
-export function _resetSharpForTesting(): void {
-  sharpLoad = null
-}
-
-export function imageLinkLine(filePath: string, reason: string): string {
+function imageLinkLine(filePath: string, reason: string): string {
   const abs = path.resolve(filePath)
   return (
     `[image] ${abs}\n` +

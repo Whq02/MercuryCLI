@@ -1,7 +1,7 @@
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { NormalizedMessage } from '../../engine/message-shapes/message.js'
 
-export const NULL_RENDERING_ATTACHMENT_TYPES = [
+const NULL_RENDERING_ATTACHMENT_TYPES = [
   'command_permissions',
   'agent_mention',
   'samples_road',
@@ -54,7 +54,7 @@ export function isNullRenderingAttachment(
   return NULL_RENDERING_SET.has(message.attachment.type)
 }
 
-export const NULL_RENDERING_SYSTEM_SUBTYPES = [
+const NULL_RENDERING_SYSTEM_SUBTYPES = [
   'thinking_note',
   'thinking_dead',
 ] as const

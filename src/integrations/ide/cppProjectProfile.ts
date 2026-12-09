@@ -60,7 +60,7 @@ const CPP_PROJECT_MARKERS = [
 ] as const
 
 
-export function findCppProjectRoot(from: string = getCwd()): { root: string; markers: string[] } {
+function findCppProjectRoot(from: string = getCwd()): { root: string; markers: string[] } {
   let dir = path.resolve(from)
   for (let depth = 0; depth < ROOT_WALK_LIMIT; depth++) {
     const markers = CPP_PROJECT_MARKERS.filter(m => existsSync(path.join(dir, m)))
@@ -209,10 +209,6 @@ let profileCache: { at: number; key: string; profile: CppProjectProfile } | null
 
 function profileKey(root: string, from: string): string {
   return [root, path.resolve(from), hostEnv().PATH ?? ''].join('\0')
-}
-
-export function _resetCppProjectForTesting(): void {
-  profileCache = null
 }
 
 export function buildCppProjectProfile(from: string = getCwd()): CppProjectProfile {

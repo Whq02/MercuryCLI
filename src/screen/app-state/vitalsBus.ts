@@ -213,34 +213,6 @@ export function subscribeVitals(listener: () => void, sessions = false): () => v
   }
 }
 
-export function _statsForProofs(): {
-  listeners: number
-  heartbeat: boolean
-  debounceTimer: boolean
-  sourceUnsubs: number
-  coalescer: boolean
-} {
-  return {
-    listeners: listeners.size,
-    heartbeat: heartbeat !== null,
-    debounceTimer: debounceTimer !== null,
-    sourceUnsubs:
-      (unsubTranscript !== null ? 1 : 0) +
-      (unsubTasks !== null ? 1 : 0) +
-      (unsubLive !== null ? 1 : 0) +
-      (unsubExecutions !== null ? 1 : 0) +
-      (unsubGitFacts !== null ? 1 : 0) +
-      (unsubWorkers !== null ? 1 : 0) +
-      (unsubTrace !== null ? 1 : 0),
-    coalescer: coalescer !== null,
-  }
-}
-
-export function _publishVitalsForProofs(next: Partial<VitalsSnapshots>): void {
-  snapshots = { ...snapshots, ...next, refreshedAt: Date.now(), version: snapshots.version + 1 }
-  emit()
-}
-
 export function useVitals(): VitalsSnapshots
 export function useVitals<T>(selector: (s: VitalsSnapshots) => T): T
 export function useVitals<T>(

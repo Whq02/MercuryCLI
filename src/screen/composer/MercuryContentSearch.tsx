@@ -18,7 +18,7 @@ import { useOpenEventGate } from '../widgets/useOpenEventGate.js'
 type SearchMatch = { file: string; line: number; text: string }
 type SearchLoader = (query: string, signal: AbortSignal) => Promise<SearchMatch[]>
 
-export function runContentSearch(
+function runContentSearch(
   query: string,
   signal: AbortSignal,
   loadMatches: SearchLoader,

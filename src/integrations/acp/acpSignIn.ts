@@ -20,7 +20,7 @@ export const ACP_LOGIN_FLAG = '--login'
 const ACP_TERMINAL_METHOD_ID = 'terminal'
 const ACP_CLAUDE_METHOD_ID = 'claude'
 
-export const ACP_DEVICE_FAMILIES = ['moonshot', 'huggingface', 'xai', 'meta', 'nous', 'orcarouter'] as const
+const ACP_DEVICE_FAMILIES = ['moonshot', 'huggingface', 'xai', 'meta', 'nous', 'orcarouter'] as const
 type AcpDeviceFamily = (typeof ACP_DEVICE_FAMILIES)[number]
 
 export interface AcpClientAuthFacts {

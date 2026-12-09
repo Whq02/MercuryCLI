@@ -122,7 +122,7 @@ function powershellToolCheckExactMatchPermission(input: { command: string }, too
   return { behavior: 'passthrough', message: `${command} requires approval.`, suggestions: exactSuggestions(command) }
 }
 
-export function powershellToolCheckPermission(input: { command: string }, toolPermissionContext: ToolPermissionContext): PermissionResult {
+function powershellToolCheckPermission(input: { command: string }, toolPermissionContext: ToolPermissionContext): PermissionResult {
   const exact = powershellToolCheckExactMatchPermission(input, toolPermissionContext)
   if (exact.behavior === 'deny' || exact.behavior === 'ask') return exact
   const command = input.command.trim()

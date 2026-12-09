@@ -16,7 +16,7 @@ type ComposerEffortFacts = {
   bornEffort: string | null
 }
 
-export function composerEffortLabel(facts: ComposerEffortFacts): string | undefined {
+function composerEffortLabel(facts: ComposerEffortFacts): string | undefined {
   if (facts.model === '' || !modelSupportsEffort(facts.model)) return undefined
   return focusedEffortLabelOf(facts.model, facts.seatEffort, facts.sentEffort, facts.effortValue, facts.bornEffort, false)
 }

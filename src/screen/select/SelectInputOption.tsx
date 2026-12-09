@@ -17,7 +17,7 @@ import { logError } from '../../platform/logs/errorLog.js'
 
 const INPUT_WRAP_COLUMNS = 80
 
-export function runSelectImagePaste(io: {
+function runSelectImagePaste(io: {
   read?: typeof getImageFromClipboard
   onImagePaste?: SelectInputOptionProps['onImagePaste']
   onError: (sentence: string | null) => void

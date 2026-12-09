@@ -241,5 +241,3 @@ export function MarkdownTable({
     </Box>
   )
 }
-
-export default MarkdownTable

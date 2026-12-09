@@ -28,20 +28,20 @@ export type TranscriptSwapProps = {
   showAllInTranscript?: boolean
 }
 
-export type ScrollMemory = { top: number; sticky: boolean }
+type ScrollMemory = { top: number; sticky: boolean }
 
-export function rememberScroll(handle: ScrollBoxHandle | null): ScrollMemory | null {
+function rememberScroll(handle: ScrollBoxHandle | null): ScrollMemory | null {
   if (handle === null) return null
   return { top: handle.getScrollTop(), sticky: handle.isSticky() }
 }
 
-export function restoreScroll(handle: ScrollBoxHandle | null, memory: ScrollMemory | null): void {
+function restoreScroll(handle: ScrollBoxHandle | null, memory: ScrollMemory | null): void {
   if (handle === null) return
   if (memory === null || memory.sticky) handle.scrollToBottom()
   else handle.scrollTo(memory.top)
 }
 
-export const LEAD_VIEW_KEY = ''
+const LEAD_VIEW_KEY = ''
 
 export function TranscriptSwap({ lead, tools, commands, screen, agentDefinitions, scrollRef, showAllInTranscript = false }: TranscriptSwapProps): React.ReactNode {
   const crewmate = useViewedCrewmate()

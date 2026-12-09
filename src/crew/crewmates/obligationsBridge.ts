@@ -8,7 +8,7 @@ import { openObligations, subscribeObligations, type ObligationV1 } from './obli
 let cachedOpen: ObligationV1[] = []
 let reportedOpen = new Map<string, { sinceMs: number; title: string }>()
 
-export function obligationFacts(
+function obligationFacts(
   open: readonly ObligationV1[],
   principal: string,
   nowMs: number,
@@ -48,11 +48,6 @@ export function obligationFacts(
   }
   reportedOpen = current
   return facts
-}
-
-export function _resetObligationsBridgeForTesting(): void {
-  cachedOpen = []
-  reportedOpen = new Map()
 }
 
 function refreshCache(notify?: () => void): void {

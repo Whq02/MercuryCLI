@@ -17,7 +17,7 @@ import { isProcessAlive } from './ownerWatch.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { historyHead, historyRange } from '../../sessions/transcripts/historyParts.js'
 
-export const DEFAULT_CONCOURSE_IDLE_RETIRE_MINUTES = 10
+const DEFAULT_CONCOURSE_IDLE_RETIRE_MINUTES = 10
 
 export function concourseIdleRetireMs(): number {
   return minutesKnobToMs(
@@ -68,7 +68,7 @@ type IdleRetirementDecision =
   | { retire: true; idleMs: number }
   | { retire: false; reason: 'disabled' | 'ended' | 'parked' | 'stopped' | 'not-live' | 'paused' | 'attached' | 'turn-in-flight' | 'newborn' | 'has-conversation' | 'pending-work' | 'not-idle-long-enough' }
 
-export function decideIdleRetirement(f: IdleRetirementFacts): IdleRetirementDecision {
+function decideIdleRetirement(f: IdleRetirementFacts): IdleRetirementDecision {
   const { rec } = f
   if (!(f.thresholdMs > 0)) return { retire: false, reason: 'disabled' }
   if (rec.endedAt !== undefined) return { retire: false, reason: 'ended' }
@@ -118,14 +118,14 @@ function lineIsConversation(raw: string): boolean {
   return shape.type === 'user' || shape.type === 'assistant'
 }
 
-export function transcriptTextHasConversation(text: string): boolean {
+function transcriptTextHasConversation(text: string): boolean {
   for (const line of text.split('\n')) {
     if (lineIsConversation(line)) return true
   }
   return false
 }
 
-export function transcriptHasConversation(rec: { sessionId: string; workspaceId: string }): boolean {
+function transcriptHasConversation(rec: { sessionId: string; workspaceId: string }): boolean {
   const path = workerTranscriptPath(rec)
   if (!existsSync(path)) return false
   try {

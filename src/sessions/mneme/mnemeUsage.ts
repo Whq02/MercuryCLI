@@ -9,7 +9,7 @@ import { publishLibraryFile } from './mnemeLibrary.js'
 import { clearMnemeUnread, recordMnemeUnread } from './mnemeUnread.js'
 import { validatedApplicability, type MemoryApplicability } from './memoryApplicability.js'
 
-export const PINNED_TEXT_LIMIT_DEFAULT = 8000
+const PINNED_TEXT_LIMIT_DEFAULT = 8000
 export const PINNED_TEXT_LIMIT_MIN = 1000
 export const PINNED_TEXT_LIMIT_STEP = 1000
 
@@ -19,7 +19,7 @@ export function pinnedTextLimit(): number {
   return PINNED_TEXT_LIMIT_DEFAULT
 }
 
-export const START_TEXT_LIMIT_DEFAULT = 4000
+const START_TEXT_LIMIT_DEFAULT = 4000
 export const START_TEXT_LIMIT_MIN = 1000
 export const START_TEXT_LIMIT_STEP = 1000
 
@@ -57,11 +57,11 @@ interface UsageFile {
   rows: Record<string, UsageRecord>
 }
 
-export function pinsPath(dir: string = mnemeLibraryDir()): string {
+function pinsPath(dir: string = mnemeLibraryDir()): string {
   return join(dir, 'pins.json')
 }
 
-export function usagePath(dir: string = mnemeLibraryDir()): string {
+function usagePath(dir: string = mnemeLibraryDir()): string {
   return join(dir, 'usage.json')
 }
 
@@ -97,7 +97,7 @@ export function readPins(dir: string = mnemeLibraryDir()): PinRecord[] {
   }
 }
 
-export function writePins(pins: readonly PinRecord[], dir: string = mnemeLibraryDir()): void {
+function writePins(pins: readonly PinRecord[], dir: string = mnemeLibraryDir()): void {
   const file: PinsFile = { version: 1, pins: [...pins] }
   publishLibraryFile(pinsPath(dir), JSON.stringify(file, null, 1))
 }

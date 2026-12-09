@@ -117,7 +117,7 @@ export type AccountInfo = {
   subscriptionCreatedAt?: string
 }
 
-export type EditorMode = 'emacs' | (typeof EDITOR_MODES)[number]
+type EditorMode = 'emacs' | (typeof EDITOR_MODES)[number]
 
 type BootRecord = {
   numStartups: number

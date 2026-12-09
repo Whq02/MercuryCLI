@@ -14,7 +14,7 @@ interface LibraryMeta {
   lastConsolidatedAt: string | null
 }
 
-export function libraryMetaPath(dir: string = mnemeLibraryDir()): string {
+function libraryMetaPath(dir: string = mnemeLibraryDir()): string {
   return join(dir, 'library.json')
 }
 

@@ -13,7 +13,7 @@ import {
   asepriteWindowsInstallCandidates,
 } from '../../platform/host-os/vendors.js'
 
-export const SPRITE_FILE_CAP = 50
+const SPRITE_FILE_CAP = 50
 const DIR_VISIT_CAP = 4_000
 const SKIP_DIRS = new Set(['.git', 'node_modules', '__pycache__'])
 
@@ -117,10 +117,6 @@ interface AsepriteVersionProbe {
 
 let versionCache: { at: number; bin: string; result: AsepriteVersionProbe } | null = null
 const VERSION_CACHE_TTL_MS = 30_000
-
-export function _resetAsepriteVersionProbeForTesting(): void {
-  versionCache = null
-}
 
 export async function probeAsepriteVersion(bin: string): Promise<AsepriteVersionProbe> {
   if (versionCache && versionCache.bin === bin && Date.now() - versionCache.at < VERSION_CACHE_TTL_MS) {

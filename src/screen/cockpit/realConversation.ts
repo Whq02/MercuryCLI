@@ -39,7 +39,7 @@ function textOf(content: unknown): string {
   return out
 }
 
-export function isTranscriptFurnitureMessage(
+function isTranscriptFurnitureMessage(
   msg: ConversationSignalMessage,
 ): boolean {
   if (msg.type === 'system') return true

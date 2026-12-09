@@ -386,8 +386,3 @@ export function getUnityBridgeClient(): UnityBridgeClient | null {
   singleton = { client, key }
   return client
 }
-
-export function resetUnityBridgeClientForTest(): void {
-  singleton?.client.close()
-  singleton = null
-}

@@ -65,7 +65,7 @@ export function AddPermissionRules({
       destination,
     }
     const nextContext = applyPermissionUpdate(initialContext, update)
-    persistPermissionUpdate(update)
+    persistPermissionUpdate(update, { byOperator: true })
     setToolPermissionContext(nextContext)
     const created: PermissionRule[] = ruleValues.map(ruleValue => ({
       source: destination,

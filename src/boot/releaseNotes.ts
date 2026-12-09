@@ -9,10 +9,6 @@ function getStoredChangelogFromMemory(): string {
   return getMercuryChangelog()
 }
 
-export async function getStoredChangelog(): Promise<string> {
-  return getMercuryChangelog()
-}
-
 function parseChangelog(content: string): Record<string, string[]> {
   try {
     const sections = new Map<string, string[]>()

@@ -31,7 +31,7 @@ import { mergeProfile, profilesMerge, type MergeProfile } from './mnemeSimilarit
 import type { MemoryApplicability } from './memoryApplicability.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export { libraryMetaPath, listArchiveDocs, listTopicDocs, readLibraryMeta, writeDoc, writeLibraryMeta } from './mnemeLibrary.js'
+export { listArchiveDocs, listTopicDocs, readLibraryMeta, writeDoc, writeLibraryMeta } from './mnemeLibrary.js'
 
 const oneLine = (s: string): string => s.replace(/[\r\n]+/g, ' ')
 const sigSafe = (s: string): string => s.replace(/[,<>\r\n]+/g, '-')
@@ -210,7 +210,7 @@ export function releaseConsolidateLock(dir: string): void {
   }
 }
 
-export function consolidateLockOwnedBy(lock: string, pid: number): boolean {
+function consolidateLockOwnedBy(lock: string, pid: number): boolean {
   let raw: string
   try {
     raw = readFileSync(join(lock, 'pid'), 'utf8')

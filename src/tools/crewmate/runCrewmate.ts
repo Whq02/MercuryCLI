@@ -83,7 +83,7 @@ import { prepareCrewmateRun } from './run/prepare.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 
-export function filterIncompleteToolCalls(messages: Message[]): Message[] {
+function filterIncompleteToolCalls(messages: Message[]): Message[] {
   const resolvedToolUseIds = new Set<string>()
   for (const message of messages) {
     if (message.type !== 'user') continue
@@ -110,7 +110,7 @@ export function filterIncompleteToolCalls(messages: Message[]): Message[] {
 
 const executorClaims = new Map<string, symbol>()
 
-export type CrewmateTurnProgressEvent =
+type CrewmateTurnProgressEvent =
   | Message
   | { type: 'stream_activity'; atMs: number }
   | { type: 'request_wait'; wait: unknown }
@@ -342,7 +342,7 @@ async function buildCrewmateSystemPrompt(
   )
 }
 
-export const DEFAULT_CREWMATE_IDLE_MINUTES = 15
+const DEFAULT_CREWMATE_IDLE_MINUTES = 15
 export function crewmateIdleLimitMs(): number {
   return minutesKnobToMs(flagEnv('MERCURY_AGENT_IDLE_MINUTES'), DEFAULT_CREWMATE_IDLE_MINUTES)
 }
@@ -354,7 +354,7 @@ export interface RecoveryAccountant {
   standing(): boolean
 }
 
-export function makeRecoveryAccountant(args: {
+function makeRecoveryAccountant(args: {
   budget: RecoveryBudget
   cut: (cutting: { declaredMs: number; honoredMs: number }) => void
   words?: (line: string | null) => void
@@ -438,7 +438,7 @@ export function resolveCrewmateEffort(facts: {
   return crewmateOwnEffortWord(facts) ?? facts.defaultEffort
 }
 
-export function crewmateOwnEffortWord(facts: {
+function crewmateOwnEffortWord(facts: {
   effortOverride: string | undefined
   useExactTools: boolean | undefined
   definitionEffort: EffortValue | undefined

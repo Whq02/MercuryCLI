@@ -80,7 +80,7 @@ function deliveredOf(between: readonly Message[]): unknown {
   return record?.type === 'attachment' && record.attachment.type === 'structured_output' ? record.attachment.data : undefined
 }
 
-export function responsesOf(messages: readonly Message[]): Message[][] {
+function responsesOf(messages: readonly Message[]): Message[][] {
   const responses: Message[][] = []
   let run: Message[] = []
   let id: string | undefined

@@ -129,7 +129,7 @@ export function listManagedBrowsers(): ManagedBrowser[] {
   return out.sort((a, b) => compareBuildIdsDesc(a.buildId, b.buildId))
 }
 
-export function compareBuildIdsDesc(a: string, b: string): number {
+function compareBuildIdsDesc(a: string, b: string): number {
   const as = a.split('.').map(n => Number(n))
   const bs = b.split('.').map(n => Number(n))
   for (let i = 0; i < Math.max(as.length, bs.length); i++) {

@@ -18,11 +18,6 @@ const BLEND_CONTEXT_CACHE_TTL_MS = 30_000
 let blendContextCache: { at: number; cwd: string; has: boolean } | null = null
 let locatedCache: { at: number; has: boolean } | null = null
 
-export function _resetBlenderBridgeContextCacheForTesting(): void {
-  blendContextCache = null
-  locatedCache = null
-}
-
 function hasBlendContext(): boolean {
   const cwd = path.resolve(getCwd())
   if (

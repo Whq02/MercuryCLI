@@ -71,9 +71,3 @@ export function readPatchRegister(owner: OwnerKey, name: string): PatchRegister 
 export function patchRegisterEvicted(owner: OwnerKey, name: string): boolean {
   return store.peek(owner)?.evicted.has(name) ?? false
 }
-
-export function listPatchRegisters(owner: OwnerKey): Array<{ name: string } & PatchRegister> {
-  const state = store.peek(owner)
-  if (!state) return []
-  return [...state.registers.entries()].map(([name, r]) => ({ name, ...r }))
-}

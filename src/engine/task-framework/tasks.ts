@@ -61,11 +61,11 @@ export function getTasksDir(taskListId: string): string {
   return join(getMercuryHome(), 'tasks', sanitizePathComponent(taskListId))
 }
 
-export function getTaskPath(taskListId: string, taskId: string): string {
+function getTaskPath(taskListId: string, taskId: string): string {
   return join(getTasksDir(taskListId), `${sanitizePathComponent(taskId)}.json`)
 }
 
-export async function ensureTasksDir(taskListId: string): Promise<void> {
+async function ensureTasksDir(taskListId: string): Promise<void> {
   await fs.promises.mkdir(getTasksDir(taskListId), { recursive: true })
 }
 

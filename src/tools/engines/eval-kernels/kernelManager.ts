@@ -42,7 +42,7 @@ import { startInterval, stopInterval } from '../../../platform/async/timers.js'
 const MAX_DISPLAYS_PER_CELL = 24
 
 
-export function evalJournalDir(): string {
+function evalJournalDir(): string {
   return join(getMercuryHome(), 'eval', 'journal')
 }
 
@@ -76,7 +76,7 @@ async function journalKernel(
 }
 
 let recoveryRan = false
-export async function recoverEvalKernels(): Promise<string[]> {
+async function recoverEvalKernels(): Promise<string[]> {
   const notes: string[] = []
   try {
     const ops = await listJournalOperations(evalJournalDir())
@@ -180,7 +180,7 @@ export type BridgeServer = (
   budget: CellBudgetHooks,
 ) => Promise<{ ok: boolean; value?: unknown; error?: string; errorKind?: 'permission' | 'cancelled' | 'error'; code?: number | null }>
 
-export interface RunCellRequest {
+interface RunCellRequest {
   owner: string
   cwd: string
   input: EvalCellInput
@@ -200,7 +200,7 @@ interface KernelEntry {
   lastUsedAt: number
 }
 
-export class EvalKernelManager {
+class EvalKernelManager {
   private kernels = new Map<string, KernelEntry>()
   private chains = new Map<string, Promise<unknown>>()
   private exitHookInstalled = false
@@ -672,7 +672,7 @@ async function runCellOnceOf(
   return this.composeOutcome(status, stdout, stderr, displays, displaysDropped, resultRepr, cellError, annotations, runtimeMs, bridgeMs, entry, cellId, samples)
 }
 
-export function nestedCallName(frame: { kind: string; payload?: unknown }): string | null {
+function nestedCallName(frame: { kind: string; payload?: unknown }): string | null {
   if (frame.kind === 'tool') {
     const name = (frame.payload as { name?: unknown } | undefined)?.name
     return typeof name === 'string' && name !== '' ? name : 'tool'
@@ -681,7 +681,7 @@ export function nestedCallName(frame: { kind: string; payload?: unknown }): stri
   return null
 }
 
-export function nestedCallsLine(rows: readonly { seq: number; name: string; ok: boolean; error?: string; code?: number }[]): string | null {
+function nestedCallsLine(rows: readonly { seq: number; name: string; ok: boolean; error?: string; code?: number }[]): string | null {
   if (rows.length === 0) return null
   const outcome = (r: { ok: boolean; error?: string; code?: number }): string =>
     !r.ok ? `failed (${r.error ?? 'failed'})` : typeof r.code === 'number' && r.code !== 0 ? `exit ${r.code}` : 'ok'
@@ -691,7 +691,7 @@ export function nestedCallsLine(rows: readonly { seq: number; name: string; ok: 
   return `nested calls (${rows.length}, ${failed} failed): ${shown.join(' · ')}${more}`
 }
 
-export function stateAfterFailure(
+function stateAfterFailure(
   language: string,
   declared: readonly string[],
   error: { survived?: string[] } | undefined,

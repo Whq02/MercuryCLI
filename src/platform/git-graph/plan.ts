@@ -685,7 +685,3 @@ export function verifyPlan(owner: OwnerKey, root: string, planId: string): strin
     ? `${planId} [${plan.state}] — the tree still matches the plan digest (${plan.digest}); applicable${verification}`
     : `${planId} [${plan.state}] — the tree DRIFTED (${plan.digest} → ${status.digest}); application would refuse; re-prepare${verification}`
 }
-
-export function _resetGitPlanStoreForTesting(): void {
-  store.clearAllForShutdown()
-}

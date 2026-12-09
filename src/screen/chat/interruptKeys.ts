@@ -35,7 +35,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 const KILL_CONFIRM_WINDOW_MS = 3000
 const NONE_RUNNING_TIMEOUT_MS = 2000
 
-export function backgroundShellNotice(receipt: CrewmateControlReceiptV1): Notification | null {
+function backgroundShellNotice(receipt: CrewmateControlReceiptV1): Notification | null {
   if (receipt.outcome === 'applied') return null
   return { key: 'background-shell', text: receipt.detail ?? 'no reason given', priority: 'immediate' }
 }

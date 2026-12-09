@@ -1,8 +1,5 @@
 import { hostEnv } from '../environment/hostEnv.js'
-import { pickWin32ExecutableLine, resolveProgramInPath, spawnableCommandSpellings } from '../host-os/programs.js'
-
-export { pickWin32ExecutableLine }
-
+import { resolveProgramInPath, spawnableCommandSpellings } from '../host-os/programs.js'
 
 type BunWhich = { which?: (command: string, options?: { PATH?: string }) => string | null }
 

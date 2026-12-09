@@ -22,7 +22,7 @@ interface RailTailPart {
   chunks: RailTailChunk[]
 }
 
-export function railTailParts(
+function railTailParts(
   o: { projectLabel: string; agentLabel: string; ageLabel: string },
   budget: number,
   door = false,

@@ -9,7 +9,7 @@ import OptionMap, {
   type OptionWithDescription,
 } from './optionMap.js'
 
-export function focusSeedAfterOptionsChange<T>(input: {
+function focusSeedAfterOptionsChange<T>(input: {
   focusedValue: OptionValue<T> | undefined
   options: readonly OptionWithDescription<T>[]
   focusValue: T | undefined
@@ -22,7 +22,7 @@ export function focusSeedAfterOptionsChange<T>(input: {
   return focusValue !== undefined ? focusValue : initialFocusValue
 }
 
-export type NavigationState<T> = {
+type NavigationState<T> = {
   optionMap: OptionMap<T>
   visibleOptionCount: number
   focusedValue: OptionValue<T> | undefined
@@ -30,7 +30,7 @@ export type NavigationState<T> = {
   visibleToIndex: number
 }
 
-export type CreateStateInput<T> = {
+type CreateStateInput<T> = {
   options: readonly OptionWithDescription<T>[]
   visibleOptionCount?: number
   initialFocusValue?: OptionValue<T>
@@ -49,7 +49,7 @@ function lastEnabled<T>(map: OptionMap<T>): OptionMapItem<T> | undefined {
   return item
 }
 
-export function createNavigationState<T>({
+function createNavigationState<T>({
   visibleOptionCount,
   options,
   initialFocusValue,
@@ -99,7 +99,7 @@ export function createNavigationState<T>({
   }
 }
 
-export type NavigationAction<T> =
+type NavigationAction<T> =
   | { type: 'focus-next-option' }
   | { type: 'focus-previous-option' }
   | { type: 'focus-next-page' }
@@ -109,7 +109,7 @@ export type NavigationAction<T> =
   | { type: 'focus-value'; value: OptionValue<T> | undefined }
   | { type: 'reset'; state: NavigationState<T> }
 
-export function reduceNavigation<T>(
+function reduceNavigation<T>(
   state: NavigationState<T>,
   action: NavigationAction<T>,
 ): NavigationState<T> {

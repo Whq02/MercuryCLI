@@ -36,7 +36,7 @@ function forensicsDir(): string {
   return daemonDir()
 }
 
-export function spawnLedgerPath(): string {
+function spawnLedgerPath(): string {
   return join(forensicsDir(), 'spawn-ledger.jsonl')
 }
 

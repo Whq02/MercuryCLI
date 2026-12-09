@@ -7,20 +7,20 @@ import { postTerminalNotification } from '../renderer/termio/notifyPing.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export const DEFAULT_INTERACTION_THRESHOLD_MS = 6000
-export const PING_MESSAGE = 'Mercury finished its turn and is waiting for you'
+const DEFAULT_INTERACTION_THRESHOLD_MS = 6000
+const PING_MESSAGE = 'Mercury finished its turn and is waiting for you'
 
 function hasRecentInteraction(threshold: number): boolean {
   return Date.now() - getLastInteractionTime() < threshold
 }
 
-export function isUserAtScreen(threshold: number): boolean {
+function isUserAtScreen(threshold: number): boolean {
   const focus = getTerminalFocusState()
   if (focus !== 'unknown') return focus === 'focused'
   return hasRecentInteraction(threshold)
 }
 
-export function pingEnabled(): boolean {
+function pingEnabled(): boolean {
   return getInitialSettings().view?.ping !== false
 }
 

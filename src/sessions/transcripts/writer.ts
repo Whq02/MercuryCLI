@@ -148,24 +148,13 @@ export function peekProject(): Project | null {
   return project
 }
 
-export function resetProjectFlushStateForTesting(): void {
-  project?._resetFlushState()
-}
-
 export function resetProjectForTesting(): void {
   resetTranscriptFormatCacheForTesting()
   reportedCrewmateReadFailures.clear()
   project = null
 }
 
-export function setSessionFileForTesting(path: string): void {
-  getProject().sessionFile = path
-}
-
 let transcriptMessagesVisited = 0
-export function getTranscriptMessagesVisited(): number {
-  return transcriptMessagesVisited
-}
 
 function recordedBoundary(row: TranscriptMessage, recorded: ReadonlySet<string>): TranscriptMessage {
   if (!isFoldBoundaryMessage(row)) return row
@@ -523,7 +512,7 @@ class Project {
   }
 }
 
-export function appendEntryToFile(
+function appendEntryToFile(
   fullPath: string,
   entry: Record<string, unknown>,
 ): void {

@@ -14,11 +14,11 @@ function sanitizePingMessage(message: string): string {
     .slice(0, MAX_PING_MESSAGE)
 }
 
-export function buildOsc9Notification(message: string): string {
+function buildOsc9Notification(message: string): string {
   return wrapForMultiplexer(osc(OSC.ITERM2, `\n\n${sanitizePingMessage(message)}`))
 }
 
-export function defaultPingMethod(terminalId: string | null = env.terminal): PingMethod {
+function defaultPingMethod(terminalId: string | null = env.terminal): PingMethod {
   return terminalId === 'iTerm.app' ? 'osc9' : 'bell'
 }
 

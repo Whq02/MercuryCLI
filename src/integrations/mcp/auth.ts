@@ -117,7 +117,7 @@ function emitRefreshEvent(_outcome: 'success' | RefreshFailureReason): void {}
 function emitFlowEvent(_outcome: 'success' | FlowFailureReason): void {}
 
 
-export function getServerKey(serverName: string, serverConfig: McpServerConfig): string {
+function getServerKey(serverName: string, serverConfig: McpServerConfig): string {
   const config = serverConfig as RemoteServerConfig
   const digest = createHash('sha256')
     .update(JSON.stringify({ type: config.type, url: config.url, headers: config.headers ?? {} }))
@@ -217,7 +217,7 @@ function stripDiscoveryState(state: StoredDiscoveryState | undefined): StoredDis
 
 const INVALID_GRANT_ALIASES = new Set(['invalid_refresh_token', 'expired_refresh_token', 'token_expired'])
 
-export async function normalizeOAuthErrorBody(response: Response): Promise<Response> {
+async function normalizeOAuthErrorBody(response: Response): Promise<Response> {
   if (!response.ok) return response
   const text = await response.text()
   const rebuild = (status: number, body: string): Response =>
@@ -1090,12 +1090,6 @@ export function clearServerTokensFromLocalStorage(serverName: string, serverConf
   const serverKey = getServerKey(serverName, serverConfig)
   if (readEntry(serverKey) !== undefined) refuseUnwrittenClear(serverName, writeEntry(serverKey, undefined))
 }
-
-export function hasMcpDiscoveryButNoToken(serverName: string, serverConfig: McpServerConfig): boolean {
-  const entry = readEntry(getServerKey(serverName, serverConfig))
-  return entry !== undefined && !entry.accessToken && !entry.refreshToken
-}
-
 
 export async function readClientSecret(): Promise<string> {
   const fromEnv = flagEnv('MERCURY_MCP_CLIENT_SECRET')

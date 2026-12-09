@@ -18,16 +18,16 @@ import {
 import { locateActualString } from './call/editMatching.js'
 import { stripBom } from '../../platform/files/readFileInRange.js'
 
-export const EDIT_RESULT_MAX_ROWS = 60
-export const EDIT_RESULT_MAX_RENDERED_CHARS = 6000
-export const EDIT_RESULT_NAMED_RANGES = 20
+const EDIT_RESULT_MAX_ROWS = 60
+const EDIT_RESULT_MAX_RENDERED_CHARS = 6000
+const EDIT_RESULT_NAMED_RANGES = 20
 export const EDIT_RESULT_CLOSE = 'Checking this edit needs no Read; Read only lines this result does not show.'
 
-export type EditChangeKind = 'changed' | 'added' | 'removed'
+type EditChangeKind = 'changed' | 'added' | 'removed'
 
-export type EditChange = { kind: EditChangeKind; start: number; end: number; removedLines?: number }
+type EditChange = { kind: EditChangeKind; start: number; end: number; removedLines?: number }
 
-export type ReadBack = 'same' | 'differs' | 'failed'
+type ReadBack = 'same' | 'differs' | 'failed'
 
 export type EditedLines = {
   what: string
@@ -42,16 +42,16 @@ export type EditedLines = {
   body: string
 }
 
-export type WindowReader = (start: number, count: number) => Promise<string[]>
+type WindowReader = (start: number, count: number) => Promise<string[]>
 
-export type ShownWindow = { start: number; end: number; rows: string[]; anchor: string }
+type ShownWindow = { start: number; end: number; rows: string[]; anchor: string }
 
-export function editResultBound(): ReadThroughBound {
+function editResultBound(): ReadThroughBound {
   return { maxLines: EDIT_RESULT_MAX_ROWS, maxTokens: getDefaultFileReadingLimits().maxTokens, maxRenderedChars: EDIT_RESULT_MAX_RENDERED_CHARS }
 }
 
 
-export function linesOfText(text: string): string[] {
+function linesOfText(text: string): string[] {
   const body = stripBom(text)
   if (body === '') return []
   const lines = body.split('\n')
@@ -59,7 +59,7 @@ export function linesOfText(text: string): string[] {
   return lines
 }
 
-export function changesOfPatch(hunks: readonly StructuredPatchHunk[]): EditChange[] {
+function changesOfPatch(hunks: readonly StructuredPatchHunk[]): EditChange[] {
   const out: EditChange[] = []
   for (const hunk of hunks) {
     let newLine = hunk.newStart
@@ -104,7 +104,7 @@ function spellKind(kind: 'changed' | 'added', ranges: readonly LineRange[]): str
   return `${kind} ${one ? 'line' : 'lines'} ${spellNamedRanges(ranges)}`
 }
 
-export function spellWhere(changes: readonly EditChange[], lineCount: number): string {
+function spellWhere(changes: readonly EditChange[], lineCount: number): string {
   const parts: string[] = []
   const changed = changes.filter(change => change.kind === 'changed').map(change => ({ start: change.start, end: change.end }))
   const added = changes.filter(change => change.kind === 'added').map(change => ({ start: change.start, end: change.end }))
@@ -122,16 +122,16 @@ export function spellWhere(changes: readonly EditChange[], lineCount: number): s
   return parts.join('; ')
 }
 
-export function sizeWords(lineCount: number, endsWithNewline: boolean): string {
+function sizeWords(lineCount: number, endsWithNewline: boolean): string {
   if (lineCount === 0) return 'the file is now empty'
   return `the file has ${lineCount} ${plural(lineCount, 'line')}${endsWithNewline ? '' : ' and does not end with a newline'}`
 }
 
-export function changedLineRanges(changes: readonly EditChange[]): LineRange[] {
+function changedLineRanges(changes: readonly EditChange[]): LineRange[] {
   return coalesceLineRanges(changes.filter(change => change.kind !== 'removed').map(change => ({ start: change.start, end: change.end })))
 }
 
-export function changeWindowSeeds(changes: readonly EditChange[], lineCount: number): LineRange[] {
+function changeWindowSeeds(changes: readonly EditChange[], lineCount: number): LineRange[] {
   if (lineCount === 0) return []
   const seeds: LineRange[] = []
   for (const change of changes) {
@@ -146,19 +146,19 @@ export function changeWindowSeeds(changes: readonly EditChange[], lineCount: num
   return coalesceLineRanges(seeds)
 }
 
-export function readNext(range: LineRange, lineCount: number): { offset: number; limit: number } {
+function readNext(range: LineRange, lineCount: number): { offset: number; limit: number } {
   const offset = Math.max(1, range.start - READ_THROUGH_MARGIN)
   const limit = Math.max(1, Math.min(lineCount, range.end + READ_THROUGH_MARGIN) - offset + 1)
   return { offset, limit }
 }
 
-export function renderShownWindows(windows: readonly ShownWindow[]): string {
+function renderShownWindows(windows: readonly ShownWindow[]): string {
   return windows
     .map(window => `${window.rows.map((line, index) => `${window.start + index}\t${line}`).join('\n')}\n(anchor: ${window.anchor})`)
     .join('\n\n')
 }
 
-export function anchorShownWindows(
+function anchorShownWindows(
   windows: readonly { start: number; rows: string[] }[],
   whole: { lineCount: number; text: string } | null,
 ): ShownWindow[] {
@@ -170,7 +170,7 @@ export function anchorShownWindows(
   })
 }
 
-export function planShownWindows(text: string, ranges: readonly LineRange[], path: string, bound: ReadThroughBound = editResultBound()): CarriedWindow[] {
+function planShownWindows(text: string, ranges: readonly LineRange[], path: string, bound: ReadThroughBound = editResultBound()): CarriedWindow[] {
   return planReadThrough(text, ranges, path, bound).windows
 }
 
@@ -301,7 +301,7 @@ export type NotUniqueWords = {
   oldString: string
 }
 
-export function roadWords(road: NotUniqueWords['road']): string {
+function roadWords(road: NotUniqueWords['road']): string {
   switch (road) {
     case 'exact':
       return ''

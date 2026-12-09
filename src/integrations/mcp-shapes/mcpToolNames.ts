@@ -22,7 +22,7 @@ export function buildMcpToolName(serverName: string, toolName: string): string {
   return `${getMcpPrefix(serverName)}${normalizeNameForMCP(toolName)}`
 }
 
-export const WIRE_TOOL_NAME_MAX = 64
+const WIRE_TOOL_NAME_MAX = 64
 
 function shortDigest(value: string): string {
   return createHash('sha256').update(value).digest('hex').slice(0, 6)

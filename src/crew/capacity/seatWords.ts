@@ -21,7 +21,7 @@ export function seatNarrowingWords(narrowing: SeatNarrowing): string | null {
   return `delegation narrowed to ${narrowing.lanes} lane${narrowing.lanes === 1 ? '' : 's'} by MERCURY_MODEL_LANES=${narrowing.lanes}`
 }
 
-export function seatWaitParts(facts: SeatWaitFacts): { gate: string; holders: string } {
+function seatWaitParts(facts: SeatWaitFacts): { gate: string; holders: string } {
   const held = `${Math.min(facts.holders.length, facts.width)} of ${facts.width} held`
   const narrowed = seatNarrowingWords(facts.narrowing)
   const gate = narrowed !== null ? `waiting for a lane — ${narrowed} — ${held}` : `waiting for a seat — ${held}`

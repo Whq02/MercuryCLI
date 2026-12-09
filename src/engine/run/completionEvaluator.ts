@@ -11,7 +11,6 @@ export type StopDecision =
       kind: 'continue'
       nextAction: string
       reason: string
-      evidenceDemand?: boolean
     }
   | {
       kind: 'blocked'
@@ -35,14 +34,11 @@ interface StopEvaluationInput {
     state: 'verified' | 'stale' | 'failed' | 'unverified'
     mutationsSinceEvidence: number
     workspaceVerifiable?: boolean
-    priorEvidenceDemands?: number
   } | null
   pendingIdeFeedback: boolean
   surface?: 'interactive' | 'print' | 'sdk' | 'worker' | 'external'
   terminalPolicy?: 'operator-led' | 'one-shot' | 'client-led' | 'mission-led'
 }
-
-const MAX_EVIDENCE_DEMANDS = 2
 
 const STEP_LEAD_IN = /^(?:(?:ok(?:ay)?|alright|all right|right|great|good|perfect|now|next|then|first|so|and|finally|after that|with that(?: done)?)[,.:!]?\s+)+/i
 const STEP_INTENT = /^(?:let me|let's|let us|i['’]ll|i will|i['’]m (?:now )?going to|i am (?:now )?going to|i['’]m about to|i am about to)\b\s*/i
@@ -187,48 +183,25 @@ export function evaluateStop(input: StopEvaluationInput): StopDecision {
   }
   if (input.verification && input.verification.mutationsSinceEvidence > 0) {
     const v = input.verification
-    const demands = v.priorEvidenceDemands ?? 0
-    if (demands >= MAX_EVIDENCE_DEMANDS) {
-      return {
-        kind: 'complete',
-        satisfied: [
-          ...satisfiedConditions(input),
-          `UNSETTLED: ${v.mutationsSinceEvidence} mutation(s) without evidence after ${demands} demand(s) — recorded, not blocking`,
-        ],
-      }
-    }
     if (v.workspaceVerifiable === false) {
       return {
         kind: 'continue',
         nextAction:
           'read each changed file back (Read) to confirm the written content — this workspace has no verification machinery, so read-back is the evidence',
         reason: `${v.mutationsSinceEvidence} mutation(s) with no gate to run here`,
-        evidenceDemand: true,
       }
     }
     return {
       kind: 'continue',
       nextAction: 'run the smallest real verification covering the changed behavior',
       reason: `${v.mutationsSinceEvidence} mutation(s) after the last evidence`,
-      evidenceDemand: true,
     }
   }
   if (input.verification && input.verification.state === 'failed') {
-    const demands = input.verification.priorEvidenceDemands ?? 0
-    if (demands >= MAX_EVIDENCE_DEMANDS) {
-      return {
-        kind: 'complete',
-        satisfied: [
-          ...satisfiedConditions(input),
-          `UNSETTLED: the newest verification evidence is RED after ${demands} demand(s) — recorded, not blocking`,
-        ],
-      }
-    }
     return {
       kind: 'continue',
       nextAction: 'fix the failing verification and re-run it',
       reason: 'the newest verification evidence FAILED',
-      evidenceDemand: true,
     }
   }
   if (input.pendingIdeFeedback) {

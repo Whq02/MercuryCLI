@@ -30,8 +30,8 @@ const FIELD_CHARS = 400
 const DELIVERABLES_SHOWN = 8
 const RECORD_SHORT = 8
 
-export const foldMemoryWitness = (text: string): string => createHash('sha256').update(text).digest('hex')
-export const foldMemoryStoredText = (item: FoldMemoryItem): string => `${item.content} (context: ${item.context})`
+const foldMemoryWitness = (text: string): string => createHash('sha256').update(text).digest('hex')
+const foldMemoryStoredText = (item: FoldMemoryItem): string => `${item.content} (context: ${item.context})`
 
 const oneLine = (text: string): string => text.replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim()
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
@@ -84,7 +84,7 @@ function selectFoldMemoryItem(snapshot: RunSnapshot | null, sessionId: string, e
   return { content, context, topic: FOLD_MEMORY_TOPIC }
 }
 
-export function readBackStoredRow(id: string, dir: string): { text: string; source: string; pin: boolean } | null {
+function readBackStoredRow(id: string, dir: string): { text: string; source: string; pin: boolean } | null {
   if (!id.startsWith('pending:')) return null
   const row = pendingRows(dir).find(candidate => `pending:${candidate.ts}` === id)
   return row ? { text: row.text, source: row.source, pin: row.pin === true } : null

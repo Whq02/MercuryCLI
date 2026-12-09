@@ -5,8 +5,6 @@ import { getApolloPreflightQuestions } from '../../platform/settings/settings.js
 import { apolloSpecDirectory } from '../../platform/settings/projectConfig.js'
 import { APOLLO_REVIEW_TOOL_NAME } from '../../tools/kit/names/apolloReview.js'
 
-export { apolloSpecDirectory } from '../../platform/settings/projectConfig.js'
-
 function apolloAppendix(specDir: string, pollBudget: number): string {
   return `# Apollo Mode — the pre-flight interview
 

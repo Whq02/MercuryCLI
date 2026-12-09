@@ -58,14 +58,14 @@ function caveatIsOrphan(messages: readonly Message[], at: number): boolean {
   return row.type === 'user' && (row.permissionMode !== undefined || isToolResultMessage(row) || isLocalCommandCaveat(row))
 }
 
-export function withoutOrphanCaveats<M extends Message>(messages: M[]): M[] {
+function withoutOrphanCaveats<M extends Message>(messages: M[]): M[] {
   const kept = messages.filter((row, at) => !isLocalCommandCaveat(row) || !caveatIsOrphan(messages, at))
   return kept.length === messages.length ? messages : kept
 }
 
-export type PlannedMessage = UserMessage | AssistantMessage | AttachmentMessage | SystemLocalCommandMessage
+type PlannedMessage = UserMessage | AssistantMessage | AttachmentMessage | SystemLocalCommandMessage
 
-export type ApiConversationPlan = {
+type ApiConversationPlan = {
   selected: PlannedMessage[]
   stripTargets: Map<string, Set<string>>
   availableToolNames: Set<string>
@@ -115,7 +115,7 @@ function elidedImage(): TextBlockParam {
   return { type: 'text', text: IMAGE_ELIDED_TEXT }
 }
 
-export function applyStripTargets(
+function applyStripTargets(
   message: UserMessage,
   stripTargets: ReadonlyMap<string, Set<string>>,
 ): UserMessage | null {
@@ -165,7 +165,7 @@ function withImagesElided<M extends Message>(row: M): M {
   return { ...row, message: { ...row.message, content: row.message.content.map(withoutImages) } }
 }
 
-export function stripImagesRefusedByStamp<M extends Message>(rows: M[]): M[] {
+function stripImagesRefusedByStamp<M extends Message>(rows: M[]): M[] {
   const claimed = new Set<number>()
   rows.forEach((row, at) => {
     if (mediaRefusalOf(row)?.blockTypes.includes('image') !== true) return
@@ -192,7 +192,7 @@ function refusedTurnIds(rows: readonly Message[]): Set<string> {
   return refused
 }
 
-export function planApiConversation(
+function planApiConversation(
   messages: Message[],
   tools: Tools = [],
 ): ApiConversationPlan {

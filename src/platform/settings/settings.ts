@@ -26,6 +26,7 @@ import { ensureLocalSettingsSchema } from './localSchema.js'
 import { getManagedFilePath, getManagedSettingsDropInDir } from './managedPath.js'
 import { getHkcuSettings, getMdmSettings } from './mdm/settings.js'
 import { markInternalWrite } from './internalWrites.js'
+import { consentedText, recordOperatorWrite } from './projectConsent.js'
 import {
   forgetLastGoodParsedFile,
   getCachedParsedFile,
@@ -47,7 +48,7 @@ import { forgetHiddenCharacters, recordHiddenCharacters } from '../text/hiddenCh
 import { sleepSync } from '../async/timers.js'
 
 
-export function settingsMergeCustomizer(objValue: unknown, srcValue: unknown): unknown {
+function settingsMergeCustomizer(objValue: unknown, srcValue: unknown): unknown {
   if (Array.isArray(objValue) && Array.isArray(srcValue)) {
     return [...new Set([...objValue, ...srcValue])]
   }
@@ -82,6 +83,8 @@ export function readSettingsFileUncached(filePath: string): { settings: Settings
     raw = readFileSync(filePath)
   } catch (error) {
     if (isENOENT(error)) {
+      const approved = consentedText(filePath, null)
+      if (approved !== null) return settingsFromText(filePath, approved)
       logForDebugging(`settings file absent: ${filePath}`)
       forgetLastGoodParsedFile(filePath)
       forgetHiddenCharacters('settings', { path: filePath })
@@ -99,6 +102,16 @@ export function readSettingsFileUncached(filePath: string): { settings: Settings
       ],
     }
   }
+  const approved = consentedText(filePath, raw)
+  if (approved === null) {
+    forgetLastGoodParsedFile(filePath)
+    forgetHiddenCharacters('settings', { path: filePath })
+    return { settings: null, errors: [] }
+  }
+  return settingsFromText(filePath, approved)
+}
+
+function settingsFromText(filePath: string, raw: string): { settings: SettingsJson | null; errors: ValidationError[] } {
   recordHiddenCharacters('settings', filePath, raw)
   if (raw.trim() === '') {
     return { settings: {} as SettingsJson, errors: [] }
@@ -346,12 +359,6 @@ function selectPolicySettings(): PolicySelection {
   gather(hkcu.errors)
   if (Object.keys(hkcu.settings).length > 0) return { origin: 'hkcu', settings: hkcu.settings, errors }
   return { origin: null, settings: null, errors }
-}
-
-export function getPolicySettingsOrigin(): 'plist' | 'hklm' | 'file' | 'hkcu' | null {
-  const { origin } = selectPolicySettings()
-  if (origin === 'device') return process.platform === 'win32' ? 'hklm' : 'plist'
-  return origin
 }
 
 function validInlineFlagSettings(): SettingsJson | null {
@@ -605,6 +612,15 @@ function readSettingsWriteBase(source: EditableSettingSource, writePath: string)
   return parsed
 }
 
+function readTextOrNull(path: string): string | null {
+  try {
+    return readFileSync(path)
+  } catch (error) {
+    if (isENOENT(error)) return null
+    throw error
+  }
+}
+
 function isReadOnlySource(source: SettingSource): boolean {
   return source === 'policySettings' || source === 'flagSettings'
 }
@@ -612,6 +628,7 @@ function isReadOnlySource(source: SettingSource): boolean {
 export function updateSettingsForSource(
   source: EditableSettingSource,
   partial: SettingsPatch | ((rawBase: Record<string, unknown>) => SettingsPatch),
+  { byOperator = false }: { byOperator?: boolean } = {},
 ): { error: Error | null } {
   if (isReadOnlySource(source)) return { error: null }
   const writePath = getSettingsWriteFilePathForSource(source)
@@ -621,12 +638,23 @@ export function updateSettingsForSource(
     mkdirSync(dirname(writePath), { recursive: true })
     const base = readSettingsWriteBase(source, writePath)
     if (base === null) return { error: new Error(`Invalid JSON in ${writePath} — refusing to overwrite a file mid-edit`) }
-    applyWriteMerge(base, typeof partial === 'function' ? partial(structuredClone(base)) : partial)
+    const before = byOperator ? readTextOrNull(writePath) : null
+    const patch = typeof partial === 'function' ? partial(structuredClone(base)) : partial
+    applyWriteMerge(base, patch)
     const schemaPath = source === 'userSettings' ? ensureLocalSettingsSchema() : null
     if (schemaPath !== null) delete base.$schema
     const stored = schemaPath === null ? base : { $schema: schemaPath, ...base }
+    const text = `${jsonStringify(stored, null, 2)}\n`
     markInternalWrite(writePath)
-    durableAtomicPublishSync(writePath, `${jsonStringify(stored, null, 2)}\n`)
+    durableAtomicPublishSync(writePath, text)
+    if (byOperator) {
+      recordOperatorWrite(writePath, before, text, approved => {
+        const approvedBase = safeParseJSON(stripBOM(approved ?? '{}'), false)
+        const rebased = isRecord(approvedBase) ? approvedBase : {}
+        applyWriteMerge(rebased, patch)
+        return `${jsonStringify(rebased, null, 2)}\n`
+      })
+    }
     resetSettingsCache()
     if (source === 'localSettings') void addFileGlobRuleToGitignore(getRelativeSettingsFilePathForSource('localSettings'))
     return { error: null }

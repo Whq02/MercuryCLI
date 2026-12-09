@@ -9,7 +9,7 @@ import { getAllMcpConfigs } from '../../integrations/mcp/serverConfigs.js'
 import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import type { KitCatalogue, KitRow } from './kitTypes.js'
 
-export const MCP_SKILLS_NOTE = 'skills from MCP servers appear once a session connects them'
+const MCP_SKILLS_NOTE = 'skills from MCP servers appear once a session connects them'
 
 interface KitDoors {
   mcpConfigs: () => Promise<{ servers: Record<string, ScopedMcpServerConfig> }>
@@ -27,13 +27,13 @@ const REAL_KIT_DOORS: KitDoors = {
   skillRefusals: () => getSkillLoadRefusals(),
 }
 
-export function refusedSkillNote(refusal: SkillLoadRefusal, cwd: string): string {
+function refusedSkillNote(refusal: SkillLoadRefusal, cwd: string): string {
   const file = refusal.path.startsWith(cwd) ? refusal.path.slice(cwd.length).replace(/^[\\/]/, '') : refusal.path
   const reason = refusal.error.split('\n')[0]?.trim() ?? refusal.error
   return `refused: ${file} (${refusal.source}) — ${reason}`
 }
 
-export function shadowedSkillNote(name: string, winner: string, shadowed: readonly string[]): string {
+function shadowedSkillNote(name: string, winner: string, shadowed: readonly string[]): string {
   const losers = shadowed.map(copy => `the ${copy}`)
   const list = losers.length === 1 ? losers[0]! : `${losers.slice(0, -1).join(', ')} and ${losers[losers.length - 1]!}`
   return `shadowed: ${name} — the ${winner} loads; ${list} ${losers.length === 1 ? 'stays' : 'stay'} on disk unused (rename one)`
@@ -55,7 +55,7 @@ export async function enumerateKitCatalogueFresh(cwd: string, doors: KitDoors = 
   return enumerateKitCatalogue(cwd, doors)
 }
 
-export function contributesWords(manifest: ExtensionManifest): string {
+function contributesWords(manifest: ExtensionManifest): string {
   const c = contributionCounts(manifest)
   const n = (count: number | undefined, one: string, many = `${one}s`): string | null =>
     count === undefined || count === 0 ? null : `${count} ${count === 1 ? one : many}`
@@ -89,7 +89,7 @@ function skillSourceWords(command: Command): string {
   }
 }
 
-export async function enumerateKitCatalogue(cwd: string, doors: KitDoors = REAL_KIT_DOORS): Promise<KitCatalogue> {
+async function enumerateKitCatalogue(cwd: string, doors: KitDoors = REAL_KIT_DOORS): Promise<KitCatalogue> {
   const [{ servers }, dirSkills] = await Promise.all([doors.mcpConfigs(), doors.dirSkills(cwd)])
   const extensionSkills = doors.extensionSkills()
   const extensions = doors.activeExtensions()

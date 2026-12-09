@@ -12,7 +12,7 @@ const NO_OWN_BUNDLE = 'this process does not run from a mercury.mjs it can name,
 
 type OwnRecord = { pid: number; startToken: string | null; buildTree: string | null }
 
-export interface OwnBuild {
+interface OwnBuild {
   bundle: string
   putInPlaceMs: number
   buildTree: string | null
@@ -46,7 +46,7 @@ function recordOf(records: readonly OwnRecord[], entry: ProcessSweepEntry): OwnR
   return unknown ? 'unknown' : 'none'
 }
 
-export function otherBuildIn(
+function otherBuildIn(
   census: ProcessSweepCensus,
   selfPid: number,
   own: OwnBuild,

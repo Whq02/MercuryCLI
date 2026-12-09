@@ -11,7 +11,7 @@ import { OwnerScopedStore } from '../../../engine/run-owner/ownerScopedStore.js'
 import type { HunkSpan } from './hunks.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export const SEEN_LINES_BOUNDS = {
+const SEEN_LINES_BOUNDS = {
   rangeCap: 256,
   fileCap: 512,
   fileBytes: 1024 * 1024 * 1024,
@@ -514,11 +514,6 @@ export function moveSeenLines(owner: OwnerKey, fromPath: string, toPath: string,
 export function dropSeenLines(owner: OwnerKey, path: string): void {
   store.peek(owner)?.files.delete(path)
   sessionWrites.get(sessionOf(owner))?.delete(path)
-}
-
-export function _resetSeenLinesForTesting(): void {
-  store.clearAllForShutdown()
-  sessionWrites.clear()
 }
 
 const NUMBERED_LINE = /^(\d+)(?:#[0-9a-f]+)?\t([\s\S]*)$/

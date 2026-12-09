@@ -5,7 +5,7 @@ import { listAgentSessions } from './identity.js'
 import { listConversations } from './conversations.js'
 import { resolveCrewSnapshot } from './projection.js'
 
-export const GRAPH_EDGE_KINDS = [
+const GRAPH_EDGE_KINDS = [
   'spawned-by',
   'depends-on',
   'worktree',
@@ -14,12 +14,12 @@ export const GRAPH_EDGE_KINDS = [
   'folio',
   'session',
 ] as const
-export type GraphEdgeKind = (typeof GRAPH_EDGE_KINDS)[number]
+type GraphEdgeKind = (typeof GRAPH_EDGE_KINDS)[number]
 
-export const GRAPH_NODE_KINDS = ['agent', 'session', 'conversation', 'artifact', 'worktree'] as const
-export type GraphNodeKind = (typeof GRAPH_NODE_KINDS)[number]
+const GRAPH_NODE_KINDS = ['agent', 'session', 'conversation', 'artifact', 'worktree'] as const
+type GraphNodeKind = (typeof GRAPH_NODE_KINDS)[number]
 
-export interface SessionGraphNode {
+interface SessionGraphNode {
   id: string
   kind: GraphNodeKind
   label: string
@@ -27,7 +27,7 @@ export interface SessionGraphNode {
   focus?: string
 }
 
-export interface SessionGraphEdge {
+interface SessionGraphEdge {
   kind: GraphEdgeKind
   from: string
   to: string

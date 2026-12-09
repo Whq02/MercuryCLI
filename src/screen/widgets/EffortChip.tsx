@@ -15,7 +15,7 @@ import { FAINT, SECOND } from '../theme/mercuryPalette.js'
 import { effortLevelToSymbol } from './effortIndicator.js'
 import { stringWidth } from '../renderer/stringWidth.js'
 
-export function bornEffortValueOf(seatEffort: string | null, bornEffort: string | null): ReturnType<typeof parseEffortValue> | undefined {
+function bornEffortValueOf(seatEffort: string | null, bornEffort: string | null): ReturnType<typeof parseEffortValue> | undefined {
   return seatEffort === null && bornEffort !== null ? parseEffortValue(bornEffort) : undefined
 }
 

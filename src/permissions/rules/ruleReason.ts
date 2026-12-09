@@ -69,13 +69,13 @@ export function reasonForRule(carrier: RuleReasonCarrier, rule: PermissionRule):
   return carrier.ruleReasons?.[rule.source]?.[ruleSpelling(rule.ruleValue)]
 }
 
-export function ruleSpecificity(value: PermissionRuleValue): number {
+function ruleSpecificity(value: PermissionRuleValue): number {
   const spelling = ruleSpelling(value)
   const star = spelling.indexOf('*')
   return star === -1 ? spelling.length : star
 }
 
-export function mostSpecificReason(
+function mostSpecificReason(
   carrier: RuleReasonCarrier,
   decided: PermissionRule,
   matches: () => readonly PermissionRule[],

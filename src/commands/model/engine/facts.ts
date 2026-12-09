@@ -128,7 +128,7 @@ export function servedAddress(port: number): string {
   return `${ENGINE_HOST}:${port}`
 }
 
-export function pullWords(bytes: number, totalBytes: number | undefined, pace: PullPace): string {
+function pullWords(bytes: number, totalBytes: number | undefined, pace: PullPace): string {
   const gb = (value: number): string => `${(value / 1e9).toFixed(1)} GB`
   return [
     totalBytes !== undefined ? `${gb(bytes)} of ${gb(totalBytes)}` : gb(bytes),

@@ -2,7 +2,7 @@ import { keysOf } from '../primitives/entriesOf.js'
 
 export type FrictionTransition = 'boot-interactive' | 'screen-switch' | 'picker-open'
 
-export const FRICTION_BUDGETS_MS: Record<FrictionTransition, number> = {
+const FRICTION_BUDGETS_MS: Record<FrictionTransition, number> = {
   'boot-interactive': 4_000,
   'screen-switch': 250,
   'picker-open': 250,
@@ -82,11 +82,4 @@ export function frictionSnapshot(): FrictionRow[] {
       over: last !== null && last > budgetMs,
     }
   })
-}
-
-export function __resetFrictionStopwatchForTest(): void {
-  for (const key of keysOf(slots)) {
-    slots[key] = freshSlot()
-  }
-  bootRecorded = false
 }

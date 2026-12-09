@@ -36,6 +36,8 @@ import { parseSlashCommand } from '../../commands/catalogue/slashCommandParsing.
 import { LOCAL_COMMAND_STDOUT_TAG } from '../message-shapes/messageTags.js'
 import { untoldSettingsFaultLines } from '../../platform/settings-faults/faultNotices.js'
 import { untoldHiddenCharacterLines } from '../../platform/text/hiddenCharacterFindings.js'
+import { projectChangeNotices } from '../../platform/settings/projectConsent.js'
+import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'
 import { processBashCommand } from './processBashCommand.js'
 import { processSlashCommand } from './processSlashCommand.js'
 import { processTextPrompt } from './processTextPrompt.js'
@@ -155,7 +157,9 @@ export async function processUserInput(
   if (!base.shouldStartTurn) return base
 
   const promptText = typeof input === 'string' ? input : extractTextContent(input, '\n')
-  const settingsMessages: Message[] = context.agentId === undefined ? [...untoldSettingsFaultLines(), ...untoldHiddenCharacterLines()].map(line => createSystemMessage(line, 'warning')) : []
+  const consent = context.agentId === undefined ? projectChangeNotices(false) : { lines: [], approved: false }
+  if (consent.approved) settingsChangeDetector.notifyChange('projectSettings')
+  const settingsMessages: Message[] = context.agentId === undefined ? [...untoldSettingsFaultLines(), ...untoldHiddenCharacterLines(), ...consent.lines].map(line => createSystemMessage(line, 'warning')) : []
   const started = await fireHooks(
     'turn.start',
     { turn_id: readToolCallChain(context)?.key ?? '', prompt: promptText },

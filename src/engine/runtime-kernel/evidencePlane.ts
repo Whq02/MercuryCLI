@@ -31,7 +31,7 @@ const store = new OwnerScopedStore<OwnerEvidence>({
 })
 registerOwnerScopedStore(store)
 
-export class EvidenceIntegrityError extends Error {
+class EvidenceIntegrityError extends Error {
   constructor(problems: string[]) {
     super(`invalid evidence record: ${problems.join('; ')}`)
     this.name = 'EvidenceIntegrityError'
@@ -104,7 +104,7 @@ export function evidenceEvicted(owner: OwnerKey, id: string): boolean {
 
 
 let installed = false
-export function installEvidenceProducers(): void {
+function installEvidenceProducers(): void {
   if (installed) return
   installed = true
 
@@ -177,7 +177,3 @@ export function installEvidenceProducers(): void {
   })
 }
 installEvidenceProducers()
-
-export function _resetEvidencePlaneForTesting(): void {
-  store.clearAllForShutdown()
-}

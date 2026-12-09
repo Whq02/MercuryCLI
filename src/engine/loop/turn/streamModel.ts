@@ -5,11 +5,9 @@ import { callWithPolicy, streamReceipts, type ModelCall, type StreamOutcome } fr
 import { readStream } from './readStream.js'
 import { announceModelCall, firstTurnContext, openCall, sentMessages } from './callRequest.js'
 
-export { emitSyntheticSettlements, modelCallFailed, streamReceipts, waitForModelPermit } from './callPolicy.js'
-export { classifyDroppedThinking, settleReply } from './readStream.js'
-export { announceModelCall } from './callRequest.js'
+export { emitSyntheticSettlements } from './callPolicy.js'
 
-export function streamOneCall(run: RunCtx, iter: IterationState, emit: EventMint, call: ModelCall, backups: EngineLadder): AsyncGenerator<RunEvent> {
+function streamOneCall(run: RunCtx, iter: IterationState, emit: EventMint, call: ModelCall, backups: EngineLadder): AsyncGenerator<RunEvent> {
   return readStream(run, iter, emit, call, {
     firstTurnContext: () => firstTurnContext(run, iter),
     sent: firstTurn => sentMessages(iter, firstTurn),

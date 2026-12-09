@@ -41,7 +41,7 @@ export type AtlasRow = {
   collidesWith?: { chord: string; action: string | null }
 }
 
-export function describeAction(action: string | null): string {
+function describeAction(action: string | null): string {
   if (action === null) return 'disabled — the keystroke is not claimed'
   if (action.startsWith('command:')) return `Run /${action.slice('command:'.length)}`
   const meta = (ACTION_GRAPH as Record<string, { description: string }>)[action]

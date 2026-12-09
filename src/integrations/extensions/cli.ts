@@ -101,7 +101,7 @@ type ListRow = {
   path: string | null
 }
 
-export function listRows(): { rows: ListRow[]; problems: string[] } {
+function listRows(): { rows: ListRow[]; problems: string[] } {
   const set = computeActiveSet()
   publishActiveSet(null)
   const rows: ListRow[] = set.roster.entries.map(entry => {
@@ -143,7 +143,7 @@ type SourceJsonRow = {
   extensions: Array<{ name: string; version: string; description: string; installed: string | null; state: string }>
 }
 
-export function sourceRows(): SourceJsonRow[] {
+function sourceRows(): SourceJsonRow[] {
   const installed = installedOrEmpty()
   return listSources().map(row => ({
     label: row.label,

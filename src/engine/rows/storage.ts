@@ -16,7 +16,7 @@ export type WorktreeBinding = {
   tmuxSessionName?: string
 }
 
-export type FileAttribution = {
+type FileAttribution = {
   contentHash: string
   mercuryContribution: number
   mtime: number
@@ -82,7 +82,7 @@ type StoragePayloads = {
   'turn-end': SessionField<'turnId', string> & { status: string }
 }
 
-export type StorageRows = {
+type StorageRows = {
   [K in keyof StoragePayloads]: { type: K } & StoragePayloads[K]
 } & {
   [K in TranscriptMessage['type']]: Extract<TranscriptMessage, { type: K }>
@@ -95,7 +95,7 @@ export type StorageRowPolicy = {
   fold: 'message' | 'metadata' | 'snapshot' | 'replacement' | 'collapse' | 'bridge' | 'none'
 }
 
-export const STORAGE_ROWS = {
+const STORAGE_ROWS = {
   user: { write: 'message', fold: 'message' },
   assistant: { write: 'message', fold: 'message' },
   system: { write: 'message', fold: 'message' },

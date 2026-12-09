@@ -52,10 +52,6 @@ export function daemonCrewLivenessSync(): DaemonCrewLiveness {
   return { engaged: true, workersActive: crewVerdict?.workersActive ?? false }
 }
 
-export function primeDaemonCrewLivenessForProofs(v: DaemonCrewLiveness | null): void {
-  crewProofOverride = v
-}
-
 type RosterListSnapshot = {
   ok: boolean
   entries: WireRosterEntry[]

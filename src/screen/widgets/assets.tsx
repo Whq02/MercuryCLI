@@ -34,8 +34,6 @@ export function SessionMark(): React.ReactNode {
   )
 }
 
-export const CRAB_GLYPHS = '▖▟▆▙▗'
-
 export function Wordmark({
   version,
 }: {
@@ -66,7 +64,7 @@ const BIG_FONT: Record<string, string[]> = {
   U: ['#..#', '#..#', '#..#', '#..#', '####'],
   Y: ['#...#', '#...#', '.###.', '..#..', '..#..'],
 }
-export function bigWordmarkRows(): string[] {
+function bigWordmarkRows(): string[] {
   const word = 'MERCURY'
   const rows: string[] = []
   for (let r = 0; r < 5; r += 2) {

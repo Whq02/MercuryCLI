@@ -37,9 +37,9 @@ export function loadsInFullFor(tool: Tool, model: string | undefined): boolean {
   return tool.loadInFullOnCloud === true && onCloudRoute(model)
 }
 
-export const ECONOMY_DEFERRED: ReadonlySet<string> = new Set(['Crewmate', 'Skill', 'Test', 'LspRead', 'AstSearch'])
+const ECONOMY_DEFERRED: ReadonlySet<string> = new Set(['Crewmate', 'Skill', 'Test', 'LspRead', 'AstSearch'])
 
-export function isEconomyDeferred(tool: Pick<Tool, 'name'>): boolean {
+function isEconomyDeferred(tool: Pick<Tool, 'name'>): boolean {
   return ECONOMY_DEFERRED.has(tool.name)
 }
 

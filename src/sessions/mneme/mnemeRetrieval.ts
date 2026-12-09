@@ -129,13 +129,6 @@ export function grepAll(pattern: string, opts: { maxHits?: number; dir?: string 
   return [...docHits, ...pending].slice(0, hitLimit(opts.maxHits))
 }
 
-export function grepDoc(slug: string, pattern: string, opts: { maxHits?: number; dir?: string } = {}): MnemeGrepHit[] {
-  const dir = opts.dir ?? mnemeLibraryDir()
-  const p = join(dir, pageFileForSlug(slug))
-  if (!existsSync(p)) return []
-  return grepPages(pattern, [{ slug, lines: readFileSync(p, 'utf8').split('\n') }], Math.min(Math.max(opts.maxHits ?? 20, 1), 100))
-}
-
 interface MnemeReadResult {
   slug: string
   from: number

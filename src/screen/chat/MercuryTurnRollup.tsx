@@ -30,7 +30,7 @@ type Props = {
 
 type Spine = { fileCount: number; toolCount: number; typeBreakdown: string | null }
 
-export function rollupSpineOf(messages: readonly Message[]): Spine {
+function rollupSpineOf(messages: readonly Message[]): Spine {
   let toolCount = 0
   const fileSet = new Set<string>()
   let readCount = 0

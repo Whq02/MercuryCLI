@@ -14,17 +14,15 @@ import { clausesOf, containment, contentStems, firstWords, isNumberWord, jaccard
 import { readPins } from './mnemeUsage.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
-export { POLARITY_PAIRS } from './mnemePolarity.js'
-
-export const CONTRADICTION_OVERLAP_SHARE = 0.75
-export const CONTRADICTION_CONFIDENCE = 0.6
-export const COMPARABLE_LENGTH_RATIO = 0.4
+const CONTRADICTION_OVERLAP_SHARE = 0.75
+const CONTRADICTION_CONFIDENCE = 0.6
+const COMPARABLE_LENGTH_RATIO = 0.4
 const NUMBER_FLIP = 'a number that differs'
 const VALUE_FLIP = 'a value that differs'
 const NEGATION_FLIP = 'a negation'
 const VALUE_PREDICATES = new Set(['is', 'are', 'was', 'were', 'has', 'have', 'had', 'holds', 'hold', 'contains', 'contain', 'runs', 'run', 'lives', 'live'])
 
-export const NEGATION_WORDS: readonly string[] = ['not', 'never', 'no', 'none', 'nothing', 'neither', 'nor', 'without']
+const NEGATION_WORDS: readonly string[] = ['not', 'never', 'no', 'none', 'nothing', 'neither', 'nor', 'without']
 
 const SCOPE_WORDS: readonly string[] = ['except', 'excepting', 'exception', 'exceptions', 'unless', 'when', 'whenever', 'if', 'while', 'until', 'during']
 
@@ -108,10 +106,6 @@ function analyse(text: string): Analysed {
   }
 }
 
-export function polarityFlip(a: string, b: string): string | null {
-  return flipOf(analyse(a), analyse(b))
-}
-
 function negationFlip(a: Analysed, b: Analysed): boolean {
   return a.negatedClauses.some(clause => clause.every(stem => b.stems.has(stem)) && clause.some(stem => !b.negated.has(stem)))
 }
@@ -159,7 +153,7 @@ function shareOfShorter(a: ReadonlySet<string>, b: ReadonlySet<string>): number 
   return a.size <= b.size ? containment(a, b) : containment(b, a)
 }
 
-export function comparableLength(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+function comparableLength(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   const shorter = Math.min(a.size, b.size)
   const longer = Math.max(a.size, b.size)
   return shorter >= 2 && shorter / longer >= COMPARABLE_LENGTH_RATIO
@@ -169,7 +163,7 @@ function shareOf(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   return comparableLength(a, b) ? shareOfShorter(a, b) : jaccard(a, b)
 }
 
-export function restates(candidate: string, existing: string): boolean {
+function restates(candidate: string, existing: string): boolean {
   const fresh = sentencesOf(factOf(candidate)).map(s => ({ norm: normalisedText(s), analysed: analyse(s) })).filter(s => s.norm !== '')
   const old = sentencesOf(factOf(existing)).map(s => ({ norm: normalisedText(s), analysed: analyse(s) })).filter(s => s.norm !== '')
   if (fresh.length === 0 || old.length === 0) return false
@@ -177,7 +171,7 @@ export function restates(candidate: string, existing: string): boolean {
   return part.every(p => whole.some(w => w.norm === p.norm && valueFlip(p.analysed, w.analysed) === null))
 }
 
-export function contradictionBetween(candidateText: string, existingText: string): { overlap: number; flip: string } | null {
+function contradictionBetween(candidateText: string, existingText: string): { overlap: number; flip: string } | null {
   const candidate = factOf(candidateText)
   const existing = factOf(existingText)
   const fresh = analyse(candidate)
@@ -260,7 +254,7 @@ const CONTRADICTION_QUESTION: JevQuestion = {
     '`candidate` is a fact or rule about to be saved to memory; `existing` is one already on record. They contradict each other: both cannot be true, or followed, at once — one says to do, allow or be what the other says not to do, not to allow or not to be, or the two give different values for the same thing. A restatement of `existing` in other words, an exception that narrows it to a case, or a statement about a different thing that merely shares words with it, is not a contradiction.',
 }
 
-export function jevJudgeOpen(): boolean {
+function jevJudgeOpen(): boolean {
   const settings = readJevSettings()
   if (!settings.enabled || !jevKeyPresence(hostEnv(), settings.road).present) return false
   const context = getCrewmateContext()
@@ -296,7 +290,7 @@ const judgeWithJev: ContradictionJudge = async (pairs, signal) => {
   return Promise.all(flights)
 }
 
-export function contradictionHolds(verdict: ContradictionVerdict): boolean {
+function contradictionHolds(verdict: ContradictionVerdict): boolean {
   return verdict.judged === null || verdict.judged >= CONTRADICTION_CONFIDENCE
 }
 

@@ -56,13 +56,13 @@ interface PortabilityReport {
 
 const ABS_PATH_RE = /(?:\/(?:Users|home|Volumes)\/[^\s"'`)\]]+|[A-Za-z]:\\[^\s"'`)\]]+|\\\\[^\s"'`)\]]+)/g
 
-export function liveInputActions(projectGodotText: string): string[] {
+function liveInputActions(projectGodotText: string): string[] {
   const m = /\[input\]([^]*?)(?:\n\[[^\]]+\]|$)/.exec(projectGodotText)
   if (!m) return []
   return [...m[1]!.matchAll(/^([A-Za-z0-9_.]+)\s*=/gm)].map(x => x[1]!)
 }
 
-export function declaredControls(skillText: string): string[] {
+function declaredControls(skillText: string): string[] {
   const lines = skillText.split('\n')
   const out: string[] = []
   let inControls = false
@@ -80,7 +80,7 @@ export function declaredControls(skillText: string): string[] {
   return out
 }
 
-export function semanticLaunchOf(skillText: string): string | undefined {
+function semanticLaunchOf(skillText: string): string | undefined {
   const res = /res:\/\/[^\s"'`)\]]+\.tscn/.exec(skillText)
   if (res) return res[0]
   const bare = /(?:^|[\s"'`(=])([A-Za-z0-9_./\\-]+\.tscn)/m.exec(skillText)
@@ -92,7 +92,7 @@ function joinerFor(platform: CensusPlatform): (...parts: string[]) => string {
   return pathModuleFor(platform).join
 }
 
-export function godotWellKnownRoots(platform: CensusPlatform, env: NodeJS.ProcessEnv = hostEnv()): string[] {
+function godotWellKnownRoots(platform: CensusPlatform, env: NodeJS.ProcessEnv = hostEnv()): string[] {
   return godotWellKnownRootsForPlatform(platform, env)
 }
 
@@ -251,11 +251,6 @@ type GodotExecutablePresence =
 
 const PRESENCE_MEMO_MS = 30_000
 let presenceMemo: { key: string; at: number; value: GodotExecutablePresence } | null = null
-
-export function _resetGodotExecutablePresenceForTesting(): void {
-  presenceMemo = null
-  lastExecutableReceipt = null
-}
 
 function godotExecutablePresenceNow(): GodotExecutablePresence {
   const platform = censusPlatform()

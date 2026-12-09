@@ -113,7 +113,7 @@ type CritterFrameOpts = {
   sleepPhase?: number | null
 }
 
-export function composeCritterFrame(def: CritterDef, opts: CritterFrameOpts): { art: string[]; sleepSlots: number[] } {
+function composeCritterFrame(def: CritterDef, opts: CritterFrameOpts): { art: string[]; sleepSlots: number[] } {
   const { pupil = '●', gazeKey = '', swayPhase = 0, sleepPhase = null, square = false } = opts
   const usingSquare = square && def.squareDock.length > 0
   const form = usingSquare ? 'square' : 'mini'
@@ -150,7 +150,7 @@ function CritterArtLive(props: CritterArtProps): React.ReactNode {
   return paintCritterArt({ ...props, ground })
 }
 
-export function paintCritterArt({
+function paintCritterArt({
   def,
   pupil = '●',
   gazeKey = '',
@@ -352,19 +352,3 @@ export function paintCritterArt({
 }
 
 export const CritterArt = React.memo(CritterArtLive)
-
-export function critterFrameCacheStatsForProofs(def: CritterDef): {
-  contexts: number
-  lines: number
-  roots: number
-} {
-  const byContext = FRAME_CACHES.get(def)
-  if (byContext === undefined) return { contexts: 0, lines: 0, roots: 0 }
-  let lines = 0
-  let roots = 0
-  for (const cache of byContext.values()) {
-    lines += cache.lines.size
-    roots += cache.roots.size
-  }
-  return { contexts: byContext.size, lines, roots }
-}

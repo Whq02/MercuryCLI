@@ -4,11 +4,11 @@ import { stringWidth } from '../renderer/stringWidth.js'
 import wrapText from '../renderer/wrap-text.js'
 import { createSignal } from '../../platform/async/signal.js'
 
-export type SettingsPopupView = 'config' | 'usage' | 'status' | 'jev' | 'localsetup' | 'imagesetup' | 'llmhost' | 'logins' | 'memory' | 'model'
+type SettingsPopupView = 'config' | 'usage' | 'status' | 'jev' | 'localsetup' | 'imagesetup' | 'llmhost' | 'logins' | 'memory' | 'model'
 
 export type SettingsPopupGeometry = { width: number; inner: number; rowBudget: number; compact: boolean }
 
-export const SETTINGS_POPUP_COMPACT_BELOW_ROWS = 8
+const SETTINGS_POPUP_COMPACT_BELOW_ROWS = 8
 
 export const SETTINGS_POPUP_COMPACT_HINT = 'esc closes'
 export const SETTINGS_POPUP_COMPACT_PAGE_HINT = 'pgup/pgdn page · esc closes'
@@ -19,7 +19,7 @@ export function settingsPopupHintText(hint: string, inner: number): string {
   return hint.length > inner && hint.endsWith(SETTINGS_POPUP_MOUSE_CLAUSE) ? hint.slice(0, -SETTINGS_POPUP_MOUSE_CLAUSE.length) + ' closes' : hint
 }
 
-export const SETTINGS_POPUP_HINT_SEPARATOR = ' · '
+const SETTINGS_POPUP_HINT_SEPARATOR = ' · '
 
 export function wrapSettingsPopupHint(hint: string, columns: number): string[] {
   const width = Math.max(1, columns)

@@ -26,11 +26,7 @@ export function ensureSampleListener(): Promise<SampleListenerAddress | null> {
   return attempt
 }
 
-export function sampleListenerAddress(): SampleListenerAddress | null {
-  return live?.address ?? null
-}
-
-export async function closeSampleListener(): Promise<void> {
+async function closeSampleListener(): Promise<void> {
   const current = live
   live = null
   attempt = null

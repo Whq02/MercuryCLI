@@ -87,5 +87,3 @@ export function AssistantThinkingRun({
     </Box>
   )
 }
-
-export default AssistantThinkingMessage

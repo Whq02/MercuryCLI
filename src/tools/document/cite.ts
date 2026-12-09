@@ -30,7 +30,7 @@ function splitNames(value: string): string[] {
 function cleanTex(value: string): string {
   return value.replace(/\\(["'`^~=.uvHck])\{?([a-zA-Z])\}?/g, (_m, accent: string, char: string) => (char + ({ '"': '\u0308', "'": '\u0301', '`': '\u0300', '^': '\u0302', '~': '\u0303', '=': '\u0304', '.': '\u0307', u: '\u0306', v: '\u030c', H: '\u030b', c: '\u0327', k: '\u0328' } as Record<string, string>)[accent]).normalize('NFC')).replace(/\\(?:textit|textbf|emph|url)\s*/g, '').replace(/\\([&%_$#{}])/g, '$1').replace(/[{}]/g, '').replaceAll('~', ' ').replaceAll('--', '–').trim()
 }
-export function parseBibtex(source: string): Reference[] {
+function parseBibtex(source: string): Reference[] {
   let i = 0
   const macros = new Map<string, string>([['jan', 'January'], ['feb', 'February'], ['mar', 'March'], ['apr', 'April'], ['may', 'May'], ['jun', 'June'], ['jul', 'July'], ['aug', 'August'], ['sep', 'September'], ['oct', 'October'], ['nov', 'November'], ['dec', 'December']])
   const records: { id: string; fields: Record<string, string> }[] = []
@@ -100,7 +100,7 @@ export function parseBibtex(source: string): Reference[] {
     return { id: record.id, title: cleanTex(f.title), authors, ...optional }
   })
 }
-export async function resolveDois(dois: string[], signal: AbortSignal): Promise<Reference[]> {
+async function resolveDois(dois: string[], signal: AbortSignal): Promise<Reference[]> {
   const refs: Reference[] = []
   for (const raw of dois) {
     const doi = raw.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
@@ -126,7 +126,7 @@ function yearSuffix(index: number): string {
 const initials = (given = ''): string => given.split(/[\s-]+/).filter(Boolean).map(s => `${s[0]!.toUpperCase()}.`).join(' ')
 const list = (names: string[], and: string): string => names.length < 2 ? names.join('') : names.length === 2 ? names.join(` ${and} `) : `${names.slice(0, -1).join(', ')}, ${and} ${names[names.length - 1]}`
 const md = (text: string): string => text.replace(/[\\`*_\[\]<>]/g, '\\$&').replaceAll(/[\r\n]+/g, ' ')
-export function formatReferences(references: Reference[], style: NonNullable<DocumentInput['style']>) {
+function formatReferences(references: Reference[], style: NonNullable<DocumentInput['style']>) {
   const seen = new Set<string>()
   for (const r of references) { if (!r.id || !r.title || seen.has(r.id)) throw new Error(`Missing title or duplicate reference id: ${r.id}`); seen.add(r.id) }
   const ordered = style === 'ieee' ? references : [...references].sort((a, b) => (a.authors[0]?.family ?? a.title).localeCompare(b.authors[0]?.family ?? b.title, 'en') || (a.year ?? '').localeCompare(b.year ?? '') || a.title.localeCompare(b.title, 'en'))

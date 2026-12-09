@@ -4,7 +4,7 @@ import { jevSettingLines, readJevSettings } from '../../../models/jev/jevSetting
 import { jevStatusLine } from '../../../models/jev/jevStatus.js';
 import { backgroundLaunchDetailLines } from '../../../daemon/switchboard/backgroundLaunch.js';
 
-export const JEV_BOOT_DETAIL_WIDTH = 41;
+const JEV_BOOT_DETAIL_WIDTH = 41;
 
 function bootDetailLines(facts: readonly string[]): string[] {
   return facts.flatMap(line => wrapText(line, JEV_BOOT_DETAIL_WIDTH, 'wrap').split('\n'));

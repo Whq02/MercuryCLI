@@ -81,7 +81,7 @@ export function usageWindow(bands: ReadonlyArray<{ height: number; count: number
   return { ...current, previous, next }
 }
 
-export const JEV_USAGE_LABEL = 'Jev'
+const JEV_USAGE_LABEL = 'Jev'
 
 export function jevUsageRowShown(session: JevSessionFacts = jevSessionFacts(), key: JevKeyPresence = jevKeyPresence()): boolean {
   return key.present || (session.state === 'reported' && (session.facts.calls > 0 || session.facts.attempts > 0))
@@ -105,9 +105,9 @@ export function usageBodyRows(budget: number, requestedJevRows = 1): { footerRow
   return { footerRows, jevRows, capacity: rows - footerRows - jevRows }
 }
 
-export type UsageCompactLine = { text: string; heading: boolean }
+type UsageCompactLine = { text: string; heading: boolean }
 
-export type UsageCompactReads = {
+type UsageCompactReads = {
   identity: (family: ProviderFamilyId) => string
   usage: (family: ProviderFamilyId) => ActiveSourceUsage
   anthropicWindows: () => UsageWindowView[]
@@ -122,7 +122,7 @@ function compactWindowLine(w: UsageWindowView, title: string): string | undefine
   return `  ${title} · ${Math.floor(w.usedPct)}%${reset !== null ? ` · ${reset}` : ''}`
 }
 
-export function usageCompactLines(
+function usageCompactLines(
   plan: UsageSection[],
   reads: UsageCompactReads = {
     identity: family => providerIdentitySentence(providerIdentityLine(family)),

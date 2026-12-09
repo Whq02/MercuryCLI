@@ -35,12 +35,12 @@ export type NoticeBlock =
   | { kind: 'advisor'; origin: AdvisorOrigin; lines: string[] }
   | { kind: 'outside-report'; origin: OutsideReportOrigin; lines: string[] }
 
-export const MONITOR_PLATE_NAME = 'Monitor'
-export const PLAIN_NOTICE_WORD = 'notice'
+const MONITOR_PLATE_NAME = 'Monitor'
+const PLAIN_NOTICE_WORD = 'notice'
 export const SATURN_PLATE_NAME = 'Saturn'
 export const ADVISOR_PLATE_NAME = 'advisor'
-export const SATURN_WAKE_WORD = 'self-paced wake'
-export const SATURN_SCHEDULE_WORD = 'schedule'
+const SATURN_WAKE_WORD = 'self-paced wake'
+const SATURN_SCHEDULE_WORD = 'schedule'
 export const ROW_SECOND_CLOCK_GAP_MS = 60_000
 const WAKE_REASON_LINE = /^\[self-paced wake — why you woke: [^\n]*\]\n*/
 const WAKE_SPELLING = /^in ~(\d+)s$/
@@ -56,7 +56,7 @@ export function wakeDelayOfSpelling(spelling: string | undefined): number | null
   return match === null ? null : Number(match[1])
 }
 
-export function cadenceWords(delaySeconds: number): string {
+function cadenceWords(delaySeconds: number): string {
   if (!Number.isFinite(delaySeconds) || delaySeconds <= 0) return ''
   if (delaySeconds % 60 !== 0) return `${delaySeconds}-second cadence`
   const minutes = delaySeconds / 60
@@ -110,7 +110,7 @@ function lowerFirst(words: string): string {
   return words.length > 1 && words[1] === words[1]!.toLowerCase() ? words[0]!.toLowerCase() + words.slice(1) : words
 }
 
-export function saturnFirstLine(origin: SaturnOrigin, rowStamp?: string): string {
+function saturnFirstLine(origin: SaturnOrigin, rowStamp?: string): string {
   const parts: string[] = []
   if (origin.fire === 'wake') {
     parts.push(SATURN_WAKE_WORD)
@@ -137,7 +137,7 @@ export function saturnFirstLine(origin: SaturnOrigin, rowStamp?: string): string
   return parts.join(' · ')
 }
 
-export function saturnPromptLines(text: string): string[] {
+function saturnPromptLines(text: string): string[] {
   return noticeLines(text.replace(WAKE_REASON_LINE, ''))
 }
 
@@ -153,11 +153,11 @@ export function advisorMinutesWords(minutes: number): string {
   return `every ${minutes} minute${minutes === 1 ? '' : 's'}`
 }
 
-export function advisorFirstLine(origin: AdvisorOrigin): string {
+function advisorFirstLine(origin: AdvisorOrigin): string {
   return `${origin.model} · ${advisorMinutesWords(origin.minutes)}`
 }
 
-export function advisorPromptLines(text: string): string[] {
+function advisorPromptLines(text: string): string[] {
   let body = text
   if (body.startsWith(ADVISOR_NOTE_HEAD)) body = body.slice(ADVISOR_NOTE_HEAD.length)
   const tailAt = body.lastIndexOf(ADVISOR_NOTE_TAIL)

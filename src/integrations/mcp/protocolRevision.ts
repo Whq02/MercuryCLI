@@ -1,8 +1,8 @@
 import { LATEST_PROTOCOL_VERSION } from '../mcp-shapes/sdk.js'
 
-export const MCP_PROTOCOL_REVISION = '2026-07-28'
-export const MCP_PUBLISHED_REVISION = '2026-07-28'
-export const MCP_LEGACY_REVISION: string = LATEST_PROTOCOL_VERSION
+const MCP_PROTOCOL_REVISION = '2026-07-28'
+const MCP_PUBLISHED_REVISION = '2026-07-28'
+const MCP_LEGACY_REVISION: string = LATEST_PROTOCOL_VERSION
 
 type McpProtocolCurrency = {
   line: string

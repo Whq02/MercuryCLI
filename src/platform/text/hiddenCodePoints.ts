@@ -1,4 +1,4 @@
-export type HiddenCodePointClass =
+type HiddenCodePointClass =
   | 'a control character'
   | 'an invisible character'
   | 'a zero-width joiner outside an emoji sequence'

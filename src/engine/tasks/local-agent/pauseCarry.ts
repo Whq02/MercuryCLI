@@ -70,7 +70,7 @@ function decodeCrewmatePauseRecord(raw: unknown): CrewmatePauseRecordV1 | null {
   return { ...facts, pause: { why: pause.why, words: pause.words }, model: record.model }
 }
 
-export async function readCrewmatePauseRecord(agentId: string): Promise<CrewmatePauseRecordV1 | null> {
+async function readCrewmatePauseRecord(agentId: string): Promise<CrewmatePauseRecordV1 | null> {
   for (let attempt = 1; ; attempt++) {
     let bytes: string
     try {

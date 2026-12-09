@@ -33,13 +33,13 @@ export function setHelmVitalsAvailable(on: boolean): void {
   vitalsAvailable = on
 }
 
-export function nextHelmPane(p: HelmPane): HelmPane {
+function nextHelmPane(p: HelmPane): HelmPane {
   if (p === 'prompt') return 'lanes'
   if (p === 'lanes') return vitalsAvailable ? 'vitals' : 'prompt'
   return 'prompt'
 }
 
-export function helmRowAction(row: HelmRow | undefined): HelmRowAction | null {
+function helmRowAction(row: HelmRow | undefined): HelmRowAction | null {
   if (!row) return null
   if (row.kind === 'crewmate') return { type: 'crewmate', id: row.id }
   if (row.kind === 'main') return { type: 'main' }
@@ -237,23 +237,4 @@ export function publishHelmRows(pane: RailPane, next: HelmRow[]): void {
 
 export function getHelmRows(pane: RailPane): HelmRow[] {
   return rows[pane]
-}
-
-export function resetHelmFocusForTest(): void {
-  focus = 'prompt'
-  cursor.lanes = 0
-  cursor.vitals = 0
-  cursorSig.lanes = ''
-  cursorSig.vitals = ''
-  rows.lanes = []
-  rows.vitals = []
-  rowsSig.lanes = ''
-  rowsSig.vitals = ''
-  pendingActivation = null
-  pendingCommand = null
-  vitalsAvailable = true
-  railEnteredAt = 0
-  version = 0
-  paneVersion.lanes = 0
-  paneVersion.vitals = 0
 }

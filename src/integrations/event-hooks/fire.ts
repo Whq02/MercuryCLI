@@ -15,7 +15,7 @@ import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import { foldAnswers, readAnswerObject, readStdoutAnswer, type FoldedAnswer, type HookOutcome, type ReadAnswer } from './answer.js'
 import { startBackgroundHook } from './background.js'
 import { startCommandHook, type CommandHookSource } from './commandRunner.js'
-import { hookAnswerFieldsOf, hookAnswerSchema, hookEventTable, hookKindsOf, HOOK_TIMEOUT_DEFAULT_S, type HookAnswer, type HookEvent, type HookPayload } from './contract.js'
+import { hookAnswerFieldsOf, hookAnswerSchema, hookKindsOf, HOOK_TIMEOUT_DEFAULT_S, type HookEvent, type HookPayload } from './contract.js'
 import { emitHookResponse, emitHookStarted, getHookRunContext, hookProgressReporter } from './hookEvents.js'
 import { claimOnceHook, matchHooks, type MatchedHook } from './matching.js'
 import type { HookScope } from './sessionHooks.js'
@@ -43,7 +43,7 @@ function nothingFired(event: HookEvent): HookFireResult {
   return { event, answer: foldAnswers(event, []), outcomes: [] }
 }
 
-export function buildHookPayload<E extends HookEvent>(event: E, fields: HookFields<E>, options: HookFireOptions): HookPayload<E> {
+function buildHookPayload<E extends HookEvent>(event: E, fields: HookFields<E>, options: HookFireOptions): HookPayload<E> {
   const context = getHookRunContext()
   const sessionId = context?.sessionId ?? options.scope.sessionId
   const crewmateId = options.scope.crewmateId ?? options.toolUseContext?.agentId
@@ -181,7 +181,7 @@ async function runOne(event: HookEvent, match: MatchedHook, payloadJson: string,
 
 export type PreparedHooks = { names: string[]; timeoutsS: number[]; run: () => Promise<HookFireResult> }
 
-export function workspaceUntrustedForHooks(): boolean {
+function workspaceUntrustedForHooks(): boolean {
   return !getIsNonInteractiveSession() && !checkHasTrustDialogAccepted()
 }
 
@@ -217,10 +217,3 @@ export async function fireHooks<E extends HookEvent>(event: E, fields: HookField
   const prepared = await prepareHooks(event, fields, options)
   return prepared.run()
 }
-
-export function answeredNothing(result: HookFireResult): boolean {
-  return result.outcomes.every(outcome => outcome.state.kind === 'background' || (outcome.state.kind === 'answered' && Object.keys(outcome.state.answer).length === 0))
-}
-
-export type { FoldedAnswer, HookOutcome, HookAnswer }
-export { hookEventTable }

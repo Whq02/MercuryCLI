@@ -116,7 +116,7 @@ async function classCacheHint(args: Record<string, unknown> | undefined): Promis
   return lines.length > 0 ? `\n${lines.join('\n')}` : ''
 }
 
-export function vulcanDeclaredBudgetMs(op: string, args: Record<string, unknown> | undefined): number {
+function vulcanDeclaredBudgetMs(op: string, args: Record<string, unknown> | undefined): number {
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0)
   const declared = (a: Record<string, unknown> | undefined): number =>
     num(a?.duration_ms) +

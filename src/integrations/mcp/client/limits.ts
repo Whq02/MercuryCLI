@@ -36,7 +36,7 @@ export function toolTimeoutMs(): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TOOL_TIMEOUT_MS
 }
 
-export const MCP_LAUNCH_SPAWN_GRACE_MS = 1_000
+const MCP_LAUNCH_SPAWN_GRACE_MS = 1_000
 
 export function mcpLaunchBudgetMs(): number {
   return connectTimeoutMs() + MCP_LAUNCH_SPAWN_GRACE_MS
@@ -56,12 +56,12 @@ export async function withMcpLaunchBudget(
   )
 }
 
-export const DEFAULT_MCP_CALL_IDLE_MINUTES = 10
+const DEFAULT_MCP_CALL_IDLE_MINUTES = 10
 export function mcpCallIdleLimitMs(): number {
   return minutesKnobToMs(flagEnv('MERCURY_MCP_CALL_IDLE_MINUTES'), DEFAULT_MCP_CALL_IDLE_MINUTES)
 }
 
-export const DEFAULT_MCP_STDIO_MESSAGE_MB = 64
+const DEFAULT_MCP_STDIO_MESSAGE_MB = 64
 export function mcpStdioMaxMessageBytes(): number {
   const raw = flagEnv('MERCURY_MCP_STDIO_MESSAGE_MB')
   const parsed = raw ? Number.parseFloat(raw) : Number.NaN

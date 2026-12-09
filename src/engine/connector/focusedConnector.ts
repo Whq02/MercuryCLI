@@ -106,9 +106,3 @@ export function subscribeThroughFocused(
     }
   }
 }
-
-export function _resetFocusedSessionConnectorForTesting(): void {
-  focused = null
-  landings = 0
-  emit()
-}

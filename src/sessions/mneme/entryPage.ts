@@ -9,9 +9,9 @@ import type { LedgerEntry } from './types.js'
 import { gradeLines, handoffGrade } from './memoryEvidence.js'
 
 export const ENTRY_PAGE_HEADING = '# Lineage'
-export const FIRST_SESSION_LINE = 'First session of this work; no record.'
-export const NO_RECORD_KEPT_LINE = 'No record of this work is kept: records.retentionDays is 0.'
-export const NO_NOTE_LEFT = 'left no note'
+const FIRST_SESSION_LINE = 'First session of this work; no record.'
+const NO_RECORD_KEPT_LINE = 'No record of this work is kept: records.retentionDays is 0.'
+const NO_NOTE_LEFT = 'left no note'
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
@@ -43,7 +43,7 @@ function enginesLine(previous: readonly LedgerEntry[]): string | null {
 
 const JOURNAL_CLOSE_SLACK_MS = 5_000
 
-export function sessionOfJournalEntry(entries: readonly LedgerEntry[], at: string): LedgerEntry | null {
+function sessionOfJournalEntry(entries: readonly LedgerEntry[], at: string): LedgerEntry | null {
   const when = Date.parse(at)
   if (Number.isNaN(when)) return null
   let found: LedgerEntry | null = null

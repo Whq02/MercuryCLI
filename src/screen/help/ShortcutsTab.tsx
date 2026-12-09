@@ -11,7 +11,7 @@ import { padTo } from '../theme/glyphs.js'
 type Row = { action: string; context: KeybindingContextName; fallback: string; label: string; plainLabel?: string }
 type Section = { head: string; rows: Row[] }
 
-export const EVERYDAY: Section = {
+const EVERYDAY: Section = {
   head: 'everyday',
   rows: [
     { action: 'app:commandPalette', context: 'Global', fallback: 'ctrl+x p', label: 'command palette — every command, fuzzy-searched' },

@@ -58,7 +58,7 @@ export function expandTilde(path: string): string {
   return expandTildeWithHome(path, home)
 }
 
-export function isPathAllowed(
+function isPathAllowed(
   resolvedPath: string,
   context: ToolPermissionContext,
   operationType: FileOperationType,

@@ -6,7 +6,7 @@ import { passedOver } from '../errors/passedOver.js'
 import { envUserHomeDir } from '../host-os/files.js'
 import { samePathCase } from '../host-os/paths.js'
 
-export const PROJECT_ENTRY_CEILING = 20_000
+const PROJECT_ENTRY_CEILING = 20_000
 
 const PROJECT_MARKER_NAMES: readonly string[] = [
   '.git',
@@ -99,7 +99,7 @@ function nonProjectRootKindOf(dir: string): NonProjectRootKind | null {
   return null
 }
 
-export function projectMarkerOf(dir: string): string | null {
+function projectMarkerOf(dir: string): string | null {
   let names: string[]
   try {
     names = readdirSync(dir)
