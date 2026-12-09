@@ -71,12 +71,18 @@ export type CloudSeatRecord = {
   readonly lastRef?: string
   readonly lastHead?: string
   readonly commits: number
+  readonly lost?: boolean
 }
 
 const cloudSeatRecords = new Map<string, CloudSeatRecord>()
+const activeCloudSeats = new Map<string, { stop: () => void; done: Promise<void> }>()
 
 export function cloudSeatRecordOf(agentId: string): CloudSeatRecord | undefined {
   return cloudSeatRecords.get(agentId)
+}
+
+export function isCloudSeatRunning(agentId: string): boolean {
+  return activeCloudSeats.has(agentId)
 }
 
 export function cloudRunnersMode(): CloudRunnerMode {
@@ -111,7 +117,7 @@ async function admitCloudLaunch(args: {
   task: string
   cwd: string
   signal: AbortSignal
-  resume?: { readonly lastRef?: string; readonly leftUsd: number; readonly leftCalls: number }
+  resume?: { readonly lastRef?: string; readonly leftUsd: number; readonly leftCalls: number; readonly lost?: boolean }
 }): Promise<AdmittedCloudLaunch> {
   const mode = cloudRunnersMode()
   if (mode === 'off') {
@@ -201,7 +207,7 @@ async function admitCloudLaunch(args: {
       maxSeconds,
       ...(capUsd === undefined ? {} : { capUsd }),
       ...(preparedVast === undefined ? {} : { ratePerHourUsd: preparedVast.facts.ratePerHourUsd, estimatedComputeUsd: preparedVast.facts.estimatedComputeUsd }),
-      ...(args.resume === undefined ? {} : { resume: { lastRef: args.resume.lastRef, leftUsd: args.resume.leftUsd } }),
+      ...(args.resume === undefined ? {} : { resume: { lastRef: args.resume.lastRef, leftUsd: args.resume.leftUsd, ...(args.resume.lost ? { lost: true } : {}) } }),
     })
     const asked = await askOperatorForCloudSeat(String(getSessionId()), card, args.signal)
     if (asked.outcome !== 'approved') throw new Error(asked.reason)
@@ -505,6 +511,7 @@ async function startCloudSeatRun(args: {
         ...(pulledRef === undefined ? {} : { lastRef: pulledRef }),
         ...(pulledHead ? { lastHead: pulledHead } : {}),
         commits: pulledCommits,
+        ...(lostError === undefined ? {} : { lost: true }),
       })
 
       const refLine = pulledRef !== undefined
@@ -601,8 +608,15 @@ async function startCloudSeatRun(args: {
       return { status: 'failed', report, error: failWords }
     }
 
+    const runningPromise = executeFollow()
+    const settledPromise = runningPromise.then(() => undefined, () => undefined)
+    activeCloudSeats.set(agentId, { stop: () => { seatController.abort() }, done: settledPromise })
+    void settledPromise.finally(() => {
+      if (activeCloudSeats.get(agentId)?.done === settledPromise) activeCloudSeats.delete(agentId)
+    })
+
     if (runInBackground) {
-      void executeFollow().catch(passedOver)
+      void runningPromise.catch(passedOver)
       return {
         data: {
           isAsync: true,
@@ -616,7 +630,7 @@ async function startCloudSeatRun(args: {
       }
     }
 
-    const finished = await executeFollow()
+    const finished = await runningPromise
     if (finished.status === 'completed') {
       return {
         data: {
@@ -728,6 +742,7 @@ export async function resumeCloudCrewmate(args: {
       lastRef: record.lastRef,
       leftUsd: record.remainingBudgetUsd,
       leftCalls: record.remainingCalls,
+      ...(record.lost ? { lost: true } : {}),
     },
   })
   await startCloudSeatRun({
@@ -743,4 +758,22 @@ export async function resumeCloudCrewmate(args: {
     runInBackground: true,
   })
   return { outputFile: getTaskOutputPath(record.agentId) }
+}
+
+export async function interruptCloudCrewmate(args: {
+  agentId: string
+  message: string
+  context: ToolUseContext
+  toolUseId?: string
+}): Promise<{ outputFile: string; note?: string }> {
+  const running = activeCloudSeats.get(args.agentId)
+  if (running !== undefined) {
+    running.stop()
+    await running.done
+  }
+  const record = cloudSeatRecords.get(args.agentId)
+  if (record === undefined) {
+    throw new Error('This cloud seat stopped before its state was recorded; launch a new cloud crewmate if the work is still wanted.')
+  }
+  return resumeCloudCrewmate({ record, message: args.message, context: args.context, toolUseId: args.toolUseId })
 }

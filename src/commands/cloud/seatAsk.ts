@@ -34,7 +34,7 @@ export type CloudSeatCardInput = {
   readonly capUsd?: number
   readonly ratePerHourUsd?: number
   readonly estimatedComputeUsd?: number
-  readonly resume?: { readonly lastRef?: string; readonly leftUsd: number }
+  readonly resume?: { readonly lastRef?: string; readonly leftUsd: number; readonly lost?: boolean }
 }
 
 export type CloudSeatAskOutcome =
@@ -89,7 +89,9 @@ export function buildCloudSeatCard(input: CloudSeatCardInput): CloudSeatCardPlan
   ]
 
   const title = input.resume !== undefined
-    ? `The machine of ${input.seat} is gone · its last commit is at ${input.resume.lastRef ?? 'none'} · work it had not committed is lost`
+    ? input.resume.lost === true
+      ? `The machine of ${input.seat} is gone · its last commit is at ${input.resume.lastRef ?? 'none'} · work it had not committed is lost`
+      : `Resume ${input.seat} on ${input.target}`
     : `Start a crewmate on ${input.target}`
 
   const yesLabel = input.resume !== undefined
