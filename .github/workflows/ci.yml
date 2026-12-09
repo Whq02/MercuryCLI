@@ -1,0 +1,70 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, working, clean]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LANG: en_US.UTF-8
+  LC_ALL: en_US.UTF-8
+  TERM: xterm-256color
+  COLORTERM: truecolor
+  GIT_AUTHOR_NAME: mercury-ci
+  GIT_AUTHOR_EMAIL: ci@mercury.invalid
+  GIT_COMMITTER_NAME: mercury-ci
+  GIT_COMMITTER_EMAIL: ci@mercury.invalid
+  ANTHROPIC_API_KEY: not-a-real-key
+  MERCURY_VSHOT_BUDGET_SCALE: '3'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            vendor
+          key: setup-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/*.lock.json', 'scripts/vendor/**') }}
+      - name: Install
+        run: |
+          bun install --frozen-lockfile
+          sudo apt-get update -q && sudo apt-get install -y -q ripgrep gdb
+          /usr/bin/python3 -m pip install --break-system-packages -q pyte pillow
+          bun run scripts/vendor/fetch-pyright.ts
+          bun run scripts/vendor/fetch-debugpy.ts
+          bun run scripts/vendor/fetch-grammars.ts
+          bun run scripts/vendor/fetch-js-debug.ts
+          bun run scripts/vendor/fetch-brush.ts
+          bun run scripts/vendor/build-bash.ts
+          bun run scripts/vendor/fetch-python.ts
+          bun run scripts/vendor/fetch-pdfjs.ts
+          bun run scripts/vendor/fetch-json-query.ts
+          bun run scripts/vendor/fetch-node.ts
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Lint
+        run: bun run lint
+      - name: Build
+        run: bun run build
+      - name: Test
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bash scripts/test.sh --limit 30

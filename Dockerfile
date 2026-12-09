@@ -1,7 +1,4 @@
-ARG BUILDER_IMAGE=docker.io/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
-ARG RUNTIME_IMAGE=docker.io/library/debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587
-
-FROM ${BUILDER_IMAGE} AS builder
+FROM docker.io/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv/mercury-source
 COPY package.json bun.lock bunfig.toml ./
@@ -29,7 +26,7 @@ RUN --mount=type=cache,target=/srv/mercury-source/vendor/node \
  && bun run build.ts --target linux-x64 \
  && rm dist/splash.mjs dist/splash-core.mjs
 
-FROM ${RUNTIME_IMAGE}
+FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git procps && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 1000 --shell /bin/bash mercury \
  && mkdir -p /work \

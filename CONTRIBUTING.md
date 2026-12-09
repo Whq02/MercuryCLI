@@ -23,24 +23,21 @@ be read.
 ## Building and checking a change
 
 Build, run and check as [AGENTS.md](AGENTS.md) says: `bun run setup` once
-(bun install plus the vendored packs), `bun run build.ts`, then the check
-nearest the change while iterating, and every suite that
-`bun scripts/gate/suites-for-diff.ts <base> HEAD` names before you finish.
-`bun run verify` runs every suite but the drives and its exit status is the
-verdict (the drive suites run apart through `scripts/run-drives.sh`). [BUILD-NOTES.md](BUILD-NOTES.md) covers the build itself.
+(bun install plus the vendored packs), `bun run build.ts`, then
+`bun run typecheck`, `bun run lint` and `bash scripts/test.sh`, which runs the
+fast tests. `bash scripts/test.sh --slow` runs the slow ones before a release.
+[BUILD-NOTES.md](BUILD-NOTES.md) covers the build itself.
 
 ## Conventions
 
 - TypeScript strict with zero diagnostics: the build does not type-check, so
   `bun run typecheck` is the floor.
 - One concern per commit, with a message that says why.
-- The check nearest the change runs first; `bun run verify` closes.
+- A test drives the built product and never imports `src/`.
 - Generated files (the third-party notices, the captured baselines) are
   regenerated from their sources, never edited by hand. Every generator
   registers its output in `scripts/gate/generated-assets.tsv` when it runs
-  (`<generator> --register` writes the row alone); a tracked file that
-  declares a generator and has no row is a red on the commit gate's census
-  (`bun scripts/gate/generated-assets.ts --census`).
+  (`<generator> --register` writes the row alone).
 - A `MERCURY_*` switch has a row in the registry and is named at the
   environment only through `src/platform/substrate/flagRegistry.ts`:
   `flagEnabled(name)` answers a default-on or opt-in switch;
