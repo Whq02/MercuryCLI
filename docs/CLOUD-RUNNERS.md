@@ -83,7 +83,8 @@ and one with free network is on offer, the card names that one's price and
 its `vast:ID`. It needs a Vast.ai key. Vast.ai has no
 stop of its own, so `--cap-usd` is refused there: the card before the start
 shows the hourly price with its disk and what the time limit costs at it, an
-estimate and not a cap. If this computer is gone mid-run, the machine bills
+estimate and not a cap. A rented machine can take several minutes to start,
+and that wait is billed. If this computer is gone mid-run, the machine bills
 until Mercury next runs here and destroys it, or until your Vast.ai balance
 runs out.
 
@@ -102,7 +103,11 @@ file, and runs the command after `--`. A submodule goes as the commit id it
 is pinned at, never its files. With `--shards N` it starts the same
 command N times, `--parallel` at a time, each with `CI_SHARD_INDEX` and
 `CI_SHARD_TOTAL` set. The command itself must use those two to take its part;
-a command that ignores them runs everything N times.
+a command that ignores them runs everything N times. The command, and an
+agent's commands, run under the umask the machine gives an SSH login, and the
+commit is checked out under it, as a clone there would be. Mercury's folder
+on the machine is closed to other accounts by its own mode, 0700, and the
+cache folder likewise.
 
 It runs inside the repository's devcontainer or Dockerfile when the machine has
 the tool, inside `--image IMAGE` when you name one, and on the machine itself
