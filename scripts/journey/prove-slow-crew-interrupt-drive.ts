@@ -15,6 +15,7 @@ if (!existsSync(BIN)) {
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 const { vshotBudgetMs, resolveCaptureDriver } = await import('../lib/captureDriver.ts')
 const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
+const { reachesTool } = await import('../lib/toolReach.ts')
 const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') {
   console.error(`prove-slow-crew-interrupt-drive: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
@@ -48,10 +49,6 @@ const itemsOf = (body: unknown): Item[] => {
 const blocksOf = (content: unknown): Block[] => (Array.isArray(content) ? (content as Block[]) : [])
 const textOf = (content: unknown): string =>
   typeof content === 'string' ? content : blocksOf(content).filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text as string).join('\n')
-const offersTool = (body: unknown, name: string): boolean => {
-  const tools = (body as { tools?: unknown[] })?.tools
-  return Array.isArray(tools) && tools.some(t => (t as { name?: string })?.name === name)
-}
 function answeredTool(items: Item[]): string | null {
   const last = items[items.length - 1]
   if (!last || last.role !== 'user') return null
@@ -151,10 +148,10 @@ async function startFixture(port: number, cwd: string): Promise<{ base: string; 
       const answered = answeredTool(items)
       let route: Route
       if (seat !== null) route = 'seat'
-      else if (lastUserText.includes('crew-drive: fail') && offersTool(body, 'Crewmate')) route = 'fail-launch'
+      else if (lastUserText.includes('crew-drive: fail') && reachesTool(body, 'Crewmate')) route = 'fail-launch'
       else if (lastUserText.includes('task-notification')) route = 'note'
       else if (answered === 'Crewmate') route = 'launched'
-      else if (lastUserText.includes('crew-drive: launch') && offersTool(body, 'Crewmate')) route = 'launch'
+      else if (lastUserText.includes('crew-drive: launch') && reachesTool(body, 'Crewmate')) route = 'launch'
       else route = 'side'
       const priorReads = readsOf(items)
       const userHeads = items.map(i => `${i.role === 'user' ? 'U' : 'A'}:${textOf(i.content).replace(/\s+/g, ' ').slice(0, 36)}${blocksOf(i.content).some(b => b.type === 'tool_result') ? '[tool_result]' : ''}${blocksOf(i.content).some(b => b.type === 'tool_use') ? '[tool_use]' : ''}`)

@@ -9,6 +9,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { inputLine, parseFrame, promptRow } from '../lib/rows.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { listedTools, reachesTool } from '../lib/toolReach.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -71,17 +72,6 @@ function textOf(content: unknown, blockType: string): string {
     .join('')
 }
 
-function toolNamesOf(body: unknown): string[] {
-  const tools = (body as { tools?: unknown[] })?.tools
-  if (!Array.isArray(tools)) return []
-  return tools
-    .map(t => {
-      const tool = t as { name?: string; function?: { name?: string } }
-      return typeof tool?.name === 'string' ? tool.name : typeof tool?.function?.name === 'string' ? tool.function.name : ''
-    })
-    .filter(name => name !== '')
-}
-
 function userTextsOf(body: unknown, dialect: Dialect): string[] {
   const out: string[] = []
   if (dialect === 'anthropic') {
@@ -105,11 +95,17 @@ function userTextsOf(body: unknown, dialect: Dialect): string[] {
 function resultTextsOf(body: unknown, dialect: Dialect): string[] {
   const out: string[] = []
   if (dialect === 'anthropic') {
-    for (const m of (body as { messages?: unknown[] })?.messages ?? []) {
+    const messages = (body as { messages?: unknown[] })?.messages ?? []
+    const searches = new Set(messages.flatMap(m => {
+      const content = (m as { content?: unknown }).content
+      if (!Array.isArray(content)) return []
+      return (content as Array<{ type?: string; name?: string; id?: string }>).flatMap(block => block.type === 'tool_use' && block.name === 'ToolSearch' && block.id ? [block.id] : [])
+    }))
+    for (const m of messages) {
       const msg = m as { role?: string; content?: unknown }
       if (msg.role !== 'user' || !Array.isArray(msg.content)) continue
-      for (const block of msg.content as Array<{ type?: string; content?: unknown }>) {
-        if (block.type === 'tool_result') out.push(textOf(block.content, 'text'))
+      for (const block of msg.content as Array<{ type?: string; tool_use_id?: string; content?: unknown }>) {
+        if (block.type === 'tool_result' && !searches.has(block.tool_use_id ?? '')) out.push(textOf(block.content, 'text'))
       }
     }
     return out
@@ -128,7 +124,7 @@ function resultTextsOf(body: unknown, dialect: Dialect): string[] {
 }
 
 function routeOf(body: unknown, dialect: Dialect): { route: Route; tools: string[]; results: string[] } {
-  const tools = toolNamesOf(body)
+  const tools = listedTools(body)
   const results = resultTextsOf(body, dialect)
   if (tools.includes('classify_result')) return { route: 'classifier', tools, results }
   if (tools.includes('Crewmate')) return { route: results.length === 0 ? 'parent' : 'parent-ack', tools, results }
@@ -433,7 +429,7 @@ function checkWire(label: string, fixture: Fixture, world: World): void {
   const seatDone = fixture.hits.find(h => h.route === 'seat-done')
   const parentAcks = fixture.hits.filter(h => h.route === 'parent-ack')
   const parentAck = parentAcks[parentAcks.length - 1]
-  check(`${label}: the seat's request offers Bash and never the Crewmate tool`, seat1 !== undefined && seat1.tools.includes('Bash') && !seat1.tools.includes('Crewmate'), seat1 ? seat1.tools.join(',') : 'no seat request')
+  check(`${label}: the seat's request offers Bash and never the Crewmate tool, listed or named among the deferred tools`, seat1 !== undefined && seat1.tools.includes('Bash') && !reachesTool(seat1.body, 'Crewmate'), seat1 ? seat1.tools.join(',') : 'no seat request')
   check(`${label}: the read-only command ran with no ask — its result is the sha`, seat2 !== undefined && firstLine(seat2.results[0]) === world.sha, seat2 ? JSON.stringify(seat2.results[0]) : 'no second seat request')
   const after = headSha(world.cwd)
   check(`${label}: the writing command ran — the probe commit landed and its sha came back, no refusal`, seatDone !== undefined && after !== world.sha && commitCount(world.cwd) === '2' && firstLine(seatDone.results[1]) === after && !isDenial(seatDone.results[1] ?? ''), seatDone ? `${JSON.stringify(seatDone.results[1])} · head ${after} · commits ${commitCount(world.cwd)}` : 'no seat-done request')

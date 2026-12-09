@@ -8,6 +8,7 @@ import * as sdk from '../../sdk/src/index.ts'
 const { connect, structuredSchema, MercurySchemaError } = sdk
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { reachableTools } from '../lib/toolReach.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const mercury = ['node', join(root, 'dist/mercury.mjs')]
@@ -23,7 +24,7 @@ async function context(turns: (cwd: string) => ScriptedTurn[]) {
 const offeredTools = (api: { requests: { raw: string; body: unknown }[] }, said: string): string[] => {
   const request = api.requests.find(r => r.raw.includes(said))
   assert(request, `no model request carried ${JSON.stringify(said)}`)
-  return ((request.body as { tools?: { name: string }[] }).tools ?? []).map(tool => tool.name)
+  return reachableTools(request.body)
 }
 for (const language of ['ts', 'py']) {
   if (process.env.SDK_BUILDER_LANGUAGE && process.env.SDK_BUILDER_LANGUAGE !== language) continue
@@ -133,7 +134,7 @@ for (const language of ['ts', 'py']) {
       if (scenario === 'roster') {
         for (const said of ['roster of a default session', 'roster of a session without checkpoints']) {
           const offered = offeredTools(c.api, said)
-          for (const tool of ['Crewmate']) assert(offered.includes(tool), `a connect session must offer ${tool} (${said}); offered: ${offered.join(',')}`)
+          for (const tool of ['Crewmate']) assert(offered.includes(tool), `a connect session must offer ${tool}, listed or named among the deferred tools (${said}); offered: ${offered.join(',')}`)
         }
       }
       console.log(`PASS ${language} real runner ${scenario}`)
