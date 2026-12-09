@@ -19,7 +19,7 @@ function givesAValue(command: string, name: string): boolean {
   return new RegExp(`\\$\\{?(?:env:)?${spelled}\\}?[ \\t]*(?:[-+*/%]|\\?\\?)?=(?!=)|(?<![\\w$%]|\\$\\{|\\$env:|\\$\\{env:)${spelled}(?![\\w%])`, 'i').test(command)
 }
 
-export function shellWord(word: string, cwd?: string, command?: string): string {
+export function shellWord(word: string, cwd?: string, command?: string, unset?: string): string {
   if (!/[$%]/.test(word)) return word
   const env = toolShellStartingEnv()
   const names = Object.keys(env)
@@ -33,7 +33,7 @@ export function shellWord(word: string, cwd?: string, command?: string): string 
     text.replace(NAMED_VALUE, (written: string, bracedEnv?: string, braced?: string, orEmpty?: string, otherwise?: string, plainEnv?: string, plain?: string, percent?: string) => {
       const known = held((braced ?? plain ?? percent)!, bracedEnv !== undefined || plainEnv !== undefined || percent !== undefined)
       if (known === null) return written
-      if (otherwise === undefined) return known.value ?? written
+      if (otherwise === undefined) return known.value ?? (percent === undefined ? (unset ?? written) : written)
       return known.value === undefined || (orEmpty === ':' && known.value === '') ? valued(otherwise) : known.value
     })
   return valued(word)
@@ -70,7 +70,8 @@ export function credentialStoreBehind(path: string, cwd: string, command: string
   const without = (text: string): string => text.replace(UNKNOWN_PARTS, '')
   const folder = UNKNOWN_FOLDER.exec(word)?.[0]
   const homes = [hostEnv().HOME, hostEnv().USERPROFILE, homedir(), getMercuryHome(), getAuthScope(), defaultMercuryHome()].filter((home): home is string => !!home)
-  const readings = [without(word), ...(folder === undefined ? [] : homes.map(home => home + without(word.slice(folder.length))))]
+  const emptied = shellWord(path, cwd, command, '')
+  const readings = [emptied === word ? '' : emptied, ...(folder === undefined ? [] : homes.map(home => home + without(word.slice(folder.length))))]
   for (const reading of new Set(readings)) {
     const store = reading === '' ? null : storeAt(reading, cwd)
     if (store !== null) return { path: store, unknown: unknown === UNREAD_PART ? '$(…)' : unknown }

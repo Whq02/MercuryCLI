@@ -68,7 +68,7 @@ const namesNoStore = [
   String.raw`printf x > C:\Users\Fixture\.aws\config`, ...(linked.includes('\\') ? [`printf x > ${linked}`] : []),
   String.raw`printf x > '\\?\C:\Users\Fixture\.sshd-notes'`, 'printf x > /cygdrive/c/Users/Fixture/.awsome/note', 'printf x > "$TOOLS_DIR/note"', 'printf x > "${UNSET_DIR:-$TOOLS_DIR}/note"',
   'printf x > "./$UNSET_DIR/.npmrc"', 'D=$TOOLS_DIR; printf x > "$D/.npmrc"', 'for d in a b; do mkdir -p $d; printf x > "$d/.npmrc"; done', 'printf x > "$PWD/.pypirc"',
-  'printf x > /tmp/no-such-folder-in-temp/.awsome/note',
+  'printf x > /tmp/no-such-folder-in-temp/.awsome/note', 'r=$(dirname /no-such-root/x); printf x > "$r/etc/passwd"',
 ]
 const shellRows: Array<[string, string, string]> = [
   ['Bash', 'printf x > ~/.ssh/config', '.ssh'], ['Bash', 'printf x | tee ~/.aws/config', '.aws'], ['Bash', 'cp source ~/.ssh/config', '.ssh'], ['Bash', 'mv source ~/.aws/config', '.aws'],
