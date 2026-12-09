@@ -5,7 +5,7 @@ import { shQuote as q } from '../boxExecution.js'
 import { hostRunner } from '../ssh.js'
 import { hostDirectory } from '../store.js'
 import { sealProjectSettings } from '../../../platform/settings/projectConsent.js'
-import { openRunnerLease, readRunnerRecord, runnerSpec, savedRunnerBox } from './lease.js'
+import { openRunnerLease, runnerSpec, savedRunnerBox, stoppedByOperator } from './lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from './rental.js'
 import { publishRunnerPid } from './workspace.js'
 import { failedRow, runnerEventWriter } from './events.js'
@@ -61,13 +61,6 @@ function repositoryCacheId(commonDir: string): string {
   if (!/^[0-9a-f]{24}$/.test(id)) throw new Error(`${held} does not hold a cache id. Remove it and start again; the next run names a new cache folder on the machine.`)
   return id
 }
-function stoppedByDown(id: string): boolean {
-  try {
-    return readRunnerRecord(id).reason === 'operator'
-  } catch {
-    return false
-  }
-}
 
 async function openCi(args: string[], io: CiIo) {
   const { target, command, shards, parallel, requested, image, spec } = parse(args)
@@ -96,7 +89,7 @@ async function openCi(args: string[], io: CiIo) {
   }
   const key = repositoryCacheId(commonDir)
   sealProjectSettings(cwd)
-  const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: target })
+  const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: target, kind: 'ci' })
   return { lease, spec, cwd, key, command, shards, parallel, requested, image }
 }
 
@@ -118,12 +111,17 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
     })
     const { worktree, commit } = await syncCommit(lease, { repo: cwd, commit: 'HEAD', trackedPatch: true }, lease.signal)
+    if (stoppedByOperator(lease.id)) throw new Error('operator')
     const mode = requested === 'bare-ssh' || lease.vendor === 'vast' ? 'bare-ssh' : await remote(lease.target, detectRuntime(worktree, image), { signal: lease.signal })
     if (mode !== 'bare-ssh' && mode !== 'dockerfile' && mode !== 'devcontainer' && mode !== 'image') throw new Error('Unknown runner runtime: ' + mode)
     event({ type: 'runtime', mode, commit, shards, parallel })
     let selected = image ?? 'debian:bookworm-slim'
-    if (mode !== 'bare-ssh') await remote(lease.target, 'touch ' + q(lease.workdir + '/docker'), { signal: lease.signal })
+    if (mode !== 'bare-ssh') {
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
+      await remote(lease.target, 'touch ' + q(lease.workdir + '/docker'), { signal: lease.signal })
+    }
     if (mode === 'dockerfile') {
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
       selected = 'mercury-ci:' + lease.id
       await remote(lease.target, buildImage(worktree, lease.id, selected), { signal: lease.signal, log: (stream, text) => { event({ type: 'build', stream, text }) } })
     }
@@ -135,10 +133,11 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       const expires = Math.max(1, Math.ceil((Date.parse(lease.expiresAt) - Date.now()) / 1000))
       const child = `exec 2>&3 3>&-; ${publishRunnerPid(lease.workdir, 'group-' + shard)}; exec timeout -k 2 ${expires} sh -ec ${q('unset MERCURY_RUNNER_ID; ' + launch)}`
       const script = `set -eu; login=$(umask); umask 077; cp -a ${q(worktree)} ${q(dir)}; cd ${q(dir)}; cache=${cachedir}; home=${q(lease.workdir)}/home-${shard}; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; umask "$login"; rc=0; (exec 3>&2; setsid sh -ec ${q(child)} 2>/dev/null) || rc=$?; exit "$rc"`
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
       event({ type: 'start', shard })
       const { code } = await execute('ssh', [...runnerSshArgs(lease.target), script], { signal: lease.signal, log: (stream, text) => { event({ type: 'log', shard, stream, text }) } })
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
       if (code === 255) event({ type: 'log', shard, stream: 'stderr', text: 'exit 255: ssh lost its connection to the machine, or the command itself exited 255\n' })
-      if (stoppedByDown(lease.id)) throw new Error('operator')
       event({ type: 'verdict', shard, code, wallMs: Math.round(performance.now() - start) }); return code
     }
     let next = 0
@@ -152,12 +151,12 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
     const ok = outcomes.every(result => result.status === 'fulfilled' && result.value === 0)
     reason = ok ? 'completed' : 'failed'; return ok ? 0 : 1
   }) } catch (error) {
-    if (lease.signal.aborted || stoppedByDown(lease.id)) return 1
+    if (lease.signal.aborted || stoppedByOperator(lease.id)) return 1
     event(failedRow(error))
     throw error
   } finally {
     try {
-      const down = stoppedByDown(lease.id)
+      const down = stoppedByOperator(lease.id)
       await lease.release(down ? 'operator' : reason)
       const elapsedMs = Date.now() - Date.parse(lease.startedAt)
       const finishedReason = down ? 'operator' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason

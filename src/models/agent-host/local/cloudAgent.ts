@@ -10,7 +10,7 @@ import { acquirePidLock, holderAlive, releasePidLock, type PidLockHolder } from 
 import { getEngineModel, parseUserSpecifiedModel } from '../../catalogue/engineModel.js'
 import { isChooseAModel } from '../../facts/chooseAModel.js'
 import { failedRow, runnerEventWriter } from '../../hosting/compute/events.js'
-import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox } from '../../hosting/compute/lease.js'
+import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox, stoppedByOperator } from '../../hosting/compute/lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from '../../hosting/compute/rental.js'
 import { syncCommit } from '../../hosting/compute/sync.js'
 import { checked } from '../../hosting/compute/transport.js'
@@ -287,7 +287,7 @@ async function openAgent(args: string[], io: AgentIo) {
       : {}
   if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, ...rentalPlanExtras, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT })) return undefined
   sealProjectSettings(repo)
-  const lease = await openRunnerLease(plan.spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: plan.target })
+  const lease = await openRunnerLease(plan.spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: plan.target, kind: 'agent' })
   return { plan, repo, lease }
 }
 
@@ -317,7 +317,9 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
         ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
       })
       const { worktree, commit } = await syncCommit(lease, { repo, commit: 'HEAD' }, lease.signal)
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
       const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl, onNode: arrival => { event({ type: 'node', ...arrival }) } })
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
       event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes, node: payload.nodeArrival })
       const record: AgentRecord = { capability: randomBytes(32).toString('hex'), models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0, repo, base: commit, worktree, offset: 0, pulled: commit }
       save(lease.id, record)
@@ -334,7 +336,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       return followed.code
     })
   } catch (error) {
-    if (lease.signal.aborted) return 1
+    if (lease.signal.aborted || stoppedByOperator(lease.id)) return 1
     if (!(error instanceof RunnerLost)) {
       event(failedRow(error))
       throw error
@@ -345,12 +347,11 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
     rmSync(scratch, { recursive: true, force: true })
     try {
       if (lost === undefined) {
-        let storedReason: string | undefined
-        try { storedReason = readRunnerRecord(lease.id).reason } catch {}
-        await lease.release(storedReason === 'operator' ? 'operator' : reason)
+        const down = stoppedByOperator(lease.id)
+        await lease.release(down ? 'operator' : reason)
         forgetCloudAgent(lease.id)
         const elapsedMs = Date.now() - Date.parse(lease.startedAt)
-        const finishedReason = storedReason === 'operator' ? 'operator' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason
+        const finishedReason = down ? 'operator' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason
         event({ type: 'finished', reason: finishedReason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
       } else {
         lease.detach()

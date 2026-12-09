@@ -25,12 +25,13 @@ export type RunnerRecord = Times & (
   | { vendor: 'box'; target: SshTarget }
   | { vendor: 'modal'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }
   | { vendor: 'vast'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }
-) & { status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string; targetLabel?: string; endedAt?: string }
+) & { kind?: 'ci' | 'agent'; status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string; targetLabel?: string; endedAt?: string }
 export type RunnerLease = Times & Resource & { hostKeySaved?: HostKeySaved; signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; detach(): void; release(reason: Reason): Promise<void> }
 export interface OpenLeaseOptions {
   readonly onProgress?: (event: CloudRentalProgress) => void
   readonly prepared?: VastRentOptions['prepared']
   readonly targetLabel: string
+  readonly kind?: 'ci' | 'agent'
 }
 const directory = () => { const dir = join(hostDirectory(), 'runners'); mkdirSync(dir, { mode: 0o700, recursive: true }); return dir }
 const pathOf = (id: string) => {
@@ -44,6 +45,9 @@ export function markRunnerStopping(id: string, reason: Reason): void {
   const record = readRunnerRecord(id)
   if (record.status === 'released' || record.reason === reason) return
   save({ ...record, reason })
+}
+export function stoppedByOperator(id: string): boolean {
+  try { return readRunnerRecord(id).reason === 'operator' } catch { return false }
 }
 export async function releaseRunnerRecord(id: string, reason: Reason, runner: HostRunner = hostRunner): Promise<void> {
   const record = readRunnerRecord(id)
@@ -79,7 +83,7 @@ export function savedRunnerBox(name: string): SshTarget {
 export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, signal: AbortSignal, options: OpenLeaseOptions): Promise<RunnerLease> {
   signal.throwIfAborted()
   const { idleMs, maxMs } = spec
-  const { targetLabel } = options
+  const { targetLabel, kind } = options
   const startedAt = new Date().toISOString(), id = 'run-' + randomUUID(), workdir = workspaceFor(id)
   let resource: Resource, seconds: number, expires = Date.parse(startedAt), hostKeySaved: HostKeySaved | undefined
   if (spec.vendor === 'box') {
@@ -91,7 +95,7 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     let requested = false
     try {
       const rental = await rent(spec, id, runner, signal, (pricePerHour, providerSeconds) => {
-        save({ id, vendor: 'modal', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
+        save({ id, vendor: 'modal', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, ...(kind === undefined ? {} : { kind }), expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
       }, { onProgress: options.onProgress })
       seconds = rental.totalSeconds; expires = Date.parse(rental.expiresAt); resource = { vendor: 'modal', target: rental.target, pricePerHour: rental.pricePerHour, resourceId: rental.resourceId, providerSeconds: seconds }
     } catch (error) {
@@ -103,7 +107,7 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     let requested = false
     try {
       const rental = await rent(spec, id, runner, signal, (pricePerHour, providerSeconds) => {
-        save({ id, vendor: 'vast', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
+        save({ id, vendor: 'vast', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, ...(kind === undefined ? {} : { kind }), expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
       }, { onProgress: options.onProgress, prepared: options.prepared })
       seconds = rental.totalSeconds; expires = Date.parse(rental.expiresAt)
       resource = { vendor: 'vast', target: rental.target, pricePerHour: rental.pricePerHour, resourceId: rental.resourceId, providerSeconds: seconds, inetUpCostPerGb: rental.inetUpCostPerGb, inetDownCostPerGb: rental.inetDownCostPerGb, networkFree: rental.networkFree }
@@ -113,7 +117,7 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     }
   }
   const lease = { id, ...resource, workdir, startedAt, expiresAt: new Date(expires).toISOString() }
-  const record: RunnerRecord = { ...lease, status: 'opening', targetLabel }
+  const record: RunnerRecord = { ...lease, ...(kind === undefined ? {} : { kind }), status: 'opening', targetLabel }
   const controller = new AbortController()
   let ending: Promise<void> | undefined, idleTimer: NodeJS.Timeout | undefined, deadline: NodeJS.Timeout | undefined
   let attached = true
