@@ -270,7 +270,7 @@ export type RunnerPorts = {
   idleNudge: ReturnType<typeof import('./runnerDriver.js').startRunnerIdleNudge>
   buildBehindFloor: ReturnType<typeof setInterval> | null
   registerCleanup: typeof import('../../platform/processes/cleanupRegistry.js').registerCleanup
-  modelInfos: ModelCatalogueEntry[]
+  modelInfos: () => ModelCatalogueEntry[]
   stdinLoop: Promise<void>
 }
 

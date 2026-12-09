@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, realpathSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { searchPath } from '../lib/platformPath.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..', '..')
@@ -36,7 +37,7 @@ const mkHome = (tag: string): { home: string; cwd: string; env: Record<string, s
     home, cwd,
     env: {
       HOME: home,
-      PATH: `/usr/bin:/bin:${nodeDir}:${process.env.PATH ?? ''}`,
+      PATH: searchPath('/usr/bin', '/bin', nodeDir, process.env.PATH ?? ''),
       TERM: 'xterm-256color',
       MERCURY_CONFIG_DIR: configDir,
       MERCURY_DAEMON_DIR: join(home, 'daemon'),

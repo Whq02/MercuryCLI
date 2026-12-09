@@ -84,6 +84,7 @@ jobs:
           bun run scripts/vendor/fetch-pdfjs.ts
           bun run scripts/vendor/fetch-json-query.ts
           bun run scripts/vendor/fetch-node.ts
+          bun run scripts/vendor/build-native.ts --pack embed
       - name: Build
         run: bun run build
       - name: Test

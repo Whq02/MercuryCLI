@@ -16,6 +16,7 @@ export const ENGINE_SPEAKER = 'mercury-engine'
 export const ENGINE_USER_AGENT = `mercury-engine/${ENGINE_VERSION}`
 export const ENGINE_CHILD_PREFIX = '[llama.cpp] '
 export const ENGINE_LOAD_WAIT_MS = 15 * 60_000
+export const ENGINE_PROMPT_CACHE_GIB = 1
 export const LLAMACPP_RELEASE = { build: 'b13082', commit: '5c28615b8266246ce5859320fad5ca622682e4aa' } as const
 export const LLAMACPP_RELEASE_ASSETS = {
   'darwin-arm64-metal': {

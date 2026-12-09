@@ -121,10 +121,10 @@ if (!ALLOW_DEGRADED) {
 
 const FLOOR = readCompatFloor()
 
-const splashSrc = join(ROOT, 'assets', 'splash', 'mercury-splash.mjs')
-const splashCoreSrc = join(ROOT, 'assets', 'splash', 'splash-core.mjs')
-if (!existsSync(splashSrc)) fail('assets/splash/mercury-splash.mjs missing — the enter screen must ship')
-if (!existsSync(splashCoreSrc)) fail('assets/splash/splash-core.mjs missing — the splash ships as a pair')
+const splashSrc = join(dist, 'splash.mjs')
+const splashCoreSrc = join(dist, 'splash-core.mjs')
+if (!existsSync(splashSrc)) fail('dist/splash.mjs missing — run bun run build.ts (the enter screen must ship)')
+if (!existsSync(splashCoreSrc)) fail('dist/splash-core.mjs missing — run bun run build.ts (the splash ships as a pair)')
 for (const f of [splashSrc, splashCoreSrc]) {
   try {
     execFileSync('node', ['--check', f], { stdio: 'pipe' })

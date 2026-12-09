@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { startFixtureApi, type FixtureApi } from '../lib/fixtureApi.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -110,7 +111,7 @@ const fixture: FixtureApi = await startFixtureApi([
 const sessionId = randomUUID()
 const env: Record<string, string> = {
   HOME: home,
-  PATH: `/usr/bin:/bin:${dirname(nodeBin)}`,
+  PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)),
   TERM: 'dumb',
   MERCURY_CONFIG_DIR: configDir,
   ANTHROPIC_BASE_URL: fixture.url,

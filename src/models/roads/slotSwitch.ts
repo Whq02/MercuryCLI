@@ -214,6 +214,7 @@ export interface SlotSwitchWrites {
   writeOpenaiPreference?: (kind: 'chatgpt-subscription' | 'api-key') => void
   writeAnthropicPreference?: (kind: 'api-key' | null) => void
   resetAnthropicLimits?: () => void
+  resetWalletEntries?: () => void
   clearAuthHeaderCaches?: () => void
   noteAnthropicDepartedWall?: (wall: { kind: SlotKind; resetsAtMs: number } | null) => void
 }
@@ -231,6 +232,10 @@ function liveWrites(): Required<SlotSwitchWrites> {
     resetAnthropicLimits: () => {
       const { resetLimitsForCredentialSwitch } = require('./anthropic/anthropicLimits.js') as typeof import('./anthropic/anthropicLimits.js')
       resetLimitsForCredentialSwitch()
+    },
+    resetWalletEntries: () => {
+      const { resetWalletEntriesMemo } = require('../wallet/wallet.js') as typeof import('../wallet/wallet.js')
+      resetWalletEntriesMemo()
     },
     clearAuthHeaderCaches: () => {
       const { clearBetasCaches } = require('../facts/capabilities.js') as typeof import('../facts/capabilities.js')
@@ -325,6 +330,7 @@ export function switchActiveSlot(
     writes.resetAnthropicLimits()
     writes.clearAuthHeaderCaches()
   }
+  writes.resetWalletEntries()
   const wallNote = view.other.walled
     ? ` Note: the estate has OBSERVED that slot's own window reached${view.other.resetsAtMs !== undefined ? ` (resets ${new Date(view.other.resetsAtMs).toLocaleTimeString()})` : ''}.`
     : ''

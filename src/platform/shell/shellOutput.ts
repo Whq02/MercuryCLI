@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path'
 import { getMaxOutputLength, OUTPUT_HEAD_SHARE, type OutputBudget } from './outputLimits.js'
 import { filterShellOutput, isShellOutputFilterOn, outputFilterFooter } from './outputFilter.js'
 import { getScratchpadDir } from '../../permissions/rules/filesystem.js'
-import { countCharInString, plural } from '../text/strings.js'
-import { cutAroundSpillNotice } from '../../tools/kit/toolErrors.js'
+import { countCharInString } from '../text/strings.js'
+import { cutForModel } from '../text/cutOutput.js'
 import { clampClause } from '../../tools/kit/waitCeiling.js'
 import { maybeResizeAndDownsampleImageBuffer } from '../images/imageResizer.js'
 import { createSystemMessage } from '../../engine/message-shapes/systemMessages.js'
@@ -117,18 +117,12 @@ export function formatOutput(content: string, opts?: { preExcerpted?: boolean; m
   if (content.length <= maxLength || opts?.preExcerpted === true) {
     return { totalLines, truncatedContent: content, isImage: false }
   }
-  const headBudget = Math.floor(maxLength * HEAD_SHARE)
-  const tailBudget = maxLength - headBudget
-  let head = content.slice(0, headBudget)
-  const headNewline = head.lastIndexOf('\n')
-  if (headNewline > headBudget / 2) head = head.slice(0, headNewline)
-  let tail = content.slice(content.length - tailBudget)
-  const tailNewline = tail.indexOf('\n')
-  if (tailNewline !== -1 && tailNewline < tailBudget / 2) tail = tail.slice(tailNewline + 1)
-  const middle = content.slice(head.length, content.length - tail.length)
-  const removedLines = Math.max(1, countCharInString(middle, '\n') - (middle.startsWith('\n') && middle.endsWith('\n') ? 1 : 0))
-  const notice = `\n\n[${removedLines} ${plural(removedLines, 'line')} truncated from the middle — the head and the tail of the output are shown]\n\n`
-  return { totalLines, truncatedContent: head + notice + tail, isImage: false }
+  const fitted = cutForModel(content, {
+    maxChars: maxLength,
+    headShare: HEAD_SHARE,
+    noun: 'output',
+  })
+  return { totalLines, truncatedContent: fitted.text, isImage: false }
 }
 
 export async function applyShellOutputFilter(out: string, raw: { taskId: string; spilledPath: string | undefined }): Promise<string> {
@@ -175,7 +169,7 @@ export async function redactedCopy(source: string, destination: string, redact: 
 
 export function formatExcerpt(content: string, maxLength: number): string {
   if (content.length <= maxLength) return content
-  return cutAroundSpillNotice(content, maxLength) ?? formatOutput(content, { maxLength }).truncatedContent
+  return formatOutput(content, { maxLength }).truncatedContent
 }
 
 export function outputBudgetClause(budget: OutputBudget): string | undefined {

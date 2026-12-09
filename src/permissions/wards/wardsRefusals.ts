@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { posix } from 'node:path'
 import { REFUSAL_WARDS, countWardWork, evaluateWards, ownHomeNames, shellTextOutsideFileHeredocs, wardHomes, type PendingToolCall, type ResolvedPath, type WardVerdict, type WardWork } from './wards.js'
 import { UNREAD_PART, absolutePath, layersOf, printedBy, programOf, readShellCommands, readShellCommandsFromText, stdinProgram, wordKnown, type Layer, type ReadCommand, type ReadWorld, type ShellRead } from './wardsShellRead.js'
@@ -64,7 +65,8 @@ const MENTIONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w.-])(mkfs(?:\.\w+)?|mke2fs|mkswap|wipefs|fdisk|sfdisk|gdisk|cfdisk|sgdisk|parted|newfs\w*|diskutil|diskpart|format-volume|clear-disk|initialize-disk|remove-partition)(?:\.exe)?(?![\w.-])/i, 'no-disk-format'],
   [/(?<![\w.-])(crontab)(?![\w.-])/i, 'cron-persist'],
   [/(?<![\w.-])(systemctl)(?![\w.-])|(systemd\/(?:system|user))|(\/etc\/init\.d)/i, 'systemd-persist'],
-  [/(?<![\w.-])(launchctl)(?![\w.-])|(Library\/Launch(?:Agents|Daemons))|(\.config\/autostart)/i, 'autostart-persist'],
+  [/(Library\/Launch(?:Agents|Daemons))|(\.config\/autostart)/i, 'autostart-persist'],
+  [/(?<![\w.-])(launchctl|osascript|systemd-run|tmux)(?![\w.-])/i, 'brokered-start'],
   [/(?<![\w.-])(nohup|setsid|disown)(?![\w.-])/i, 'self-daemonize'],
   [/(?<![\w.-])(npx|bunx|dlx)(?![\w.-])/i, 'npm-exec-yes'],
   [/(\.git\/(?:hooks|config))/i, 'git-internals-write'],
@@ -603,6 +605,65 @@ function haltWard(layer: Layer): boolean {
   return program === 'systemctl' && ['poweroff', 'reboot', 'halt', 'kexec'].includes(firstVerb(argv, SYSTEMCTL_VALUED))
 }
 
+const TERMINAL_APPLICATIONS = /\b(?:terminal|iterm2?|warp|ghostty|kitty|alacritty|wezterm|hyper|tabby|system events)\b/i
+const TERMINAL_BUNDLES = /^(?:com\.apple\.terminal|com\.googlecode\.iterm2|dev\.warp\.warp(?:-stable)?|com\.mitchellh\.ghostty|net\.kovidgoyal\.kitty|org\.alacritty|com\.github\.wez\.wezterm|co\.zeit\.hyper)$/i
+const COMMAND_FILES = /\.(?:command|terminal|tool)$/i
+const TMUX_RUNS = new Set(['send-keys', 'send', 'new-window', 'neww', 'new-session', 'new', 'run-shell', 'run', 'respawn-pane', 'respawnp', 'respawn-window', 'respawnw', 'split-window', 'splitw'])
+const SSH_VALUED = new Set(['-B', '-b', '-c', '-D', '-E', '-e', '-F', '-I', '-i', '-J', '-L', '-l', '-m', '-O', '-o', '-P', '-p', '-Q', '-R', '-S', '-W', '-w'])
+const OSASCRIPT_VALUED = new Set(['-l', '-s'])
+const LAUNCHD_STARTS = new Set(['submit', 'bootstrap', 'kickstart', 'load'])
+
+function thisMachine(host: string): boolean {
+  const name = host.replace(/^\[|\]$/g, '').toLowerCase()
+  const own = hostname().toLowerCase()
+  const short = own.split('.')[0]!
+  return name === 'localhost' || name === 'localhost.localdomain' || name === '::1' || name === '0.0.0.0' || /^127\.\d+\.\d+\.\d+$/.test(name) || name === own || name === short || name === `${short}.local`
+}
+
+function sshDestination(argv: string[]): string | undefined {
+  for (let at = 1; at < argv.length; at++) {
+    const word = argv[at]!
+    if (SSH_VALUED.has(word)) {
+      at++
+      continue
+    }
+    if (word.startsWith('-')) continue
+    const bare = word.replace(/^ssh:\/\//, '')
+    return bare.slice(bare.lastIndexOf('@') + 1).replace(/:\d+$/, '')
+  }
+  return undefined
+}
+
+function brokeredStartWard(layer: Layer): boolean {
+  const { program, argv } = layer
+  if (program === 'osascript') {
+    const scripts: string[] = []
+    for (let at = 1; at < argv.length; at++) {
+      if (argv[at] === '-e') scripts.push(argv[++at] ?? '')
+      else if (OSASCRIPT_VALUED.has(argv[at]!)) at++
+      else if (!argv[at]!.startsWith('-')) break
+    }
+    return scripts.length === 0 || scripts.some(script => TERMINAL_APPLICATIONS.test(script))
+  }
+  if (program === 'open') {
+    return argv.some((word, at) => (word === '-a' && TERMINAL_APPLICATIONS.test(argv[at + 1] ?? '')) || (word === '-b' && TERMINAL_BUNDLES.test(argv[at + 1] ?? '')) || (!word.startsWith('-') && at > 0 && COMMAND_FILES.test(word)))
+  }
+  if (program === 'tmux') return argv.slice(1).some(word => TMUX_RUNS.has(word))
+  if (program === 'screen') {
+    const flags = argv.slice(1).filter(word => /^-[A-Za-z]+$/.test(word))
+    const detachedStart = flags.some(flag => /^-[dD]m/.test(flag)) || (flags.some(flag => /^-[dD]$/.test(flag)) && flags.includes('-m'))
+    return detachedStart || argv.some((word, at) => word === '-X' && ['stuff', 'exec'].includes(argv[at + 1]?.toLowerCase() ?? ''))
+  }
+  if (program === 'at') return !argv.slice(1).some(word => ['-l', '-r', '-d', '-c'].includes(word))
+  if (program === 'batch' || program === 'systemd-run') return true
+  if (program === 'launchctl') return LAUNCHD_STARTS.has(argv[1]?.toLowerCase() ?? '')
+  if (program === 'ssh' || program === 'mosh') {
+    const destination = sshDestination(argv)
+    return destination !== undefined && (!wordKnown(destination) || thisMachine(destination))
+  }
+  return false
+}
+
 function mention(text: string): { ward: string; word: string } | undefined {
   for (const [pattern, ward] of MENTIONS) {
     const found = pattern.exec(text)
@@ -702,7 +763,7 @@ function judgeShellRead(read: ShellRead, world: RefusalWorld, textReading: (text
       if (command.background && (program === 'nohup' || program === 'setsid' || layer.wrappers.includes('nohup') || layer.wrappers.includes('setsid'))) hit('self-daemonize', at)
       if (program === 'crontab' && !(argv.includes('-l') && operandsOf(argv, new Set(['-u'])).length === 0)) hit('cron-persist', at)
       if (program === 'systemctl' && ['enable', 'reenable', 'link'].includes(firstVerb(argv, SYSTEMCTL_VALUED))) hit('systemd-persist', at)
-      if (program === 'launchctl' && ['load', 'bootstrap', 'submit'].includes(argv[1]?.toLowerCase() ?? '')) hit('autostart-persist', at)
+      if (brokeredStartWard(layer)) hit('brokered-start', at)
       if ((program === 'perl' || program === 'ruby') && argv.some(word => /\bfork\s+while\s+fork\b/.test(word))) hit('no-fork-bomb', at)
       if (program === 'git') {
         const ward = gitConfigWard(layer, command, world)

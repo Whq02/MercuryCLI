@@ -102,10 +102,11 @@ export function projectSettingsApprovedAtStart(): boolean {
   return projectSettingsApproved
 }
 
-function showSetupDialog<T>(
-  root: Root,
+async function showSetupDialog<T>(
+  ours: Promise<Root>,
   renderer: (done: (result: T) => void) => React.ReactNode,
 ): Promise<T> {
+  const root = await ours
   return new Promise<T>(resolve => {
     root.render(
       <AppStateProvider>
@@ -118,7 +119,7 @@ function showSetupDialog<T>(
 }
 
 async function exitWithMessage(
-  root: Root,
+  ours: Promise<Root>,
   message: string,
   options?: {
     color?: string
@@ -127,6 +128,7 @@ async function exitWithMessage(
     plainLines?: boolean
   },
 ): Promise<never> {
+  const root = await ours
   releaseLauncherAltHoldNow()
   const { color, exitCode = 1, beforeExit, plainLines } = options ?? {}
   if (plainLines) {
@@ -148,7 +150,7 @@ async function exitWithMessage(
 }
 
 export function exitWithError(
-  root: Root,
+  root: Promise<Root>,
   message: string,
   beforeExit?: () => void | Promise<void>,
 ): Promise<never> {
@@ -160,10 +162,11 @@ export function exitWithError(
 }
 
 export async function renderAndRun(
-  root: Root,
+  ours: Promise<Root>,
   element: React.ReactNode,
 ): Promise<void> {
   profileCheckpoint('render_and_run_start')
+  const root = await ours
   root.render(element)
   profileCheckpoint('render_and_run_after_render')
   await root.waitUntilExit()
@@ -171,7 +174,7 @@ export async function renderAndRun(
 }
 
 export async function showSetupScreens(
-  root: Root,
+  root: Promise<Root>,
   permissionMode: InternalPermissionMode,
   allowDangerouslySkipPermissions: boolean,
   commands?: Command[],

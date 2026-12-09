@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'n
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { startFixtureApi, handoffTurn, isHandoffRequest, type FixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -42,7 +43,7 @@ function makeArena(fixture: FixtureApi): Arena {
     cwd,
     env: {
       HOME: home,
-      PATH: `/usr/bin:/bin:${dirname(nodeBin!)}`,
+      PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin!)),
       TERM: 'dumb',
       MERCURY_CONFIG_DIR: join(home, '.mercury'),
       ANTHROPIC_BASE_URL: fixture.url,

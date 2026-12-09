@@ -1,5 +1,5 @@
 import type { SlotRemoval, AccountSlot, AccountSlotReads } from './shapes.js'
-import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
+import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { readStoredMistralApiKey, readStoredMistralAdminApiKey, readStoredNousApiKey, readStoredZenApiKey, readStoredMinimaxApiKey, readStoredTogetherApiKey, readStoredCohereApiKey, readStoredGroqApiKey, readStoredMeliousApiKey, readStoredOrcarouterApiKey, readStoredCerebrasApiKey, readStoredFireworksApiKey, readStoredBedrockApiKey, readStoredQwenApiKey, readStoredDeepseekApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { nousStoredTokens, readPreferredNousSource, nousSigninRefusal, NOUS_SIGNIN_EXPIRED_LINE } from '../nous/nousOauth.js'
 import { qwenBoundPlanLabel } from '../qwen/qwenAccounts.js'
@@ -21,6 +21,7 @@ export function keyLaneSlots(args: {
       id: `${args.family}:env-key`,
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(args.envKey),
       kindLabel: 'API key · env',
       identity: label([`${args.envVar} (env)`, maskedKeyTail(args.envKey)]),
       active: true,
@@ -35,6 +36,7 @@ export function keyLaneSlots(args: {
       id: `${args.family}:stored-key`,
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(args.storedKey),
       kindLabel: 'API key',
       identity: label(['stored key (auth-scoped)', maskedKeyTail(args.storedKey)]),
       active: !args.envKey,
@@ -60,7 +62,7 @@ export function mistralSlots(reads: AccountSlotReads): AccountSlot[] {
   for (const [source, key] of [['env', adminEnv], ['stored', adminStored]] as const) {
     if (!key) continue
     slots.push({
-      family: 'mistral', id: `mistral:admin-${source}`, name: 'admin', kind: 'api-key',
+      family: 'mistral', id: `mistral:admin-${source}`, name: 'admin', kind: 'api-key', keyFingerprint: credentialFingerprint(key),
       kindLabel: `Admin API key${source === 'env' ? ' · env' : ''}`,
       identity: source === 'env' ? 'MISTRAL_ADMIN_API_KEY (env)' : 'stored Admin API key (auth-scoped)',
       active: false, envPinned: source === 'env', signedIn: true,

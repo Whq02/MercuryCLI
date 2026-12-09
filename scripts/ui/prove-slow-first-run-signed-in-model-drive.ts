@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(name)
@@ -212,7 +213,7 @@ for (const [cols, rows] of SIZES) {
   }
 }
 
-if (failures === 0 && !KEEP) rmSync(SCRATCH, { recursive: true, force: true })
+if (failures === 0 && !KEEP) removeScratch(SCRATCH)
 else console.log(`\n  worlds kept: ${SCRATCH}`)
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAIL`)
 process.exit(failures === 0 ? 0 : 1)

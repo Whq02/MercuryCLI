@@ -40,9 +40,6 @@ export const WebSearchTool = buildTool({
   shouldDefer: true,
   inputSchema,
   outputSchema,
-  isEnabled() {
-    return true
-  },
   isReadOnly() {
     return true
   },

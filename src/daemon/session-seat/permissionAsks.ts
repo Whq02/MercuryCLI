@@ -470,6 +470,7 @@ function onWorkerAskWithdrawn(requestId: string, dir?: string, cause?: string): 
 
 export function answerPermissionAsk(
   requestId: string,
+  sessionId: string,
   allow: boolean,
   by: string,
   hooks?: {
@@ -541,6 +542,7 @@ export function answerPermissionAsk(
           : `git ready in ${ask.workspaceId} — the queued launch starts on its own`,
     }
   }
+  if (ask.sessionId !== sessionId) return { outcome: 'refused', detail: `permission request ${requestId} belongs to another session, so it was not answered` }
   const updatedInput = answer?.updatedInput
   const updatedPermissions = answer?.permissionUpdates !== undefined && answer.permissionUpdates.length > 0 ? answer.permissionUpdates : undefined
   const feedback = answer?.feedback?.trim()

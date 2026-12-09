@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
+import { spawnSync } from 'node:child_process'
 import { chmodSync, closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
@@ -138,8 +139,13 @@ writeFileSync(join(scratch, 'voice.json'), JSON.stringify(VOICE))
 writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
 const machine = join(scratch, 'stand-in-machine.mjs')
 writeFileSync(machine, STAND_IN_MACHINE)
-writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-chmodSync(join(bin, 'llama-server'), 0o755)
+if (process.platform === 'win32') {
+  const built = spawnSync(process.execPath, ['build', '--compile', join(scratch, 'stand-in.mjs'), '--outfile', join(bin, 'llama-server.exe')], { encoding: 'utf8', windowsHide: true, timeout: 120_000 })
+  if (built.status !== 0) throw new Error(`the stand-in llama-server.exe did not compile (${process.execPath} build --compile): ${built.stderr}`)
+} else {
+  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
+  chmodSync(join(bin, 'llama-server'), 0o755)
+}
 writeFileSync(capture, '')
 
 try {
@@ -174,7 +180,7 @@ try {
       check('the engine was asked four times for the leaking paragraph and once for the honest one', asked.filter(row => row.key === 'A browser closes').length === 4 && asked.filter(row => row.key === 'Closing or expiry').length === 1, JSON.stringify(asked))
       check('every request carried the voice example', asked.length > 0 && asked.every(row => row.voiced), JSON.stringify(asked))
     },
-    { env: { HOME: home, MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, NODE_OPTIONS: `--import=${pathToFileURL(machine).href}` } },
+    { env: { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, PATH: [bin, ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin', dirname(nodeBinPath())])].join(delimiter), STAND_IN_CAPTURE: capture, NODE_OPTIONS: `--import=${pathToFileURL(machine).href}` } },
   )
 } finally {
   removeScratch(scratch)

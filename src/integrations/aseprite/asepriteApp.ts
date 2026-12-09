@@ -7,6 +7,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { execFileNoThrowWithCwd } from '../../platform/processes/execFileNoThrow.js'
 import { whichSync } from '../../platform/processes/which.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { cutForModel } from '../../platform/text/cutOutput.js'
 import { isFile } from '../../platform/files/syncFileRead.js'
 import {
   asepriteSteamInstallCandidates,
@@ -180,10 +181,8 @@ interface AsepriteRunResult {
 
 function capStream(s: string): { text: string; truncated: boolean } {
   if (s.length <= OUTPUT_CAP_CHARS) return { text: s, truncated: false }
-  return {
-    text: s.slice(0, OUTPUT_CAP_CHARS) + `\n… [truncated ${s.length - OUTPUT_CAP_CHARS} chars]`,
-    truncated: true,
-  }
+  const cut = cutForModel(s, { maxChars: OUTPUT_CAP_CHARS, headShare: 1 })
+  return { text: cut.text, truncated: cut.cut }
 }
 
 export async function runAseprite(

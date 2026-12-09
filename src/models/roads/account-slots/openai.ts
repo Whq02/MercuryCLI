@@ -1,7 +1,7 @@
 import type { AccountSlotReads, AccountSlot } from './shapes.js'
 import { openaiSubscriptionRef, resolveOpenaiApiKey, resolveOpenaiAccount, openaiSubscriptionPresence } from '../openai/openaiAccounts.js'
 import { label } from './keyLane.js'
-import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
+import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 
 export function openaiSlots(reads: AccountSlotReads): AccountSlot[] {
   const subscription = (reads.openaiSubscription ?? openaiSubscriptionRef)()
@@ -50,6 +50,7 @@ export function openaiSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'openai:api-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(key.key),
       kindLabel: env ? 'API key · env' : 'API key',
       identity: label([
         env ? 'OPENAI_API_KEY (env)' : 'stored key (auth-scoped)',

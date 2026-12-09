@@ -23,7 +23,7 @@ import { createAbortController } from '../../../platform/async/abortController.j
 import { registerCleanup } from '../../../platform/processes/cleanupRegistry.js'
 import { crewWorktreeLeftoverNoted } from '../../../crew/crewmates/crewWorktreeReminder.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { sliceHeadAtGrapheme, sliceTailAtGrapheme } from '../../../platform/text/textSegments.js'
+import { CREWMATE_RESULT_CAP_CHARS, CREWMATE_RESULT_HEAD_SHARE, cutForModel } from '../../../platform/text/cutOutput.js'
 import { calculateUSDCost, modelPricingBasis } from '../../../models/usage/modelCost.js'
 import { getTokenCountFromUsage } from '../../context-window/contextTokenCount.js'
 import { getSpentTokensFromUsage } from '../../context-window/tokenUsage.js'
@@ -53,7 +53,6 @@ import { getMarketingNameForModel } from '../../../models/catalogue/engineModel.
 import { getSessionId } from '../../../boot/process-state/processState.js'
 import { mirrorSwarmNotice } from '../../../crew/board/seam.js'
 import { taskRow } from '../../rows/project.js'
-import { NOTIFICATION_RESULT_CAP_CHARS } from '../../../crew/agent-results/summaryRoom.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../../tools/kit/names/structuredOutput.js'
@@ -1002,13 +1001,6 @@ function landedWritesWords(paths: readonly string[]): string {
   if (paths.length === 0) return 'no file writes landed'
   return `${paths.length} file write${paths.length === 1 ? '' : 's'} landed: ${paths.join(', ')}`
 }
-function boundNotificationResult(finalMessage: string, cap: number = NOTIFICATION_RESULT_CAP_CHARS): string {
-  if (finalMessage.length <= cap) return finalMessage
-  const head = sliceHeadAtGrapheme(finalMessage, Math.floor(cap * 0.8))
-  const tail = sliceTailAtGrapheme(finalMessage, cap - head.length)
-  const omitted = finalMessage.length - head.length - tail.length
-  return `${head}\n[... ${omitted.toLocaleString()} characters omitted — the complete final message is in the output file named above ...]\n${tail}`
-}
 
 export function enqueueCrewmateNotification(args: {
   taskId: string
@@ -1066,7 +1058,16 @@ export function enqueueCrewmateNotification(args: {
     ? `\n<${TOOL_USE_ID_TAG}>${args.toolUseId}</${TOOL_USE_ID_TAG}>`
     : ''
   const structuredSection = args.structuredBlock ? `\n${args.structuredBlock}` : ''
-  const result = args.finalMessage ? proseForCaller(boundNotificationResult(args.finalMessage)) : undefined
+  const result = args.finalMessage
+    ? proseForCaller(
+        cutForModel(args.finalMessage, {
+          maxChars: CREWMATE_RESULT_CAP_CHARS,
+          headShare: CREWMATE_RESULT_HEAD_SHARE,
+          noun: 'report',
+          road: `Inspect(ref: ${JSON.stringify(`mercury://agent/${args.taskId}?child=report`)})`,
+        }).text,
+      )
+    : undefined
   const resultSection = result === undefined ? '' : `\n${crewElement('result', result)}`
   const usageSection = args.usage ? `\n${crewElement('usage', [
     crewElement('total_tokens', args.usage.totalTokens), crewElement('tool_uses', args.usage.toolUses), crewElement('duration_ms', args.usage.durationMs),

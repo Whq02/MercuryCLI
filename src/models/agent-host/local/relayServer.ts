@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -504,7 +505,8 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
   }
 
   const answering = new Set<Promise<void>>()
-  const server = createServer((request, response) => {
+  const inStartScope = AsyncLocalStorage.snapshot()
+  const server = createServer((request, response) => inStartScope(() => {
     const stopped = new AbortController()
     response.on('close', () => { if (!response.writableEnded) stopped.abort() })
     const answered = answer(request, response, stopped.signal).catch((error: unknown) => {
@@ -513,7 +515,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     })
     answering.add(answered)
     void answered.finally(() => answering.delete(answered))
-  })
+  }))
   const folder = process.platform === 'win32' ? undefined : mkdtempSync(join(tmpdir(), 'mercury-relay-'))
   const socket = folder === undefined ? undefined : join(folder, 'relay.sock')
   try {

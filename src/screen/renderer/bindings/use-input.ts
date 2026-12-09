@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { useClaim, useLayoutClaim } from '../../effects/effects.js'
+import { useLayoutClaim } from '../../effects/effects.js'
 import type { InputEvent, Key } from '../events/input-event.js'
 import useStdin from './use-stdin.js'
 
@@ -19,14 +19,6 @@ export default function useInput(handler: InputHandler, options: Options = {}): 
   const isActiveRef = useRef(isActive)
   isActiveRef.current = isActive
 
-  useLayoutClaim(() => {
-    if (!isActive) return
-    setRawMode(true)
-    return () => {
-      setRawMode(false)
-    }
-  }, [isActive, setRawMode])
-
   const listenerRef = useRef<((event: InputEvent) => void) | null>(null)
   if (listenerRef.current === null) {
     const exitOnCtrlC = internal_exitOnCtrlC
@@ -38,11 +30,19 @@ export default function useInput(handler: InputHandler, options: Options = {}): 
     }
   }
 
-  useClaim(() => {
+  useLayoutClaim(() => {
     const listener = listenerRef.current!
     internal_eventEmitter.on('input', listener)
     return () => {
       internal_eventEmitter.removeListener('input', listener)
     }
   }, [internal_eventEmitter])
+
+  useLayoutClaim(() => {
+    if (!isActive) return
+    setRawMode(true)
+    return () => {
+      setRawMode(false)
+    }
+  }, [isActive, setRawMode])
 }

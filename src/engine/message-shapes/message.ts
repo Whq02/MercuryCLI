@@ -23,6 +23,7 @@ import type { TurnReceiptCounts } from '../../screen/cockpit/turnReceipt.js'
 import type { NonNullableUsage } from '../request-parts/emptyUsage.js'
 import type { LedgerMark } from '../rows/turn/ledgerMark.js'
 import type { PermissionMode } from '../../permissions/rules/permissions.js'
+import type { SpendCredential } from '../../models/usage/spendCredential.js'
 
 export type SystemMessageLevel =
   | 'info'
@@ -111,6 +112,7 @@ export type AssistantMessage = {
   timestamp: string
   message: ApiMessage
   requestId: string | undefined
+  sentOn?: SpendCredential
   contextGauge?: RequestGaugeAnchor
   foldLanding?: {
     boundaryId: string

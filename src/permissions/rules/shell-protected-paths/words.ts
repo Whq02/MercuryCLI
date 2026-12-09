@@ -1,5 +1,6 @@
 import { shellTextOutsideFileHeredocs } from '../../wards/wards.js'
-import { type Layer, type ReadCommand, type ShellRead, layersOf, pinnedCommandAnalysis, wordKnown, wordsAsWritten } from '../decision/commandAnalysis.js'
+import { gitSubcommandIndex } from '../../../platform/git/spawnArgs.js'
+import { type Layer, type ReadCommand, type ShellRead, layersOf, peelWrappers, pinnedCommandAnalysis, wordKnown, wordsAsWritten } from '../decision/commandAnalysis.js'
 import { fileUrlPaths } from './homes.js'
 
 const PIPED_PRINTERS = new Set(['echo', 'printf', 'write-output'])
@@ -270,6 +271,48 @@ function curlWriteTargets(args: readonly string[]): string[] {
   return out
 }
 
+export function optionValuesOf(args: readonly string[], short: string, longs: readonly string[]): string[] {
+  const values: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string
+    const long = longs.find(name => arg === name || arg.startsWith(`${name}=`))
+    if (long !== undefined) {
+      const value = arg === long ? args[++i] : arg.slice(long.length + 1)
+      if (value !== undefined) values.push(value)
+      continue
+    }
+    if (!arg.startsWith('-') || arg.startsWith('--')) continue
+    const at = [...arg].findIndex((letter, index) => index > 0 && short.includes(letter))
+    if (at === -1) continue
+    const value = at === arg.length - 1 ? args[++i] : arg.slice(at + 1)
+    if (value !== undefined) values.push(value)
+  }
+  return values
+}
+
+export function optionNamedWrites(words: string[]): string[] {
+  const peeled = peelWrappers(words)
+  const argv = Array.isArray(peeled) ? peeled : words
+  const name = verb(argv[0] ?? '')
+  const args = argv.slice(1)
+  if (name === 'curl') return optionValuesOf(args, 'oDc', ['--output', '--output-dir', '--dump-header', '--cookie-jar', '--trace', '--trace-ascii', '--stderr'])
+  if (name === 'wget') return optionValuesOf(args, 'OPo', ['--output-document', '--directory-prefix', '--output-file'])
+  if (name === 'unzip') return optionValuesOf(args, 'd', [])
+  if (name === 'tar' || name === 'bsdtar' || name === 'gtar') {
+    const extracts = args.some(arg => arg === '--extract' || arg === '--get' || (/^-?[A-Za-z]+$/.test(arg) && !arg.startsWith('--') && arg.includes('x')))
+    return extracts ? optionValuesOf(args, 'C', ['--directory', '--cd']) : []
+  }
+  if (name === 'ssh-keygen') return args.some(arg => /^-[A-Za-z]*[lLyBFH]/.test(arg)) ? [] : optionValuesOf(args, 'f', [])
+  if (name === 'git') {
+    const at = gitSubcommandIndex(args)
+    if (args[at] !== 'config') return []
+    const rest = args.slice(at + 1)
+    const reads = rest.some(arg => ['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l', '--show-origin', '--show-scope'].includes(arg))
+    return reads ? [] : optionValuesOf(rest, 'f', ['--file'])
+  }
+  return []
+}
+
 export function writeOperands(argv: string[], powershell = false): string[] {
   const out: string[] = []
   const command: string[] = []
@@ -299,8 +342,9 @@ export function writeOperands(argv: string[], powershell = false): string[] {
     if (/^(?:System\.)?IO\.(?:StreamWriter|FileStream)$/i.test(made[0] ?? '') && made[1] !== undefined && !made.slice(2).some(word => /^read$/i.test(word))) out.push(made[1])
     return out
   }
-  if (name === 'curl') return [...out, ...curlWriteTargets(args)]
-  if (!writers.has(name)) return out
+  const named = optionNamedWrites(unwrapped).filter(path => path !== '-')
+  if (name === 'curl') return [...out, ...curlWriteTargets(args), ...named]
+  if (!writers.has(name)) return [...out, ...named]
   const operands = args.filter(arg => !arg.startsWith('-') && !/^\/[sq]$/i.test(arg))
   if (powershell) operands.push(...args.flatMap(arg => /^-[A-Za-z]+:(.+)$/.exec(arg)?.[1] ?? []))
   if (name === 'sed') {

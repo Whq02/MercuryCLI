@@ -46,27 +46,34 @@ Every engine is one size of the humanizer, an Apache-2.0 fine-tune of Gemma 4
 12B that rewrites English and Chinese (`jialinyyzz/humanizer` on Hugging Face,
 pinned to one revision). Larger files keep more of the model's quality.
 
-| Engine | File | On disk | Memory needed |
+| Engine | File | On disk | Device + host memory |
 | --- | --- | --- | --- |
-| `humanizer-q8-0` | `humanizer-12b-Q8_0.gguf` | 13 GB | 12.5 GiB |
-| `humanizer-q6-k` | `humanizer-12b-Q6_K.gguf` | 10 GB | 10.1 GiB |
-| `humanizer-q4-k-m` | `humanizer-12b-Q4_K_M.gguf` | 7.6 GB | 7.8 GiB |
-| `humanizer-q3-qat` | `humanizer-12b-Q3-QAT.gguf` | 5.6 GB | 5.9 GiB |
-| `humanizer-iq2-xs-qat` | `humanizer-12b-IQ2_XS-QAT.gguf` | 3.9 GB | 4.3 GiB |
+| `humanizer-q8-0` | `humanizer-12b-Q8_0.gguf` | 13 GB | 13.5 GiB |
+| `humanizer-q6-k` | `humanizer-12b-Q6_K.gguf` | 10 GB | 11.0 GiB |
+| `humanizer-q4-k-m` | `humanizer-12b-Q4_K_M.gguf` | 7.6 GB | 8.8 GiB |
+| `humanizer-q3-qat` | `humanizer-12b-Q3-QAT.gguf` | 5.6 GB | 6.2 GiB |
+| `humanizer-iq2-xs-qat` | `humanizer-12b-IQ2_XS-QAT.gguf` | 3.9 GB | 4.6 GiB |
 
-The memory needed is the file, the engine's 4,096-token context and half a
-gibibyte for the engine itself.
+The memory needed comes from Mercury's shared local-fit rule using llama.cpp
+b13082's device and host breakdown at the 4,096-token window (weights, 544 MiB
+KV cache, 125 MiB GPU compute, and host buffers) plus whatever prompt cache
+fits in the remaining headroom (in 256 MiB steps, up to 1 GiB, or 0 when
+headroom is tight).
 
 ## Which engine is the best fit
 
-An engine fits when the memory it needs is within what this machine can give a
-model: the Metal working set on a Mac, the graphics card's memory on Linux
-with an NVIDIA card, and 70% of memory elsewhere.
+An engine fits when the memory it needs (including Metal's 1 GiB fit target on
+a Mac or the card's reserve on a discrete GPU) is within what this machine can
+give a model: the Metal working set on a Mac, the graphics card's VRAM on
+Linux and Windows (with rows that overflow the card clearly marked `CPU · slow`
+and run with `-ngl 0 --no-repack`), and 70% of memory on CPU-only machines.
 
-The best fit is the largest engine that fits, that a graphics processor here
-can hold, and that takes no more than half of the machine's memory, so the
-rest stays free for your other work. In practice that is the Q3-QAT file on
-12 GB, Q4_K_M on 16 GB, Q6_K on 24 GB and Q8_0 from 32 GB.
+The best fit is the largest engine that fits on a graphics processor here and
+(on unified memory) takes no more than half of the machine's memory, so the
+rest stays free for your other work. In practice that is `IQ2_XS-QAT` on 6 GB
+discrete GPUs and 12 GB Macs, `Q3-QAT` on 8 GB discrete GPUs and 16 GB Macs,
+`Q4_K_M` on 18 GB Macs, `Q6_K` on 24 GB Macs, and `Q8_0` from 32 GB Macs or
+24 GB discrete GPUs.
 
 Three kinds of machine get no best fit, and for the second and third the panel
 says why:
@@ -233,12 +240,18 @@ present, then `llama-server` on `PATH`, then Homebrew's. The humanizer needs
 llama.cpp build 11335 or newer.
 
 The server is started at the first `Copyedit` call of a session, so that call
-waits for the file to load. It listens on the loopback address only, on a free
-port that is never your local model's, and Mercury reaches it directly: a
-proxy you have configured never sees the request. When it starts the server,
-Mercury checks that the server answering on that port is its own and serves
-the engine's file; before each later draft it checks that this server is still
-running, and starts a fresh one if it is not.
+waits for the file to load. It loads every layer onto the graphics processor,
+as Mercury's engine does, unless the model overflows that processor or the
+machine has no GPU (in which case it runs on the CPU with `-ngl 0 --no-repack`),
+and passes an explicit `--cache-ram` sized from remaining memory headroom in
+256 MiB steps up to 1 GiB (or 0 when headroom is tight), so a part sent again
+is read back rather than processed anew without invoking llama.cpp's 8 GiB
+default. It listens on the loopback address only, on a free port that is
+never your local model's, and Mercury reaches it directly: a proxy you have
+configured never sees the request. When it starts the server, Mercury checks
+that the server answering on that port is its own and serves the engine's
+file; before each later draft it checks that this server is still running, and
+starts a fresh one if it is not.
 
 Each part goes with the prompt and sampling the humanizer's own guide gives,
 with one change: an answer may run to twice the part's length in the engine's

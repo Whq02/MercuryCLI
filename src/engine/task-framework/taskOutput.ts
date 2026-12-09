@@ -5,6 +5,7 @@ import { CircularBuffer } from './circularBuffer.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { getMaxOutputLength, OUTPUT_HEAD_SHARE } from '../../platform/shell/outputLimits.js'
+import { cutFileHeadAndTail, formatCutMarker, readFileCall } from '../../platform/text/cutOutput.js'
 import { safeJoinLines } from '../../platform/text/strings.js'
 import { DiskTaskOutput, acquireTaskOutputWriter, getTaskOutputPath } from './diskOutput.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -211,32 +212,13 @@ export class TaskOutput {
     head: { content: string; bytesRead: number; bytesTotal: number },
     maxLength: number,
   ): Promise<string> {
-    const noticeReserve = 160 + this.path.length
-    const excerptBudget = Math.max(64, maxLength - noticeReserve)
-    const headBudget = Math.floor(excerptBudget * OUTPUT_HEAD_SHARE)
-    const tailBudget = excerptBudget - headBudget
-
-    const rawHead = head.content.slice(0, headBudget)
-    const lastHeadNewline = rawHead.lastIndexOf('\n')
-    const headText =
-      lastHeadNewline >= Math.floor(rawHead.length / 2)
-        ? rawHead.slice(0, lastHeadNewline)
-        : rawHead
-
-    const tailRead = await tailFile(this.path, tailBudget)
-    const rawTail = tailRead.content
-    const firstTailNewline = rawTail.indexOf('\n')
-    const tailText =
-      firstTailNewline !== -1 && firstTailNewline < Math.ceil(rawTail.length / 2)
-        ? rawTail.slice(firstTailNewline + 1)
-        : rawTail
-
-    const omittedBytes = Math.max(
-      0,
-      head.bytesTotal - Buffer.byteLength(headText, 'utf8') - Buffer.byteLength(tailText, 'utf8'),
-    )
-    const notice = `\n\n[${omittedBytes} bytes truncated from the middle — the head and the tail of the output are shown; the complete output is saved at ${this.path}]\n\n`
-    return `${headText}${notice}${tailText}`
+    const tailRead = await tailFile(this.path, Math.max(4096, Math.floor(maxLength * (1 - OUTPUT_HEAD_SHARE))))
+    return cutFileHeadAndTail(head.content, tailRead.content, head.bytesTotal, {
+      maxChars: maxLength,
+      headShare: OUTPUT_HEAD_SHARE,
+      noun: 'output',
+      road: info => readFileCall(this.path, { bytes: head.bytesTotal, offset: info.headLines + 1 }),
+    }).text
   }
 
   async getStdout(): Promise<string> {
@@ -270,9 +252,12 @@ export class TaskOutput {
     }
     if (this.spilled) {
       const tail = this.joinRecent(RECENT_VIEW_LINES)
-      const totalKb = Math.round(this.byteTotal / 1024)
-      const notice = `<output truncated: ~${totalKb}KB captured in total — the complete output is saved at ${this.path}>`
-      return tail === '' ? notice : `${tail}\n${notice}`
+      const marker = formatCutMarker({
+        omitted: `~${Math.round(this.byteTotal / 1024)}KB`,
+        noun: 'output',
+        road: readFileCall(this.path, { bytes: this.byteTotal }),
+      })
+      return tail === '' ? marker : `${tail}\n${marker}`
     }
     return this.stdoutChunks.join('')
   }

@@ -251,6 +251,7 @@ async function prepareCall(
   const preparedMessages = messagesBeforeImages(
     messages,
     filteredTools,
+    toolPlan.deferredNames,
     useToolSearch,
     blockForm,
     rosterOwnerKey,

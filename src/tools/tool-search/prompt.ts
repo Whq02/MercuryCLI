@@ -2,7 +2,7 @@ import type { Tool } from '../kit/tool.js'
 import { expandLspFamily } from '../../integrations/lsp-family/toolFamily.js'
 import { discoverRunnerProfiles, hasPythonSignal } from '../../integrations/ide/projectRunners.js'
 import type { Message } from '../../engine/message-shapes/message.js'
-import type { DeferralWireForm } from '../../models/roads/deferralWire.js'
+import { deferralWireFormFor, type DeferralWireForm } from '../../models/roads/deferralWire.js'
 import { qualifiedIdSpaceOf } from '../../models/roads/idSpaces.js'
 import { localPromptProfileApplies } from '../../models/roads/localPromptProfile.js'
 import { isUnattendedRun } from '../../screen/cockpit/runtimePosture.js'
@@ -90,7 +90,7 @@ export function isDeferredToolFor(tool: Tool, model: string | undefined, permiss
     const history = historyMarks(messages, model)
     const recorded = history.marks?.get(tool.name)
     if (recorded !== undefined) return recorded
-    if (history.carried.has(tool.name)) return false
+    if (history.carried.has(tool.name) && (model === undefined || deferralWireFormFor(model).form !== 'gemini-native')) return false
   }
   return (isDeferredTool(tool, permissionMode) && !loadsInFullFor(tool, model)) || defersOnCloudFor(tool, model) || defersOnLocalFor(tool, model)
 }

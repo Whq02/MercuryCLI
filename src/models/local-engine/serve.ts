@@ -1,6 +1,5 @@
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
-import { freemem } from 'node:os'
 import { dirname, join } from 'node:path'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
@@ -10,7 +9,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { sleep } from '../../platform/async/sleep.js'
-import { runForOutput } from '../local-server/acceleratorTruth.js'
+import { readAvailableRamBytes } from '../local-fit/availableMemory.js'
 import { gibWords } from '../local-server/localServerMemory.js'
 import type { ServiceRecord, ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
@@ -214,12 +213,7 @@ async function pickEnginePort(preferred: number, free: (port: number) => Promise
 }
 
 export async function defaultFreeMemory(platform: NodeJS.Platform): Promise<number> {
-  if (platform !== 'darwin') return freemem()
-  const text = (await runForOutput('/usr/bin/vm_stat', [])) ?? ''
-  const page = Number(/page size of (\d+) bytes/.exec(text)?.[1])
-  const counts = ['free', 'inactive', 'speculative'].map(name => Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)?.[1]))
-  if (!page || counts.some(value => !Number.isFinite(value))) return freemem()
-  return counts.reduce((sum, value) => sum + value, 0) * page
+  return readAvailableRamBytes({ platform })
 }
 
 function memoryOffers(records: readonly { name: string }[], ollamaRunning: boolean): string[] {

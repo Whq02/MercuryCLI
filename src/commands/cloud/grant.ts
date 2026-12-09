@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -11,6 +11,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { sessionRuns } from '../../platform/processes/operatorCaller.js'
+import { peerRoad, readPeerProcess } from '../../platform/processes/peerProcess.js'
 import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
@@ -23,7 +24,7 @@ export type CiGrant = {
   readonly digest: string
   readonly target: string
   readonly capUsd?: number
-  readonly vast?: { readonly askId?: number; readonly maxHourlyUsd: number }
+  readonly vast?: { readonly askId?: number; readonly maxHourlyUsd: number; readonly maxNetworkUsd?: number }
   readonly maxSeconds: number
   readonly maxShards: number
   readonly runs: number
@@ -41,8 +42,9 @@ const BARE_CI = /(?:^|\s)cloud\s+ci(?:\s+--json)?\s*$/
 const held = new Map<string, Held>()
 let swept = false
 
-export const vastOffer = (maxSeconds: number, askId: number | undefined): VastRentSpec => ({ vendor: 'vast', maxMs: maxSeconds * 1000, idleMs: 300_000, ...(askId === undefined ? {} : { askId }) })
-
+export const vastOffer = (maxSeconds: number, askId: number | undefined, maxNetworkUsd?: number): VastRentSpec => ({
+  vendor: 'vast', maxMs: maxSeconds * 1000, idleMs: 300_000, ...(askId === undefined ? {} : { askId }), ...(maxNetworkUsd === undefined ? {} : { maxNetworkUsd }),
+})
 function addressFile(session: string): string {
   if (!/^[0-9a-f-]{36}$/.test(session)) throw new Error('A cloud grant is named by a session id.')
   return join(hostDirectory(), 'grants', session)
@@ -95,13 +97,13 @@ async function composed(grant: CiGrant, signal: AbortSignal): Promise<string[] |
   let target = grant.target
   if (grant.vast !== undefined) {
     try {
-      const { offer } = await prepareVastRental(vastOffer(grant.maxSeconds, grant.vast.askId), signal)
+      const { offer } = await prepareVastRental(vastOffer(grant.maxSeconds, grant.vast.askId, grant.vast.maxNetworkUsd), signal)
       if (offer.dphTotal > grant.vast.maxHourlyUsd) return { refused: words.vastDearer(offer.dphTotal, grant.vast.maxHourlyUsd) }
       target = `vast:${offer.id}`
     } catch (error) { return { refused: errorMessage(error) } }
   }
   try {
-    return composeCloudCiArgs(saved.profile, { target, ...(grant.capUsd === undefined ? {} : { capUsd: grant.capUsd }), maxSeconds: grant.maxSeconds, maxShards: grant.maxShards }).args
+    return composeCloudCiArgs(saved.profile, { target, ...(grant.capUsd === undefined ? {} : { capUsd: grant.capUsd }), ...(grant.vast?.maxNetworkUsd === undefined ? {} : { maxNetworkUsd: grant.vast.maxNetworkUsd }), maxSeconds: grant.maxSeconds, maxShards: grant.maxShards }).args
   } catch (error) { return unfit(error) }
 }
 
@@ -130,8 +132,10 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
   socket.on('error', () => stop.abort(new Error('cancelled')))
   socket.on('close', () => stop.abort(new Error('cancelled')))
   let code = 1
+  const peer = readPeerProcess(socket)
   try {
-    const asker = await askerOf(socket)
+    const written = await askerOf(socket)
+    const asker = 'unread' in peer ? (peerRoad() === 'key-only' && written !== null ? { pid: written } : null) : peer
     if (asker === null || !await sessionRuns(asker, grant.session, BARE_CI)) { send({ say: words.notThisSession }); return }
     const refused = refusal(grant)
     if (refused !== undefined) { send({ say: refused }); return }
@@ -146,6 +150,7 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
       rows.push(row)
       if (row.type === 'lease' && typeof row.runner === 'string') {
         log = join(grant.logDir, row.runner + '.log')
+        writeFileSync(log, '', { mode: 0o600 })
         send({ say: words.started(row.runner, grant.target, grant.runsLeft) })
       }
       if (log === '') return
@@ -154,8 +159,10 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
       if (row.type === 'verdict') appendFileSync(log, `[shard ${String(row.shard)}] exit ${String(row.code)} after ${String(row.wallMs)} ms\n`, { mode: 0o600 })
     }
     code = await start(['ci', ...args], { cwd: grant.repo, signal: stop.signal, write: line => keep(JSON.parse(line) as Record<string, unknown>), print: text => { said.push(text) } })
+    const leased = rows.find(row => row.type === 'lease')
+    const ended = rows.find(row => row.type === 'finished')
     const told = said.join('\n')
-    send({ say: [...(rows.some(row => row.type === 'verdict') ? [summarizeCloudCiRun(rows, log)] : []), told.length > SAID_MAX ? told.slice(0, SAID_MAX) + '…' : told].filter(Boolean).join('\n') })
+    send({ say: [...(ended === undefined ? [] : [summarizeCloudCiRun(rows, log)]), ...(ended?.reason === 'operator' ? [words.stopped(leased?.vendor)] : []), told.length > SAID_MAX ? told.slice(0, SAID_MAX) + '…' : told].filter(Boolean).join('\n') })
   } catch (error) {
     send({ say: errorMessage(error) })
   } finally {

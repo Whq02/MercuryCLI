@@ -11,26 +11,27 @@ export function idePlaneFastCheck(devToolsSecurity?: () => string | null): Check
     id: 'ide-plane-fast',
     label: 'IDE plane',
     run: async () => {
-      const { selectPythonInterpreter } = await import('../../../integrations/ide/pythonProject.js')
+      const { selectPythonInterpreterAsync, projectPythonDebuggerProvenanceAsync } = await import('../../../integrations/ide/pythonProject.js')
       const { probeBuiltinPyright } = await import('../../../integrations/lsp/pyrightLane.js')
       const { probeRuff } = await import('../../../integrations/lsp/ruffLane.js')
-      const { projectPythonDebuggerProvenance } = await import('../../../integrations/ide/pythonProject.js')
       const { probeBuiltinClangd, probeCompileDb } = await import('../../../integrations/lsp/clangdLane.js')
       const { mercuryGodotEnabled } = await import('../../../integrations/lsp/godotLane.js')
       const { vulcanEnabled } = await import('../../../integrations/vulcan/vulcanGates.js')
       const { latestTransaction } = await import('../../../integrations/ide/ideTransaction.js')
       const { latestRun } = await import('../../../integrations/ide/pythonTests.js')
-      const { darwinDebuggerAuthorisationHint } = await import('../../../integrations/debugger/dapClient.js')
+      const { darwinDebuggerAuthorisationHintAsync } = await import('../../../integrations/debugger/dapClient.js')
 
-      const py = selectPythonInterpreter()
+      const [py, debugpy, debugAuth] = await Promise.all([
+        selectPythonInterpreterAsync(),
+        projectPythonDebuggerProvenanceAsync(),
+        darwinDebuggerAuthorisationHintAsync(devToolsSecurity),
+      ])
       const pyright = probeBuiltinPyright()
       const ruff = probeRuff()
-      const debugpy = projectPythonDebuggerProvenance()
       const clangd = probeBuiltinClangd()
       const db = probeCompileDb()
       const tx = latestTransaction()
       const test = latestRun()
-      const debugAuth = darwinDebuggerAuthorisationHint(devToolsSecurity)
 
       const pyLine =
         py.state === 'ok'

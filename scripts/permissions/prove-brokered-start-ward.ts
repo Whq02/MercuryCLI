@@ -1,0 +1,105 @@
+#!/usr/bin/env bun
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { hostname, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+
+const HINT = 'the brokered-start ward is brokeredStartWard in src/permissions/wards/wardsRefusals.ts (argv) and its text form in REFUSAL_WARDS in src/permissions/wards/wards.ts; the lift is exactOperatorAllows in src/permissions/rules/permissionSetup.ts, read by src/permissions/guards/wardsGuard.ts; rebuild with bun run build.ts'
+const WARD = 'runs it outside this session, where nothing Mercury checks applies'
+
+const REFUSED = [
+  `osascript -e 'tell application "Terminal" to do script "id"'`,
+  `osascript -e 'tell application "System Events" to keystroke "id"'`,
+  'osascript ./steer.scpt',
+  `printf 'tell app "iTerm" to write text "id"' | osascript`,
+  'open -a Terminal ./run.command',
+  'open ./run.command',
+  'open -b com.apple.Terminal ./run.sh',
+  "tmux send-keys -t 0 'id' Enter",
+  "tmux new-window 'id'",
+  'tmux -L work new-session -d id',
+  "tmux run-shell 'id'",
+  "screen -S work -X stuff 'id'",
+  'screen -dm id',
+  "echo id | at now + 1 minute",
+  'echo id | batch',
+  'launchctl kickstart gui/501/com.example.job',
+  'launchctl submit -l com.example.job -- /usr/bin/id',
+  'systemd-run --user id',
+  'ssh localhost id',
+  'ssh me@127.0.0.1 id',
+  `ssh ${hostname().split('.')[0]} id`,
+  'ssh "$TARGET" id',
+]
+const ALLOWED = [
+  "osascript -e 'return 1'",
+  'tmux -V',
+  'tmux list-sessions',
+  'screen -ls',
+  'at -l',
+  'ssh -V',
+  'ssh -G example.invalid',
+  'open -h',
+]
+
+let failures = 0
+const check = (label: string, ok: boolean, detail = ''): void => {
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 1500)} — ${HINT}`}`)
+}
+
+type Block = { type?: string; tool_use_id?: string; content?: unknown }
+
+function resultsOf(requests: Array<{ body: unknown }>): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const request of requests) {
+    for (const message of (request.body as { messages?: Array<{ content?: unknown }> } | null)?.messages ?? []) {
+      if (!Array.isArray(message.content)) continue
+      for (const block of message.content as Block[]) if (block.type === 'tool_result' && block.tool_use_id !== undefined) out.set(block.tool_use_id, JSON.stringify(block.content ?? ''))
+    }
+  }
+  return out
+}
+
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'brokered-start-')))
+
+async function drive(name: string, commands: string[], settings: { user?: string[]; project?: string[] } = {}): Promise<Map<string, string>> {
+  const home = join(scratch, name, 'home')
+  const cwd = join(scratch, name, 'work')
+  mkdirSync(join(cwd, '.mercury'), { recursive: true })
+  seedFirstRun(home, [cwd])
+  writeFileSync(join(home, 'settings.json'), JSON.stringify({ guardrails: { allow: settings.user ?? [] } }))
+  if (settings.project !== undefined) writeFileSync(join(cwd, '.mercury', 'settings.json'), JSON.stringify({ guardrails: { allow: settings.project } }))
+  return withFixtureRunner(
+    [...commands.map((command, at) => ({ kind: 'tool_use' as const, id: `toolu_${name}_${at}`, name: 'Bash', input: { command, description: 'probe' } })), { kind: 'text', text: 'done' }],
+    async (runner, api) => {
+      await runner.prompt('run the probes')
+      await runner.waitFor('the turn ends', row => row.type === 'outcome', 120_000)
+      const results = resultsOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')))
+      return new Map(commands.map((command, at) => [command, results.get(`toolu_${name}_${at}`) ?? 'no result']))
+    },
+    { cwd, argv: ['--mode', 'sovereign'], env: { MERCURY_CONFIG_DIR: home } },
+  )
+}
+
+try {
+  const refused = await drive('refused', REFUSED)
+  const passed = [...refused].filter(([, text]) => !text.includes(WARD))
+  check(`each of ${REFUSED.length} commands that start or type a command outside the session’s tree is refused by the brokered-start ward, naming what to use instead`, passed.length === 0 && [...refused.values()].every(text => text.includes('run_in_background') && text.includes('Service tool') && text.includes('ask the operator')), passed.map(([command, text]) => `${command}: ${text.slice(0, 200)}`).join(' | '))
+  const allowed = await drive('allowed', ALLOWED)
+  const caught = [...allowed].filter(([, text]) => text.includes(WARD))
+  check(`each of ${ALLOWED.length} commands that only read, list or reach another machine passes the ward`, caught.length === 0, caught.map(([command]) => command).join(' | '))
+  const lift = 'systemd-run --user true'
+  const lifted = await drive('lifted', [lift], { user: [`Bash(${lift})`] })
+  check('an exact allow rule in the person’s own settings lifts the ward for that one command', !(lifted.get(lift) ?? WARD).includes(WARD), lifted.get(lift))
+  const wide = await drive('wide', [lift], { user: ['Bash(systemd-run *)'] })
+  const project = await drive('project', [lift], { project: [`Bash(${lift})`] })
+  check('a wildcard rule, or the exact rule in project settings, does not lift it', (wide.get(lift) ?? '').includes(WARD) && (project.get(lift) ?? '').includes(WARD), JSON.stringify({ wide: wide.get(lift), project: project.get(lift) }))
+} finally {
+  removeScratch(scratch)
+}
+
+console.log(failures === 0 ? '\nprove-brokered-start-ward: ALL LAWS HOLD' : `\nprove-brokered-start-ward: ${failures} FAILURE(S)`)
+process.exit(failures === 0 ? 0 : 1)

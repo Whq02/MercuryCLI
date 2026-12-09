@@ -43,14 +43,14 @@ export function summaryRefusedByModel(response: AssistantMessage): boolean {
 }
 
 const REFUSAL_PREFACE = /^(?:(?:i(?:\s+am|['’]m)\s+(?:sorry|afraid)|sorry|i\s+apologi[sz]e|(?:my\s+)?apologies|unfortunately|regrettably|however|as\s+an\s+ai(?:\s+(?:language\s+model|assistant|model|system))?)[,.:!;]?\s*(?:but\s+|that\s+)?)+/i
-const INABILITY = String.raw`(?:i(?:\s+am|['’]m)\s+(?:unable|not\s+(?:able|going|permitted|allowed|in\s+a\s+position))\s+to|i\s+(?:cannot|can['’]t|will\s+not|won['’]t|refuse\s+to|(?:must\s+)?decline\s+to|(?:won['’]t|will\s+not)\s+be\s+able\s+to))`
+const INABILITY = String.raw`(?:i(?:\s+am|['\u2019]m)\s+(?:unable|not\s+(?:able|going|permitted|allowed|in\s+a\s+position))\s+to|i\s+(?:cannot|can['\u2019]t|will\s+not|won['\u2019]t|refuse\s+to|(?:must\s+)?decline\s+to|(?:won['\u2019]t|will\s+not)\s+be\s+able\s+to))`
 const SUMMARY_OBJECT = String.raw`(?:summari[sz]e\b|(?:provide|produce|write|create|generate|give|offer)\s+(?:(?:a|an|the|this|that|any|such|requested|detailed|complete|full)\s+){0,4}(?:summary|summari[sz]ation|record)\b|(?:fulfil|fulfill|complete|carry\s+out|perform)\s+(?:this|that|the|your)\s+(?:request|task|instruction)\b)`
 const HELP_OBJECT = String.raw`(?:help|assist|comply|proceed|continue|engage|answer|respond|do\s+(?:that|this|so)\b|with\s+(?:that|this)\b)`
-const NO_SUMMARY = String.raw`(?:no\s+summary\s+(?:will|can|could)\s+be\s+(?:provided|produced|generated|given)\b|(?:this|that|the)\s+(?:request|task)\s+(?:cannot|can['’]t|will\s+not|won['’]t)\s+be\s+(?:completed|fulfilled|carried\s+out)\b|that['’]s\s+not\s+something\s+i\s+can\b)`
+const NO_SUMMARY = String.raw`(?:no\s+summary\s+(?:will|can|could)\s+be\s+(?:provided|produced|generated|given)\b|(?:this|that|the)\s+(?:request|task)\s+(?:cannot|can['\u2019]t|will\s+not|won['\u2019]t)\s+be\s+(?:completed|fulfilled|carried\s+out)\b|that['\u2019]s\s+not\s+something\s+i\s+can\b)`
 const OPENING_REFUSAL = new RegExp(String.raw`^(?:${INABILITY}\s+(?:${SUMMARY_OBJECT}|${HELP_OBJECT})|${NO_SUMMARY})`, 'i')
 const SENTENCE_REFUSAL = new RegExp(String.raw`^(?:${INABILITY}\s+${SUMMARY_OBJECT}|${NO_SUMMARY})`, 'i')
 const HEDGED_REFUSAL_CEILING = 800
-const SECTION_TITLE_LINE = new RegExp(String.raw`^\s*(?:#{1,6}\s*)?(?:\d{1,2}[.)]\s*)?\**(?:${SUMMARY_SECTION_TITLES.map(title => title.replace(/\s*\(optional\)$/, '').replace(/\s+/g, '\\s+')).join('|')})(?:\s*\(optional\))?\**:?\s*(?:\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…|[-*_]+)?\s*$`, 'i')
+const SECTION_TITLE_LINE = new RegExp(String.raw`^\s*(?:#{1,6}\s*)?(?:\d{1,2}[.)]\s*)?\**(?:${SUMMARY_SECTION_TITLES.map(title => title.replace(/\s*\(optional\)$/, '').replace(/\s+/g, '\\s+')).join('|')})(?:\s*\(optional\))?\**:?\s*(?:\[\s*(?:\.\.\.|\u2026)\s*\]|\.\.\.|\u2026|[-*_]+)?\s*$`, 'i')
 const PLACEHOLDER_LINE = /^\s*(?:\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…|[-*_]+)?\s*$/
 
 function summaryBody(text: string): string {

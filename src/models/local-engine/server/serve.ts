@@ -7,7 +7,7 @@ import { dirname } from 'node:path'
 import { ggufOnDisk, ggufPaths, hfCacheRoot } from '../hfCache.js'
 import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
-import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
+import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
 import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
 import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, cardRoomBytes, engineCheckpointOf, engineDrafterOf, onCard, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
@@ -35,7 +35,6 @@ type ServeIo = {
 }
 
 const ENGINE_EFFORTS = ['max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'] as const
-const DEFAULT_PROMPT_CACHE_GIB = 1
 const DEFAULT_DRAIN_SECONDS = 20
 
 export class ServeRefusal extends Error {
@@ -47,7 +46,7 @@ export class ServeRefusal extends Error {
 export function parseServeArgs(argv: readonly string[]): ServeArgs {
   const repo = argv[0]
   if (repo === undefined || repo.startsWith('--')) throw new ServeRefusal('serve needs a model', 2)
-  const out: ServeArgs = { repo, window: 32_768, port: 8080, host: '127.0.0.1', promptCacheGib: DEFAULT_PROMPT_CACHE_GIB, drainSeconds: DEFAULT_DRAIN_SECONDS, backend: 'auto' }
+  const out: ServeArgs = { repo, window: 32_768, port: 8080, host: '127.0.0.1', promptCacheGib: ENGINE_PROMPT_CACHE_GIB, drainSeconds: DEFAULT_DRAIN_SECONDS, backend: 'auto' }
   for (let at = 1; at < argv.length; at += 2) {
     const flag = argv[at]!
     const value = argv[at + 1]

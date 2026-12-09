@@ -78,7 +78,35 @@ function sweepTreeScratch(): void {
   treeScratchDirs.clear()
 }
 
+async function quickCleanWorkingTreeSha(cwdDir: string, signal?: AbortSignal): Promise<string | null> {
+  const pathspec = projectScopePathspec(cwdDir)
+  const runGit = async (args: string[]): Promise<{ ok: boolean; stdout: string }> => {
+    const argv = await gitArgsAsync(args, cwdDir)
+    return new Promise(resolve => {
+      execFile(
+        'git',
+        argv,
+        { windowsHide: true, cwd: cwdDir, env: { ...subprocessEnv() }, timeout: 15_000, ...(signal ? { signal } : {}) },
+        (err, stdout) => resolve({ ok: err === null, stdout: stdout.trim() }),
+      )
+    })
+  }
+  const [tree, diff, others] = await Promise.all([
+    runGit(['rev-parse', '--verify', 'HEAD^{tree}']),
+    runGit(['diff', '--quiet', 'HEAD', '--', ...pathspec]),
+    runGit(['ls-files', '--others', '--exclude-standard', '--', ...pathspec]),
+  ])
+  if (tree.ok && /^[0-9a-f]{40}$/.test(tree.stdout) && diff.ok && others.ok && others.stdout === '') {
+    return tree.stdout
+  }
+  return null
+}
+
 export async function computeWorkingTreeSha(cwdDir: string, opts?: { signal?: AbortSignal }): Promise<string | null> {
+  const signal = opts?.signal
+  if (signal?.aborted) return null
+  const cleanTree = await quickCleanWorkingTreeSha(cwdDir, signal)
+  if (cleanTree !== null) return cleanTree
   const { mkdirSync, mkdtempSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const idxDir = mkdtempSync(join(tmpdir(), 'gate-tree-'))
@@ -87,7 +115,6 @@ export async function computeWorkingTreeSha(cwdDir: string, opts?: { signal?: Ab
     treeScratchSweepArmed = true
     process.once('exit', sweepTreeScratch)
   }
-  const signal = opts?.signal
   const idx = join(idxDir, 'index')
   const objects = join(idxDir, 'objects')
   mkdirSync(objects, { recursive: true })
@@ -436,7 +463,7 @@ export interface RunHealthReportOptions {
   }) => void
 }
 
-const HEALTH_CONCURRENCY = 4
+const HEALTH_CONCURRENCY = 8
 
 export function flagAsSet(env: string): string {
   return `${env}=${flagEnv(env)?.trim() || '0'}`
@@ -472,8 +499,7 @@ export async function helperModelHealthChecks(): Promise<CheckSpec[]> {
 export async function localEngineHealthChecks(): Promise<CheckSpec[]> {
   try {
     const { ENGINE_HEALTH_LABEL, readEngineHealth } = await import('../../models/roads/local/helperModel.js')
-    const row = await readEngineHealth()
-    return [{ id: 'local-engine', label: ENGINE_HEALTH_LABEL, run: () => row }]
+    return [{ id: 'local-engine', label: ENGINE_HEALTH_LABEL, run: () => readEngineHealth() }]
   } catch (error) {
     return [{ id: 'local-engine', label: "Mercury's engine", run: () => { throw error } }]
   }
@@ -624,8 +650,9 @@ export async function runHealthReport(opts?: RunHealthReportOptions, list?: read
   const context = await healthContext()
   const { head, version } = context
   const listed = list ?? (await import('./sections.js')).HEALTH_SECTIONS
-  const specs: SectionSpec[] = []
-  for (const section of listed) specs.push({ id: section.id, title: section.title, checks: await section.checks(context) })
+  const specs: SectionSpec[] = await Promise.all(
+    listed.map(async section => ({ id: section.id, title: section.title, checks: await section.checks(context) })),
+  )
 
   const work: Array<{ spec: CheckSpec; sectionId: string; sectionTitle: string; slot: number }> = []
   const resultSlots: Array<HealthCheck | null> = []
@@ -696,8 +723,21 @@ export async function runHealthReport(opts?: RunHealthReportOptions, list?: read
     }
   }
 
+  const EARLY_FAST_CHECKS = new Set([
+    'build-fresh',
+    'ide-plane-fast',
+    'mercury-processes',
+    'session-scratch',
+    'local-engine',
+    'iface-computer-use',
+    'shell',
+  ])
   for (const rowsDepth of ['fast', 'deep'] as const) {
-    const queue = work.filter(item => (item.spec.depth ?? 'fast') === rowsDepth)
+    const matching = work.filter(item => (item.spec.depth ?? 'fast') === rowsDepth)
+    const queue =
+      rowsDepth === 'fast'
+        ? [...matching.filter(item => EARLY_FAST_CHECKS.has(item.spec.id)), ...matching.filter(item => !EARLY_FAST_CHECKS.has(item.spec.id))]
+        : matching
     const worker = async (): Promise<void> => {
       for (let item = queue.shift(); item !== undefined; item = queue.shift()) await runOne(item)
     }

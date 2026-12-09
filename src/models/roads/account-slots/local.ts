@@ -1,4 +1,5 @@
 import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { resolveLocalAccount } from '../local/localAccounts.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { readStoredLocalApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
@@ -16,6 +17,7 @@ export function localSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'local:servers',
       name: 'servers',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(envKey ?? storedKey),
       kindLabel: account.kind === 'keyless' ? 'keyless' : 'key',
       identity: `${account.label} · discovered live`,
       active: true,

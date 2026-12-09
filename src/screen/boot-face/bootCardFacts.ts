@@ -104,6 +104,81 @@ export function scanBootCardFacts(cwd: string = process.cwd(), excludeSessionId?
   }
 }
 
+export function scanBootFaceFacts(cwd: string = process.cwd(), excludeSessionId?: string): BootCardFacts {
+  const empty: BootCardFacts = { cwdProject: null, recentLast: null, pickerProjects: [] }
+  try {
+    const skip = excludeSessionId ? `${excludeSessionId}.jsonl` : null
+    const ownStore = getProjectDir(cwd)
+    const ownFacts = readStoreDirFacts(ownStore, skip)
+    if (ownFacts !== null && ownFacts.newest !== null) {
+      const mtime = Math.max(ownFacts.newest.mtime, ownFacts.card?.firstChatAt ?? 0)
+      const lastUsedMs = ownFacts.newest.lastUsedMs ?? ownFacts.card?.firstChatAt ?? null
+      const cwdProject: BootProjectFact = {
+        dir: cwd,
+        base: projectDisplayName(cwd),
+        ageMs: Math.max(0, Date.now() - (lastUsedMs ?? mtime)),
+        sessionId: sessionIdOf(ownFacts.newest.file),
+        transcriptPath: ownFacts.newest.file,
+        firstChatAt: ownFacts.card?.firstChatAt ?? null,
+        firstSessionId: ownFacts.card !== null && ownFacts.card.firstSessionId.length > 0 ? ownFacts.card.firstSessionId : null,
+      }
+      return { cwdProject, recentLast: cwdProject, pickerProjects: [] }
+    }
+    const root = getProjectsDir()
+    const homeIsTmp = isTmpPath(root + '/')
+    let entries: import('node:fs').Dirent[]
+    try {
+      entries = readdirSync(root, { withFileTypes: true })
+    } catch {
+      return empty
+    }
+    const dirNames = entries.filter(e => e.isDirectory() || e.isSymbolicLink()).map(e => e.name)
+    let best: { fact: BootProjectFact; mtime: number; lastUsedMs: number | null } | null = null
+    for (const d of capDirsByRecency(dirNames, name => statSync(join(root, name)).mtimeMs)) {
+      const store = join(root, d)
+      let facts: StoreDirFacts | null
+      try {
+        facts = readStoreDirFacts(store, skip, {
+          minLastUsedMs: best?.lastUsedMs ?? undefined,
+          skipTmpCard: !homeIsTmp,
+        })
+      } catch (error) {
+        logError(error)
+        continue
+      }
+      if (facts === null || facts.newest === null) continue
+      const sessionCwd = facts.card?.dir ?? transcriptCwd(facts.newest.file)
+      if (!sessionCwd) continue
+      if (!homeIsTmp && isTmpPath(sessionCwd)) continue
+      try {
+        if (!statSync(sessionCwd).isDirectory()) continue
+      } catch (error) {
+        passedOver(error)
+        continue
+      }
+      const mtime = Math.max(facts.newest.mtime, facts.card?.firstChatAt ?? 0)
+      const lastUsedMs = facts.newest.lastUsedMs ?? (facts.card?.firstChatAt ?? null)
+      if (best !== null && compareSessionRecency({ lastUsedMs, mtimeMs: mtime }, { lastUsedMs: best.lastUsedMs, mtimeMs: best.mtime }) >= 0) continue
+      best = {
+        mtime,
+        lastUsedMs,
+        fact: {
+          dir: sessionCwd,
+          base: projectDisplayName(sessionCwd),
+          ageMs: Math.max(0, Date.now() - (lastUsedMs ?? mtime)),
+          sessionId: sessionIdOf(facts.newest.file),
+          transcriptPath: facts.newest.file,
+          firstChatAt: facts.card?.firstChatAt ?? null,
+          firstSessionId: facts.card !== null && facts.card.firstSessionId.length > 0 ? facts.card.firstSessionId : null,
+        },
+      }
+    }
+    return { cwdProject: null, recentLast: best?.fact ?? null, pickerProjects: [] }
+  } catch {
+    return empty
+  }
+}
+
 const HUSK_WALK = 4
 const HUSK_MAX_BYTES = 64 * 1024
 function readHuskCheck(file: string, size: number): { husk: boolean; fullText?: string } {
@@ -153,7 +228,11 @@ interface StoreDirFacts {
   newest: { file: string; mtime: number; lastUsedMs: number | null } | null
 }
 
-function readStoreDirFacts(store: string, skip: string | null, opts: { rankByUse?: boolean } = {}): StoreDirFacts | null {
+function readStoreDirFacts(
+  store: string,
+  skip: string | null,
+  opts: { rankByUse?: boolean; minLastUsedMs?: number; skipTmpCard?: boolean } = {},
+): StoreDirFacts | null {
   let names: string[]
   try {
     names = readdirSync(store)
@@ -163,6 +242,7 @@ function readStoreDirFacts(store: string, skip: string | null, opts: { rankByUse
     throw error
   }
   const card = names.includes(PROJECT_CARD_FILE) ? readProjectCard(store) : null
+  if (opts.skipTmpCard === true && card !== null && isTmpPath(card.dir)) return null
   const candidates: Array<{ file: string; mtime: number; size: number }> = []
   for (const f of names) {
     if (!isSessionFileName(f) || f === skip) continue
@@ -174,6 +254,9 @@ function readStoreDirFacts(store: string, skip: string | null, opts: { rankByUse
     }
   }
   candidates.sort((a, b) => b.mtime - a.mtime)
+  if (opts.minLastUsedMs !== undefined && (candidates.length === 0 || candidates[0]!.mtime + RECENCY_CLOCK_SLACK_MS < opts.minLastUsedMs)) {
+    return null
+  }
   if (opts.rankByUse === false) {
     let picked: { file: string; mtime: number; lastUsedMs: number | null } | null = null
     for (const c of candidates.slice(0, HUSK_WALK)) {

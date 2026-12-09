@@ -18,7 +18,7 @@ function run(ports: RunnerPorts): BootMade<'injectModelSwitchBreadcrumbs' | 'app
   }
   const injectModelSwitchBreadcrumbs = async (toModel: string, fromModel: string, words?: string, replacedDefault?: string): Promise<void> => {
     const { createModelSwitchBreadcrumbs, switchClockWords } = await import('../../../engine/message-shapes/factories.js')
-    const displayOf = (model: string): string => ports.modelInfos.find(info => info.value === model)?.display_name ?? renderModelName(model)
+    const displayOf = (model: string): string => ports.modelInfos().find(info => info.value === model)?.display_name ?? renderModelName(model)
     const saved = savedDefaultModel() === toModel
     const replaced =
       saved && replacedDefault !== undefined && replacedDefault !== fromModel && replacedDefault !== toModel
@@ -47,7 +47,7 @@ function run(ports: RunnerPorts): BootMade<'injectModelSwitchBreadcrumbs' | 'app
   const tellSeatEngineSwitch = async (toModel: string): Promise<void> => {
     const { createEngineSwitchNotice } = await import('../../../engine/message-shapes/factories.js')
     const { ledgerClock } = await import('../../../sessions/mneme/ledger.js')
-    const display = ports.modelInfos.find(info => info.value === toModel)?.display_name ?? toModel
+    const display = ports.modelInfos().find(info => info.value === toModel)?.display_name ?? toModel
     const notice = createEngineSwitchNotice(toModel, display, ledgerClock())
     messages.push(notice)
     await recordTranscript([notice], undefined, messages).catch((error: unknown) => {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { relative, sep } from 'node:path'
+import ts from 'typescript'
 
 export const ENTRY_URL_BINDING = '__mercuryEntryUrl'
 
@@ -111,4 +112,106 @@ export function staticallyLoadedWith(files: readonly CliFile[], entry: string): 
     }
   }
   return [...seen].sort()
+}
+
+type Edit = { at: number; end: number; put: string }
+
+function edited(text: string, edits: Edit[]): string {
+  const parts: string[] = []
+  let from = 0
+  for (const edit of edits.sort((a, b) => a.at - b.at)) {
+    parts.push(text.slice(from, edit.at), edit.put)
+    from = edit.end
+  }
+  parts.push(text.slice(from))
+  return parts.join('')
+}
+
+const BEYOND_ASCII = /[^\x00-\x7f]/
+
+function unitEscapes(text: string): string {
+  let out = ''
+  for (let at = 0; at < text.length; at++) {
+    const unit = text.charCodeAt(at)
+    if (unit === 0x5c && at + 1 < text.length) {
+      const next = text.charCodeAt(at + 1)
+      if (next <= 0x7f) {
+        out += text[at]! + text[at + 1]!
+        at++
+      } else if (next === 0x2028 || next === 0x2029) {
+        at++
+      }
+      continue
+    }
+    out += unit <= 0x7f ? text[at]! : `\\u${unit.toString(16).padStart(4, '0')}`
+  }
+  return out
+}
+
+const pointEscapes = (name: string): string => name.replace(/[^\x00-\x7f]/gu, point => `\\u{${point.codePointAt(0)!.toString(16)}}`)
+
+function asciiEdits(source: ts.SourceFile, text: string): Edit[] {
+  const beyond = [...text.matchAll(new RegExp(BEYOND_ASCII, 'g'))].map(found => found.index)
+  const holds = (from: number, to: number): boolean => {
+    let low = 0
+    let high = beyond.length
+    while (low < high) {
+      const mid = (low + high) >> 1
+      if (beyond[mid]! < from) low = mid + 1
+      else high = mid
+    }
+    return low < beyond.length && beyond[low]! < to
+  }
+  const edits = new Map<number, Edit>()
+  const put = (at: number, end: number, escapes: (raw: string) => string): void => {
+    edits.set(at, { at, end, put: escapes(text.slice(at, end)) })
+  }
+  const visit = (node: ts.Node, readRaw: boolean): void => {
+    if (!holds(node.pos, node.end)) return
+    const starts = node.getStart(source)
+    if (holds(node.pos, starts)) {
+      for (const comment of [...(ts.getTrailingCommentRanges(text, node.pos) ?? []), ...(ts.getLeadingCommentRanges(text, node.pos) ?? [])]) {
+        if (holds(comment.pos, comment.end)) put(comment.pos, comment.end, unitEscapes)
+      }
+    }
+    switch (node.kind) {
+      case ts.SyntaxKind.StringLiteral:
+      case ts.SyntaxKind.RegularExpressionLiteral:
+        return put(starts, node.end, unitEscapes)
+      case ts.SyntaxKind.NoSubstitutionTemplateLiteral:
+      case ts.SyntaxKind.TemplateHead:
+      case ts.SyntaxKind.TemplateMiddle:
+      case ts.SyntaxKind.TemplateTail:
+        return readRaw ? undefined : put(starts, node.end, unitEscapes)
+      case ts.SyntaxKind.Identifier:
+      case ts.SyntaxKind.PrivateIdentifier:
+        return put(starts, node.end, pointEscapes)
+    }
+    if (ts.isTaggedTemplateExpression(node)) {
+      visit(node.tag, false)
+      visit(node.template, true)
+    } else if (ts.isTemplateExpression(node)) {
+      visit(node.head, readRaw)
+      for (const span of node.templateSpans) {
+        visit(span.expression, false)
+        visit(span.literal, readRaw)
+      }
+    } else {
+      for (const child of node.getChildren(source)) visit(child, false)
+    }
+  }
+  visit(source, false)
+  return [...edits.values()]
+}
+
+export function settledCliSource(name: string, text: string): string {
+  if (!BEYOND_ASCII.test(text)) return text
+  const source = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS)
+  return edited(text, asciiEdits(source, text))
+}
+
+export function beyondAscii(text: string): string | null {
+  const found = BEYOND_ASCII.exec(text)
+  if (found === null) return null
+  return `U+${found[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')} in …${text.slice(Math.max(0, found.index - 60), found.index + 40).replace(/\n/g, '\\n')}…`
 }

@@ -1,6 +1,7 @@
 import type { ToolUseContext } from '../../../tools/kit/tool.js'
 import type { Message } from '../../message-shapes/message.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
+import { cutForModel } from '../../../platform/text/cutOutput.js'
 import type { CacheSafeParams } from '../../../crew/agents/forkedAgent.js'
 import { appendSystemContext, toolToAPISchema } from '../../messages/apiSystemAndToolSchema.js'
 import { roughTokenCountEstimation } from '../../../models/facts/tokenEstimation.js'
@@ -87,15 +88,11 @@ function resultTextOf(content: unknown): string | null {
 
 function shapedResultPreview(text: string, previewChars: number): string {
   if (text.length <= previewChars) return text
-  const headBudget = Math.floor(previewChars * 0.6)
-  let head = text.slice(0, headBudget)
-  const headNewline = head.lastIndexOf('\n')
-  if (headNewline > headBudget / 2) head = head.slice(0, headNewline)
-  let tail = text.slice(text.length - (previewChars - headBudget))
-  const tailNewline = tail.indexOf('\n')
-  if (tailNewline !== -1 && tailNewline < tail.length / 2) tail = tail.slice(tailNewline + 1)
-  const omitted = text.length - head.length - tail.length
-  return `${head}\n… [${omitted.toLocaleString('en-US')} characters omitted for the compaction — the full result is in the transcript] …\n${tail}`
+  return cutForModel(text, {
+    maxChars: previewChars,
+    headShare: 0.6,
+    note: 'trimmed for compaction; full result is in the transcript',
+  }).text
 }
 
 async function foldOldestIntoParts(

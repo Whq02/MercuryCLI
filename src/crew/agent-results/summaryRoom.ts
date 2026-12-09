@@ -2,23 +2,33 @@ import type { Message } from '../../engine/message-shapes/message.js'
 import type { QueuedCommand } from '../../screen/composer/input-core/textInput.js'
 import { CREWMATE_TOOL_NAME } from '../../tools/kit/names/crewmate.js'
 import { contextFillView } from '../../engine/context-window/contextFill.js'
-import { sliceHeadAtGrapheme, sliceTailAtGrapheme } from '../../platform/text/textSegments.js'
+import {
+  CREWMATE_RESULT_CAP_CHARS,
+  CREWMATE_RESULT_FLOOR_CHARS,
+  CREWMATE_RESULT_HEAD_SHARE,
+  cutForModel,
+  readFileCall,
+} from '../../platform/text/cutOutput.js'
 import { persistToolResult, PERSISTED_OUTPUT_TAG, type ContentReplacementState, type ToolResultReplacementRecord } from '../../engine/tool-dispatch/toolResultStorage.js'
 
-export const NOTIFICATION_RESULT_CAP_CHARS = 16_000
+export const NOTIFICATION_RESULT_CAP_CHARS = CREWMATE_RESULT_CAP_CHARS
 
 function shareFor(messages: readonly Message[], model: string, count: number, ceiling: number): number {
   const view = contextFillView(messages, model)
   if (view.windowSource === 'fallback' || view.usedTokens === null || !Number.isFinite(view.usedTokens) || !Number.isFinite(view.window) || view.window <= 0) return ceiling
-  return Math.min(ceiling, Math.max(2_000, Math.floor(Math.max(0, view.window - view.usedTokens) * 4 * 0.5 / Math.max(1, count))))
+  return Math.min(ceiling, Math.max(CREWMATE_RESULT_FLOOR_CHARS, Math.floor(Math.max(0, view.window - view.usedTokens) * 4 * 0.5 / Math.max(1, count))))
 }
 
-function shortened(text: string, cap: number, ref: string, file?: string): string {
+function shortened(text: string, cap: number, ref: string, file?: string, fileBytes?: number): string {
   if (text.length <= cap) return text
-  const note = `\n[Report shortened to fit this delivery. Full report: ${ref}${file === undefined ? '' : `; full tool result: ${file}`}]\n`
-  const room = Math.max(0, cap - note.length)
-  const head = sliceHeadAtGrapheme(text, Math.floor(room * 0.8))
-  return `${head}${note}${sliceTailAtGrapheme(text, room - head.length)}`
+  const inspectCall = `Inspect(ref: ${JSON.stringify(ref)})`
+  const road = file === undefined ? inspectCall : `${inspectCall}; full tool result: ${readFileCall(file, { bytes: fileBytes })}`
+  return cutForModel(text, {
+    maxChars: cap,
+    headShare: CREWMATE_RESULT_HEAD_SHARE,
+    noun: 'report',
+    road,
+  }).text
 }
 
 function validId(value: unknown): value is string {
@@ -82,9 +92,9 @@ export async function fitCompletionResults(messages: Message[], state: ContentRe
   for (const candidate of candidates) {
     if (candidate.text.length <= cap) continue
     const priorFile = candidate.text.startsWith(PERSISTED_OUTPUT_TAG) ? /Full output saved to: ([^\n]+)/.exec(candidate.text)?.[1] : undefined
-    const persisted = priorFile === undefined ? await persistToolResult(candidate.content, candidate.id) : { filepath: priorFile }
+    const persisted = priorFile === undefined ? await persistToolResult(candidate.content, candidate.id) : { filepath: priorFile, originalSize: undefined }
     if ('error' in persisted) continue
-    const replacement = shortened(candidate.text, cap, `mercury://agent/${candidate.agentId}?child=report`, persisted.filepath)
+    const replacement = shortened(candidate.text, cap, `mercury://agent/${candidate.agentId}?child=report`, persisted.filepath, persisted.originalSize)
     state.replacements.set(candidate.id, replacement)
     records.push({ kind: 'tool-result', toolUseId: candidate.id, replacement })
   }

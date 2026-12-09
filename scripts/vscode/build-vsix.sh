@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+. scripts/lib/python3.sh
 
 SRC=integrations/vscode
 OUT=dist/mercury-vscode.vsix
@@ -61,7 +62,7 @@ if command -v zip >/dev/null 2>&1; then
 elif command -v 7z >/dev/null 2>&1; then
   (cd "$STAGE" && 7z a -tzip -bso0 -bsp0 "$OLDPWD/$OUT" "[Content_Types].xml" extension.vsixmanifest extension >/dev/null)
 else
-  python3 - "$STAGE" "$OUT" <<'PY'
+  "$(python3_door)" - "$STAGE" "$OUT" <<'PY'
 import os, sys, zipfile
 stage, out = sys.argv[1], sys.argv[2]
 members = ["[Content_Types].xml", "extension.vsixmanifest"]

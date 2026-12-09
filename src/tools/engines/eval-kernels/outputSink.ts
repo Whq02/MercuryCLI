@@ -6,6 +6,8 @@ import {
   EVAL_TAIL_BYTES,
   type EvalStreamCapture,
 } from './contracts.js'
+import { cutForModel, formatCutMarker } from '../../../platform/text/cutOutput.js'
+import { formatFileSize } from '../../../platform/text/format.js'
 
 function trimTrailingSurrogate(text: string): string {
   if (text.length === 0) return text
@@ -91,7 +93,13 @@ export class BoundedStreamSink {
       text = this.head + this.tail
     } else {
       const elided = this.totalBytes - headBytesTotal - tailBytes
-      text = `${this.head}\n… [${elided} bytes elided — the full stream is in the spill artifact] …\n${this.tail}`
+      const marker = formatCutMarker({
+        omitted: formatFileSize(elided),
+        shown: formatFileSize(headBytesTotal + tailBytes),
+        total: formatFileSize(this.totalBytes),
+        note: 'full stream saved in the spill artifact',
+      })
+      text = `${this.head}\n${marker}\n${this.tail}`
     }
     text = capLines(text)
     return { text, truncated, totalBytes: this.totalBytes, totalLines: this.totalLines }
@@ -102,10 +110,6 @@ function capLines(text: string, maxLine: number = EVAL_MAX_LINE_CHARS): string {
   if (!text.includes('\n') && text.length <= maxLine) return text
   return text
     .split('\n')
-    .map(line =>
-      line.length > maxLine
-        ? `${trimTrailingSurrogate(line.slice(0, maxLine))}… [line truncated: ${line.length} chars]`
-        : line,
-    )
+    .map(line => (line.length > maxLine ? cutForModel(line, { mode: 'line', maxChars: maxLine }).text : line))
     .join('\n')
 }

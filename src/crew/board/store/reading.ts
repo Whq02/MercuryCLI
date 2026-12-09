@@ -4,6 +4,7 @@ import { BOARD_CLOUD_PACKET_RULE, BOARD_PACKET_RULE, type BoardEvent, type Board
 import { digest } from './shared.js'
 import { boardNamesSeat } from '../waits.js'
 import type { StoreContext } from './context.js'
+import { BOARD_BATCH_CAP_CHARS, formatCutMarker } from '../../../platform/text/cutOutput.js'
 
 export function read(ctx: StoreContext, p: BoardPrincipal, input: BoardRead): BoardPacket {
   const { transaction, checkPrincipal, db, latest, events, eventLabels, isCloudSeat } = ctx
@@ -79,18 +80,41 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
         parts.push(`${CREW_FRAMES.heads.event}${row.id}\n${crewFrameJson({ notice: row.text })}`); ids.push(String(row.id))
       }
     }
-    const pending = db.prepare("SELECT e.record, e.payloads, d.mode FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND d.mode != 'mention-held' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY CASE WHEN d.mode LIKE 'mention-%' THEN 0 WHEN d.mode LIKE 'thread-%' THEN 1 ELSE 2 END, e.seq").all(agent)
+    const pending = db.prepare("SELECT e.record, e.payloads, d.mode FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND d.mode != 'mention-held' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY e.seq").all(agent)
     const own = seats().find(seat => seat.agent === agent)
     const naming: string[] = []
     const from: string[] = []
+    const unseen = events(pending)
+      .map((event, at) => ({ event, mode: String(pending[at]!.mode) }))
+      .filter(({ event }) => !seen.has(event.eventId))
+    let batchChars = 0
+    let deliveredCount = 0
+    let lastDeliveredSeq = 0
     let hasCloud = false
-    events(pending).forEach((event, at) => {
-      if (seen.has(event.eventId)) return
+    for (const { event, mode } of unseen) {
+      const rendered = `${CREW_FRAMES.heads.event}${event.eventId}\n${packetText(event)}`
+      if (deliveredCount > 0 && batchChars + rendered.length > BOARD_BATCH_CAP_CHARS) break
       if (event.authorRole === 'cloud') hasCloud = true
-      parts.push(`${CREW_FRAMES.heads.event}${event.eventId}\n${packetText(event)}`); ids.push(event.eventId)
+      parts.push(rendered)
+      ids.push(event.eventId)
+      batchChars += rendered.length
+      deliveredCount++
+      lastDeliveredSeq = event.seq
       if (own !== undefined && boardNamesSeat(event, own)) naming.push(event.authorRole === 'owner' ? 'owner' : event.author.agentId)
-      if (event.authorRole !== 'owner' && (agent === 'main' ? String(pending[at]!.mode).startsWith('mention-') : own !== undefined && boardNamesSeat(event, own))) from.push(event.author.agentId)
-    })
+      if (event.authorRole !== 'owner' && (agent === 'main' ? mode.startsWith('mention-') : own !== undefined && boardNamesSeat(event, own))) from.push(event.author.agentId)
+    }
+    const remaining = unseen.length - deliveredCount
+    if (remaining > 0) {
+      parts.push(
+        formatCutMarker({
+          omitted: `${remaining} more ${remaining === 1 ? 'post' : 'posts'}`,
+          shown: String(deliveredCount),
+          total: String(unseen.length),
+          noun: 'backlog',
+          road: `CrewBoard(op: "read", since: ${lastDeliveredSeq})`,
+        }),
+      )
+    }
     const rule = hasCloud ? `${BOARD_PACKET_RULE} ${BOARD_CLOUD_PACKET_RULE}` : BOARD_PACKET_RULE
     return parts.length ? { text: `${rule}\n${parts.join('\n')}`, eventIds: ids, named: naming.length > 0, lead: naming.includes('main'), from } : null
   })

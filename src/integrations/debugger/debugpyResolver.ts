@@ -1,5 +1,5 @@
 
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs'
 import * as path from 'node:path'
@@ -157,14 +157,33 @@ interface ProbeOutcome {
   detail: string
 }
 
-function probeInterpreter(interpreter: string, vendorRoot: string | null): ProbeOutcome {
-  const script =
+function debugpyProbeScript(vendorRoot: string | null): string {
+  return (
     'import sys\n' +
     'assert sys.version_info >= (3, 10), "python %d.%d < 3.10" % sys.version_info[:2]\n' +
     (vendorRoot ? `sys.path.insert(0, ${JSON.stringify(vendorRoot)})\n` : '') +
     'import debugpy\n' +
     'import debugpy._vendored.force_pydevd\n' +
     'print("%d.%d.%d" % sys.version_info[:3], debugpy.__version__)\n'
+  )
+}
+
+function parseDebugpyProbe(interpreter: string, vendorRoot: string | null, ok: boolean, stdout: string, stderr: string, code: number | null): ProbeOutcome {
+  if (ok) {
+    const [pyVersion, debugpyVersion] = stdout.trim().split(/\s+/)
+    return {
+      ok: true,
+      ...(pyVersion ? { interpreterVersion: pyVersion } : {}),
+      ...(debugpyVersion ? { debugpyVersion } : {}),
+      detail: `pydevd import chain OK via ${interpreter}${vendorRoot ? ' (vendored tree)' : ' (installed module)'}`,
+    }
+  }
+  const tail = stderr.trim().split('\n').slice(-2).join(' · ').slice(0, 220)
+  return { ok: false, detail: `${interpreter}: ${tail || `probe exited ${code ?? 'null'}`}` }
+}
+
+function probeInterpreter(interpreter: string, vendorRoot: string | null): ProbeOutcome {
+  const script = debugpyProbeScript(vendorRoot)
   try {
     const r = spawnSync(interpreter, ['-c', script], {
       windowsHide: true,
@@ -173,29 +192,76 @@ function probeInterpreter(interpreter: string, vendorRoot: string | null): Probe
       env: pythonSpawnEnv(),
     })
     if (r.error) throw r.error
-    if (r.status === 0) {
-      const [pyVersion, debugpyVersion] = (r.stdout ?? '').trim().split(/\s+/)
-      return {
-        ok: true,
-        ...(pyVersion ? { interpreterVersion: pyVersion } : {}),
-        ...(debugpyVersion ? { debugpyVersion } : {}),
-        detail: `pydevd import chain OK via ${interpreter}${vendorRoot ? ' (vendored tree)' : ' (installed module)'}`,
-      }
-    }
-    const tail = `${r.stderr ?? ''}`.trim().split('\n').slice(-2).join(' · ').slice(0, 220)
-    return { ok: false, detail: `${interpreter}: ${tail || `probe exited ${r.status ?? 'null'}`}` }
+    return parseDebugpyProbe(interpreter, vendorRoot, r.status === 0, r.stdout ?? '', r.stderr ?? '', r.status)
   } catch (e) {
     return { ok: false, detail: `${interpreter}: ${e instanceof Error ? e.message : String(e)}` }
   }
 }
 
+function probeInterpreterAsync(interpreter: string, vendorRoot: string | null): Promise<ProbeOutcome> {
+  const script = debugpyProbeScript(vendorRoot)
+  return new Promise(resolve => {
+    try {
+      execFile(
+        interpreter,
+        ['-c', script],
+        {
+          windowsHide: true,
+          timeout: PROBE_TIMEOUT_MS,
+          encoding: 'utf8',
+          env: pythonSpawnEnv(),
+        },
+        (error, stdout, stderr) => {
+          if (error) {
+            const code = typeof (error as NodeJS.ErrnoException & { status?: number }).code === 'number'
+              ? ((error as unknown as { code: number }).code)
+              : null
+            if (stderr) resolve(parseDebugpyProbe(interpreter, vendorRoot, false, stdout ?? '', stderr, code))
+            else resolve({ ok: false, detail: `${interpreter}: ${error.message}` })
+            return
+          }
+          resolve(parseDebugpyProbe(interpreter, vendorRoot, true, stdout ?? '', stderr ?? '', 0))
+        },
+      )
+    } catch (e) {
+      resolve({ ok: false, detail: `${interpreter}: ${e instanceof Error ? e.message : String(e)}` })
+    }
+  })
+}
+
 let cache: { at: number; key: string; result: PythonAdapterResolution } | null = null
+let inflight: { key: string; run: Promise<PythonAdapterResolution> } | null = null
 
 function resolveDebuggee(candidates: string[], vendorRoot: string, bundled: string, exclusive: boolean): { interpreter: string } | { refused: true } {
   for (const interpreter of candidates) {
     if (probeInterpreter(interpreter, vendorRoot).ok) return { interpreter }
   }
   return exclusive ? { refused: true } : { interpreter: bundled }
+}
+
+function unavailableAdapter(opts: ResolveOptions | undefined, candidates: string[], bundleState: PythonDebuggerProvenance['bundleState'], failures: string[]): PythonAdapterResolution {
+  const reason =
+    failures.length > 0
+      ? `no viable Python debug interpreter${opts?.exclusive ? ` (explicit pin ${candidates[0]})` : ''} — ${failures.slice(0, 3).join(' | ')}`
+      : `no Python interpreter found (tried ${candidates.join(', ')})`
+  const vendorDiag = debugpyVendorDiagnosis()
+  const remedy = vendorDiag.pinBroken
+    ? `MERCURY_DEBUGPY_VENDOR_DIR points at ${vendorDiag.pin}, which holds no debugpy adapter${
+        vendorDiag.bundledPresent
+          ? " — the artifact's own vendored debugpy IS present; unset the pin to use it"
+          : ''
+      }; fix or unset the pin`
+    : UNAVAILABLE_REMEDY
+  return {
+    state: 'unavailable',
+    reason,
+    remedy,
+    provenance: {
+      adapterSource: 'none',
+      bundleState,
+      lastProbe: failures[0] ?? 'no interpreter candidates resolved',
+    },
+  }
 }
 
 export function resolvePythonDebugAdapter(opts?: ResolveOptions): PythonAdapterResolution {
@@ -284,32 +350,134 @@ export function resolvePythonDebugAdapter(opts?: ResolveOptions): PythonAdapterR
     if (!vendorRoot) failures.push(envProbe.detail)
   }
 
-  if (!result) {
-    const reason =
-      failures.length > 0
-        ? `no viable Python debug interpreter${opts?.exclusive ? ` (explicit pin ${candidates[0]})` : ''} — ${failures.slice(0, 3).join(' | ')}`
-        : `no Python interpreter found (tried ${candidates.join(', ')})`
-    const vendorDiag = debugpyVendorDiagnosis()
-    const remedy = vendorDiag.pinBroken
-      ? `MERCURY_DEBUGPY_VENDOR_DIR points at ${vendorDiag.pin}, which holds no debugpy adapter${
-          vendorDiag.bundledPresent
-            ? " — the artifact's own vendored debugpy IS present; unset the pin to use it"
-            : ''
-        }; fix or unset the pin`
-      : UNAVAILABLE_REMEDY
-    result = {
-      state: 'unavailable',
-      reason,
-      remedy,
-      provenance: {
-        adapterSource: 'none',
-        bundleState,
-        lastProbe: failures[0] ?? 'no interpreter candidates resolved',
-      },
-    }
-  }
+  if (!result) result = unavailableAdapter(opts, candidates, bundleState, failures)
 
   cache = { at: Date.now(), key, result }
   return result
+}
+
+export async function resolvePythonDebugAdapterAsync(opts?: ResolveOptions): Promise<PythonAdapterResolution> {
+  const vendorRoot = debugpyVendorRoot()
+  const bundled = vendorRoot ? bundledPythonInterpreter() : null
+  const candidates =
+    opts?.exclusive && opts.candidates?.[0]
+      ? [opts.candidates[0]]
+      : (opts?.candidates?.length ? opts.candidates : defaultInterpreterCandidates())
+  const key = `${opts?.exclusive ? 'x:' : ''}${candidates.join(',')}::${vendorRoot ?? 'no-vendor'}::${bundled ?? 'no-python'}`
+  if (cache && cache.key === key && Date.now() - cache.at < CACHE_TTL_MS) return cache.result
+  if (inflight && inflight.key === key) return inflight.run
+
+  const run = (async (): Promise<PythonAdapterResolution> => {
+    const bundleState: PythonDebuggerProvenance['bundleState'] = vendorRoot ? 'vendored' : 'absent'
+    const failures: string[] = []
+    let result: PythonAdapterResolution | null = null
+    let firstCandidateProbe: ProbeOutcome | null = null
+
+    if (vendorRoot && bundled) {
+      const firstCandidate = candidates[0]
+      const [probe, prefetched] = await Promise.all([
+        probeInterpreterAsync(bundled, vendorRoot),
+        firstCandidate !== undefined && firstCandidate !== bundled
+          ? probeInterpreterAsync(firstCandidate, vendorRoot)
+          : Promise.resolve(null),
+      ])
+      firstCandidateProbe = prefetched
+      if (probe.ok) {
+        let debuggee: { interpreter: string } | { refused: true } | null = null
+        for (let i = 0; i < candidates.length; i++) {
+          const interpreter = candidates[i]!
+          const ok =
+            i === 0 && firstCandidateProbe !== null
+              ? firstCandidateProbe.ok
+              : interpreter === bundled
+                ? true
+                : (await probeInterpreterAsync(interpreter, vendorRoot)).ok
+          if (ok) {
+            debuggee = { interpreter }
+            break
+          }
+        }
+        debuggee ??= opts?.exclusive === true ? { refused: true } : { interpreter: bundled }
+        if (!('refused' in debuggee)) {
+          result = {
+            state: 'ok',
+            command: bundled,
+            args: [path.join(vendorRoot, 'debugpy', 'adapter')],
+            debuggee: debuggee.interpreter,
+            provenance: {
+              interpreter: bundled,
+              ...(probe.interpreterVersion ? { interpreterVersion: probe.interpreterVersion } : {}),
+              adapterSource: 'bundled',
+              debugpyVersion: vendoredVersion(vendorRoot) ?? probe.debugpyVersion ?? 'unknown',
+              adapterPath: vendorRoot,
+              bundleState,
+              lastProbe: probe.detail,
+            },
+          }
+        }
+      } else {
+        failures.push(probe.detail)
+      }
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      if (result) break
+      const interpreter = candidates[i]!
+      if (vendorRoot) {
+        const probe = i === 0 && firstCandidateProbe !== null ? firstCandidateProbe : await probeInterpreterAsync(interpreter, vendorRoot)
+        if (probe.ok) {
+          result = {
+            state: 'ok',
+            command: interpreter,
+            args: [path.join(vendorRoot, 'debugpy', 'adapter')],
+            debuggee: interpreter,
+            provenance: {
+              interpreter,
+              ...(probe.interpreterVersion ? { interpreterVersion: probe.interpreterVersion } : {}),
+              adapterSource: 'bundled',
+              debugpyVersion: vendoredVersion(vendorRoot) ?? probe.debugpyVersion ?? 'unknown',
+              adapterPath: vendorRoot,
+              bundleState,
+              lastProbe: probe.detail,
+            },
+          }
+          break
+        }
+        failures.push(probe.detail)
+      }
+      const envProbe = await probeInterpreterAsync(interpreter, null)
+      if (envProbe.ok) {
+        result = {
+          state: 'ok',
+          command: interpreter,
+          args: ['-m', 'debugpy.adapter'],
+          debuggee: interpreter,
+          provenance: {
+            interpreter,
+            ...(envProbe.interpreterVersion ? { interpreterVersion: envProbe.interpreterVersion } : {}),
+            adapterSource: 'environment',
+            ...(envProbe.debugpyVersion ? { debugpyVersion: envProbe.debugpyVersion } : {}),
+            adapterPath: '-m debugpy.adapter',
+            bundleState,
+            lastProbe: envProbe.detail,
+          },
+        }
+        break
+      }
+      if (!vendorRoot) failures.push(envProbe.detail)
+    }
+
+    if (!result) result = unavailableAdapter(opts, candidates, bundleState, failures)
+
+    cache = { at: Date.now(), key, result }
+    return result
+  })()
+
+  inflight = { key, run }
+  try {
+    return await run
+  } finally {
+    if (inflight?.key === key) inflight = null
+  }
 }
 

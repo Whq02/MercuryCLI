@@ -1,72 +1,113 @@
-import { boxFacts } from '../../../../models/hosting/boxes.js'
-import { hostRunner, inspectBoxMachine } from '../../../../models/hosting/ssh.js'
+import {
+  discreteGpuOf,
+  evaluateLocalFit,
+  localMachineFrom,
+  PROMPT_CACHE_MAX_MIB,
+  readLocalMachine,
+  unifiedGpuOf,
+  type LocalFitLoad,
+  type LocalGpuState,
+  type LocalMachine,
+  type LocalMachineIo,
+} from '../../../../models/local-fit/index.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
-import { readAcceleratorTruth, type AcceleratorIo } from '../../../../models/local-server/acceleratorTruth.js'
-import { passedOver } from '../../../../platform/errors/passedOver.js'
-import { hostOsFamily } from '../../../../platform/host-os/programs.js'
 import type { CopyeditEngineRow } from '../../engine.js'
 
 export const COPYEDIT_WINDOW = 4096
-const COPYEDIT_RUNTIME_BYTES = 512 * 1024 ** 2
 const COPYEDIT_ROOM_SHARE = 0.5
-const ADAPTERS_WAIT_MS = 20_000
-const ADAPTER_RAM_CEILING = 4095 * 1024 ** 2
+
+export type CopyeditGpuState = LocalGpuState
 
 export interface CopyeditMachine {
   ramBytes: number
   usableBytes: number
   gpuBytes?: number
+  gpuUsableBytes?: number
+  gpuState?: CopyeditGpuState
+  local?: LocalMachine
 }
 
 export interface CopyeditFit {
   fits: boolean
+  onCpu: boolean
   neededBytes: number
+  promptCacheMib: number
   sentence: string
 }
 
-type CopyeditMachineIo = AcceleratorIo & { adapters?: (signal: AbortSignal) => Promise<string> }
+type CopyeditMachineIo = Pick<LocalMachineIo, 'platform' | 'ramBytes' | 'run' | 'adapters'>
 
-async function windowsGpuBytes(io: CopyeditMachineIo): Promise<number | undefined> {
-  try {
-    const facts = await (io.adapters ?? (signal => inspectBoxMachine(undefined, 'windows', hostRunner, signal)))(AbortSignal.timeout(ADAPTERS_WAIT_MS))
-    const cards = boxFacts({ name: 'this-computer', kind: 'this-computer' }, facts).gpus.map(gpu => ({ nvidia: /nvidia/i.test(gpu.name), bytes: gpu.memory * 1024 ** 3 }))
-    if (cards.some(card => !card.nvidia && card.bytes >= ADAPTER_RAM_CEILING)) return undefined
-    return Math.max(0, ...cards.map(card => card.bytes))
-  } catch (error) {
-    passedOver(error)
-    return undefined
+function toLocalMachine(machine: CopyeditMachine): LocalMachine {
+  if (machine.local !== undefined) return machine.local
+  const isUnified = machine.gpuBytes !== undefined && machine.gpuUsableBytes !== undefined && machine.gpuBytes === machine.gpuUsableBytes && machine.gpuUsableBytes === machine.usableBytes
+  const gpu =
+    machine.gpuBytes === undefined
+      ? undefined
+      : isUnified
+        ? unifiedGpuOf('Metal', machine.gpuBytes, 'Metal')
+        : discreteGpuOf('cuda', 'GPU', machine.gpuBytes, machine.gpuBytes, 'GPU', machine.gpuUsableBytes)
+  return localMachineFrom({
+    ramBytes: machine.ramBytes,
+    ...(machine.gpuState !== undefined ? { gpuState: machine.gpuState } : {}),
+    ...(gpu !== undefined ? { gpu } : {}),
+  })
+}
+
+function copyeditLoad(row: CopyeditEngineRow, promptCacheMaxMib?: number): LocalFitLoad {
+  return {
+    name: row.label,
+    weightsBytes: row.bytes,
+    kv: { bytesPerToken: row.kvBytesPerToken },
+    window: COPYEDIT_WINDOW,
+    ...(row.onGpu !== undefined ? { gpu: { weightsBytes: row.onGpu.weightsBytes, computeBytes: row.onGpu.computeBytes, hostBytes: row.onGpu.hostBytes } } : {}),
+    ...(promptCacheMaxMib !== undefined ? { promptCacheMaxMib } : { promptCacheMib: 0 }),
   }
 }
 
 export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<CopyeditMachine> {
-  const truth = await readAcceleratorTruth(io)
-  const family = hostOsFamily(truth.platform)
-  const gpuBytes = family === 'darwin' ? truth.usableBytes : truth.gpu !== undefined ? truth.gpu.memoryBytes : family === 'windows' ? await windowsGpuBytes(io) : undefined
-  return { ramBytes: truth.ramBytes, usableBytes: truth.usableBytes, ...(gpuBytes !== undefined ? { gpuBytes } : {}) }
-}
-
-export function copyeditNeededBytes(row: CopyeditEngineRow): number {
-  return row.bytes + row.kvBytesPerToken * COPYEDIT_WINDOW + COPYEDIT_RUNTIME_BYTES
-}
-
-export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): CopyeditFit {
-  const neededBytes = copyeditNeededBytes(row)
-  const fits = neededBytes <= machine.usableBytes
-  const sentence = fits
-    ? `${row.label} needs ${gibWords(neededBytes)} of the ${gibWords(machine.usableBytes)} this machine can give a model.`
-    : `${row.label} needs ${gibWords(neededBytes)} and this machine can give a model ${gibWords(machine.usableBytes)} (${gibWords(machine.ramBytes)} memory): pick a smaller engine in /copyedit.`
-  return { fits, neededBytes, sentence }
+  const local = await readLocalMachine({ ...io, readAvailableRam: false })
+  const usableBytes =
+    local.gpu === undefined
+      ? local.ramUsableBytes
+      : local.gpu.kind === 'unified'
+        ? local.gpu.usableBytes
+        : Math.max(local.gpu.usableBytes, local.ramUsableBytes)
+  return {
+    ramBytes: local.ramBytes,
+    usableBytes,
+    ...(local.gpu !== undefined ? { gpuBytes: local.gpu.totalBytes, gpuUsableBytes: local.gpu.usableBytes } : {}),
+    gpuState: local.gpuState,
+    local,
+  }
 }
 
 export function copyeditOnCpu(row: CopyeditEngineRow, machine: CopyeditMachine): boolean {
-  return machine.gpuBytes !== undefined && row.bytes > machine.gpuBytes
+  const local = toLocalMachine(machine)
+  if (local.gpuState === 'unreadable' && local.gpu === undefined) return false
+  return evaluateLocalFit(local, copyeditLoad(row, PROMPT_CACHE_MAX_MIB)).backend === 'cpu'
 }
 
-function copyeditHasRoom(row: CopyeditEngineRow, machine: CopyeditMachine): boolean {
-  return copyeditNeededBytes(row) <= machine.ramBytes * COPYEDIT_ROOM_SHARE
+export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): CopyeditFit {
+  const local = toLocalMachine(machine)
+  const res = evaluateLocalFit(local, copyeditLoad(row, PROMPT_CACHE_MAX_MIB))
+  const fits = res.verdict === 'fits' || res.verdict === 'close-apps'
+  const onCpu = res.backend === 'cpu' && !(local.gpuState === 'unreadable' && local.gpu === undefined)
+  const neededBytes = res.totalMemoryBytes
+  const where = onCpu ? ' (on the CPU, slow)' : ''
+  const sentence = fits
+    ? `${row.label} needs ${gibWords(neededBytes)} of the ${gibWords(res.limitBytes)} this machine can give a model${where}.`
+    : `${row.label} needs ${gibWords(res.deviceNeedBytes)} and this machine can give a model ${gibWords(res.limitBytes)} (${gibWords(machine.ramBytes)} memory): pick a smaller engine in /copyedit.`
+  return { fits, onCpu, neededBytes, promptCacheMib: res.promptCacheMib, sentence }
 }
 
 export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: CopyeditMachine): string | undefined {
-  const fitting = rows.filter(row => machine.gpuBytes !== undefined && copyeditFit(row, machine).fits && !copyeditOnCpu(row, machine) && copyeditHasRoom(row, machine))
+  const local = toLocalMachine(machine)
+  if (local.gpu === undefined || local.gpuState !== 'present') return undefined
+  const fitting = rows.filter(row => {
+    const res = evaluateLocalFit(local, copyeditLoad(row, PROMPT_CACHE_MAX_MIB))
+    if (res.verdict !== 'fits' && res.verdict !== 'close-apps') return false
+    if (res.backend === 'cpu') return false
+    return local.gpu!.kind === 'discrete' || res.totalMemoryBytes <= machine.ramBytes * COPYEDIT_ROOM_SHARE
+  })
   return fitting.sort((a, b) => b.bytes - a.bytes)[0]?.id
 }

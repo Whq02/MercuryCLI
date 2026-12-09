@@ -1,5 +1,5 @@
 
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { existsSync, openSync, readSync, closeSync, readFileSync, readdirSync } from 'node:fs'
 import * as path from 'node:path'
@@ -9,6 +9,7 @@ import {
   bundledPythonInterpreter,
   defaultInterpreterCandidates,
   resolvePythonDebugAdapter,
+  resolvePythonDebugAdapterAsync,
   type PythonAdapterResolution,
   type PythonDebuggerProvenance,
 } from '../debugger/debugpyResolver.js'
@@ -72,12 +73,12 @@ const PROJECT_MARKERS = [
 export function findPythonProjectRoot(from: string = getCwd()): { root: string; markers: string[] } {
   let dir = path.resolve(from)
   for (let depth = 0; depth < ROOT_WALK_LIMIT; depth++) {
+    const parent = path.dirname(dir)
+    if (parent === dir) break
     const markers: string[] = PROJECT_MARKERS.filter(m => existsSync(path.join(dir, m)))
     if (existsSync(path.join(dir, '.venv'))) markers.push('.venv')
     else if (existsSync(path.join(dir, 'venv'))) markers.push('venv')
     if (markers.length > 0) return { root: dir, markers }
-    const parent = path.dirname(dir)
-    if (parent === dir) break
     dir = parent
   }
   return { root: path.resolve(from), markers: [] }
@@ -141,30 +142,67 @@ interface InterpreterProbe {
   detail: string
 }
 
+const INTERPRETER_PROBE_SCRIPT =
+  'import sys, json\n' +
+  'print(json.dumps({"v": "%d.%d.%d" % sys.version_info[:3], "prefix": sys.prefix}))\n'
+
+function parseInterpreterProbe(command: string, ok: boolean, stdout: string, stderr: string, status: number | null): InterpreterProbe {
+  if (ok) {
+    const parsed = JSON.parse(stdout.trim()) as { v?: string; prefix?: string }
+    return { ok: true, version: parsed.v, prefix: parsed.prefix, detail: `probed ${command} → ${parsed.v}` }
+  }
+  const tail = stderr.trim().split('\n').slice(-1)[0]?.slice(0, 160) ?? ''
+  return { ok: false, detail: `${command}: ${tail || `probe exited ${status ?? 'null'}`}` }
+}
+
 function probeInterpreter(command: string): InterpreterProbe {
-  const script =
-    'import sys, json\n' +
-    'print(json.dumps({"v": "%d.%d.%d" % sys.version_info[:3], "prefix": sys.prefix}))\n'
   try {
-    const r = spawnSync(command, ['-c', script], {
+    const r = spawnSync(command, ['-c', INTERPRETER_PROBE_SCRIPT], {
       windowsHide: true,
       timeout: PROBE_TIMEOUT_MS,
       encoding: 'utf8',
       env: { ...subprocessEnv() },
     })
     if (r.error) throw r.error
-    if (r.status === 0) {
-      const parsed = JSON.parse((r.stdout ?? '').trim()) as { v?: string; prefix?: string }
-      return { ok: true, version: parsed.v, prefix: parsed.prefix, detail: `probed ${command} → ${parsed.v}` }
-    }
-    const tail = `${r.stderr ?? ''}`.trim().split('\n').slice(-1)[0]?.slice(0, 160) ?? ''
-    return { ok: false, detail: `${command}: ${tail || `probe exited ${r.status ?? 'null'}`}` }
+    return parseInterpreterProbe(command, r.status === 0, r.stdout ?? '', r.stderr ?? '', r.status)
   } catch (e) {
     return { ok: false, detail: `${command}: ${e instanceof Error ? e.message : String(e)}` }
   }
 }
 
+function probeInterpreterAsync(command: string): Promise<InterpreterProbe> {
+  return new Promise(resolve => {
+    try {
+      execFile(
+        command,
+        ['-c', INTERPRETER_PROBE_SCRIPT],
+        {
+          windowsHide: true,
+          timeout: PROBE_TIMEOUT_MS,
+          encoding: 'utf8',
+          env: { ...subprocessEnv() },
+        },
+        (error, stdout, stderr) => {
+          if (error) {
+            if (stderr) resolve(parseInterpreterProbe(command, false, stdout ?? '', stderr, null))
+            else resolve({ ok: false, detail: `${command}: ${error.message}` })
+            return
+          }
+          try {
+            resolve(parseInterpreterProbe(command, true, stdout ?? '', stderr ?? '', 0))
+          } catch (e) {
+            resolve({ ok: false, detail: `${command}: ${e instanceof Error ? e.message : String(e)}` })
+          }
+        },
+      )
+    } catch (e) {
+      resolve({ ok: false, detail: `${command}: ${e instanceof Error ? e.message : String(e)}` })
+    }
+  })
+}
+
 let selectionCache: { at: number; key: string; result: PythonInterpreterResult } | null = null
+let selectionInflight: { key: string; run: Promise<PythonInterpreterResult> } | null = null
 
 function selectionKey(root: string): string {
   return [
@@ -191,15 +229,8 @@ export function pythonEnvironmentInterpreters(root: string): InterpreterCandidat
   return candidates
 }
 
-export function selectPythonInterpreter(from: string = getCwd()): PythonInterpreterResult {
-  const { root } = findPythonProjectRoot(from)
-  const key = selectionKey(root)
-  if (selectionCache && selectionCache.key === key && Date.now() - selectionCache.at < CACHE_TTL_MS) {
-    return selectionCache.result
-  }
-
+function interpreterCandidatesFor(root: string, pin: string | undefined): InterpreterCandidate[] {
   const candidates: InterpreterCandidate[] = []
-  const pin = flagEnv('MERCURY_PYTHON')
   if (pin && pin !== '') {
     candidates.push({ command: pin, envKind: 'explicit', source: 'MERCURY_PYTHON pin' })
   } else {
@@ -209,7 +240,32 @@ export function selectPythonInterpreter(from: string = getCwd()): PythonInterpre
     const bundled = bundledPythonInterpreter()
     if (bundled !== null) candidates.push({ command: bundled, envKind: 'bundled', source: 'the Python Mercury ships' })
   }
+  return candidates
+}
 
+function unavailableInterpreter(pin: string | undefined, failures: string[]): PythonInterpreterResult {
+  return {
+    state: 'unavailable',
+    detail:
+      pin && pin !== ''
+        ? `the MERCURY_PYTHON pin is not viable: ${failures[0] ?? pin}`
+        : `no viable Python interpreter — ${failures.slice(0, 3).join(' | ') || 'no candidates'}`,
+    remedy:
+      pin && pin !== ''
+        ? 'fix or unset MERCURY_PYTHON — install Python 3 to use the python lanes'
+        : 'install Python 3 to use the python lanes (or pin one: MERCURY_PYTHON=/path/to/python)',
+  }
+}
+
+export function selectPythonInterpreter(from: string = getCwd()): PythonInterpreterResult {
+  const { root } = findPythonProjectRoot(from)
+  const key = selectionKey(root)
+  if (selectionCache && selectionCache.key === key && Date.now() - selectionCache.at < CACHE_TTL_MS) {
+    return selectionCache.result
+  }
+
+  const pin = flagEnv('MERCURY_PYTHON')
+  const candidates = interpreterCandidatesFor(root, pin)
   const failures: string[] = []
   let result: PythonInterpreterResult | null = null
   for (const c of candidates) {
@@ -228,23 +284,52 @@ export function selectPythonInterpreter(from: string = getCwd()): PythonInterpre
     failures.push(probe.detail)
     if (c.envKind === 'explicit') break
   }
-  if (!result) {
-    result = {
-      state: 'unavailable',
-      detail:
-        pin && pin !== ''
-          ? `the MERCURY_PYTHON pin is not viable: ${failures[0] ?? pin}`
-          : `no viable Python interpreter — ${failures.slice(0, 3).join(' | ') || 'no candidates'}`,
-      remedy:
-        pin && pin !== ''
-          ? 'fix or unset MERCURY_PYTHON — install Python 3 to use the python lanes'
-          : 'install Python 3 to use the python lanes (or pin one: MERCURY_PYTHON=/path/to/python)',
-    }
-  }
+  if (!result) result = unavailableInterpreter(pin, failures)
   selectionCache = { at: Date.now(), key, result }
   return result
 }
 
+export async function selectPythonInterpreterAsync(from: string = getCwd()): Promise<PythonInterpreterResult> {
+  const { root } = findPythonProjectRoot(from)
+  const key = selectionKey(root)
+  if (selectionCache && selectionCache.key === key && Date.now() - selectionCache.at < CACHE_TTL_MS) {
+    return selectionCache.result
+  }
+  if (selectionInflight && selectionInflight.key === key) return selectionInflight.run
+
+  const run = (async (): Promise<PythonInterpreterResult> => {
+    const pin = flagEnv('MERCURY_PYTHON')
+    const candidates = interpreterCandidatesFor(root, pin)
+    const failures: string[] = []
+    let result: PythonInterpreterResult | null = null
+    for (const c of candidates) {
+      const probe = await probeInterpreterAsync(c.command)
+      if (probe.ok && probe.version && probe.prefix) {
+        result = {
+          state: 'ok',
+          command: c.command,
+          version: probe.version,
+          envKind: c.envKind,
+          prefix: probe.prefix,
+          source: c.source,
+        }
+        break
+      }
+      failures.push(probe.detail)
+      if (c.envKind === 'explicit') break
+    }
+    if (!result) result = unavailableInterpreter(pin, failures)
+    selectionCache = { at: Date.now(), key, result }
+    return result
+  })()
+
+  selectionInflight = { key, run }
+  try {
+    return await run
+  } finally {
+    if (selectionInflight?.key === key) selectionInflight = null
+  }
+}
 
 export function projectPythonDebugAdapter(from: string = getCwd()): PythonAdapterResolution {
   const selection = selectPythonInterpreter(from)
@@ -260,8 +345,26 @@ export function projectPythonDebugAdapter(from: string = getCwd()): PythonAdapte
   return resolvePythonDebugAdapter({ candidates })
 }
 
+export async function projectPythonDebugAdapterAsync(from: string = getCwd()): Promise<PythonAdapterResolution> {
+  const pin = flagEnv('MERCURY_PYTHON')
+  if (pin && pin !== '') {
+    return resolvePythonDebugAdapterAsync({ candidates: [pin], exclusive: true })
+  }
+  const selection = await selectPythonInterpreterAsync(from)
+  const rest = defaultInterpreterCandidates()
+  const candidates =
+    selection.state === 'ok'
+      ? [selection.command, ...rest.filter(c => c !== selection.command)]
+      : rest
+  return resolvePythonDebugAdapterAsync({ candidates })
+}
+
 export function projectPythonDebuggerProvenance(from: string = getCwd()): PythonDebuggerProvenance {
   return projectPythonDebugAdapter(from).provenance
+}
+
+export async function projectPythonDebuggerProvenanceAsync(from: string = getCwd()): Promise<PythonDebuggerProvenance> {
+  return (await projectPythonDebugAdapterAsync(from)).provenance
 }
 
 

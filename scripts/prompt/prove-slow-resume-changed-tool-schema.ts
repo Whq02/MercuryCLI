@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { HANDOFF_ASK_MARK, bindingDropsFor, handoffTurn, isHandoffRequest, startFixtureApi, type CapturedRequest } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const arg = (name: string): string | undefined => {
@@ -69,7 +70,7 @@ function world(name: string): World {
   return { home, cwd, config: join(home, 'config') }
 }
 const envOf = (w: World, wire: Record<string, string>): Record<string, string> => ({
-  HOME: w.home, PATH: `/usr/bin:/bin:${dirname(nodeFor(dist))}`, TERM: 'dumb', TMPDIR: join(w.home, 'tmp'),
+  HOME: w.home, PATH: searchPath('/usr/bin', '/bin', dirname(nodeFor(dist))), TERM: 'dumb', TMPDIR: join(w.home, 'tmp'),
   MERCURY_CONFIG_DIR: w.config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none',
   MERCURY_DAEMON_DIR: join(w.home, 'daemon'), MERCURY_BOOT_PREFLIGHT: '0', BROWSER: '/usr/bin/true',
   MERCURY_THINKING_BINDING: 'drop_block', ...wire,

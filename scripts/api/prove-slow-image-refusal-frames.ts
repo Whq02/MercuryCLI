@@ -5,6 +5,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSy
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { slashed } from '../lib/platformPath.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const HERE = import.meta.dir
@@ -161,7 +162,7 @@ if (process.argv[2] === '--serve') {
       lastOnboardingVersion: '99.0.0',
       numStartups: 10,
       theme: 'dark',
-      projects: { [CWD]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+      projects: { [slashed(CWD)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
       customApiKeyResponses: { approved: [PROBE_KEY.slice(-20)], rejected: [] },
     }),
   )
