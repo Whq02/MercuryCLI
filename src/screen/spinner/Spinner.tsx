@@ -22,6 +22,7 @@ import { GLYPH, truncateToWidth } from '../theme/glyphs.js'
 import { sampleSpinnerVerb, spinnerVerbTags } from './spinnerVerbs.js'
 import { WAITING_VERB, type ToolKind } from '../cockpit/toolVerb.js'
 import { WorkCapsuleContext } from '../widgets/WorkCapsule.js'
+import { cycleSessionCritter, useCritterShown } from '../widgets/sessionAccent.js'
 import { useNowTick } from '../widgets/components.js'
 import { SpinnerAnimationRow } from './SpinnerAnimationRow.js'
 import { liveCounterLine, liveCounterPhaseOf, liveCounterWords, turnFactsOfRefs } from './liveCounterWords.js'
@@ -106,6 +107,8 @@ export function SpinnerWithVerb({
 }: SpinnerWithVerbProps): React.ReactNode {
   const { columns } = useTerminalSize()
   const inWorkCapsule = useContext(WorkCapsuleContext)
+  const critterShown = useCritterShown()
+  const verbClick = critterShown ? undefined : cycleSessionCritter
   const focusedModel = useSyncExternalStore(
     subscribeFocusedSpinnerModel,
     getFocusedSpinnerModel,
@@ -202,7 +205,7 @@ export function SpinnerWithVerb({
         ? `${GLYPH.spark} ${truncateKeepingTail(message, Math.max(1, columns - 2))}`
         : truncateKeepingTail(message, Math.max(1, columns))
       return (
-        <Box height={1} width="100%">
+        <Box height={1} width="100%" onClick={verbClick}>
           <Text color={color} wrap="truncate-end">
             {text}
           </Text>
@@ -222,17 +225,34 @@ export function SpinnerWithVerb({
       columns - 2 - (detail !== '' ? stringWidth(detail) + 3 : 0),
     )
     const head = headBudget > 0 ? truncateToWidth(foldedHead, headBudget) : ''
+    if (verbClick === undefined) {
+      return (
+        <Box height={1} width="100%">
+          <Text wrap="truncate-end">
+            <Text color={messageColor}>
+              {GLYPH.spark}
+              {head !== '' ? ` ${head}` : detail !== '' ? ' ' : ''}
+            </Text>
+            {detail !== '' ? (
+              <Text dimColor>{head !== '' ? ` · ${detail}` : detail}</Text>
+            ) : null}
+          </Text>
+        </Box>
+      )
+    }
     return (
-      <Box height={1} width="100%">
-        <Text wrap="truncate-end">
+      <Box flexDirection="row" height={1} width="100%">
+        <Box flexShrink={0} onClick={verbClick}>
           <Text color={messageColor}>
             {GLYPH.spark}
             {head !== '' ? ` ${head}` : detail !== '' ? ' ' : ''}
           </Text>
-          {detail !== '' ? (
-            <Text dimColor>{head !== '' ? ` · ${detail}` : detail}</Text>
-          ) : null}
-        </Text>
+        </Box>
+        {detail !== '' ? (
+          <Box flexShrink={1} minWidth={0}>
+            <Text dimColor wrap="truncate-end">{head !== '' ? ` · ${detail}` : detail}</Text>
+          </Box>
+        ) : null}
       </Box>
     )
   }

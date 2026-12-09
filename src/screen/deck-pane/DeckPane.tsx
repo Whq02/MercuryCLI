@@ -29,7 +29,7 @@ import { getUsageRecordVersion, subscribeUsageRecord } from '../../models/roads/
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { useNowTick } from '../widgets/components.js'
 import { GLYPH, truncateToWidth } from '../theme/glyphs.js'
-import { useSessionAccent } from '../widgets/sessionAccent.js'
+import { useCritterShown, useSessionAccent } from '../widgets/sessionAccent.js'
 import { STATE_STYLE } from '../widgets/theme.js'
 import { deckPaneView } from './deckPaneView.js'
 
@@ -43,6 +43,7 @@ export function deckPaintsDock(cols: number): boolean {
 export const DeckPane = React.memo(function DeckPane(): React.ReactNode {
   const tok = useMercuryTokens()
   const { accent: TERRA } = useSessionAccent()
+  const critterShown = useCritterShown()
   const cols = useTerminalSize().columns
   const compact = deckPaintsDock(cols)
   const servedModel = useFocusedServedModel()
@@ -163,5 +164,5 @@ export const DeckPane = React.memo(function DeckPane(): React.ReactNode {
     </Text>
   )
 
-  return deckPaneView({ tok, TERRA, cols, compact, rawModel, model, costFigure, added, removed, git, tasks, sourceUsage, stripFirst, stripSecond, now, resetIn, ctx, ctxUsedK, ctxWinLabel, ctxRule, all, completed, allDone, ordered, shown, blockedCount, ledgerGroups, opsRow })
+  return deckPaneView({ tok, TERRA, cols, compact, critterShown, rawModel, model, costFigure, added, removed, git, tasks, sourceUsage, stripFirst, stripSecond, now, resetIn, ctx, ctxUsedK, ctxWinLabel, ctxRule, all, completed, allDone, ordered, shown, blockedCount, ledgerGroups, opsRow })
 })

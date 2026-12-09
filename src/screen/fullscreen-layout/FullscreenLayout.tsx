@@ -9,6 +9,7 @@ import instances from '../renderer/instances.js'
 import { useTerminalSize } from './useTerminalSize.js'
 import { useLayoutChrome } from './layoutChromeContext.js'
 import { compactBandRows, compactFrameBudget } from '../widgets/geometry.js'
+import { useCritterShown } from '../widgets/sessionAccent.js'
 import { railPlan } from './helmGeometry.js'
 import { setHelmFocus, setHelmVitalsAvailable } from '../cockpit/helmFocus.js'
 import { PromptOverlayProvider } from '../overlays/promptOverlay.js'
@@ -249,6 +250,7 @@ export function FullscreenLayout({
   onPillClick?: () => void
 }): React.ReactNode {
   const { columns, rows } = useTerminalSize()
+  const critterShown = useCritterShown()
   const terminalRows = rows
   const fullscreen = isFullscreenEnvEnabled()
   const { chrome, isCompact } = useLayoutChrome()
@@ -285,7 +287,7 @@ export function FullscreenLayout({
   const compactBudget = isCompact
     ? compactFrameBudget(
         columns,
-        Math.max(0, rows - compactBandRows(columns, rows)),
+        Math.max(0, rows - compactBandRows(columns, rows, critterShown)),
         statusBandActive,
         compactFooterNotice,
       )
@@ -379,7 +381,7 @@ export function FullscreenLayout({
   }
 
   return (
-    <PopupHost hostRef={centreBoxRef} bandRef={statusBandRef} framed={centerFrame}>
+    <PopupHost hostRef={centreBoxRef} bandRef={statusBandRef} bandKey={critterShown} framed={centerFrame}>
       {host => fullscreenFrame({
         host,
         bottom,
@@ -393,6 +395,7 @@ export function FullscreenLayout({
         commandPopupUp,
         compactBudget,
         crewDoor,
+        critterShown,
         dividerYRef,
         elevatedRef,
         fullscreen,

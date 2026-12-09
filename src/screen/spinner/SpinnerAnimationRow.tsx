@@ -3,6 +3,7 @@ import { Box, Text } from '../themedRenderer.js'
 import { useAnimationValue } from '../renderer/bindings/use-animation-value.js'
 import type { Theme } from '../theme/theme.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
+import { cycleSessionCritter, useCritterShown } from '../widgets/sessionAccent.js'
 import { FOCAL_TICK_MS, WORK_TICK_MS } from '../cockpit/liveGlyphs.js'
 import { GLYPH } from '../theme/glyphs.js'
 import { ShimmerMessage } from './ShimmerMessage.js'
@@ -87,6 +88,8 @@ export function SpinnerAnimationRow(props: SpinnerAnimationRowProps): React.Reac
   wasStacked.current = plan.stacked
   const [messageRef, shimmerIndex] = useShimmerAnimation(mode, message, stillWaiting, reducedMotion, start)
   const { textSecondary } = useMercuryTokens()
+  const critterShown = useCritterShown()
+  const verbClick = critterShown ? undefined : cycleSessionCritter
 
   const color = overrideColor ?? messageColor
   const attention = overrideColor !== null ? 0 : attentionIntensity
@@ -105,17 +108,19 @@ export function SpinnerAnimationRow(props: SpinnerAnimationRowProps): React.Reac
   return (
     <Box flexDirection="column" width="100%" marginTop={inWorkCapsule ? 0 : 1}>
       <Box width="100%">
-        {still ? (
-          <Box ref={glyphRef} width={2} height={1} flexWrap="wrap"><Text color={color}>{GLYPH.spark}</Text></Box>
-        ) : (
-          <Box ref={glyphRef}>
-            <SpinnerGlyph attentionIntensity={attention} cadence={cadence} frame={frame} messageColor={color} reducedMotion={reducedMotion} time={time} />
-          </Box>
-        )}
-        <Box ref={messageRef}>
-          {still ? <Text color={color}>{message}</Text> : (
-            <ShimmerMessage attentionIntensity={attention} flashOpacity={flash} shimmerIndex={shimmerIndex} message={message} messageColor={color} mode={mode} shimmerColor={overrideColor ?? shimmerColor} />
+        <Box flexDirection="row" onClick={verbClick}>
+          {still ? (
+            <Box ref={glyphRef} width={2} height={1} flexWrap="wrap"><Text color={color}>{GLYPH.spark}</Text></Box>
+          ) : (
+            <Box ref={glyphRef}>
+              <SpinnerGlyph attentionIntensity={attention} cadence={cadence} frame={frame} messageColor={color} reducedMotion={reducedMotion} time={time} />
+            </Box>
           )}
+          <Box ref={messageRef}>
+            {still ? <Text color={color}>{message}</Text> : (
+              <ShimmerMessage attentionIntensity={attention} flashOpacity={flash} shimmerIndex={shimmerIndex} message={message} messageColor={color} mode={mode} shimmerColor={overrideColor ?? shimmerColor} />
+            )}
+          </Box>
         </Box>
         {plan.segBVisible && !plan.secondRow && <Text>{suffix}{figures}</Text>}
       </Box>

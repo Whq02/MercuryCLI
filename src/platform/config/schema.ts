@@ -146,6 +146,7 @@ type Appearance = {
   mouseCapture?: boolean
   copyOnSelect?: boolean
   defaultCritter?: string
+  showCritter?: boolean
   expandedView?: 'none' | 'tasks'
   showExpandedTasks?: boolean
   showTurnDuration: boolean
@@ -313,6 +314,7 @@ export const GLOBAL_CONFIG_KEYS = [
   'copyOnSelect',
   'mouseCapture',
   'defaultCritter',
+  'showCritter',
   'defaultProvider',
   'concourseEnabled',
   'backgroundSessionsLaunchCrewmates',
