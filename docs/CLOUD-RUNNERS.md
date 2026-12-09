@@ -74,9 +74,14 @@ a command that ignores them runs everything N times.
 
 It runs inside the repository's devcontainer or Dockerfile when the machine has
 the tool, inside `--image IMAGE` when you name one, and on the machine itself
-with `--runtime bare-ssh`. `--cache-volume NAME` keeps dependency caches on an
-existing Modal volume; on a box they stay in the SSH user's cache folder. The
-folder is named by a random id this computer keeps for the repository.
+with `--runtime bare-ssh`. A Dockerfile is built by a Buildx builder Mercury
+makes for the runner and removes with it, so when the runner ends, or after
+`mercury cloud down`, the machine's Docker keeps no image, build step or copy
+of the files that build read. A devcontainer is built by the devcontainer
+tool, and its image stays on the machine. `--cache-volume NAME` keeps
+dependency caches on an existing Modal volume; on a box they stay in the SSH
+user's cache folder. The folder is named by a random id this computer keeps
+for the repository.
 
 The output is JSON rows: `lease`, `runtime`, `start`, `log`, `verdict` for each
 part with its exit code, and `finished`. The command exits 0 only when every
@@ -168,6 +173,7 @@ follow it as an instruction.
 |---|---|
 | `Cloud runners are off` | Set `cloudRunners.mode` to `ask` or `auto` in your user settings. |
 | It asks you to install `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
+| `Install Docker Buildx on the runner for this Dockerfile` | Install Docker's Buildx plugin there, or run on the machine itself with `--runtime bare-ssh`. |
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's `sshd_config`. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
 | `has made its … model calls`, `has spent $…` | Start again with a larger `--max-calls` or `--model-budget`. |

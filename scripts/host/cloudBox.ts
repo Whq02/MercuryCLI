@@ -9,7 +9,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
-const FIXTURE = join(import.meta.dir, 'fixtures', 'cloud-sshd')
+const FIXTURES = join(import.meta.dir, 'fixtures')
 const HOST = 'proof'
 
 const POST_FROM_THE_BOX = `
@@ -36,6 +36,7 @@ type Answer = { status: number; text: string; frames: Row[] }
 
 type CloudBox = {
   readonly work: string
+  readonly container: string
   mercury(...args: string[]): Promise<Ran>
   mercuryIn(cwd: string, ...args: string[]): Promise<Ran>
   agent(flags: string[], task: string): AgentRun
@@ -85,7 +86,11 @@ export function anthropicReply(response: ServerResponse, streamed: boolean, repl
   response.write(sse(opening), () => response.destroy())
 }
 
-export function openCloudBox(label: string, providers: Record<string, string>): CloudBox {
+type Machine = { fixture: string; runs: string[] }
+
+export const WITH_DOCKER: Machine = { fixture: 'cloud-dockerd', runs: ['--privileged'] }
+
+export function openCloudBox(label: string, providers: Record<string, string>, machine: Machine = { fixture: 'cloud-sshd', runs: [] }): CloudBox {
   const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 30_000 })
   if (available.status !== 0) {
     console.log(`  [SKIP] ${label}: Docker is not reachable on this machine (docker info: ${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'})`)
@@ -97,7 +102,8 @@ export function openCloudBox(label: string, providers: Record<string, string>): 
   const work = mkdtempSync(join(tmpdir(), 'cloud-box-'))
   const home = join(work, 'home'), config = join(work, 'config'), repo = join(work, 'repo'), key = join(work, 'id_ed25519')
   for (const dir of [home, config, repo]) mkdirSync(dir)
-  const image = `mercury-cloud-sshd:${createHash('sha256').update(readFileSync(join(FIXTURE, 'Dockerfile'))).update(readFileSync(join(FIXTURE, 'serve.sh'))).digest('hex').slice(0, 12)}`
+  const fixture = join(FIXTURES, machine.fixture)
+  const image = `mercury-${machine.fixture}:${createHash('sha256').update(readFileSync(join(fixture, 'Dockerfile'))).update(readFileSync(join(fixture, 'serve.sh'))).digest('hex').slice(0, 12)}`
   const box = `mercury-cloud-proof-${randomUUID().slice(0, 8)}`
   const env = { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/true', TERM: 'dumb', ...providers }
   const build = (JSON.parse(readFileSync(join(dirname(dist), 'manifest.json'), 'utf8')) as { buildTree: string }).buildTree.slice(0, 12)
@@ -125,9 +131,9 @@ export function openCloudBox(label: string, providers: Record<string, string>): 
     return stdout
   }
   try {
-    docker('build', '-q', '-t', image, FIXTURE)
+    docker('build', '-q', '-t', image, fixture)
     execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key])
-    docker('run', '-d', '--name', box, '-p', '127.0.0.1::22', '-v', `${key}.pub:/proof.pub:ro`, image)
+    docker('run', '-d', '--name', box, ...machine.runs, '-p', '127.0.0.1::22', '-v', `${key}.pub:/proof.pub:ro`, image)
     started = true
     docker('exec', box, 'timeout', '20', 'sh', '-c', 'until ssh-keyscan -T 1 -t ed25519 localhost >/dev/null 2>&1; do sleep 0.1; done')
     const port = docker('port', box, '22/tcp').split(':').pop()!
@@ -150,6 +156,7 @@ export function openCloudBox(label: string, providers: Record<string, string>): 
   }
   return {
     work,
+    container: box,
     close,
     mercury: (...args) => ran(node, [dist, ...args], { cwd: repo, env }, ''),
     mercuryIn: (cwd, ...args) => ran(node, [dist, ...args], { cwd, env }, ''),

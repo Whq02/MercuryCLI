@@ -223,12 +223,12 @@ function ownYesReason(text: string): string | undefined {
 }
 
 function presentSharedError(action: 'ci' | 'agent', target: string, id: string, vendor: CloudVendor, rate: number | undefined, expires: string, text: string): string[] | undefined {
-  const need = text.match(/^ssh exited \d+: (Install Docker on the runner for --image|Install Docker on the runner for this Dockerfile|Install devcontainer CLI on the runner for this repo)/)
+  const need = text.match(/^ssh exited \d+: (Install Docker on the runner for --image|Install Docker on the runner for this Dockerfile|Install Docker Buildx on the runner for this Dockerfile|Install devcontainer CLI on the runner for this repo)/)
   if (need) {
-    const dev = need[1]!.startsWith('Install devcontainer')
+    const dev = need[1]!.startsWith('Install devcontainer'), buildx = need[1]!.startsWith('Install Docker Buildx')
     return [
-      join([target, dev ? 'this repository has a devcontainer, and the machine has no devcontainer tool' : need[1]!.endsWith('--image') ? '--image needs Docker, and the machine has none' : 'this repository has a Dockerfile, and the machine has no Docker', 'nothing ran']),
-      dev ? 'Install it there (npm install -g @devcontainers/cli), or run on the machine itself: --runtime bare-ssh' : 'Install Docker there, or run on the machine itself: --runtime bare-ssh',
+      join([target, dev ? 'this repository has a devcontainer, and the machine has no devcontainer tool' : buildx ? 'this repository has a Dockerfile, and the machine’s Docker has no Buildx to build it with' : need[1]!.endsWith('--image') ? '--image needs Docker, and the machine has none' : 'this repository has a Dockerfile, and the machine has no Docker', 'nothing ran']),
+      dev ? 'Install it there (npm install -g @devcontainers/cli), or run on the machine itself: --runtime bare-ssh' : buildx ? 'Install Docker’s Buildx plugin there, or run on the machine itself: --runtime bare-ssh' : 'Install Docker there, or run on the machine itself: --runtime bare-ssh',
     ]
   }
   const sourceSentence = text.match(/^(?:ssh exited \d+: )?((?:Install [^\n]+|That machine is not Linux[^\n]+|Runner requires Linux[^\n]*))/)
