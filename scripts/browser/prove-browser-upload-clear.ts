@@ -36,8 +36,8 @@ const A = await serve(0, (req: http.IncomingMessage, res: http.ServerResponse) =
     return
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-  res.end(`<!doctype html><title>form</title><input id="one" type="file"><p id="facts"></p>
-<script>const one = document.getElementById('one'); const say = () => { document.getElementById('facts').textContent = 'the input holds ' + one.files.length }; one.addEventListener('change', say); say()</script>`)
+  res.end(`<!doctype html><title>form</title><input id="one" type="file"><p id="facts"></p><p id="marks"></p>
+<script>const one = document.getElementById('one'); const say = () => { document.getElementById('facts').textContent = 'the input holds ' + one.files.length }; one.addEventListener('change', say); say(); const wd = Object.getOwnPropertyDescriptor(Navigator.prototype, 'webdriver')?.get; const lang = Object.getOwnPropertyDescriptor(Navigator.prototype, 'language')?.get; document.getElementById('marks').textContent = JSON.stringify({ webdriver: navigator.webdriver, wdName: wd?.name ?? null, wdText: wd ? Function.prototype.toString.call(wd) : null, langName: lang?.name ?? null, langText: lang ? Function.prototype.toString.call(lang) : null, toStringText: Function.prototype.toString.call(Function.prototype.toString) })</script>`)
 })
 
 type Call = Record<string, unknown> & { op: string }
@@ -128,6 +128,7 @@ if (!existsSync(join(DIST, 'mercury.mjs'))) {
   console.log(`  the bundle runs under ${NODE === RELEASE_NODE ? 'the build’s own Node' : `${NODE}, since this build holds no release Node`}`)
   const ran = await throughTheBundle([
     { op: 'open', url: `${A.origin}/` },
+    { op: 'extract', selector: '#marks' },
     { op: 'upload', selector: '#one', files: ['a.txt'] },
     { op: 'upload', selector: '#one', files: [] },
     { op: 'extract', selector: '#facts' },
@@ -135,15 +136,15 @@ if (!existsSync(join(DIST, 'mercury.mjs'))) {
     { op: 'upload', selector: '#one' },
     { op: 'close' },
   ])
-  const [opened, held, cleared, facts, again, absent, closed] = ran.answers
-  check('the run ends with every call answered', ran.code === 0 && ran.answers.length === 7 && (closed ?? '').startsWith('session closed'), `exit ${ran.code}, ${ran.answers.length} answers ${ran.noise.slice(-600)}`)
-  check('the provider sent the call with its empty list', ran.sent[2] === '{"op":"upload","selector":"#one","files":[]}', String(ran.sent[2]))
+  const [opened, marks, held, cleared, facts, again, absent, closed] = ran.answers
+  check('the run ends with every call answered', ran.code === 0 && ran.answers.length === 8 && (closed ?? '').startsWith('session closed'), `exit ${ran.code}, ${ran.answers.length} answers ${ran.noise.slice(-600)}`)
+  check('a page opened by the built bundle reads the stealth getters’ native names and toString', (marks ?? '').includes('"webdriver":false') && (marks ?? '').includes('"wdName":"get webdriver"') && (marks ?? '').includes('"wdText":"function get webdriver() { [native code] }"') && (marks ?? '').includes('"langName":"get language"') && (marks ?? '').includes('"langText":"function get language() { [native code] }"') && (marks ?? '').includes('"toStringText":"function toString() { [native code] }"'), String(marks))
+  check('the provider sent the call with its empty list', ran.sent[3] === '{"op":"upload","selector":"#one","files":[]}', String(ran.sent[3]))
   check('control: a file is set on the input (holds on the parent too)', (opened ?? '').includes('[200]') && (held ?? '').startsWith(`upload: #one holds 1 file — a.txt (10 bytes, text/plain) at ${A.origin}/`), `the upload answered: ${held} | the open answered: ${opened}`)
   check('[M02] an empty list clears the input that held one file, and the answer says what it held', cleared === `upload: #one cleared at ${A.origin}/ (it held 1 file)`, String(cleared))
   check('the page’s input then holds nothing', (facts ?? '').includes('the input holds 0'), String(facts))
   check('an empty list on an input that holds nothing clears it too and says so', again === `upload: #one cleared at ${A.origin}/ (it held no file)`, String(again))
   check('a call with no files at all is still refused (holds on the parent too)', (absent ?? '').includes('upload requires selector and files (an empty list clears a file input)'), String(absent))
-
   section(`S2 an upload and a download from a project whose path is ${DEEP_PROJECT} characters long (on a Mac and on Linux these hold on the parent too; on Windows the parent’s upload ends in ENAMETOOLONG)`)
   const far = await throughTheBundle(
     [
