@@ -59,6 +59,11 @@ try {
   const cut = await ci(() => undefined)
   check('a session that had started and was then lost is not run again: the step that makes the runner\'s folder is sent once, the start fails in ssh\'s words, and the machine holds no folder of it', cut.code === 1 && cut.connections === 3 && cut.said.includes('Connection to 127.0.0.1 closed by remote host') && await left() === '' && !(await box.sh('ls -A "$HOME"')).includes('cut-the-session'), { cut, left: await left() })
 
+  drops = () => undefined
+  const own = await box.mercury('cloud', 'ci', '--target', 'box:flaky', '--runtime', 'bare-ssh', '--', 'sh', '-c', 'echo ran >> "$HOME/ran"; exit 255')
+  const ranTimes = (await box.sh('wc -l < "$HOME/ran"')).trim()
+  check('a command of the person\'s own that exits 255 and says nothing is run once: only the two steps that open a runner are tried again, and there the folder step refuses a second run', own.status === 1 && ranTimes === '1' && own.stdout.includes('"type":"verdict","shard":0,"code":255'), { code: own.status, ranTimes, out: own.stdout.slice(-600) })
+
   await box.sh('mv "$HOME/.ssh/authorized_keys" "$HOME/.ssh/held"')
   const refused = await ci(() => undefined)
   await box.sh('mv "$HOME/.ssh/held" "$HOME/.ssh/authorized_keys"')
