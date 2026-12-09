@@ -102,8 +102,18 @@ every SSH connection of a run ends when `mercury cloud` does, however it ends.
 **Two limits, counted apart.** `--cap-usd` bounds Modal compute, as above.
 `--model-budget` stops new calls and is no ceiling: once the agent's model calls have
 cost that much, this computer takes no new one, and up to 4 calls already running
-can pass it. A model Mercury has no price for, such as a subscription
-sign-in, is stopped by `--max-calls` (default 1000) instead.
+can pass it. A call is held before it starts at what its request can cost,
+with the fee of the 8 web searches it may make, and charged afterwards what
+the provider reports. The text a search brings back is billed as input inside
+the call, so it is charged and not held; on a ChatGPT sign-in the same goes
+for a search past the eighth in one call.
+
+`--max-calls` (default 1000) bounds the number of calls whatever they cost. A
+model with no price on file is stopped by it alone, and a start that names
+one asks for the flag: a model on a custom endpoint, a local model that runs
+on another machine, or an id its provider's price list in Mercury does not
+carry, unless `models` in your settings states its prices. A subscription
+sign-in is priced by its model, as an API key is.
 
 **A call that carries a document is weighed first.** A provider bills a PDF by
 the page, not by its size, so before such a call this computer asks the
