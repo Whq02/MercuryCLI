@@ -1405,6 +1405,8 @@ src/integrations/lsp/pyrightLane.ts	PY_EXTENSION_TO_LANGUAGE	process	module	Load
 src/integrations/lsp/pyrightLane.ts	__dirname	process	module	Load-time definition shared by all callers
 src/integrations/lsp/pyrightLane.ts	__filename	process	module	Load-time definition shared by all callers
 src/integrations/lsp/pyrightLane.ts	probeCache	process	module	30s TTL cache of builtin pyright probe keyed by MERCURY_PYRIGHT_VENDOR_DIR and cwd
+src/integrations/lsp/readOnlyLspLaunch.ts	cachedBwrapProbeError	process	module	memoized /usr/bin/bwrap startup probe outcome for this host
+src/integrations/lsp/readOnlyLspLaunch.ts	cachedDisableUserns	process	module	memoized /usr/bin/bwrap --help capability check for this host
 src/integrations/lsp/ruffLane.ts	RUFF_SERVER_FLOOR	process	module	Load-time list with no local writer
 src/integrations/lsp/ruffLane.ts	versionCache	process	module	cache of ruff --version probe keyed by binary path
 src/integrations/lsp/serverCatalogue.ts	SERVER_CATALOGUE	process	module	Load-time list with no local writer
@@ -3529,7 +3531,9 @@ src/platform/network/mtls.ts	mtlsReadErrors	process	module	process-wide mTLS cer
 src/platform/network/mtls.ts	mtlsReportedStartup	process	module	process-wide dedup set for stderr startup mTLS failure lines
 src/platform/network/proxy.ts	apiDispatcher	process	module	process-wide undici HTTP/1.1 connection pool (resetApiConnectionPool is production retry hook
 src/platform/network/proxy.ts	clearProxyCache	reset-export
+src/platform/network/proxy.ts	directFetchDispatcher	process	module	shared direct HTTP/1.1 undici Agent installed as global dispatcher
 src/platform/network/proxy.ts	globalInterceptorId	process	module	active axios global request interceptor handle replaced in configureGlobalAgents
+src/platform/network/proxy.ts	globalTransportConfigured	process	module	tracks whether configureGlobalAgents installed proxy or mTLS global dispatcher
 src/platform/network/proxy.ts	keepAliveDisabled	process	module	process-wide keep-alive disable latch after socket faults (has test reset _resetKeepAliveForTesting)
 src/platform/network/proxy.ts	proxyDispatcherCache	process	module	undici EnvHttpProxyAgent pool keyed by proxy URI (cleared by clearProxyCache on managedEnv reload)
 src/platform/network/proxy.ts	resetApiConnectionPool	reset-export
