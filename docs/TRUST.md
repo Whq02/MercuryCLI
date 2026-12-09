@@ -46,9 +46,7 @@ with its descendants everywhere else); declining exits Mercury.
 Until trust is granted in an interactive session:
 
 - **No hook runs.** Every hook execution (tool events, session events, extension
-  hooks) asks the trust gate first. The gate is blanket by design: the hooks
-  config is captured before the trust dialog resolves, so every execution asks the
-  one question.
+  hooks) asks the trust gate first.
 - **The file-suggestion command does not run.** A configured `files.suggester`
   command is still a command from workspace config; pre-trust it is skipped and
   the suggestion list stays empty.
@@ -378,8 +376,7 @@ Managed policy settings tighten the hook surface beyond the trust gate:
 Adjacent to workspace trust sits the Sovereign-mode consent:
 `guardrails.sovereignConsentSeen` is honoured from the user, flag, and policy
 settings sources. The two files that live in the folder, the project settings
-and the local settings, are deliberately excluded, so a hostile repository
-cannot pre-accept the Sovereign-mode consent dialog.
+and the local settings, are not read for it.
 
 ## The permission-posture record
 

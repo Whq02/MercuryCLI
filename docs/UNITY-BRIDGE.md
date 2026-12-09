@@ -47,7 +47,7 @@ reachability, client state, and any port mismatch between the halves.
 | --- | --- | --- |
 | `play_state` | read | isPlaying / isPaused / isPlayingOrWillChangePlaymode / willReloadOnPlay |
 | `play_enter` | exec | enter play mode; answers `{willReload}` **before** the transition |
-| `play_exit` | exec | exit play mode, same ack-then-transition law |
+| `play_exit` | exec | exit play mode, acknowledged before the transition |
 | `play_pause` | exec | pause/resume (`{paused: bool}`) |
 | `scene_list` | read | open scenes (dirty/loaded/active) + build-settings scenes |
 | `scene_open` | mutate | open a scene by `Assets/…` path in edit mode only; a dirty scene refuses `SCENE_DIRTY` (save first; nothing is ever discarded) |
@@ -59,11 +59,11 @@ Reads are permission-free; `scene_open` asks (and its message notes that
 a scene switch is not an editor undo step); play and test
 verbs always ask.
 
-## The reload law
+## Reloads
 
 Entering or leaving play mode (and any script recompile) reloads the
 editor's script domain, which stops the editor-side listener, so those
-transitions **drop the bridge connection by design**. The package answers
+transitions **drop the bridge connection**. The package answers
 first (`willReload` tells you it is coming), re-arms itself after every
 reload from `[InitializeOnLoad]`, and Mercury's client reconnects on the
 next call through its backoff window. A `play_state` after the reconnect

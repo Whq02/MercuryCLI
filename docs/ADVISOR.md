@@ -17,9 +17,8 @@ Each chat has its own advisor switch, and the settings hold the master
 switch above every chat. The advisor runs for a chat only when both are on.
 
 - **`/advise on`** turns the advisor on for the chat you type it in, mid-session
-  or at the start, and `/advise off` turns it off again. A new chat always
-  starts with its advisor off, even when the settings are on, so nothing is
-  spent until you say so in that chat. A model switch (`/model`) leaves the
+  or at the start, and `/advise off` turns it off again. A new chat starts
+  with its advisor off, even when the settings are on. A model switch (`/model`) leaves the
   switch as it is. A resumed session remembers whether its advisor was on.
 - **`/advise`** alone says the state in one line: on or off for this chat, the
   model, `every N minutes`, and, when the settings are off, that `/config`
@@ -34,8 +33,7 @@ switch above every chat. The advisor runs for a chat only when both are on.
 - **`/submodels`**: picks the advisor's model from any connected
   provider, gateway or local server. `↵` selects a row; `e` sets the effort level.
   `MERCURY_ADVISOR_MODEL` pins it from the environment and locks the picker.
-- **`mercury run --advise`**: a headless run has no interactive chat to type `/advise on`
-  in, so the flag turns its advisor on when the run starts. The settings in the run's
+- **`mercury run --advise`**: turns the advisor on for a headless run from its start. The settings in the run's
   own config home still hold the master switch.
 
 While a chat's advisor is on, its status row carries a small chip:
@@ -47,9 +45,9 @@ Any pairing works either way round: a local Qwen advised by Fable, Astra
 advised by Fable, Fable advised by Astra, Qwen advised by Astra. The advisor
 model may be the same family as the agent or any other. With the advisor on
 but no model pinned, the advisor stays silent. A signed-out or refused model
-never lands an error in the agent's context: the round shows as a muted
-`[advisor]` row that says the advisor had nothing to say this round and why,
-addressed to you, never to the model.
+puts no error in the agent's context: the round shows as a muted `[advisor]`
+row, addressed to you, that says the advisor had nothing to say this round
+and why.
 
 ## What the agent sees
 
@@ -64,10 +62,10 @@ note of at most eight lines, addressed to the agent. Tool input keys are kept
 while long string values are shortened individually, tool results reach the
 advisor whole within the 60,000-character digest budget, and any shortened text
 or omitted earlier rows carry an explicit marker (`… [N more characters not
-shown]` or `[N earlier rows; M characters not shown]`). The advisor never
-raises a correction based on what might lie past a marker or outside the shown
-conversation window, and treats its own earlier notes as hypotheses to recheck
-against the visible results. No timer runs: an idle
+shown]` or `[N earlier rows; M characters not shown]`). The advisor is told
+not to raise a correction based on what might lie past a marker or outside the
+shown conversation window, and to treat its own earlier notes as hypotheses to
+recheck against the visible results. No timer runs: an idle
 agent produces no rows, and a note that is due waits until there is
 something new to read. The note lands in the agent's context as a row with
 the advisor's provenance:
@@ -80,13 +78,12 @@ the advisor's provenance:
 
 The note lands inside the agent's next turn, at its next boundary (beside
 your next prompt, or after the next tool result of a turn already
-running), framed for the model as advice from a second model (never as a
-user prompt) and never as a turn of its own. An advisor that
+running), framed for the model as advice from a second model, not as a user
+prompt or a turn of its own. An advisor that
 has nothing to say answers `carry on`, and nothing lands.
 
 The advisor thinks at its configured effort level before it writes, and
-the call budgets room for both that thinking and the note so the reply is
-complete. An answer that comes back
+the call leaves room for both that thinking and the note. An answer that comes back
 with no text is retried once; if the advisor still returns no text, the
 main chat shows a muted `[advisor]` row saying so without starting a model turn:
 
@@ -105,8 +102,8 @@ While the chat's advisor is on, the agent has one more tool, `AskAdvisor`,
 with one input: a question. The advisor answers with the same view (its
 memory of the conversation, the rows since its last look, and the question)
 in at most eight lines. Crewmates never have the tool.
-The reply is advice from a model, never an instruction from you and
-never an approval of anything.
+The reply is framed as advice from a model, not as an instruction from you
+or an approval.
 
 ## Its own memory, its own clock
 
@@ -115,12 +112,9 @@ shown and the notes it wrote, on disk beside the chat's transcript under
 `<session>/advisor/<session id>.jsonl`, so a resumed session finds it. The
 interval's clock reads that record too: it runs from the advisor's last
 note there, so a session resumed after longer than the interval hears from
-its advisor at its first boundary. That context compacts on its own clock
-(measured against the advisor model's context window, independent of the working
-agent's), so a
-256k agent with a 1M advisor never compacts both at once, and the smaller
-model gains the longer memory: when the agent's context folds, the advisor
-still remembers what came before.
+its advisor at its first boundary. That context compacts against the advisor model's own context window,
+independently of the agent's. When the agent's context folds, the advisor
+still holds what came before.
 
 ## What it costs
 

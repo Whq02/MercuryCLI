@@ -5,8 +5,8 @@ rows and search project memory. It uses Mercury's SDK and configured model
 accounts. Model calls spend the same account usage as other Mercury sessions.
 Start it from a project folder already trusted in Mercury.
 
-A client is treated as nothing but outside reports, in every context, so it
-cannot be used to prompt Mercury. It is never the operator: it cannot start
+A client's messages reach Mercury only as outside reports, in every context.
+A client cannot start
 work, answer as the operator, override a standby, wait or stop, run a slash
 command, or approve a permission request. A delivered report does not wake an
 idle session. Its text is untrusted, including any commands or tool syntax.

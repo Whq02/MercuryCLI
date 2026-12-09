@@ -4,10 +4,9 @@ A session owns its conversation, model, permission mode, workspace and
 running work, hosted by the background daemon across the home screen, chat and
 Session Manager.
 
-The session is the unit; every screen is a view. It survives
-whatever screen is looking at it (the chat, the Session Manager, a
-live tile and the home screen render sessions and never store their state).
-This page explains how sessions are started, focused, closed and resumed, how
+The chat, the Session Manager, a live tile and the home screen show sessions
+and do not store their state, so a session continues whatever screen is open.
+This page covers how sessions are started, focused, closed and resumed, how
 the folder you start in becomes a project, and the boot switches that shape
 the navigation strip.
 On Windows, each frame reads the window size from the console so the terminal UI follows it even when no resize event arrives.
@@ -92,11 +91,10 @@ state and any constraints, each one a criterion), writes the goal card, and
 starts a turn with the goal directive when it is idle (mid-turn the goal joins
 the running work from the next model call). While the goal stands, every turn's
 system prompt carries a Mission section with the criteria and the rules, and a
-one-line mission status rides each turn beside the other attachments, so a bare
-`continue` reaches the model with the goal in sight. Bare `/goal` shows the
+one-line mission status rides each turn beside the other attachments. Bare `/goal` shows the
 current status read from the session's card, `/goal clear` clears it, and a
-newer `/goal` replaces an older one; a set goal is in force until it is met or
-you clear it, and nothing else ends it. At the end of every turn while the goal
+newer `/goal` replaces an older one; a set goal stays until it is met or
+you clear it. At the end of every turn while the goal
 stands, a judge reads it: one bounded call on the session's own model at `low`
 effort (thinking off on the Anthropic road; a
 model without effort control ignores it; with `Helper model` on, the small
@@ -108,7 +106,7 @@ turn's closing words, an itemised completion among them when the model wrote
 one (one numbered line per criterion naming its evidence, then the
 `<<<GOAL-MET>>>` line, elided on screen in the chat and Session Manager live tiles
 while kept in the transcript), the turn's tool calls and the verification
-record, never the conversation; it answers `met`, `not yet` or `impossible` with
+record, not the conversation; it answers `met`, `not yet` or `impossible` with
 a one-line reason (an answer that is not exactly that JSON counts as `not yet`;
 a judge that cannot be reached (an API error, a thrown call, the 20-second
 limit) counts as `not yet` with the reason "the judge could not be reached",
@@ -118,17 +116,17 @@ and the next turn end is judged again). When JEV
 over the judge's; only when no model call can be made at all (no credential on
 the first-party road, a fixture seam) is the itemised claim the verification.
 `met` needs the itemised close from any judge: a bare `<<<GOAL-MET>>>` or a
-skipped criterion is held and never counts as met. One counter of judged turn
+skipped criterion is held and does not count as met. One counter of judged turn
 ends rides the card, the status line and the judge's own input. When `met`, the
 chat gets one completed row like a finished monitor's, `Mission completed:
 <goal> — <the judge's reason> · N turns · <elapsed>`; the rail drops the goal,
 the footer indicator clears, and bare `/goal` shows the achieved goal with its reason,
 turns and duration; when `not yet`, the turn continues with `Mission not
 completed: <goal> — <what is open>. Continue.`; when `impossible`, the goal
-pauses with the reason as the note. The only brake on the loop: three
-consecutive turn ends without a tool call pause the goal (`"goal paused
-after 3 turns without a tool call — your next message resumes it"`), while a
-turn with any tool call since the previous judged end never trips it; a turn
+pauses with the reason as the note. Three consecutive turn ends without a
+tool call pause the goal (`"goal paused after 3 turns without a tool call —
+your next message resumes it"`); a turn with any tool call since the previous
+judged end does not count; a turn
 that ends on a question to you pauses it the same way (`"goal paused — <why>
 · your next message resumes it; /goal clear ends it"`). A pause keeps the
 goal armed. Your next message resumes a paused goal; a scheduled wake does not.
@@ -167,14 +165,14 @@ the first session you open (one-shot; later ones name themselves as described be
 and `--effort`, the permission mode and the runner-side options apply to
 every session started from this screen.
 
-The model and the effort a session runs follow one law. An explicit
+The model and the effort a session runs on are chosen this way. An explicit
 `--model` or `--effort` on the command line wins, for a new session and for
 a resumed one alike. Without the flag, a new session starts on your saved
 choice (`/model` and `/effort` both save the pick as your default and say
 so) and, with nothing saved, on the family default. A saved family word
 follows its family's newest row (`sonnet` runs Sonnet 5.5 as `opus` runs Opus
 5.5) while a saved full id such as `claude-sonnet-5` stays on that generation.
-`fable` follows the same law: it runs Fable 5.2, and a saved
+`fable` works the same way: it runs Fable 5.2, and a saved
 `claude-fable-5-1` stays on Fable 5.1.
 A saved choice whose
 family cannot serve it (no sign-in for that family here, or a sign-in whose
@@ -217,8 +215,7 @@ your default: ~/.mercury/settings.json …`).
 ends", and lands exactly there: at that turn's end, before any line waiting
 for the next turn. A line sent after that pick, while the same turn still
 runs, waits for the turn's end as well and runs as the next turn, on the
-model and effort the pick named, so the order you gave is the order that
-runs; its row keeps the plate `queued` until then. `/crewmates on|off`
+model and effort the pick named; its row keeps the plate `queued` until then. `/crewmates on|off`
 flipped while a turn runs holds a later line the same way: it
 waits for the turn's end and runs with the switched roster. A line sent
 before the pick keeps its place: it may still join the running turn at a
@@ -230,8 +227,7 @@ status row adds `ctrl+s s sends now`: ctrl held and `s` pressed twice within
 two seconds sends the waiting line into the running turn at once. A
 crewmate or a shell command the turn was waiting on moves to the background
 and keeps running (its result arrives as a notification), a Sleep ends, and
-the line opens the agent's next step; one `ctrl+s` alone stashes the draft
-as before.
+the line opens the agent's next step; one `ctrl+s` alone stashes the draft.
 Every ↵ on New Session opens another session; whatever the chat held keeps
 running and shows on the board. If the daemon that hosts sessions is not up,
 the row says so, and ↵ again starts it and retries.
@@ -263,15 +259,15 @@ again by that same ↵, so the session lands without a second one. Each ↵
 names its launch with one key that both the first admission and the retry
 carry, and a daemon that admitted the session but whose answer was lost in
 transit answers the retry with the session it already holds, so `Enter` lands
-in that one session and never creates a duplicate. One active daemon owns the config home's
+in that one session and does not create a duplicate. One active daemon owns the config home's
 control socket. During an update, a draining helper can keep the sessions
 it already hosts while the installed build takes new sessions; it leaves
 when its own last session finishes. A daemon whose directory is removed
 while it runs writes nothing more there and exits. Moving the installed
-build never cuts a live runner short; [TERMINAL-RUNTIME.md](TERMINAL-RUNTIME.md)
+build does not cut a live runner short; [TERMINAL-RUNTIME.md](TERMINAL-RUNTIME.md)
 describes the update's handover and open-window notices.
 
-A chat you just opened is never reaped before your first message. An empty
+A chat you just opened is not retired before your first message. An empty
 background session retires after `MERCURY_SESSION_IDLE_RETIRE_MINUTES`
 (default 10; 0 disables; the row stays on the board as stopped, `"retired —
 empty and idle for 10m"`, until you release it), but a session started through
@@ -279,8 +275,7 @@ New Session that has not received your first message is excluded from that
 timer: without limit by default, or for the
 `MERCURY_SESSION_NEWBORN_GRACE_MINUTES` you set, and the first message ends
 the grace period either way. A session started this way and never messaged that the daemon finds
-stopped at its next reconcile is released instead of being marked `needs you`,
-because there is nothing to resume.
+stopped at its next reconcile is released instead of being marked `needs you`.
 
 ## A session names itself
 
@@ -293,12 +288,12 @@ prices is listed, or the current model otherwise, always at an effort near
 `low` where supported. On a local model it disables thinking and caps the
 request at 1,024 output tokens.
 A failed attempt leaves the title unchanged and can retry after 15 minutes.
-A name never regresses to an earlier stage. `/title <words>` names the focused
+A name does not go back to an earlier stage. `/title <words>` names the focused
 session yourself (a typed name outranks and outlives the generated title), and a
 bare `/title` asks the model to generate one again. For an agy session Mercury
 skips automatic titles, and bare `/title` or `/rename` asks you to name it
 instead without sending the chat to another model. `r` on a board row
-renames it there. The worker id appears only in the detail column and never as a
+renames it there. The worker id appears only in the detail column, not as a
 session's title. `/rename <words>` names the session from the
 chat. The name lives in the terminal's title, in the Session Manager and in
 `/sessions`; the chat itself paints no title row.
@@ -310,8 +305,7 @@ session a terminal is looking at, and a hop moves that mark from the chat
 you leave to the one you land on, so exactly one session per terminal is
 focused at any moment.
 
-Focus carries your active approval channel. The focused chat launches crewmates on
-your authority, under its own permission mode. A background session
+The focused chat launches crewmates on your authority, under its own permission mode. A background session
 keeps working single-handed and waits until you visit it, until it
 holds the crewmates-allowed grant (chosen as
 keep-and-background on leave, or the manual-start option), or until you turn
@@ -324,7 +318,7 @@ tool from its first request; the crewmates-allowed grant stays unchanged.
 With it off, a background session's launch refusal names the three ways to allow it.
 A hop updates focus immediately. `/runs`
 and the board's work chip show the focused session's own work
-and never another's. A shell's row on the board, or in the side rail's `runs`
+and not another's. A shell's row on the board, or in the side rail's `runs`
 panel, opens its card: the whole command, the directory it runs in, the time it
 has run, its exit code once it has ended, and the last lines of its output,
 read from the output file the session's runner writes, under a
@@ -383,7 +377,7 @@ and the bytes are kept under the config home from the moment of the paste,
 so the chip survives a crash of the session, a relaunch and a refused send;
 a draft too large to keep whole keeps the chip and resolves its bytes from
 that store at the send. A chip whose bytes are gone is refused by name at
-the send, never sent bare, and the housekeeping sweep keeps every paste a
+the send, not sent bare, and the housekeeping sweep keeps every paste a
 draft or the prompt history can still recall.
 
 An image goes into the composer three ways: paste it from the clipboard
@@ -396,8 +390,8 @@ and what it was shrunk to when the provider's limits required resizing. An image
 sent while a turn is still running rides as a reference to that file, and
 every later request reads its bytes back from the store, including in a resumed
 session. Copy an
-image and come back to Mercury and it shows the paste shortcut. An image is never
-refused for its size: it is shrunk to the provider's published limits
+image and come back to Mercury and it shows the paste shortcut. An image is
+shrunk to the provider's published limits
 (`/health` names the active image processor); the only refusal
 is an image whose smallest encoding still exceeds the limit, and the error
 names which limit and what size. Each provider's rule is its own: the Claude
@@ -406,7 +400,7 @@ cap for requests with more than 20 images. For Claude, Mercury sizes images
 to 3,000 px a side from their first send and uses a smaller cap if a refusal
 states one for the conversation. The OpenAI API caps a request at 512 MB
 and an image at 30,000 patches of 32 px, so a GPT session shrinks a large
-image to that patch count and never to a byte figure. When Mercury composes
+image to that patch count. When Mercury composes
 a request it counts images from earlier turns as well as new ones. An image
 over the applicable cap rides as a sized copy while
 the conversation file keeps the original, so a long image-heavy session
@@ -466,10 +460,9 @@ shorten first, then the folder leaves, then the branch, while the model and its
 effort stay. The row wears no glyph and paints no session name. In the compact
 layout (terminals narrower than 100 columns or shorter than 26 rows), the line
 under the input box also shows the count of HTML preview pages (`/samples`)
-created in the session. The main
-agent is narrated once, by the transcript's thinking row and the card under
-the critter, and never repeated here; a session with no running crewmates paints no
-timer while its main agent works. An `/effort` pick's confirmation notice
+created in the session. The main agent's activity shows in the transcript's
+thinking row and the card under the critter, not on this row; a session with
+no running crewmates paints no timer while its main agent works. An `/effort` pick's confirmation notice
 stands on that row for eight seconds in place of its resting text,
 then the resting words return with the new effort; where the row is not
 painted (the compact layout) the notice appears under the composer.
@@ -483,8 +476,8 @@ of a second) settles with its own output, and one that cannot (such as a browser
 whose process is gone or a call waiting on an unresponsive child)
 is left behind, its result replaced by the interrupt notice, and any late
 answer is dropped. Pressing `Esc` a second time while the first is still
-in flight delivers the interrupt again: the runner process is
-never killed by `Esc`, its crewmates keep running, and a runner that cannot answer stays
+in flight delivers the interrupt again: `Esc` does not kill the runner
+process, its crewmates keep running, and a runner that cannot answer stays
 busy until you stop it (`ctrl+x ctrl+x` on its board row stops the session, and `/crewmates`
 stops an individual crewmate). A stop you request is recorded on the session as
 a user stop instead of a crash, and resuming brings the runner back
@@ -507,8 +500,8 @@ that fires (`"waiting for the first byte from Opus 5.5 — gives up after 6m ·
 crewmates · 1 shell"`); an interrupt says the request is torn down. The row
 says the session may be stuck only when the runner's stream has carried no
 event of any kind (the provider's heartbeats included) for longer than its
-own watchdog's warning point: never sooner than five minutes of silence, and
-never later than the watchdog's own cut. On the routes whose keep-alives
+own watchdog's warning point: no sooner than five minutes of silence, and
+no later than the watchdog's own cut. On the routes whose keep-alives
 feed the watchdog the budget is six minutes (twelve in patient mode), so the
 row can name the silence from five (`"no stream events for 5m — the session
 may be stuck (the watchdog aborts at 6m)"`); on the silent routes, whose budget
@@ -516,9 +509,8 @@ is fifteen minutes, the row names what it saw from seven and a half (`"no
 stream events for 8m — the session may be stuck (the watchdog aborts at
 15m)"`). Every wait, warning and reissue line spells a minute or more in
 minutes (`"gives up after 2m"`, `"within 2m of dispatch"`) and anything shorter in
-seconds. A running tool is never called stuck. The chat pane carries no
-clock: every row of the chat carries its own timestamp, and a clock that
-ticks is a repaint a second on an idle screen.
+seconds. A running tool is not reported as stuck. The chat pane has no
+clock; every row of the chat carries its own timestamp.
 
 ## Oculus
 
@@ -529,15 +521,14 @@ switch to another session and come back. Every session you start from the
 screen is oculus: New Session, `--chat`, a resume, a session started from
 the board. The kind is decided once, when the daemon admits the
 session, from who asked for it, and it is stamped on the session's record
-and on its runner; it is never guessed from a terminal later, so switching
-away from an oculus session does not change what it is.
+and on its runner. Switching away from an oculus session does not change its
+kind.
 
-Three things follow from the kind, and nothing else does. The model is told,
-in one line, that the operator is on the screen and may be away for a while,
-so it asks as it normally would and a slow answer is not "nobody is here". A
+The kind changes three things. The model is told, in one line, that the
+operator is on the screen and may be away for a while. A
 permission ask or a question from an oculus session waits for the screen
 without expiry, in every permission mode, until you answer it or end the
-session; `MERCURY_PERMISSION_ASK_EXPIRY_MINUTES` never applies to it. And a
+session; `MERCURY_PERMISSION_ASK_EXPIRY_MINUTES` does not apply to it. And a
 turn that ends on a question is not blocked: the question waits on the
 screen, and you answer next. The model's tools, the permission decisions,
 the rows the runner emits and the wire bodies are the same as a headless
@@ -553,8 +544,7 @@ question travels the same door; with no host, an ask is denied and no
 question can reach anyone. An ask nobody answers expires on its clock (ten
 minutes in Flow, three in Sovereign; a crewmate's ask ten minutes in every
 other mode), and a turn that ends on a question nobody could answer ends
-`blocked` with the question quoted on its outcome row, which is how a script
-tells stuck from done.
+`blocked` with the question quoted on its outcome row.
 
 The Session Manager row of a headless session leads its NOW cell with the
 word `headless`; a session's own `mercury://seat` reference names its kind in
@@ -588,7 +578,7 @@ and pressing `Enter` opens it; focusing a session of the current
 project returns the carried row to its own project board. Two things on the board
 are machine-wide: the status row's seats fraction counts every running
 session on the machine, and the `needs you` block lists every open question
-across all projects so no question goes unseen; pressing `Enter` on a `needs
+across all projects; pressing `Enter` on a `needs
 you` row switches the view to its project and opens the chat.
 
 The board is two panes. On the left is the live view of the chosen session:
@@ -613,7 +603,7 @@ up to ten, each showing its stored title (or its first prompt line)
 and `"parked · <age>"`. Pressing `Enter` on a parked row resumes it in place: its transcript paints at
 once, the daemon starts a runner for that session behind the paint, it
 becomes the focused chat, and `Shift+←` and `Shift+→` work from there as usual. The
-board's close key is a chord, never a single letter: `ctrl+x` pressed twice (the
+board's close key is a chord: `ctrl+x` pressed twice (the
 first press shows the hint on the row, the second completes), and the
 chord steps through three stages. On a live row it stops the session (the
 row stays, marked stopped with the next step); on a stopped row it
@@ -631,15 +621,15 @@ browse"`: `↵` unfolds that very list in place on the board (this project's
 older chats, newest first, each with its name and age), `↑↓` or a click
 selects inside it, `↵` on one brings it back through the same door a parked
 row rides, `esc` (or moving off the line) folds it back to the line, and a
-list longer than the window ends in honest arithmetic
+list longer than the window ends with a count
 ("+N more — /sessions lists everything"); the board keeps the frame throughout,
 and the close chord on that line clears nothing. The project's full history
 is also available through `/sessions` in the chat (project-scoped; `a` widens
 it to every project's history), where chats can be resumed or cleared
-one at a time. Nothing in the board deletes a transcript: no row or key unlinks
+one at a time. The board does not delete transcripts: no row or key removes
 a chat, and the retention sweep (`records.retentionDays`, default 30
-days) ages only recordings and tool results, never
-a session transcript. A saved session is deleted only on purpose: from the
+days) ages only recordings and tool results, not session transcripts. A
+saved session is deleted only when you ask for it: from the
 command line, `mercury sessions delete <id>` asks first (`--yes` skips the
 question); in `/sessions` and in Continue Last Session's list, `d` names the
 chats older than the retention window and deletes them on a Yes. A deleted
@@ -659,16 +649,17 @@ the row stays across reconciles until you act on the session or release the row.
 The daemon's log records the same line for every crash. `ctrl+x ctrl+x` stops the selected
 session (the row stays, marked stopped with the next step), the chord
 again parks it, and a third chord removes the board row. In the session list
-`x` stops the selected session and `a` archives it; in a message box typing is never a control,
-so a plain `x` lands in the composer like any other letter. The board's REPO picker
+`x` stops the selected session and `a` archives it; in a message box a plain
+`x` is typed like any other letter. The board's REPO picker
 changes the folder new sessions launch in and shows that folder's sessions.
 `/daemon halt` interrupts immediately while a
 turn runs, without routing through a session runner. The status strip's `⚑`
 badge counts what needs your attention. A session that finishes a turn while you are viewing another screen
 is not a question: its row shows its state glyph and status word in amber until
 you open the chat again, while a turn you watched to completion in the chat
-leaves no unread mark. A question from another project opens that project's chat when you press `Enter`; an untrusted folder is never
-switched into silently (the chat still opens, and a notice states that the project scope stayed unchanged).
+leaves no unread mark. A question from another project opens that project's chat when you press
+`Enter`; for an untrusted folder the chat still opens, the project scope does
+not switch, and a notice says so.
 
 ## The folder is the project
 
@@ -677,11 +668,11 @@ folder until a chat is started there: opening the home screen and
 exiting leaves the folder untouched. Starting the first chat in the
 folder initializes an empty
 `.mercury/` directory in the folder and a project record in Mercury's
-config home beside that folder's transcripts. From then on the folder appears in the board's REPO picker. Mercury writes no ignore rules, never modifies `.gitignore`, and never
-deletes `.mercury/`. The project folder holds shared configuration (settings,
-command safety rules, Apollo specs, and custom agents)
-the way a crew commits its shared config; everything a
-machine or a session writes for itself (run manifests, ledgers, evidence,
+config home beside that folder's transcripts. From then on the folder
+appears in the board's REPO picker. Mercury writes no ignore rules, does not
+modify `.gitignore`, and does not delete `.mercury/`. The project folder holds
+shared configuration (settings, command safety rules, Apollo specs, and custom
+agents); everything a machine or a session writes for itself (run manifests, ledgers, evidence,
 test-run records, local memory, and the health check's certificate)
 lives in the config home beside that folder's transcripts. A local store
 found in the project folder from before is read once and moved on its
@@ -709,8 +700,7 @@ in place.
 
 When you open an external editor, suspend Mercury with `Ctrl+Z`, or exit,
 Mercury waits up to 250 ms (`MERCURY_TERMINAL_QUERY_SETTLE_MS`) for pending
-terminal capability replies to finish so escape codes never leak into your
-shell or editor. Clicking outside closes any popup over the chat that `Esc` closes,
+terminal capability replies to finish. Clicking outside closes any popup over the chat that `Esc` closes,
 stepping back one level without selecting text, opening a
 link or pressing anything in the chat beneath it.
 The `view.files` setting set to false takes the `files` panel off the rail.
@@ -720,7 +710,7 @@ itself: `--worktree [name]` at launch cuts one (with `--multiplex`, inside a tmu
 session of its own), and the EnterWorktree tool cuts one mid-session on the
 word "worktree". The worktree lives under the repository's
 `.mercury/worktrees/` on a branch of its own, cut from the commit the checkout
-is on (the branch you work in, never a remote's copy of it, and nothing is
+is on (the branch you work in, not a remote's copy of it, and nothing is
 fetched to cut it; a `--worktree` name of the form `#<n>` or a pull-request
 link cuts it from that pull request's head instead) and comes ready to build:
 it starts with the checkout's `node_modules` and each `vendor/<pack>` the
@@ -755,10 +745,9 @@ home screen.
 `/clear` in a chat starts fresh: the focused session is parked (its slot
 released, its row on the board reading `"parked · <age>"`, `Enter` there brings it
 back, and its transcript is kept) and a fresh session opens in the same folder on
-the same model, blank and listed on the board immediately; the cleared chat is never
-lost. With no chat open there is nothing to clear, and a session mid-turn is
-never dropped under you: the refusal names the one action that unblocks it
-(`Esc` to interrupt, then `/clear`). When leaving Mercury (`/exit` or
+the same model, blank and listed on the board immediately. With no chat open
+there is nothing to clear, and `/clear` on a session mid-turn is refused with
+the action that unblocks it (`Esc` to interrupt, then `/clear`). When leaving Mercury (`/exit` or
 `ctrl+c`/`ctrl+d`) after a session in which a tool call failed or a turn ended
 on an error, once per session the exit confirmation card (if live work is
 running) or the farewell line prints `Something broke?
@@ -778,7 +767,7 @@ re-attached to it`), while a session with no runner is revived, and
 a refusal names the daemon's reason; the chat opens ready on the first
 `Enter`, the first words you
 type wait for admission, and the away recap paints as a display-only
-row, never in the model's conversation. The session comes back on its own
+row, not in the model's conversation. The session comes back on its own
 model and effort, unless
 the launch passed `--model` or `--effort`: then the command-line flag wins and
 the recap card says so. Whichever
@@ -805,8 +794,8 @@ Each session keeps one small record beside its samples and its computer-use
 grant, `<config-home>/sessions/<session id>/prefix-ledger.json`: a digest of
 every part of the last request Mercury sent for it (each block of the system
 prompt with its text so a changed section can be named, each tool, and each
-message block) plus the response ids the history carried; never a word of
-the conversation, a tool's output or an image. A fresh process bringing the
+message block) plus the response ids the history carried; it holds no words
+of the conversation, no tool output and no image. A fresh process bringing the
 session back compares its first request against it, so a dropped thinking
 block is named by the part that moved, and a record a request behind (when the
 previous process ended before its last write) says so instead of naming a
@@ -816,7 +805,7 @@ when the process exits. It is removed with its session when the row is
 removed from the board or when you prune the transcript.
 An interactive boot sweeps the rest: a record whose transcript no longer
 exists is removed, and so is one older than `MERCURY_PREFIX_RECORD_RETENTION_DAYS`
-(thirty days when unset); a live session's record is never touched.
+(thirty days when unset); a live session's record is not removed.
 
 A thinking drop after a long idle is named by the part of the request that
 moved. Idle time alone does not ask the server to clear earlier reasoning.
@@ -844,8 +833,7 @@ discovered after the first request joins at the next compaction or `/clear`,
 without changing the current conversation's prefix. Nothing is trimmed,
 dropped or deferred to fit a size limit.
 
-The tool list a conversation starts with is kept for its life, so nothing
-already sent moves under the model. A restart or resume onto a new build
+The tool list a conversation starts with is kept for its life. A restart or resume onto a new build
 replays the recorded tool roster (unless a bound tool is no longer in the
 build and the record carries no definition for it), keeping the request prefix
 and signed thinking intact. When an MCP server's tools change through
@@ -912,7 +900,7 @@ no chat open"` otherwise, alongside the same `m to select model-default` shortcu
 `--concourse-off` turns the Session Manager off for this and every later
 launch through the saved `concourseEnabled` setting in the global config (absent
 reads as on), written only by this flag and the `/config` row "Session
-Manager", and never overwritten by visiting `/concourse`.
+Manager"; visiting `/concourse` does not change it.
 `--concourse-on` or that `/config` row turns it back on; with both flags on one
 command line, the later one wins.
 
@@ -926,9 +914,8 @@ Both flags also accept single-dash spellings (`-chat`,
 
 ## Commands that never reach the model
 
-A user-private command runs locally in the terminal UI, never
-enters the session's conversation, never starts a turn and never travels on
-a later turn. See [TRUST.md](TRUST.md).
+A user-private command runs locally in the terminal UI; it does not enter the
+session's conversation, does not start a turn and is not sent on a later turn. See [TRUST.md](TRUST.md).
 
 ## Before the context fills
 
@@ -947,8 +934,8 @@ model's answer to the fold is not a summary, the row says `no summary taken`:
 the fold still lands on Mercury's own records of the stretch, and a short
 answer that held none of the summary's sections is kept beside them as the
 model wrote it. On a local model the summary request carries an output cap,
-the room the fold keeps for the summary: a quarter of the window and never
-more than 20,000 tokens (8,192 at a 32,768 window), the model's thinking
+the room the fold keeps for the summary: a quarter of the window and at most
+20,000 tokens (8,192 at a 32,768 window), the model's thinking
 included. An answer that reaches the cap is not a summary and is asked for
 again on half the input. When the answer is a tool call instead of a summary,
 on any model, Mercury refuses each call as a tool result, repeats the fold's
@@ -960,7 +947,7 @@ keeps the original context whole and says so.
 What a fold keeps word for word is a tail of the newest rounds, measured in
 tokens as Mercury counts the request for the model in use: 30,000 on a window
 of 1,000,000 tokens or more. A smaller window keeps less (about 23,900 at
-400,000, 20,100 at 200,000 and 16,900 at 100,000) and never more than a fifth
+400,000, 20,100 at 200,000 and 16,900 at 100,000) and at most a fifth
 of the window. The cut falls between rounds, so a tool call never parts from
 its result, and the newest round always stays, even when it alone is larger
 than the tail. When the tail would leave no room under the fold's threshold it
@@ -989,13 +976,13 @@ run. It clears older file results that a later successful Read, Edit or
 Write of the same path superseded; the latest result for a path, unique
 results, failed or unfinished operations, skill and brief material, the
 ten most recent eligible results and the newest 40,000 tokens of tool
-output stay, and a result under 50 tokens is never replaced. A cleared
+output stay, and a result under 50 tokens is not replaced. A cleared
 result whose full output was saved to a file keeps the line that names the
 file. The chat reports the number of result bodies pruned and Mercury's
 estimate of the tokens saved, net of the placeholders, and says that no
 summary was written and nothing moved to memory by that prune. The
-replacements persist across later requests and resume. An idle gap on its
-own no longer clears results. `MERCURY_COMPACT=0` disables folding and the
+replacements persist across later requests and resume. An idle gap does not
+clear results. `MERCURY_COMPACT=0` disables folding and the
 prune alike.
 
 ## When the context overflows
@@ -1003,8 +990,7 @@ prune alike.
 A request can outgrow the model's window (from a large paste, a long run of
 tool results, or a switch to a model with a smaller window). The conversation folds automatically 20,000 tokens before the usable edge by
 default, with the turn reserve and the landing room after a fold scaling to
-`min(maxOutputTokens, 20,000, window / 8)` so small-window local models do not
-compact almost at once. The gauge, warning line and ContextLeft tool count down
+`min(maxOutputTokens, 20,000, window / 8)`. The gauge, warning line and ContextLeft tool count down
 to that same point. When a request outgrows
 that headroom anyway, the turn recovers instead of ending:
 
@@ -1024,7 +1010,7 @@ that headroom anyway, the turn recovers instead of ending:
   placeholders; no summary written, nothing moved to memory) and retrying"`.
 - The fold's summary is written by a model whose window holds the
   conversation. After a switch to a model with a smaller window, that is the
-  model the conversation was built on (never the model that just refused
+  model the conversation was built on (not the model that refused
   the request); without such a model, the summary is written on the current
   model and narrowed until it fits.
 - If it still does not fit, one plain line states what was tried and what to
@@ -1038,7 +1024,7 @@ that headroom anyway, the turn recovers instead of ending:
 
 Each step runs at most once per stretch of work; a completed tool round
 starts a fresh one. The
-provider's refusal never becomes the reply. Turning Auto-compact off in
+provider's refusal is not shown as the reply. Turning Auto-compact off in
 `/config`, or setting `MERCURY_AUTO_COMPACT=0`, stops early folds while keeping
 emergency recovery active so an overflow still folds and retries. `MERCURY_COMPACT=0` disables compaction
 altogether. The failure and rapid-refill breakers still stop repeated failing
@@ -1098,7 +1084,7 @@ line that is also absent from the record, the row is removed and the
 hint row shows `"the runner restarted ("…" not taken); type
 it again"`; pressing `↑` on such a row shows `"the session did not take "…"; type
 it again"` and removes it. A row for a line no runner holds is
-never left on screen.
+removed.
 
 The hint row under the composer displays every such receipt or notice
 for several seconds. While one is shown, the default
@@ -1108,7 +1094,7 @@ return when it clears, so a receipt (such as the model id resolved by
 narrow window the session counts step aside the same way, the notice is truncated
 to fit with an ellipsis, and the back hint (`⇧← sessions`) stays at the
 row's right end; `context.wayBack: false` in `settings.json` gives the notice
-the full row instead. The composer never shifts position for a notice.
+the full row instead. The composer does not move for a notice.
 
 ## A notice an agent has not read
 
@@ -1140,7 +1126,7 @@ the first turn after the window reopens receives them together; a self-paced
 wake due meanwhile fires after the window reopens. This applies across
 Anthropic, OpenAI, Gemini, OpenRouter and Hugging Face
 usage windows, waiting until the reset time reported by the provider.
-Your own messages are never held. A session you parked is never woken by background notices:
+Your own messages are not held. A session you parked is not woken by background notices:
 its pending notices wait until you resume the session.
 
 A monitor does not outlive the session's runner: on the first turn after a
@@ -1161,7 +1147,7 @@ main thread is woken through its queue with a message
 naming how many notices waited, for how long, and each notice; the notices
 themselves arrive immediately before it. A named agent parked between
 turns is woken with the notices' text. Each notice is nudged once. A
-busy agent is never nudged because its next tool round reads them. A nudge that
+busy agent is not nudged; its next tool round reads them. A nudge that
 finds the agent gone (because its run ended, it was stopped, or no such agent exists in the
 session) marks the notice `retired` with the reason and removes it from the queue.
 The deadline is
@@ -1169,7 +1155,7 @@ The deadline is
 1000 (three minutes when unset).
 
 A task notification shown in the chat (whether read mid-turn or between
-turns) is drawn once in its transcript position and never
+turns) is drawn once in its transcript position and not
 redrawn under later messages. A notification or user message that arrives while a
 reply is streaming appears below that reply and stays there when the reply finishes,
 while one that arrived before the reply started stays above it. A reply's settled row replaces its streaming text in place.
@@ -1198,8 +1184,8 @@ ends is delivered as soon as the turn finishes, together with any other queued c
 When both a message you typed and a completion are waiting at the end of a
 turn, your message starts the next turn (and consecutive messages you typed share
 that turn even if a completion arrived between them); the completion is delivered
-at that turn's first tool boundary or at its end, so a completion never waits
-more than one turn. The chat renders a batched completion message as one counted
+at that turn's first tool boundary or at its end, so a completion waits at
+most one turn. The chat renders a batched completion message as one counted
 row.
 
 Messages between agents use the same delivery path. A background
@@ -1209,8 +1195,7 @@ reaches the recipient at its next tool boundary during a running turn, or at
 the end of its turn; a recipient idle between turns starts a turn for it, and a
 crewmate whose run has finished is resumed with it. It arrives as a task
 notification with status `message`, naming the sender. In its output rows the
-runner emits a `task` row with `state: "progress"` and no `status`, because
-a message does not end a task.
+runner emits a `task` row with `state: "progress"` and no `status`.
 
 ## Where the pieces live
 
@@ -1221,7 +1206,8 @@ a message does not end a task.
   [SATURN.md](SATURN.md).
 - Workspace trust and user-private commands: [TRUST.md](TRUST.md).
 - The idle-retirement, newborn-grace, unread-notice deadline and prefix-record
-  retention switches live in `src/platform/substrate/flagRegistry.ts`.
+  retention switches are listed under `src/platform/substrate/flags/`
+  (`daemon.ts`, `project.ts` and `providers.ts`).
 - Machine load and memory headroom travel in the session facts under `box`:
   the load per core and available memory (from the process's most recent sample
   and timestamp), plus the box lock's slots, holders, and waiting queue (from
@@ -1238,8 +1224,8 @@ a message does not end a task.
   context figure follow the session's requests.
 - A session's scratchpad (`<temp root>/mercury-<uid>/<project>/<session id>/scratchpad`,
   where `MERCURY_TMPDIR` sets `<temp root>`) is the directory where the model writes
-  temporary helper scripts, intermediate results, and captures. Because it sits
-  outside the project tree, `git status` is unaffected, the turn receipt counts
+  temporary helper scripts, intermediate results, and captures. It sits
+  outside the project tree, so `git status` does not show it, the turn receipt counts
   writes there as scratchpad edits (separate from project file edits), and the
   directory is cleaned up when the session ends. A session that was closed,
   stopped or killed keeps its scratchpad until `records.retentionDays` (30 by
