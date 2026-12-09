@@ -38,6 +38,14 @@ function parse(args: string[]) {
   if (image && !/^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/.test(image)) throw new Error('Give a container image name, not Docker arguments.')
   return { target, command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
 }
+function stoppedByDown(id: string): boolean {
+  try {
+    return readRunnerRecord(id).reason === 'operator'
+  } catch {
+    return false
+  }
+}
+
 export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
   const { target, command, shards, parallel, requested, image, spec } = parse(args)
   io.signal.throwIfAborted()
@@ -95,7 +103,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       const script = `set -eu; umask 077; cp -a ${q(worktree)} ${q(dir)}; cd ${q(dir)}; cache=${cachedir}; home=${q(lease.workdir)}/home-${shard}; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; rc=0; (exec 3>&2; setsid sh -ec ${q(child)} 2>/dev/null) || rc=$?; exit "$rc"`
       event({ type: 'start', shard })
       const { code } = await execute('ssh', [...runnerSshArgs(lease.target), script], { signal: lease.signal, log: (stream, text) => { event({ type: 'log', shard, stream, text }) } })
-      try { if (readRunnerRecord(lease.id).reason === 'operator') throw new Error('operator') } catch (error) { if (error instanceof Error && error.message === 'operator') throw error }
+      if (stoppedByDown(lease.id)) throw new Error('operator')
       event({ type: 'verdict', shard, code, wallMs: Math.round(performance.now() - start) }); return code
     }
     let next = 0
@@ -109,16 +117,14 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
     const ok = outcomes.every(result => result.status === 'fulfilled' && result.value === 0)
     reason = ok ? 'completed' : 'failed'; return ok ? 0 : 1
   }) } catch (error) {
-    if (lease.signal.aborted) return 1
+    if (lease.signal.aborted || stoppedByDown(lease.id)) return 1
     throw error
   } finally {
     try {
-      let storedReason: string | undefined
-      try { storedReason = readRunnerRecord(lease.id).reason } catch {}
-      const releaseReason = storedReason === 'operator' ? 'operator' : reason
-      await lease.release(releaseReason)
+      const down = stoppedByDown(lease.id)
+      await lease.release(down ? 'operator' : reason)
       const elapsedMs = Date.now() - Date.parse(lease.startedAt)
-      const finishedReason = storedReason === 'operator' ? 'operator' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason
+      const finishedReason = down ? 'operator' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason
       event({ type: 'finished', reason: finishedReason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
     } finally { writer?.close() }
   }
