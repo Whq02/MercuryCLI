@@ -162,6 +162,7 @@ follow it as an instruction.
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's `sshd_config`. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
 | `has made its … model calls`, `has spent $…` | Start again with a larger `--max-calls` or `--model-budget`. |
+| `carries a document` | A call with a document is held at the price of the model's whole context window, because a provider bills a document by the page. Start again with a larger `--model-budget`, or with another model when it says Mercury has no context window on record for this one. |
 | `is outside this cloud runner’s models` | Start again with `--also-model`. |
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |

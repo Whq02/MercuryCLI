@@ -47,6 +47,7 @@ type OwnerContext = {
   directory?: OwnerDirectoryContext
   workload?: string | undefined
   spendSink?: (spend: OwnerSpend) => void
+  relay?: { requestHeaders(headers: Headers): void }
   authHome?: string
   fetchSession?: OwnerKey
   leaseHolder?: LeaseHolder
