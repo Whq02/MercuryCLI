@@ -87,7 +87,7 @@ export async function followRunner(place: RunnerPlace, port: number, hooks: Foll
     }
     if (hooks.active && !hooks.active()) throw new Error(`Runner ${place.id} was taken down.`)
     if (/remote port forwarding failed|administratively prohibited/i.test(said + notes)) throw new Error('The runner’s SSH server refused the model relay’s socket forward. Allow it there (AllowStreamLocalForwarding yes in sshd_config), or use another machine.')
-    if ((said + notes).includes(SUPERSEDED)) throw new Error('Another terminal is following this runner.')
+    if ((said + notes).includes(SUPERSEDED)) throw new Error(`Another terminal is following runner ${place.id} now, so this one stopped following. The agent goes on there: mercury cloud ls shows it, mercury cloud down ${place.id} stops it.`)
     if ((said + notes).includes(FOLDER_GONE)) throw new Error(`The runner’s folder ${place.workdir} is gone: its time limit passed or it was taken down.`)
     if (Date.now() - started > STEADY_MS) ladder = undefined
     ladder ??= openReconnectLadder(Date.now(), down)

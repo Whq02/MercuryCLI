@@ -232,7 +232,9 @@ export async function fetchRunnerBundle(repo: string, bundle: string, lease: str
     return { ref, head, commits, ...inspected }
   } catch (error) {
     if (signal.aborted) throw error
-    return { ref, head, commits, log: [], uninspected: 'what came back was too large to inspect; every file in it is unread' }
+    const raw = error instanceof Error ? error.message : String(error)
+    const cause = /maxBuffer|MAXBUFFER/i.test(raw) ? 'it is too large' : stripControlChars(raw).slice(0, 120) || 'git failed'
+    return { ref, head, commits, log: [], uninspected: `what came back could not be inspected (${cause}); nothing in it has been checked, so read every file before you merge` }
   }
 }
 

@@ -116,7 +116,7 @@ try {
   const incremental = await fetchRunnerBundle(local, bundleOf('HEAD', `^${base}`), 'run-f6', base, signal, { since: firstHead })
   check('subsequent pulls carry only newly added commits in log while keeping total commits count', incremental.commits === 2 && incremental.log.length === 1 && incremental.log[0]?.subject === 'second commit', incremental)
   const huge = await fetchRunnerBundle(local, bundleOf('HEAD', `^${base}`), 'run-huge', base, signal, { maxInspectBytes: 1 })
-  check('an inspection over the buffer limit keeps the fetched ref and warns loudly', huge.ref === pullBackRef('run-huge') && huge.commits === 2 && huge.log.length === 0 && Boolean(huge.uninspected?.includes('too large to inspect')), huge)
+  check('an inspection over the buffer limit keeps the fetched ref and warns loudly', huge.ref === pullBackRef('run-huge') && huge.commits === 2 && huge.log.length === 0 && Boolean(huge.uninspected?.includes('it is too large')) && Boolean(huge.uninspected?.includes('nothing in it has been checked')), huge)
 } finally {
   rmSync(root, { recursive: true, force: true })
 }
