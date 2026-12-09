@@ -4,6 +4,10 @@ import { join } from 'node:path'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { bankModelPath } from '../hosting/bank.js'
+import { ENGINE_ADMISSION_SHARE } from '../local-engine/server/models.js'
+import { parseDarwinVmStat, readLinuxMemAvailableBytes } from '../local-fit/availableMemory.js'
+import { readStandInAvailableRamBytes } from '../local-fit/standIn.js'
+import { PROMPT_CACHE_MAX_MIB, sizedPromptCacheMib } from '../local-fit/promptCache.js'
 import { startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import type { ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { probeLlamaCpp } from '../roads/local/localDiscovery.js'
@@ -23,22 +27,26 @@ export async function findLlamaServer(seam: GgufServerIo = {}): Promise<string |
   if (seam.serverCommand) return seam.serverCommand
   return (await llamaServerPaths(seam))[0]?.path
 }
-async function engineOf(seam: GgufServerIo): Promise<{ command: string; flags: ReadonlySet<string> }> {
+async function engineOf(seam: GgufServerIo): Promise<{ command: string; flags: ReadonlySet<string>; discreteCard: boolean }> {
   const engine = seam.engine ?? (await llamaEngineCandidates(seam))[0]
-  if (engine !== undefined) return { command: engine.path, flags: engine.flags }
+  if (engine !== undefined) return { command: engine.path, flags: engine.flags, discreteCard: engine.card !== undefined }
   const found = await findLlamaServer(seam)
-  if (found) return { command: found, flags: new Set() }
+  if (found) return { command: found, flags: new Set(), discreteCard: false }
   throw new Error('No llama.cpp on this machine: open /localsetup and pick the model; its engine line fetches llama.cpp or takes one you name.')
 }
 export async function availableGgufMemory(seam: GgufServerIo): Promise<number> {
   if (seam.availableMemory) return seam.availableMemory()
+  const standIn = readStandInAvailableRamBytes()
+  if (standIn !== undefined) return standIn
   const io = resolveSetupIo(seam)
   if (io.platform === 'darwin') {
     const result = await io.exec('/usr/bin/vm_stat', [], { timeoutMs: 5000 })
-    const page = Number(/page size of (\d+) bytes/.exec(result.stdout)?.[1])
-    const counts = ['free', 'inactive', 'speculative'].map(name => Number(new RegExp('Pages ' + name + ':\\s+(\\d+)').exec(result.stdout)?.[1]))
-    if (result.rc !== 0 || !page || counts.some(value => !Number.isFinite(value))) throw new Error('Cannot read available memory; try /localsetup again.')
-    return counts.reduce((sum, value) => sum + value, 0) * page
+    const bytes = result.rc === 0 ? parseDarwinVmStat(result.stdout) : undefined
+    if (bytes === undefined) throw new Error('Cannot read available memory; try /localsetup again.')
+    return bytes
+  }
+  if (io.platform === 'linux') {
+    return readLinuxMemAvailableBytes() ?? freemem()
   }
   return freemem()
 }
@@ -50,7 +58,7 @@ function ggufSamplingArgs(model: GgufModel, flags: ReadonlySet<string>): string[
     return typeof value === 'number' && Number.isFinite(value) && flags.has(flag) ? [flag, flagNumber(value)] : []
   })
 }
-export function ggufServerArgs(model: GgufModel, directory: string, port: number, flags: ReadonlySet<string>, line: GgufLine | 'today', serverArgs: readonly string[] = []): string[] {
+export function ggufServerArgs(model: GgufModel, directory: string, port: number, flags: ReadonlySet<string>, line: GgufLine | 'today', serverArgs: readonly string[] = [], cacheRamMib: number = PROMPT_CACHE_MAX_MIB): string[] {
   const today = line === 'today'
   const window = today ? model.fit!.window : line.window
   const cache = today ? model.fit!.cacheType : line.cache
@@ -67,6 +75,7 @@ export function ggufServerArgs(model: GgufModel, directory: string, port: number
     ...(draft ? ['--spec-type', 'draft-mtp'] : []),
     '--n-gpu-layers', 'all', '--ctx-size', String(window), '--parallel', '1', '--flash-attn', 'on',
     '--cache-type-k', cache, '--cache-type-v', cache,
+    ...(flags.has('--cache-ram') ? ['--cache-ram', String(cacheRamMib)] : []),
     ...(!today && line.ubatch !== undefined ? ['--ubatch-size', String(line.ubatch)] : []),
     ...(drafted ? ggufDraftArgs(line.depth) : []),
     ...(lazy ? ['--override-tensor', GGUF_LAZY_TENSOR + '=CPU', ...(flags.has('--load-mode') ? ['--load-mode', 'mmap'] : []), ...(flags.has('--lazy-mode') ? ['--lazy-mode', 'on'] : [])] : []),
@@ -79,11 +88,13 @@ export async function ggufServerPlan(model: GgufModel, folder: string, seam: Ggu
   if (choice === undefined || plan === undefined || !plan.fits) throw new Error(model.error ?? 'This model does not fit. Choose another file or free memory.')
   const port = seam.port ?? 8080
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Choose a port from 1024 to 65535.')
-  const { command, flags } = await engineOf(seam)
+  const { command, flags, discreteCard } = await engineOf(seam)
+  const limitBytes = discreteCard ? Math.round(resolveSetupIo(seam).totalMemoryBytes * ENGINE_ADMISSION_SHARE) : (model.derived?.limitBytes ?? model.fit?.usableBytes)
+  const cacheRamMib = limitBytes === undefined ? PROMPT_CACHE_MAX_MIB : sizedPromptCacheMib(discreteCard ? limitBytes : limitBytes - plan.needBytes)
   return {
     name: 'local-gguf',
     command,
-    args: ggufServerArgs(model, model.folder ?? bankModelPath(folder, model.recipe), port, flags, choice.kind === 'today' ? 'today' : choice.option, seam.serverArgs),
+    args: ggufServerArgs(model, model.folder ?? bankModelPath(folder, model.recipe), port, flags, choice.kind === 'today' ? 'today' : choice.option, seam.serverArgs, cacheRamMib),
     cwd: seam.cwd ?? getCwd(),
     lifecycle: 'project',
     readiness: [{ kind: 'http', url: 'http://127.0.0.1:' + port + '/health' }],

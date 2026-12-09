@@ -2,8 +2,8 @@
 import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { standInMachineEnv } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -40,49 +40,6 @@ server.listen(Number(after('--port')), '127.0.0.1')
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0))
 `
 
-const AIR = `import childProcess from 'node:child_process'
-import { syncBuiltinESMExports } from 'node:module'
-import os from 'node:os'
-import { promisify } from 'node:util'
-const TOTAL_BYTES = 8 * 1024 ** 3
-const USABLE_BYTES = 5_726_633_984
-const PAGE_BYTES = 16384
-const FREE_PAGES = Math.floor((6 * 1024 ** 3) / PAGE_BYTES)
-const VM_STAT = [
-  \`Mach Virtual Memory Statistics: (page size of \${PAGE_BYTES} bytes)\`,
-  \`Pages free: \${FREE_PAGES}.\`,
-  'Pages inactive: 0.',
-  'Pages speculative: 0.',
-  '',
-].join('\\n')
-os.totalmem = () => TOTAL_BYTES
-os.freemem = () => FREE_PAGES * PAGE_BYTES
-const realExecFile = childProcess.execFile
-function standInExecFile(...call) {
-  const [file, args, options, callback] = call
-  const done = typeof args === 'function' ? args : typeof options === 'function' ? options : callback
-  const argv = Array.isArray(args) ? args : []
-  const answer =
-    file === '/usr/bin/vm_stat' || file === 'vm_stat'
-      ? VM_STAT
-      : file === 'osascript' && argv.some(arg => String(arg).includes('recommendedMaxWorkingSetSize'))
-        ? \`\${USABLE_BYTES} Apple M1\\n\`
-        : file === 'sysctl' && (argv.includes('iogpu.wired_limit_mb') || argv.includes('machdep.cpu.brand_string'))
-          ? ''
-          : file === 'nvidia-smi'
-            ? ''
-            : undefined
-  if (answer !== undefined) {
-    if (typeof done === 'function') process.nextTick(() => done(null, answer, ''))
-    return undefined
-  }
-  return realExecFile.apply(this, call)
-}
-standInExecFile[promisify.custom] = realExecFile[promisify.custom]
-childProcess.execFile = standInExecFile
-syncBuiltinESMExports()
-`
-
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
@@ -102,58 +59,72 @@ function resultOf(requests: Array<{ body: unknown }>, id: string): string {
   return ''
 }
 
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'copyedit-engine-start-')))
-const home = join(scratch, 'home')
-const config = join(home, '.mercury')
-const bin = join(scratch, 'bin')
-const capture = join(scratch, 'starts.jsonl')
-const bankModel = join(home, 'mercury-model-bank', REPO.replace('/', '--'))
-const weights = join(bankModel, FILE)
-mkdirSync(join(config, 'host'), { recursive: true })
-mkdirSync(bankModel, { recursive: true })
-mkdirSync(bin, { recursive: true })
-const fd = openSync(weights, 'w')
-ftruncateSync(fd, BYTES)
-closeSync(fd)
-const minuteAgo = new Date(Date.now() - 60_000)
-utimesSync(weights, minuteAgo, minuteAgo)
-writeFileSync(join(bankModel, 'SHA256SUMS'), `${SHA256}  ${FILE}\n`)
-writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${FILE}`]: { path: bankModel, bytes: BYTES, verifiedAt: new Date().toISOString(), sha256: SHA256, check: 'manifest' } } }))
-writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-const air = join(scratch, 'air.mjs')
-writeFileSync(air, AIR)
-writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-chmodSync(join(bin, 'llama-server'), 0o755)
-
-try {
-  await withFixtureRunner(
-    [
-      { kind: 'tool_use', id: 'toolu_release', name: 'Copyedit', input: { text: PARAGRAPH }, whenSaid: 'rewrite the release paragraph' },
-      { kind: 'text', text: 'noted', whenSaid: 'rewrite the release paragraph' },
-    ],
-    async (runner, api) => {
-      let turn = 0
-      const say = async (words: string): Promise<string> => {
-        turn++
-        await runner.prompt(words)
-        const row = await runner.waitFor(`turn ${turn}`, candidate => candidate.type === 'outcome' && (candidate as { turn?: number }).turn === turn, 60_000)
-        return JSON.stringify(row)
-      }
-      const used = await say(`/copyedit use ${ENGINE}`)
-      check('the engine is taken from the bank', used.includes('Copyedit is on with'), used.slice(0, 300))
-      await say('rewrite the release paragraph')
-      const said = resultOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')), 'toolu_release')
-      const starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as string[]) : []
-      const started = starts[0] ?? []
-      const flag = (name: string): string | undefined => (started.includes(name) ? started[started.indexOf(name) + 1] : undefined)
-      check('the rewrite comes back from the engine', said.includes(REWRITTEN), said.slice(0, 300))
-      check('Copyedit starts its engine once, at its window, with every layer on the GPU as Mercury\'s engine does (--n-gpu-layers all)', starts.length === 1 && flag('-c') === '4096' && flag('--n-gpu-layers') === 'all', JSON.stringify(started))
-      check("Copyedit's engine keeps the 1 GiB prompt cache Mercury's engine serves with (--cache-ram 1024), not llama-server's 8 GiB default", flag('--cache-ram') === '1024', JSON.stringify(started))
-    },
-    { env: { HOME: home, MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, NODE_OPTIONS: `--import=${pathToFileURL(air).href}` } },
-  )
-} finally {
-  removeScratch(scratch)
+async function runOn(ramGib: number, metalMib: number, freeRamGib: number) {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), `copyedit-engine-start-${ramGib}-`)))
+  const home = join(scratch, 'home')
+  const config = join(home, '.mercury')
+  const bin = join(scratch, 'bin')
+  const capture = join(scratch, 'starts.jsonl')
+  const bankModel = join(home, 'mercury-model-bank', REPO.replace('/', '--'))
+  const weights = join(bankModel, FILE)
+  mkdirSync(join(config, 'host'), { recursive: true })
+  mkdirSync(bankModel, { recursive: true })
+  mkdirSync(bin, { recursive: true })
+  const fd = openSync(weights, 'w')
+  ftruncateSync(fd, BYTES)
+  closeSync(fd)
+  const minuteAgo = new Date(Date.now() - 60_000)
+  utimesSync(weights, minuteAgo, minuteAgo)
+  writeFileSync(join(bankModel, 'SHA256SUMS'), `${SHA256}  ${FILE}\n`)
+  writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${FILE}`]: { path: bankModel, bytes: BYTES, verifiedAt: new Date().toISOString(), sha256: SHA256, check: 'manifest' } } }))
+  writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
+  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
+  chmodSync(join(bin, 'llama-server'), 0o755)
+  try {
+    return await withFixtureRunner(
+      [
+        { kind: 'tool_use', id: 'toolu_release', name: 'Copyedit', input: { text: PARAGRAPH }, whenSaid: 'rewrite the release paragraph' },
+        { kind: 'text', text: 'noted', whenSaid: 'rewrite the release paragraph' },
+      ],
+      async (runner, api) => {
+        let turn = 0
+        const say = async (words: string): Promise<string> => {
+          turn++
+          await runner.prompt(words)
+          const row = await runner.waitFor(`turn ${turn}`, candidate => candidate.type === 'outcome' && (candidate as { turn?: number }).turn === turn, 60_000)
+          return JSON.stringify(row)
+        }
+        const used = await say(`/copyedit use ${ENGINE}`)
+        await say('rewrite the release paragraph')
+        const said = resultOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')), 'toolu_release')
+        const starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as string[]) : []
+        return { used, said, starts }
+      },
+      {
+        env: {
+          HOME: home,
+          MERCURY_CONFIG_DIR: config,
+          PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`,
+          STAND_IN_CAPTURE: capture,
+          ...standInMachineEnv({ kind: 'mac', ramGib, metalMib, freeRamGib, chip: 'Apple M1' }),
+        },
+      },
+    )
+  } finally {
+    removeScratch(scratch)
+  }
 }
+
+const flagOf = (argv: readonly string[], name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined)
+
+const [air, mac16] = await Promise.all([runOn(8, 5461, 6), runOn(16, 10923, 12)])
+
+const airArgs = air.starts[0] ?? []
+check('8 GiB Mac: engine taken from the bank and rewrite returned', air.used.includes('Copyedit is on with') && air.said.includes(REWRITTEN), `${air.used.slice(0, 150)} · ${air.said.slice(0, 150)}`)
+check('8 GiB Mac: Copyedit starts with --n-gpu-layers all and sizes --cache-ram 0 from tight headroom (never 8 GiB default)', air.starts.length === 1 && flagOf(airArgs, '-c') === '4096' && flagOf(airArgs, '--n-gpu-layers') === 'all' && flagOf(airArgs, '--cache-ram') === '0', JSON.stringify(airArgs))
+
+const mac16Args = mac16.starts[0] ?? []
+check('16 GiB Mac: Copyedit starts with --n-gpu-layers all and sizes --cache-ram 1024 when >=1 GiB headroom remains', mac16.starts.length === 1 && flagOf(mac16Args, '-c') === '4096' && flagOf(mac16Args, '--n-gpu-layers') === 'all' && flagOf(mac16Args, '--cache-ram') === '1024', JSON.stringify(mac16Args))
+
 console.log(`copyedit engine start: ${failures} failed`)
 process.exit(failures ? 1 : 0)

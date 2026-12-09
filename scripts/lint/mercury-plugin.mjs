@@ -18,7 +18,11 @@ const TERM_FAST_RE = /TERM_PROGRAM|WT_SESSION|KITTY_WINDOW_ID|WEZTERM_EXECUTABLE
 const COMMENT_FAST_RE = /\/\/|\/\*/
 
 const KEEP_COMMENT = /^\s*(?:\/?\s*<reference\b|\/?\s*<amd-|#?\s*source(?:MappingURL|URL)=|@ts-(?:expect-error|ignore|nocheck|check)\b|@jsx|!|@license\b|@preserve\b|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|gate-(?:class|watch|env|inputs):|webpackChunkName\b|@flow\b)/
-
+const CUT_OUTPUT_FILE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'platform', 'text', 'cutOutput.ts')
+const BANNED_CUT_FN_NAMES = new Set(['generatePreview', 'boundNotificationResult', 'truncateMcpContent', 'cutAroundSpillNotice', 'getLargeOutputInstructions'])
+const ADHOC_CUT_MARKER_RE = /\[\s*\.\.\.\s*[\s\S]*?(?:omitted|truncated)|\[[^\]]*\b(?:characters|chars|bytes|lines?)\s+(?:omitted|removed|truncated|skipped)\b|\[Output truncated:|\[Report shortened to fit|\[First-page preview cut at|\[\+\d*\s*more line|…\s*\[(?:truncated|line clamped|line truncated|\d+[^\]]*skipped)|\[…\s+[^\]]*omitted/i
+const ADHOC_CUT_FAST_RE = /omitted|truncated|removed|skipped|shortened|line clamped|more line|generatePreview|boundNotificationResult|truncateMcpContent|cutAroundSpillNotice|getLargeOutputInstructions/i
+const ADHOC_CUT_MSG = 'Ad-hoc model-facing cut or marker is forbidden here: route every model-facing cut through cutForModel() / formatCutMarker() in src/platform/text/cutOutput.ts.'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SOURCE_ROOT = join(ROOT, 'src')
 const SOURCE_DIR = SOURCE_ROOT + sep
@@ -539,6 +543,109 @@ export default {
                 node,
                 message: `Tool files under src/tools/ cannot be .tsx. Move JSX rendering to src/screen/tool-views/<family>.tsx and register it in src/screen/tool-views/registry.ts.`,
               })
+            }
+          },
+        }
+      },
+    },
+    'shared-prefix-section-class': {
+      createOnce(context) {
+        const SESSION_IDENT_RE = /\b(getSessionId|scratchpadLineFor|composeEntryPage|memoryAtStartForSession)\b/
+        return {
+          before() {
+            return /systemPromptSection|keyedSystemPromptSection/.test(context.sourceCode.text)
+          },
+          CallExpression(node) {
+            const callee = node.callee
+            if (!callee || callee.type !== 'Identifier') return
+            const isKeyed = callee.name === 'keyedSystemPromptSection'
+            const isPlain = callee.name === 'systemPromptSection'
+            if (!isKeyed && !isPlain) return
+            const args = node.arguments ?? []
+            const classArg = isKeyed ? args[3] : args[2]
+            const nameArg = args[0]
+            if (!classArg || classArg.type !== 'Literal' || (classArg.value !== 'product' && classArg.value !== 'project')) return
+            const sectionName = nameArg && nameArg.type === 'Literal' && typeof nameArg.value === 'string' ? nameArg.value : '<unnamed>'
+            const text = context.sourceCode.getText(node)
+            const match = SESSION_IDENT_RE.exec(text)
+            if (!match) return
+            if (sectionName === 'mission') return
+            context.report({
+              node,
+              message: `Section "${sectionName}" declared as "${classArg.value}" reads session-scoped data (${match[1]}); declare it as "session" instead.`,
+            })
+          },
+        }
+      },
+    },
+    'no-local-fit-outside-module': {
+      createOnce(context) {
+        const LOCAL_FIT_NAMES = new Set([
+          'ADMISSION_SHARE',
+          'ENGINE_SHARED_GPU_MARGIN',
+          'COPYEDIT_RUNTIME_BYTES',
+          'HELPER_2B_PROJECTED_BYTES',
+          'HELPER_4B_PROJECTED_BYTES',
+          'parseLinuxMemAvailable',
+          'parseDarwinVmStat',
+          'parseMetalWorkingSet',
+          'parseNvidiaSmiLine',
+        ])
+        const LOCAL_FIT_PATTERNS = /recommendedMaxWorkingSetSize|MemAvailable:\\s|page size of \\(\\d\+\\) bytes/
+        const LOCAL_FIT_MSG = 'Local model sizing and machine-memory probing belong in src/models/local-fit/ (use readLocalMachine, evaluateLocalFit, or readAvailableRamBytes).'
+        let inLocalFit = false
+        return {
+          before() {
+            const normalized = context.filename.replaceAll('\\', '/')
+            inLocalFit = normalized.includes('/src/models/local-fit/')
+            return !inLocalFit
+          },
+          VariableDeclarator(node) {
+            if (node.id.type === 'Identifier' && LOCAL_FIT_NAMES.has(node.id.name)) {
+              context.report({ node, message: `${node.id.name}: ${LOCAL_FIT_MSG}` })
+            }
+          },
+          FunctionDeclaration(node) {
+            if (node.id && LOCAL_FIT_NAMES.has(node.id.name)) {
+              context.report({ node, message: `${node.id.name}: ${LOCAL_FIT_MSG}` })
+            }
+          },
+          Literal(node) {
+            if (typeof node.value === 'string' && LOCAL_FIT_PATTERNS.test(node.value)) {
+              context.report({ node, message: LOCAL_FIT_MSG })
+            } else if (node.regex && LOCAL_FIT_PATTERNS.test(node.regex.pattern)) {
+              context.report({ node, message: LOCAL_FIT_MSG })
+            }
+          },
+        }
+      },
+    },
+    'no-adhoc-model-cut': {
+      createOnce(context) {
+        return {
+          before() {
+            if (resolve(context.filename) === CUT_OUTPUT_FILE) return false
+            return ADHOC_CUT_FAST_RE.test(context.sourceCode.text)
+          },
+          Literal(node) {
+            if (typeof node.value === 'string' && ADHOC_CUT_MARKER_RE.test(node.value)) {
+              context.report({ node, message: ADHOC_CUT_MSG })
+            }
+          },
+          TemplateLiteral(node) {
+            const joined = node.quasis.map(q => q.value.cooked ?? q.value.raw ?? '').join(' 0 ')
+            if (ADHOC_CUT_MARKER_RE.test(joined)) {
+              context.report({ node, message: ADHOC_CUT_MSG })
+            }
+          },
+          FunctionDeclaration(node) {
+            if (node.id && BANNED_CUT_FN_NAMES.has(node.id.name)) {
+              context.report({ node: node.id, message: ADHOC_CUT_MSG })
+            }
+          },
+          VariableDeclarator(node) {
+            if (node.id.type === 'Identifier' && BANNED_CUT_FN_NAMES.has(node.id.name)) {
+              context.report({ node: node.id, message: ADHOC_CUT_MSG })
             }
           },
         }

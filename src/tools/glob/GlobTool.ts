@@ -91,7 +91,6 @@ export const GlobTool = buildTool({
   outputSchema,
   userFacingName: GLOB_TOOL_META.userFacingName,
   getToolUseSummary: GLOB_TOOL_META.getToolUseSummary,
-  isEnabled: () => true,
   isReadOnly: GLOB_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   async description() {

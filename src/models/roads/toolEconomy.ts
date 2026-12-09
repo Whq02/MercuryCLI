@@ -188,6 +188,7 @@ export interface ToolPayloadPlan {
   isBound(name: string): boolean
   restoredMissingTools: readonly string[]
   admissionDeclarations: readonly AdmissionDeclaration[]
+  foldReloadNames?: readonly string[]
 }
 
 interface AdmissionDeclaration {
@@ -240,7 +241,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
   if (latched !== undefined) {
     for (const name of latched.deferred) deferredNames.add(name)
   } else if (enabled) {
-    const carried = wire.form === 'block' ? new Set<string>() : boundaryAdmittedNames(messages)
+    const carried = wire.form === 'block' || wire.form === 'gemini-native' ? new Set<string>() : boundaryAdmittedNames(messages)
     for (const t of tools) {
       if (defers(t) && !carried.has(t.name)) deferredNames.add(t.name)
     }
@@ -310,6 +311,11 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
     roster = roster.filter(tool => !toolMatchesName(tool, TOOL_SEARCH_TOOL_NAME))
   }
 
+  const foldReloadNames =
+    enabled && wire.form === 'gemini-native'
+      ? [...boundaryAdmittedNames(messages)].filter(name => deferredNames.has(name)).sort()
+      : []
+
   let referenced: Set<string> | null = null
   return {
     enabled,
@@ -327,6 +333,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
     },
     restoredMissingTools,
     admissionDeclarations,
+    ...(foldReloadNames.length > 0 ? { foldReloadNames } : {}),
   }
 }
 

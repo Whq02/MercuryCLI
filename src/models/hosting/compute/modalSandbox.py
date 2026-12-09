@@ -27,7 +27,7 @@ elif op == 'end':
     if box.poll() is None: raise RuntimeError('Modal did not confirm sandbox termination')
 elif op == 'ensure-image':
     app=modal.App.lookup('mercury-cloud-runners',create_if_missing=True)
-    image=modal.Image.debian_slim(python_version='3.12').apt_install('git','openssh-server','ca-certificates','procps','libatomic1')
+    image=modal.Image.debian_slim(python_version='3.12').apt_install('git','openssh-server','ca-certificates','procps','libatomic1','curl')
     built=image.build(app)
     image_id=getattr(built,'object_id',None) or getattr(image,'object_id',None)
     if not image_id: raise RuntimeError('Modal did not return an image id')

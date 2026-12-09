@@ -1,10 +1,18 @@
 import type { TimerHandle } from '../../platform/async/timers.js'
+import {
+  cutForModel,
+  formatCutMarker,
+  MONITOR_BATCH_CHARS_CAP,
+  MONITOR_BATCH_LINES_CAP,
+  MONITOR_LINE_CAP_CHARS,
+  readFileCall,
+} from '../../platform/text/cutOutput.js'
 
 export const BURST_WINDOW_MS = 200
 export const DELIVERY_INTERVAL_MS = 30_000
 export const WALL_RECHECK_MS = 60_000
 export const REOPEN_GRACE_MS = 1_000
-const LISTED_LINES_CAP = 40
+const LISTED_LINES_CAP = MONITOR_BATCH_LINES_CAP
 const HELD_LINES_CAP = 400
 
 export type WatchWall = { closed: boolean; reopensAtMs?: number }
@@ -15,6 +23,7 @@ type WatchMailboxDeps = {
   deliver: (text: string, summary: { count: number; last: string }) => void
   setTimer: (fn: () => void, ms: number) => TimerHandle
   clearTimer: (handle: TimerHandle) => void
+  outputPath?: () => string | undefined
 }
 
 type WatchMailbox = {
@@ -27,11 +36,42 @@ function heldHeader(count: number): string {
   return `[${count} line${count === 1 ? '' : 's'} arrived while the usage window was closed and waited for this turn]`
 }
 
-function listLines(lines: readonly string[], dropped: number): string {
-  const listed = lines.slice(0, LISTED_LINES_CAP)
-  const rest = lines.length - listed.length + dropped
-  if (rest <= 0) return listed.join('\n')
-  return `${listed.join('\n')}\n[+${rest} more line${rest === 1 ? '' : 's'} from this watch not listed]`
+function listLines(
+  lines: readonly string[],
+  dropped: number,
+  startLineOffset: number,
+  outputPath: string | undefined,
+): string {
+  const totalInBatch = lines.length + dropped
+  const kept: string[] = []
+  let chars = 0
+  for (let i = 0; i < lines.length && kept.length < LISTED_LINES_CAP; i++) {
+    const lineNum = startLineOffset + i + 1
+    const raw = lines[i]!
+    const rendered =
+      raw.length <= MONITOR_LINE_CAP_CHARS
+        ? raw
+        : cutForModel(raw, {
+            mode: 'line',
+            maxChars: MONITOR_LINE_CAP_CHARS,
+            noun: 'line',
+            road: outputPath === undefined ? undefined : readFileCall(outputPath, { offset: lineNum, limit: 1, lossless: true }),
+          }).text
+    if (kept.length > 0 && chars + rendered.length + 1 > MONITOR_BATCH_CHARS_CAP) break
+    kept.push(rendered)
+    chars += rendered.length + 1
+  }
+  const rest = totalInBatch - kept.length
+  if (rest <= 0) return kept.join('\n')
+  const firstUnlisted = startLineOffset + kept.length + 1
+  const marker = formatCutMarker({
+    omitted: `${rest.toLocaleString('en-US')} ${rest === 1 ? 'line' : 'lines'}`,
+    shown: kept.length.toLocaleString('en-US'),
+    total: totalInBatch.toLocaleString('en-US'),
+    noun: 'watch log',
+    road: outputPath === undefined ? undefined : readFileCall(outputPath, { offset: firstUnlisted }),
+  })
+  return `${kept.join('\n')}\n${marker}`
 }
 
 function linesOf(text: string): string[] {
@@ -47,6 +87,7 @@ export function createWatchMailbox(deps: WatchMailboxDeps): WatchMailbox {
   let burst: string[] = []
   let held: string[] = []
   let dropped = 0
+  let deliveredTotal = 0
   let burstTimer: TimerHandle | null = null
   let recheckTimer: TimerHandle | null = null
   let disposed = false
@@ -69,14 +110,18 @@ export function createWatchMailbox(deps: WatchMailboxDeps): WatchMailbox {
     held = []
     dropped = 0
     if (waited.length === 0 && fresh.length === 0) return
-    const summary = { count: waited.length + waitedDropped + fresh.length, last: fresh.at(-1) ?? lastHeld }
+    const batchCount = waited.length + waitedDropped + fresh.length
+    const startOffset = deliveredTotal
+    deliveredTotal += batchCount
+    const summary = { count: batchCount, last: fresh.at(-1) ?? lastHeld }
     lastHeld = ''
     lastDeliveredAt = deps.now()
+    const path = deps.outputPath?.()
     if (waited.length === 0) {
-      deps.deliver(listLines(fresh, 0), summary)
+      deps.deliver(listLines(fresh, 0, startOffset, path), summary)
       return
     }
-    deps.deliver(`${heldHeader(waited.length + waitedDropped)}\n${listLines([...waited, ...fresh], waitedDropped)}`, summary)
+    deps.deliver(`${heldHeader(waited.length + waitedDropped)}\n${listLines([...waited, ...fresh], waitedDropped, startOffset, path)}`, summary)
   }
 
   const deliverWhenDue = (lines: string[]): void => {

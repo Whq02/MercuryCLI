@@ -111,6 +111,9 @@ const instanceSchema = z.object({
   public_ipaddr: z.string().nullable().optional(), ports: z.unknown().optional(),
 })
 const instanceListSchema = z.object({ success: z.literal(true), instances: z.array(instanceSchema), instances_found: z.number().int().nonnegative(), total_instances: z.number().int().nonnegative(), next_token: z.string().min(1).nullable() })
+const chargeItemSchema = z.object({ type: z.string(), amount: z.number().finite() })
+const chargeRowSchema = z.object({ source: z.string().nullable().optional(), items: z.array(chargeItemSchema).optional() })
+const chargesPageSchema = z.object({ success: z.literal(true), results: z.array(chargeRowSchema), next_token: z.string().min(1).nullable().optional() })
 const keyRowSchema = z.object({ key: z.string().optional(), public_key: z.string().optional(), deleted_at: z.string().nullable().optional() })
 const keyRows = z.array(keyRowSchema)
 const keyListSchema = z.union([keyRows, z.object({ ssh_keys: keyRows }), z.object({ keys: keyRows }), z.object({ data: keyRows })]).transform(value => (Array.isArray(value) ? value : 'ssh_keys' in value ? value.ssh_keys : 'keys' in value ? value.keys : value.data).flatMap(row => { const key = row.key ?? row.public_key; return key ? [{ key, deleted_at: row.deleted_at }] : [] }))
@@ -371,6 +374,35 @@ export class VastClient implements HostVendor {
     if (instances === null) throw new HostVendorHttpError('Vast.ai no longer lists instance ' + id + ' (destroyed)', 404)
     if (String(instances.id) !== id) throw new Error('Vast.ai returned a different instance ID.')
     return this.pod(instances)
+  }
+  async instanceNetworkCharges(id: string, sinceEpochSec: number, signal?: AbortSignal): Promise<{ readonly inUsd: number; readonly outUsd: number; readonly totalUsd: number }> {
+    if (!/^[1-9][0-9]*$/.test(id)) throw new Error('Vast.ai requires a numeric instance ID.')
+    const target = 'instance-' + id
+    const dayStart = Math.floor(sinceEpochSec / 86400) * 86400
+    const dayEnd = Math.max(dayStart, Math.ceil(Date.now() / 1000))
+    const query = new URLSearchParams({
+      select_filters: JSON.stringify({ day: { gte: dayStart, lte: dayEnd }, type: { in: ['instance'] } }),
+      format: 'table',
+      latest_first: 'true',
+      limit: '100',
+    })
+    let inUsd = 0
+    let outUsd = 0
+    const tokens = new Set<string>()
+    for (let pageCount = 0; pageCount < 20; pageCount++) {
+      const page = await this.api.request('/api/v0/charges/?' + query, chargesPageSchema, 'GET', undefined, signal)
+      for (const row of page.results) {
+        if (row.source !== target) continue
+        for (const item of row.items ?? []) {
+          if (item.type === 'bwd') inUsd += Math.max(0, item.amount)
+          else if (item.type === 'bwu') outUsd += Math.max(0, item.amount)
+        }
+      }
+      if (!page.next_token || tokens.has(page.next_token)) break
+      tokens.add(page.next_token)
+      query.set('after_token', page.next_token)
+    }
+    return { inUsd, outUsd, totalUsd: inUsd + outUsd }
   }
   async attachSshKey(id: string, publicKey: string, signal?: AbortSignal): Promise<void> {
     if (!/^[1-9][0-9]*$/.test(id)) throw new Error('Vast.ai requires a numeric instance ID.')

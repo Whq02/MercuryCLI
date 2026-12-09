@@ -1,10 +1,20 @@
+import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { builtDist } from '../lib/builtProduct.ts'
+import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { startFixtureApi } from '../lib/fixtureApi.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
 import { anthropicReply, openCloudBox, rowsOf, until } from './cloudBox.ts'
 
+const REPO_ROOT = join(import.meta.dir, '..', '..')
 const MODEL = 'claude-opus-4-8'
 const OWN = 'proof-model'
+const PANEL_KEY = 'proof-key-cloud-settings-not-a-real-key-0001'
+const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[], graceMs?: number) => void }
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
@@ -92,12 +102,72 @@ try {
   const inline = await box.mercury('cloud', '--config', '{"view":{}}', 'ci', '--target', 'box:proof', '--runtime', 'bare-ssh', '--', 'echo', '--config', 'is the command\'s own')
   const echoed = inline.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line) as { type: string; text?: string }).filter(row => row.type === 'log').map(row => row.text).join('')
   check('the flag is taken anywhere before --, inline JSON included, and what follows -- stays the command\'s own', inline.status === 0 && echoed === '--config is the command\'s own\n', { code: inline.status, echoed, out: (inline.stdout + inline.stderr).slice(-400) })
-
   const kept = runners()
   const missing = await box.mercury('cloud', 'agent', '--config', join(box.work, 'no-such-file.json'), '--target', 'box:proof', '--model-budget', '5', '--model', MODEL, '--', 'Say the word.')
   check('a --config file that is not there ends the command before anything starts, as it does for mercury run', missing.status === 2 && missing.stderr.includes('Settings file not found') && runners() === kept, { code: missing.status, said: (missing.stdout + missing.stderr).slice(-300), runners: runners() - kept })
+
+  const driver = process.platform === 'win32' ? undefined : resolveCaptureDriver()
+  if (driver && driver.kind !== 'unavailable') {
+    const fixture = await startFixtureApi([
+      { kind: 'text', text: 'FIRST-REPLY' },
+      { kind: 'text', text: 'PANEL-AGENT-RUNNING' },
+      { kind: 'text', text: 'PANEL-AGENT-ENDED' },
+      { kind: 'text', text: 'ok', whenBody: '{"role":"user","content":"test"}' },
+    ], { jsonForNonStream: true })
+    try {
+      const repo = join(box.work, 'repo'), home = join(box.work, 'home')
+      const seeded = JSON.parse(readFileSync(globalConfig, 'utf8')) as { primaryApiKey?: string; customApiKeyResponses?: { approved?: string[] }; compatProvider?: unknown }
+      seeded.primaryApiKey = PANEL_KEY
+      seeded.customApiKeyResponses = { approved: [...(seeded.customApiKeyResponses?.approved ?? []), PANEL_KEY.slice(-20)] }
+      seeded.compatProvider = { baseUrl: `${users.url}/v1`, models: [OWN] }
+      writeFileSync(globalConfig, JSON.stringify(seeded))
+      writeFileSync(join(config, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'ask' }, guardrails: { allow: ['Bash'] }, view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
+      const beforePanel = counts()
+      users.holdNext()
+      users.shells.push('true')
+      const ESC = '\x1b', DOWN = `${ESC}[B`
+      const gate = (awaitText: string, data: string, mark?: string) => ({ requireAwait: true, awaitText, awaitSettleTicks: 3, data, ...(mark ? { mark } : {}) })
+      const sends = [
+        { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: '\r' },
+        gate('? for shortcuts', 'hello\r'),
+        gate('FIRST-REPLY', '/cloud\r'),
+        gate('Agent', DOWN),
+        gate('↵ start one', '\r'),
+        gate('Which machine?', DOWN),
+        gate('› box:proof', '\r'),
+        gate('What should the agent do?', 'Say the word.\r'),
+        gate('Model for the agent', '\x7f'.repeat(40) + `compat/${OWN}\r`),
+        gate('Model budget, in USD', '\r'),
+        gate('Model call limit', '\x7f\x7f6\r'),
+        gate('Start this agent', DOWN),
+        gate('› Start the agent', '\r'),
+        gate('The agent is running on box:proof', ESC),
+        gate('PANEL-AGENT-ENDED', '/cloud\r'),
+        gate('MODE · auto', '', 'after-panel'),
+      ]
+      const out = join(box.work, 'panel-settings.json'), cfg = join(box.work, 'panel-settings.cfg.json')
+      writeFileSync(cfg, JSON.stringify({ argv: [nodeBinPath(), builtDist()], cwd: repo, cols: 150, rows: 50, total: 1500, sends, readyText: 'MODE · auto', readySettleTicks: 3, stableTicks: 3, out }))
+      const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, TMPDIR: process.env.TMPDIR, LANG: 'en_US.UTF-8', ANTHROPIC_BASE_URL: fixture.url, MERCURY_COMPAT_API_KEY: 'proof-compat-key', MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', BROWSER: '/usr/bin/true', MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }
+      const engine = spawn(driver.python, [captureEngineEntry(driver, REPO_ROOT), cfg], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+      let stderr = ''
+      engine.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
+      const wall = setTimeout(() => { stderr += '\nthe capture wall was reached'; engine.kill('SIGKILL') }, vshotBudgetMs(240_000))
+      const ended = new Promise<number | null>(done => engine.on('exit', code => { clearTimeout(wall); done(code) }))
+      await Promise.race([until('panel agent first model call to be in flight', () => users.waiting === 1), ended])
+      if (users.waiting === 1) {
+        endpoint(later)
+        writeFileSync(join(config, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'auto' }, guardrails: { allow: ['Bash'] }, view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
+        await new Promise(polled => setTimeout(polled, 2500))
+        users.release()
+      }
+      const status = await ended
+      reapDaemonFoldersSync([config])
+      check('an agent started from the /cloud Agent row holds the custom endpoint it started with while the session itself still sees later settings changes', status === 0 && JSON.stringify(counts()) === JSON.stringify([beforePanel[0]! + 2, beforePanel[1], 0]), { status, beforePanel, counts: counts(), stderr: stderr.slice(-400) })
+    } finally {
+      await fixture.close()
+    }
+  }
 } finally {
-  for (const each of [users, flags, later]) { each.release(); each.close() }
   box.close()
 }
 

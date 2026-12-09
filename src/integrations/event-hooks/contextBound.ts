@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { sliceHeadAtGrapheme, sliceTailAtGrapheme } from '../../platform/text/textSegments.js'
+import { cutForModel, readFileCall } from '../../platform/text/cutOutput.js'
 import { getToolResultsDir } from '../../engine/tool-dispatch/toolResultStorage.js'
 
 const HOOK_CONTEXT_CAP_CHARS = 24_000
@@ -21,19 +21,18 @@ function shapeBoundedContext(
   spill: { path?: string; error?: string },
 ): BoundedHookContext {
   if (text.length <= cap) return { text, truncated: false, omittedChars: 0 }
-  const headLength = Math.floor(cap * HEAD_SHARE)
-  const tailLength = cap - headLength
-  const head = sliceHeadAtGrapheme(text, headLength)
-  const tail = sliceTailAtGrapheme(text, tailLength)
-  const omitted = text.length - headLength - tailLength
-  const where =
-    spill.path !== undefined
-      ? `the complete output (${text.length.toLocaleString()} characters) is saved at ${spill.path} — read it in chunks if it matters`
-      : `the complete output (${text.length.toLocaleString()} characters) could not be saved${spill.error ? `: ${spill.error}` : ''}`
+  const totalBytes = Buffer.byteLength(text, 'utf8')
+  const cut = cutForModel(text, {
+    maxChars: cap,
+    headShare: HEAD_SHARE,
+    noun: 'hook output',
+    road: spill.path === undefined ? undefined : info => readFileCall(spill.path!, { bytes: totalBytes, offset: info.headLines + 1 }),
+    note: spill.path === undefined && spill.error ? `could not be saved: ${spill.error}` : undefined,
+  })
   return {
-    text: `${head}\n[... ${omitted.toLocaleString()} characters omitted — ${where} ...]\n${tail}`,
-    truncated: true,
-    omittedChars: omitted,
+    text: cut.text,
+    truncated: cut.cut,
+    omittedChars: cut.omittedChars,
     ...(spill.path !== undefined ? { spilledTo: spill.path } : {}),
   }
 }

@@ -114,8 +114,6 @@ export async function dispatch(
     await configsOn()
     await tellTheBuiltInCommands()
     featureReached('verb', 'cloud')
-    const { readSettingsOnceForThisProcess } = await import('../../platform/settings/readOnce.js')
-    readSettingsOnceForThisProcess()
     const { cloudCommand } = await import('../../commands/cloud/index.js')
     process.exitCode = await cloudCommand(cloudArgs)
     return

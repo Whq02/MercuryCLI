@@ -3,10 +3,12 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { readLocalMachine } from '../local-fit/index.js'
 import { readEngineMachine, type EngineMachine, type EngineVerdicts, type MachineIo } from './fit.js'
 import { hfCacheRoot } from './hfCache.js'
 import { ENGINE_BUNDLE, ENGINE_FLAG, llamaCppWords } from './server/identity.js'
 import type { EngineLlamaFacts } from './server/main.js'
+import type { EngineGpu } from './server/models.js'
 import { engineVerdicts } from './server/serve.js'
 
 export type EngineIo = MachineIo & {
@@ -44,8 +46,25 @@ export type LocalEngine = {
   llamacpp: EngineLlamaFacts & { words: string }
 }
 
+async function systemEngineGpu(io: Pick<EngineIo, 'platform' | 'ramBytes'>): Promise<EngineGpu | undefined> {
+  const machine = await readLocalMachine({
+    ...(io.platform !== undefined ? { platform: io.platform } : {}),
+    ...(io.ramBytes !== undefined ? { ramBytes: io.ramBytes } : {}),
+    readAvailableRam: false,
+  })
+  if (machine.gpu === undefined) return undefined
+  return {
+    backend: machine.gpu.backend,
+    name: machine.gpu.name,
+    totalBytes: machine.gpu.totalBytes,
+    usableBytes: machine.gpu.usableBytes,
+    freeBytes: machine.gpu.freeBytes,
+  }
+}
+
 export async function findLocalEngine(io: EngineIo = {}): Promise<LocalEngine> {
   const { readLlamaFacts } = await import('./server/main.js')
   const llama = await readLlamaFacts({ ...(io.env !== undefined ? { env: io.env } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.platform !== undefined ? { platform: io.platform } : {}) })
-  return { entry: io.entry ?? engineEntry(), llamacpp: { ...llama, words: llamaCppWords(llama) } }
+  const gpu = llama.gpu ?? (!llama.found ? await systemEngineGpu(io) : undefined)
+  return { entry: io.entry ?? engineEntry(), llamacpp: { ...llama, ...(gpu !== undefined ? { gpu } : {}), words: llamaCppWords(llama) } }
 }

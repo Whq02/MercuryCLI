@@ -2,6 +2,7 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { countMessagesTokensWithAPI } from '../../models/facts/tokenEstimation.js'
 import type { ContentBlockParam, ImageBlockParam, MessageParam, TextBlockParam } from '../../engine/message-shapes/wire.js'
 import { compressImageBlock } from '../../platform/images/imageResizer.js'
+import { cutForModel } from '../../platform/text/cutOutput.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import {
@@ -11,7 +12,6 @@ import {
 } from './mcpContentSize.js'
 
 export { getContentSizeEstimate, type MCPToolResult }
-
 const MCP_TOKEN_COUNT_THRESHOLD_FACTOR = 0.5
 
 const DEFAULT_MAX_MCP_OUTPUT_TOKENS = 25_000
@@ -19,13 +19,6 @@ const DEFAULT_MAX_MCP_OUTPUT_TOKENS = 25_000
 const CHARS_PER_TOKEN = 4
 const IMAGE_CHAR_CHARGE = IMAGE_TOKEN_ESTIMATE * CHARS_PER_TOKEN
 
-function truncationNotice(maxTokens: number): string {
-  return (
-    `\n\n[Output truncated: the tool result exceeded the ${maxTokens}-token MCP output limit. ` +
-    'If this MCP server offers pagination or filtering tools, use them to fetch the specific portions you need. ' +
-    'If pagination is unavailable, tell the user that you are working with truncated output and that the results may be incomplete.]'
-  )
-}
 
 export function getMaxMcpOutputTokens(): number {
   const raw = flagEnv('MERCURY_MCP_OUTPUT_TOKENS')
@@ -58,16 +51,9 @@ export async function mcpContentNeedsTruncation(content: MCPToolResult): Promise
   }
 }
 
-export async function truncateMcpContent(content: MCPToolResult): Promise<MCPToolResult> {
-  if (content === undefined) return undefined
+export async function fitMcpMediaContent(content: ContentBlockParam[]): Promise<ContentBlockParam[]> {
   const maxTokens = getMaxMcpOutputTokens()
   const maxChars = maxTokens * CHARS_PER_TOKEN
-  const notice = truncationNotice(maxTokens)
-
-  if (typeof content === 'string') {
-    return content.slice(0, maxChars) + notice
-  }
-
   let remaining = maxChars
   const kept: ContentBlockParam[] = []
 
@@ -78,7 +64,12 @@ export async function truncateMcpContent(content: MCPToolResult): Promise<MCPToo
         kept.push(block)
         remaining -= block.text.length
       } else {
-        const partial: TextBlockParam = { ...block, text: block.text.slice(0, remaining) }
+        const fitted = cutForModel(block.text, {
+          maxChars: remaining,
+          headShare: 1,
+          note: `exceeded the ${maxTokens}-token MCP output limit`,
+        })
+        const partial: TextBlockParam = { ...block, text: fitted.text }
         kept.push(partial)
         remaining = 0
         break
@@ -106,8 +97,5 @@ export async function truncateMcpContent(content: MCPToolResult): Promise<MCPToo
       kept.push(block)
     }
   }
-
-  const noticeBlock: TextBlockParam = { type: 'text', text: notice }
-  kept.push(noticeBlock)
   return kept
 }

@@ -1,6 +1,7 @@
 import { CREW_FRAMES, proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { z } from 'zod/v4'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { cutForModel, ENVELOPE_CITED_SOURCE_CAP_CHARS } from '../../platform/text/cutOutput.js'
 
 export const CREW_PAYLOAD_SCHEMA = 1
 const CREW_PAYLOAD_KINDS = CREW_FRAMES.records
@@ -293,15 +294,14 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
     return {
       head: payload.base === undefined ? '' : `since ${short(payload.base)}`,
       rows: [
-        ...payload.files.flatMap(file => [
-          `  ${file.path} ${file.sha256 === null ? 'deleted' : `sha256 ${short(file.sha256, 12)}`}${file.since === undefined ? '' : ` since ${short(file.since)}`}`,
-          ...file.symbols.map(entry => {
-            const told = entry.signature !== '' && !entry.name.includes('.') && entry.signature.includes(entry.name)
-            const was = entry.previousSignature ?? entry.previousName
-            return `    ${SIGIL[entry.action]} ${told ? entry.signature : `${entry.kind} ${entry.name}${entry.signature === '' || entry.signature === entry.name ? '' : ` :: ${entry.signature}`}`} L${entry.lineRange[0]}-${entry.lineRange[1]}${was === undefined ? '' : ` (was ${was})`}`
-          }),
-          ...more(file.omittedSymbols, 'symbols').map(row => `  ${row}`),
-        ]),
+        ...payload.files.map(file => {
+          const total = file.symbols.length + (file.omittedSymbols ?? 0)
+          const names =
+            payload.origin === 'declared' && file.symbols.length > 0 && file.symbols.length <= 3 && !file.omittedSymbols
+              ? `: ${file.symbols.map(entry => `${SIGIL[entry.action]} ${entry.name}`).join(', ')}`
+              : ''
+          return `  ${file.path} ${file.sha256 === null ? 'deleted' : `sha256 ${short(file.sha256, 12)}`}${file.since === undefined ? '' : ` since ${short(file.since)}`} (${total} ${total === 1 ? 'symbol' : 'symbols'}${names})`
+        }),
         ...more(payload.omittedFiles, 'files'),
       ],
     }
@@ -332,16 +332,29 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
     return { head: `${payload.fromAgent} -> ${payload.toAgent}${payload.commitSha === null ? '' : ` at ${short(payload.commitSha)}`}: ${payload.paths.join(', ')}`, rows: [] }
   }
   if (payload.kind === 'cited_source') {
+    const resolved = payload.citations.filter((cited): cited is Extract<typeof cited, { sha256: string }> => !('unresolved' in cited))
+    if (resolved.length === 0) return { head: '', rows: [] }
+    const rawRows = [
+      ...resolved.flatMap(cited => {
+        const where = `  ${cited.path}:${cited.lineRange[0]}${cited.lineRange[1] === cited.lineRange[0] ? '' : `-${cited.lineRange[1]}`}`
+        return [
+          `${where} sha256 ${short(cited.sha256, 12)}${cited.changedSince ? ' (the file has changed since these lines were taken)' : ''}`,
+          ...cited.text.split('\n').map((line, index) => `    ${cited.lineRange[0] + index}| ${line}`),
+          ...more(cited.omittedLines, 'lines').map(row => `  ${row}`),
+        ]
+      }),
+      ...more(payload.omittedCitations, 'citations'),
+    ]
+    const sourceRef = payload.origin === 'observed' ? payload.source.at(-1) : undefined
+    const capped = cutForModel(rawRows.join('\n'), {
+      maxChars: ENVELOPE_CITED_SOURCE_CAP_CHARS,
+      headShare: 1,
+      noun: 'citations',
+      road: sourceRef === undefined ? undefined : `Inspect(ref: ${JSON.stringify(sourceRef)})`,
+    })
     return {
       head: '',
-      rows: [
-        ...payload.citations.flatMap(cited => {
-          const where = `  ${cited.path}:${cited.lineRange[0]}${cited.lineRange[1] === cited.lineRange[0] ? '' : `-${cited.lineRange[1]}`}`
-          if ('unresolved' in cited) return [`${where} unresolved: ${cited.unresolved}`]
-          return [`${where} sha256 ${short(cited.sha256, 12)}${cited.changedSince ? ' (the file has changed since these lines were taken)' : ''}`, ...cited.text.split('\n').map((line, index) => `    ${cited.lineRange[0] + index}| ${line}`), ...more(cited.omittedLines, 'lines').map(row => `  ${row}`)]
-        }),
-        ...more(payload.omittedCitations, 'citations'),
-      ],
+      rows: capped.text.split('\n'),
     }
   }
   const verification = payload.verification
@@ -377,8 +390,9 @@ const onOneRow = (written: string): string => proseForCaller(written.replace(LIN
 const OBSERVED_LEGEND = 'records Mercury observed:'
 const MIXED_LEGEND = 'records (observed: Mercury recorded it; declared: the sender says so, unchecked):'
 
-function renderCrewPayload(payload: CrewPayload): string {
+function renderCrewPayload(payload: CrewPayload): string | null {
   const { head, rows } = bodyLines(payload)
+  if (payload.kind === 'cited_source' && rows.length === 0) return null
   const stamp = payload.origin === 'observed' ? `observed ${(payload.source.at(-1) ?? '').replace(LINE_BREAKS, ' ')}${payload.source.length > 1 ? ` +${payload.source.length - 1}` : ''}` : 'declared'
   return [`[${payload.kind} ${stamp}]${head === '' ? '' : ` ${onOneRow(head)}`}`, ...rows.map(onOneRow)].join('\n')
 }
@@ -387,9 +401,14 @@ const agentOf = (payload: CrewPayload): string | undefined => (payload.origin ==
 
 export function renderCrewPayloads(payloads: readonly CrewPayload[]): string {
   const own = payloads.filter(payload => agentOf(payload) === undefined)
+  const renderedOwn = own.map(renderCrewPayload).filter((rendered): rendered is string => rendered !== null)
   const agents = [...new Set(payloads.map(agentOf).filter((agent): agent is string => agent !== undefined))]
+  const renderedAgents = agents.flatMap(agent => {
+    const blocks = payloads.filter(payload => agentOf(payload) === agent).map(renderCrewPayload).filter((rendered): rendered is string => rendered !== null)
+    return blocks.length === 0 ? [] : [`records Mercury observed of mercury://agent/${agent}:`, ...blocks]
+  })
   return [
-    ...(own.length === 0 ? [] : [own.every(payload => payload.origin === 'observed') ? OBSERVED_LEGEND : MIXED_LEGEND, ...own.map(renderCrewPayload)]),
-    ...agents.flatMap(agent => [`records Mercury observed of mercury://agent/${agent}:`, ...payloads.filter(payload => agentOf(payload) === agent).map(renderCrewPayload)]),
+    ...(renderedOwn.length === 0 ? [] : [own.every(payload => payload.origin === 'observed') ? OBSERVED_LEGEND : MIXED_LEGEND, ...renderedOwn]),
+    ...renderedAgents,
   ].join('\n')
 }

@@ -1,5 +1,6 @@
 import { addAnchoredLineNumbers, formatLineAnchor } from '../../engines/change-transaction/lineAnchors.js'
 import { addLineNumbers } from '../../../platform/files/file.js'
+import { cutForModel, readFileCall } from '../../../platform/text/cutOutput.js'
 import { RESULT_ROOM_WORDS } from '../../../engine/run/resultRoom.js'
 import type { OverCapNote, TextFile } from './schema.js'
 
@@ -9,22 +10,29 @@ export function overCapNextWords(next: OverCapNote['next'], outlined = false): s
 
 export const MAX_DISPLAY_LINE_CHARS = 2000
 
-export function numberedReadContent(content: string, startLine: number, anchored: boolean, lossless = false): string {
+export function numberedReadContent(content: string, startLine: number, anchored: boolean, lossless = false, filePath?: string): string {
   const numbered = anchored
     ? addAnchoredLineNumbers({ content, startLine })
     : addLineNumbers({ content, startLine })
   if (lossless) return numbered
-  return numbered.split('\n').map(line => {
+  return numbered.split('\n').map((line, idx) => {
     const match = /^(\d+(?:#[0-9a-f]+)?\t)([\s\S]*)$/.exec(line)
     if (!match || match[2]!.length <= MAX_DISPLAY_LINE_CHARS) return line
     const raw = match[2]!
-    return `${match[1]}${raw.slice(0, MAX_DISPLAY_LINE_CHARS)}… [truncated ${raw.length - MAX_DISPLAY_LINE_CHARS} characters]`
+    const lineNum = startLine + idx
+    const cut = cutForModel(raw, {
+      mode: 'line',
+      maxChars: MAX_DISPLAY_LINE_CHARS,
+      noun: 'line',
+      road: filePath === undefined ? undefined : readFileCall(filePath, { offset: lineNum, limit: 1, lossless: true }),
+    })
+    return `${match[1]}${cut.text}`
   }).join('\n')
 }
 
 export function numberedWindow(file: TextFile, anchored: boolean): string {
   if (file.content === '' && file.numLines === 1) return `${anchored ? formatLineAnchor(file.startLine, '') : file.startLine}\t`
-  const numbered = numberedReadContent(file.content, file.startLine, anchored, file.lossless)
+  const numbered = numberedReadContent(file.content, file.startLine, anchored, file.lossless, file.filePath)
   const phantomPiece = file.content.endsWith('\n') && file.content.split('\n').length === file.numLines + 1
   return phantomPiece ? numbered.slice(0, numbered.lastIndexOf('\n')) : numbered
 }

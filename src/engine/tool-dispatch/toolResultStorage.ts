@@ -1,7 +1,12 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { sliceHeadAtGrapheme, sliceTailAtGrapheme } from '../../platform/text/textSegments.js'
 import { join } from 'node:path'
-
+import {
+  cutForModel,
+  PERSISTED_PREVIEW_CHARS,
+  PERSISTED_PREVIEW_HEAD_SHARE,
+  PERSISTED_PREVIEW_LINE_CAP_CHARS,
+  readFileCall,
+} from '../../platform/text/cutOutput.js'
 import { getOriginalCwd, getSessionId } from '../../boot/process-state/processState.js'
 import type { Tool } from '../../tools/kit/tool.js'
 import type { Message } from '../message-shapes/message.js'
@@ -20,8 +25,7 @@ export const PERSISTED_OUTPUT_TAG = '<persisted-output>'
 export const PERSISTED_OUTPUT_CLOSING_TAG = '</persisted-output>'
 export const TOOL_RESULT_CLEARED_MESSAGE = '[stale tool result pruned — content cleared]'
 
-export const PREVIEW_SIZE_CHARS = 2000
-const PREVIEW_MAX_LINE_CHARS = 400
+export const PREVIEW_SIZE_CHARS = PERSISTED_PREVIEW_CHARS
 
 type PersistedToolResult = { filepath: string; originalSize: number; isJson: boolean; preview: string; hasMore: boolean }
 
@@ -89,35 +93,22 @@ function describeFsError(error: unknown): string {
   }
 }
 
-function clampLine(line: string): string {
-  if (line.length <= PREVIEW_MAX_LINE_CHARS) return line
-  return `${sliceHeadAtGrapheme(line, PREVIEW_MAX_LINE_CHARS)} …[line clamped: ${line.length} chars]`
-}
-
-function clampLines(text: string): string {
-  return text.split('\n').map(clampLine).join('\n')
-}
-
-export function generatePreview(content: string, maxBytes: number, outputBytes?: number): { preview: string; hasMore: boolean } {
-  if (content.length <= maxBytes) {
-    return { preview: clampLines(content), hasMore: false }
-  }
-  const headBudget = Math.floor(maxBytes * 0.6)
-  const tailBudget = maxBytes - headBudget
-  let head = sliceHeadAtGrapheme(content, headBudget)
-  const headNewline = head.lastIndexOf('\n')
-  if (headNewline > headBudget / 2) head = head.slice(0, headNewline)
-  let tail = sliceTailAtGrapheme(content, tailBudget)
-  const tailNewline = tail.indexOf('\n')
-  if (tailNewline !== -1 && tailNewline < tailBudget / 2) tail = tail.slice(tailNewline + 1)
-  const skipped = Math.max(
-    0,
-    outputBytes === undefined
-      ? content.length - head.length - tail.length
-      : outputBytes - Buffer.byteLength(head, 'utf8') - Buffer.byteLength(tail, 'utf8'),
-  )
-  const preview = `${clampLines(head)}\n… [${formatFileSize(skipped)} skipped — full output persisted] …\n${clampLines(tail)}`
-  return { preview, hasMore: true }
+export function buildPersistedPreview(
+  content: string,
+  filepath: string,
+  maxChars: number = PREVIEW_SIZE_CHARS,
+  outputBytes?: number,
+): { preview: string; hasMore: boolean } {
+  const bytes = outputBytes ?? Buffer.byteLength(content, 'utf8')
+  const cut = cutForModel(content, {
+    maxChars,
+    headShare: PERSISTED_PREVIEW_HEAD_SHARE,
+    maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS,
+    totalBytes: bytes,
+    noun: 'output',
+    road: info => readFileCall(filepath, { bytes, offset: info.headLines + 1 }),
+  })
+  return { preview: cut.text, hasMore: cut.cut }
 }
 
 type TextBlockLike = { type?: string; text?: string }
@@ -143,7 +134,7 @@ export async function persistToolResult(
       return { error: describeFsError(error) }
     }
   }
-  const { preview, hasMore } = generatePreview(serialized, PREVIEW_SIZE_CHARS)
+  const { preview, hasMore } = buildPersistedPreview(serialized, filePath, PREVIEW_SIZE_CHARS, sizeBytes)
   return { filepath: filePath, originalSize: sizeBytes, isJson, preview, hasMore }
 }
 
@@ -166,10 +157,11 @@ export async function readPersistedToolResult(toolUseId: string): Promise<string
 }
 
 export function buildLargeToolResultMessage(result: PersistedToolResult, cutWords?: string): string {
+  const road = readFileCall(result.filepath, { bytes: result.originalSize })
   return (
     `${PERSISTED_OUTPUT_TAG}\n` +
-    `Output of ${formatFileSize(result.originalSize)}, too large to carry whole${cutWords === undefined ? '' : ` (${cutWords})`}. Full output saved to: ${result.filepath}\n\n` +
-    `Preview (head + tail, ~${PREVIEW_SIZE_CHARS} chars; long lines clamped):\n` +
+    `Output of ${formatFileSize(result.originalSize)}, too large to carry whole${cutWords === undefined ? '' : ` (${cutWords})`}. Full output saved to: ${result.filepath} (${road})\n\n` +
+    `Preview (head + tail, ~${PREVIEW_SIZE_CHARS} chars):\n` +
     `${result.preview}\n` +
     PERSISTED_OUTPUT_CLOSING_TAG
   )
@@ -179,11 +171,13 @@ export type ResultRoomShare = { shareChars: number; words: string }
 
 function clampResultToRoom(content: string, share: ResultRoomShare): string {
   if (content.length <= share.shareChars) return content
-  const { preview } = generatePreview(content, share.shareChars)
-  const cut = content.length - share.shareChars
-  return `${preview.replace(/\n… \[[^\n]*skipped — full output persisted\] …\n/, `\n… [${cut.toLocaleString('en-US')} characters cut: ${share.words}; the result was clamped to ${share.shareChars.toLocaleString('en-US')} characters of head and tail — ask for less, or read in pieces] …\n`)}`
+  return cutForModel(content, {
+    maxChars: share.shareChars,
+    headShare: PERSISTED_PREVIEW_HEAD_SHARE,
+    maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS,
+    note: `${share.words}; ask for less or read in pieces`,
+  }).text
 }
-
 function isToolResultContentEmpty(content: unknown): boolean {
   if (content === undefined || content === null) return true
   if (typeof content === 'string') return content.trim() === ''

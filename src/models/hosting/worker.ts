@@ -18,7 +18,7 @@ import { createHostResource, hostClusterRecord, hostCreateRefusal, hostResourceK
 import { hostSetupTimeout } from './costs.js'
 import { hostRecipeOfRecord } from './recipesFile.js'
 import { hostNotice } from './notices.js'
-import { hostDirectory, patchHostRecord, readHostRecord, removeHostRecord, subscribeHostRecord, type HostRecord } from './store.js'
+import { forgetPodKnownHosts, hostDirectory, patchHostRecord, readHostRecord, removeHostRecord, subscribeHostRecord, type HostRecord } from './store.js'
 import type { HostRecipe } from './recipes.js'
 import { activeHostWatches, queueHostSetup, watchModel, watchRateWords } from './jobs.js'
 import { bankModelPath, bytesWords, recordBankFailure, shortFolder, verifyBank } from './bank.js'
@@ -26,7 +26,7 @@ import { pullIntoBank } from './bankPull.js'
 import { bankUploadBudget, bankUploadPreference, uploadBankForRental } from './keepSafe.js'
 import { downloadPrivateRepoForRental, type WeightsSource } from './weightsSource.js'
 import { reconcileRecord } from '../../tools/engines/project-services/serviceManager.js'
-import { HostEngineDeath, engineDeathAfterReady, ensureHostKey, hostRunner, inspectSsh, sshArguments, startHostEngine, waitHostEngine, openHostTunnel, closeHostTunnel, type HostRunner, type SshTarget } from './ssh.js'
+import { HostEngineDeath, engineDeathAfterReady, ensureHostKey, hostRunner, inspectSsh, pinPodSshTarget, sshArguments, startHostEngine, waitHostEngine, openHostTunnel, closeHostTunnel, type HostRunner, type SshTarget } from './ssh.js'
 import { hostRetuneLive, reconcileHostTune, tunedRecipe } from './tune.js'
 import { HostTerminationUnconfirmed, hostJobReadOnly, hostReadFailureWords } from './retry.js'
 import { hostMachineOf, noteHostLink, hostLinkAttemptWords, hostLinkRecoveredWords, hostLinkLossWords } from './reliability.js'
@@ -257,8 +257,8 @@ export async function runHostJob(id: string, generation: string, options: { runn
           keyRefused = false
           if (pod.status === 'EXITED' || pod.status === 'ERROR') throw new Error('Pod is ' + pod.status + '. ' + await failureLog(sshRead))
           if (direct && pod.status === 'RUNNING') {
-            const candidate = { host: direct.host, port: direct.port, user: direct.username, key: initial.sshKey ?? initial.target?.key }
-            try { await runner.run('ssh', [...sshArguments(candidate), vendor === 'lambda' ? 'cloud-init status --wait >/dev/null && test -w /workspace && command -v setsid >/dev/null && command -v curl >/dev/null' : api.capabilities.vm ? 'test -r /workspace/.mercury-vm-ready && test -w /workspace && command -v setsid >/dev/null && command -v curl >/dev/null' : 'true'], signal); target = candidate; startLogTail(); return 'done' } catch (error) {
+            const candidate = { host: direct.host, port: direct.port, user: direct.username, key: initial.sshKey ?? initial.target?.key, ...(initial.target?.pinnedHostsFile ? { pinnedHostsFile: initial.target.pinnedHostsFile } : {}) }
+            try { target = await pinPodSshTarget(id, candidate, vendor === 'lambda' ? 'cloud-init status --wait >/dev/null && test -w /workspace && command -v setsid >/dev/null && command -v curl >/dev/null' : api.capabilities.vm ? 'test -r /workspace/.mercury-vm-ready && test -w /workspace && command -v setsid >/dev/null && command -v curl >/dev/null' : 'true', runner, signal); startLogTail(); return 'done' } catch (error) {
               last = String(error)
               const refused = /Permission denied \(publickey\)/i.test(last)
               keyRefused = refused
@@ -378,7 +378,7 @@ export async function runHostJob(id: string, generation: string, options: { runn
           log(ended)
           hostNotice(initial, 'failed', initial.name + ' · ' + ended)
           if (initial.prepareWeightsOnly) removeHostRecord(id)
-          else patchHostRecord(id, { status: 'TERMINATED', jobState: 'failed', step: 'pod no longer listed', error: ended })
+          else { forgetPodKnownHosts(id, failedSetup.target?.pinnedHostsFile); patchHostRecord(id, { status: 'TERMINATED', jobState: 'failed', step: 'pod no longer listed', error: ended }) }
         } catch (cleanup) {
           const words = detail + ' · ' + (cleanup instanceof HostTerminationUnconfirmed ? plain(cleanup) : 'Mercury could not verify ' + resource + ' termination: ' + plain(cleanup) + ' · check your account; ' + resource + ' ' + id + ' may still bill') + (disk ? ' · ' + disk : '') + ' · /llmhost → Machines I’m paying for → Terminate'
           log(words)

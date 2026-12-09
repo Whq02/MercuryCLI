@@ -6,6 +6,7 @@ import { pollUntil } from '../../../platform/async/deadline.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
+import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { formatDuration } from '../../../platform/text/format.js'
 import { readStoredModalToken, readStoredVastApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { modalComputeRate, runnerComputeSeconds } from '../costs.js'
@@ -16,8 +17,8 @@ import { ModalClient, modalToken } from '../vendors/modal.js'
 import { VastClient, VAST_KEY_NOTICE, VAST_RUNNER_DISK_GB, type VastComputeOffer } from '../vendors/vast.js'
 import modalSandboxAction from './modalSandbox.py' with { type: 'text' }
 import type { RunnerRecord } from './lease.js'
-
-const MODAL_DEFAULT_IMAGE_RECIPE = 'debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1'
+import { VAST_DEFAULT_MAX_NETWORK_USD, VAST_NETWORK_BLIND_MS, VAST_NETWORK_POLL_MS, watchVastNetworkCharges, type NetworkLimitError } from './vastNetworkWatch.js'
+const MODAL_DEFAULT_IMAGE_RECIPE = 'debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1,curl'
 const MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS = 60
 export type ModalRentSpec = {
   readonly vendor: 'modal'
@@ -35,6 +36,7 @@ export type VastRentSpec = {
   readonly idleMs: number
   readonly diskGb?: number
   readonly maxHourlyUsd?: number
+  readonly maxNetworkUsd?: number
   readonly image?: string
 }
 
@@ -59,6 +61,7 @@ export interface VastRentalCardFacts {
   readonly networkExtra: boolean
   readonly inetUpCostPerGb: number
   readonly inetDownCostPerGb: number
+  readonly maxNetworkUsd: number
   readonly limitSeconds: number
   readonly estimatedComputeUsd: number
   readonly isEstimateNotCap: true
@@ -83,9 +86,9 @@ type ModalRentalProgress =
   | { readonly type: 'image-build-done'; readonly imageId: string; readonly elapsedMs: number }
 
 type VastRentalProgress =
-  | { readonly type: 'vast-waiting-ssh'; readonly ratePerHourUsd: number }
-  | { readonly type: 'vast-checking-identity'; readonly ratePerHourUsd: number }
-  | { readonly type: 'vast-installing-tools'; readonly ratePerHourUsd: number }
+  | { readonly type: 'vast-waiting-ssh'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number }
+  | { readonly type: 'vast-checking-identity'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number }
+  | { readonly type: 'vast-installing-tools'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number }
 
 export type CloudRentalProgress = ModalRentalProgress | VastRentalProgress
 
@@ -293,10 +296,67 @@ const modalClient = (runner: HostRunner) => {
   return { token, api: new ModalClient(token, {}, runner) }
 }
 
+function vastLoopbackProofBase(explicit?: string): string | undefined {
+  if (explicit !== undefined) return explicit
+  const raw = flagEnv('MERCURY_VAST_API_BASE')?.trim()
+  if (!raw) return undefined
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')) return raw
+  } catch {}
+  return undefined
+}
+
+function vastWatchTimings(baseUrl?: string): { pollMs: number; blindMs: number; readyPollMs?: number; timing?: VendorTiming } {
+  const base = vastLoopbackProofBase(baseUrl)
+  if (base === undefined) return { pollMs: VAST_NETWORK_POLL_MS, blindMs: VAST_NETWORK_BLIND_MS }
+  let loopback = false
+  try {
+    const parsed = new URL(base)
+    loopback = parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
+  } catch {}
+  if (!loopback) return { pollMs: VAST_NETWORK_POLL_MS, blindMs: VAST_NETWORK_BLIND_MS }
+  const rawScale = flagEnv('MERCURY_VAST_WATCH_SCALE')?.trim()
+  const scale = rawScale ? Number(rawScale) : NaN
+  if (!Number.isFinite(scale) || scale <= 0 || scale > 1) return { pollMs: VAST_NETWORK_POLL_MS, blindMs: VAST_NETWORK_BLIND_MS }
+  return {
+    pollMs: Math.max(20, Math.round(VAST_NETWORK_POLL_MS * scale)),
+    blindMs: Math.max(100, Math.round(VAST_NETWORK_BLIND_MS * scale)),
+    readyPollMs: 50,
+    timing: { pollMs: 50 },
+  }
+}
+
 const vastClient = (options: VastClientOptions = {}) => {
   const key = readStoredVastApiKey()
   if (!key) throw new Error(NO_VAST_KEY)
-  return new VastClient(key, options.vastBaseUrl, options.timing)
+  const base = vastLoopbackProofBase(options.vastBaseUrl)
+  const timings = vastWatchTimings(options.vastBaseUrl)
+  return new VastClient(key, base, options.timing ?? timings.timing)
+}
+
+export function startVastNetworkWatch(
+  instanceId: string,
+  targetLabel: string,
+  maxNetworkUsd: number,
+  startedAtMs: number,
+  signal: AbortSignal,
+  hooks: { readonly onWarning: (words: string) => void; readonly onExceeded: (error: NetworkLimitError) => void },
+  options: VastClientOptions = {},
+): Promise<void> {
+  const client = vastClient(options)
+  const timings = vastWatchTimings(options.vastBaseUrl)
+  const sinceEpochSec = Math.floor(startedAtMs / 1000)
+  return watchVastNetworkCharges({
+    targetLabel,
+    maxNetworkUsd,
+    readCharges: readSignal => client.instanceNetworkCharges(instanceId, sinceEpochSec, readSignal),
+    signal,
+    pollMs: timings.pollMs,
+    blindMs: timings.blindMs,
+    onWarning: hooks.onWarning,
+    onExceeded: hooks.onExceeded,
+  })
 }
 
 const openReplySchema = z.object({
@@ -342,6 +402,7 @@ export async function prepareVastRental(
     networkExtra: !offer.networkFree,
     inetUpCostPerGb: offer.inetUpCostPerGb,
     inetDownCostPerGb: offer.inetDownCostPerGb,
+    maxNetworkUsd: spec.maxNetworkUsd ?? VAST_DEFAULT_MAX_NETWORK_USD,
     limitSeconds,
     estimatedComputeUsd: offer.dphTotal * limitSeconds / 3600,
     isEstimateNotCap: true,
@@ -499,7 +560,7 @@ export async function rentVast(
       lead,
     )
   }
-  options.onProgress?.({ type: 'vast-waiting-ssh', ratePerHourUsd: offer.dphTotal })
+  options.onProgress?.({ type: 'vast-waiting-ssh', runner: id, instanceId: created.id, ratePerHourUsd: offer.dphTotal })
   const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 600_000, Math.max(1000, deadlineMs - now()))
   let ready: Awaited<ReturnType<VastClient['get']>>
   try {
@@ -512,7 +573,7 @@ export async function rentVast(
         }
         return undefined
       },
-      options.readyPollMs ?? 2000,
+      options.readyPollMs ?? vastWatchTimings(options.vastBaseUrl).readyPollMs ?? 2000,
       readyTimeoutMs,
       () => {
         const waitWords = readyTimeoutMs % 60_000 === 0 ? `${readyTimeoutMs / 60_000} min` : formatDuration(readyTimeoutMs)
@@ -552,7 +613,7 @@ export async function rentVast(
         try {
           if (!notifiedChecking) {
             notifiedChecking = true
-            options.onProgress?.({ type: 'vast-checking-identity', ratePerHourUsd: offer.dphTotal })
+            options.onProgress?.({ type: 'vast-checking-identity', runner: id, instanceId: created.id, ratePerHourUsd: offer.dphTotal })
           }
           const out = await runner.run(
             'ssh',
@@ -571,7 +632,7 @@ export async function rentVast(
           }
           if (/\bexited 3\b/.test(msg) && !notifiedInstalling) {
             notifiedInstalling = true
-            options.onProgress?.({ type: 'vast-installing-tools', ratePerHourUsd: offer.dphTotal })
+            options.onProgress?.({ type: 'vast-installing-tools', runner: id, instanceId: created.id, ratePerHourUsd: offer.dphTotal })
           }
           return undefined
         }
@@ -615,6 +676,7 @@ export async function rentVast(
     inetUpCostPerGb: offer.inetUpCostPerGb,
     inetDownCostPerGb: offer.inetDownCostPerGb,
     networkFree: offer.networkFree,
+    maxNetworkUsd: facts.maxNetworkUsd,
     watchdogDeadlineEpoch: deadlineEpochSec,
     cardFacts: facts,
   }

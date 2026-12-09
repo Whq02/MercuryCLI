@@ -14,13 +14,18 @@ import { hostDirectory } from '../../hosting/store.js'
 
 type LinuxNode = 'linux-x64' | 'linux-arm64'
 
-type RunnerPayload = { readonly node: string; readonly libraries?: string; readonly entry: string; readonly uploaded: readonly ('node' | 'build')[]; readonly uploadedBytes: number }
+type RunnerPayload = { readonly node: string; readonly libraries?: string; readonly entry: string; readonly uploaded: readonly ('node' | 'build')[]; readonly uploadedBytes: number; readonly nodeArrival: { readonly road: 'held' } | NodeArrival }
 
 type CarriedLibrary = { readonly path: string; readonly sha256: string; readonly files: readonly { name: string; bytes: Buffer }[] }
 
-type PayloadOptions = { readonly cacheRoot?: string; readonly fetchImpl?: typeof fetch }
+type FetchTool = 'curl' | 'wget'
+type NotFetched = { readonly why: 'no-tool' } | { readonly tool: FetchTool; readonly from: string } & ({ readonly why: 'digest' } | { readonly why: 'timeout'; readonly seconds: number } | { readonly why: 'failed'; readonly exit: number })
+type NodeArrival = { readonly road: 'fetched'; readonly tool: FetchTool; readonly from: string } | { readonly road: 'sent'; readonly bytes: number } & NotFetched
+
+type PayloadOptions = { readonly cacheRoot?: string; readonly fetchImpl?: typeof fetch; readonly onNode?: (arrival: NodeArrival) => void }
 
 const TAR_BLOCK = 512
+const NODE_FETCH_SECONDS = 60
 
 function linuxNodeOf(machine: string): LinuxNode {
   if (machine === 'x86_64') return 'linux-x64'
@@ -283,6 +288,16 @@ async function runnerNodeStarts(target: SshTarget, nodeDir: string, carried: boo
   throw new Error(nodeStartRefusal(probe.stdout || probe.stderr || `exit ${probe.code}`))
 }
 
+const machineFetch = (tool: FetchTool, url: string): string => tool === 'curl'
+  ? `timeout -k 5 ${NODE_FETCH_SECONDS} curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 -o "$t/node.tar.gz" ${q(url)}`
+  : `timeout -k 5 ${NODE_FETCH_SECONDS} wget -q -T 10 -t 1 -O "$t/node.tar.gz" ${q(url)}`
+
+function notFetched(said: string, tool: FetchTool, from: string): NotFetched {
+  const exit = /^exit (\d{1,3})$/.exec(said)
+  if (exit === null) return { why: 'digest', tool, from }
+  return exit[1] === '124' || exit[1] === '137' ? { why: 'timeout', tool, from, seconds: NODE_FETCH_SECONDS } : { why: 'failed', tool, from, exit: Number(exit[1]) }
+}
+
 export async function stageRunnerPayload(target: SshTarget, signal: AbortSignal, options: PayloadOptions = {}): Promise<RunnerPayload> {
   const files = runningBuild()
   const sums = files.map(file => `${createHash('sha256').update(file.bytes).digest('hex')}  ${file.name}`).join('\n')
@@ -300,31 +315,56 @@ export async function stageRunnerPayload(target: SshTarget, signal: AbortSignal,
   const nodeFiles = 2 + libraries.reduce((count, library) => count + library.files.length, 0)
   const verifyNode = [`[ -d "$root/${node}" ] && [ ! -L "$root/${node}" ] && [ -z "$(find "$root/${node}" -type l 2>/dev/null)" ] && [ "$(find "$root/${node}" -type f 2>/dev/null | wc -l)" -eq ${nodeFiles} ]`, heldFile('bin/node', nodeBinSha), ...libraries.map(library => heldFile(library.path, library.sha256))].join(' && ')
   const verifyBuild = `[ -d "$root/${build}" ] && [ ! -L "$root/${build}" ] && [ -z "$(find "$root/${build}" -type l 2>/dev/null)" ] && [ "$(find "$root/${build}" -type f 2>/dev/null | wc -l)" -eq ${files.length} ] && (cd "$root/${build}" && sha256sum -c - >/dev/null 2>&1 <<'SUMS'\n${sums}\nSUMS\n)`
-  const [nodeState, buildState] = (await remote(target, `set -eu; umask 077; root=${q(root)}
+  const [nodeState, buildState, fetchTool] = (await remote(target, `set -eu; umask 077; root=${q(root)}
 if ${verifyNode}; then echo node-ok; else echo node-bad; fi
-if ${verifyBuild}; then echo build-ok; else echo build-bad; fi`, { signal })).split('\n')
+if ${verifyBuild}; then echo build-ok; else echo build-bad; fi
+if command -v curl >/dev/null 2>&1; then echo curl; elif command -v wget >/dev/null 2>&1; then echo wget; else echo none; fi`, { signal })).split('\n')
   const stage = `set -eu; umask 077; root=${q(root)}; t=$(mktemp -d "$root/.stage.XXXXXX"); trap 'rm -rf "$t"' EXIT`
   const uploaded: ('node' | 'build')[] = []
+  let nodeArrival: RunnerPayload['nodeArrival'] = { road: 'held' }
   let uploadedBytes = 0
   if (nodeState !== 'node-ok') {
-    const scratch = mkdtempSync(join(tmpdir(), 'runner-node-'))
-    try {
-      const upload = join(scratch, 'node.tar')
-      const bytes = tarOf([{ name: 'node.tar.gz', bytes: readFileSync(archive) }, ...libraries.flatMap(library => library.files)])
-      writeFileSync(upload, bytes, { mode: 0o600 })
-      await remote(target, `${stage}
-mkdir "$t/node"; tar -xf - -C "$t/node"; mv "$t/node/node.tar.gz" "$t/node.tar.gz"
-printf '%s  %s\\n' ${pin.sha256} "$t/node.tar.gz" | sha256sum -c - >/dev/null
+    const pinned = `printf '%s  %s\\n' ${pin.sha256} "$t/node.tar.gz" | sha256sum -c - >/dev/null`
+    const install = async (members: readonly { name: string; bytes: Buffer }[], archiveArrives: string): Promise<string> => {
+      const scratch = mkdtempSync(join(tmpdir(), 'runner-node-'))
+      try {
+        const upload = join(scratch, 'node.tar')
+        const bytes = tarOf(members)
+        writeFileSync(upload, bytes, { mode: 0o600 })
+        const said = await remote(target, `${stage}
+mkdir "$t/node"; tar -xf - -C "$t/node"
+${archiveArrives}
 tar -xzf "$t/node.tar.gz" -C "$t/node" --strip-components=1 ${q(node + '/bin/node')} ${q(node + '/LICENSE')}
 printf '%s  %s\\n' ${nodeBinSha} "$t/node/bin/node" | sha256sum -c - >/dev/null
 ${libraries.map(library => `printf '%s  %s\\n' ${library.sha256} "$t/node/${library.path}" | sha256sum -c - >/dev/null`).join('\n')}
 rm -rf -- "$root/${node}"
 mv -T "$t/node" "$root/${node}" 2>/dev/null || (${verifyNode})`, { signal, inputFile: upload })
-      uploadedBytes += bytes.length
-    } finally {
-      rmSync(scratch, { recursive: true, force: true })
+        uploadedBytes += bytes.length
+        return said
+      } finally {
+        rmSync(scratch, { recursive: true, force: true })
+      }
     }
-    uploaded.push('node')
+    const carried = libraries.flatMap(library => library.files)
+    const send = async (why: NotFetched): Promise<void> => {
+      const bytes = readFileSync(archive)
+      const arrival: NodeArrival = { road: 'sent', bytes: bytes.length, ...why }
+      options.onNode?.(arrival)
+      await install([{ name: 'node.tar.gz', bytes }, ...carried], `mv "$t/node/node.tar.gz" "$t/node.tar.gz"\n${pinned}`)
+      uploaded.push('node')
+      nodeArrival = arrival
+    }
+    if (fetchTool !== 'curl' && fetchTool !== 'wget') await send({ why: 'no-tool' })
+    else {
+      const said = await install(carried, `code=0; ${machineFetch(fetchTool, pin.url)} >/dev/null 2>&1 || code=$?
+[ "$code" -eq 0 ] || { echo "exit $code"; exit 0; }
+${pinned} 2>&1 || { echo not-pinned; exit 0; }`)
+      if (said === '') {
+        const arrival: NodeArrival = { road: 'fetched', tool: fetchTool, from: pin.url }
+        options.onNode?.(arrival)
+        nodeArrival = arrival
+      } else await send(notFetched(said, fetchTool, pin.url))
+    }
   }
   const started = await runnerNodeStarts(target, `${root}/${node}`, libraries.length > 0, signal)
   if (buildState !== 'build-ok') {
@@ -348,5 +388,5 @@ mv -T "$t/build" "$root/${build}" 2>/dev/null || (${verifyBuild})`, { signal, in
     }
     uploaded.push('build')
   }
-  return { node: `${root}/${node}/bin/node`, ...started, entry: `${root}/${build}/mercury.mjs`, uploaded, uploadedBytes }
+  return { node: `${root}/${node}/bin/node`, ...started, entry: `${root}/${build}/mercury.mjs`, uploaded, uploadedBytes, nodeArrival }
 }

@@ -41,10 +41,10 @@ always look at and stop what is running.
 `mercury cloud` applies the settings `mercury run` applies: your user settings
 and managed policy, the project's as you approved them, and a file or inline
 JSON given with `--config` anywhere before `--` (`--config-layers` works the
-same way). It reads them once, when the command starts, a custom endpoint
-kept in the older `.mercury.json` included: a file changed while a runner is
-followed applies to the next start, and moves none of that runner's model
-calls.
+same way). A start reads them once when it begins, whether from the command
+line or from `/cloud`, a custom endpoint kept in the older `.mercury.json`
+included: a file changed while a runner is followed applies to the next start,
+and moves none of that runner's model calls.
 
 ## Targets
 
@@ -80,7 +80,12 @@ account, in about a minute.
 ones Mercury will rent, and destroys it when the run ends; `vast:ID` rents
 the offer you name. When the cheapest machine bills its network by the GB
 and one with free network is on offer, the card names that one's price and
-its `vast:ID`. It needs a Vast.ai key. Vast.ai has no
+its `vast:ID`. On any machine whose network is priced, Mercury checks
+Vast.ai's per-instance network charges every 15 seconds while the run is
+active, warns once after three failed reads, and stops the run and destroys
+the machine at `--max-network-usd` ($1.00 by default) or after five minutes
+unable to read them; traffic billed between checks, or while this computer
+is gone, can pass it. It needs a Vast.ai key. Vast.ai has no
 stop of its own, so `--cap-usd` is refused there: the card before the start
 shows the hourly price with its disk and what the time limit costs at it, an
 estimate and not a cap. A rented machine can take several minutes to start,
@@ -99,7 +104,11 @@ on the machine removes the runner's folder and processes when it passes.
 ## `mercury cloud ci`
 
 `ci` sends the current commit and your tracked changes, never an untracked
-file, and runs the command after `--`. A submodule goes as the commit id it
+file, and runs the command after `--`. When `--` is omitted and the repository
+holds a saved `.mercury/cloud-ci.json` (from `mercury cloud profile --save`),
+`mercury cloud ci --target TARGET` composes the setup, build, command, shards
+and limits from that file; flags you pass on the command line override the
+profile's limits, shards or runtime. A submodule goes as the commit id it
 is pinned at, never its files. With `--shards N` it starts the same
 command N times, `--parallel` at a time, each with `CI_SHARD_INDEX` and
 `CI_SHARD_TOTAL` set. The command itself must use those two to take its part;
@@ -122,8 +131,30 @@ dependency caches on an existing Modal volume; on a box they stay in the SSH
 user's cache folder. The folder is named by a random id this computer keeps
 for the repository.
 
-The output is JSON rows: `lease`, `runtime`, `start`, `log`, `verdict` for each
-part with its exit code, and `finished`. The command exits 0 only when every
+With `--setup SCRIPT`, Mercury runs `SCRIPT` once per runner in the synced
+commit before copying it into the shard folders (`setup-start`, `setup` and
+`setup-verdict` rows). A saved `.mercury/cloud-ci.json` puts its `setup` and
+`build` steps there, so multi-shard runs do not install or build N times in
+parallel; if setup exits non-zero, no shard starts and the run ends with that
+exit code.
+
+On a machine that signs in as `root` (such as a Vast.ai container), `root`
+bypasses POSIX file modes (`CAP_DAC_OVERRIDE`), so tests that check permission
+refusals need an ordinary user. Mercury's run folder stays `0700` by design;
+inside the command you can create a user and drop to it for the test step:
+
+```sh
+id -u ci >/dev/null 2>&1 || useradd -m ci
+chmod 711 "$(dirname "$PWD")" && chown -R ci:ci "$PWD"
+exec su -s /bin/sh ci -c 'your-test-command'
+```
+
+The output is JSON rows: rental progress rows while a rented machine opens
+(`vast-waiting-ssh` with `runner`, `instanceId` and `ratePerHourUsd`,
+`vast-checking-identity`, `vast-installing-tools`, or Modal's
+`image-build-start` and `image-build-done`), then `lease`, `runtime`, optional
+`setup-start`/`setup`/`setup-verdict`, `start`, `log`, `verdict` for each part
+with its exit code, and `finished`. The command exits 0 only when every
 part did. When something other than the command ends the start or the run, a
 `failed` row carries its words before `finished`; a start that opened no
 runner writes that row alone. The same words follow as a plain line.
@@ -136,7 +167,13 @@ runner writes that row alone. The same words follow as a plain line.
 and untracked files stay here. This build's JavaScript and the pinned Linux
 Node, on the first start and nothing after; they are kept in
 `~/.cache/mercury-runner`, or on `--cache-volume`, and the `staged` row says
-how many bytes were sent. The agent loads only those files as Mercury: a
+how many bytes were sent. A machine that has `curl` or `wget` downloads that
+Node from nodejs.org itself, which spares a slow connection from here about
+60 MB; the card before the start says so. The download is used only when it
+is the archive this build pins. When the machine has neither tool, the
+download fails, takes over a minute or brings another file, this computer
+sends Node instead, and a `node` row says which of those it was before the
+sending starts. The agent loads only those files as Mercury: a
 package folder beside them on the machine or on a shared cache volume is never
 read, and a kept copy that is not exactly what was sent is sent again. This is
 not a release install: the bundled search, shell, language and media packs are
@@ -209,7 +246,9 @@ If the machine is lost, as a preempted rental can be, the ref holds the
 commits fetched before the loss. Work after the last fetch is gone with the
 machine.
 
-The output is JSON rows: `lease`, `staged`, `started`, `agent` (each row of the
+The output is JSON rows: `lease`, `node` (how Node reached a machine that did
+not hold it: `fetched` by the machine, or `sent` from here with `why`),
+`staged` (including the same `node` road, or `held`), `started`, `agent` (each row of the
 agent's own `mercury run --format rows`, see [AUTOMATION.md](AUTOMATION.md)),
 `board`, `commits`, `reconnecting`, `model` (calls and spend), `returned` and
 `finished`, or `detached` when this computer gave up reaching the machine, and
@@ -246,18 +285,21 @@ their machines, add it under `MY COMPUTERS`.
 **CI.** Choosing CI sets it up for this session, in one pass:
 
 1. Turn runners on, if the mode is `off`.
-2. Choose the machine: a saved computer, Modal with the compute cap for one
-   run, or Vast.ai with a ceiling on the hourly price. For Vast.ai you can
-   name an offer id from its site to get a larger machine; blank lets
-   Mercury pick one, and the card shows its price.
-3. Read the project's CI. Mercury reads it from the repository's workflow
+2. Read the project's CI. Mercury reads it from the repository's workflow
    files, package scripts, devcontainer or Dockerfile: the command, its setup
    steps, its shards (a workflow's shard flag is mapped onto `CI_SHARD_INDEX`
    and `CI_SHARD_TOTAL`), where it runs and its time limit. On your yes it is
    saved as `.mercury/cloud-ci.json` in the project. Edit that file to change
    what CI runs; later setups load it without asking until a file it was read
-   from changes. `mercury cloud profile` prints the same reading outside a
-   session, and `--save` writes it.
+   from changes. A repository that names no CI command gets the file with
+   none: set `"command"` in it and choose CI again. `mercury cloud profile`
+   prints the same reading outside a session, and `--save` writes it.
+3. Choose the machine: a saved computer, Modal with the compute cap for one
+   run, or Vast.ai with a ceiling on the hourly price and, when the machine's
+   network is priced, a network charge limit (default `$1.00`, watched every
+   15 s as for `mercury cloud ci --max-network-usd`). For Vast.ai you can
+   name an offer id from its site to get a larger machine; blank lets
+   Mercury pick one, and the card shows its price.
 4. Mercury checks the machine. A saved computer is reached over SSH and must
    be Linux with the tools a runner needs; a first connection shows the host
    key that was saved, and a machine that does not answer, refuses the key or

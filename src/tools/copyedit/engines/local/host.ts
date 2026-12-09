@@ -1,7 +1,6 @@
 import { Agent, request } from 'node:http'
 import { createServer } from 'node:net'
 import { getSessionId } from '../../../../boot/process-state/processState.js'
-import { ENGINE_PROMPT_CACHE_GIB } from '../../../../models/local-engine/server/identity.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
 import { availableGgufMemory, findLlamaServer, type GgufServerIo } from '../../../../models/local-setup/ggufServer.js'
 import { resolveSetupIo } from '../../../../models/local-setup/setupIo.js'
@@ -16,7 +15,7 @@ import { copyeditFaults, copyeditKeepNames, copyeditPutBack, type CopyeditFault 
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply, CopyeditSample } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
-import { COPYEDIT_WINDOW, copyeditFit, copyeditNeededBytes, copyeditOnCpu, readCopyeditMachine, type CopyeditMachine } from './fit.js'
+import { COPYEDIT_WINDOW, copyeditFit, readCopyeditMachine, type CopyeditMachine } from './fit.js'
 
 export interface CopyeditHostIo extends GgufServerIo {
   machine?: CopyeditMachine
@@ -184,7 +183,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     } catch (error) {
       passedOver(error)
     }
-    const needed = copyeditNeededBytes(row)
+    const needed = fit.neededBytes
     if (available !== undefined && available < needed) return { sentence: `${row.label} needs ${gibWords(needed)} free and ${gibWords(available)} is free right now: close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
     signal.throwIfAborted()
     const port = io.port ?? (await freePort())
@@ -192,7 +191,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     const spec: ServiceSpec = {
       name: SERVICE_PREFIX + String(getSessionId()).slice(0, 8).toLowerCase(),
       command: process.execPath,
-      args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, ...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : ['--n-gpu-layers', 'all']), '--cache-ram', String(Math.round(ENGINE_PROMPT_CACHE_GIB * 1024)), '--host', '127.0.0.1', '--port', String(port)],
+      args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, ...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(fit.onCpu ? ['-ngl', '0', '--no-repack'] : ['--n-gpu-layers', 'all']), '--cache-ram', String(fit.promptCacheMib), '--host', '127.0.0.1', '--port', String(port)],
       cwd,
       lifecycle: 'session',
       readiness: [{ kind: 'tcp', port }],

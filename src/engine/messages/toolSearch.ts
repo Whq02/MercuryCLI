@@ -224,6 +224,27 @@ function hostedSearchLoadedNames(items: readonly unknown[]): string[] {
   return names
 }
 
+function geminiSearchLoadedNames(parts: readonly unknown[]): string[] {
+  const names: string[] = []
+  for (const raw of parts) {
+    const step = raw as { type?: unknown; result?: unknown; arguments?: { function_names?: unknown } } | null
+    if (step === null || typeof step !== 'object') continue
+    if (step.type === 'tool_search_result' && Array.isArray(step.result)) {
+      for (const item of step.result) {
+        if (typeof item === 'string' && item !== '') names.push(item)
+        else if (item !== null && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string') {
+          names.push((item as { name: string }).name)
+        }
+      }
+    } else if (step.type === 'tool_search_call' && Array.isArray(step.arguments?.function_names)) {
+      for (const name of step.arguments.function_names) {
+        if (typeof name === 'string' && name !== '') names.push(name)
+      }
+    }
+  }
+  return names
+}
+
 export function extractDiscoveredToolNames(messages: Message[]): Set<string> {
   const discovered = new Set<string>()
   let carriedCount = 0
@@ -242,6 +263,12 @@ export function extractDiscoveredToolNames(messages: Message[]): Set<string> {
       const items = message.apexProviderTurn?.items
       if (Array.isArray(items)) {
         for (const name of hostedSearchLoadedNames(items)) {
+          discovered.add(name)
+        }
+      }
+      const geminiParts = message.geminiProviderTurn?.parts
+      if (Array.isArray(geminiParts)) {
+        for (const name of geminiSearchLoadedNames(geminiParts)) {
           discovered.add(name)
         }
       }

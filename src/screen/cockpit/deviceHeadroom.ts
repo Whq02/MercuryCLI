@@ -2,32 +2,12 @@ import { execFile } from 'node:child_process'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { readFileSync } from 'node:fs'
 import { freemem } from 'node:os'
+import { parseDarwinVmStat, parseLinuxMemAvailable } from '../../models/local-fit/index.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 type Headroom = {
   availableB: number
   source: 'vm_stat' | 'meminfo' | 'node:os'
-}
-
-function parseVmStat(text: string): number | null {
-  const page = /page size of (\d+) bytes/.exec(text)
-  const pageSize = page ? Number(page[1]) : NaN
-  if (!Number.isFinite(pageSize) || pageSize <= 0) return null
-  const count = (label: string): number => {
-    const m = new RegExp(`${label}:\\s+(\\d+)`).exec(text)
-    return m ? Number(m[1]) : 0
-  }
-  const free = count('Pages free')
-  const inactive = count('Pages inactive')
-  const speculative = count('Pages speculative')
-  const purgeable = count('Pages purgeable')
-  if (free === 0 && inactive === 0 && speculative === 0) return null
-  return (free + inactive + speculative + purgeable) * pageSize
-}
-
-function parseMemAvailable(text: string): number | null {
-  const m = /MemAvailable:\s+(\d+)\s*kB/.exec(text)
-  return m ? Number(m[1]) * 1024 : null
 }
 
 let cached: { at: number; value: Headroom } | null = null
@@ -43,11 +23,11 @@ export async function deviceHeadroom(): Promise<Headroom> {
           err ? reject(err) : resolve(stdout),
         )
       })
-      const available = parseVmStat(text)
-      if (available !== null) value = { availableB: available, source: 'vm_stat' }
+      const available = parseDarwinVmStat(text)
+      if (available !== undefined && available > 0) value = { availableB: available, source: 'vm_stat' }
     } else if (process.platform === 'linux') {
-      const available = parseMemAvailable(readFileSync('/proc/meminfo', 'utf8'))
-      if (available !== null) value = { availableB: available, source: 'meminfo' }
+      const available = parseLinuxMemAvailable(readFileSync('/proc/meminfo', 'utf8'))
+      if (available !== undefined) value = { availableB: available, source: 'meminfo' }
     }
   } catch (error) {
     passedOver(error)

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { parse as parseJsonc, type ParseError as JsoncParseError } from 'jsonc-parser'
 import { roughTokenCountEstimation } from '../../engine/context-window/roughTokenEstimation.js'
+import { forcedRuntimeForVendor } from '../../models/hosting/compute/runtime.js'
 import { toPosixSeparators } from '../../platform/host-os/paths.js'
 import { sha256Hex } from '../../platform/primitives/hash.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
@@ -70,6 +71,7 @@ export type CloudCiProfile = {
 export type CloudCiGrant = {
   target: string
   capUsd?: number
+  maxNetworkUsd?: number
   maxSeconds: number
   maxShards: number
 }
@@ -1248,7 +1250,7 @@ function formatSummary(
   return `CI: ${cmd} · ${shardText} · ${runtimeLabel(profile.runtime)} · ${limitLabel(profile.limits)}${fromText}${staleText}`
 }
 
-export function renderCloudCiSkill(profile: CloudCiProfile): string {
+export function renderCloudCiSkill(profile: CloudCiProfile, options?: { target?: string }): string {
   if (profile.command === null) {
     const sources = Object.keys(profile.sources)
     const checkedLabel =
@@ -1259,9 +1261,11 @@ export function renderCloudCiSkill(profile: CloudCiProfile): string {
     ].join('\n')
   }
   const shardText = profile.shards ? `${profile.shards.total} shards` : '1 shard'
+  const forced = options?.target ? forcedRuntimeForVendor(parseTargetVendor(options.target)) : undefined
+  const runtime = forced ? { kind: forced } : profile.runtime
   return [
     'Action: run `mercury cloud ci` with no arguments via Bash (`run_in_background: true`) from the repo root.',
-    `CI: ${profile.command} (${shardText}, ${runtimeLabel(profile.runtime, true)}, ${limitLabel(profile.limits)}).`,
+    `CI: ${profile.command} (${shardText}, ${runtimeLabel(runtime, true)}, ${limitLabel(profile.limits)}).`,
     'Output: per-shard verdict/wall/cost, failing test names with last lines, and full log path.',
   ].join('\n')
 }
@@ -1366,6 +1370,12 @@ export function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant)
   } else if (grant.capUsd !== undefined) {
     throw new Error(`${vendor === 'vast' ? 'Vast.ai' : 'A saved box'} target does not accept capUsd.`)
   }
+  if (grant.maxNetworkUsd !== undefined) {
+    if (vendor !== 'vast') throw new Error('--max-network-usd applies only to --target vast.')
+    if (!Number.isFinite(grant.maxNetworkUsd) || grant.maxNetworkUsd <= 0 || grant.maxNetworkUsd > 10_000) {
+      throw new Error('Grant maxNetworkUsd must be a positive dollar amount up to $10,000.')
+    }
+  }
 
   if (!Number.isInteger(grant.maxShards) || grant.maxShards < 1 || grant.maxShards > MAX_SHARDS) {
     throw new Error(`Grant maxShards must be an integer between 1 and ${MAX_SHARDS}.`)
@@ -1410,8 +1420,10 @@ export function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant)
   if (vendor === 'modal' && grant.capUsd !== undefined) {
     args.push('--cap-usd', String(grant.capUsd))
   }
+  if (vendor === 'vast' && grant.maxNetworkUsd !== undefined) {
+    args.push('--max-network-usd', String(grant.maxNetworkUsd))
+  }
   args.push('--shards', String(shards), '--parallel', String(parallel), '--max-seconds', String(maxSeconds))
-
   if (profile.runtime?.kind === 'image') {
     if (!IMAGE_NAME_RE.test(profile.runtime.image)) {
       throw new Error(`Invalid container image "${profile.runtime.image}" in ${CLOUD_CI_PROFILE_REL}.`)
@@ -1421,14 +1433,17 @@ export function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant)
     args.push('--runtime', 'bare-ssh')
   }
 
-  const scriptLines: string[] = []
+  const staticEnvLines: string[] = []
+  const allEnvLines: string[] = []
   for (const [key, value] of Object.entries(profile.env)) {
     if (/\$\{\{/.test(value)) {
       throw new Error(
         `Untranslated GitHub Actions expression in env.${key} ("${value}"). Edit ${CLOUD_CI_PROFILE_REL} before starting cloud CI.`,
       )
     }
-    scriptLines.push(formatEnvExport(key, value))
+    const line = formatEnvExport(key, value)
+    allEnvLines.push(line)
+    if (!/\bCI_SHARD_(?:INDEX|TOTAL)\b/.test(value)) staticEnvLines.push(line)
   }
   const checkUntranslated = (field: string, line: string): void => {
     if (/\$\{\{/.test(line)) {
@@ -1437,22 +1452,24 @@ export function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant)
       )
     }
   }
+  const setupLines: string[] = []
   for (const line of profile.setup) {
     if (line.trim() !== '') {
       checkUntranslated('setup', line)
-      scriptLines.push(line)
+      setupLines.push(line)
     }
   }
   for (const line of profile.build) {
     if (line.trim() !== '') {
       checkUntranslated('build', line)
-      scriptLines.push(line)
+      setupLines.push(line)
     }
   }
   checkUntranslated('command', profile.command)
-  scriptLines.push(profile.command)
-
-  args.push('--', 'sh', '-ec', scriptLines.join('\n'))
+  if (setupLines.length > 0) {
+    args.push('--setup', [...staticEnvLines, ...setupLines].join('\n'))
+  }
+  args.push('--', 'sh', '-ec', [...allEnvLines, profile.command].join('\n'))
   return { args, shards, parallel, maxSeconds }
 }
 
@@ -1511,7 +1528,9 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
   }
   const shards = new Map<number, ShardAcc>()
   const buildTail: string[] = []
-
+  const setupTail: string[] = []
+  let setupCode: number | null = null
+  let setupWallMs = 0
   const shardOf = (index: number): ShardAcc => {
     let acc = shards.get(index)
     if (!acc) {
@@ -1554,6 +1573,11 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
       }
     } else if (type === 'build') {
       if (typeof row['text'] === 'string') pushTail(buildTail, row['text'])
+    } else if (type === 'setup') {
+      if (typeof row['text'] === 'string') pushTail(setupTail, row['text'])
+    } else if (type === 'setup-verdict') {
+      setupCode = typeof row['code'] === 'number' ? row['code'] : 1
+      setupWallMs = typeof row['wallMs'] === 'number' ? row['wallMs'] : 0
     } else if (type === 'log') {
       if (typeof row['shard'] === 'number' && Number.isInteger(row['shard']) && typeof row['text'] === 'string') {
         const acc = shardOf(row['shard'])
@@ -1575,18 +1599,19 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
 
   const orderedIndices = [...shards.keys()].sort((a, b) => a - b)
   const effectiveTotal = Math.max(totalShards, orderedIndices.length)
+  const stoppedByOperator = hasFinished && finishedReason === 'operator'
   const failedIndices = orderedIndices.filter(idx => {
     const acc = shards.get(idx)!
-    return acc.code !== 0
+    return acc.code !== 0 && !(stoppedByOperator && acc.code === null)
   })
   const allPassed =
     hasFinished &&
     finishedReason === 'completed' &&
     orderedIndices.length > 0 &&
-    failedIndices.length === 0
+    orderedIndices.every(idx => shards.get(idx)!.code === 0)
 
   const headerParts = [
-    `CI ${allPassed ? 'passed' : 'failed'}`,
+    `CI ${allPassed ? 'passed' : stoppedByOperator ? 'stopped' : 'failed'}`,
     `(${[runnerId ?? 'runner', formatSeconds(elapsedMs), formatUsd(estimatedComputeUsd)].join(', ')})`,
     `· log: ${logPath}`,
   ]
@@ -1606,7 +1631,7 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
     const verdictWord = acc.code === null ? `incomplete (${finishedReason})` : passed ? 'pass (exit 0)' : `fail (exit ${acc.code})`
     lines.push(`shard ${idx + 1}/${effectiveTotal}: ${verdictWord}, ${formatSeconds(acc.wallMs)}, ${formatUsd(shardUsd)}`)
 
-    if (!passed && perFailedBudget > 0) {
+    if (!passed && !(stoppedByOperator && acc.code === null) && perFailedBudget > 0) {
       let used = 0
       if (acc.failedTests.length > 0 && used < perFailedBudget) {
         lines.push(`  failed: ${acc.failedTests.join(', ')}`)
@@ -1620,7 +1645,11 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
     }
   }
 
-  if (orderedIndices.length === 0 && buildTail.length > 0) {
+  if (orderedIndices.length === 0 && !stoppedByOperator && setupCode !== null && setupCode !== 0) {
+    const slots = Math.max(1, MAX_SUMMARY_LINES - lines.length - 1)
+    lines.push(`setup failed (exit ${setupCode}, ${formatSeconds(setupWallMs)}):`)
+    for (const t of setupTail.slice(-slots)) lines.push(`  ${t}`)
+  } else if (orderedIndices.length === 0 && !stoppedByOperator && buildTail.length > 0) {
     const slots = Math.max(1, MAX_SUMMARY_LINES - lines.length - 1)
     lines.push(`build failed (${finishedReason}):`)
     for (const t of buildTail.slice(-slots)) lines.push(`  ${t}`)

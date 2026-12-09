@@ -1,3 +1,4 @@
+import { evaluateLocalFit, localMachineFrom } from '../local-fit/index.js'
 import { KV_CACHE_DEFAULT_TYPE, gibWords, kvCacheBytes, tokensWords, type KvGeometry } from './localServerMemory.js'
 import type { LocalServerTruth } from './localServerTruth.js'
 
@@ -59,32 +60,40 @@ export function localWindowRungs(trainedMax?: number): number[] {
 
 export type LocalWindowLoadInput = Pick<LocalWindowFitInput, 'weightsBytes' | 'geometry' | 'usableBytes' | 'slots' | 'cacheType' | 'measured'>
 
-function localWindowResident(input: LocalWindowLoadInput): { bytes: number; measured: LocalWindowMeasured | undefined } {
-  const measured = input.measured
-  if (measured === undefined) return { bytes: input.weightsBytes, measured: undefined }
-  const slots = Math.max(1, Math.floor(measured.slots ?? input.slots ?? 1))
-  const cacheAt = kvCacheBytes(input.geometry, measured.window, slots, input.cacheType)
-  if (measured.bytes <= cacheAt) return { bytes: input.weightsBytes, measured: undefined }
-  return { bytes: measured.bytes - cacheAt, measured }
+export function localWindowLoad(input: LocalWindowLoadInput, window: number): LocalWindowFitRung {
+  const machine = localMachineFrom({ ramBytes: input.usableBytes, ramUsableBytes: input.usableBytes, gpuState: 'none' })
+  const res = evaluateLocalFit(machine, {
+    weightsBytes: input.weightsBytes,
+    kv: { geometry: input.geometry },
+    window,
+    slots: Math.max(1, Math.floor(input.slots ?? 1)),
+    cacheTypes: [input.cacheType ?? KV_CACHE_DEFAULT_TYPE],
+    externalMargin: true,
+    ...(input.measured !== undefined ? { measured: input.measured } : {}),
+    backendPolicy: 'cpu-only',
+  })
+  return { window, cacheBytes: res.parts.cacheBytes, totalBytes: res.totalMemoryBytes, fits: res.verdict === 'fits' || res.verdict === 'close-apps' }
 }
 
-export function localWindowLoad(input: LocalWindowLoadInput, window: number): LocalWindowFitRung {
-  const cacheBytes = kvCacheBytes(input.geometry, window, Math.max(1, Math.floor(input.slots ?? 1)), input.cacheType)
-  const totalBytes = localWindowResident(input).bytes + cacheBytes
-  return { window, cacheBytes, totalBytes, fits: totalBytes <= input.usableBytes }
+function localWindowMeasuredActive(fit: Omit<LocalWindowFit, 'words'>): LocalWindowMeasured | undefined {
+  const measured = fit.measured
+  if (measured === undefined) return undefined
+  const slots = Math.max(1, Math.floor(measured.slots ?? fit.slots ?? 1))
+  const cacheAt = kvCacheBytes(fit.geometry, measured.window, slots, fit.cacheType)
+  return measured.bytes > cacheAt ? measured : undefined
 }
 
 function localWindowFitWords(fit: Omit<LocalWindowFit, 'words'>): string {
-  const resident = localWindowResident(fit)
-  const moreCache = resident.measured === undefined ? 0 : fit.totalBytes - resident.measured.bytes
+  const measured = localWindowMeasuredActive(fit)
+  const moreCache = measured === undefined ? 0 : fit.totalBytes - measured.bytes
   const delta = moreCache > 0 ? ` + ${gibWords(moreCache)} more cache` : moreCache < 0 ? ` − ${gibWords(-moreCache)} less cache` : ''
-  const parts = resident.measured === undefined ? `${gibWords(fit.weightsBytes)} weights + ${gibWords(fit.cacheBytes)} cache` : `${gibWords(resident.measured.bytes)} measured at ${tokensWords(resident.measured.window)}${delta}`
+  const parts = measured === undefined ? `${gibWords(fit.weightsBytes)} weights + ${gibWords(fit.cacheBytes)} cache · estimate` : `${gibWords(measured.bytes)} measured at ${tokensWords(measured.window)}${delta}`
   const box = `${gibWords(fit.machineBytes)} box`
   const tail = ` · ${fit.cacheType} · ${fit.slots} slot${fit.slots === 1 ? '' : 's'}`
   if (!fit.fits) return `${tokensWords(fit.window)} · ${parts} — ${gibWords(fit.totalBytes)} does not fit in ${gibWords(fit.usableBytes)} usable (${box})${tail}`
   const next = fit.ladder.find(rung => rung.window > fit.window && !rung.fits)
   const refused = !fit.atMax && next !== undefined ? ` · ${tokensWords(next.window)} does not fit (${gibWords(next.totalBytes)})` : ''
-  const sum = resident.measured !== undefined && delta !== '' ? ` = ${gibWords(fit.totalBytes)}` : ''
+  const sum = measured !== undefined && delta !== '' ? ` = ${gibWords(fit.totalBytes)}` : ''
   return `${tokensWords(fit.window)} · ${parts}${sum} of ${gibWords(fit.usableBytes)} usable (${box})${tail}${refused}`
 }
 
