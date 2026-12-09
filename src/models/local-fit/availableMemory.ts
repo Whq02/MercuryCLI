@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { freemem } from 'node:os'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
+import { readStandInAvailableRamBytes } from './standIn.js'
 
 export function runProbeOutput(file: string, args: string[]): Promise<string | undefined> {
   return new Promise(resolve => {
@@ -51,6 +52,8 @@ export type AvailableRamIo = {
 }
 
 export async function readAvailableRamBytes(io: AvailableRamIo = {}): Promise<number> {
+  const standIn = readStandInAvailableRamBytes()
+  if (standIn !== undefined) return standIn
   const platform = io.platform ?? process.platform
   if (platform === 'darwin') {
     const text = (await (io.run ?? runProbeOutput)('/usr/bin/vm_stat', [])) ?? ''

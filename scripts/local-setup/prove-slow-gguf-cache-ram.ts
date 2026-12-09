@@ -3,10 +3,10 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { standInMachineEnv } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -50,50 +50,6 @@ function buildMinimalGguf(): Buffer {
   for (const [key, type, val] of kvs) parts.push(str(key), u32(type), val)
   return Buffer.concat(parts)
 }
-
-const PRELOAD_8GB_MAC = `import childProcess from 'node:child_process'
-import { syncBuiltinESMExports } from 'node:module'
-import os from 'node:os'
-import { promisify } from 'node:util'
-const TOTAL_BYTES = 8 * 1024 ** 3
-const USABLE_BYTES = 5461 * 1024 ** 2
-const PAGE_BYTES = 16384
-const FREE_PAGES = Math.floor((6.0 * 1024 ** 3) / PAGE_BYTES)
-const VM_STAT = [
-  \`Mach Virtual Memory Statistics: (page size of \${PAGE_BYTES} bytes)\`,
-  \`Pages free: \${FREE_PAGES}.\`,
-  'Pages inactive: 0.',
-  'Pages speculative: 0.',
-  'Pages purgeable: 0.',
-  '',
-].join('\\n')
-os.totalmem = () => TOTAL_BYTES
-os.freemem = () => FREE_PAGES * PAGE_BYTES
-const realExecFile = childProcess.execFile
-function standInExecFile(...call) {
-  const [file, args, options, callback] = call
-  const done = typeof args === 'function' ? args : typeof options === 'function' ? options : callback
-  const argv = Array.isArray(args) ? args : []
-  const answer =
-    file === '/usr/bin/vm_stat' || file === 'vm_stat'
-      ? VM_STAT
-      : file === 'osascript' && argv.some(arg => String(arg).includes('recommendedMaxWorkingSetSize'))
-        ? \`\${USABLE_BYTES} Apple M1\\n\`
-        : file === 'sysctl' && argv.includes('iogpu.wired_limit_mb')
-          ? ''
-          : file === 'sysctl' && argv.includes('machdep.cpu.brand_string')
-            ? 'Apple M1\\n'
-            : undefined
-  if (answer !== undefined) {
-    if (typeof done === 'function') process.nextTick(() => done(null, answer, ''))
-    return undefined
-  }
-  return realExecFile.apply(this, call)
-}
-standInExecFile[promisify.custom] = realExecFile[promisify.custom]
-childProcess.execFile = standInExecFile
-syncBuiltinESMExports()
-`
 
 const STAND_IN = `import { appendFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -140,7 +96,6 @@ const bin = join(scratch, 'bin')
 const capture = join(scratch, 'starts.jsonl')
 const bankDir = join(home, 'mercury-model-bank', 'demo')
 const ggufPath = join(bankDir, 'Qwen3.5-4B-Q4_K_M.gguf')
-const preload = join(scratch, 'air-8gb.mjs')
 const grid = join(scratch, 'grid.json')
 const cfg = join(scratch, 'vshot.json')
 
@@ -150,7 +105,6 @@ mkdirSync(bin, { recursive: true })
 mkdirSync(bankDir, { recursive: true })
 seedFirstRun(config, [ROOT])
 writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ folder: join(home, 'mercury-model-bank'), models: {} }))
-writeFileSync(preload, PRELOAD_8GB_MAC)
 writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
 writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
 chmodSync(join(bin, 'llama-server'), 0o755)
@@ -198,7 +152,7 @@ try {
     TERM: 'xterm-256color',
     STAND_IN_CAPTURE: capture,
     PATH: `${bin}:${dirname(nodeBinPath())}:/usr/bin:/bin`,
-    NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+    ...standInMachineEnv({ kind: 'mac', ramGib: 8, metalMib: 5461, freeRamGib: 6, chip: 'Apple M1' }),
   }
   delete env.MERCURY_HOME
   delete env.MERCURY_DIST

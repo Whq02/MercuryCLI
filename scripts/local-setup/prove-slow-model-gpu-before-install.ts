@@ -3,10 +3,10 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { standInMachineEnv } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -21,50 +21,6 @@ if (!existsSync(DIST)) {
   process.exit(1)
 }
 
-const PRELOAD_8GB_MAC = `import childProcess from 'node:child_process'
-import { syncBuiltinESMExports } from 'node:module'
-import os from 'node:os'
-import { promisify } from 'node:util'
-const TOTAL_BYTES = 8 * 1024 ** 3
-const USABLE_BYTES = 5461 * 1024 ** 2
-const PAGE_BYTES = 16384
-const FREE_PAGES = Math.floor((6.0 * 1024 ** 3) / PAGE_BYTES)
-const VM_STAT = [
-  \`Mach Virtual Memory Statistics: (page size of \${PAGE_BYTES} bytes)\`,
-  \`Pages free: \${FREE_PAGES}.\`,
-  'Pages inactive: 0.',
-  'Pages speculative: 0.',
-  'Pages purgeable: 0.',
-  '',
-].join('\\n')
-os.totalmem = () => TOTAL_BYTES
-os.freemem = () => FREE_PAGES * PAGE_BYTES
-const realExecFile = childProcess.execFile
-function standInExecFile(...call) {
-  const [file, args, options, callback] = call
-  const done = typeof args === 'function' ? args : typeof options === 'function' ? options : callback
-  const argv = Array.isArray(args) ? args : []
-  const answer =
-    file === '/usr/bin/vm_stat' || file === 'vm_stat'
-      ? VM_STAT
-      : file === 'osascript' && argv.some(arg => String(arg).includes('recommendedMaxWorkingSetSize'))
-        ? \`\${USABLE_BYTES} Apple M1\\n\`
-        : file === 'sysctl' && argv.includes('iogpu.wired_limit_mb')
-          ? ''
-          : file === 'sysctl' && argv.includes('machdep.cpu.brand_string')
-            ? 'Apple M1\\n'
-            : undefined
-  if (answer !== undefined) {
-    if (typeof done === 'function') process.nextTick(() => done(null, answer, ''))
-    return undefined
-  }
-  return realExecFile.apply(this, call)
-}
-standInExecFile[promisify.custom] = realExecFile[promisify.custom]
-childProcess.execFile = standInExecFile
-syncBuiltinESMExports()
-`
-
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
@@ -74,12 +30,10 @@ function check(label: string, ok: boolean, detail = ''): void {
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'model-gpu-before-install-')))
 const home = join(scratch, 'home')
 const config = join(home, '.mercury')
-const preload = join(scratch, 'air-8gb.mjs')
 const grid = join(scratch, 'grid.json')
 const cfg = join(scratch, 'vshot.json')
 mkdirSync(join(config, 'daemon'), { recursive: true })
 seedFirstRun(config, [ROOT])
-writeFileSync(preload, PRELOAD_8GB_MAC)
 
 writeFileSync(
   cfg,
@@ -117,7 +71,7 @@ try {
     MERCURY_LOCAL_PROBE_TARGETS: 'mercury=http://127.0.0.1:1',
     TERM: 'xterm-256color',
     PATH: `${dirname(nodeBinPath())}:/usr/bin:/bin`,
-    NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+    ...standInMachineEnv({ kind: 'mac', ramGib: 8, metalMib: 5461, freeRamGib: 6, chip: 'Apple M1' }),
   }
   delete env.MERCURY_HOME
   delete env.MERCURY_DIST

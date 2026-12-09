@@ -12,6 +12,7 @@ export {
   sizedPromptCacheBytes,
   sizedPromptCacheMib,
 } from './promptCache.js'
+export { readStandInAvailableRamBytes, readStandInMachineRaw, type StandInMachineGpuRaw, type StandInMachineRaw } from './standIn.js'
 export {
   LOCAL_FIT_CPU_RUNTIME_BYTES,
   LOCAL_FIT_CPU_SHARE,
@@ -20,6 +21,7 @@ export {
   discreteGpuOf,
   localMachineFrom,
   readLocalMachine,
+  readStandInLocalMachine,
   unifiedGpuOf,
   type LocalBackend,
   type LocalGpuBackend,

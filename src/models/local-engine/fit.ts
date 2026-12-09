@@ -26,7 +26,20 @@ export type MachineIo = {
 
 export function readEngineMachine(io: MachineIo = {}): EngineMachine {
   const base = localMachineFrom({ ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.ramBytes !== undefined ? { ramBytes: io.ramBytes } : {}), ...(io.gpu !== undefined ? { gpu: io.gpu } : {}) })
-  return { platform: base.platform, ramBytes: base.ramBytes, usableBytes: base.ramUsableBytes, chip: base.chip, ...(io.gpu !== undefined ? { gpu: io.gpu } : {}), ...(io.llamaBuild !== undefined ? { llamaBuild: io.llamaBuild } : {}) }
+  const gpu: EngineGpu | undefined =
+    io.gpu ??
+    (base.gpu !== undefined
+      ? { backend: base.gpu.backend, name: base.gpu.name, totalBytes: base.gpu.totalBytes, usableBytes: base.gpu.usableBytes, freeBytes: base.gpu.freeBytes }
+      : undefined)
+  return {
+    platform: base.platform,
+    ramBytes: base.ramBytes,
+    usableBytes: base.ramUsableBytes,
+    chip: base.chip,
+    ...(gpu !== undefined ? { gpu } : {}),
+    ...(base.availableRamBytes !== undefined ? { freeBytes: base.availableRamBytes } : {}),
+    ...(io.llamaBuild !== undefined ? { llamaBuild: io.llamaBuild } : {}),
+  }
 }
 
 function gibOf(bytes: number): number {
