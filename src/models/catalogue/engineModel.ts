@@ -190,7 +190,7 @@ export function isNonCustomOpusModel(model: string): boolean {
 }
 
 
-const ONE_M_TWIN_KEYS = new Set(['fable5', 'fable51', 'fable52', 'mythos5', 'mythos51', 'mythos52', 'opus55', 'opus5', 'opus48', 'opus47', 'opus46', 'sonnet55', 'sonnet5', 'sonnet46', 'sonnet45', 'sonnet40', 'haiku55'])
+const ONE_M_TWIN_KEYS = new Set(['fable5', 'fable51', 'fable52', 'mythos5', 'mythos51', 'mythos52', 'opus55', 'opus5', 'opus48', 'opus47', 'opus46', 'sonnet55', 'sonnet5', 'sonnet46', 'sonnet45', 'haiku55'])
 
 const DISPLAY_NAMES: Record<string, string> = {
   fable5: 'Fable 5',
@@ -206,17 +206,12 @@ const DISPLAY_NAMES: Record<string, string> = {
   opus46: 'Opus 4.6',
   opus45: 'Opus 4.5',
   opus41: 'Opus 4.1',
-  opus40: 'Opus 4',
   sonnet55: 'Sonnet 5.5',
   sonnet5: 'Sonnet 5',
   sonnet46: 'Sonnet 4.6',
   sonnet45: 'Sonnet 4.5',
-  sonnet40: 'Sonnet 4',
-  sonnet37: 'Sonnet 3.7',
-  sonnet35: 'Sonnet 3.5',
   haiku55: 'Haiku 5.5',
   haiku45: 'Haiku 4.5',
-  haiku35: 'Haiku 3.5',
 }
 
 function resolvedStringToKey(): Map<string, string> {
@@ -334,9 +329,6 @@ export function modelDisplayString(setting: ModelSetting): string {
 
 const MARKETING_NAMES: Record<string, string> = {
   ...DISPLAY_NAMES,
-  sonnet37: 'Claude 3.7 Sonnet',
-  sonnet35: 'Claude 3.5 Sonnet',
-  haiku35: 'Claude 3.5 Haiku',
 }
 
 export function getMarketingNameForModel(id: string): string | null {

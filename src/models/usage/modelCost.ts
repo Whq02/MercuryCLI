@@ -69,13 +69,6 @@ export const COST_OPUS_5_5: ModelCosts = {
   promptCacheReadTokens: 0.2,
 }
 const COST_SONNET_5_5: ModelCosts = { ...COST_TIER_2_10, promptCacheReadTokens: 0.1 }
-const COST_HAIKU_35: ModelCosts = {
-  inputTokens: 0.8,
-  outputTokens: 4,
-  promptCacheWriteTokens: 1,
-  promptCacheReadTokens: 0.08,
-  webSearchRequests: WEB_SEARCH_PER_REQUEST,
-}
 const COST_HAIKU_45: ModelCosts = tierFromInputOutput(1, 5)
 const COST_HAIKU_55: ModelCosts = tierFromInputOutput(0.1, 0.5)
 const COST_HAIKU_55_LONG: ModelCosts = tierFromInputOutput(0.5, 2.5)
@@ -91,17 +84,12 @@ export const COST_LOCAL_SERVER: ModelCosts = {
 export const COST_UNPRICED: ModelCosts = { ...COST_LOCAL_SERVER }
 
 export const MODEL_COSTS: Record<ModelShortName, ModelCosts> = {
-  'claude-3-5-haiku': COST_HAIKU_35,
   'claude-haiku-4-5': COST_HAIKU_45,
   'claude-haiku-5-5': COST_HAIKU_55,
-  'claude-3-5-sonnet': COST_TIER_3_15,
-  'claude-3-7-sonnet': COST_TIER_3_15,
-  'claude-sonnet-4': COST_TIER_3_15,
   'claude-sonnet-4-5': COST_TIER_3_15,
   'claude-sonnet-4-6': COST_TIER_3_15,
   'claude-sonnet-5': COST_TIER_2_10,
   'claude-sonnet-5-5': COST_SONNET_5_5,
-  'claude-opus-4': COST_TIER_15_75,
   'claude-opus-4-1': COST_TIER_15_75,
   'claude-opus-4-5': COST_TIER_5_25,
   'claude-opus-4-6': COST_TIER_5_25,
@@ -115,15 +103,12 @@ export const MODEL_COSTS: Record<ModelShortName, ModelCosts> = {
 export const ANTHROPIC_PRICING_PAGE = 'https://platform.claude.com/docs/en/about-claude/pricing'
 
 export const ANTHROPIC_PRICE_OBSERVED_AT: Readonly<Partial<Record<ModelShortName, { observedAt: string; source: string }>>> = {
-  'claude-3-5-haiku': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
   'claude-haiku-4-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
   'claude-haiku-5-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-sonnet-4': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
   'claude-sonnet-4-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
   'claude-sonnet-4-6': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
   'claude-sonnet-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
   'claude-sonnet-5-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-opus-4': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
   'claude-opus-4-1': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
   'claude-opus-4-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
   'claude-opus-4-6': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
