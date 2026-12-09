@@ -29,7 +29,14 @@ export function readEngineMachine(io: MachineIo = {}): EngineMachine {
   const gpu: EngineGpu | undefined =
     io.gpu ??
     (base.gpu !== undefined
-      ? { backend: base.gpu.backend, name: base.gpu.name, totalBytes: base.gpu.totalBytes, usableBytes: base.gpu.usableBytes, freeBytes: base.gpu.freeBytes }
+      ? {
+          backend: base.gpu.backend,
+          name: base.gpu.name,
+          totalBytes: base.gpu.totalBytes,
+          usableBytes: base.gpu.usableBytes,
+          freeBytes: base.gpu.freeBytes,
+          ...(base.gpu.estimated === true ? { estimated: true, ...(base.gpu.contextAllowanceBytes !== undefined ? { contextAllowanceBytes: base.gpu.contextAllowanceBytes } : {}) } : {}),
+        }
       : undefined)
   return {
     platform: base.platform,
@@ -60,6 +67,7 @@ function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachi
   return {
     ...(machine.freeBytes !== undefined && engineStartTight(placed, machine.freeBytes) ? { tight: true as const } : {}),
     ...(placed.cpuFallback === true ? { cpuFallback: true as const } : {}),
+    ...(placed.estimatedGpu === true ? { estimatedGpu: true as const, ...(placed.contextAllowanceBytes !== undefined ? { contextAllowanceMib: Math.round(placed.contextAllowanceBytes / (1024 ** 2)) } : {}) } : {}),
     verdict: placed.fits ? 'fits' : 'too-big',
     neededGib: gibOf(placed.needBytes),
     availableGib: gibOf(placed.limitBytes),

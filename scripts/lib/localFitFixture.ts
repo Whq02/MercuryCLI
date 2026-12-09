@@ -19,6 +19,8 @@ export type StandInMachineSpec =
       vramGib: number
       freeVramGib?: number
       usableVramGib?: number
+      estimated?: boolean
+      contextAllowanceMib?: number
     }
   | {
       kind: 'cpu'
@@ -66,6 +68,8 @@ export function standInMachineJson(spec: StandInMachineSpec): string {
         totalBytes,
         freeBytes,
         ...(spec.usableVramGib !== undefined ? { usableBytes: Math.round(spec.usableVramGib * GIB) } : {}),
+        ...(spec.estimated === true ? { estimated: true } : {}),
+        ...(spec.contextAllowanceMib !== undefined ? { contextAllowanceBytes: Math.round(spec.contextAllowanceMib * MIB) } : {}),
         source: spec.backend === 'vulkan' ? 'Vulkan' : 'nvidia-smi',
       },
     })

@@ -19,6 +19,8 @@ export type StandInMachineGpuRaw =
       usableBytes?: number
       freeBytes?: number
       source?: string
+      estimated?: boolean
+      contextAllowanceBytes?: number
     }
 
 export type StandInMachineRaw = {
@@ -62,6 +64,8 @@ export function readStandInMachineRaw(env?: NodeJS.ProcessEnv): StandInMachineRa
       const usableBytes = nonNegativeNum(g.usableBytes)
       const freeBytes = nonNegativeNum(g.freeBytes)
       const source = typeof g.source === 'string' && g.source.trim() !== '' ? g.source : undefined
+      const estimated = g.estimated === true ? true : undefined
+      const contextAllowanceBytes = nonNegativeNum(g.contextAllowanceBytes)
       const extras = {
         ...(usableBytes !== undefined ? { usableBytes } : {}),
         ...(freeBytes !== undefined ? { freeBytes } : {}),
@@ -71,7 +75,15 @@ export function readStandInMachineRaw(env?: NodeJS.ProcessEnv): StandInMachineRa
         if (g.kind === 'unified' && g.backend === 'metal') {
           gpu = { kind: 'unified', backend: 'metal', name, totalBytes, ...extras }
         } else if (g.kind === 'discrete' && (g.backend === 'cuda' || g.backend === 'vulkan')) {
-          gpu = { kind: 'discrete', backend: g.backend, name, totalBytes, ...extras }
+          gpu = {
+            kind: 'discrete',
+            backend: g.backend,
+            name,
+            totalBytes,
+            ...extras,
+            ...(estimated === true ? { estimated: true } : {}),
+            ...(contextAllowanceBytes !== undefined ? { contextAllowanceBytes } : {}),
+          }
         }
       }
     }

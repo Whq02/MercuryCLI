@@ -9,7 +9,7 @@ import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
 import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, cardRoomBytes, engineCheckpointOf, engineDrafterOf, onCard, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
 import { readStandInLocalMachine } from '../../local-fit/machine.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
@@ -642,8 +642,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     if (said !== undefined && llamaProjectionRefuses(said)) refusedOnGpu = said
     return said
   }
-  const gpuWithRoom = gpu !== undefined && onCard(gpu.backend) ? { ...gpu, usableBytes: Math.min(gpu.usableBytes, cardRoomBytes(gpu)) } : gpu
-  const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? readStandInLocalMachine()?.ramBytes ?? totalmem(), gpuWithRoom, Number.isInteger(build) ? build : undefined, projected)
+  const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? readStandInLocalMachine()?.ramBytes ?? totalmem(), gpu, Number.isInteger(build) ? build : undefined, projected)
   const seated = async (): Promise<ReturnType<typeof admit>> => {
     let seat = admit()
     while (seat.line === undefined && seat.backend !== 'cpu' && projected(seat) === undefined) {

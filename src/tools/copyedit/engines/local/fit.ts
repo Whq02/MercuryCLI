@@ -4,12 +4,14 @@ import {
   localMachineFrom,
   PROMPT_CACHE_MAX_MIB,
   readLocalMachine,
+  readStandInLocalMachine,
   unifiedGpuOf,
   type LocalFitLoad,
   type LocalGpuState,
   type LocalMachine,
   type LocalMachineIo,
 } from '../../../../models/local-fit/index.js'
+import { readLlamaFacts } from '../../../../models/local-engine/server/main.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
 import type { CopyeditEngineRow } from '../../engine.js'
 
@@ -23,6 +25,8 @@ export interface CopyeditMachine {
   usableBytes: number
   gpuBytes?: number
   gpuUsableBytes?: number
+  gpuEstimated?: boolean
+  gpuContextAllowanceBytes?: number
   gpuState?: CopyeditGpuState
   local?: LocalMachine
 }
@@ -65,7 +69,10 @@ function copyeditLoad(row: CopyeditEngineRow, promptCacheMaxMib?: number): Local
 }
 
 export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<CopyeditMachine> {
-  const local = await readLocalMachine({ ...io, readAvailableRam: false })
+  const platform = io.platform ?? process.platform
+  const hasStub = io.run !== undefined || io.adapters !== undefined
+  const llama = !hasStub && readStandInLocalMachine() === undefined && platform !== 'darwin' ? await readLlamaFacts({ platform }) : undefined
+  const local = await readLocalMachine({ ...io, ...(llama?.gpu !== undefined ? { llamaGpu: llama.gpu } : {}), readAvailableRam: false })
   const usableBytes =
     local.gpu === undefined
       ? local.ramUsableBytes
@@ -75,7 +82,13 @@ export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<C
   return {
     ramBytes: local.ramBytes,
     usableBytes,
-    ...(local.gpu !== undefined ? { gpuBytes: local.gpu.totalBytes, gpuUsableBytes: local.gpu.usableBytes } : {}),
+    ...(local.gpu !== undefined
+      ? {
+          gpuBytes: local.gpu.totalBytes,
+          gpuUsableBytes: local.gpu.usableBytes,
+          ...(local.gpu.estimated === true ? { gpuEstimated: true, ...(local.gpu.contextAllowanceBytes !== undefined ? { gpuContextAllowanceBytes: local.gpu.contextAllowanceBytes } : {}) } : {}),
+        }
+      : {}),
     gpuState: local.gpuState,
     local,
   }

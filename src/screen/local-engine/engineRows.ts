@@ -125,9 +125,10 @@ function willRunOf(facts: EnginePickerFacts, row: EngineModelRow, window: number
   return [...install, ...stops, ...engineWillRun(row, window)]
 }
 
-function engineLines(row: EngineModelRow, backend: EngineBackend | undefined, width: number): CardLine[] {
+function engineLines(row: EngineModelRow, backend: EngineBackend | undefined, width: number, estimated?: { allowanceMib?: number }): CardLine[] {
   const point = engineCheckpointOf(row.repo)
-  return [...kv('engine', backend === undefined ? ENGINE_SENTENCE : `${ENGINE_SENTENCE} · ${ENGINE_BACKEND_WORDS[backend]}`, width), ...(point !== undefined ? kv('weights', ggufWords(point), width) : [])]
+  const estimateNote = estimated !== undefined ? ` (estimate · allows ${estimated.allowanceMib ?? 350} MiB for GPU context)` : ''
+  return [...kv('engine', backend === undefined ? ENGINE_SENTENCE : `${ENGINE_SENTENCE} · ${ENGINE_BACKEND_WORDS[backend]}${estimateNote}`, width), ...(point !== undefined ? kv('weights', ggufWords(point), width) : [])]
 }
 
 function fitAt(row: EngineModelRow, window: number): EngineFit | undefined {
@@ -298,7 +299,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
     engine: {
       state,
       memory: projected(),
-      card: width => [...note(width), strip(row, at, '←→ changes it'), ...memoryLine(fit, width), ...cpuFallbackLines(width), ...tightLines(width), ...engineLines(row, fit?.backend, width), ...pullLines(width), ...willRun(willRunOf(facts, row, at), width), ...portLines(width)],
+      card: width => [...note(width), strip(row, at, '←→ changes it'), ...memoryLine(fit, width), ...cpuFallbackLines(width), ...tightLines(width), ...engineLines(row, fit?.backend, width, fit?.estimatedGpu === true ? { ...(fit.contextAllowanceMib !== undefined ? { allowanceMib: fit.contextAllowanceMib } : {}) } : undefined), ...pullLines(width), ...willRun(willRunOf(facts, row, at), width), ...portLines(width)],
       keys: { ...(blocked ? {} : { enter: { words: enter, act: { kind: 'serve', row, window: at } } }), window },
     },
   }

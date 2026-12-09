@@ -32,7 +32,8 @@ export function copyeditReadFailure(error: string): string {
 }
 
 export function copyeditMachineWords(facts: CopyeditFacts): string {
-  const gpu = facts.machine.gpuUsableBytes !== undefined && facts.machine.gpuUsableBytes !== facts.machine.usableBytes ? ` · ${gibWords(facts.machine.gpuUsableBytes)} GPU` : ''
+  const est = facts.machine.gpuEstimated === true ? ` est. (allows ${Math.round((facts.machine.gpuContextAllowanceBytes ?? 350 * 1024 ** 2) / (1024 ** 2))} MiB context)` : ''
+  const gpu = facts.machine.gpuUsableBytes !== undefined && facts.machine.gpuUsableBytes !== facts.machine.usableBytes ? ` · ${gibWords(facts.machine.gpuUsableBytes)} GPU${est}` : ''
   return `${gibWords(facts.machine.ramBytes)} memory${gpu} · ${gibWords(facts.machine.usableBytes)} for a model`
 }
 

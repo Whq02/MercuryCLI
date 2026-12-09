@@ -21,6 +21,8 @@ export type EngineFit = {
   parts: EngineFitParts
   tight?: true
   cpuFallback?: true
+  estimatedGpu?: true
+  contextAllowanceMib?: number
 }
 
 export type EngineLadderRung = { window: number; fit: EngineFit }

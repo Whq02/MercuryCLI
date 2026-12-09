@@ -20,7 +20,7 @@ import { engineLadder, engineLimits, engineStartTight, type EngineMachine } from
 import { pullCommandLine } from './pull.js'
 import { readEngineRefusal, type EngineRefusal } from './refusal.js'
 import { forgetEnginePort, rememberEnginePort, rememberEngineWindow } from './remembered.js'
-import { cardRoomBytes, engineCheckpointOf, engineDeviceBytes, engineMemoryBytes, onCard, placeEngine, type EngineCheckpoint } from './server/models.js'
+import { engineCheckpointOf, engineDeviceBytes, engineMemoryBytes, onCard, placeEngine, type EngineCheckpoint } from './server/models.js'
 import { ENGINE_LOAD_WAIT_MS } from './server/identity.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -285,14 +285,18 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   }
   const other = servedEngineRecord({ ...scoped, role: otherRole(role) })
   const alone = placeEngine(point, request.window, engineLimits(machine, line))
-  const shared = machine.gpu === undefined ? undefined : { ...machine.gpu, usableBytes: machine.gpu.usableBytes - heldBytesOf(other, LIVE_STATES, 'gpu') }
-  const besideAt = (window: number, at: EngineMachine = machine): ReturnType<typeof placeEngine> => placeEngine(point, window, engineLimits({ ...at, ...(shared !== undefined ? { gpu: shared } : {}) }, { ...line, window }))
-  const cardHoldsFor = (seat: ReturnType<typeof placeEngine>): boolean => shared === undefined || !onCard(seat.backend) || seat.needBytes <= cardRoomBytes(machine.gpu!) + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
-  const placedAt = (window: number): ReturnType<typeof placeEngine> => {
-    const seat = besideAt(window)
-    return cardHoldsFor(seat) ? seat : placeEngine(point, window, { cpuBytes: machine.usableBytes })
-  }
-  const cardHolds = cardHoldsFor(besideAt(request.window))
+  const shared =
+    machine.gpu === undefined
+      ? undefined
+      : {
+          ...machine.gpu,
+          usableBytes: Math.max(
+            0,
+            machine.gpu.usableBytes + (onCard(machine.gpu.backend) ? heldBytesOf(live, LIVE_STATES, 'gpu') : 0) - heldBytesOf(other, LIVE_STATES, 'gpu'),
+          ),
+        }
+  const placedAt = (window: number, at: EngineMachine = machine): ReturnType<typeof placeEngine> =>
+    placeEngine(point, window, engineLimits({ ...at, ...(shared !== undefined ? { gpu: shared } : {}) }, { ...line, window }))
   const placed = placedAt(request.window)
   const needBytes = placed.memoryBytes
   const raw = io.freeMemoryBytes !== undefined ? await io.freeMemoryBytes() : await defaultFreeMemory(machine.platform)
@@ -385,7 +389,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
       warnings.push(`the window for ${name} could not be saved — the next start may offer the earlier window`)
     }
   }
-  const settled = cardHolds && llama !== undefined ? besideAt(request.window, engineMachineOf(io, llama)) : placed
+  const settled = llama !== undefined ? placedAt(request.window, engineMachineOf(io, llama)) : placed
   if (settled.fits && (settled.backend !== record.backend || settled.kv !== record.kv)) {
     record.backend = settled.backend
     record.kv = settled.kv

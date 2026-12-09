@@ -88,6 +88,8 @@ export type LocalFitResult = {
   freeBytes?: number
   headroomBytes: number
   source: LocalFitSource
+  estimatedGpu?: boolean
+  contextAllowanceBytes?: number
   parts: LocalFitParts
   figure: string
   words: string
@@ -236,29 +238,44 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
           source = 'projection'
           deviceAllocatedBytes = projection.projectedBytes
           headroomBytes = gpu.kind === 'unified' ? projection.targetBytes : Math.max(0, projection.targetBytes - LOCAL_FIT_METAL_TARGET_BYTES) + llamaCardKeptBytes(projection.totalBytes)
-          limitBytes = Math.max(0, projection.totalBytes - reservedGpu)
-          freeDeviceBytes = Math.max(0, projection.freeBytes - reservedGpu)
-          hardwareFits = deviceAllocatedBytes + headroomBytes <= limitBytes
-          freeDeviceFits = gpu.kind === 'unified' ? projection.meetsTarget && deviceAllocatedBytes + headroomBytes <= freeDeviceBytes : deviceAllocatedBytes + headroomBytes <= freeDeviceBytes
+          if (gpu.kind === 'unified') {
+            limitBytes = Math.max(0, projection.totalBytes - reservedGpu)
+            freeDeviceBytes = Math.max(0, projection.freeBytes - reservedGpu)
+            hardwareFits = deviceAllocatedBytes + headroomBytes <= limitBytes
+            freeDeviceFits = projection.meetsTarget && deviceAllocatedBytes + headroomBytes <= freeDeviceBytes
+          } else {
+            limitBytes = Math.max(0, Math.min(projection.totalBytes, projection.freeBytes) - headroomBytes - reservedGpu)
+            freeDeviceBytes = limitBytes
+            hardwareFits = deviceAllocatedBytes <= limitBytes
+            freeDeviceFits = true
+          }
         } else if (resident !== undefined) {
           source = 'measured'
           deviceAllocatedBytes = resident + cacheBytes
           headroomBytes = 0
           limitBytes = Math.max(0, gpu.usableBytes - reservedGpu)
-          freeDeviceBytes = Math.max(0, gpu.freeBytes - reservedGpu)
+          freeDeviceBytes = limitBytes
           hardwareFits = deviceAllocatedBytes <= limitBytes
-          freeDeviceFits = gpu.kind === 'discrete' ? deviceAllocatedBytes + gpu.reserveBytes <= freeDeviceBytes : true
+          freeDeviceFits = true
         } else {
           source = 'estimate'
           deviceAllocatedBytes = gpuWeights + gpuContext + computeBytes
-          headroomBytes = load.externalMargin === true ? 0 : gpu.reserveBytes
-          limitBytes = Math.max(0, (load.externalMargin === true ? gpu.usableBytes : gpu.totalBytes) - reservedGpu)
-          freeDeviceBytes = Math.max(0, gpu.freeBytes - reservedGpu)
-          hardwareFits = deviceAllocatedBytes + headroomBytes <= limitBytes
-          freeDeviceFits = gpu.kind === 'discrete' ? deviceAllocatedBytes + headroomBytes <= freeDeviceBytes : true
+          if (gpu.kind === 'unified') {
+            headroomBytes = load.externalMargin === true ? 0 : gpu.reserveBytes
+            limitBytes = Math.max(0, (load.externalMargin === true ? gpu.usableBytes : gpu.totalBytes) - reservedGpu)
+            freeDeviceBytes = Math.max(0, gpu.freeBytes - reservedGpu)
+            hardwareFits = deviceAllocatedBytes + headroomBytes <= limitBytes
+            freeDeviceFits = true
+          } else {
+            headroomBytes = 0
+            limitBytes = Math.max(0, gpu.usableBytes - reservedGpu)
+            freeDeviceBytes = limitBytes
+            hardwareFits = deviceAllocatedBytes <= limitBytes
+            freeDeviceFits = true
+          }
         }
 
-        const deviceNeedBytes = deviceAllocatedBytes + headroomBytes
+        const deviceNeedBytes = gpu.kind === 'unified' ? deviceAllocatedBytes + headroomBytes : deviceAllocatedBytes
         const promptCacheMib =
           load.promptCacheMib !== undefined
             ? load.promptCacheMib
@@ -272,7 +289,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
         const hostFits = gpu.kind === 'unified' ? true : hostRamNeed <= Math.max(0, machine.ramUsableBytes - reservedRam)
         const freeRamFits = availableRam === undefined ? true : gpu.kind === 'unified' ? availableRam >= totalMemoryBytes : availableRam >= hostRamNeed
         const verdict: LocalFitVerdict = !hardwareFits || !hostFits ? 'does-not-fit' : !freeDeviceFits || !freeRamFits ? 'close-apps' : 'fits'
-        const freeBytes = gpu.kind === 'discrete' ? Math.max(0, freeDeviceBytes - headroomBytes) : availableRam
+        const freeBytes = gpu.kind === 'discrete' ? limitBytes : availableRam
 
         candidates.push({
           verdict,
@@ -290,6 +307,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
           ...(freeBytes !== undefined ? { freeBytes } : {}),
           headroomBytes,
           source,
+          ...(gpu.estimated === true ? { estimatedGpu: true, ...(gpu.contextAllowanceBytes !== undefined ? { contextAllowanceBytes: gpu.contextAllowanceBytes } : {}) } : {}),
           parts: {
             weightsBytes: load.gpu?.weightsBytes ?? load.weightsBytes,
             cacheBytes: gpuContext,
