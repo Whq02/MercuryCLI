@@ -19,12 +19,12 @@ export function staticPrintColumns(): number {
   return cols
 }
 
-function createOffscreenStdout(columns?: number): NodeJS.WriteStream {
+function createOffscreenStdout(columns?: number, rows?: number): NodeJS.WriteStream {
   const stream = new PassThrough()
   stream.resume()
   const writable: NodeJS.WritableStream = Object.assign(stream, {
     columns: columns ?? 80,
-    rows: 24,
+    rows: rows ?? 24,
     isTTY: false,
   })
   return writable as NodeJS.WriteStream
@@ -115,9 +115,9 @@ export async function renderToAnsiString(node: React.ReactNode, columns?: number
   }
 }
 
-export async function renderToAnsiStringSettled(node: React.ReactNode, columns?: number): Promise<string> {
-  const stdout = createOffscreenStdout(columns)
-  const stderr = createOffscreenStdout(columns)
+export async function renderToAnsiStringSettled(node: React.ReactNode, columns?: number, rows?: number): Promise<string> {
+  const stdout = createOffscreenStdout(columns, rows)
+  const stderr = createOffscreenStdout(columns, rows)
   const stdin = createOffscreenStdin()
   const instance = await render(<StaticSettledHost>{node}</StaticSettledHost>, {
     stdout,

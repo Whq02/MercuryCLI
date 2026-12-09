@@ -1896,12 +1896,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
   ],
   "src/permissions/cards/file-write/WriteDiff.tsx": [
     {
-      "start": 82,
-      "end": 85,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
       "start": 124,
       "end": 126,
       "kind": "unrenderable",
@@ -1992,12 +1986,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 89,
       "kind": "unrenderable",
       "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 166,
-      "end": 169,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 186,

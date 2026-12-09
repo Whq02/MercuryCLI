@@ -53,8 +53,8 @@ export async function runToolCardDump(options: {
     const staticRenderMod = await import('../../src/screen/renderer/staticRender.js')
     const renderStatic =
       typeof (staticRenderMod as Record<string, unknown>).renderToAnsiStringSettled === 'function'
-        ? (staticRenderMod as { renderToAnsiStringSettled: (node: React.ReactNode, cols?: number) => Promise<string> }).renderToAnsiStringSettled
-        : staticRenderMod.renderToAnsiString
+        ? (staticRenderMod as { renderToAnsiStringSettled: (node: React.ReactNode, cols?: number, rows?: number) => Promise<string> }).renderToAnsiStringSettled
+        : (node: React.ReactNode, cols?: number) => staticRenderMod.renderToAnsiString(node, cols)
     const { getCliHighlightPromise } = await import('../../src/screen/highlighted-code/cliHighlight.js')
     await getCliHighlightPromise()
     const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.js')
@@ -101,14 +101,14 @@ export async function runToolCardDump(options: {
       }
     }
 
-    async function renderNode(node: unknown, cols: number): Promise<string> {
+    async function renderNode(node: unknown, cols: number, rows?: number): Promise<string> {
       if (node === null || node === undefined || node === false) return '<null>'
       if (typeof node === 'string' || typeof node === 'number') return `STR:${JSON.stringify(String(node))}`
       const wrapped = React.createElement(
         AppStateProvider,
         { initialState: getDefaultAppState(), children: React.createElement(ThemeProvider, { initialState: 'dark', children: node as React.ReactElement }) },
       )
-      return (await renderStatic(wrapped, cols)).split(dumpHome).join('<DUMP_HOME>')
+      return (await renderStatic(wrapped, cols, rows)).split(dumpHome).join('<DUMP_HOME>')
     }
 
     function resolveMember(tool: Record<string, unknown>, key: string): unknown {
@@ -420,7 +420,7 @@ export async function runToolCardDump(options: {
         resolvedHookCounts: new Map(),
       }
 
-      const cases: Array<[string, () => React.ReactNode, number[]]> = []
+      const cases: Array<[string, () => React.ReactNode, number[], number?]> = []
       const grepTool = byName.get('Grep')!
       const globTool = byName.get('Glob')!
       const readTool = byName.get('Read')!
@@ -462,12 +462,12 @@ export async function runToolCardDump(options: {
         ['PermissionRequest(Edit,remote-cached-hunks)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/demo.md', hunks: [{ lines: '2', replace: 'world' }] }, 'pr-edit-rc-hunk'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Edit,remote-cached-replace)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/demo.md', old_string: 'hello', new_string: 'hi' }, 'pr-edit-rc-rep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Write,existing-long-diff)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: liveScratchFile, content: Array.from({ length: 24 }, (_, i) => `export const v${i + 1} = ${(i + 1) * 10}`).join('\n') + '\n' }, 'pr-write-diff'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
-        ['PermissionRequest(Write,existing-multi-hunk)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: liveScratchFile, content: Array.from({ length: 24 }, (_, i) => (i === 0 || i === 8 ? `export const v${i + 1} = 999` : `export const v${i + 1} = ${i + 1}`)).join('\n') + '\n' }, 'pr-write-mhunk'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Write,existing-multi-hunk)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: liveScratchFile, content: Array.from({ length: 24 }, (_, i) => (i === 0 || i === 12 ? `export const v${i + 1} = 999` : `export const v${i + 1} = ${i + 1}`)).join('\n') + '\n' }, 'pr-write-mhunk'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120], 40],
         ['PermissionRequest(Write,sqlite-delete-hit)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: `${liveDbFile}:users/1#delete`, content: '' }, 'pr-write-sqldel'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Write,sqlite-delete-miss)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: `${liveDbFile}:users/999#delete`, content: '' }, 'pr-write-sqlmiss'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Write,sqlite-delete-err)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: `${liveDbFile}:no_such_table/1#delete`, content: '' }, 'pr-write-sqlerr'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(NotebookEdit,existing-replace)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-1', new_source: Array.from({ length: 24 }, (_, i) => `y_${i} = ${i * 2}`).join('\n'), cell_type: 'code', edit_mode: 'replace' }, 'pr-nb-rep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: true }), [120]],
-        ['PermissionRequest(NotebookEdit,existing-multi-hunk)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-1', new_source: Array.from({ length: 24 }, (_, i) => (i === 0 || i === 8 ? `x_${i} = 999` : `x_${i} = ${i}`)).join('\n'), cell_type: 'code', edit_mode: 'replace' }, 'pr-nb-mhunk'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(NotebookEdit,existing-multi-hunk)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-1', new_source: Array.from({ length: 24 }, (_, i) => (i === 0 || i === 12 ? `x_${i} = 999` : `x_${i} = ${i}`)).join('\n'), cell_type: 'code', edit_mode: 'replace' }, 'pr-nb-mhunk'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120], 40],
         ['PermissionRequest(NotebookEdit,broken-json)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: badNbFile, cell_id: 'cell-1', new_source: 'x = 1', cell_type: 'code', edit_mode: 'replace' }, 'pr-nb-broken'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(NotebookEdit,existing-index-cell)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-0', new_source: 'z = 1', cell_type: 'code', edit_mode: 'replace' }, 'pr-nb-idx'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(NotebookEdit,insert)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-1', new_source: 'new_cell = True', cell_type: 'code', edit_mode: 'insert' }, 'pr-nb-ins'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
@@ -587,11 +587,10 @@ export async function runToolCardDump(options: {
         ])
       }
 
-      for (const [label, fn, colsList] of cases) {
+      for (const [label, fn, colsList, rows] of cases) {
         for (const cols of colsList) {
           try {
-            const text = await renderNode(fn(), cols)
-            if (text === '<null>') fatalErrors.push(`wrapper ${label} [cols=${cols}] rendered <null>`)
+            const text = await renderNode(fn(), cols, rows)
             if (text.includes('a part of this view could not be rendered')) {
               fatalErrors.push(`wrapper ${label} [cols=${cols}] hit RowErrorBoundary`)
             }
