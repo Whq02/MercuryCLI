@@ -15,7 +15,7 @@ import { hostEngineOomWords, type HostEngineDeathFacts } from '../../commands/ll
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { endProcessTree } from '../../platform/processes/processGroup.js'
-export interface SshTarget { host: string; user?: string; key?: string; port?: number; pinnedHostsFile?: string; extraKnownHostsFile?: string }
+export interface SshTarget { host: string; user?: string; key?: string; port?: number; pinnedHostsFile?: string; extraKnownHostsFile?: string; strictHostKey?: boolean }
 export interface HostRunner {
   run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string | undefined>, onStop?: () => void, outputChars?: number): Promise<string>
   tunnel(args: string[]): { stop(): void; failed(): string | undefined }
@@ -85,7 +85,7 @@ export function sshArguments(target: SshTarget): string[] {
   const userKnownHosts = target.pinnedHostsFile
     ? quoteSshPath(knownHosts)
     : `${quoteSshPath(knownHosts)} ${quoteSshPath(target.extraKnownHostsFile ?? '~/.ssh/known_hosts')}`
-  return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=' + (target.pinnedHostsFile ? 'yes' : 'accept-new'), '-o', 'UserKnownHostsFile=' + userKnownHosts, ...(target.key ? ['-i', target.key] : []), ...(target.port ? ['-p', String(target.port)] : []), ...(target.user ? ['-l', target.user] : []), target.host]
+  return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=' + (target.pinnedHostsFile || target.strictHostKey ? 'yes' : 'accept-new'), '-o', 'UserKnownHostsFile=' + userKnownHosts, ...(target.key ? ['-i', target.key] : []), ...(target.port ? ['-p', String(target.port)] : []), ...(target.user ? ['-l', target.user] : []), target.host]
 }
 export function scpArguments(target: SshTarget): string[] {
   return sshArguments({ ...target, user: undefined }).slice(0, -1).map(arg => arg === '-p' ? '-P' : arg)

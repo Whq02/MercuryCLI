@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -128,6 +128,33 @@ try {
   assert.equal(readRunnerRecord(downId).status, 'released')
   assert.equal(readRunnerRecord(downId).reason, 'operator')
   console.log('#2592: cloud down during ci suppresses setsid noise and verdict and records operator: PASS')
+  const { filterRelaySshConfig, followRunner, relaySshArgs } = await import('../../../../src/models/agent-host/local/runnerSession.js')
+  const { execute } = await import('../../../../src/models/hosting/compute/transport.js')
+  const aliasCfgDir = join(root, 'alias-config'); mkdirSync(join(aliasCfgDir, 'host'), { recursive: true })
+  const aliasKnown = join(aliasCfgDir, 'host', 'known_hosts')
+  writeFileSync(aliasKnown, `rtalias ${wrongPub}\n`, { mode: 0o600 })
+  const aliasBefore = readFileSync(aliasKnown, 'utf8')
+  const aliasSshCfg = join(root, 'alias-ssh-config')
+  writeFileSync(aliasSshCfg, `Host aliasbox\n  HostName 127.0.0.1\n  Port ${port}\n  User ci\n  IdentityFile ${key}\n  HostKeyAlias rtalias\n`, { mode: 0o600 })
+  const aliasResolved = execFileSync('ssh', ['-G', '-F', aliasSshCfg, 'aliasbox'], { encoding: 'utf8' })
+  const aliasFiltered = join(root, 'alias-filtered-config')
+  writeFileSync(aliasFiltered, filterRelaySshConfig(aliasResolved), { mode: 0o600 })
+  process.env.MERCURY_CONFIG_DIR = aliasCfgDir
+  try {
+    const aliasRun = await execute('ssh', [...relaySshArgs({ host: 'aliasbox', extraKnownHostsFile: '/dev/null' }, aliasFiltered, '/tmp/no-sock', 9), 'echo IMPOSTOR'], { signal: AbortSignal.timeout(10_000) })
+    assert.notEqual(aliasRun.code, 0, 'follow connection must refuse impostor under HostKeyAlias')
+    assert.match(aliasRun.stderr, /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i)
+    assert.equal(readFileSync(aliasKnown, 'utf8'), aliasBefore, 'Mercury known_hosts must stay unchanged after HostKeyAlias refusal')
+    console.log('#2640/#2651: follow connection refuses impostor under HostKeyAlias and leaves known_hosts unchanged: PASS')
+    const unknownCfgDir = join(root, 'unknown-follow-config'); mkdirSync(join(unknownCfgDir, 'host'), { recursive: true })
+    process.env.MERCURY_CONFIG_DIR = unknownCfgDir
+    await assert.rejects(
+      followRunner({ id: 'run-unknown', target: { host: '127.0.0.1', port, user: 'ci', key, extraKnownHostsFile: '/dev/null' }, workdir: '/tmp/mercury-run-unknown', worktree: '/tmp/mercury-run-unknown/worktree' }, 9, { offset: () => 0, rows: () => {}, waiting: () => {} }, AbortSignal.timeout(10_000)),
+      /SSH refused the runner’s host key/i,
+    )
+    assert.equal(existsSync(join(unknownCfgDir, 'host', 'known_hosts')), false, 'StrictHostKeyChecking=yes on follow must never learn a new key')
+    console.log('#2651: followRunner to an address with no saved key refuses in words and saves nothing: PASS')
+  } finally { process.env.MERCURY_CONFIG_DIR = savedCfg }
   console.log('Git tip + tracked patch only, isolated Linux shards, cache reuse, nonzero verdict, idle teardown: PASS')
 } finally {
   try { if (started) docker('rm', '-f', box) } finally { try { if (built) docker('image', 'rm', image) } finally { rmSync(root, { recursive: true, force: true }) } }

@@ -7,7 +7,7 @@ import { nextReconnect, openReconnectLadder, outageCauseWords, type ReconnectLad
 import { sleep } from '../../../platform/async/sleep.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { shQuote as q } from '../../hosting/boxExecution.js'
-import { execute, remote, runnerSshArgs } from '../../hosting/compute/transport.js'
+import { execute, remote, runnerSshArgs, stripTerminalControls } from '../../hosting/compute/transport.js'
 import { publishRunnerPid } from '../../hosting/compute/workspace.js'
 import { sshArguments, type SshTarget } from '../../hosting/ssh.js'
 
@@ -28,11 +28,16 @@ const ALLOWED_SSH_KEYS = new Set([
   'hostname', 'port', 'user', 'identityfile', 'identitiesonly', 'certificatefile',
   'proxyjump', 'proxycommand', 'checkhostip', 'addressfamily', 'connecttimeout',
   'serveraliveinterval', 'serveralivecountmax', 'batchmode', 'identityagent',
-  'securitykeyprovider', 'preferredauthentications', 'pubkeyauthentication',
-  'passwordauthentication', 'kbdinteractiveauthentication', 'hostkeyalgorithms',
-  'pubkeyacceptedalgorithms', 'ciphers', 'macs', 'kexalgorithms', 'hashknownhosts',
-  'verifyhostkeydns', 'tcpkeepalive', 'compression',
+  'securitykeyprovider', 'pkcs11provider', 'preferredauthentications', 'pubkeyauthentication',
+  'passwordauthentication', 'kbdinteractiveauthentication', 'gssapiauthentication',
+  'hostkeyalgorithms', 'pubkeyacceptedalgorithms', 'ciphers', 'macs', 'kexalgorithms',
+  'hashknownhosts', 'verifyhostkeydns', 'tcpkeepalive', 'compression',
+  'hostkeyalias', 'globalknownhostsfile', 'revokedhostkeys', 'casignaturealgorithms',
+  'knownhostscommand',
 ])
+
+const RAW_VALUE_SSH_KEYS = new Set(['proxycommand', 'knownhostscommand', 'globalknownhostsfile'])
+const NONE_LITERAL_SSH_KEYS = new Set(['proxyjump', 'identityagent', 'revokedhostkeys', 'pkcs11provider'])
 
 function quoteSshConfigValue(value: string): string {
   const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
@@ -49,11 +54,11 @@ export function filterRelaySshConfig(resolved: string): string {
     const key = trimmed.slice(0, space).toLowerCase()
     const value = trimmed.slice(space + 1).trim()
     if (!value || !ALLOWED_SSH_KEYS.has(key)) continue
-    if (key === 'proxycommand') {
+    if (RAW_VALUE_SSH_KEYS.has(key)) {
       lines.push(`${key} ${value}`)
       continue
     }
-    if ((key === 'proxyjump' || key === 'identityagent') && value.toLowerCase() === 'none') {
+    if (NONE_LITERAL_SSH_KEYS.has(key) && value.toLowerCase() === 'none') {
       lines.push(`${key} none`)
       continue
     }
@@ -73,16 +78,16 @@ async function resolveRelaySshConfig(target: SshTarget, signal: AbortSignal): Pr
   return filterRelaySshConfig(stdout)
 }
 
-function relaySshArgs(target: SshTarget, configFile: string, socket: string, port: number): string[] {
+export function relaySshArgs(target: SshTarget, configFile: string, socket: string, port: number): string[] {
   const base = sshArguments(target)
-  const hostKeyOpts: string[] = []
+  const knownHostsOpts: string[] = []
   for (let i = 0; i < base.length - 1; i++) {
-    if (base[i] === '-o' && /^(?:StrictHostKeyChecking|UserKnownHostsFile)=/.test(base[i + 1] ?? '')) {
-      hostKeyOpts.push('-o', base[i + 1]!)
+    if (base[i] === '-o' && /^UserKnownHostsFile=/.test(base[i + 1] ?? '')) {
+      knownHostsOpts.push('-o', base[i + 1]!)
       i++
     }
   }
-  return ['-F', configFile, '-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'ExitOnForwardFailure=yes', '-o', 'Tunnel=no', ...hostKeyOpts, '-R', `${socket}:127.0.0.1:${port}`, target.host]
+  return ['-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'GSSAPIDelegateCredentials=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'ExitOnForwardFailure=yes', '-o', 'Tunnel=no', '-o', 'StrictHostKeyChecking=yes', ...knownHostsOpts, '-R', `${socket}:127.0.0.1:${port}`, '-F', configFile, target.host]
 }
 
 export async function launchRunner(place: RunnerPlace, launch: RunnerLaunch, signal: AbortSignal): Promise<void> {
@@ -117,6 +122,7 @@ type FollowHooks = { offset(): number; rows(lines: string[], bytes: number): voi
 
 export async function followRunner(place: RunnerPlace, port: number, hooks: FollowHooks, signal: AbortSignal): Promise<number> {
   const socket = relaySocketOf(place.workdir)
+  const strictTarget: SshTarget = { ...place.target, strictHostKey: true }
   const down = { code: 'SSH_DOWN', words: 'the runner cannot be reached over SSH' }
   const sshDir = mkdtempSync(join(tmpdir(), 'runner-ssh-'))
   const configFile = join(sshDir, 'config')
@@ -131,9 +137,9 @@ export async function followRunner(place: RunnerPlace, port: number, hooks: Foll
       let exit: number | undefined
       let said = ''
       try {
-        await remote(place.target, `test -d ${q(place.workdir)} || { echo ${FOLDER_GONE} >&2; exit 3; }; rm -f ${q(socket)}`, { signal })
-        writeFileSync(configFile, await resolveRelaySshConfig(place.target, signal), { mode: 0o600 })
-        const session = await execute('ssh', [...relaySshArgs(place.target, configFile, socket, port), followScript(place.id, place.workdir, hooks.offset())], {
+        await remote(strictTarget, `test -d ${q(place.workdir)} || { echo ${FOLDER_GONE} >&2; exit 3; }; rm -f ${q(socket)}`, { signal })
+        writeFileSync(configFile, await resolveRelaySshConfig(strictTarget, signal), { mode: 0o600 })
+        const session = await execute('ssh', [...relaySshArgs(strictTarget, configFile, socket, port), followScript(place.id, place.workdir, hooks.offset())], {
           signal,
           log: (stream, text) => {
             if (stream === 'stderr') {
@@ -154,6 +160,7 @@ export async function followRunner(place: RunnerPlace, port: number, hooks: Foll
         said = error instanceof Error ? error.message : String(error)
       }
       if (hooks.active && !hooks.active()) throw new Error(`Runner ${place.id} was taken down.`)
+      if (/host key verification failed|remote host identification has changed/i.test(said + notes)) throw new Error(`SSH refused the runner’s host key (not saved or changed): ${stripTerminalControls((said || notes).split('\n').at(-1) ?? 'Host key verification failed')}`)
       if (/remote port forwarding failed|administratively prohibited/i.test(said + notes)) throw new Error('The runner’s SSH server refused the model relay’s socket forward. Allow it there (AllowStreamLocalForwarding yes in sshd_config), or use another machine.')
       if ((said + notes).includes(SUPERSEDED)) throw new Error(`Another terminal is following runner ${place.id} now, so this one stopped following. The agent goes on there: mercury cloud ls shows it, mercury cloud down ${place.id} stops it.`)
       if ((said + notes).includes(FOLDER_GONE)) throw new Error(`The runner’s folder ${place.workdir} is gone: its time limit passed or it was taken down.`)

@@ -256,7 +256,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes })
       const record: AgentRecord = { capability: randomBytes(32).toString('hex'), models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0, repo, base: commit, worktree, offset: 0, pulled: commit }
       save(lease.id, record)
-      const place: RunnerPlace = { id: lease.id, target: lease.target, workdir: lease.workdir, worktree }
+      const place: RunnerPlace = { id: lease.id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree }
       const capabilityFile = join(scratch, 'capability'), promptFile = join(scratch, 'prompt')
       writeFileSync(capabilityFile, record.capability + '\n', { mode: 0o600 })
       writeFileSync(promptFile, plan.task, { mode: 0o600 })
@@ -312,7 +312,7 @@ export async function attachCloudAgent(id: string, io: AgentIo): Promise<number>
     }
     try {
       event({ type: 'attached', offset: record.offset, calls: record.calls, spentUsd: record.spentUsd })
-      const followed = await follow({ id, target: lease.target, workdir: lease.workdir, worktree: record.worktree }, record, event, io.signal).catch((error: unknown) => {
+      const followed = await follow({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree: record.worktree }, record, event, io.signal).catch((error: unknown) => {
         if (io.signal.aborted) {
           try { if (readRunnerRecord(id).reason === 'operator') return null } catch {}
         }
