@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -30,6 +31,32 @@ function linuxSocketFilter(): Buffer {
   })
   return bytes
 }
+let cachedDisableUserns: boolean | undefined
+
+function bwrapSupportsDisableUserns(): boolean {
+  if (cachedDisableUserns !== undefined) return cachedDisableUserns
+  const probed = spawnSync('/usr/bin/bwrap', ['--help'], { encoding: 'utf8', timeout: 5_000 })
+  cachedDisableUserns = `${probed.stdout ?? ''}${probed.stderr ?? ''}`.includes('--disable-userns')
+  return cachedDisableUserns
+}
+
+export function bwrapReadOnlyArgs(command: string, args: readonly string[], supportsDisableUserns: boolean): string[] {
+  return [
+    '--unshare-all',
+    ...(supportsDisableUserns ? ['--unshare-user', '--disable-userns'] : []),
+    '--die-with-parent',
+    '--new-session',
+    '--ro-bind', '/', '/',
+    '--dev', '/dev',
+    '--proc', '/proc',
+    '--cap-drop', 'ALL',
+    '--seccomp', '3',
+    '--args', '4',
+    '--',
+    command,
+    ...args,
+  ]
+}
 
 export async function startReadOnly(client: LSPClient, server: LSPServerInstance, cwd: string): Promise<void> {
   const { command, args = [], env = {} } = server.config
@@ -50,7 +77,7 @@ export async function startReadOnly(client: LSPClient, server: LSPServerInstance
     try {
       const argsFile = await open(envArgs, 'r')
       try {
-        await client.start('/usr/bin/bwrap', ['--unshare-all', '--disable-userns', '--die-with-parent', '--new-session', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--cap-drop', 'ALL', '--seccomp', '3', '--args', '4', '--', command, ...args], { cwd, env: {}, sandboxFds: [filter.fd, argsFile.fd] })
+        await client.start('/usr/bin/bwrap', bwrapReadOnlyArgs(command, args, bwrapSupportsDisableUserns()), { cwd, env: {}, sandboxFds: [filter.fd, argsFile.fd] })
       } finally { await argsFile.close() }
     } finally { await filter.close() }
   } finally { await rm(dir, { recursive: true, force: true }) }
