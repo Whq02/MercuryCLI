@@ -17,6 +17,7 @@ const MAX_QUERY_TOKENS = 16
 const SEMANTIC_POOL = 16
 const SEMANTIC_MIN_SIM = 0.45
 const SEMANTIC_TIE_WIDTH = 0.02
+const SCORED_QUERIES = 16
 
 const BM25_K1 = 1.2
 const BM25_B = 0.75
@@ -279,7 +280,10 @@ function automaticSemanticScores(query: string, pool: readonly LookupCandidate[]
   let queries = automaticScores.get(index)
   if (!queries) { queries = new Map(); automaticScores.set(index, queries) }
   let scores = queries.get(query)
-  if (!scores) { scores = new Map(searchEmbedIndex(query, index, status, Infinity).map(row => [row.key, row.sim])); queries.set(query, scores) }
+  if (scores) queries.delete(query)
+  else scores = new Map(searchEmbedIndex(query, index, status, Infinity).map(row => [row.key, row.sim]))
+  queries.set(query, scores)
+  if (queries.size > SCORED_QUERIES) queries.delete(queries.keys().next().value!)
   const rows = new Map(index.rows.map(row => [row.key, row]))
   const valid = new Map<string, number>()
   for (const candidate of pool) {
