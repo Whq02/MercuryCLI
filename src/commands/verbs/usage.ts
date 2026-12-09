@@ -79,6 +79,7 @@ function spendReading(spend: ProviderSessionSpend): Record<string, unknown> {
     ...(spend.scheduled === undefined ? {} : { scheduled: spendReading(spend.scheduled) }),
     ...(spend.advisor === undefined ? {} : { advisor: spendReading(spend.advisor) }),
     ...(spend.apart?.signIn === undefined ? {} : { signIn: spendReading(spend.apart.signIn) }),
+    ...(spend.apart?.keys === undefined ? {} : { keys: spendReading(spend.apart.keys) }),
     ...(spend.apart?.otherKeys === undefined ? {} : { otherKeys: spendReading(spend.apart.otherKeys) }),
     ...(spend.apart?.unrecorded === undefined ? {} : { unrecorded: spendReading(spend.apart.unrecorded) }),
   }

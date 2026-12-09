@@ -106,12 +106,22 @@ export function providerIdentityLine(family: string, reads?: AccountSlotReads): 
   return providerIdentityLineOf(group.family, group.slots)
 }
 
+function slotCredential(slot: AccountSlot): SpendCredential {
+  return slot.keyFingerprint === undefined ? 'sign-in' : `key:${slot.keyFingerprint}`
+}
+
 export function familySpendCredential(family: string): SpendCredential | undefined {
   const group = familyGroups().find(candidate => candidate.family.id === family)
   if (group === undefined || !group.family.credentialed) return undefined
   const slot = sendingSlot(group.slots)
-  if (slot === undefined) return undefined
-  return slot.keyFingerprint === undefined ? 'sign-in' : `key:${slot.keyFingerprint}`
+  return slot === undefined ? undefined : slotCredential(slot)
+}
+
+export function credentialOfSentSecrets(family: string, fingerprints: readonly string[]): SpendCredential | undefined {
+  const slots = familyGroups().find(candidate => candidate.family.id === family)?.slots.filter(slot => slot.signedIn) ?? []
+  const key = slots.find(slot => slot.keyFingerprint !== undefined && fingerprints.includes(slot.keyFingerprint))
+  if (key !== undefined) return slotCredential(key)
+  return slots.some(slot => slot.keyFingerprint === undefined) ? 'sign-in' : undefined
 }
 
 export function shownIdentityWords(family: string, words: string, shown: boolean = accountIdentityShown(), reads?: AccountSlotReads): string {

@@ -58,10 +58,11 @@ export function spendForRoute(route: ProviderFamilyId | 'unrecognised'): Provide
   const credential = routeCredential(route)
   const spend = laneSpend(rows.filter(row => row.sentOn === credential), admit)
   if (credential === undefined) return spend
-  const signIn = credential === 'sign-in' ? undefined : spendOfRows(rows.filter(row => row.workload === undefined && row.sentOn === 'sign-in'), admit)
-  const otherKeys = spendOfRows(rows.filter(row => row.workload === undefined && row.sentOn !== undefined && row.sentOn !== 'sign-in' && row.sentOn !== credential), admit)
+  const onSignIn = credential === 'sign-in'
+  const signIn = onSignIn ? undefined : spendOfRows(rows.filter(row => row.workload === undefined && row.sentOn === 'sign-in'), admit)
+  const keys = spendOfRows(rows.filter(row => row.workload === undefined && row.sentOn !== undefined && row.sentOn !== 'sign-in' && row.sentOn !== credential), admit)
   const unrecorded = spendOfRows(withoutRecorded(rows), admit)
-  const apart = { ...(signIn !== undefined && signIn.models > 0 ? { signIn } : {}), ...(otherKeys.models > 0 ? { otherKeys } : {}), ...(unrecorded.models > 0 ? { unrecorded } : {}) }
+  const apart = { ...(signIn !== undefined && signIn.models > 0 ? { signIn } : {}), ...(keys.models > 0 ? (onSignIn ? { keys } : { otherKeys: keys }) : {}), ...(unrecorded.models > 0 ? { unrecorded } : {}) }
   if (Object.keys(apart).length > 0) spend.apart = apart
   return spend
 }

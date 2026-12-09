@@ -145,6 +145,7 @@ const AT_API_RATES = 'at API rates'
 function apartLines(spend: ProviderSessionSpend): string[] {
   const lines: string[] = []
   if (spend.apart?.signIn !== undefined) lines.push(`${tokensLine('Sign-in', spend.apart.signIn, true)} ${AT_API_RATES}, not billed to a key`)
+  if (spend.apart?.keys !== undefined) lines.push(tokensLine('Keys', spend.apart.keys, true))
   if (spend.apart?.otherKeys !== undefined) lines.push(tokensLine('Other keys', spend.apart.otherKeys, true))
   if (spend.apart?.unrecorded !== undefined) lines.push(`${tokensLine('No credential recorded', spend.apart.unrecorded, true)} ${AT_API_RATES}`)
   return lines
@@ -167,7 +168,7 @@ export function SlotSpend({ active, route, spend, withCost }: { active: boolean;
 export function absentSlotLine(route: string): string {
   return `none — ${route} · n/a`
 }
-const INACTIVE_SLOT_LINE = 'not the active billing source this session'
+export const INACTIVE_SLOT_LINE = 'not the active billing source this session'
 
 export function ApiKeySlot({
   presentLabel,

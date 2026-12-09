@@ -33,7 +33,7 @@ import {
   setCostStateForRestore,
 } from '../../boot/process-state/processState.js'
 import type { CredentialUnpricedTurns, CredentialUsage, ModelUsage, WorkloadUnpricedTurns, WorkloadUsage } from '../../boot/process-state/processState.js'
-import { sentCredential } from './spendCredential.js'
+import { costCredential } from './spendCredential.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { getWorkload } from '../roads/workloadContext.js'
 import { getOwnerContext } from '../../engine/run-owner/ownerContext.js'
@@ -132,7 +132,7 @@ export function addToTotalSessionCost(
   })
 
   const workload = getWorkload()
-  const credential = sentCredential(model)
+  const credential = costCredential(model)
   if (
     costInvalid ||
     (pricing === undefined && modelPricingBasis(model) === 'unpriced')

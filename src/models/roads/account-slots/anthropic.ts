@@ -1,4 +1,4 @@
-import { type ApiKeySource, getAnthropicApiKeyWithSource, isClaudeAISubscriber, isAnthropicOAuthSignInExpired } from '../../sign-in/credentials/auth.js'
+import { type ApiKeySource, getAnthropicApiKeyWithSource, isClaudeAISubscriber, isAnthropicOAuthSignInExpired, getConfiguredApiKeyHelper } from '../../sign-in/credentials/auth.js'
 import type { AccountSlotReads, AccountSlot } from './shapes.js'
 import { scanAccountScopes, type AccountScope } from '../../sign-in/account-ledger/scopeScan.js'
 import { anthropicSignInEmail } from '../providerUsage.js'
@@ -74,7 +74,7 @@ export function anthropicSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'anthropic:api-key',
       name: 'api-key',
       kind: 'api-key',
-      keyFingerprint: credentialFingerprint(apiKey.key),
+      keyFingerprint: credentialFingerprint(apiKey.key ?? getConfiguredApiKeyHelper()),
       kindLabel: env ? 'API key · env' : helper ? 'API key · helper' : 'API key',
       identity: label([
         env ? 'ANTHROPIC_API_KEY (env)' : helper ? 'credentials.keyCommand (settings)' : apiKey.source,
