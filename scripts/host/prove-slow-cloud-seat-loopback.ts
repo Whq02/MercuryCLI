@@ -1,0 +1,477 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { connect, createServer as createTcpServer, type Socket } from 'node:net'
+import { join } from 'node:path'
+import { builtDist } from '../lib/builtProduct.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
+import { anthropicReply, openCloudBox, until } from './cloudBox.ts'
+
+const MODEL = 'claude-opus-4-8'
+const CANARY = `canary-seat-key-${randomUUID()}`
+
+let failures = 0
+const check = (label: string, ok: boolean, detail?: unknown): void => {
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${(JSON.stringify(detail) ?? 'undefined').slice(0, 1500)}`}`)
+}
+const dist = builtDist()
+const node = nodeBinPath()
+
+type SeenReq = { model: string; body: string; parsed: { tools?: { name: string; input_schema?: { properties?: Record<string, unknown> }; description?: string }[]; messages?: { role: string; content: unknown }[]; system?: unknown } }
+const seenRequests: SeenReq[] = []
+
+let remoteStep = 0
+let leadStep = 0
+let secondSeatId = ''
+let questionOneId = ''
+let questionTwoId = ''
+let dropSockets: () => void = () => {}
+let droppedOnce = false
+
+function textOfContent(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) return value.map(textOfContent).join('\n')
+  if (typeof value === 'object' && value !== null) {
+    const rec = value as Record<string, unknown>
+    const parts: string[] = []
+    if (typeof rec.text === 'string') parts.push(rec.text)
+    if (rec.content !== undefined) parts.push(textOfContent(rec.content))
+    if (rec.input !== undefined) parts.push(JSON.stringify(rec.input))
+    return parts.join('\n')
+  }
+  return ''
+}
+
+function textOfBody(parsed: SeenReq['parsed']): string {
+  return (parsed.messages ?? []).map(m => textOfContent(m.content)).join('\n')
+}
+
+function isRemoteSeatRequest(parsed: SeenReq['parsed']): boolean {
+  return textOfBody(parsed).includes('as a cloud seat, with the lead (main)')
+}
+
+function findEventIdFor(text: string, marker: string): string {
+  const idx = text.indexOf(marker)
+  if (idx < 0) return ''
+  const before = text.slice(Math.max(0, idx - 600), idx)
+  const matches = [...before.matchAll(/crew-board-event:([0-9a-f-]{36})/g)]
+  return matches.at(-1)?.[1] ?? ''
+}
+
+function findAgentIdInMessages(text: string, seatName: string): string {
+  const agentIdLine = [...text.matchAll(/agentId:\s*(a[a-z0-9]+)/g)]
+  if (agentIdLine.length > 0) return agentIdLine.at(-1)![1]!
+  const matches = [...text.matchAll(new RegExp(`"agentId":"([^"]+)"[^}]*"agentName":"${seatName}"`, 'g'))]
+  if (matches.length > 0) return matches.at(-1)![1]!
+  const alt = [...text.matchAll(/"agentId":"(a[a-z0-9]+)"/g)]
+  return alt.at(-1)?.[1] ?? ''
+}
+
+const provider = createServer((req, res) => {
+  const chunks: Buffer[] = []
+  req.on('data', chunk => chunks.push(chunk))
+  req.on('end', () => {
+    if (!(req.url ?? '').startsWith('/v1/messages')) {
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{}')
+      return
+    }
+    const body = Buffer.concat(chunks).toString('utf8')
+    const parsed = JSON.parse(body) as SeenReq['parsed'] & { model?: string; stream?: boolean }
+    const model = parsed.model ?? MODEL
+    const streamed = parsed.stream === true
+    const usage = { input_tokens: 900, output_tokens: 40 }
+    seenRequests.push({ model, body, parsed })
+    const msgText = textOfBody(parsed)
+
+    if (msgText.includes('PHASE-OFF-CHECK')) {
+      anthropicReply(res, streamed, { model, usage, text: 'OFF-CHECK-DONE' })
+      return
+    }
+    if (msgText.includes('PHASE-ASK-NOSCREEN')) {
+      if (!msgText.includes('needs your yes on this computer')) {
+        anthropicReply(res, streamed, {
+          model,
+          usage,
+          tool: { name: 'Crewmate', input: { name: 'ask-blocked', description: 'Blocked ask seat', prompt: 'Hi', run_in_background: true, cloud: { target: 'box:flaky' } } },
+        })
+        return
+      }
+      anthropicReply(res, streamed, { model, usage, text: 'ASK-REFUSED-OK' })
+      return
+    }
+    if (msgText.includes('PHASE-AUTO-MISSING')) {
+      if (!msgText.includes('cloudRunners.seat.modelBudgetUsd is not set')) {
+        anthropicReply(res, streamed, {
+          model,
+          usage,
+          tool: { name: 'Crewmate', input: { name: 'auto-blocked', description: 'Blocked auto seat', prompt: 'Hi', run_in_background: true, cloud: { target: 'box:flaky' } } },
+        })
+        return
+      }
+      anthropicReply(res, streamed, { model, usage, text: 'AUTO-REFUSED-OK' })
+      return
+    }
+
+    if (isRemoteSeatRequest(parsed)) {
+      if (msgText.includes('STOP-SEAT-TASK')) {
+        if (!msgText.includes('STOP-SLEEP-STARTED')) {
+          anthropicReply(res, streamed, { model, usage, shell: 'echo STOP-SLEEP-STARTED; sleep 120' })
+          return
+        }
+        anthropicReply(res, streamed, { model, usage, text: 'STOP-SEAT-FINISHED' })
+        return
+      }
+      remoteStep += 1
+      if (remoteStep === 1) {
+        anthropicReply(res, streamed, { model, usage, shell: 'echo READY-FOR-Q1; sleep 3' })
+        return
+      }
+      if (!msgText.includes('ANSWER-ONE-SENT')) {
+        const q1 = findEventIdFor(msgText, 'QUESTION-ONE')
+        if (!q1) {
+          anthropicReply(res, streamed, { model, usage, shell: 'sleep 1; echo WAITING-Q1' })
+          return
+        }
+        questionOneId = q1
+        anthropicReply(res, streamed, {
+          model,
+          usage,
+          tool: {
+            name: 'CrewBoard',
+            input: {
+              op: 'post',
+              clientOpId: 'reply-one',
+              kind: 'answer',
+              replyTo: questionOneId,
+              mentions: ['main'],
+              text: 'ANSWER-ONE-SENT: token-alpha-1',
+            },
+          },
+        })
+        return
+      }
+      if (!msgText.includes('RECONNECT-STEP-DONE')) {
+        if (!droppedOnce) {
+          droppedOnce = true
+          setTimeout(() => dropSockets(), 400)
+        }
+        anthropicReply(res, streamed, { model, usage, shell: 'sleep 5; echo RECONNECT-STEP-DONE' })
+        return
+      }
+      if (!msgText.includes('ANSWER-TWO-SENT')) {
+        const q2 = findEventIdFor(msgText, 'QUESTION-TWO')
+        if (!q2) {
+          anthropicReply(res, streamed, { model, usage, shell: 'sleep 1; echo WAITING-Q2' })
+          return
+        }
+        questionTwoId = q2
+        anthropicReply(res, streamed, {
+          model,
+          usage,
+          tool: {
+            name: 'CrewBoard',
+            input: {
+              op: 'post',
+              clientOpId: 'reply-two',
+              kind: 'answer',
+              replyTo: questionTwoId,
+              mentions: ['main'],
+              text: 'ANSWER-TWO-SENT: token-beta-2',
+            },
+          },
+        })
+        return
+      }
+      if (!msgText.includes('"replay":true')) {
+        anthropicReply(res, streamed, {
+          model,
+          usage,
+          tool: {
+            name: 'CrewBoard',
+            input: {
+              op: 'post',
+              clientOpId: 'reply-two',
+              kind: 'answer',
+              replyTo: questionTwoId || undefined,
+              mentions: ['main'],
+              text: 'ANSWER-TWO-SENT: token-beta-2',
+            },
+          },
+        })
+        return
+      }
+      if (!msgText.includes('COMMIT-LANDED')) {
+        anthropicReply(res, streamed, {
+          model,
+          usage,
+          shell: 'echo cloud-proof > cloud-seat.txt && git add cloud-seat.txt && git commit -qm "cloud seat proof" && echo COMMIT-LANDED',
+        })
+        return
+      }
+      anthropicReply(res, streamed, { model, usage, text: 'REMOTE-SEAT-DONE' })
+      return
+    }
+
+    leadStep += 1
+    if (leadStep === 1) {
+      anthropicReply(res, streamed, {
+        model,
+        usage,
+        tool: {
+          name: 'Crewmate',
+          input: {
+            name: 'cloud-worker',
+            team: 'ops',
+            description: 'Cloud board roundtrip',
+            prompt: 'Work with the lead on the crew board and commit cloud-seat.txt.',
+            run_in_background: true,
+            cloud: { target: 'box:flaky' },
+          },
+        },
+      })
+      return
+    }
+    if (!msgText.includes('QUESTION-ONE')) {
+      anthropicReply(res, streamed, {
+        model,
+        usage,
+        tool: {
+          name: 'CrewBoard',
+          input: {
+            op: 'post',
+            clientOpId: 'lead-q1',
+            kind: 'ask',
+            mentions: ['cloud-worker'],
+            text: 'QUESTION-ONE: report the remote proof token',
+          },
+        },
+      })
+      return
+    }
+    if (!msgText.includes('ANSWER-ONE-SENT')) {
+      anthropicReply(res, streamed, { model, usage, tool: { name: 'Bash', input: { command: 'sleep 1', description: 'wait for reply 1' } } })
+      return
+    }
+    if (!msgText.includes('QUESTION-TWO')) {
+      anthropicReply(res, streamed, {
+        model,
+        usage,
+        tool: {
+          name: 'CrewBoard',
+          input: {
+            op: 'post',
+            clientOpId: 'lead-q2',
+            kind: 'ask',
+            mentions: ['cloud-worker'],
+            text: 'QUESTION-TWO: confirm after dropped connection',
+          },
+        },
+      })
+      return
+    }
+    if (!msgText.includes('REMOTE-SEAT-DONE')) {
+      anthropicReply(res, streamed, { model, usage, tool: { name: 'Bash', input: { command: 'sleep 1', description: 'wait for cloud seat completion' } } })
+      return
+    }
+    if (!msgText.includes('ANSWER-TWO-SENT')) {
+      anthropicReply(res, streamed, { model, usage, tool: { name: 'CrewBoard', input: { op: 'read', since: 0 } } })
+      return
+    }
+    if (!msgText.includes('cloud-stop')) {
+      anthropicReply(res, streamed, {
+        model,
+        usage,
+        tool: {
+          name: 'Crewmate',
+          input: {
+            name: 'cloud-stop',
+            team: 'ops',
+            description: 'Seat to stop',
+            prompt: 'STOP-SEAT-TASK: run a long command until stopped.',
+            run_in_background: true,
+            cloud: { target: 'box:flaky' },
+          },
+        },
+      })
+      return
+    }
+    if (!secondSeatId) {
+      secondSeatId = findAgentIdInMessages(msgText, 'cloud-stop')
+    }
+    if (!msgText.includes('was stopped') && !msgText.includes('Successfully stopped') && !msgText.includes('"task_id":"' + secondSeatId)) {
+      anthropicReply(res, streamed, {
+        model,
+        usage,
+        tool: { name: 'TaskStop', input: { task_id: secondSeatId } },
+      })
+      return
+    }
+    anthropicReply(res, streamed, { model, usage, text: 'ALL-CLOUD-SEAT-STEPS-COMPLETE' })
+  })
+})
+await new Promise<void>(listening => provider.listen(0, '127.0.0.1', listening))
+const providerUrl = `http://127.0.0.1:${(provider.address() as { port: number }).port}`
+
+const box = openCloudBox('cloud seat loopback', {
+  ANTHROPIC_API_KEY: CANARY,
+  ANTHROPIC_BASE_URL: providerUrl,
+})
+
+const configDir = join(box.work, 'config')
+const repoDir = join(box.work, 'repo')
+const { port: sshPort, key: sshKey } = (JSON.parse(readFileSync(join(configDir, 'host', 'boxes', 'proof.json'), 'utf8')) as { target: { port: number; key: string } }).target
+const openSockets = new Set<Socket>()
+dropSockets = () => {
+  for (const sock of [...openSockets]) sock.destroy()
+}
+const tcpProxy = createTcpServer(client => {
+  const upstream = connect(sshPort, '127.0.0.1')
+  for (const sock of [client, upstream]) {
+    openSockets.add(sock)
+    sock.on('error', () => {}).on('close', () => {
+      openSockets.delete(sock)
+      client.destroy()
+      upstream.destroy()
+    })
+  }
+  client.pipe(upstream).pipe(client)
+})
+await new Promise<void>(listening => tcpProxy.listen(0, '127.0.0.1', listening))
+const proxyPort = (tcpProxy.address() as { port: number }).port
+
+const env = {
+  PATH: process.env.PATH,
+  HOME: join(box.work, 'home'),
+  TMPDIR: box.work,
+  MERCURY_CONFIG_DIR: configDir,
+  MERCURY_CREDENTIAL_STORE: 'file',
+  MERCURY_LOCAL_PROBE_TARGETS: 'none',
+  BROWSER: '/usr/bin/true',
+  TERM: 'dumb',
+  ANTHROPIC_API_KEY: CANARY,
+  ANTHROPIC_BASE_URL: providerUrl,
+}
+
+const runMercury = (prompt: string, extraArgs: string[] = []): Promise<{ status: number | null; stdout: string; stderr: string }> => new Promise(done => {
+  const child = spawn(node, [dist, 'run', '--format', 'rows', '--mode', 'sovereign', '--model', MODEL, '--allowed-tools', 'Crewmate', 'CrewBoard', 'TaskStop', 'Bash', ...extraArgs, '-'], {
+    cwd: repoDir,
+    env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.setEncoding('utf8').on('data', text => { stdout += text })
+  child.stderr.setEncoding('utf8').on('data', text => { stderr += text })
+  const timer = setTimeout(() => child.kill('SIGKILL'), 90_000)
+  child.on('close', status => {
+    clearTimeout(timer)
+    done({ status, stdout, stderr })
+  })
+  child.stdin.end(prompt + '\n')
+})
+
+try {
+  const added = await box.mercuryIn(box.work, 'host', 'add', 'flaky', '--ssh', '127.0.0.1', '--port', String(proxyPort), '--user', 'ci', '--key', sshKey, '--os', 'linux')
+  assert.equal(added.status, 0, added.stdout + added.stderr)
+
+  writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'off' } }))
+  const offRun = await runMercury('PHASE-OFF-CHECK')
+  const offReq = seenRequests.at(-1)
+  const offCrewmate = offReq?.parsed.tools?.find(t => t.name === 'Crewmate')
+  const offSystem = JSON.stringify(offReq?.parsed.system ?? '')
+  check('with cloudRunners off, Crewmate schema has no cloud property and prompt has no Cloud placement section', offRun.status === 0 && (offCrewmate === undefined || (offCrewmate.input_schema?.properties?.cloud === undefined && !(offCrewmate.description ?? '').includes('Cloud placement'))) && !offSystem.includes('Cloud placement'), {
+    status: offRun.status,
+    tools: offReq?.parsed.tools?.map(t => t.name),
+    hasCloudProp: offCrewmate?.input_schema?.properties?.cloud !== undefined,
+  })
+  writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'ask' } }))
+  const askRun = await runMercury('PHASE-ASK-NOSCREEN')
+  check('condition 6: in ask mode without a screen, sovereign mode cannot approve and launch refuses in exact words', askRun.status === 0 && askRun.stdout.includes('A cloud crewmate needs your yes on this computer’s screen, and there is none here, so nothing was started.'), {
+    status: askRun.status,
+    tail: askRun.stdout.slice(-1200),
+  })
+
+  writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'auto', seat: { targets: ['box:flaky'] } } }))
+  const autoMissingRun = await runMercury('PHASE-AUTO-MISSING')
+  check('condition 6: in auto mode with missing user-setting ceiling, launch refuses naming the missing setting', autoMissingRun.status === 0 && autoMissingRun.stdout.includes('cloudRunners.seat.modelBudgetUsd is not set'), {
+    status: autoMissingRun.status,
+    tail: autoMissingRun.stdout.slice(-1200),
+  })
+
+  writeFileSync(join(configDir, 'settings.json'), JSON.stringify({
+    cloudRunners: {
+      mode: 'auto',
+      seat: {
+        targets: ['box:flaky'],
+        modelBudgetUsd: 2,
+        maxCalls: 40,
+        maxSeconds: 600,
+      },
+    },
+  }))
+
+  const liveRun = await runMercury('Run the two-way cloud seat acceptance.')
+  const remoteDebug = liveRun.status === 0 && liveRun.stdout.includes('ALL-CLOUD-SEAT-STEPS-COMPLETE')
+    ? ''
+    : await box.sh('for d in /tmp/mercury-run-*; do echo "=== $d ==="; tail -n 30 "$d/agent.err" "$d/agent.rows" 2>/dev/null; done; true').catch(() => '')
+  check('friendly loopback session completed cleanly', liveRun.status === 0 && liveRun.stdout.includes('ALL-CLOUD-SEAT-STEPS-COMPLETE'), {
+    status: liveRun.status,
+    leadStep,
+    remoteStep,
+    remoteReqs: seenRequests.filter(r => isRemoteSeatRequest(r.parsed)).length,
+    remoteDebug: remoteDebug.slice(-1200),
+    stderr: liveRun.stderr.slice(-400),
+  })
+
+  const leadRequests = seenRequests.filter(r => !isRemoteSeatRequest(r.parsed) && !textOfBody(r.parsed).includes('PHASE-'))
+  const remoteRequests = seenRequests.filter(r => isRemoteSeatRequest(r.parsed))
+  const allLeadBodies = leadRequests.map(r => textOfBody(r.parsed)).join('\n')
+  const allRemoteBodies = remoteRequests.map(r => textOfBody(r.parsed)).join('\n')
+
+  check('join frame reached main with agreed words', allLeadBodies.includes('cloud-worker is a cloud seat: an agent on box:flaky, a machine outside this computer.'))
+  check('named question 1 reached the remote cloud seat over the lease socket', allRemoteBodies.includes('QUESTION-ONE'))
+  check('canonical reply 1 reached the lead stamped [cloud-worker] [cloud · box:flaky]', allLeadBodies.includes('ANSWER-ONE-SENT') && allLeadBodies.includes('[cloud-worker] [cloud · box:flaky]') && allLeadBodies.includes('"authorRole":"cloud"') && allLeadBodies.includes('"target":"box:flaky"'))
+  check('connection was dropped mid-run and named question 2 still reached the remote seat after reconnect', droppedOnce && allRemoteBodies.includes('QUESTION-TWO'))
+  check('canonical reply 2 reached the lead and duplicate key returned replay:true with nothing delivered twice', allLeadBodies.includes('ANSWER-TWO-SENT') && allRemoteBodies.includes('"replay":true'))
+
+  const lastLeadReadText = textOfBody(leadRequests.at(-1)?.parsed ?? {})
+  const answerTwoCountInBoardRead = [...lastLeadReadText.matchAll(/"text":"ANSWER-TWO-SENT: token-beta-2"/g)].length
+  const q1DeliveryToRemote = remoteRequests.filter(r => textOfContent(r.parsed.messages?.at(-1)?.content).includes('QUESTION-ONE')).length
+  check('exact-once delivery: QUESTION-ONE delivered once to remote and ANSWER-TWO stored once', q1DeliveryToRemote === 1 && answerTwoCountInBoardRead === 1, { q1DeliveryToRemote, answerTwoCountInBoardRead })
+
+  const refs = execFileSync('git', ['for-each-ref', 'refs/mercury/cloud/', '--format=%(refname)'], { cwd: repoDir, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+  check('lead received saved Git ref with remote commit and cost line', refs.length >= 1 && allLeadBodies.includes(refs[0]!) && allLeadBodies.includes('box:flaky') && allLeadBodies.includes('model calls'), { refs })
+
+  const canaryFound = execFileSync('docker', ['exec', '-i', box.container, 'sh', '-c', 'umask 077; cat > /root/.canary; grep -rl -s -F -f /root/.canary / --exclude-dir=proc --exclude-dir=sys --exclude=.canary; rm -f /root/.canary'], { input: CANARY, encoding: 'utf8' }).trim()
+  check('no provider API key ever reached the remote box', canaryFound === '', canaryFound)
+
+  await until('stopped runner to release', () => {
+    const dir = join(configDir, 'host', 'runners')
+    if (!existsSync(dir)) return false
+    const records = readdirSync(dir).filter(f => f.endsWith('.json')).map(f => JSON.parse(readFileSync(join(dir, f), 'utf8')) as { status: string; reason?: string })
+    return records.length >= 2 && records.every(r => r.status === 'released')
+  }, 30_000)
+
+  const runnerRecords = readdirSync(join(configDir, 'host', 'runners'))
+    .filter(f => f.endsWith('.json'))
+    .map(f => JSON.parse(readFileSync(join(configDir, 'host', 'runners', f), 'utf8')) as { id: string; status: string; reason?: string })
+  check('Stop ended the second cloud seat and released its runner lease', runnerRecords.length >= 2 && runnerRecords.some(r => r.status === 'released' && r.reason === 'operator'), runnerRecords)
+
+  const leftoverDirs = (await box.sh('ls -d /tmp/mercury-run-* 2>/dev/null; true')).trim()
+  check('no runner workspace folders remain on the remote box after completion and Stop', leftoverDirs === '', leftoverDirs)
+
+  if (failures > 0) {
+    console.error(`FAIL prove-slow-cloud-seat-loopback: ${failures} failure(s)`)
+    process.exit(1)
+  }
+  console.log('PASS prove-slow-cloud-seat-loopback: in-session cloud seat launch, two-way board Q&A, reconnect exact-once delivery, ref pullback and Stop all passed')
+} finally {
+  dropSockets()
+  tcpProxy.close()
+  provider.closeAllConnections()
+  provider.close()
+  box.close()
+}

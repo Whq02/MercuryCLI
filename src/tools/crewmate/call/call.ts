@@ -227,7 +227,18 @@ export async function crewmateToolCall(
   }
 
   const earlyAgentId = generateTaskId('local_agent') as AgentId
-  const releaseEnrollment = reserveSwarmLaunch(earlyAgentId, input, context.agentId ?? 'main')
+  if (input.cloud !== undefined) {
+    const { launchCloudCrewmate } = await import('../cloudSeat.js')
+    return launchCloudCrewmate({
+      agentId: earlyAgentId,
+      input: { ...input, prompt: brief.prompt, cloud: input.cloud },
+      model: plan.model,
+      cwd: cwdParam ?? getCwd(),
+      context,
+      toolUseId: context.toolUseId,
+    })
+  }
+  const releaseEnrollment = reserveSwarmLaunch(earlyAgentId, { name: input.name, description: input.description, team: input.team, captain: input.captain }, context.agentId ?? 'main')
   let backgroundOwnsEnrollment = false
   try {
   const willOverrideCwd = plan.isolation === 'worktree' || cwdParam !== undefined

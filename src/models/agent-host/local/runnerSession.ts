@@ -14,7 +14,16 @@ import { sshArguments, type SshTarget } from '../../hosting/ssh.js'
 const execSsh = promisify(execFile)
 export type RunnerPlace = { readonly id: string; readonly target: SshTarget; readonly workdir: string; readonly worktree: string }
 
-type RunnerLaunch = { readonly node: string; readonly libraries?: string; readonly entry: string; readonly model: string; readonly seconds: number; readonly capabilityFile: string; readonly promptFile: string }
+type RunnerLaunch = {
+  readonly node: string
+  readonly libraries?: string
+  readonly entry: string
+  readonly model: string
+  readonly seconds: number
+  readonly capabilityFile: string
+  readonly promptFile: string
+  readonly seat?: { readonly name: string; readonly team?: string; readonly captain?: string }
+}
 
 const STEADY_MS = 15_000
 const CAPABILITY_WAIT_SECONDS = 30
@@ -93,7 +102,10 @@ function relaySshArgs(target: SshTarget, configFile: string, socket: string, rel
 export async function launchRunner(place: RunnerPlace, launch: RunnerLaunch, signal: AbortSignal): Promise<void> {
   const d = place.workdir
   const publishGroup = `pg=$(sed 's/.*) //' /proc/self/stat | cut -d' ' -f3); echo "$pg" > ${q(d + '/.group-agent-run.part')} && mv -f ${q(d + '/.group-agent-run.part')} ${q(d + '/group-agent-run')} || exit 1`
-  const inner = `${publishGroup}; unset MERCURY_RUNNER_ID; export MERCURY_CONFIG_DIR=${q(d + '/config')} MERCURY_TMPDIR=${q(d + '/tmp')} TMPDIR=${q(d + '/tmp')} XDG_CACHE_HOME=${q(d + '/cache')} MERCURY_CLOUD_RELAY_SOCKET=${q(relaySocketOf(d))} MERCURY_CLOUD_RELAY_FD=3; ${launch.libraries === undefined ? '' : `export LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}"${q(launch.libraries)} MERCURY_NODE_LIBRARIES=${q(launch.libraries)}; `}exec ${q(launch.node)} ${q(launch.entry)} run --format rows --mode sovereign --model ${q(launch.model)} --max-time ${Math.max(1, launch.seconds - 20)} - <${q(d + '/prompt')} >>${q(d + '/agent.rows')} 2>>${q(d + '/agent.err')} 3<${q(d + '/capability')}`
+  const seatExports = launch.seat === undefined
+    ? ''
+    : ` MERCURY_CLOUD_SEAT_NAME=${q(launch.seat.name)}${launch.seat.team === undefined ? '' : ` MERCURY_CLOUD_SEAT_TEAM=${q(launch.seat.team)}`}${launch.seat.captain === undefined ? '' : ` MERCURY_CLOUD_SEAT_CAPTAIN=${q(launch.seat.captain)}`}`
+  const inner = `${publishGroup}; unset MERCURY_RUNNER_ID; export MERCURY_CONFIG_DIR=${q(d + '/config')} MERCURY_TMPDIR=${q(d + '/tmp')} TMPDIR=${q(d + '/tmp')} XDG_CACHE_HOME=${q(d + '/cache')} MERCURY_CLOUD_RELAY_SOCKET=${q(relaySocketOf(d))} MERCURY_CLOUD_RELAY_FD=3${seatExports}; ${launch.libraries === undefined ? '' : `export LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}"${q(launch.libraries)} MERCURY_NODE_LIBRARIES=${q(launch.libraries)}; `}exec ${q(launch.node)} ${q(launch.entry)} run --format rows --mode sovereign --model ${q(launch.model)} --max-time ${Math.max(1, launch.seconds - 20)} - <${q(d + '/prompt')} >>${q(d + '/agent.rows')} 2>>${q(d + '/agent.err')} 3<${q(d + '/capability')}`
   const leader = `${publishRunnerPid(d, 'group-agent')}; cd ${q(place.worktree)}; code=0; timeout -k 5 ${launch.seconds} sh -ec ${q(inner)} || code=$?; echo "$code" > ${q(d + '/agent.exit.part')}; mv ${q(d + '/agent.exit.part')} ${q(d + '/agent.exit')}`
   await remote(place.target, `set -eu; umask 077; cat > ${q(d + '/prompt')}`, { signal, inputFile: launch.promptFile })
   await remote(place.target, `set -eu; umask 077; d=${q(d)}

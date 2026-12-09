@@ -5,6 +5,8 @@ import type { Options } from '../roads/anthropic/streamCore.js'
 import type { CallModelStream } from '../roads/callModelContract.js'
 
 export const RELAY_CALL_PATH = '/v1/call'
+export const RELAY_BOARD_POST_PATH = '/v1/board/post'
+export const RELAY_BOARD_READ_PATH = '/v1/board/read'
 
 type IsFunction<T> = NonNullable<T> extends (...args: never[]) => unknown ? true : false
 

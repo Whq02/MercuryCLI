@@ -22,10 +22,14 @@ import { MAX_SEARCH_USES, type NativeWebSearchRequest } from '../../../tools/eng
 import type { CallModel } from '../../roads/callModelContract.js'
 import { countDocuments } from '../../roads/documentCount.js'
 import type { RequestFate, RequestGate } from '../../roads/requestGate.js'
-import { RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal, type RelayYield } from '../relayWire.js'
+import type { CloudDoor } from '../../../crew/board/contracts.js'
+import { asAgentId } from '../../../sessions/transcripts/ids.js'
+import { RELAY_BOARD_POST_PATH, RELAY_BOARD_READ_PATH, RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal, type RelayYield } from '../relayWire.js'
 import { holdWithin, leastUsd, mostInputTokens, promptReadUsd, quoteCall, unreportedUsd, type CallQuote, type DocumentHold, type Hold } from './relayMoney.js'
 import { relayedTool } from './relayedTools.js'
 import { credentialStrike } from './relayStrike.js'
+
+const BOARD_BODY_LIMIT_BYTES = 65_536
 
 export type RelayPolicy = {
   readonly lease: string
@@ -34,6 +38,8 @@ export type RelayPolicy = {
   readonly maxUsd: number
   readonly maxCalls: number
   readonly maxInFlight: number
+  readonly seatAgentId?: string
+  readonly boardDoor?: CloudDoor
   running(): boolean
 }
 
@@ -414,9 +420,10 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
           signal,
           options: {
             ...carriedOptions(call.options),
+            ...(policy.seatAgentId === undefined ? {} : { querySource: 'agent:builtin:cloud-seat' as const, agentId: asAgentId(policy.seatAgentId) }),
             outputAllowance: first.allowance,
             requestGate: gate,
-            ownerKey: `agenthost:${policy.lease}:${call.options.ownerKey ?? call.options.agentId ?? 'main'}`,
+            ownerKey: `agenthost:${policy.lease}:${policy.seatAgentId ?? call.options.ownerKey ?? call.options.agentId ?? 'main'}`,
             agents: [],
             mcpTools: tools.filter(tool => call.options.mcpToolNames.includes(tool.name)),
             getToolPermissionContext: async () => getEmptyToolPermissionContext(),
@@ -472,6 +479,13 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
 
   const answer = async (request: IncomingMessage, response: ServerResponse, signal: AbortSignal): Promise<void> => {
     if (!timingSafeEqual(digestOf(request.headers.authorization ?? ''), wanted)) throw new Refusal(401, 'This relay does not know the caller.')
+    if (policy.boardDoor !== undefined && request.method === 'POST' && (request.url === RELAY_BOARD_POST_PATH || request.url === RELAY_BOARD_READ_PATH)) {
+      const body = await bodyOf(request, BOARD_BODY_LIMIT_BYTES)
+      const outcome = request.url === RELAY_BOARD_POST_PATH ? policy.boardDoor.post(body) : policy.boardDoor.read(body)
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      response.end(JSON.stringify(outcome))
+      return
+    }
     if (request.method !== 'POST' || request.url !== RELAY_CALL_PATH) throw new Refusal(404, 'This relay answers model calls only.')
     await slot(signal)
     try {

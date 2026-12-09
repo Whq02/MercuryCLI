@@ -120,6 +120,13 @@ export const SettingsSchema = lazySchema(() => {
     }).optional().describe('Shows crew board messages in the chat; user settings only, on by default'),
     cloudRunners: z.object({
       mode: z.enum(['off', 'ask', 'auto'] satisfies [CloudRunnerMode, CloudRunnerMode, CloudRunnerMode]).optional().describe('off refuses mercury cloud ci and mercury cloud agent, ask starts one only after your yes at a terminal, auto starts without asking'),
+      seat: z.object({
+        targets: z.array(z.string().min(1)).optional().describe('Allowed cloud targets for auto-started cloud crewmates'),
+        modelBudgetUsd: z.number().positive().optional().describe('Maximum model call budget in USD for auto-started cloud crewmates'),
+        maxCalls: z.number().int().positive().optional().describe('Maximum model calls for auto-started cloud crewmates'),
+        capUsd: z.number().positive().optional().describe('Maximum Modal compute cap in USD for auto-started cloud crewmates'),
+        maxSeconds: z.number().int().positive().optional().describe('Maximum compute lifetime in seconds for auto-started cloud crewmates'),
+      }).strict().optional().describe('Operator-set ceilings for cloud crewmates started in auto mode; user settings only'),
     }).optional().describe('Who may start work on a computer you rent or own; user settings only, off by default'),
     models: ModelFactsSchema().optional().describe('Model facts keyed by the full id: contextWindow, maxOutputTokens, prices, efforts, images, reasoning and thinkingBudget (the thinking-token cap a wire that documents one takes); _default maps provider families to facts for unknown ids; recorded capabilities are never reduced'),
     compatProvider: CompatProviderSchema().optional().describe('Custom endpoints keyed by name, or one endpoint named default: baseUrl, label, models, headers, sessionAffinityHeader and dialect; keys are kept by /logins, not in settings'),

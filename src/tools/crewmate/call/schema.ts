@@ -7,8 +7,9 @@ import { MERCURY_CREW_AGENT_TYPE } from '../../kit/names/crewmate.js'
 import type { CrewmateToolProgress, ShellProgress } from '../../kit/toolProgress.js'
 import type { describeAgentRuntimeRef } from '../../../models/roads/primaryBackend.js'
 import { CREW_PAYLOADS_BRIEF_WORDS, crewPayloadsField } from '../../../crew/payloads/contracts.js'
+import { CLOUD_RUNNER_MODE_DEFAULT } from '../../../platform/settings/cloudRunnerModes.js'
+import { getSettingsForSource } from '../../../platform/settings/settings.js'
 export type Progress = CrewmateToolProgress | ShellProgress
-
 export const BACKGROUND_TASKS_DISABLED = false
 
 export const DEFAULT_AGENT_TYPE = MERCURY_CREW_AGENT_TYPE
@@ -34,14 +35,35 @@ export type CrewmateToolInput = {
   run_in_background?: boolean
   output_schema?: Record<string, unknown>
   schema_mode?: 'permissive' | 'strict'
+  cloud?: {
+    target: string
+    model_budget_usd?: number
+    max_calls?: number
+    cap_usd?: number
+    max_seconds?: number
+    cache_volume?: string
+  }
 }
-
 const CWD_PARAM_DESCRIPTION =
   "Absolute starting directory. Starting outside the session's folder asks for permission; with isolation, its repository supplies the worktree that becomes the child's directory."
 
 const TEAM_PATTERN = /^[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,79}$/u
 
-export const inputSchema = lazySchema(() =>
+const cloudPlacementSchema = () =>
+  z
+    .object({
+      target: z.string().min(1).describe('Cloud target: box:NAME, modal[:im-ID], or vast[:ID].'),
+      model_budget_usd: z.number().positive().optional().describe('Model call budget in USD; in auto mode bounded by user settings.'),
+      max_calls: z.number().int().positive().optional().describe('Maximum model calls; in auto mode bounded by user settings.'),
+      cap_usd: z.number().positive().optional().describe('Modal compute cap in USD; in auto mode bounded by user settings.'),
+      max_seconds: z.number().int().positive().optional().describe('Compute time limit in seconds; in auto mode bounded by user settings.'),
+      cache_volume: z.string().optional().describe('Existing Modal cache volume name.'),
+    })
+    .strict()
+    .optional()
+    .describe('Run this crewmate on a Linux machine you rent or own as a cloud seat on the crew board; omitted runs locally.')
+
+const buildInputSchema = (withCloud: boolean) =>
   z
     .object({
       description: z.string().describe('Short (3-5 word) task summary'),
@@ -134,6 +156,7 @@ export const inputSchema = lazySchema(() =>
         .describe(
           '\'strict\' (default with a schema from this call or the agent definition) fails the call when no payload passed after two repair turns; \'permissive\' returns the prose under status "missing" or "invalid".',
         ),
+      ...(withCloud ? { cloud: cloudPlacementSchema() } : {}),
     })
     .refine(
       value =>
@@ -143,8 +166,15 @@ export const inputSchema = lazySchema(() =>
           typeof value.team === 'string' &&
           value.team !== ''),
       { message: 'A captain launch needs name and team.' },
-    ),
-)
+    )
+
+const localInputSchema = lazySchema(() => buildInputSchema(false))
+const cloudInputSchema = lazySchema(() => buildInputSchema(true))
+
+export function inputSchema() {
+  const mode = getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT
+  return mode === 'off' ? localInputSchema() : cloudInputSchema()
+}
 
 export const outputSchema = lazySchema(() =>
   z.union([

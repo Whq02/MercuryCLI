@@ -89,7 +89,30 @@ export const ResumeCrewmateTool = buildTool({
       const ended = await endedWords(address)
       return { data: cut.outcome === 'resumed' ? resumedReply(context, address, ended, input.message, notice, cut.resumed) : unresumedReply(context, address, ended, cut.reason) }
     }
-    if (address.task === undefined && address.transcriptPath === null) return { data: { success: false, message: `Cannot resume ${address.who}: no running task by that id in this session and no transcript on disk to resume from — the crewmate may belong to another process, or its record was cleaned up. Launch a new crewmate with Crewmate if the work is still wanted.` } }
+    if (address.task === undefined && address.transcriptPath === null) {
+      const { cloudSeatRecordOf, resumeCloudCrewmate } = await import('../crewmate/cloudSeat.js')
+      const cloudRecord = cloudSeatRecordOf(address.agentId)
+      if (cloudRecord === undefined) {
+        return { data: { success: false, message: `Cannot resume ${address.who}: no running task by that id in this session and no transcript on disk to resume from — the crewmate may belong to another process, or its record was cleaned up. Launch a new crewmate with Crewmate if the work is still wanted.` } }
+      }
+      try {
+        const resumed = await resumeCloudCrewmate({ record: cloudRecord, message: body, context, toolUseId: context.toolUseId })
+        return { data: resumedReply(context, address, 'finished', input.message, messageNoticeFor(address.agentId, body), resumed) }
+      } catch (error) {
+        return { data: unresumedReply(context, address, 'finished', errorMessage(error)) }
+      }
+    }
+    const { cloudSeatRecordOf, resumeCloudCrewmate } = await import('../crewmate/cloudSeat.js')
+    const cloudRecord = cloudSeatRecordOf(address.agentId)
+    if (cloudRecord !== undefined) {
+      const ended = await endedWords(address)
+      try {
+        const resumed = await resumeCloudCrewmate({ record: cloudRecord, message: body, context, toolUseId: context.toolUseId })
+        return { data: resumedReply(context, address, ended, input.message, messageNoticeFor(address.agentId, body), resumed) }
+      } catch (error) {
+        return { data: unresumedReply(context, address, ended, errorMessage(error)) }
+      }
+    }
     const ended = await endedWords(address)
     try {
       const notice = messageNoticeFor(address.agentId, body)
