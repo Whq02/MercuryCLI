@@ -7,7 +7,7 @@ import { homeDirectory, isHomeDirectory, projectScopePathspec, USER_ROOT_NAMES }
 import { findGitRoot, type GitRepoState } from '../git/git.js'
 import { settleChildRun } from '../../integrations/ide/childSettle.js'
 import { gitArgs, gitArgsAsync } from '../git/spawnArgs.js'
-import { endProcessTree, strikeProcessGroupNow } from '../processes/processGroup.js'
+import { endProcessTree, killChildOnAbort, strikeProcessGroupNow } from '../processes/processGroup.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { nodeRuntimeProjection } from '../node-runtime/nodePolicy.js'
@@ -247,7 +247,7 @@ function holdersWords(h: { runners: string[]; indexLockAgeS: number | null; obje
     : `held by Mercury now: ${parts.join(' · ')}; could not check remaining holders (${missing})`
 }
 
-export async function projectEstateCheck(): Promise<CheckResult> {
+export async function projectEstateCheck(signal?: AbortSignal): Promise<CheckResult> {
   const root = healthStateRoot()
   const leftovers = projectHomeLeftovers(root)
   if (leftovers.length === 0) {
@@ -257,8 +257,11 @@ export async function projectEstateCheck(): Promise<CheckResult> {
   let gitCheckError: string | null = null
   try {
     const { execFile } = await import('node:child_process')
-    const { promisify } = await import('node:util')
-    const { stdout } = await promisify(execFile)('git', ['ls-files', '-z', '--', ...leftovers], { cwd: root, timeout: 5_000, maxBuffer: 4 * 1024 * 1024 })
+    const stdout = await new Promise<string>((resolve, reject) => {
+      if (signal?.aborted) return reject(new Error('aborted'))
+      const child = execFile('git', ['ls-files', '-z', '--', ...leftovers], { cwd: root, timeout: 5_000, maxBuffer: 4 * 1024 * 1024, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (err, out) => (err ? reject(err) : resolve(out)))
+      killChildOnAbort(child, signal)
+    })
     const files = stdout.split('\0').filter(f => f !== '')
     tracked = leftovers.filter(dir => files.some(f => f === dir || f.startsWith(`${dir}/`)))
   } catch (error) {
@@ -499,7 +502,7 @@ export async function helperModelHealthChecks(): Promise<CheckSpec[]> {
 export async function localEngineHealthChecks(): Promise<CheckSpec[]> {
   try {
     const { ENGINE_HEALTH_LABEL, readEngineHealth } = await import('../../models/roads/local/helperModel.js')
-    return [{ id: 'local-engine', label: ENGINE_HEALTH_LABEL, run: () => readEngineHealth() }]
+    return [{ id: 'local-engine', label: ENGINE_HEALTH_LABEL, run: probeCtx => readEngineHealth(probeCtx?.signal ? { signal: probeCtx.signal } : undefined) }]
   } catch (error) {
     return [{ id: 'local-engine', label: "Mercury's engine", run: () => { throw error } }]
   }
@@ -512,9 +515,9 @@ export function ocrReadinessCheck(reads?: Parameters<typeof import('../../tools/
     depth: 'fast',
     probe: 'configuration',
     timeoutMs: 11_000,
-    run: async () => {
+    run: async probeCtx => {
       const { resolveOcrEngine } = await import('../../tools/kit/ocr.js')
-      const engine = await resolveOcrEngine(reads)
+      const engine = await resolveOcrEngine({ ...reads, ...(probeCtx?.signal !== undefined ? { signal: probeCtx.signal } : {}) })
       return engine.kind === 'unavailable'
         ? { status: 'info', evidence: `unavailable — ${engine.message}`, fix: engine.message }
         : { status: 'ok', evidence: engine.name, detail: `Languages: ${engine.languages.join(', ')}` }

@@ -11,6 +11,7 @@ import { readGlibcVersion, readGraphicsDrivers } from '../../local-server/accele
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { localAppDataFolders } from '../../../platform/host-os/paths.js'
 import { envPathDirs, executableName } from '../../../platform/host-os/programs.js'
+import { killChildOnAbort } from '../../../platform/processes/processGroup.js'
 
 type LlamaIo = {
   platform?: NodeJS.Platform
@@ -20,6 +21,7 @@ type LlamaIo = {
   exists?: (path: string) => boolean
   drivers?: () => Promise<GraphicsDrivers>
   glibc?: () => Promise<string | undefined>
+  signal?: AbortSignal
 }
 
 export type LlamaServerVersion = { version?: string; build?: string; commit?: string }
@@ -66,16 +68,18 @@ function llamaLacks(help: string, needs: readonly LlamaNeed[]): string[] {
 
 type LlamaStart = { code: number | null; failed?: string }
 
-function runLlamaServer(binary: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<{ said: string } & LlamaStart> {
+function runLlamaServer(binary: string, args: readonly string[], env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<{ said: string } & LlamaStart> {
+  if (signal?.aborted) return Promise.resolve({ said: '', code: 1, failed: 'aborted' })
   return new Promise(resolve => {
     try {
-      execFile(binary, [...args], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 22, windowsHide: true, env }, (error, stdout, stderr) => {
+      const child = execFile(binary, [...args], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 22, windowsHide: true, env, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (error, stdout, stderr) => {
         const said = `${String(stdout)}\n${String(stderr)}`
         if (error === null) return resolve({ said, code: 0 })
         const line = String(stderr).trim().split('\n')[0]!
         const exit = (error as { code?: unknown }).code
         resolve({ said, code: typeof exit === 'number' ? exit : 1, ...(line !== '' ? { failed: line } : typeof exit === 'string' ? { failed: error.message } : {}) })
       })
+      killChildOnAbort(child, signal)
     } catch (error) {
       resolve({ said: '', code: 1, failed: error instanceof Error ? error.message : String(error) })
     }
@@ -93,16 +97,18 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
   const exists = io.exists ?? executable
   const env = io.env ?? hostEnv()
   const platform = io.platform ?? process.platform
-  const askHelp = io.help ?? ((binary, childEnv) => runLlamaServer(binary, ['--help'], childEnv))
+  const signal = io.signal
+  const askHelp = io.help ?? ((binary, childEnv) => runLlamaServer(binary, ['--help'], childEnv, signal))
   const runtimes = llamaRuntimeBins(io.home ?? homedir(), platform, env)
   const refusals: LlamaRefusal[] = []
   for (const binary of llamaServerCandidates(io).filter(exists)) {
-    const version = await readLlamaServerVersion(binary, env)
+    if (signal?.aborted) break
+    const version = await readLlamaServerVersion(binary, env, signal)
     const standing = llamaStanding(version)
     const help = standing === 'not-stated' ? await askHelp(binary, env) : undefined
     const lacks = help === undefined ? [] : llamaLacks(help.said, io.needs)
     if (standing !== 'old' && lacks.length === 0) {
-      const gpu = await readLlamaGpu(binary, env)
+      const gpu = await readLlamaGpu(binary, env, signal)
       return { found: true, binary, pinned: runtimes.some(runtime => binary.startsWith(runtime)) && standing === 'pin', ...version, ...(gpu !== undefined ? { gpu } : {}) }
     }
     refusals.push({ binary, old: standing === 'old', words: standing === 'old' ? `${binary} is build ${version.build}` : help!.code !== 0 && lacks.length === io.needs.length ? notStartingWords(binary, help!, '--help', platform) : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes` })
@@ -119,9 +125,9 @@ export function llamaNoFetchWords(pick: LlamaReleasePick, platform: NodeJS.Platf
   return `llama.cpp publishes no build that Mercury installs on ${platform} ${arch}; put a llama-server on PATH (build ${LLAMACPP_BUILD_FLOOR} or newer)`
 }
 
-export async function namedLlamaServer(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<Extract<LlamaResolution, { found: true }>> {
-  const gpu = await readLlamaGpu(binary, env)
-  return { found: true, binary, pinned: true, ...(await readLlamaServerVersion(binary, env)), ...(gpu !== undefined ? { gpu } : {}) }
+export async function namedLlamaServer(binary: string, env: NodeJS.ProcessEnv = hostEnv(), signal?: AbortSignal): Promise<Extract<LlamaResolution, { found: true }>> {
+  const gpu = await readLlamaGpu(binary, env, signal)
+  return { found: true, binary, pinned: true, ...(await readLlamaServerVersion(binary, env, signal)), ...(gpu !== undefined ? { gpu } : {}) }
 }
 
 function parseLlamaServerVersion(text: string | undefined): LlamaServerVersion {
@@ -132,10 +138,12 @@ function parseLlamaServerVersion(text: string | undefined): LlamaServerVersion {
   return { ...(version !== undefined ? { version } : {}), ...(build !== undefined ? { build } : {}), ...(commit !== undefined ? { commit } : {}) }
 }
 
-function readLlamaServerVersion(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<LlamaServerVersion> {
+function readLlamaServerVersion(binary: string, env: NodeJS.ProcessEnv = hostEnv(), signal?: AbortSignal): Promise<LlamaServerVersion> {
+  if (signal?.aborted) return Promise.resolve({})
   return new Promise(resolve => {
     try {
-      execFile(binary, ['--version'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20, windowsHide: true, env }, (_error, stdout, stderr) => resolve(parseLlamaServerVersion(`${String(stdout)}\n${String(stderr)}`)))
+      const child = execFile(binary, ['--version'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20, windowsHide: true, env, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (_error, stdout, stderr) => resolve(parseLlamaServerVersion(`${String(stdout)}\n${String(stderr)}`)))
+      killChildOnAbort(child, signal)
     } catch {
       resolve({})
     }
@@ -155,10 +163,12 @@ export function llamaGpuOf(listing: string): EngineGpu | undefined {
   return { backend, name: mine[0]!.name, totalBytes: sum(device => device.totalBytes), usableBytes: sum(device => Math.max(0, device.totalBytes - reserve(device.totalBytes))), freeBytes: sum(device => device.freeBytes) }
 }
 
-function readLlamaGpu(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<EngineGpu | undefined> {
+function readLlamaGpu(binary: string, env: NodeJS.ProcessEnv = hostEnv(), signal?: AbortSignal): Promise<EngineGpu | undefined> {
+  if (signal?.aborted) return Promise.resolve(undefined)
   return new Promise(resolve => {
     try {
-      execFile(binary, ['--list-devices'], { encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 20, windowsHide: true, env }, (_error, stdout, stderr) => resolve(llamaGpuOf(`${String(stdout)}\n${String(stderr)}`)))
+      const child = execFile(binary, ['--list-devices'], { encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 20, windowsHide: true, env, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (_error, stdout, stderr) => resolve(llamaGpuOf(`${String(stdout)}\n${String(stderr)}`)))
+      killChildOnAbort(child, signal)
     } catch {
       resolve(undefined)
     }

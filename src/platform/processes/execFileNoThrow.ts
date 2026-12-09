@@ -22,6 +22,7 @@ type OuterOptions = {
   abortSignal?: AbortSignal
   env?: NodeJS.ProcessEnv
   input?: string | Uint8Array
+  killSignal?: NodeJS.Signals
   preserveOutputOnError?: boolean
   stdin?: StdinOption
   timeout?: number
@@ -44,6 +45,7 @@ export async function execFileNoThrow(
       abortSignal: options.abortSignal,
       env: options.env,
       input: options.input,
+      killSignal: options.killSignal,
       stdin: options.stdin,
       timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
       preserveOutputOnError: options.preserveOutputOnError ?? true,
@@ -65,6 +67,7 @@ export async function execFileNoThrowWithCwd(
     const runOptions: ExecaOptions = {
       timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
       cancelSignal: options.abortSignal,
+      ...(options.killSignal !== undefined ? { killSignal: options.killSignal } : {}),
       cwd,
       env: { ...subprocessEnv(), ...options.env },
       extendEnv: false,

@@ -9,6 +9,7 @@ import {
   type EvalLanguage,
   type EvalLanguageAvailability,
 } from './contracts.js'
+import { killChildOnAbort } from '../../../platform/processes/processGroup.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { venvPythonPath } from '../../../platform/host-os/programs.js'
@@ -24,13 +25,14 @@ interface ProbeEntry {
 }
 const probeCache = new Map<string, ProbeEntry>()
 
-function runProbe(path: string, versionArgs: string[]): Promise<ProbeResult> {
+function runProbe(path: string, versionArgs: string[], signal?: AbortSignal): Promise<ProbeResult> {
+  if (signal?.aborted) return Promise.resolve({ ok: false, whyNot: 'aborted' })
   return new Promise(resolve => {
     try {
-      execFile(
+      const child = execFile(
         path,
         versionArgs,
-        { windowsHide: true, timeout: PROBE_TIMEOUT_MS, encoding: 'utf8', env: { ...subprocessEnv() } },
+        { windowsHide: true, timeout: PROBE_TIMEOUT_MS, encoding: 'utf8', env: { ...subprocessEnv() }, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) },
         (error, stdout, stderr) => {
           if (error) {
             const code = (error as NodeJS.ErrnoException & { code?: number | string }).code
@@ -40,11 +42,14 @@ function runProbe(path: string, versionArgs: string[]): Promise<ProbeResult> {
           resolve({ ok: true, version: `${stdout ?? ''}${stderr ?? ''}`.trim() })
         },
       )
+      killChildOnAbort(child, signal)
     } catch (error) {
       resolve({ ok: false, whyNot: String(error) })
     }
   })
 }
+
+let activeProbeSignal: AbortSignal | undefined
 
 function readProbe(path: string, versionArgs: string[]): ProbeResult | null {
   const key = `${path} ${versionArgs.join(' ')}`
@@ -56,9 +61,12 @@ function readProbe(path: string, versionArgs: string[]): ProbeResult | null {
   const stale = entry.result === null || Date.now() - entry.at >= PROBE_TTL_MS
   if (stale && entry.inflight === null) {
     const owner = entry
-    owner.inflight = runProbe(path, versionArgs).then(result => {
-      owner.result = result
-      owner.at = Date.now()
+    const signal = activeProbeSignal
+    owner.inflight = runProbe(path, versionArgs, signal).then(result => {
+      if (!signal?.aborted) {
+        owner.result = result
+        owner.at = Date.now()
+      }
       owner.inflight = null
       return result
     })
@@ -145,17 +153,24 @@ export function evalAvailability(cwd: string): EvalLanguageAvailability[] {
   return rows
 }
 
-export async function primeEvalAvailability(cwd: string): Promise<EvalLanguageAvailability[]> {
-  for (let pass = 0; pass < 8; pass++) {
-    const rows = evalAvailability(cwd)
-    if (!rows.some(row => row.probing)) return rows
-    const inflight = [...probeCache.values()]
-      .map(entry => entry.inflight)
-      .filter((probe): probe is Promise<ProbeResult> => probe !== null)
-    if (inflight.length === 0) return rows
-    await Promise.all(inflight)
+export async function primeEvalAvailability(cwd: string, signal?: AbortSignal): Promise<EvalLanguageAvailability[]> {
+  const prevSignal = activeProbeSignal
+  activeProbeSignal = signal
+  try {
+    for (let pass = 0; pass < 8; pass++) {
+      if (signal?.aborted) return evalAvailability(cwd)
+      const rows = evalAvailability(cwd)
+      if (!rows.some(row => row.probing)) return rows
+      const inflight = [...probeCache.values()]
+        .map(entry => entry.inflight)
+        .filter((probe): probe is Promise<ProbeResult> => probe !== null)
+      if (inflight.length === 0) return rows
+      await Promise.all(inflight)
+    }
+    return evalAvailability(cwd)
+  } finally {
+    activeProbeSignal = prevSignal
   }
-  return evalAvailability(cwd)
 }
 
 export async function settledPython(cwd: string): Promise<EvalLanguageAvailability> {

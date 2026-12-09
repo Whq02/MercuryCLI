@@ -1,4 +1,5 @@
 import { gitArgsAsync } from '../../git/spawnArgs.js'
+import { killChildOnAbort } from '../../processes/processGroup.js'
 import { subprocessEnv } from '../../processes/subprocessEnv.js'
 import { execFile } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
@@ -18,13 +19,16 @@ import { MERCURY_CONSTITUTION, MERCURY_CREWMATE_CONTRACT } from '../../../engine
 import { clientContractCheck, modelRefusalsCheck, computeWorkingTreeSha, runRemedyCmd, type CheckSpec, type HealthContext } from '../healthReport.js'
 import { passedOver } from '../../errors/passedOver.js'
 
-async function execGit(args: string[], cwd: string, timeoutMs = 1500): Promise<string | null> {
+async function execGit(args: string[], cwd: string, timeoutMs = 1500, signal?: AbortSignal): Promise<string | null> {
+  if (signal?.aborted) return null
   const argv = await gitArgsAsync(args, cwd)
+  if (signal?.aborted) return null
   return new Promise(resolve => {
     try {
-      execFile('git', argv, { windowsHide: true, cwd, timeout: timeoutMs, env: { ...subprocessEnv() } }, (err, stdout) => {
+      const child = execFile('git', argv, { windowsHide: true, cwd, timeout: timeoutMs, env: { ...subprocessEnv() }, ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}) }, (err, stdout) => {
         resolve(err ? null : stdout.trim())
       })
+      killChildOnAbort(child, signal)
     } catch {
       resolve(null)
     }
@@ -190,7 +194,7 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
             passedOver(error)
           }
         }
-        const ct = await execGit(['log', '-1', '--format=%ct', '--', 'src', 'build.ts'], root)
+        const ct = await execGit(['log', '-1', '--format=%ct', '--', 'src', 'build.ts'], root, 1500, signal)
         const commitSec = ct ? Number.parseInt(ct, 10) : Number.NaN
         if (!Number.isFinite(commitSec)) {
           return {

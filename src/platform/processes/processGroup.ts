@@ -22,6 +22,24 @@ export function registerProcessTreeGuard(child: ChildProcess, end: (signal: Node
   guardedTrees.set(child, end)
 }
 
+export function killChildOnAbort(child: ChildProcess, signal: AbortSignal | undefined): () => void {
+  if (signal === undefined) return () => {}
+  const stop = (): void => {
+    const pid = child.pid
+    if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return
+    try { process.kill(pid, 'SIGKILL') } catch {}
+    if (processTreeEndMethod() === 'win32-taskkill') void endProcessTree(child, 'SIGKILL')
+  }
+  if (signal.aborted) {
+    stop()
+    return () => {}
+  }
+  signal.addEventListener('abort', stop, { once: true })
+  const cleanup = (): void => signal.removeEventListener('abort', stop)
+  child.once('exit', cleanup)
+  return cleanup
+}
+
 const REAP_BOUND_MS = 800
 const REAP_POLL_MS = 40
 const MSYS_TABLE_BOUND_MS = 800

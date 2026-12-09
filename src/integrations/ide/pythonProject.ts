@@ -1,5 +1,6 @@
 
 import { execFile, spawnSync } from 'node:child_process'
+import { killChildOnAbort } from '../../platform/processes/processGroup.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { existsSync, openSync, readSync, closeSync, readFileSync, readdirSync } from 'node:fs'
 import * as path from 'node:path'
@@ -170,10 +171,11 @@ function probeInterpreter(command: string): InterpreterProbe {
   }
 }
 
-function probeInterpreterAsync(command: string): Promise<InterpreterProbe> {
+function probeInterpreterAsync(command: string, signal?: AbortSignal): Promise<InterpreterProbe> {
+  if (signal?.aborted) return Promise.resolve({ ok: false, detail: `${command}: aborted` })
   return new Promise(resolve => {
     try {
-      execFile(
+      const child = execFile(
         command,
         ['-c', INTERPRETER_PROBE_SCRIPT],
         {
@@ -181,6 +183,7 @@ function probeInterpreterAsync(command: string): Promise<InterpreterProbe> {
           timeout: PROBE_TIMEOUT_MS,
           encoding: 'utf8',
           env: { ...subprocessEnv() },
+          ...(signal !== undefined ? { signal, killSignal: 'SIGKILL' } : {}),
         },
         (error, stdout, stderr) => {
           if (error) {
@@ -195,6 +198,7 @@ function probeInterpreterAsync(command: string): Promise<InterpreterProbe> {
           }
         },
       )
+      killChildOnAbort(child, signal)
     } catch (e) {
       resolve({ ok: false, detail: `${command}: ${e instanceof Error ? e.message : String(e)}` })
     }
@@ -289,13 +293,13 @@ export function selectPythonInterpreter(from: string = getCwd()): PythonInterpre
   return result
 }
 
-export async function selectPythonInterpreterAsync(from: string = getCwd()): Promise<PythonInterpreterResult> {
+export async function selectPythonInterpreterAsync(from: string = getCwd(), signal?: AbortSignal): Promise<PythonInterpreterResult> {
   const { root } = findPythonProjectRoot(from)
   const key = selectionKey(root)
   if (selectionCache && selectionCache.key === key && Date.now() - selectionCache.at < CACHE_TTL_MS) {
     return selectionCache.result
   }
-  if (selectionInflight && selectionInflight.key === key) return selectionInflight.run
+  if (selectionInflight && selectionInflight.key === key && signal === undefined) return selectionInflight.run
 
   const run = (async (): Promise<PythonInterpreterResult> => {
     const pin = flagEnv('MERCURY_PYTHON')
@@ -303,7 +307,8 @@ export async function selectPythonInterpreterAsync(from: string = getCwd()): Pro
     const failures: string[] = []
     let result: PythonInterpreterResult | null = null
     for (const c of candidates) {
-      const probe = await probeInterpreterAsync(c.command)
+      if (signal?.aborted) break
+      const probe = await probeInterpreterAsync(c.command, signal)
       if (probe.ok && probe.version && probe.prefix) {
         result = {
           state: 'ok',
@@ -319,15 +324,15 @@ export async function selectPythonInterpreterAsync(from: string = getCwd()): Pro
       if (c.envKind === 'explicit') break
     }
     if (!result) result = unavailableInterpreter(pin, failures)
-    selectionCache = { at: Date.now(), key, result }
+    if (!signal?.aborted) selectionCache = { at: Date.now(), key, result }
     return result
   })()
 
-  selectionInflight = { key, run }
+  if (signal === undefined) selectionInflight = { key, run }
   try {
     return await run
   } finally {
-    if (selectionInflight?.key === key) selectionInflight = null
+    if (selectionInflight?.run === run) selectionInflight = null
   }
 }
 
@@ -345,26 +350,26 @@ export function projectPythonDebugAdapter(from: string = getCwd()): PythonAdapte
   return resolvePythonDebugAdapter({ candidates })
 }
 
-export async function projectPythonDebugAdapterAsync(from: string = getCwd()): Promise<PythonAdapterResolution> {
+export async function projectPythonDebugAdapterAsync(from: string = getCwd(), signal?: AbortSignal): Promise<PythonAdapterResolution> {
   const pin = flagEnv('MERCURY_PYTHON')
   if (pin && pin !== '') {
-    return resolvePythonDebugAdapterAsync({ candidates: [pin], exclusive: true })
+    return resolvePythonDebugAdapterAsync({ candidates: [pin], exclusive: true, ...(signal !== undefined ? { signal } : {}) })
   }
-  const selection = await selectPythonInterpreterAsync(from)
+  const selection = await selectPythonInterpreterAsync(from, signal)
   const rest = defaultInterpreterCandidates()
   const candidates =
     selection.state === 'ok'
       ? [selection.command, ...rest.filter(c => c !== selection.command)]
       : rest
-  return resolvePythonDebugAdapterAsync({ candidates })
+  return resolvePythonDebugAdapterAsync({ candidates, ...(signal !== undefined ? { signal } : {}) })
 }
 
 export function projectPythonDebuggerProvenance(from: string = getCwd()): PythonDebuggerProvenance {
   return projectPythonDebugAdapter(from).provenance
 }
 
-export async function projectPythonDebuggerProvenanceAsync(from: string = getCwd()): Promise<PythonDebuggerProvenance> {
-  return (await projectPythonDebugAdapterAsync(from)).provenance
+export async function projectPythonDebuggerProvenanceAsync(from: string = getCwd(), signal?: AbortSignal): Promise<PythonDebuggerProvenance> {
+  return (await projectPythonDebugAdapterAsync(from, signal)).provenance
 }
 
 

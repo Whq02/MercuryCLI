@@ -12,14 +12,14 @@ export function evalKernelsCheck(): CheckSpec {
   return {
     id: 'eval-kernels',
     label: 'Eval languages',
-    run: async () => {
+    run: async probeCtx => {
       const { evalEnabled } = await import('../../../../tools/engines/eval-kernels/contracts.js')
       const { primeEvalAvailability } = await import('../../../../tools/engines/eval-kernels/interpreters.js')
       const { getCwd } = await import('../../../files/cwd.js')
       if (!evalEnabled()) {
         return { status: 'off', evidence: `${flagAsSet('MERCURY_EVAL')} — the Eval tool is out of the catalogue` }
       }
-      const rows = await primeEvalAvailability(getCwd())
+      const rows = await primeEvalAvailability(getCwd(), probeCtx?.signal)
       const evidence = rows
         .map(row =>
           row.available
