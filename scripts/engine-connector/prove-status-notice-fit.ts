@@ -60,6 +60,8 @@ async function main(): Promise<void> {
   const retryWait: RequestWaitV1 = { kind: 'retry', attempt: 2, of: 5, reason: 'a 529', delayMs: 8_000, sinceMs: t0 }
   const reconnectWait: RequestWaitV1 = { kind: 'retry', attempt: 1, of: 6, reason: 'network unreachable (ENETUNREACH)', delayMs: 2_000, sinceMs: t0 }
   const SENTENCE = 'ingesting a 62k-token prompt on Opus 5'
+  const COLD_PARTS = [SENTENCE, 'ingesting a 62k-token prompt', 'ingesting prompt', 'ingesting'] as const
+  const coldPartForBudget = (budget: number): string => COLD_PARTS.find(part => stringWidth(part) <= budget) ?? 'ingesting'
   const notices: Array<[string, SessionLiveV1, SeatStatusV1]> = [
     ['cold ingest', thinking, statusWith({ wait: coldWait })],
     ['cold ingest past its budget', thinking, statusWith({ wait: coldWait, quietMs: 95_000 })],
@@ -83,9 +85,14 @@ async function main(): Promise<void> {
     const fixed = 1 + stringWidth(PROJECT) + 3 + 2 + stringWidth(bar.escBackHint(thinking, resting))
     check('at 150 columns the fit rule leaves the sentence untouched', bar.fitStatusLine(SENTENCE, 150, fixed) === SENTENCE, bar.fitStatusLine(SENTENCE, 150, fixed), 'fitStatusLine and statusLineBudget in src/screen/chat/SwitchboardTagBar.tsx must leave a line that fits untouched')
     const narrow = bar.fitStatusLine(SENTENCE, 60, fixed)
-    check('at 60 columns the fit rule drops whole parts of the sentence: no ellipsis, no word cut', narrow === 'ingesting prompt' && stringWidth(narrow) <= bar.statusLineBudget(60, fixed), narrow, 'fitStatusLine in src/screen/chat/SwitchboardTagBar.tsx and shortenRequestWaitLine in src/models/roads/streamIdleBudget.ts must drop whole parts and stay within statusLineBudget')
+    const narrowBudget = bar.statusLineBudget(60, fixed)
+    const narrowExpected = coldPartForBudget(narrowBudget)
+    check('at 60 columns the fit rule drops whole parts of the sentence: no ellipsis, no word cut', narrow === narrowExpected && narrow !== SENTENCE && !narrow.includes(ELLIPSIS) && stringWidth(narrow) <= narrowBudget, `${JSON.stringify(narrow)} (expected ${JSON.stringify(narrowExpected)}, budget ${narrowBudget})`, 'fitStatusLine in src/screen/chat/SwitchboardTagBar.tsx and shortenRequestWaitLine in src/models/roads/streamIdleBudget.ts must drop whole parts and stay within statusLineBudget')
     const fixedOn = (platform: string): number => 1 + stringWidth(PROJECT) + 3 + 2 + stringWidth(keyHintLabel('esc interrupts · ⇧← back', platform))
     const offMacFixed = fixedOn('linux')
+    const macNarrow = bar.fitStatusLine(SENTENCE, 60, fixedOn('macos'))
+    const linuxNarrow = bar.fitStatusLine(SENTENCE, 60, offMacFixed)
+    check('at 60 columns macOS keeps "ingesting prompt" and off-mac drops one more whole part to "ingesting"', macNarrow === 'ingesting prompt' && linuxNarrow === 'ingesting', `mac=${JSON.stringify(macNarrow)} linux=${JSON.stringify(linuxNarrow)}`, 'fitStatusLine in src/screen/chat/SwitchboardTagBar.tsx and shortenRequestWaitLine in src/models/roads/streamIdleBudget.ts must drop whole parts for each platform way-back label')
     const warm = bar.statusLine(thinking, notices[2]![2])
     const floor = bar.fitStatusLine(warm, 60, offMacFixed)
     check('off-mac the way back spells shift+ and the 60-column fixed cells are five wider: the warm wait quiet for five minutes hits the budget floor and the ellipsis still leads its tail', offMacFixed === fixedOn('macos') + 5 && floor.startsWith(ELLIPSIS) && floor.endsWith('5m so far') && stringWidth(floor) === bar.statusLineBudget(60, offMacFixed), `${floor} (budget ${bar.statusLineBudget(60, offMacFixed)})`, 'fitStatusLine and statusLineBudget in src/screen/chat/SwitchboardTagBar.tsx must put the ellipsis ahead of the tail clause at the budget floor, and keyHintLabel must spell shift+ off macOS')
@@ -239,8 +246,10 @@ async function main(): Promise<void> {
     const roomy = (await paint(178, 51, 'status-row', cold)).get('cold ingest')!
     check('178: the sentence whole after the model and effort, the folder and branch, the way back at the right edge', roomy.row.startsWith(` ${HEAD} · ${SENTENCE}`) && roomy.row.includes(' mercury ⌥ main  ') && rightEdge(roomy, 178), quote(roomy.row), 'FocusedSessionStatusRow and statusRowPlan in src/screen/chat/SwitchboardTagBar.tsx must paint the whole sentence, the folder and branch, and the way back at 178 columns')
     const small = (await paint(80, 21, 'status-row', cold)).get('cold ingest')!
-    const fitted = planOf(small, 80).rest
-    check("80: whole parts drop cleanly (no mid-word cut, no limit before five minutes of no activity), the way back at the right edge", small.row.startsWith(` ${HEAD} · ${fitted}`) && fitted === 'ingesting a 62k-token prompt' && !fitted.includes(ELLIPSIS) && rightEdge(small, 80), `${quote(small.row)} fitted=${JSON.stringify(fitted)}`, 'fitStatusLine and statusRowPlan in src/screen/chat/SwitchboardTagBar.tsx must drop whole parts at 80 columns')
+    const smallPlan = planOf(small, 80)
+    const fitted = smallPlan.rest
+    const smallExpected = coldPartForBudget(bar.statusLineBudget(80, smallPlan.fixedWidth))
+    check("80: whole parts drop cleanly (no mid-word cut, no limit before five minutes of no activity), the way back at the right edge", small.row.startsWith(` ${HEAD} · ${fitted}`) && fitted === smallExpected && fitted !== SENTENCE && !fitted.includes(ELLIPSIS) && rightEdge(small, 80), `${quote(small.row)} fitted=${JSON.stringify(fitted)} expected=${JSON.stringify(smallExpected)}`, 'fitStatusLine and statusRowPlan in src/screen/chat/SwitchboardTagBar.tsx must drop whole parts at 80 columns')
   }
 }
 
