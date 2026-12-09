@@ -17,8 +17,8 @@ import { VastClient, VAST_KEY_NOTICE, VAST_RUNNER_DISK_GB, type VastComputeOffer
 import modalSandboxAction from './modalSandbox.py' with { type: 'text' }
 import type { RunnerRecord } from './lease.js'
 
-export const MODAL_DEFAULT_IMAGE_RECIPE = 'debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1'
-export const MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS = 60
+const MODAL_DEFAULT_IMAGE_RECIPE = 'debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1'
+const MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS = 60
 export type ModalRentSpec = {
   readonly vendor: 'modal'
   readonly image?: string
@@ -67,7 +67,7 @@ export interface VastRentalCardFacts {
   readonly unconfirmedNotices: readonly string[]
 }
 
-export interface UnconfirmedVastRental {
+interface UnconfirmedVastRental {
   readonly runnerId: string
   readonly instanceId?: string
   readonly pricePerHour: number
@@ -78,11 +78,11 @@ export interface UnconfirmedVastRental {
   readonly recordedAt: string
 }
 
-export type ModalRentalProgress =
+type ModalRentalProgress =
   | { readonly type: 'image-build-start'; readonly estimatedSeconds: number }
   | { readonly type: 'image-build-done'; readonly imageId: string; readonly elapsedMs: number }
 
-export type VastRentalProgress =
+type VastRentalProgress =
   | { readonly type: 'vast-waiting-ssh'; readonly ratePerHourUsd: number }
   | { readonly type: 'vast-checking-identity'; readonly ratePerHourUsd: number }
   | { readonly type: 'vast-installing-tools'; readonly ratePerHourUsd: number }
@@ -154,7 +154,7 @@ function defaultImageCachePath(): string {
   return join(hostDirectory(), 'modal-default-image.json')
 }
 
-export function readCachedModalDefaultImage(rawToken = readStoredModalToken()): string | undefined {
+function readCachedModalDefaultImage(rawToken = readStoredModalToken()): string | undefined {
   if (!rawToken) return undefined
   const expectedHash = modalTokenIdHash(rawToken)
   if (!expectedHash) return undefined
@@ -220,18 +220,18 @@ function unconfirmedVastPath(runnerId: string): string {
   return join(unconfirmedVastDir(), checked + '.json')
 }
 
-export function recordUnconfirmedVastRental(entry: UnconfirmedVastRental): void {
+function recordUnconfirmedVastRental(entry: UnconfirmedVastRental): void {
   const validated = unconfirmedVastSchema.parse(entry)
   publishAtomicSync(unconfirmedVastPath(validated.runnerId), JSON.stringify(validated) + '\n', { mode: 0o600 })
 }
 
-export function clearUnconfirmedVastRental(runnerId: string): void {
+function clearUnconfirmedVastRental(runnerId: string): void {
   const parsed = runnerIdSchema.safeParse(runnerId)
   if (!parsed.success) return
   rmSync(join(hostDirectory(), 'vast-unconfirmed', parsed.data + '.json'), { force: true })
 }
 
-export function listUnconfirmedVastRentals(): UnconfirmedVastRental[] {
+function listUnconfirmedVastRentals(): UnconfirmedVastRental[] {
   const byId = new Map<string, UnconfirmedVastRental>()
   const hostRoot = join(getMercuryHome(), 'host')
   const dir = join(hostRoot, 'vast-unconfirmed')
@@ -278,7 +278,7 @@ export function listUnconfirmedVastRentals(): UnconfirmedVastRental[] {
   return [...byId.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.runnerId.localeCompare(b.runnerId))
 }
 
-export function formatUnconfirmedVastNotice(entry: Pick<UnconfirmedVastRental, 'runnerId' | 'instanceId' | 'pricePerHour'>): string {
+function formatUnconfirmedVastNotice(entry: Pick<UnconfirmedVastRental, 'runnerId' | 'instanceId' | 'pricePerHour'>): string {
   const machine = entry.instanceId ? `Vast.ai instance ${entry.instanceId}` : `Vast.ai instance for runner ${entry.runnerId}`
   return `${machine} from a cloud run may still be billing $${entry.pricePerHour.toFixed(2)}/hr · end it: mercury cloud down ${entry.runnerId}`
 }
@@ -614,7 +614,7 @@ export async function rentVast(
   }
 }
 
-export async function endVastRental(record: VastEndRecord, options: VastClientOptions = {}): Promise<void> {
+async function endVastRental(record: VastEndRecord, options: VastClientOptions = {}): Promise<void> {
   const target = record.targetLabel ?? 'vast'
   let instanceId = record.resourceId
   try {

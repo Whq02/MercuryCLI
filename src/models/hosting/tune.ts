@@ -33,7 +33,7 @@ const rate = (n: number): string => '$' + n.toFixed(2) + '/hr'
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
 const flag = (recipe: HostRecipe, name: string): string | undefined => { const at = recipe.flags.indexOf(name); return at < 0 ? undefined : recipe.flags[at + 1] }
 
-export function qualityWords(recipe: HostRecipe): string {
+function qualityWords(recipe: HostRecipe): string {
   const variant = recipe.label.split(' · ').slice(1).join(' · ').replace(/^found on Hugging Face · not booted by Mercury · /, '').replace(/^(?:GGUF|safetensors) /, '')
   const table: [RegExp, string][] = [[/^(?:UD-)?Q4(?:_|$)/i, 'Balanced · 4-bit'], [/^FP8$/i, 'Best quality · 8-bit FP8'], [/^NVFP4$/i, 'Fast crew · NVFP4']]
   return table.find(([pattern]) => pattern.test(variant))?.[1] ?? (variant || recipe.label)
@@ -258,7 +258,7 @@ export async function reconcileHostTune(id: string, runner: HostRunner, signal: 
   return patchHostRecord(id, { retuning: undefined, tune, step: 'ready', error: undefined })
 }
 
-export async function retuneHostEngine(record: HostRecord, prefs: HostTunePreferences, runner: HostRunner, options: { signal?: AbortSignal; pauseMs?: number; timeoutMs?: number; engineGraceMs?: number; emit?: Emit } = {}): Promise<{ ok: boolean; words: string }> {
+async function retuneHostEngine(record: HostRecord, prefs: HostTunePreferences, runner: HostRunner, options: { signal?: AbortSignal; pauseMs?: number; timeoutMs?: number; engineGraceMs?: number; emit?: Emit } = {}): Promise<{ ok: boolean; words: string }> {
   const signal = options.signal ?? new AbortController().signal
   if (record.vendor && record.vendor !== 'runpod') return { ok: false, words: 'Tune reload is Runpod-only. Nothing was changed on this instance.' }
   const busy = { ok: false, words: 'This pod is already reloading its engine; no change made.' }

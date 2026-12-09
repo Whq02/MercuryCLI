@@ -31,14 +31,14 @@ export function boxServiceFiles(box: HostBox, name = box.name): { unit: string; 
   const label = boxServiceLabel(name)
   return { script: boxJoin(box, dir, box.os === 'windows' ? 'engine.ps1' : 'engine.sh'), log: boxJoin(box, dir, 'engine.log'), unit: box.os === 'darwin' ? boxJoin(box, box.home, 'Library', 'LaunchAgents', label + '.plist') : box.os === 'linux' ? boxJoin(box, box.home, '.config', 'systemd', 'user', label + '.service') : boxJoin(box, dir, 'task.xml') }
 }
-export function boxServiceDocument(box: HostBox, name = box.name): string {
+function boxServiceDocument(box: HostBox, name = box.name): string {
   const files = boxServiceFiles(box, name)
   const label = boxServiceLabel(name)
   if (box.os === 'darwin') return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>' + label + '</string><key>ProgramArguments</key><array><string>/bin/sh</string><string>' + xml(files.script) + '</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer><key>StandardOutPath</key><string>' + xml(files.log) + '</string><key>StandardErrorPath</key><string>' + xml(files.log) + '</string></dict></plist>\n'
   if (box.os === 'linux') return '[Unit]\nDescription=Mercury model host ' + name + '\nAfter=network-online.target\n\n[Service]\nType=simple\nExecStart=/bin/sh ' + unitQuote(files.script) + '\nRestart=on-failure\nRestartSec=10\nStandardOutput=append:' + files.log.replaceAll('%', '%%') + '\nStandardError=append:' + files.log.replaceAll('%', '%%') + '\n\n[Install]\nWantedBy=default.target\n'
   return '<?xml version="1.0"?>\n<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers><Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority><RestartOnFailure><Interval>PT1M</Interval><Count>99</Count></RestartOnFailure></Settings><Actions Context="Author"><Exec><Command>powershell.exe</Command><Arguments>-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File &quot;' + xml(files.script) + '&quot;</Arguments></Exec></Actions></Task>\n'
 }
-export function boxServiceCommand(box: HostBox, action: 'start' | 'stop' | 'status' | 'uninstall', name = box.name): string {
+function boxServiceCommand(box: HostBox, action: 'start' | 'stop' | 'status' | 'uninstall', name = box.name): string {
   const label = boxServiceLabel(name)
   const files = boxServiceFiles(box, name)
   if (box.os === 'darwin') {

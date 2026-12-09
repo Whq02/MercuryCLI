@@ -9,11 +9,11 @@ import { hostRecipeSchema, hostWeightManifestSchema, hostWeightPathSchema, remem
 import { checkGgufAgainstEngine, type GgufEngineCheck } from './ggufHeader.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const HF_SEARCH_LIMIT = 20
+const HF_SEARCH_LIMIT = 20
 export const HF_OFFLINE_WORDS = 'Hugging Face is unreachable'
-export const HF_PROOF_WORDS = `Hugging Face search is off while ${proofShapeFact()}`
-export const HF_GATED_WORDS = 'gated · sign in with /logins huggingface'
-export const HF_RATE_LIMIT_WORDS = 'Hugging Face rate limit reached'
+const HF_PROOF_WORDS = `Hugging Face search is off while ${proofShapeFact()}`
+const HF_GATED_WORDS = 'gated · sign in with /logins huggingface'
+const HF_RATE_LIMIT_WORDS = 'Hugging Face rate limit reached'
 export const HF_NOT_CHAT_WORDS = '— not a chat model'
 const HF_HUB = 'https://huggingface.co'
 const HF_TIMEOUT_MS = 5000
@@ -50,7 +50,7 @@ export interface HfHubOptions { signal?: AbortSignal; token?: string; base?: str
 type HfEngineCheck = (base: string, repo: string, revision: string, weightFile: string, options: { token?: string; signal?: AbortSignal }) => Promise<GgufEngineCheck>
 const VLLM_QUANT_METHODS = new Set(['awq', 'auto_awq', 'awq_marlin', 'gptq', 'auto_gptq', 'gptq_marlin', 'fp8', 'fbgemm_fp8', 'fp_quant', 'modelopt', 'modelopt_fp4', 'modelopt_mxfp8', 'modelopt_mixed', 'compressed-tensors', 'experts_int8', 'quark', 'moe_wna16', 'torchao', 'inc', 'mxfp4', 'gpt_oss_mxfp4', 'deepseek_v4_fp8', 'mxfp8', 'humming', 'bitsandbytes', 'gguf'])
 const EXL_FORMATS: Readonly<Record<string, string>> = { exl2: 'EXL2', exl3: 'EXL3' }
-export const HF_LOOK_FOR_WORDS = 'look for a GGUF, FP8, AWQ or GPTQ copy'
+const HF_LOOK_FOR_WORDS = 'look for a GGUF, FP8, AWQ or GPTQ copy'
 
 const modelSchema = z.object({
   id: z.string().min(1),
@@ -223,7 +223,7 @@ export function ggufQuantGroups(files: readonly HfFile[], includeUnlabelled = fa
     return shards.length === total && shards.length === group.files.length && new Set(parts).size === total && parts.every(part => part >= 1 && part <= total) && shards.every(shard => Number(shard![2]) === total)
   })
 }
-export function chooseGgufQuant(files: readonly HfFile[]): { quant: string; files: HfFile[]; bytes: number } | undefined {
+function chooseGgufQuant(files: readonly HfFile[]): { quant: string; files: HfFile[]; bytes: number } | undefined {
   const groups = ggufQuantGroups(files)
   const preferred = FOUR_BIT_QUANTS.map(quant => groups.find(group => group.quant === quant)).find(Boolean)
   return preferred ?? [...groups].sort((a, b) => b.bytes - a.bytes)[0]
@@ -238,7 +238,7 @@ const notChatReason = (model: HfModel): string | undefined => {
   if (!model.files.some(path => isGgufWeight(path) || isSafetensorsWeight(path))) return 'no weight files'
   return undefined
 }
-export const hfModelChat = (model: HfModel): { ok: true } | { ok: false; reason: string } => { const reason = notChatReason(model); return reason ? { ok: false, reason } : { ok: true } }
+const hfModelChat = (model: HfModel): { ok: true } | { ok: false; reason: string } => { const reason = notChatReason(model); return reason ? { ok: false, reason } : { ok: true } }
 function hfFormatWords(model: HfModel): string {
   if (model.files.some(isGgufWeight) || model.library === 'gguf') {
     const quant = chooseGgufQuant(model.files.map(path => ({ path, size: 0 })).filter(file => isGgufWeight(file.path)))
@@ -263,7 +263,7 @@ const slug = (id: string): string => id.toLowerCase().replace(/[^a-z0-9._-]+/g, 
 const today = (): string => new Date().toISOString().slice(0, 10)
 const commonPrefix = (paths: readonly string[]): string => paths.reduce((prefix, path) => { let at = 0; while (at < prefix.length && at < path.length && prefix[at] === path[at]) at++; return prefix.slice(0, at) })
 
-export function unloadableQuantisation(model: HfModel, config: Record<string, unknown> = {}, files: readonly HfFile[] = []): string | undefined {
+function unloadableQuantisation(model: HfModel, config: Record<string, unknown> = {}, files: readonly HfFile[] = []): string | undefined {
   const quantization = (config.quantization_config ?? model.config.quantization_config) as { quant_method?: unknown } | undefined
   const method = typeof quantization?.quant_method === 'string' ? quantization.quant_method.trim().toLowerCase() : undefined
   const library = (model.library ?? '').toLowerCase()
@@ -280,7 +280,7 @@ function withWeightManifest(recipe: HostRecipe, files: readonly HfFile[], revisi
   return { ...recipe, weightsGb: files.reduce((sum, file) => sum + file.size, 0) / 1e9, weightManifest: manifest.data }
 }
 
-export function deriveHostRecipe(model: HfModel, files: readonly HfFile[], config: Record<string, unknown> = {}, revision?: string): HfDerivation {
+function deriveHostRecipe(model: HfModel, files: readonly HfFile[], config: Record<string, unknown> = {}, revision?: string): HfDerivation {
   const chat = hfModelChat({ ...model, config: { ...model.config, ...config } })
   if (!chat.ok) return { ok: false, reason: HF_NOT_CHAT_WORDS + ' (' + chat.reason + ')' }
   const source = 'https://huggingface.co/' + model.id
@@ -332,13 +332,6 @@ export function deriveHostRecipe(model: HfModel, files: readonly HfFile[], confi
   }
   const trusted = hostRecipeSchema.parse(withWeightManifest(recipe, files, revision))
   return { ok: true, recipe: trusted, engine: 'vLLM', format, weightsGb: trusted.weightsGb }
-}
-
-export function derivedHfRecipe(repo: string): DerivedHfRecipe | undefined {
-  return derived.get(repo)
-}
-export function forgetDerivedHfRecipes(): void {
-  derived.clear()
 }
 
 export async function pickHuggingFaceModel(model: HfModel, options: HfHubOptions & { fetchRepo?: (id: string, options: HfHubOptions) => Promise<HfRepoOutcome>; checkEngine?: HfEngineCheck } = {}): Promise<{ ok: true; row: DerivedHfRecipe } | { ok: false; words: string }> {

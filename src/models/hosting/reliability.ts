@@ -25,7 +25,7 @@ const observationSchema = z.object({
   vendor: z.enum(keysOf(HOST_VENDOR_INFO)), rental: z.string().regex(idPattern), name: z.string().optional(), machineId: z.string().min(1).optional(),
   outages: z.array(outageSchema),
 })
-export type HostLinkOutage = z.infer<typeof outageSchema>
+type HostLinkOutage = z.infer<typeof outageSchema>
 export type HostLinkObservation = z.infer<typeof observationSchema>
 
 export function hostMachineOf(vendor: HostVendorId, offer: Pick<HostOffer, 'machineId'>): string | undefined {
@@ -56,7 +56,7 @@ function readObservationRaw(vendor: HostVendorId, rental: string): ObservationRe
     return { state: 'corrupt', error }
   }
 }
-export function readHostLinkObservation(vendor: HostVendorId, rental: string): HostLinkObservation | undefined {
+function readHostLinkObservation(vendor: HostVendorId, rental: string): HostLinkObservation | undefined {
   const read = readObservationRaw(vendor, rental)
   if (read.state === 'ok') return read.observation
   if (read.state !== 'absent') {
@@ -112,7 +112,7 @@ const elapsedWords = (outage: HostLinkOutage, now: number): string => {
   const seconds = Math.round(ms / 1000)
   return seconds < 60 ? seconds + ' s' : Math.floor(seconds / 60) + ' min' + (seconds % 60 ? ' ' + seconds % 60 + ' s' : '')
 }
-export const hostRentalWords = (rental: Pick<HostLinkObservation, 'vendor' | 'rental' | 'name' | 'machineId'>): string => hostMachineName(rental.vendor, rental.rental) + (rental.name ? ' · ' + rental.name : '') + (rental.machineId ? ' · machine ' + rental.machineId : '')
+const hostRentalWords = (rental: Pick<HostLinkObservation, 'vendor' | 'rental' | 'name' | 'machineId'>): string => hostMachineName(rental.vendor, rental.rental) + (rental.name ? ' · ' + rental.name : '') + (rental.machineId ? ' · machine ' + rental.machineId : '')
 export function hostLinkAttemptWords(observation: HostLinkObservation, budget: number): string {
   const outage = observation.outages.at(-1)!
   return 'tunnel dropped · reconnecting · attempt ' + outage.reconnects + ' of ' + budget + ' · ' + hostRentalWords(observation) + ' · ' + outage.why

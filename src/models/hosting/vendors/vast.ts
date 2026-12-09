@@ -14,7 +14,7 @@ import { hostPaidPodWords } from '../../../commands/llmhost/words.js'
 
 import type { LlmHostRoad } from '../../llm-host/index.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
-export class VastOfferGone extends HostCreateError {
+class VastOfferGone extends HostCreateError {
   constructor(readonly replacement?: HostOffer, detail = '') {
     super('Vast.ai refused it; nothing was rented. That machine is no longer available. ' + (replacement ? 'Another machine is available at $' + replacement.price.toFixed(2) + '/hr; confirm before renting.' : detail || 'No other machine for this recipe is available.'), 'refused', undefined, 410, 'no_such_ask')
   }
@@ -42,8 +42,8 @@ export const VAST_GPU_NAMES: Readonly<Record<string, string>> = {
 }
 const ONSTART = 'mkdir -p /workspace && touch /root/.no_auto_tmux'
 export const VAST_RUNNER_DISK_GB = 30
-export const VAST_RUNNER_IMAGE = 'vastai/base-image:@vastai-automatic-tag'
-export const VAST_MAX_NETWORK_USD_PER_GB = 0.05
+const VAST_RUNNER_IMAGE = 'vastai/base-image:@vastai-automatic-tag'
+const VAST_MAX_NETWORK_USD_PER_GB = 0.05
 export interface VastComputeOffer {
   readonly id: number
   readonly machineId?: number
@@ -59,7 +59,7 @@ export interface VastComputeOffer {
   readonly hostingType: NonNullable<HostOffer['hostingType']>
   readonly geolocation?: string
 }
-export function vastHonestHostWatchdogOnstart(deadlineEpochSec: number, apiOrigin = 'https://console.vast.ai'): string {
+function vastHonestHostWatchdogOnstart(deadlineEpochSec: number, apiOrigin = 'https://console.vast.ai'): string {
   if (!Number.isSafeInteger(deadlineEpochSec) || deadlineEpochSec <= 0) throw new Error('Vast.ai watchdog needs a positive Unix epoch deadline.')
   let url: URL
   try { url = new URL(apiOrigin) } catch { throw new Error('Vast.ai uses its official API URL only.') }

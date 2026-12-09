@@ -27,10 +27,6 @@ export function runnerEventWriter(id: string): { append(line: string): void; clo
     }, close: () => db.close() }
   } catch (error) { db.close(); throw error }
 }
-export function appendRunnerEvent(id: string, line: string): void {
-  const writer = runnerEventWriter(id)
-  try { writer.append(line) } finally { writer.close() }
-}
 export function readRunnerEvents(id: string, from = 0): { lines: string[]; next: number } {
   if (!Number.isSafeInteger(from) || from < 0) throw new Error('Give a nonnegative cloud log cursor.')
   const file = eventFile(id)

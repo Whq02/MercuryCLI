@@ -18,19 +18,19 @@ export { resolvedWeightManifest } from './bank.js'
 export class HostPreparationCleanupFailed extends Error {}
 interface WeightScriptOptions extends DownloadWatchOptions { fully?: boolean; sampleManifestSha256?: string; progressPath?: string; fullWords?: string }
 const KEPT_MISMATCH = 'Kept weights failed pinned SHA256/sizes verification'
-export const keptWeightsPath = (recipe: HostRecipe): string => '/workspace/mercury-weights/' + createHash('sha256').update(recipe.model + '\n' + (recipe.include ?? '')).digest('hex').slice(0, 24)
+const keptWeightsPath = (recipe: HostRecipe): string => '/workspace/mercury-weights/' + createHash('sha256').update(recipe.model + '\n' + (recipe.include ?? '')).digest('hex').slice(0, 24)
 export const pinnedWeightManifest = (recipe: HostRecipe): WeightManifest | undefined => resolvedWeightManifest(recipe)?.manifest
 export function weightManifestWords(recipe: HostRecipe): string {
   if (hostWeightManifestSchema.safeParse(recipe.weightManifest).success) return 'the recipe’s own file manifest names another model or size'
   if (shippedWeightManifest(recipe)) return 'the shipped file manifest names another size than this recipe'
   return bankWeightManifest(recipe).reason ?? 'no trusted file manifest'
 }
-export function weightManifest(recipe: HostRecipe): WeightManifest {
+function weightManifest(recipe: HostRecipe): WeightManifest {
   const row = pinnedWeightManifest(recipe)
   if (!row) throw new Error('No pinned weight manifest matches this recipe; fast-load cannot trust its files · ' + weightManifestWords(recipe))
   return row
 }
-export function weightCheckScript(manifest: WeightManifest, directory: string, download: boolean, options: WeightScriptOptions = {}): string {
+function weightCheckScript(manifest: WeightManifest, directory: string, download: boolean, options: WeightScriptOptions = {}): string {
   return `import hashlib, json, pathlib, os, random, threading, time
 m = json.loads(${JSON.stringify(JSON.stringify(manifest))})
 root = pathlib.Path(${JSON.stringify(directory)})
