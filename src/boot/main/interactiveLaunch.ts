@@ -13,9 +13,12 @@ import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import {
   exitWithError,
   getRenderContext,
+  projectSettingsApprovedAtStart,
   renderAndRun,
   showSetupScreens,
 } from '../setupScreens.js'
+import { loadAllPermissionRulesFromDisk } from '../../permissions/rules/permissionsLoader.js'
+import { syncPermissionRulesFromDisk } from '../../permissions/rules/permissionDoor.js'
 import { launchInvalidSettingsDialog, launchResumeChooser } from '../dialogLaunchers.js'
 import { validateForceLoginOrg } from '../../models/sign-in/lifecycle/oauthLifecycle.js'
 import { startBackgroundHousekeeping } from '../../platform/housekeeping/backgroundHousekeeping.js'
@@ -133,7 +136,7 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
     })
   }
 
-  const effectiveContext = args.toolPermissionContext
+  const effectiveContext = projectSettingsApprovedAtStart() ? syncPermissionRulesFromDisk(args.toolPermissionContext, loadAllPermissionRulesFromDisk()) : args.toolPermissionContext
 
   const config = getGlobalConfig()
   const effortLevel = (opts.effort as EffortLevel | undefined) ?? getInitialSettings().engine?.effort

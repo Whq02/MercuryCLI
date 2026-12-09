@@ -12,6 +12,8 @@ import { configuredCompatEndpoints } from '../../models/roads/openaicompat/compa
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { getPlatform } from '../../platform/environment/platform.js'
 import { getInitialSettings, getSettingsForSource } from '../../platform/settings/settings.js'
+import { pendingProjectChanges } from '../../platform/settings/projectConsent.js'
+import { escapeControlCharacters } from '../../platform/text/hiddenCodePoints.js'
 import type { Tip, TipContext } from './types.js'
 import { getSessionsSinceLastShown } from './tipHistory.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -448,9 +450,9 @@ const INTERNAL_TIPS: Tip[] = []
 const ALL_TIPS: Tip[] = [...GENERAL_TIPS, ...INTERNAL_TIPS]
 
 function customTipsFromSettings(): { tips: Tip[]; excludeDefault: boolean } {
-  const words = getInitialSettings().activity?.tips?.words
+  const words = (pendingProjectChanges().length > 0 ? getSettingsForSource('userSettings') : getInitialSettings())?.activity?.tips?.words
   const rawTips = Array.isArray(words?.tips)
-    ? words.tips.filter((entry): entry is string => typeof entry === 'string')
+    ? words.tips.filter((entry): entry is string => typeof entry === 'string').map(entry => escapeControlCharacters(entry))
     : []
   const tips: Tip[] = rawTips.map((text, index) => ({
     id: `custom-${index}`,

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
-import { getInitialSettings } from '../../platform/settings/settings.js'
+import { getInitialSettings, getSettingsForSource, OUTSIDE_CHECKOUT_SOURCES } from '../../platform/settings/settings.js'
 import lock from '../../../vendor/embed-models.lock.json' with { type: 'json' }
 import { loadNativePack } from '../../platform/native/loader.js'
 
@@ -119,10 +119,15 @@ export function seedEmbedModelForTest(spec: string | null, vendorDir: string | n
   seededVendorDir = vendorDir
 }
 
+const looksLikeModelPath = (spec: string): boolean => isAbsolute(spec) || spec.includes('/') || spec.includes('\\') || spec.endsWith('.gguf')
+
 function configuredModelSpec(): string {
   if (seededModelSpec !== null) return seededModelSpec.trim()
   const raw = getInitialSettings().memory?.embeddingModel
-  return (typeof raw === 'string' ? raw : '').trim()
+  const spec = (typeof raw === 'string' ? raw : '').trim()
+  if (!looksLikeModelPath(spec)) return spec
+  const own = [...OUTSIDE_CHECKOUT_SOURCES].map(source => getSettingsForSource(source)?.memory?.embeddingModel).filter((value): value is string => typeof value === 'string')
+  return own.some(value => value.trim() === spec) ? spec : ''
 }
 
 export function resolveEmbedModelPin(specOverride?: string): EmbedModelPin {
@@ -130,8 +135,7 @@ export function resolveEmbedModelPin(specOverride?: string): EmbedModelPin {
   if (raw === '' || raw === 'default') return { kind: 'catalogue', row: embedDefaultModel(), pinned: false }
   const row = embedModelByName(raw)
   if (row !== null) return { kind: 'catalogue', row, pinned: true }
-  const looksLikePath = isAbsolute(raw) || raw.includes('/') || raw.includes('\\') || raw.endsWith('.gguf')
-  if (looksLikePath) {
+  if (looksLikeModelPath(raw)) {
     const path = resolve(raw)
     if (existsSync(path) && statSync(path).isFile()) {
       const base = path.split(/[\\/]/).pop() ?? path

@@ -99,7 +99,7 @@ export function decisionOfAnswer(
     const updatedInput = answer.input !== undefined ? answer.input : originalInput
     const updates = (answer.rules ?? []) as PermissionUpdate[]
     if (updates.length > 0) {
-      persistPermissionUpdates(updates)
+      persistPermissionUpdates(updates, { byOperator: true })
       let changed = false
       toolUseContext.setAppState(previous => {
         const updated = applyPermissionUpdates(previous.toolPermissionContext, updates)

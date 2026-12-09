@@ -390,6 +390,13 @@ function registerHelpVerbs(program: CommanderCommand, cliName: string): void {
       target.outputHelp()
       process.exit(0)
     })
+  program.command('trust')
+    .description("Show what changed in this project's settings since you approved them, and approve it")
+    .option('--yes', 'Approve without asking, for a terminal with no one at it')
+    .action(async options => {
+      const { trustVerb } = await import('../../commands/verbs/trustVerb.js')
+      await gracefulShutdown(await trustVerb({ yes: options.yes === true }))
+    })
   program.command('health [topic]')
     .description('Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury\'s own processes as JSON')
     .option('--json', 'The full health report as JSON (the certificate)')

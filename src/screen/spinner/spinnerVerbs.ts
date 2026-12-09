@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto'
 import memoize from 'lodash-es/memoize.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
+import { escapeControlCharacters } from '../../platform/text/hiddenCodePoints.js'
 import type { ToolKind } from '../cockpit/toolVerb.js'
 import type { SpinnerMode } from './spinnerMode.js'
 import spinnerVerbsText from './spinnerVerbs.txt'
@@ -45,8 +46,9 @@ function vocabulary(): { general: string[]; added: string[]; tagged: boolean } {
   const desert = desertOn ? [...of('desert'), ...of('desert-phrases')] : of('stock')
   const builtIn = mode === 'off' ? desert : mode === 'only' ? quicksilver : [...desert, ...quicksilver]
   const setting = getInitialSettings().activity?.verbs
-  if (setting?.mode === 'replace' && setting.verbs.length > 0) return { general: [...setting.verbs], added: [], tagged: false }
-  const added = setting?.verbs ?? []
+  const verbs = (setting?.verbs ?? []).map(verb => escapeControlCharacters(verb))
+  if (setting?.mode === 'replace' && verbs.length > 0) return { general: verbs, added: [], tagged: false }
+  const added = verbs
   return { general: [...builtIn, ...added], added, tagged: desertOn && mode === 'mixed' }
 }
 
