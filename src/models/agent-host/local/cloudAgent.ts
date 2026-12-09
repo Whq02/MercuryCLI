@@ -314,7 +314,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       const capabilityFile = join(scratch, 'capability'), promptFile = join(scratch, 'prompt')
       writeFileSync(capabilityFile, record.capability + '\n', { mode: 0o600 })
       writeFileSync(promptFile, plan.task, { mode: 0o600 })
-      await launchRunner(place, { node: payload.node, entry: payload.entry, model: plan.models[0], seconds: Math.max(1, Math.ceil((Date.parse(lease.expiresAt) - Date.now()) / 1000)), capabilityFile, promptFile }, lease.signal)
+      await launchRunner(place, { node: payload.node, ...(payload.libraries === undefined ? {} : { libraries: payload.libraries }), entry: payload.entry, model: plan.models[0], seconds: Math.max(1, Math.ceil((Date.parse(lease.expiresAt) - Date.now()) / 1000)), capabilityFile, promptFile }, lease.signal)
       rmSync(capabilityFile, { force: true })
       event({ type: 'started', models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, ref: pullBackRef(lease.id) })
       const followed = await follow(place, record, event, lease.signal)
