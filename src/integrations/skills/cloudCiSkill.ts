@@ -621,6 +621,13 @@ function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult |
       }
     }
 
+    if (testCommands.length === 0 && setup.length > 0) {
+      const last = setup.at(-1)!
+      if (!INSTALL_CMD_RE.test(last) && !MACHINE_PREP_LINE_RE.test(last)) {
+        testCommands.push(setup.pop()!)
+      }
+    }
+
     const command = testCommands.length === 0 ? null : testCommands.join(' && ')
     const shards: CloudCiShardSpec | null =
       axis && jobUsedShard && command !== null
