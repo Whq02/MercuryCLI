@@ -127,11 +127,30 @@ dependency caches on an existing Modal volume; on a box they stay in the SSH
 user's cache folder. The folder is named by a random id this computer keeps
 for the repository.
 
+With `--setup SCRIPT`, Mercury runs `SCRIPT` once per runner in the synced
+commit before copying it into the shard folders (`setup-start`, `setup` and
+`setup-verdict` rows). A saved `.mercury/cloud-ci.json` puts its `setup` and
+`build` steps there, so multi-shard runs do not install or build N times in
+parallel; if setup exits non-zero, no shard starts and the run ends with that
+exit code.
+
+On a machine that signs in as `root` (such as a Vast.ai container), `root`
+bypasses POSIX file modes (`CAP_DAC_OVERRIDE`), so tests that check permission
+refusals need an ordinary user. Mercury's run folder stays `0700` by design;
+inside the command you can create a user and drop to it for the test step:
+
+```sh
+id -u ci >/dev/null 2>&1 || useradd -m ci
+chmod 711 "$(dirname "$PWD")" && chown -R ci:ci "$PWD"
+exec su -s /bin/sh ci -c 'your-test-command'
+```
+
 The output is JSON rows: rental progress rows while a rented machine opens
 (`vast-waiting-ssh` with `runner`, `instanceId` and `ratePerHourUsd`,
 `vast-checking-identity`, `vast-installing-tools`, or Modal's
-`image-build-start` and `image-build-done`), then `lease`, `runtime`, `start`,
-`log`, `verdict` for each part with its exit code, and `finished`. The command exits 0 only when every
+`image-build-start` and `image-build-done`), then `lease`, `runtime`, optional
+`setup-start`/`setup`/`setup-verdict`, `start`, `log`, `verdict` for each part
+with its exit code, and `finished`. The command exits 0 only when every
 part did. When something other than the command ends the start or the run, a
 `failed` row carries its words before `finished`; a start that opened no
 runner writes that row alone. The same words follow as a plain line.
