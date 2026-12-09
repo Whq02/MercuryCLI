@@ -9,16 +9,16 @@ export type CrewConversationId = string & { readonly __brand: 'CrewConversationI
 
 export const MAIN_CONVERSATION_ID = 'cv-main' as CrewConversationId
 
-export const CONVERSATION_KINDS = [
+const CONVERSATION_KINDS = [
   'main',
   'console-side',
   'work',
   'artifact',
   'direct',
 ] as const
-export type ConversationKind = (typeof CONVERSATION_KINDS)[number]
+type ConversationKind = (typeof CONVERSATION_KINDS)[number]
 
-export const CONVERSATION_EVENT_KINDS = [
+const CONVERSATION_EVENT_KINDS = [
   'message',
   'question',
   'review-request',
@@ -41,7 +41,7 @@ export interface ConversationEventV1 {
   actor?: ActorRefV1
 }
 
-export interface ConversationLineageV1 {
+interface ConversationLineageV1 {
   kind: 'parent' | 'branch' | 'handoff'
   direction: 'from' | 'to'
   otherConversationId: CrewConversationId
@@ -202,14 +202,6 @@ export async function mintConversation(args: MintConversationArgs): Promise<Conv
   })
 }
 
-export async function conversationOf(
-  conversationId: string,
-  opts?: { dir?: string },
-): Promise<ConversationV1 | null> {
-  const file = await conversationStore(opts?.dir).read()
-  return file.conversations[conversationId] ?? null
-}
-
 export async function listConversations(opts?: { dir?: string }): Promise<ConversationV1[]> {
   const file = await conversationStore(opts?.dir).read()
   return Object.values(file.conversations)
@@ -319,37 +311,6 @@ export async function resolveEventByRef(
   })
 }
 
-export async function setConversationPriority(
-  conversationId: CrewConversationId,
-  priority: number | undefined,
-  opts?: { dir?: string },
-): Promise<boolean> {
-  const store = conversationStore(opts?.dir)
-  return store.update<boolean>(current => {
-    const c = current.conversations[conversationId]
-    if (!c) return { next: current, result: false }
-    const { priority: _old, ...rest } = c
-    const updated: ConversationV1 = {
-      ...rest,
-      ...(priority !== undefined ? { priority } : {}),
-      updatedAt: Date.now(),
-    }
-    return {
-      next: { ...current, conversations: { ...current.conversations, [conversationId]: updated } },
-      result: true,
-    }
-  })
-}
-
-export async function readCursorOf(
-  operatorId: string,
-  conversationId: CrewConversationId,
-  opts?: { dir?: string },
-): Promise<number> {
-  const file = await conversationStore(opts?.dir).read()
-  return file.cursors[`${operatorId}|${conversationId}`]?.seq ?? 0
-}
-
 export async function listReadCursors(
   operatorId: string,
   opts?: { dir?: string },
@@ -361,22 +322,4 @@ export async function listReadCursors(
     if (key.startsWith(prefix)) out.set(key.slice(prefix.length) as CrewConversationId, v.seq)
   }
   return out
-}
-
-export async function commitReadCursor(
-  operatorId: string,
-  conversationId: CrewConversationId,
-  seq: number,
-  opts?: { dir?: string },
-): Promise<void> {
-  const store = conversationStore(opts?.dir)
-  await store.mutate(current => {
-    const key = `${operatorId}|${conversationId}`
-    const existing = current.cursors[key]
-    if (existing && existing.seq >= seq) return current
-    return {
-      ...current,
-      cursors: { ...current.cursors, [key]: { seq, committedAt: Date.now() } },
-    }
-  })
 }

@@ -8,7 +8,7 @@ const ENGINE_DIR_SEGMENT = 'engine'
 export const ENGINE_RESULT_FILE = 'result.json'
 const ENGINE_JOB_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 
-export function engineDir(projectRoot: string): string {
+function engineDir(projectRoot: string): string {
   return projectLocalPath(projectRoot, ENGINE_DIR_SEGMENT)
 }
 

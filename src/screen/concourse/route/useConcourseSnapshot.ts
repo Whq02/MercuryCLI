@@ -15,7 +15,7 @@ import { subscribeUiClock } from '../../cockpit/uiClock.js';
 
 let lastCoherentSnapshot: ConcourseSnapshotV1 | null = null
 
-export function makeCoalescedRebuild(
+function makeCoalescedRebuild(
   runBuild: () => Promise<void>,
   isAlive: () => boolean,
 ): () => void {

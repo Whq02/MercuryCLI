@@ -1,7 +1,7 @@
 import { memoize } from 'lodash-es'
 import { MAX_OUTPUT_SIZE } from '../../../platform/files/file.js'
 
-export const DEFAULT_MAX_OUTPUT_TOKENS = 25_000
+const DEFAULT_MAX_OUTPUT_TOKENS = 25_000
 
 export type FileReadingLimits = { maxSizeBytes: number; maxTokens: number; room?: true }
 

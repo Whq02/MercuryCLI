@@ -48,7 +48,7 @@ const getFocusedLanding = (): boolean => landingInFlight() && !hasFocusedSession
 const subscribeFocusedModel = subscribeThroughFocused((connector, listener) => connector.subscribeModel(listener))
 const getFocusedEffectiveModel = (): string => getFocusedSessionConnector().modelFacts().effective
 
-export function compactBandIdle(inFlight: boolean, landing: boolean): boolean {
+function compactBandIdle(inFlight: boolean, landing: boolean): boolean {
   return !inFlight && !landing
 }
 

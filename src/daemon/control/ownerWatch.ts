@@ -105,12 +105,12 @@ function linuxBootTime(): number | null {
   }
 }
 
-export function lstartWords(at: Date): string {
+function lstartWords(at: Date): string {
   const two = (n: number): string => String(n).padStart(2, '0')
   return `${WEEKDAYS[at.getDay()]} ${MONTH_NAMES[at.getMonth()]} ${String(at.getDate()).padStart(2, ' ')} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())} ${at.getFullYear()}`
 }
 
-export function linuxProcessStartToken(pid: number, read: (path: string) => string = path => readFileSync(path, 'utf8'), bootSeconds: number | null = linuxBootTime()): string | null {
+function linuxProcessStartToken(pid: number, read: (path: string) => string = path => readFileSync(path, 'utf8'), bootSeconds: number | null = linuxBootTime()): string | null {
   let stat: string
   try {
     stat = read(`/proc/${pid}/stat`)
@@ -476,10 +476,10 @@ function ownerIdentityMatches(
   return currentToken === baselineToken
 }
 
-export const OWNER_WATCH_INTERVAL_MS = 4000
-export const OWNER_WATCH_GRACE_CHECKS = 2
-export const OWNER_IDENTITY_FLOOR_MS = 60_000
-export const OWNER_PROBE_BACKOFF_FACTOR = 4
+const OWNER_WATCH_INTERVAL_MS = 4000
+const OWNER_WATCH_GRACE_CHECKS = 2
+const OWNER_IDENTITY_FLOOR_MS = 60_000
+const OWNER_PROBE_BACKOFF_FACTOR = 4
 
 export function parseOwnerPid(env: NodeJS.ProcessEnv = hostEnv()): number | null {
   const raw = flagEnv(OWNER_PID_ENV, env)?.trim()

@@ -6,20 +6,15 @@ live, rolled into one verdict. The same certificate runs headless as
 
 Configured MCP servers are validated without being started.
 
-The certificate holds three properties:
+Every check carries an `evidence` string naming the artifact, probe or value
+consulted; a check without evidence reads `unknown`. Evidence older than what
+it certifies (a verification run from before the latest edit, a certificate
+from before a resume) reads `stale`. The checks roll up into one verdict,
+`certified`, `caution` or `fault`, with fixes ranked worst-first.
 
-1. **Evidence-backed:** every check carries a mandatory `evidence` string
-   naming the artifact, probe, or value consulted. No evidence means the check
-   reads `unknown`, never a silent pass.
-2. **Freshness-honest:** evidence that predates what it certifies (a
-   verification run from before the latest edit, a certificate from before a
-   resume) reads `stale`.
-3. **A verdict:** `certified`, `caution`, or `fault`, with fixes ranked
-   worst-first.
-
-The report is strictly read-only against the harness: it consults gate helpers,
-snapshots, small local artifacts, and OS metrics. It never runs a session,
-never mutates state, and never echoes a credential; its only write is the last-certificate summary described below. Running `mercury
+The report reads gate helpers, snapshots, small local artifacts and OS
+metrics. It runs no session, changes no state and prints no credential; its
+only write is the last-certificate summary described below. Running `mercury
 health` or `mercury health --json` never creates crew-board files (the board
 opens only when a crewmate launches, a board command runs or chat first paints).
 
@@ -80,8 +75,8 @@ serve is a notice: it warns for an hour after it was seen and then stays as
 an `info` record; a minimum-version or tier refusal keeps warning until the
 client or the plan moves. While a refusal warns, `mercury health --fix --only
 model-refusals` (or the fix engine in the panel) forgets the records; a
-refusal that recurs is recorded again. The `Preserved thinking` row follows
-the same law: a recorded drop warns for an hour and for the session it
+refusal that recurs is recorded again. The `Preserved thinking` row works
+the same way: a recorded drop warns for an hour and for the session it
 happened in, then reads `info`, and its warn carries a forget remedy. With no
 recorded refusal the row reads `info`: `no model refused on any door in this
 session`. The observations are
@@ -195,7 +190,7 @@ nobody asked for; the release-day check
 uses the same comparison.
 
 AUTH carries the `Provider slots` row (`provider-slots`): every engine family
-either reads configured or names one of its honest unavailable codes
+either reads configured or names one of its unavailable codes
 (`no-account:`, `no-api-key:`, `no-credential:`, `not-configured:`,
 `no-server:` and the like), and the Anthropic classes resolve to their
 own family's models; a row that cannot say which is a `fail` naming the
@@ -317,7 +312,7 @@ store; it is not a direct certificate-directory override:
 
 - `health/last-cert.json`: an atomic, best-effort summary written after each
   certificate; the certificate chip in the session chrome folds it in (a
-  summary older than a day reads stale), and resume honesty reads it too.
+  summary older than a day reads stale), and resume reads it too.
   A fast certificate written after a deep one keeps the deep-only rows'
   last reading (each with its own time) and the worse verdict of the two, so
   a payload fault found at depth is never hidden behind a later fast

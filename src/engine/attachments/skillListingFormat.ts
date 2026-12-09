@@ -110,7 +110,3 @@ export function formatCommandsWithinBudgetDetailed(
     },
   }
 }
-
-export function formatCommandsWithinBudget(commands: Command[], contextWindowTokens?: number): string {
-  return formatCommandsWithinBudgetDetailed(commands, contextWindowTokens).content
-}

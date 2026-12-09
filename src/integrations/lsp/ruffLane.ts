@@ -118,18 +118,6 @@ export function probeRuff(mayRunProjectProgram = true): RuffProbe {
   return { available: true, ...found, version: version.version }
 }
 
-export async function primeRuffProbe(): Promise<RuffProbe> {
-  const first = probeRuff()
-  if (!first.probing || !first.ruffPath) return first
-  const inflight = versionCache.get(first.ruffPath)?.inflight
-  if (inflight) await inflight
-  return probeRuff()
-}
-
-export function _resetRuffProbeCacheForTesting(): void {
-  versionCache.clear()
-}
-
 export function builtinRuffServer(): Record<string, ScopedLspServerConfig> {
   if (!mercuryLspEnabled() || !flagEnabled('MERCURY_LSP_PYTHON')) return {}
   const probe = probeRuff(false)

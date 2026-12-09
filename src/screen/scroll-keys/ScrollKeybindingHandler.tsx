@@ -194,20 +194,20 @@ const WHEEL_OWNING_OVERLAYS: ReadonlySet<string> = new Set([
   'health-popup',
 ])
 
-export function wheelYieldsToTopOverlay(): boolean {
+function wheelYieldsToTopOverlay(): boolean {
   const top = topOverlay()
   if (top !== null && WHEEL_OWNING_OVERLAYS.has(top.id)) return true
   if (settingsPopupRequest()?.scrollRef) return false
   return isCrewViewOpen()
 }
 
-export function shouldClearSelectionOnKey(key: Key): boolean {
+function shouldClearSelectionOnKey(key: Key): boolean {
   if (key.shift || key.meta) return false
   if (key.wheelUp || key.wheelDown) return false
   return true
 }
 
-export function dragScrollDirection(
+function dragScrollDirection(
   sel: { anchorRow: number; focusRow: number },
   top: number,
   bottom: number,
@@ -229,8 +229,8 @@ export function dragScrollDirection(
 
 
 const PAGE_OVERLAP_ROWS = 2
-export const AUTOSCROLL_STEP_ROWS = 2
-export const AUTOSCROLL_TICK_MS = 50
+const AUTOSCROLL_STEP_ROWS = 2
+const AUTOSCROLL_TICK_MS = 50
 const AUTOSCROLL_MAX_TICKS = 200
 const COPY_TOAST_KEY = 'selection-copy'
 

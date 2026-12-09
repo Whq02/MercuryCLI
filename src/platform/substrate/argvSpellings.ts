@@ -1,11 +1,11 @@
 
-export const BANKED_FLAG_SPELLINGS: Readonly<Record<string, string>> = Object.freeze({
+const BANKED_FLAG_SPELLINGS: Readonly<Record<string, string>> = Object.freeze({
   '-chat': '--chat',
   '-concourse-off': '--concourse-off',
   '-concourse-on': '--concourse-on',
 })
 
-export function normalizeBankedFlagSpellings(
+function normalizeBankedFlagSpellings(
   argv: readonly string[],
   table: Readonly<Record<string, string>> = BANKED_FLAG_SPELLINGS,
 ): string[] {

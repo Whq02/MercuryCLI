@@ -6,6 +6,7 @@ import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { listRunnerRecords, markRunnerStopping, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
 import { unconfirmedVastRentalNotices } from '../../models/hosting/compute/rental.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { callerInsideMercury } from '../../platform/processes/operatorCaller.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
@@ -33,17 +34,14 @@ function userMode(): CloudRunnerMode {
   return getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT
 }
 
-const ownTerminal = 'This needs your own yes. Run it in a terminal of your own, outside a Mercury session.'
+const ownTerminal = (inside: string): string => `This needs your own yes: ${inside}. Run it in a terminal of your own, outside a Mercury session.`
 
-function toolShell(): boolean {
-  return process.env.MERCURY === '1' || process.env.AGENT === '1' || process.env.AI_AGENT === 'mercury'
-}
-
-function mayStart(action: 'ci' | 'agent', options: CloudOptions): { refused: string } | { ask?: (question: string) => Promise<boolean> } {
+async function mayStart(action: 'ci' | 'agent', options: CloudOptions): Promise<{ refused: string } | { ask?: (question: string) => Promise<boolean> }> {
   const mode = options.mode ?? userMode()
   if (mode === 'auto') return {}
   if (mode === 'off') return { refused: `Cloud runners are off, so mercury cloud ${action} started nothing. Run mercury cloud mode ask at your terminal to turn them on.` }
-  if (toolShell()) return { refused: ownTerminal }
+  const inside = await callerInsideMercury()
+  if (inside !== null) return { refused: ownTerminal(inside) }
   const ask = options.confirm ?? (process.stdin.isTTY ? (words: string) => askYesNo(words) : undefined)
   if (ask === undefined) return { refused: `cloudRunners.mode is ask, and there is no terminal here to ask at, so mercury cloud ${action} started nothing. Run it from your terminal.` }
   return { ask }
@@ -65,7 +63,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     await settled?.catch(passedOver)
   })
   const start = async (action: 'ci' | 'agent', rest: string[]): Promise<number> => {
-    const may = mayStart(action, options)
+    const may = await mayStart(action, options)
     if ('refused' in may) {
       print(may.refused)
       return 1
@@ -103,7 +101,8 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
       const [mode] = rest
       if (rest.length !== 1 || (mode !== 'off' && mode !== 'ask' && mode !== 'auto')) throw new Error('Usage: mercury cloud mode [off|ask|auto]')
       if (mode !== 'off') {
-        if (toolShell()) throw new Error(ownTerminal)
+        const inside = await callerInsideMercury()
+        if (inside !== null) throw new Error(ownTerminal(inside))
         const confirm = options.confirm ?? (process.stdin.isTTY && process.stderr.isTTY ? askYesNo : undefined)
         if (!confirm) throw new Error('Turning on cloud runners needs your confirmation. Run mercury cloud mode ' + mode + ' at your terminal.')
         const question = mode === 'ask'

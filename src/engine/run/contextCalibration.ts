@@ -1,5 +1,5 @@
 
-export const CODEC_EPOCHS = Object.freeze({
+const CODEC_EPOCHS = Object.freeze({
   anthropic: 1,
   openai: 1,
   zai: 1,
@@ -46,7 +46,7 @@ interface CalibrationAggregate {
   samples: number
 }
 
-export const MAX_CALIBRATION_KEYS = 64
+const MAX_CALIBRATION_KEYS = 64
 const EMA_ALPHA = 0.2
 
 const aggregates = new Map<string, CalibrationAggregate>()
@@ -79,8 +79,4 @@ export function noteMeasuredUsage(
 export function estimateTokensFromChars(chars: number, cal: CalibrationRead): number {
   const base = chars / BASE_CHARS_PER_TOKEN
   return Math.ceil(cal.calibrated ? base * cal.ratio : base)
-}
-
-export function resetCalibration(): void {
-  aggregates.clear()
 }

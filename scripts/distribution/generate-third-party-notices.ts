@@ -228,7 +228,7 @@ lines.push(
 )
 for (const [path, library] of Object.entries(nodeRuntime.libraries ?? {})) {
   lines.push(
-    `- **${library.name}** ${library.version} — GCC's runtime library as Ubuntu packages it, ${library.license} (${library.source}). Receipt: vendor/node.lock.json (the package's sha256 from Ubuntu's signed index and the library's own sha256 per Linux platform); the Linux release archives ship it at dist/vendor/node/${path} beside the Node runtime, with GCC's COPYING3 and COPYING.RUNTIME and a SOURCE note naming the corresponding source at dist/vendor/node/licenses/${library.name}/.`,
+    `- **${library.name}** ${library.version} — GCC's runtime library as Ubuntu packages it, ${library.license} (${library.source}). Receipt: vendor/node.lock.json (the package's sha256 from Ubuntu's signed index and the library's own sha256 per Linux platform); the Linux release archives ship it at dist/vendor/node/${path} beside the Node runtime, with GCC's COPYING3 and COPYING.RUNTIME and a SOURCE note naming the corresponding source at dist/vendor/node/licenses/${library.name}/; every build carries the same licence texts at dist/vendor/runner-licences/${library.name}/, which the cloud runner sends with the library.`,
   )
 }
 lines.push(

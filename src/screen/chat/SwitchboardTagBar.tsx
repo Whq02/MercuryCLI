@@ -60,7 +60,7 @@ function getFocusedSeatLive(): SessionLiveV1 {
 const subscribeFocusedModel = subscribeThroughFocused((connector, listener) => connector.subscribeModel(listener))
 const getFocusedEffectiveModel = (): string => getFocusedSessionConnector().modelFacts().effective
 
-export const STATUS_ROW_RECEIPT_MS = 8000
+const STATUS_ROW_RECEIPT_MS = 8000
 
 let receiptText: string | null = null
 let receiptTimer: ReturnType<typeof setTimeout> | null = null
@@ -71,11 +71,11 @@ function emitReceipt(): void {
   receiptChange.emit()
 }
 
-export type StatusRowFit = { columns: number; head: string; samples: readonly SampleRowV1[]; folder: string; branch: string | null; backHint: string }
+type StatusRowFit = { columns: number; head: string; samples: readonly SampleRowV1[]; folder: string; branch: string | null; backHint: string }
 
 let lastRowFit: StatusRowFit | null = null
 
-export function statusRowReceiptFits(text: string, fit: StatusRowFit | null = lastRowFit): boolean {
+function statusRowReceiptFits(text: string, fit: StatusRowFit | null = lastRowFit): boolean {
   if (fit === null) return true
   const plan = statusRowPlan({ ...fit, rest: text })
   return plan.rest === text || plan.rest === withSampleWords(text, fit.samples)
@@ -95,30 +95,30 @@ export function paintStatusRowReceipt(text: string): boolean {
   return true
 }
 
-export const subscribeStatusRowReceipt = receiptChange.subscribe
+const subscribeStatusRowReceipt = receiptChange.subscribe
 
-export function statusRowReceipt(): string {
+function statusRowReceipt(): string {
   return receiptText ?? ''
 }
 
-export function modelStatusWords(modelLabel: string, effortLabel: string | null): string {
+function modelStatusWords(modelLabel: string, effortLabel: string | null): string {
   const model = modelLabel.trim()
   if (model === '') return ''
   const effort = effortLabel === null ? '' : effortLabel.trim()
   return effort === '' ? model : `${model} · ${effort}`
 }
 
-export function restingStatusWords(modelLabel: string, effortLabel: string | null): string {
+function restingStatusWords(modelLabel: string, effortLabel: string | null): string {
   const words = modelStatusWords(modelLabel, effortLabel)
   return words === '' ? 'ready' : `ready · ${words}`
 }
 
-export const STATUS_ROW_MIN_WORDS = 24
-export const STATUS_ROW_WORDS_FLOOR = 12
+const STATUS_ROW_MIN_WORDS = 24
+const STATUS_ROW_WORDS_FLOOR = 12
 
-export type StatusRowPlanV1 = { rest: string; right: string; folderShown: boolean; branchShown: boolean; fixedWidth: number }
+type StatusRowPlanV1 = { rest: string; right: string; folderShown: boolean; branchShown: boolean; fixedWidth: number }
 
-export function statusRowPlan(input: {
+function statusRowPlan(input: {
   columns: number
   head: string
   rest: string
@@ -155,7 +155,7 @@ export function statusRowWarns(live: SessionLiveV1, s: Pick<SeatStatusV1, 'inter
   return s.hardStopping || s.interrupting || (s.runner !== undefined && s.runner !== null) || (live.inFlight && (s.wait !== null || s.stuck))
 }
 
-export function runnerStatusWords(runner: RunnerStateFactV1, nowMs: number): string {
+function runnerStatusWords(runner: RunnerStateFactV1, nowMs: number): string {
   const since = statusDuration(Math.max(0, nowMs - runner.sinceMs))
   if (runner.state === 'starting') {
     return runner.respawns === 0 ? `the runner is starting · ${since}` : `the runner is restarting (${runner.respawns}/${runner.maxRespawns}) · ${since}`
@@ -165,7 +165,7 @@ export function runnerStatusWords(runner: RunnerStateFactV1, nowMs: number): str
   }
   return `the runner crashed ${runner.respawns} times — the session has no live runner · ↵ revives it`
 }
-export function statusDuration(ms: number): string {
+function statusDuration(ms: number): string {
   if (ms < 60_000) return `${Math.floor(ms / 1000)}s`
   return `${Math.floor(ms / 60_000)}m`
 }
@@ -189,11 +189,11 @@ function kindClockOf(spans: readonly CrewSpan[], words: readonly [string, string
   return { word: running.length === 1 ? words[0] : words[1], running: true, ms: Math.max(0, nowMs - from) }
 }
 
-export function crewActiveIn(rows: readonly WorkRowV1[]): boolean {
+function crewActiveIn(rows: readonly WorkRowV1[]): boolean {
   return crewSpansOf(rows).some(s => s.running)
 }
 
-export function crewClockOf(rows: readonly WorkRowV1[], nowMs: number): CrewClockV1 {
+function crewClockOf(rows: readonly WorkRowV1[], nowMs: number): CrewClockV1 {
   const clock = kindClockOf(crewSpansOf(rows), ['crewmate', 'crewmates'], nowMs)
   return {
     active: clock !== null,
@@ -201,7 +201,7 @@ export function crewClockOf(rows: readonly WorkRowV1[], nowMs: number): CrewCloc
   }
 }
 
-export function waitingStatusWords(live: SessionLiveV1): string {
+function waitingStatusWords(live: SessionLiveV1): string {
   return (live.waitingOn !== undefined ? workWaitingWords(live.waitingOn) : null) ?? crewWaitingWords(live.agentsWaiting) ?? 'waiting on crewmates'
 }
 
@@ -233,7 +233,7 @@ export function statusLine(live: SessionLiveV1, s: SeatStatusV1, crew: CrewClock
   return live.inFlight ? '' : 'ready'
 }
 
-export function escBackHint(live: SessionLiveV1, s: Pick<SeatStatusV1, 'interrupting' | 'hardStopping'>, shellRunning = false, sendNow = false, escapeOwned = false): string {
+function escBackHint(live: SessionLiveV1, s: Pick<SeatStatusV1, 'interrupting' | 'hardStopping'>, shellRunning = false, sendNow = false, escapeOwned = false): string {
   const rung = escRungOf({ inFlight: live.inFlight, interrupting: s.interrupting, hardStopping: s.hardStopping })
   const hint = escapeOwned ? '' : escRungHint(rung)
   const background = shellRunning && rung === 'in-flight' ? keyHintLabel('⇧b backgrounds') : ''
@@ -243,7 +243,7 @@ export function escBackHint(live: SessionLiveV1, s: Pick<SeatStatusV1, 'interrup
 
 const WAIT_COUNT = / · \d+[sm] so far$/
 
-export function fitStatusLine(line: string, columns: number, fixedWidth: number): string {
+function fitStatusLine(line: string, columns: number, fixedWidth: number): string {
   const budget = statusLineBudget(columns, fixedWidth)
   if (stringWidth(line) <= budget) return line
   const shortened = shortenRequestWaitLine(line, candidate => stringWidth(candidate) <= budget)
@@ -253,11 +253,11 @@ export function fitStatusLine(line: string, columns: number, fixedWidth: number)
   return count !== undefined ? truncateKeepingTail(line, budget, stringWidth(count)) : line
 }
 
-export function statusLineBudget(columns: number, fixedWidth: number): number {
+function statusLineBudget(columns: number, fixedWidth: number): number {
   return Math.max(12, columns - fixedWidth)
 }
 
-export function fitStatusWords(line: string, samples: readonly SampleRowV1[], columns: number, fixedWidth: number): string {
+function fitStatusWords(line: string, samples: readonly SampleRowV1[], columns: number, fixedWidth: number): string {
   const spoken = withSampleWords(line, samples)
   if (stringWidth(spoken) <= statusLineBudget(columns, fixedWidth)) return spoken
   return fitStatusLine(line, columns, fixedWidth)

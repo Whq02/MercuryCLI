@@ -34,5 +34,3 @@ export function StatusNotices(
     </Box>
   )
 }
-
-export default StatusNotices

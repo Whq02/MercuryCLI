@@ -88,7 +88,7 @@ function primaryInputValue(name: string, input: unknown): string | undefined {
   return typeof raw === 'string' ? raw : undefined
 }
 
-export function stripSystemReminders(text: string): string {
+function stripSystemReminders(text: string): string {
   const OPEN = '<system-reminder>'
   const CLOSE = '</system-reminder>'
   let out = text.replace(/^\s+/, '')
@@ -178,7 +178,7 @@ function joinedResultTexts(results: NormalizedUserMessage[]): string[] {
   return results.map(toolResultText).filter(text => text !== '')
 }
 
-export function copyTextOf(msg: NavigableMessage): string {
+function copyTextOf(msg: NavigableMessage): string {
   switch (msg.type) {
     case 'user': {
       const first = msg.message.content[0]
@@ -269,7 +269,7 @@ type MessageAction = {
   ) => void | Promise<void>
 }
 
-export const MESSAGE_ACTIONS: readonly MessageAction[] = [
+const MESSAGE_ACTIONS: readonly MessageAction[] = [
   {
     key: 'enter',
     label: cursor => (cursor.expanded ? 'collapse' : 'expand'),

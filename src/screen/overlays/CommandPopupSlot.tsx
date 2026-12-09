@@ -9,7 +9,7 @@ import { POPUP_GUTTER, PopupGutter, popupCover, type PopupBounds, popupGeometry 
 
 type CommandPopupGeometry = { left: number; top: number; width: number; rows: number }
 
-export function commandPopupGeometry(host: PopupBounds, terminalRows: number, shape: CommandPopupShape): CommandPopupGeometry {
+function commandPopupGeometry(host: PopupBounds, terminalRows: number, shape: CommandPopupShape): CommandPopupGeometry {
   const width = shape.width(host.columns)
   const rows = Math.max(0, Math.min(shape.rows(terminalRows), host.rows - 2 * POPUP_GUTTER))
   return popupGeometry(host, { width, rows })

@@ -4,11 +4,11 @@ import { outageSpentLine, outageWaitWords, type OutageWaitFacts } from './recove
 import { APIConnectionError, APIConnectionTimeoutError } from '../request-parts/sdkErrors.js'
 import { deepestErrorDetail, isStaleSocketCode, recentTransportFailure } from '../request-parts/transportEvidence.js'
 
-export const RECONNECT_FIRST_WAIT_MS = 5_000
-export const RECONNECT_WAIT_CEILING_MS = 60_000
-export const RECONNECT_BUDGET_DEFAULT_MINUTES = 10
-export const RECONNECT_BUDGET_MAX_MINUTES = 24 * 60
-export const CONNECT_TIMEOUT_RING_WINDOW_MS = 2_000
+const RECONNECT_FIRST_WAIT_MS = 5_000
+const RECONNECT_WAIT_CEILING_MS = 60_000
+const RECONNECT_BUDGET_DEFAULT_MINUTES = 10
+const RECONNECT_BUDGET_MAX_MINUTES = 24 * 60
+const CONNECT_TIMEOUT_RING_WINDOW_MS = 2_000
 
 export function reconnectBudgetMs(): number {
   const raw = flagEnv('MERCURY_RECONNECT_BUDGET_MINUTES')
@@ -65,7 +65,7 @@ function connectTimeoutCause(code: string, syscall: string | undefined): OutageC
   return { code, words: CONNECT_TIMEOUT_WORDS }
 }
 
-export function connectTimeoutFromTransportRing(nowMs: number = Date.now()): OutageCause | null {
+function connectTimeoutFromTransportRing(nowMs: number = Date.now()): OutageCause | null {
   const recent = recentTransportFailure(CONNECT_TIMEOUT_RING_WINDOW_MS)
   if (recent === undefined || recent.code === undefined || nowMs - recent.ts > CONNECT_TIMEOUT_RING_WINDOW_MS) return null
   return connectTimeoutCause(recent.code, recent.syscall)
@@ -131,11 +131,11 @@ export function openReconnectLadder(nowMs: number, cause: OutageCause, capMs: nu
   }
 }
 
-export function reconnectRungMs(ladder: Pick<ReconnectLadder, 'firstWaitMs' | 'ceilingMs'>, reconnect: number): number {
+function reconnectRungMs(ladder: Pick<ReconnectLadder, 'firstWaitMs' | 'ceilingMs'>, reconnect: number): number {
   return Math.min(ladder.firstWaitMs * 2 ** Math.max(0, reconnect - 1), ladder.ceilingMs)
 }
 
-export function reconnectsWithin(ladder: Pick<ReconnectLadder, 'firstWaitMs' | 'ceilingMs'>, fromReconnect: number, leftMs: number): number {
+function reconnectsWithin(ladder: Pick<ReconnectLadder, 'firstWaitMs' | 'ceilingMs'>, fromReconnect: number, leftMs: number): number {
   if (!Number.isFinite(leftMs) || leftMs <= 0) return 0
   let count = 0
   let remaining = leftMs

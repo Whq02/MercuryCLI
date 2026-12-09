@@ -125,6 +125,15 @@ switch_pointer() {
   python3 -c 'import os,sys; os.rename(sys.argv[1], sys.argv[2])' "$tmp" "$link"
 }
 
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) launcher_target=macos-arm64 ;;
+  Darwin-x86_64) launcher_target=macos-x64 ;;
+  Linux-x86_64) launcher_target=linux-x64 ;;
+  Linux-aarch64) launcher_target=linux-arm64 ;;
+  *) echo "deploy-runtime: no native launcher is built for $(uname -s) $(uname -m)" >&2; exit 64 ;;
+esac
+node "$repo/scripts/release/windowsLauncher.mjs" --target "$launcher_target" >/dev/null || { echo "deploy-runtime: the $launcher_target launcher did not build (node scripts/release/windowsLauncher.mjs --target $launcher_target)" >&2; exit 65; }
+
 builds="$runtime/builds"
 mkdir -p "$builds"
 name="${build_tree:-nogit}"
@@ -133,6 +142,7 @@ target="$builds/$name"
 staging="$builds/.staging-$name.$$"
 rm -rf "$staging"
 cp -R "$dist" "$staging"
+cp "$repo/release-out/launchers/$launcher_target/mercury" "$staging/mercury"
 
 cat > "$staging/runtime-manifest.json" <<EOF
 {
@@ -205,4 +215,3 @@ done
 echo "deployed runtime → $runtime/current → builds/$name (source $(git -C "$repo" rev-parse --short HEAD))"
 
 bash "$repo/scripts/ops/deploy-launcher.sh"
-bash "$repo/scripts/splash/deploy.sh"

@@ -1,14 +1,14 @@
 # Durability
 
-Mercury's durable state (the crew, tasks, messages, run records, daemon
-schedules, stores, change sets) is written so that an abrupt process death
-(kill, crash, power loss) never leaves torn bytes, silently lost commits, or
-views that disagree with disk.
+After an abrupt process death (kill, crash, power loss), Mercury's durable
+state (the crew, tasks, messages, run records, daemon schedules, stores,
+change sets) holds no torn bytes, no silently lost commits and no views that
+disagree with disk.
 
 ## The publication floor
 
-Every production "write a complete file atomically" routes through one
-primitive: an exclusively-created same-directory temp two writers can never
+Mercury writes a complete file atomically through one primitive: an
+exclusively-created same-directory temp two writers can never
 share, the complete bytes flushed before an atomic rename, and the parent
 directory flushed after it on platforms that support it. Readers see
 old-complete or new-complete, never torn; a failed publication removes its
@@ -18,8 +18,8 @@ with the failing phase.
 On Windows only, transient rename errors from the
 antivirus/indexer/open-handle class retry briefly on the same prepared
 temp. `MERCURY_DURABLE_FSYNC=0` opts out of the flush barriers for slow
-disks. Stale temps left by a crash are swept (age-gated, so a concurrent
-writer's live temp is never touched).
+disks. Stale temps left by a crash are swept once they pass an age limit, which
+leaves a concurrent writer's live temp alone.
 
 ## Multi-record operations
 
@@ -43,10 +43,9 @@ throws (per-domain failures land in a typed report that `/run`, `/crew`,
 and `/health` read), it is idempotent, and its sweeps are bounded: a
 pathological home degrades to partial coverage, recorded, never a hang.
 
-## Damaged stores: quarantine, never silent
+## Damaged stores
 
-A mutation must never silently proceed from an empty default over the only
-damaged copy of a store. Before a fail-open store mutates past unreadable
+Before a fail-open store mutates past unreadable
 bytes, the bytes are preserved as a bounded, clearly-named quarantine copy
 beside the store, and the recovery is recorded in an append-only ledger
 that `/health` and the UI surface, including whether the mutation resumed
@@ -66,7 +65,7 @@ the main ones:
 - **Crewmate inactivity** (`MERCURY_AGENT_IDLE_MINUTES`, default 15 minutes,
   `0` disables): a dispatched crewmate that produces no event at all (no stream
   delta, no tool use, no provider recovery notice) is stopped and settles as
-  a typed stall naming its tool-use count, instead of spinning indefinitely.
+  a typed stall naming its tool-use count.
   Declared provider recovery waits are honored. A stream that is alive
   counts as progress for this deadline: the provider's heartbeat pings and the model's
   thinking are life even when nothing is painted, so only stream silence
@@ -91,13 +90,12 @@ the main ones:
   answered and then sent nothing for 30 s — not one byte after the headers on
   a prompt of ~X tokens: a dead connection"`) and reissued once by the road's
   own retry ladder, before the idle budget. Any byte at all (a keep-alive comment, a ping, an
-  empty delta) disarms it for good, so a model that is thinking is never
-  touched: only the idle budget governs from the first byte on, and thinking
-  time itself is never fenced. A cold prefix (a fresh session's first turn, a
+  empty delta) disarms it for that response; from the first byte on only the
+  idle budget applies, and thinking time is not fenced. A cold prefix (a fresh session's first turn, a
   model switch, a compaction) adds the first-byte budget's per-token ingest
   allowance to the window, and the fence never stands past the idle budget.
   It stands on every hosted route, including Gemini, Hugging Face and custom
-  compatible endpoints. The local route keeps its own liveness law unchanged.
+  compatible endpoints. The local route has its own liveness check.
 
 Mercury never stops or parks a runner for its memory use.
 
@@ -165,12 +163,11 @@ reasoning tokens spent by the provider's count when the provider states
 them, and the turn ends there, with no second request. Beside these, only a
 stream that ends with nothing at all is sent again, at most twice.
 
-A run is never recorded complete while a task it filed stays open, on a
-headless run or hosted session just as in the terminal UI: the stop asks for the
+A run with a task it filed still open is not recorded complete, in a
+headless run or hosted session as in the terminal UI: the stop asks for the
 open work, and the record names how many deliverables remain. A record
 that reads complete with open deliverables is reopened as continuing on its
-next fold, with the open count named, never left as a receipt that
-contradicts its own task list.
+next fold, with the open count named.
 
 ## Resource bounds
 

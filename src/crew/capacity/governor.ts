@@ -1,8 +1,7 @@
-import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { APIUserAbortError } from '../../engine/request-parts/sdkErrors.js'
 import { CHAT_HOLDER, seatWaitWords, type SeatNarrowing, type SeatWaitFacts } from './seatWords.js'
 
-export type PermitLane = 'foreground' | 'background-session' | 'service'
+type PermitLane = 'foreground' | 'background-session' | 'service'
 
 export interface PermitRequest {
   lane: PermitLane
@@ -64,11 +63,7 @@ export function governorCeilings(): GovernorCeilings {
   return { ...ceilings }
 }
 
-export function governorProvenance(): CeilingProvenance {
-  return { ...provenance }
-}
-
-export function laneWidth(lane: PermitLane): number {
+function laneWidth(lane: PermitLane): number {
   return lane === 'background-session' ? Math.min(ceilings.modelLanes, ceilings.delegationLanes) : ceilings.modelLanes
 }
 
@@ -86,10 +81,6 @@ export function seatWaitFacts(lane: PermitLane): SeatWaitFacts {
 function holderLabel(req: PermitRequest): string {
   if (req.holder !== undefined && req.holder !== '') return req.holder
   return req.lane === 'foreground' ? CHAT_HOLDER : req.lane === 'background-session' ? 'a crewmate' : req.lane
-}
-
-export function heldPermits(): readonly PermitGrant[] {
-  return [...held.values()]
 }
 
 function backgroundAllowance(): number {
@@ -183,20 +174,4 @@ export function releaseModelPermit(permitId: string): void {
 export function releaseModelPermitByCall(callId: string): void {
   const permitId = heldByCall.get(callId)
   if (permitId !== undefined) releaseModelPermit(permitId)
-}
-
-export function _resetCapacityGovernorForTesting(): void {
-  if (waiters.length > 0) {
-    logForDebugging(`[capacity] reset with ${waiters.length} waiter(s) — proof teardown`)
-    waiters.length = 0
-  }
-  held.clear()
-  heldByCall.clear()
-  ceilings = { ...DEFAULT_CEILINGS }
-  provenance = { ...DEFAULT_PROVENANCE }
-  permitSeq = 0
-}
-
-export function _governorStateForTesting(): { held: number; delegated: number; waiters: number } {
-  return { held: held.size, delegated: heldDelegated(), waiters: waiters.length }
 }

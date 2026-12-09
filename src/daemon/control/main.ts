@@ -491,7 +491,7 @@ async function daemonRun(args: string[]): Promise<void> {
 
 const SUCCESSOR_LOCK_WAIT_MS = 10_000
 
-export const FREE_THE_PLANE_WORDS = '`mercury daemon stop` asks the daemon that holds this home to leave (it answers over the control pipe from any Mercury build); if it does not answer, end its pid by hand, then start again'
+const FREE_THE_PLANE_WORDS = '`mercury daemon stop` asks the daemon that holds this home to leave (it answers over the control pipe from any Mercury build); if it does not answer, end its pid by hand, then start again'
 
 function planeHeldLine(holder: { pid: number; buildTree: string | null } | null, plane: string = controlSockPath(), stateFile: string = daemonStatePath()): string {
   const door = localIpcDoorKind() === 'named-pipe' ? 'control pipe' : 'control socket'

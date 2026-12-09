@@ -143,7 +143,7 @@ type FluxProbeDump = FluxSummary & {
   epochMinusPerfNow: number
 }
 
-export function fluxProbeDump(): FluxProbeDump {
+function fluxProbeDump(): FluxProbeDump {
   const all =
     marks.length < RING_CAP ? [...marks] : [...marks.slice(markAt), ...marks.slice(0, markAt)]
   const order = frameDur.length < RING_CAP ? frameDur.map((_, i) => i) : [...frameDur.keys()].map(i => (frameAt + i) % RING_CAP)
@@ -153,16 +153,4 @@ export function fluxProbeDump(): FluxProbeDump {
     frameRecords: order.map(i => ({ t: frameEnd[i]!, ms: frameDur[i]! })),
     epochMinusPerfNow: Date.now() - performance.now(),
   }
-}
-
-export function __fluxProbeResetForTest(): void {
-  latched = null
-  marks.length = 0
-  markAt = 0
-  counters.clear()
-  frameDur.length = 0
-  frameEnd.length = 0
-  frameAt = 0
-  framesTotal = 0
-  longestFrameMs = 0
 }

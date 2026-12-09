@@ -1,14 +1,14 @@
 
 import type { ConversationV1, CrewConversationId } from './conversations.js'
 
-export const INBOX_BUCKET_ORDER = [
+const INBOX_BUCKET_ORDER = [
   'needs-you',
   'stalled',
   'ready-to-review',
   'working',
   'completed',
 ] as const
-export type InboxBucket = (typeof INBOX_BUCKET_ORDER)[number]
+type InboxBucket = (typeof INBOX_BUCKET_ORDER)[number]
 
 export interface InboxRowV1 {
   conversationId: CrewConversationId
@@ -22,7 +22,7 @@ export interface InboxRowV1 {
   updatedAt: number
 }
 
-export function deriveInboxRow(conversation: ConversationV1, cursorSeq: number): InboxRowV1 {
+function deriveInboxRow(conversation: ConversationV1, cursorSeq: number): InboxRowV1 {
   const unresolved = conversation.events.filter(
     e => e.requiresResolution === true && e.resolvedAtMs === undefined,
   )
@@ -58,7 +58,7 @@ export function deriveInboxRow(conversation: ConversationV1, cursorSeq: number):
   }
 }
 
-export function compareInboxRows(a: InboxRowV1, b: InboxRowV1): number {
+function compareInboxRows(a: InboxRowV1, b: InboxRowV1): number {
   const ba = INBOX_BUCKET_ORDER.indexOf(a.bucket)
   const bb = INBOX_BUCKET_ORDER.indexOf(b.bucket)
   if (ba !== bb) return ba - bb
@@ -70,10 +70,6 @@ export function compareInboxRows(a: InboxRowV1, b: InboxRowV1): number {
   if (ua !== ub) return ua - ub
   if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt
   return a.conversationId < b.conversationId ? -1 : a.conversationId > b.conversationId ? 1 : 0
-}
-
-export function oldestUnresolvedOf(conversation: ConversationV1, cursorSeq: number): number | null {
-  return deriveInboxRow(conversation, cursorSeq).resumeSeq
 }
 
 export function deriveInbox(

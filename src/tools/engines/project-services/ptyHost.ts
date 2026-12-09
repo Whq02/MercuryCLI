@@ -2,8 +2,8 @@ import { settledPython } from '../eval-kernels/interpreters.js'
 import { ensureCached } from '../eval-kernels/runnerCache.js'
 import type { ServiceSpec } from './contracts.js'
 
-export const PTY_HOST_COLS = 120
-export const PTY_HOST_ROWS = 40
+const PTY_HOST_COLS = 120
+const PTY_HOST_ROWS = 40
 
 type PtyInputFrame = { t: 'write'; text: string } | { t: 'submit'; text: string } | { t: 'eof' } | { t: 'resize'; cols: number; rows: number }
 
@@ -11,7 +11,7 @@ export function encodePtyFrame(frame: PtyInputFrame): string {
   return `${JSON.stringify(frame)}\n`
 }
 
-export const PTY_HOST_SOURCE: string = `# Mercury service pty host (generated; do not edit in place)
+const PTY_HOST_SOURCE: string = `# Mercury service pty host (generated; do not edit in place)
 import json, os, signal, subprocess, sys, threading, time
 
 ENTER = b"\\r"
@@ -265,7 +265,7 @@ if __name__ == "__main__":
     os._exit(int(code) if isinstance(code, int) else 1)
 `
 
-export function ensurePtyHost(): string {
+function ensurePtyHost(): string {
   return ensureCached('ptyhost', '.py', PTY_HOST_SOURCE)
 }
 

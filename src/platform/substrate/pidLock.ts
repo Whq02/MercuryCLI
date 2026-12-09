@@ -333,7 +333,7 @@ export async function restampPidLock(path: string, owner: string, extra: Record<
   }
 }
 
-export class PidLockBusyError extends Error {
+class PidLockBusyError extends Error {
   constructor(
     public readonly lockPath: string,
     public readonly holderPid: number | null,
@@ -411,11 +411,6 @@ export function pidLockReleaseHealth(): PidLockReleaseHealth {
       last: releaseHealth.retriedSuccesses.last ? { ...releaseHealth.retriedSuccesses.last } : null,
     },
   }
-}
-
-export function _resetPidLockReleaseHealthForProofs(): void {
-  releaseHealth.notRemoved = { count: 0, last: null }
-  releaseHealth.retriedSuccesses = { count: 0, last: null }
 }
 
 export function noteLockRelease(label: string, receipt: PidLockReleaseReceipt): PidLockReleaseReceipt {

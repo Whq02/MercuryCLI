@@ -46,7 +46,7 @@ import {
   getTranscriptPathForSession,
 } from './paths.js'
 import { getProject, getSessionMessages } from './writer.js'
-import { promptLabel, readSessionLabelFacts, RECENCY_CLOCK_SLACK_MS, sessionFiles, sessionPromptFromWindow, type IndexedSession } from './sessionIndex.js'
+import { promptLabel, readSessionLabelFacts, RECENCY_CLOCK_SLACK_MS, sessionFiles, type IndexedSession } from './sessionIndex.js'
 import { missionGoalBeside } from '../mission-card/missionCard.js'
 import { transcriptRows } from './rowGraph.js'
 import type { SessionMetaFields } from './sessionMeta.js'
@@ -177,13 +177,6 @@ export async function saveCustomTitle(
   invalidateSessionListingMemo()
 }
 
-export async function saveTag(sessionId: UUID, tag: string, fullPath?: string): Promise<void> {
-  getProject().metadata.write(
-    { type: 'tag', tag, sessionId },
-    fullPath ?? getTranscriptPathForSession(sessionId),
-  )
-}
-
 export async function linkSessionToPR(
   sessionId: UUID,
   prNumber: number,
@@ -217,10 +210,6 @@ export function restoreSessionMetadata(meta: Omit<SessionMetaFields, 'lastPrompt
   getProject().metadata.restore(meta)
 }
 
-export function clearSessionMetadata(): void {
-  getProject().metadata.clear()
-}
-
 export function reAppendSessionMetadata(): void {
   const project = getProject()
   project.metadata.oweBriefs()
@@ -252,10 +241,6 @@ export function saveSessionBrief(field: 'brief' | 'briefAdd', text: string | nul
 
 export function carrySessionBriefs(): void {
   getProject().metadata.oweBriefs()
-}
-
-export function saveMode(mode: 'coordinator' | 'normal'): void {
-  getProject().currentSessionMode = mode
 }
 
 export function saveAdvisorSwitch(on: boolean): void {
@@ -555,7 +540,7 @@ interface ListingMemo {
 }
 let listingMemo: ListingMemo | null = null
 let listingFlight: { key: string; promise: Promise<SessionPage> } | null = null
-export const listingCensus = { sweeps: 0, served: 0, joined: 0 }
+const listingCensus = { sweeps: 0, served: 0, joined: 0 }
 
 async function listingTruth(projectsDir: string, projectDirs: string[]): Promise<string | null> {
   try {
@@ -583,7 +568,7 @@ function shareListing(result: SessionPage): SessionPage {
   }
 }
 
-export function invalidateSessionListingMemo(): void {
+function invalidateSessionListingMemo(): void {
   listingMemo = null
 }
 
@@ -747,7 +732,7 @@ async function crewmateMessages(agentId: string): Promise<Message[] | null> {
   }
 }
 
-export async function loadCrewmateTranscripts(
+async function loadCrewmateTranscripts(
   agentIds: string[],
 ): Promise<{ [agentId: string]: Message[] }> {
   const loaded = await Promise.all(agentIds.map(async agentId => [agentId, await crewmateMessages(agentId)] as const))
@@ -805,43 +790,9 @@ async function newestSessionFiles(
   return limit && files.length > limit ? files.slice(0, limit) : files
 }
 
-export async function sessionFilesWithMtime(
-  projectDir: string,
-): Promise<
-  Map<string, { path: string; mtime: number; ctime: number; size: number }>
-> {
-  const rows = await statSessionFiles(projectDir)
-  return new Map(rows.map(({ sessionId, ...row }) => [sessionId, row]))
-}
-
-export async function transcriptCensus(): Promise<{
-  count: number
-  bytes: number
-  oldestMtimeMs: number | null
-}> {
-  const projectDirs = await projectDirectories(getProjectsDir())
-  if (!projectDirs) return { count: 0, bytes: 0, oldestMtimeMs: null }
-  const maps = await mapWithConcurrency(projectDirs, discoveryPoolWidth(), dir =>
-    sessionFilesWithMtime(dir),
-  )
-  let count = 0
-  let bytes = 0
-  let oldestMtimeMs: number | null = null
-  for (const map of maps) {
-    for (const file of map.values()) {
-      count++
-      bytes += file.size
-      if (oldestMtimeMs === null || file.mtime < oldestMtimeMs) {
-        oldestMtimeMs = file.mtime
-      }
-    }
-  }
-  return { count, bytes, oldestMtimeMs }
-}
-
 const INITIAL_ENRICH_COUNT = 50
 
-export async function listingsOfSessionFile(
+async function listingsOfSessionFile(
   sessionFile: string,
   projectPathOverride?: string,
 ): Promise<SessionListing[]> {
@@ -872,11 +823,7 @@ export async function listingsOfSessionFile(
   return listings
 }
 
-export function extractFirstPromptFromChunk(chunk: string): string {
-  return sessionPromptFromWindow(chunk, isBuiltInCommandName)
-}
-
-export async function sessionFilesLite(
+async function sessionFilesLite(
   projectDir: string,
   limit?: number,
   projectPath?: string,

@@ -19,7 +19,7 @@ function localDayFilename(date: Date = new Date()): string {
   return `${year}-${month}-${day}.jsonl`
 }
 
-export function getErrorsPath(now: Date = new Date()): string {
+function getErrorsPath(now: Date = new Date()): string {
   return join(CACHE_PATHS.errors(), localDayFilename(now))
 }
 
@@ -85,12 +85,6 @@ function getWriterFor(path: string): BufferedWriter {
 
 function writeJsonlRecord(path: string, record: Record<string, unknown>): void {
   getWriterFor(path).write(`${JSON.stringify(record)}\n`)
-}
-
-export function resetErrorLogSinkForTest(): void {
-  for (const writer of logWriters.values()) writer.dispose()
-  logWriters.clear()
-  closedPaths.clear()
 }
 
 function boundedMessage(text: string): string {

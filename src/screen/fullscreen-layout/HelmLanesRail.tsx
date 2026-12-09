@@ -39,13 +39,11 @@ import { getRunSnapshot, subscribeRuns } from '../../engine/run/runCoordinator.j
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { isEnvDefinedFalsy } from '../../platform/environment/envUtils.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { buildLanesModel, fitPointerRows, soloOf, wrapRailRows, type LanesInput, type LanesRowSpec, type LanesSectionSpec } from '../cockpit-gauges/helmLanesModel.js'
+import { buildLanesModel, fitPointerRows, soloOf, type LanesInput, type LanesRowSpec, type LanesSectionSpec } from '../cockpit-gauges/helmLanesModel.js'
 
-export { wrapRailRows }
+const RAIL_ROW_NAME_FLOOR = 12
 
-export const RAIL_ROW_NAME_FLOOR = 12
-
-export function railRowBudgets(available: number, nameW: number, verbW: number, sepW: number): { name: number; verb: number } {
+function railRowBudgets(available: number, nameW: number, verbW: number, sepW: number): { name: number; verb: number } {
   if (verbW === 0) return { name: Math.max(3, available), verb: 0 }
   const verbCap = Math.min(12, verbW)
   const natural = available - sepW - verbCap
@@ -56,7 +54,7 @@ export function railRowBudgets(available: number, nameW: number, verbW: number, 
 
 const RAIL_AGE_WORD = /^\d+(?:\.\d+)?[smhd]$/
 
-export function fitRailVerb(verb: string, budget: number): string {
+function fitRailVerb(verb: string, budget: number): string {
   if (displayWidth(verb) <= budget) return verb
   const words = verb.split(' ')
   const ageLast = words.length > 1 && RAIL_AGE_WORD.test(words[words.length - 1]!)
@@ -69,7 +67,7 @@ export function fitRailVerb(verb: string, budget: number): string {
 
 const RAIL_SEPARATOR_WORD = /^[—–·-]$/
 
-export function fitRailName(name: string, budget: number): string {
+function fitRailName(name: string, budget: number): string {
   if (displayWidth(name) <= budget) return name
   const words = name.split(' ')
   for (let keep = words.length - 1; keep >= 1; keep--) {

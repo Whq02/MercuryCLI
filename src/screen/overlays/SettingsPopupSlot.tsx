@@ -16,8 +16,6 @@ import { Settings } from '../settings/Settings.js'
 import { FloatingPopup, POPUP_GUTTER, PopupGutter, popupGeometry, popupWidth } from './PopupGutter.js'
 import { SETTINGS_POPUP_CHROME_ROWS, SETTINGS_POPUP_COMPACT_CHROME_ROWS } from './settingsPopupChrome.js'
 
-export { SETTINGS_POPUP_CHROME_ROWS, SETTINGS_POPUP_COMPACT_CHROME_ROWS }
-
 export type SettingsPopupPlacement = SettingsPopupGeometry & {
   left: number
   top: number | null
@@ -28,7 +26,7 @@ function centredTop(height: number, terminalRows: number): number {
   return Math.max(0, Math.ceil((terminalRows - Math.min(height, terminalRows)) / 2))
 }
 
-export function settingsPopupGeometry(
+function settingsPopupGeometry(
   request: Pick<SettingsPopupRequest, 'width' | 'rows'>,
   columns: number,
   terminalRows: number,

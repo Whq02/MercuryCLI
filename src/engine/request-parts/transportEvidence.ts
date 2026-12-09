@@ -112,7 +112,3 @@ export function recentTransportFailure(withinMs = RECENT_WINDOW_MS): TransportFa
   if (!newest) return undefined
   return Date.now() - newest.ts <= withinMs ? newest : undefined
 }
-
-export function _resetTransportEvidenceForTesting(): void {
-  ring.length = 0
-}

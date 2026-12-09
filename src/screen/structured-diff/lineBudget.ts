@@ -3,8 +3,6 @@ import type { StructuredPatchHunk } from '../../platform/text/diff.js'
 
 export const DIFF_LINE_RENDER_CAP = 2000
 
-export const DIFF_LINE_MARKER_SLACK = 64
-
 const boundedPatches = new WeakMap<StructuredPatchHunk, StructuredPatchHunk>()
 
 function boundLine(line: string): string {

@@ -83,7 +83,7 @@ interface EngineCheckResult {
   teaching: string | null
 }
 
-export function projectAutoloads(projectRoot: string): string[] {
+function projectAutoloads(projectRoot: string): string[] {
   let text: string
   try {
     text = readFileSync(path.join(projectRoot, 'project.godot'), 'utf8')
@@ -120,7 +120,7 @@ interface CheckOnlyReading {
   ignored: EngineIgnoredLine[]
 }
 
-export function readCheckOnlyOutput(output: string, checkedRes: string, autoloads: readonly string[]): CheckOnlyReading {
+function readCheckOnlyOutput(output: string, checkedRes: string, autoloads: readonly string[]): CheckOnlyReading {
   const diagnostics: CheckOnlyReading['diagnostics'] = []
   const ignored: EngineIgnoredLine[] = []
   const depended: CheckOnlyReading['diagnostics'] = []
@@ -147,7 +147,7 @@ export function readCheckOnlyOutput(output: string, checkedRes: string, autoload
   return { diagnostics, ignored }
 }
 
-export function readShaderCheckOutput(output: string): Array<{ file: string; line: number | null; message: string }> {
+function readShaderCheckOutput(output: string): Array<{ file: string; line: number | null; message: string }> {
   const out: Array<{ file: string; line: number | null; message: string }> = []
   const lines = stripEngineAnsi(output).split(/\r?\n/)
   let current = ''
@@ -169,7 +169,7 @@ export function readShaderCheckOutput(output: string): Array<{ file: string; lin
   return out
 }
 
-export function shaderCheckScript(resPaths: readonly string[]): string {
+function shaderCheckScript(resPaths: readonly string[]): string {
   const list = resPaths.map(p => JSON.stringify(p)).join(', ')
   return [
     'extends SceneTree',
@@ -194,7 +194,7 @@ function stripGdNoise(text: string): string {
   return text.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""').replace(/#.*$/gm, '')
 }
 
-export function preloadTargets(text: string): Array<{ path: string; line: number }> {
+function preloadTargets(text: string): Array<{ path: string; line: number }> {
   const out: Array<{ path: string; line: number }> = []
   const lines = text.replace(/#.*$/gm, '').split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
@@ -203,13 +203,13 @@ export function preloadTargets(text: string): Array<{ path: string; line: number
   return out
 }
 
-export function sceneScriptTargets(text: string): string[] {
+function sceneScriptTargets(text: string): string[] {
   const out: string[] = []
   for (const m of text.matchAll(/\[ext_resource[^\]]*type="(Script|PackedScene)"[^\]]*path="(res:\/\/[^"]+)"[^\]]*\]/g)) out.push(m[2])
   return out
 }
 
-export function autoloadMentions(text: string, autoloads: readonly string[]): Array<{ autoload: string; line: number }> {
+function autoloadMentions(text: string, autoloads: readonly string[]): Array<{ autoload: string; line: number }> {
   const out: Array<{ autoload: string; line: number }> = []
   const lines = stripGdNoise(text).split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
@@ -220,7 +220,7 @@ export function autoloadMentions(text: string, autoloads: readonly string[]): Ar
   return out
 }
 
-export function isScriptModeHead(text: string): boolean {
+function isScriptModeHead(text: string): boolean {
   return /^\s*extends\s+(SceneTree|MainLoop)\b/m.test(text.slice(0, 4096))
 }
 
@@ -239,7 +239,7 @@ function unreadWords(error: unknown): string {
   return (error as NodeJS.ErrnoException | null)?.code ?? (error instanceof Error ? error.message : String(error))
 }
 
-export function preloadFindings(enginePath: string, suiteRes: string, autoloads: readonly string[]): PreloadFinding[] {
+function preloadFindings(enginePath: string, suiteRes: string, autoloads: readonly string[]): PreloadFinding[] {
   const readRes = (res: string): string | null => {
     try {
       return readFileSync(path.join(enginePath, res.replace(/^res:\/\//, '')), 'utf8')

@@ -2,18 +2,18 @@
 import { chatOnlyBoot } from '../routes/surfaceRoute.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const BOARD_PANE_MIN_COLS = 80
+const BOARD_PANE_MIN_COLS = 80
 
-export const CHAT_PANE_MIN_COLS = 40
+const CHAT_PANE_MIN_COLS = 40
 
-export const SPLIT_MIN_ROWS = 22
+const SPLIT_MIN_ROWS = 22
 
-export const SPLIT_DIVIDER_COLS = 1
+const SPLIT_DIVIDER_COLS = 1
 
-export const SPLIT_RATIOS = ['board-min', 'even', 'chat-min'] as const
+const SPLIT_RATIOS = ['board-min', 'even', 'chat-min'] as const
 type SplitRatio = (typeof SPLIT_RATIOS)[number]
 
-export function splitMinCols(): number {
+function splitMinCols(): number {
   return BOARD_PANE_MIN_COLS + SPLIT_DIVIDER_COLS + CHAT_PANE_MIN_COLS
 }
 
@@ -88,7 +88,7 @@ export function splitViewRatio(): SplitRatio {
   return ratio
 }
 
-export function splitActiveOf(facts: { on: boolean; cols: number; rows: number; plainWorld: boolean; compact?: boolean }): boolean {
+function splitActiveOf(facts: { on: boolean; cols: number; rows: number; plainWorld: boolean; compact?: boolean }): boolean {
   return facts.on && !facts.plainWorld && facts.compact !== true && splitAvailableAt(facts.cols, facts.rows)
 }
 
@@ -100,7 +100,7 @@ type SplitToggleOutcome =
   | { ok: true; on: boolean }
   | { ok: false; code: 'plain-world' | 'too-narrow' | 'too-short'; reason: string }
 
-export function splitToggleDecisionOf(facts: {
+function splitToggleDecisionOf(facts: {
   on: boolean
   cols: number
   rows: number
@@ -151,10 +151,4 @@ export function collapseSplitForFrame(cols: number, rows: number): SplitCollapse
   on = false
   bump()
   return { collapsed: true, line: `split collapsed — ${splitNeedsFrameLine(cols, rows)}` }
-}
-
-export function _resetSplitViewForTesting(): void {
-  on = false
-  ratio = 'board-min'
-  bump()
 }

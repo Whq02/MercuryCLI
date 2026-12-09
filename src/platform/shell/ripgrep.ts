@@ -29,11 +29,11 @@ export type RipgrepConfig = {
   argv0?: string
 }
 
-export function isRipgrepUsageDiagnostic(stderr: string): boolean {
+function isRipgrepUsageDiagnostic(stderr: string): boolean {
   return /^error:|regex parse error|error parsing|unrecognized flag|invalid value|^rg: PCRE2(?::| is not available)/im.test(stderr)
 }
 
-export function usageDiagnostic(stderr: string): string {
+function usageDiagnostic(stderr: string): string {
   const lines = stderr.trim().split('\n')
   const head = lines.slice(0, 3)
   const reason = lines.slice(3).find(line => line.startsWith('error:'))
@@ -148,7 +148,7 @@ export function searchToolsAvailability(): {
 
 let codesignChecked = false
 
-export function preparedRipgrepPath(sourceSha256: string): string {
+function preparedRipgrepPath(sourceSha256: string): string {
   return join(getMercuryHome(), 'cache', 'ripgrep', sourceSha256.slice(0, 16), RG_NAME)
 }
 
@@ -169,7 +169,7 @@ async function maybeRepairCodesign(): Promise<void> {
   }
 }
 
-export async function prepareSignedCopy(source: string): Promise<string | null> {
+async function prepareSignedCopy(source: string): Promise<string | null> {
   const bytes = readFileSync(source)
   const target = preparedRipgrepPath(createHash('sha256').update(bytes).digest('hex'))
   if (existsSync(target)) return target
@@ -274,7 +274,7 @@ function track<T extends ChildProcess>(child: T, abortSignal?: AbortSignal): T {
   return child
 }
 
-export function endLiveRipgrepChildren(): number {
+function endLiveRipgrepChildren(): number {
   let ended = 0
   for (const child of liveChildren) {
     try {
@@ -505,13 +505,6 @@ export async function ripGrepAnswer(
   return { lines: salvaged, complete: false, reason }
 }
 
-export async function ripGrep(args: string[], target: string, abortSignal: AbortSignal): Promise<string[]> {
-  const answer = await ripGrepAnswer(args, target, abortSignal)
-  if (!answer.complete) throw new RipgrepTimeoutError(answer.reason ?? 'the search did not finish', answer.lines)
-  return answer.lines
-}
-
-
 export async function ripGrepStream(
   args: string[],
   target: string,
@@ -554,7 +547,7 @@ export async function ripGrepStream(
 }
 
 
-export async function countFilesWithRg(args: string[], target: string, abortSignal: AbortSignal): Promise<number> {
+async function countFilesWithRg(args: string[], target: string, abortSignal: AbortSignal): Promise<number> {
   await maybeRepairCodesign()
   const { config } = resolveRipgrep()
   return new Promise<number>((resolvePromise, rejectPromise) => {

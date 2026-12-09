@@ -54,7 +54,7 @@ const EOCD_SIG = 0x06054b50
 const DESCRIPTOR_SIG = 0x08074b50
 const ZIP64_LOCATOR_SIG = 0x07064b50
 
-export const STRUCTURED_EDIT_MODES_NOTE =
+const STRUCTURED_EDIT_MODES_NOTE =
   'Edit inside a zip archive or a SQLite database takes old_string and new_string only: hunks, append and section apply to plain files.'
 
 export type StructuredWriteTarget =

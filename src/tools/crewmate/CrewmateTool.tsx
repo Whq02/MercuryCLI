@@ -14,8 +14,7 @@ import { crewmateCwdQuestion } from './call/cwd.js'
 import { mcpServerNamesWithTools, crewmateToolCall } from './call/call.js'
 import { crewmateToolResultBlock } from './call/resultBlock.js'
 export type { Progress, CrewmateToolInput, CrewmateToolOutput } from './call/schema.js'
-export { inputSchema, outputSchema } from './call/schema.js'
-export { resolveCrewmateCwd, crewmateCwdQuestion } from './call/cwd.js'
+export { inputSchema } from './call/schema.js'
 
 const RESULT_SIZE_CAP = 100_000
 

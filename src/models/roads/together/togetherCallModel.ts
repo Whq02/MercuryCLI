@@ -5,24 +5,17 @@ import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
 import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
-import { thinkingOffWireEffort, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
-import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
+import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { TOGETHER_ENV_KEY, resolveTogetherAccount, resolveTogetherApiKey, togetherChatCompletionsUrl } from './togetherAccounts.js'
 import { cachedLiveIds, getCachedTogetherCatalogue, togetherListedModel } from './togetherCatalogue.js'
-import { TOGETHER_DISPLAY_PINS, togetherDisplayPin, togetherEffortVocabulary, togetherThinkingDial, togetherWireId } from '../../facts/pins/togetherPins.js'
+import { TOGETHER_DISPLAY_PINS, togetherDisplayPin, togetherThinkingDial, togetherWireId } from '../../facts/pins/togetherPins.js'
 
 export function buildTogetherExtras(args: LaneExtrasArgs): Record<string, unknown> {
-  const dial = togetherThinkingDial(args.wireModel)
-  const vocabulary = togetherEffortVocabulary(args.wireModel)
-  const effort = vocabulary.length === 0 ? undefined
-    : !args.thinkingEnabled ? thinkingOffWireEffort(vocabulary)
-      : args.effortValue !== undefined ? nearestSupportedWireEffort(args.effortValue, vocabulary) : undefined
   return {
     stream_options: { include_usage: true },
     ...(args.conversationKey !== undefined ? { prompt_cache_key: mintConversationCacheKey(args.conversationKey) } : {}),
-    ...(dial === 'toggle' ? { reasoning: { enabled: args.thinkingEnabled } } : {}),
-    ...(effort !== undefined && (dial === 'effort' || args.thinkingEnabled) ? { reasoning_effort: effort } : {}),
+    ...(togetherThinkingDial(args.wireModel) === 'toggle' ? { reasoning: { enabled: args.thinkingEnabled } } : {}),
     ...(args.maxOutputTokensOverride !== undefined ? { max_tokens: args.maxOutputTokensOverride } : {}),
   }
 }

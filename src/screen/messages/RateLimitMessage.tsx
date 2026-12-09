@@ -2,8 +2,6 @@
 import React from 'react'
 import { Box, Text } from '../themedRenderer.js'
 
-export { getUpsellMessage } from '../../models/roads/anthropic/rateLimitMessages.js'
-
 export function RateLimitMessage({
   addMargin = false,
   text,
@@ -25,5 +23,3 @@ export function RateLimitMessage({
     </Box>
   )
 }
-
-export default RateLimitMessage

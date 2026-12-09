@@ -1,5 +1,4 @@
 
-import { catalogueEpoch, subscribeCatalogueEpoch } from '../../models/roads/catalogueEpoch.js'
 import {
   resolveProviderUsability,
   type ProviderId,
@@ -11,7 +10,7 @@ import { resolveDisplayedContextWindow } from '../../engine/context-window/conte
 import { renderModelName, type ModelName } from '../../models/catalogue/engineModel.js'
 import { withState, type Snapshot } from '../cockpit/types.js'
 
-export type ModelData = {
+type ModelData = {
   name: string
   model: string
   window: number
@@ -60,12 +59,4 @@ export function modelGauge(model: ModelName): Snapshot<{ data: ModelData }> {
   } catch {
     return withState('unavailable', { ...EMPTY, model: String(model ?? '') }, 'model info missing')
   }
-}
-
-export function subscribeModelGauge(cb: () => void): () => void {
-  return subscribeCatalogueEpoch(cb)
-}
-
-export function getModelGaugeVersion(): number {
-  return catalogueEpoch()
 }

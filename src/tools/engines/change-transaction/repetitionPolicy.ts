@@ -9,7 +9,7 @@ import { OwnerScopedStore } from '../../../engine/run-owner/ownerScopedStore.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { foldCaseInsensitivePath } from '../../../platform/host-os/paths.js'
 
-export const NO_CHANGE_REPETITION_CEILING = 3
+const NO_CHANGE_REPETITION_CEILING = 3
 
 const PATH_ENTRY_CAP = 128
 
@@ -124,7 +124,7 @@ export function recordNoChangeOutcome(
   }
 }
 
-export function noteSuccessfulMutation(
+function noteSuccessfulMutation(
   owner: OwnerKey,
   changedPaths: readonly string[],
 ): void {
@@ -154,7 +154,3 @@ function installRepetitionResetObserver(): void {
   })
 }
 installRepetitionResetObserver()
-
-export function _resetRepetitionPolicyForTesting(): void {
-  store.clearAllForShutdown()
-}

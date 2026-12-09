@@ -799,6 +799,28 @@ export function shiftRect(grid: Screen, top: number, bottom: number, x0: number,
     for (let row = top; row < top - n; row++) vacateRow(row)
   }
   softWrap.fill(0, top, bottom + 1)
+  if (left === 0 && right === columns) return
+  const words = grid.cells
+  for (let row = top; row <= bottom; row++) {
+    const first = (row * columns + left) << 1
+    const last = (row * columns + right - 1) << 1
+    if (left > 0 && widthAt(words, first - 2) === CellWidth.Wide && widthAt(words, first) !== CellWidth.SpacerTail) {
+      blankCell(grid, first - 2)
+      touch(grid, left - 1, row, left, row + 1)
+    }
+    if (widthAt(words, first) === CellWidth.SpacerTail && (left === 0 || widthAt(words, first - 2) !== CellWidth.Wide)) {
+      blankCell(grid, first)
+      touch(grid, left, row, left + 1, row + 1)
+    }
+    if (right < columns && widthAt(words, last) === CellWidth.Wide && widthAt(words, last + 2) !== CellWidth.SpacerTail) {
+      blankCell(grid, last)
+      touch(grid, right - 1, row, right, row + 1)
+    }
+    if (right < columns && widthAt(words, last + 2) === CellWidth.SpacerTail && widthAt(words, last) !== CellWidth.Wide) {
+      blankCell(grid, last + 2)
+      touch(grid, right, row, right + 1, row + 1)
+    }
+  }
 }
 
 export function markNoSelectRegion(grid: Screen, x: number, y: number, width: number, height: number): void {

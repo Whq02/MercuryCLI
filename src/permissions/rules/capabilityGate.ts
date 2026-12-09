@@ -64,7 +64,7 @@ function currentAgentTypeSafe(): string | undefined {
   }
 }
 
-export function isCapabilityKilled(
+function isCapabilityKilled(
   toolName: string,
   agentType: string | undefined = currentAgentTypeSafe(),
 ): boolean {
@@ -99,7 +99,7 @@ export type HermesKillInfo = {
   target?: string
 }
 
-export function capabilityKillReason(
+function capabilityKillReason(
   toolName: string,
   agentType: string | undefined = currentAgentTypeSafe(),
 ): CapabilityKillReason | null {
@@ -316,10 +316,6 @@ export function listCapabilityKills(): Record<string, string[]> {
   return out
 }
 
-export function clearAllCapabilityKills(): void {
-  killStore.clear()
-}
-
 function seedFromEnv(): void {
   try {
     const raw = flagEnv('MERCURY_KILL')
@@ -339,10 +335,6 @@ function seedFromEnv(): void {
   } catch (error) {
     passedOver(new Error(`MERCURY_KILL could not be read (${error instanceof Error ? error.message : String(error)}), so it switches no tool off`, { cause: error }))
   }
-}
-
-export function reseedCapabilityKillsFromEnv(): void {
-  seedFromEnv()
 }
 
 seedFromEnv()

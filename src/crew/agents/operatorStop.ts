@@ -5,7 +5,7 @@ import { CREWMATE_STOP_BY_OPERATOR, isCrewmateTask } from '../../engine/tasks/lo
 import { isPausedCrewmateRow, StopTaskError, stopPausedCrewmate, stopTask, taskNotFoundWords } from '../../engine/tasks/stopTask.js'
 import { sleep } from '../../platform/async/sleep.js'
 
-export const CREWMATE_STOP_SETTLE_MS = 3_000
+const CREWMATE_STOP_SETTLE_MS = 3_000
 const SETTLE_TICK_MS = 50
 
 type OperatorStopKind = 'agent' | 'workflow' | 'task'
@@ -30,11 +30,11 @@ function nameOf(task: { description?: string; id: string }): string {
   return typeof task.description === 'string' && task.description !== '' ? task.description : task.id
 }
 
-export function notRunningWords(name: string, status: string): string {
+function notRunningWords(name: string, status: string): string {
   return `${name} is not running (status: ${status}) — nothing to stop`
 }
 
-export function unsettledWords(name: string, settleMs: number): string {
+function unsettledWords(name: string, settleMs: number): string {
   return `the stop reached ${name} but it has not ended within ${Math.round(settleMs / 1000)} s — its tool may be ignoring the stop; the row follows when it ends`
 }
 

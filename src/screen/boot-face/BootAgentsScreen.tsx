@@ -25,7 +25,6 @@ import { agentFaceRow } from './agents/rows.js';
 import { useAgentDefinitions } from './agents/useAgentDefinitions.js';
 import { useAgentFormState } from './agents/useAgentFormState.js';
 import type { AgentsFaceContext } from './agents/context.js';
-export { agentFaceEntryOf, agentFaceDetailLines, agentFaceSummaryRows, agentFaceStatusLine, AGENT_FACE_LEGEND, AGENT_FACE_LEGEND_FORM, agentFormRowIds, agentFormEntryOf, agentFormDetailLines } from './agents/face.js';
 
 interface BootAgentsScreenProps {
   onClose?: () => void;

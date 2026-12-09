@@ -94,10 +94,6 @@ function memoryAtStartForSession(task: StartTask | undefined): Promise<string | 
   return composed
 }
 
-export function resetMemoryAtStartForTest(): void {
-  memoryAtStartBySession.clear()
-}
-
 function prependBullets(items: Array<string | string[]>): string[] {
   const result: string[] = []
   for (const item of items) {
@@ -138,7 +134,7 @@ async function buildEnvBlock(
   return cutoff ? `${env}\n\nKnowledge cutoff for this model: ${cutoff}.` : env
 }
 
-export async function computeEnvInfo(
+async function computeEnvInfo(
   modelId: string,
   agentId?: string,
 ): Promise<string> {
@@ -146,7 +142,7 @@ export async function computeEnvInfo(
   return `${env}\n\n${getModelCurrencySection()}`
 }
 
-export async function computeSimpleEnvInfo(
+async function computeSimpleEnvInfo(
   modelId: string,
   withScratchpad = true,
 ): Promise<string> {

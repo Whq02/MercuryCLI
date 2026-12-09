@@ -17,8 +17,6 @@ import { getRuleByContentsForToolName } from '../../permissions/rules/decision/r
 import { permissionRuleValueFromString, permissionRuleValueToString } from '../../permissions/rules/permissionRuleParser.js'
 import {
   knownShellCommandPrefix,
-  matchWildcardPattern,
-  permissionRuleExtractPrefix,
   suggestionForExactCommand,
   suggestionForPrefix,
 } from '../../permissions/rules/shellRuleMatching.js'
@@ -27,10 +25,8 @@ import {
   denyByRule,
   matchAllRules,
   matchRules,
-  readBashRuleVerdict,
   ruleFor,
   ruleReason,
-  stripAllLeadingEnvVars,
 } from '../../permissions/rules/bashRuleVerdict.js'
 import {
   withBashParseScope,
@@ -68,11 +64,9 @@ import { credentialStorePath } from '../../permissions/rules/protectedPaths.js'
 import { gitArgs, gitSubcommandIndex } from '../../platform/git/spawnArgs.js'
 import { isCurrentDirectoryBareGitRepo } from '../../platform/git/git.js'
 import { posix as posixPath } from 'node:path'
-import { stripLeadingSafeEnvVars, stripSafeWrappers } from '../../permissions/rules/safeWrappers.js'
+import { stripLeadingSafeEnvVars } from '../../permissions/rules/safeWrappers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { refusalWithReason } from '../../permissions/rules/ruleReason.js'
-
-export { matchWildcardPattern, permissionRuleExtractPrefix, readBashRuleVerdict, stripAllLeadingEnvVars, stripSafeWrappers }
 
 const TOOL_NAME = 'Bash'
 
@@ -113,7 +107,7 @@ function normalizedWords(command: string): string[][] {
   return shellCCommands(parsed.commands).map(simple => peelWrappers(simple.argv)).filter((argv): argv is string[] => Array.isArray(argv))
 }
 
-export function isNormalizedGitCommand(command: string): boolean {
+function isNormalizedGitCommand(command: string): boolean {
   return normalizedWords(command).some(argv => argv[0] === 'git' || argv[0] === 'xargs' && argv.includes('git'))
 }
 
@@ -124,7 +118,7 @@ function isNormalizedCdCommand(command: string): boolean {
 
 const CURRENT_FOLDER_RELATIVE = /^\.(?:[\\/]\.?)*[\\/]?$/
 
-export function isCurrentFolderSpelling(spelled: string, cwd: string): boolean {
+function isCurrentFolderSpelling(spelled: string, cwd: string): boolean {
   return shellFolderComparisonKey(spelled) === shellFolderComparisonKey(cwd) || CURRENT_FOLDER_RELATIVE.test(spelled)
 }
 
@@ -142,7 +136,7 @@ function suggestionForCommand(command: string): ReturnType<typeof suggestionForE
 }
 
 
-export function bashToolCheckExactMatchPermission(
+function bashToolCheckExactMatchPermission(
   input: BashInput,
   context: ToolPermissionContext,
 ): PermissionResult {
@@ -166,7 +160,7 @@ export function bashToolCheckExactMatchPermission(
   }
 }
 
-export function bashToolCheckPermission(
+function bashToolCheckPermission(
   input: BashInput,
   context: ToolPermissionContext,
   compoundHasCd = false,

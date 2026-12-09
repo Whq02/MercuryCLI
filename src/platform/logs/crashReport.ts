@@ -29,7 +29,7 @@ export function lastCrashReportRefusal(): string | null {
   return lastReportRefusal
 }
 
-export function failingComponentOf(componentStack: string | null | undefined): string | null {
+function failingComponentOf(componentStack: string | null | undefined): string | null {
   if (!componentStack) return null
   for (const line of componentStack.split('\n')) {
     const m = line.trim().match(/^(?:in|at)\s+([A-Za-z0-9_$.]+)/)

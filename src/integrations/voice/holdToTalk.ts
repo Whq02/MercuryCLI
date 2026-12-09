@@ -3,11 +3,10 @@ import * as pendingInput from '../../screen/composer/input-core/pending-input.js
 import { HOLD_TO_TALK_MS, cancelVoiceCapture, startVoiceCapture, stopVoiceCapture, voiceSnapshot } from './voiceSession.js'
 import { startImmediate, startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
 
-export { HOLD_TO_TALK_MS }
-export const FIRST_REPEAT_WINDOW_MS = 1_000
-export const RELEASE_GAP_FLOOR_MS = 150
-export const RELEASE_GAP_CEILING_MS = 1_000
-export const RELEASE_GAP_FACTOR = 2
+const FIRST_REPEAT_WINDOW_MS = 1_000
+const RELEASE_GAP_FLOOR_MS = 150
+const RELEASE_GAP_CEILING_MS = 1_000
+const RELEASE_GAP_FACTOR = 2
 
 export interface HoldEditor {
   text(): string
@@ -15,22 +14,14 @@ export interface HoldEditor {
   splice(deleteBefore: number, insert: string): void
 }
 
-export interface HoldClock {
+interface HoldClock {
   now(): number
   setTimeout(fn: () => void, ms: number): TimerHandle
   clearTimeout(handle: TimerHandle): void
   defer(fn: () => void): void
 }
 
-export type HoldPhase = 'holding' | 'opening' | 'recording' | 'spent'
-
-export interface HoldSnapshot {
-  phase: HoldPhase
-  pressedAt: number
-  repeats: number
-  heldBack: number
-  interval: number | null
-}
+type HoldPhase = 'holding' | 'opening' | 'recording' | 'spent'
 
 interface Hold {
   phase: HoldPhase
@@ -66,14 +57,9 @@ export function setHoldToTalkEditor(next: HoldEditor | null): void {
   editor = next
 }
 
-export function releaseGapMs(interval: number | null): number {
+function releaseGapMs(interval: number | null): number {
   if (interval === null) return FIRST_REPEAT_WINDOW_MS
   return Math.min(RELEASE_GAP_CEILING_MS, Math.max(RELEASE_GAP_FLOOR_MS, Math.round(interval * RELEASE_GAP_FACTOR)))
-}
-
-export function holdToTalkSnapshot(): HoldSnapshot | null {
-  if (hold === null) return null
-  return { phase: hold.phase, pressedAt: hold.pressedAt, repeats: hold.repeats, heldBack: hold.heldBack, interval: hold.interval }
 }
 
 function closeHold(): void {
@@ -195,13 +181,4 @@ export function holdToTalkKey(rawInput: string, key: Key): string {
   noteRepeats(current, now, spaces)
   if (hold === current) arm(current)
   return ''
-}
-
-export function configureHoldToTalkForTest(next: HoldClock | null): void {
-  closeHold()
-  clock = next ?? realClock
-}
-
-export function resetHoldToTalkForTest(): void {
-  closeHold()
 }

@@ -4,7 +4,7 @@ import type { Message, RequestStartEvent, StreamEvent, TombstoneMessage } from '
 import { fluxCount, fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 
 export type StreamingThinking = { thinking: string; isStreaming: boolean; streamingEndedAt?: number }
-export type StreamingToolUseUpdateOpts = { silent?: boolean; flushSilent?: boolean }
+type StreamingToolUseUpdateOpts = { silent?: boolean; flushSilent?: boolean }
 export type StreamingToolUse = { index: number; contentBlock: ToolUseBlock; unparsedToolInput: string }
 type UpdateTools = (f: (current: StreamingToolUse[]) => StreamingToolUse[], opts?: StreamingToolUseUpdateOpts) => void
 type UpdateText = (f: (current: string | null) => string | null) => void
@@ -64,11 +64,6 @@ function publishSettled(message: Message, append: (message: Message) => void, te
   }
   text?.(clearText)
   append(message)
-}
-
-export function isDroppedLateStreamFrame(message: { type: string }, aborted: boolean): boolean {
-  if (!aborted) return false
-  return message.type === 'stream_event' || message.type === 'stream_request_start'
 }
 
 export function handleMessageFromStream(

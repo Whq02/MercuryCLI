@@ -39,7 +39,7 @@ export function duckduckgoLiteUrl(): string {
 }
 
 
-export type DuckDuckGoPage =
+type DuckDuckGoPage =
   | { kind: 'results'; hits: SearchHit[] }
   | { kind: 'challenge' }
   | { kind: 'unrecognised'; reason: string }
@@ -48,7 +48,7 @@ const CHALLENGE_RE = /anomaly-modal|id="challenge-form"|bots use DuckDuckGo too/
 const HTML_FRAME_RE = /id="links"|class="serp__results"|class="no-results"|class="header__form"/
 const LITE_FRAME_RE = /action=["']\/lite\/["']|class=['"]result-link['"]|No (?:more )?results/
 
-export function resolveDuckDuckGoHref(href: string | undefined): string | undefined {
+function resolveDuckDuckGoHref(href: string | undefined): string | undefined {
   if (!href) return undefined
   const absolute = href.startsWith('//') ? `https:${href}` : href.startsWith('/') ? `https://duckduckgo.com${href}` : href
   let parsed: URL
@@ -68,7 +68,7 @@ export function resolveDuckDuckGoHref(href: string | undefined): string | undefi
   return /^https?:$/i.test(parsed.protocol) ? parsed.toString() : undefined
 }
 
-export function parseDuckDuckGoHtml(html: string): DuckDuckGoPage {
+function parseDuckDuckGoHtml(html: string): DuckDuckGoPage {
   if (CHALLENGE_RE.test(html)) return { kind: 'challenge' }
   const blockStarts: Array<{ at: number; ad: boolean }> = []
   const blockRe = /<div\s+class="(result\s[^"]*)"/g
@@ -99,7 +99,7 @@ export function parseDuckDuckGoHtml(html: string): DuckDuckGoPage {
   return { kind: 'results', hits }
 }
 
-export function parseDuckDuckGoLite(html: string): DuckDuckGoPage {
+function parseDuckDuckGoLite(html: string): DuckDuckGoPage {
   if (CHALLENGE_RE.test(html)) return { kind: 'challenge' }
   const rowRe = /<a\b([^>]*\bclass=['"]result-link['"][^>]*)>([\s\S]*?)<\/a>|<td\b[^>]*\bclass=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/g
   const hits: SearchHit[] = []

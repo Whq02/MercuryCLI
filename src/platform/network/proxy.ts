@@ -22,7 +22,7 @@ function getNoProxy(env: EnvLike = hostEnv()): string | undefined {
   return env.no_proxy || env.NO_PROXY || undefined
 }
 
-export function shouldBypassProxy(url: string, noProxy: string | undefined = getNoProxy()): boolean {
+function shouldBypassProxy(url: string, noProxy: string | undefined = getNoProxy()): boolean {
   if (!noProxy || noProxy.trim() === '') return false
   if (noProxy.trim() === '*') return true
   let host: string
@@ -55,7 +55,7 @@ export function shouldBypassProxy(url: string, noProxy: string | undefined = get
 }
 
 
-export type TransportKnobs = {
+type TransportKnobs = {
   connectTimeoutMs: number
   maxConnections: number | null
   headersTimeoutMs: number
@@ -121,10 +121,6 @@ export function getApiDispatcher(): Dispatcher {
   return apiDispatcher
 }
 
-export function _resetApiDispatcherForTesting(): void {
-  apiDispatcher = null
-}
-
 export function getApiFetch(): typeof fetch {
   if (typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined') return fetch
   return undiciFetch as unknown as typeof fetch
@@ -141,11 +137,6 @@ export function disableKeepAlive(): void {
 export function resetApiConnectionPool(): void {
   apiDispatcher = null
 }
-
-export function _resetKeepAliveForTesting(): void {
-  keepAliveDisabled = false
-}
-
 
 function isBunRuntime(): boolean {
   return typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined'
@@ -213,7 +204,7 @@ type ProxyDispatcherOptions = {
   allowH2: false
 }
 
-export function buildProxyAgentOptions(uri: string): ProxyDispatcherOptions {
+function buildProxyAgentOptions(uri: string): ProxyDispatcherOptions {
   const knobs = resolveTransportKnobs()
   const noProxy = noProxyUppercaseFirst()
   const material = tlsConnectMaterial()

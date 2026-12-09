@@ -123,11 +123,13 @@ export async function checkRuleBasedPermissions(
   return decision
 }
 
-export { addPermissionRulesToSettings } from './permissionsLoader.js'
-export { createPermissionRequestMessage } from './decision/requestMessage.js'
 export {
-  getAllowRules, getAskRules, getDenyRules,
-  getAskRuleForTool, getDenyRuleForTool, toolAlwaysAllowedRule,
-  filterDeniedAgents, getDenyRuleForAgent,
-  getRuleByContentsForTool, getRuleByContentsForToolName, permissionRuleSourceDisplayString,
+  getAllowRules,
+  getAskRules,
+  getDenyRules,
+  getDenyRuleForTool,
+  filterDeniedAgents,
+  getDenyRuleForAgent,
+  getRuleByContentsForToolName,
+  permissionRuleSourceDisplayString,
 } from './decision/rules.js'

@@ -62,7 +62,3 @@ let sessionRegisters: PersistentState | undefined
 export function getSessionVimPersistentState(): PersistentState {
   return (sessionRegisters ??= emptyRegisterState())
 }
-
-export function _resetSessionVimPersistentStateForTesting(): void {
-  sessionRegisters = undefined
-}

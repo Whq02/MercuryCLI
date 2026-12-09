@@ -49,7 +49,7 @@ function mount(options: NodeJS.WriteStream | RenderOptions | undefined, seat: Se
 
 const rootDoors = (engine: ScreenInstance): Root => ({ render: engine.render.bind(engine), unmount: engine.unmount, waitUntilExit: engine.waitUntilExit.bind(engine) })
 
-export function renderSync(node: ReactNode, options?: NodeJS.WriteStream | RenderOptions): Instance {
+function renderSync(node: ReactNode, options?: NodeJS.WriteStream | RenderOptions): Instance {
   const { engine, stdout } = mount(options, 'reuse')
   engine.render(node)
   const { render, unmount, waitUntilExit } = rootDoors(engine)

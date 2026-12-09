@@ -51,7 +51,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 
 
-export function redactSensitiveInfo(text: string): string {
+function redactSensitiveInfo(text: string): string {
   let result = text
   result = result.replace(/["']sk-ant[A-Za-z0-9_-]{24,}["']/g, '[REDACTED_API_KEY]')
   for (const pass of CREDENTIAL_VALUE_PASSES) {
@@ -93,7 +93,7 @@ export function redactSensitiveInfo(text: string): string {
 
 const GENERIC_TITLE = 'Bug report from Mercury'
 
-export function fallbackTitle(description: string, generic: string = GENERIC_TITLE): string {
+function fallbackTitle(description: string, generic: string = GENERIC_TITLE): string {
   const firstLine = (description.split('\n')[0] ?? '').trim()
   let candidate: string
   if (firstLine.length >= 6 && firstLine.length <= 60) {
@@ -262,7 +262,7 @@ function autoFieldValue(fieldId: string): string {
   }
 }
 
-export async function gatherReport(
+async function gatherReport(
   description: string,
   messages: Message[],
   backgroundTasks: {
@@ -780,5 +780,3 @@ export function BugReport({
     surfaceTitle,
   })
 }
-
-export default BugReport

@@ -2,7 +2,7 @@ import { getAncestorPidsAsync } from '../../platform/processes/processLiveness.j
 import { parseWorkerParentPid } from '../concourse-workers/workerParentWatch.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
-export const HOSTED_CALLER_REFUSAL = 'run it from a plain shell; from inside a hosted session your own turn would end'
+const HOSTED_CALLER_REFUSAL = 'run it from a plain shell; from inside a hosted session your own turn would end'
 
 type HostedCallerRoad = 'stamp' | 'ancestry'
 
@@ -19,7 +19,7 @@ function usablePids(pids: HelperPids): number[] {
   return list.filter(usablePid)
 }
 
-export function hostedCallerVerdict(daemonPids: HelperPids, facts: HostedCallerFacts): HostedCallerVerdict {
+function hostedCallerVerdict(daemonPids: HelperPids, facts: HostedCallerFacts): HostedCallerVerdict {
   const pids = usablePids(daemonPids)
   const stamped = pids.find(pid => facts.workerParentPid === pid)
   if (stamped !== undefined) return { hosted: true, daemonPid: stamped, road: 'stamp' }

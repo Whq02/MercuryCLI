@@ -45,11 +45,11 @@ function shieldMarks(text: string): string {
     .join('\n')
 }
 
-export function serializeJournalEntry(entry: JournalEntry): string {
+function serializeJournalEntry(entry: JournalEntry): string {
   return `## ${entry.at}\n\n${shieldMarks(entry.text.trim())}\n\n`
 }
 
-export function parseJournal(raw: string): JournalEntry[] {
+function parseJournal(raw: string): JournalEntry[] {
   const out: JournalEntry[] = []
   let current: { at: string; lines: string[] } | null = null
   const flush = (): void => {
@@ -94,7 +94,7 @@ export function lastJournalEntry(projectKey: string = mnemeProjectKey()): Journa
   return newest
 }
 
-export function appendJournalEntry(projectKey: string, text: string): JournalEntry | null {
+function appendJournalEntry(projectKey: string, text: string): JournalEntry | null {
   const body = text.trim()
   if (body === '') return null
   const entry: JournalEntry = { at: ledgerClock(), text: body }
@@ -130,10 +130,6 @@ export function stageJournalEntry(sessionId: string, text: string): JournalStage
   return { staged: true, chars: body.length, replaced }
 }
 
-export function stagedJournalEntry(sessionId: string): string | null {
-  return staged.get(sessionId) ?? null
-}
-
 async function journalCloser(ctx: SessionCloseContext): Promise<void> {
   const text = staged.get(ctx.sessionId)
   staged.delete(ctx.sessionId)
@@ -150,26 +146,18 @@ function installJournalCloser(): void {
   closerInstalled = registerSessionCloser(journalCloser)
 }
 
-export const JOURNAL_ASK = `Before the session ends, write a brief entry into the journal with the ${JOURNAL_TOOL_NAME} tool: ${JOURNAL_ENTRY_SHAPE}`
+const JOURNAL_ASK = `Before the session ends, write a brief entry into the journal with the ${JOURNAL_TOOL_NAME} tool: ${JOURNAL_ENTRY_SHAPE}`
 
-export function journalAsk(sessionId: string): SessionCloseAsk | null {
+function journalAsk(sessionId: string): SessionCloseAsk | null {
   if (!journalEnabled() || isSessionPersistenceDisabled() || staged.has(sessionId)) return null
   return { line: JOURNAL_ASK, tools: [JOURNAL_TOOL_NAME] }
 }
 
 let askInstalled: (() => void) | null = null
 
-export function installJournalAsk(): void {
+function installJournalAsk(): void {
   if (askInstalled !== null) return
   askInstalled = registerSessionCloseAsk(journalAsk)
-}
-
-export function _resetJournalForTesting(): void {
-  staged.clear()
-  if (closerInstalled !== null) closerInstalled()
-  closerInstalled = null
-  if (askInstalled !== null) askInstalled()
-  askInstalled = null
 }
 
 installJournalAsk()

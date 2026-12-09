@@ -9,7 +9,7 @@ import { permittedFetchRedirect } from './fetchTransport.js'
 import { PAYWALL_MESSAGE } from './pageAccess.js'
 import { isPrivateReaderHost } from './privateHost.js'
 
-export const READER_KEYLESS_RPM = 20
+const READER_KEYLESS_RPM = 20
 const pacing = new FetchPacing()
 
 export function fetchReaderEnabled(): boolean {

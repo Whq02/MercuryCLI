@@ -4,7 +4,7 @@ import type { ExecutionKind, ExecutionState } from '../execution-plane/execution
 import { projectExternalState } from '../execution-plane/externalProjection.js'
 import { processMainOwner } from '../run-owner/resolveOwner.js'
 
-export function taskExecutionKind(type: TaskType): ExecutionKind {
+function taskExecutionKind(type: TaskType): ExecutionKind {
   switch (type) {
     case 'local_bash':
     case 'monitor_mcp':
@@ -15,7 +15,7 @@ export function taskExecutionKind(type: TaskType): ExecutionKind {
   }
 }
 
-export function taskExecutionState(status: TaskStatus): ExecutionState {
+function taskExecutionState(status: TaskStatus): ExecutionState {
   switch (status) {
     case 'pending':
       return 'queued'

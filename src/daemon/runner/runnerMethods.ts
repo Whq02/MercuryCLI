@@ -16,10 +16,10 @@ type NotificationArms = { [M in Exclude<HostNotificationName, CancelRequestName>
 
 export type RunnerArms = RequestArms & NotificationArms
 
-export const RUNNER_REQUEST_METHODS = methodsFrom('host', 'request')
+const RUNNER_REQUEST_METHODS = methodsFrom('host', 'request')
   .map(spec => spec.name)
   .filter(name => name !== SESSION_VERBS.initialize.runner.name) as Exclude<HostRequestName, InitializeName>[]
-export const RUNNER_NOTIFICATION_METHODS = methodsFrom('host', 'notification')
+const RUNNER_NOTIFICATION_METHODS = methodsFrom('host', 'notification')
   .map(spec => spec.name)
   .filter(name => name !== SESSION_VERBS.cancelRequest.runner.name) as Exclude<HostNotificationName, CancelRequestName>[]
 

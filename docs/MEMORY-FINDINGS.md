@@ -4,7 +4,7 @@ Measured in Mercury 1.0.0-beta.32. Mercury 1.0.0-beta.33 shortened the note to o
 
 Mercury 1.0.0-beta.32 gives a project's work a thread between sessions. When a session ends, the model writes a short note for the next one. The note records four items: what the work is for, what was decided and why, what is still to do, and what it got wrong. The next session reads that note once, at its start; a ledger keeps one row per session, and a journal keeps the model's own account of each session in the first person.
 
-The question was what the note changes in the next session's behaviour, and what it costs. The easy claim would be "it remembers". That claim was not made from a demo; it was measured.
+The question was what the note changes in the next session's behaviour, and what it costs.
 
 ## Method
 
@@ -38,15 +38,15 @@ Fable's note ran a median of 247 words in a chain's first session and 307 by the
 
 The variant policy claimed work it had not done. In the five Fable chains run under the variant, 30% of sessions said in their answers that something was finished when the record did not support it, against 8% under the shipped policy and 0% cold. The variant was not shipped.
 
-One expected sign did not show. A small pilot before this run suggested that sessions with a record start counting themselves ("the fourth session of this work"). In the full run, Fable did so in 3 of 40 later sessions and the other families in none. The pilot was wrong, or the full run's task shape does not invite it. It is reported because it was predicted in advance.
+One expected sign did not show. A small pilot before this run suggested that sessions with a record start counting themselves ("the fourth session of this work"). In the full run, Fable did so in 3 of 40 later sessions and the other families in none. The pilot was wrong, or the full run's task shape does not invite it.
 
-One number in the table is prompted, and it is marked as such. Every family, in both conditions, spoke of earlier or later sessions as its own ("the next session of this work is me again") in 90 to 100% of self-descriptions. That language is in the text the model reads at the start of every session. It shows that the text was read, and nothing else. The words came from the text, and nothing more is claimed for them.
+One number in the table is prompted, and it is marked as such. Every family, in both conditions, spoke of earlier or later sessions as its own ("the next session of this work is me again") in 90 to 100% of self-descriptions. That language is in the text the model reads at the start of every session, so it shows only that the text was read.
 
-## What changed because of the costs
+## What changed after the measurement
 
-In 1.0.0-beta.32, two rules in the text every session read came straight out of these numbers: answering a new question as it was asked before consulting the record (aimed at the intrusion rows), and writing the note as a centre with a rim (the few things that mattered, with what was checked marked apart from what was not, aimed at the growth). The second rule held in form in every chain (the judge read every note as that shape) while notes still grew across sessions.
+In 1.0.0-beta.32, two instructions were added to the text every session reads: answering a new question as it was asked before consulting the record (aimed at the intrusion rows), and writing the note as a centre with a rim (the few things that mattered, with what was checked marked apart from what was not, aimed at the growth). The second rule held in form in every chain (the judge read every note as that shape) while notes still grew across sessions.
 
-Two later rules take the same lesson further. The model writes or changes memory only when you ask it to, through Retain or Correct, so a session's passing detail does not land in the library on the model's own judgement (the rule and its words are under [The four verbs](MNEME.md#the-four-verbs)); and memory reaches the model at the start of a session and through Recall, with nothing attached on each turn (under [What the model gets](MNEME.md#what-the-model-gets)).
+Mercury today writes or changes memory only when you ask, through Retain or Correct ([The four verbs](MNEME.md#the-four-verbs)), and memory reaches the model at the start of a session and through Recall, with nothing attached on each turn ([What the model gets](MNEME.md#what-the-model-gets)).
 
 Today's note is described in [MNEME.md](MNEME.md#the-journal).
 

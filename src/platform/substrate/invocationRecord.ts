@@ -30,7 +30,7 @@ interface InvocationFileV1 {
 
 const MAX_ROWS = 10
 
-export function classifyShellHint(env: NodeJS.ProcessEnv = hostEnv(), platform: NodeJS.Platform = process.platform): ShellHint {
+function classifyShellHint(env: NodeJS.ProcessEnv = hostEnv(), platform: NodeJS.Platform = process.platform): ShellHint {
   return hostShellHint(env, platform)
 }
 

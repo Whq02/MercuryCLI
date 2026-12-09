@@ -49,7 +49,7 @@ everything inside one directory, `mercury_blender_bridge/`:
 No Blender located and no pin? Install **refuses** with the reason naming
 every road, and writes nothing.
 
-**Enabling is never automated.** Mercury never installs or enables Blender, and starts it only with no window, when the Blender tool is called. Blender keeps add-on enablement in the
+Mercury does not install or enable Blender; it starts Blender only with no window, when the Blender tool is called. Blender keeps add-on enablement in the
 binary `userpref.blend`, so the install
 receipt prints both ways to enable it: Edit > Preferences > Add-ons, search
 "Mercury"; or run the printed
@@ -68,7 +68,7 @@ and config.
 | `blend_open` | mutate | open a `.blend` (path fenced inside the working tree, Mercury-side); unsaved work refuses `BLEND_DIRTY` (save first; nothing is ever discarded) |
 | `render_state` | read | per-job running truth (RENDER / RENDER_PREVIEW / COMPOSITE / OBJECT_BAKE) + engine/resolution/output/frames, readable during a render |
 | `render_still` | exec | render a frame as an editor JOB to a fenced `outputPath`; answers `{started:true}` at once; **the image file is the durable result**, `render_finished` reports the end |
-| `report_tail` | read | the add-on's honest ring (Python logging + bridge notes + lifecycle events; C-level terminal prints are out of Python's reach and the tool says so) |
+| `report_tail` | read | the add-on's ring (Python logging + bridge notes + lifecycle events; C-level terminal prints are out of Python's reach and the tool says so) |
 | `python_run` | exec | execute Python source, or a script file with its arguments, inside Blender (the executor verb; see below) |
 
 Reads are permission-free; `blend_open` asks (and its message notes that
@@ -117,9 +117,9 @@ file that is not a png, jpeg, gif or webp is named and not shown; past four,
 the rest are listed by path. The ask lists the pictures, and a path a Read
 deny rule covers refuses the call before Blender starts.
 
-## The no-reload law (the deliberate inverse of Unity)
+## Reloads
 
-Blender never reloads the add-on's Python state on file opens, mode
+Blender does not reload the add-on's Python state on file opens, mode
 changes, or renders, so **the connection holds across `blend_open`** and
 render jobs. A mid-flight drop means Blender quit or the add-on was
 disabled. Opening a file by hand is reported

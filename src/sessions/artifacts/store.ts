@@ -39,7 +39,7 @@ function slug(s: string, fallback: string): string {
   return out || fallback
 }
 
-export function getArtifactsRootDir(): string {
+function getArtifactsRootDir(): string {
   return join(getMercuryHome(), 'artifacts')
 }
 
@@ -70,7 +70,7 @@ function redactValue(v: unknown, parentSensitive: boolean): unknown {
   return v
 }
 
-export function redactMetadata(meta: unknown): Record<string, unknown> {
+function redactMetadata(meta: unknown): Record<string, unknown> {
   try {
     if (!isPlainObject(meta)) return {}
     const red = redactValue(meta, false)

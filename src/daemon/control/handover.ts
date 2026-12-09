@@ -17,7 +17,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 export const HANDOVER_FROM_ENV = 'MERCURY_DAEMON_HANDOVER_FROM'
 
-export const HANDOVER_FORWARD_TIMEOUT_MS = 20_000
+const HANDOVER_FORWARD_TIMEOUT_MS = 20_000
 
 export function parseHandoverFrom(raw: string | undefined): number | null {
   const trimmed = raw?.trim()
@@ -26,7 +26,7 @@ export function parseHandoverFrom(raw: string | undefined): number | null {
   return Number.isInteger(pid) && pid > 0 ? pid : null
 }
 
-export type DeployedLayout = 'source' | 'release'
+type DeployedLayout = 'source' | 'release'
 
 export interface DeployedRuntimeV1 {
   script: string
@@ -37,7 +37,7 @@ export interface DeployedRuntimeV1 {
   version: string | null
 }
 
-export const RUNTIME_POINTER_NAMES = ['current', 'dist'] as const
+const RUNTIME_POINTER_NAMES = ['current', 'dist'] as const
 
 export interface DeployedRuntimeOptions {
   platform?: NodeJS.Platform
@@ -56,7 +56,7 @@ function manifestFacts(dir: string): { buildTree: string | null; version: string
   }
 }
 
-export function sourceDeployedRuntime(home: string = firstProfileHome(), platform: NodeJS.Platform = process.platform): DeployedRuntimeV1 | null {
+function sourceDeployedRuntime(home: string = firstProfileHome(), platform: NodeJS.Platform = process.platform): DeployedRuntimeV1 | null {
   for (const name of RUNTIME_POINTER_NAMES) {
     const dir = join(home, 'runtime', name)
     const script = join(dir, 'mercury.mjs')
@@ -71,7 +71,7 @@ export function releaseVersionsDir(home: string = firstProfileHome()): string {
   return flagEnv('MERCURY_VERSIONS_DIR') || join(home, 'versions')
 }
 
-export function releaseDeployedRuntime(home: string = firstProfileHome(), platform: NodeJS.Platform = process.platform): DeployedRuntimeV1 | null {
+function releaseDeployedRuntime(home: string = firstProfileHome(), platform: NodeJS.Platform = process.platform): DeployedRuntimeV1 | null {
   const roots = { ...resolveLayoutRoots(platform), versionsDir: releaseVersionsDir(home) }
   const version = readCurrentVersion(roots)
   if (version === null || /[\\/"]|\.\./.test(version)) return null

@@ -34,14 +34,7 @@ import { submitKeyOf, keyEscapeOf } from './logins/keyLegs.js';
 import { receiptFlowKeys, deviceFlowKeys, handlesFlowKeys, opdeviceFlowKeys, clientFlowKeys, keyFlowKeys, compatFlowKeys, anthropicFlowKeys, addressDragGesture, type AddressPress } from './logins/flowKeys.js';
 import type { LoginsFlowContext } from './logins/context.js';
 import { useAgyRowFacts } from '../../models/sign-in/agy-connect/agyConnectRow.js';
-export type { LoginsScreenFactsV1, LoginsArmV1, LoginsRowStateV1, LoginsEntry } from './logins/facts.js';
-export { collectLoginsScreenFacts, loginsCatalogue, loginsFamilyCounts, loginsExpiredFamilies, loginsGlance, loginsArmSlots, loginsSwitchableFamily, loginsRowStateOf, loginsSortedArms, loginsEntryOf, loginsDetailLines, lateSettleNotice, loginsSummaryRows, loginsStatusLine, loginsFlowReady, loginsLegendOf } from './logins/facts.js';
-export { maskedDraftLine, wrapHard, wrapClauses, anthropicFlowPaneLines, anthropicFlowLegendOf, anthropicFlowStatusOf, receiptPaneLines, signedInWayOut, signedInStatusWayOut } from './logins/anthropicLines.js';
-export type { LoginsPickId, FaceKeyLegId } from './logins/pickLines.js';
-export { geminiPickOptions, metaPickOptions, loginsPickOptions, loginsPickPaneLines, keyLegTitle, keyLegStoreLine, keyLegGuardOpts, keyPromptPaneLines } from './logins/pickLines.js';
-export type { FaceDeviceFamily, DeviceWaitStateV1, HandlesLegId, HandlesWaitStateV1, OpenaiDeviceStateV1, GeminiClientStateV1, LoginsFlowPaneV1 } from './logins/flowLines.js';
-export { deviceFamilyWords, deviceWaitPaneLines, handlesWaitPaneLines, handlesWaitWayOut, openaiDevicePaneLines, geminiClientPaneLines, loginsFlowLegendOf, loginsFlowStatusOf, loginsFlowPaneLines } from './logins/flowLines.js';
-export { loginsMenuModelOf } from './logins/menuModel.js';
+export { collectLoginsScreenFacts, loginsCatalogue, loginsGlance, loginsArmSlots, loginsSwitchableFamily, loginsRowStateOf, loginsDetailLines } from './logins/facts.js';
 
 interface BootLoginsScreenProps {
   onClose?: () => void;

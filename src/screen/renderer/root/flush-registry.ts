@@ -12,16 +12,3 @@ export function registerFlushProbe(probe: FlushProbe): () => void {
     probes.delete(probe)
   }
 }
-
-export function pendingFlushes(): Array<{ name: string; pending: number }> {
-  const out: Array<{ name: string; pending: number }> = []
-  for (const probe of probes) {
-    const pending = probe.pending()
-    if (pending > 0) out.push({ name: probe.name, pending })
-  }
-  return out
-}
-
-export function flushProbeCount(): number {
-  return probes.size
-}

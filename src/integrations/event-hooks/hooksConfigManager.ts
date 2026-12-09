@@ -21,7 +21,7 @@ export type HookEventCard = {
   kinds: readonly HookKind[]
 }
 
-export function hookEventCard(event: HookEvent, toolNames: readonly string[] = []): HookEventCard {
+function hookEventCard(event: HookEvent, toolNames: readonly string[] = []): HookEventCard {
   const row = hookEventTable[event]
   const values = row.match === 'tool' ? [...toolNames] : hookMatchValues(event)
   return {

@@ -1,9 +1,9 @@
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 
 
-export const GAZE_DEAD_ZONE = 3
+const GAZE_DEAD_ZONE = 3
 
-export const GAZE_MIN_COS = 0.55
+const GAZE_MIN_COS = 0.55
 
 const GAZE_STICKY_COS = 0.08
 
@@ -28,7 +28,7 @@ const isEyeChar = (ch: string | undefined): boolean => ch === 'E' || ch === 'K'
 
 const CLUSTERS_BY_GRID = new WeakMap<readonly string[], EyeCluster[]>()
 
-export function heroEyeClusters(art: readonly string[]): EyeCluster[] {
+function heroEyeClusters(art: readonly string[]): EyeCluster[] {
   const known = CLUSTERS_BY_GRID.get(art)
   if (known !== undefined) return known
   const clusters = scanEyeClusters(art)
@@ -189,12 +189,4 @@ export function applyGazeKey(art: string[], key: string): string[] {
     setChar(to.r, to.c, 'K')
   }
   return rows
-}
-
-export function heroGazeRows(
-  art: string[],
-  px: number | null,
-  py: number | null,
-): string[] {
-  return applyGazeKey(art, gazeKeyForPointer(art, px, py))
 }

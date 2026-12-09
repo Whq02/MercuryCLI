@@ -29,7 +29,7 @@ const COLD_START_COUNT = 30
 const SCROLL_BIN_ROWS = OVERSCAN_ROWS / 2
 const PESSIMISTIC_ROWS = 1
 
-export function scaleHeightForWidth(height: number, ratio: number): number {
+function scaleHeightForWidth(height: number, ratio: number): number {
   if (height === 0) return 0
   return Math.max(1, Math.round(height * ratio))
 }

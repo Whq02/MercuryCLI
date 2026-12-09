@@ -8,7 +8,7 @@ import { getExtensionsLog, getInstalledFile, getSourcesFile } from './paths.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 
-export const SourceRecordSchema = lazySchema(() =>
+const SourceRecordSchema = lazySchema(() =>
   z.object({
     kind: z.enum(['git', 'folder', 'archive']).describe('How the source is materialised.'),
     where: z.string().describe('The git URL, the folder path, or the archive path/URL as the operator typed it.'),
@@ -21,21 +21,20 @@ export const SourceRecordSchema = lazySchema(() =>
 )
 export type SourceRecord = z.infer<ReturnType<typeof SourceRecordSchema>>
 
-export const ApprovalSchema = lazySchema(() =>
+const ApprovalSchema = lazySchema(() =>
   z.object({
     version: z.string(),
     contributionsHash: z.string(),
     at: z.string(),
   }),
 )
-export type Approval = z.infer<ReturnType<typeof ApprovalSchema>>
 
-export const SwitchesSchema = lazySchema(() =>
+const SwitchesSchema = lazySchema(() =>
   z.looseObject(Object.fromEntries(SWITCH_KINDS.map(kind => [kind, z.boolean()])) as Record<SwitchKind, z.ZodBoolean>),
 )
 export type Switches = Record<SwitchKind, boolean>
 
-export const InstalledRecordSchema = lazySchema(() =>
+const InstalledRecordSchema = lazySchema(() =>
   z.looseObject({
     name: z.string(),
     label: z.string(),
@@ -129,11 +128,11 @@ export function installedOrEmpty(): InstalledFile {
 }
 
 
-export function writeDurable(path: string, text: string): void {
+function writeDurable(path: string, text: string): void {
   durableAtomicPublishSync(path, text)
 }
 
-export function writeSources(data: SourcesFile): void {
+function writeSources(data: SourcesFile): void {
   writeDurable(getSourcesFile(), JSON.stringify(data, null, 2) + '\n')
 }
 
@@ -141,7 +140,7 @@ function withChannelsSwitch(record: InstalledRecord): InstalledRecord {
   return typeof record.switches.channels === 'boolean' ? record : { ...record, switches: { ...record.switches, channels: true } }
 }
 
-export function writeInstalled(data: InstalledFile): void {
+function writeInstalled(data: InstalledFile): void {
   const records = Object.fromEntries(Object.entries(data).map(([id, record]) => [id, withChannelsSwitch(record)]))
   writeDurable(getInstalledFile(), JSON.stringify(records, null, 2) + '\n')
 }

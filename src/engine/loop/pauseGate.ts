@@ -21,21 +21,21 @@ export type PauseGate = {
   subscribe(listener: (state: PauseGateState) => void): () => void
 }
 
-export const PAUSE_GATE_MAIN_SEAT = 'main'
+const PAUSE_GATE_MAIN_SEAT = 'main'
 
-export const OPERATOR_PAUSE_WORDS = 'paused by the operator'
+const OPERATOR_PAUSE_WORDS = 'paused by the operator'
 
-export const OPERATOR_PAUSE_DOOR = 'p resumes it'
+const OPERATOR_PAUSE_DOOR = 'p resumes it'
 
 export function pauseGateModelWords(): string {
   return `${OPERATOR_PAUSE_WORDS} · at a model call — ${OPERATOR_PAUSE_DOOR}`
 }
 
-export function pauseGateToolWords(toolName: string): string {
+function pauseGateToolWords(toolName: string): string {
   return `${OPERATOR_PAUSE_WORDS} · at a tool (${toolName}) — ${OPERATOR_PAUSE_DOOR}`
 }
 
-export function isOperatorPauseWait(wait: string | null | undefined): boolean {
+function isOperatorPauseWait(wait: string | null | undefined): boolean {
   return typeof wait === 'string' && wait.startsWith(OPERATOR_PAUSE_WORDS)
 }
 
@@ -58,7 +58,7 @@ type Waiter = {
   release: () => void
 }
 
-export function createPauseGate(): PauseGate {
+function createPauseGate(): PauseGate {
   let closed = false
   let since: number | null = null
   const waiters = new Set<Waiter>()
@@ -174,11 +174,11 @@ export function pauseGateKeyOf(context: { agentId?: unknown }): string {
   return context.agentId !== undefined && context.agentId !== null ? String(context.agentId) : PAUSE_GATE_MAIN_SEAT
 }
 
-export type PauseGateCarrier = {
+type PauseGateCarrier = {
   agentId?: unknown
 }
 
-export function closedPauseGateOf(context: PauseGateCarrier): PauseGate | null {
+function closedPauseGateOf(context: PauseGateCarrier): PauseGate | null {
   const key = pauseGateKeyOf(context)
   if (operatorPauseGate.holds(key)) return operatorPauseGate
   return null
@@ -196,12 +196,12 @@ type ParkFrameTask = {
   progress?: { tokenCount?: number; toolUseCount?: number } | null
 }
 
-export type ParkFrameCarrier = {
+type ParkFrameCarrier = {
   agentId?: unknown
   getAppState?: () => unknown
 }
 
-export function parkFrameTaskOf(context: ParkFrameCarrier): ParkFrameTask | null {
+function parkFrameTaskOf(context: ParkFrameCarrier): ParkFrameTask | null {
   if (context.agentId === undefined || context.agentId === null || typeof context.getAppState !== 'function') return null
   const agentId = String(context.agentId)
   const state = context.getAppState() as { tasks?: Record<string, ParkFrameTask> } | null | undefined

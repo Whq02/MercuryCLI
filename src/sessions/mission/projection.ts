@@ -16,7 +16,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 const TERMINAL_RUN = new Set(['completed', 'cancelled', 'failed'])
 
-export interface MissionInputs {
+interface MissionInputs {
   workspace: string
   runObjective: string | null
   runLifecycle: string | null
@@ -29,7 +29,7 @@ export interface MissionInputs {
   now: number
 }
 
-export function composeMissionView(inputs: MissionInputs): MissionView | null {
+function composeMissionView(inputs: MissionInputs): MissionView | null {
   const hasRunGoal =
     inputs.runObjective !== null &&
     inputs.runObjective.trim() !== '' &&

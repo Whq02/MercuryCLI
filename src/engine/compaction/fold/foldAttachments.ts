@@ -87,7 +87,7 @@ export function collectPreservedReadPaths(preserved: Message[], resultIds?: Read
   return paths
 }
 
-export function linesWithinTokenCeiling(lines: readonly string[], maxTokens: number): number {
+function linesWithinTokenCeiling(lines: readonly string[], maxTokens: number): number {
   let shown = ''
   for (let count = 0; count < lines.length; count++) {
     shown += `${lines[count]!}\n`
@@ -96,7 +96,7 @@ export function linesWithinTokenCeiling(lines: readonly string[], maxTokens: num
   return lines.length
 }
 
-export function fitFileAttachmentToTokenCeiling<T extends Attachment>(row: T, maxTokens: number): T {
+function fitFileAttachmentToTokenCeiling<T extends Attachment>(row: T, maxTokens: number): T {
   if (row.type !== 'file' || row.content.type !== 'text') return row
   const lines = row.content.file.content.split('\n')
   const count = linesWithinTokenCeiling(lines, maxTokens)
@@ -159,7 +159,7 @@ function projectedFileAttachment(
   }
 }
 
-export async function createPostFoldFileAttachments(
+async function createPostFoldFileAttachments(
   readFileState: Record<string, { content: string; timestamp: number }>,
   toolUseContext: ToolUseContext,
   maxFiles: number,
@@ -271,7 +271,7 @@ export function postFoldOverThresholdMessage(estimate: number, threshold: number
 const SKILL_TRUNCATION_MARKER =
   '\n\n[Skill content truncated for compaction — Read the skill path above for the full text.]'
 
-export function createSkillAttachmentIfNeeded(
+function createSkillAttachmentIfNeeded(
   agentId?: string,
   catalogue?: ReadonlyArray<{ name: string }>,
 ): AttachmentMessage | null {
@@ -326,7 +326,7 @@ export function snapshotAndClearReadState(context: ToolUseContext): Record<strin
   return snapshot
 }
 
-export function restorePreservedReads(
+function restorePreservedReads(
   context: ToolUseContext,
   ledger: Array<[string, FileState]>,
   preserved: Message[],

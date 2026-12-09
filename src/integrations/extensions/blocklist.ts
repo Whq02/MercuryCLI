@@ -8,11 +8,11 @@ function entriesFor(source: 'userSettings' | 'policySettings'): string[] {
   return Array.isArray(list) ? list.filter((e): e is string => typeof e === 'string' && e.trim() !== '').map(e => e.trim()) : []
 }
 
-export function blockedEntries(): { operator: string[]; policy: string[] } {
+function blockedEntries(): { operator: string[]; policy: string[] } {
   return { operator: entriesFor('userSettings'), policy: entriesFor('policySettings') }
 }
 
-export function hostOf(text: string): string | null {
+function hostOf(text: string): string | null {
   const scp = /^[^@\s]+@([^:\s]+):/.exec(text)
   if (scp) return scp[1]!.toLowerCase()
   try {

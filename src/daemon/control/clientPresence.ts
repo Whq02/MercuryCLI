@@ -1,7 +1,7 @@
 import { isProcessAlive } from './ownerWatch.js'
 
 export const CLIENT_PRESENCE_BEAT_MS = 10_000
-export const CLIENT_PRESENCE_STALE_MS = 3 * CLIENT_PRESENCE_BEAT_MS
+const CLIENT_PRESENCE_STALE_MS = 3 * CLIENT_PRESENCE_BEAT_MS
 
 export type ClientPresenceKind = 'screen' | 'client'
 
@@ -10,7 +10,7 @@ export function clientPresenceKindOf(raw: unknown): ClientPresenceKind | undefin
 }
 export type ClientPresenceVerdict = 'attached' | 'absent' | 'unknown'
 
-export interface ClientPresenceRow {
+interface ClientPresenceRow {
   pid: number
   kind: ClientPresenceKind
   seenAt: number
@@ -26,7 +26,7 @@ export function noteClientPresence(pid: number, kind: ClientPresenceKind, now: n
   everNoted = true
 }
 
-export function liveClients(now: number = Date.now(), alive: (pid: number) => boolean = isProcessAlive): ClientPresenceRow[] {
+function liveClients(now: number = Date.now(), alive: (pid: number) => boolean = isProcessAlive): ClientPresenceRow[] {
   const live: ClientPresenceRow[] = []
   for (const row of [...rows.values()]) {
     if (now - row.seenAt > CLIENT_PRESENCE_STALE_MS || !alive(row.pid)) {
@@ -42,10 +42,4 @@ export function clientPresenceVerdict(now: number = Date.now(), alive: (pid: num
   if (liveClients(now, alive).length > 0) return 'attached'
   if (!everNoted && now - tableSince < CLIENT_PRESENCE_STALE_MS) return 'unknown'
   return 'absent'
-}
-
-export function resetClientPresenceForProofs(opts: { since?: number } = {}): void {
-  rows.clear()
-  everNoted = false
-  tableSince = opts.since ?? Date.now()
 }

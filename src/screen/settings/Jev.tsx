@@ -45,14 +45,14 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 export const JEV_POPUP_WIDTH = 120
 export const JEV_POPUP_HINT = '↑↓ select · pgup/pgdn page · ←→ change · ↵ act · ⌫ default · esc or click outside closes'
-export const JEV_SPEND_LABEL = "Mercury's count — the provider publishes no balance"
-export const JEV_ALLOWANCE_RUNGS: readonly number[] = [1, 2, 5, 10, 20, 50, 100, 200]
-export const JEV_CEILING_RUNGS: readonly number[] = [10, 20, 50, 100, 200, 500]
-export const JEV_ROW_MARK = GLYPH.chevronRight
-export const JEV_COMPACT_BELOW = 20
+const JEV_SPEND_LABEL = "Mercury's count — the provider publishes no balance"
+const JEV_ALLOWANCE_RUNGS: readonly number[] = [1, 2, 5, 10, 20, 50, 100, 200]
+const JEV_CEILING_RUNGS: readonly number[] = [10, 20, 50, 100, 200, 500]
+const JEV_ROW_MARK = GLYPH.chevronRight
+const JEV_COMPACT_BELOW = 20
 const LABEL_CELLS = 18
 
-export interface JevCardDemand {
+interface JevCardDemand {
   rowBudget: number
   controlRows: number
   statusRows: number
@@ -61,7 +61,7 @@ export interface JevCardDemand {
   promptRows: number | null
 }
 
-export interface JevCardPlan {
+interface JevCardPlan {
   compact: boolean
   status: boolean
   note: boolean
@@ -70,11 +70,11 @@ export interface JevCardPlan {
   input: boolean
 }
 
-export function jevTextRows(text: string, width: number): number {
+function jevTextRows(text: string, width: number): number {
   return width <= 0 ? 1 : wrapText(text, width, 'wrap').split('\n').length
 }
 
-export function jevCardPlan(demand: JevCardDemand): JevCardPlan {
+function jevCardPlan(demand: JevCardDemand): JevCardPlan {
   const budget = Math.max(1, demand.rowBudget)
   const compact = budget < JEV_COMPACT_BELOW
   const statusBlock = compact ? 1 : demand.statusRows + 1
@@ -99,7 +99,7 @@ export function jevCardPlan(demand: JevCardDemand): JevCardPlan {
   return { compact, status, note, receipt, prompt: false, input: false }
 }
 
-export function jevSpendLabel(road: JevRoad): string {
+function jevSpendLabel(road: JevRoad): string {
   return road === 'openrouter' ? "OpenRouter states each call's cost; unstated costs use the token rate" : JEV_SPEND_LABEL
 }
 
@@ -111,9 +111,9 @@ export function jevCreditsWords(road: JevRoad): string {
   return `${amount} (read ${jevClockLabel(usage.observedAtMs)}${lastError ? ', stale' : ''})`
 }
 
-export type JevRowId = 'switch' | 'road' | 'key' | 'spend' | 'allowance' | 'pace' | 'ceiling' | 'subagents'
-export const JEV_ROWS: readonly JevRowId[] = ['switch', 'road', 'key', 'spend', 'allowance', 'pace', 'ceiling', 'subagents']
-export const JEV_ROW_LABELS: Readonly<Record<JevRowId, string>> = {
+type JevRowId = 'switch' | 'road' | 'key' | 'spend' | 'allowance' | 'pace' | 'ceiling' | 'subagents'
+const JEV_ROWS: readonly JevRowId[] = ['switch', 'road', 'key', 'spend', 'allowance', 'pace', 'ceiling', 'subagents']
+const JEV_ROW_LABELS: Readonly<Record<JevRowId, string>> = {
   switch: 'Switch',
   road: 'Road',
   key: 'Key',
@@ -126,23 +126,23 @@ export const JEV_ROW_LABELS: Readonly<Record<JevRowId, string>> = {
 
 export type JevFacts = { settings: JevSettings; key: JevKeyPresence; session: JevSessionFacts; status: JevStatus }
 
-export function jevFacts(session: JevSessionFacts = jevSessionFacts()): JevFacts {
+function jevFacts(session: JevSessionFacts = jevSessionFacts()): JevFacts {
   const settings = readJevSettings()
   const key = jevKeyPresence()
   return { settings, key, session, status: jevSessionStatus(session, settings, key) }
 }
 
-export function jevSpendWords(facts: JevFactsV1): string {
+function jevSpendWords(facts: JevFactsV1): string {
   return `spend so far: ${jevUsdLabel(facts.spendUsd)} · ${facts.calls} call${facts.calls === 1 ? '' : 's'} · ${facts.unconfirmedCharges} unconfirmed`
 }
 
-export function jevLastAnswerWords(facts: JevFactsV1): string | null {
+function jevLastAnswerWords(facts: JevFactsV1): string | null {
   if (facts.lastFailure) return `last call: ${facts.lastFailure.status !== undefined ? `HTTP ${facts.lastFailure.status}` : 'no HTTP status'} · ${facts.lastFailure.detail}${facts.lastFailure.requestId ? ` · id ${facts.lastFailure.requestId}` : ''}`
   if (facts.lastAnsweredAtMs === null) return null
   return `last answered ${jevClockLabel(facts.lastAnsweredAtMs)}${facts.lastModel !== null ? ` · ${facts.lastModel}` : ''}${facts.lastCostUsd != null ? ` · stated $${facts.lastCostUsd}` : ''}${facts.lastRequestId ? ` · id ${facts.lastRequestId}` : ''}`
 }
 
-export function jevSessionSpendWords(session: JevSessionFacts): string {
+function jevSessionSpendWords(session: JevSessionFacts): string {
   if (session.state !== 'reported') return jevSessionAbsenceWords(session)
   return jevSpendWords(session.facts)
 }
@@ -152,7 +152,7 @@ function settingValue(line: string): string {
   return at < 0 ? line : line.slice(at + 2)
 }
 
-export function jevRowValues(settings: JevSettings): { allowance: string; pace: string; ceiling: string; subagents: string; doors: string } {
+function jevRowValues(settings: JevSettings): { allowance: string; pace: string; ceiling: string; subagents: string; doors: string } {
   const [allowance, pace, ceiling, subagents, doors] = jevSettingLines(settings)
   return {
     allowance: settingValue(allowance ?? ''),
@@ -163,7 +163,7 @@ export function jevRowValues(settings: JevSettings): { allowance: string; pace: 
   }
 }
 
-export function jevRowWords(id: JevRowId, facts: JevFacts): string {
+function jevRowWords(id: JevRowId, facts: JevFacts): string {
   const values = jevRowValues(facts.settings)
   switch (id) {
     case 'switch':
@@ -187,7 +187,7 @@ export function jevRowWords(id: JevRowId, facts: JevFacts): string {
 
 const RATE_WORDS = `$${(JEV_USD_PER_INPUT_TOKEN * 1_000_000).toFixed(3)} a million input tokens, output free`
 
-export function jevRowNote(id: JevRowId, road: JevRoad = readJevSettings().road): string {
+function jevRowNote(id: JevRowId, road: JevRoad = readJevSettings().road): string {
   const maxCall = jevMaxCallUsd(road)
   switch (id) {
     case 'switch':
@@ -210,7 +210,7 @@ export function jevRowNote(id: JevRowId, road: JevRoad = readJevSettings().road)
   }
 }
 
-export function jevKeyShortWords(key: JevKeyPresence, road: JevRoad = readJevSettings().road): string {
+function jevKeyShortWords(key: JevKeyPresence, road: JevRoad = readJevSettings().road): string {
   if (!key.present) return 'no key'
   if (road === 'openrouter') return key.source === 'env' ? 'key from env' : key.source === 'oauth' ? 'signed in' : 'key stored'
   return key.source === 'env' ? `key from ${JEV_KEY_ENV}` : 'key stored'
@@ -221,7 +221,7 @@ export function jevPopupLine(facts: JevFacts = jevFacts()): string {
   return `${jevValueWords(facts.settings)} · ${jevKeyShortWords(facts.key, facts.settings.road)} · ${spend} · ${JEV_STATUS_HEADWORDS[facts.status.kind]}`
 }
 
-export function nextRung(rungs: readonly number[], current: number, direction: 1 | -1): number {
+function nextRung(rungs: readonly number[], current: number, direction: 1 | -1): number {
   if (direction === 1) return rungs.find(rung => rung > current) ?? current
   for (let i = rungs.length - 1; i >= 0; i--) {
     const rung = rungs[i] as number
@@ -230,24 +230,24 @@ export function nextRung(rungs: readonly number[], current: number, direction: 1
   return current
 }
 
-export function nextCeiling(current: number | null, direction: 1 | -1): number | null {
+function nextCeiling(current: number | null, direction: 1 | -1): number | null {
   if (current === null) return direction === 1 ? (JEV_CEILING_RUNGS[0] as number) : null
   if (direction === -1 && current <= (JEV_CEILING_RUNGS[0] as number)) return null
   return nextRung(JEV_CEILING_RUNGS, current, direction)
 }
 
-export function jevKeyStoredReceipt(): string {
+function jevKeyStoredReceipt(): string {
   const envShadow = Boolean(hostEnv()[JEV_KEY_ENV]?.trim())
   return `TypeSafe API key stored (auth-scoped, mode 600)${envShadow ? ` — ${JEV_KEY_ENV} outranks the store` : ''} · ⌫ on the Key row clears it`
 }
 
-export function jevKeyClearedReceipt(hadKey: boolean): string {
+function jevKeyClearedReceipt(hadKey: boolean): string {
   const envShadow = Boolean(hostEnv()[JEV_KEY_ENV]?.trim())
   const tail = envShadow ? ` · ${JEV_KEY_ENV} in the environment still supplies a key this session` : ''
   return hadKey ? `stored TypeSafe API key cleared (auth-scoped)${tail}` : `no stored TypeSafe API key — nothing to clear${tail}`
 }
 
-export const JEV_KEY_ENTRY_PROMPT = 'Paste the TypeSafe API key — input is masked (the last 6 characters stay visible so you can confirm the paste); the value never enters the transcript, receipts or logs. ↵ saves the key; esc cancels.'
+const JEV_KEY_ENTRY_PROMPT = 'Paste the TypeSafe API key — input is masked (the last 6 characters stay visible so you can confirm the paste); the value never enters the transcript, receipts or logs. ↵ saves the key; esc cancels.'
 
 type JevEntryKind = 'key' | 'allowance' | 'pace' | 'ceiling'
 type JevEntry = { kind: JevEntryKind; value: string; cursor: number }

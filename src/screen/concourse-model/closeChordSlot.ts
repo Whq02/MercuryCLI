@@ -13,11 +13,3 @@ export function claimConcourseCloseChord(fn: CloseChordFn): () => void {
 export function invokeConcourseCloseChord(): void {
   slot?.()
 }
-
-export function concourseCloseChordClaimed(): boolean {
-  return slot !== null
-}
-
-export function resetConcourseCloseChordForTesting(): void {
-  slot = null
-}

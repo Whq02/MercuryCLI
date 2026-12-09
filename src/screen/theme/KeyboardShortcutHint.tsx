@@ -28,7 +28,7 @@ function kitToken(tok: string): string {
   return /^[A-Za-z]{2,}$/.test(tok) ? tok.toLowerCase() : tok
 }
 
-export function kitShortcut(s: string): string {
+function kitShortcut(s: string): string {
   return s
     .split(' ')
     .map(word =>

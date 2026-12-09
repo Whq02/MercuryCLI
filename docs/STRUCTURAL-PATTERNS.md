@@ -61,8 +61,7 @@ does not carry lists them:
   r · julia · starlark · objc · solidity · verilog · odin · tlaplus · diff
   from the grammar's own release or npm package; sql · cmake · graphql ·
   protobuf · dart · astro · nix · clojure · erlang · fortran · just from a
-  third party's builds, named as such in the lock, because those grammars
-  publish no build of their own (dart's own misreads a type alias); and
+  third party's builds, named as such in the lock; and
   emacs-lisp from the `tree-sitter-wasms` pack. There is no postinstall:
   you prepare the cache with `bun run scripts/vendor/fetch-grammars.ts`
   (the one network step; `--check` validates the cache offline) and
@@ -78,7 +77,7 @@ The languages added since the first 23 are read by AstSearch and AstEdit
 only: the parse note an edit gives and the outline Read draws keep to the
 first 23. Each of them, like swift, is auditioned in a disposable child the
 first time a process uses it, and a grammar file that fails there is refused
-by name instead of taking the process down.
+by name.
 
 Beside code these languages cost a search nothing it did not ask for. A
 file of theirs that cannot contain the pattern's longest word is counted and
@@ -291,13 +290,10 @@ are counted and left alone.
 ## Memory: the held grammars
 
 The JavaScript engine Mercury runs on recompiles hot WebAssembly with an
-optimising compiler. For a grammar with a very large lexer that
-recompilation costs the process resident memory out of all proportion to
-the speed it buys, so a grammar whose optimiser costs 400 MB or more is
-parsed with the optimiser held off: its own lexer stays baseline code, while
+optimising compiler. A grammar whose optimiser costs 400 MB of
+resident memory or more is parsed with the optimiser held off: its own lexer stays baseline code, while
 the engine's shared runtime and every other grammar keep full speed. The
-threshold sits in a gap of the measured costs: the next grammar below it
-costs 291 MB.
+next grammar below the threshold costs 291 MB.
 
 | Grammar | Resident memory under sustained parsing, free | Held | Parse speed held |
 | --- | --- | --- | --- |
@@ -314,8 +310,7 @@ costs 291 MB.
 These are readings of one process a grammar on macOS (Apple silicon) under
 the runtime Mercury ships: 400 parses of a small file, then a few seconds
 idle. The bash grammar also reads every Bash command for the permission
-check, so its row is memory a long session used to carry whether or not it
-searched by structure.
+check, so a session holds it whether or not it searches by structure.
 
 The heavy grammars under the threshold keep the optimiser and what it
 costs: cpp about 290 MB, scala 235 MB, julia 225 MB, elixir 185 MB, c

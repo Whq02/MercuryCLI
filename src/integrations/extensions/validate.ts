@@ -14,7 +14,7 @@ type ValidationReport = {
   summary: string[]
 }
 
-export function validateExtensionFolder(root: string, probes: Probes = realProbes({ optionSet: () => true })): ValidationReport {
+function validateExtensionFolder(root: string, probes: Probes = realProbes({ optionSet: () => true })): ValidationReport {
   const report: ValidationReport = { kind: 'extension', path: root, ok: false, errors: [], warnings: [], summary: [] }
   const read = readManifest(root, { strict: true })
   if (read.status === 'missing') {
@@ -46,7 +46,7 @@ export function validateExtensionFolder(root: string, probes: Probes = realProbe
   return report
 }
 
-export function validateSourceFolder(root: string, probes?: Probes): ValidationReport {
+function validateSourceFolder(root: string, probes?: Probes): ValidationReport {
   const report: ValidationReport = { kind: 'source', path: root, ok: false, errors: [], warnings: [], summary: [] }
   const read = readSourceRoot(root, { strict: true })
   if (read.status === 'none') {

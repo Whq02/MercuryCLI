@@ -45,9 +45,6 @@ import { messageText, previewOf } from './preview.js'
 import { findMutatingShellToolUseIds, mutatingShellCountAfter, writtenElsewhereLine, type CodeStats } from './stats.js'
 import { confirmOptionsOf, confirmView, CURRENT_PROMPT, pickView, summarizeView, UNDO_REWIND, type PickEntry } from './views.js'
 
-export { statsBetween, writtenElsewhereLine } from './stats.js'
-
-
 const subscribeFocusedCheckpoints = subscribeThroughFocused((connector, listener) =>
   connector.subscribeCheckpoints(listener),
 )
@@ -583,5 +580,3 @@ export function RewindPicker({
     shellCommandsAfter,
   })
 }
-
-export default RewindPicker

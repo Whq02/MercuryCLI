@@ -6,13 +6,6 @@ import { sessionRequests } from './server/sessionRequests.js'
 import { mercuryRequests } from './server/mercuryRequests.js'
 import { registerBootDoors } from '../../boot/doors/registerDoors.js'
 
-export { permissionAskWire, permissionAllowedOf, permissionAnswerOf } from './server/asks.js'
-export { toolKindOf, toolLocationsOf, toolDiffsOf, TOOL_OUTPUT_WIRE_LIMIT, boundedToolText, toolOutputContentOf, stopReasonOf, acpMcpServersToConfig, planEntriesOf, usageWireOf } from './server/toolWire.js'
-export { editorContextOf, editorContextResource } from './server/editorContext.js'
-export { replayUpdatesOf } from './server/replay.js'
-export { acpPromptToComposerDocument, composerDocumentBlocks } from './server/prompt.js'
-export { attentionWire, attentionWireFromSnapshot } from './server/attention.js'
-
 export async function runAcpServer(opts: AcpServerOptions = {}): Promise<void> {
   registerBootDoors()
   const server = makeAcpServerState(opts)

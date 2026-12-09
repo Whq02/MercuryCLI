@@ -9,7 +9,7 @@ import { getProjectDir } from '../../sessions/transcripts/sessionStoragePortable
 import { passedOver } from '../errors/passedOver.js'
 import { hostOrWin32PathModule } from '../host-os/paths.js'
 
-export const PROJECT_HOME_STORES: ReadonlyArray<readonly string[]> = Object.freeze([
+const PROJECT_HOME_STORES: ReadonlyArray<readonly string[]> = Object.freeze([
   ['workflows', 'runs'],
   ['test-runs'],
   ['agent-memory-local'],

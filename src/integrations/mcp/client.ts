@@ -20,17 +20,15 @@ import { restoreRenamedArgumentKeys } from './normalizeToolSchema.js'
 import { armInactivityDeadline, formatLimit, withDeadline } from '../../platform/async/deadline.js'
 import { errorMessage, getErrnoCode, isAbortError } from '../../platform/errors/errors.js'
 import { isShuttingDown } from '../../platform/processes/gracefulShutdown.js'
-import { logError, logMCPDebug, logMCPError } from '../../platform/logs/errorLog.js'
+import { logMCPDebug, logMCPError } from '../../platform/logs/errorLog.js'
 import type { MCPToolResult } from './mcpOutputTruncation.js'
 import { createSecretRedactor, isSecretEnvName } from '../../platform/secrets/redactSecrets.js'
 import { recursivelySanitizeUnicode } from '../../platform/text/unicodeSanitization.js'
 import { forgetHiddenCharacters, recordHiddenCharacters } from '../../platform/text/hiddenCharacterFindings.js'
-import { hasMcpDiscoveryButNoToken, MercuryMcpAuthProvider } from './auth.js'
+import { MercuryMcpAuthProvider } from './auth.js'
 import { markAnthropicConnectorConnected } from './anthropicConnectors.js'
 import { clearEraVerdict, readEraVerdict, recordEraVerdict } from './eraVerdictCache.js'
-import { getAllMcpConfigs } from './serverConfigs.js'
 import { mcpStdioCommandRefusal } from './stdioCommandSafety.js'
-import { isMcpCatalogueMember } from './membership.js'
 import { hasActiveSet } from '../extensions/active.js'
 import { getExtensionMcpServers } from '../extensions/load/servers.js'
 import { parseServerRuntimeName } from '../extensions/manifest.js'
@@ -43,25 +41,21 @@ import { mcpPolicyDenyReason, mcpToolAllowed, type McpToolAnnotations } from '..
 import type { ConnectedMCPServer, MCPServerConnection, ScopedMcpServerConfig, ServerResource } from '../mcp-shapes/mcpServerRecords.js'
 import { describeMcpConnectFailure, getLoggingSafeMcpBaseUrl, mcpConfigAsWritten, McpConnectTimeoutError } from './utils.js'
 import { McpAuthError, McpToolCallError, McpSessionExpiredError, isMcpSessionExpiredError, isConnectionClosedError, isProbeExitError, isStaleSocketFetchError, isResponseStreamEndedError } from './client/errors.js'
-import { LONG_CALL_LOG_INTERVAL_MS, MCP_TOOL_USE_ID_META_KEY, STDERR_FLUSH_BYTES, INSTRUCTIONS_MAX_CHARS, TERMINAL_ERROR_LIMIT, URL_ELICITATION_RETRIES, TERMINAL_ERROR_SUBSTRINGS, connectTimeoutMs, toolTimeoutMs, mcpCallIdleLimitMs, OVERSIZED_MESSAGE, oversizedMessages, mcpOversizedMessageWords, getMcpServerConnectionBatchSize, getRemoteConnectionBatchSize } from './client/limits.js'
+import { LONG_CALL_LOG_INTERVAL_MS, MCP_TOOL_USE_ID_META_KEY, STDERR_FLUSH_BYTES, INSTRUCTIONS_MAX_CHARS, TERMINAL_ERROR_LIMIT, URL_ELICITATION_RETRIES, TERMINAL_ERROR_SUBSTRINGS, connectTimeoutMs, toolTimeoutMs, mcpCallIdleLimitMs, OVERSIZED_MESSAGE, oversizedMessages, mcpOversizedMessageWords } from './client/limits.js'
 import { routeProgress } from './client/progress.js'
-import { isNeedsAuthWarm, handleRemoteAuthFailure } from './client/needsAuth.js'
+import { handleRemoteAuthFailure } from './client/needsAuth.js'
 import { buildClient, installRootsHandler } from './client/protocolClient.js'
 import { type RemoteConfig, buildStdioTransport, sseTransportFor, wsTransportFor, httpTransportFor, proxyTransportFor, inProcessTransportFor, endStdioTree } from './client/transports.js'
 import { listAllTools } from './client/toolList.js'
 import { transformResultContent, processMCPResult } from './client/results.js'
 import { withoutNullOptionals } from './client/nullOptionals.js'
 import { type UrlElicitation, parseUrlElicitations, queueUrlElicitation } from './client/urlElicitation.js'
-import { runWithLimit, fenceMcpPrefixCollisions } from './client/bulkParts.js'
 
-export { McpAuthError, McpToolCallError, isMcpSessionExpiredError } from './client/errors.js'
-export { MCP_TOOL_USE_ID_META_KEY, MCP_LAUNCH_SPAWN_GRACE_MS, mcpLaunchBudgetMs, withMcpLaunchBudget, DEFAULT_MCP_CALL_IDLE_MINUTES, mcpCallIdleLimitMs, DEFAULT_MCP_STDIO_MESSAGE_MB, mcpStdioMaxMessageBytes, getMcpServerConnectionBatchSize } from './client/limits.js'
-export { mcpRequestBudgetMs, wrapFetchWithTimeout, loggedHeadersOf } from './client/fetch.js'
+export { McpAuthError, McpToolCallError } from './client/errors.js'
+export { mcpLaunchBudgetMs, withMcpLaunchBudget, getMcpServerConnectionBatchSize } from './client/limits.js'
 export { forgetMcpNeedsAuth } from './client/needsAuth.js'
 export { onMcpListChanged } from './client/protocolClient.js'
-export { transformResultContent, transformMCPResult } from './client/results.js'
 export type { MCPResultType } from './client/results.js'
-export { withoutNullOptionals } from './client/nullOptionals.js'
 export { fenceMcpPrefixCollisions } from './client/bulkParts.js'
 import { tellMcpToolsTheClient } from './client/forTools.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -69,7 +63,7 @@ import { startInterval, stopInterval } from '../../platform/async/timers.js'
 import { LeaseRefusedError, type LeaseRefusal } from '../../crew/leases/door.js'
 import { clearKeychainCache } from '../../platform/secure-storage/index.js'
 
-export function getServerCacheKey(name: string, serverRef: ScopedMcpServerConfig): string {
+function getServerCacheKey(name: string, serverRef: ScopedMcpServerConfig): string {
   return `${name}:${JSON.stringify(serverRef)}`
 }
 
@@ -78,7 +72,7 @@ function isTerminalErrorMessage(message: string): boolean {
   return TERMINAL_ERROR_SUBSTRINGS.some(substring => message.includes(substring))
 }
 
-export function mcpServerStderrRedactor(config: ScopedMcpServerConfig): (text: string) => string {
+function mcpServerStderrRedactor(config: ScopedMcpServerConfig): (text: string) => string {
   const { headers, env } = config as { headers?: Record<string, unknown>; env?: Record<string, unknown> }
   const known = [
     ...Object.values(headers ?? {}),
@@ -796,11 +790,6 @@ const toolDiscoveryFailures = new Map<string, ToolDiscoveryFailure>()
 const TOOL_DISCOVERY_RETRY_BASE_MS = 30_000
 const TOOL_DISCOVERY_RETRY_CAP_MS = 5 * 60_000
 
-export function getToolDiscoveryFailure(name: string): { message: string; at: number } | null {
-  const failure = toolDiscoveryFailures.get(name)
-  return failure ? { message: failure.message, at: failure.at } : null
-}
-
 const fetchToolsForClientMemo = memoize(
   async (client: MCPServerConnection): Promise<Tool[]> => {
     if (client.type !== 'connected') return []
@@ -1107,7 +1096,7 @@ async function callToolOnce(
   }
 }
 
-export async function callMCPToolWithUrlElicitationRetry(params: {
+async function callMCPToolWithUrlElicitationRetry(params: {
   client: MCPServerConnection
   tool: string
   args: Record<string, unknown>
@@ -1210,85 +1199,6 @@ async function discoverFor(connection: ConnectedMCPServer, includeResourceTools:
     ? [...tools, ...supplementaryToolsForMcpClient(connection)]
     : tools
   return { client: connection, tools: allTools, commands, ...(resources.length > 0 ? { resources } : {}) }
-}
-
-export async function getMcpToolsCommandsAndResources(
-  onConnectionAttempt: (report: ConnectionReport) => void,
-  mcpConfigs?: Record<string, ScopedMcpServerConfig>,
-): Promise<void> {
-  const configs = mcpConfigs ?? (await getAllMcpConfigs()).servers
-  const { survivors, collided } = fenceMcpPrefixCollisions(configs)
-  for (const { name, config, error } of collided) {
-    onConnectionAttempt({ client: { name, type: 'failed', config, error }, tools: [], commands: [] })
-  }
-  const local: Array<[string, ScopedMcpServerConfig]> = []
-  const remote: Array<[string, ScopedMcpServerConfig]> = []
-  for (const [name, config] of Object.entries(survivors)) {
-    if (!isMcpCatalogueMember(name)) {
-      onConnectionAttempt({ client: { name, type: 'disabled', config }, tools: [], commands: [] })
-      continue
-    }
-    const type = config.type ?? 'stdio'
-    if (type === 'stdio') local.push([name, config])
-    else remote.push([name, config])
-  }
-  let resourceToolsAdded = false
-  const connectOne = async ([name, config]: [string, ScopedMcpServerConfig]): Promise<void> => {
-    try {
-      if (!isMcpCatalogueMember(name)) {
-        onConnectionAttempt({ client: { name, type: 'disabled', config }, tools: [], commands: [] })
-        return
-      }
-      const type = config.type
-      if (type === 'claudeai-proxy' || type === 'http' || type === 'sse') {
-        const warm = await isNeedsAuthWarm(name)
-        const discoveredNoToken = (type === 'http' || type === 'sse') && hasMcpDiscoveryButNoToken(name, config)
-        if (warm || discoveredNoToken) {
-          const needsAuth: MCPServerConnection = { name, type: 'needs-auth', config }
-          onConnectionAttempt({ client: needsAuth, tools: supplementaryToolsForMcpClient(needsAuth), commands: [] })
-          return
-        }
-      }
-      const connection = await connectToServer(name, config)
-      if (connection.type !== 'connected') {
-        onConnectionAttempt({
-          client: connection,
-          tools: supplementaryToolsForMcpClient(connection),
-          commands: [],
-        })
-        return
-      }
-      const includeResourceTools = !resourceToolsAdded && Boolean(connection.capabilities.resources)
-      if (includeResourceTools) resourceToolsAdded = true
-      onConnectionAttempt(await discoverFor(connection, includeResourceTools))
-    } catch (err) {
-      logMCPError(name, err)
-      onConnectionAttempt({ client: { name, type: 'failed', config, error: errorMessage(err) }, tools: [], commands: [] })
-    }
-  }
-  await Promise.all([
-    runWithLimit(local, getMcpServerConnectionBatchSize(), connectOne),
-    runWithLimit(remote, getRemoteConnectionBatchSize(), connectOne),
-  ])
-}
-
-export async function prefetchAllMcpResources(
-  mcpConfigs: Record<string, ScopedMcpServerConfig>,
-): Promise<{ clients: MCPServerConnection[]; tools: Tool[]; commands: Command[] }> {
-  const clients: MCPServerConnection[] = []
-  const tools: Tool[] = []
-  const commands: Command[] = []
-  if (Object.keys(mcpConfigs).length === 0) return { clients, tools, commands }
-  try {
-    await getMcpToolsCommandsAndResources(report => {
-      clients.push(report.client)
-      tools.push(...report.tools)
-      commands.push(...report.commands)
-    }, mcpConfigs)
-  } catch (err) {
-    logError(err)
-  }
-  return { clients, tools, commands }
 }
 
 export function supplementaryToolsForMcpClient(client: MCPServerConnection): Tool[] {

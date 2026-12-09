@@ -31,7 +31,7 @@ interface BootHealthScreenProps {
   certificate?: Cert;
 }
 
-export function healthLegendOf(state: { fixable: boolean; trailOpen: boolean; fixPhase: 'confirm' | 'running' | 'done' | null }): string {
+function healthLegendOf(state: { fixable: boolean; trailOpen: boolean; fixPhase: 'confirm' | 'running' | 'done' | null }): string {
   if (state.fixPhase === 'confirm') return '↵ apply · esc cancel';
   if (state.fixPhase === 'running') return 'applying… (the screen stays read-only until it settles)';
   if (state.fixPhase === 'done') return '↵ / esc dismiss';
@@ -39,7 +39,7 @@ export function healthLegendOf(state: { fixable: boolean; trailOpen: boolean; fi
   return `↑↓ move · ↵ evidence${state.fixable ? ' · f fix' : ''} · d deep · r re-run · esc back`;
 }
 
-export function healthStatusLine(state:
+function healthStatusLine(state:
   | { kind: 'running'; depth: 'fast' | 'deep'; done: number; total: number; current: string }
   | { kind: 'settled'; verdict: Cert['verdict']; checks: number; issuedAgo: string; durationMs: number }
   | { kind: 'failed' }): string {
@@ -51,7 +51,7 @@ export function healthStatusLine(state:
   return `verdict ${state.verdict} · ${state.checks} checks · issued ${state.issuedAgo} · ${state.durationMs}ms · read-only`;
 }
 
-export type HealthEntry = {
+type HealthEntry = {
   label: string;
   group: string;
   groupTitle: string;
@@ -82,7 +82,7 @@ export function wrapPlain(text: string, width: number): string[] {
 
 const NEXT_LABEL_MAX = 44;
 
-export function healthNextEntries(cert: Cert): HealthEntry[] {
+function healthNextEntries(cert: Cert): HealthEntry[] {
   if (cert.verdict === 'certified') return [];
   return nextActions(cert.sections.flatMap(s => s.checks), 3).map(a => ({
     label: (a.fix ?? '').length > NEXT_LABEL_MAX ? (a.fix ?? '').slice(0, NEXT_LABEL_MAX - 1) + '…' : (a.fix ?? ''),
@@ -97,7 +97,7 @@ export function healthNextEntries(cert: Cert): HealthEntry[] {
   }));
 }
 
-export function healthEntryOf(check: HealthCheck, sectionTitle: string): HealthEntry {
+function healthEntryOf(check: HealthCheck, sectionTitle: string): HealthEntry {
   const meta = HEALTH_STATUS_META[check.status];
   return {
     label: check.label,
@@ -113,7 +113,7 @@ export function healthEntryOf(check: HealthCheck, sectionTitle: string): HealthE
 
 const DETAIL_W = 38;
 
-export function healthDetailLines(check: HealthCheck): string[] {
+function healthDetailLines(check: HealthCheck): string[] {
   const meta = HEALTH_STATUS_META[check.status];
   const lines: string[] = [`${meta.glyph} ${check.status}`, ''];
   lines.push('evidence:');
@@ -137,7 +137,7 @@ export function healthDetailLines(check: HealthCheck): string[] {
   return lines;
 }
 
-export function healthTrailEntries(check: HealthCheck): HealthEntry[] {
+function healthTrailEntries(check: HealthCheck): HealthEntry[] {
   return healthDetailLines(check).map(line => ({
     label: line,
     group: 'evidence',
@@ -151,12 +151,12 @@ export function healthTrailEntries(check: HealthCheck): HealthEntry[] {
   }));
 }
 
-export type HealthFixFlow =
+type HealthFixFlow =
   | { phase: 'confirm'; check: HealthCheck }
   | { phase: 'running'; check: HealthCheck }
   | { phase: 'done'; check: HealthCheck; outcome: AppliedFix };
 
-export function healthFixCardLines(flow: HealthFixFlow): string[] {
+function healthFixCardLines(flow: HealthFixFlow): string[] {
   const lines: string[] = [`fix · ${flow.check.remedy?.class ?? 'safe'} remedy`, ''];
   lines.push(...wrapPlain(flow.check.remedy?.plan ?? '', DETAIL_W));
   lines.push('');
@@ -182,7 +182,7 @@ export function healthFixCardLines(flow: HealthFixFlow): string[] {
   return lines;
 }
 
-export function healthSummaryRows(cert: Cert | null, nowMs: number = Date.now()): Array<{ key: string; value: string; tone?: 'teal' | 'amber' | 'crimson' | 'faint' }> {
+function healthSummaryRows(cert: Cert | null, nowMs: number = Date.now()): Array<{ key: string; value: string; tone?: 'teal' | 'amber' | 'crimson' | 'faint' }> {
   if (cert === null) {
     return [
       { key: 'Verdict', value: '… examining', tone: 'faint' },
@@ -216,7 +216,7 @@ export function healthSummaryRows(cert: Cert | null, nowMs: number = Date.now())
   ];
 }
 
-export function healthVerdictLine(verdict: Cert['verdict']): string {
+function healthVerdictLine(verdict: Cert['verdict']): string {
   return verdict === 'certified'
     ? 'every check is backed by fresh evidence — safe to trust'
     : verdict === 'caution'

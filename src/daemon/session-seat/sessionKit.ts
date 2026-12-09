@@ -28,10 +28,10 @@ export function kitDeltasUnreadNote(error: string): string {
 }
 
 const KIT_MCP_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/
-export const KIT_EXTENSION_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
+const KIT_EXTENSION_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
 const KIT_EXTENSION_SERVER_PATTERN = /^ext:[a-z0-9][a-z0-9-]{0,39}:[^\s\x00-\x1f\x7f]{1,128}$/
 const KIT_SKILL_NAME_PATTERN = /^[^\s/\\\x00-\x1f\x7f]{1,200}$/
-export const KIT_LIST_CAP = 2000
+const KIT_LIST_CAP = 2000
 
 type KitValidation = { ok: true; kit: SessionKitV1 } | { ok: false; reason: string }
 

@@ -14,11 +14,11 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { posixFileModesApply } from '../../platform/host-os/files.js'
 
-export const SOURCE_FETCH_TIMEOUT_MS = 120_000
-export const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
+const SOURCE_FETCH_TIMEOUT_MS = 120_000
+const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
 
 
-export type SourceInput =
+type SourceInput =
   | { kind: 'git'; url: string; ref: string | null }
   | { kind: 'folder'; path: string }
   | { kind: 'archive'; where: string; remote: boolean; format: 'zip' | 'tgz' }
@@ -31,13 +31,13 @@ function archiveFormat(where: string): 'zip' | 'tgz' | null {
   return null
 }
 
-export function expandHome(path: string): string {
+function expandHome(path: string): string {
   if (path === '~') return homedir()
   if (path.startsWith('~/') || path.startsWith('~\\')) return join(homedir(), path.slice(2))
   return path
 }
 
-export function classifySourceInput(raw: string): SourceInput {
+function classifySourceInput(raw: string): SourceInput {
   const text = raw.trim()
   if (text === '') return { kind: 'refused', reason: 'nothing typed — a git URL, a folder or an archive' }
   const format = archiveFormat(text)
@@ -64,14 +64,14 @@ export function classifySourceInput(raw: string): SourceInput {
   return { kind: 'refused', reason: 'not a git URL, a folder or an archive' }
 }
 
-export function scrubCredentials(text: string): string {
+function scrubCredentials(text: string): string {
   return text.replace(/(\w+:\/\/)[^@\s/]+@/g, '$1')
 }
 
 
 export type SourceState = 'ok' | 'stale' | 'unreachable' | 'unchecked'
 
-export function sourceState(record: SourceRecord, now: number = Date.now()): SourceState {
+function sourceState(record: SourceRecord, now: number = Date.now()): SourceState {
   if (record.lastError) return 'unreachable'
   if (record.kind === 'folder') return existsSync(record.where) ? 'ok' : 'unreachable'
   if (!record.checkedAt) return 'unchecked'
@@ -80,13 +80,13 @@ export function sourceState(record: SourceRecord, now: number = Date.now()): Sou
   return 'ok'
 }
 
-export function sourceStateReason(record: SourceRecord): string | null {
+function sourceStateReason(record: SourceRecord): string | null {
   if (record.lastError) return record.lastError
   if (record.kind === 'folder' && !existsSync(record.where)) return `folder missing · ${record.where}`
   return null
 }
 
-export function sourceRoot(label: string, record: SourceRecord): string {
+function sourceRoot(label: string, record: SourceRecord): string {
   return record.kind === 'folder' ? record.where : getSourceCacheDir(label)
 }
 
@@ -109,7 +109,7 @@ const GIT_ENV = (): NodeJS.ProcessEnv => ({
   GIT_SSH_COMMAND: hostEnv().GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes',
 })
 
-export async function gitAvailable(): Promise<boolean> {
+async function gitAvailable(): Promise<boolean> {
   const probe = await execFileNoThrowWithCwd('git', ['--version'], { timeout: 10_000, preserveOutputOnError: true })
   return probe.code === 0
 }

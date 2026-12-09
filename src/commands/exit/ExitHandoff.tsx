@@ -7,7 +7,7 @@ import { closeLocalTitleAsk } from '../../screen/concourse-model/sessionTitleMin
 import { FAINT } from '../../screen/theme/mercuryPalette.js'
 import { startTimeout } from '../../platform/async/timers.js'
 
-export const HANDOFF_SKIP_GRACE_MS = 1_500
+const HANDOFF_SKIP_GRACE_MS = 1_500
 
 export function noteAskedAtExit(): boolean {
   return hasFocusedSession() || exitNoteDue()
@@ -15,7 +15,7 @@ export function noteAskedAtExit(): boolean {
 
 export type ExitNoteReceipt = { note: ExitNoteOutcome; noteChars?: number; detail?: string }
 
-export async function leaveNoteAtExit(signal: AbortSignal): Promise<ExitNoteReceipt> {
+async function leaveNoteAtExit(signal: AbortSignal): Promise<ExitNoteReceipt> {
   closeLocalTitleAsk('the session is being left')
   if (!hasFocusedSession()) {
     const note = await leaveNoteBeforeExit({ signal })
@@ -53,5 +53,3 @@ export function ExitHandoff({ onSettled }: { onSettled: (receipt: ExitNoteReceip
     </Box>
   )
 }
-
-export default ExitHandoff

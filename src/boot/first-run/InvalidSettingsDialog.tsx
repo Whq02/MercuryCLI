@@ -46,9 +46,11 @@ export function InvalidSettingsDialog({
   }
 
   const hasHardErrors = settingsErrors.some(isHardError);
+  const keptCount = settingsErrors.filter(error => error.kept === true).length;
+  const allKept = keptCount === settingsErrors.length;
 
   const continueOption = {
-    label: 'Continue without these settings',
+    label: allKept ? 'Continue' : 'Continue without these settings',
     value: 'continue' as const,
   };
   const fixOption = { label: 'Fix with Mercury', value: 'fix' as const };
@@ -75,7 +77,11 @@ export function InvalidSettingsDialog({
 
   const skipText = hasHardErrors
     ? 'A file with an error is left out whole; none of its settings are in effect.'
-    : 'The values listed above were skipped; the rest of the file is in effect.';
+    : allKept
+      ? 'The rules listed above stay in force as written; the rest of the file is in effect.'
+      : keptCount > 0
+        ? 'The rules marked "stays in force" stay as written; the other values listed were skipped; the rest of the file is in effect.'
+        : 'The values listed above were skipped; the rest of the file is in effect.';
   const footerText = onRemove
     ? `${skipText} Removing deletes the unrecognized fields from the file where they sit and keeps every other setting.`
     : skipText;

@@ -110,7 +110,7 @@ function isExistingPath(slashPrefixed: string): boolean {
 }
 
 
-export function formatSkillLoadingMetadata(
+function formatSkillLoadingMetadata(
   skillName: string,
   _progressMessage?: string,
 ): string {

@@ -154,19 +154,6 @@ export interface ConcourseSnapshotV1 {
   }
 }
 
-type ConcourseBoardRow =
-  | { kind: 'group'; id: string; label: string; count: number }
-  | { kind: 'session'; row: ConcourseRowV1 }
-
-export function boardRowsOf(snapshot: ConcourseSnapshotV1): ConcourseBoardRow[] {
-  const out: ConcourseBoardRow[] = []
-  for (const g of snapshot.groups) {
-    out.push({ kind: 'group', id: g.id, label: g.label, count: g.rows.length })
-    for (const row of g.rows) out.push({ kind: 'session', row })
-  }
-  return out
-}
-
 export function stableSelectionFallback(
   ids: readonly string[],
   sel: string | null,

@@ -13,13 +13,13 @@ import { errorMessage } from '../../platform/errors/errors.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 
-export interface FamilyCredentialPresenceV1 {
+interface FamilyCredentialPresenceV1 {
   credentialed: boolean
   kind: 'oauth' | 'api-key' | 'keyless' | 'none'
   unread?: string
 }
 
-export interface AnthropicOauthDetailV1 {
+interface AnthropicOauthDetailV1 {
   subscriber: boolean
   scopeDir: string
   identity?: string
@@ -116,11 +116,11 @@ export type ScheduleAccountDerivation =
   | { ok: true; account: ScheduleAccountV1 }
   | { ok: false; reason: string; code?: 'unreachable' }
 
-export function noCredentialRefusal(family: string): string {
+function noCredentialRefusal(family: string): string {
   return `no-credential:${family} — /logins ${family} connects an account or an API key`
 }
 
-export function localUnreachableRefusal(): string {
+function localUnreachableRefusal(): string {
   return `unreachable:local — ${LOCAL_UNREACHABLE_REMEDY}`
 }
 
@@ -241,7 +241,7 @@ export function readLiveAccountFacts(
   }
 }
 
-export type SessionWindowFactsV1 = {
+type SessionWindowFactsV1 = {
   usage?: {
     anthropicWindow?: AnthropicWindowFactV1
     openaiWindow?: OpenaiWindowFactV1

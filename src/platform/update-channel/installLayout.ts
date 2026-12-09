@@ -192,7 +192,7 @@ export type PointerState =
   | { state: 'empty' }
   | { state: 'unreadable'; note: string }
 
-export function pointerValueOf(raw: string): string {
+function pointerValueOf(raw: string): string {
   const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
   for (const line of text.split('\n')) {
     const value = line.replace(/^[ \t\r\f\v]+|[ \t\r\f\v]+$/g, '')
@@ -233,7 +233,7 @@ export const readPreviousVersion = (roots: LayoutRoots): string | null =>
 
 const POINTER_SWAP_RETRY_DELAYS_MS: readonly number[] = [500, 1000, 2000, 4000]
 
-export const POINTER_HELD_REMEDY = 'close the program that holds the version file open (often the PowerShell window this ran from), or run `mercury update` once from Command Prompt'
+const POINTER_HELD_REMEDY = 'close the program that holds the version file open (often the PowerShell window this ran from), or run `mercury update` once from Command Prompt'
 
 export class PointerHeldError extends Error {
   readonly remedy = POINTER_HELD_REMEDY
@@ -514,8 +514,6 @@ export function validatePayloadDir(dir: string): PayloadCheck {
   return { state: 'ok', version: descriptor.version, launcher, bundle: descriptor.primary, descriptor }
 }
 
-export { payloadDigestOf }
-
 export type InstallOutcome =
   | { state: 'installed'; versionDir: string; changed: true }
   | { state: 'already-installed'; versionDir: string; changed: false }
@@ -692,8 +690,8 @@ export function pruneSupersededVersions(roots: LayoutRoots, live: string | reado
 }
 
 
-export const SHIM_MARKER_FAMILY = 'mercury-managed-shim'
-export const SHIM_MARKER = `${SHIM_MARKER_FAMILY} v3`
+const SHIM_MARKER_FAMILY = 'mercury-managed-shim'
+const SHIM_MARKER = `${SHIM_MARKER_FAMILY} v4`
 
 export function shimContent(isWindows: boolean): string {
   if (isWindows) {
@@ -902,6 +900,7 @@ if [ -f "$root/$ver/mercury.cmd" ] && [ -f "$root/$ver/mercury.mjs" ]; then
   fi
 fi
 if [ -f "$root/$ver/mercury.cmd" ]; then exec "$root/$ver/mercury.cmd" "$@"; fi
+if [ -x "$root/$ver/mercury-native" ]; then exec "$root/$ver/mercury-native" "$@"; fi
 exec "$root/$ver/mercury" "$@"
 `
 }
@@ -1162,7 +1161,7 @@ const UNINSTALL_AFTER_EXIT_SCRIPT = [
   'if ($env:MERCURY_UNINSTALL_READY) { Remove-Item -LiteralPath $env:MERCURY_UNINSTALL_READY -Force -ErrorAction SilentlyContinue }',
 ].join('\n')
 
-export function startDetachedAndAwaitWord(file: string, args: string[], env: NodeJS.ProcessEnv, word: string, tenths: number = 150): boolean {
+function startDetachedAndAwaitWord(file: string, args: string[], env: NodeJS.ProcessEnv, word: string, tenths: number = 150): boolean {
   try {
     const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: true, cwd: homedir(), env: { ...env, MERCURY_UNINSTALL_READY: word } })
     child.on('error', () => {})

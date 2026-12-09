@@ -680,7 +680,7 @@ const COMMAND_ACTION: Record<PathCommand, string> = {
   expand: 'read', unexpand: 'read', tsort: 'read', info: 'read', man: 'read', date: 'inspect', pyright: 'read', test: 'inspect',
 }
 
-export function createPathChecker(command: PathCommand, operationTypeOverride?: FileOperationType) {
+function createPathChecker(command: PathCommand, operationTypeOverride?: FileOperationType) {
   return (
     args: string[],
     cwd: string,
@@ -770,7 +770,8 @@ function runPathChecker(
   }
 
   const operands = PATH_EXTRACTORS[command](args)
-  if ((command === 'cp' || command === 'mv') && operands.length >= 2) {
+  const copySource = (index: number): boolean => command === 'cp' && operands.length >= 2 && index < operands.length - 1
+  if (command === 'mv' && operands.length >= 2) {
     for (const source of operands.slice(0, -1)) {
       const sourceCheck = validatePath(source, cwd, context, 'read')
       if (!sourceCheck.allowed && sourceCheck.decisionReason?.type === 'rule') {
@@ -788,16 +789,17 @@ function runPathChecker(
   }
   const readsContent = (operationType === 'read' && !ENV_METADATA_COMMANDS.has(command)) || command === 'cp' || command === 'mv'
 
-  for (const operand of operands) {
-    const check = validatePath(operand, cwd, context, operationType)
+  for (const [index, operand] of operands.entries()) {
+    const operandType = copySource(index) ? 'read' : operationType
+    const check = validatePath(operand, cwd, context, operandType)
     if (!check.allowed) {
       if (check.decisionReason?.type === 'rule') {
-        return operandRefusal(command, check, context, operationType)
+        return operandRefusal(command, check, context, operandType)
       }
-      if (context.mode === 'flow' && operationType === 'read' && command !== 'cd' && check.decisionReason === undefined) {
+      if (context.mode === 'flow' && operandType === 'read' && command !== 'cd' && check.decisionReason === undefined) {
         continue
       }
-      holdAsk(operandRefusal(command, check, context, operationType))
+      holdAsk(operandRefusal(command, check, context, operandType))
       continue
     }
     allowedPaths.push(check.resolvedPath)

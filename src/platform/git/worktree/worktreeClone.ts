@@ -172,7 +172,7 @@ async function admitPair(pair: ClonePair, index: number, checkout: string, road:
   return { index, source, target: pair.target, staged: join(stage, String(index)), volumes, leaveOut: pair.leaveOut === true }
 }
 
-export async function planCloneCalls(source: string, held?: HeldBack, leaveOut = false): Promise<CloneCalls> {
+async function planCloneCalls(source: string, held?: HeldBack, leaveOut = false): Promise<CloneCalls> {
   const listed: ListedFolder[] = [{ rel: '', parent: -1, direct: 0, total: 1, folders: [], holdsBack: false, kept: false }]
   let level = [0]
   while (level.length > 0) {

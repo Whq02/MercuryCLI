@@ -197,7 +197,7 @@ export function getCacheClockFlushHealth(): {
   }
 }
 
-export function flushCacheClockNow(): void {
+function flushCacheClockNow(): void {
   if (clock !== null) flushRollup(clock)
 }
 
@@ -418,11 +418,4 @@ export function cacheClockGateWords(gate: { eligible: boolean; reason: string | 
   if (pin === '5m') return `${where}; MERCURY_CACHE_TTL=5m pins the 5m tier for every request of this home`
   if (gate.eligible) return `${where}; the 1h gate for this home is open (a claude.ai subscription, not on extra usage): the clock engages at the first request and moves to the 1h tier after a gap past the 5m tier`
   return `${where}; the 1h gate for this home is shut: ${gate.reason ?? 'the session is not eligible for the 1h tier'}`
-}
-
-export function resetCacheClockForTesting(): void {
-  clock = null
-  rollupFailureStreak = 0
-  lastRollupFailure = null
-  lastRollupOkAt = null
 }

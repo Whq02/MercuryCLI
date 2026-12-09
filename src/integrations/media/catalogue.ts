@@ -34,7 +34,7 @@ export type MediaModel = z.infer<typeof ModelSchema>
 type MediaFile = z.infer<typeof FileSchema>
 export type MediaCatalogue = z.infer<typeof CatalogueSchema>
 
-export function modelFilePath(root: string, path: string): string {
+function modelFilePath(root: string, path: string): string {
   const models = resolve(root, 'models')
   const full = resolve(models, path)
   const rel = relative(models, full)
@@ -42,7 +42,7 @@ export function modelFilePath(root: string, path: string): string {
   return full
 }
 
-export function mediaModelSupported(catalogue: Pick<MediaCatalogue, 'recipes' | 'runtime'>, model: Pick<MediaModel, 'id' | 'recipe'>): boolean {
+function mediaModelSupported(catalogue: Pick<MediaCatalogue, 'recipes' | 'runtime'>, model: Pick<MediaModel, 'id' | 'recipe'>): boolean {
   const family = catalogue.recipes.find(recipe => recipe.id === (model.recipe ?? model.id))
   return !family || catalogue.runtime.families.includes(family.id)
 }

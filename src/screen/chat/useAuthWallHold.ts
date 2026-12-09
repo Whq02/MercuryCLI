@@ -22,7 +22,7 @@ type ResendFacts = {
   composerText: string
 }
 
-export function decideResend(hold: HeldPrompt | null, facts: ResendFacts): 'send' | 'keep' | 'none' {
+function decideResend(hold: HeldPrompt | null, facts: ResendFacts): 'send' | 'keep' | 'none' {
   if (hold === null) return 'none'
   if (facts.walled) return 'keep'
   if (facts.door === 'logins' && facts.epoch === hold.epoch) return 'keep'

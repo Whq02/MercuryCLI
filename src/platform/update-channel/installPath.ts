@@ -14,13 +14,13 @@ import { hostEnv } from '../environment/hostEnv.js'
 import { stripExtendedLengthPrefixForPlatform } from '../host-os/paths.js'
 import { BASH_LOGIN_FILES } from '../host-os/loginShell.js'
 
-export const PATH_SENTINEL = 'mercury-managed-path'
+const PATH_SENTINEL = 'mercury-managed-path'
 const MADE_FILE_MARK = 'mercury-made-this-file'
-export const WIN32_USER_PATH_STORE = 'the user PATH (HKCU\\Environment)'
+const WIN32_USER_PATH_STORE = 'the user PATH (HKCU\\Environment)'
 
-export type UserPathKind = 'ExpandString' | 'String'
+type UserPathKind = 'ExpandString' | 'String'
 
-export type UserPathRead =
+type UserPathRead =
   | { state: 'ok'; value: string; kind: UserPathKind }
   | { state: 'absent' }
   | { state: 'failed'; note: string }
@@ -54,17 +54,17 @@ export type PathEntryOutcome =
   | { state: 'refused'; dir: string; reason: string; line: string }
 
 
-export function spellUnderHome(dir: string, home: string, prefix = '$HOME'): string {
+function spellUnderHome(dir: string, home: string, prefix = '$HOME'): string {
   const root = home.replace(/\/+$/, '')
   if (root && (dir === root || dir.startsWith(`${root}/`))) return prefix + dir.slice(root.length)
   return dir
 }
 
-export function shGuardedLine(spelled: string, madeFile = false): string {
+function shGuardedLine(spelled: string, madeFile = false): string {
   return `case ":$PATH:" in *":${spelled}:"*) ;; *) export PATH="${spelled}:$PATH" ;; esac #${madeFile ? ` ${MADE_FILE_MARK} #` : ''} ${PATH_SENTINEL}`
 }
 
-export function fishConfText(spelled: string): string {
+function fishConfText(spelled: string): string {
   return [
     `# ${PATH_SENTINEL} — the stable Mercury command's folder, written by \`mercury install\``,
     'if type -q fish_add_path',
@@ -76,7 +76,7 @@ export function fishConfText(spelled: string): string {
   ].join('\n')
 }
 
-export function textNamesDir(text: string, dir: string, home: string): boolean {
+function textNamesDir(text: string, dir: string, home: string): boolean {
   if (text.includes(PATH_SENTINEL)) return true
   const spellings = new Set([dir])
   const root = home.replace(/\/+$/, '')
@@ -95,7 +95,7 @@ function expandWin32(entry: string, env: NodeJS.ProcessEnv): string {
   })
 }
 
-export function userPathListsDir(value: string, dir: string, env: NodeJS.ProcessEnv): boolean {
+function userPathListsDir(value: string, dir: string, env: NodeJS.ProcessEnv): boolean {
   return value
     .split(';')
     .some(entry => entry.trim() !== '' && (pathEntryEquals(entry, dir, true) || pathEntryEquals(expandWin32(entry, env), dir, true)))
@@ -147,7 +147,7 @@ export function npmWrapperOnPath(found: CommandOnPath): string | null {
   return found.state === 'other' && found.npmWrapper ? found.resolved : null
 }
 
-export interface OwnCommandFacts {
+interface OwnCommandFacts {
   provenanceKind: string
   found: CommandOnPath
   node: string
@@ -155,7 +155,7 @@ export interface OwnCommandFacts {
   isWindows?: boolean
 }
 
-export function ownCommandWord(facts: OwnCommandFacts): string {
+function ownCommandWord(facts: OwnCommandFacts): string {
   if (facts.provenanceKind === 'nix' && facts.bundle?.endsWith('/libexec/mercury/mercury.mjs')) {
     const command = join(dirname(dirname(dirname(facts.bundle))), 'bin', 'mercury')
     return /^[A-Za-z0-9_./-]+$/.test(command) ? command : `'${command.replace(/'/g, "'\\''")}'`
@@ -171,7 +171,7 @@ export function ownCommandWord(facts: OwnCommandFacts): string {
   return `${quote(node)} ${quote(bundle)}`
 }
 
-export function ownCommand(roots: LayoutRoots, provenanceKind: string, resolveCommand: (name: string) => string | null = whichSync): string {
+function ownCommand(roots: LayoutRoots, provenanceKind: string, resolveCommand: (name: string) => string | null = whichSync): string {
   return ownCommandWord({
     provenanceKind,
     found: commandOnPath(roots, resolveCommand),
@@ -257,7 +257,7 @@ function zshStartupDirWithNote(io: Pick<PathEntryIo, 'env' | 'home' | 'zshDotDir
   return { dir: asked !== null && asked.startsWith('/') ? asked : io.home }
 }
 
-export function zshStartupDir(io: Pick<PathEntryIo, 'env' | 'home' | 'zshDotDir'>): string {
+function zshStartupDir(io: Pick<PathEntryIo, 'env' | 'home' | 'zshDotDir'>): string {
   return zshStartupDirWithNote(io).dir
 }
 
@@ -456,7 +456,7 @@ export function removeBinDirFromPath(roots: LayoutRoots, io: PathEntryIo): PathR
 }
 
 
-export const WIN32_READ_USER_PATH_PS1 = [
+const WIN32_READ_USER_PATH_PS1 = [
   "$ErrorActionPreference = 'Stop'",
   'try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }',
   '$key = $null',
@@ -477,7 +477,7 @@ export const WIN32_READ_USER_PATH_PS1 = [
   '',
 ].join('\n')
 
-export const WIN32_WRITE_USER_PATH_PS1 = [
+const WIN32_WRITE_USER_PATH_PS1 = [
   "$ErrorActionPreference = 'Stop'",
   'try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }',
   '$expected = [string]$env:MERCURY_PATH_EXPECTED',
@@ -505,7 +505,7 @@ export const WIN32_WRITE_USER_PATH_PS1 = [
   '',
 ].join('\n')
 
-export function parseUserPathReadOutput(out: string): UserPathRead {
+function parseUserPathReadOutput(out: string): UserPathRead {
   const lines = out.split(/\r?\n/)
   const first = lines[0] ?? ''
   if (first === 'ABSENT') return { state: 'absent' }

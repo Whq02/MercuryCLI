@@ -23,11 +23,11 @@ export const HOLD_WORDS = `hold space for ${HOLD_TO_TALK_MS / 1000} s to speak, 
 export const NO_REPEAT_WORDS = '/voice starts and stops a take without the key — the road for a terminal whose key repeat is off (a held key that never repeats cannot open a take)'
 export const RECORDING_FOOTER = 'recording · release space to stop · esc cancels'
 export const TRANSCRIBING_FOOTER = 'transcribing…'
-export const VOICE_OFF_RECEIPT = `voice input is off — /voice on turns it on; then ${HOLD_WORDS}`
+const VOICE_OFF_RECEIPT = `voice input is off — /voice on turns it on; then ${HOLD_WORDS}`
 const ALREADY_RECORDING_RECEIPT = 'already recording — /voice again or esc ends the take'
-export const CANCELLED_RECEIPT = 'capture cancelled — nothing sent'
-export const BUSY_RECEIPT = 'transcribing the last take — a moment'
-export const ENGINE_BUSY_RECEIPT = 'the on-device transcriber is still decoding the previous take — try again in a moment'
+const CANCELLED_RECEIPT = 'capture cancelled — nothing sent'
+const BUSY_RECEIPT = 'transcribing the last take — a moment'
+const ENGINE_BUSY_RECEIPT = 'the on-device transcriber is still decoding the previous take — try again in a moment'
 
 const listeners = new Set<() => void>()
 let snapshot: VoiceSnapshot = { enabled: false, phase: 'idle', startedAt: null, backend: null, receipt: null }
@@ -42,7 +42,7 @@ let active: Take | null = null
 let lastStreamErrors: CaptureStreamErrors | null = null
 
 type StreamErrorNotice = { kind: 'fatal'; text: string } | { kind: 'transient'; debug: string } | null
-export function streamErrorNotice(errors: CaptureStreamErrors): StreamErrorNotice {
+function streamErrorNotice(errors: CaptureStreamErrors): StreamErrorNotice {
   if (errors.fatal !== null) return { kind: 'fatal', text: `the input stream failed during the take — ${errors.fatal}` }
   if (errors.transient > 0) {
     return { kind: 'transient', debug: `voice capture: ${errors.transient} transient stream error${errors.transient === 1 ? '' : 's'} (${errors.lastTransient ?? 'buffer underrun or overrun'})` }
@@ -50,7 +50,7 @@ export function streamErrorNotice(errors: CaptureStreamErrors): StreamErrorNotic
   return null
 }
 
-export function lastTakeStreamWords(errors: CaptureStreamErrors | null = lastStreamErrors, take: 'last take' | 'this take' = 'last take'): string | null {
+function lastTakeStreamWords(errors: CaptureStreamErrors | null = lastStreamErrors, take: 'last take' | 'this take' = 'last take'): string | null {
   if (errors === null) return null
   const notice = streamErrorNotice(errors)
   if (notice === null) return `${take}: the input stream ${take === 'this take' ? 'is' : 'stayed'} clean`
@@ -97,7 +97,7 @@ export function setVoiceInputEnabled(on: boolean): void {
 }
 
 const seconds = (ms: number): string => `${Math.max(1, Math.round(ms / 1000))}s`
-export function boundLabel(ms: number): string {
+function boundLabel(ms: number): string {
   if (ms % 60_000 === 0) return `${ms / 60_000}-minute`
   return `${Math.round(ms / 100) / 10}-second`
 }
@@ -215,7 +215,7 @@ export function cancelVoiceCapture(): boolean {
   return true
 }
 
-export function releaseVoiceCaptureOnExit(): boolean {
+function releaseVoiceCaptureOnExit(): boolean {
   const take = active
   if (take === null) return false
   active = null
@@ -296,15 +296,4 @@ export function describeVoiceReadiness(env: NodeJS.ProcessEnv = hostEnv()): Voic
     `audio never leaves the box: the take is transcribed on this machine; ${disk}`,
   ].join('\n')
   return { ready: backend.state === 'ok' && transcriber.state === 'ok', line, detail }
-}
-
-export function resetVoiceForTest(): void {
-  if (active !== null) {
-    active.stream.cancel()
-    try { active.capture.cancel() } catch (error) { passedOver(error) }
-  }
-  active = null
-  receiptSeq = 0
-  lastStreamErrors = null
-  snapshot = { enabled: voiceInputEnabled(), phase: 'idle', startedAt: null, backend: null, receipt: null }
 }

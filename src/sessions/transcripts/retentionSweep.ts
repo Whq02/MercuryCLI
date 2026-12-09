@@ -108,9 +108,9 @@ export function retentionCutoffMs(): number | null {
 
 const SCAN_CHUNK_BYTES = 4 * 1024 * 1024
 const SCAN_CARRY_BYTES = 1024
-export const blobScanCensus = { chunkReads: 0, wholeReads: 0, maxChunkBytes: 0 }
+const blobScanCensus = { chunkReads: 0, wholeReads: 0, maxChunkBytes: 0 }
 
-export async function collectReferencedBlobDirs(transcriptPath: string, cutoff: Date): Promise<Set<string> | null> {
+async function collectReferencedBlobDirs(transcriptPath: string, cutoff: Date): Promise<Set<string> | null> {
   const fs = getFsImplementation()
   try {
     const stats = await fs.stat(transcriptPath)
@@ -150,7 +150,7 @@ export async function collectReferencedBlobDirs(transcriptPath: string, cutoff: 
   }
 }
 
-export async function sweepOldSessionFiles(): Promise<SweepResult> {
+async function sweepOldSessionFiles(): Promise<SweepResult> {
   const fs = getFsImplementation()
   const cutoff = computeCutoffDate()
   const projectsDir = getProjectsDir()
@@ -260,43 +260,6 @@ export async function sweepOldSessionFiles(): Promise<SweepResult> {
   return { messages, errors }
 }
 
-export async function recordingsUnderSweep(): Promise<{ count: number; bytes: number }> {
-  const fs = getFsImplementation()
-  const projectsDir = getProjectsDir()
-  let projectEntries: Awaited<ReturnType<typeof fs.readdir>>
-  try {
-    projectEntries = await fs.readdir(projectsDir)
-  } catch (error) {
-    if (isENOENT(error)) return { count: 0, bytes: 0 }
-    throw error
-  }
-  let count = 0
-  let bytes = 0
-  for (const projectEntry of projectEntries) {
-    if (!projectEntry.isDirectory()) continue
-    const projectPath = join(projectsDir, projectEntry.name)
-    let entries: Awaited<ReturnType<typeof fs.readdir>>
-    try {
-      entries = await fs.readdir(projectPath)
-    } catch (error) {
-      if (isENOENT(error)) continue
-      throw error
-    }
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.cast')) continue
-      try {
-        const stats = await fs.stat(join(projectPath, entry.name))
-        count++
-        bytes += stats.size
-      } catch (error) {
-        if (isENOENT(error)) continue
-        throw error
-      }
-    }
-  }
-  return { count, bytes }
-}
-
 async function sweepAgedDirectories(
   root: string,
   cutoff: Date,
@@ -366,7 +329,7 @@ async function sweepOldDebugFiles(cutoff: Date): Promise<SweepResult> {
   return { messages, errors }
 }
 
-export const FILE_HISTORY_MAX_BYTES = 500 * 1024 * 1024
+const FILE_HISTORY_MAX_BYTES = 500 * 1024 * 1024
 
 type HistoryDirectory = { path: string; bytes: number; modified: number }
 
@@ -406,7 +369,7 @@ export async function fileHistoryStorage(): Promise<{ bytes: number; limit: numb
   return { bytes: directories.reduce((sum, dir) => sum + dir.bytes, 0), limit: FILE_HISTORY_MAX_BYTES, sessions: directories.length }
 }
 
-export async function sweepOldFileHistoryBackups(): Promise<SweepResult> {
+async function sweepOldFileHistoryBackups(): Promise<SweepResult> {
   const fs = getFsImplementation()
   const cutoff = computeCutoffDate()
   const root = join(getMercuryHome(), 'file-history')

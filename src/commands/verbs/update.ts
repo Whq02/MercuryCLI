@@ -68,7 +68,7 @@ async function moveDaemonAfterUpdate(): Promise<{ state: string; line: string } 
 
 const OPEN_WINDOWS_LINE = 'any Mercury window still open keeps working on the version it started with until it is closed and opened again'
 
-export async function moveDaemonAfterInstallerUpgrade(to: string): Promise<{ state: string; line: string } | null> {
+async function moveDaemonAfterInstallerUpgrade(to: string): Promise<{ state: string; line: string } | null> {
   try {
     const { deployedRuntime } = await import('../../daemon/control/handover.js')
     if (deployedRuntime() !== null) return await moveDaemonAfterUpdate()

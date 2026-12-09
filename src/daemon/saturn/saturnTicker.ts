@@ -43,7 +43,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
 
 
-export const DEFAULT_SATURN_CATCHUP_WINDOW_MS = 6 * 60 * 60 * 1000
+const DEFAULT_SATURN_CATCHUP_WINDOW_MS = 6 * 60 * 60 * 1000
 
 export function saturnCatchupWindowMs(): number {
   if (!flagEnabled('MERCURY_DAEMON_CATCHUP')) return 0
@@ -104,7 +104,7 @@ export interface SaturnTickerPortsV1 {
 }
 
 
-export function saturnDueAtOf(schedule: SaturnScheduleV1): number | null {
+function saturnDueAtOf(schedule: SaturnScheduleV1): number | null {
   if (schedule.paused === true) return null
   if (schedule.when.kind === 'at') {
     return schedule.lastFiredAt === undefined ? schedule.when.atMs : null
@@ -202,7 +202,7 @@ interface SaturnTickReportV1 {
   pending: number
 }
 
-export async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickReportV1> {
+async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickReportV1> {
   const report: SaturnTickReportV1 = { fired: 0, held: 0, missed: 0, replayed: 0, dropped: 0, pending: 0 }
   if (isSaturnDisabled()) return report
   const now = ports.now()
@@ -772,7 +772,7 @@ export function fileMoveStamp(path: string): string {
   }
 }
 
-export function saturnStoreStamp(dir?: string): string {
+function saturnStoreStamp(dir?: string): string {
   return `${fileMoveStamp(concourseWorkersPath(dir))}|${fileMoveStamp(saturnBoxSchedulesPath(dir))}`
 }
 

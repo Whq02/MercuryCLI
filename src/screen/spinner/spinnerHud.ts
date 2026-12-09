@@ -3,9 +3,9 @@ import { formatDuration } from '../../platform/text/format.js'
 import type { LiveCounterWords } from './liveCounterWords.js'
 import type { SpinnerMode } from './spinnerMode.js'
 
-export const STACK_EXIT_SLACK = 6
+const STACK_EXIT_SLACK = 6
 
-export function spinnerStackDecision(facts: {
+function spinnerStackDecision(facts: {
   eligible: boolean
   cost: number
   space: number
@@ -35,7 +35,7 @@ type HudFacts = {
   wasStacked: boolean
 }
 
-export function hudTokensText(facts: Pick<HudFacts, 'liveWords'>): string | null {
+function hudTokensText(facts: Pick<HudFacts, 'liveWords'>): string | null {
   return facts.liveWords.count
 }
 

@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { closeSync, mkdirSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { Socket } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -226,27 +227,67 @@ function compose(cols, rows) {
 const WHITE = [255, 255, 255]
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-const CODE_GLYPHS = '{}();=<>+*#$_/\\|'
-async function ripple() {
-  inRipple = true
-  let epochSeen = sizeEpoch
-  const abortAtStart = rippleAbort
-  const interrupt = () => new Promise(res => { rippleWake = res })
-  const rippleAborted = () => rippleAbort !== abortAtStart
-  let COLS = Math.max(24, out.columns || 80)
-  let ROWS = Math.max(10, out.rows || 24)
-  const HERO = CINEMATIC && view === 'lockup' && heroBox !== null
-  const cxi = Math.round((COLS - 1) / 2)
-  const cyi =
-    placedBrandRow !== null && placedBrandRow >= 1 && placedBrandRow < ROWS - 1
-      ? placedBrandRow
-      : Math.round((ROWS - 1) / 2)
-  const WORDLN = ' (>_) MERCURY '
-  const wlen = WORDLN.length
-  const wcol0 = Math.round(cxi - wlen / 2)
+const SWEEP_TICK_MS = 16
+const SWEEP_LIFT = 0.92
+const SWEEP_CREEP_HALF_MS = 350
+const SWEEP_CREEP_CAP = 0.9
+const sweepFinishMs = from => 80 + 150 * (1 - from)
+const SGR_AT = /^\x1b\[([0-9;]*)m/
+
+function inkOf(placed) {
+  const cells = []
+  placed.forEach((line, y) => {
+    let fg = null
+    let bg = null
+    let attrs = []
+    let x = 0
+    let last = null
+    for (let i = 0; i < line.length;) {
+      if (line[i] === '\x1b') {
+        const sgr = SGR_AT.exec(line.slice(i))
+        if (sgr !== null) {
+          const ps = sgr[1] === '' ? [0] : sgr[1].split(';').map(Number)
+          for (let k = 0; k < ps.length; k++) {
+            const n = ps[k]
+            if (n === 0) { fg = null; bg = null; attrs = [] }
+            else if ((n === 38 || n === 48) && ps[k + 1] === 2) {
+              const rgb = ps.slice(k + 2, k + 5)
+              if (n === 38) fg = rgb
+              else bg = rgb
+              k += 4
+            } else if (n === 39) fg = null
+            else if (n === 49) bg = null
+            else attrs = [...attrs.filter(a => a !== n), n]
+          }
+          i += sgr[0].length
+          continue
+        }
+      }
+      const cp = line.codePointAt(i)
+      const ch = String.fromCodePoint(cp)
+      i += ch.length
+      if (MARK_RE.test(ch) || cpWidth(cp) === 0) {
+        if (last !== null) last.ch += ch
+        continue
+      }
+      last = ch === ' ' || fg === null ? null : { x, y, ch, fg, bg, attrs }
+      if (last !== null) cells.push(last)
+      x += cpWidth(cp)
+    }
+  })
+  return cells
+}
+
+const inkSgr = (fg, cell) => '\x1b[' + ['0', ...cell.attrs, `38;2;${fg.join(';')}`, ...(cell.bg === null ? [] : [`48;2;${cell.bg.join(';')}`])].join(';') + 'm'
+
+async function sweep() {
+  sweeping = true
+  const abortAtStart = sweepAbort
+  const interrupt = () => new Promise(res => { sweepWake = res })
+  const aborted = () => sweepAbort !== abortAtStart
   const FRAME_DRAIN_CAP_MS = 2000
   let cappedFrames = 0
-  const writeFrame = buf2 =>
+  const writeFrame = buf =>
     new Promise(resolve => {
       let settled = false
       const done = drained => {
@@ -258,342 +299,71 @@ async function ripple() {
       }
       const cap = setTimeout(() => done(false), FRAME_DRAIN_CAP_MS)
       cap.unref?.()
-      out.write(buf2, () => done(true))
+      out.write(buf, () => done(true))
     })
-  const at = (x, y) => `\x1b[${y + 1};${x + 1}H`
-  let lcgS = (COLS * 31 + ROWS * 17 + 7) >>> 0
-  const lcg = () => ((lcgS = (lcgS * 1664525 + 1013904223) >>> 0) / 2 ** 32)
-  let box = HERO
-    ? { ...heroBox }
-    : { x0: wcol0 - 1, y0: cyi - 1, x1: wcol0 + wlen, y1: cyi + 1 }
-  const masked = (x, y) =>
-    HERO ? heroCells.has(x + ',' + y) : y === cyi && x >= wcol0 && x < wcol0 + wlen
-  const wallAt = (x, y) =>
-    HERO ? heroWallAt(x, y) : x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1
-  const DIRS = [[2, 0], [-2, 0], [0, 1], [0, -1]]
-  const fleetSize = () => {
-    const area = COLS * ROWS
-    return area < 1500
-      ? Math.max(8, Math.min(14, Math.round(area / 90)))
-      : area > 8000
-        ? Math.max(16, Math.min(52, Math.round(area / 210)))
-        : Math.max(16, Math.min(88, Math.round(area / 150)))
+  let epochSeen = sizeEpoch
+  let ink = []
+  let uOf = () => 0
+  let uMin = 0
+  let span = 1
+  let radius = 3
+  const seat = () => {
+    ink = lastPlaced === null ? [] : inkOf(lastPlaced)
+    const top = ink.reduce((m, c) => Math.min(m, c.y), Infinity)
+    uOf = c => c.x + 2 * (c.y - top)
+    const us = ink.map(uOf)
+    uMin = Math.min(...us)
+    span = Math.max(1, Math.max(...us) - uMin)
+    radius = Math.max(4, Math.round(span * 0.09))
   }
-  const sidePainted = [0, 0, 0, 0]
-  const sideOfCell = (x, y) =>
-    x > box.x1 ? 0 : x < box.x0 ? 1 : y > box.y1 ? 2 : 3
-  const sideWeights = () => {
-    const area = [
-      (COLS - 2 - box.x1) * ROWS,
-      (box.x0 - 1) * ROWS,
-      (ROWS - 2 - box.y1) * (box.x1 - box.x0 + 1),
-      (box.y0 - 1) * (box.x1 - box.x0 + 1),
-    ]
-    const gate = [COLS - 2 - box.x1 >= 6, box.x0 - 1 >= 6, ROWS - 2 - box.y1 >= 3, box.y0 - 1 >= 3]
-    return area.map((a, s) => (gate[s] ? Math.max(0, a - sidePainted[s] * 2.2) : 0))
+  seat()
+  const t0 = Date.now()
+  const creep = at => (SWEEP_CREEP_CAP * (at - t0)) / (at - t0 + SWEEP_CREEP_HALF_MS)
+  let finishFrom = null
+  let finishAt = null
+  const progressAt = now => {
+    if (!mercuryReady) return creep(now)
+    if (finishAt === null) {
+      finishAt = now
+      finishFrom = creep(now)
+    }
+    const k = Math.min(1, (now - finishAt) / sweepFinishMs(finishFrom))
+    return finishFrom + (1 - finishFrom) * (1 - (1 - k) * (1 - k))
   }
-  const spawnPath = (i, forceSide = null) => {
-    const w = sideWeights()
-    const tot = w[0] + w[1] + w[2] + w[3]
-    let side = i % 4
-    if (forceSide !== null && w[forceSide] > 0) side = forceSide
-    else if (tot > 0) {
-      let pick = lcg() * tot
-      side = 0
-      while (side < 3 && pick >= w[side]) { pick -= w[side]; side++ }
-    }
-    const PAD = 3
-    let x, y
-    if (side <= 1) {
-      y = Math.round(box.y0 - PAD + lcg() * (box.y1 - box.y0 + 2 * PAD))
-      x = side === 0 ? box.x1 + 1 : box.x0 - 1
-      if (HERO) {
-        const iv = heroWalls.get(Math.max(0, Math.min(ROWS - 1, y)))
-        if (iv) x = side === 0 ? iv[1] + 1 : iv[0] - 1
-      }
-    } else {
-      x = Math.round(box.x0 - PAD + lcg() * (box.x1 - box.x0 + 2 * PAD))
-      y = side === 2 ? box.y1 + 1 : box.y0 - 1
-      if (HERO) {
-        const cx = Math.max(0, Math.min(COLS - 1, x))
-        if (side === 2) {
-          let yy = box.y1 + 1
-          while (yy > box.y0 && !heroWallAt(cx, yy - 1)) yy--
-          if (yy > box.y0) y = yy
-        } else {
-          let yy = box.y0 - 1
-          while (yy < box.y1 && !heroWallAt(cx, yy + 1)) yy++
-          if (yy < box.y1) y = yy
-        }
-      }
-    }
-    let px = Math.max(0, Math.min(COLS - 1, x))
-    let py = Math.max(0, Math.min(ROWS - 1, y))
-    let hosted = true
-    if (HERO && heroWallAt(px, py)) {
-      const [odx, ody] = DIRS[side]
-      while (heroWallAt(px, py)) {
-        const qx = px + Math.sign(odx)
-        const qy = py + Math.sign(ody)
-        if (qx < 0 || qx >= COLS || qy < 0 || qy >= ROWS) {
-          hosted = false
-          break
-        }
-        px = qx
-        py = qy
-      }
-    }
-    return {
-      x: px,
-      y: py,
-      dir: side,
-      untilTurn: 3 + Math.floor(lcg() * 7),
-      trail: [],
-      alive: hosted,
-      edgeRiding: false,
-    }
-  }
-  let N_PATHS = fleetSize()
-  const paths = []
-  {
-    const w0 = sideWeights()
-    const eligible = w0.map((w, s) => (w > 0 ? s : -1)).filter(s => s >= 0)
-    const seedPlan = []
-    if (eligible.length > 0) {
-      const floor = Math.max(1, Math.floor(N_PATHS / 8))
-      for (const s of eligible) for (let k = 0; k < floor; k++) seedPlan.push(s)
-      const tot = eligible.reduce((a, s) => a + w0[s], 0)
-      while (seedPlan.length < N_PATHS) {
-        let pick = lcg() * tot
-        let s = eligible[0]
-        for (const cand of eligible) { s = cand; if (pick < w0[cand]) break; pick -= w0[cand] }
-        seedPlan.push(s)
-      }
-    }
-    for (let i = 0; i < N_PATHS; i++) {
-      paths.push(spawnPath(i, seedPlan.length > i ? seedPlan[i] : null))
-    }
-  }
-  const TRAIL = 16
-  const paintedSet = new Set()
-  const residue = []
-  const residueSet = new Set()
-  const RESIDUE_TONE = mixc(FAM.deep, VOID, 0.55)
-  const fillTarget = () => {
-    const area = COLS * ROWS
-    return area < 1500 ? 0.26 : area > 8000 ? 0.32 : 0.36
-  }
-  const freeArea = () => Math.max(1, COLS * ROWS - (HERO ? heroCells.size : wlen))
-  const HOLD_BRAND =
-    at(wcol0, cyi) +
-    accentFg() + ' (>_) ' + hexFg(IVORY, T256.cream) + 'MERCURY ' + R
-  if (!HERO) {
-    let buf = '\x1b[?2026h\x1b[?25l\x1b[H'
-    for (let y = 0; y < ROWS; y++) {
-      buf += ' '.repeat(COLS) + R + (y < ROWS - 1 ? '\n' : '')
-    }
-    buf += HOLD_BRAND
-    await Promise.race([writeFrame(buf + '\x1b[?2026l'), interrupt()])
-  }
-  const frameCeil = () =>
-    Math.round(Math.min(110, Math.max(72, 24 + Math.max(COLS / 2, ROWS) * 1.1)))
-  let NF = frameCeil()
-  let respawnCeil = Math.round(NF * 0.55)
-  const reseat = async () => {
-    COLS = Math.max(24, out.columns || 80)
-    ROWS = Math.max(10, out.rows || 24)
-    cols = COLS
-    rowsAvail = ROWS
-    lcgS = (COLS * 31 + ROWS * 17 + 7) >>> 0
-    const placed = composeCinematicHero(COLS, ROWS)
-    if (heroBox) box = { ...heroBox }
-    const inBox = (x, y) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1
-    const inWall = (x, y) => (HERO ? heroWallAt(x, y) : inBox(x, y))
-    const survives = c => c.x < COLS && c.y < ROWS && !inWall(c.x, c.y)
-    const kept = residue.filter(survives)
-    residue.length = 0
-    residue.push(...kept)
-    residueSet.clear()
-    for (const c of residue) residueSet.add(c.x + ',' + c.y)
-    for (const k of [...paintedSet]) {
-      const [x, y] = k.split(',').map(Number)
-      if (x >= COLS || y >= ROWS) paintedSet.delete(k)
-    }
-    sidePainted.fill(0)
-    for (const k of paintedSet) {
-      const [x, y] = k.split(',').map(Number)
-      sidePainted[sideOfCell(x, y)]++
-    }
-    for (const p of paths) {
-      p.trail = p.trail.filter(survives)
-      if (p.x >= COLS || p.y >= ROWS || inWall(p.x, p.y)) {
-        p.alive = false
-        p.x = Math.min(p.x, COLS - 1)
-        p.y = Math.min(p.y, ROWS - 1)
-      }
-    }
-    N_PATHS = fleetSize()
-    let alive = paths.filter(p => p.alive).length
-    for (const p of paths) {
-      if (alive <= N_PATHS) break
-      if (p.alive) { p.alive = false; alive-- }
-    }
-    while (paths.length < N_PATHS) paths.push(spawnPath(paths.length))
-    NF = Math.min(140, Math.max(NF, fNow + Math.round(frameCeil() * 0.7)))
-    respawnCeil = Math.round(frameCeil() * 0.55)
-    const buf = '\x1b[?2026h\x1b[2J\x1b[H' + placed.join('\n') +
-      emitCells(residue.map(c => ({ x: c.x, y: c.y, sgr: rgbFg(RESIDUE_TONE), ch: CODE_GLYPHS[(c.x * 7 + c.y * 13) % CODE_GLYPHS.length] })))
-    await Promise.race([writeFrame(buf + '\x1b[?2026l'), interrupt()])
-  }
-  const tickMs = 24
-  let t0 = Date.now()
-  let fBase = 0
-  let fNow = 0
-  for (let f = 0; f < NF; f++) {
-    fNow = f
-    if (rippleAborted() || cappedFrames > 0) break
+  let lit = new Map()
+  while (!aborted() && cappedFrames === 0) {
     if (sizeEpoch !== epochSeen) {
-      if (!HERO) break
       epochSeen = sizeEpoch
-      await reseat()
-      if (rippleAborted() || cappedFrames > 0) break
-      fBase = f
-      t0 = Date.now()
+      await Promise.race([writeFrame(framed(viewRows())), interrupt()])
+      seat()
+      lit = new Map()
       continue
     }
-    const cells = []
-    let anyAlive = false
-    let pi = 0
-    const bcx = (box.x0 + box.x1) / 2
-    const bcy = (box.y0 + box.y1) / 2
-    const aliveN = paths.reduce((n, p) => n + (p.alive ? 1 : 0), 0)
-    const committed = (paintedSet.size + aliveN * TRAIL * 0.8) / freeArea()
-    for (const p of paths) {
-      pi++
-      if (!p.alive && p.trail.length === 0 && f - fBase < respawnCeil && committed < fillTarget()) {
-        Object.assign(p, spawnPath(pi + f))
-      }
-      for (let k = 0; k < p.trail.length; k++) {
-        const cell = p.trail[k]
-        const age = p.trail.length - 1 - k
-        if (masked(cell.x, cell.y)) continue
-        if (age >= TRAIL) {
-          cells.push({ x: cell.x, y: cell.y, sgr: rgbFg(RESIDUE_TONE), ch: CODE_GLYPHS[(cell.x * 7 + cell.y * 13) % CODE_GLYPHS.length] })
-          const key = cell.x + ',' + cell.y
-          if (!residueSet.has(key)) {
-            residueSet.add(key)
-            residue.push({ x: cell.x, y: cell.y })
-          }
-        } else {
-          const a = 1 - age / TRAIL
-          const fg =
-            a > 0.85
-              ? mixc(FAM.soft, WHITE, ((a - 0.85) / 0.15) * 0.6)
-              : a > 0.45
-                ? mixc(FAM.main, FAM.soft, (a - 0.45) / 0.4)
-                : mixc(FAM.deep, FAM.main, a / 0.45)
-          const glyph =
-            a < 0.15 ? '·' : CODE_GLYPHS[(cell.x * 7 + cell.y * 13) % CODE_GLYPHS.length]
-          cells.push({ x: cell.x, y: cell.y, sgr: rgbFg(fg), ch: glyph })
-        }
-      }
-      p.trail = p.trail.filter((_, k) => p.trail.length - 1 - k < TRAIL)
-      if (!p.alive) continue
-      if (!p.edgeRiding && --p.untilTurn <= 0) {
-        const horiz = p.dir <= 1
-        if (horiz) {
-          const away = p.y <= bcy ? 3 : 2
-          p.dir = lcg() < 0.75 ? away : away === 3 ? 2 : 3
-        } else {
-          const away = p.x <= bcx ? 1 : 0
-          p.dir = lcg() < 0.75 ? away : away === 1 ? 0 : 1
-        }
-        p.untilTurn = 4 + Math.floor(lcg() * 8)
-      }
-      const [dx, dy] = DIRS[p.dir]
-      const sub = Math.max(Math.abs(dx), Math.abs(dy))
-      for (let s2 = 0; s2 < sub; s2++) {
-        const nx = p.x + Math.sign(dx)
-        const ny = p.y + Math.sign(dy)
-        const xOut = nx < 0 || nx >= COLS
-        const yOut = ny < 0 || ny >= ROWS
-        if (xOut || yOut) {
-          const atXBound = p.x === 0 || p.x === COLS - 1
-          const atYBound = p.y === 0 || p.y === ROWS - 1
-          if ((xOut && atYBound) || (yOut && atXBound)) {
-            p.alive = false
-            break
-          }
-          p.edgeRiding = true
-          if (xOut) {
-            p.x = nx < 0 ? 0 : COLS - 1
-            p.dir = p.y <= bcy ? 3 : 2
-          } else {
-            p.y = ny < 0 ? 0 : ROWS - 1
-            p.dir = p.x <= bcx ? 1 : 0
-          }
-          break
-        }
-        if (wallAt(nx, ny)) {
-          p.dir = dy === 0 ? (p.y <= bcy ? 3 : 2) : (p.x <= bcx ? 1 : 0)
-          p.untilTurn = 2 + Math.floor(lcg() * 5)
-          break
-        }
-        p.x = nx
-        p.y = ny
-        if (!masked(p.x, p.y)) {
-          p.trail.push({ x: p.x, y: p.y })
-          const key = p.x + ',' + p.y
-          if (!paintedSet.has(key)) {
-            paintedSet.add(key)
-            sidePainted[sideOfCell(p.x, p.y)]++
-          }
-        }
-      }
-      anyAlive = anyAlive || p.alive
+    const now = Date.now()
+    const p = progressAt(now)
+    const head = uMin - radius + p * (span + 2 * radius)
+    const next = new Map()
+    for (const cell of ink) {
+      const d = Math.abs(uOf(cell) - head)
+      if (d >= radius) continue
+      const w = Math.cos((d / radius) * (Math.PI / 2))
+      next.set(cell, inkSgr(mixc(cell.fg, WHITE, SWEEP_LIFT * w * w), cell))
     }
-    const buf = '\x1b[?2026h' + emitCells(cells) + (HERO ? '' : HOLD_BRAND)
-    const drawn = writeFrame(buf + '\x1b[?2026l')
-    if (!anyAlive && paths.every(p => p.trail.length === 0)) {
+    const cells = []
+    for (const [cell, sgr] of next) if (lit.get(cell) !== sgr) cells.push({ x: cell.x, y: cell.y, sgr, ch: cell.ch })
+    for (const cell of lit.keys()) if (!next.has(cell)) cells.push({ x: cell.x, y: cell.y, sgr: inkSgr(cell.fg, cell), ch: cell.ch })
+    lit = next
+    const drawn = cells.length === 0 ? Promise.resolve() : writeFrame('\x1b[?2026h' + emitCells(cells) + '\x1b[?2026l')
+    if (p >= 1) {
       await Promise.race([drawn, interrupt()])
       break
     }
-    await Promise.race([
-      Promise.all([drawn, sleep(Math.max(6, tickMs * (f - fBase + 1) - (Date.now() - t0)))]),
-      interrupt(),
-    ])
-  }
-  if (!rippleAborted() && cappedFrames === 0 && sizeEpoch === epochSeen) {
-    for (const p of paths) {
-      for (const c of p.trail) {
-        const key = c.x + ',' + c.y
-        if (!masked(c.x, c.y) && !residueSet.has(key)) {
-          residueSet.add(key)
-          residue.push({ x: c.x, y: c.y })
-        }
-      }
-    }
-    if (residue.length > 0) {
-      const F = Math.max(6, Math.min(20, Math.round(residue.length / 140)))
-      const cohort = Math.ceil(residue.length / F)
-      const FADE_TONE = mixc(RESIDUE_TONE, VOID, 0.6)
-      const tFade = Date.now()
-      for (let s = 0; s <= F; s++) {
-        if (rippleAborted() || cappedFrames > 0 || sizeEpoch !== epochSeen) break
-        const cells = residue.slice(s * cohort, (s + 1) * cohort).map(c => ({ x: c.x, y: c.y, sgr: rgbFg(FADE_TONE), ch: CODE_GLYPHS[(c.x * 7 + c.y * 13) % CODE_GLYPHS.length] }))
-        if (s > 0) for (const c of residue.slice((s - 1) * cohort, s * cohort)) cells.push({ x: c.x, y: c.y, sgr: '', ch: ' ' })
-        const buf = '\x1b[?2026h' + emitCells(cells)
-        await Promise.race([
-          Promise.all([writeFrame(buf + '\x1b[?2026l'), sleep(Math.max(6, tickMs * (s + 1) - (Date.now() - tFade)))]),
-          interrupt(),
-        ])
-      }
-    }
+    await Promise.race([Promise.all([drawn, sleep(SWEEP_TICK_MS)]), interrupt()])
   }
   collapse(0, cappedFrames > 0 ? 400 : undefined)
 }
 
-const rippleEnabled = () =>
+const sweepEnabled = () =>
   TRUECOLOR &&
   ENV.MERCURY_LAUNCH_RIPPLE !== '0' &&
   ENV.MERCURY_REDUCED_MOTION !== '1'
@@ -853,13 +623,13 @@ adoptGroundFamily(persistedTheme === 'true-black' ? 'true-black' : 'dark')
 const core = createSplashCore({ nocolor: NOCOLOR, truecolor: TRUECOLOR, ansi16: ANSI16, accent: CRITTER_KEY })
 const {
   R, DIM,
-  rgbFg, rgbBg, hexFg,
+  hexFg,
   composeLockup, composeCompactFace, placeBlock,
   composeStrip: coreComposeStrip,
   composeBootMenu: coreComposeBootMenu,
   mixc,
   T256, VOID, FAINT, IVORY,
-  ACCENT: FAM, ACCENT_HEX, accentFg,
+  ACCENT_HEX, accentFg,
 } = core
 let accountLabelCached = false
 function accountLabel() {
@@ -1008,7 +778,7 @@ function cardRows(menuRows = menuAvailable) {
           ? { base: recentLast.base, ageMs: recentLast.ageMs, cross: true }
           : null,
     menuAvailable: menuRows,
-    concourse: ENV.MERCURY_SPLASH_CHAT === '1' ? null : { ctx: 'the multi-session board, once' },
+    concourse: { ctx: 'the multi-session board, once' },
   })
 }
 
@@ -1143,64 +913,7 @@ let lockupWordRow = null
 let lockupActionLines = []
 let placedBrandRow = null
 
-let heroCells = new Set()
-let heroBox = null
-let heroWalls = new Map()
-const heroWallAt = (x, y) => {
-  const iv = heroWalls.get(y)
-  return iv !== undefined && x >= iv[0] && x <= iv[1]
-}
 const SGR_STRIP_RE = /\x1b\[[0-9;]*m/g
-function captureHeroFacts(placed) {
-  heroCells = new Set()
-  heroBox = null
-  heroWalls = new Map()
-  const rowSpan = new Map()
-  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1
-  placed.forEach((line, y) => {
-    const t = line.replace(SGR_STRIP_RE, '')
-    let x = 0
-    for (const ch of t) {
-      const w = MARK_RE.test(ch) ? 0 : cpWidth(ch.codePointAt(0))
-      if (ch !== ' ' && w > 0) {
-        for (let k = 0; k < w; k++) heroCells.add(x + k + ',' + y)
-        const s = rowSpan.get(y)
-        if (s === undefined) rowSpan.set(y, [x, x + w - 1])
-        else {
-          if (x < s[0]) s[0] = x
-          if (x + w - 1 > s[1]) s[1] = x + w - 1
-        }
-        if (x < x0) x0 = x
-        if (x + w - 1 > x1) x1 = x + w - 1
-        if (y < y0) y0 = y
-        if (y > y1) y1 = y
-      }
-      x += w
-    }
-  })
-  if (x1 >= 0) {
-    const STATUS_MARGIN = 5
-    let statusRow = -1
-    for (const y of rowSpan.keys()) if (y > statusRow) statusRow = y
-    const ssp = rowSpan.get(statusRow)
-    if (ssp) {
-      ssp[0] -= STATUS_MARGIN
-      ssp[1] += STATUS_MARGIN
-    }
-    heroBox = { x0: x0 - 1, y0: y0 - 1, x1: x1 + 1, y1: y1 + 1 }
-    for (let y = y0 - 1; y <= y1 + 1; y++) {
-      let lo = Infinity, hi = -1
-      for (let yy = y - 1; yy <= y + 1; yy++) {
-        const sp = rowSpan.get(yy)
-        if (sp) {
-          if (sp[0] < lo) lo = sp[0]
-          if (sp[1] > hi) hi = sp[1]
-        }
-      }
-      if (hi >= 0) heroWalls.set(y, [lo - 1, hi + 1])
-    }
-  }
-}
 
 function composeCinematicHero(C, Rw) {
   const block = compose(C, Rw)
@@ -1212,7 +925,6 @@ function composeCinematicHero(C, Rw) {
     placed = full.slice(0, top + Math.min(...lockupActionLines) - 1)
   }
   placedBrandRow = lockupWordRow !== null ? top + lockupWordRow : null
-  captureHeroFacts(placed)
   return placed
 }
 
@@ -1255,7 +967,7 @@ function armGlowWord() {
   ensureGlowTimer()
 }
 function glowTick() {
-  if (leaving || exiting || inRipple) {
+  if (leaving || exiting || sweeping) {
     stopGlowTimer()
     return
   }
@@ -1292,7 +1004,6 @@ function viewRows() {
     placed = placedFull.slice(0, top + Math.min(...lockupActionLines) - 1)
   }
   placedBrandRow = view === 'lockup' && lockupWordRow !== null ? top + lockupWordRow : null
-  if (CINEMATIC && view === 'lockup') captureHeroFacts(placed)
   lastPlaced = placed
   lastPlacedEpoch = sizeEpoch
   if (view !== glowViewArmed) {
@@ -1525,11 +1236,11 @@ function collapse(code, drainCapMs = 2000) {
 
 let cancelled = false
 function cancelExit() {
-  if (leaving && !inRipple) return
+  if (leaving && !sweeping) return
   cancelled = true
   writeSplashAction('cancel')
-  if (leaving && inRipple) {
-    fireRippleInterrupt()
+  if (leaving && sweeping) {
+    interruptSweep()
     collapse(130, 1000)
     return
   }
@@ -1537,15 +1248,15 @@ function cancelExit() {
   collapse(130)
 }
 
-let inRipple = false
-let rippleAbort = 0
-let rippleWake = null
-function wakeRippleWaiters() {
-  if (rippleWake) { rippleWake(); rippleWake = null }
+let sweeping = false
+let sweepAbort = 0
+let sweepWake = null
+function wakeSweep() {
+  if (sweepWake) { sweepWake(); sweepWake = null }
 }
-function fireRippleInterrupt() {
-  rippleAbort++
-  wakeRippleWaiters()
+function interruptSweep() {
+  sweepAbort++
+  wakeSweep()
 }
 let resizeTimer = null
 out.on('resize', () => {
@@ -1557,8 +1268,8 @@ out.on('resize', () => {
     if (view === 'menu' && !menuAvailable) view = 'lockup'
     cardSel = Math.min(cardSel, shownCardRows(cols, rowsAvail).length - 1)
     sizeEpoch++
-    if (inRipple) wakeRippleWaiters()
-    if (!inRipple && !leaving) paintView()
+    if (sweeping) wakeSweep()
+    if (!sweeping && !leaving) paintView()
   }, 60)
 })
 
@@ -1574,8 +1285,31 @@ if (ONESHOT) {
   }
 }
 
+let mercuryReady = false
+function watchReadiness() {
+  let channel = null
+  try {
+    const kind = fs.fstatSync(3)
+    if (kind.isFIFO() || kind.isSocket()) channel = new Socket({ fd: 3, readable: true, writable: false })
+  } catch { }
+  if (channel === null) {
+    mercuryReady = true
+    return
+  }
+  const onReady = () => {
+    if (mercuryReady) return
+    mercuryReady = true
+    channel.destroy()
+    wakeSweep()
+  }
+  channel.on('data', onReady)
+  channel.on('end', onReady)
+  channel.on('error', onReady)
+}
+if (CINEMATIC && !ONESHOT) watchReadiness()
+
 function launch() {
-  if (rippleEnabled()) void ripple()
+  if (sweepEnabled()) void sweep()
   else collapse(0)
 }
 function cycleChoice(d) {
@@ -1643,7 +1377,7 @@ function handleKey(s) {
   if (CINEMATIC) {
     const isEnter = s === '\r' || s === '\n' || s === '\r\n'
     if (!isEnter) return
-    if (inRipple) { fireRippleInterrupt(); return }
+    if (sweeping) { interruptSweep(); return }
     if (!leaving) { leaving = true; collapse(0) }
     return
   }

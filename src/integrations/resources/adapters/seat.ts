@@ -6,18 +6,18 @@ import type { LedgerEngine } from '../../../sessions/mneme/types.js'
 import { getMarketingNameForModel, normalizeModelStringForAPI } from '../../../models/catalogue/engineModel.js'
 import type { ParsedRef, ResourceAdapter, ResourceContext, ResourceResult } from '../contracts.js'
 
-export const SEAT_REF = 'mercury://seat'
+const SEAT_REF = 'mercury://seat'
 
-export interface SeatReference {
+interface SeatReference {
   model: string
   effort: string | null
   posture: string
   engines: LedgerEngine[]
 }
 
-export const OCULUS_SEAT_WORDS = 'oculus: a screen belongs to this session — a permission ask or a question travels to the operator on the screen and waits for their answer, however long they are away; nothing expires it'
+const OCULUS_SEAT_WORDS = 'oculus: a screen belongs to this session — a permission ask or a question travels to the operator on the screen and waits for their answer, however long they are away; nothing expires it'
 
-export function seatPostureWords(permissionMode: string | null): string {
+function seatPostureWords(permissionMode: string | null): string {
   const channel = getAskChannel()
   const asks =
     channel === 'operator'
@@ -36,7 +36,7 @@ function modelWords(model: string): string {
   return marketing !== null && marketing.length > 0 ? `${wireId} (${marketing})` : wireId
 }
 
-export function seatReference(ctx: ResourceContext): SeatReference | null {
+function seatReference(ctx: ResourceContext): SeatReference | null {
   if (ctx.engineModel === undefined) return null
   const state = ctx.getAppState?.() as { effortValue?: unknown; toolPermissionContext?: { mode?: unknown } } | undefined
   const effort = state?.effortValue
@@ -50,12 +50,12 @@ export function seatReference(ctx: ResourceContext): SeatReference | null {
   }
 }
 
-export const SEAT_SWITCH_SENTENCE = 'The operator switches the model with /model and the effort with /effort, typed in the chat; a switch takes effect from the next message, and this page is read live, so it already shows it.'
+const SEAT_SWITCH_SENTENCE = 'The operator switches the model with /model and the effort with /effort, typed in the chat; a switch takes effect from the next message, and this page is read live, so it already shows it.'
 
 export const SEAT_EVIDENCE_SENTENCE =
   'Asked which model runs you, answer from this reference: the id above is the one this turn dispatched on. The engines list is the record of switches in this session, in local time with the zone in brackets; a model named in an earlier reply, an environment variable such as MERCURY_MODEL, or a copy of the ledger read earlier is not evidence of the one running now.'
 
-export function seatReferenceText(seat: SeatReference): string {
+function seatReferenceText(seat: SeatReference): string {
   const engines =
     seat.engines.length === 0
       ? ['engines this session: no ledger entry for this session yet']

@@ -84,7 +84,3 @@ export function refreshGovernorCeilings(
   }
   return governorCeilings()
 }
-
-export function _resetComposeCeilingsForTesting(): void {
-  lastApplied = null
-}

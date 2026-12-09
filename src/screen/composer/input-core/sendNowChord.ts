@@ -1,4 +1,4 @@
-export const SEND_NOW_WINDOW_MS = 2_000
+const SEND_NOW_WINDOW_MS = 2_000
 export const SEND_NOW_HINT = 'ctrl+s s sends now'
 
 type SendNowFactsV1 = {
@@ -24,8 +24,4 @@ export function pressSendNow(live: boolean, nowMs: number = Date.now()): boolean
   }
   armedAtMs = nowMs
   return false
-}
-
-export function disarmSendNow(): void {
-  armedAtMs = null
 }

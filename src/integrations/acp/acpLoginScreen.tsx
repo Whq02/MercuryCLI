@@ -11,9 +11,9 @@ import { AppStateProvider } from '../../screen/app-state/AppState.js'
 import { ACP_LOGIN_FLAG } from './acpSignIn.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const ACP_LOGIN_INTRO = 'Sign in to use Mercury from your editor; this window closes when you are done.'
-export const ACP_LOGIN_FOOTER = '↑↓ move · ↵ choose · esc closes'
-export const ACP_LOGIN_CLOSED_RECEIPT = 'Sign-in closed — no credential changed'
+const ACP_LOGIN_INTRO = 'Sign in to use Mercury from your editor; this window closes when you are done.'
+const ACP_LOGIN_FOOTER = '↑↓ move · ↵ choose · esc closes'
+const ACP_LOGIN_CLOSED_RECEIPT = 'Sign-in closed — no credential changed'
 
 type AcpLoginOutcome = { ok: true; receipt?: string } | { ok: false; receipt?: string }
 
@@ -49,7 +49,7 @@ function AcpLoginScreen({ onSettled }: { onSettled: (outcome: AcpLoginOutcome) =
   )
 }
 
-export function acpLoginElement(onSettled: (outcome: AcpLoginOutcome) => void): React.ReactNode {
+function acpLoginElement(onSettled: (outcome: AcpLoginOutcome) => void): React.ReactNode {
   return (
     <AppStateProvider>
       <KeybindingSetup>

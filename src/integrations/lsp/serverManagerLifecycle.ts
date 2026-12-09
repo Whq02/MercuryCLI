@@ -72,16 +72,6 @@ export async function waitForInitialization(): Promise<void> {
   }
 }
 
-export function isLspConnected(): boolean {
-  if (initState === 'failed' || instance === undefined) return false
-  const servers = instance.getAllServers()
-  if (servers.size === 0) return false
-  for (const server of servers.values()) {
-    if (server.state !== 'error') return true
-  }
-  return false
-}
-
 export function isLspToolMounted(): boolean {
   if (initState === 'failed') return false
   if (instance === undefined) return false

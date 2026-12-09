@@ -5,9 +5,9 @@ import { posixProcessTableSupported } from '../../platform/host-os/processes.js'
 
 export type ProcessSweepClass = 'running' | 'stale' | 'cannot-end' | 'not-ours'
 export type ProcessSweepRead = boolean | null
-export type ProcessSweepKind = 'window' | 'daemon' | 'runner' | 'command' | 'unknown'
+type ProcessSweepKind = 'window' | 'daemon' | 'runner' | 'command' | 'unknown'
 
-export interface ProcessSweepRow {
+interface ProcessSweepRow {
   pid: number
   ppid: number
   exe: string
@@ -168,7 +168,7 @@ export interface ProcessSweepDaemonRecord {
   startedAt: number
 }
 
-export interface ProcessSweepSeatHolder {
+interface ProcessSweepSeatHolder {
   stamp: string
   terminalPid: number | undefined
 }

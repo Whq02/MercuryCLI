@@ -79,14 +79,14 @@ function armSignedIn(arm: LoginsArmV1, groups: readonly FamilySlotGroup[]): bool
   return loginsArmSlots(arm, groups.find(g => g.family.id === arm.familyId)).some(s => s.signedIn);
 }
 
-export function loginsFamilyCounts(groups: readonly FamilySlotGroup[]): { familyIds: ProviderId[]; signed: number } {
+function loginsFamilyCounts(groups: readonly FamilySlotGroup[]): { familyIds: ProviderId[]; signed: number } {
   const arms = loginsCatalogue().filter(a => a.row.value !== ADD_ENDPOINT_ROW_VALUE && !namesItself(a.row));
   const familyIds = [...new Set(arms.map(a => a.familyId))];
   const signed = familyIds.filter(id => arms.some(a => a.familyId === id && armSignedIn(a, groups))).length;
   return { familyIds, signed };
 }
 
-export function loginsExpiredFamilies(groups: readonly FamilySlotGroup[]): ProviderId[] {
+function loginsExpiredFamilies(groups: readonly FamilySlotGroup[]): ProviderId[] {
   return groups.filter(g => g.slots.some(s => s.expired === true && !s.signedIn)).map(g => g.family.id as ProviderId);
 }
 

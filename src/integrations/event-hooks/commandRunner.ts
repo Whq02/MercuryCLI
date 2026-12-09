@@ -32,8 +32,8 @@ import { windowsPathToPosixPath } from '../../platform/files/windowsPaths.js'
 import { getHookRunContext } from './hookEvents.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export const HOOK_OUTPUT_MAX_BYTES = 10 * 1024 * 1024
-export const HOOK_STREAM_SETTLE_GRACE_MS = 2_000
+const HOOK_OUTPUT_MAX_BYTES = 10 * 1024 * 1024
+const HOOK_STREAM_SETTLE_GRACE_MS = 2_000
 const TRUNCATION_NOTE = '\n[hook output truncated at 10MB]'
 const GROUP_MARK = '__MERCURY_HOOK_GROUP__'
 const GROUP_LINE = new RegExp(`${GROUP_MARK}=(\\d+)\\n`)
@@ -69,7 +69,7 @@ export type CommandHookProcess = {
   kill: () => void
 }
 
-export function winShHookCommand(command: string): string {
+function winShHookCommand(command: string): string {
   const trimmed = command.trim()
   const firstToken = /^("[^"]*\.sh"|'[^']*\.sh'|\S+\.sh)(?:\s|$)/.exec(trimmed)
   if (!firstToken || trimmed.startsWith('bash ')) return command

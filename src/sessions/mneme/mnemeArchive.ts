@@ -1,8 +1,8 @@
 import { emptyArchiveDoc, emptyDoc, isArchiveDoc, type MnemeEntry, type MnemeSection, type MnemeTopicDoc } from './mnemeTopicDocs.js'
 import { lastUsedMs, type PinRecord, type UsageRecord } from './mnemeUsage.js'
 
-export const ARCHIVE_AFTER_DAYS = 90
-export const INDEX_LIMIT = 40
+const ARCHIVE_AFTER_DAYS = 90
+const INDEX_LIMIT = 40
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -26,7 +26,7 @@ export interface TidyResult {
   pinMoves: Array<[number, number]>
 }
 
-export function normaliseFact(text: string): string {
+function normaliseFact(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 }
 
@@ -73,7 +73,7 @@ function mergeDuplicates(topics: Map<string, MnemeTopicDoc>, pins: readonly PinR
   }
 }
 
-export function seqCensus(docs: Iterable<MnemeTopicDoc>): string {
+function seqCensus(docs: Iterable<MnemeTopicDoc>): string {
   const seqs: number[] = []
   for (const d of docs) {
     for (const s of d.sections) for (const e of s.entries) seqs.push(e.seq)

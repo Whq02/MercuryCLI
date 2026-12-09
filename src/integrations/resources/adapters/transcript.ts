@@ -46,7 +46,7 @@ function entryOfLine(parsed: Record<string, unknown>): Record<string, unknown> |
   return recordToEntry(validated.record)
 }
 
-export function jsonlConciseRows(file: string): string[] {
+function jsonlConciseRows(file: string): string[] {
   const rows: string[] = []
   let endedWithNewline = false
   for (const bytes of historyLines(file)) {

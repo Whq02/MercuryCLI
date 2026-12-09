@@ -81,30 +81,7 @@ export function getFoldPrompt(
   return `${withCustomInstructions(parts.join('\n\n'), customInstructions)}\n\n${NO_TOOLS_TRAILER}`
 }
 
-const FROM_TEMPLATE = `Summarise ONLY the recent portion of this conversation — the messages after the retained earlier context. The earlier messages are being kept intact and need no summary.
-
-${sectionBrief('whole')}
-
-${EXTRA_INSTRUCTIONS_NOTE}`
-
-const UP_TO_TEMPLATE = `Summarise this prefix of the conversation: your summary will sit at the start of a continuing session ahead of newer unseen messages, so keep everything needed to continue seamlessly alongside them.
-
-${sectionBrief('prefix')}
-
-${EXTRA_INSTRUCTIONS_NOTE}`
-
-export function getPartialFoldPrompt(
-  customInstructions?: string,
-  direction: 'from' | 'up_to' = 'from',
-): string {
-  const parts = [
-    NO_TOOLS_PREAMBLE,
-    direction === 'from' ? FROM_TEMPLATE : UP_TO_TEMPLATE,
-  ]
-  return `${withCustomInstructions(parts.join('\n\n'), customInstructions)}\n\n${NO_TOOLS_TRAILER}`
-}
-
-export const NEWEST_MESSAGE_HAS_THE_FLOOR =
+const NEWEST_MESSAGE_HAS_THE_FLOOR =
   `The operator's newest message follows below, after the preserved messages: it was sent after everything above and it has the floor. Answer it first and in full; carry the task in flight on only afterwards, and only if that message does not change it. No acknowledgement of the summary, no recap of what was happening.`
 
 const TURNOVER_INTRO = `The context window turned over; this session carries on from an earlier stretch of the same conversation. The summary below holds the earlier portion.`

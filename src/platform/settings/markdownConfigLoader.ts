@@ -136,18 +136,18 @@ export function getProjectDirsUpToHome(subdir: string, cwd: string): string[] {
 }
 
 
-export const ESTATE_WALK_MAX_ENTRIES = 8_000
-export const ESTATE_WALK_MAX_DEPTH = 12
+const ESTATE_WALK_MAX_ENTRIES = 8_000
+const ESTATE_WALK_MAX_DEPTH = 12
 const ESTATE_WALK_BUDGET_MS = 3_000
 
-export interface EstateWalk {
+interface EstateWalk {
   files: string[]
   complete: boolean
   reason?: string
   entries: number
 }
 
-export async function walkMarkdownEstate(dir: string): Promise<EstateWalk> {
+async function walkMarkdownEstate(dir: string): Promise<EstateWalk> {
   const started = Date.now()
   const visited = new Set<string>()
   const files: string[] = []

@@ -13,7 +13,7 @@ function bashBackgroundWords(taskId: string): string {
   return `moved to the background as task ${taskId} — see /runs`
 }
 
-export function bashExitWords(code: string | null, durationMs: string | null, backgroundTaskId: string | null = null): string | null {
+function bashExitWords(code: string | null, durationMs: string | null, backgroundTaskId: string | null = null): string | null {
   if (backgroundTaskId !== null && backgroundTaskId !== '') return bashBackgroundWords(unescapeXml(backgroundTaskId))
   if (code === null || !/^\d+$/.test(code)) return null
   const ms = durationMs !== null && /^\d+$/.test(durationMs) ? Number(durationMs) : null
@@ -49,5 +49,3 @@ export function UserBashOutputMessage({
     </Box>
   )
 }
-
-export default UserBashOutputMessage

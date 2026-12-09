@@ -65,7 +65,7 @@ interface CurrentWork {
 }
 
 
-export interface CurrentWorkInputs {
+interface CurrentWorkInputs {
   now: number
   owner: string
   workspace: string
@@ -80,7 +80,7 @@ export interface CurrentWorkInputs {
 
 const ACTIVE_THREAD_STATES = new Set(['running', 'ready', 'starting', 'waiting'])
 
-export function deriveCurrentWork(inputs: CurrentWorkInputs): CurrentWork {
+function deriveCurrentWork(inputs: CurrentWorkInputs): CurrentWork {
   const run = inputs.run
   const hasRun =
     run !== null && run.objective.trim() !== '' && run.lifecycle !== 'idle'
@@ -174,7 +174,7 @@ export function deriveCurrentWork(inputs: CurrentWorkInputs): CurrentWork {
 }
 
 
-export async function classifyRecovery(
+async function classifyRecovery(
   owner: string,
   run: RunSnapshot | null,
 ): Promise<CurrentWorkRecovery> {

@@ -7,7 +7,7 @@ import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import type { MCPServerConnection } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import type { Tool } from '../../tools/kit/tool.js'
 import type { Command } from '../../commands/catalogue/command.js'
-import type { Message, UserMessage } from '../../engine/message-shapes/message.js'
+import type { UserMessage } from '../../engine/message-shapes/message.js'
 import type { PastedContent } from '../../platform/config/schema.js'
 import type { ModelTransitionReceipt } from '../../models/catalogue/modelTransition.js'
 import type { EffortValue } from '../../models/effort/effort.js'
@@ -34,7 +34,7 @@ type ImmutablePrimitive =
   | number
   | Function
 
-export type DeepImmutable<T> = unknown extends T
+type DeepImmutable<T> = unknown extends T
   ? T
   : T extends ImmutablePrimitive
   ? T
@@ -47,10 +47,10 @@ export type DeepImmutable<T> = unknown extends T
         : { readonly [K in keyof T]: DeepImmutable<T[K]> }
 
 
-export type FooterItem = 'tasks' | 'bagel' | 'bridge'
+type FooterItem = 'tasks' | 'bagel' | 'bridge'
 
 
-export type CompletionBoundary =
+type CompletionBoundary =
   | { type: 'completion'; completedAt: number; outputTokens: number }
   | { type: 'bash'; command: string; completedAt: number }
   | { type: 'edit'; toolName: string; filePath: string; completedAt: number }
@@ -79,16 +79,9 @@ export type SpeculationState =
 
 export const IDLE_SPECULATION_STATE: SpeculationState = { status: 'idle' }
 
-export type SpeculationResult = {
-  messages: Message[]
-  completionBoundary?: CompletionBoundary
-  timeSavedMs: number
-}
+type InboxMessageStatus = 'pending' | 'processing' | 'processed' | 'held'
 
-
-export type InboxMessageStatus = 'pending' | 'processing' | 'processed' | 'held'
-
-export type InboxMessage = {
+type InboxMessage = {
   id: string
   from: string
   text: string
@@ -99,7 +92,7 @@ export type InboxMessage = {
 }
 
 
-export type ExtensionsState = {
+type ExtensionsState = {
   roster: RosterEntry[]
   health: Record<string, Health | null>
   pending: boolean

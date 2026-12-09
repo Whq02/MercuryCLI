@@ -12,7 +12,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { loadEngineModel, type EngineModel, type PhraseStream } from './transcriberEngine.js'
 
-export function localTranscribeDeadlineMs(audioMs: number): number {
+function localTranscribeDeadlineMs(audioMs: number): number {
   return 120_000 + Math.max(0, Math.round(audioMs))
 }
 
@@ -47,7 +47,7 @@ function pickTranscriber(local: LocalTranscriberRead): TranscriberResolution {
     : { state: 'none', note: noTranscriberReceipt(local), local }
 }
 
-export function whisperPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
+function whisperPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
   let remedy = checkoutRoot !== null
     ? `${nativeBuildCommandFor('whisper')} builds it (cargo and cmake)`
     : 'install the complete Mercury archive for this platform'
@@ -60,7 +60,7 @@ export function whisperPackAbsentNote(checkoutRoot: string | null = nativeChecko
   return `this build carries no on-device transcriber for ${nativePlatform()} — ${remedy}`
 }
 
-export function localTranscriberRead(): LocalTranscriberRead {
+function localTranscriberRead(): LocalTranscriberRead {
   const pack = resolveNativePack('whisper')
   if (pack.state === 'unavailable') {
     if (pack.note.startsWith(NATIVE_PACK_DIR_FLAG)) return { state: 'absent', reason: 'pin', note: pack.note, short: 'on-device pack pin broken' }
@@ -140,7 +140,7 @@ interface Transcript {
   segments?: whisper.TranscriptSegment[]
 }
 
-export class TranscribeError extends Error {
+class TranscribeError extends Error {
   readonly kind = 'local'
   readonly family = null
   constructor(_source: 'local', message: string) {
@@ -176,7 +176,7 @@ function loadedModel(addon: NativeAddon<'whisper'>, path: string, useGpu = true)
   return slot.loading
 }
 
-export function stripNonSpeechMarkers(text: string): string {
+function stripNonSpeechMarkers(text: string): string {
   return text
     .replace(/\[(?:BLANK_AUDIO|MUSIC|NOISE|SILENCE|INAUDIBLE|_[A-Z_]+_)\]/g, ' ')
     .replace(/\((?:silence|music|noise|inaudible)\)/gi, ' ')
@@ -318,7 +318,7 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
   }
 }
 
-export function unloadLocalModels(): void {
+function unloadLocalModels(): void {
   const slots = [...loadedModels.values()]
   loadedModels.clear()
   for (const slot of slots) {
@@ -336,7 +336,3 @@ registerCleanup(async () => {
 process.once('exit', () => {
   unloadLocalModels()
 })
-
-export function resetLocalTranscriberForTest(): void {
-  unloadLocalModels()
-}

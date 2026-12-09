@@ -10,7 +10,7 @@ import { JOURNAL_TOOL_NAME } from '../journal/prompt.js'
 
 type BarReason = 'present human' | 'past its own work' | 'recursion'
 
-export const CREWMATE_BARRED_TOOLS: Readonly<Record<string, BarReason>> = {
+const CREWMATE_BARRED_TOOLS: Readonly<Record<string, BarReason>> = {
   [ASK_USER_QUESTION_TOOL_NAME]: 'present human',
   [APOLLO_REVIEW_TOOL_NAME]: 'present human',
   [ASK_ADVISOR_TOOL_NAME]: 'present human',

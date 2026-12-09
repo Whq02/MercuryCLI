@@ -14,7 +14,7 @@ export function mediaGenerationKind(tool: Pick<Tool, 'mcpInfo'>): MediaKind | un
   return ['image_generate', 'pipeline_run'].includes(tool.mcpInfo.toolName) ? 'image' : tool.mcpInfo.toolName === 'video_generate' ? 'video' : undefined
 }
 
-export function mediaGenerationDetails(kind: MediaKind, input: Record<string, unknown>, catalogue: MediaCatalogue, config: MediaConfig, cwd: string): string {
+function mediaGenerationDetails(kind: MediaKind, input: Record<string, unknown>, catalogue: MediaCatalogue, config: MediaConfig, cwd: string): string {
   const slot = kind === 'image' ? 'imageModel' : 'videoModel'
   const id = typeof input.model === 'string' ? input.model : config[slot]
   const model = catalogue.models.find(row => row.id === id && row.kind === kind && !row.control && !row.upscaler)
@@ -37,7 +37,7 @@ function readRegistry(root: string, name: string): Record<string, unknown> | und
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown> : undefined
 }
 
-export async function readMediaWorkflowRequest(input: Record<string, unknown>, catalogue: MediaCatalogue, cwd: string, settings: MediaSettings = readMediaSettings()): Promise<Record<string, unknown>> {
+async function readMediaWorkflowRequest(input: Record<string, unknown>, catalogue: MediaCatalogue, cwd: string, settings: MediaSettings = readMediaSettings()): Promise<Record<string, unknown>> {
   if (typeof input.workflow !== 'string') return input
   const path = resolve(cwd, input.workflow)
   const module = await mediaWorkflowModule(settings)

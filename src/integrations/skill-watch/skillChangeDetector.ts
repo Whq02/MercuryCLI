@@ -230,6 +230,4 @@ async function resetForTesting(overrides?: TimingOverrides): Promise<void> {
   await closing
 }
 
-export { initialize, dispose, subscribe, rearmWatchRoots, resetForTesting }
-
 export const skillChangeDetector = { initialize, dispose, subscribe, rearmWatchRoots, resetForTesting }

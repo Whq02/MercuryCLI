@@ -29,5 +29,3 @@ export function UserImageMessage({
     </Box>
   )
 }
-
-export default UserImageMessage

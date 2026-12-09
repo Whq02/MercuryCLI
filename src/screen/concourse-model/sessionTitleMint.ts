@@ -34,7 +34,7 @@ interface HeadFacts {
   description: string
 }
 
-export function transcriptHeadFacts(rec: { sessionId: string; workspaceId: string }): HeadFacts {
+function transcriptHeadFacts(rec: { sessionId: string; workspaceId: string }): HeadFacts {
   try {
     const path = workerTranscriptPath(rec)
     const extent = historyHead(path)

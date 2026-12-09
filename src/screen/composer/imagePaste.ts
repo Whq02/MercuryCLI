@@ -41,13 +41,13 @@ function tempDir(): string {
   return '/tmp'
 }
 
-export function pasteArtifactDir(): string {
+function pasteArtifactDir(): string {
   return join(tempDir(), `mercury-paste-${process.pid}`)
 }
 
 let pasteSequence = 0
 
-export function nextPasteArtifactPath(): string {
+function nextPasteArtifactPath(): string {
   pasteSequence += 1
   return join(pasteArtifactDir(), `paste-${pasteSequence}-${randomBytes(4).toString('hex')}.png`)
 }

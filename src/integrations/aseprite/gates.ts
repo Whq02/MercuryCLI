@@ -15,11 +15,6 @@ const CONTEXT_CACHE_TTL_MS = 30_000
 let contextCache: { at: number; cwd: string; has: boolean } | null = null
 let locatedCache: { at: number; has: boolean } | null = null
 
-export function _resetAsepriteContextCacheForTesting(): void {
-  contextCache = null
-  locatedCache = null
-}
-
 function hasSpriteContext(): boolean {
   const cwd = path.resolve(getCwd())
   if (

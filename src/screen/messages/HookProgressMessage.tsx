@@ -41,5 +41,3 @@ export function HookProgressMessage({
   }
   return null
 }
-
-export default HookProgressMessage

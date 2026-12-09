@@ -25,5 +25,3 @@ export function OffscreenFreeze({
     </Box>
   )
 }
-
-export default OffscreenFreeze

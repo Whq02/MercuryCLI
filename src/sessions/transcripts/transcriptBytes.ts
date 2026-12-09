@@ -56,10 +56,6 @@ export const nodeTranscriptReaderIo: TranscriptReaderIo = {
 
 export let transcriptIo: TranscriptReaderIo = nodeTranscriptReaderIo
 
-export function setTranscriptReaderIoForTesting(next: TranscriptReaderIo | null): void {
-  transcriptIo = next ?? nodeTranscriptReaderIo
-}
-
 export const transcriptReaderCensus = {
   coldReads: 0,
   growthReads: 0,

@@ -2,12 +2,10 @@ import type { Command } from '../../commands/catalogue/command.js'
 import { getCommandName } from '../../commands/catalogue/command.js'
 import { collapseWhitespace } from '../../platform/text/strings.js'
 
-type BareSendKind = 'local' | 'local-jsx' | 'usage' | 'turn'
-
-export const BARE_USAGE_ROW_COLUMNS = 178
+const BARE_USAGE_ROW_COLUMNS = 178
 const BARE_USAGE_DESCRIPTION_FLOOR = 40
 
-export function argumentHintOf(command: Pick<Command, 'argumentHint'>): string | undefined {
+function argumentHintOf(command: Pick<Command, 'argumentHint'>): string | undefined {
   const hint = command.argumentHint
   if (typeof hint !== 'string') return undefined
   const trimmed = hint.trim()
@@ -18,12 +16,6 @@ export function requiresArgument(command: Pick<Command, 'type' | 'argumentHint'>
   if (command.type !== 'prompt') return false
   const hint = argumentHintOf(command)
   return hint !== undefined && hint.startsWith('<')
-}
-
-export function bareSendKindOf(command: Pick<Command, 'type' | 'argumentHint'>): BareSendKind {
-  if (command.type === 'local') return 'local'
-  if (command.type === 'local-jsx') return 'local-jsx'
-  return requiresArgument(command) ? 'usage' : 'turn'
 }
 
 function cutWithEllipsis(text: string, budget: number): string {

@@ -16,17 +16,22 @@ type GuardMessage = { kind: 'spawned'; pid: number } | { kind: 'spawn-error'; me
 
 const MSYS_COUNTS_A_SIGNAL_BY = 256
 
-export function statusAnMsysShellLeaves(status: number, underMsys: boolean, platform: string = process.platform): number {
+function statusAnMsysShellLeaves(status: number, underMsys: boolean, platform: string = process.platform): number {
   return msysSignalExitCode(status, underMsys, platform)
 }
 
 let saysWhatTheGuardRead: ((line: string) => void) | undefined
+let recordsToolShells: ((pids: readonly number[]) => void) | undefined
+
+export function recordToolShellsWith(record: (pids: readonly number[]) => void): void {
+  recordsToolShells = record
+}
 
 export function tellWhatTheShellGuardReads(say: (line: string) => void): void {
   saysWhatTheGuardRead = say
 }
 
-export function shellParentGuardEntry(self: string): string {
+function shellParentGuardEntry(self: string): string {
   if (!self.endsWith('.mjs')) return fileURLToPath(new URL('../../boot/entrypoints/cli.tsx', import.meta.url))
   const beside = join(dirname(self), SHELL_PARENT_GUARD_BUNDLE)
   return existsSync(beside) ? beside : self
@@ -72,6 +77,7 @@ export async function spawnOwnedShell(file: string, args: string[], options: Spa
     const exited = (): void => failed(new Error('The shell parent guard ended before starting the command'))
     const message = (value: GuardMessage): void => {
       if (value.kind === 'spawned') {
+        recordsToolShells?.(guard.pid === undefined ? [value.pid] : [guard.pid, value.pid])
         Object.defineProperties(guard, { pid: { value: value.pid }, spawnfile: { value: file }, spawnargs: { value: [file, ...args] } })
         guard.kill = signal => {
           if (ended) return false

@@ -3,7 +3,7 @@ import { blenderBridgeTokenOverride } from '../blender-protocol/bridgeGates.js'
 import { BLENDER_ADDON_MODULE } from './addonHome.js'
 import { ensureHexTokenFile, presentHexToken, readHexTokenFileOutcome, type HexTokenOutcome } from '../../platform/files/hexTokenFile.js'
 
-export function blenderBridgeTokenPath(addonHome: string): string {
+function blenderBridgeTokenPath(addonHome: string): string {
   return path.join(addonHome, BLENDER_ADDON_MODULE, 'token')
 }
 

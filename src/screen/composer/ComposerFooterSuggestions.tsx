@@ -224,5 +224,3 @@ export function ComposerFooterSuggestions({
     </Box>
   )
 }
-
-export default React.memo(ComposerFooterSuggestions)

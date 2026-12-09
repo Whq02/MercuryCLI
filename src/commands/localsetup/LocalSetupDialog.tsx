@@ -12,16 +12,16 @@ import TextInput from '../../screen/composer/text-input/TextInput.js'
 
 export const LOCAL_SETUP_POPUP_WIDTH = 120
 export const LOCAL_SETUP_POPUP_ROWS = 33
-export const LOCAL_SETUP_SKIP_VERB = 's skip'
-export const LOCAL_SETUP_CLOSE_HINT = 'click outside closes'
+const LOCAL_SETUP_SKIP_VERB = 's skip'
+const LOCAL_SETUP_CLOSE_HINT = 'click outside closes'
 export const LOCAL_SETUP_POPUP_HINT = '↵ run · s skip · esc stop · ←→ line tail · ↑↓ scroll · pgup/pgdn page · click outside closes'
 export const LOCAL_SETUP_OPENING_LINE = 'local models · Hugging Face · Bank · Ollama · running server'
-export const LOCAL_SETUP_KEYS = '↵ run · s skip · esc stop'
-export const LOCAL_SETUP_WILL_RUN = 'will run'
-export const LOCAL_SETUP_RUNNING = 'running…'
-export const LOCAL_SETUP_STOPPED_HERE = 'not run · stopped here'
-export const LOCAL_SETUP_STEP_COUNT = 6
-export const LOCAL_SETUP_STEP_TITLES: Readonly<Record<string, string>> = {
+const LOCAL_SETUP_KEYS = '↵ run · s skip · esc stop'
+const LOCAL_SETUP_WILL_RUN = 'will run'
+const LOCAL_SETUP_RUNNING = 'running…'
+const LOCAL_SETUP_STOPPED_HERE = 'not run · stopped here'
+const LOCAL_SETUP_STEP_COUNT = 6
+const LOCAL_SETUP_STEP_TITLES: Readonly<Record<string, string>> = {
   '1': 'find a server',
   '2': 'find Ollama on this machine',
   '2b': 'install Ollama',
@@ -37,7 +37,7 @@ const CELL_INDENT = '  '
 const ROW_INDENT = '    '
 const TAG_COLUMN_MAX = 28
 
-export type LocalSetupPick = { pick: string }
+type LocalSetupPick = { pick: string }
 export type LocalSetupConsent = 'run' | 'skip' | 'stop' | LocalSetupPick
 
 export type LocalSetupChoiceRow = {
@@ -59,7 +59,7 @@ export type LocalSetupAsk = {
   input?: string
 }
 
-export type LocalSetupReady = {
+type LocalSetupReady = {
   model: string
   window: string
   replySeconds: number
@@ -82,7 +82,7 @@ export type LocalSetupEvent =
   | { kind: 'result'; step: string; outcome: 'ran' | 'skipped' | 'failed'; words: string }
   | { kind: 'done'; summary: LocalSetupSummary }
 
-export type LocalSetupAction =
+type LocalSetupAction =
   | LocalSetupEvent
   | { kind: 'consent'; answer: LocalSetupConsent }
   | { kind: 'cursor'; delta: number }
@@ -92,9 +92,9 @@ export type LocalSetupAction =
 
 export type LocalSetupRoad = (consent: (ask: LocalSetupAsk) => Promise<LocalSetupConsent>, signal?: AbortSignal) => AsyncIterable<LocalSetupEvent>
 
-export type LocalSetupStepPhase = 'asking' | 'running' | 'ran' | 'skipped' | 'failed' | 'stopped'
+type LocalSetupStepPhase = 'asking' | 'running' | 'ran' | 'skipped' | 'failed' | 'stopped'
 
-export type LocalSetupStepState = {
+type LocalSetupStepState = {
   step: string
   title: string
   found: string
@@ -109,7 +109,7 @@ export type LocalSetupStepState = {
   result?: string
 }
 
-export type LocalSetupState = {
+type LocalSetupState = {
   steps: LocalSetupStepState[]
   stopRequested: boolean
   ended: boolean
@@ -117,29 +117,29 @@ export type LocalSetupState = {
   error?: string
 }
 
-export const LOCAL_SETUP_INITIAL: LocalSetupState = { steps: [], stopRequested: false, ended: false }
+const LOCAL_SETUP_INITIAL: LocalSetupState = { steps: [], stopRequested: false, ended: false }
 
-export type LocalSetupRow = {
+type LocalSetupRow = {
   text: string
   tone: 'primary' | 'secondary' | 'muted' | 'success' | 'warning' | 'info'
   bold?: boolean
   choice?: number
 }
 
-export function localSetupStepTitle(step: string, title?: string): string {
+function localSetupStepTitle(step: string, title?: string): string {
   return title ?? LOCAL_SETUP_STEP_TITLES[step] ?? `step ${step}`
 }
 
-export function localSetupStepLabel(step: string, title?: string): string {
+function localSetupStepLabel(step: string, title?: string): string {
   return `${step} · ${localSetupStepTitle(step, title)}`
 }
 
-export function localSetupReadyRow(ready: LocalSetupReady): string {
+function localSetupReadyRow(ready: LocalSetupReady): string {
   const words = ready.words?.trim()
   return `${words ? words : `ready · ${ready.model} · ${ready.window} window · reply in ${ready.replySeconds} s`} · esc closes`
 }
 
-export function localSetupKeptRow(kept: string): string {
+function localSetupKeptRow(kept: string): string {
   return `the model stays ${kept}`
 }
 
@@ -147,7 +147,7 @@ function stepWords(steps: string[], titles: Readonly<Record<string, string>>): s
   return steps.length === 0 ? 'nothing' : steps.map(step => `${step} ${localSetupStepTitle(step, titles[step])}`).join(', ')
 }
 
-export function localSetupSummaryRows(summary: LocalSetupSummary, titles: Readonly<Record<string, string>> = {}): string[] {
+function localSetupSummaryRows(summary: LocalSetupSummary, titles: Readonly<Record<string, string>> = {}): string[] {
   const head = summary.stopped ? 'stopped · nothing more runs · esc closes' : 'ended · esc closes'
   const skipped = summary.skipped ?? []
   return [
@@ -160,7 +160,7 @@ export function localSetupSummaryRows(summary: LocalSetupSummary, titles: Readon
   ]
 }
 
-export function localSetupChoiceRows(rows: readonly LocalSetupChoiceRow[], cursor: number | undefined, width: number): LocalSetupRow[] {
+function localSetupChoiceRows(rows: readonly LocalSetupChoiceRow[], cursor: number | undefined, width: number): LocalSetupRow[] {
   const column = Math.min(TAG_COLUMN_MAX, rows.reduce((widest, row) => Math.max(widest, row.tag.length), 0))
   return rows.map((row, index) => {
     const under = cursor === index
@@ -170,7 +170,7 @@ export function localSetupChoiceRows(rows: readonly LocalSetupChoiceRow[], curso
   })
 }
 
-export function localSetupSummaryWords(summary: LocalSetupSummary, titles: Readonly<Record<string, string>> = {}): string {
+function localSetupSummaryWords(summary: LocalSetupSummary, titles: Readonly<Record<string, string>> = {}): string {
   if (summary.ready) return localSetupReadyRow(summary.ready).replace(/ · esc closes$/, '')
   return localSetupSummaryRows(summary, titles).map(row => row.replace(/ · esc closes$/, '')).join(' · ')
 }
@@ -193,21 +193,21 @@ function inferredSummary(state: LocalSetupState, stopped: boolean): LocalSetupSu
   }
 }
 
-export function localSetupPickOf(answer: LocalSetupConsent): string | undefined {
+function localSetupPickOf(answer: LocalSetupConsent): string | undefined {
   return typeof answer === 'object' && answer !== null && typeof answer.pick === 'string' && answer.pick !== '' ? answer.pick : undefined
 }
 
-export function localSetupIsChoice(step: LocalSetupStepState | undefined): step is LocalSetupStepState & { rows: LocalSetupChoiceRow[] } {
+function localSetupIsChoice(step: LocalSetupStepState | undefined): step is LocalSetupStepState & { rows: LocalSetupChoiceRow[] } {
   return step !== undefined && step.rows !== undefined && step.rows.length > 0
 }
 
-export function localSetupMoveCursor(rows: readonly LocalSetupChoiceRow[], cursor: number | undefined, delta: number): number | undefined {
+function localSetupMoveCursor(rows: readonly LocalSetupChoiceRow[], cursor: number | undefined, delta: number): number | undefined {
   if (rows.length === 0) return undefined
   if (cursor === undefined) return delta > 0 ? 0 : rows.length - 1
   return Math.max(0, Math.min(rows.length - 1, cursor + delta))
 }
 
-export function reduceLocalSetup(state: LocalSetupState, action: LocalSetupAction): LocalSetupState {
+function reduceLocalSetup(state: LocalSetupState, action: LocalSetupAction): LocalSetupState {
   switch (action.kind) {
     case 'ask': {
       const { ask } = action
@@ -269,7 +269,7 @@ export function reduceLocalSetup(state: LocalSetupState, action: LocalSetupActio
   }
 }
 
-export function localSetupAsking(state: LocalSetupState): LocalSetupStepState | undefined {
+function localSetupAsking(state: LocalSetupState): LocalSetupStepState | undefined {
   return state.steps.find(step => step.phase === 'asking')
 }
 
@@ -290,7 +290,7 @@ function outcomeRow(step: LocalSetupStepState): { text: string; tone: LocalSetup
   }
 }
 
-export function localSetupRows(state: LocalSetupState, width: number, tail = false): LocalSetupRow[] {
+function localSetupRows(state: LocalSetupState, width: number, tail = false): LocalSetupRow[] {
   const rows: LocalSetupRow[] = []
   const cell = Math.max(1, width - CELL_INDENT.length - LOCAL_SETUP_WILL_RUN.length - 2)
   for (const step of state.steps) {
@@ -314,7 +314,7 @@ export function localSetupRows(state: LocalSetupState, width: number, tail = fal
   return rows
 }
 
-export function localSetupWindow(total: number, budget: number, scroll: number | null): { start: number; end: number; above: number; below: number } {
+function localSetupWindow(total: number, budget: number, scroll: number | null): { start: number; end: number; above: number; below: number } {
   if (budget <= 0 || total <= budget) return { start: 0, end: total, above: 0, below: 0 }
   if (budget < 3) return { start: total - budget, end: total, above: 0, below: 0 }
   const tailStart = total - (budget - 1)
@@ -325,18 +325,18 @@ export function localSetupWindow(total: number, budget: number, scroll: number |
   return { start, end, above: start, below: total - end }
 }
 
-export function localSetupScrollFor(total: number, budget: number, row: number): number | null {
+function localSetupScrollFor(total: number, budget: number, row: number): number | null {
   if (budget <= 0 || total <= budget || budget < 3) return null
   const tailStart = total - (budget - 1)
   if (row >= tailStart) return null
   return Math.max(0, row - (budget - 3))
 }
 
-export function localSetupSkippable(step: LocalSetupStepState | undefined): boolean {
+function localSetupSkippable(step: LocalSetupStepState | undefined): boolean {
   return step !== undefined && step.input === undefined && step.keys.includes(LOCAL_SETUP_SKIP_VERB)
 }
 
-export function localSetupHint(state: LocalSetupState): string {
+function localSetupHint(state: LocalSetupState): string {
   const asking = localSetupAsking(state)
   if (asking?.input !== undefined) return `${asking.keys} · ${LOCAL_SETUP_CLOSE_HINT}`
   if (localSetupIsChoice(asking)) return `${asking.keys} · ${POPUP_PAGE_HINT} · ${LOCAL_SETUP_CLOSE_HINT}`
@@ -344,7 +344,7 @@ export function localSetupHint(state: LocalSetupState): string {
   return `${state.ended ? 'esc closes' : 'esc stop'} · ↑↓ scroll · ${POPUP_PAGE_HINT} · ${LOCAL_SETUP_CLOSE_HINT}`
 }
 
-export function localSetupLine(state: LocalSetupState): string {
+function localSetupLine(state: LocalSetupState): string {
   if (state.error !== undefined) return `failed · ${state.error}`
   if (state.summary?.ready) return `done · ${state.summary.ready.model} ready · ${state.summary.ready.window} window`
   if (state.summary?.kept) return `stopped · ${localSetupKeptRow(state.summary.kept)}`

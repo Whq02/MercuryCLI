@@ -7,7 +7,7 @@ import {
 import { armProvisionalSessionReconcile } from 'src/daemon/runner/provisionalSessionReconcile.js'
 import type { AppState } from 'src/screen/app-state/AppStateStore.js'
 import { asSessionId } from 'src/sessions/transcripts/ids.js'
-import type { Message, NormalizedUserMessage } from 'src/engine/message-shapes/message.js'
+import type { Message } from 'src/engine/message-shapes/message.js'
 import { binaryName } from 'src/platform/settings/config.js'
 import {
   hasConversationTurn,
@@ -42,15 +42,6 @@ export function emitLoadError(
   } else {
     process.stderr.write(`${message}\n`)
   }
-}
-
-export function removeInterruptedMessage(
-  messages: Message[],
-  interruptedUserMessage: NormalizedUserMessage,
-): void {
-  const index = messages.findIndex(message => message.uuid === interruptedUserMessage.uuid)
-  if (index === -1) return
-  messages.splice(index, 2)
 }
 
 type LoadInitialMessagesResult = {

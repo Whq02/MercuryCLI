@@ -2,9 +2,9 @@ import { listConcourseWorkers } from '../../daemon/concourse-workers/concourseWo
 import { listExecutions } from '../../engine/execution-plane/executionPlane.js'
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { withState, type Snapshot } from '../cockpit/types.js'
-export type FleetRosterSource = 'concourse' | 'execution'
+type FleetRosterSource = 'concourse' | 'execution'
 
-export interface FleetRosterEntry {
+interface FleetRosterEntry {
   id: string
   name: string
   source: FleetRosterSource

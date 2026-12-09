@@ -89,5 +89,3 @@ export function CrewmateProgressLine({
     </Box>
   )
 }
-
-export default CrewmateProgressLine

@@ -13,7 +13,7 @@ type ProcessTreeMember = { pid: number; birth: string }
 
 const LINUX_CLOCK_TICKS_PER_SECOND = 100
 
-export function parseProcessTreeRows(text: string): ProcessTreeRow[] {
+function parseProcessTreeRows(text: string): ProcessTreeRow[] {
   const rows: ProcessTreeRow[] = []
   for (const line of text.split('\n')) {
     const match = /^\s*(\d+)\s+(\d+)\s+(\d+)(?:\s+(\S.*?))?\s*$/.exec(line)
@@ -42,7 +42,7 @@ function parseLinuxProcessStat(stat: string): ProcessTreeRow | null {
   return { pid, ppid, pgid, birth: ticks, bornSecond: Math.floor(Number(ticks) / LINUX_CLOCK_TICKS_PER_SECOND) }
 }
 
-export function readLinuxProcessTree(
+function readLinuxProcessTree(
   names: () => string[] = () => readdirSync('/proc'),
   read: (path: string) => string = path => readFileSync(path, 'utf8'),
 ): { rows: ProcessTreeRow[]; notedSecond: number } | null {
@@ -83,7 +83,7 @@ function descendantsIn(rows: readonly ProcessTreeRow[], root: number): Set<numbe
   return found
 }
 
-export function processTreeUnder(rows: readonly ProcessTreeRow[], rootPid: number): number[] {
+function processTreeUnder(rows: readonly ProcessTreeRow[], rootPid: number): number[] {
   if (rootPid <= 1 || processStandsInTree(rows, rootPid)) return []
   const members = descendantsIn(rows, rootPid)
   if (rows.some(row => row.pid === rootPid && row.pgid === rootPid)) {
@@ -92,7 +92,7 @@ export function processTreeUnder(rows: readonly ProcessTreeRow[], rootPid: numbe
   return [...members].filter(pid => pid > 1)
 }
 
-export function processTreeMembers(rows: readonly ProcessTreeRow[], rootPid: number, notedSecond: number): ProcessTreeMember[] | null {
+function processTreeMembers(rows: readonly ProcessTreeRow[], rootPid: number, notedSecond: number): ProcessTreeMember[] | null {
   if (!rows.some(row => row.pid === process.pid) || processStandsInTree(rows, rootPid)) return null
   const byPid = new Map(rows.map(row => [row.pid, row] as const))
   const members: ProcessTreeMember[] = []

@@ -32,7 +32,7 @@ import { healClientContractRefusal, noteClientContractHeal, type ClientContractH
 import { REPEATED_529_ERROR_MESSAGE } from './apiErrorRows.js'
 import { isSdkConnectionError as isConnectionErrorLike, NetworkOutageError, nextReconnect, openReconnectLadder, outageCauseOf, ReconnectBudgetSpentError, streamReconnectCause, type OutageCause, type ReconnectLadder } from './reconnectLadder.js'
 import { isSpentUsageWindowAnswer, providerAskedWaitMs, providerWaitIsWindow, retrySeconds } from './recoveryBudget.js'
-import { errorHeaders, headerValue, retryAfterHeaderMs, retryAfterOf } from './retryAfter.js'
+import { errorHeaders, headerValue, providerRetryMs } from './retryAfter.js'
 import { jitterRetryDelay } from './retryJitter.js'
 import { APIError, APIUserAbortError } from '../request-parts/sdkErrors.js'
 import { deepestErrorDetail, isStaleSocketCode, transportCutOf, transportCutWords } from '../request-parts/transportEvidence.js'
@@ -59,7 +59,7 @@ const FOREGROUND_QUERY_SOURCES: ReadonlySet<string> = new Set([
   'side_question',
 ])
 
-export function isForegroundQuerySource(source: string): boolean {
+function isForegroundQuerySource(source: string): boolean {
   return FOREGROUND_QUERY_SOURCES.has(source) || source.startsWith('agent:')
 }
 
@@ -180,13 +180,12 @@ function parseMaxTokensContextOverflowError(
 }
 
 
-export function getRetryDelay(
+function getRetryDelay(
   attempt: number,
-  retryAfterHeader?: string | null,
+  asked?: number,
   maxDelayMs: number = MAX_DELAY_MS,
 ): number {
-  const asked = retryAfterHeaderMs(retryAfterHeader)
-  if (asked !== undefined) return Math.min(asked + 1 + Math.floor(Math.random() * Math.min(250, asked * 0.1)), MAX_RETRY_AFTER_MS)
+  if (asked !== undefined && asked > 0) return Math.min(asked + 1 + Math.floor(Math.random() * Math.min(250, asked * 0.1)), MAX_RETRY_AFTER_MS)
   const base = Math.min(BASE_DELAY_MS * 2 ** (attempt - 1), maxDelayMs)
   return jitterRetryDelay(base)
 }
@@ -433,7 +432,7 @@ export async function* withRetry<T>(
         continue
       }
 
-      const delayMs = getRetryDelay(attempt, retryAfterOf(error))
+      const delayMs = getRetryDelay(attempt, providerRetryMs(error))
       const cut = transportCutOf(error)
       const noticeError =
         cut !== null
@@ -473,7 +472,7 @@ export type RetryFault = {
   silentMs?: number
 }
 
-export type RetryVerdict =
+type RetryVerdict =
   | { kind: 'again' | 'cancelled' | 'spent' | 'stream-reconnect-spent' }
   | { kind: 'outage-spent'; line: string }
 
@@ -609,7 +608,7 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
       const maxRetries = getDefaultMaxRetries()
       if (!(attempt <= maxRetries)) return { kind: 'spent' }
       rateLimited = true
-      const delayMs = getRetryDelay(attempt, askedMs === undefined ? null : String(askedMs / 1000))
+      const delayMs = getRetryDelay(attempt, askedMs)
       logForDebugging(`${log} rate limit (${wireDetail}) — retry ${attempt} of ${maxRetries} after ${retrySeconds(delayMs)}`)
       const notice = createSystemAPIErrorMessage(faultNoticeError(fault), delayMs, attempt, maxRetries)
       yield notice

@@ -10,7 +10,7 @@ export function requireGodotDebuggerVersion(version: string): void {
   if (!/^4\.[67](?:\.|$)/.test(version)) throw new Error(`Godot debugger version ${version} is unsupported; the decoder carries Godot ${GODOT_DEBUGGER_VERSION}`)
 }
 
-export function decodeGodotVariant(bytes: Buffer, version = DEFAULT_GODOT_DEBUGGER_VERSION): unknown {
+function decodeGodotVariant(bytes: Buffer, version = DEFAULT_GODOT_DEBUGGER_VERSION): unknown {
   requireGodotDebuggerVersion(version)
   if (bytes.length > MAX_PACKET) throw new Error('Godot debugger packet exceeds 8 MiB')
   let offset = 0
@@ -81,7 +81,7 @@ export function decodeGodotVariant(bytes: Buffer, version = DEFAULT_GODOT_DEBUGG
   return result
 }
 
-export function encodeGodotVariant(value: unknown): Buffer {
+function encodeGodotVariant(value: unknown): Buffer {
   const parts: Buffer[] = []
   let size = 0
   let values = 0
@@ -128,14 +128,14 @@ export function encodeGodotVariant(value: unknown): Buffer {
   return Buffer.concat(parts, size)
 }
 
-export function encodeGodotPacket(value: unknown): Buffer {
+function encodeGodotPacket(value: unknown): Buffer {
   const body = encodeGodotVariant(value)
   const header = Buffer.alloc(4)
   header.writeUInt32LE(body.length)
   return Buffer.concat([header, body])
 }
 
-export class GodotPacketDecoder {
+class GodotPacketDecoder {
   private header = Buffer.alloc(4)
   private headerBytes = 0
   private body: Buffer | null = null

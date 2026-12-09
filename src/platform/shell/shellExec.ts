@@ -38,7 +38,7 @@ import { windowsShellRoadActive, withRoadPrograms } from './windowsShellRoad.js'
 import { passedOver } from '../errors/passedOver.js'
 import { startImmediate } from '../async/timers.js'
 
-export const getShellConfig = memoize(async (): Promise<{ provider: ShellProvider }> => ({
+const getShellConfig = memoize(async (): Promise<{ provider: ShellProvider }> => ({
   provider: await createBashShellProvider(await systemShellRecord()),
 }))
 
@@ -480,7 +480,7 @@ async function startShell(
   try {
     if (handOver?.file !== undefined) writeFileSync(handOver.file.path, handOver.file.text)
     if (onStdout === undefined) outputFd = openTaskOutputFile(taskOutput.path)
-    const stdio: Array<'pipe' | number> = outputFd === undefined ? ['pipe', 'pipe', 'pipe'] : ['pipe', outputFd, outputFd]
+    const stdio: Array<'ignore' | 'pipe' | number> = outputFd === undefined ? ['ignore', 'pipe', 'pipe'] : ['ignore', outputFd, outputFd]
     const child = await spawnOwnedShell(road.provider.shellPath, handOver?.args ?? spawnArgs, {
       cwd: handOver?.startIn ?? run.runFolder,
       env: road.provider.origin === undefined ? env : withRoadPrograms(env, road.provider.origin, road.provider.shellPath),
@@ -488,11 +488,6 @@ async function startShell(
       detached: road.provider.detached,
       windowsHide: true,
     })
-    try {
-      child.stdin?.end()
-    } catch (error) {
-      passedOver(error)
-    }
     const shellCommand = wrapSpawn(child, abortSignal, timeout, taskOutput, road.engineBinary === null ? (options.shouldAutoBackground ?? false) : false)
     shellCommand.scrubbedSessionEnv = scrubbed
     if (outputFd !== undefined) {

@@ -19,7 +19,7 @@ function stampRouteReady(): void {
 
 export type SurfaceKind = 'repl' | 'boot-settings' | 'concourse' | 'session'
 
-export type SurfaceTransitionVerb = 'PUSH' | 'RETURN' | 'HOME' | 'INIT'
+type SurfaceTransitionVerb = 'PUSH' | 'RETURN' | 'HOME' | 'INIT'
 
 export interface SurfaceTransitionRecord {
   readonly verb: SurfaceTransitionVerb
@@ -175,13 +175,6 @@ export function enterConcourse(): SurfaceTransition {
   return enter({ kind: 'concourse' })
 }
 
-export function enterSessionChat(sessionId: string): SurfaceTransition {
-  if (sessionId.length === 0) {
-    return { ok: false, code: 'invalid-target', reason: 'a session route needs a session id' }
-  }
-  return enter({ kind: 'session', sessionId })
-}
-
 export function returnToConcourse(): SurfaceTransition {
   return enter({ kind: 'concourse' })
 }
@@ -203,7 +196,7 @@ export function enterRootChat(): ChatEntry {
   return { ok: true }
 }
 
-export function returnFromSurface(token: SurfaceReturnToken): { ok: boolean } {
+function returnFromSurface(token: SurfaceReturnToken): { ok: boolean } {
   const top = returnStack[returnStack.length - 1]
   if (!top || top.nonce !== token.nonce) return { ok: false }
   if (top.to.kind === 'repl' && !chatPresent()) return { ok: false }
@@ -236,7 +229,7 @@ export function leaveCurrentSurface(): { ok: boolean } {
 
 
 export type StripStop = 'boot-settings' | 'concourse' | 'repl'
-export const STRIP_ORDER: readonly StripStop[] = ['boot-settings', 'concourse', 'repl']
+const STRIP_ORDER: readonly StripStop[] = ['boot-settings', 'concourse', 'repl']
 
 export interface StripFacts {
   readonly concourseEnabled: boolean
@@ -244,23 +237,23 @@ export interface StripFacts {
   readonly chatPresent: boolean
 }
 
-export function chatOnlyBootOf(facts: Pick<StripFacts, 'concourseEnabled' | 'chatBoot'>): boolean {
+function chatOnlyBootOf(facts: Pick<StripFacts, 'concourseEnabled' | 'chatBoot'>): boolean {
   return facts.chatBoot || !facts.concourseEnabled
 }
 
-export function stripStops(facts: StripFacts): StripStop[] {
+function stripStops(facts: StripFacts): StripStop[] {
   const stops: StripStop[] = ['boot-settings']
   if (facts.concourseEnabled && !facts.chatBoot) stops.push('concourse')
   if (facts.chatPresent) stops.push('repl')
   return stops
 }
 
-export type StripDirection = 'left' | 'right'
-export type StripMove = { readonly to: StripStop } | { readonly to: null; readonly hint: string | null }
+type StripDirection = 'left' | 'right'
+type StripMove = { readonly to: StripStop } | { readonly to: null; readonly hint: string | null }
 
-export const NO_CHAT_HINT = 'no chat open'
+const NO_CHAT_HINT = 'no chat open'
 
-export function stripMove(at: SurfaceKind, dir: StripDirection, present: readonly StripStop[]): StripMove {
+function stripMove(at: SurfaceKind, dir: StripDirection, present: readonly StripStop[]): StripMove {
   const from = STRIP_ORDER.indexOf(at === 'session' ? 'concourse' : at)
   const step = dir === 'right' ? 1 : -1
   for (let i = from + step; i >= 0 && i < STRIP_ORDER.length; i += step) {
@@ -318,7 +311,7 @@ export function chatOnlyBoot(): boolean {
 }
 
 export type PlainWorldWhy = '--chat' | 'Session Manager off' | '--chat · Session Manager off'
-export function plainWorldWhyOf(facts: Pick<StripFacts, 'concourseEnabled' | 'chatBoot'>): PlainWorldWhy | null {
+function plainWorldWhyOf(facts: Pick<StripFacts, 'concourseEnabled' | 'chatBoot'>): PlainWorldWhy | null {
   if (facts.chatBoot && !facts.concourseEnabled) return '--chat · Session Manager off'
   if (facts.chatBoot) return '--chat'
   if (!facts.concourseEnabled) return 'Session Manager off'
@@ -328,7 +321,7 @@ export function plainWorldWhy(): PlainWorldWhy | null {
   return plainWorldWhyOf({ concourseEnabled: concourseEnabled(), chatBoot })
 }
 
-export function concourseOffSentenceOf(facts: Pick<StripFacts, 'concourseEnabled' | 'chatBoot'>): string | null {
+function concourseOffSentenceOf(facts: Pick<StripFacts, 'concourseEnabled' | 'chatBoot'>): string | null {
   const why = plainWorldWhyOf(facts)
   if (why === null) return null
   return `the Session Manager is off in this boot (${why}) — ${concourseWayBackOf(facts)}`
@@ -337,7 +330,7 @@ export function concourseOffSentence(): string | null {
   return concourseOffSentenceOf({ concourseEnabled: concourseEnabled(), chatBoot })
 }
 
-export function concourseWayBackOf(facts: Pick<StripFacts, 'concourseEnabled'>): string {
+function concourseWayBackOf(facts: Pick<StripFacts, 'concourseEnabled'>): string {
   return facts.concourseEnabled ? 'a plain `mercury` boot has it' : '`mercury --concourse-on` or /config turns it back'
 }
 export function concourseWayBack(): string {
@@ -377,7 +370,7 @@ export function cycleSurface(dir: 1 | -1): StripOutcome {
 }
 
 
-export type ConcoursePolicy = 'off' | 'auto' | 'always'
+type ConcoursePolicy = 'off' | 'auto' | 'always'
 
 export function resolveConcoursePolicy(env: NodeJS.ProcessEnv = hostEnv()): ConcoursePolicy {
   let raw: string | undefined
@@ -484,18 +477,5 @@ export function initializeSurfaceRoute(initial: SurfaceRoute): void {
   current = routeSurfaceRegistered(initial.kind) ? initial : ROOT_CHAT_ROUTE
   returnStack = []
   commitTransition('INIT', from, current)
-  bump()
-}
-
-export function _resetSurfaceRouteForTesting(): void {
-  current = ROOT_CHAT_ROUTE
-  returnStack = []
-  registry.clear()
-  generation = 0
-  lastTransition = { verb: 'INIT', from: 'repl', to: 'repl', generation: 0, commitSeq: 0 }
-  unsubscribeChatPresence?.()
-  unsubscribeChatPresence = null
-  chatPresence = null
-  chatBoot = false
   bump()
 }

@@ -185,10 +185,10 @@ jobs:
           cargo test --locked --manifest-path native/windows-launcher/Cargo.toml --target-dir release-out/launcher-tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/release/windowsLauncher.mjs --target ${{ matrix.target }}
-      - name: Build and test the native launcher (Linux)
-        if: runner.os == 'Linux'
+      - name: Build and test the native launcher (macOS and Linux)
+        if: runner.os != 'Windows'
         run: |
-          rustup target add "$(uname -m)-unknown-linux-musl"
+          if [ "$RUNNER_OS" = Linux ]; then rustup target add "$(uname -m)-unknown-linux-musl"; fi
           cargo test --locked --manifest-path native/windows-launcher/Cargo.toml --target-dir release-out/launcher-tests
           node scripts/release/windowsLauncher.mjs --target ${{ matrix.target }}
       - name: ALSA headers for the voice pack (Linux)
@@ -226,13 +226,16 @@ jobs:
           foreach ($name in @('PATH', 'INCLUDE', 'LIB', 'LIBPATH')) {
             "$name=$([Environment]::GetEnvironmentVariable($name))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
+      - name: Install pinned Windows x64 Vulkan build SDK
+        if: matrix.target == 'windows-x64'
+        uses: ./.github/actions/windows-vulkan-sdk
       - name: Build the voice capture pack
         continue-on-error: true
         run: bun run scripts/vendor/build-native.ts --pack voice --target ${{ matrix.target }}
       - name: Build the on-device transcriber pack
         run: |
-          bun run scripts/vendor/build-native.ts --pack whisper --target ${{ matrix.target }}
-          bun run scripts/vendor/build-native.ts --pack whisper --check --target ${{ matrix.target }}
+          bun run scripts/vendor/build-native.ts --pack whisper --target ${{ matrix.target }} ${{ matrix.target == 'windows-x64' && '--vulkan' || '' }}
+          bun run scripts/vendor/build-native.ts --pack whisper --check --target ${{ matrix.target }} ${{ matrix.target == 'windows-x64' && '--vulkan' || '' }}
       - name: Build the desktop driver pack
         continue-on-error: true
         run: bun run scripts/vendor/build-native.ts --pack desktop --target ${{ matrix.target }}

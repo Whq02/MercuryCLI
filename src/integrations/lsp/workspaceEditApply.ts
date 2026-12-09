@@ -113,7 +113,7 @@ function lineStartsOf(text: string): number[] {
   return starts
 }
 
-export function offsetAtPosition(text: string, pos: LspPositionLike): number {
+function offsetAtPosition(text: string, pos: LspPositionLike): number {
   const starts = lineStartsOf(text)
   if (pos.line < 0) return 0
   if (pos.line >= starts.length) return text.length

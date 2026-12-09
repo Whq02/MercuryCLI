@@ -11,7 +11,7 @@ Set a fresh scratch `MERCURY_CONFIG_DIR` and `TMPDIR`, unset `MERCURY_HOME`, use
 | Changed behavior | Owner to inspect |
 |---|---|
 | Messages requests, auth recovery, stream cuts | `scripts/lib/fixtureApi.ts`, `scripts/api/authRetryFixture.ts`, `scripts/api/streamCutFixture.mjs` |
-| HTTP/1.1 dispatcher | `scripts/api/http2-lane.mjs`, run by `scripts/api/prove-slow-node-transport-lane.ts` |
+| HTTP/1.1 dispatcher | `scripts/api/prove-slow-node-transport-lane.ts` |
 | xAI account fixtures | `scripts/providers/lib/xai-auth-fixture.ts`, `scripts/providers/lib/xai-usage-fixture.ts` |
 | Context overflow | `scripts/compact/overflowFixture.ts` |
 

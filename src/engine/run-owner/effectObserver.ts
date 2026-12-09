@@ -71,11 +71,7 @@ export function observeToolTerminal(event: ToolTerminalEvent): void {
         event.effect.outcome === 'succeeded' &&
         event.effect.changedPaths.length > 0
       ) {
-        markMutation(event.owner, event.effect.changedPaths, event.cwd, {
-          digestReceipted:
-            typeof (event.effect.details as { artifactDigest?: unknown } | undefined)
-              ?.artifactDigest === 'string',
-        })
+        markMutation(event.owner, event.effect.changedPaths, event.cwd)
       }
     } else {
       observeCompletedToolCall(

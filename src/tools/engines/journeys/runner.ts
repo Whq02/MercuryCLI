@@ -503,8 +503,3 @@ export async function runJourney(spec: JourneySpec, opts: RunJourneyOptions): Pr
   remember(opts.owner, record)
   return record
 }
-
-export function _resetJourneysForTesting(): void {
-  store.clearAllForShutdown()
-  liveAborts.clear()
-}

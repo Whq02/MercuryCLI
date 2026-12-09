@@ -51,7 +51,7 @@ function rowLabelOf(row: KitRow): string {
   }
 }
 
-export function receiptFor(row: KitRow, next: KitRowState, changed: boolean): string {
+function receiptFor(row: KitRow, next: KitRowState, changed: boolean): string {
   return changed ? `${rowLabelOf(row)} → ${next}` : `${rowLabelOf(row)} already ${next}`
 }
 
@@ -60,7 +60,7 @@ function standingStateOf(states: KitStates, row: KitRow): KitRowState {
   return key === null ? 'on' : (states.get(key) ?? 'on')
 }
 
-export class RecordKitMenuStore implements KitMenuStore {
+class RecordKitMenuStore implements KitMenuStore {
   read(workspaceDir: string): KitStates {
     return statesFromDeltas(kitDeltasForWorkspace(workspaceDir))
   }

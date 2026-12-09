@@ -231,6 +231,7 @@ step desktop 1 bun run scripts/vendor/build-native.ts --pack desktop --target "$
 step embed 1 bun run scripts/vendor/build-native.ts --pack embed --target "$TARGET"
 step embed-model 1 bun run scripts/vendor/fetch-embed-models.ts --default
 step build 0 sh -c 'bun run build.ts --target "$1"' build "$TARGET"
+step launcher 0 with_node node scripts/release/windowsLauncher.mjs --target "$TARGET"
 step manifest 0 build_manifest_facts
 step package 0 package_step
 ARCHIVE_NAME=$(archive_name)

@@ -1,3 +1,4 @@
+import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { chmod, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -7,8 +8,9 @@ import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { recordToolShellsWith } from '../../platform/shell/parentGuard.js'
 
-type SessionKind = 'interactive' | 'bg' | 'daemon'
+type SessionKind = 'interactive' | 'headless'
 
 type SessionRecord = {
   pid: number
@@ -26,6 +28,7 @@ const PRIVATE_FILE = 0o600
 
 const sessionsDir = (): string => join(getMercuryHome(), 'sessions')
 const recordPathOf = (pid: number): string => join(sessionsDir(), `${pid}.json`)
+const shellsPathOf = (pid: number): string => join(sessionsDir(), `${pid}.shells`)
 
 const note = (what: string, err: unknown): void => logForDebugging(`concurrentSessions: ${what}: ${String(err)}`)
 
@@ -43,19 +46,97 @@ async function patchOwnRecord(patch: Partial<SessionRecord>): Promise<void> {
   }
 }
 
-export async function registerSession(): Promise<boolean> {
+export async function registerSession(kind: SessionKind): Promise<boolean> {
   registerCleanup(() => unlinkQuietly(recordPathOf(process.pid)))
+  recordToolShellsWith(noteToolShells)
   try {
     const dir = sessionsDir()
     await mkdir(dir, { recursive: true, mode: PRIVATE_DIR })
     await chmod(dir, PRIVATE_DIR)
-    await writeOwnRecord({ pid: process.pid, sessionId: getSessionId(), cwd: getOriginalCwd(), startedAt: Date.now(), kind: 'interactive', entrypoint: flagEnv('MERCURY_ENTRYPOINT') })
+    await writeOwnRecord({ pid: process.pid, sessionId: getSessionId(), cwd: getOriginalCwd(), startedAt: Date.now(), kind, entrypoint: flagEnv('MERCURY_ENTRYPOINT') })
     onSessionSwitch(sessionId => { void patchOwnRecord({ sessionId }) })
     return true
   } catch (error) {
     note('registration failed', error)
     return false
   }
+}
+
+export function recordedSessionStarts(): Map<number, number> {
+  const starts = new Map<number, number>()
+  let names: string[]
+  try {
+    names = readdirSync(sessionsDir())
+  } catch (error) {
+    passedOver(error)
+    return starts
+  }
+  for (const name of names) {
+    const pid = Number(/^(\d+)\.json$/.exec(name)?.[1])
+    if (!Number.isInteger(pid)) continue
+    try {
+      const record = JSON.parse(readFileSync(join(sessionsDir(), name), 'utf8')) as Partial<SessionRecord>
+      if (record.pid === pid && typeof record.startedAt === 'number') starts.set(pid, record.startedAt)
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  return starts
+}
+
+const ownShells = new Map<number, number>()
+
+function groupStillHolds(leader: number): boolean {
+  if (process.platform === 'win32') return false
+  try {
+    process.kill(-leader, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+async function keepLiveShellGroups(): Promise<void> {
+  const live = [...ownShells].filter(([leader]) => groupStillHolds(leader))
+  if (live.length === 0) return unlinkQuietly(shellsPathOf(process.pid))
+  await writeFile(shellsPathOf(process.pid), live.map(([leader, at]) => `${leader} ${at}\n`).join(''), { mode: PRIVATE_FILE }).catch(passedOver)
+}
+
+function noteToolShells(pids: readonly number[]): void {
+  try {
+    if (ownShells.size === 0) {
+      mkdirSync(sessionsDir(), { recursive: true, mode: PRIVATE_DIR })
+      registerCleanup(keepLiveShellGroups)
+    }
+    const at = Date.now()
+    for (const pid of pids) ownShells.set(pid, at)
+    appendFileSync(shellsPathOf(process.pid), pids.map(pid => `${pid} ${at}\n`).join(''), { mode: PRIVATE_FILE })
+  } catch (error) {
+    note('tool shell not recorded', error)
+  }
+}
+
+export function recordedToolShells(): Map<number, number> {
+  const shells = new Map<number, number>()
+  let names: string[]
+  try {
+    names = readdirSync(sessionsDir())
+  } catch (error) {
+    passedOver(error)
+    return shells
+  }
+  for (const name of names) {
+    if (!/^\d+\.shells$/.test(name)) continue
+    try {
+      for (const line of readFileSync(join(sessionsDir(), name), 'utf8').split('\n')) {
+        const [pid, at] = line.split(' ').map(Number)
+        if (Number.isInteger(pid) && Number.isFinite(at)) shells.set(pid!, at!)
+      }
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  return shells
 }
 
 export async function updateSessionName(name: string | undefined): Promise<void> {

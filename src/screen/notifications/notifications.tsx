@@ -24,7 +24,7 @@ export function isNodeNotice(notice: Notification): notice is NoticeBase & NodeN
 
 const PRIORITY_RANK: Record<Priority, number> = { immediate: 0, high: 1, medium: 2, low: 3 }
 
-export const NOTICE_SEAM = ' · '
+const NOTICE_SEAM = ' · '
 
 export function splitWayOut(line: string): { text: string; wayOut?: string } {
   const at = line.lastIndexOf(NOTICE_SEAM)

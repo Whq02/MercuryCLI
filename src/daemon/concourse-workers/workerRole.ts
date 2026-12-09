@@ -11,11 +11,6 @@ export const RETIRED_SEAT_ENV_VARS: readonly string[] = [
 
 export const LIVE_ROLE_ENV_VARS: readonly string[] = ['MERCURY_CONCOURSE_WORKER']
 
-export const ALL_ROLE_ENV_VARS: readonly string[] = [
-  ...LIVE_ROLE_ENV_VARS,
-  ...RETIRED_SEAT_ENV_VARS,
-]
-
 export function assertSingleRole(): void {
   const liveSet = LIVE_ROLE_ENV_VARS.filter(v => flagEnv(v) === '1')
   const retiredSet = RETIRED_SEAT_ENV_VARS.filter(v => hostEnv()[v] === '1')

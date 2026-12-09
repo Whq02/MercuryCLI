@@ -65,7 +65,7 @@ const TERMINAL_WORDS = {
   later: 'not now; use /keysetup later',
 }
 
-export const SIGN_IN_WORDS = {
+const SIGN_IN_WORDS = {
   intro: `Use a Claude or OpenAI subscription, usage-based billing, or connect one of the ${connectableLoginFamilyCount()} other providers listed below.`,
 }
 
@@ -278,7 +278,7 @@ function Guardrails({ onContinue, onBack }: { onContinue: () => void; onBack: ()
   )
 }
 
-export function runOnboardingTerminalSetup(
+function runOnboardingTerminalSetup(
   runSetup: () => Promise<unknown>,
   onSuccess: () => void,
   onError: (sentence: string) => void,

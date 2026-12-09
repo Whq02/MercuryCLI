@@ -21,10 +21,9 @@ interface AgyLookupWorld {
 }
 
 const VERSION_TIMEOUT_MS = 15_000
-const UPDATE_TIMEOUT_MS = 10 * 60_000
 const VERSION_PATTERN = /\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\b/
 
-export function agyLookupCandidates(world: AgyLookupWorld): string[] {
+function agyLookupCandidates(world: AgyLookupWorld): string[] {
   const onPath = !world.path ? null : resolveProgramInPath(agyProgramName(world.platform), world.path, world.platform)
   const atHome = agyDefaultPlace(world.home, world.localAppData, world.platform)
   return [...new Set([onPath, atHome].filter((p): p is string => p !== null))]
@@ -54,9 +53,4 @@ export async function findAgy(candidates?: readonly string[], signal?: AbortSign
     if (version !== null) return { path, version }
   }
   return null
-}
-
-export async function runAgyUpdate(path: string): Promise<{ ok: boolean; output: string }> {
-  const run = await execFileNoThrowWithCwd(path, ['update'], { timeout: UPDATE_TIMEOUT_MS })
-  return { ok: run.code === 0, output: [run.stdout, run.stderr].map(s => s.trim()).filter(Boolean).join('\n') }
 }

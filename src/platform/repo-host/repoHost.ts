@@ -29,11 +29,6 @@ const cache = new Map<string, { at: number; gen: number; value: GhOk | Unavailab
 const inFlight = new Map<string, Promise<GhOk | Unavailable>>()
 let ghGeneration = 0
 
-export function _resetRepoHostCacheForTesting(): void {
-  cache.clear()
-  inFlight.clear()
-}
-
 async function gh(
   root: string,
   args: string[],

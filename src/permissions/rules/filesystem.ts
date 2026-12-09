@@ -24,6 +24,7 @@ import { shortProjectHash } from '../../sessions/transcripts/sessionStoragePorta
 import { MERCURY_PROJECT_DIR, PROJECT_CONFIG_DIR_NAMES, apolloSpecDirectory } from '../../platform/settings/projectConfig.js'
 import { APOLLO_REVIEW_TOOL_NAME } from '../../tools/kit/names/apolloReview.js'
 import { getSettingsFilePathForSource } from '../../platform/settings/settings.js'
+import { permissionRuleRoot } from '../../platform/settings/permissionValidation.js'
 import { getEnabledSettingSources } from '../../platform/settings/settingSources.js'
 import type { PermissionRule, PermissionUpdate } from './permissions.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
@@ -71,7 +72,7 @@ const DANGEROUS_FILES: string[] = [
   '.mercury.json',
 ]
 
-export const DANGEROUS_DIRECTORIES: string[] = [
+const DANGEROUS_DIRECTORIES: string[] = [
   '.git',
   '.husky',
   '.vscode',
@@ -121,7 +122,7 @@ function toPosixPath(path: string, platform: ReturnType<typeof getPlatform> = ge
   return nativePathToShell(path, platform)
 }
 
-export function relativePath(from: string, to: string, platform: ReturnType<typeof getPlatform> = getPlatform()): string {
+function relativePath(from: string, to: string, platform: ReturnType<typeof getPlatform> = getPlatform()): string {
   const a = toPosixPath(from, platform)
   const b = toPosixPath(to, platform)
   const aParts = a.split(posixPath.sep).filter(Boolean)
@@ -134,7 +135,7 @@ export function relativePath(from: string, to: string, platform: ReturnType<type
   return [...up, ...down].join('/')
 }
 
-export function relativePathEscapes(relative: string, platform: ReturnType<typeof getPlatform> = getPlatform()): boolean {
+function relativePathEscapes(relative: string, platform: ReturnType<typeof getPlatform> = getPlatform()): boolean {
   return isEscapingRelativePath(relative, platform)
 }
 
@@ -240,7 +241,7 @@ function isDangerousFileOrDirectory(expandedPath: string): boolean {
 }
 
 
-export function getMercuryTempDirName(): string {
+function getMercuryTempDirName(): string {
   return mercuryTempDirName()
 }
 
@@ -262,7 +263,7 @@ export function getMercuryTempDir(): string {
 
 const PROJECT_TEMP_NAME_BOUND = 48
 
-export function projectTempName(cwd: string, platform: Platform = getPlatform()): string {
+function projectTempName(cwd: string, platform: Platform = getPlatform()): string {
   return boundedProjectTempName(sanitizePath(cwd), shortProjectHash(cwd), PROJECT_TEMP_NAME_BOUND, platform)
 }
 
@@ -333,6 +334,10 @@ function isApolloPlanningDocument(paths: readonly string[]): boolean {
 function isMercuryWorkingFile(expandedPath: string): boolean {
   const forms = protectedPathForms(joinWithSep(getOriginalCwd(), MERCURY_PROJECT_DIR))
   return MERCURY_WORKING_FOLDERS.some(folder => forms.some(form => expandedPath === `${form}/${folder}` || expandedPath.startsWith(`${form}/${folder}/`)))
+}
+
+export function isGuardedWritePath(expandedPath: string): boolean {
+  return isProductConfigPath(expandedPath) || isDangerousFileOrDirectory(expandedPath)
 }
 
 function isProductConfigPath(expandedPath: string, instructionEstate = false, worktreesApart = false): boolean {
@@ -430,7 +435,7 @@ export function checkPathSafetyForAutoEdit(
 }
 
 
-export function getSkillScope(filePath: string): { skillName: string; pattern: string } | null {
+function getSkillScope(filePath: string): { skillName: string; pattern: string } | null {
   const expanded = expandPath(filePath)
   const folded = normalizeCaseForComparison(expanded)
   const bases: ReadonlyArray<readonly [string, string]> = [
@@ -517,11 +522,6 @@ function ownGround(path: string): string | null {
 }
 
 function editableInternalCategory(path: string): string | null {
-  const folded = normalizeCaseForComparison(path)
-  const cwd = getOriginalCwd()
-  if (folded === normalizeCaseForComparison(joinWithSep(joinWithSep(cwd, MERCURY_PROJECT_DIR), 'launch.json'))) {
-    return 'preview launch config'
-  }
   if (isAgentMemory(path)) return 'agent-memory directory'
   return ownGround(path)
 }
@@ -602,7 +602,7 @@ function rulesForToolAndBehavior(
   return map
 }
 
-export function rootForPattern(
+function rootForPattern(
   pattern: string,
   source: PermissionRule['source'],
   platform: ReturnType<typeof getPlatform> = getPlatform(),
@@ -639,7 +639,7 @@ function rootForSource(source: PermissionRule['source'], behavior?: 'allow' | 'd
       try {
         const settingsPath = getSettingsFilePathForSource(source)
         if (!settingsPath) return null
-        const root = getDirectoryForPath(settingsPath)
+        const root = permissionRuleRoot(settingsPath)
         rememberedSourceRoots.set(source, root)
         return root
       } catch (error) {
@@ -1435,7 +1435,7 @@ export function generateSuggestions(
   return suggestions
 }
 
-export function apolloWriteRefusal(path: string): string {
+function apolloWriteRefusal(path: string): string {
   return `Apollo Mode refused writing ${path}: during the pre-flight interview the only files that may be written are the spec files under ${apolloSpecDirectory(getOriginalCwd())}/ — the build begins only after the user approves the closing review (${APOLLO_REVIEW_TOOL_NAME}). Write the spec there, then present the review.`
 }
 

@@ -297,7 +297,7 @@ export function nousWireModelId(modelId: string, env: NodeJS.ProcessEnv = hostEn
 }
 
 const NOUS_PORTAL_RECOMMENDATION = {
-  observedAt: '2026-11-17',
+  observedAt: '2026-12-09',
   source: 'https://inference-api.nousresearch.com/v1/models',
   ids: [
     'anthropic/claude-sonnet-5.5',

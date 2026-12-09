@@ -46,5 +46,3 @@ export function UserPromptMessage({
     </Box>
   )
 }
-
-export default UserPromptMessage

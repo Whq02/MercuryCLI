@@ -1,6 +1,6 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { recoveryBudgetMinutesSetting } from '../../models/roads/patience.js'
-import { errorHeaders, headerValue, retryAfterHeaderMs, retryAfterOf } from './retryAfter.js'
+import { errorHeaders, headerValue, providerRetryMs } from './retryAfter.js'
 export function recoveryBudgetMs(): number {
   const raw = flagEnv('MERCURY_RECOVERY_BUDGET_MINUTES')
   const pinned = raw === undefined || raw.trim() === '' ? Number.NaN : Number.parseFloat(raw)
@@ -13,8 +13,8 @@ export function providerWaitIsWindow(waitMs: number | undefined, capMs: number =
 }
 
 export function providerAskedWaitMs(error: unknown, nowMs: number = Date.now()): number | undefined {
-  const asked = retryAfterHeaderMs(retryAfterOf(error), nowMs)
-  if (asked !== undefined) return asked
+  const asked = providerRetryMs(error, nowMs)
+  if (asked !== undefined && asked > 0) return asked
   const reset = headerValue(errorHeaders(error), 'anthropic-ratelimit-unified-reset')
   if (reset === undefined || reset.trim() === '') return undefined
   const resetsAtMs = Number(reset) * 1000
@@ -60,7 +60,7 @@ export function makeRecoveryBudget(capMs: number = recoveryBudgetMs()): Recovery
   return { capMs, spentMs: 0, waits: 0, refusals: 0, faults: 0, recoveries: 0, lastStatus: undefined, lastCause: undefined, outage: undefined }
 }
 
-export function recoveryBudgetRemainingMs(budget: RecoveryBudget): number {
+function recoveryBudgetRemainingMs(budget: RecoveryBudget): number {
   return budget.capMs === Infinity ? Infinity : Math.max(0, budget.capMs - budget.spentMs)
 }
 
@@ -83,7 +83,7 @@ export function recoveryAnswerRefills(message: unknown): boolean {
   return false
 }
 
-export function chargeRecoveryWait(
+function chargeRecoveryWait(
   budget: RecoveryBudget,
   declaredMs: number,
   status?: number,
@@ -182,7 +182,7 @@ export function retrySeconds(ms: number): string {
   return rest === 0 ? `${m}m` : `${m}m ${rest}s`
 }
 
-export function recoveryBudgetWords(budget: RecoveryBudget): string {
+function recoveryBudgetWords(budget: RecoveryBudget): string {
   return budget.capMs === Infinity ? 'no retry budget' : `${retrySeconds(budget.capMs).replace(/ s$/, 's')} retry budget`
 }
 
@@ -295,7 +295,7 @@ function shortAnswer(budget: RecoveryBudget): string {
 
 const RESUME_WORDS = 'the crewmate stopped; its work is kept — a message to it resumes it, or raise MERCURY_RECOVERY_BUDGET_MINUTES'
 
-export function recoveryBudgetSpentLine(budget: RecoveryBudget): string {
+function recoveryBudgetSpentLine(budget: RecoveryBudget): string {
   if (budget.outage?.spent === true) {
     return outageSpentLine({ cause: budget.outage.cause, reconnects: budget.outage.reconnect, capMs: budget.outage.capMs }, 'seat')
   }
@@ -388,7 +388,7 @@ export function recoveryNoticeFacts(message: unknown): RecoveryNoticeFacts | nul
       ...(outage !== null ? { outage } : {}),
     }
   }
-  const providerDeclared = retryAfterOf(m.error) !== undefined
+  const providerDeclared = providerRetryMs(m.error) !== undefined
   const kind: RecoveryWaitClass =
     retryInMs <= 0 && ceilingMs > 0
       ? 'recovery'

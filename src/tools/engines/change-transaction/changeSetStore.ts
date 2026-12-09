@@ -61,7 +61,3 @@ export function setChangeSetPlanState(
   owned.plans.set(id, next)
   return next
 }
-
-export function _resetChangeSetStoreForTesting(): void {
-  store.clearAllForShutdown()
-}

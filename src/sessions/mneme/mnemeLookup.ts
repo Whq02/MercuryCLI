@@ -1,13 +1,12 @@
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { currentBufferPath, pendingRows } from './mnemeBuffer.js'
-import { readPinnedStatus } from './mnemeFrontPage.js'
-import { mnemeEnabled, mnemeLibraryDir } from './mnemeGates.js'
+import { mnemeLibraryDir } from './mnemeGates.js'
 import { listTopicDocs } from './mnemeLibrary.js'
 import { docFileName, serializeSignature } from './mnemeTopicDocs.js'
 import { stemLookupToken } from './mnemeStemmer.js'
 import { readPins, readUsage, usageOf, type UsageRecord } from './mnemeUsage.js'
-import { noteMemoryOffered, noteMemoryScores } from './mnemeSignal.js'
+import { noteMemoryScores } from './mnemeSignal.js'
 import { fuseSignalRanking } from './mnemeSignalRanking.js'
 import { embedIndexEngineStatus, readEmbedIndex, searchEmbedIndex } from './mnemeIndex.js'
 import { escapeRegExp } from '../../platform/text/strings.js'
@@ -18,10 +17,11 @@ const MAX_QUERY_TOKENS = 16
 const SEMANTIC_POOL = 16
 const SEMANTIC_MIN_SIM = 0.45
 const SEMANTIC_TIE_WIDTH = 0.02
+const SCORED_QUERIES = 16
 
 const BM25_K1 = 1.2
 const BM25_B = 0.75
-export const RECENCY_TAU_MS = 90 * 24 * 60 * 60 * 1000
+const RECENCY_TAU_MS = 90 * 24 * 60 * 60 * 1000
 
 function recencyOf(candidate: LookupCandidate, now: number): number {
   const observed = Date.parse(candidate.time ?? '')
@@ -120,7 +120,7 @@ export function candidates(dir: string): LookupCandidate[] {
   return out
 }
 
-export function fuseRankings(rankings: Array<Array<string>>, k = 60): string[] {
+function fuseRankings(rankings: Array<Array<string>>, k = 60): string[] {
   if (!Number.isFinite(k) || k < 0) throw new RangeError('rank fusion k must be finite and nonnegative')
   const scores = new Map<string, number>()
   for (const ranking of rankings) {
@@ -213,16 +213,19 @@ interface SemanticHit {
   sim: number
 }
 
+const indexDigest = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16)
+
 function semanticHits(query: string, pool: readonly LookupCandidate[], dir: string, scores?: Map<string, number>): SemanticHit[] {
-  const byKey = new Map<string, string>()
-  for (const candidate of pool) byKey.set(candidate.seq !== undefined ? `seq:${candidate.seq}` : candidate.id, candidate.id)
   const index = readEmbedIndex(dir)
   if (index === null) return []
-  const all = searchEmbedIndex(query, index, embedIndexEngineStatus(), scores ? Infinity : SEMANTIC_POOL)
-  if (scores) for (const hit of all) {
-    const id = byKey.get(hit.key)
-    if (id !== undefined) scores.set(id, hit.sim)
+  const digests = new Map(index.rows.map(row => [row.key, row.h]))
+  const byKey = new Map<string, string>()
+  for (const candidate of pool) {
+    const key = candidate.seq !== undefined ? `seq:${candidate.seq}` : candidate.id
+    if (digests.get(key) === indexDigest(candidate.text)) byKey.set(key, candidate.id)
   }
+  const all = searchEmbedIndex(query, index, embedIndexEngineStatus(), Infinity).filter(hit => byKey.has(hit.key))
+  if (scores) for (const hit of all) scores.set(byKey.get(hit.key)!, hit.sim)
   const hits = all.slice(0, SEMANTIC_POOL)
   if (hits.length === 0) return []
   const mean = hits.reduce((s, x) => s + x.sim, 0) / hits.length
@@ -234,8 +237,7 @@ function semanticHits(query: string, pool: readonly LookupCandidate[], dir: stri
   for (const hit of hits) {
     if (hit.sim < floor && hit.sim < top - SEMANTIC_TIE_WIDTH) break
     if (out.length >= LOOKUP_LIMIT + 4) break
-    const id = byKey.get(hit.key)
-    if (id !== undefined) out.push({ id, sim: hit.sim })
+    out.push({ id: byKey.get(hit.key)!, sim: hit.sim })
   }
   return out
 }
@@ -258,23 +260,6 @@ function semanticTieKey(hits: readonly SemanticHit[]): (id: string) => string | 
   return id => group.get(id) ?? null
 }
 
-export function rankAllCandidates(query: string, pool: readonly LookupCandidate[], opts: RankingOptions = {}): LookupHit[] {
-  const hits = scoredForRanking(query, pool, opts).filter(hit => hit.features.discriminating)
-  const dir = opts.dir ?? mnemeLibraryDir()
-  hits.sort((a, b) => b.score - a.score || (b.seq ?? Number.MAX_SAFE_INTEGER) - (a.seq ?? Number.MAX_SAFE_INTEGER))
-  const byUse = [...hits].sort((a, b) => b.features.useCount - a.features.useCount)
-  const byId = new Map(hits.map(hit => [hit.id, hit]))
-  return fuseSignalRanking([hits.map(hit => hit.id), byUse.map(hit => hit.id)], hits, dir, fuseRankings).map(id => {
-    const { time, pinned, kind, useCount, features, ...hit } = byId.get(id)!
-    return hit
-  })
-}
-
-export function rankCandidates(query: string, pool: readonly LookupCandidate[], opts: RankingOptions & { limit?: number } = {}): LookupHit[] {
-  const limit = Math.min(Math.max(opts.limit ?? LOOKUP_LIMIT, 1), 20)
-  return rankAllCandidates(query, pool, opts).slice(0, limit)
-}
-
 interface AutomaticMemoryHit extends LookupHit {
   witness: string
   admission: 'stems' | 'rare-stem' | 'semantic' | 'constraint' | 'companion' | 'rare-tier'
@@ -295,12 +280,15 @@ function automaticSemanticScores(query: string, pool: readonly LookupCandidate[]
   let queries = automaticScores.get(index)
   if (!queries) { queries = new Map(); automaticScores.set(index, queries) }
   let scores = queries.get(query)
-  if (!scores) { scores = new Map(searchEmbedIndex(query, index, status, Infinity).map(row => [row.key, row.sim])); queries.set(query, scores) }
+  if (scores) queries.delete(query)
+  else scores = new Map(searchEmbedIndex(query, index, status, Infinity).map(row => [row.key, row.sim]))
+  queries.set(query, scores)
+  if (queries.size > SCORED_QUERIES) queries.delete(queries.keys().next().value!)
   const rows = new Map(index.rows.map(row => [row.key, row]))
   const valid = new Map<string, number>()
   for (const candidate of pool) {
     const row = rows.get(candidate.id)
-    if (row?.h !== createHash('sha256').update(candidate.text).digest('hex').slice(0, 16)) continue
+    if (row?.h !== indexDigest(candidate.text)) continue
     const score = scores.get(candidate.id)
     if (score !== undefined) valid.set(candidate.id, score)
   }
@@ -431,17 +419,4 @@ export function automaticMemoryCandidates(query: string, opts: { dir?: string; p
   }
   const rank = (row: AutomaticMemoryHit): number => (row.historical ? -2 : row.admission === 'constraint' ? 2 : row.admission === 'companion' ? 1 : row.admission === 'rare-tier' ? -1 : 0)
   return admitted.sort((a, b) => rank(b) - rank(a) || b.score - a.score || a.id.localeCompare(b.id)).slice(0, opts.limit ?? 2)
-}
-
-export function lookupFacts(
-  query: string,
-  opts: { dir?: string; exclude?: ReadonlySet<string>; limit?: number; files?: readonly string[] } = {},
-): LookupHit[] {
-  if (!mnemeEnabled()) return []
-  const dir = opts.dir ?? mnemeLibraryDir()
-  const loadedPins = new Set((readPinnedStatus(dir)?.loaded ?? []).map(seq => `seq:${seq}`))
-  const exclude = new Set<string>([...(opts.exclude ?? []), ...loadedPins])
-  const hits = automaticMemoryCandidates(query, { dir, files: opts.files }).slice(0, Math.min(2, opts.limit ?? 2)).filter(hit => !exclude.has(hit.id))
-  noteMemoryOffered(query, hits, dir)
-  return hits
 }

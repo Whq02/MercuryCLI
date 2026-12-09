@@ -174,7 +174,7 @@ export function renderableSearchText(msg: RenderableMessage, resolveTool?: Resol
 }
 
 
-export const NON_INDEXING_TOOLS: ReadonlySet<string> = new Set([
+const NON_INDEXING_TOOLS: ReadonlySet<string> = new Set([
   'ApolloReview',
   'Checkpoint',
   'Correct',

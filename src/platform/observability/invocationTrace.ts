@@ -22,8 +22,8 @@ const TRACE_ENV_VAR = 'MERCURY_TRACE'
 
 const TRACE_FILENAME = 'mercury-trace.jsonl'
 
-export const TRACE_MAX_BYTES = 2_000_000
-export const TRACE_KEEP_BYTES = 1_000_000
+const TRACE_MAX_BYTES = 2_000_000
+const TRACE_KEEP_BYTES = 1_000_000
 const CHECK_EVERY = 64
 let appendsSinceCheck = 0
 let trimInFlight = false
@@ -55,7 +55,7 @@ export function getTraceFlushHealth(): {
   }
 }
 
-export async function flushTraceNow(): Promise<void> {
+async function flushTraceNow(): Promise<void> {
   if (flushInFlight) return
   flushInFlight = true
   try {
@@ -124,17 +124,7 @@ function enqueueTraceLine(line: string): void {
   }, 0)?.unref?.()
 }
 
-export function _resetTraceFlushForTesting(): void {
-  pendingLines = []
-  droppedLines = 0
-  flushScheduled = false
-  flushInFlight = false
-  flushFailureStreak = 0
-  lastFlushFailure = null
-  lastWriteOkAt = null
-}
-
-export async function maybeTrimTrace(path: string): Promise<void> {
+async function maybeTrimTrace(path: string): Promise<void> {
   if (trimInFlight) return
   trimInFlight = true
   try {
@@ -174,7 +164,7 @@ export function isInvocationTraceEnabled(): boolean {
   )
 }
 
-export function buildInvocationTrace(
+function buildInvocationTrace(
   tool: Tool,
   opts: {
     nowISO?: string
@@ -278,7 +268,7 @@ export function isFoldTraceEnabled(): boolean {
   return isInvocationTraceEnabled()
 }
 
-export function buildFoldTrace(
+function buildFoldTrace(
   event: FoldEvent,
   opts: {
     nowISO?: string

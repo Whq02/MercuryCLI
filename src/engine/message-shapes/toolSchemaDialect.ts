@@ -6,11 +6,11 @@ export type StrictToolSchemaForm =
   | { strict: true; schema: SchemaNode; relaxed: string[] }
   | { strict: false; reason: string }
 
-export const OPENAI_STRICT_TYPES = new Set(['string', 'number', 'boolean', 'integer', 'object', 'array', 'null'])
+const OPENAI_STRICT_TYPES = new Set(['string', 'number', 'boolean', 'integer', 'object', 'array', 'null'])
 
-export const OPENAI_STRICT_FORMATS = new Set(['date-time', 'time', 'date', 'duration', 'email', 'hostname', 'ipv4', 'ipv6', 'uuid'])
+const OPENAI_STRICT_FORMATS = new Set(['date-time', 'time', 'date', 'duration', 'email', 'hostname', 'ipv4', 'ipv6', 'uuid'])
 
-export const OPENAI_STRICT_UNSUPPORTED_KEYWORDS = new Set([
+const OPENAI_STRICT_UNSUPPORTED_KEYWORDS = new Set([
   '$anchor',
   '$dynamicAnchor',
   '$dynamicRef',
@@ -40,7 +40,7 @@ export const OPENAI_STRICT_UNSUPPORTED_KEYWORDS = new Set([
   'uniqueItems',
 ])
 
-export const OPENAI_STRICT_LIMITS = {
+const OPENAI_STRICT_LIMITS = {
   nestingDepth: 10,
   totalProperties: 5000,
   totalEnumValues: 1000,
@@ -49,7 +49,7 @@ export const OPENAI_STRICT_LIMITS = {
   largeEnumChars: 15_000,
 } as const
 
-export const OPENAI_STRICT_ANNOTATIONS = new Set(['$comment', 'default', 'description', 'examples', 'readOnly', 'title', 'writeOnly'])
+const OPENAI_STRICT_ANNOTATIONS = new Set(['$comment', 'default', 'description', 'examples', 'readOnly', 'title', 'writeOnly'])
 
 const PRIMITIVE_TYPES = new Set(['string', 'number', 'integer', 'boolean'])
 
@@ -69,7 +69,7 @@ interface Budget {
   chars: number
 }
 
-export function strictFormAdmitsNull(node: SchemaNode): boolean {
+function strictFormAdmitsNull(node: SchemaNode): boolean {
   if (typeof node.type === 'string') return node.type === 'null'
   if (Array.isArray(node.type)) return node.type.includes('null')
   if (Array.isArray(node.anyOf)) return node.anyOf.some(arm => isRecord(arm) && strictFormAdmitsNull(arm))

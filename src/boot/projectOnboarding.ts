@@ -27,7 +27,7 @@ function isWorkingDirectoryEmpty(): boolean {
   }
 }
 
-export function getSteps(): Step[] {
+function getSteps(): Step[] {
   const empty = isWorkingDirectoryEmpty()
   const hasGuide = composedGuideFilesAt(getCwd()).length > 0
   return [
@@ -72,7 +72,7 @@ export const shouldShowProjectOnboarding = memoizeByCwd((): boolean => {
   return !isProjectOnboardingComplete()
 }, ONBOARDING_MEMO_CAP)
 
-export function incrementProjectOnboardingSeenCount(): void {
+function incrementProjectOnboardingSeenCount(): void {
   saveCurrentProjectConfig(current => ({
     ...current,
     projectOnboardingSeenCount: (current.projectOnboardingSeenCount ?? 0) + 1,

@@ -1,8 +1,7 @@
 # Copyedit: `/copyedit` and the `Copyedit` tool
 
-Copyedit rewrites user-facing prose with a separate open model, so page copy
-stops reading as machine-written. The model that writes your session never
-does the rewriting: it hands a piece of its prose to the engine you picked,
+Copyedit rewrites user-facing prose with a separate open model. The model
+that writes your session does not do the rewriting: it hands a piece of its prose to the engine you picked,
 puts what comes back in place, and corrects it only as it would correct your
 own draft.
 

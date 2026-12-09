@@ -49,7 +49,7 @@ export function withKeptLedgerRows(ledger: StretchLedger, kept: readonly Message
   return { ...ledger, keptRecordIds: kept?.map(row => row.uuid) ?? [], ...(keptSteerIds?.length ? { keptSteerIds } : {}) }
 }
 
-export const foldContentWitness = (text: string): string => createHash('sha256').update(text).digest('hex')
+const foldContentWitness = (text: string): string => createHash('sha256').update(text).digest('hex')
 
 export function buildFoldLedger(messages: readonly Message[], owner: OwnerKey, epoch: number): StretchLedger {
   const previous = messages.findLast(row => row.type === 'system' && row.subtype === 'compact_boundary' && row.compactMetadata.ledger)

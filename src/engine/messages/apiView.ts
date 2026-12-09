@@ -9,7 +9,7 @@ import { logError } from '../../platform/logs/errorLog.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { contentBlocksOf } from '../message-shapes/normalize.js'
 import { requestConversationPlan } from './apiPlan.js'
-export { isSystemLocalCommandMessage, reorderAttachmentsForAPI, stripToolReferenceBlocksFromUserMessage, stripUnavailableToolReferencesFromUserMessage, withToolReferenceTurnBoundary } from './apiViewRows.js'
+export { stripToolReferenceBlocksFromUserMessage, withToolReferenceTurnBoundary } from './apiViewRows.js'
 
 type AnswerBlock = ApiMessage['content'][number]
 type ToolAnswer = Extract<AnswerBlock, { type: 'tool_use' }>

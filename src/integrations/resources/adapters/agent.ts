@@ -22,9 +22,9 @@ import { recordIdNamesNoPath } from '../referencePaths.js'
 import { fieldsOf, readPointer } from '../jsonPointer.js'
 import { readCrewmateResultFile, type CrewmateResultFile } from '../../../tools/crewmate/resultFile.js'
 
-export const AGENT_TAIL_READ_CAP_BYTES = 512 * 1024
+const AGENT_TAIL_READ_CAP_BYTES = 512 * 1024
 
-export function readTailWindow(path: string, cap: number = AGENT_TAIL_READ_CAP_BYTES): { text: string; total: number; cut: boolean } {
+function readTailWindow(path: string, cap: number = AGENT_TAIL_READ_CAP_BYTES): { text: string; total: number; cut: boolean } {
   const resolved = realpathSync(path)
   const { bytes, skipped } = historyTail(resolved, cap)
   const total = skipped + bytes.length
@@ -89,9 +89,6 @@ function reportText(view: CrewmateTranscriptView, running: boolean): string {
   const lines: string[] = []
   if (view.finalText) {
     lines.push(view.finalText)
-    if (view.finalTextTruncated) {
-      lines.push('', `[report truncated at cap — full stream behind this ref without ?child=report]`)
-    }
     if (running) {
       lines.push('', `[crewmate still RUNNING — this is the latest text, not a final report]`)
     }
@@ -233,7 +230,6 @@ export const agentAdapter: ResourceAdapter = {
             status,
             running,
             hasFinalText: view.finalText !== undefined,
-            finalTextTruncated: view.finalTextTruncated === true,
             truncatedRead: view.truncatedRead === true,
             toolCallsTotal: view.toolCallsTotal,
             model: view.model,

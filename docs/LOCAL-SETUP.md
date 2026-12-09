@@ -313,10 +313,9 @@ local prompt profile:
   remaining tools listed by name, except tools marked `alwaysLoad`).
 - **Stable prefix for prompt caching:** Per-session volatile text (initial git
   status, session lineage, startup memory and the session scratchpad path)
-  moves out of the system message on the local route so the prefix (`system`
+  moves out of the system message on the local route, and the prefix (`system`
   plus `tools` before the first user message) stays byte-identical across turns
-  and across fresh sessions in the same project, preserving the server's prompt
-  cache hits.
+  and across fresh sessions in the same project.
 - **Server-aware tool batching:** On local servers that handle parallel tool
   calls, the prompt instructs the model to batch independent reads and pair an
   edit with its verification check in one message; on `llama.cpp` (Mercury's

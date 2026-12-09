@@ -1,16 +1,20 @@
 export type TimerHandle = NodeJS.Timeout | string | number
 type TimeoutHandle = TimerHandle | undefined
 
+const LONGEST_TIMER_MS = 2_147_483_647
+
+const heldDelay = (delay: number | undefined): number | undefined => (delay === undefined ? undefined : Math.min(delay, LONGEST_TIMER_MS))
+
 export function startTimeout<TArgs extends unknown[]>(callback: (...args: TArgs) => void, delay?: number, ...args: TArgs): NodeJS.Timeout
 export function startTimeout(callback: (_: void) => void, delay?: number): NodeJS.Timeout
 export function startTimeout<TArgs extends unknown[]>(callback: (...args: TArgs) => void, delay?: number, ...args: TArgs): NodeJS.Timeout {
-  return setTimeout(callback, delay, ...args)
+  return setTimeout(callback, heldDelay(delay), ...args)
 }
 
 export function startInterval<TArgs extends unknown[]>(callback: (...args: TArgs) => void, delay?: number, ...args: TArgs): NodeJS.Timeout
 export function startInterval(callback: (_: void) => void, delay?: number): NodeJS.Timeout
 export function startInterval<TArgs extends unknown[]>(callback: (...args: TArgs) => void, delay?: number, ...args: TArgs): NodeJS.Timeout {
-  return setInterval(callback, delay, ...args)
+  return setInterval(callback, heldDelay(delay), ...args)
 }
 
 export function startImmediate<TArgs extends unknown[]>(callback: (...args: TArgs) => void, ...args: TArgs): NodeJS.Immediate

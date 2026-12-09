@@ -7,7 +7,7 @@ export function formatClock(ts?: string): string | null {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
 }
 
-export const REPLY_ADDRESS_LEAD = 'answering your'
+const REPLY_ADDRESS_LEAD = 'answering your'
 
 export function replyAddressLine(marks: ReadonlyArray<{ at?: string }> | undefined): string | null {
   if (marks === undefined || marks.length === 0) return null

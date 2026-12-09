@@ -55,14 +55,6 @@ export function engineRoadNotice(): string | undefined {
   return state.notice
 }
 
-export function __resetEngineRoadForTest(): void {
-  state.acts = {}
-  delete state.notice
-  state.version = 0
-  listeners.clear()
-  abortable.clear()
-}
-
 function setAct(key: string, act: EngineRoadAct | undefined): void {
   if (act === undefined) delete state.acts[key]
   else state.acts[key] = act

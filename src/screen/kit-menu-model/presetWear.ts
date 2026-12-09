@@ -22,7 +22,7 @@ function unmatchedWordOf(stateKey: string): string {
   return stateKey
 }
 
-export function resolvePresetWear(rows: readonly KitRow[], deltas: KitDeltasShape): PresetWearResolution {
+function resolvePresetWear(rows: readonly KitRow[], deltas: KitDeltasShape): PresetWearResolution {
   const states = statesFromDeltas(deltas)
   const known = new Set<string>()
   for (const row of rows) {

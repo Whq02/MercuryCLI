@@ -15,9 +15,9 @@ import { withDeadline } from '../../platform/async/deadline.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { buildServePermissionContext, describeServedTool, describeToolError } from './mcpServer.js'
 
-export const AGY_LENT_TOOLS = ['Recall', 'LspRead', 'LspRename'] as const
-export const AGY_LENT_BYTES = 12 * 1024
-export const AGY_CALL_LIMIT_MS = 170_000
+const AGY_LENT_TOOLS = ['Recall', 'LspRead', 'LspRename'] as const
+const AGY_LENT_BYTES = 12 * 1024
+const AGY_CALL_LIMIT_MS = 170_000
 
 const NO_TURN_WORDS = 'No Mercury turn is running, so the tool was not run.'
 const LIMIT_WORDS = 'Mercury stopped this call at agy’s three-minute limit for a tool call.'
@@ -34,7 +34,7 @@ export type AgyBridge = {
   close: () => Promise<void>
 }
 
-export async function lentTools(): Promise<{ tools: Tool[]; listing: McpTool[] }> {
+async function lentTools(): Promise<{ tools: Tool[]; listing: McpTool[] }> {
   const context = await buildServePermissionContext()
   const pool = getTools(context)
   const tools: Tool[] = []

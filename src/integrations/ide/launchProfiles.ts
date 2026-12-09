@@ -26,8 +26,6 @@ import { hasPythonTestFiles } from './projectRunners.js'
 import { resolvePreLaunchTask, type PreLaunchTask } from './launchTasks.js'
 import { expandVsCodeVar, stripJsonc } from './vscodeText.js'
 
-export { expandVsCodeVar } from './vscodeText.js'
-
 export function launchProfilesEnabled(): boolean {
   return flagEnabled('MERCURY_LAUNCH')
 }
@@ -116,7 +114,7 @@ interface VsCodeConfig {
   [key: string]: unknown
 }
 
-export function parseEnvFile(text: string): Record<string, string> {
+function parseEnvFile(text: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()

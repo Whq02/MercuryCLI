@@ -418,10 +418,9 @@ notes extracted from the bundled changelog's `## <version>` section —
 `src/commands/update-notes/changelog.ts`, by `scripts/release/notesFromChangelog.mjs`) is
 the release workflow under `.github/workflows/`.
 
-The repository also carries the source-checkout launcher
-(`scripts/ops/launcher-mercury.sh`) and the runtime publisher
-(`scripts/ops/deploy-runtime.sh`);
-`docs/TERMINAL-RUNTIME.md` describes that runtime surface.
+The repository also carries the runtime publisher
+(`scripts/ops/deploy-runtime.sh`), which deploys a build with the native
+launcher beside it; `docs/TERMINAL-RUNTIME.md` describes that runtime surface.
 
 ## TypeScript configuration
 

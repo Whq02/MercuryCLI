@@ -13,9 +13,9 @@ interface KitPresetHook {
   save(name: string, snapshot: KitPresetSnapshot): KitPresetReceipt
 }
 
-export { PRESET_NAME_MAX, PRESET_NAME_PATTERN, presetNameProblem } from '../../integrations/mcp/presetStore.js'
+export { PRESET_NAME_MAX, presetNameProblem } from '../../integrations/mcp/presetStore.js'
 
-export const STORE_PRESET_HOOK: KitPresetHook = {
+const STORE_PRESET_HOOK: KitPresetHook = {
   save: (name, snapshot) => saveKitPreset(name, snapshot.deltas),
 }
 
@@ -23,12 +23,4 @@ let bound: KitPresetHook = STORE_PRESET_HOOK
 
 export function kitPresetHook(): KitPresetHook {
   return bound
-}
-
-export function bindKitPresetHook(next: KitPresetHook): void {
-  bound = next
-}
-
-export function _resetKitPresetHookForTesting(): void {
-  bound = STORE_PRESET_HOOK
 }

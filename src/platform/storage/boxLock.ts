@@ -49,7 +49,7 @@ interface BoxLockWait {
 
 let rememberedDir: string | null = null
 
-export function rememberBoxLockDir(dir: string): void {
+function rememberBoxLockDir(dir: string): void {
   rememberedDir = dir
 }
 
@@ -192,7 +192,7 @@ export function boxReading(now: number = Date.now()): BoxReadingV1 {
 
 const WAIT_RECEIPT = /\[box-lock\] (\S+) holds the box from \S+ \(waited (\d+)s; slot ([^)]+)\)/
 
-export function boxLockWaitOf(text: string): BoxLockWait | null {
+function boxLockWaitOf(text: string): BoxLockWait | null {
   const match = WAIT_RECEIPT.exec(text)
   if (!match) return null
   return { label: match[1]!, waitedS: Number(match[2]), slot: match[3]! }

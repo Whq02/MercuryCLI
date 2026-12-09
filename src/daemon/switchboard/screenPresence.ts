@@ -1,11 +1,11 @@
 import { getIsInteractive } from '../../boot/process-state/processState.js'
 import { CLIENT_PRESENCE_BEAT_MS } from '../control/clientPresence.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { startInterval, stopInterval } from '../../platform/async/timers.js'
+import { startInterval } from '../../platform/async/timers.js'
 
 let beat: ReturnType<typeof setInterval> | null = null
 
-export function screenPresenceFrame(pid: number = process.pid): { op: 'hello'; clientPid: number; clientKind: 'screen' } {
+function screenPresenceFrame(pid: number = process.pid): { op: 'hello'; clientPid: number; clientKind: 'screen' } {
   return { op: 'hello', clientPid: pid, clientKind: 'screen' }
 }
 
@@ -25,14 +25,4 @@ export function startScreenPresenceBeat(): boolean {
   beat = startInterval(() => void sendScreenPresence(), CLIENT_PRESENCE_BEAT_MS)
   beat.unref?.()
   return true
-}
-
-export function stopScreenPresenceBeat(): void {
-  if (beat === null) return
-  stopInterval(beat)
-  beat = null
-}
-
-export function screenPresenceBeatArmed(): boolean {
-  return beat !== null
 }

@@ -123,7 +123,7 @@ export function isAuthFailureHusk(file: string, size: number): boolean {
 }
 
 
-export const PROJECT_CARD_FILE = 'project.json'
+const PROJECT_CARD_FILE = 'project.json'
 
 interface ProjectCard {
   schema: 1
@@ -242,29 +242,6 @@ export const PARKED_CAP = 10
 
 export const PARKED_WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
-export function projectChatCount(projectDir: string, opts: { excludeSessionId?: string } = {}): number {
-  const home = getProjectDir(projectDir)
-  const skip = opts.excludeSessionId ? `${opts.excludeSessionId}.jsonl` : null
-  let names: string[]
-  try {
-    names = readdirSync(home)
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || code === 'ENOTDIR') return 0
-    throw error
-  }
-  let n = 0
-  for (const f of names) {
-    if (!isSessionFileName(f) || f === skip) continue
-    try {
-      if (statSync(join(home, f)).size > 0) n++
-    } catch (error) {
-      passedOver(error)
-    }
-  }
-  return n
-}
-
 export function parkedSessionsOf(
   projectDir: string,
   opts: { excludeSessionId?: string; cap?: number; withinMs?: number; nowMs?: number } = {},
@@ -325,9 +302,9 @@ export function parkedSessionsOf(
   }))
 }
 
-export const BOOT_SCAN_DIR_CAP = 128
+const BOOT_SCAN_DIR_CAP = 128
 
-export function capDirsByRecency(
+function capDirsByRecency(
   names: readonly string[],
   mtimeOf: (name: string) => number,
   cap: number = BOOT_SCAN_DIR_CAP,
@@ -397,7 +374,7 @@ function scanWorkedInProjects(excludeSessionId?: string): BootProjectFact[] {
 }
 
 
-export function projectIdentity(dir: string): ProjectIdentity {
+function projectIdentity(dir: string): ProjectIdentity {
   const key = getProjectDir(dir)
   let facts: StoreDirFacts | null = null
   try {
@@ -553,11 +530,4 @@ export function catalogFirstChat(dir: string, sessionId: string): void {
     logError(new Error(`the project card of ${dir} could not be written, so a later chat records itself as the project's first: ${errorMessage(error)}`))
   }
   emitCatalogChanged()
-}
-
-export function _resetProjectCatalogForTesting(): void {
-  catalogGeneration = 0
-  currentCache = null
-  catalogedGroundCache.clear()
-  catalogListeners.clear()
 }

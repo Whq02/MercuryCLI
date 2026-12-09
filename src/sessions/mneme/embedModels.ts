@@ -3,11 +3,11 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
-import { getInitialSettings } from '../../platform/settings/settings.js'
+import { getInitialSettings, getSettingsForSource, OUTSIDE_CHECKOUT_SOURCES } from '../../platform/settings/settings.js'
 import lock from '../../../vendor/embed-models.lock.json' with { type: 'json' }
 import { loadNativePack } from '../../platform/native/loader.js'
 
-export const EMBED_MODELS_LOCK_PATH = 'vendor/embed-models.lock.json'
+const EMBED_MODELS_LOCK_PATH = 'vendor/embed-models.lock.json'
 const EMBED_MODELS_SEGMENTS = ['models', 'embed'] as const
 export const EMBED_MODELS_VENDOR_PATH = 'vendor/embed-models'
 export const WORD_MATCH_ONLY_WORDS = 'word match only'
@@ -33,7 +33,7 @@ interface EmbedModelCatalogue {
 
 const HEX64 = /^[0-9a-f]{64}$/
 
-export function decodeEmbedModelsLock(raw: unknown): EmbedModelCatalogue {
+function decodeEmbedModelsLock(raw: unknown): EmbedModelCatalogue {
   if (typeof raw !== 'object' || raw === null) throw new Error(`${EMBED_MODELS_LOCK_PATH}: not an object`)
   const m = raw as Record<string, unknown>
   if (typeof m.license !== 'string' || typeof m.licenseNote !== 'string' || typeof m.source !== 'string' || typeof m.default !== 'string') {
@@ -102,7 +102,7 @@ export function mbWords(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`
 }
 
-export function embedModelsDir(home: string = getMercuryHome()): string {
+function embedModelsDir(home: string = getMercuryHome()): string {
   return join(home, ...EMBED_MODELS_SEGMENTS)
 }
 
@@ -111,18 +111,14 @@ type EmbedModelPin =
   | { kind: 'path'; path: string; name: string }
   | { kind: 'broken'; note: string }
 
-let seededModelSpec: string | null = null
-let seededVendorDir: string | null = null
-
-export function seedEmbedModelForTest(spec: string | null, vendorDir: string | null = null): void {
-  seededModelSpec = spec
-  seededVendorDir = vendorDir
-}
+const looksLikeModelPath = (spec: string): boolean => isAbsolute(spec) || spec.includes('/') || spec.includes('\\') || spec.endsWith('.gguf')
 
 function configuredModelSpec(): string {
-  if (seededModelSpec !== null) return seededModelSpec.trim()
   const raw = getInitialSettings().memory?.embeddingModel
-  return (typeof raw === 'string' ? raw : '').trim()
+  const spec = (typeof raw === 'string' ? raw : '').trim()
+  if (!looksLikeModelPath(spec)) return spec
+  const own = [...OUTSIDE_CHECKOUT_SOURCES].map(source => getSettingsForSource(source)?.memory?.embeddingModel).filter((value): value is string => typeof value === 'string')
+  return own.some(value => value.trim() === spec) ? spec : ''
 }
 
 export function resolveEmbedModelPin(specOverride?: string): EmbedModelPin {
@@ -130,8 +126,7 @@ export function resolveEmbedModelPin(specOverride?: string): EmbedModelPin {
   if (raw === '' || raw === 'default') return { kind: 'catalogue', row: embedDefaultModel(), pinned: false }
   const row = embedModelByName(raw)
   if (row !== null) return { kind: 'catalogue', row, pinned: true }
-  const looksLikePath = isAbsolute(raw) || raw.includes('/') || raw.includes('\\') || raw.endsWith('.gguf')
-  if (looksLikePath) {
+  if (looksLikeModelPath(raw)) {
     const path = resolve(raw)
     if (existsSync(path) && statSync(path).isFile()) {
       const base = path.split(/[\\/]/).pop() ?? path
@@ -146,10 +141,6 @@ export function resolveEmbedModelPin(specOverride?: string): EmbedModelPin {
 }
 
 function findVendoredModelFile(file: string): string | null {
-  if (seededVendorDir !== null) {
-    const candidate = join(seededVendorDir, file)
-    return existsSync(candidate) ? candidate : null
-  }
   const moduleDir = dirname(fileURLToPath(import.meta.url))
   let dir = moduleDir
   for (let i = 0; i < 6; i++) {

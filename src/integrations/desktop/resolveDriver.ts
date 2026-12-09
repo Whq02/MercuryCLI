@@ -65,8 +65,3 @@ export function rememberDesktopPermissions(answer: DesktopPermissions): void {
 export function lastDesktopPermissions(): DesktopPermissions | null {
   return permissions
 }
-
-export function resetDesktopDriverForTest(): void {
-  resolved = null
-  permissions = null
-}

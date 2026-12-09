@@ -85,10 +85,6 @@ export function approveApp(owner: OwnerKey, app: DesktopJudgedApp): void {
   ownerStates.get(owner).approvedApps.set(app.identity, app.name)
 }
 
-export function approvedAppList(owner: OwnerKey): string[] {
-  return [...(ownerStates.peek(owner)?.approvedApps.keys() ?? [])]
-}
-
 export function noteCheckedActApp(owner: OwnerKey, action: string, app: DesktopJudgedApp, viaGrant = false, front?: DesktopApplication): void {
   ownerStates.get(owner).checkedActApp = { action, app: { identity: app.identity, name: app.name }, viaGrant, asked: false, front }
 }
@@ -104,10 +100,6 @@ export function consumeCheckedAct(owner: OwnerKey, action: string): DesktopCheck
   const held = state.checkedActApp
   state.checkedActApp = null
   return held !== null && held.action === action ? held : null
-}
-
-export function consumeCheckedActApp(owner: OwnerKey, action: string): DesktopJudgedApp | null {
-  return consumeCheckedAct(owner, action)?.app ?? null
 }
 
 export function peekCheckedActApp(owner: OwnerKey): DesktopCheckedAct | null {
@@ -131,11 +123,6 @@ export function noteTurnHome(owner: OwnerKey, turn: string, app: DesktopJudgedAp
   const state = ownerStates.get(owner)
   if (state.home === null || state.home.turn !== turn) state.home = { turn, app: { identity: app.identity, name: app.name } }
   return state.home.app
-}
-
-export function turnHomeApp(owner: OwnerKey, turn: string): DesktopJudgedApp | null {
-  const home = ownerStates.peek(owner)?.home ?? null
-  return home !== null && home.turn === turn ? home.app : null
 }
 
 export function screenOf(owner: OwnerKey): ScreenMap | null {
@@ -194,13 +181,6 @@ export function rekeyScreenshot(owner: OwnerKey, from: string, to: string): bool
   return true
 }
 
-
-export function forgetDesktopOwner(owner: OwnerKey): void {
-  ownerStates.dispose(owner)
-  for (const [toolUseId, entry] of [...screenshotRegistry]) {
-    if (entry.owner === owner) screenshotRegistry.delete(toolUseId)
-  }
-}
 
 const DESKTOP_SHOTS_DIR = 'desktop-shots'
 export const DESKTOP_SHOTS_KEEP = 200
@@ -380,17 +360,4 @@ export function imageRefusedFor(model: string): string | null {
   if (engineModelRead !== null && engineModelRead !== model) imageRefusals.clear()
   engineModelRead = model
   return imageRefusalOf(model)
-}
-
-export function clearImageRefusal(): void {
-  imageRefusals.clear()
-  engineModelRead = null
-}
-
-export function resetDesktopSessionForTest(): void {
-  ownerStates.clearAllForShutdown()
-  screenshotRegistry.clear()
-  imageRefusals.clear()
-  engineModelRead = null
-  snapshot = IDLE_SNAPSHOT
 }

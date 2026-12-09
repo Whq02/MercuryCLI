@@ -11,7 +11,7 @@ interface BootAttemptResidue {
   lastTs: number
 }
 
-export function bootAttemptsPath(home: string = getMercuryHome()): string {
+function bootAttemptsPath(home: string = getMercuryHome()): string {
   return join(home, 'boot-attempts.json')
 }
 

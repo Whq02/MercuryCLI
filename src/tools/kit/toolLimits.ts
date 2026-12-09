@@ -1,6 +1,6 @@
 export const DEFAULT_MAX_RESULT_SIZE_CHARS = 50_000
 
-export const MAX_TOOL_RESULTS_PER_MESSAGE_CHARS = 200_000
+const MAX_TOOL_RESULTS_PER_MESSAGE_CHARS = 200_000
 
 export function toolResultBudgetsForWindow(tokens?: number): { resultChars: number; messageChars: number } {
   if (tokens === undefined || !Number.isFinite(tokens) || tokens <= 0) {

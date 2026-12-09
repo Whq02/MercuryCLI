@@ -1,75 +1,66 @@
 #!/usr/bin/env bun
-
-;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checker } from '../engine-durability/harness.ts'
+import { builtDist, builtRun } from '../lib/builtProduct.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
 
 const t = checker()
 const scratch = mkdtempSync(join(tmpdir(), 'mercury-kb-ga-'))
 
-
-t.section('§2 + §3 — user layer + project layer through the REAL loader')
+t.section('§2 + §3 — REAL BINARY: the user layer binds a key, the project layer in .mercury overrides it')
 {
-  const home = join(scratch, 'home')
-  const proj = join(scratch, 'proj')
-  mkdirSync(home, { recursive: true })
-  mkdirSync(join(proj, '.mercury'), { recursive: true })
-  writeFileSync(
-    join(home, 'keybindings.json'),
-    JSON.stringify({ bindings: [{ context: 'Chat', bindings: { 'ctrl+t': 'chat:userlayer' } }] }),
-  )
-  writeFileSync(
-    join(proj, '.mercury', 'keybindings.json'),
-    JSON.stringify({ bindings: [{ context: 'Chat', bindings: { 'ctrl+t': 'chat:projectlayer' } }] }),
-  )
-  const driver = join(scratch, 'driver.ts')
-  writeFileSync(
-    driver,
-    `;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-process.env.MERCURY_CONFIG_DIR = ${JSON.stringify(home)}
-const { setSessionTrustAccepted: trustTheProject } = await import('${join(process.cwd(), 'src/boot/process-state/processState.ts')}')
-trustTheProject(true)
-const { loadKeybindingsSyncWithWarnings, isKeybindingCustomizationEnabled, getProjectKeybindingsPath } =
-  await import('${join(process.cwd(), 'src/screen/keys/loadUserBindings.ts')}')
-const { resolveKey } = await import('${join(process.cwd(), 'src/screen/keys/resolver.ts')}')
-const r = loadKeybindingsSyncWithWarnings()
-const key = { ctrl: true, meta: false, shift: false, super: false } as never
-const hit = resolveKey('t', key, ['Chat', 'Global'], r.bindings)
-console.log(JSON.stringify({
-  enabled: isKeybindingCustomizationEnabled(),
-  projectPath: getProjectKeybindingsPath(),
-  resolved: hit,
-  warnings: r.warnings.length,
-}))`,
-  )
-  const r = spawnSync(process.execPath, ['run', driver], {
-    cwd: proj,
-    env: { ...process.env, MERCURY_CONFIG_DIR: home },
-    encoding: 'utf8',
-    timeout: vshotBudgetMs(60_000),
-  })
-  let out: { enabled?: boolean; projectPath?: string | null; resolved?: { type: string; action?: string }; warnings?: number } = {}
-  try {
-    out = JSON.parse(r.stdout.trim().split('\n').pop() ?? '{}')
-  } catch {
+  const pressCtrlY = (name: string, projectLayer: boolean): string => {
+    const home = join(scratch, `${name}-home`)
+    const proj = join(scratch, `${name}-proj`)
+    mkdirSync(join(proj, '.mercury'), { recursive: true })
+    seedFirstRun(home, [proj])
+    writeFileSync(join(home, 'keybindings.json'), JSON.stringify({ bindings: [{ context: 'Global', bindings: { 'ctrl+y': 'app:commandPalette' } }] }))
+    if (projectLayer) writeFileSync(join(proj, '.mercury', 'keybindings.json'), JSON.stringify({ bindings: [{ context: 'Global', bindings: { 'ctrl+y': 'app:toggleTranscript' } }] }))
+    const out = join(scratch, `${name}.json`)
+    const cfgPath = join(scratch, `${name}-cfg.json`)
+    writeFileSync(
+      cfgPath,
+      JSON.stringify({
+        cols: 120, rows: 40, total: 200,
+        argv: ['node', builtDist()], out, cwd: proj,
+        sends: [
+          { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
+          { requireAwait: true, awaitText: 'ready ·', awaitSettleTicks: 5, data: '\u0019' },
+        ],
+        readyText: projectLayer ? 'detailed transcript' : 'command palette', readySettleTicks: 3,
+      }),
+    )
+    spawnSync('/usr/bin/python3', ['scripts/ui/vshot.py', cfgPath], {
+      env: {
+        ...process.env,
+        TERM: 'xterm-256color',
+        HOME: join(scratch, name),
+        MERCURY_CONFIG_DIR: home,
+        ANTHROPIC_API_KEY: 'fixture-key-000',
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:1',
+        MERCURY_BOOT_PREFLIGHT: '0',
+        MERCURY_LIVE_GLYPHS: '0',
+        MERCURY_LOCAL_PROBE_TARGETS: 'none',
+        MERCURY_CREDENTIAL_STORE: 'file',
+      },
+      encoding: 'utf8',
+      timeout: vshotBudgetMs(120_000),
+    })
+    try {
+      return (JSON.parse(readFileSync(out, 'utf8')) as { grid: Array<Array<{ c: string }>> }).grid.map(row => row.map(c => c.c).join('')).join('\n')
+    } catch {
+      return ''
+    }
   }
-  t.check('availability is unconditional', out.enabled === true, String(out.enabled))
-  t.check(
-    'the project file resolves through .mercury',
-    (out.projectPath ?? '').includes(join('.mercury', 'keybindings.json')),
-    out.projectPath ?? 'null',
-  )
-  t.check(
-    'the PROJECT layer overrides the user layer (last wins)',
-    out.resolved?.type === 'match' && out.resolved.action === 'chat:projectlayer',
-    JSON.stringify(out.resolved),
-  )
+  const user = pressCtrlY('user-layer', false)
+  t.check('availability is unconditional: a key the user layer binds in ~/.mercury/keybindings.json runs its action (ctrl+y opens the command palette)', user.includes('command palette') && !user.includes('detailed transcript'), user.split('\n').filter(line => line.trim()).slice(-6).join(' | '))
+  const project = pressCtrlY('project-layer', true)
+  t.check('the project file resolves through .mercury, and the PROJECT layer overrides the user layer (last wins: ctrl+y toggles the transcript)', project.includes('detailed transcript') && !project.includes('command palette'), project.split('\n').filter(line => line.trim()).slice(-6).join(' | '))
 }
 
 t.section('§4 — REAL BINARY: null-unbound Space TYPES (the HZ-02 journey)')
@@ -135,41 +126,21 @@ t.section('§5 — a syntactically broken keybindings.json cannot kill the produ
   const home = join(scratch, 'broken-home')
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, 'keybindings.json'), '{ this is not json')
-  const driver = join(scratch, 'broken-driver.ts')
-  writeFileSync(
-    driver,
-    `;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-process.env.MERCURY_CONFIG_DIR = ${JSON.stringify(home)}
-const { loadKeybindingsSyncWithWarnings } =
-  await import('${join(process.cwd(), 'src/screen/keys/loadUserBindings.ts')}')
-const r = loadKeybindingsSyncWithWarnings()
-console.log(JSON.stringify({
-  loaded: true,
-  parseErrors: r.warnings.filter(w => w.type === 'parse_error').length,
-  bindingCount: r.bindings.length,
-}))`,
-  )
-  const r = spawnSync(process.execPath, ['run', driver], {
-    env: { ...process.env, MERCURY_CONFIG_DIR: home },
-    encoding: 'utf8',
-    timeout: vshotBudgetMs(60_000),
-  })
-  let out: { loaded?: boolean; parseErrors?: number; bindingCount?: number } = {}
+  const health = await builtRun(['health', '--json', '--only', 'keybindings'], { env: { MERCURY_CONFIG_DIR: home }, timeoutMs: 60_000 })
+  const found: Array<{ id?: string; status?: string; evidence?: string }> = []
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk)
+    else if (node !== null && typeof node === 'object') {
+      if ((node as { id?: unknown }).id === 'keybindings') found.push(node as { id?: string; status?: string; evidence?: string })
+      Object.values(node).forEach(walk)
+    }
+  }
   try {
-    out = JSON.parse(r.stdout.trim().split('\n').pop() ?? '{}')
+    walk(JSON.parse(health.stdout))
   } catch {
   }
-  t.check(
-    'the loader survives invalid JSON instead of throwing at boot',
-    out.loaded === true,
-    `exit=${r.status} stderr: ${(r.stderr ?? '').slice(-200)}`,
-  )
-  t.check('and says WHY as a parse_error warning', (out.parseErrors ?? 0) >= 1, `${out.parseErrors}`)
-  t.check(
-    'defaults still resolve — the broken layer is ABSENT, not poisonous',
-    (out.bindingCount ?? 0) > 50,
-    `${out.bindingCount} bindings`,
-  )
+  t.check('the loader survives invalid JSON instead of throwing at boot: health answers', health.status === 0 && found.length === 1, `exit=${health.status} stderr: ${health.stderr.slice(-200)}`)
+  t.check('and says WHY as a parse_error warning on /health', found[0]?.status === 'warn' && /Invalid JSON in the user keybindings file/.test(found[0]?.evidence ?? ''), JSON.stringify(found[0] ?? null))
 
   const BIN = 'dist/mercury.mjs'
   if (!existsSync(BIN)) {
@@ -191,8 +162,9 @@ console.log(JSON.stringify({
         sends: [
           { atTick: 40, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
           { atTick: 60, awaitText: '? for shortcuts', minTick: 5, awaitSettleTicks: 3, data: 'ok' },
+          { requireAwait: true, awaitText: '❯ ok', awaitSettleTicks: 3, data: '\u000f' },
         ],
-        readyText: '❯ ok', readySettleTicks: 3,
+        readyText: 'detailed transcript', readySettleTicks: 3,
       }),
     )
     const r2 = spawnSync('/usr/bin/python3', ['scripts/ui/vshot.py', cfgPath2], {
@@ -210,7 +182,7 @@ console.log(JSON.stringify({
       timeout: vshotBudgetMs(120_000),
     })
     t.check(
-      'the product boots and types with the broken file in place',
+      'the product boots and types with the broken file in place, and the defaults still resolve (ctrl+o opens the transcript): the broken layer is ABSENT, not poisonous',
       r2.status === 0,
       `exit=${r2.status} (pre-fix: SyntaxError at first render, NEVER-READY)`,
     )

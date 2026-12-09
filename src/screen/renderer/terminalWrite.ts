@@ -17,7 +17,7 @@ type TabRing = {
   ringing(): boolean
 }
 
-export function createTabRing(write: TerminalWrite, available: () => boolean): TabRing {
+function createTabRing(write: TerminalWrite, available: () => boolean): TabRing {
   const holders = new Set<symbol>()
   let ringing = false
   const emit = (state: number): void => {

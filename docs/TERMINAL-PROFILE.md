@@ -49,9 +49,9 @@ report card, and the trace view.
 | `hyperlinks` | OSC 8 hyperlinks for clickable file and evidence references |
 | `progress-reporting` | OSC 9;4 for long-running work mirrored in the tab/taskbar |
 
-Color is deliberately **not** required: `NO_COLOR` and 16-color hosts are
-supported capability families with authored structural equivalents, so a
-no-color terminal gets the full interface without a warning card.
+Color is not required: `NO_COLOR` and 16-color hosts are supported
+capability families with structural equivalents, and a no-color terminal
+gets the full interface without a warning card.
 
 ## Capability detection
 
@@ -61,8 +61,7 @@ vocabulary, the win32 cursor-yank quirk), and two answers are upgraded
 live:
 
 - **Synchronized output** starts from the environment (known hosts; `tmux`
-  deliberately answers no because it parses the markers and chunks frames,
-  breaking atomicity) and is upgraded by a boot-time probe of mode 2026, so a
+  answers no) and is upgraded by a boot-time probe of mode 2026, so a
   frame painted after the probe sees the truth even when the boot-time read
   could not. `MERCURY_FORCE_SYNC_OUTPUT` (opt-in) forces it on for paint
   captures; tmux still wins.
@@ -135,7 +134,7 @@ Two inputs, either suffices:
 - `MERCURY_REDUCED_MOTION=1` (registered; reaches the pre-boot splash too).
 
 Reduced motion suppresses authored animation across the product: the launch
-ripple, the greeting shimmer, live glyph animation, spinner and tool-use
+sweep, the greeting shimmer, live glyph animation, spinner and tool-use
 ticking, and streaming paint effects. The appearance snapshot records the resulting
 `motion: reduced | full` beside the color and theme facts, so captures and
 diagnostics state the active profile plainly.

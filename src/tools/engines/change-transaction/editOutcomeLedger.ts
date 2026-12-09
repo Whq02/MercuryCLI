@@ -95,7 +95,3 @@ export function editOutcomeHealthRowsOf(ledger: readonly Pick<EditOutcomeRow, 'm
     return { model, attempts: agg.attempts, applied: agg.applied, topFailure, topFailureCount }
   })
 }
-
-export function _resetEditOutcomeLedgerForTesting(): void {
-  ledgers.clearAllForShutdown()
-}

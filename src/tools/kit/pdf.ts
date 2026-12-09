@@ -99,7 +99,7 @@ function isPdftoppmAvailable(): Promise<boolean> {
   return pdftoppmAvailable
 }
 
-export function pdfPageOutputDir(): string {
+function pdfPageOutputDir(): string {
   return join(tmpdir(), `mercury-pdf-${randomUUID()}`)
 }
 

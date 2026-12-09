@@ -41,8 +41,8 @@ terminal-check card first, and its first row (`1`, Continue anyway)
 starts the full interface. The card names what is missing; continuing does
 not select a reduced presentation, and Mercury keeps the answer for that kind
 of window, so the next start there goes straight in.
-PowerShell 7 (`pwsh`) is the shell to run inside that host. Not `cmd.exe`,
-not the old blue "Windows PowerShell 5". Every command below is PowerShell.
+Run PowerShell 7 (`pwsh`) inside that host, not `cmd.exe` or Windows
+PowerShell 5. Every command below is PowerShell 7.
 
 Check:
 
@@ -258,8 +258,8 @@ and one source package, 17 MB of downloads, laid out as `vendor\bash\win-x64`
 in 23 MB; without it the Bash tool
 runs an installed bash 5, then the engine, and the build records
 `degraded: shell-bash`). Mercury builds and runs **without** them (the build prints a
-warning naming what was skipped, and the affected tools say so honestly
-at runtime), but a full install has them.
+warning naming what was skipped, and the affected tools say so at
+runtime), but a full install has them.
 
 ```powershell
 bun run scripts/vendor/fetch-pyright.ts
@@ -278,9 +278,8 @@ installed (https://rustup.rs, the MSVC toolchain): the voice capture addon
 transcriber addon (`bun run scripts/vendor/build-native.ts --pack whisper`,
 which also needs cmake beside cargo: `winget install Kitware.CMake`), the
 shell engine
-(`bun run scripts/vendor/build-brush.ts`; upstream publishes no Windows
-binary, so the engine is compiled from its published crate and the first build
-takes several minutes), and the local semantic memory embedding addon and
+(`bun run scripts/vendor/build-brush.ts`; it compiles the engine from its
+published crate, and the first build takes several minutes), and the local semantic memory embedding addon and
 118 MB `bge-base-en-v1.5` model
 (`bun run scripts/vendor/build-native.ts --pack embed` and
 `bun run scripts/vendor/fetch-embed-models.ts --default`; without them, Mneme

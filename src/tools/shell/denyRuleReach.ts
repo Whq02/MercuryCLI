@@ -798,7 +798,7 @@ function viewChecksOf(reach: Reach, denials: Denials, ports: DenyRuleReachPorts)
   }
   const operandDenial = (view: View, base: PathCommand, words: string[]): PermissionResult | null => {
     const { operands, reads, kind } = operandGroups(base, words)
-    for (const [paths, wanted] of [[reads, ['read']], [operands, [kind]]] as const) {
+    for (const [paths, wanted] of [[reads, ['read']], [base === 'cp' ? operands.slice(reads.length) : operands, [kind]]] as const) {
       for (const path of paths) {
         const found = pathFound(path, view, wanted)
         if (found === 'unread') hide(fileRule, `the wildcard ${path} matches more files than Mercury reads`)

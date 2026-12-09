@@ -11,8 +11,7 @@ import {
   type AdvisorSettings,
 } from '../../models/advisor/advisorSettings.js'
 
-export const ADVISOR_SEARCH = 'advisor second model advises working model note cadence interval minutes submodels ask'
-export const ADVISOR_ROW_IDS = ['advisor', 'advisorInterval'] as const
+const ADVISOR_SEARCH = 'advisor second model advises working model note cadence interval minutes submodels ask'
 
 export type AdvisorConfigItem = {
   id: string
@@ -25,7 +24,7 @@ export type AdvisorConfigItem = {
   setByYou?: boolean
 }
 
-export function nextAdvisorInterval(current: number, direction: 1 | -1): number {
+function nextAdvisorInterval(current: number, direction: 1 | -1): number {
   const ladder = ADVISOR_MINUTES_LADDER
   const at = ladder.indexOf(current)
   if (at >= 0) return ladder[Math.min(ladder.length - 1, Math.max(0, at + direction))] ?? current
@@ -34,11 +33,11 @@ export function nextAdvisorInterval(current: number, direction: 1 | -1): number 
   return above > 0 ? (ladder[above - 1] ?? current) : above === 0 ? (ladder[0] ?? current) : (ladder[ladder.length - 1] ?? current)
 }
 
-export function advisorIntervalValueWords(minutes: number): string {
+function advisorIntervalValueWords(minutes: number): string {
   return `${minutes} minute${minutes === 1 ? '' : 's'}`
 }
 
-export function advisorModelWords(): string {
+function advisorModelWords(): string {
   const model = resolveAdvisorModel()
   if (model.origin === 'unset') return 'no advisor model pinned — /submodels sets one'
   return `advisor model ${model.model}${model.origin === 'env' ? ` (pinned by ${model.envVar ?? 'the environment'})` : ''}`

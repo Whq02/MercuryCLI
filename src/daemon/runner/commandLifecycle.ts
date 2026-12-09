@@ -4,10 +4,6 @@ type CommandLifecycleListener = (commandUuid: string, state: CommandLifecycleSta
 
 let primaryListener: CommandLifecycleListener | null = null
 
-export function setCommandLifecycleListener(cb: CommandLifecycleListener | null): void {
-  primaryListener = cb
-}
-
 export function notifyCommandLifecycle(uuid: string, state: CommandLifecycleState): void {
   primaryListener?.(uuid, state)
 }

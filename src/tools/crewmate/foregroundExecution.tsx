@@ -426,7 +426,7 @@ export async function runForegroundCrewmateExecution(
   })
 }
 
-export function forwardForegroundProgress(args: {
+function forwardForegroundProgress(args: {
   message: Message
   toolUseContext: ToolUseContext
   onProgress: ForegroundCrewmateExecutionInput['onProgress']

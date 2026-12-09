@@ -12,7 +12,7 @@ import { normalizeNameForMCP } from '../mcp-shapes/normalization.js'
 import type { ScopedMcpServerConfig } from '../mcp-shapes/mcpServerRecords.js'
 
 
-export function anthropicConnectorsArmed(canonical: string | undefined): boolean {
+function anthropicConnectorsArmed(canonical: string | undefined): boolean {
   if (canonical !== undefined && canonical !== '') return isEnvTruthy(canonical)
   return false
 }

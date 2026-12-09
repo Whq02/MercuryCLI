@@ -88,5 +88,3 @@ export function UserResourceUpdateMessage({
     </Box>
   )
 }
-
-export default UserResourceUpdateMessage

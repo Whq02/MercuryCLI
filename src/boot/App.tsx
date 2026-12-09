@@ -24,5 +24,3 @@ export function App({
     </FpsMetricsProvider>
   )
 }
-
-export default App

@@ -1,6 +1,6 @@
 import { deriveLiveModelName } from '../liveModelName.js'
 
-export const FIREWORKS_OBSERVED_AT = '2026-10-17'
+export const FIREWORKS_OBSERVED_AT = '2026-12-09'
 const FIREWORKS_MODEL_PREFIX = 'fireworks/'
 const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
@@ -22,19 +22,24 @@ interface FireworksDisplayPin {
 const base = { reasoning: 'parsed', efforts: EFFORTS, images: false } as const
 export const FIREWORKS_DISPLAY_PINS: readonly FireworksDisplayPin[] = [
   { ...base, id: 'accounts/fireworks/models/kimi-k3', displayName: 'Kimi K3', contextWindow: 1_040_000, costInPerMtok: 3, cachedInPerMtok: 0.3, costOutPerMtok: 15 },
+  { ...base, id: 'accounts/fireworks/models/kimi-k3p1-pro', displayName: 'Kimi K3.1 Pro', observedAt: '2026-12-09', source: 'https://fireworks.ai/models/fireworks/kimi-k3p1-pro', contextWindow: 1_040_000, costInPerMtok: 2, cachedInPerMtok: 0.2, costOutPerMtok: 10, efforts: [], images: true },
   { ...base, id: 'accounts/fireworks/models/ember-1', displayName: 'Ember-1', costInPerMtok: 3, cachedInPerMtok: 0.3, costOutPerMtok: 15 },
   { ...base, id: 'accounts/fireworks/models/glm-5p3', displayName: 'GLM 5.3', contextWindow: 1_000_000, costInPerMtok: 1.4, cachedInPerMtok: 0.26, costOutPerMtok: 4.4 },
   { ...base, id: 'accounts/fireworks/models/glm-5p3-flash', displayName: 'GLM 5.3 Flash', contextWindow: 1_000_000, costInPerMtok: 0.15, cachedInPerMtok: 0.03, costOutPerMtok: 0.5 },
   { ...base, id: 'accounts/fireworks/models/deepseek-v4p1-flash', displayName: 'DeepSeek V4.1 Flash', contextWindow: 1_000_000, costInPerMtok: 0.3, cachedInPerMtok: 0.006, costOutPerMtok: 1.2 },
+  { ...base, id: 'accounts/fireworks/models/qwen4-max', displayName: 'Qwen 4 Max', observedAt: '2026-12-09', source: 'https://fireworks.ai/models/fireworks/qwen4-max', contextWindow: 262_144, costInPerMtok: 1.5, cachedInPerMtok: 0.075, costOutPerMtok: 4.5, reasoning: 'none', efforts: [], images: true },
   { ...base, id: 'accounts/fireworks/models/qwen3p8-max', displayName: 'Qwen 3.8 Max', contextWindow: 262_144, costInPerMtok: 2, cachedInPerMtok: 0.25, costOutPerMtok: 6 },
-  { ...base, id: 'accounts/fireworks/models/minimax-m3p1-flash', displayName: 'MiniMax M3.1 Flash', observedAt: '2026-10-25', contextWindow: 1_040_000, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], images: true },
+  { ...base, id: 'accounts/fireworks/models/minimax-m3p1-flash', displayName: 'MiniMax M3.1 Flash', observedAt: '2026-12-09', source: 'https://fireworks.ai/models/fireworks/minimax-m3p1-flash', contextWindow: 1_040_000, costInPerMtok: 0.15, cachedInPerMtok: 0.015, costOutPerMtok: 0.6, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], images: true },
   { ...base, id: 'accounts/fireworks/models/minimax-m3', displayName: 'MiniMax M3', contextWindow: 512_000, costInPerMtok: 0.3, cachedInPerMtok: 0.06, costOutPerMtok: 1.2 },
-  { ...base, id: 'accounts/fireworks/models/gpt-oss-120b', displayName: 'GPT OSS 120B', contextWindow: 131_072, costInPerMtok: 0.15, cachedInPerMtok: 0.015, costOutPerMtok: 0.6, efforts: ['low', 'medium', 'high'] },
+  { ...base, id: 'accounts/fireworks/models/inkling-2-small', displayName: 'Inkling 2 Small', observedAt: '2026-12-09', source: 'https://fireworks.ai/models/fireworks/inkling-2-small', contextWindow: 1_040_000, costInPerMtok: 0.3, cachedInPerMtok: 0.03, costOutPerMtok: 1, efforts: [], images: true },
+  { ...base, id: 'accounts/fireworks/models/inkling-2-mini', displayName: 'Inkling 2 Mini', observedAt: '2026-12-09', source: 'https://fireworks.ai/models/fireworks/inkling-2-mini', contextWindow: 1_040_000, costInPerMtok: 0.15, cachedInPerMtok: 0.015, costOutPerMtok: 0.5, efforts: [], images: true },
+  { ...base, id: 'accounts/fireworks/models/hy4-flash', displayName: 'HY4 Flash', observedAt: '2026-12-09', source: 'https://fireworks.ai/models/fireworks/hy4-flash', contextWindow: 524_288, costInPerMtok: 0.07, cachedInPerMtok: 0.003, costOutPerMtok: 0.281, reasoning: 'none', efforts: [], images: true },
+  { ...base, id: 'accounts/fireworks/models/ultramarine-1-flash-us', displayName: 'Ultramarine 1 Flash (US)', observedAt: '2026-12-09', source: 'https://fireworks.ai/models/fireworks/ultramarine-1-flash-us', contextWindow: 1_040_000, costInPerMtok: 0.15, cachedInPerMtok: 0.03, costOutPerMtok: 0.5, reasoning: 'none', efforts: [], images: true },
   { ...base, id: 'accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b', displayName: 'Nemotron 3.5 Lightning 30B', contextWindow: 262_144, costInPerMtok: 0.05, cachedInPerMtok: 0.01, costOutPerMtok: 0.2 },
   { ...base, id: 'accounts/fireworks/models/nemotron-3-ultra-nvfp4', displayName: 'Nemotron 3 Ultra (preview)', contextWindow: 1_000_000, costInPerMtok: 0.6, cachedInPerMtok: 0.12, costOutPerMtok: 2.4 },
-  { ...base, id: 'accounts/fireworks/routers/kimi-fast-latest', displayName: 'Kimi Fast (Fire Pass)', contextWindow: 1_040_000, observedAt: '2026-10-25', source: 'https://docs.fireworks.ai/firepass', outputMax: 131_072, images: true },
-  { ...base, id: 'accounts/fireworks/models/muse-spark-open', displayName: 'Muse Spark Open', observedAt: '2026-10-25', source: 'https://docs.fireworks.ai/serverless/pricing', costInPerMtok: 1.25, cachedInPerMtok: 0.15, costOutPerMtok: 4.25 },
-  { ...base, id: 'accounts/fireworks/models/deepseek-v4p1-flash-1017', displayName: 'DeepSeek V4.1 Flash 1017', observedAt: '2026-10-25', source: 'https://docs.fireworks.ai/serverless/pricing', costInPerMtok: 0.3, cachedInPerMtok: 0.006, costOutPerMtok: 1.2 },
+  { ...base, id: 'accounts/fireworks/routers/kimi-fast-latest', displayName: 'Kimi Fast (Fire Pass)', contextWindow: 1_040_000, observedAt: '2026-12-09', source: 'https://docs.fireworks.ai/firepass', outputMax: 131_072, images: true },
+  { ...base, id: 'accounts/fireworks/models/muse-spark-open', displayName: 'Muse Spark Open', observedAt: '2026-12-09', source: 'https://docs.fireworks.ai/serverless/pricing', costInPerMtok: 1.25, cachedInPerMtok: 0.15, costOutPerMtok: 4.25 },
+  { ...base, id: 'accounts/fireworks/models/deepseek-v4p1-flash-1017', displayName: 'DeepSeek V4.1 Flash 1017', observedAt: '2026-12-09', source: 'https://docs.fireworks.ai/serverless/pricing', costInPerMtok: 0.3, cachedInPerMtok: 0.006, costOutPerMtok: 1.2 },
 ]
 
 export function isFireworksModelId(model: string): boolean {

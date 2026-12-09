@@ -227,7 +227,7 @@ function restatesStructured(item: unknown, structured: unknown): boolean {
   }
 }
 
-export async function transformMCPResult(result: unknown, tool: string, name: string): Promise<TransformedMCPResult> {
+async function transformMCPResult(result: unknown, tool: string, name: string): Promise<TransformedMCPResult> {
   const res =
     result && typeof result === 'object'
       ? (result as { toolResult?: unknown; structuredContent?: unknown; content?: unknown })

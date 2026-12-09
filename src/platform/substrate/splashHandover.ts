@@ -59,10 +59,6 @@ export function consumeBootSurfaceIntent(): BootSurfaceIntent | null {
   return v
 }
 
-export function _setBootSurfaceIntentForTesting(v: BootSurfaceIntent | null): void {
-  pendingBootSurfaceIntent = v
-}
-
 const FRESH_MS = 120_000
 
 export type SplashTruecolorAnswer = boolean | 'pending'
@@ -81,7 +77,7 @@ interface SplashReceiptDecision {
     | 'unknown-action'
 }
 
-export function decideSplashReceipt(
+function decideSplashReceipt(
   raw: string | null,
   now: number,
   dirExists: (dir: string) => boolean,

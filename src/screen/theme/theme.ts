@@ -94,7 +94,7 @@ export function themeLabel(setting: string): string {
   return THEME_LABELS[setting] ?? setting
 }
 
-export const MONO_THEME_NAME = 'mono'
+const MONO_THEME_NAME = 'mono'
 
 export function isMonochromeTheme(themeName: ThemeName): boolean {
   return themeName === MONO_THEME_NAME

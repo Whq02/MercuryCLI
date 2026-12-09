@@ -6,10 +6,9 @@ export const BLENDER_BRIDGE_DEFAULT_PORT = 6012
 
 export const BLENDER_BRIDGE_MAX_LINE_BYTES = 8 * 1024 * 1024
 
-export const BLENDER_BRIDGE_OBJECTS_NODE_CAP = 2_000
-export const BLENDER_BRIDGE_REPORT_RING_CAP = 1_000
+const BLENDER_BRIDGE_OBJECTS_NODE_CAP = 2_000
 
-export const BLENDER_BRIDGE_PYTHON_SOURCE_CAP_BYTES = 64 * 1024
+const BLENDER_BRIDGE_PYTHON_SOURCE_CAP_BYTES = 64 * 1024
 export const BLENDER_BRIDGE_PYTHON_OUTPUT_CAP_BYTES = 32 * 1024
 export const BLENDER_HEADLESS_RENDER_TIMEOUT_MS = 300_000
 
@@ -18,30 +17,6 @@ export const BLENDER_PYTHON_RUN_NO_SANDBOX_SENTENCE =
 export const BLENDER_PYTHON_RUN_NO_PREEMPTION_SENTENCE =
   'python_run has NO preemption: bpy cannot abort a running script — a runaway script blocks Blender until it finishes (the client times out; the server cannot cancel).'
 
-
-export const BLENDER_BRIDGE_SERVER_ERROR_CODES = [
-  'AUTH_FAILED',
-  'VERSION_SKEW',
-  'UNKNOWN_OP',
-  'BAD_ARGS',
-  'RENDER_ACTIVE',
-  'BLEND_NOT_FOUND',
-  'BLEND_DIRTY',
-  'PYTHON_EXCEPTION',
-  'INTERNAL',
-] as const
-
-export const BLENDER_BRIDGE_CLIENT_ERROR_CODES = [
-  'AUTH_FAILED',
-  'HANDSHAKE_CLOSED',
-  'CONNECTION_LOST',
-  'EDITOR_UNREACHABLE',
-  'REQUEST_TIMEOUT',
-  'REQUEST_ABORTED',
-  'CLIENT_CLOSED',
-  'BAD_FRAME',
-  'BRIDGE_VERSION_SKEW',
-] as const
 
 export interface BlenderBridgeError {
   code: string
@@ -145,25 +120,6 @@ export interface BlenderBridgeHelloInfo {
   blendFile: string
   background: boolean
 }
-
-export interface BlenderBridgeObjectNode {
-  name: string
-  type: string
-  visible: boolean
-  children: BlenderBridgeObjectNode[]
-}
-
-export type BlenderReportSeverity = 'debug' | 'info' | 'warning' | 'error'
-export interface BlenderReportEntry {
-  severity: BlenderReportSeverity
-  message: string
-  source: string
-  at: number
-}
-
-
-export const BLENDER_BRIDGE_EVENTS = ['render_finished', 'blend_changed'] as const
-
 
 export function buildBlenderBridgeHelloFrame(token: string): string {
   return (

@@ -22,11 +22,6 @@ export function signalInputLive(): void {
   }
 }
 
-export function isInputLive(): boolean {
-  return inputLive
-}
-
-
 interface BackgroundNode {
   id: string
   run: () => void | Promise<void>

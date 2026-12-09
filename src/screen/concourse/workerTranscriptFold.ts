@@ -31,14 +31,12 @@ import { subscribeUiClock } from '../cockpit/uiClock.js'
 
 const RECORD_CAP = 500
 
-export { foldWorkerRecord } from '../../sessions/transcripts/mirrorRecord.js'
-
 interface TranscriptFold {
   messages: MessageType[]
   shed: number
 }
 
-export function mergeFoldedMessages<T extends { uuid: string }>(
+function mergeFoldedMessages<T extends { uuid: string }>(
   base: readonly T[],
   folded: Iterable<T>,
   cap = Infinity,
@@ -59,7 +57,7 @@ export function mergeFoldedMessages<T extends { uuid: string }>(
   return [...kept.values()]
 }
 
-export function openInitialWorkerTranscript(
+function openInitialWorkerTranscript(
   path: string,
   openFn: typeof import('../concourse-model/workerTranscript.js').openWorkerTranscript,
 ):

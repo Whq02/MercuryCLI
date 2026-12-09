@@ -1,6 +1,5 @@
 export {
   clearSelection,
-  comparePoints,
   createSelectionState,
   finishSelection,
   type FocusMove,
@@ -13,8 +12,8 @@ export {
   startSelection,
   updateSelection,
 } from './selection-model.js'
-export { extendSelection, selectLineAt, selectWordAt, wordBoundsAt } from './wordLineSelection.js'
+export { extendSelection, selectLineAt, selectWordAt } from './wordLineSelection.js'
 export { findPlainTextUrlAt } from './urlAtCell.js'
 export { captureScrolledRows, shiftAnchor, shiftSelection } from './selectionShift.js'
-export { extractRowText, getSelectedText, joinRows } from './selectedText.js'
+export { getSelectedText } from './selectedText.js'
 export { applySelectionOverlay } from './selectionOverlay.js'

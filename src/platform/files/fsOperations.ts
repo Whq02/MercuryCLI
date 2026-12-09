@@ -155,15 +155,6 @@ export function getFsImplementation(): FsOperations {
   return activeFs
 }
 
-export function setFsImplementation(impl: FsOperations): void {
-  activeFs = impl
-}
-
-export function setOriginalFsImplementation(): void {
-  activeFs = NodeFsOperations
-}
-
-
 export function isUncLikePath(path: string): boolean {
   return uncPathRisk(path).risky || isWindowsShareRooted(path, false)
 }

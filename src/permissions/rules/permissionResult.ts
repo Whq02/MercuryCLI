@@ -4,7 +4,6 @@ export type {
   PermissionDenyDecision,
   PermissionDecision,
   PermissionDecisionReason,
-  PermissionMetadata,
   PermissionResult,
 } from './permissions.js'
 import type { PermissionAskDecision, PermissionBehavior, PermissionResult } from './permissions.js'

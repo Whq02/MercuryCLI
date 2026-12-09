@@ -21,7 +21,7 @@ const MIN_PREVIEW_CONTENT = 24
 const MIN_STACKED_WIDTH = 20
 const MINIMAL_ROWS = 10
 
-export function measureOptionPane(question: InterviewQuestion): number {
+function measureOptionPane(question: InterviewQuestion): number {
   let widest = 0
   question.options.forEach((o, i) => {
     widest = Math.max(widest, 5 + stringWidth(`${i + 1}. `) - 3 + stringWidth(o.label) + 2)

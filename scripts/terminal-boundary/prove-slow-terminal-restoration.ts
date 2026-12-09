@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -94,13 +94,7 @@ section('R2 — run: release precedes the result; the result lands on the main s
   check('the release PRECEDES the result', rel !== -1 && result > rel, `rel=${rel} result=${result} — the nonTakeover branch in the MERCURY_ALT_HELD block of src/boot/entrypoints/cli.tsx must release before mercury run prints`)
 }
 
-section('R3 — launcher: the shell syntax holds')
-{
-  const syn = spawnSync('bash', ['-n', join(ROOT, 'scripts', 'ops', 'launcher-mercury.sh')], { encoding: 'utf8' })
-  check('launcher syntax holds', syn.status === 0, (syn.stderr ?? '') + ' — fix the shell syntax error in scripts/ops/launcher-mercury.sh (bash -n names the line)')
-}
-
-section('R4 — interactive boot: the hold is consumed by the takeover, never released early')
+section('R3 — interactive boot: the hold is consumed by the takeover, never released early')
 {
   const { runArtifactArena, visibleText } = await import('../streaming/artifactArena.ts')
   const run = await runArtifactArena({

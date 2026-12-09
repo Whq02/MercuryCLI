@@ -12,7 +12,7 @@ export interface WithheldTool {
   remedy?: string
 }
 
-export const CATALOG_MACHINE_DEPENDENCIES =
+const CATALOG_MACHINE_DEPENDENCIES =
   'a debug adapter (Debug), a Godot executable (Godot), the desktop driver (Computer), the search binary (Grep and Glob)'
 
 export function withheldTools(): WithheldTool[] {

@@ -17,7 +17,7 @@ type MercuryAppearanceSnapshot = {
   changedAt: number
 }
 
-export function colorModeFromLevel(level: 0 | 1 | 2 | 3): TerminalColorMode {
+function colorModeFromLevel(level: 0 | 1 | 2 | 3): TerminalColorMode {
   switch (level) {
     case 3:
       return 'truecolor'
@@ -39,7 +39,7 @@ type AppearanceResolveInputs = {
   changedAt: number
 }
 
-export function resolveMercuryAppearance(
+function resolveMercuryAppearance(
   i: AppearanceResolveInputs,
 ): MercuryAppearanceSnapshot {
   return Object.freeze({

@@ -24,9 +24,9 @@ function paintedWait(seconds: unknown): string | null {
   return wait.clause === null ? label : `${label} · ${wait.clause}`
 }
 
-export const TRACKED_SETTLE_POLL_MS = 250
+const TRACKED_SETTLE_POLL_MS = 250
 
-export const TRACKED_ARM_GRACE_TICKS = 4
+const TRACKED_ARM_GRACE_TICKS = 4
 
 const TRACKED_CREWMATE_TASK_TYPES: ReadonlySet<string> = new Set([
   'local_agent',
@@ -37,13 +37,13 @@ const WAITER_OWN_TASK_TYPES: ReadonlySet<string> = new Set([
   'local_bash',
 ])
 
-export const TERMINAL_TASK_STATUSES: ReadonlySet<string> = new Set([
+const TERMINAL_TASK_STATUSES: ReadonlySet<string> = new Set([
   'completed',
   'failed',
   'killed',
 ])
 
-export function countTrackedRunningTasks(
+function countTrackedRunningTasks(
   getAppState: () => AppState,
   selfTaskId?: string,
 ): number {

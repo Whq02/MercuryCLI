@@ -29,7 +29,7 @@ export function mergeAssistantMessages(left: AssistantMessage, right: AssistantM
   return { ...left, ...providerTurnsOf(right), message: { ...left.message, content: content as AssistantMessage['message']['content'] } }
 }
 
-export function mergeUserContentBlocks(left: ContentBlockParam[], right: ContentBlockParam[]): ContentBlockParam[] {
+function mergeUserContentBlocks(left: ContentBlockParam[], right: ContentBlockParam[]): ContentBlockParam[] {
   const last = left.at(-1)
   if (last?.type === 'tool_result' && typeof last.content === 'string' && right.every(isTextBlock)) {
     const folded = smooshIntoToolResult(last, right)
@@ -50,11 +50,11 @@ function normalizeUserTextContent(content: string | ContentBlockParam[]): Conten
   return typeof content === 'string' ? [{ type: 'text', text: content }] : content
 }
 
-export function hoistToolResults(content: ContentBlockParam[]): ContentBlockParam[] {
+function hoistToolResults(content: ContentBlockParam[]): ContentBlockParam[] {
   return resultsFirst(content) as ContentBlockParam[]
 }
 
-export function joinTextAtSeam(left: ContentBlockParam[], right: ContentBlockParam[]): ContentBlockParam[] {
+function joinTextAtSeam(left: ContentBlockParam[], right: ContentBlockParam[]): ContentBlockParam[] {
   return joinContentAtTextSeam(left, right) as ContentBlockParam[]
 }
 
@@ -63,7 +63,7 @@ function presentItemsOf(content: ToolResultBlockParam['content']): ToolResultCon
   return Array.isArray(content) ? content : []
 }
 
-export function smooshIntoToolResult(tr: ToolResultBlockParam, blocks: ContentBlockParam[]): ToolResultBlockParam | null {
+function smooshIntoToolResult(tr: ToolResultBlockParam, blocks: ContentBlockParam[]): ToolResultBlockParam | null {
   if (blocks.length === 0) return tr
   const present = tr.content
   if (Array.isArray(present) && present.some(isToolReferenceBlock)) return null

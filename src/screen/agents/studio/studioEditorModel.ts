@@ -106,7 +106,7 @@ export type StudioValidation = {
 }
 
 
-export function freshStudioDocument(): AgentDocument {
+function freshStudioDocument(): AgentDocument {
   return decodeAgentDocument(
     serializeAgentMarkdown({ name: '', description: '' }, ''),
   )
@@ -152,7 +152,7 @@ export function fieldValueLabel(doc: AgentDocument, id: FieldId): string {
   }
 }
 
-export function guidedNext(step: GuidedStep): GuidedStep {
+function guidedNext(step: GuidedStep): GuidedStep {
   switch (step) {
     case 'destination':
       return 'method'
@@ -175,7 +175,7 @@ export function guidedNext(step: GuidedStep): GuidedStep {
   }
 }
 
-export function guidedSeedFor(doc: AgentDocument, step: GuidedStep): string {
+function guidedSeedFor(doc: AgentDocument, step: GuidedStep): string {
   return step === 'identity'
     ? doc.fields.name
     : step === 'prompt'
@@ -185,7 +185,7 @@ export function guidedSeedFor(doc: AgentDocument, step: GuidedStep): string {
         : ''
 }
 
-export function advancedFieldSeed(doc: AgentDocument, field: FieldId): string {
+function advancedFieldSeed(doc: AgentDocument, field: FieldId): string {
   return field === 'name'
     ? doc.fields.name
     : field === 'description'

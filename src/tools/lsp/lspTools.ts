@@ -798,11 +798,11 @@ function makeLspTool(name: LspToolName): Tool {
   return tool
 }
 
-export const LspReadTool = makeLspTool('LspRead')
-export const LspRenameTool = makeLspTool('LspRename')
-export const LspMoveSymbolTool = makeLspTool('LspMoveSymbol')
-export const LspMoveFileTool = makeLspTool('LspMoveFile')
-export const LspCodeActionTool = makeLspTool('LspCodeAction')
-export const LspFormatTool = makeLspTool('LspFormat')
-export const LspRequestTool = makeLspTool('LspRequest')
+const LspReadTool = makeLspTool('LspRead')
+const LspRenameTool = makeLspTool('LspRename')
+const LspMoveSymbolTool = makeLspTool('LspMoveSymbol')
+const LspMoveFileTool = makeLspTool('LspMoveFile')
+const LspCodeActionTool = makeLspTool('LspCodeAction')
+const LspFormatTool = makeLspTool('LspFormat')
+const LspRequestTool = makeLspTool('LspRequest')
 export const LSP_TOOLS = [LspReadTool, LspRenameTool, LspMoveSymbolTool, LspMoveFileTool, LspCodeActionTool, LspFormatTool, LspRequestTool]

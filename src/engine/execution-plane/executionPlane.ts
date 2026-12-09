@@ -41,7 +41,7 @@ const store = new OwnerScopedStore<OwnerExecutions>({
 registerOwnerScopedStore(store)
 
 
-export interface OrderedExecutionEvent {
+interface OrderedExecutionEvent {
   owner: OwnerKey
   seq: number
   event: ExecutionEvent
@@ -90,7 +90,7 @@ export function executionDomainKinds(): ExecutionKind[] {
 }
 
 
-export class ExecutionRegistrationError extends Error {
+class ExecutionRegistrationError extends Error {
   constructor(id: string, state: ExecutionState) {
     super(
       `execution '${id}' is still live ('${state}') — settle it before ` +
@@ -100,7 +100,7 @@ export class ExecutionRegistrationError extends Error {
   }
 }
 
-export class ExecutionGenerationError extends Error {
+class ExecutionGenerationError extends Error {
   constructor(id: string, expected: number, actual: number) {
     super(
       `stale generation for execution '${id}': caller holds gen ${expected}, ` +
@@ -209,30 +209,6 @@ export function transitionExecution(
     from,
     to,
   })
-  return next
-}
-
-export function observeExecution(
-  owner: OwnerKey,
-  id: string,
-  facts: Pick<TransitionOptions, 'externalIdentity' | 'outputRef' | 'evidenceRefs'>,
-): ExecutionRecord | undefined {
-  const owned = store.peek(owner)
-  const record = owned?.records.get(id)
-  if (!owned || !record) return undefined
-  const terminal = isTerminalExecutionState(record.state)
-  const next: ExecutionRecord = {
-    ...record,
-    updatedAt: Date.now(),
-    ...(!terminal && facts.externalIdentity !== undefined && {
-      externalIdentity: facts.externalIdentity,
-    }),
-    ...(!terminal && facts.outputRef !== undefined && { outputRef: facts.outputRef }),
-    ...(facts.evidenceRefs !== undefined && {
-      evidenceRefs: [...record.evidenceRefs, ...facts.evidenceRefs],
-    }),
-  }
-  owned.records.set(id, next)
   return next
 }
 

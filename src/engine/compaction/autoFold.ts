@@ -49,8 +49,7 @@ import { APIUserAbortError } from '../request-parts/sdkErrors.js'
 import { calculateTokenWarningState, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, getBlockingLimit, getEffectiveContextWindowSize, getModelFoldThreshold, isAutoFoldEnabled, SUMMARY_RESERVE_MAX_WINDOW_DIVISOR, thresholdOverridden, windowHolding } from '../compaction-window/autoFoldWindow.js'
 import { workingWindow, type WindowHolder } from './windowHold.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-export { MIN_AUTO_FOLD_WINDOW, MAX_AUTO_FOLD_WINDOW, WARNING_THRESHOLD_BUFFER_TOKENS, MANUAL_FOLD_BUFFER_TOKENS, AUTO_FOLD_BUFFER_TOKENS, autoFoldWindowIsInputLimit, resolveAutoFoldWindow, getEffectiveContextWindowSize, getTurnReserveTokens, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, autoFoldDisabledReason, isAutoFoldEnabled, foldSettingsText, chosenBelowModel, getBlockingLimit, getModelBlockingLimit, getModelFoldThreshold, blockingLimitAt, windowHolding, calculateTokenWarningState } from '../compaction-window/autoFoldWindow.js'
-export type { AutoFoldWindowSource, TokenWarningLevel } from '../compaction-window/autoFoldWindow.js'
+export { MANUAL_FOLD_BUFFER_TOKENS, autoFoldWindowIsInputLimit, resolveAutoFoldWindow, getEffectiveContextWindowSize, getTurnReserveTokens, getAutoFoldThreshold, autoFoldDisabledReason, isAutoFoldEnabled, foldSettingsText, chosenBelowModel, getBlockingLimit, getModelBlockingLimit, getModelFoldThreshold, blockingLimitAt, windowHolding, calculateTokenWarningState } from '../compaction-window/autoFoldWindow.js'
 
 
 void notifyFold
@@ -62,7 +61,7 @@ const RAPID_REFILL_LIMIT = 3
 
 export const FOLD_PAUSED_KEY = 'automatic compaction failed'
 
-export function operatorFoldAsked(toolUseContext: Pick<ToolUseContext, 'agentId' | 'getAppState'>): boolean {
+function operatorFoldAsked(toolUseContext: Pick<ToolUseContext, 'agentId' | 'getAppState'>): boolean {
   const agentId = toolUseContext.agentId
   if (agentId === undefined) return false
   const task = toolUseContext.getAppState().tasks?.[agentId]
@@ -75,7 +74,7 @@ export function askingCrewmateName(toolUseContext: Pick<ToolUseContext, 'agentId
   return task?.description !== undefined && task.description !== '' ? task.description : String(agentId ?? 'the crewmate')
 }
 
-export function takeOperatorFoldAsk(toolUseContext: Pick<ToolUseContext, 'agentId' | 'setAppState' | 'setAppStateForTasks'>): void {
+function takeOperatorFoldAsk(toolUseContext: Pick<ToolUseContext, 'agentId' | 'setAppState' | 'setAppStateForTasks'>): void {
   const agentId = toolUseContext.agentId
   if (agentId === undefined) return
   updateTaskState<CrewmateTaskState>(agentId, toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState, task => {
@@ -160,7 +159,7 @@ export function foldModelFor(messages: readonly Message[], seated: string, opts:
   return { model: stamped, source: 'history', count }
 }
 
-export function rapidRefillCount(tracking?: AutoFoldTrackingState): number {
+function rapidRefillCount(tracking?: AutoFoldTrackingState): number {
   if (!tracking) return 0
   if (tracking.folded && tracking.turnCounter < RAPID_REFILL_TURN_WINDOW) {
     return (tracking.consecutiveRapidRefills ?? 0) + 1
@@ -168,7 +167,7 @@ export function rapidRefillCount(tracking?: AutoFoldTrackingState): number {
   return 0
 }
 
-export function detectFixedPrefixOverflow(
+function detectFixedPrefixOverflow(
   messages: Message[],
   model: string,
   snipTokensFreed: number = 0,
@@ -211,7 +210,7 @@ export function detectFixedPrefixOverflow(
   return { prefixTokens, thresholdTokens, documentBlockCount, imageBlockCount }
 }
 
-export async function shouldAutoFold(
+async function shouldAutoFold(
   messages: Message[],
   model: string,
   querySource?: string,

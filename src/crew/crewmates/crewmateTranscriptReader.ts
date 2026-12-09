@@ -19,19 +19,18 @@ import { ONE_SHOT_BUILTIN_AGENT_TYPES } from '../../tools/kit/names/crewmate.js'
 import { changeTransactionEnabled } from '../../tools/engines/change-transaction/contracts.js'
 import { savedCloseNoteOf } from '../../screen/messages/savedCloseNote.js'
 
-export const PROMPT_CAP_CHARS = 8_000
-export const ACTIVITY_LAST_N = 40
-export const ACTIVITY_INPUT_SUMMARY_CHARS = 120
-export const ACTIVITY_RESULT_PREVIEW_CHARS = 200
-export const REASONING_LAST_N = 8
-export const REASONING_EACH_CAP_CHARS = 2_000
-export const OUTCOME_CAP_CHARS = 4_000
+const PROMPT_CAP_CHARS = 8_000
+const ACTIVITY_LAST_N = 40
+const ACTIVITY_INPUT_SUMMARY_CHARS = 120
+const ACTIVITY_RESULT_PREVIEW_CHARS = 200
+const REASONING_LAST_N = 8
+const REASONING_EACH_CAP_CHARS = 2_000
 
-export const MAX_FULL_READ_BYTES = 16 * 1024 * 1024
+const MAX_FULL_READ_BYTES = 16 * 1024 * 1024
 const HEAD_READ_BYTES = 64 * 1024
 const TAIL_READ_BYTES = 2 * 1024 * 1024
 
-export type CrewmateToolCallView = {
+type CrewmateToolCallView = {
   name: string
   inputSummary: string
   resultPreview?: string
@@ -39,7 +38,7 @@ export type CrewmateToolCallView = {
   timestamp?: string
 }
 
-export type CrewmateUsageRollup = {
+type CrewmateUsageRollup = {
   inputTokens: number
   outputTokens: number
   cacheReadTokens: number
@@ -57,7 +56,6 @@ export type CrewmateTranscriptView = {
   reasoningTotal: number
   unreadableReasoningTotal: number
   finalText?: string
-  finalTextTruncated?: boolean
   model?: string
   usage?: CrewmateUsageRollup
   entryCount: number
@@ -82,7 +80,7 @@ export function transcriptEndWords(end: CrewmateTranscriptEnd | undefined): stri
 const clip = (s: string, max: number): string =>
   s.length <= max ? s : `${s.slice(0, max)}…`
 
-export function summarizeToolInput(input: unknown): string {
+function summarizeToolInput(input: unknown): string {
   if (input === null || input === undefined) return ''
   if (typeof input !== 'object') return clip(String(input), ACTIVITY_INPUT_SUMMARY_CHARS)
   const obj = input as Record<string, unknown>
@@ -361,7 +359,6 @@ export async function readCrewmateTranscript(
   const launched = contractBeside(file)
   const turnRows: Message[] = entries.filter(turnRow).filter(entry => !(entry.type === 'assistant' && failedEntry(entry)))
   const report = reportOf(turnRows, { source: launched.source }, launched.model, helperEnd.kind === 'completed').blocks.join('\n')
-  const finalText = report === '' ? undefined : report
 
   return {
     end: entries.length === 0 ? NO_ROWS_END : end,
@@ -372,11 +369,7 @@ export async function readCrewmateTranscript(
     reasoning: reasoningAll.slice(-REASONING_LAST_N),
     reasoningTotal: reasoningAll.length,
     unreadableReasoningTotal,
-    finalText: finalText === undefined ? undefined : clip(finalText, OUTCOME_CAP_CHARS),
-    finalTextTruncated:
-      finalText !== undefined && finalText.length > OUTCOME_CAP_CHARS
-        ? true
-        : undefined,
+    finalText: report === '' ? undefined : report,
     model,
     usage: usage.apiTurns > 0 ? usage : undefined,
     entryCount: entries.length,

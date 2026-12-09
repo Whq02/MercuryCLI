@@ -46,9 +46,7 @@ with its descendants everywhere else); declining exits Mercury.
 Until trust is granted in an interactive session:
 
 - **No hook runs.** Every hook execution (tool events, session events, extension
-  hooks) asks the trust gate first. The gate is blanket by design: the hooks
-  config is captured before the trust dialog resolves, so every execution asks the
-  one question.
+  hooks) asks the trust gate first.
 - **The file-suggestion command does not run.** A configured `files.suggester`
   command is still a command from workspace config; pre-trust it is skipped and
   the suggestion list stays empty.
@@ -58,6 +56,58 @@ Until trust is granted in an interactive session:
   refusal is logged).
 - **Workspace reads wait.** The instruction-file scan warm-up and the
   system-context prefetch are deferred until the verdict.
+
+## What a trusted folder runs, after a change
+
+A grant trusts the folder; your approval covers what its settings say. Mercury
+records the content of `.mercury/settings.json`, `.mercury/settings.local.json`
+and `.mercury/mcp.json` you approved, per repository and per path in it, in
+`project-consent/` under the config home (folder mode 700, files 600). A
+worktree and a subfolder belong to their repository, so their own settings
+files are held like any other. The first start that finds no record for a
+repository seals the settings files from the folder it starts in up to the top
+of the repository without asking: a folder trusted before, a fresh home in CI,
+the moment you accept the trust card. Settings files elsewhere in the
+repository wait for your approval the first time a start reads them. A
+`settings.local.json` that git tracks came with a commit, and is held like
+`settings.json`.
+
+When a file changes in what it can run or where it sends a request (hooks,
+environment values such as a provider's address or `MERCURY_PROVIDER_HEADERS`,
+the key command, MCP servers and their approvals, permission rules, commit and
+pull request text, and any key Mercury cannot place), the content you approved
+keeps applying until you approve the new one, at a start and in the middle of a
+session. A change only to `$schema`, `view`, `activity`, `voice`, `context`,
+`input`, `turns`, `patience`, `briefs`, `apollo`, `crew`, `memory` or `local`
+applies as before: none of these can run a command, send a request somewhere
+new, read a file from outside the project into a request, or loosen a
+permission. From a project's settings, `memory.embeddingModel` takes only a
+model name Mercury carries, `crew.leases.requireOwned` can only turn leases on,
+and a project's tips are not shown while its settings wait for you. A change
+that only adds `guardrails.deny` or `guardrails.ask` rules applies at once;
+removing one waits for you like any other change.
+
+- **At the screen,** a card names each change: the address a key would go to,
+  the command that would run, `· a file in this repository` when the command
+  names one. `Use these settings` applies them at once.
+- **In the middle of a session,** one line says the approved settings keep
+  applying; `mercury trust` in another terminal approves, and the session takes
+  the approval up at your next message.
+- **With no screen** (`mercury run`, the SDK, a daemon seat), one line on
+  standard error says what was not applied. `mercury trust` shows the changes
+  and asks; `mercury trust --yes` approves where no one is at the terminal.
+- **Only you approve.** The approval governs what Mercury itself loads and runs
+  from a project. `mercury trust` and the card refuse when they run under a
+  Mercury session (a tool shell, a hook, anything a session started), and no
+  permission rule, hook or mode answers the card. Other programs on your
+  machine that run as you are outside it: they can change any file you can.
+- **A content you approved before comes back without a card.** Mercury keeps
+  the content now approved and remembers the earlier ones by their digest, so
+  switching between two branches asks once for each; a commit that restores one
+  of them applies it unasked.
+- **Instruction files are text the model reads.** A change to `AGENTS.md`,
+  `MERCURY.md` or the rules applies at the next start without a question: read
+  what you merge.
 
 ## Hidden characters in what the model reads
 
@@ -326,8 +376,7 @@ Managed policy settings tighten the hook surface beyond the trust gate:
 Adjacent to workspace trust sits the Sovereign-mode consent:
 `guardrails.sovereignConsentSeen` is honoured from the user, flag, and policy
 settings sources. The two files that live in the folder, the project settings
-and the local settings, are deliberately excluded, so a hostile repository
-cannot pre-accept the Sovereign-mode consent dialog.
+and the local settings, are not read for it.
 
 ## The permission-posture record
 

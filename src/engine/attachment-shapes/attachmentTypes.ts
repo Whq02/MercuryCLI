@@ -132,6 +132,6 @@ export type DroppedImageAttachment = AttachmentRow<'dropped_image_file'>
 export type AgentRosterAttachment = AttachmentRow<'agent_roster'>
 export type HookAttachment = AttachmentRow<'hook'>
 
-export const HOOK_ROW_OUTCOMES = ['context', 'block', 'stop', 'notice', 'failed', 'text'] as const
-export type HookRowOutcome = (typeof HOOK_ROW_OUTCOMES)[number]
+const HOOK_ROW_OUTCOMES = ['context', 'block', 'stop', 'notice', 'failed', 'text'] as const
+type HookRowOutcome = (typeof HOOK_ROW_OUTCOMES)[number]
 export const TASK_REMINDER_CONFIG = { TURNS_SINCE_WRITE: 10, TURNS_BETWEEN_REMINDERS: 10 } as const

@@ -32,7 +32,7 @@ type Built = typeof NATIVE_EXPORTS
 type Everywhere<P extends NativePack> = Built['darwin'][P][number] & Built['linux'][P][number] & Built['win32'][P][number]
 
 export type NativeAddon<P extends NativePack> = Pick<Bindings[P], Everywhere<P> & keyof Bindings[P]> & Partial<Bindings[P]>
-export type NativeSource = 'override' | 'vendored' | 'workspace'
+type NativeSource = 'override' | 'vendored' | 'workspace'
 
 type Unavailable = { state: 'unavailable'; note: string }
 type Found = { dir: string; manifest: NativeManifest; source: NativeSource }
@@ -150,7 +150,7 @@ function loadRemedy(pack: NativePack, message: string): string {
   return `rebuild it: ${nativeBuildCommandFor(pack)}`
 }
 
-export function nativeExportsEverywhere(pack: NativePack): string[] {
+function nativeExportsEverywhere(pack: NativePack): string[] {
   const { darwin, linux, win32 } = NATIVE_EXPORTS
   return darwin[pack].filter(name => (linux[pack] as readonly string[]).includes(name) && (win32[pack] as readonly string[]).includes(name))
 }

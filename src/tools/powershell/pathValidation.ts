@@ -341,7 +341,7 @@ function matchDeny(path: string, context: ToolPermissionContext, permType: 'read
 
 const DRIVE_QUALIFIED = /^[A-Za-z]:\//
 
-export function resolveOperandPath(path: string, cwd: string): string {
+function resolveOperandPath(path: string, cwd: string): string {
   if (path.startsWith('/') || DRIVE_QUALIFIED.test(path)) return path
   return `${cwd}/${path}`
 }

@@ -30,8 +30,7 @@ run beneath the language and title.
 - **A cell that throws** keeps what it bound before the throw. Its result
   carries a `[note]` line naming the bindings that survived and the ones
   that never landed: a declaration whose initializer threw, `var`
-  included, never landed and is not written to the runtime, so a later
-  cell cannot mistake it for a value.
+  included, never landed and is not written to the runtime.
 - **An idle kernel is reaped** after fifteen minutes. The next cell in that
   language starts a fresh runtime and its result says so; re-run the setup
   cell first.

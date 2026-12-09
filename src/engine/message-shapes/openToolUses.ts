@@ -52,9 +52,3 @@ export function accumulateOpenToolUses(fold: OpenToolUses, message: Message | No
 export function openToolUseIDs(fold: OpenToolUses): Set<string> {
   return new Set(fold.owners.keys())
 }
-
-export function openToolUseIDsOf(messages: readonly (Message | NormalizedMessage)[]): Set<string> {
-  const fold = freshOpenToolUses()
-  for (const message of messages) accumulateOpenToolUses(fold, message)
-  return openToolUseIDs(fold)
-}

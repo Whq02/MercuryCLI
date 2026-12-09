@@ -45,7 +45,7 @@ function currentContentOf(path: string): { ok: true; content: string } | { ok: f
   }
 }
 
-export type PreviewEditOutcome =
+type PreviewEditOutcome =
   | { kind: 'edits'; edits: FileEdit[] }
   | { kind: 'unreadable'; message: string }
 
@@ -108,7 +108,7 @@ function lastReadPreviewEditsFor(input: EditToolInput, content: string): FileEdi
   return updated === null || updated === content ? null : [{ old_string: content, new_string: updated, replace_all: false }]
 }
 
-export function previewEditOutcome(input: EditToolInput, lastRead: string | null): PreviewEditOutcome {
+function previewEditOutcome(input: EditToolInput, lastRead: string | null): PreviewEditOutcome {
   if (isRemotePath(input.file_path)) {
     return { kind: 'edits', edits: (lastRead === null ? null : lastReadPreviewEditsFor(input, lastRead)) ?? remotePreviewEditsFor(input) }
   }

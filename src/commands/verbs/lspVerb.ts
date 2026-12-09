@@ -6,7 +6,7 @@ import { SERVER_CATALOGUE, probeCatalogueEntry, remedyFor } from '../../integrat
 import { binaryName } from '../../platform/config/derived.js'
 import { spawnPlanOf, type SpawnPlan, type SpawnWorld } from '../../platform/processes/spawnPlan.js'
 
-export type InstallSpawn = Exclude<SpawnPlan, { refused: string }>
+type InstallSpawn = Exclude<SpawnPlan, { refused: string }>
 
 export type LspCliIo = {
   out: (line: string) => void
@@ -36,7 +36,7 @@ const defaultIo: LspCliIo = {
 
 type CatalogueRow = (typeof SERVER_CATALOGUE)[number]
 
-export type InstallCommand = { kind: 'command'; argv: string[]; tool: string } | { kind: 'words'; words: string }
+type InstallCommand = { kind: 'command'; argv: string[]; tool: string } | { kind: 'words'; words: string }
 
 const INSTALL_TOOLS: ReadonlySet<string> = new Set(['rustup', 'go', 'brew', 'dotnet', 'gem', 'npm', 'ghcup', 'opam', 'cs', 'nix', 'winget', 'scoop'])
 const TRAILING_NOTE = /\s+\((?:[^()]|\([^()]*\))*\)\s*$/
@@ -67,24 +67,24 @@ function quotedWords(text: string): string[] | null {
   return words
 }
 
-export function installCommandOf(remedy: string): InstallCommand {
+function installCommandOf(remedy: string): InstallCommand {
   const argv = quotedWords(remedy.replace(TRAILING_NOTE, '').trim())
   const tool = argv?.[0] ?? ''
   if (argv === null || argv.length < 2 || !INSTALL_TOOLS.has(tool)) return { kind: 'words', words: remedy }
   return { kind: 'command', argv, tool }
 }
 
-export function catalogueRowNamed(name: string): CatalogueRow | null {
+function catalogueRowNamed(name: string): CatalogueRow | null {
   const wanted = name.trim().toLowerCase()
   if (wanted === '') return null
   return SERVER_CATALOGUE.find(entry => entry.id.toLowerCase() === wanted) ?? SERVER_CATALOGUE.find(entry => entry.binaries.some(bin => bin.toLowerCase() === wanted)) ?? null
 }
 
-export function rosterLine(): string {
+function rosterLine(): string {
   return `Known servers: ${SERVER_CATALOGUE.map(entry => entry.id).join(', ')}`
 }
 
-export function lspListLines(cwd: string = getOriginalCwd(), platform: string = process.platform): string[] {
+function lspListLines(cwd: string = getOriginalCwd(), platform: string = process.platform): string[] {
   const rows = SERVER_CATALOGUE.map(entry => ({ entry, probe: probeCatalogueEntry(entry, cwd) }))
   const width = Math.max(...rows.map(row => row.entry.id.length))
   const lines = rows.map(({ entry, probe }) => {

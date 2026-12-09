@@ -2,8 +2,6 @@ import { deleteFlagEnv, flagEnv } from '../../platform/substrate/flagRegistry.js
 
 export type SessionKind = 'oculus' | 'headless'
 
-export const SESSION_KINDS: readonly SessionKind[] = ['oculus', 'headless']
-
 export const SESSION_KIND_ENV = 'MERCURY_SESSION_KIND'
 
 export function parseSessionKind(raw: unknown): SessionKind | undefined {
@@ -32,8 +30,4 @@ export function consumeSessionKindPin(): { kind: SessionKind | undefined; raw: s
   if (consumed !== null) return consumed
   consumed = { kind: parseSessionKind(raw), raw }
   return consumed
-}
-
-export function resetSessionKindPinForTest(): void {
-  consumed = null
 }

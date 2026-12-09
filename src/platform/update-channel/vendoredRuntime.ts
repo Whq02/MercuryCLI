@@ -39,7 +39,7 @@ export interface VendoredRuntimeRecord {
   libraries: Array<{ path: string; sha256: string }>
 }
 
-export interface AbsentRuntimeRecord {
+interface AbsentRuntimeRecord {
   vendored: false
   path: string
   remedy: string
@@ -106,7 +106,7 @@ export function standsInsidePayload(payloadDir: string, binaryPath: string): boo
   return climb !== '' && !climb.startsWith('..') && !isAbsolute(climb)
 }
 
-export function vendoredRuntimeBinaryPath(payloadDir: string, record: VendoredRuntimeRecord): string {
+function vendoredRuntimeBinaryPath(payloadDir: string, record: VendoredRuntimeRecord): string {
   return payloadBinaryPath(payloadDir, record)
 }
 

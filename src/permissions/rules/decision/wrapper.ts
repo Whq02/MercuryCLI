@@ -183,7 +183,7 @@ interface WrapperPorts {
   ): Promise<PermissionDecision | null>
 }
 
-export const defaultWrapperPorts: WrapperPorts = {
+const defaultWrapperPorts: WrapperPorts = {
   runHeadlessHooks: consultHeadlessPermissionHooks,
 }
 

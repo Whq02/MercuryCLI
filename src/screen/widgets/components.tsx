@@ -29,7 +29,7 @@ import { gaugeColorOf, stateStyleOf } from './theme.js'
 import type { SnapshotState } from '../cockpit/types.js'
 
 
-export const CockpitEmbeddedContext = React.createContext(false)
+const CockpitEmbeddedContext = React.createContext(false)
 
 
 
@@ -325,43 +325,10 @@ export function SectionHeader({
   )
 }
 
-export function Heading({ children }: { children: string }): React.ReactNode {
-  const t = useMercuryTokens()
-  return (
-    <Text bold color={t.info}>
-      {children}
-    </Text>
-  )
-}
-
 export function Sep(): React.ReactNode {
   const t = useMercuryTokens()
   return <Text color={t.textMuted}> {GLYPH.sep} </Text>
 }
-
-export function Divider({
-  label,
-  width = 40,
-  color,
-}: {
-  label?: string
-  width?: number
-  color?: string
-}): React.ReactNode {
-  const t = useMercuryTokens()
-  const ink = color ?? t.textMuted
-  width = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0
-  if (!label) {
-    return <Text color={ink}>{'─'.repeat(width)}</Text>
-  }
-  const side = Math.max(1, Math.floor((width - displayWidth(label) - 2) / 2))
-  return (
-    <Text color={ink}>
-      {'─'.repeat(side)} {label} {'─'.repeat(side)}
-    </Text>
-  )
-}
-
 
 const noopSubscribe = (): (() => void) => () => {}
 

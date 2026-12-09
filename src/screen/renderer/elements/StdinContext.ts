@@ -2,7 +2,7 @@ import { createContext } from 'react'
 import { EventEmitter } from '../events/emitter.js'
 import type { TerminalQuerier } from '../terminal-session/terminalQuerier.js'
 
-export type Props = {
+type Props = {
   readonly stdin: NodeJS.ReadStream
   readonly setRawMode: (value: boolean) => void
   readonly isRawModeSupported: boolean
