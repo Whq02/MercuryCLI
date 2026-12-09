@@ -225,6 +225,7 @@ const MODEL_NAMES = {
   "k3.1-pro-highspeed": "K3.1 Pro Highspeed",
   "k3": "K3",
   "k3-256k": "K3 256K",
+  "glm-5.4": "GLM-5.4",
   "glm-5.3": "GLM-5.3",
   "glm-5.3-flash": "GLM-5.3-Flash",
   "glm-5.2": "GLM-5.2",
@@ -239,7 +240,7 @@ const MODEL_NAMES = {
   "grok": "Grok 4.7",
   "deepseek": "DeepSeek V4 Pro",
   "kimi": "Kimi K3",
-  "glm": "GLM-5.3",
+  "glm": "GLM-5.4",
 }
 
 const mixc = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t))
