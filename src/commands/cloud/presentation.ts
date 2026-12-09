@@ -7,6 +7,7 @@ import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
 import { modalComputeRate, runnerComputeSeconds } from '../../models/hosting/costs.js'
 import { hostDirectory } from '../../models/hosting/store.js'
+import { vendorKeyNotice } from '../../models/hosting/vendors/client.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
@@ -58,17 +59,45 @@ export interface CloudStream {
   clearLine(dir: 0): unknown
 }
 
-type CiPlan = { target: string; vendor: 'box' | 'modal'; capUsd?: number; shards: number; command: string[] }
+type CloudVendor = 'box' | 'modal' | 'vast'
+type VastFactsLike = {
+  readonly ratePerHourUsd: number
+  readonly limitSeconds: number
+  readonly estimatedComputeUsd: number
+  readonly inetUpCostPerGb?: number
+  readonly inetDownCostPerGb?: number
+  readonly unconfirmedNotices?: readonly string[]
+}
+type RentalPlanExtras = {
+  buildsDefaultImage?: boolean
+  defaultImageBuildEstimateSeconds?: number
+  vast?: VastFactsLike
+  facts?: VastFactsLike
+  ratePerHourUsd?: number
+  limitSeconds?: number
+  estimatedComputeUsd?: number
+  inetUpCostPerGb?: number
+  inetDownCostPerGb?: number
+  unconfirmedNotices?: readonly string[]
+}
+type CiPlan = { target: string; vendor: CloudVendor; capUsd?: number; shards: number; command: string[] } & RentalPlanExtras
+type ExtendedAgentPlan = (Omit<AgentPlan, 'vendor'> & { vendor: CloudVendor }) & RentalPlanExtras
+export type CloudRentalProgressEvent =
+  | { readonly type: 'image-build-start'; readonly estimatedSeconds: number }
+  | { readonly type: 'image-build-done'; readonly imageId: string; readonly elapsedMs: number }
+  | { readonly type: 'unconfirmed-vast-notice'; readonly notice: string }
+
 type CiRow =
-  | { type: 'lease'; runner: string; expiresAt: string; pricePerHour?: number }
+  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number }
   | { type: 'runtime'; mode: string; commit: string; shards: number; parallel: number }
   | { type: 'build' | 'log'; text: string; shard?: number }
   | { type: 'start'; shard: number }
   | { type: 'verdict'; shard: number; wallMs: number; code: number }
   | { type: 'finished'; reason: string; elapsedMs: number; estimatedComputeUsd: number }
+  | CloudRentalProgressEvent
 
 type AgentRow =
-  | { type: 'lease'; runner: string; expiresAt: string; pricePerHour?: number }
+  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number }
   | { type: 'attached'; offset: number; calls: number; spentUsd: number }
   | { type: 'staged'; commit: string; uploaded: readonly string[]; uploadedBytes: number }
   | { type: 'started'; models: readonly string[]; modelBudgetUsd: number; maxCalls: number; ref: string }
@@ -80,15 +109,18 @@ type AgentRow =
   | { type: 'returned'; code: number; ref?: string; head?: string; commits: number }
   | { type: 'detached'; words: string; expiresAt: string }
   | { type: 'finished'; reason: string; elapsedMs?: number; estimatedComputeUsd?: number }
+  | CloudRentalProgressEvent
 
-type ReplaySeed = { target: string; modal: boolean; id: string; expires: string; rate?: number }
+type ReplaySeed = { target: string; vendor: CloudVendor; id: string; expires: string; rate?: number }
+type AnyRunnerRecord = RunnerRecord | { id: string; vendor: 'vast'; workdir: string; startedAt: string; expiresAt: string; pricePerHour: number; resourceId?: string; providerSeconds: number; status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string; targetLabel?: string; endedAt?: string }
 
 export interface CloudSessionPresentation {
   readonly write: (line: string) => void
   readonly print: (text: string) => void
   confirmCi?(plan: CiPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean>
-  confirmAgent?(plan: AgentPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean>
-  renderLs?(records: readonly RunnerRecord[]): void
+  confirmAgent?(plan: ExtendedAgentPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean>
+  onProgress?(event: CloudRentalProgressEvent): void
+  renderLs?(records: readonly AnyRunnerRecord[]): void
   beginLogs?(id: string): void
   runDown?(id: string, release: () => Promise<void>, forget: () => void): Promise<number>
   close(): void
@@ -101,6 +133,9 @@ export function cloudOutputArgs(args: string[], tty = process.stdout.isTTY === t
   return { args: [...options.filter(arg => arg !== '--json'), ...args.slice(options.length)], readable: false }
 }
 
+const ALLOWED_CI_SGR = new Set([0, 1, 31, 32, 33, 34, 35, 36, 91, 92, 93, 94, 95, 96])
+const SAFE_CI_SGR_RE = /\u001b\[([0-9;]{1,32})m/gu
+
 const terminalText = (text: string): string => stripTerminalControls(text).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
 const inline = (text: string): string => terminalText(text).replace(/[\s\u2028\u2029]+/gu, ' ').trim()
 const arg = (value: string): string => /^[a-zA-Z0-9_./:=+-]+$/.test(value) ? value : shQuote(inline(value))
@@ -108,6 +143,25 @@ const money = (value: number): string => '$' + value.toFixed(2)
 const exactMoney = (value: number): string => Number(value.toFixed(2)) === value ? money(value) : '$' + String(value)
 const measuredDuration = (ms: number): string => ms < 1000 ? 'under 1s' : formatDuration(ms)
 const clock = (iso: string): string => { const d = new Date(iso); return [d.getHours(), d.getMinutes()].map(n => String(n).padStart(2, '0')).join(':') }
+
+function ciOutputText(text: string, allowColor: boolean): string {
+  if (!allowColor || !text.includes('\u001b[')) return terminalText(text)
+  let out = ''
+  let last = 0
+  let keptColor = false
+  for (const match of text.matchAll(SAFE_CI_SGR_RE)) {
+    const start = match.index!
+    out += terminalText(text.slice(last, start))
+    const params = match[1]!.split(';')
+    if (params.every(p => p.length > 0 && ALLOWED_CI_SGR.has(Number(p)))) {
+      out += match[0]
+      keptColor = true
+    }
+    last = start + match[0].length
+  }
+  out += terminalText(text.slice(last))
+  return keptColor && !out.endsWith('\u001b[0m') ? out + '\u001b[0m' : out
+}
 const durationLimit = (s: number): string => s % 60 === 0 ? `${s / 60} min` : formatDuration(s * 1000)
 const join = (facts: string[]): string => facts.filter(Boolean).join(' · ')
 const countWord = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
@@ -150,7 +204,7 @@ function fitStatus(prefix: string, flex: string, suffix: string, optional: strin
   return truncateToWidth(kept.length ? body + ' · ' + kept.join(' · ') : body, width)
 }
 
-function presentSharedError(action: 'ci' | 'agent', target: string, id: string, modal: boolean, rate: number | undefined, expires: string, text: string): string[] | undefined {
+function presentSharedError(action: 'ci' | 'agent', target: string, id: string, vendor: CloudVendor, rate: number | undefined, expires: string, text: string): string[] | undefined {
   const need = text.match(/^ssh exited \d+: (Install Docker on the runner for --image|Install Docker on the runner for this Dockerfile|Install devcontainer CLI on the runner for this repo)/)
   if (need) {
     const dev = need[1]!.startsWith('Install devcontainer')
@@ -165,11 +219,23 @@ function presentSharedError(action: 'ci' | 'agent', target: string, id: string, 
   }
   if (text.startsWith(`Runner ${id} teardown is unconfirmed.`) && id) {
     const cause = text.trim().split('\n').at(-1)!.replace(/^.*before renting again: /u, '').replace(/^(?:Error: )?(?:ssh exited \d+: )?/u, '')
+    if (vendor === 'vast') {
+      return [
+        join([target, `destroy sent; Vast.ai did not confirm (${cause})`]),
+        join([target, `it may still bill ${money(rate ?? 0)}/hr`]),
+        `Try again: mercury cloud down ${id} · it is also under /llmhost, Machines I’m paying for`,
+      ]
+    }
     return [
-      join([target, modal ? 'could not confirm the sandbox ended' : 'could not confirm the cleanup', cause]),
-      join([target, modal ? `if it still runs it bills ${money(rate ?? modalComputeRate)}/hr until Modal stops it, by ${clock(expires)} at the latest` : `Mercury’s folder /tmp/mercury-${id} may still be there with its processes · a watchdog on the machine removes them by ${clock(expires)}`]),
+      join([target, vendor === 'modal' ? 'could not confirm the sandbox ended' : 'could not confirm the cleanup', cause]),
+      join([target, vendor === 'modal' ? `if it still runs it bills ${money(rate ?? modalComputeRate)}/hr until Modal stops it, by ${clock(expires)} at the latest` : `Mercury’s folder /tmp/mercury-${id} may still be there with its processes · a watchdog on the machine removes them by ${clock(expires)}`]),
       `Try again: mercury cloud down ${id}`,
     ]
+  }
+  if (vendor === 'vast' && text.includes('destroy sent; Vast.ai did not confirm')) {
+    const lines = text.trim().split('\n')
+    const out = lines.map((line, i) => i < 2 && !line.startsWith(target + ' · ') ? `${target} · ${line}` : line)
+    return out
   }
   if (text === 'Connect a Modal token in /llmhost before renting a sandbox.') return ['No Modal token is connected, so nothing was rented. In a Mercury session: /llmhost, MORE, Vendor keys, Connect Modal.']
   if (text === 'Give --cap-usd for the Modal compute rental.') return ['Give --cap-usd USD: the most Modal may bill for this sandbox’s compute. Nothing was rented.']
@@ -229,7 +295,7 @@ function readRelayLedger(id: string): RelayLedger | undefined {
   return undefined
 }
 
-function resolveTarget(record: RunnerRecord, boxes: readonly HostBox[]): string {
+function resolveTarget(record: AnyRunnerRecord, boxes: readonly HostBox[]): string {
   const labelled = (record as { targetLabel?: unknown }).targetLabel
   if (typeof labelled === 'string' && labelled) return labelled
   if (record.vendor === 'box') {
@@ -237,10 +303,11 @@ function resolveTarget(record: RunnerRecord, boxes: readonly HostBox[]): string 
       ?? boxes.find(b => b.kind === 'ssh' && b.target?.host === record.target.host && (b.target.port ?? 22) === (record.target.port ?? 22))
     return matched ? `box:${matched.name}` : `box:${record.target.host}`
   }
+  if (record.vendor === 'vast') return record.resourceId ? `vast:${record.resourceId}` : 'vast'
   return record.resourceId ? `modal:${record.resourceId}` : 'modal'
 }
 
-function inferRunnerKind(record: RunnerRecord, hasRelay: boolean): 'agent' | 'ci' | '' {
+function inferRunnerKind(record: AnyRunnerRecord, hasRelay: boolean): 'agent' | 'ci' | '' {
   const kind = (record as { kind?: unknown }).kind
   if (kind === 'agent' || kind === 'ci') return kind
   if (hasRelay) return 'agent'
@@ -258,9 +325,10 @@ class CloudTerminal {
   private painted = false
   private timer?: NodeJS.Timeout
   private readonly redraw: boolean
-
+  readonly color: boolean
   constructor(private readonly out: CloudStream, private readonly live = true) {
     this.redraw = live && out.isTTY === true && process.env.TERM !== 'dumb' && out.columns > 1 && typeof out.cursorTo === 'function' && typeof out.clearLine === 'function'
+    this.color = out.isTTY === true && process.env.TERM !== 'dumb' && process.env.NO_COLOR === undefined
   }
 
   width(): number {
@@ -277,6 +345,11 @@ class CloudTerminal {
   line(words: string): void {
     this.clear()
     this.out.write(terminalText(words) + '\n')
+  }
+
+  ciLine(prefix: string, body: string): void {
+    this.clear()
+    this.out.write(terminalText(prefix) + ciOutputText(body, this.color) + '\n')
   }
 
   paint(render: (width: number) => string): void {
@@ -327,15 +400,18 @@ export class CloudCiPresentation implements CloudSessionPresentation {
   private active = 0
   private passed = 0
   private ended = 0
+  private buildingImage = false
+  private vendor: CloudVendor = 'box'
+  private buildNote = ''
+  private vastNet = 'network extra'
   private fragments = new Map<number, string>()
   private finish?: Extract<CiRow, { type: 'finished' }>
-
   constructor(rest: string[], out: CloudStream = process.stdout, private readonly tell: (words: string) => void = words => process.stderr.write(words + '\n'), private readonly now: () => number = Date.now, replay?: ReplaySeed) {
     this.terminal = new CloudTerminal(out, replay === undefined)
     const split = rest.indexOf('--')
     this.flags = split < 0 ? rest : rest.slice(0, split)
     if (replay) {
-      this.target = replay.target; this.modal = replay.modal; this.id = replay.id; this.expires = replay.expires; this.rate = replay.rate
+      this.target = replay.target; this.vendor = replay.vendor; this.id = replay.id; this.expires = replay.expires; this.rate = replay.rate
     }
   }
 
@@ -344,37 +420,104 @@ export class CloudCiPresentation implements CloudSessionPresentation {
     const wait = this.step.endsWith('…')
     const age = formatDuration(wait ? Math.max(0, now - this.phaseStarted) : runMs)
     const suffix = wait ? ' ' + age : ' · ' + age
-    const billed = this.rate === undefined ? '' : `~${money(this.rate * Math.min(runMs / 1000, this.life) / 3600)} so far`
+    const ratePart = this.vendor === 'vast' && this.rate !== undefined && this.id ? `${money(this.rate)}/hr` : ''
+    const billed = this.rate === undefined || !this.id ? '' : `~${money(this.rate * Math.min(runMs / 1000, this.life) / 3600)} so far`
     const quiet = this.active && now - this.lastOutput >= 10_000 ? `quiet ${formatDuration(now - this.lastOutput)}` : ''
-    return fitStatus(`${this.target} · `, this.step, suffix, [billed, quiet, this.ctrl], width)
+    const extra = this.buildingImage ? [this.buildNote, this.ctrl] : [ratePart, billed, quiet, this.ctrl]
+    return fitStatus(`${this.target} · `, this.step, suffix, extra, width)
   }
 
-  private phase(step: string, ctrl = this.modal ? 'Ctrl+C ends the sandbox' : 'Ctrl+C stops it'): void {
+  private defaultCtrl(many = false): string {
+    if (this.vendor === 'modal') return 'Ctrl+C ends the sandbox'
+    if (this.vendor === 'vast') return 'Ctrl+C destroys it'
+    return many ? 'Ctrl+C stops them' : 'Ctrl+C stops it'
+  }
+
+  private phase(step: string, ctrl = this.defaultCtrl()): void {
     this.step = step; this.ctrl = ctrl; this.phaseStarted = this.now()
     this.terminal.wait(this.status)
   }
 
+  readonly onProgress = (event: CloudRentalProgressEvent): void => {
+    if (event.type === 'unconfirmed-vast-notice') { this.tell(event.notice); return }
+    if (event.type === 'image-build-start') {
+      this.buildingImage = true
+      this.buildNote = `about ${durationLimit(event.estimatedSeconds)} · once`
+      this.phase('building Mercury’s image on Modal…', 'Ctrl+C stops waiting; the build may still finish and bill at Modal')
+      return
+    }
+    if (event.type === 'image-build-done') {
+      this.buildingImage = false; this.buildNote = ''
+      this.terminal.line(`${this.target} · image built · ${measuredDuration(event.elapsedMs)} · kept on Modal for next time`)
+      this.phase('renting a sandbox…', 'Ctrl+C ends it')
+    }
+  }
+
   async confirm(plan: CiPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean> {
     this.target = plan.target
-    this.modal = plan.vendor === 'modal'
+    this.vendor = plan.vendor
     this.command = truncateToWidth(plan.command.map(arg).join(' '), 60)
     this.parts = plan.shards
-    if (!this.modal) checkLocalBox(this.target)
+    if (this.vendor === 'box') checkLocalBox(this.target)
     const parallel = Number(flagOf(this.flags, '--parallel') ?? Math.min(4, this.parts))
     const maxSeconds = Number(flagOf(this.flags, '--max-seconds') ?? 3600)
-    const cap = this.modal ? modalCapInfo(plan.capUsd ?? 0, maxSeconds) : { life: runnerComputeSeconds(0, 0, maxSeconds * 1000), most: '$0.00' }
+    const vast = plan.vast ?? plan.facts
+    for (const notice of vast?.unconfirmedNotices ?? plan.unconfirmedNotices ?? []) this.tell(notice)
+    if (this.vendor === 'vast') {
+      const rate = vast?.ratePerHourUsd ?? plan.ratePerHourUsd ?? 0
+      this.rate = rate
+      this.life = vast?.limitSeconds ?? plan.limitSeconds ?? maxSeconds
+      const est = vast?.estimatedComputeUsd ?? plan.estimatedComputeUsd ?? (rate * this.life / 3600)
+      const up = vast?.inetUpCostPerGb ?? plan.inetUpCostPerGb
+      const down = vast?.inetDownCostPerGb ?? plan.inetDownCostPerGb
+      const freeNet = up === 0 && down === 0
+      const pricedNet = up !== undefined && down !== undefined && (up > 0 || down > 0)
+      this.vastNet = freeNet ? 'network free' : pricedNet ? `network ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in` : 'network extra'
+      const billsLine = freeNet
+        ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is free on this machine · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
+        : pricedNet
+          ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
+          : `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is extra, at the host’s price · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
+      const netLine = pricedNet
+        ? [`NETWORK · no machine with free network was on offer · this one bills ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in, with no limit · whoever runs that machine can move data, and it bills here`]
+        : []
+      const card = [
+        join([`Run on ${this.target}`, this.command, this.parts > 1 ? `${this.parts} parts, ${parallel} at a time` : '']),
+        'SENDS · every file of this commit and your changes to tracked files, secrets in them included · not its history, no untracked file, nothing from outside this repository',
+        'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there',
+        billsLine,
+        ...netLine,
+        `ENDS · when the command ends, on Ctrl+C, or after ${durationLimit(this.life)}: Mercury destroys the machine and checks that it is gone`,
+        'IF THIS COMPUTER IS GONE · billing goes on until you next run Mercury, or until your Vast.ai balance runs out · a saved card removes that last limit',
+        vendorKeyNotice('vast'),
+      ]
+      this.tell(card.join('\n'))
+      const q = pricedNet
+        ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB with no limit, and run ${this.command}?`
+        : `Rent a Vast.ai machine at ${money(rate)}/hr and run ${this.command}?`
+      if (ask && !await ask(q)) return false
+      this.started = this.lastOutput = this.now()
+      this.phase('renting a Vast.ai machine…', 'Ctrl+C destroys it')
+      return true
+    }
+    const modal = this.vendor === 'modal'
+    const cap = modal ? modalCapInfo(plan.capUsd ?? 0, maxSeconds) : { life: runnerComputeSeconds(0, 0, maxSeconds * 1000), most: '$0.00' }
     this.life = cap.life
+    const firstTime = modal && plan.buildsDefaultImage
+      ? [`FIRST TIME · builds Mercury’s image on Modal, about ${durationLimit(plan.defaultImageBuildEstimateSeconds ?? 60)}, once · its time counts in the same limit`]
+      : []
     const card = [
       join([`Run on ${this.target}`, this.command, this.parts > 1 ? `${this.parts} parts, ${parallel} at a time` : '']),
       'SENDS · every file of this commit and your changes to tracked files, secrets in them included · not its history, no untracked file, nothing from outside this repository',
-      this.modal ? 'SEEN BY · Modal runs the sandbox and can read what is sent and everything that runs there' : `SEEN BY · whoever runs ${this.target} can read what is sent and everything that runs there`,
-      this.modal ? `BILLS · Modal bills your account for a sandbox · ${money(modalComputeRate)}/hr · at most ${cap.most} of compute: Modal stops it after ${durationLimit(this.life)} · a volume and network are extra` : `BILLS · nothing new · ${this.target} is a machine you already run`,
-      this.modal ? 'ENDS · when the command ends, on Ctrl+C, or when Modal stops it, with this computer on or off' : `ENDS · when the command ends, on Ctrl+C, or after ${durationLimit(this.life)} · Mercury removes its folder and the machine stays on`,
+      modal ? 'SEEN BY · Modal runs the sandbox and can read what is sent and everything that runs there' : `SEEN BY · whoever runs ${this.target} can read what is sent and everything that runs there`,
+      ...firstTime,
+      modal ? `BILLS · Modal bills your account for a sandbox · ${money(modalComputeRate)}/hr · at most ${cap.most} of compute: Modal stops it after ${durationLimit(this.life)} · a volume and network are extra` : `BILLS · nothing new · ${this.target} is a machine you already run`,
+      modal ? 'ENDS · when the command ends, on Ctrl+C, or when Modal stops it, with this computer on or off' : `ENDS · when the command ends, on Ctrl+C, or after ${durationLimit(this.life)} · Mercury removes its folder and the machine stays on`,
     ]
     this.tell(card.join('\n'))
-    if (ask && !await ask(this.modal ? `Rent a Modal sandbox (at most ${cap.most} of compute) and run ${this.command}?` : `Run ${this.command} on ${this.target}?`)) return false
+    if (ask && !await ask(modal ? `Rent a Modal sandbox (at most ${cap.most} of compute) and run ${this.command}?` : `Run ${this.command} on ${this.target}?`)) return false
     this.started = this.lastOutput = this.now()
-    this.phase(this.modal ? 'renting a sandbox…' : 'connecting…', this.modal ? 'Ctrl+C ends it' : 'Ctrl+C stops · nothing has started')
+    this.phase(modal ? 'renting a sandbox…' : 'connecting…', modal ? 'Ctrl+C ends it' : 'Ctrl+C stops · nothing has started')
     return true
   }
 
@@ -386,19 +529,24 @@ export class CloudCiPresentation implements CloudSessionPresentation {
     const prefix = this.parts > 1 && shard >= 0 ? `${shard + 1}│ ` : ''
     const lines = ((this.fragments.get(shard) ?? '') + text).split('\n')
     const tail = lines.pop()!
-    for (const line of lines) this.terminal.line(prefix + line.replace(/\r$/, ''))
-    if ((flush || tail.length >= 65536) && tail) { this.terminal.line(prefix + tail); this.fragments.delete(shard) }
+    for (const line of lines) this.terminal.ciLine(prefix, line.replace(/\r$/, ''))
+    if ((flush || tail.length >= 65536) && tail) { this.terminal.ciLine(prefix, tail); this.fragments.delete(shard) }
     else if (tail) this.fragments.set(shard, tail)
     else this.fragments.delete(shard)
   }
-
   readonly write = (line: string): void => {
     const r = JSON.parse(line) as CiRow
+    if (r.type === 'image-build-start' || r.type === 'image-build-done' || r.type === 'unconfirmed-vast-notice') {
+      this.onProgress(r); return
+    }
     const say = (words: string): void => this.terminal.line(this.target + ' · ' + words)
     switch (r.type) {
       case 'lease':
-        this.id = r.runner; this.rate = r.pricePerHour; this.expires = r.expiresAt
-        say(this.modal && this.rate !== undefined ? `sandbox rented · ${money(this.rate)}/hr · Modal stops it by ${clock(this.expires)} · runner ${this.id}` : `connected · runner ${this.id} · ends by ${clock(this.expires)}`)
+        this.buildingImage = false; this.buildNote = ''
+        this.id = r.runner; if (r.vendor) this.vendor = r.vendor; this.rate = r.pricePerHour ?? this.rate; this.expires = r.expiresAt
+        if (this.vendor === 'vast' && this.rate !== undefined) say(`machine rented · ${money(this.rate)}/hr with its disk, ${this.vastNet} · runner ${this.id} · Mercury destroys it by ${clock(this.expires)}`)
+        else if (this.vendor === 'modal' && this.rate !== undefined) say(`sandbox rented · ${money(this.rate)}/hr · Modal stops it by ${clock(this.expires)} · runner ${this.id}`)
+        else say(`connected · runner ${this.id} · ends by ${clock(this.expires)}`)
         this.phase('sending your commit…'); break
       case 'runtime': {
         const image = flagOf(this.flags, '--image')
@@ -412,11 +560,11 @@ export class CloudCiPresentation implements CloudSessionPresentation {
       case 'start':
         this.log(-1, '', true); this.startedAny = true; this.active++; this.lastOutput = this.now()
         if (this.parts > 1) say(`part ${r.shard + 1} of ${this.parts} started`)
-        this.phase(this.parts === 1 ? `running ${this.command}` : `running ${this.active} of ${this.parts} parts`, this.modal ? 'Ctrl+C ends the sandbox' : this.parts === 1 ? 'Ctrl+C stops it' : 'Ctrl+C stops them'); break
+        this.phase(this.parts === 1 ? `running ${this.command}` : `running ${this.active} of ${this.parts} parts`, this.defaultCtrl(this.parts > 1)); break
       case 'verdict':
         this.log(r.shard, '', true); this.active--; this.ended++; if (r.code === 0) this.passed++
         say(`${this.parts === 1 ? (this.command || 'command') : `part ${r.shard + 1} of ${this.parts}`} ${r.code === 0 ? 'passed' : 'failed · exit ' + r.code} · ${measuredDuration(r.wallMs)}`)
-        if (this.ended === this.parts) this.phase(this.modal ? 'ending the sandbox…' : 'removing Mercury’s folder…', '')
+        if (this.ended === this.parts) this.phase(this.vendor === 'modal' ? 'ending the sandbox…' : this.vendor === 'vast' ? 'destroying the machine…' : 'removing Mercury’s folder…', '')
         else { this.step = `running ${this.active} of ${this.parts} parts`; this.terminal.refresh(this.status) }
         break
       case 'finished': this.finish = r; this.terminal.stop(); break
@@ -426,7 +574,12 @@ export class CloudCiPresentation implements CloudSessionPresentation {
   readonly print = (text: string): void => {
     this.terminal.stop()
     if (this.finish && text === this.finish.reason) return
-    const lines = presentCommandUsage('ci', text) ?? presentSharedError('ci', this.target, this.id, this.modal, this.rate, this.expires, text)
+    if (this.buildingImage && !this.id && text === 'cancelled') {
+      this.buildingImage = false
+      this.terminal.line(`${this.target} · stopped waiting for the image · no sandbox was started · the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
+      return
+    }
+    const lines = presentCommandUsage('ci', text) ?? presentSharedError('ci', this.target, this.id, this.vendor, this.rate, this.expires, text)
     if (lines) { for (const line of lines) this.terminal.line(line); return }
     this.terminal.line(text)
   }
@@ -436,11 +589,15 @@ export class CloudCiPresentation implements CloudSessionPresentation {
     for (const shard of this.fragments.keys()) this.log(shard, '', true)
     const r = this.finish
     if (!r) return
-    const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
-    const after = this.modal ? `the sandbox is ended · ~${money(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '') : (reason === 'cancelled' && this.active ? 'the command was killed there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
+    const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
+    const after = this.vendor === 'modal'
+      ? `the sandbox is ended · ~${money(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
+      : this.vendor === 'vast'
+        ? `the machine is destroyed, and Vast.ai no longer lists it · ~${money(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
+        : (reason === 'cancelled' && this.active ? 'the command was killed there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
     this.terminal.line(join([this.target, state, measuredDuration(r.elapsedMs), after]))
     if (reason === 'failed' && this.startedAny) this.terminal.line(`Its log again: mercury cloud logs ${this.id}`)
-    else if (reason === 'deadline') this.terminal.line('A longer run: add --max-seconds <N>')
+    else if (reason === 'deadline' && this.vendor === 'box') this.terminal.line('A longer run: add --max-seconds <N>')
     this.finish = undefined
   }
 }
@@ -485,11 +642,14 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
   private readonly flags: string[]
   private readonly task: string
   private target = ''
-  private modal = false
+  private vendor: CloudVendor = 'box'
   private started = 0
   private phaseStarted = 0
   private lastRow = 0
   private startedAny = false
+  private buildingImage = false
+  private buildNote = ''
+  private vastNet = 'network extra'
   private step?: string
   private ctrl = ''
   private doing = 'waiting for the model'
@@ -516,16 +676,23 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
     this.flags = split < 0 ? rest : rest.slice(0, split)
     this.task = split < 0 ? '' : truncateToWidth(inline(rest.slice(split + 1).join(' ')), 60)
     if (replay) {
-      this.target = replay.target; this.modal = replay.modal; this.id = replay.id; this.expires = replay.expires; this.rate = replay.rate
+      this.target = replay.target; this.vendor = replay.vendor; this.id = replay.id; this.expires = replay.expires; this.rate = replay.rate
     }
   }
 
   seedAttach(seed: ReplaySeed, budgetUsd?: number): void {
-    this.target = seed.target; this.modal = seed.modal; this.id = seed.id; this.expires = seed.expires; this.rate = seed.rate
+    this.target = seed.target; this.vendor = seed.vendor; this.id = seed.id; this.expires = seed.expires; this.rate = seed.rate
     if (budgetUsd !== undefined) this.budgetUsd = budgetUsd
     this.ref = `refs/mercury/cloud/${seed.id}/head`
     this.started = this.lastRow = this.now()
   }
+
+  private defaultCtrl(): string {
+    if (this.vendor === 'modal') return 'Ctrl+C ends the sandbox'
+    if (this.vendor === 'vast') return 'Ctrl+C destroys it'
+    return 'Ctrl+C stops it'
+  }
+
   private readonly status = (width: number): string => {
     const now = this.now()
     if (this.reconnectStarted !== undefined) {
@@ -535,12 +702,14 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
       return fitStatus(`${this.target} · `, `no answer from the machine for ${lost}`, '', [`next try in ${waitS}s`, stay], width)
     }
     const elapsedMs = Math.max(0, now - this.started)
-    const compute = this.rate === undefined ? '' : `~${money(this.rate * Math.min(elapsedMs / 1000, this.life) / 3600)} so far`
+    const ratePart = this.vendor === 'vast' && this.rate !== undefined && this.id ? `${money(this.rate)}/hr` : ''
+    const compute = this.rate === undefined || !this.id ? '' : `~${money(this.rate * Math.min(elapsedMs / 1000, this.life) / 3600)} so far`
     if (this.step !== undefined) {
       const wait = this.step.endsWith('…')
       const age = formatDuration(wait ? Math.max(0, now - this.phaseStarted) : elapsedMs)
       const suffix = wait ? ' ' + age : ' · ' + age
-      return fitStatus(`${this.target} · `, this.step, suffix, [compute, this.ctrl], width)
+      const extra = this.buildingImage ? [this.buildNote, this.ctrl] : [ratePart, compute, this.ctrl]
+      return fitStatus(`${this.target} · `, this.step, suffix, extra, width)
     }
     const age = formatDuration(Math.max(0, now - (this.toolStarted ?? this.started)))
     const spend = this.calls !== undefined && this.spentUsd !== undefined
@@ -549,45 +718,107 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
         : `${countWord(this.calls, 'call')}, ~${money(this.spentUsd)} so far`
       : ''
     const quiet = now - this.lastRow >= 10_000 ? `quiet ${formatDuration(now - this.lastRow)}` : ''
-    return fitStatus(`${this.target} · agent · `, this.doing, ` · ${age}`, [spend, compute, quiet, this.ctrl], width)
+    return fitStatus(`${this.target} · agent · `, this.doing, ` · ${age}`, [spend, ratePart, compute, quiet, this.ctrl], width)
   }
 
-  private phase(step: string, ctrl = this.modal ? 'Ctrl+C ends the sandbox' : 'Ctrl+C stops it'): void {
+  private phase(step: string, ctrl = this.defaultCtrl()): void {
     this.step = step; this.ctrl = ctrl; this.phaseStarted = this.now()
     this.terminal.wait(this.status)
   }
 
-  async confirm(plan: AgentPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean> {
+  readonly onProgress = (event: CloudRentalProgressEvent): void => {
+    if (event.type === 'unconfirmed-vast-notice') { this.tell(event.notice); return }
+    if (event.type === 'image-build-start') {
+      this.buildingImage = true
+      this.buildNote = `about ${durationLimit(event.estimatedSeconds)} · once`
+      this.phase('building Mercury’s image on Modal…', 'Ctrl+C stops waiting; the build may still finish and bill at Modal')
+      return
+    }
+    if (event.type === 'image-build-done') {
+      this.buildingImage = false; this.buildNote = ''
+      this.terminal.line(`${this.target} · image built · ${measuredDuration(event.elapsedMs)} · kept on Modal for next time`)
+      this.phase('renting a sandbox…', 'Ctrl+C ends it')
+    }
+  }
+
+  async confirm(plan: ExtendedAgentPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean> {
     this.target = plan.target
-    this.modal = plan.vendor === 'modal'
+    this.vendor = plan.vendor
     this.budgetUsd = plan.modelBudgetUsd
-    if (!this.modal) checkLocalBox(this.target)
+    if (this.vendor === 'box') checkLocalBox(this.target)
     const maxSeconds = Number(flagOf(this.flags, '--max-seconds') ?? 3600)
-    const cap = this.modal ? modalCapInfo(plan.capUsd ?? 0, maxSeconds) : { life: runnerComputeSeconds(0, 0, maxSeconds * 1000), most: '$0.00' }
-    this.life = cap.life
     const budget = exactMoney(plan.modelBudgetUsd)
     const unpriced = plan.models.filter(name => modelPricingBasis(name) === 'unpriced')
     const unpricedClause = unpriced.length ? ` · Mercury has no price for ${unpriced.join(', ')}: only the ${plan.maxCalls}-call limit stops those` : ''
+    const vast = plan.vast ?? plan.facts
+    for (const notice of vast?.unconfirmedNotices ?? plan.unconfirmedNotices ?? []) this.tell(notice)
+    if (this.vendor === 'vast') {
+      const rate = vast?.ratePerHourUsd ?? plan.ratePerHourUsd ?? 0
+      this.rate = rate
+      this.life = vast?.limitSeconds ?? plan.limitSeconds ?? maxSeconds
+      const est = vast?.estimatedComputeUsd ?? plan.estimatedComputeUsd ?? (rate * this.life / 3600)
+      const up = vast?.inetUpCostPerGb ?? plan.inetUpCostPerGb
+      const down = vast?.inetDownCostPerGb ?? plan.inetDownCostPerGb
+      const freeNet = up === 0 && down === 0
+      const pricedNet = up !== undefined && down !== undefined && (up > 0 || down > 0)
+      this.vastNet = freeNet ? 'network free' : pricedNet ? `network ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in` : 'network extra'
+      const billsLine = freeNet
+        ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is free on this machine · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
+        : pricedNet
+          ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
+          : `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is extra, at the host’s price · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
+      const netLine = pricedNet
+        ? [`NETWORK · no machine with free network was on offer · this one bills ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in, with no limit · whoever runs that machine can move data, and it bills here`]
+        : []
+      const card = [
+        join([`Start an agent on ${this.target}`, this.task]),
+        'SENDS · every file of this commit, secrets in them included, the task, and this build of Mercury · not its history, nothing uncommitted, nothing from outside this repository',
+        'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there',
+        'RUNS · without permission prompts, as the SSH user on that machine · this computer makes its model calls, so no key or sign-in goes there',
+        billsLine,
+        ...netLine,
+        `BILLS · model calls on your accounts · ${plan.models.join(', ')} · no new call once they have cost ${budget} or after ${plan.maxCalls} calls · calls already running can pass it${unpricedClause}`,
+        `ENDS · when the agent finishes, on Ctrl+C, or after ${durationLimit(this.life)}: Mercury destroys the machine and checks that it is gone`,
+        'IF THIS COMPUTER IS GONE · billing goes on until you next run Mercury, or until your Vast.ai balance runs out · a saved card removes that last limit',
+        vendorKeyNotice('vast'),
+        'RETURNS · its commits as refs/mercury/cloud/<runner>/head · nothing is merged or checked out · they were written on that machine: read them before you merge',
+      ]
+      this.tell(card.join('\n'))
+      const q = pricedNet
+        ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB with no limit, and start the agent, with up to ${budget} of model calls?`
+        : `Rent a Vast.ai machine at ${money(rate)}/hr and start the agent, with up to ${budget} of model calls?`
+      if (ask && !await ask(q)) return false
+      this.started = this.lastRow = this.now()
+      this.phase('renting a Vast.ai machine…', 'Ctrl+C destroys it')
+      return true
+    }
+    const modal = this.vendor === 'modal'
+    const cap = modal ? modalCapInfo(plan.capUsd ?? 0, maxSeconds) : { life: runnerComputeSeconds(0, 0, maxSeconds * 1000), most: '$0.00' }
+    this.life = cap.life
+    const firstTime = modal && plan.buildsDefaultImage
+      ? [`FIRST TIME · builds Mercury’s image on Modal, about ${durationLimit(plan.defaultImageBuildEstimateSeconds ?? 60)}, once · its time counts in the same limit`]
+      : []
     const card = [
       join([`Start an agent on ${this.target}`, this.task]),
       'SENDS · every file of this commit, secrets in them included, the task, and this build of Mercury · not its history, nothing uncommitted, nothing from outside this repository',
-      this.modal ? 'SEEN BY · Modal runs the sandbox and can read what is sent and everything that runs there' : `SEEN BY · whoever runs ${this.target} can read what is sent and everything that runs there`,
+      modal ? 'SEEN BY · Modal runs the sandbox and can read what is sent and everything that runs there' : `SEEN BY · whoever runs ${this.target} can read what is sent and everything that runs there`,
       'RUNS · without permission prompts, as the SSH user on that machine · this computer makes its model calls, so no key or sign-in goes there',
-      ...(this.modal ? [`BILLS · Modal bills your account for a sandbox · ${money(modalComputeRate)}/hr · at most ${cap.most} of compute: Modal stops it after ${durationLimit(this.life)} · a volume and network are extra`] : []),
+      ...firstTime,
+      ...(modal ? [`BILLS · Modal bills your account for a sandbox · ${money(modalComputeRate)}/hr · at most ${cap.most} of compute: Modal stops it after ${durationLimit(this.life)} · a volume and network are extra`] : []),
       `BILLS · model calls on your accounts · ${plan.models.join(', ')} · no new call once they have cost ${budget} or after ${plan.maxCalls} calls · calls already running can pass it${unpricedClause}`,
-      this.modal
+      modal
         ? `ENDS · when the agent finishes, on Ctrl+C, or when Modal stops it after ${durationLimit(this.life)}, with this computer on or off`
         : `ENDS · when the agent finishes, on Ctrl+C, or after ${durationLimit(this.life)} · Mercury removes its folder and the machine stays on`,
       'RETURNS · its commits as refs/mercury/cloud/<runner>/head · nothing is merged or checked out · they were written on that machine: read them before you merge',
     ]
     this.tell(card.join('\n'))
-    if (ask && !await ask(this.modal ? `Rent a Modal sandbox (at most ${cap.most} of compute) and start the agent, with up to ${budget} of model calls?` : `Start the agent on ${this.target}, with up to ${budget} of model calls?`)) return false
+    if (ask && !await ask(modal ? `Rent a Modal sandbox (at most ${cap.most} of compute) and start the agent, with up to ${budget} of model calls?` : `Start the agent on ${this.target}, with up to ${budget} of model calls?`)) return false
     this.started = this.lastRow = this.now()
-    this.phase(this.modal ? 'renting a sandbox…' : 'connecting…', this.modal ? 'Ctrl+C ends it' : 'Ctrl+C stops · nothing has started')
+    this.phase(modal ? 'renting a sandbox…' : 'connecting…', modal ? 'Ctrl+C ends it' : 'Ctrl+C stops · nothing has started')
     return true
   }
 
-  confirmAgent(plan: AgentPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean> {
+  confirmAgent(plan: ExtendedAgentPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean> {
     return this.confirm(plan, ask)
   }
 
@@ -651,11 +882,17 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
 
   readonly write = (line: string): void => {
     const r = JSON.parse(line) as AgentRow
+    if (r.type === 'image-build-start' || r.type === 'image-build-done' || r.type === 'unconfirmed-vast-notice') {
+      this.onProgress(r); return
+    }
     const say = (words: string): void => this.terminal.line(this.target + ' · ' + words)
     switch (r.type) {
       case 'lease':
-        this.id = r.runner; this.rate = r.pricePerHour; this.expires = r.expiresAt
-        say(this.modal && this.rate !== undefined ? `sandbox rented · ${money(this.rate)}/hr · Modal stops it by ${clock(this.expires)} · runner ${this.id}` : `connected · runner ${this.id} · ends by ${clock(this.expires)}`)
+        this.buildingImage = false; this.buildNote = ''
+        this.id = r.runner; if (r.vendor) this.vendor = r.vendor; this.rate = r.pricePerHour ?? this.rate; this.expires = r.expiresAt
+        if (this.vendor === 'vast' && this.rate !== undefined) say(`machine rented · ${money(this.rate)}/hr with its disk, ${this.vastNet} · runner ${this.id} · Mercury destroys it by ${clock(this.expires)}`)
+        else if (this.vendor === 'modal' && this.rate !== undefined) say(`sandbox rented · ${money(this.rate)}/hr · Modal stops it by ${clock(this.expires)} · runner ${this.id}`)
+        else say(`connected · runner ${this.id} · ends by ${clock(this.expires)}`)
         this.phase('sending your commit and Mercury’s build…'); break
       case 'staged':
         if (r.uploaded.length > 0) say(`commit ${r.commit.slice(0, 7)} sent · ${uploadedWhat(r.uploaded)} sent (${uploadSize(r.uploadedBytes)}), kept on the machine for next time`)
@@ -669,7 +906,7 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
         this.step = undefined
         this.doing = 'waiting for the model'
         this.lastRow = this.now()
-        this.ctrl = this.modal ? 'Ctrl+C ends the sandbox' : 'Ctrl+C stops it'
+        this.ctrl = this.defaultCtrl()
         this.terminal.wait(this.status); break
       case 'agent':
         this.lastRow = this.now()
@@ -679,7 +916,6 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
         break
       case 'board': {
         this.lastRow = this.now()
-        this.reconnectedIfNeeded()
         const head = join([this.target, 'on the agent’s own board, not yours', r.kind ? inline(r.kind) : '', r.about ? inline(r.about) : ''])
         this.terminal.line(`${head}: ${inline(r.text)}`)
         this.terminal.refresh(this.status); break
@@ -748,7 +984,7 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
         if (r.commits > 0 && r.ref) { this.commits = r.commits; this.ref = r.ref }
         const result = r.commits > 0 && r.ref ? `${countWord(r.commits, 'commit')} at ${r.ref}` : 'it made no commit'
         say(`${r.code === 0 ? 'the agent finished' : `the agent stopped early (exit ${r.code})`} · ${result}`)
-        this.phase(this.modal ? 'ending the sandbox…' : 'removing Mercury’s folder…', ''); break
+        this.phase(this.vendor === 'modal' ? 'ending the sandbox…' : this.vendor === 'vast' ? 'destroying the machine…' : 'removing Mercury’s folder…', ''); break
       }
       case 'attached':
         this.attached = true
@@ -784,15 +1020,22 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
     const cause = inline(this.lastReconnectWords || fromWords || '')
     this.terminal.line(join([this.target, `gave up reaching the machine after ${elapsed}`, cause, this.spendWords()]))
     const ref = this.ref ?? `refs/mercury/cloud/${this.id}/head`
-    this.terminal.line(this.modal
+    this.terminal.line(this.vendor === 'modal'
       ? `${this.target} · if the sandbox still runs it bills ${money(this.rate ?? modalComputeRate)}/hr until Modal stops it, by ${clock(expiresAt)} at the latest · commits fetched so far are at ${ref}`
-      : `${this.target} · the agent goes on there until ${clock(expiresAt)}, and your code stays on that machine until then · commits fetched so far are at ${ref}`)
+      : this.vendor === 'vast'
+        ? `${this.target} · if the machine still runs it bills ${money(this.rate ?? 0)}/hr until you destroy it · commits fetched so far are at ${ref}`
+        : `${this.target} · the agent goes on there until ${clock(expiresAt)}, and your code stays on that machine until then · commits fetched so far are at ${ref}`)
     this.terminal.line(`Follow it again: mercury cloud attach ${this.id} · remove it now: mercury cloud down ${this.id}`)
   }
 
   readonly print = (text: string): void => {
     this.terminal.stop()
     if (this.finish && text === this.finish.reason) return
+    if (this.buildingImage && !this.id && text === 'cancelled') {
+      this.buildingImage = false
+      this.terminal.line(`${this.target} · stopped waiting for the image · no sandbox was started · the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
+      return
+    }
     if (this.attachMode && text === 'cancelled' && this.attached && !this.finish) {
       const until = this.expires ? ` until ${clock(this.expires)}` : ''
       this.terminal.line(`${this.target} · stopped following · the agent goes on there${until}`)
@@ -820,7 +1063,7 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
         return
       }
     }
-    const lines = presentCommandUsage(this.attachMode ? 'attach' : 'agent', text) ?? presentSharedError('agent', this.target, this.id, this.modal, this.rate, this.expires, text)
+    const lines = presentCommandUsage(this.attachMode ? 'attach' : 'agent', text) ?? presentSharedError('agent', this.target, this.id, this.vendor, this.rate, this.expires, text)
     if (lines) { for (const line of lines) this.terminal.line(line); return }
     this.terminal.line(text)
   }
@@ -832,15 +1075,18 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
     const reason = r.reason
     const time = r.elapsedMs !== undefined ? measuredDuration(r.elapsedMs) : ''
     const spend = this.spendWords()
-    const state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down' : reason === 'completed' ? 'done' : reason
-    const after = this.modal
+    const state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : reason === 'completed' ? 'done' : reason
+    const after = this.vendor === 'modal'
       ? r.estimatedComputeUsd !== undefined
         ? `the sandbox is ended · ~${money(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
         : 'the sandbox is ended'
-      : (reason === 'cancelled' ? 'the agent was ended there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
+      : this.vendor === 'vast'
+        ? r.estimatedComputeUsd !== undefined
+          ? `the machine is destroyed, and Vast.ai no longer lists it · ~${money(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
+          : 'the machine is destroyed, and Vast.ai no longer lists it'
+        : (reason === 'cancelled' || reason === 'operator' ? 'the agent was ended there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
     this.terminal.line(join([this.target, state, time, spend, after]))
     if (reason === 'failed' && this.startedAny) this.terminal.line(`Its log again: mercury cloud logs ${this.id}`)
-    else if (reason === 'deadline' && !this.modal) this.terminal.line('A longer run: add --max-seconds <N>')
     if (this.commits > 0 && this.ref) {
       this.terminal.line(`They were written on that machine. Read them before you merge: git diff HEAD...${this.ref} | cat -v`)
     }
@@ -856,21 +1102,20 @@ export class CloudAttachPresentation implements CloudSessionPresentation {
     const id = rest[0]
     if (id && /^run-[0-9a-f-]{36}$/.test(id)) {
       try {
-        const record = readRunnerRecord(id)
+        const record = readRunnerRecord(id) as AnyRunnerRecord
         const boxes = listBoxes()
         const target = resolveTarget(record, boxes)
         const relay = readRelayLedger(id)
         this.inner.seedAttach({
           target,
-          modal: record.vendor === 'modal',
+          vendor: record.vendor,
           id,
           expires: record.expiresAt,
-          rate: record.vendor === 'modal' ? record.pricePerHour : undefined,
+          rate: record.vendor === 'box' ? undefined : record.pricePerHour,
         }, relay?.maxUsd)
       } catch {}
     }
   }
-
   readonly write = (line: string): void => this.inner.write(line)
   readonly print = (text: string): void => this.inner.print(text)
   close(): void { this.inner.close() }
@@ -891,19 +1136,21 @@ export class CloudLsPresentation implements CloudSessionPresentation {
     this.terminal.line(text)
   }
 
-  renderLs(records: readonly RunnerRecord[]): void {
+  renderLs(records: readonly AnyRunnerRecord[]): void {
     if (records.length === 0) {
       this.terminal.line('No runners yet. Start one: mercury cloud ci --target box:NAME -- COMMAND')
       return
     }
     const now = this.now()
     const boxes = listBoxes()
-    const running: RunnerRecord[] = []
-    const toClear: RunnerRecord[] = []
-    const ended: RunnerRecord[] = []
+    const running: AnyRunnerRecord[] = []
+    const toClear: AnyRunnerRecord[] = []
+    const ended: AnyRunnerRecord[] = []
     for (const r of records) {
+      const expired = Date.parse(r.expiresAt) <= now
       if (r.status === 'released') ended.push(r)
-      else if (r.status === 'unconfirmed' || (r.status === 'running' && Date.parse(r.expiresAt) <= now)) toClear.push(r)
+      else if (r.status === 'unconfirmed' && r.vendor === 'box' && expired) ended.push(r)
+      else if (r.status === 'unconfirmed' || (r.status === 'running' && expired)) toClear.push(r)
       else running.push(r)
     }
     const cutoff = now - 24 * 60 * 60 * 1000
@@ -915,8 +1162,8 @@ export class CloudLsPresentation implements CloudSessionPresentation {
     const olderCount = ended.length - recentEnded.length
 
     if (running.length > 0) {
-      let modalRateSum = 0
-      let modalComputeSum = 0
+      let rentalRateSum = 0
+      let rentalComputeSum = 0
       let modelSpendSum = 0
       const rows: string[] = []
       for (const record of running) {
@@ -925,26 +1172,26 @@ export class CloudLsPresentation implements CloudSessionPresentation {
         const what = inferRunnerKind(record, relay !== undefined)
         const startedMs = Date.parse(record.startedAt)
         const elapsedMs = Math.max(0, now - startedMs)
-        const modalCompute = record.vendor === 'modal'
-          ? record.pricePerHour * Math.min(record.providerSeconds, elapsedMs / 1000) / 3600
-          : 0
-        if (record.vendor === 'modal') {
-          modalRateSum += record.pricePerHour
-          modalComputeSum += modalCompute
+        const rentalCompute = record.vendor === 'box'
+          ? 0
+          : record.pricePerHour * Math.min(record.providerSeconds, elapsedMs / 1000) / 3600
+        if (record.vendor !== 'box') {
+          rentalRateSum += record.pricePerHour
+          rentalComputeSum += rentalCompute
         }
         if (relay) modelSpendSum += relay.spentUsd
         if (record.status === 'opening') {
           rows.push('  ' + join([target, what, 'opening', `started ${formatDuration(elapsedMs)} ago`, record.id]))
         } else {
-          const modalParts = record.vendor === 'modal' ? [`${money(record.pricePerHour)}/hr`, `~${money(modalCompute)} so far`] : []
+          const rentalParts = record.vendor === 'box' ? [] : [`${money(record.pricePerHour)}/hr`, `~${money(rentalCompute)} so far`]
           const spendPart = relay ? `${countWord(relay.calls, 'call')}, ~${money(relay.spentUsd)} of ${exactMoney(relay.maxUsd)}` : ''
-          rows.push('  ' + join([target, what, `running ${formatDuration(elapsedMs)}`, ...modalParts, `ends by ${clock(record.expiresAt)}`, spendPart, record.id]))
+          rows.push('  ' + join([target, what, `running ${formatDuration(elapsedMs)}`, ...rentalParts, `ends by ${clock(record.expiresAt)}`, spendPart, record.id]))
         }
       }
       const heading = ['RUNNING', String(running.length)]
-      if (modalRateSum > 0) heading.push(`${money(modalRateSum)}/hr now`)
-      if (modelSpendSum > 0 && modalComputeSum === 0) heading.push(`~${money(modelSpendSum)} of model calls so far`)
-      else if (modelSpendSum + modalComputeSum > 0) heading.push(`~${money(modelSpendSum + modalComputeSum)} so far`)
+      if (rentalRateSum > 0) heading.push(`${money(rentalRateSum)}/hr now`)
+      if (modelSpendSum > 0 && rentalComputeSum === 0) heading.push(`~${money(modelSpendSum)} of model calls so far`)
+      else if (modelSpendSum + rentalComputeSum > 0) heading.push(`~${money(modelSpendSum + rentalComputeSum)} so far`)
       this.terminal.line(join(heading))
       for (const row of rows) this.terminal.line(row)
     }
@@ -957,7 +1204,11 @@ export class CloudLsPresentation implements CloudSessionPresentation {
         const what = inferRunnerKind(record, relay !== undefined)
         if (record.status === 'unconfirmed') {
           const cause = shortCause(record.reason)
-          const mayBill = record.vendor === 'modal' ? `may bill ${money(record.pricePerHour)}/hr until ${clock(record.expiresAt)}` : ''
+          const mayBill = record.vendor === 'modal'
+            ? `may bill ${money(record.pricePerHour)}/hr until ${clock(record.expiresAt)}`
+            : record.vendor === 'vast'
+              ? `may bill ${money(record.pricePerHour)}/hr`
+              : ''
           this.terminal.line('  ' + join([target, what, 'cleanup not confirmed', cause, mayBill, record.id]))
         } else {
           this.terminal.line('  ' + join([target, what, `past its time limit since ${clock(record.expiresAt)}`, record.id]))
@@ -969,8 +1220,9 @@ export class CloudLsPresentation implements CloudSessionPresentation {
       for (const record of recentEnded) {
         const target = resolveTarget(record, boxes)
         const what = inferRunnerKind(record, false)
-        const stamp = (record as { endedAt?: string }).endedAt ?? record.startedAt
-        this.terminal.line('  ' + join([target, what, reasonWords(record.reason), clock(stamp), record.id]))
+        const stamp = (record as { endedAt?: string }).endedAt ?? (record.status === 'unconfirmed' ? record.expiresAt : record.startedAt)
+        const stateText = record.status === 'unconfirmed' ? 'ended at its time limit · cleanup not confirmed' : reasonWords(record.reason)
+        this.terminal.line('  ' + join([target, what, stateText, clock(stamp), record.id]))
       }
     }
 
@@ -979,7 +1231,6 @@ export class CloudLsPresentation implements CloudSessionPresentation {
     }
     this.terminal.line('mercury cloud attach <id> follows an agent · logs <id> prints its log · down <id> stops it')
   }
-
   close(): void {}
 }
 
@@ -995,7 +1246,7 @@ export class CloudLogPresentation implements CloudSessionPresentation {
 
   beginLogs(id: string): void {
     this.id = id
-    const record = readRunnerRecord(id)
+    const record = readRunnerRecord(id) as AnyRunnerRecord
     const boxes = listBoxes()
     const target = resolveTarget(record, boxes)
     const what = inferRunnerKind(record, readRelayLedger(id) !== undefined)
@@ -1003,16 +1254,15 @@ export class CloudLogPresentation implements CloudSessionPresentation {
     this.terminal.line(`Log of runner ${id} · ${target} · started ${clock(record.startedAt)}`)
     const seed: ReplaySeed = {
       target,
-      modal: record.vendor === 'modal',
+      vendor: record.vendor,
       id,
       expires: record.expiresAt,
-      rate: record.vendor === 'modal' ? record.pricePerHour : undefined,
+      rate: record.vendor === 'box' ? undefined : record.pricePerHour,
     }
     this.inner = what === 'agent'
       ? new CloudAgentPresentation([], this.out, () => {}, this.now, seed)
       : new CloudCiPresentation([], this.out, () => {}, this.now, seed)
   }
-
   readonly write = (line: string): void => {
     const trimmed = line.trimEnd()
     if (!trimmed) return
@@ -1066,29 +1316,32 @@ export class CloudDownPresentation implements CloudSessionPresentation {
   }
 
   async runDown(id: string, release: () => Promise<void>, forget: () => void): Promise<number> {
-    const record = readRunnerRecord(id)
+    const record = readRunnerRecord(id) as AnyRunnerRecord
     if (record.status === 'released') {
       forget()
       this.terminal.line(`Runner ${id} had already ended (${reasonWords(record.reason)}). Nothing was changed.`)
       return 0
     }
     const target = resolveTarget(record, listBoxes())
-    const modal = record.vendor === 'modal'
-    const rate = record.vendor === 'modal' ? record.pricePerHour : undefined
+    const vendor = record.vendor
+    const rate = vendor === 'box' ? undefined : record.pricePerHour
     const started = this.now()
-    this.terminal.wait(width => fitStatus(`${target} · `, 'stopping the runner…', ` ${formatDuration(Math.max(0, this.now() - started))}`, [], width))
+    const waitWord = vendor === 'vast' ? 'destroying the machine…' : 'stopping the runner…'
+    this.terminal.wait(width => fitStatus(`${target} · `, waitWord, ` ${formatDuration(Math.max(0, this.now() - started))}`, [], width))
     try {
       await release()
       forget()
       this.terminal.stop()
-      this.terminal.line(modal
+      this.terminal.line(vendor === 'modal'
         ? `${target} · sandbox ended · its compute bills nothing more · a volume you named still does`
-        : `${target} · runner stopped · Mercury’s folder and its processes are removed · the machine stays on`)
+        : vendor === 'vast'
+          ? `${target} · the machine is destroyed, and Vast.ai no longer lists it`
+          : `${target} · runner stopped · Mercury’s folder and its processes are removed · the machine stays on`)
       return 0
     } catch (error) {
       this.terminal.stop()
       const text = error instanceof Error ? error.message : String(error)
-      const lines = presentSharedError('ci', target, id, modal, rate, record.expiresAt, text)
+      const lines = presentSharedError('ci', target, id, vendor, rate, record.expiresAt, text)
       if (lines) { for (const line of lines) this.terminal.line(line) }
       else this.terminal.line(text)
       return 1

@@ -54,7 +54,7 @@ try {
   assert.ok(card[1]!.includes("Run on modal:im-proof · check 'two words' · 2 parts, 2 at a time"))
   paid.write(JSON.stringify({ runner: id, type: 'lease', pricePerHour: 0.38, expiresAt }))
   paid.write('{"type":"start","shard":0}'); now = 12_000
-  paid.write('{"type":"log","shard":0,"text":"fir"}'); paid.write('{"type":"log","shard":0,"text":"st\\n\\u001b[31msecond\\u001b[0m\\n"}')
+  paid.write('{"type":"log","shard":0,"text":"fir"}'); paid.write('{"type":"log","shard":0,"text":"st\\n\\u001b[2Jsecond\\n"}')
   assert.ok(frames.includes('1│ first\n')); assert.ok(frames.includes('1│ second\n')); assert.ok(frames.some(s => s.includes('12s · ~$0.00 so far')))
   paid.write('{"type":"finished","reason":"cancelled","elapsedMs":12000,"estimatedComputeUsd":0.001}')
   paid.print('cancelled')
@@ -281,3 +281,83 @@ uninspAgent.write(JSON.stringify({ runner: id, type: 'commits', ref: `refs/mercu
 uninspAgent.close()
 assert.ok(uninspFrames.join('').includes('box:ux · 2 commits fetched, not inspected (it is too large) · nothing in them has been checked: read every file before you merge\n'))
 console.log('Uninspected pull-back prints loud warning with cause: PASS')
+
+const prevNoColor = process.env.NO_COLOR
+delete process.env.NO_COLOR
+try {
+  const colorFrames: string[] = []
+  const colorScreen = { isTTY: true, columns: 120, write: (s: string) => { colorFrames.push(s) }, clearLine: () => {}, cursorTo: () => {} }
+  const colorCi = new CloudCiPresentation(['--target', 'box:ux', '--', 'test'], colorScreen, () => {}, () => 2000)
+  assert.ok(await colorCi.confirm({ vendor: 'box', target: 'box:ux', shards: 1, command: ['test'] }))
+  colorCi.write(JSON.stringify({ runner: id, type: 'lease', expiresAt }))
+  colorCi.write('{"type":"start","shard":0}')
+  colorCi.write('{"type":"log","shard":0,"text":"\\u001b[32mPASS\\u001b[0m \\u001b[1;31mFAIL\\n\\u001b[8mconceal\\u001b[41mbg\\u001b[38;5;196m256\\u001b[2Jclear\\n"}')
+  colorCi.write('{"type":"verdict","shard":0,"code":0,"wallMs":1200}')
+  colorCi.write('{"type":"finished","reason":"operator","elapsedMs":1500,"estimatedComputeUsd":0}')
+  colorCi.close()
+  assert.ok(colorFrames.includes('\u001b[32mPASS\u001b[0m \u001b[1;31mFAIL\u001b[0m\n'))
+  assert.ok(colorFrames.includes('concealbg256clear\n'))
+  assert.ok(colorFrames.includes('box:ux · test passed · 1s\n'))
+  assert.ok(colorFrames.includes('box:ux · stopped by mercury cloud down from another terminal · 1s · Mercury’s folder is removed · the machine stays on\n'))
+
+  const agentColorFrames: string[] = []
+  const agentColor = new CloudAgentPresentation(['--target', 'box:ux', '--model-budget', '1', '--', 'task'], { isTTY: true, columns: 120, write: (s: string) => { agentColorFrames.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => {}, () => 1000)
+  assert.ok(await agentColor.confirm(aPlan))
+  agentColor.write(JSON.stringify({ runner: id, type: 'agent', row: { type: 'text', text: '\u001b[31mred agent text\u001b[0m' } }))
+  agentColor.close()
+  assert.ok(agentColorFrames.includes('box:ux · agent: red agent text\n'))
+  assert.doesNotMatch(agentColorFrames.join(''), /\u001b/)
+
+  process.env.NO_COLOR = '1'
+  const noColorFrames: string[] = []
+  const noColorCi = new CloudCiPresentation(['--target', 'box:ux', '--', 'test'], { isTTY: true, columns: 120, write: (s: string) => { noColorFrames.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => {}, () => 1000)
+  assert.ok(await noColorCi.confirm({ vendor: 'box', target: 'box:ux', shards: 1, command: ['test'] }))
+  noColorCi.write('{"type":"log","shard":0,"text":"\\u001b[32mPASS\\u001b[0m\\n"}')
+  noColorCi.close()
+  assert.ok(noColorFrames.includes('PASS\n'))
+  assert.doesNotMatch(noColorFrames.join(''), /\u001b/)
+} finally {
+  if (prevNoColor === undefined) delete process.env.NO_COLOR
+  else process.env.NO_COLOR = prevNoColor
+}
+
+const modalBuildFrames: string[] = [], modalBuildCards: string[] = []
+const modalBuildCi = new CloudCiPresentation(['--max-seconds', '600', '--', 'uname'], { isTTY: true, columns: 160, write: (s: string) => { modalBuildFrames.push(s) }, clearLine: () => {}, cursorTo: () => {} }, s => modalBuildCards.push(s), () => 1000)
+assert.ok(await modalBuildCi.confirm({ vendor: 'modal', target: 'modal', capUsd: 1, shards: 1, command: ['uname'], buildsDefaultImage: true, defaultImageBuildEstimateSeconds: 60 }))
+assert.ok(modalBuildCards[0]!.includes('FIRST TIME · builds Mercury’s image on Modal, about 1 min, once · its time counts in the same limit'))
+modalBuildCi.onProgress({ type: 'image-build-start', estimatedSeconds: 60 })
+assert.ok(modalBuildFrames.at(-1)!.includes('building Mercury’s image on Modal… 0s · about 1 min · once · Ctrl+C stops waiting; the build may still finish and bill at Modal'))
+modalBuildCi.print('cancelled')
+assert.ok(modalBuildFrames.at(-1)!.includes('modal · stopped waiting for the image · no sandbox was started · the build may still finish at Modal and bill its seconds; the next run finds it or builds again\n'))
+modalBuildCi.onProgress({ type: 'image-build-done', imageId: 'im-1', elapsedMs: 42000 })
+assert.ok(modalBuildFrames.some(s => s.includes('modal · image built · 42s · kept on Modal for next time\n')))
+modalBuildCi.close()
+
+const vastFrames: string[] = [], vastCards: string[] = []
+const vastCi = new CloudCiPresentation(['--max-seconds', '3600', '--', 'uname'], { isTTY: true, columns: 120, write: (s: string) => { vastFrames.push(s) }, clearLine: () => {}, cursorTo: () => {} }, s => vastCards.push(s), () => 1000)
+assert.ok(await vastCi.confirm({ vendor: 'vast', target: 'vast', shards: 1, command: ['uname'], ratePerHourUsd: 0.25, limitSeconds: 3600, estimatedComputeUsd: 0.25, inetUpCostPerGb: 0.02, inetDownCostPerGb: 0.03, unconfirmedNotices: ['Vast.ai instance 99 from a cloud run may still be billing $0.25/hr · end it: mercury cloud down ' + id] }, async q => {
+  assert.equal(q, 'Rent a Vast.ai machine at $0.25/hr, its network billed by the GB with no limit, and run uname?')
+  return true
+}))
+assert.ok(vastCards[0]!.includes('Vast.ai instance 99 from a cloud run may still be billing $0.25/hr'))
+assert.ok(vastCards[1]!.includes('NETWORK · no machine with free network was on offer · this one bills $0.02/GB out and $0.03/GB in, with no limit · whoever runs that machine can move data, and it bills here'))
+assert.ok(vastCards[1]!.includes('IF THIS COMPUTER IS GONE · billing goes on until you next run Mercury, or until your Vast.ai balance runs out · a saved card removes that last limit'))
+assert.ok(vastCards[1]!.includes('Adds an SSH key to your Vast.ai account and instances. Remove it at https://cloud.vast.ai/manage-keys/ when finished.'))
+vastCi.write(JSON.stringify({ runner: id, type: 'lease', vendor: 'vast', pricePerHour: 0.25, expiresAt }))
+assert.ok(vastFrames.some(s => s.includes('vast · machine rented · $0.25/hr with its disk, network $0.02/GB out and $0.03/GB in · runner ')))
+vastCi.write(JSON.stringify({ runner: id, type: 'finished', reason: 'completed', elapsedMs: 5000, estimatedComputeUsd: 0.01 }))
+vastCi.close()
+assert.ok(vastFrames.at(-1)!.includes('vast · done · 5s · the machine is destroyed, and Vast.ai no longer lists it · ~$0.01 for the machine and its disk, network extra\n'))
+
+const expLsLines: string[] = []
+const expLs = new CloudLsPresentation({ isTTY: true, columns: 120, write: (s: string) => { expLsLines.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => Date.parse('2026-12-09T03:30:00.000Z'))
+expLs.renderLs([
+  { id, vendor: 'box', target: { host: '127.0.0.1', port: 2222, user: 'ci' }, workdir: '/tmp/mercury-' + id, startedAt, expiresAt, status: 'unconfirmed', reason: 'Connection refused' },
+  { id: unconfId, vendor: 'vast', pricePerHour: 0.25, providerSeconds: 3600, resourceId: '99', workdir: '/tmp/mercury-' + unconfId, startedAt, expiresAt, status: 'unconfirmed', reason: 'HTTP 502' },
+])
+const expText = expLsLines.join('')
+assert.ok(expText.includes('TO CLEAR · 1 · mercury cloud down <id> checks each and clears it\n'))
+assert.ok(expText.includes('vast:99 · cleanup not confirmed · HTTP 502 · may bill $0.25/hr · ' + unconfId))
+assert.ok(expText.includes('ENDED · 1 in the last 24 hours\n'))
+assert.ok(expText.includes('box:ux · ci · ended at its time limit · cleanup not confirmed · '))
+console.log('Safe 12 CI colours, Modal default-image build, Vast.ai M-10 card and expired-box ls hold: PASS')
