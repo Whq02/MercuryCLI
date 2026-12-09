@@ -1,6 +1,4 @@
 
-import { subscribeRoomStatusFeed } from '../../screen/attention/statusFeed.js'
-import { subscribeAttentionView } from '../../screen/attention/viewModel.js'
 import type { AttentionViewV1 } from '../../screen/attention/viewModel.js'
 import {
   healthOf,
@@ -11,10 +9,9 @@ import {
   type SourceState,
 } from '../../platform/substrate/sourceState.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { serialCoalescer, type SerialCoalescer } from '../../screen/workbench/serialCoalescer.js'
+import { type SerialCoalescer } from '../../screen/workbench/serialCoalescer.js'
 import {
   resolveWorkbenchSnapshot,
-  subscribeWorkbench,
   withLiveAttention,
 } from '../../screen/workbench/projection.js'
 import type { WorkbenchSnapshot, WorkbenchThreadRow } from '../../screen/workbench/contracts.js'
@@ -25,19 +22,16 @@ import {
   listAgentBindings,
   listAgentRoles,
   listAgentSessions,
-  subscribeCrewIdentity,
   type AgentIdentityV1,
   type AgentRoleLinkV1,
   type AgentSessionV1,
   type CrewAgentId,
 } from './identity.js'
-import type { CrewConversationId } from './conversations.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const PRESENCE_STATES = ['online', 'away', 'offline', 'unknown'] as const
-export type CrewPresence = (typeof PRESENCE_STATES)[number]
+const PRESENCE_STATES = ['online', 'away', 'offline', 'unknown'] as const
+type CrewPresence = (typeof PRESENCE_STATES)[number]
 
-export const LIFECYCLE_STATES = [
+const LIFECYCLE_STATES = [
   'starting',
   'working',
   'waiting',
@@ -46,7 +40,7 @@ export const LIFECYCLE_STATES = [
   'completed',
   'failed',
 ] as const
-export type CrewLifecycle = (typeof LIFECYCLE_STATES)[number]
+type CrewLifecycle = (typeof LIFECYCLE_STATES)[number]
 
 export interface CrewMemberV1 {
   agentId: CrewAgentId
@@ -94,9 +88,7 @@ interface CrewSources {
 }
 
 let snapshot: CrewSnapshotV1 | null = null
-const listeners = new Set<() => void>()
 let coalescer: SerialCoalescer | null = null
-let unsubs: Array<() => void> = []
 
 type SourceName = 'identity' | 'workbench'
 
@@ -104,10 +96,6 @@ const STICKY_FAULT_LIMIT = 1
 const sourceFaults: Record<SourceName, number> = { identity: 0, workbench: 0 }
 const lastReady: { identity?: SourceState<AgentIdentityV1[]>; workbench?: SourceState<WorkbenchSnapshot> } = {}
 const injectedFaults: Record<SourceName, number> = { identity: 0, workbench: 0 }
-
-export function _faultSourceForProofs(source: SourceName, times: number): void {
-  injectedFaults[source] = Math.max(0, times)
-}
 
 function takeInjectedFault(source: SourceName): boolean {
   if (injectedFaults[source] <= 0) return false
@@ -244,89 +232,6 @@ async function composeCrewSnapshot(version: number): Promise<CrewSnapshotV1> {
   return withLiveAttention(snap)
 }
 
-function crewSig(s: CrewSnapshotV1): string {
-  return JSON.stringify(
-    s.members.map(m => [
-      m.agentId,
-      m.displayName,
-      m.label,
-      m.presence.state,
-      m.presence.source,
-      m.lifecycle?.state ?? '',
-      m.focus?.label ?? '',
-      m.worktreeRef ?? '',
-      m.latestActivity?.label ?? '',
-      m.latestActivity?.atMs ?? 0,
-      m.roles.length,
-      m.roles.filter(r => r.activeUntil === undefined).length,
-      m.sessions.length,
-      m.sessions.filter(s => s.endedAt === undefined).length,
-    ]),
-  ) + `|${s.sources.identity.state}|${s.sources.workbench.state}`
-}
-
-let armEpoch = 0
-
-async function refresh(): Promise<void> {
-  const epoch = armEpoch
-  const next = await composeCrewSnapshot((coalescer?.generation() ?? 0))
-  if (epoch !== armEpoch) return
-  if (snapshot && crewSig(snapshot) === crewSig(next)) return
-  snapshot = next
-  for (const l of [...listeners]) {
-    try {
-      l()
-    } catch (e) {
-      logForDebugging(`[crew/projection] listener threw (ignored): ${e}`)
-    }
-  }
-}
-
-function armEngine(): void {
-  if (coalescer) return
-  coalescer = serialCoalescer(refresh, 'crew-projection')
-  const poke = (): void => coalescer?.poke()
-  unsubs = [
-    subscribeCrewIdentity(poke),
-    subscribeWorkbench(poke),
-    subscribeAttentionView(poke),
-    subscribeRoomStatusFeed(() => poke()),
-  ]
-  poke()
-}
-
-function teardownEngine(): void {
-  armEpoch++
-  sourceFaults.identity = 0
-  sourceFaults.workbench = 0
-  delete lastReady.identity
-  delete lastReady.workbench
-  for (const u of unsubs) {
-    try {
-      u()
-    } catch (error) {
-      passedOver(error)
-    }
-  }
-  unsubs = []
-  coalescer?.release()
-  coalescer = null
-}
-
-export function subscribeCrew(listener: () => void): () => void {
-  if (!crewDirectoryEnabled()) return () => {}
-  listeners.add(listener)
-  armEngine()
-  return () => {
-    listeners.delete(listener)
-    if (listeners.size === 0) teardownEngine()
-  }
-}
-
-export function cachedCrewSnapshot(): CrewSnapshotV1 | null {
-  return snapshot
-}
-
 export async function resolveCrewSnapshot(): Promise<CrewSnapshotV1 | null> {
   if (!crewDirectoryEnabled()) return null
   if (coalescer) {
@@ -334,89 +239,4 @@ export async function resolveCrewSnapshot(): Promise<CrewSnapshotV1 | null> {
     if (snapshot) return snapshot
   }
   return composeCrewSnapshot(0)
-}
-
-export async function __continuityLawsForProof(): Promise<{
-  sameAgentIdEverySurface: boolean
-  deliberateSameThreadSameCursor: boolean
-  restartPreservesIdentityAndCursor: boolean
-}> {
-  const { mkdtempSync, realpathSync } = await import('node:fs')
-  const { tmpdir } = await import('node:os')
-  const { join } = await import('node:path')
-  const dir = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'crew-continuity-')))
-  const identity = await import('./identity.js')
-  const conversations = await import('./conversations.js')
-  const inbox = await import('./inbox.js')
-  const descriptor = await import('./descriptor.js')
-
-  const minted = await identity.ensureAgentIdentity({
-    displayName: 'Continuity Probe',
-    binding: { bindingKind: 'adapter', bindingId: 'cont-probe-1', adapterKind: 'codex' },
-    dir,
-  })
-  const viaRegistry = await identity.resolveAgent('adapter:cont-probe-1', { dir })
-  const viaDirectory = (await identity.listAgents({ dir })).find(a => a.agentId === minted.agentId)?.agentId ?? null
-  const desc = await descriptor.publishSessionDescriptor(
-    { agentId: minted.agentId, sessionId: 'cont-sess-1', missionRef: 'fix auth', worktreeRef: 'wt-auth' },
-    { dir },
-  )
-  const sameAgentIdEverySurface =
-    viaRegistry === minted.agentId && viaDirectory === minted.agentId && desc.agentId === minted.agentId
-
-  const surfaceA = await conversations.mintConversation({
-    kind: 'work',
-    title: 'the continuity thread',
-    participants: [],
-    adoptId: 'cv-cont-00001' as CrewConversationId,
-    dir,
-  })
-  const surfaceB = await conversations.mintConversation({
-    kind: 'work',
-    title: 'IGNORED — the thread exists',
-    participants: [],
-    adoptId: 'cv-cont-00001' as CrewConversationId,
-    dir,
-  })
-  await conversations.appendConversationEvent(surfaceA.conversationId, { kind: 'message', label: 'one' }, { dir })
-  await conversations.appendConversationEvent(
-    surfaceA.conversationId,
-    { kind: 'question', label: 'the unresolved q', requiresResolution: true },
-    { dir },
-  )
-  await conversations.commitReadCursor('op-continuity', surfaceA.conversationId, 1, { dir })
-  const cursorDirect = await conversations.readCursorOf('op-continuity', surfaceA.conversationId, { dir })
-  const cursorWire =
-    (await conversations.listReadCursors('op-continuity', { dir })).get(surfaceA.conversationId) ?? 0
-  const thread = await conversations.conversationOf(surfaceA.conversationId, { dir })
-  const resumeDirect = thread ? inbox.oldestUnresolvedOf(thread, cursorDirect) : null
-  const resumeWire = thread ? inbox.oldestUnresolvedOf(thread, cursorWire) : null
-  const deliberateSameThreadSameCursor =
-    surfaceA.conversationId === surfaceB.conversationId &&
-    cursorDirect === cursorWire &&
-    resumeDirect === resumeWire &&
-    resumeDirect === 2
-
-  const reattached = await identity.ensureAgentIdentity({
-    displayName: 'whatever-the-adapter-says-now',
-    binding: { bindingKind: 'adapter', bindingId: 'cont-probe-1', adapterKind: 'codex' },
-    dir,
-  })
-  const descAgain = await descriptor.publishSessionDescriptor(
-    { agentId: minted.agentId, sessionId: 'cont-sess-1', missionRef: 'fix auth', worktreeRef: 'wt-auth' },
-    { dir },
-  )
-  const cursorAfter = await conversations.readCursorOf('op-continuity', surfaceA.conversationId, { dir })
-  const title = descriptor.renderSessionTitle({
-    agentLabel: 'Continuity Probe',
-    missionLabel: 'fix auth',
-    worktreeLabel: 'wt-auth',
-  })
-  const restartPreservesIdentityAndCursor =
-    reattached.agentId === minted.agentId &&
-    descAgain.revision === desc.revision &&
-    cursorAfter === cursorDirect &&
-    title === 'Continuity Probe · fix auth · wt-auth'
-
-  return { sameAgentIdEverySurface, deliberateSameThreadSameCursor, restartPreservesIdentityAndCursor }
 }

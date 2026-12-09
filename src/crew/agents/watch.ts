@@ -26,11 +26,6 @@ const DEFAULTS = {
 }
 
 let overrides: Partial<typeof DEFAULTS> | null = null
-export function setAgentWatchTimingForTests(
-  next: Partial<typeof DEFAULTS> | null,
-): void {
-  overrides = next
-}
 function timing(): typeof DEFAULTS {
   return { ...DEFAULTS, ...(overrides ?? {}) }
 }

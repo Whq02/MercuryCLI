@@ -3,8 +3,8 @@ import { EFFORT_LEVELS, type EffortLevel } from '../../models/effort/effortLadde
 import { getGlobalConfig, type GlobalConfig } from '../../platform/settings/config.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export const CREWMATE_DEFAULT_EFFORT: EffortLevel = 'high'
-export const CREWMATE_DEFAULT_MAX_CONCURRENT = 8
+const CREWMATE_DEFAULT_EFFORT: EffortLevel = 'high'
+const CREWMATE_DEFAULT_MAX_CONCURRENT = 8
 
 type CrewmateDefaultsRecord = NonNullable<GlobalConfig['agents']>
 
@@ -40,7 +40,7 @@ export function crewmateDefaultsOf(record: CrewmateDefaultsRecord | undefined): 
   }
 }
 
-export function crewmateDefaults(): CrewmateDefaults {
+function crewmateDefaults(): CrewmateDefaults {
   return crewmateDefaultsOf(getGlobalConfig().agents)
 }
 

@@ -5,7 +5,7 @@ import { getFocusedSessionConnector, hasFocusedSession } from '../../engine/conn
 
 type ChannelKind = BoardPostRequestV1['channel']
 
-export const CHANNEL_USAGE: Record<ChannelKind, string> = {
+const CHANNEL_USAGE: Record<ChannelKind, string> = {
   general: 'usage: /general <text>',
   team: 'usage: /team <name> <text>',
   whisper: 'usage: /whisper <name> <text>',
@@ -13,7 +13,7 @@ export const CHANNEL_USAGE: Record<ChannelKind, string> = {
 
 const TARGET = /^@?(?:"([^"]*)"|'([^']*)'|(\S+))(?:\s+([\s\S]*))?$/
 
-export function parseChannelArgs(channel: ChannelKind, args: string): { target?: string; text: string } | null {
+function parseChannelArgs(channel: ChannelKind, args: string): { target?: string; text: string } | null {
   if (channel === 'general') return args.trim() === '' ? null : { text: args }
   const match = TARGET.exec(args.replace(/^\s+/, ''))
   if (!match) return null

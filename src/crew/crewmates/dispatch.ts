@@ -17,20 +17,20 @@ import type { CrewConversationId } from './conversations.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export const DELIVERY_STATES = ['delivered', 'not-delivered', 'delivery-unknown'] as const
-export type DeliveryState = (typeof DELIVERY_STATES)[number]
+const DELIVERY_STATES = ['delivered', 'not-delivered', 'delivery-unknown'] as const
+type DeliveryState = (typeof DELIVERY_STATES)[number]
 
-export const DISPATCH_DISPOSITIONS = ['steer-current', 'hold-next', 'start-turn'] as const
-export type DispatchDisposition = (typeof DISPATCH_DISPOSITIONS)[number]
+const DISPATCH_DISPOSITIONS = ['steer-current', 'hold-next', 'start-turn'] as const
+type DispatchDisposition = (typeof DISPATCH_DISPOSITIONS)[number]
 
-export interface AgentAddressV1 {
+interface AgentAddressV1 {
   agentId: CrewAgentId
   seatId?: string
   sessionId?: string
   conversationId?: string
 }
 
-export interface DispatchAttachment {
+interface DispatchAttachment {
   attachmentId: string
   kind: string
   ref: string
@@ -46,7 +46,7 @@ export interface DispatchDraftV1 {
   attachments: DispatchAttachment[]
 }
 
-export interface AttachmentOutcome {
+interface AttachmentOutcome {
   attachmentId: string
   outcome: 'accepted' | 'rejected' | 'unknown'
   reason?: string
@@ -149,14 +149,6 @@ const DISPOSITION_CAPABILITY: Record<DispatchDisposition, CapabilityKind> = {
   'steer-current': 'steer-current',
   'hold-next': 'hold-next',
   'start-turn': 'start-turn',
-}
-
-export async function readDeliveryReceipt(
-  clientMessageId: string,
-  opts?: { dir?: string },
-): Promise<DeliveryReceiptV1 | null> {
-  const file = await receiptStore(opts?.dir).read()
-  return file.receipts.find(r => r.clientMessageId === clientMessageId) ?? null
 }
 
 export async function listDeliveryReceipts(opts?: { dir?: string }): Promise<DeliveryReceiptV1[]> {
@@ -610,76 +602,4 @@ async function performDispatch(
     },
     dir,
   )
-}
-
-
-export async function __dispatchLawsForProof(): Promise<{
-  draftPreservedOnUnknown: boolean
-  noAutoRetryWithoutDeclaredIdempotency: boolean
-  perAttachmentOutcomes: boolean
-  clearOnlyAfterPositiveReceipt: boolean
-}> {
-  const { mkdtempSync, realpathSync } = await import('node:fs')
-  const { tmpdir } = await import('node:os')
-  const dir = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'crew-dispatchprobe-')))
-  const { attachExternalSeat, _resetSeatBridgeForTesting } = await import('./seatBridge.js')
-  const { _resetCapabilitiesForTesting } = await import('./capabilities.js')
-  _resetSeatBridgeForTesting()
-  _resetCapabilitiesForTesting()
-
-  let deliverCalls = 0
-  const flaky = {
-    adapterKind: 'probe-adapter',
-    displayName: 'Probe',
-    mercuryOwnsProcess: true,
-    handshake: async () => ({
-      protocol: 'probe@1',
-      revision: 'probe-1',
-      externalSessionId: 'probe-ext-1',
-      declared: {
-        'hold-next': { state: 'supported' as const, source: 'probe' },
-        'attach-file': { state: 'supported' as const, source: 'probe' },
-        'attach-image': { state: 'unsupported' as const, source: 'probe' },
-      },
-    }),
-    deliver: async () => {
-      deliverCalls++
-      return { result: 'unknown' as const, reason: 'probe: ack lost' }
-    },
-    detach: async () => {},
-  }
-  const seat = await attachExternalSeat(flaky, { displayName: 'Probe', dir })
-
-  const draft: DispatchDraftV1 = {
-    clientMessageId: 'probe-msg-1',
-    requestedAddress: { agentId: seat.agentId },
-    requestedDisposition: 'hold-next',
-    instruction: 'probe instruction',
-    attachments: [
-      { attachmentId: 'att-1', kind: 'file', ref: '/tmp/x', label: 'x' },
-      { attachmentId: 'att-2', kind: 'image', ref: 'image:1', label: 'img' },
-    ],
-  }
-  const frozen = JSON.stringify(draft)
-  const r1 = await dispatchToAgent(draft, { dir })
-  const draftPreservedOnUnknown = r1.state === 'delivery-unknown' && JSON.stringify(draft) === frozen
-
-  const before = deliverCalls
-  const r2 = await dispatchToAgent(draft, { dir })
-  const noAutoRetryWithoutDeclaredIdempotency =
-    deliverCalls === before && r2.observedAt === r1.observedAt
-
-  const perAttachmentOutcomes =
-    r1.attachmentOutcomes.length === 2 &&
-    r1.attachmentOutcomes.every(a => a.outcome === 'unknown')
-
-  const clearable = (r: DeliveryReceiptV1): boolean => r.state === 'delivered'
-  const clearOnlyAfterPositiveReceipt = clearable(r1) === false && DELIVERY_STATES.includes('delivered')
-
-  return {
-    draftPreservedOnUnknown,
-    noAutoRetryWithoutDeclaredIdempotency,
-    perAttachmentOutcomes,
-    clearOnlyAfterPositiveReceipt,
-  }
 }

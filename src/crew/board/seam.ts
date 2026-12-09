@@ -42,10 +42,6 @@ export function swarmSessionEnabled(): boolean {
   return swarmMasterEnabled() && swarmSwitchOfSession()
 }
 
-export function swarmModuleLoaded(): boolean {
-  return implementation !== undefined
-}
-
 const IMPLEMENTATION_SPECIFIER = import.meta.url.endsWith('.ts') ? './implementation.ts' : './crew-board.mjs'
 const SWARM_SIDECAR_MISSING = 'The crew board is unavailable — crew-board.mjs is missing beside mercury.mjs, so crewmates cannot launch; reinstall Mercury (mercury update) or rebuild (bun run build.ts).'
 let sidecarMissing = false
@@ -302,7 +298,7 @@ export function swarmBrief(agentId: string, recorded?: string | null, short = fa
   return road.brief
 }
 
-export function swarmPrincipal(agentId = 'main'): BoardPrincipal | null {
+function swarmPrincipal(agentId = 'main'): BoardPrincipal | null {
   if (!swarmRoad(agentId)) return null
   const store = swarmStore(false)
   if (!store) return null

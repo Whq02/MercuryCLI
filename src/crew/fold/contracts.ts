@@ -3,7 +3,7 @@ import type { LeaseHolder } from '../leases/door.js'
 import type { MergeVerdictFact } from '../payloads/observed.js'
 import type { ObservedPayload } from '../payloads/contracts.js'
 
-export const FOLD_STEPS = [
+const FOLD_STEPS = [
   'fold-enqueue',
   'fold-capture',
   'fold-merge',

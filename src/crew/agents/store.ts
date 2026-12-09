@@ -468,10 +468,6 @@ export function listAgentDraftsWithError(): { drafts: { path: string; draft: Age
   return { drafts }
 }
 
-export function listAgentDrafts(): { path: string; draft: AgentDraft }[] {
-  return listAgentDraftsWithError().drafts
-}
-
 export function discardAgentDraft(path: string): { ok: true } | { ok: false; error: string } {
   try {
     unlinkSync(path)

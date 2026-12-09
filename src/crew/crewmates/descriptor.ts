@@ -123,14 +123,6 @@ export async function retireSessionDescriptor(
   })
 }
 
-export async function readSessionDescriptor(
-  sessionId: string,
-  opts?: { dir?: string },
-): Promise<SessionDescriptorV1 | null> {
-  const file = await descriptorStore(opts?.dir).read()
-  return file.descriptors[sessionId] ?? null
-}
-
 export async function listSessionDescriptors(opts?: {
   dir?: string
 }): Promise<SessionDescriptorV1[]> {
