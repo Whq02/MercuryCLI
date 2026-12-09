@@ -10,7 +10,7 @@ export interface LiveCounterFacts extends LiveTurnFactsV1 {
   sentAtMs: number | null
 }
 
-export interface LiveCounterFigure {
+interface LiveCounterFigure {
   total: number
   thinking: number
   reply: number
@@ -35,7 +35,7 @@ export const RETRY_PHASE_WORD = 'retrying'
 
 const tokensOf = (chars: number): number => Math.floor(Math.max(0, Number.isFinite(chars) ? chars : 0) / LIVE_CHARS_PER_TOKEN)
 
-export function liveCounterFigure(facts: Pick<LiveTurnFactsV1, 'replyChars' | 'thinkingChars' | 'wireOutputTokens'>): LiveCounterFigure {
+function liveCounterFigure(facts: Pick<LiveTurnFactsV1, 'replyChars' | 'thinkingChars' | 'wireOutputTokens'>): LiveCounterFigure {
   const thinking = tokensOf(facts.thinkingChars)
   const reply = tokensOf(facts.replyChars)
   const estimate = thinking + reply
@@ -44,18 +44,18 @@ export function liveCounterFigure(facts: Pick<LiveTurnFactsV1, 'replyChars' | 't
   return { total: estimate, thinking, reply, estimated: true }
 }
 
-export function liveCountWords(figure: LiveCounterFigure): { long: string; short: string } | null {
+function liveCountWords(figure: LiveCounterFigure): { long: string; short: string } | null {
   if (figure.total <= 0) return null
   const count = `↓ ${figure.estimated ? '~' : ''}${formatTokens(figure.total)}`
   return { long: count, short: count }
 }
 
-export function liveCounterPulse(facts: Pick<LiveTurnFactsV1, 'lastByteAtMs'>, phase: string, nowMs: number): string | null {
+function liveCounterPulse(facts: Pick<LiveTurnFactsV1, 'lastByteAtMs'>, phase: string, nowMs: number): string | null {
   if (phase !== 'thinking' || typeof facts.lastByteAtMs !== 'number' || !Number.isFinite(facts.lastByteAtMs)) return null
   return `↻${formatQuietAge(Math.max(0, nowMs - facts.lastByteAtMs))}`
 }
 
-export function liveCounterPromise(wait: RequestWaitV1 | null, _nowMs: number): string | null {
+function liveCounterPromise(wait: RequestWaitV1 | null, _nowMs: number): string | null {
   if (wait?.kind !== 'retry') return null
   return `${wait.reconnecting ? 'reconnecting' : 'retrying'} ${wait.attempt} of ${wait.of}`
 }
@@ -88,7 +88,7 @@ export function liveCounterWords(facts: LiveCounterFacts, nowMs: number): LiveCo
   }
 }
 
-export function liveCounterSegments(words: LiveCounterWords, count: string | null = words.count): string[] {
+function liveCounterSegments(words: LiveCounterWords, count: string | null = words.count): string[] {
   return [words.clock, count ?? '', words.promise ?? ''].filter(segment => segment !== '')
 }
 

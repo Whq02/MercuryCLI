@@ -35,7 +35,7 @@ function commit(): void {
   queueChanged.emit()
 }
 
-export type QueueConsumptionEvent = {
+type QueueConsumptionEvent = {
   kind: 'dequeued' | 'removed' | 'cleared' | 'popped'
   commands: readonly QueuedCommand[]
 }

@@ -9,7 +9,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 type WorkspaceBranchV1 = { cwd: string; folder: string; branch: string | null }
 
-export function workspaceFolderOf(cwd: string): string {
+function workspaceFolderOf(cwd: string): string {
   return cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || cwd
 }
 

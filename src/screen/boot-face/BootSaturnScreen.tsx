@@ -64,7 +64,7 @@ export interface SaturnScreenFactsV1 {
   daemonReadable: boolean;
 }
 
-export function sortForBoard(rows: SaturnScreenRowV1[]): SaturnScreenRowV1[] {
+function sortForBoard(rows: SaturnScreenRowV1[]): SaturnScreenRowV1[] {
   const MAX = Number.MAX_SAFE_INTEGER;
   const groupKey = (r: SaturnScreenRowV1): string => (r.box === true ? 'box' : r.sessionId);
   const soonest = new Map<string, number>();
@@ -258,9 +258,9 @@ export interface SaturnFormStateV1 {
   note: string | null;
 }
 
-export const SATURN_FORM_ROWS: readonly SaturnFormRowId[] = ['when', 'model', 'workspace', 'presence', 'kit', 'opening', 'title', 'note'];
+const SATURN_FORM_ROWS: readonly SaturnFormRowId[] = ['when', 'model', 'workspace', 'presence', 'kit', 'opening', 'title', 'note'];
 
-export function freshSaturnForm(defaults: { modelKey: string; workspaceDir: string }): SaturnFormStateV1 {
+function freshSaturnForm(defaults: { modelKey: string; workspaceDir: string }): SaturnFormStateV1 {
   return {
     when: '',
     modelKey: defaults.modelKey,
@@ -274,28 +274,28 @@ export function freshSaturnForm(defaults: { modelKey: string; workspaceDir: stri
 }
 
 
-export const SATURN_WORKSPACE_CUSTOM_ROW = 'custom path…';
+const SATURN_WORKSPACE_CUSTOM_ROW = 'custom path…';
 
 export function saturnWorkspacePickOptions(projectDirs: string[]): string[] {
   return [...new Set(projectDirs)].concat(SATURN_WORKSPACE_CUSTOM_ROW);
 }
 
 
-export const SATURN_OPENING_NONE_ROW = 'born-waiting — no mission';
-export const SATURN_OPENING_AUDIT_ROW = 'audit';
-export const SATURN_OPENING_REVIEW_ROW = 'review';
-export const SATURN_OPENING_CUSTOM_ROW = 'custom…';
+const SATURN_OPENING_NONE_ROW = 'born-waiting — no mission';
+const SATURN_OPENING_AUDIT_ROW = 'audit';
+const SATURN_OPENING_REVIEW_ROW = 'review';
+const SATURN_OPENING_CUSTOM_ROW = 'custom…';
 
-export const SATURN_AUDIT_MISSION =
+const SATURN_AUDIT_MISSION =
   'Audit this workspace: sweep the recent changes and the checks that guard them, verify what they claim against the tree, and write your findings — with file references — into the transcript.';
-export const SATURN_REVIEW_MISSION =
+const SATURN_REVIEW_MISSION =
   'Review the recent work in this workspace: read the latest commits, flag defects and risks with file references, and write the review into the transcript.';
 
 export function saturnOpeningPickOptions(): string[] {
   return [SATURN_OPENING_NONE_ROW, SATURN_OPENING_AUDIT_ROW, SATURN_OPENING_REVIEW_ROW, SATURN_OPENING_CUSTOM_ROW];
 }
 
-export function saturnOpeningFromPick(row: string): string | null | 'custom' {
+function saturnOpeningFromPick(row: string): string | null | 'custom' {
   if (row === SATURN_OPENING_AUDIT_ROW) return SATURN_AUDIT_MISSION;
   if (row === SATURN_OPENING_REVIEW_ROW) return SATURN_REVIEW_MISSION;
   if (row === SATURN_OPENING_CUSTOM_ROW) return 'custom';
@@ -429,7 +429,7 @@ interface BootSaturnScreenProps {
   preflightOf?: (modelKey: string, nextFireMs: number | null) => SaturnFormPreflightV1;
 }
 
-export function liveReceiptsOf(row: SaturnScreenRowV1): SessionReceiptEntry[] {
+function liveReceiptsOf(row: SaturnScreenRowV1): SessionReceiptEntry[] {
   if (row.box === true) return [];
   try {
     return readSessionReceipts(getProjectDir(row.workspaceId), row.sessionId)
@@ -453,7 +453,7 @@ export function liveReceiptsOf(row: SaturnScreenRowV1): SessionReceiptEntry[] {
   }
 }
 
-export function liveModelOptions(): string[] {
+function liveModelOptions(): string[] {
   return [
     ...new Set(
       getModelOptions()
@@ -463,15 +463,15 @@ export function liveModelOptions(): string[] {
   ];
 }
 
-export function livePresets(): string[] {
+function livePresets(): string[] {
   return listKitPresets();
 }
 
-export function liveProjectDirs(): string[] {
+function liveProjectDirs(): string[] {
   return workedInProjects().map(p => p.dir);
 }
 
-export function runSaturnFormRowEdit(run: () => void, setFormNote: (note: string | null) => void): void {
+function runSaturnFormRowEdit(run: () => void, setFormNote: (note: string | null) => void): void {
   try {
     run();
   } catch (error) {
@@ -492,7 +492,7 @@ function formPromptCap(field: SaturnFormRowId): number {
   }
 }
 
-export function runBoxRemoveNote(scheduleId: string, dir?: string): string {
+function runBoxRemoveNote(scheduleId: string, dir?: string): string {
   try {
     const outcome = removeBoxSchedule(scheduleId, dir);
     return outcome === 'removed'
@@ -504,7 +504,7 @@ export function runBoxRemoveNote(scheduleId: string, dir?: string): string {
   }
 }
 
-export function runBoxPauseResumeNote(scheduleId: string, paused: boolean, dir?: string): string {
+function runBoxPauseResumeNote(scheduleId: string, paused: boolean, dir?: string): string {
   try {
     const outcome = setBoxSchedulePaused(scheduleId, paused, dir);
     return outcome === 'applied'

@@ -45,7 +45,7 @@ export function SampleRowLine({ sample }: { sample: SampleRowV1 }): React.ReactN
   )
 }
 
-export function boardRowElapsedMs(item: { task?: { startTime: number; endTime?: number }; work?: { startTime: number; endTime?: number } }, now: number): number | null {
+function boardRowElapsedMs(item: { task?: { startTime: number; endTime?: number }; work?: { startTime: number; endTime?: number } }, now: number): number | null {
   const started = item.task?.startTime ?? item.work?.startTime
   if (started === undefined || !Number.isFinite(started) || started === 0) return null
   const ended = item.task?.endTime ?? item.work?.endTime

@@ -35,7 +35,6 @@ import { logError } from '../../platform/logs/errorLog.js';
 import { errorMessage } from '../../platform/errors/errors.js';
 import { passedOver } from '../../platform/errors/passedOver.js';
 import { afterMicrotask } from '../../platform/async/timers.js';
-export { JEV_BOOT_DETAIL_WIDTH, jevBootDetailLines, backgroundLaunchBootDetailLines } from './settings/detailLines.js';
 
 export function readLiveSessionCount(load: () => Promise<number>): Promise<number | null> {
   return load().catch(error => {
@@ -44,7 +43,7 @@ export function readLiveSessionCount(load: () => Promise<number>): Promise<numbe
   });
 }
 
-export function deliverSpawnSwitchReceipt(
+function deliverSpawnSwitchReceipt(
   sessionId: string,
   receipt: ExplicitApplyReceipt,
   kind: NonNullable<ReturnType<typeof spawnSwitchKindOfEnv>>,
@@ -120,7 +119,7 @@ function withGroupRow(rows: readonly MenuRow[], row: MenuRow): MenuRow[] {
   return [...rows.slice(0, after + 1), row, ...rows.slice(after + 1)];
 }
 
-export function withJevRow(rows: readonly MenuRow[]): MenuRow[] {
+function withJevRow(rows: readonly MenuRow[]): MenuRow[] {
   return withGroupRow(withGroupRow(rows, BACKGROUND_LAUNCH_MENU_ROW as MenuRow), JEV_MENU_ROW as MenuRow);
 }
 

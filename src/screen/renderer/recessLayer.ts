@@ -80,10 +80,6 @@ export function elevatedSurfaceContains(col: number, row: number): boolean | nul
   return false
 }
 
-export function recessActive(): boolean {
-  return target !== null && registrants.size > 0
-}
-
 export function hasElevatedSurface(): boolean {
   return registrants.size > 0
 }

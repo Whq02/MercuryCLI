@@ -4,7 +4,7 @@ import { sampleStateWord } from '../../integrations/sample-contracts/contracts.j
 import { formatRelativeTimeAgo } from '../../platform/text/format.js'
 import { truncateToWidth } from '../theme/glyphs.js'
 
-export const SAMPLES_TITLE_WIDTH = 22
+const SAMPLES_TITLE_WIDTH = 22
 export const SAMPLES_LIST_WINDOW = 10
 export const SAMPLES_EMPTY_LINE = 'no samples in this session — ask the model to show you something'
 export const SAMPLES_LIST_HINT = '↵ open · esc back'

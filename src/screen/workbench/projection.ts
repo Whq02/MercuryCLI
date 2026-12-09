@@ -94,7 +94,7 @@ function pickRichTasks(state: unknown): Map<string, RichTaskFact> {
   return out
 }
 
-export function pickRunFacts(snap: RunSnapshot | null): RunFacts | null {
+function pickRunFacts(snap: RunSnapshot | null): RunFacts | null {
   if (!snap) return null
   const facts: RunFacts = {}
   const s = snap
@@ -146,7 +146,7 @@ async function crewmateMetaFor(agentId: string): Promise<CrewmateMetaFact | null
 }
 
 
-export async function gatherWorkbenchInputs(opts?: {
+async function gatherWorkbenchInputs(opts?: {
   getAppState?: () => unknown
   lastGood?: Map<string, unknown>
 }): Promise<WorkbenchSourceInputs> {
@@ -348,7 +348,7 @@ async function refreshOnce(): Promise<void> {
   emit()
 }
 
-export function pokeWorkbench(): void {
+function pokeWorkbench(): void {
   if (listeners.size === 0) return
   coalescer?.poke()
 }
@@ -429,30 +429,3 @@ export async function resolveWorkbenchSnapshot(opts?: {
 }
 
 let oneShotVersion = 0
-
-export function _statsForProofs(): {
-  listeners: number
-  heartbeat: boolean
-  debounceTimer: boolean
-  engineUnsubs: number
-  coalescer: boolean
-  lastGood: number
-} {
-  return {
-    listeners: listeners.size,
-    heartbeat: heartbeat !== null,
-    debounceTimer: debounceTimer !== null,
-    engineUnsubs: engineUnsubs.length,
-    coalescer: coalescer !== null,
-    lastGood: lastGood.size,
-  }
-}
-
-export function _resetWorkbenchForTesting(): void {
-  stopEngine()
-  listeners.clear()
-  snapshot = null
-  lastGood.clear()
-  crewmateMetaCache.clear()
-  appStateProvider = null
-}

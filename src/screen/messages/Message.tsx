@@ -469,5 +469,3 @@ function areMessagePropsEqual(prev: Props, next: Props): boolean {
 }
 
 export const Message = memo(MessageInner, areMessagePropsEqual)
-
-export default Message

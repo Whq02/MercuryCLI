@@ -25,7 +25,7 @@ import { useSearchFacets } from '../messages-list/useSearchFacets.js'
 import { messagesHeader } from '../messages-list/header.js'
 import { renderMessageRow } from '../messages-list/row.js'
 import type { MessagesProps } from '../messages-list/shapes.js'
-export { computeSliceStart, reuseSettledRows, isAssistantContinuationRow, composeTranscript } from '../messages-list/transcript.js'
+export { isAssistantContinuationRow } from '../messages-list/transcript.js'
 
 function unseenDividerIndex(
   visible: RenderableMessage[],
@@ -406,5 +406,3 @@ function areMessagesPropsEqual(
 }
 
 export const Messages = memo(MessagesInner, areMessagesPropsEqual)
-
-export default Messages

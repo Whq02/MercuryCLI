@@ -334,5 +334,3 @@ export function AttachmentMessage({
     }
   }
 }
-
-export default AttachmentMessage

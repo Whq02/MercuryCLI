@@ -3,7 +3,7 @@ import { getKeyName, matchesBinding } from './match.js'
 import { chordToDisplayString, chordToString, type DisplayPlatform } from './parser.js'
 import type { KeybindingContextName, ParsedBinding, ParsedKeystroke } from './types.js'
 
-export type ResolveResult = { type: 'match'; action: string } | { type: 'none' } | { type: 'unbound' }
+type ResolveResult = { type: 'match'; action: string } | { type: 'none' } | { type: 'unbound' }
 export type ChordResolveResult = ResolveResult | { type: 'chord_cancelled' } | { type: 'chord_started'; pending: ParsedKeystroke[] }
 
 function chordOf(input: string, key: Key, pending: ParsedKeystroke[] | null): ParsedKeystroke[] | null {

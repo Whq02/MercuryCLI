@@ -83,8 +83,3 @@ export function crewmateQueueVersion(): number {
 }
 
 export const subscribeCrewmateQueue = changed.subscribe
-
-export function resetCrewmateQueueForTest(): void {
-  byCrewmate.clear()
-  notify()
-}

@@ -3,7 +3,7 @@ import * as React from 'react'
 import { Text } from '../themedRenderer.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { ADVISOR_PLATE_NAME, SATURN_PLATE_NAME } from '../../engine/message-shapes/noticeRows.js'
-import { formatClock, REPLY_ADDRESS_LEAD, replyAddressLine } from '../../engine/message-shapes/replyAddress.js'
+import { formatClock, replyAddressLine } from '../../engine/message-shapes/replyAddress.js'
 import { FAINT, TEAL } from '../theme/mercuryPalette.js'
 import { truncateToWidth } from '../theme/glyphs.js'
 import { useSessionAccent } from '../widgets/sessionAccent.js'
@@ -15,7 +15,7 @@ type MessageRole = 'user' | 'assistant'
 
 type AttachedAuthor = 'user' | 'coordinator' | 'agent' | 'saturn' | 'advisor'
 
-export function attachedPlateName(author: AttachedAuthor): string {
+function attachedPlateName(author: AttachedAuthor): string {
   return author === 'agent' ? 'Mercury' : author === 'coordinator' ? 'Coordinator' : author === 'saturn' ? SATURN_PLATE_NAME : author === 'advisor' ? ADVISOR_PLATE_NAME : userHandle()
 }
 
@@ -94,21 +94,21 @@ export function userHandle(): string {
   return handle
 }
 
-export const QUEUED_PLATE = 'queued'.padEnd(8)
-export const HELD_PLATE = 'held'.padEnd(8)
+const QUEUED_PLATE = 'queued'.padEnd(8)
+const HELD_PLATE = 'held'.padEnd(8)
 export const HELD_FOR_FOLD_LINE = 'held until the compaction lands — it delivers once, on its own (↑ takes it back)'
 const plateOf = (meta: { queued?: boolean; heldFor?: 'compaction' }): string => (meta.heldFor === 'compaction' ? HELD_PLATE : QUEUED_PLATE)
 
 type ClockColumnMeta = { timestamp?: string; queued?: boolean; heldFor?: 'compaction' }
 
-export function clockColumnOf(meta: ClockColumnMeta, grammar: 'plate' | 'notice'): string | null {
+function clockColumnOf(meta: ClockColumnMeta, grammar: 'plate' | 'notice'): string | null {
   const clock = formatClock(meta.timestamp)
   if (meta.queued !== true) return clock === null ? null : `${clock} `
   if (grammar === 'plate') return `${plateOf(meta)} `
   return `${HELD_PLATE} ${meta.heldFor !== 'compaction' && clock !== null ? `since ${clock} ` : ''}`
 }
 
-export { formatClock, REPLY_ADDRESS_LEAD, replyAddressLine }
+export { formatClock, replyAddressLine }
 
 export function ReplyAddress({ marks }: { marks: ReadonlyArray<{ at?: string }> | undefined }): React.ReactNode {
   const line = replyAddressLine(marks)

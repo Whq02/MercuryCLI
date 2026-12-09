@@ -82,17 +82,3 @@ export function turnSignals(): TurnSignals {
 
 
 export const subscribeTurnSignals = changed.subscribe
-
-export function resetTurnSignals(): void {
-  signals = {
-    turnLive: false,
-    turnStartTs: null,
-    streaming: false,
-    awaitingPermission: false,
-    lastTurnEndTs: null,
-    lastTurnDurationMs: null,
-    lastTurnEndedInError: false,
-    lastTurnErrorTs: null,
-  }
-  version += 1
-}

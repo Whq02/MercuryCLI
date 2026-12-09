@@ -51,7 +51,7 @@ function isReportedWheel(atom: ParsedInput): atom is ParsedKey {
   return atom.kind === 'key' && (atom.name === 'wheelup' || atom.name === 'wheeldown') && atom.x !== undefined && atom.y !== undefined
 }
 
-export function coalesceWheelRun(atoms: readonly ParsedInput[], start: number, pageRows: number): { end: number; atom: ParsedKey | null; steps: number } {
+function coalesceWheelRun(atoms: readonly ParsedInput[], start: number, pageRows: number): { end: number; atom: ParsedKey | null; steps: number } {
   let end = start
   let net = 0
   let up: ParsedKey | null = null

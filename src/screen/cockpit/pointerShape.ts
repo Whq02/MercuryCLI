@@ -9,11 +9,11 @@ function pointerShapeEnabled(): boolean {
 
 let lastShape: PointerShape | null = null
 
-export function pointerShapeSeq(shape: PointerShape): string {
+function pointerShapeSeq(shape: PointerShape): string {
   return `\x1b]22;${shape}\x07`
 }
 
-export const POINTER_SHAPE_RESET = '\x1b]22;\x07'
+const POINTER_SHAPE_RESET = '\x1b]22;\x07'
 
 export function applyPointerShape(
   selectable: boolean,
@@ -31,8 +31,4 @@ export function resetPointerShape(write: (s: string) => void): void {
   lastShape = null
   if (!pointerShapeEnabled()) return
   write(POINTER_SHAPE_RESET)
-}
-
-export function resetPointerShapeForTest(): void {
-  lastShape = null
 }

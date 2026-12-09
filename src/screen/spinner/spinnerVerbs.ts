@@ -30,10 +30,6 @@ const verbData = memoize(() => {
   return { lists, of, quicksilver, quicksilverLines: new Set(quicksilver) }
 })
 
-export function spinnerVerbLists(): ReadonlyMap<string, readonly string[]> {
-  return verbData().lists
-}
-
 export function isQuicksilverLine(verb: string): boolean {
   return verbData().quicksilverLines.has(verb)
 }
@@ -48,10 +44,6 @@ function vocabulary(): { general: string[]; added: string[]; tagged: boolean } {
   if (setting?.mode === 'replace' && setting.verbs.length > 0) return { general: [...setting.verbs], added: [], tagged: false }
   const added = setting?.verbs ?? []
   return { general: [...builtIn, ...added], added, tagged: desertOn && mode === 'mixed' }
-}
-
-export function getSpinnerVerbs(): string[] {
-  return vocabulary().general
 }
 
 const LONG_TURN_MS = 5 * 60_000

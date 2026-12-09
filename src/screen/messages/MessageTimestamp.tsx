@@ -25,5 +25,3 @@ export function MessageTimestamp({
     </Box>
   )
 }
-
-export default MessageTimestamp

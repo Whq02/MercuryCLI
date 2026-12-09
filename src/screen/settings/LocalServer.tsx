@@ -35,11 +35,10 @@ import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 export const LOCAL_SERVER_APPLY_MENU = 'local-server-apply'
-export const LOCAL_SERVER_SEARCH = 'local server ollama loaded models parallel slots keep alive context length launch agent plist restart'
-export const LOCAL_SERVER_ROW_IDS = ['localServer', 'localServerLoaded', 'localServerRunner', 'localServerForm', 'localServerMaxLoaded', 'localServerParallel', 'localServerKeepAlive', 'localServerContext', 'localServerApply'] as const
-export const LOCAL_SERVER_APPLY_HINT = '↵ writes the file and restarts the server · esc back, nothing written'
-export const LOCAL_SERVER_APP_HINT = '↵ sets the variables and restarts the app · esc back, nothing set'
-export const LOCAL_SERVER_BY_HAND_HINT = 'esc back'
+const LOCAL_SERVER_SEARCH = 'local server ollama loaded models parallel slots keep alive context length launch agent plist restart'
+const LOCAL_SERVER_APPLY_HINT = '↵ writes the file and restarts the server · esc back, nothing written'
+const LOCAL_SERVER_APP_HINT = '↵ sets the variables and restarts the app · esc back, nothing set'
+const LOCAL_SERVER_BY_HAND_HINT = 'esc back'
 
 export type LocalServerConfigItem = {
   id: string
@@ -53,15 +52,15 @@ export type LocalServerConfigItem = {
   setByYou?: boolean
 }
 
-export function homePath(): string {
+function homePath(): string {
   return hostEnv().HOME || hostEnv().USERPROFILE || homedir()
 }
 
-export function tildePath(path: string, home: string = homePath()): string {
+function tildePath(path: string, home: string = homePath()): string {
   return home !== '' && path.startsWith(home) ? `~${path.slice(home.length)}` : path
 }
 
-export function expiryWords(expiresAt: string | undefined, nowMs: number): string | undefined {
+function expiryWords(expiresAt: string | undefined, nowMs: number): string | undefined {
   if (!expiresAt) return undefined
   const at = Date.parse(expiresAt)
   if (!Number.isFinite(at)) return undefined
@@ -82,13 +81,13 @@ export function serverRowWords(truth: LocalServerTruth | null, probingOff: boole
   return `${truth.server.label} · ${host} · ${form}`
 }
 
-export function loadedRowWords(truth: LocalServerTruth | null, nowMs: number): string {
+function loadedRowWords(truth: LocalServerTruth | null, nowMs: number): string {
   if (truth === null || !truth.server) return '—'
   if (truth.loaded.length === 0) return 'none loaded'
   return truth.loaded.map(model => [model.name, model.contextLength !== undefined ? `${tokensWords(model.contextLength)} window` : undefined, model.sizeBytes !== undefined ? gibWords(model.sizeBytes) : undefined, expiryWords(model.expiresAt, nowMs)].filter(Boolean).join(' · ')).join(' | ')
 }
 
-export function runnerRowWords(truth: LocalServerTruth | null): string {
+function runnerRowWords(truth: LocalServerTruth | null): string {
   if (truth === null || !truth.server) return '—'
   const runner = truth.runners[0]
   if (!runner) return truth.loaded.length === 0 ? 'no runner (nothing loaded)' : truth.process ? 'runner not readable from the process list' : 'server process not readable'
@@ -96,7 +95,7 @@ export function runnerRowWords(truth: LocalServerTruth | null): string {
   return parts.length ? `${parts.join(' · ')}${truth.runners.length > 1 ? ` · +${truth.runners.length - 1} more` : ''}` : 'runner flags not readable'
 }
 
-export function formRowWords(truth: LocalServerTruth | null, home: string = homePath()): string {
+function formRowWords(truth: LocalServerTruth | null, home: string = homePath()): string {
   if (truth === null || !truth.server) return '—'
   const form = truth.launchForm
   const envWords = truth.process?.envReadable ? 'env read from the running server' : 'env not readable from the process'
@@ -202,7 +201,7 @@ export function localServerConfigItems(args: {
   return items
 }
 
-export function applyOutcomeWords(outcome: LocalServerApplyOutcome, after: LocalServerTruth | null, home: string = homePath()): string {
+function applyOutcomeWords(outcome: LocalServerApplyOutcome, after: LocalServerTruth | null, home: string = homePath()): string {
   if (outcome.outcome === 'refused') return `nothing written — ${outcome.reason}`
   if (outcome.outcome === 'stale') return `nothing written — ${outcome.reason}`
   if (outcome.outcome === 'failed') return `failed — ${outcome.reason}${outcome.backupPath ? ` · backup at ${tildePath(outcome.backupPath, home)}` : ''}${outcome.revert ? ` · revert: ${outcome.revert.join(' · ')}` : ''}`
@@ -210,7 +209,7 @@ export function applyOutcomeWords(outcome: LocalServerApplyOutcome, after: Local
   return `applied${outcome.backupPath ? ` · backup at ${tildePath(outcome.backupPath, home)}` : ''} · ${outcome.restarted ? `restarted (${outcome.restartWords})` : outcome.restartWords} · ${server}${outcome.revert ? ` · revert: ${outcome.revert.join(' · ')}` : ''}`
 }
 
-export function planLines(plan: LocalServerApplyPlan, home: string = homePath()): string[] {
+function planLines(plan: LocalServerApplyPlan, home: string = homePath()): string[] {
   const show = (line: string): string => line.replace(/\t/g, '  ')
   if (plan.kind === 'nothing') return [plan.note]
   if (plan.kind === 'refused') return [plan.fit.words, ...plan.fit.models.map(model => `  ${model.name}  ${gibWords(model.bytes)} projected at the chosen window and slots`), 'nothing is applied until the choice fits']
@@ -222,7 +221,7 @@ export function planLines(plan: LocalServerApplyPlan, home: string = homePath())
   return [`${tildePath(plan.path, home)} · backup beside it: ${backup}`, ...plan.lines.map(line => `  ${show(line)}`), `then ${restart}`, plan.note]
 }
 
-export function clipRows(lines: string[], width: number, budget: number): string[] {
+function clipRows(lines: string[], width: number, budget: number): string[] {
   const wrapped = lines.map(line => wrapText(line, Math.max(1, width), 'wrap').split('\n'))
   const total = wrapped.reduce((sum, rows) => sum + rows.length, 0)
   if (total <= budget) return lines

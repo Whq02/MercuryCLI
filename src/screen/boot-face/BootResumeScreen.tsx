@@ -49,7 +49,7 @@ interface BootResumeScreenProps {
   openProject?: (p: BootProjectFact) => AsyncListNote;
 }
 
-export type ResumeEntry = {
+type ResumeEntry = {
   label: string;
   group: string;
   groupTitle: string;
@@ -62,7 +62,7 @@ export type ResumeEntry = {
   inert?: boolean;
 };
 
-export function resumeEntryOf(f: SessionPickerFlatRow): ResumeEntry {
+function resumeEntryOf(f: SessionPickerFlatRow): ResumeEntry {
   return {
     label: f.row.label,
     group: f.project,
@@ -75,7 +75,7 @@ export function resumeEntryOf(f: SessionPickerFlatRow): ResumeEntry {
   };
 }
 
-export function resumeElsewhereEntry(count: number): ResumeEntry {
+function resumeElsewhereEntry(count: number): ResumeEntry {
   return {
     label: `+${count} in other project${count === 1 ? '' : 's'} — a shows all history`,
     group: 'elsewhere',
@@ -89,7 +89,7 @@ export function resumeElsewhereEntry(count: number): ResumeEntry {
   };
 }
 
-export function resumeDetailLines(f: SessionPickerFlatRow): string[] {
+function resumeDetailLines(f: SessionPickerFlatRow): string[] {
   return [
     `project: ${f.project}`,
     `last seen: ${f.row.seen}`,
@@ -104,7 +104,7 @@ export function resumeDetailLines(f: SessionPickerFlatRow): string[] {
 }
 
 
-export function resumeProjectEntryOf(p: BootProjectFact & { running?: number }): ResumeEntry {
+function resumeProjectEntryOf(p: BootProjectFact & { running?: number }): ResumeEntry {
   return {
     label: p.base,
     group: 'projects',
@@ -117,7 +117,7 @@ export function resumeProjectEntryOf(p: BootProjectFact & { running?: number }):
   };
 }
 
-export function resumeProjectDetailLines(p: BootProjectFact & { running?: number }): string[] {
+function resumeProjectDetailLines(p: BootProjectFact & { running?: number }): string[] {
   return [
     `repo: ${p.base}`,
     ...(p.dir.length > 32 ? [`dir: …${p.dir.slice(-31)}`] : [`dir: ${p.dir}`]),
@@ -133,13 +133,13 @@ export function resumeProjectDetailLines(p: BootProjectFact & { running?: number
   ];
 }
 
-export function resumeEmptyDetailLines(scope: SessionScope, elsewhereCount: number): string[] {
+function resumeEmptyDetailLines(scope: SessionScope, elsewhereCount: number): string[] {
   return scope === 'project' && elsewhereCount > 0
     ? ['no sessions in this project yet', '', `${elsewhereCount} in other projects — a shows`, 'the full history.', '', 'n births a fresh session here']
     : ['nothing to resume yet', '', 'n births a fresh session here —', 'the chat, the session and the board', 'row come into being together.'];
 }
 
-export function resumeSummaryRows(facts: {
+function resumeSummaryRows(facts: {
   scope: SessionScope;
   count: number;
   elsewhereCount: number;
@@ -160,7 +160,7 @@ export function resumeSummaryRows(facts: {
   ];
 }
 
-export function resumeStatusLine(facts: { loading: boolean; count: number; scope: SessionScope; pendingMore: number; filterBase?: string }): string {
+function resumeStatusLine(facts: { loading: boolean; count: number; scope: SessionScope; pendingMore: number; filterBase?: string }): string {
   if (facts.loading) return 'reading the session store…';
   const scopeWord =
     facts.filterBase !== undefined
@@ -174,7 +174,7 @@ export function resumeStatusLine(facts: { loading: boolean; count: number; scope
     : `${facts.count} session${facts.count === 1 ? '' : 's'} in ${scopeWord}${pending}`;
 }
 
-export function resumeLegendOf(scope: SessionScope, hasRows: boolean, projectsPresent = false): string {
+function resumeLegendOf(scope: SessionScope, hasRows: boolean, projectsPresent = false): string {
   const flip = scope === 'all' ? 'a this project' : 'a all history';
   const jump = projectsPresent ? ' · ⇥ repos' : '';
   return hasRows
@@ -183,7 +183,7 @@ export function resumeLegendOf(scope: SessionScope, hasRows: boolean, projectsPr
 }
 
 
-export function pruneScopeLabelOf(scope: SessionScope): string {
+function pruneScopeLabelOf(scope: SessionScope): string {
   return scope === 'project'
     ? "this project's listed chats"
     : 'the full history (every project, cleared included)';
@@ -192,7 +192,7 @@ export function pruneScopeLabelOf(scope: SessionScope): string {
 const agoShort = (d: Date, nowMs?: number): string =>
   formatRelativeTimeAgo(d, { style: 'short', ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) });
 
-export function pruneCardLines(offer: PruneOffer, answer: 'no' | 'yes', nowMs?: number): string[] {
+function pruneCardLines(offer: PruneOffer, answer: 'no' | 'yes', nowMs?: number): string[] {
   const lines: string[] = [
     'prune transcripts — the one deleting',
     'door · nothing is ever deleted',
@@ -218,7 +218,7 @@ export function pruneCardLines(offer: PruneOffer, answer: 'no' | 'yes', nowMs?: 
   return lines;
 }
 
-export function pruneReceiptLines(receipt: PruneReceipt, nowMs?: number): string[] {
+function pruneReceiptLines(receipt: PruneReceipt, nowMs?: number): string[] {
   return [
     "pruned · the operator's own act",
     '',
@@ -228,9 +228,9 @@ export function pruneReceiptLines(receipt: PruneReceipt, nowMs?: number): string
   ];
 }
 
-export function pruneLegendOf(stage: 'card', offered: boolean): string;
-export function pruneLegendOf(stage: 'deleting' | 'receipt'): string;
-export function pruneLegendOf(stage: 'card' | 'deleting' | 'receipt', offered = false): string {
+function pruneLegendOf(stage: 'card', offered: boolean): string;
+function pruneLegendOf(stage: 'deleting' | 'receipt'): string;
+function pruneLegendOf(stage: 'card' | 'deleting' | 'receipt', offered = false): string {
   if (stage === 'card') {
     return offered ? '↑↓ choose · ↵ commit (No is the default) · esc / n keep everything' : '↵ / esc close';
   }

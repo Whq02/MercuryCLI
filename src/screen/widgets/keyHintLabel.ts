@@ -9,5 +9,3 @@ export function keyHintLabel(hint: string, platform: Platform = getPlatform()): 
     .replaceAll('⌥', 'alt+')
     .replaceAll('⌘', 'super+')
 }
-
-export const MAC_MODIFIER_GLYPHS = ['⌃', '⇧', '⌥', '⌘'] as const

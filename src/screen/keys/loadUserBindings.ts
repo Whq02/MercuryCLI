@@ -159,7 +159,7 @@ export function loadKeybindingsSync(): ParsedBinding[] {
 }
 
 
-export async function loadKeybindings(): Promise<KeybindingsLoadResult> {
+async function loadKeybindings(): Promise<KeybindingsLoadResult> {
   let user: ParsedLayer | null = null
   try {
     user = parseLayer(await readFile(getKeybindingsPath(), 'utf8'), 'user')

@@ -424,4 +424,3 @@ export function FullscreenLayout({
     </PopupHost>
   )
 }
-export default FullscreenLayout

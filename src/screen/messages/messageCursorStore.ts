@@ -30,7 +30,7 @@ export function setMessageCursor(next: MessageActionsState | null): void {
   notify()
 }
 
-export function subscribeMessageCursor(listener: () => void): () => void {
+function subscribeMessageCursor(listener: () => void): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
@@ -43,9 +43,4 @@ export function useMessageCursor(): MessageActionsState | null {
 
 export function useMessageCursorActive(): boolean {
   return useSyncExternalStore(subscribeMessageCursor, isMessageCursorActive, isMessageCursorActive)
-}
-
-export function _resetMessageCursorForTest(): void {
-  cursor = null
-  notify()
 }

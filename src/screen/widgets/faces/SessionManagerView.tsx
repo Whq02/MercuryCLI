@@ -35,7 +35,7 @@ function shellInteriorWidth(columns: number): number {
 }
 
 
-export function ownSessionStateWords(rec: { parkedAt?: number; parkReason?: string; endedAt?: number } | undefined): OwnSessionStateWords {
+function ownSessionStateWords(rec: { parkedAt?: number; parkReason?: string; endedAt?: number } | undefined): OwnSessionStateWords {
   if (rec !== undefined && rec.endedAt === undefined && rec.parkedAt !== undefined) {
     return {
       glyph: '◌',
@@ -47,7 +47,7 @@ export function ownSessionStateWords(rec: { parkedAt?: number; parkReason?: stri
   return { glyph: '●', state: 'active', tail: ' · browsing never closes it · switching pauses the current, state kept', parked: false }
 }
 
-export function ownSessionRecord(sessionId: string): { parkedAt?: number; parkReason?: string; endedAt?: number } | undefined {
+function ownSessionRecord(sessionId: string): { parkedAt?: number; parkReason?: string; endedAt?: number } | undefined {
   try {
     return Object.values(readSessionWorkers()).find(rec => rec.sessionId === sessionId && rec.endedAt === undefined)
   } catch (error) {
@@ -56,7 +56,7 @@ export function ownSessionRecord(sessionId: string): { parkedAt?: number; parkRe
   }
 }
 
-export async function runSessionSwitch(
+async function runSessionSwitch(
   onResume: (sessionId: UUID, log: SessionListing, entrypoint: ResumeEntrypoint) => Promise<void>,
   sessionId: UUID,
   log: SessionListing,

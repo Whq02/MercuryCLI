@@ -36,7 +36,7 @@ export type TerminalResponse =
   | { type: 'decrpm'; mode: number; status: number }
   | { type: 'cursorPosition'; row: number; col: number }
 
-export type ParsedResponse = {
+type ParsedResponse = {
   kind: 'response'
   sequence: string
   response: TerminalResponse

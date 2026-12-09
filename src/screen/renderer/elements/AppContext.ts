@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 
-export type Props = {
+type Props = {
   readonly exit: (error?: Error) => void
 }
 

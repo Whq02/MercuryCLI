@@ -9,7 +9,7 @@ import { withState, type Snapshot } from './types.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 
-export type FoldAgg = {
+type FoldAgg = {
   total: number
   totalTokensFreed: number
   byEvent: { event: string; count: number; tokensFreed: number }[]
@@ -25,7 +25,7 @@ export type TraceData = {
   compaction: FoldAgg
 }
 
-export function parseTraceLines(text: string): {
+function parseTraceLines(text: string): {
   records: InvocationTrace[]
   compaction: FoldTrace[]
 } {
@@ -51,7 +51,7 @@ export function parseTraceLines(text: string): {
 const emptyFold: FoldAgg = { total: 0, totalTokensFreed: 0, byEvent: [] }
 const empty: TraceData = { records: [], total: 0, highRisk: 0, killed: 0, errors: 0, compaction: emptyFold }
 
-export function aggregateFold(records: FoldTrace[]): FoldAgg {
+function aggregateFold(records: FoldTrace[]): FoldAgg {
   const map = new Map<string, { event: string; count: number; tokensFreed: number }>()
   let totalTokensFreed = 0
   for (const r of records) {

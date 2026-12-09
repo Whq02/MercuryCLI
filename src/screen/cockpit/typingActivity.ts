@@ -34,9 +34,3 @@ export function subscribeTypingActivity(fn: () => void): () => void {
   subscribers.add(fn)
   return () => subscribers.delete(fn)
 }
-
-export function __typingActivityResetForTest(): void {
-  if (holdTimer) stopTimeout(holdTimer)
-  holdTimer = null
-  typingActive = false
-}

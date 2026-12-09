@@ -22,5 +22,3 @@ export function MessageModel({
     </Box>
   )
 }
-
-export default MessageModel

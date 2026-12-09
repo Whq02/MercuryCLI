@@ -334,5 +334,3 @@ export function TaskList({
     </Box>
   )
 }
-
-export default TaskList

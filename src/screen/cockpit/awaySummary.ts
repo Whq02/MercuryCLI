@@ -139,14 +139,6 @@ export function buildAwayRecap(
   }
 }
 
-export function buildAwaySummary(
-  messages: Message[],
-  nowMs: number,
-  gitDelta?: { files: number; added: number; removed: number } | null,
-): string | null {
-  return buildAwayRecap(messages, nowMs, gitDelta)?.line ?? null
-}
-
 export function collectAwayWork(
   messages: Message[],
   excludedUuids: ReadonlySet<string> = new Set(),

@@ -41,7 +41,7 @@ type UseNavigablePanesResult = {
   activateCurrent: () => void
 }
 
-export function crossSectionAtEdge(
+function crossSectionAtEdge(
   counts: readonly number[],
   section: number,
   sel: number,

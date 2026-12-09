@@ -1,4 +1,4 @@
-export const BLACK_CIRCLE = '●'
+const BLACK_CIRCLE = '●'
 export const BULLET_OPERATOR = '∙'
 export const TEARDROP_ASTERISK = '✻'
 export const CHANNEL_ARROW = '←'
@@ -13,5 +13,3 @@ export const EFFORT_MEDIUM = '•'
 export const EFFORT_HIGH = BLACK_CIRCLE
 export const EFFORT_XHIGH = '◉'
 export const EFFORT_MAX = '✦'
-
-export const BRIDGE_SPINNER_FRAMES = ['·|·', '·/·', '·—·', '·\\·']

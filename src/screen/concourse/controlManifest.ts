@@ -3,63 +3,6 @@ import { CLOSE_CHORD_STAGE_WINDOW_MS } from '../concourse-model/closeChordStage.
 import { SESSION_DEFAULTS_KEY_HINT } from '../../daemon/switchboard/sessionDefaultsKey.js'
 import { getShortNewlineInstructions } from '../composer/composerConfig.js'
 
-type ConcourseMode = 'browse' | 'filter-edit' | 'confirmation'
-
-type ConcourseFocusRegion = 'needs-you' | 'list' | 'live' | 'chat'
-
-interface ConcourseControlSpec {
-  id: string
-  action: string
-  region: ConcourseFocusRegion | 'status'
-  modes: ConcourseMode[]
-  keys: string[]
-  pointer: 'activate' | 'select-then-activate' | 'none'
-  receipt: string
-  informational?: boolean
-}
-
-export const CONCOURSE_CONTROLS: readonly ConcourseControlSpec[] = [
-  { id: 'needs-you:row', action: 'concourse:select-obligation', region: 'needs-you', modes: ['browse'], keys: ['up', 'down'], pointer: 'select-then-activate', receipt: 'selection' },
-  { id: 'needs-you:answer', action: 'concourse:answer-obligation', region: 'needs-you', modes: ['browse'], keys: ['return'], pointer: 'activate', receipt: 'obligation-settled' },
-  { id: 'needs-you:open', action: 'concourse:open-session', region: 'needs-you', modes: ['browse'], keys: ['o'], pointer: 'activate', receipt: 'route-transition' },
-  { id: 'needs-you:withdraw', action: 'concourse:withdraw-obligation', region: 'needs-you', modes: ['browse'], keys: ['w'], pointer: 'none', receipt: 'obligation-settled' },
-  { id: 'board:row', action: 'concourse:select-session', region: 'list', modes: ['browse'], keys: ['up', 'down'], pointer: 'select-then-activate', receipt: 'selection' },
-  { id: 'board:open', action: 'concourse:enter-session', region: 'list', modes: ['browse'], keys: ['return'], pointer: 'activate', receipt: 'route-transition' },
-  { id: 'board:arm', action: 'concourse:arm-session', region: 'list', modes: ['browse'], keys: ['return'], pointer: 'none', receipt: 'selection' },
-  { id: 'board:queued-room', action: 'concourse:open-queued-room', region: 'list', modes: ['browse'], keys: ['m'], pointer: 'none', receipt: 'route-transition' },
-  { id: 'board:peek', action: 'concourse:toggle-row-peek', region: 'list', modes: ['browse'], keys: ['right'], pointer: 'none', receipt: 'selection' },
-  { id: 'board:older-browse', action: 'concourse:older-browse', region: 'list', modes: ['browse'], keys: ['return', 'right', 'up', 'down', 'escape'], pointer: 'select-then-activate', receipt: 'route-transition' },
-  { id: 'board:group-heading', action: 'none', region: 'list', modes: ['browse'], keys: [], pointer: 'none', receipt: 'none', informational: true },
-  { id: 'board:empty-new', action: 'concourse:new-session', region: 'list', modes: ['browse'], keys: [], pointer: 'activate', receipt: 'route-transition' },
-  { id: 'board:focus', action: 'concourse:focus-list', region: 'list', modes: ['browse'], keys: [], pointer: 'activate', receipt: 'focus-move' },
-  { id: 'board:new-session', action: 'concourse:new-session', region: 'list', modes: ['browse'], keys: ['n'], pointer: 'activate', receipt: 'route-transition' },
-  { id: 'board:model-default', action: 'concourse:model-default', region: 'list', modes: ['browse'], keys: ['m'], pointer: 'none', receipt: 'mode-transition' },
-  { id: 'board:rename', action: 'concourse:rename-session', region: 'list', modes: ['browse'], keys: ['r'], pointer: 'none', receipt: 'mode-transition' },
-  { id: 'board:interrupt', action: 'concourse:interrupt-session', region: 'list', modes: ['browse'], keys: ['i'], pointer: 'none', receipt: 'row-control' },
-  { id: 'board:pause-resume', action: 'concourse:pause-resume-session', region: 'list', modes: ['browse'], keys: ['p'], pointer: 'none', receipt: 'row-control' },
-  { id: 'board:stop', action: 'concourse:stop-session', region: 'list', modes: ['browse'], keys: ['x'], pointer: 'none', receipt: 'row-control' },
-  { id: 'board:archive', action: 'concourse:archive-session', region: 'list', modes: ['browse'], keys: ['a'], pointer: 'none', receipt: 'row-control' },
-  { id: 'board:page', action: 'concourse:scroll-list', region: 'list', modes: ['browse'], keys: ['pageup', 'pagedown'], pointer: 'none', receipt: 'selection' },
-  { id: 'board:set-model', action: 'concourse:set-session-model', region: 'list', modes: ['browse'], keys: ['m'], pointer: 'none', receipt: 'row-control' },
-  { id: 'board:set-effort', action: 'concourse:set-session-effort', region: 'list', modes: ['browse'], keys: ['e'], pointer: 'none', receipt: 'row-control' },
-  { id: 'board:mark', action: 'concourse:toggle-broadcast-mark', region: 'list', modes: ['browse'], keys: ['space'], pointer: 'none', receipt: 'selection' },
-  { id: 'mirror:title', action: 'concourse:enter-session', region: 'live', modes: ['browse'], keys: ['return'], pointer: 'activate', receipt: 'route-transition' },
-  { id: 'live:send', action: 'concourse:live-send', region: 'live', modes: ['browse'], keys: ['return'], pointer: 'none', receipt: 'row-control' },
-  { id: 'board:split-toggle', action: 'concourse:toggle-split-view', region: 'list', modes: ['browse'], keys: ['s'], pointer: 'none', receipt: 'mode-transition' },
-  { id: 'board:split-ratio', action: 'concourse:nudge-split-ratio', region: 'list', modes: ['browse'], keys: ['[', ']'], pointer: 'none', receipt: 'mode-transition' },
-  { id: 'split:chat-enter', action: 'concourse:enter-session', region: 'chat', modes: ['browse'], keys: ['return'], pointer: 'activate', receipt: 'route-transition' },
-  { id: 'live:enter-selected', action: 'concourse:enter-session', region: 'live', modes: ['browse'], keys: ['return'], pointer: 'none', receipt: 'route-transition' },
-  { id: 'status:project-ground', action: 'concourse:ground-picker', region: 'status', modes: ['browse'], keys: ['ctrl+g'], pointer: 'activate', receipt: 'mode-transition' },
-  { id: 'capacity-ask:allow', action: 'concourse:capacity-allow', region: 'list', modes: ['confirmation'], keys: ['y'], pointer: 'activate', receipt: 'mode-transition' },
-  { id: 'capacity-ask:decline', action: 'concourse:capacity-decline', region: 'list', modes: ['confirmation'], keys: ['n', 'escape'], pointer: 'activate', receipt: 'mode-transition' },
-  { id: 'compact:row', action: 'concourse:select-session', region: 'list', modes: ['browse'], keys: ['up', 'down'], pointer: 'select-then-activate', receipt: 'selection' },
-  { id: 'compact:steer', action: 'concourse:focus-live', region: 'list', modes: ['browse'], keys: ['return'], pointer: 'activate', receipt: 'focus-move' },
-  { id: 'compact:list-title', action: 'concourse:focus-list', region: 'list', modes: ['browse'], keys: ['tab', 'escape'], pointer: 'activate', receipt: 'focus-move' },
-  { id: 'compact:live-title', action: 'concourse:focus-live', region: 'live', modes: ['browse'], keys: [], pointer: 'activate', receipt: 'focus-move' },
-  { id: 'compact:new-session', action: 'concourse:new-session', region: 'list', modes: ['browse'], keys: ['n'], pointer: 'activate', receipt: 'route-transition' },
-  { id: 'compact:stop', action: 'concourse:stop-session', region: 'list', modes: ['browse'], keys: ['x'], pointer: 'none', receipt: 'row-control' },
-] as const
-
 const CONCOURSE_BROWSE_KEYS = [
   { keys: '↑↓', label: 'browse' },
   { keys: 'tab', label: 'panes' },
@@ -206,7 +149,7 @@ export function closeChordHintOf(rung: CloseChordRung, newborn = false): string 
   }
 }
 
-export function closeChordLegendOf(rung: CloseChordRung): string | null {
+function closeChordLegendOf(rung: CloseChordRung): string | null {
   switch (rung) {
     case 'none':
       return null

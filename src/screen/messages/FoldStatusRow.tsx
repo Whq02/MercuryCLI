@@ -55,5 +55,3 @@ export function FoldStatusRow({ rows, conversationId }: { rows: readonly FoldLan
     </MessageResponse>
   )
 }
-
-export default FoldStatusRow

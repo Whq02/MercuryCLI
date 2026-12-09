@@ -30,7 +30,7 @@ type ImageErrorHandler = (message: string) => void
 
 const MACOS_SCREENSHOT_RE = /\/TemporaryItems\/.*screencaptureui/i
 
-export function splitPasteCandidates(text: string): string[] {
+function splitPasteCandidates(text: string): string[] {
   return text
     .split(PASTE_CANDIDATE_SPLIT_RE)
     .filter(part => part.trim().length > 0)

@@ -1,7 +1,6 @@
 
 export {
   IVORY,
-  SECOND,
   FAINT,
   TEAL,
   AMBER,

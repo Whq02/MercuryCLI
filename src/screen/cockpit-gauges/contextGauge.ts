@@ -3,7 +3,7 @@ import { contextFillView, type ContextFillView } from '../../engine/context-wind
 import type { ModelName } from '../../models/catalogue/engineModel.js'
 import { withState, type Snapshot } from '../cockpit/types.js'
 
-export type ContextGaugeData = {
+type ContextGaugeData = {
   usedPct: number | null
   window: number
   usedTokens: number | null
@@ -11,7 +11,7 @@ export type ContextGaugeData = {
   windowSource: ContextFillView['windowSource']
 }
 
-export const CONTEXT_FRESH_SESSION_REASON = 'fresh session — no usage yet'
+const CONTEXT_FRESH_SESSION_REASON = 'fresh session — no usage yet'
 
 export function contextGauge(
   messages: Message[],

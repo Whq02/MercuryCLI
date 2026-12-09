@@ -15,7 +15,3 @@ export function claimKeyCapture(fn: KeyCaptureFn): () => void {
 export function currentKeyCapture(): KeyCaptureFn | null {
   return capture
 }
-
-export function resetKeyCaptureForTesting(): void {
-  capture = null
-}

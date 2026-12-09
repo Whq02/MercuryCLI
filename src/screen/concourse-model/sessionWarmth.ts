@@ -1,7 +1,7 @@
 import type { Message } from '../../engine/message-shapes/message.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const WARMTH_TAIL_ROWS = 32
+const WARMTH_TAIL_ROWS = 32
 const WARMTH_SESSIONS = 8
 
 interface WarmthSlice {
@@ -107,10 +107,4 @@ export function entryLoadingLineOf(warmth: EnteringWarmth | null, recordsEmpty: 
   if (!covered && focusedSessionId !== '' && focusedSessionId !== warmth.sessionId) return null
   if (!covered && !recordsEmpty) return null
   return `opening ${warmth.title !== undefined && warmth.title !== '' ? warmth.title : 'the session'} — loading the conversation…`
-}
-
-export function _resetSessionWarmthForTesting(): void {
-  slices.clear()
-  entering = null
-  bump()
 }

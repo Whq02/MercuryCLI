@@ -80,7 +80,3 @@ export function recordPromptComposition(input: {
 export function readPromptProvenance(): PromptProvenance | null {
   return lastProvenance
 }
-
-export function __resetPromptProvenanceForTest(): void {
-  lastProvenance = null
-}

@@ -4,7 +4,7 @@ import type { Message, RequestStartEvent, StreamEvent, TombstoneMessage } from '
 import { fluxCount, fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 
 export type StreamingThinking = { thinking: string; isStreaming: boolean; streamingEndedAt?: number }
-export type StreamingToolUseUpdateOpts = { silent?: boolean; flushSilent?: boolean }
+type StreamingToolUseUpdateOpts = { silent?: boolean; flushSilent?: boolean }
 export type StreamingToolUse = { index: number; contentBlock: ToolUseBlock; unparsedToolInput: string }
 type UpdateTools = (f: (current: StreamingToolUse[]) => StreamingToolUse[], opts?: StreamingToolUseUpdateOpts) => void
 type UpdateText = (f: (current: string | null) => string | null) => void

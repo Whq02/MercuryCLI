@@ -51,7 +51,7 @@ function planReceiptSection(
   return { shown, deepFirst, olderLine }
 }
 
-export function readMirrorReceipts(
+function readMirrorReceipts(
   workspaceId: string,
   sessionId: string,
   readReceipts: typeof readSessionReceipts = readSessionReceipts,
@@ -64,7 +64,7 @@ export function readMirrorReceipts(
   }
 }
 
-export function mirrorStatusNote(
+function mirrorStatusNote(
   note: ControlNoteState | undefined,
   transcriptError: string | null,
   receiptsError: string | null,

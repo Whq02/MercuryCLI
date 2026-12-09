@@ -92,7 +92,7 @@ function rowToolUseIDs(msg: RenderableMessage): string[] {
   return []
 }
 
-export function toolStateMoved(
+function toolStateMoved(
   prev: Pick<MessageRowProps, 'message' | 'inProgressToolUseIDs' | 'lookups'>,
   next: Pick<MessageRowProps, 'message' | 'inProgressToolUseIDs' | 'lookups'>,
 ): boolean {
@@ -377,7 +377,7 @@ function shouldRenderStatically(
   }
 }
 
-export function areMessageRowPropsEqual(
+function areMessageRowPropsEqual(
   prev: MessageRowProps,
   next: MessageRowProps,
 ): boolean {
@@ -426,5 +426,3 @@ export function areMessageRowPropsEqual(
 }
 
 export const MessageRow = memo(MessageRowInner, areMessageRowPropsEqual)
-
-export default MessageRow

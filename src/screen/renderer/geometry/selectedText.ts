@@ -24,7 +24,7 @@ export function extractRowText(
   return continuation > 0 ? text : text.replace(/\s+$/, '')
 }
 
-export function joinRows(lines: string[], text: string, sw: boolean | undefined): void {
+function joinRows(lines: string[], text: string, sw: boolean | undefined): void {
   const previous = lines.length - 1
   if (!sw || previous < 0) lines.push(text)
   else lines[previous] += text
