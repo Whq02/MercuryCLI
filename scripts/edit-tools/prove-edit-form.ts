@@ -330,6 +330,7 @@ const editEntry = (road: Road, body: Body | undefined): Json | undefined => tool
 function aroundEdit(road: Road, body: Body | undefined): string {
   if (body === undefined) return 'no request'
   const { diagnostics: _diagnostics, prompt_cache_key: _key, ...rest } = body
+  if (road.road === 'openrouter') delete rest.session_id
   const entries = (Array.isArray(rest.tools) ? (rest.tools as Json[]) : []).map(tool =>
     road.envelope === 'gemini' && Array.isArray(tool.functionDeclarations)
       ? { ...tool, functionDeclarations: (tool.functionDeclarations as Json[]).map(entry => (nameOfEntry(entry) === 'Edit' ? 'Edit' : entry)) }
@@ -358,7 +359,7 @@ section('§1 the flag unset: every road sends for Edit what it sent before the f
 check('the stored full form is four shapes over eight keys in 358 bytes of description, the plain form the swap and append over five keys in 183', j(keysOf(FORMS.full.schema)) === j(['file_path', 'old_string', 'new_string', 'replace_all', 'expected_anchor', 'hunks', 'append', 'section']) && Buffer.byteLength(FORMS.full.description) === 358 && j(keysOf(FORMS.plain.schema)) === j(['file_path', 'old_string', 'new_string', 'replace_all', 'append']) && Buffer.byteLength(FORMS.plain.description) === 183)
 await everyRoad(undefined, 'unset')
 
-section('§2 MERCURY_EDIT_FORM=plain: every road sends the form a local model gets; around it the request is the unset one, but for a prompt cache key that digests the tool list')
+section('§2 MERCURY_EDIT_FORM=plain: every road sends the form a local model gets; the rest matches except for tool-list cache keys and OpenRouter’s fresh conversation ID')
 await everyRoad('plain', 'plain')
 for (const road of ROADS) {
   const before = sentByArm.get(`unset/${road.road}`)
@@ -469,6 +470,16 @@ for (const name of ['anthropic-gateway', 'openai', 'zai', 'local']) {
   check(`${name}: a conversation begun under ${other} is sent ${other}, and ${other} again on its next request after the flag was unset`, laterFirst === other && laterSecond === other, `${laterFirst} then ${laterSecond}`)
   check(`${name}: a third conversation, begun after the flag was unset, is sent ${natural}`, fresh === natural, fresh)
 }
+{
+  const road = roadNamed('openrouter')
+  const begun = [opening()]
+  setArm(undefined)
+  const first = await drive(road, begun)
+  setArm('plain')
+  const next = await drive(road, nextTurn(begun), [ReadTool])
+  const full = j(ENVELOPES.chat('full'))
+  check('openrouter: changing the flag and tool pool mid-conversation keeps the full Edit and the first session_id', first.error === '' && next.error === '' && typeof first.body?.session_id === 'string' && next.body?.session_id === first.body.session_id && j(editEntry(road, first.body)) === full && j(editEntry(road, next.body)) === full, j([first.error, next.error, first.body?.session_id, next.body?.session_id]))
+}
 setArm(undefined)
 clearToolSchemaCache()
 
@@ -569,6 +580,8 @@ for (const [arm, label] of [[undefined, 'unset'], ['plain', 'plain'], ['full', '
   check(`${label}: on all eleven roads Edit goes out once, loaded in full, in the ${arm ?? 'form each road sent before'}${arm === undefined ? ' (plain on the local road, full on the ten others)' : ' form'}`, wrong.length === 0, wrong.join(' · '))
 }
 setArm(undefined)
+const sessionIds = [...sentByArm, ...wholeByArm].filter(([key]) => key.endsWith('/openrouter')).map(([, body]) => body?.session_id)
+check('openrouter: every fresh conversation across the Edit arms and tool pools has its own opaque session_id', sessionIds.every(id => typeof id === 'string' && /^mercury-conversation:[0-9a-f]{24}$/.test(id)) && new Set(sessionIds).size === sessionIds.length, j(sessionIds))
 check('the lists driven are whole ones: every road sends more than the two tools of the sections above', listSizes.length === ROADS.length && listSizes.every(size => size > 2), j(listSizes))
 for (const arm of ['plain', 'full'] as Form[]) {
   const moved = ROADS.filter(road => aroundEdit(road, wholeByArm.get(`${arm}/${road.road}`)) !== aroundEdit(road, wholeByArm.get(`unset/${road.road}`))).map(road => road.road)
