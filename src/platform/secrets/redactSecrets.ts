@@ -114,10 +114,15 @@ function redactAuthorization(value: string): string {
   return scheme + SECRET_REDACTION
 }
 
-export function createSecretRedactor(knownSecrets: readonly string[] = []): (text: string) => string {
+export function createKnownSecretRedactor(knownSecrets: readonly string[]): (text: string) => string {
   const exact = exactMatcher(knownSecrets.filter(Boolean).flatMap(value => [value, JSON.stringify(value).slice(1, -1)]))
+  return (text: string): string => (exact ? text.replace(exact, () => SECRET_REDACTION) : text)
+}
+
+export function createSecretRedactor(knownSecrets: readonly string[] = []): (text: string) => string {
+  const known = createKnownSecretRedactor(knownSecrets)
   return (text: string): string => {
-    let result = exact ? text.replace(exact, () => SECRET_REDACTION) : text
+    let result = known(text)
     result = result.replace(PRIVATE_KEY_BLOCK, SECRET_REDACTION)
     result = result.replace(PREFIXED_SECRET, SECRET_REDACTION)
     result = redactKnownShapes(result, SECRET_REDACTION)

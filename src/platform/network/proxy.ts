@@ -3,6 +3,7 @@ import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { HttpsProxyAgent, type HttpsProxyAgentOptions } from 'https-proxy-agent'
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch, setGlobalDispatcher, type Dispatcher } from 'undici'
 
+import { getOwnerContext } from '../../engine/run-owner/ownerContext.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { apiTimeoutMsOverride } from '../environment/envValidation.js'
@@ -121,9 +122,14 @@ export function getApiDispatcher(): Dispatcher {
   return apiDispatcher
 }
 
+const apiFetch: typeof fetch = (input, init) => {
+  getOwnerContext()?.relay?.requestHeaders(new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)))
+  const send = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined' ? fetch : (undiciFetch as unknown as typeof fetch)
+  return send(input, init)
+}
+
 export function getApiFetch(): typeof fetch {
-  if (typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined') return fetch
-  return undiciFetch as unknown as typeof fetch
+  return apiFetch
 }
 
 

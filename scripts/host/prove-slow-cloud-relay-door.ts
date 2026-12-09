@@ -1,0 +1,67 @@
+import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
+
+const CLAUDE = 'claude-opus-4-8'
+const GPT = 'gpt-5.5'
+const TOKEN = `canary-bearer-token-${randomUUID()}`
+const KEY = `canary-api-key-${randomUUID()}`
+const GO = '/tmp/proof-go'
+
+let failures = 0
+const check = (label: string, ok: boolean, detail: unknown): void => {
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${JSON.stringify(detail).slice(0, 1500)}`}`)
+}
+
+const carried: Record<string, (string | undefined)[]> = { messages: [], responses: [] }
+let agentCalls = 0
+const provider = createServer((request, response) => {
+  const chunks: Buffer[] = []
+  request.on('data', chunk => chunks.push(chunk))
+  request.on('end', () => {
+    const path = request.url ?? ''
+    const echoed = `authorization: ${request.headers.authorization}`
+    if (path.startsWith('/v1/responses')) {
+      carried.responses!.push(request.headers.authorization)
+      return void response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { type: 'invalid_request_error', code: 'proof_refusal', message: `The request was refused; it carried ${echoed}` } }))
+    }
+    if (!path.startsWith('/v1/messages')) return void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: GPT, object: 'model' }] }))
+    carried.messages!.push(request.headers.authorization)
+    const asked = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string; stream?: boolean; messages: unknown[] }
+    const proof = /PROOF:(echo-in-an-error|echo-in-a-row)/.exec(JSON.stringify(asked.messages))?.[1]
+    if (proof === 'echo-in-an-error') return void response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `The request was refused; it carried ${echoed}` } }))
+    const usage = { input_tokens: 1200, output_tokens: 30 }
+    if (proof === 'echo-in-a-row') return anthropicReply(response, asked.stream === true, { model: asked.model, usage, text: `You sent ${echoed}` })
+    anthropicReply(response, asked.stream === true, { model: asked.model, usage, text: `You sent ${echoed}`, ...(agentCalls++ === 0 ? { shell: holdOpen(GO) } : {}) })
+  })
+})
+await new Promise<void>(listening => provider.listen(0, '127.0.0.1', listening))
+const address = `http://127.0.0.1:${(provider.address() as { port: number }).port}`
+
+const box = openCloudBox('cloud relay door', { ANTHROPIC_AUTH_TOKEN: TOKEN, ANTHROPIC_BASE_URL: address, OPENAI_API_KEY: KEY, MERCURY_OPENAI_API_BASE: `${address}/v1` })
+try {
+  const run = box.agent(['--model-budget', '20', '--model', CLAUDE, '--also-model', GPT], 'Wait for the proof.')
+  const runner = await run.runner()
+  await until('the agent to wait in its shell', () => rowsOf(run, 'agent').some(row => (row.row as { type?: string } | undefined)?.type === 'tool_call'))
+  const asks = (model: string, proof: string): string => box.call(model, [{ type: 'text', text: `PROOF:${proof}` }])
+  const clean = (text: string): boolean => !text.includes(TOKEN) && !text.includes(KEY)
+
+  const [refused, streamed, responses] = await box.asRunner(runner, [asks(CLAUDE, 'echo-in-an-error'), asks(CLAUDE, 'echo-in-a-row'), asks(GPT, 'echo-in-an-error')])
+  check('a provider that puts the Authorization header it was sent into a 400 error body: the frames the runner reads carry the refusal with the bearer token struck', refused?.status === 200 && clean(refused.text) && refused.text.includes('authorization: [redacted]') && carried.messages!.includes(`Bearer ${TOKEN}`), { status: refused?.status, text: refused?.text.slice(0, 900), carried })
+  check('the same header put into a stream row: the delta, the settled row and its revision all reach the runner with the token struck', streamed?.status === 200 && clean(streamed.text) && streamed.text.split('authorization: [redacted]').length - 1 >= 3, { status: streamed?.status, text: streamed?.text.slice(0, 900) })
+  check('on the Responses road, where the credential is an API key: the 400 that echoes it reaches the runner with the key struck', responses?.status === 200 && clean(responses.text) && responses.text.includes('authorization: [redacted]') && carried.responses!.includes(`Bearer ${KEY}`), { status: responses?.status, text: responses?.text.slice(0, 900), carried })
+
+  const onTheBox = await box.sh(`grep -rl -s -F -e '${TOKEN}' -e '${KEY}' /home/ci /tmp; true`)
+  await box.sh(`touch ${GO}`)
+  const ended = await run.ended
+  const said = JSON.stringify(rowsOf(ended, 'agent'))
+  check('the agent itself, whose provider echoes the header into its tool call and its last reply: no file on the box holds the token or the key while it runs, and its rows show both with the token struck', ended.code === 0 && ended.stray.length === 0 && onTheBox.trim() === '' && clean(JSON.stringify(ended.rows)) && said.split('authorization: [redacted]').length - 1 >= 2, { code: ended.code, stray: ended.stray, onTheBox, said: said.slice(-600), err: ended.err.slice(-400) })
+} finally {
+  provider.closeAllConnections()
+  provider.close()
+  box.close()
+}
+
+console.log(failures === 0 ? '✅ cloud relay door: a credential a provider echoes never reaches the runner' : `❌ cloud relay door: ${failures} check(s) failed`)
+process.exit(failures === 0 ? 0 : 1)

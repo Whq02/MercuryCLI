@@ -18,9 +18,10 @@ import { getEmptyToolPermissionContext } from '../../../tools/kit/tool.js'
 import { MAX_SEARCH_USES, type NativeWebSearchRequest } from '../../../tools/engines/web-search/nativeSearchRequest.js'
 import type { CallModel } from '../../roads/callModelContract.js'
 import type { RequestFate, RequestGate } from '../../roads/requestGate.js'
-import { RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal } from '../relayWire.js'
+import { RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal, type RelayYield } from '../relayWire.js'
 import { holdWithin, leastUsd, mostInputTokens, promptReadUsd, quoteCall, unreportedUsd, type CallQuote, type Hold } from './relayMoney.js'
 import { relayedTool } from './relayedTools.js'
+import { credentialStrike } from './relayStrike.js'
 
 export type RelayPolicy = {
   readonly lease: string
@@ -171,6 +172,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
   let calls = opening.calls
   let spentUsd = opening.spentUsd
   let callsWaiting = 0
+  const credentials = credentialStrike()
   const holds = new Map<RelayCall, number>()
   const heldUsd = (): number => [...holds.values()].reduce((total, usd) => total + usd, 0)
   const committedUsd = (): number => spentUsd + heldUsd()
@@ -271,14 +273,14 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
 
   const serve = async (call: RelayCall, quote: CallQuote, first: Hold, response: ServerResponse, signal: AbortSignal): Promise<void> => {
     let written: Promise<void> = Promise.resolve()
-    const send = (line: string): Promise<void> => {
+    const write = (frame: RelayFrame): Promise<void> => {
+      const line = JSON.stringify(frame, (_key, value: unknown) => (typeof value === 'string' ? credentials.clean(value) : value))
       written = written.then(async () => {
         if (signal.aborted || response.writableEnded) return
         if (!response.write(line + '\n')) await once(response, 'drain', { signal })
       })
       return written
     }
-    const write = (frame: RelayFrame): Promise<void> => send(JSON.stringify(frame))
     const tell = (frame: RelayFrame): void => { write(frame).catch(passedOver) }
     const tools = call.tools.map(relayedTool)
     const listens = new Set<RelayCarriedCallback>(call.options.listens)
@@ -342,17 +344,18 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
         return true
       },
     }
-    const held: { row: unknown; sent: string }[] = []
+    const held: { row: RelayYield; sent: string }[] = []
     const revise = async (): Promise<void> => {
       for (const [index, entry] of held.entries()) {
         const now = JSON.stringify(entry.row)
         if (now === entry.sent) continue
         entry.sent = now
-        await send(`{"revised":${index},"row":${now}}`)
+        await write({ revised: index, row: entry.row })
       }
     }
     try {
       await withOwnerContext({
+        relay: { requestHeaders: credentials.hear },
         spendSink: row => {
           const kept = atAskedPrice(row)
           spend.push(kept)
@@ -392,14 +395,11 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
               if (delta.type === 'thinking_delta') streamedBytes += Buffer.byteLength(delta.thinking)
               if (delta.type === 'input_json_delta') streamedBytes += Buffer.byteLength(delta.partial_json)
             }
-            if (!relayHolds(row)) {
-              await write({ yield: row })
-              continue
+            if (relayHolds(row)) {
+              await revise()
+              held.push({ row, sent: JSON.stringify(row) })
             }
-            await revise()
-            const rowText = JSON.stringify(row)
-            held.push({ row, sent: rowText })
-            await send(`{"yield":${rowText}}`)
+            await write({ yield: row })
           }
           finished = true
         } finally {
