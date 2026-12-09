@@ -23,7 +23,6 @@ export type RecordSource =
   | { channel: 'interactive' }
   | { channel: 'sdk' }
   | { channel: 'task-notification' }
-  | { channel: 'coordinator' }
   | { channel: 'channel-bus'; server: string }
   | { channel: 'recovery' }
 
