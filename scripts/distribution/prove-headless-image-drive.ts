@@ -9,6 +9,7 @@ const ROOT = join(import.meta.dir, '..', '..')
 const PLATFORM = 'linux/amd64'
 const TAG = `mercury:proof-${process.pid}`
 const VERSION = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string }).version
+const PINNED_NODE = readFileSync(join(ROOT, '.node-version'), 'utf8').trim()
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok || !detail ? '' : ` — ${detail}`}`)
@@ -79,9 +80,10 @@ try {
   const version = await dockerRun(['run', '--rm', '--platform', PLATFORM, TAG, '--version'])
   check(`docker run <image> --version prints Mercury ${VERSION} and exits 0 (${version.ms}ms)`, version.code === 0 && version.out.trim() === `Mercury ${VERSION}` && version.err === '', JSON.stringify(version))
 
-  const payload = await dockerRun(['run', '--rm', '--platform', PLATFORM, '--entrypoint', 'sh', TAG, '-c', 'ls /opt/mercury; id -u; test -x /opt/mercury/vendor/node/bin/node && echo node-ok; command -v git rg >/dev/null 2>&1; echo git=$(command -v git); echo rg=$(ls /opt/mercury/vendor/ripgrep)'])
+  const payload = await dockerRun(['run', '--rm', '--platform', PLATFORM, '--entrypoint', 'sh', TAG, '-c', 'ls /opt/mercury; id -u; test -x /opt/mercury/vendor/node/bin/node && echo node-ok; echo node-ver=$(/opt/mercury/vendor/node/bin/node --version); command -v git rg >/dev/null 2>&1; echo git=$(command -v git); echo rg=$(ls /opt/mercury/vendor/ripgrep)'])
   const members = payload.out.split('\n').map(l => l.trim())
   check('the runtime payload carries the bundle, its manifest and the vendored runtime', members.includes('mercury.mjs') && members.includes('manifest.json') && members.includes('vendor') && members.includes('node-ok'), payload.out)
+  check(`the vendored runtime in the image answers --version as v${PINNED_NODE} even though the builder has no Node on PATH`, members.includes(`node-ver=v${PINNED_NODE}`), payload.out)
   check('the runtime payload carries no enter screen (splash.mjs, splash-core.mjs absent)', !members.includes('splash.mjs') && !members.includes('splash-core.mjs'), payload.out)
   check('the container user is uid 1000 and git is installed', members.includes('1000') && members.some(l => l.startsWith('git=/')), payload.out)
 
