@@ -643,6 +643,8 @@ async function runDetachedContinuation(
       const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import(
         '../../crew/agent-results/normalize.js'
       )
+      const { CREWMATE_RESULT_CAP_CHARS } = await import('../../platform/text/cutOutput.js')
+      const resultWhole = finalText.trim() !== '' && finalText.length <= CREWMATE_RESULT_CAP_CHARS
       envelopeBlock = formatEnvelopeBlock(
         await buildCrewmateResultEnvelope({
           agentId: String(syncAgentId),
@@ -657,6 +659,7 @@ async function runDetachedContinuation(
           },
           permission: toolUseContext.getAppState().toolPermissionContext,
         }),
+        { resultWhole },
       )
     } catch (error) {
       passedOver(error)
