@@ -1590,6 +1590,9 @@ src/integrations/skill-watch/skillChangeDetector.ts	unregisterCleanup	process	mo
 src/integrations/skill-watch/skillChangeDetector.ts	watcher	process	module	process-wide chokidar watcher handle for skill directories
 src/integrations/skill-watch/skillChangeDetector.ts	watcherFactory	test	module	watcher factory stand-in mutated solely by resetForTesting
 src/integrations/skill-watch/skillChangeDetector.ts	watcherGeneration	process	module	monotonic generation counter cancelling stale async skill watcher arms
+src/integrations/skills/bundled/cloud-runners.ts	SKILL_BODY	process	module	module definition evaluated once
+src/integrations/skills/bundled/cloud-runners.ts	frontmatter	process	module	module definition evaluated once
+src/integrations/skills/bundled/cloud-runnersContent.ts	SKILL_FILES	process	module	load-time data; no local writer
 src/integrations/skills/bundled/code-review.ts	SKILL_BODY	process	module	Load-time definition shared by all callers
 src/integrations/skills/bundled/code-review.ts	frontmatter	process	module	Load-time definition shared by all callers
 src/integrations/skills/bundled/code-reviewContent.ts	SKILL_FILES	process	module	Load-time table with no local writer
@@ -1710,6 +1713,7 @@ src/models/advisor/advisorSettings.ts	ADVISOR_ENV_VAR	process	module	Load-time d
 src/models/advisor/advisorSettings.ts	ADVISOR_MINUTES_LADDER	process	module	Derived collection initialized at load
 src/models/advisor/index.ts	resetAdvisorContextsForTests	reset-export
 src/models/advisor/index.ts	resetAdvisorRoadsForTests	reset-export
+src/models/agent-host/remote/relayArm.ts	armed	process	module	The model relay socket and capability a cloud runner read once from its inherited descriptor at boot, kept in memory so no child, environment or file holds it
 src/models/catalogue/bareFamilyWords.ts	BARE_FAMILY_WORDS	process	module	Load-time list with no local writer
 src/models/catalogue/computedDefault.ts	FIRST_PARTY_EVIDENCE	process	module	Load-time table with no local writer
 src/models/catalogue/computedDefault.ts	FIRST_PARTY_GATE	process	module	Load-time table with no local writer
