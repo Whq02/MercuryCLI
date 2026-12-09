@@ -2,7 +2,8 @@ import { signInLedgerEpoch } from '../sign-in/account-ledger/signInLedger.js'
 import { credentialEnvNames } from '../sign-in/account-ledger/providerSecrets.js'
 import { accountIdentityShown, familyAccountWord } from '../wallet/identityWords.js'
 import { catalogueEpoch } from './catalogueEpoch.js'
-import { deriveFamilySlotGroups, type AccountSlot, type AccountSlotReads, type FamilySlotGroup } from './accountSlots.js'
+import { deriveFamilySlotGroups, deriveOneFamilySlotGroup, type AccountSlot, type AccountSlotReads, type FamilySlotGroup } from './accountSlots.js'
+import { credentialGeneration } from '../wallet/wallet.js'
 import { presenceIdentityWords, providerFamilyPresences, type ProviderFamilyPresence } from './providerUsage.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
@@ -110,15 +111,32 @@ function slotCredential(slot: AccountSlot): SpendCredential {
   return slot.keyFingerprint === undefined ? 'sign-in' : `key:${slot.keyFingerprint}`
 }
 
+const familySlotMemo = new Map<string, { key: string; group: FamilySlotGroup | undefined }>()
+
+function familySlotGroup(family: string): FamilySlotGroup | undefined {
+  const key = `${credentialGeneration()}:${catalogueEpoch()}`
+  const hit = familySlotMemo.get(family)
+  if (hit !== undefined && hit.key === key) return hit.group
+  let group: FamilySlotGroup | undefined
+  try {
+    group = deriveOneFamilySlotGroup(family)
+  } catch (error) {
+    passedOver(error)
+    group = undefined
+  }
+  familySlotMemo.set(family, { key, group })
+  return group
+}
+
 export function familySpendCredential(family: string): SpendCredential | undefined {
-  const group = familyGroups().find(candidate => candidate.family.id === family)
+  const group = familySlotGroup(family)
   if (group === undefined || !group.family.credentialed) return undefined
   const slot = sendingSlot(group.slots)
   return slot === undefined ? undefined : slotCredential(slot)
 }
 
 export function credentialOfSentSecrets(family: string, fingerprints: readonly string[]): SpendCredential | undefined {
-  const slots = familyGroups().find(candidate => candidate.family.id === family)?.slots.filter(slot => slot.signedIn) ?? []
+  const slots = familySlotGroup(family)?.slots.filter(slot => slot.signedIn) ?? []
   const key = slots.find(slot => slot.keyFingerprint !== undefined && fingerprints.includes(slot.keyFingerprint))
   if (key !== undefined) return slotCredential(key)
   return slots.some(slot => slot.keyFingerprint === undefined) ? 'sign-in' : undefined

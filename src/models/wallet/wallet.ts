@@ -171,7 +171,14 @@ function entriesKey(): string {
   return `${signInLedgerEpoch()}:${anthropicPreference()}:${unread ? `${unread.code}:${unread.message ?? ''}` : ''}:${env}`
 }
 
+let generation = 0
+
+export function credentialGeneration(): string {
+  return `${generation}:${entriesKey()}`
+}
+
 export function resetWalletEntriesMemo(): void {
+  generation += 1
   entriesMemo = null
   activeMemo.clear()
 }
