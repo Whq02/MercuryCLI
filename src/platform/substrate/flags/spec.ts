@@ -1,18 +1,9 @@
 type FlagKind = 'default-on' | 'opt-in' | 'value' | 'mixed'
 
-type FlagTier = 'display' | 'additive' | 'behavioral' | 'security' | 'infra'
-
 export interface FlagSpec {
   env: string
   kind: FlagKind
   summary: string
   off: string
-  consumer: string
-  tier?: FlagTier
-  requires?: string[]
-  excludes?: string[]
-  interactsWith?: string[]
-  retirement?: string
-  preBoot?: true
   selfStamped?: true
 }
