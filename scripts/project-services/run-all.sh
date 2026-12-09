@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: pure
-# gate-watch: src/crew/agent-results/** src/crew/crewmates/crewmateTranscriptReader.ts src/engine/messages/*
-# gate-watch: src/engine/run/**
-# gate-watch: src/screen/renderer/**
-# gate-watch: src/sessions/fabric/entryCodec.ts
-# gate-watch: scripts/lib/proofHome.ts
-# gate-watch: src/sessions/fabric/ordinal.ts src/tools/**
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

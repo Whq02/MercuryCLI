@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: pure
-# gate-watch: src/daemon/runner/*
-# gate-watch: src/engine/loop/turn/** src/engine/turn-entry/stopHooks.ts
-# gate-watch: src/integrations/samples/**
-# gate-watch: src/models/jev/jevClient.ts
-# gate-watch: scripts/lib/spawnCapture.ts
-# gate-watch: scripts/ui/**
-# gate-watch: src/permissions/rules/decision/engine.ts
-# gate-watch: src/permissions/rules/permissionDoor.ts src/permissions/rules/permissionMode.ts src/screen/widgets/useFlatList.ts src/sessions/instructions/sourceText.ts
-# gate-watch: scripts/streaming/artifactArena.ts
-# gate-watch: src/sessions/mneme/**
-# gate-watch: native/embed/** native/Cargo.lock native/crates/**
-# gate-watch: src/tools/engines/eval-kernels/evalBridge.ts
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: pure
-# gate-watch: scripts/ops/launcher-mercury.sh src/boot/main.tsx src/daemon/runner-wire/* src/daemon/runner/* src/engine/rows/*
-# gate-watch: scripts/streaming/artifactArena.ts scripts/streaming/ptydrive.py
-# gate-watch: scripts/lib/seedTranscript.ts src/screen/renderer/elements/*
-# gate-watch: src/sessions/transcripts/clearedSessions.ts
 set -uo pipefail
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

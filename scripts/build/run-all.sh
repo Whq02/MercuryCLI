@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: cpu
-# gate-env: MERCURY_SMOKE_LIVE
-# gate-watch: bun.lock
-# gate-watch: native/crates/**
-# gate-watch: scripts/vendor/**
-# gate-watch: src/boot/entrypoints/*
-# gate-watch: src/platform/network/*
-# gate-watch: src/tools/**
 set -uo pipefail
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

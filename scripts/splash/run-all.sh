@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: cpu
-# gate-watch: assets/splash/** scripts/ui/vshot.py
-# gate-watch: src/**
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

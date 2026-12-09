@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: cpu
-# gate-watch: sdk/** sdk-py/** src/boot/sessionArgs.ts src/daemon/runner/* src/engine/rows/**
 set -uo pipefail
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78
