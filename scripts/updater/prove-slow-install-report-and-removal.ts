@@ -8,7 +8,7 @@ import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-install-report-and-removal: [SKIP] the staged release archive is the POSIX one; the Windows install is walked by hand')
+  console.log('prove-slow-install-report-and-removal: [SKIP] the staged release archive is the POSIX one; the Windows install is walked by hand')
   process.exit(0)
 }
 

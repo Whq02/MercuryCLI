@@ -134,14 +134,14 @@ if (process.argv[2] === '--serve') {
   const captureFile = process.argv[3]
   const scriptFile = process.argv[4]
   if (!captureFile || !scriptFile) {
-    console.error('usage: prove-image-refusal-drive.ts --serve <captureFile> <scriptFile>')
+    console.error('usage: prove-slow-image-refusal-drive.ts --serve <captureFile> <scriptFile>')
     process.exit(2)
   }
   await serve(captureFile, scriptFile)
 } else {
   let failures = 0
   let checks = 0
-  let refusalHint = 'the built bundle did not run this section as expected; the fixture is the --serve half of scripts/api/prove-image-refusal-drive.ts'
+  let refusalHint = 'the built bundle did not run this section as expected; the fixture is the --serve half of scripts/api/prove-slow-image-refusal-drive.ts'
   const check = (label: string, ok: boolean, detail = ''): void => {
     checks++
     if (!ok) failures++
