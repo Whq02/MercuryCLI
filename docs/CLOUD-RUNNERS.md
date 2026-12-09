@@ -114,7 +114,9 @@ for the repository.
 
 The output is JSON rows: `lease`, `runtime`, `start`, `log`, `verdict` for each
 part with its exit code, and `finished`. The command exits 0 only when every
-part did.
+part did. When something other than the command ends the start or the run, a
+`failed` row carries its words before `finished`; a start that opened no
+runner writes that row alone. The same words follow as a plain line.
 
 ## `mercury cloud agent`
 
@@ -200,7 +202,8 @@ machine.
 The output is JSON rows: `lease`, `staged`, `started`, `agent` (each row of the
 agent's own `mercury run --format rows`, see [AUTOMATION.md](AUTOMATION.md)),
 `board`, `commits`, `reconnecting`, `model` (calls and spend), `returned` and
-`finished`, or `detached` when this computer gave up reaching the machine.
+`finished`, or `detached` when this computer gave up reaching the machine, and
+`failed` as for `ci`.
 
 A `board` row is a post the agent made on its own crew board, copied into this
 output and into the saved log. The agent has no seat on the crew board of the

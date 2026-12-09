@@ -9,7 +9,7 @@ import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { acquirePidLock, holderAlive, releasePidLock, type PidLockHolder } from '../../../platform/substrate/pidLock.js'
 import { getEngineModel, parseUserSpecifiedModel } from '../../catalogue/engineModel.js'
 import { isChooseAModel } from '../../facts/chooseAModel.js'
-import { runnerEventWriter } from '../../hosting/compute/events.js'
+import { failedRow, runnerEventWriter } from '../../hosting/compute/events.js'
 import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox } from '../../hosting/compute/lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from '../../hosting/compute/rental.js'
 import { syncCommit } from '../../hosting/compute/sync.js'
@@ -262,7 +262,7 @@ async function follow(place: RunnerPlace, record: AgentRecord, event: (row: obje
   }
 }
 
-export async function runCloudAgent(args: string[], io: AgentIo): Promise<number> {
+async function openAgent(args: string[], io: AgentIo) {
   const plan = parse(args)
   for (const model of plan.models) {
     const refusal = await modelRefusalBeforeAnyRequest(model)
@@ -285,9 +285,16 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
         unconfirmedNotices: preparedVast!.facts.unconfirmedNotices,
       }
       : {}
-  if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, ...rentalPlanExtras, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT })) return 0
+  if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, ...rentalPlanExtras, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT })) return undefined
   sealProjectSettings(repo)
   const lease = await openRunnerLease(plan.spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: plan.target })
+  return { plan, repo, lease }
+}
+
+export async function runCloudAgent(args: string[], io: AgentIo): Promise<number> {
+  const opened = await openAgent(args, io).catch((error: unknown) => { io.write(JSON.stringify(failedRow(error)) + '\n'); throw error })
+  if (opened === undefined) return 0
+  const { plan, repo, lease } = opened
   const writer = runnerEventWriter(lease.id)
   const event = (row: object): void => {
     const line = JSON.stringify({ runner: lease.id, ...row })
@@ -328,7 +335,10 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
     })
   } catch (error) {
     if (lease.signal.aborted) return 1
-    if (!(error instanceof RunnerLost)) throw error
+    if (!(error instanceof RunnerLost)) {
+      event(failedRow(error))
+      throw error
+    }
     lost = error
     return 1
   } finally {

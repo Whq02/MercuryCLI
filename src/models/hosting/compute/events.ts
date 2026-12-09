@@ -1,6 +1,7 @@
 import { closeSync, existsSync, openSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { errorMessage } from '../../../platform/errors/errors.js'
 import { hostDirectory } from '../store.js'
 import { readRunnerRecord } from './lease.js'
 
@@ -8,6 +9,7 @@ function eventFile(id: string): string {
   readRunnerRecord(id)
   return join(hostDirectory(), 'runners', id + '.events')
 }
+export const failedRow = (error: unknown): { type: 'failed'; words: string } => ({ type: 'failed', words: errorMessage(error) })
 const maxLineBytes = 64 * 1024
 const maxTailBytes = 1024 * 1024
 export function runnerEventWriter(id: string): { append(line: string): void; close(): void } {
