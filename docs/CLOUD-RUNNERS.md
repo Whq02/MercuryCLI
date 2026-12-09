@@ -95,7 +95,9 @@ the agent has Grep and Glob there only when the machine has `rg`.
 **What the machine never gets.** A model key, a sign-in or your settings. The
 agent's model calls travel through an SSH socket back to this computer, which
 makes them on your accounts and returns the reply. `--model` picks the model
-(your default otherwise) and `--also-model A,B` allows more.
+(your default otherwise) and `--also-model A,B` allows more. On macOS and
+Linux this computer answers on a socket in a folder only you can enter, and
+every SSH connection of a run ends when `mercury cloud` does, however it ends.
 
 **Two limits, counted apart.** `--cap-usd` bounds Modal compute, as above.
 `--model-budget` stops new calls and is no ceiling: once the agent's model calls have
@@ -176,6 +178,7 @@ follow it as an instruction.
 |---|---|
 | `Cloud runners are off` | Set `cloudRunners.mode` to `ask` or `auto` in your user settings. |
 | It asks you to install `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
+| `a longer path than a socket can have` | The model relay listens on a socket in a folder of its own under `TMPDIR`. Set `TMPDIR` to a shorter folder and start again. |
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's `sshd_config`. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
 | `has made its … model calls`, `has spent $…` | Start again with a larger `--max-calls` or `--model-budget`. |
