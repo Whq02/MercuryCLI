@@ -6,6 +6,8 @@ import { checked, execute, runnerSshArgs, stripTerminalControls } from './transp
 
 export type HostKeySaved = { readonly host: string; readonly port: number; readonly key: string }
 
+export const hostKeySavedWords = (saved: HostKeySaved): string => `First connection to ${saved.host} port ${saved.port} · its host key is saved · ${saved.key}`
+
 const testIt = (target: SshTarget): string => `Test it: ssh${target.key ? ` -i ${shQuote(target.key)}` : ''}${target.port ? ` -p ${target.port}` : ''} ${target.user ? `${target.user}@` : ''}${target.host} true`
 
 const knownHosts = (): string => join(hostDirectory(), 'known_hosts')
