@@ -39,6 +39,7 @@ import {
 } from './nativeBindings.ts'
 import { buildNativeFacade, cmakeOffPlan, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeHindrance, nativeToolVersion, runInNativeWorkspace, sourcePathMaps, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
 import { NATIVE_ENGINE_NAMES, NATIVE_FILES, NATIVE_PACK_CRATES, nativeFileName, nativeGpuFor, type NativeFileSpec } from './nativeFiles.ts'
+import { peImports } from './peImports.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const WORKSPACE = join(ROOT, NATIVE_WORKSPACE_PATH)
@@ -48,6 +49,7 @@ const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING|NOTICE)([-._].*)?$/i
 const FLAGS = new Set(['--check', '--check-bindings', '--force', '--plan', '--verbose', '--vulkan', '--write-bindings'])
 const WHISPER_BUILD_CRATE = 'mercury_whisper'
 const SILERO_VAD = { name: 'Silero VAD', version: '6.2.0', sha256: '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987', license: 'MIT', repository: 'https://github.com/snakers4/silero-vad', licenseFiles: ['LICENSE'] }
+const VC_RUNTIME = /^(?:msvcp|vcruntime|concrt|vccorlib)\d+(?:_\w+)?\.dll$/
 
 type Key = 'voice' | 'whisper' | 'desktop' | 'embed'
 type Engine = { name: string; version: string; licensePath: string | null; license: string; repository: string | null }
@@ -146,6 +148,13 @@ function packInvalidReason(): string | null {
   const tree = nativePackTreeDigest(OUT)
   if (tree.fileCount !== manifest.fileCount) return `file count drifted: ${tree.fileCount} on disk vs ${manifest.fileCount} in the manifest`
   if (tree.treeDigest !== manifest.treeDigest) return 'treeDigest mismatch (pack content drifted)'
+  if (SHIP.platform === 'win32') for (const entry of manifest.files) {
+    const linked = peImports(readFileSync(join(OUT, entry.file)))
+    if (linked === null) return `${entry.file} is not a Windows image`
+    const runtime = linked.imports.filter(dll => VC_RUNTIME.test(dll))
+    if (runtime.length > 0) return `${entry.file} imports ${runtime.join(', ')} from the Visual C++ runtime, which Windows does not carry — link the C and C++ runtime statically`
+    if (entry.packs.includes('whisper') && manifest.packs.whisper?.gpu === 'vulkan' && (linked.imports.includes('vulkan-1.dll') || !linked.delayed.includes('vulkan-1.dll'))) return `${entry.file} must delay-load vulkan-1.dll and never import it, or it cannot load where no Vulkan driver is installed`
+  }
   if (!existsSync(join(OUT, 'NOTICES.json'))) return 'NOTICES.json missing'
   const engine = manifest.packs.whisper?.engine
   if (engine && !existsSync(join(OUT, 'licenses', `${engine.name}-${engine.version}`, 'LICENSE'))) return `licence record missing for ${engine.name} ${engine.version}`

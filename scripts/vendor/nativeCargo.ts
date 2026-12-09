@@ -112,7 +112,7 @@ export function machinePathsIn(bytes: Uint8Array, folders: readonly string[]): s
   return found
 }
 
-function pathNeutralEnv(): Record<string, string> {
+function rustflagsEnv(platform: string): Record<string, string> {
   const sysroot = runInNativeWorkspace('rustc', ['--print', 'sysroot'], { capture: true }).stdout.trim()
   const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo')
   const remaps = [
@@ -121,7 +121,8 @@ function pathNeutralEnv(): Record<string, string> {
     [ROOT, '.'],
   ]
   const given = process.env.CARGO_ENCODED_RUSTFLAGS !== undefined ? process.env.CARGO_ENCODED_RUSTFLAGS.split('\x1f') : (process.env.RUSTFLAGS ?? '').split(/\s+/)
-  return { CARGO_ENCODED_RUSTFLAGS: [...given.filter(flag => flag !== ''), ...remaps.map(([from, to]) => `--remap-path-prefix=${from}=${to}`)].join('\x1f') }
+  const crt = platform === 'win32' ? ['-Ctarget-feature=+crt-static'] : []
+  return { CARGO_ENCODED_RUSTFLAGS: [...given.filter(flag => flag !== ''), ...crt, ...remaps.map(([from, to]) => `--remap-path-prefix=${from}=${to}`)].join('\x1f') }
 }
 
 interface NativeFacadeRequest {
@@ -188,7 +189,7 @@ export function buildNativeFacade(request: NativeFacadeRequest): NativeFacadeBui
   const started = performance.now()
   const build = runInNativeWorkspace('cargo', nativeFacadeArgs(request), {
     capture: request.capture ?? false,
-    env: { ...pathNeutralEnv(), ...(request.env ?? {}), ...(request.typedefDir === undefined ? {} : { NAPI_TYPE_DEF_TMP_FOLDER: request.typedefDir }) },
+    env: { ...rustflagsEnv(request.platform ?? process.platform), ...(request.env ?? {}), ...(request.typedefDir === undefined ? {} : { NAPI_TYPE_DEF_TMP_FOLDER: request.typedefDir }) },
   })
   const seconds = (performance.now() - started) / 1000
   if (build.error) return { ok: false, why: `cargo could not be started: ${build.error.message}`, stderr: build.stderr }
