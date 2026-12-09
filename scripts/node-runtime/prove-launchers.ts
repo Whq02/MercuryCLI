@@ -7,6 +7,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { cmdLauncher, parseEnginesNode, posixLauncher, ps1Launcher, readmeFirst, SPLASH_SKIP_FLAGS, SPLASH_SKIP_VERBS, SPLASH_VERSION_TTY_PROBE_JS } from '../release/launcherTemplates.mjs'
 // @ts-ignore -- untyped .mjs module
 import * as templates from '../release/launcherTemplates.mjs'
+import { powershellEntryContent } from '../../src/platform/update-channel/installLayout.js'
 import { NODE_SUPPORT } from '../../src/platform/node-runtime/nodePolicy.js'
 import { RUNTIME_PACK_PATH, runtimeBinaryFor } from '../../src/platform/update-channel/vendoredRuntime.js'
 import { resolveProofHome } from '../lib/proofHome.ts'
@@ -220,24 +221,31 @@ if (pwsh.status === 0) {
   const nativeTemp = join(base, 'native temp')
   const nativeTried = join(base, 'native-tried')
   mkdirSync(nativeTemp, { recursive: true })
-  const nativeEnv = { ...shimEnv(NODE_SUPPORT.minimum), TEMP: nativeTemp }
+  const stablePs1 = join(shimDir, 'mercury.ps1')
+  writeFileSync(stablePs1, powershellEntryContent())
+  writeFileSync(join(base, 'current.txt'), 'mercury app\n')
+  const nativeEnv = { ...shimEnv(NODE_SUPPORT.minimum), TEMP: nativeTemp, MERCURY_VERSIONS_DIR: base }
   const standIn = (starts: boolean): void => {
     writeFileSync(nativeDoor, `#!/bin/sh\nprintf x >> "${nativeTried}"\n${starts ? ': > "$MERCURY_SA_STARTED/started"\n' : ''}printf 'native %s|%s\\n' "$1" "\${MERCURY_LAUNCHER}"\nexit 7\n`)
     chmodSync(nativeDoor, 0o755)
   }
-  const viaPs1 = () => spawnSync('pwsh', ['-NoProfile', '-Command', `& '${ps1Path}' 'ps native'; exit $LASTEXITCODE`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
+  const viaPs1 = () => spawnSync('pwsh', ['-NoProfile', '-Command', `& '${stablePs1}' 'ps native'; exit $LASTEXITCODE`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
   const said = (r: ReturnType<typeof viaPs1>): string => `status=${r.status} out=${r.stdout.slice(0, 120)} err=${r.stderr.slice(0, 200)} TEMP holds ${JSON.stringify(readdirSync(nativeTemp))}`
   standIn(true)
+  const direct = spawnSync('python3', ['-c', 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))', 'pwsh', '-NoProfile', '-File', ps1Path, 'archive'], {
+    encoding: 'utf8', env: nativeEnv, input: '', timeout: 30_000,
+  })
+  check('the archive PS1 started directly at a terminal reaches its native launcher without needing an installed shim', direct.status === 7 && direct.stdout.includes('native archive|ps1') && !direct.stdout.includes('Get-Variable:') && direct.stderr === '', `status=${direct.status} out=${direct.stdout.slice(0, 200)} err=${direct.stderr.slice(0, 200)}`)
   const r5 = viaPs1()
   check('PS1 hands the whole launch to mercury.exe beside it, under the ps1 marker, gives back its exit code and leaves nothing in TEMP (pwsh available)', r5.status === 7 && r5.stdout.includes('native ps native|ps1') && !r5.stdout.includes('["ps native"]') && readdirSync(nativeTemp).length === 0, said(r5))
   writeFileSync(nativeDoor, '#!/bin/sh\n: > "$MERCURY_SA_STARTED/started"\nprintf \'native heard %s\\n\' "$(cat)"\n')
-  const r7 = spawnSync('pwsh', ['-NoProfile', '-Command', `'piped words' | & '${ps1Path}' run -`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
+  const r7 = spawnSync('pwsh', ['-NoProfile', '-Command', `'piped words' | & '${stablePs1}' run -`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
   check('PS1 forwards its pipeline input to mercury.exe (pwsh available)', r7.status === 0 && r7.stdout.includes('native heard piped words'), said(r7))
   standIn(true)
   rmSync(nativeTried, { force: true })
-  const r10 = spawnSync('pwsh', ['-NoProfile', '-File', ps1Path, 'run', '-'], { encoding: 'utf8', input: 'line one\nline two\n', env: { ...nativeEnv, PROOF_HEARS: '1' }, timeout: 30_000 })
+  const r10 = spawnSync('pwsh', ['-NoProfile', '-File', stablePs1, 'run', '-'], { encoding: 'utf8', input: 'line one\nline two\n', env: { ...nativeEnv, PROOF_HEARS: '1' }, timeout: 30_000 })
   check(
-    'PS1 started with -File on a redirected stdin, which it can read once, leaves mercury.exe untried and the runtime hears every line (pwsh available)',
+    'The installed PS1 started with -File on a redirected stdin, which it can read once, leaves mercury.exe untried and the runtime hears every line (pwsh available)',
     r10.status === 0 && /runtime heard "line one\r?\\nline two\r?\\n"/.test(r10.stdout.replace(/\\r/g, '')) && !existsSync(nativeTried),
     said(r10),
   )

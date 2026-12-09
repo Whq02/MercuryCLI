@@ -31,6 +31,7 @@ const finish = (note: string): never => {
 }
 
 const pack = await import('../../src/platform/native/pack.js')
+const { nodePackPlatform, runtimeBinaryFor } = await import('../../src/platform/update-channel/vendoredRuntime.js')
 const loader = await import('../../src/platform/native/loader.js')
 const floors = await import('../../src/platform/native/cpuFloor.js')
 const { NATIVE_EXPORTS } = await import('../../src/platform/native/exports.js')
@@ -539,16 +540,11 @@ if (load.state === 'ok') {
     "console.log('LOADED ' + process.version + ' pack ' + a.packVersion() + ' engine ' + a.engineVersion())",
   ].join('; ')
   const addonPath = load.file
-  const vendoredNode = (): string | null => {
-    for (const rel of [join('bin', 'node'), 'node.exe', 'node']) {
-      const candidate = join(ROOT, 'vendor', 'node', 'extracted', PLATFORM, rel)
-      if (existsSync(candidate)) return candidate
-    }
-    return null
-  }
+  const nodePlatform = nodePackPlatform(process.platform, process.arch)
+  const vendoredNode = nodePlatform && join(ROOT, 'vendor', 'node', 'extracted', nodePlatform, runtimeBinaryFor(nodePlatform))
   const hosts: Array<[string, string | null]> = [
     ['a PATH node', capture.findOnPath('node')],
-    ['the vendored node', vendoredNode()],
+    ['the vendored node', vendoredNode && existsSync(vendoredNode) ? vendoredNode : null],
   ]
   for (const [label, exe] of hosts) {
     if (exe === null) {

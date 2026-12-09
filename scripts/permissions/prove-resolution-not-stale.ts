@@ -33,6 +33,7 @@ const { ReadTool } = await import('../../src/tools/read/ReadTool.ts')
 const { getPathsForPermissionCheck } = await import('../../src/platform/files/fsOperations.ts')
 const { getToolResultsDir } = await import('../../src/engine/tool-dispatch/toolResultStorage.ts')
 const { runWithCwdOverride } = await import('../../src/platform/files/cwd.ts')
+const { quote } = await import('../../src/platform/shell/bash/shellQuote.js')
 
 let failures = 0
 let checks = 0
@@ -159,7 +160,7 @@ section("§6 a link inside Mercury's own folders is judged where it leads: out o
   check('a file in the session scratchpad reads without a question', notes.behavior === 'allow', shown(notes), internalHint)
   const through = read(join(scratchpad, 'door', 'secret.txt'))
   check('a file reached through a folder link in the scratchpad that leads out asks', through.behavior === 'ask', shown(through), internalHint)
-  const shellThrough = await decide(`cat ${join(scratchpad, 'door', 'secret.txt')}`)
+  const shellThrough = await decide(quote(['cat', join(scratchpad, 'door', 'secret.txt')]))
   check('Bash: cat through that folder link asks too', shellThrough.behavior === 'ask', shown(shellThrough), internalHint)
   if (accountLinks(scratch)) {
     symlinkSync(join(scratchpad, 'notes.txt'), join(scratchpad, 'inner'))

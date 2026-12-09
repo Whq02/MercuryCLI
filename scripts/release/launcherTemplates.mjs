@@ -511,7 +511,8 @@ try {
 # started with -File can be read once, so with it this script goes straight
 # on below.
 $nativeLauncher = Join-Path $dir 'mercury.exe'
-$nativeRereadable = -not $MyInvocation.ExpectingInput -or $input -is [ICloneable]
+$nativeRereadable = (-not $MyInvocation.ExpectingInput -or $input -is [ICloneable]) -and
+    -not $ExecutionContext.SessionState.PSVariable.GetValue('mercuryShimReadOnce', $false)
 if ($env:TEMP -and $nativeRereadable -and (Test-Path -LiteralPath $nativeLauncher -PathType Leaf)) {
   $nativeRefused = Join-Path $env:TEMP ('mercury-exe-refused-' + (Get-Item -LiteralPath $nativeLauncher).Length + '-' + (($dir.TrimEnd('\\', '/') + '\\') -replace '[\\\\/:]', '_'))
   $nativeRoom = Join-Path $env:TEMP ('mercury-native-' + [Guid]::NewGuid().ToString('N'))

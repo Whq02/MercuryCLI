@@ -250,7 +250,7 @@ verify-drives	8	lazy,unseen
 visual-contract	8	lazy,unseen
 visual-contract-drives	4	bundle,lazy,unseen
 visual-finish	9	deep,lazy,unseen
-voice	8	deep,lazy,unseen
+voice	9	deep,lazy,unseen
 vulcan	3	deep,unseen
 wallet	8	deep,lazy,unseen
 wards	6	bundle,deep,unseen
