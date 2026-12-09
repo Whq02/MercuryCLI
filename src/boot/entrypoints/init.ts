@@ -11,7 +11,7 @@ import { configureGlobalMTLS } from '../../platform/network/mtls.js'
 import { configureGlobalAgents } from '../../platform/network/proxy.js'
 import { beginLoginFiles } from '../../platform/shell/shellRecord.js'
 import { armWindowsShellRoad } from '../../platform/shell/windowsShellRoad.js'
-import { applyConfigEnvironmentVariables, applySafeConfigEnvironmentVariables, configEnvironmentIsApplied } from '../../platform/environment/settingsEnv.js'
+import { applyStartupConfigEnvironment, configEnvironmentIsApplied } from '../../platform/environment/settingsEnv.js'
 import { permissionRuleValueFromString } from '../../permissions/rules/permissionRuleParser.js'
 import { parseToolListFromCLI } from '../../permissions/rules/permissionSetup.js'
 import { ensureLocalSettingsSchema } from '../../platform/settings/localSchema.js'
@@ -47,15 +47,7 @@ export const init: () => Promise<void> = memoize(async (): Promise<void> => {
     enableConfigs()
     profileCheckpoint('init_configs_enabled')
 
-    applySafeConfigEnvironmentVariables()
-    try {
-      const { checkHasTrustDialogAccepted } = await import('../../platform/config/trust.js')
-      if (checkHasTrustDialogAccepted()) {
-        applyConfigEnvironmentVariables()
-      }
-    } catch (error) {
-      logForDebugging(`init: trusted env application skipped: ${String(error)}`)
-    }
+    await applyStartupConfigEnvironment()
     profileCheckpoint('init_safe_env_applied')
 
     sendPassedOverToDebugLog()
