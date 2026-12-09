@@ -21,7 +21,7 @@ async function main(): Promise<void> {
     return runShellParentGuard()
   }
   if (args.length === 1 && args[0] === '--prewarm-install-cache') {
-    const { warmActiveInstall } = await import('../../platform/update-channel/installLayout.js')
+    const { warmActiveInstall } = await (await import('./app.js')).loadInstallLayout()
     await warmActiveInstall(process.argv[1]!, MACRO.VERSION)
     return
   }
@@ -30,7 +30,7 @@ async function main(): Promise<void> {
     const entry = process.argv[1]
     if (args.length === 1 && args[0] === '--version' && entry && basename(dirname(entry)) === MACRO.VERSION && existsSync(join(dirname(entry), '..', '.update.lock', 'pid'))) {
       try {
-        const { warmDuringActivationSmoke } = await import('../../platform/update-channel/installLayout.js')
+        const { warmDuringActivationSmoke } = await (await import('./app.js')).loadInstallLayout()
         warmDuringActivationSmoke(entry, MACRO.VERSION)
       } catch (error) {
         passedOver(error)
