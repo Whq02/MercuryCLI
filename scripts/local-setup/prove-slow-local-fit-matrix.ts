@@ -232,7 +232,7 @@ check('Linux 24 GB GPU /model: Qwen3.8 27B defaults to 128k (q8_0) within 0.2 Gi
 
 const linuxCpuPicker = capturePicker('linuxcpu', LINUXCPU, 'qwen3.5', 'Qwen3.5 4B')
 const linuxCpuRow4b = linuxCpuPicker.lines.find(l => l.includes('Qwen3.5 4B')) ?? ''
-check('Linux 16 GB CPU-only /model: Qwen3.5 4B fits at 128k without false CPU-overflow badge', linuxCpuRow4b.includes('128k ctx') && !linuxCpuRow4b.includes('does not fit') && !linuxCpuRow4b.includes('CPU · slow'), `row=${JSON.stringify(linuxCpuRow4b)}`)
+check('Linux 16 GB CPU-only /model: Qwen3.5 4B defaults to 32k (CPU never defaults above smallest window) without false CPU-overflow badge', linuxCpuRow4b.includes('32k ctx') && !linuxCpuRow4b.includes('does not fit') && !linuxCpuRow4b.includes('CPU · slow'), `row=${JSON.stringify(linuxCpuRow4b)}`)
 
 console.log(`local-fit matrix (${RECORDED_PROJECTIONS_B13082.llamaBuild}): ${failures} failed`)
 process.exit(failures ? 1 : 0)

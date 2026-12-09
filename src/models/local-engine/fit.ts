@@ -98,13 +98,9 @@ export function engineLadder(point: EngineCheckpoint, machine: EngineMachine): E
 }
 
 export function chosenEngineWindow(ladder: readonly EngineLadderRung[]): number {
-  const fitting = ladder.filter(rung => rung.fit.verdict === 'fits')
-  const starting = fitting.filter(rung => rung.fit.tight !== true)
-  const onGpuWhole = starting.filter(rung => rung.fit.placement === 'gpu')
-  const onGpuPartial = starting.filter(rung => rung.fit.placement === 'gpu-cpu')
-  const fittingWhole = fitting.filter(rung => rung.fit.placement === 'gpu')
-  const fittingPartial = fitting.filter(rung => rung.fit.placement === 'gpu-cpu')
-  return onGpuWhole.at(-1)?.window ?? onGpuPartial.at(-1)?.window ?? starting.at(-1)?.window ?? fittingWhole.at(-1)?.window ?? fittingPartial.at(-1)?.window ?? fitting.at(-1)?.window ?? ladder[0]?.window ?? ENGINE_AGENT_FLOOR
+  const startingWholeGpu = ladder.filter(rung => rung.fit.verdict === 'fits' && rung.fit.tight !== true && rung.fit.placement === 'gpu')
+  if (startingWholeGpu.length > 0) return startingWholeGpu.at(-1)!.window
+  return ladder[0]?.window ?? ENGINE_AGENT_FLOOR
 }
 
 export function reachesAgentFloor(ladder: readonly EngineLadderRung[]): boolean {
