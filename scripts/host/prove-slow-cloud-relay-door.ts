@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { join } from 'node:path'
 import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
 
 const CLAUDE = 'claude-opus-4-8'
@@ -52,6 +54,16 @@ try {
   check('the same header put into a stream row: the delta, the settled row and its revision all reach the runner with the token struck', streamed?.status === 200 && clean(streamed.text) && streamed.text.split('authorization: [redacted]').length - 1 >= 3, { status: streamed?.status, text: streamed?.text.slice(0, 900) })
   check('on the Responses road, where the credential is an API key: the 400 that echoes it reaches the runner with the key struck', responses?.status === 200 && clean(responses.text) && responses.text.includes('authorization: [redacted]') && carried.responses!.includes(`Bearer ${KEY}`), { status: responses?.status, text: responses?.text.slice(0, 900), carried })
 
+  const projects = join(box.work, 'config', 'projects')
+  const captures = (): string[] => existsSync(projects) ? readdirSync(projects, { recursive: true, encoding: 'utf8' }).filter(name => /(^|\/)openai-\d{3}-[^/]*\.json$/.test(name)) : []
+  const told = (responses?.frames.find(frame => (frame.yield as { isApiErrorMessage?: boolean } | undefined)?.isApiErrorMessage === true)?.yield as { message: { content: { text: string }[] } } | undefined)?.message.content[0]?.text
+  check('that 400 on the Responses road tells the runner the provider\'s words and nothing of this computer: no folder under it, no session, no capture named, and no capture file is written here', told === 'API Error: OpenAI stream failed (openai-proof_refusal) — The request was refused; it carried authorization: [redacted]' && !responses!.text.includes(box.work) && captures().length === 0, { told, captures: captures() })
+
+  const own = await box.mercury('run', '--model', GPT, 'PROOF:echo-in-an-error')
+  const named = /\(request captured: (.+\.json)\)/.exec(own.stderr)?.[1]
+  const captured = named !== undefined && existsSync(named) ? JSON.parse(readFileSync(named, 'utf8')) as { status?: number; headers?: Record<string, string>; request?: { model?: string } } : undefined
+  check('the same 400 in an ordinary session on this computer is captured as before: its words name the one capture file, which holds the rejected request with its Authorization masked', own.status === 1 && named !== undefined && named.includes(projects) && captures().length === 1 && captured?.status === 400 && captured.request?.model === GPT && captured.headers?.authorization === 'Bearer ***' && !readFileSync(named, 'utf8').includes(KEY), { status: own.status, err: own.stderr.slice(-700), captures: captures(), captured: JSON.stringify(captured).slice(0, 500) })
+
   const onTheBox = await box.sh(`grep -rl -s -F -e '${TOKEN}' -e '${KEY}' /home/ci /tmp; true`)
   await box.sh(`touch ${GO}`)
   const ended = await run.ended
@@ -63,5 +75,5 @@ try {
   box.close()
 }
 
-console.log(failures === 0 ? '✅ cloud relay door: a credential a provider echoes never reaches the runner' : `❌ cloud relay door: ${failures} check(s) failed`)
+console.log(failures === 0 ? '✅ cloud relay door: a credential a provider echoes never reaches the runner, and a rejected relayed request is neither captured on this computer nor told where' : `❌ cloud relay door: ${failures} check(s) failed`)
 process.exit(failures === 0 ? 0 : 1)

@@ -35,6 +35,8 @@ type AgentRun = { rows: Row[]; ended: Promise<Ended>; runner(): Promise<string> 
 type Answer = { status: number; text: string; frames: Row[] }
 
 type CloudBox = {
+  readonly work: string
+  mercury(...args: string[]): Promise<Ran>
   agent(flags: string[], task: string): AgentRun
   call(model: string, content: unknown[], options?: Row): string
   asRunner(runner: string, bodies: string[]): Promise<Answer[]>
@@ -103,19 +105,23 @@ export function openCloudBox(label: string, providers: Record<string, string>): 
     if (started) spawnSync('docker', ['rm', '-f', box], { stdio: 'ignore' })
     rmSync(work, { recursive: true, force: true })
   }
-  const onBox = (script: string, args: string[], input: string): Promise<string> => new Promise((done, failed) => {
-    const child = spawn('docker', ['exec', '-i', '-u', 'ci', box, 'sh', '-c', script, ...args], { stdio: ['pipe', 'pipe', 'pipe'] })
+  const ran = (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }, input: string): Promise<Ran> => new Promise(done => {
+    const child = spawn(command, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] })
     let stdout = '', stderr = ''
     child.stdout.setEncoding('utf8').on('data', (text: string) => { stdout += text })
     child.stderr.setEncoding('utf8').on('data', (text: string) => { stderr += text })
     const timer = setTimeout(() => child.kill('SIGKILL'), 120_000)
     child.on('close', status => {
       clearTimeout(timer)
-      if (status === 0) done(stdout)
-      else failed(new Error(`on the box, exit ${status}: ${stderr.slice(-600)}`))
+      done({ status, stdout, stderr })
     })
     child.stdin.end(input)
   })
+  const onBox = async (script: string, args: string[], input: string): Promise<string> => {
+    const { status, stdout, stderr } = await ran('docker', ['exec', '-i', '-u', 'ci', box, 'sh', '-c', script, ...args], { cwd: work, env: process.env }, input)
+    if (status !== 0) throw new Error(`on the box, exit ${status}: ${stderr.slice(-600)}`)
+    return stdout
+  }
   try {
     docker('build', '-q', '-t', image, FIXTURE)
     execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key])
@@ -141,7 +147,9 @@ export function openCloudBox(label: string, providers: Record<string, string>): 
     throw error
   }
   return {
+    work,
     close,
+    mercury: (...args) => ran(node, [dist, ...args], { cwd: repo, env }, ''),
     sh: command => onBox(command, [], ''),
     agent: (flags, task) => {
       const rows: Row[] = [], stray: string[] = []

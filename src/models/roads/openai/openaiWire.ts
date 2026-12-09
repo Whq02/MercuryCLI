@@ -3,6 +3,7 @@ import type { ResponsesNamedToolChoice } from '../toolRules.js'
 import type { StreamCutForensicsV1 } from './streamCutForensics.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { captureRejectedOpenaiRequest } from '../../../engine/requests/dumpPrompts.js'
+import { getOwnerContext } from '../../../engine/run-owner/ownerContext.js'
 import type { OutageCause } from '../../../engine/requests/reconnectLadder.js'
 import { retryAfterHeaderMs, retryAfterSaysNow } from '../../../engine/requests/retryAfter.js'
 import { providerWaitWords } from '../../../engine/requests/recoveryBudget.js'
@@ -382,6 +383,7 @@ export function mapOpenaiHttpFailure(
     status !== 402 &&
     status !== 403 &&
     captureContext?.request !== undefined &&
+    getOwnerContext()?.relay === undefined &&
     !isSelfRecovering4xx(status, code, wireMessage, captureContext.request)
       ? captureRejectedOpenaiRequest({
           status,
