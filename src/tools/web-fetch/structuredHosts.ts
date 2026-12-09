@@ -7,6 +7,7 @@ import { FetchPacing } from './fetchPacing.js'
 import { permittedFetchRedirect } from './fetchTransport.js'
 import { metadataSafeAddresses } from './privateHost.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { cutForModel } from '../../platform/text/cutOutput.js'
 
 type StructuredResult = {
   bytes: number
@@ -83,7 +84,7 @@ const num = (v: unknown): number | undefined =>
 
 function clip(text: string, limit: number): string {
   const cleaned = text.replace(/\r\n/g, '\n').trim()
-  return cleaned.length > limit ? `${cleaned.slice(0, limit)}\n… [truncated at ${limit} characters]` : cleaned
+  return cutForModel(cleaned, { maxChars: limit, headShare: 1 }).text
 }
 
 function decodeSafePath(pathname: string): string | null {
