@@ -1,4 +1,5 @@
 import { settleTranscriptMessage } from '../../../../sessions/transcripts/writer.js'
+import { processOwnerForLane } from '../../../../engine/run-owner/resolveOwner.js'
 import { randomUUID } from 'crypto'
 import type {
   ContentBlock,
@@ -73,7 +74,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
   let served: string | undefined
   let fault: CompatFault | undefined
 
-  const extraHeaders = profile.extraHeaders?.(ctx.conversationKey)
+  const extraHeaders = profile.extraHeaders?.(ctx.conversationKey, ctx.options.ownerKey ?? String(processOwnerForLane(ctx.options.agentId ?? null)))
   const idleTimeoutMs = streamIdleTimeoutMsForRoute(profile.lane, profile.dialect)
   const cold = coldPrefixOf(ctx.messages, modelId)
   const promptTokens = estimateRequestTokens(request)

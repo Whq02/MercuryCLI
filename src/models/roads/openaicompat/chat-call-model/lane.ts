@@ -118,7 +118,7 @@ export interface CompatLaneProfile {
   requestByteCeiling?: number
   onResponseHeaders?(headers: Headers, status?: number): void
   onCredentialRefused?(fault: Pick<CompatFault, 'status' | 'code' | 'message'>): void
-  extraHeaders?(conversationKey?: string): Record<string, string> | undefined
+  extraHeaders?(conversationKey: string | undefined, sessionKey: string): Record<string, string> | undefined
   omitsToolChoice?: boolean
   engine?: string
   toolCapabilityRefusal?(wireModel: string): string | undefined
