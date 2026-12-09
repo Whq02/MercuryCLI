@@ -105,6 +105,7 @@ agent.write(JSON.stringify({ runner: id, type: 'agent', row: { type: 'tool_call'
 at = 12_000
 agent.write(JSON.stringify({ runner: id, type: 'agent', row: { type: 'tool_update', call_id: 'c1', elapsed_s: 12 } }))
 agent.write(JSON.stringify({ runner: id, type: 'agent', row: { type: 'tool_result', call_id: 'c1', status: 'error', output: '<tool_use_error>Exit code 2</tool_use_error>\nmore' } }))
+agent.write(JSON.stringify({ runner: id, type: 'agent', row: { type: 'tool_call', call_id: 'c2', tool: 'CrewBoard', input: { op: 'post', text: 'committed on runner' } } }))
 agent.write(JSON.stringify({ runner: id, type: 'board', kind: 'result', about: 'README.md', text: 'committed on runner' }))
 agent.write(JSON.stringify({ runner: id, type: 'commits', ref: `refs/mercury/cloud/${id}/head`, head: '931c6a1d21243355cbc25a1e31d9c6fe52ef17a6', commits: 1, log: [{ id: '931c6a1d21243355cbc25a1e31d9c6fe52ef17a6', subject: 'Add README line' }], steers: ['.mercury/settings.json'], links: [{ path: 'AGENTS.md', target: '../outside' }], collides: [['AGENTS.md', 'agents.md']], controlChars: ['AGENTS.md'] }))
 at = 20_000
@@ -130,11 +131,13 @@ assert.ok(joinedAgent.includes('box:ux · AGENTS.md holds characters a terminal 
 assert.ok(joinedAgent.includes('box:ux · connection lost · Timeout, server 127.0.0.1 not responding.\n'))
 assert.ok(joinedAgent.includes('box:ux · connected again after 6s\n'))
 assert.ok(joinedAgent.includes('box:ux · agent: First line.\n  Second line.\n'))
-assert.ok(joinedAgent.includes('It has made its 1 model calls, the limit you set.'))
+assert.ok(joinedAgent.includes('It has made its 1 model call, the limit you set.'))
 assert.ok(joinedAgent.includes(`box:ux · the agent finished · 1 commit at refs/mercury/cloud/${id}/head\n`))
-assert.ok(joinedAgent.includes('box:ux · done · 26s · 1 model calls, ~$0.21 of $1.00 · Mercury’s folder is removed · the machine stays on\n'))
+assert.ok(joinedAgent.includes('box:ux · done · 26s · 1 model call, ~$0.21 of $1.00 · Mercury’s folder is removed · the machine stays on\n'))
 assert.ok(joinedAgent.includes(`They were written on that machine. Read them before you merge: git diff HEAD...refs/mercury/cloud/${id}/head | cat -v\n`))
 assert.doesNotMatch(joinedAgent, /future_unknown_kind|huge|git merge/)
+assert.ok(!aFrames.includes('box:ux · CrewBoard\n'))
+assert.ok(aFrames.some(s => s.includes('agent · CrewBoard')))
 
 const cancelFrames: string[] = []
 const cancelAgent = new CloudAgentPresentation(['--target', 'box:ux', '--model-budget', '1', '--', 'task'], { isTTY: true, columns: 120, write: (s: string) => { cancelFrames.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => {}, () => 12_000)
@@ -144,6 +147,101 @@ cancelAgent.write(JSON.stringify({ runner: id, type: 'model', calls: 1, spentUsd
 cancelAgent.write(JSON.stringify({ runner: id, type: 'finished', reason: 'cancelled', elapsedMs: 12000, estimatedComputeUsd: 0 }))
 cancelAgent.print('cancelled')
 cancelAgent.close()
-assert.match(cancelFrames.join(''), /stopped following on Ctrl\+C · 12s · 1 model calls, ~\$0\.12 of \$1\.00 · the agent may still be running there until \d\d:\d\d: check the machine/)
+assert.match(cancelFrames.join(''), /stopped following on Ctrl\+C · 12s · 1 model call, ~\$0\.12 of \$1\.00 · the agent may still be running there until \d\d:\d\d: check the machine/)
 assert.doesNotMatch(cancelFrames.join(''), /(?:^|\n)cancelled\n/)
 console.log('Agent card, staging, nested rows, reconnect, truthful Ctrl+C and review footer hold: PASS')
+
+const { CloudAttachPresentation, CloudDownPresentation, CloudLogPresentation, CloudLsPresentation } = await import('../../../../src/commands/cloud/presentation.js')
+const runNow = Date.parse('2026-12-09T02:00:00.000Z')
+const lsLines: string[] = []
+const lsScreen = { isTTY: true, columns: 120, write: (s: string) => { lsLines.push(s) }, clearLine: () => {}, cursorTo: () => {} }
+const ls = new CloudLsPresentation(lsScreen, () => runNow)
+ls.renderLs([])
+assert.equal(lsLines.join(''), 'No runners yet. Start one: mercury cloud ci --target box:NAME -- COMMAND\n')
+
+lsLines.length = 0
+const liveId = 'run-11111111-1111-1111-1111-111111111111'
+const oldId = 'run-22222222-2222-2222-2222-222222222222'
+const unconfId = 'run-33333333-3333-3333-3333-333333333333'
+writeFileSync(join(path, liveId + '.json'), JSON.stringify({ id: liveId, vendor: 'box', target: { host: '127.0.0.1', port: 2222, user: 'ci' }, workdir: '/tmp/mercury-' + liveId, startedAt: '2026-12-09T01:47:56.000Z', expiresAt: '2026-12-09T02:52:00.000Z', status: 'running' }))
+writeFileSync(join(path, liveId + '.relay'), JSON.stringify({ calls: 3, spentUsd: 0.42, maxUsd: 1 }))
+ls.renderLs([
+  { id: liveId, vendor: 'box', target: { host: '127.0.0.1', port: 2222, user: 'ci' }, workdir: '/tmp/mercury-' + liveId, startedAt: '2026-12-09T01:47:56.000Z', expiresAt: '2026-12-09T02:52:00.000Z', status: 'running' },
+  { id: unconfId, vendor: 'modal', pricePerHour: 0.38, providerSeconds: 3600, resourceId: 'sb-1', workdir: '/tmp/mercury-' + unconfId, startedAt: '2026-12-09T01:55:00.000Z', expiresAt: '2026-12-09T02:55:00.000Z', status: 'unconfirmed', reason: 'Error: ssh exited 255: Connection refused' },
+  { id, vendor: 'box', target: { host: '127.0.0.1', port: 2222, user: 'ci' }, workdir: '/tmp/mercury-' + id, startedAt, expiresAt, status: 'released', reason: 'completed' },
+  { id: oldId, vendor: 'box', target: { host: '127.0.0.1', port: 2222, user: 'ci' }, workdir: '/tmp/mercury-' + oldId, startedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-01T01:00:00.000Z', status: 'released', reason: 'cancelled' },
+])
+const lsText = lsLines.join('')
+assert.ok(lsText.includes('RUNNING · 2 · $0.38/hr now · ~$0.45 so far\n'))
+assert.ok(lsText.includes(`  box:ux · agent · running 12m 4s · ends by `))
+assert.ok(lsText.includes('3 calls, ~$0.42 of $1.00'))
+assert.ok(lsText.includes('cleanup not confirmed · Connection refused · may bill $0.38/hr until '))
+assert.ok(lsText.includes('ENDED · 1 in the last 24 hours\n'))
+assert.ok(lsText.includes(`  box:ux · ci · completed · `))
+assert.ok(lsText.includes('1 older runner is not shown · mercury cloud ls --json lists every one\n'))
+assert.ok(lsText.includes('mercury cloud attach <id> follows an agent · logs <id> prints its log · down <id> stops it\n'))
+
+const logLines: string[] = []
+const logUi = new CloudLogPresentation({ isTTY: true, columns: 120, write: (s: string) => { logLines.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => runNow)
+logUi.beginLogs(id)
+logUi.write('{"type":"omitted","events":4,"reason":"before the retained log tail"}')
+logUi.write('{"type":"omitted","bytes":81920,"reason":"event too large"}')
+for (const row of rows) logUi.write(row)
+logUi.write(`{"runner":"${id}","type":"cursor","next":7}`)
+logUi.close()
+const logText = logLines.join('')
+assert.ok(logText.includes(`Log of runner ${id} · box:localhost · started `))
+assert.ok(logText.includes('… 4 earlier lines are no longer kept\n'))
+assert.ok(logText.includes('… one line too large to keep (80KB)\n'))
+assert.ok(logText.includes('Linux\nsecond\n'))
+assert.ok(!logText.includes('Still running.'))
+
+const liveLogLines: string[] = []
+const liveLog = new CloudLogPresentation({ isTTY: true, columns: 120, write: (s: string) => { liveLogLines.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => runNow)
+liveLog.beginLogs(liveId)
+liveLog.write(`{"runner":"${liveId}","type":"cursor","next":9}`)
+liveLog.close()
+assert.ok(liveLogLines.join('').includes(`Still running. Later lines: mercury cloud logs ${liveId} --from 9 · follow it live: mercury cloud attach ${liveId}\n`))
+
+const attachLines: string[] = []
+const attachUi = new CloudAttachPresentation([liveId], { isTTY: true, columns: 120, write: (s: string) => { attachLines.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => {}, () => runNow)
+attachUi.write(`{"runner":"${liveId}","type":"attached","offset":120,"calls":1,"spentUsd":0.15}`)
+attachUi.print('cancelled')
+attachUi.close()
+assert.ok(attachLines.join('').includes(`box:ux · following runner ${liveId} again · 1 model call, ~$0.15 so far\n`))
+assert.ok(attachLines.join('').includes('box:ux · stopped following · the agent goes on there until '))
+assert.ok(attachLines.join('').includes(`Follow it again: mercury cloud attach ${liveId} · stop it: mercury cloud down ${liveId}\n`))
+
+const attachEndLines: string[] = []
+const attachEnd = new CloudAttachPresentation([id], { isTTY: true, columns: 120, write: (s: string) => { attachEndLines.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => {}, () => runNow)
+attachEnd.print(`Runner ${id} is released; mercury cloud ls lists the runners that still run.`)
+assert.equal(attachEndLines.join(''), `Runner ${id} has ended (completed), so there is nothing to follow. Its log: mercury cloud logs ${id}\n`)
+
+const downLines: string[] = []
+const downUi = new CloudDownPresentation({ isTTY: true, columns: 120, write: (s: string) => { downLines.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => runNow)
+assert.equal(await downUi.runDown(id, async () => { assert.fail('released runner must not call release') }, () => {}), 0)
+assert.equal(downLines.join(''), `Runner ${id} had already ended (completed). Nothing was changed.\n`)
+downLines.length = 0
+let forgotten = false
+assert.equal(await downUi.runDown(liveId, async () => {}, () => { forgotten = true }), 0)
+assert.ok(forgotten)
+assert.ok(downLines.join('').includes('box:ux · runner stopped · Mercury’s folder and its processes are removed · the machine stays on\n'))
+console.log('ls, logs, attach and down match the audit language across running, ended, omitted, cancelled and unconfirmed states: PASS')
+
+const capFrames: string[] = []
+const capAgent = new CloudAgentPresentation(['--target', 'box:ux', '--model-budget', '1', '--', 'cap'], { isTTY: true, columns: 100, write: (s: string) => { capFrames.push(s) }, clearLine: () => {}, cursorTo: () => {} }, () => {}, () => 1000)
+assert.ok(await capAgent.confirm(aPlan))
+capAgent.write(JSON.stringify({ runner: id, type: 'lease', expiresAt }))
+const twelve = Array.from({ length: 12 }, (_, i) => ({ id: String(i).padStart(7, 'a') + '0'.repeat(33), subject: `Commit ${i}` }))
+const manySteers = Array.from({ length: 10 }, (_, i) => `.mercury/f${i}.json`)
+const manyCtrl = Array.from({ length: 6 }, (_, i) => `file-${i}.md`)
+capAgent.write(JSON.stringify({ runner: id, type: 'commits', ref: `refs/mercury/cloud/${id}/head`, head: twelve[11]!.id, commits: 12, log: twelve, steers: manySteers, controlChars: manyCtrl }))
+capAgent.write(JSON.stringify({ runner: id, type: 'commits', ref: `refs/mercury/cloud/${id}/head`, head: twelve[11]!.id, commits: 12, log: twelve }))
+capAgent.close()
+const capText = capFrames.join('')
+assert.equal(capText.split('Commit 0').length - 1, 1)
+assert.ok(capText.includes(`  … and 2 more: git log --oneline HEAD..refs/mercury/cloud/${id}/head | cat -v\n`))
+assert.ok(capText.includes('box:ux · these change what Mercury runs or reads here once merged: .mercury/f0.json, .mercury/f1.json, .mercury/f2.json, .mercury/f3.json and 6 more · read them first\n'))
+assert.ok(capText.includes(`Every changed path: git diff --stat HEAD...refs/mercury/cloud/${id}/head | cat -v\n`))
+assert.ok(capText.includes('box:ux · file-0.md, file-1.md, file-2.md, file-3.md and 2 more hold characters a terminal hides · read it with cat -v\n'))
+console.log('Commit deduplication and 4-name advisory caps hold: PASS')
