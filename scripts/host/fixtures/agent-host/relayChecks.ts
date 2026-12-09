@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-for (const key of ['MERCURY_HOME', 'AWS_REGION', 'AWS_DEFAULT_REGION', 'MERCURY_BEDROCK_REGION', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'MERCURY_EXTRA_BODY', 'MERCURY_EFFORT_LEVEL', 'MERCURY_SCRIPTED_STREAM', 'MERCURY_CLOUD_RELAY_SOCKET', 'MERCURY_CLOUD_RELAY_FD']) delete process.env[key]
+for (const key of ['MERCURY', 'AGENT', 'AI_AGENT', 'MERCURY_HOME', 'AWS_REGION', 'AWS_DEFAULT_REGION', 'MERCURY_BEDROCK_REGION', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'MERCURY_EXTRA_BODY', 'MERCURY_EFFORT_LEVEL', 'MERCURY_SCRIPTED_STREAM', 'MERCURY_CLOUD_RELAY_SOCKET', 'MERCURY_CLOUD_RELAY_FD']) delete process.env[key]
 const home = mkdtempSync(join(tmpdir(), 'agent-host-relay-'))
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
@@ -429,6 +429,20 @@ try {
     check(`confirmed mode ${choice} survives a reread and preserves other user settings`, rc === 0 && consent.includes('bill') && stored.cloudRunners?.mode === choice && stored.keepThisValue === unrelated.keepThisValue && await pick([]) === 0 && said.at(-1) === choice)
   }
   check('mode off works without asking and never creates project settings', await pick(['off'], async () => { throw new Error('unexpected question') }) === 0 && said.at(-1) === 'off' && !existsSync(join(repo, '.mercury', 'settings.json')))
+
+  const originalStamp = process.env.AI_AGENT
+  try {
+    process.env.AI_AGENT = 'mercury'
+    const before = readFileSync(settings, 'utf8')
+    let prompts = 0
+    const confirm = async () => { prompts++; return false }
+    const enable = await pick(['auto'], confirm)
+    const start = await cloudCommand(['ci', '--target', 'box:proof', '--', 'true'], { ...asking, confirm })
+    check('a command in a Mercury session cannot supply operator consent for either action', enable === 1 && start === 1 && prompts === 0 && said.slice(-2).every(line => line.includes('outside a Mercury session')) && readFileSync(settings, 'utf8') === before, { enable, start, prompts })
+  } finally {
+    if (originalStamp === undefined) delete process.env.AI_AGENT
+    else process.env.AI_AGENT = originalStamp
+  }
 
   const gone = { socketPath: join(home, 'no-tunnel.sock'), capability: 'x' }
   process.env.MERCURY_RECONNECT_SCALE = '0.001'

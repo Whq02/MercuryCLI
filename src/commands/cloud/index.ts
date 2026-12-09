@@ -47,10 +47,17 @@ function userMode(): CloudRunnerMode {
   return getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT
 }
 
+const ownTerminal = 'This needs your own yes. Run it in a terminal of your own, outside a Mercury session.'
+
+function toolShell(): boolean {
+  return process.env.MERCURY === '1' || process.env.AGENT === '1' || process.env.AI_AGENT === 'mercury'
+}
+
 function mayStart(action: 'ci' | 'agent', options: CloudOptions): { refused: string } | { ask?: (question: string) => Promise<boolean> } {
   const mode = options.mode ?? userMode()
   if (mode === 'auto') return {}
   if (mode === 'off') return { refused: `Cloud runners are off, so mercury cloud ${action} started nothing. Run mercury cloud mode ask at your terminal to turn them on.` }
+  if (toolShell()) return { refused: ownTerminal }
   const ask = options.confirm ?? (process.stdin.isTTY ? (words: string) => askYesNo(words) : undefined)
   if (ask === undefined) return { refused: `cloudRunners.mode is ask, and there is no terminal here to ask at, so mercury cloud ${action} started nothing. Run it from your terminal.` }
   return { ask }
@@ -102,10 +109,13 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
       const [mode] = rest
       if (rest.length !== 1 || (mode !== 'off' && mode !== 'ask' && mode !== 'auto')) throw new Error('Usage: mercury cloud mode [off|ask|auto]')
       if (mode !== 'off') {
+        if (toolShell()) throw new Error(ownTerminal)
         const confirm = options.confirm ?? (process.stdin.isTTY && process.stderr.isTTY ? askYesNo : undefined)
         if (!confirm) throw new Error('Turning on cloud runners needs your confirmation. Run mercury cloud mode ' + mode + ' at your terminal.')
-        const effect = mode === 'ask' ? 'ask before each start' : 'start without asking again'
-        if (!await confirm(`Let Mercury ${effect} when a command sends your work to a cloud runner and can bill your accounts?`)) { print('Cloud runner mode unchanged.'); return 0 }
+        const question = mode === 'ask'
+          ? 'Turn cloud runners on? Mercury will ask before each start. A start sends your work to another machine and can bill your accounts.'
+          : 'Turn cloud runners on without asking? Any cloud start, including one an agent requests, can then send your work to another machine and bill your accounts.'
+        if (!await confirm(question)) { print('Cloud runner mode unchanged.'); return 0 }
       }
       const { error } = updateSettingsForSource('userSettings', { cloudRunners: { mode } })
       if (error) throw error
