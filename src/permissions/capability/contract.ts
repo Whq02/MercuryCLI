@@ -39,7 +39,7 @@ export function declaredCapability(tool: {
   return validateToolCapability(cap).ok ? cap : null
 }
 
-export function validateToolCapability(cap: unknown): CapabilityValidation {
+function validateToolCapability(cap: unknown): CapabilityValidation {
   const problems: string[] = []
   if (cap == null || typeof cap !== 'object') {
     return { ok: false, problems: ['capability is not an object'] }

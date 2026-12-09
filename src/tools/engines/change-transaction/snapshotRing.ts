@@ -68,7 +68,3 @@ export function recallAnchoredSnapshot(
   if (reminted !== anchor) return undefined
   return { content: entry.content, path: entry.path }
 }
-
-export function _resetSnapshotRingForTesting(): void {
-  store.clearAllForShutdown()
-}

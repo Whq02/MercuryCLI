@@ -3,7 +3,7 @@ import type { SeatEvent } from './seatBridge.js'
 import type { CrewAgentId } from './identity.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const ACTIVITY_CLASSES = [
+const ACTIVITY_CLASSES = [
   'message',
   'file-change',
   'command',
@@ -68,10 +68,6 @@ export function registerActivityClassifier(c: ActivityClassifier): void {
   registry.sort((a, b) => a.precedence - b.precedence || (a.name < b.name ? -1 : 1))
 }
 
-export function activityClassifierOrder(): Array<{ name: string; precedence: number }> {
-  return registry.map(c => ({ name: c.name, precedence: c.precedence }))
-}
-
 export function activityIdOf(input: ActivityInput): string {
   const scope = `${input.adapterKind}:${input.sessionId}`
   const p = input.event.payload as Record<string, unknown> | null
@@ -89,7 +85,7 @@ function toolCallIdOf(p: Record<string, unknown> | null): string | null {
   return null
 }
 
-export function classifyActivity(input: ActivityInput): AgentActivityV1 {
+function classifyActivity(input: ActivityInput): AgentActivityV1 {
   for (const c of registry) {
     let matched = false
     try {
@@ -121,13 +117,13 @@ interface ActivityFeedState {
   order: readonly string[]
 }
 
-export function emptyActivityFeed(): ActivityFeedState {
+function emptyActivityFeed(): ActivityFeedState {
   return { rows: new Map(), order: [] }
 }
 
-export const ACTIVITY_FEED_CAP = 500
+const ACTIVITY_FEED_CAP = 500
 
-export function foldActivity(state: ActivityFeedState, row: AgentActivityV1): ActivityFeedState {
+function foldActivity(state: ActivityFeedState, row: AgentActivityV1): ActivityFeedState {
   const rows = new Map(state.rows)
   const existing = rows.get(row.activityId)
   if (existing) {
@@ -303,13 +299,6 @@ export function cachedActivityFeed(): ActivityFeedState {
   return liveFeed
 }
 
-export function subscribeActivityFeed(cb: () => void): () => void {
-  feedListeners.add(cb)
-  return () => {
-    feedListeners.delete(cb)
-  }
-}
-
 export function ingestActivity(input: ActivityInput): AgentActivityV1[] {
   const row = classifyActivity(input)
   const rows: AgentActivityV1[] = [row]
@@ -331,9 +320,4 @@ export function activityLineOf(row: AgentActivityV1, agentLabel?: string): strin
   const outcome = row.outcomeLabel ?? row.phase
   const who = agentLabel ? `${agentLabel} · ` : ''
   return `${who}${row.verb} → ${row.objectLabel} → ${outcome}`
-}
-
-export function _resetActivityFeedForTesting(): void {
-  liveFeed = emptyActivityFeed()
-  feedListeners.clear()
 }

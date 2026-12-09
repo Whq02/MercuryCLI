@@ -20,7 +20,7 @@ export const EXECUTION_STATES = [
 
 export type ExecutionState = (typeof EXECUTION_STATES)[number]
 
-export const TERMINAL_EXECUTION_STATES: readonly ExecutionState[] = [
+const TERMINAL_EXECUTION_STATES: readonly ExecutionState[] = [
   'stopped',
   'succeeded',
   'failed',

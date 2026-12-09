@@ -22,9 +22,9 @@ import { recordIdNamesNoPath } from '../referencePaths.js'
 import { fieldsOf, readPointer } from '../jsonPointer.js'
 import { readCrewmateResultFile, type CrewmateResultFile } from '../../../tools/crewmate/resultFile.js'
 
-export const AGENT_TAIL_READ_CAP_BYTES = 512 * 1024
+const AGENT_TAIL_READ_CAP_BYTES = 512 * 1024
 
-export function readTailWindow(path: string, cap: number = AGENT_TAIL_READ_CAP_BYTES): { text: string; total: number; cut: boolean } {
+function readTailWindow(path: string, cap: number = AGENT_TAIL_READ_CAP_BYTES): { text: string; total: number; cut: boolean } {
   const resolved = realpathSync(path)
   const { bytes, skipped } = historyTail(resolved, cap)
   const total = skipped + bytes.length

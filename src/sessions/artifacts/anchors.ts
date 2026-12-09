@@ -17,7 +17,7 @@ interface MdBlock {
   digest: string
 }
 
-export function listMdBlocks(markdown: string): MdBlock[] {
+function listMdBlocks(markdown: string): MdBlock[] {
   const blocks: MdBlock[] = []
   const headingPath: string[] = []
   let current: string[] = []
@@ -67,7 +67,7 @@ interface DiffLineSite {
   digest: string
 }
 
-export function listDiffLineSites(files: DiffBodyFile[]): DiffLineSite[] {
+function listDiffLineSites(files: DiffBodyFile[]): DiffLineSite[] {
   const sites: DiffLineSite[] = []
   for (const file of files) {
     file.hunks.forEach((hunk, hunkIndex) => {

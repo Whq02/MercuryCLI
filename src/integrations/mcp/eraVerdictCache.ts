@@ -6,12 +6,12 @@ import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import type { ProtocolEra } from '../mcp-shapes/sdk.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const ERA_VERDICT_TTL_MS = 24 * 60 * 60 * 1000
+const ERA_VERDICT_TTL_MS = 24 * 60 * 60 * 1000
 
 type Verdict = { era: ProtocolEra; at: number }
 type CacheFile = Record<string, Verdict>
 
-export function eraVerdictCachePath(): string {
+function eraVerdictCachePath(): string {
   return join(getMercuryHome(), 'mcp-era-cache.json')
 }
 
@@ -66,8 +66,4 @@ export function clearEraVerdict(serverKey: string): Promise<void> {
   return mutate(cache => {
     delete cache[fileKey(serverKey)]
   })
-}
-
-export function resetEraVerdictMemo(): void {
-  readMemo = null
 }

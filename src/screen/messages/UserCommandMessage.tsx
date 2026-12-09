@@ -40,5 +40,3 @@ export function UserCommandMessage({
     </Box>
   )
 }
-
-export default UserCommandMessage

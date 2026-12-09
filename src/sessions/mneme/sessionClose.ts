@@ -22,10 +22,6 @@ export function registerSessionCloser(fn: SessionCloser): () => void {
   }
 }
 
-export function sessionClosersCount(): number {
-  return closers.length
-}
-
 export async function runSessionClosers(ctx: SessionCloseContext): Promise<{ ran: number; failed: number; skipped: boolean }> {
   if (ranFor.has(ctx.sessionId)) return { ran: 0, failed: 0, skipped: true }
   ranFor.add(ctx.sessionId)
@@ -71,10 +67,4 @@ export function sessionCloseAsks(sessionId: string): SessionCloseAsk[] {
     }
   }
   return out
-}
-
-export function _resetSessionClosersForTesting(): void {
-  closers.length = 0
-  asks.length = 0
-  ranFor.clear()
 }

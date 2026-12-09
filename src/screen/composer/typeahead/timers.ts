@@ -2,10 +2,6 @@ import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
 const liveTypeaheadTimers = new Set<ReturnType<typeof setTimeout>>()
 
-export function typeaheadTimerCensus(): number {
-  return liveTypeaheadTimers.size
-}
-
 export function armTypeaheadTimer(run: () => void, delayMs: number): ReturnType<typeof setTimeout> {
   const timer = startTimeout(() => {
     liveTypeaheadTimers.delete(timer)

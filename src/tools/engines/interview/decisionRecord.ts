@@ -1,6 +1,5 @@
 
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { durableAtomicPublishSync } from '../../../platform/substrate/durablePublish.js'
 import { getMercuryHome } from '../../../platform/environment/envUtils.js'
@@ -10,7 +9,6 @@ import type {
   InterviewEvent,
   InterviewSessionState,
 } from './contracts.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
 
 const DECISION_RECORD_SCHEMA = 1
 
@@ -107,16 +105,5 @@ export function persistDecisionRecord(record: InterviewDecisionRecord): void {
     durableAtomicPublishSync(recordPath(), JSON.stringify(record, null, 1))
   } catch (e) {
     logError(`interview decision-record persist failed: ${e}`)
-  }
-}
-
-export function latestDecisionRecordSync(): InterviewDecisionRecord | null {
-  try {
-    const parsed = JSON.parse(readFileSync(recordPath(), 'utf8')) as InterviewDecisionRecord
-    if (parsed?.schema !== DECISION_RECORD_SCHEMA || !Array.isArray(parsed.decisions)) return null
-    return parsed
-  } catch (error) {
-    passedOver(error)
-    return null
   }
 }

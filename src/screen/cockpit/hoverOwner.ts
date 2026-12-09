@@ -68,9 +68,3 @@ export function subscribeHover(cb: () => void): () => void {
     S.listeners.delete(cb)
   }
 }
-
-export function resetHoverOwnerForTest(): void {
-  S.owner = null
-  S.pointerDown = false
-  S.version = 0
-}

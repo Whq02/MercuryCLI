@@ -1,4 +1,3 @@
-import { clearRegisteredHooks } from '../../boot/process-state/processState.js'
 import { isPathTrusted, untrustedWorkspaceHeadless } from '../../platform/settings/config.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { resolveProjectConfigPath } from '../../platform/settings/projectConfig.js'
@@ -126,7 +125,7 @@ export function refreshHooksSnapshot(): void {
   captureHooksSnapshot()
 }
 
-export function hooksSnapshot(): HooksSnapshot {
+function hooksSnapshot(): HooksSnapshot {
   if (snapshot === undefined) captureHooksSnapshot()
   return snapshot as HooksSnapshot
 }
@@ -185,9 +184,4 @@ export function hooksSkippedForTrustLine(): string | null {
 
 export function managedHooksOnly(): boolean {
   return hooksSnapshot().managedOnly
-}
-
-export function resetHooksSnapshot(): void {
-  snapshot = undefined
-  clearRegisteredHooks()
 }

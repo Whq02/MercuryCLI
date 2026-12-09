@@ -1,5 +1,5 @@
 
-export const IDLE_TTL_MS = 5 * 60 * 1000
+const IDLE_TTL_MS = 5 * 60 * 1000
 
 type CrewmateLifecycleState = 'running' | 'idle' | 'parked' | 'aborted'
 

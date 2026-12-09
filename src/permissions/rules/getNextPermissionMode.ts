@@ -13,7 +13,7 @@ function canCycleToFlow(_context: ToolPermissionContext): boolean {
   return gateEnabled
 }
 
-export function getNextPermissionMode(
+function getNextPermissionMode(
   toolPermissionContext: ToolPermissionContext,
 ): PermissionMode {
   switch (toolPermissionContext.mode) {

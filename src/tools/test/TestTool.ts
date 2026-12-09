@@ -690,7 +690,7 @@ async function launchRunnerDebug(plan: {
 
 export { runOp as runTestOperation }
 
-export function isPathShapedNode(node: string, cwd: string = getCwd()): boolean {
+function isPathShapedNode(node: string, cwd: string = getCwd()): boolean {
   if (node.includes('::')) return false
   if (/^(?:[A-Za-z]:)?[\\/]/.test(node) || /^\.\.?[\\/]/.test(node) || /\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|cs)$/.test(node)) return true
   return /[\\/]/.test(node) && existsSync(resolve(cwd, node))

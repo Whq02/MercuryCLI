@@ -30,13 +30,8 @@ import { useConcourseKeys } from './screen/useConcourseKeys.js'
 import { useConcourseFaces } from './screen/useConcourseFaces.js'
 import { concourseFullTree } from './screen/fullTree.js'
 import { concourseStage } from './screen/stage.js'
-export { broadcastFaceOf, broadcastSummaryOf, liveComposerGateOf, liveComposerPaintOf } from './screen/composerGate.js'
-export { armSignInPickerReturn, consumeSignInPickerReturn } from './screen/signInPicker.js'
 
 let presentationCapsule: ConcourseCapsuleV2 | null = null
-export function _resetConcourseCapsuleForTesting(): void {
-  presentationCapsule = null
-}
 
 export function ConcourseScreen({
   snapshot,

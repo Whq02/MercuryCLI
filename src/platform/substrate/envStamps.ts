@@ -18,7 +18,7 @@ export const LAUNCHER_STAMPS: readonly string[] = [
   'MBAD',
 ]
 
-export const COMPILE_CACHE_ENV = 'NODE_COMPILE_CACHE'
+const COMPILE_CACHE_ENV = 'NODE_COMPILE_CACHE'
 
 const samePath = (a: string, b: string): boolean => {
   const left = resolve(a)
@@ -36,10 +36,6 @@ const ownEnvWrites = new Map<string, string | undefined>()
 
 export function recordOwnEnvWrite(name: string, previous: string | undefined): void {
   if (!ownEnvWrites.has(name)) ownEnvWrites.set(name, previous)
-}
-
-export function resetOwnEnvWritesForTesting(): void {
-  ownEnvWrites.clear()
 }
 
 export function spawnSelfStamped(env: NodeJS.ProcessEnv = hostEnv()): ReadonlyMap<string, string> {
@@ -72,7 +68,7 @@ export function stampSpawnReceipt(env: Record<string, string | undefined>, names
   stampFlagOnEnv(env, SPAWN_STAMP_RECEIPT, JSON.stringify(receipt))
 }
 
-export function sessionEnvStamps(env: NodeJS.ProcessEnv = hostEnv()): string[] {
+function sessionEnvStamps(env: NodeJS.ProcessEnv = hostEnv()): string[] {
   const stamps = new Set<string>()
   for (const spec of FLAG_REGISTRY) {
     if (spec.selfStamped === true && env[spec.env] !== undefined) stamps.add(spec.env)

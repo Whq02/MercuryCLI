@@ -27,7 +27,7 @@ export interface DeviceWaitStateV1 {
   copyNote?: string | null;
 }
 
-export function deviceFamilyWords(family: FaceDeviceFamily, regionWords?: string): string {
+function deviceFamilyWords(family: FaceDeviceFamily, regionWords?: string): string {
   if (family === 'xai') return 'Grok (device code)';
   if (family === 'nous') return 'Nous Portal (browser approval)';
   if (family === 'orcarouter') return 'OrcaRouter (device code)';
@@ -43,7 +43,7 @@ function expiryWords(expiresAtMs: number | undefined, nowMs: number): string {
   return minutes <= 0 ? ' · expiring now' : ` · expires in ${minutes}m`;
 }
 
-export function deviceWaitPaneLines(d: DeviceWaitStateV1, nowMs: number, width = DETAIL_W): string[] {
+function deviceWaitPaneLines(d: DeviceWaitStateV1, nowMs: number, width = DETAIL_W): string[] {
   if (d.family === 'orcarouter') return d.phase === 'waiting'
     ? ['On the sign-in page, enter this code:', `    ${d.userCode ?? ''}`, ...wrapHard(d.verificationUri ?? '', width), d.copied ? 'copied to clipboard' : d.copyNote ?? 'c copies the URL · esc cancels']
     : ['Connect OrcaRouter', 'esc cancels'];
@@ -73,7 +73,7 @@ export function deviceWaitPaneLines(d: DeviceWaitStateV1, nowMs: number, width =
 
 export type HandlesLegId = 'openai-browser' | 'openrouter-browser' | 'openrouter-headless' | 'gemini-oauth' | 'gemini-plan' | 'gemini-ai-plan' | 'devin-browser' | 'devin-headless';
 
-export interface HandlesWaitStateV1 {
+interface HandlesWaitStateV1 {
   leg: HandlesLegId;
   phase: 'waiting' | 'exchanging';
   authorizeUrl?: string;
@@ -82,7 +82,7 @@ export interface HandlesWaitStateV1 {
   copyNote?: string | null;
 }
 
-export function handlesWaitPaneLines(h: HandlesWaitStateV1, draftLen: number, width = DETAIL_W): string[] {
+function handlesWaitPaneLines(h: HandlesWaitStateV1, draftLen: number, width = DETAIL_W): string[] {
   if (h.phase === 'exchanging') {
     const words = 'Finishing sign-in…';
     return [...wrapPlain(words, width), '', 'esc cancels'];
@@ -112,7 +112,7 @@ export function handlesWaitPaneLines(h: HandlesWaitStateV1, draftLen: number, wi
   return lines;
 }
 
-export function handlesWaitWayOut(h: HandlesWaitStateV1, draftLen: number): string {
+function handlesWaitWayOut(h: HandlesWaitStateV1, draftLen: number): string {
   if (h.copied) return 'copied to clipboard';
   if (typeof h.copyNote === 'string') return h.copyNote;
   const copy = draftLen === 0 && h.authorizeUrl !== undefined;
@@ -123,14 +123,14 @@ export function handlesWaitWayOut(h: HandlesWaitStateV1, draftLen: number): stri
   return 'esc cancel';
 }
 
-export interface OpenaiDeviceStateV1 {
+interface OpenaiDeviceStateV1 {
   userCode?: string;
   verifyHint?: string;
   copied: boolean;
   copyNote?: string | null;
 }
 
-export function openaiDevicePaneLines(d: OpenaiDeviceStateV1, width = DETAIL_W): string[] {
+function openaiDevicePaneLines(d: OpenaiDeviceStateV1, width = DETAIL_W): string[] {
   if (d.userCode === undefined) {
     return ['Opening sign-in…', '', 'esc cancels — nothing is stored'];
   }
@@ -142,7 +142,7 @@ export function openaiDevicePaneLines(d: OpenaiDeviceStateV1, width = DETAIL_W):
   return lines;
 }
 
-export interface GeminiClientStateV1 {
+interface GeminiClientStateV1 {
   step: 1 | 2 | 3 | 4 | 5;
   from: 'walk' | 'pick';
   field: 'id' | 'secret';
@@ -151,7 +151,7 @@ export interface GeminiClientStateV1 {
   opened?: GeminiGuideOpenState;
 }
 
-export function geminiClientPaneLines(c: GeminiClientStateV1, draftLen: number, draft: string): string[] {
+function geminiClientPaneLines(c: GeminiClientStateV1, draftLen: number, draft: string): string[] {
   const pane = geminiGuidePaneLines({
     step: c.step,
     ...(c.opened ? { opened: c.opened } : {}),

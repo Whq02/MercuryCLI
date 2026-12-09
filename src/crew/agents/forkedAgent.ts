@@ -147,10 +147,6 @@ export function lastSentRequestFor(ownerKey: string): Message[] | null {
   return sentRequests.get(ownerKey) ?? null
 }
 
-export function resetSentRequestsForTests(): void {
-  sentRequests.clear()
-}
-
 export function continuationOfSentRequest(
   sent: readonly Message[] | null,
   current: readonly Message[],
@@ -294,8 +290,8 @@ function usageOf(event: unknown): ApiMessageDeltaUsage | undefined {
 }
 
 type ForkUsageFold = { total: NonNullableUsage; open: NonNullableUsage | null }
-export const EMPTY_FORK_USAGE_FOLD: ForkUsageFold = { total: EMPTY_USAGE, open: null }
-export function foldForkUsageEvent(
+const EMPTY_FORK_USAGE_FOLD: ForkUsageFold = { total: EMPTY_USAGE, open: null }
+function foldForkUsageEvent(
   fold: ForkUsageFold,
   event: { type?: string; usage?: unknown; message?: { usage?: unknown } },
 ): ForkUsageFold {
@@ -310,7 +306,7 @@ export function foldForkUsageEvent(
   }
   return fold
 }
-export function settleForkUsageFold(fold: ForkUsageFold): NonNullableUsage {
+function settleForkUsageFold(fold: ForkUsageFold): NonNullableUsage {
   return fold.open === null ? fold.total : accumulateUsage(fold.total, fold.open)
 }
 

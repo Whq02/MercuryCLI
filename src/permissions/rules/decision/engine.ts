@@ -35,7 +35,7 @@ type DecisionPorts = {
   ) => Promise<PermissionResult>
 }
 
-export const defaultDecisionPorts: DecisionPorts = {
+const defaultDecisionPorts: DecisionPorts = {
   isToolKilled,
   resolveToolVerdict: async (tool, input, context) => {
     const parsed = tool.inputSchema.safeParse(input)

@@ -29,7 +29,7 @@ export class RemoteFileError extends Error {
   }
 }
 
-export class RemoteChangedError extends Error {
+class RemoteChangedError extends Error {
   constructor(path: string, underARead = false) {
     super(underARead ? `${path} changed on the remote machine while it was being read; Read it again.` : `${path} changed on the remote machine after it was read.`)
     this.name = 'RemoteChangedError'
@@ -266,7 +266,7 @@ function sumOf(crc: number, size: number): string {
   return `${(~crc >>> 0).toString()} ${size}`
 }
 
-export function remoteSum(bytes: Uint8Array): string {
+function remoteSum(bytes: Uint8Array): string {
   return sumOf(sumOver(0, bytes), bytes.length)
 }
 

@@ -24,7 +24,7 @@ import { getEnabledSettingsForSource, getInitialSettings, getSettingsForSource }
 import { settingsFaultLine } from '../../platform/settings/validation.js'
 import { getExtensionMcpServers } from '../extensions/load/servers.js'
 import { parseServerRuntimeName } from '../extensions/manifest.js'
-import { isMcpServerDisabledIn, withMcpServerEnabled } from './disabledRecord.js'
+import { isMcpServerDisabledIn } from './disabledRecord.js'
 import {
   McpServerConfigSchema,
   type ConfigScope,
@@ -165,7 +165,7 @@ function expandServerConfig(
 }
 
 const SCHEMA_MISMATCH = 'does not match the MCP server configuration schema'
-export const MCP_SERVERS_MAX_PER_DOCUMENT = 64
+const MCP_SERVERS_MAX_PER_DOCUMENT = 64
 
 export function parseMcpConfig({
   configObject,
@@ -351,8 +351,6 @@ function projectDirectoryChain(): string[] {
   }
   return chain
 }
-
-export { PROJECT_MCP_FILE, getEnterpriseMcpFilePath, projectMcpFilePath }
 
 function lockedProjectMcpFile(): string {
   const path = projectMcpFilePath(getCwd())
@@ -546,7 +544,7 @@ function getDenyList(): PolicyEntry[] {
   return entries
 }
 
-export function shouldAllowManagedMcpServersOnly(): boolean {
+function shouldAllowManagedMcpServersOnly(): boolean {
   return getSettingsForSource('policySettings')?.kit?.managedOnly === true
 }
 
@@ -665,7 +663,7 @@ type DedupResult = {
   suppressed: Array<{ name: string; duplicateOf: string }>
 }
 
-export function dedupExtensionMcpServers(
+function dedupExtensionMcpServers(
   extensionServers: Record<string, ScopedMcpServerConfig>,
   manualServers: Record<string, McpServerConfig | ScopedMcpServerConfig>,
 ): DedupResult {
@@ -700,7 +698,7 @@ export function dedupExtensionMcpServers(
   return { servers, suppressed }
 }
 
-export function dedupAnthropicConnectors(
+function dedupAnthropicConnectors(
   connectorServers: Record<string, ScopedMcpServerConfig>,
   manualServers: Record<string, McpServerConfig | ScopedMcpServerConfig>,
 ): DedupResult {
@@ -1079,8 +1077,4 @@ export async function removeMcpConfig(name: string, scope: ConfigScope, beforeRe
 
 export function isMcpServerDisabled(name: string): boolean {
   return isMcpServerDisabledIn(getCurrentProjectConfig(), name)
-}
-
-export function setMcpServerEnabled(name: string, enabled: boolean): void {
-  saveCurrentProjectConfig(current => withMcpServerEnabled(current, name, enabled))
 }

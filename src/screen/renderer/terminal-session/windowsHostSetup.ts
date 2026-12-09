@@ -26,9 +26,9 @@ type PresenceEntry = {
   at: number
 }
 const presenceCache = new Map<string, PresenceEntry>()
-export const MISSING_RECHECK_MS = 30_000
+const MISSING_RECHECK_MS = 30_000
 
-export function cachedPresenceProbe(
+function cachedPresenceProbe(
   exe: string,
   probeFn: (exe: string) => Promise<PresenceState>,
   now: () => number = Date.now,
@@ -57,11 +57,11 @@ export function cachedPresenceProbe(
   return record.probe
 }
 
-export function evictHostPresence(exes: readonly string[]): void {
+function evictHostPresence(exes: readonly string[]): void {
   for (const exe of exes) presenceCache.delete(exe)
 }
 
-export function presenceTargetsForAction(id: HostSetupAction['id']): string[] {
+function presenceTargetsForAction(id: HostSetupAction['id']): string[] {
   return id === 'install-windows-terminal' ? ['wt.exe'] : ['pwsh.exe']
 }
 

@@ -2,10 +2,10 @@ import { openPlainCursorWindow, type TerminalResponse } from '../input/interpret
 import type { TerminalQuerier } from './terminalQuerier.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
-export type WidthProbeClass = 'vs16' | 'skin' | 'zwj' | 'flag' | 'combining' | 'zeroWidth' | 'sextant' | 'ambiguous'
+type WidthProbeClass = 'vs16' | 'skin' | 'zwj' | 'flag' | 'combining' | 'zeroWidth' | 'sextant' | 'ambiguous'
 export type TerminalWidthMeasurements = Readonly<Partial<Record<WidthProbeClass, number>>>
 
-export const WIDTH_PROBE_SAMPLES: ReadonlyArray<{ kind: WidthProbeClass; text: string }> = [
+const WIDTH_PROBE_SAMPLES: ReadonlyArray<{ kind: WidthProbeClass; text: string }> = [
   { kind: 'vs16', text: '\u26a0\ufe0f' },
   { kind: 'skin', text: '\u{1f44d}\u{1f3fd}' },
   { kind: 'zwj', text: '\u{1f9d1}\u200d\u{1f4bb}' },

@@ -1,13 +1,12 @@
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { currentBufferPath, pendingRows } from './mnemeBuffer.js'
-import { readPinnedStatus } from './mnemeFrontPage.js'
-import { mnemeEnabled, mnemeLibraryDir } from './mnemeGates.js'
+import { mnemeLibraryDir } from './mnemeGates.js'
 import { listTopicDocs } from './mnemeLibrary.js'
 import { docFileName, serializeSignature } from './mnemeTopicDocs.js'
 import { stemLookupToken } from './mnemeStemmer.js'
 import { readPins, readUsage, usageOf, type UsageRecord } from './mnemeUsage.js'
-import { noteMemoryOffered, noteMemoryScores } from './mnemeSignal.js'
+import { noteMemoryScores } from './mnemeSignal.js'
 import { fuseSignalRanking } from './mnemeSignalRanking.js'
 import { embedIndexEngineStatus, readEmbedIndex, searchEmbedIndex } from './mnemeIndex.js'
 import { escapeRegExp } from '../../platform/text/strings.js'
@@ -21,7 +20,7 @@ const SEMANTIC_TIE_WIDTH = 0.02
 
 const BM25_K1 = 1.2
 const BM25_B = 0.75
-export const RECENCY_TAU_MS = 90 * 24 * 60 * 60 * 1000
+const RECENCY_TAU_MS = 90 * 24 * 60 * 60 * 1000
 
 function recencyOf(candidate: LookupCandidate, now: number): number {
   const observed = Date.parse(candidate.time ?? '')
@@ -120,7 +119,7 @@ export function candidates(dir: string): LookupCandidate[] {
   return out
 }
 
-export function fuseRankings(rankings: Array<Array<string>>, k = 60): string[] {
+function fuseRankings(rankings: Array<Array<string>>, k = 60): string[] {
   if (!Number.isFinite(k) || k < 0) throw new RangeError('rank fusion k must be finite and nonnegative')
   const scores = new Map<string, number>()
   for (const ranking of rankings) {
@@ -256,23 +255,6 @@ function semanticTieKey(hits: readonly SemanticHit[]): (id: string) => string | 
     group.set(hit.id, String(groupIndex))
   }
   return id => group.get(id) ?? null
-}
-
-export function rankAllCandidates(query: string, pool: readonly LookupCandidate[], opts: RankingOptions = {}): LookupHit[] {
-  const hits = scoredForRanking(query, pool, opts).filter(hit => hit.features.discriminating)
-  const dir = opts.dir ?? mnemeLibraryDir()
-  hits.sort((a, b) => b.score - a.score || (b.seq ?? Number.MAX_SAFE_INTEGER) - (a.seq ?? Number.MAX_SAFE_INTEGER))
-  const byUse = [...hits].sort((a, b) => b.features.useCount - a.features.useCount)
-  const byId = new Map(hits.map(hit => [hit.id, hit]))
-  return fuseSignalRanking([hits.map(hit => hit.id), byUse.map(hit => hit.id)], hits, dir, fuseRankings).map(id => {
-    const { time, pinned, kind, useCount, features, ...hit } = byId.get(id)!
-    return hit
-  })
-}
-
-export function rankCandidates(query: string, pool: readonly LookupCandidate[], opts: RankingOptions & { limit?: number } = {}): LookupHit[] {
-  const limit = Math.min(Math.max(opts.limit ?? LOOKUP_LIMIT, 1), 20)
-  return rankAllCandidates(query, pool, opts).slice(0, limit)
 }
 
 interface AutomaticMemoryHit extends LookupHit {
@@ -431,17 +413,4 @@ export function automaticMemoryCandidates(query: string, opts: { dir?: string; p
   }
   const rank = (row: AutomaticMemoryHit): number => (row.historical ? -2 : row.admission === 'constraint' ? 2 : row.admission === 'companion' ? 1 : row.admission === 'rare-tier' ? -1 : 0)
   return admitted.sort((a, b) => rank(b) - rank(a) || b.score - a.score || a.id.localeCompare(b.id)).slice(0, opts.limit ?? 2)
-}
-
-export function lookupFacts(
-  query: string,
-  opts: { dir?: string; exclude?: ReadonlySet<string>; limit?: number; files?: readonly string[] } = {},
-): LookupHit[] {
-  if (!mnemeEnabled()) return []
-  const dir = opts.dir ?? mnemeLibraryDir()
-  const loadedPins = new Set((readPinnedStatus(dir)?.loaded ?? []).map(seq => `seq:${seq}`))
-  const exclude = new Set<string>([...(opts.exclude ?? []), ...loadedPins])
-  const hits = automaticMemoryCandidates(query, { dir, files: opts.files }).slice(0, Math.min(2, opts.limit ?? 2)).filter(hit => !exclude.has(hit.id))
-  noteMemoryOffered(query, hits, dir)
-  return hits
 }

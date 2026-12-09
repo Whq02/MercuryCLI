@@ -114,20 +114,3 @@ export function cachedAttentionStore(): AttentionStoreSnapshot {
 export function isAttentionStoreArmed(): boolean {
   return armed
 }
-
-export function _attentionStoreStateForTesting(): {
-  listeners: number
-  armed: boolean
-  gatherers: number
-} {
-  return { listeners: listeners.size, armed, gatherers: gatherers.size }
-}
-
-export function resetAttentionStoreForTesting(): void {
-  disarm()
-  listeners.clear()
-  gatherers.clear()
-  attention = emptyAttentionState()
-  relations = emptyRelationState()
-  snapshot = { attention, relations }
-}

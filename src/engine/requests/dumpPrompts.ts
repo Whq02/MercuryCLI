@@ -109,11 +109,11 @@ function wireDumpDir(): string | null {
   return raw.trim()
 }
 
-export function wireDumpPath(dir: string, sessionId: string = getSessionId()): string {
+function wireDumpPath(dir: string, sessionId: string = getSessionId()): string {
   return join(dir, `${sessionId}.jsonl`)
 }
 
-export function scrubCredentials(text: string): string {
+function scrubCredentials(text: string): string {
   return text
     .replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, 'sk-ant-***')
     .replace(/sk-proj-[A-Za-z0-9_-]{8,}/g, 'sk-proj-***')
@@ -131,7 +131,7 @@ const CAPTURE_TEXT_TAIL_CHARS = 120
 const CAPTURE_BLOB_HEAD_CHARS = 48
 const CAPTURE_MAX_BYTES = 48 * 1024
 const CAPTURE_MAX_ANOMALIES = 16
-export const MAX_FAULT_CAPTURES_PER_SESSION = 20
+const MAX_FAULT_CAPTURES_PER_SESSION = 20
 
 let faultCaptureSeq = 0
 
@@ -347,7 +347,7 @@ type WireEvent = {
   choices?: Array<{ delta?: { content?: string | null }; finish_reason?: string | null }>
 }
 
-export function createWireResponseReader(contentType: string): {
+function createWireResponseReader(contentType: string): {
   feed(chunk: string): void
   end(): Partial<WireDumpResponse>
 } {

@@ -27,7 +27,7 @@ const EMPTY: Message[] = []
 
 export type CrewmateTranscriptSource = Pick<CrewmateInView, 'taskId' | 'local'> & { facts?: { transcriptAgentId: string | null } | null }
 
-export function crewmateTranscriptAgentId(crewmate: CrewmateTranscriptSource): string | null {
+function crewmateTranscriptAgentId(crewmate: CrewmateTranscriptSource): string | null {
   const local = crewmate.local
   if (local !== undefined && isCrewmateTask(local)) return local.agentId
   const carried = crewmate.facts?.transcriptAgentId ?? null
@@ -56,13 +56,13 @@ export function crewmateTranscriptFile(crewmate: CrewmateTranscriptSource, hoste
   return resolveCrewmateTranscriptFile(dirs, agentId) ?? crewmateTranscriptFileIn(primary, agentId)
 }
 
-export function liveTailOf(local: TaskState | undefined): readonly Message[] {
+function liveTailOf(local: TaskState | undefined): readonly Message[] {
   if (local === undefined) return EMPTY
   if (isCrewmateTask(local)) return (local.messages ?? EMPTY) as readonly Message[]
   return EMPTY
 }
 
-export function userRowText(row: Message): string | null {
+function userRowText(row: Message): string | null {
   if (row.type !== 'user') return null
   const content = (row as { message?: { content?: unknown } }).message?.content
   if (typeof content === 'string') return content
@@ -75,7 +75,7 @@ export function userRowText(row: Message): string | null {
   return texts.join('\n')
 }
 
-export function mergeTranscriptRows(disk: readonly Message[], live: readonly Message[]): Message[] {
+function mergeTranscriptRows(disk: readonly Message[], live: readonly Message[]): Message[] {
   const seen = new Set<string>()
   const landedUserTexts: string[] = []
   const out: Message[] = []
@@ -102,7 +102,7 @@ export function mergeTranscriptRows(disk: readonly Message[], live: readonly Mes
   return out
 }
 
-export async function readCrewmateTranscriptFile(file: string, agentId: string): Promise<Message[]> {
+async function readCrewmateTranscriptFile(file: string, agentId: string): Promise<Message[]> {
   const loaded = await loadTranscriptFile(file, { keepAllLeaves: true, throwOnError: true })
   const rows: Message[] = []
   for (const row of loaded.messages.values()) {
@@ -116,7 +116,7 @@ export async function readCrewmateTranscriptFile(file: string, agentId: string):
   return rows
 }
 
-export function landedUserTexts(rows: readonly Message[]): string[] {
+function landedUserTexts(rows: readonly Message[]): string[] {
   const texts: string[] = []
   for (const row of rows) {
     const text = userRowText(row)

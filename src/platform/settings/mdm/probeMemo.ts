@@ -10,11 +10,11 @@ interface MdmProbeMemoV1 {
   checkedAt: number
 }
 
-export function mdmProbeMemoPath(home: string = getMercuryHome()): string {
+function mdmProbeMemoPath(home: string = getMercuryHome()): string {
   return join(home, 'mdm-probe.json')
 }
 
-export function readMdmProbeMemo(home?: string): MdmProbeMemoV1 | null {
+function readMdmProbeMemo(home?: string): MdmProbeMemoV1 | null {
   try {
     const raw = JSON.parse(readFileSync(mdmProbeMemoPath(home), 'utf8')) as Partial<MdmProbeMemoV1> | null
     if (!raw || raw.schema !== 1 || typeof raw.present !== 'boolean' || typeof raw.checkedAt !== 'number') return null
@@ -25,7 +25,7 @@ export function readMdmProbeMemo(home?: string): MdmProbeMemoV1 | null {
   }
 }
 
-export function writeMdmProbeMemo(present: boolean, home?: string): void {
+function writeMdmProbeMemo(present: boolean, home?: string): void {
   try {
     const path = mdmProbeMemoPath(home)
     mkdirSync(dirname(path), { recursive: true })

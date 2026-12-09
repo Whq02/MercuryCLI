@@ -1,4 +1,4 @@
-export const POLARITY_PAIRS: ReadonlyArray<{ name: string; left: readonly string[]; right: readonly string[] }> = [
+const POLARITY_PAIRS: ReadonlyArray<{ name: string; left: readonly string[]; right: readonly string[] }> = [
   { name: 'always/never', left: ['always'], right: ['never'] },
   { name: 'on/off', left: ['on'], right: ['off'] },
   { name: 'enabled/disabled', left: ['enable', 'enables', 'enabled', 'enabling'], right: ['disable', 'disables', 'disabled', 'disabling'] },

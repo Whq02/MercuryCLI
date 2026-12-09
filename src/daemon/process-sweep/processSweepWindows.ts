@@ -24,13 +24,13 @@ const rawRowSchema = z.object({
   consoleAttached: z.boolean().nullable(),
   sessionConnected: z.boolean().nullable(),
 })
-export type WindowsRawRow = z.infer<typeof rawRowSchema>
+type WindowsRawRow = z.infer<typeof rawRowSchema>
 
-export function decodeWindowsProcessRows(value: unknown): WindowsRawRow[] {
+function decodeWindowsProcessRows(value: unknown): WindowsRawRow[] {
   return z.object({ rows: z.array(rawRowSchema) }).parse(value).rows
 }
 
-export function windowsObservation(raw: WindowsRawRow): ProcessSweepObservation {
+function windowsObservation(raw: WindowsRawRow): ProcessSweepObservation {
   const console = raw.consoleAttached === true ? 'attached' : raw.consoleAttached === false ? 'absent' : 'unknown'
   const terminalAlive = raw.consoleAttached === true
     ? true
@@ -57,7 +57,7 @@ export function windowsObservation(raw: WindowsRawRow): ProcessSweepObservation 
 
 type Identity = Pick<ProcessSweepEntry, 'process' | 'startToken'>
 
-export function windowsIdentityMatches(expected: Identity, fresh: Identity): boolean {
+function windowsIdentityMatches(expected: Identity, fresh: Identity): boolean {
   return expected.process.pid === fresh.process.pid &&
     expected.startToken !== null && expected.startToken === fresh.startToken &&
     expected.process.startedAtMs > 0 && expected.process.startedAtMs === fresh.process.startedAtMs &&
@@ -65,7 +65,7 @@ export function windowsIdentityMatches(expected: Identity, fresh: Identity): boo
     expected.process.user !== '' && expected.process.user === fresh.process.user
 }
 
-export function windowsSignalRefusal(expected: Identity, fresh: ProcessSweepObservation, currentUser: string): string | null {
+function windowsSignalRefusal(expected: Identity, fresh: ProcessSweepObservation, currentUser: string): string | null {
   if (currentUser === '' || fresh.process.user !== currentUser) return 'The process belongs to another user or its owner could not be read (not-ours)'
   if (!windowsIdentityMatches(expected, fresh)) return 'The process identity (pid, birth, executable, user) is incomplete or no longer matches'
   if (fresh.terminalAlive === true) return `A console or connected interactive session is live (${fresh.process.terminal ?? 'session unknown'})`

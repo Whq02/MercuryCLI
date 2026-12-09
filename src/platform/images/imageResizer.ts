@@ -40,7 +40,7 @@ type ImageBlockWithDimensions = { block: ImageBlockParam; dimensions?: ImageDime
 
 type DetectedFormat = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
 
-export type ImageRole = 'input' | 'tool-result'
+type ImageRole = 'input' | 'tool-result'
 
 export interface ResizeOptions {
   limits?: ImageLimits
@@ -50,7 +50,7 @@ export interface ResizeOptions {
 }
 
 
-export function imageLimitFamilyForRoute(route: string | undefined): ImageLimitFamily {
+function imageLimitFamilyForRoute(route: string | undefined): ImageLimitFamily {
   if (route === 'anthropic') return 'anthropic'
   if (route === 'openai') return 'openai'
   if (route === 'gemini') return 'gemini'
@@ -64,7 +64,7 @@ export function imageLimitsForModel(model: string | undefined, route?: CallModel
   return IMAGE_LIMITS_BY_FAMILY[imageLimitFamilyForRoute(verdict.kind === 'route' ? verdict.route : undefined)]
 }
 
-export function anthropicResolutionTier(model: string | undefined): 'standard' | 'highResolution' {
+function anthropicResolutionTier(model: string | undefined): 'standard' | 'highResolution' {
   const [major = 0, minor = 0] = (model === undefined ? null : parseFirstPartyGeneration(model))?.generation.split('-').map(Number) ?? []
   return major > 4 || (major === 4 && minor >= 7) ? 'highResolution' : 'standard'
 }
@@ -115,7 +115,7 @@ export function manyImageLimitStatedIn(messages: readonly unknown[]): number | n
   return lowest
 }
 
-export function requestImageSidePx(limits: ImageLimits, imagesInRequest: number, statedSidePx?: number | null): number | null {
+function requestImageSidePx(limits: ImageLimits, imagesInRequest: number, statedSidePx?: number | null): number | null {
   const many = limits.manyImages
   if (many === null) return limits.maxSidePx
   if (!many.fromFirstSend && imagesInRequest <= many.threshold) return limits.maxSidePx
@@ -439,10 +439,6 @@ const leftOutImages = new Set<string>()
 const leftOutReceipts = new Map<string, ImagesLeftOutReceiptV1>()
 const fittedImagesByOwner = new Map<string, Map<number, Array<{ hash: string; sidePx: number }>>>()
 
-export function resetFittedImagesForTesting(): void {
-  fittedImagesByOwner.clear()
-}
-
 function imageHash(data: string): string {
   return createHash('sha256').update(data).digest('hex')
 }
@@ -478,15 +474,15 @@ function effectiveSidePx(owner: string | undefined, data: string, sidePx: number
   return sidePx === null ? remembered : Math.min(sidePx, remembered)
 }
 
-export function imageLeftOutNote(dims: { width: number; height: number }, mediaType: string | undefined, sidePx: number): string {
+function imageLeftOutNote(dims: { width: number; height: number }, mediaType: string | undefined, sidePx: number): string {
   return `[An image of ${dims.width}x${dims.height} px${mediaType ? ` (${mediaType})` : ''} could not be sized to this request's ${sidePx} px limit and was left out of the request; the transcript keeps it.]`
 }
 
-export function imageUnreadableNote(mediaType: string | undefined, sidePx: number, imagesInRequest: number): string {
+function imageUnreadableNote(mediaType: string | undefined, sidePx: number, imagesInRequest: number): string {
   return `[An image${mediaType ? ` (${mediaType})` : ''} whose size could not be read was left out of this request of ${imagesInRequest} images, which the API holds to ${sidePx} px a side; the transcript keeps it.]`
 }
 
-export function overManyImagesThreshold(limits: ImageLimits, imagesInRequest: number): boolean {
+function overManyImagesThreshold(limits: ImageLimits, imagesInRequest: number): boolean {
   return limits.manyImages !== null && imagesInRequest > limits.manyImages.threshold
 }
 
@@ -510,11 +506,6 @@ export function imagesLeftOutMarked(messages: readonly unknown[]): boolean {
   })
 }
 
-export function resetImagesLeftOutForTesting(): void {
-  leftOutImages.clear()
-  leftOutReceipts.clear()
-}
-
 export function imageDimensionsOfBase64(data: string): { width: number; height: number } | null {
   const head = imageDimensionsFromHeader(Buffer.from(data.length > HEADER_PREFIX_CHARS ? data.slice(0, HEADER_PREFIX_CHARS) : data, 'base64'))
   if (head !== null || data.length <= HEADER_PREFIX_CHARS) return head
@@ -532,7 +523,7 @@ function contentOfRow(row: unknown): unknown[] | null {
   return Array.isArray(content) ? content : null
 }
 
-export function countRequestImages(messages: readonly unknown[]): number {
+function countRequestImages(messages: readonly unknown[]): number {
   let count = 0
   for (const row of messages) {
     if ((row as RequestRow).type !== 'user') continue

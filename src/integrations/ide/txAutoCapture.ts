@@ -18,7 +18,7 @@ export function txAutoCaptureEnabled(): boolean {
   return ideLoopEnabled() && !isEnvDefinedFalsy(flagEnv('MERCURY_TX_AUTOCAPTURE'))
 }
 
-export function classifyEffectStep(effect: ToolEffect): TxStepKind | null {
+function classifyEffectStep(effect: ToolEffect): TxStepKind | null {
   if (effect.operation === 'git.stage') return null
   if (effect.operation === 'git.commit') return 'verify'
   if (isReceiptShaped(effect)) return 'apply'
@@ -57,10 +57,6 @@ function enqueue(root: string, work: () => Promise<void>): void {
   void inTxCaptureLane(root, work).catch(err => {
     logForDebugging(`txAutoCapture: ${err instanceof Error ? err.message : String(err)}`)
   })
-}
-
-export async function _drainTxAutoCaptureForTesting(): Promise<void> {
-  while (chains.size) await Promise.all([...chains.values()])
 }
 
 export function txJournalFor(from: string): TxRecord | null {
@@ -134,7 +130,7 @@ function onTerminal(event: ToolTerminalEvent): void {
 
 let evidenceSequence = 0
 let installed = false
-export function installTxAutoCapture(): void {
+function installTxAutoCapture(): void {
   if (installed) return
   installed = true
   subscribeToolTerminal(onTerminal)

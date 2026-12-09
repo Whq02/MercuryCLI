@@ -41,7 +41,7 @@ interface RenderedTarget {
   numLines: number
 }
 
-export const DIRECTORY_ENTRY_CAP = 200
+const DIRECTORY_ENTRY_CAP = 200
 
 export function renderDirectoryTarget(fullPath: string, denied?: (file: string) => boolean): RenderedTarget {
   const refused = (e: Dirent): boolean => {

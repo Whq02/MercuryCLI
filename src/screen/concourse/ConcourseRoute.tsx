@@ -33,9 +33,7 @@ import { archiveSession, removeSession, renameSession, stopSession } from './rou
 import { logForDebugging } from '../../platform/logs/debugLog.js';
 import { errorMessage } from '../../platform/errors/errors.js';
 
-export { makeCoalescedRebuild } from './route/useConcourseSnapshot.js';
-
-export async function applySeedProjectGround(
+async function applySeedProjectGround(
   projectDir: unknown,
   noteControl: (control: string, state: ControlNoteState) => void,
   applyGround?: (dir: string | null) => Promise<string>,

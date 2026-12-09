@@ -37,8 +37,6 @@ import { promptGhostOf, publishSuggestionsOf, rerunLadderOf, runUnifiedFetchOf }
 const NOOP_SUBSCRIBE = (): (() => void) => () => {}
 const subscribeFocusedWork = subscribeThroughFocused((connector, listener) => connector.subscribeWork(listener))
 
-export { armTypeaheadTimer, disarmTypeaheadTimer, typeaheadTimerCensus } from './timers.js'
-
 export type { SuggestionsState } from './state.js'
 
 type UseTypeaheadProps = {

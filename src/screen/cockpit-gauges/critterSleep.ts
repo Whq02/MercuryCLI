@@ -12,7 +12,7 @@ import { subscribeTurnSignals, turnSignals, type TurnSignals } from '../cockpit/
 import { subscribeUiClock } from '../cockpit/uiClock.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const SLEEP_AFTER_MS = 45_000
+const SLEEP_AFTER_MS = 45_000
 
 const SLEEP_CHECK_MS = 30_000
 
@@ -43,11 +43,11 @@ function crewmatesActiveNow(): boolean {
   }
 }
 
-export function signalsActive(s: TurnSignals): boolean {
+function signalsActive(s: TurnSignals): boolean {
   return s.turnLive || s.streaming || s.awaitingPermission
 }
 
-export function lastActivityTs(
+function lastActivityTs(
   s: TurnSignals,
   baselineTs: number,
   now: number,
@@ -57,7 +57,7 @@ export function lastActivityTs(
   return Math.max(baselineTs, s.lastTurnEndTs ?? 0, crewmates.lastEventTs)
 }
 
-export function isAsleepAt(
+function isAsleepAt(
   s: TurnSignals,
   baselineTs: number,
   now: number,
@@ -137,14 +137,6 @@ export function critterSleepSince(): number {
   return sleepSince
 }
 
-export function critterSwayAnchor(): SwayAnchor {
-  return swayAnchor
-}
-
-export function isCritterAsleep(): boolean {
-  return sleepSince !== 0
-}
-
 export function critterLiveFrameKey(now: number = Date.now()): string {
   return critterFrameKey(now, sleepSince !== 0, swayAnchor, sleepSince)
 }
@@ -175,29 +167,4 @@ export function subscribeCritterSleep(cb: () => void): () => void {
       unsubClock = null
     }
   }
-}
-
-export function critterSleepStatsForProofs(): {
-  listeners: number
-  clockArmed: boolean
-  signalsArmed: boolean
-  execArmed: boolean
-  asleep: boolean
-} {
-  return {
-    listeners: listeners.size,
-    clockArmed: unsubClock !== null,
-    signalsArmed: unsubSignals !== null,
-    execArmed: unsubExec !== null,
-    asleep: sleepSince !== 0,
-  }
-}
-
-export function resetCritterSleepForTests(nowMs: number = Date.now()): void {
-  sleepSince = 0
-  baselineTs = nowMs
-  lastCrewmateEventTs = 0
-  sessionKey = getSessionId() || 'boot'
-  swayAnchor = { phase: 0, at: 0 }
-  emit()
 }

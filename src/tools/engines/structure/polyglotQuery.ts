@@ -47,7 +47,7 @@ interface IgnoreRules {
   suffixes: string[]
 }
 
-export function loadRootIgnoreRules(root: string): IgnoreRules {
+function loadRootIgnoreRules(root: string): IgnoreRules {
   const rules: IgnoreRules = { dirs: new Set(), anchored: [], suffixes: [] }
   const file = path.join(root, '.gitignore')
   if (!existsSync(file)) return rules
@@ -100,7 +100,7 @@ function matchesGlob(value: string, glob: string): boolean {
   return globToRegExp(glob).test(value)
 }
 
-export function admitsPolyglotFile(rel: string, globs: readonly string[] | undefined): boolean {
+function admitsPolyglotFile(rel: string, globs: readonly string[] | undefined): boolean {
   return globs === undefined || globs.some(g => matchesGlob(rel, g))
 }
 

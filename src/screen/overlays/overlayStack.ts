@@ -121,9 +121,3 @@ export function isTopOverlayNow(token: number): boolean {
   const top = topOverlay()
   return top !== null && top.token === token
 }
-
-export function resetOverlayStackForTests(): void {
-  stack = []
-  lastPopEventSeq = -1
-  bump()
-}

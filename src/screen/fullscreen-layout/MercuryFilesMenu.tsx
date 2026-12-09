@@ -28,8 +28,7 @@ import { logError } from '../../platform/logs/errorLog.js'
 export const FILES_MENU_WIDTH = 70
 export const FILES_MENU_CHROME_ROWS = 9
 const FILES_MENU_TITLE_VIEW = 'files'
-export const FILES_MENU_FILTER_PLACEHOLDER = 'filter by name'
-export const FILES_MENU_HINT = '↑↓ move · ↵ open · → ← unfold · / filter · esc or click outside closes'
+const FILES_MENU_FILTER_PLACEHOLDER = 'filter by name'
 const UNREADABLE_ROW_SENTINEL = '\0unreadable'
 
 function isUnreadableRow(path: string): boolean {
@@ -38,7 +37,7 @@ function isUnreadableRow(path: string): boolean {
 
 export { cutToWidth }
 
-export function readFolder(root: string, dir: string): TreeEntry[] {
+function readFolder(root: string, dir: string): TreeEntry[] {
   try {
     const entries: TreeEntry[] = []
     for (const dirent of readdirSync(join(root, dir), { withFileTypes: true })) {

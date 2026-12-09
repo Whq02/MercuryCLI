@@ -73,7 +73,7 @@ type CallSteps = {
   stream: (run: RunCtx, iter: IterationState, emit: EventMint, call: ModelCall, backups: EngineLadder) => AsyncGenerator<RunEvent>
 }
 
-export async function* waitForModelPermit(run: RunCtx, iter: IterationState, emit: EventMint): AsyncGenerator<RunEvent, { callId: string; permitKey: string } | null> {
+async function* waitForModelPermit(run: RunCtx, iter: IterationState, emit: EventMint): AsyncGenerator<RunEvent, { callId: string; permitKey: string } | null> {
   const { toolUseContext } = iter
   if (operatorPauseGate.holds(pauseGateKeyOf(toolUseContext))) {
     toolUseContext.onSeatWait?.(pauseGateModelWords())
@@ -150,7 +150,7 @@ export function* streamReceipts(iter: IterationState, emit: EventMint, settleGau
   }
 }
 
-export function* modelCallFailed(iter: IterationState, emit: EventMint, error: unknown): Generator<RunEvent, StreamOutcome> {
+function* modelCallFailed(iter: IterationState, emit: EventMint, error: unknown): Generator<RunEvent, StreamOutcome> {
   iter.early.reset()
   logError(error)
   const errorMessage =

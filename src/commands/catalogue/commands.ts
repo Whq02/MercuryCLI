@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module'
 import { memoize } from 'lodash-es'
 import type { Command, CommandSeat, PromptCommand } from './command.js'
 import { getCommandName } from './command.js'
@@ -110,18 +109,6 @@ export { commandOffInPlainWorld, isCommandEnabled } from './enablement.js'
 export { builtInCommandNames } from './builtInCommandNames.js'
 import { builtInCommandNames } from './builtInCommandNames.js'
 import { tellSessionStorageTheBuiltInCommands } from '../../sessions/transcripts/builtInCommands.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
-const require = createRequire(import.meta.url)
-
-const clearSkillIndexCache: (() => void) | undefined = (() => {
-  try {
-    const mod: { clearSkillIndexCache?: () => void } = require('../../integrations/skill-search/localSearch.js')
-    return typeof mod.clearSkillIndexCache === 'function' ? mod.clearSkillIndexCache : undefined
-  } catch (error) {
-    passedOver(error)
-    return undefined
-  }
-})()
 
 const COMMANDS = memoize((): Command[] => [
   verify,
@@ -369,7 +356,6 @@ export function clearCommandMemoizationCaches(): void {
   loadAllCommands.cache.clear?.()
   getSkillToolCommands.cache.clear?.()
   getSlashCommandToolSkills.cache.clear?.()
-  clearSkillIndexCache?.()
 }
 
 export function clearCommandsCache(): void {

@@ -62,7 +62,7 @@ type FileIssueResult =
   | { state: 'filed'; url: string }
   | { state: 'failed'; note: string; remedy: string }
 
-export function fileIssueArgv(i: { slug: string; title: string; bodyFile: string }): string[] {
+function fileIssueArgv(i: { slug: string; title: string; bodyFile: string }): string[] {
   return ['issue', 'create', '--repo', i.slug, '--title', i.title, '--body-file', i.bodyFile]
 }
 

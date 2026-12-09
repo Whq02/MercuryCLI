@@ -21,7 +21,7 @@ export type BindingEdit = {
   action: KeybindingValue
 }
 
-export function applyBindingEdit(
+function applyBindingEdit(
   existing: string | null,
   edit: BindingEdit,
 ): { ok: true; content: string } | { ok: false; error: string } {

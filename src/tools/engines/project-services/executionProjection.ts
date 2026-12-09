@@ -15,11 +15,11 @@ import type { ServiceRecord } from './contracts.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-export function serviceExecutionId(name: string): string {
+function serviceExecutionId(name: string): string {
   return `service:${name}`
 }
 
-export function serviceExecutionOwner(cwd: string): OwnerKey {
+function serviceExecutionOwner(cwd: string): OwnerKey {
   return projectOwner(path.resolve(cwd))
 }
 

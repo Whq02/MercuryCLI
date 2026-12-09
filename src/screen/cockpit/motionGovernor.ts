@@ -4,13 +4,13 @@ import { FRAME_INTERVAL_MS } from '../renderer/constants.js'
 import { critterIdleEnabled } from './critterIdle.js'
 import { liveGlyphsEnabled, REDUCED_TICK_MS } from './liveGlyphs.js'
 
-export const FRAME_BUDGET_MS = FRAME_INTERVAL_MS
-export const TRIP_RUN = 12
-export const TRIP_RUN_COST_MS = 600
-export const RELEASE_RUN = 48
-export const LOOP_BUSY_SHARE = 0.5
+const FRAME_BUDGET_MS = FRAME_INTERVAL_MS
+const TRIP_RUN = 12
+const TRIP_RUN_COST_MS = 600
+const RELEASE_RUN = 48
+const LOOP_BUSY_SHARE = 0.5
 export const REDUCED_FLOOR_MS = REDUCED_TICK_MS
-export const REDUCED_CEILING_MS = 2000
+const REDUCED_CEILING_MS = 2000
 
 type MotionPosture = 'auto' | 'full' | 'reduced' | 'off'
 export type IdleMotionLevel = 'full' | 'reduced' | 'off'
@@ -96,16 +96,8 @@ export function setMotionPosture(posture: MotionPosture, options: { quiet?: bool
 }
 
 
-export function governorLevel(): GovernorLevel {
-  return S.level
-}
-
 export function governorTrip(): GovernorTrip | null {
   return S.trip
-}
-
-export function reducedPeriodMs(): number {
-  return S.reducedPeriodMs
 }
 
 function clearRuns(): void {
@@ -203,10 +195,6 @@ export function idleMotionLevel(part: IdleMotionPart): IdleMotionLevel {
   return critter === 'off' && glyphs === 'off' ? 'off' : base
 }
 
-export function idleMotionWord(): 'reduced' | null {
-  return idleMotionLevel('clock') === 'reduced' ? 'reduced' : null
-}
-
 export function clockPeriodMs(baseMs: number): number {
   return idleMotionLevel('clock') === 'reduced' ? Math.max(baseMs, S.reducedPeriodMs) : baseMs
 }
@@ -241,20 +229,4 @@ export function burnFrameCostPad(): void {
   const until = perf.now() + padMs
   while (perf.now() < until) {
   }
-}
-
-
-export function __setLoopMeterForTest(meter: LoopMeter | null): void {
-  S.meter = meter ?? REAL_LOOP_METER
-}
-
-export function __motionGovernorResetForTest(): void {
-  S.posture = 'auto'
-  S.level = 'full'
-  S.trip = null
-  clearRuns()
-  S.frameDrainMs = null
-  S.wireSeq = -1
-  S.reducedPeriodMs = REDUCED_FLOOR_MS
-  S.framesSeen = 0
 }

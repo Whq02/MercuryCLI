@@ -26,8 +26,6 @@ import { historyHead, historyIndex, historyLines, sealedExtents } from './histor
 import { streamFold } from './streamFold.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 
-export { nodeTranscriptReaderIo, setTranscriptReaderIoForTesting, transcriptReaderCensus } from './transcriptBytes.js'
-
 const WINDOW_BYTES = 4096
 const RECENT_MAX = 2
 const SNAPSHOT_REFRESH_BYTES = 1024 * 1024
@@ -81,11 +79,6 @@ export function subscribeTranscriptLoadDegradation(listener: () => void): () => 
     degradationListeners.delete(listener)
   }
 }
-
-export function _resetTranscriptLoadDegradationForTesting(): void {
-  loadDegradation = null
-}
-
 
 type TranscriptReadPolicy = 'resume' | 'all'
 
@@ -592,11 +585,6 @@ export async function readTranscriptRecordIds(path: string): Promise<Set<string>
   }
 }
 
-export function _resetTranscriptRecordIdScansForTesting(): void {
-  recordIdScans.clear()
-  recordIdScanRuns.clear()
-}
-
 export function readTranscriptTailSync(path: string, bytes: number): string {
   try {
     const stat = io.statSync(path)
@@ -666,10 +654,3 @@ export function _resetTranscriptReaderForTesting(): void {
   transcriptReaderCensus.bytesRead = 0
   transcriptReaderCensus.chainDerivations = 0
 }
-
-export function _transcriptReaderRetentionForTesting(): { states: string[]; retained: string[]; recent: string[] } {
-  return { states: [...states.keys()], retained: [...retained.keys()], recent: [...recent] }
-}
-
-
-export { pruneRecordBranchesBeforeParse } from './branchSelection.js'

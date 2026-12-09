@@ -37,11 +37,7 @@ export const INITIAL_STATE: KeyParseState = {
 
 let burstCrHostOverride: boolean | null = null
 
-export function __setBurstCrHostForTest(v: boolean | null): void {
-  burstCrHostOverride = v
-}
-
-export function burstCrIsLineBreak(
+function burstCrIsLineBreak(
   platform: string = process.platform,
   env: Record<string, string | undefined> = hostEnv(),
 ): boolean {
@@ -197,11 +193,9 @@ function isPlainChar(c: number): boolean {
 }
 
 export {
-  DECRPM_STATUS,
   nonAlphanumericKeys,
   type ParsedInput,
   type ParsedKey,
   type ParsedMouse,
-  type ParsedResponse,
   type TerminalResponse,
 } from './interpreter.js'

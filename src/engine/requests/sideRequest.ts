@@ -49,7 +49,7 @@ type SideRequestThinkingParam =
   | { type: 'enabled'; budget_tokens: number }
   | undefined
 
-export function sideRequestThinkingParam(
+function sideRequestThinkingParam(
   model: string,
   thinking: SideRequestOptions['thinking'],
   maxTokens: number,

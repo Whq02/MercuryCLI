@@ -32,7 +32,6 @@ export { hasImageSignature } from './call/target.js'
 export { imageReadCaptions, readImageWithTokenBudget } from './call/image.js'
 export { MaxFileReadTokenExceededError } from './call/window.js'
 export { registerFileReadListener, resultResolvedNames } from './call/results.js'
-export { unresolvedConflictBlocks } from './call/serialize.js'
 import { mapToolResultToToolResultBlockParam } from './call/resultBlock.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 

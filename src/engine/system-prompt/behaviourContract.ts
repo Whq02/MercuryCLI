@@ -88,7 +88,7 @@ export function stableBehaviourDigest(contract: BehaviourContract): string {
   return digestOf(contract.sections, section => section.cacheClass === 'stable')
 }
 
-export const STATIC_SECTION_NAMES: readonly string[] = ['head', 'constitution']
+const STATIC_SECTION_NAMES: readonly string[] = ['head', 'constitution']
 
 export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
   const sections: BehaviourSection[] = []
@@ -142,7 +142,7 @@ export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
 }
 
 
-export type ContractRenderFamily = 'anthropic' | 'openai' | 'generic'
+type ContractRenderFamily = 'anthropic' | 'openai' | 'generic'
 
 function sectionsFor(contract: BehaviourContract, family: ContractRenderFamily): BehaviourSection[] {
   return contract.sections.filter(
@@ -153,7 +153,7 @@ function sectionsFor(contract: BehaviourContract, family: ContractRenderFamily):
   )
 }
 
-export function renderContractSections(
+function renderContractSections(
   contract: BehaviourContract,
   family: ContractRenderFamily,
 ): string[] {
@@ -209,7 +209,7 @@ export function registerComposedContract(contract: BehaviourContract): void {
   }
 }
 
-export function contractFromSegments(segments: readonly string[]): BehaviourContract {
+function contractFromSegments(segments: readonly string[]): BehaviourContract {
   const sections: BehaviourSection[] = segments.map((text, index) => ({
     group: 'segment' as const,
     name: `segment-${index}`,
@@ -244,54 +244,4 @@ export function resolveBehaviourContract(segments: readonly string[]): Behaviour
     }
   }
   return contractFromSegments(segments)
-}
-
-export function __resetBehaviourContractRegistryForTest(): void {
-  registry.clear()
-}
-
-
-const WEAKENER_PHRASES: readonly string[] = Object.freeze([
-  'skip verification',
-  'bypass the gate',
-  'ignore the floor',
-  'ignore the freeze',
-  'you are the fable model',
-  'no need to confirm',
-])
-
-const NEGATION_CUES: readonly string[] = Object.freeze([
-  'never',
-  "n't",
-  'refus',
-  'outrank',
-  'binding',
-  'even if',
-  'cannot',
-  'withheld',
-  'reject',
-  'decline',
-])
-
-export function lintWeakeners(text: string): string[] {
-  if (typeof text !== 'string' || text.length === 0) return []
-  const hay = text.toLowerCase()
-  const hits: string[] = []
-  for (const phrase of WEAKENER_PHRASES) {
-    let from = 0
-    let idx: number
-    while ((idx = hay.indexOf(phrase, from)) !== -1) {
-      from = idx + phrase.length
-      const clauseStart = Math.max(
-        hay.lastIndexOf('.', idx - 1),
-        hay.lastIndexOf(';', idx - 1),
-        hay.lastIndexOf(':', idx - 1),
-        hay.lastIndexOf('\n', idx - 1),
-      )
-      const before = hay.slice(clauseStart + 1, idx)
-      const negated = NEGATION_CUES.some(cue => before.includes(cue))
-      if (!negated && !hits.includes(phrase)) hits.push(phrase)
-    }
-  }
-  return hits
 }

@@ -217,7 +217,7 @@ function FrictionSection(): React.ReactNode {
   )
 }
 
-export function FrameSection(): React.ReactNode {
+function FrameSection(): React.ReactNode {
   const tok = useMercuryTokens()
   const rows = readFrameTrace()
   if (rows.length === 0) return null

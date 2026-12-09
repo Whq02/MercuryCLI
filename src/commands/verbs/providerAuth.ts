@@ -41,17 +41,17 @@ import { offeredSignIn, signInRows, signInRowsInto } from '../../models/sign-in/
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export const TERMINAL_AUTH_FAMILIES = [
+const TERMINAL_AUTH_FAMILIES = [
   'anthropic',
   ...PROVIDER_ID_SPACES.map(space => space.route).filter(route => route !== 'local' && route !== 'openai-compat'),
 ] as const
 
-export function validTerminalAuthFamilies(): string[] {
+function validTerminalAuthFamilies(): string[] {
   const namedCompat = configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => `compat/${endpoint.name}`)
   return [...new Set([...TERMINAL_AUTH_FAMILIES, 'openai-compat', 'compat', ...namedCompat, ...keyHosts().map(host => `compat/${host.id}`), ...signInRows().map(row => row.value), ...signInRowsInto().map(row => row.value)])]
 }
 
-export function normalizeTerminalAuthFamily(raw: string): string | undefined {
+function normalizeTerminalAuthFamily(raw: string): string | undefined {
   const lowered = raw.trim().toLowerCase()
   if (!lowered) return undefined
   if (lowered === 'claude' || lowered === 'claudeai' || lowered === 'console') return 'anthropic'
@@ -69,11 +69,11 @@ export function normalizeTerminalAuthFamily(raw: string): string | undefined {
   return offeredSignIn(lowered)?.into?.family
 }
 
-export function unknownAuthFamilyMessage(raw: string): string {
+function unknownAuthFamilyMessage(raw: string): string {
   return `Unknown provider family '${raw.trim()}'. Known families: ${validTerminalAuthFamilies().join(', ')}.`
 }
 
-export async function promptSecretWithoutEcho(promptText: string, input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stderr): Promise<string> {
+async function promptSecretWithoutEcho(promptText: string, input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stderr): Promise<string> {
   if (!(input as { isTTY?: boolean }).isTTY) {
     const chunks: Buffer[] = []
     for await (const chunk of input) {

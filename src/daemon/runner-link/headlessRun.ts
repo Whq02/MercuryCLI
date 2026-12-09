@@ -25,7 +25,6 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export { ALL_ROLE_ENV_VARS } from '../concourse-workers/workerRole.js'
 function sweptRoleSpellings(): string[] {
   return [...LIVE_ROLE_ENV_VARS.flatMap(flagSpellings), ...RETIRED_SEAT_ENV_VARS]
 }
@@ -41,7 +40,7 @@ export function scrubDaemonRoleEnv(env: NodeJS.ProcessEnv = hostEnv()): string[]
   return removed
 }
 
-export const RUN_TIMEOUT_MS = 30 * 60 * 1000
+const RUN_TIMEOUT_MS = 30 * 60 * 1000
 
 export function getRunTimeoutMs(): number {
   const raw = flagEnv('MERCURY_DAEMON_RUN_TIMEOUT_MS')
@@ -49,7 +48,7 @@ export function getRunTimeoutMs(): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : RUN_TIMEOUT_MS
 }
 
-export const RUN_KILL_GRACE_MS = 5_000
+const RUN_KILL_GRACE_MS = 5_000
 
 export function getRunKillGraceMs(): number {
   const raw = flagEnv('MERCURY_DAEMON_KILL_GRACE_MS')
@@ -57,7 +56,7 @@ export function getRunKillGraceMs(): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : RUN_KILL_GRACE_MS
 }
 
-export const RUN_MAXBUF_BYTES = 1024 * 1024
+const RUN_MAXBUF_BYTES = 1024 * 1024
 
 export function getRunMaxBufBytes(): number {
   const raw = flagEnv('MERCURY_DAEMON_RUN_MAXBUF')
@@ -66,7 +65,7 @@ export function getRunMaxBufBytes(): number {
 }
 
 
-export const HEADLESS_PERMISSION_MODE_DEFAULT = 'default'
+const HEADLESS_PERMISSION_MODE_DEFAULT = 'default'
 
 export const HEADLESS_PERMISSION_MODES = [
   'default',
@@ -94,7 +93,7 @@ export function getHeadlessPermissionMode(
   return fallback
 }
 
-export function headlessPermissionArgv(
+function headlessPermissionArgv(
   mode: SeatPermissionMode = getHeadlessPermissionMode(),
   allowBypass = false,
   typed = false,
@@ -108,7 +107,7 @@ export function headlessPermissionModeTyped(spec: Pick<RunnerChildSpec, 'permiss
   return spec.permissionModeTyped === true && getHeadlessPermissionMode(spec.permissionMode) === spec.permissionMode
 }
 
-export function killProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
+function killProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
   killProcessGroup(child, signal)
 }
 
@@ -146,14 +145,14 @@ export function buildHeadlessPrompt(task: {
   return args ? `${cmd} ${args}` : cmd
 }
 
-export function getSelfInvocation(): { node: string; script: string } {
+function getSelfInvocation(): { node: string; script: string } {
   return { node: process.execPath, script: selfScriptPath() }
 }
 
 const DEFAULT_HEAP_CEILING_MB = 4096
 const LARGEST_HEAP_CEILING_MB = 16384
 
-export function runnerHeapArgv(
+function runnerHeapArgv(
   nodeOptions: string | undefined,
   totalBytes: number = totalmem(),
   onNode: boolean = process.versions.bun === undefined,
@@ -187,15 +186,15 @@ export interface RunnerChildSpec {
   partialRows?: true
 }
 
-export function daemonCapabilities(spec: Pick<RunnerChildSpec, 'partialRows'>): Capabilities {
+function daemonCapabilities(spec: Pick<RunnerChildSpec, 'partialRows'>): Capabilities {
   return { holds_asks: true, elicitation: false, partial_rows: spec.partialRows === true }
 }
 
-export function sessionPinTranscriptPath(pin: { sessionId: string; cwd: string }): string {
+function sessionPinTranscriptPath(pin: { sessionId: string; cwd: string }): string {
   return join(getProjectDir(pin.cwd), `${pin.sessionId}.jsonl`)
 }
 
-export function sessionPinArgv(pin: { sessionId: string; cwd: string } | undefined): string[] {
+function sessionPinArgv(pin: { sessionId: string; cwd: string } | undefined): string[] {
   if (pin === undefined) return []
   return existsSync(sessionPinTranscriptPath(pin)) ? ['--resume', pin.sessionId] : ['--session-id', pin.sessionId]
 }
@@ -205,7 +204,7 @@ export function runnerSessionHome(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'
   return typeof pinned === 'string' && pinned !== '' ? pinned : getProjectDir(spec.cwd ?? process.cwd())
 }
 
-export function identityArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'>, argv: readonly string[], transcriptExists: (path: string) => boolean = existsSync): readonly string[] {
+function identityArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'>, argv: readonly string[], transcriptExists: (path: string) => boolean = existsSync): readonly string[] {
   const at = argv.indexOf('--resume')
   if (at === -1 || at + 1 >= argv.length) return argv
   const sessionId = argv[at + 1]!
@@ -213,7 +212,7 @@ export function identityArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'>, 
   return [...argv.slice(0, at), '--session-id', sessionId, ...argv.slice(at + 2)]
 }
 
-export function respawnArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv' | 'extraArgv' | 'respawnExtraArgv'>, transcriptExists: (path: string) => boolean = existsSync): readonly string[] {
+function respawnArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv' | 'extraArgv' | 'respawnExtraArgv'>, transcriptExists: (path: string) => boolean = existsSync): readonly string[] {
   return identityArgvOf(spec, spec.respawnExtraArgv ?? spec.extraArgv ?? [], transcriptExists)
 }
 

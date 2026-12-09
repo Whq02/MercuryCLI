@@ -36,7 +36,6 @@ import { DEFAULT_COLUMNS, DEFAULT_ROWS, buildParkPatch, newEmptyFrame, resetLine
 import { handleResize, handleWinch, applySettledResize, reconcileSize } from './instance/resize.js'
 import { calculateLayout, layoutAfterCommit, subscribeLayout } from './instance/layout.js'
 import { onRender, subscribeFrame, setCursorDeclaration } from './instance/frame-loop.js'
-export { RENDER_FAULT_RETRY_BUDGET, renderFaultRecoveryPlan } from './instance/frame-loop.js'
 import { setAltScreenActive, registerTranscriptScrollTarget, registerArrowKeyOwner, arrowKeysOwned, setMouseTrackingEnabled, awaitTerminalQueries, enterAlternateScreen, exitAlternateScreen, reassertScreenState, armScreenWatchdog, reassertTerminalModes, repaintAfterNestedAltScreenClose, armAltScreenTakeover, armAltScreenEntry, forceRedraw, repaintAltScreen, overwriteScreen, repaint, pause, resume } from './instance/alt-screen.js'
 import { attachStopListeners, detachStopListeners, stopForSignal, resumeAfterContinue } from './instance/stop-continue.js'
 import { notifySelectionChange, subscribeToSelectionChange, handleSelectionStart, handleMultiClick, handleSelectionDrag, handleSelectionRelease, moveSelectionFocus, copySelectionNoClear, copySelection, copyText, clearTextSelection, setSelectionBgColor } from './instance/selection.js'
@@ -48,8 +47,6 @@ import { unmount, waitUntilExit, detachForShutdown } from './instance/exit.js'
 import type { ExitOutcome } from './instance/record.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
-
-export { drainStdin }
 
 export type Options = {
   stdin: NodeJS.ReadStream

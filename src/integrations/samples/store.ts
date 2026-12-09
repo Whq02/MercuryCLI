@@ -53,15 +53,15 @@ function noteSampleChange(): void {
   }
 }
 
-export function samplesRoot(sessionId: string): string {
+function samplesRoot(sessionId: string): string {
   return join(getMercuryHome(), 'sessions', assertSessionId(sessionId), 'samples')
 }
 
-export function sampleDir(sessionId: string, id: string): string {
+function sampleDir(sessionId: string, id: string): string {
   return join(samplesRoot(sessionId), assertSampleId(id))
 }
 
-export function slugOf(name: string): string {
+function slugOf(name: string): string {
   const slug = String(name)
     .normalize('NFKD')
     .toLowerCase()
@@ -142,7 +142,7 @@ export function listSamplesStrict(sessionId: string): SampleRecordV1[] {
   return out
 }
 
-export function listSamples(sessionId: string): SampleRecordV1[] {
+function listSamples(sessionId: string): SampleRecordV1[] {
   try {
     return listSamplesStrict(sessionId)
   } catch (error) {
@@ -166,7 +166,7 @@ export function readVersion(sessionId: string, id: string, n: number): string | 
   }
 }
 
-export function readMarks(sessionId: string, id: string, n: number): SampleMarksV1[] {
+function readMarks(sessionId: string, id: string, n: number): SampleMarksV1[] {
   if (!Number.isInteger(n) || n < 1 || !SAMPLE_ID_RE.test(id)) return []
   let raw: unknown
   try {

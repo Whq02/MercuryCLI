@@ -48,5 +48,3 @@ export function NotebookEditRejectedMessage({
     </Box>
   )
 }
-
-export default NotebookEditRejectedMessage

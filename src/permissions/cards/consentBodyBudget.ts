@@ -5,9 +5,9 @@ import type { StructuredPatchHunk } from '../../platform/text/diff.js'
 import { isFullscreenEnvEnabled } from '../../screen/fullscreen-layout/fullscreen.js'
 import sliceAnsi from '../../platform/text/sliceAnsi.js'
 
-export const CONSENT_CHROME_ROWS = 21
-export const CONSENT_BODY_MIN_ROWS = 6
-export const CONSENT_CARD_CHROME_COLUMNS = 4
+const CONSENT_CHROME_ROWS = 21
+const CONSENT_BODY_MIN_ROWS = 6
+const CONSENT_CARD_CHROME_COLUMNS = 4
 const CUT_MARK = '…'
 
 export function consentBodyBudget(termRows: number): number {
@@ -35,12 +35,12 @@ export function filePaintWidth(width: number, lineCount: number): number {
   return Math.max(1, width - (String(Math.max(1, lineCount)).length + 2))
 }
 
-export function paintedRows(line: string, paintWidth: number): number {
+function paintedRows(line: string, paintWidth: number): number {
   const width = Math.max(1, paintWidth)
   return Math.max(1, Math.ceil(stringWidth(expandTabs(line)) / width))
 }
 
-export function cutToRows(line: string, paintWidth: number, rows: number): string {
+function cutToRows(line: string, paintWidth: number, rows: number): string {
   const width = Math.max(1, paintWidth)
   if (rows <= 0) return CUT_MARK
   const painted = expandTabs(line)

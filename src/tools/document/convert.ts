@@ -15,7 +15,7 @@ import { parsePdfText, pdfTextRoad } from './pdfAdapter.js'
 import type { Block, DocumentInput, DocumentProduct } from './schema.js'
 import type { DocumentIO } from './DocumentTool.js'
 
-export function selectedPages(ranges: string | undefined, count: number): number[] {
+function selectedPages(ranges: string | undefined, count: number): number[] {
   if (!ranges) return Array.from({ length: count }, (_, i) => i)
   const out: number[] = []
   for (const part of ranges.split(',')) {

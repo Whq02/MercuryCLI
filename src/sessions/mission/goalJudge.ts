@@ -18,16 +18,16 @@ import { MISSION_MET_SENTINEL } from './sentinel.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
-export const GOAL_VERDICT_FLOOR = 0.6
-export const MISSION_JUDGE_TIMEOUT_MS = 20_000
+const GOAL_VERDICT_FLOOR = 0.6
+const MISSION_JUDGE_TIMEOUT_MS = 20_000
 export const GOAL_CHECK_TIMEOUT_MS = MISSION_JUDGE_TIMEOUT_MS + JEV_TIMEOUT_MS + 5_000
-export const MISSION_JUDGE_MARK = "You judge whether a session's standing mission is met"
+const MISSION_JUDGE_MARK = "You judge whether a session's standing mission is met"
 const CLOSING_CLIP = 4000
 
-export type GoalVerdictKind = 'met' | 'not yet' | 'impossible'
-export type GoalJudgeRoad = 'model' | 'jev' | 'claim'
-export const JUDGE_UNREADABLE = 'the judge gave no readable verdict'
-export const JUDGE_UNREACHABLE = 'the judge could not be reached'
+type GoalVerdictKind = 'met' | 'not yet' | 'impossible'
+type GoalJudgeRoad = 'model' | 'jev' | 'claim'
+const JUDGE_UNREADABLE = 'the judge gave no readable verdict'
+const JUDGE_UNREACHABLE = 'the judge could not be reached'
 
 export interface GoalEvidence {
   closing: string
@@ -40,7 +40,7 @@ export interface GoalEvidence {
   checks: number
 }
 
-export function toolTally(names: readonly string[]): string {
+function toolTally(names: readonly string[]): string {
   const counts = new Map<string, number>()
   for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
   return [...counts].map(([name, count]) => (count === 1 ? name : `${name} ×${count}`)).join(', ')
@@ -67,7 +67,7 @@ const GOAL_QUESTION: JevChoiceQuestion = {
   },
 }
 
-export function goalJudgeOpen(): boolean {
+function goalJudgeOpen(): boolean {
   const settings = readJevSettings()
   if (!settings.enabled || !jevKeyPresence(hostEnv(), settings.road).present) return false
   const agent = jevAgentIdentity()
@@ -90,7 +90,7 @@ function clippedClosing(evidence: GoalEvidence): string {
   return closing.length > CLOSING_CLIP ? closing.slice(-CLOSING_CLIP) : closing
 }
 
-export function judgePrompt(goal: GoalStatement, evidence: GoalEvidence): { system: string; user: string } {
+function judgePrompt(goal: GoalStatement, evidence: GoalEvidence): { system: string; user: string } {
   const criteria = goalCriteria(goal)
   return {
     system: [
@@ -113,7 +113,7 @@ export function judgePrompt(goal: GoalStatement, evidence: GoalEvidence): { syst
   }
 }
 
-export function readJudgeAnswer(text: string): { kind: GoalVerdictKind; reason: string } | null {
+function readJudgeAnswer(text: string): { kind: GoalVerdictKind; reason: string } | null {
   let parsed: unknown
   try {
     parsed = JSON.parse(text.trim())
@@ -129,13 +129,13 @@ export function readJudgeAnswer(text: string): { kind: GoalVerdictKind; reason: 
   return { kind: verdict, reason: reason.trim() }
 }
 
-export function verdictOfAnswer(text: string): GoalVerdict {
+function verdictOfAnswer(text: string): GoalVerdict {
   const answer = readJudgeAnswer(text)
   if (answer === null) return { kind: 'not yet', confidence: 0, reason: JUDGE_UNREADABLE, road: 'model' }
   return { kind: answer.kind, confidence: 1, reason: answer.reason, road: 'model' }
 }
 
-export function modelRoadOpen(model: string): boolean {
+function modelRoadOpen(model: string): boolean {
   const route = declaredRouteOf(model)
   return route !== null && route !== 'anthropic' ? true : hasFirstPartyCredential()
 }
@@ -146,7 +146,7 @@ function assistantText(content: unknown): string {
   return (content as Array<{ type?: string; text?: string }>).map(block => (block.type === 'text' && typeof block.text === 'string' ? block.text : '')).join('\n')
 }
 
-export const judgeWithModel: GoalJudge = async (goal, evidence, signal) => {
+const judgeWithModel: GoalJudge = async (goal, evidence, signal) => {
   const call = utilityCallFor()
   if (!modelRoadOpen(call.model)) return null
   const prompt = judgePrompt(goal, evidence)
@@ -185,7 +185,7 @@ export const judgeWithModel: GoalJudge = async (goal, evidence, signal) => {
   }
 }
 
-export const judgeWithJev: GoalJudge = async (goal, evidence, signal) => {
+const judgeWithJev: GoalJudge = async (goal, evidence, signal) => {
   const settings = readJevSettings()
   const road = settings.road
   const key = resolveJevApiKey(hostEnv(), road)
@@ -224,7 +224,7 @@ export const judgeWithJev: GoalJudge = async (goal, evidence, signal) => {
   }
 }
 
-export function judgeByClaim(evidence: GoalEvidence): GoalVerdict {
+function judgeByClaim(evidence: GoalEvidence): GoalVerdict {
   if (evidence.claimedMet) {
     return { kind: 'met', confidence: 1, reason: 'the turn closed on the itemised completion; no judge could be called, so the claim is the verification', road: 'claim' }
   }
@@ -232,10 +232,6 @@ export function judgeByClaim(evidence: GoalEvidence): GoalVerdict {
 }
 
 let helperForTesting: GoalJudge | null | undefined
-
-export function _setMissionJudgeForTesting(judge: GoalJudge | null | undefined): void {
-  helperForTesting = judge
-}
 
 export async function judgeGoal(
   goal: GoalStatement,

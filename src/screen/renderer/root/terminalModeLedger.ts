@@ -43,16 +43,6 @@ export function noteModeReleased(owner: string, mode: TerminalMode): void {
   upsert(owner, mode, 'released')
 }
 
-export function openModeObligations(owner: string): TerminalMode[] {
-  return records
-    .filter(r => r.owner === owner && r.state !== 'released')
-    .map(r => r.mode)
-}
-
-export function terminalModeLedgerSnapshot(): readonly TerminalModeRecord[] {
-  return records.map(r => ({ ...r }))
-}
-
 export function shutdownReleaseObligations(): TerminalMode[] {
   const open = new Set<TerminalMode>()
   for (const r of records) {
@@ -65,8 +55,4 @@ export function noteModeSettledEverywhere(mode: TerminalMode): void {
   for (const r of records) {
     if (r.mode === mode && r.state !== 'released') r.state = 'released'
   }
-}
-
-export function _resetTerminalModeLedgerForTesting(): void {
-  records.length = 0
 }

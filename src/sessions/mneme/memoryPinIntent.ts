@@ -70,7 +70,7 @@ const MEMORY_ASK_WORDS = [
 const WITHDRAWN = ['no\\s+wait', 'never\\s*mind', 'scratch\\s+that', 'forget\\s+(?:this|that|it|these|what\\s+i\\s+(?:just\\s+)?said)', 'ignore\\s+what\\s+i\\s+(?:just\\s+)?said'].join('|')
 const MEMORY_ASK_SCAN = new RegExp(`\\b(?:(?<deny>${NOT_AN_ASK})|(?<ask>${MEMORY_ASK_WORDS})|(?<withdraw>${WITHDRAWN}))\\b`, 'gi')
 
-export function asksForMemory(text: string): boolean {
+function asksForMemory(text: string): boolean {
   let asked = -1
   let withdrawn = -1
   for (const match of text.matchAll(MEMORY_ASK_SCAN)) {
@@ -88,7 +88,7 @@ function quotedAsk(text: string): string {
 
 const RETAIN_ROAD = 'say "remember: …" (or "note this down: …", "save to memory: …") for a memory.'
 const CORRECT_ROAD = 'say "remember: … instead of …" or correct it in /memory.'
-export const retainAskRefusal = (latest: string | undefined): string =>
+const retainAskRefusal = (latest: string | undefined): string =>
   latest === undefined
     ? `Retain is refused: no typed message of yours precedes this call, so nothing asks to remember anything; ${RETAIN_ROAD}`
     : `Retain is refused: your latest message — "${quotedAsk(latest)}" — does not ask to remember anything; ${RETAIN_ROAD}`
@@ -96,7 +96,7 @@ const correctAskRefusalText = (latest: string | undefined): string =>
   latest === undefined
     ? `Correct is refused: no typed message of yours precedes this call, so nothing asks to change a memory; ${CORRECT_ROAD}`
     : `Correct is refused: your latest message — "${quotedAsk(latest)}" — does not ask to change a memory; ${CORRECT_ROAD}`
-export const CREWMATE_RETAIN_REFUSAL = 'Retain is refused: a crewmate never writes memory — put the finding in your report; the lead decides what is remembered'
+const CREWMATE_RETAIN_REFUSAL = 'Retain is refused: a crewmate never writes memory — put the finding in your report; the lead decides what is remembered'
 export const CREWMATE_CORRECT_REFUSAL = 'Correct is refused: a crewmate never writes memory — put the finding in your report; the lead decides what is remembered'
 
 export function memoryAskRefusal(messages: readonly Message[], agentId?: string): string | null {

@@ -10,7 +10,7 @@ type Clock = {
   setInterval: (ms: number) => void
 }
 
-export type ClockTimers = {
+type ClockTimers = {
   now: () => number
   setInterval: (fn: () => void, ms: number) => TimerHandle
   clearInterval: (handle: TimerHandle) => void
@@ -24,7 +24,7 @@ const REAL_CLOCK_TIMERS: ClockTimers = {
   clearInterval: stopInterval,
 }
 
-export function createClock(
+function createClock(
   intervalMs: number,
   timers: ClockTimers = REAL_CLOCK_TIMERS,
 ): Clock {
@@ -92,7 +92,7 @@ export function createClock(
 
 export const ClockContext = createContext<Clock | null>(null)
 
-export function providerClockPeriodMs(focused: boolean): number {
+function providerClockPeriodMs(focused: boolean): number {
   return clockPeriodMs(focused ? FRAME_INTERVAL_MS : FRAME_INTERVAL_MS * 2)
 }
 

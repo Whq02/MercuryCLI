@@ -54,7 +54,7 @@ interface WalkthroughInputs {
 }
 
 
-export function composeWalkthroughBody(inputs: WalkthroughInputs): {
+function composeWalkthroughBody(inputs: WalkthroughInputs): {
   markdown: string
   claims: WalkthroughClaim[]
 } {

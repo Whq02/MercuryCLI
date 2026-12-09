@@ -13,7 +13,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 
 const HEALTH_DEADLINE_MS = 20_000
-export const FRESH_CERT_MS = 10 * 60_000
+const FRESH_CERT_MS = 10 * 60_000
 
 const ATTENTION: readonly HealthStatus[] = ['fail', 'stale', 'warn']
 
@@ -65,7 +65,7 @@ function reasonText(reason: unknown): string {
   return reason instanceof Error && reason.message ? reason.message : String(reason ?? 'aborted')
 }
 
-export async function runHealthBounded(deadlineMs: number, signal?: AbortSignal): Promise<string> {
+async function runHealthBounded(deadlineMs: number, signal?: AbortSignal): Promise<string> {
   if (signal?.aborted) return `health: not run — ${reasonText(signal.reason)}`
   const controller = new AbortController()
   try {

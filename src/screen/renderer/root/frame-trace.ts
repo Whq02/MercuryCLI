@@ -98,11 +98,3 @@ export function recordFrameTrace(ev: FrameTraceInput): void {
 export function readFrameTrace(): readonly FrameTraceRow[] {
   return ring
 }
-
-export function _resetFrameTraceForTesting(): void {
-  ring.length = 0
-  seq = 0
-  pendingInput = null
-  pendingDrain = null
-  lastDeliverySeq = lastFrameDelivery()?.seq ?? 0
-}

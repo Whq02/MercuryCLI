@@ -35,30 +35,17 @@ import {
 export type {
   DapAdapterSpec,
   DapBreakpointSpec,
-  DapBreakpointVerdict,
-  DapDataAccessType,
-  DapDataBreakpointInfo,
   DapDataBreakpointSpec,
   DapFunctionBreakpointSpec,
-  DapInstructionBreakpointSpec,
   DapListenerTarget,
-  DapWriteMemoryReceipt,
   StoppedInfo,
 } from './client/shared.js'
-export { listenerAttachTarget, listenerRefusedLine } from './client/listener.js'
-export { _setDapChildBoundsForTesting } from './client/reverse.js'
 export {
-  _resetDarwinDebuggerAuthForTesting,
-  _resetGdbProbeForTesting,
-  _resetLldbDapForTesting,
-  adapterSilenceMessage,
   darwinDebuggerAuthorisationHint,
   ELIXIR_DEBUG_ADAPTER_HINT,
-  gdbInstallHint,
   gdbProbeFromMemo,
   KOTLIN_DEBUG_ADAPTER_HINT,
   lldbDapInstallHint,
-  netcoredbgInstallHint,
   probeGdbDap,
   resolveLldbDap,
 } from './client/probes.js'
@@ -67,7 +54,6 @@ export {
   adapterKeyForExtension,
   dapAdapterProbePending,
   debugToolWithholding,
-  dormantBuiltinAdapterHints,
   isDapToolCatalogEnabled,
   knownAdapterKeys,
   mercuryDapEnabled,
@@ -396,10 +382,6 @@ export function liveDapSessionCount(): number {
   let n = 0
   for (const session of sessions.values()) if (session.alive) n++
   return n
-}
-
-export function _dapSessionCountForTesting(): number {
-  return sessions.size
 }
 
 async function pickFreePort(): Promise<number> {

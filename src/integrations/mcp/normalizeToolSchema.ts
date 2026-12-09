@@ -7,7 +7,7 @@ type SchemaLane = 'anthropic-strict' | 'llama-grammar' | 'ref-default' | 'respon
 
 type RenameTree = { keys: Record<string, string>; children: Record<string, RenameTree> }
 
-export const PROPERTY_KEY_PATTERN = /^[a-zA-Z0-9_.-]{1,64}$/
+const PROPERTY_KEY_PATTERN = /^[a-zA-Z0-9_.-]{1,64}$/
 
 const JSON_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'])
 
@@ -31,7 +31,7 @@ export function schemaLaneFor(route: CallModelRoute | null): SchemaLane | null {
   }
 }
 
-export function legalPropertyKey(key: string, taken: Set<string>): string {
+function legalPropertyKey(key: string, taken: Set<string>): string {
   if (PROPERTY_KEY_PATTERN.test(key) && !taken.has(key)) return key
   const base = (key.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 64) || 'key').slice(0, 64)
   let candidate = base
@@ -198,8 +198,4 @@ export function restoreRenamedArgumentKeys<T extends Record<string, unknown>>(to
   const tree = renamedByTool.get(toolName)
   if (tree === undefined) return args
   return restoreWith(tree, args) as T
-}
-
-export function _renamedToolsForTesting(): string[] {
-  return [...renamedByTool.keys()]
 }

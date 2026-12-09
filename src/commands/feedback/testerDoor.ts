@@ -5,7 +5,7 @@ import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const TESTER_DOOR_URL = 'https://mercury-cli.ai/report'
-export const TESTER_DOOR_LINE = `Something broke? ${TESTER_DOOR_URL}`
+const TESTER_DOOR_LINE = `Something broke? ${TESTER_DOOR_URL}`
 const shown = new Set<string>()
 
 function resultText(content: unknown): string {
@@ -25,7 +25,7 @@ function toolErroredOutsideADenial(messages: readonly Message[]): boolean {
   return false
 }
 
-export function sessionSawFailure(messages: readonly Message[]): boolean {
+function sessionSawFailure(messages: readonly Message[]): boolean {
   const recap = buildAwayRecap(messages as Message[], Date.now())
   return recap !== null && (recap.endedOnError || toolErroredOutsideADenial(messages))
 }

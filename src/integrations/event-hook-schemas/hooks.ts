@@ -83,7 +83,7 @@ function hookEntryEventFaults(event: HookEvent, entry: HookEntry): string[] {
   return faults
 }
 
-export const HookEntrySchema = lazySchema(() =>
+const HookEntrySchema = lazySchema(() =>
   z.preprocess((value, ctx) => {
     const parsed = entryObjectSchema().safeParse(value)
     if (!parsed.success) {

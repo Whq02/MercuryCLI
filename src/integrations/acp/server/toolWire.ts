@@ -99,9 +99,9 @@ export function toolDiffsOf(
   return []
 }
 
-export const TOOL_OUTPUT_WIRE_LIMIT = 16_000
+const TOOL_OUTPUT_WIRE_LIMIT = 16_000
 
-export function boundedToolText(text: string, limit = TOOL_OUTPUT_WIRE_LIMIT): string {
+function boundedToolText(text: string, limit = TOOL_OUTPUT_WIRE_LIMIT): string {
   if (text.length <= limit) return text
   return `${text.slice(0, limit)}\n… (${text.length - limit} more characters not shown)`
 }

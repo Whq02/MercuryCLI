@@ -75,10 +75,6 @@ export function engageToolGuard(key: string, guard: ToolGuard): void {
   engage(toolGuards, key, guard)
 }
 
-export function disengageToolGuard(key: string, id: string): boolean {
-  return disengage(toolGuards, key, id)
-}
-
 export function engageTurnGuard(key: string, guard: TurnGuard): void {
   engage(turnGuards, key, guard)
 }
@@ -91,10 +87,6 @@ export function hasTurnGuard(key: string, id: string): boolean {
   return (turnGuards.get(key) ?? []).some(guard => guard.id === id)
 }
 
-export function guardsEngaged(key: string): { tool: string[]; turn: string[] } {
-  return { tool: (toolGuards.get(key) ?? []).map(guard => guard.id), turn: (turnGuards.get(key) ?? []).map(guard => guard.id) }
-}
-
 export function clearGuards(key: string): void {
   toolGuards.delete(key)
   turnGuards.delete(key)
@@ -105,13 +97,6 @@ export function takeTurnNotes(key: string): TurnNote[] {
   const notes = turnNotes.get(key) ?? []
   turnNotes.delete(key)
   return notes
-}
-
-export function resetGuardsForTesting(): void {
-  toolGuards.clear()
-  turnGuards.clear()
-  turnNotes.clear()
-  unjudgedSaid.clear()
 }
 
 async function judged<T>(timeoutMs: number, signal: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T> | T): Promise<T> {

@@ -8,7 +8,7 @@ export interface SearxngInstance {
   why: string
 }
 
-export const SEARXNG_INSTANCES: readonly SearxngInstance[] = []
+const SEARXNG_INSTANCES: readonly SearxngInstance[] = []
 export const SEARXNG_RATE_POLICY = { intervalMs: 3000, why: 'https://docs.searxng.org/dev/search_api.html — JSON must be enabled by the host; a 403 is a refusal, not permission to scrape. No universal rate published; client courtesy is serial requests three seconds apart, with Retry-After respected.' }
 
 export function configuredSearxngInstances(raw = flagEnv('MERCURY_SEARCH_SEARXNG_INSTANCES')): { instances: readonly SearxngInstance[]; error?: string } {

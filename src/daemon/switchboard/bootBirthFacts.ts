@@ -148,7 +148,3 @@ export function resumeLaunchWordsOf(
   const effort = opts?.effort ?? (carryBoot ? record.effort ?? undefined : undefined)
   return { ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) }
 }
-
-export function _resetBootBirthFactsForTesting(): void {
-  facts = { title: null, model: null, effort: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], kit: null, presetKit: null, bypassConsent: false, landing: null }
-}

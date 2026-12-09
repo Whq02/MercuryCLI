@@ -22,7 +22,7 @@ import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import type { RunnerDoor } from './runnerConnection.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const DEFAULT_WARM_RUNNER_IDLE_RETIRE_MINUTES = 5
+const DEFAULT_WARM_RUNNER_IDLE_RETIRE_MINUTES = 5
 
 export function availableHostMemory(): number {
   return process.availableMemory?.() ?? freemem()
@@ -37,9 +37,9 @@ export function warmRunnerPoolEnabled(): boolean {
 }
 
 const CLAIM_ANSWER_DEADLINE_MS = 10_000
-export const WARM_BOOT_ALLOWANCE_MS = 45_000
+const WARM_BOOT_ALLOWANCE_MS = 45_000
 
-export function claimAnswerDeadlineMs(spawnedAt: number, now: number): number {
+function claimAnswerDeadlineMs(spawnedAt: number, now: number): number {
   return Math.max(CLAIM_ANSWER_DEADLINE_MS, WARM_BOOT_ALLOWANCE_MS - (now - spawnedAt))
 }
 
@@ -74,12 +74,7 @@ interface EnsureFlight {
 
 const ensureFlights = new Map<string, EnsureFlight>()
 
-export function resetWarmRunnersForTesting(): void {
-  pool.clear()
-  ensureFlights.clear()
-}
-
-export interface WarmRosterPort {
+interface WarmRosterPort {
   has(short: string): { alive: boolean; present: boolean; ready: boolean }
   list(): ReadonlyArray<{ short: string; outcome?: unknown }>
   registerLongLived(short: string, spec: RunnerChildSpec): { ok: boolean; pid?: number; error?: string; startInstant?: Promise<string | null> }
@@ -455,7 +450,7 @@ function claimFailureWords(error: unknown, deadlineMs: number, died: boolean): s
   return error instanceof Error && error.message !== '' ? error.message : 'claim refused'
 }
 
-export function retireWarmRunner(workspaceId: string, reason: string, deps: WarmRunnerDeps): boolean {
+function retireWarmRunner(workspaceId: string, reason: string, deps: WarmRunnerDeps): boolean {
   const entry = pool.get(workspaceId)
   if (entry === undefined) return false
   pool.delete(workspaceId)

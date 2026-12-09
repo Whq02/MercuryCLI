@@ -26,11 +26,7 @@ interface UnityCsharpProbe {
 let probeCache: { at: number; result: UnityCsharpProbe } | undefined
 const PROBE_CACHE_TTL_MS = 30_000
 
-export function _resetUnityCsharpProbeForTesting(): void {
-  probeCache = undefined
-}
-
-export function probeUnityCsharpServer(): UnityCsharpProbe {
+function probeUnityCsharpServer(): UnityCsharpProbe {
   const now = Date.now()
   if (probeCache && now - probeCache.at < PROBE_CACHE_TTL_MS) {
     return probeCache.result

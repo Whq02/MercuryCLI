@@ -74,5 +74,3 @@ export function UserNoticeMessage({
     </Box>
   )
 }
-
-export default UserNoticeMessage

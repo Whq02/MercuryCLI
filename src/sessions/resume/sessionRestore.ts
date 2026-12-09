@@ -36,7 +36,7 @@ export type ResumedConversationListing = {
   prRepository?: string
 }
 
-export function lastAssistantTimestamp(messages: ReadonlyArray<{ type: string; timestamp?: string }>): number | null {
+function lastAssistantTimestamp(messages: ReadonlyArray<{ type: string; timestamp?: string }>): number | null {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]
     if (message && message.type === 'assistant' && typeof message.timestamp === 'string') {
@@ -69,7 +69,7 @@ export async function restoreSessionStateFromListing(
   restoreMissionContinuity(result)
 }
 
-export function restoreMissionContinuity(
+function restoreMissionContinuity(
   result: Pick<ResumedConversationListing, 'messages' | 'sessionId'>,
 ): boolean {
   try {
@@ -114,7 +114,7 @@ export function restoreAgentFromSession(
   return { agentDefinition: matched, agentType: matched.agentType }
 }
 
-export function restoreConversationModelFromMessages(messages?: Message[]): string | null {
+function restoreConversationModelFromMessages(messages?: Message[]): string | null {
   if (!messages || messages.length === 0) return null
   if (getEngineModelOverride() !== undefined) return null
 

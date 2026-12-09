@@ -41,7 +41,7 @@ function spellingsOf(word: string): string[] {
   return [...new Set(forms.flatMap(form => [form, form.toUpperCase(), form.charAt(0).toUpperCase() + form.slice(1)]))]
 }
 
-export function rankedWords(pattern: string): RankedWord[] {
+function rankedWords(pattern: string): RankedWord[] {
   const words: RankedWord[] = []
   const seen = new Set<string>()
   const spaced = pattern
@@ -87,11 +87,11 @@ function fixedStrings(words: readonly RankedWord[]): string[] {
   return words.flatMap(word => word.spellings.flatMap(spelling => ['-e', spelling]))
 }
 
-export function countPassArgs(scope: readonly string[], word: RankedWord): string[] {
+function countPassArgs(scope: readonly string[], word: RankedWord): string[] {
   return [...scope, '-c', '--with-filename', '--null', '--stats', '-F', ...fixedStrings([word])]
 }
 
-export function linePassArgs(words: readonly RankedWord[], files: readonly string[]): string[] {
+function linePassArgs(words: readonly RankedWord[], files: readonly string[]): string[] {
   return [
     '-n',
     '--null',
@@ -143,7 +143,7 @@ function isUpper(char: string): boolean {
   return char >= 'A' && char <= 'Z'
 }
 
-export function holdsWord(text: string, word: RankedWord): boolean {
+function holdsWord(text: string, word: RankedWord): boolean {
   for (const spelling of word.spellings) {
     const capitalised = isUpper(spelling.charAt(0)) && spelling !== spelling.toUpperCase()
     const shouted = !capitalised && spelling === spelling.toUpperCase() && spelling !== spelling.toLowerCase()

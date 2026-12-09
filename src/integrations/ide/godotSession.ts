@@ -129,16 +129,11 @@ interface ParsedProjectGodot {
 
 let parseCache: { file: string; mtimeMs: number; parsed: ParsedProjectGodot } | null = null
 
-export function _resetGodotSessionForTesting(): void {
-  parseCache = null
-}
-
-
 function unescapeGodotString(raw: string): string {
   return raw.replace(/\\(.)/g, '$1')
 }
 
-export function parseGodotProjectFile(root: string): ParsedProjectGodot {
+function parseGodotProjectFile(root: string): ParsedProjectGodot {
   const file = path.join(root, 'project.godot')
   try {
     const st = statSync(file)

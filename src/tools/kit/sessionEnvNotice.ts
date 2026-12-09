@@ -3,12 +3,12 @@ import { registerOwnerScopedStore } from '../../engine/run-owner/ownerLifecycle.
 import { OwnerScopedStore } from '../../engine/run-owner/ownerScopedStore.js'
 import { currentOwner, processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 
-export function scrubbedSessionEnvNotice(scrubbed: readonly string[] | undefined): string {
+function scrubbedSessionEnvNotice(scrubbed: readonly string[] | undefined): string {
   if (scrubbed === undefined || scrubbed.length === 0) return ''
   return `[session env scrubbed: ${scrubbed.join(', ')} — Mercury's own stamps, not the operator's; inherit_session_env: true keeps them]`
 }
 
-export function shortScrubbedSessionEnvNotice(named: readonly string[]): string {
+function shortScrubbedSessionEnvNotice(named: readonly string[]): string {
   if (named.length === 0) return ''
   return `[session env scrubbed: ${named.join(', ')}]`
 }

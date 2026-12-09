@@ -26,7 +26,7 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { pathExtensionsForName } from '../../platform/host-os/programs.js'
 import { isBatchShim } from '../../platform/host-os/spawn.js'
 
-export type RunnerKind = 'test' | 'check' | 'build'
+type RunnerKind = 'test' | 'check' | 'build'
 
 export interface RunnerProfile {
   id: string
@@ -401,7 +401,7 @@ function runnerNoMatchWords(runner: RunnerFramework, out: string): string | unde
   return words.length === 0 ? undefined : words.slice(0, 2).join(' · ')
 }
 
-export function reporterFileFlag(runner: RunnerFramework): string | null {
+function reporterFileFlag(runner: RunnerFramework): string | null {
   switch (runner) {
     case 'vitest':
     case 'jest':
@@ -446,7 +446,7 @@ function relIfUnder(root: string, p: string): string {
 function failureMessage(lines: string[]): string {
   return lines.map(line => line.replace(/\x1b\[[0-9;]*m/g, '').trim()).filter(Boolean).join(' · ').slice(0, 300)
 }
-export function parseRunnerCases(runner: RunnerFramework, out: string, root: string): TestCaseResult[] {
+function parseRunnerCases(runner: RunnerFramework, out: string, root: string): TestCaseResult[] {
   const cases: TestCaseResult[] = []
   const push = (c: TestCaseResult): void => {
     if (cases.length < CASE_PARSE_CAP) cases.push(c)

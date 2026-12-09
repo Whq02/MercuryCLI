@@ -2,14 +2,14 @@ import { z } from 'zod/v4'
 import { computeRequests, externalCompute, type ComputeDeps } from '../../integrations/extension-services/compute.js'
 import { bankRequests, externalBank } from '../../integrations/extension-services/bank.js'
 
-export const extensionRequest = z.discriminatedUnion('op', [
+const extensionRequest = z.discriminatedUnion('op', [
   z.strictObject({ version: z.literal(1), op: z.literal('context'), project: z.string().min(1) }),
   z.strictObject({ version: z.literal(1), op: z.literal('redact'), value: z.json() }),
   z.strictObject({ version: z.literal(1), op: z.literal('complete'), model: z.string().min(1), system: z.string(), prompt: z.string().min(1) }),
   ...computeRequests,
   ...bankRequests,
 ])
-export async function extensionApi(input: unknown, signal: AbortSignal, compute: ComputeDeps = {}): Promise<unknown> {
+async function extensionApi(input: unknown, signal: AbortSignal, compute: ComputeDeps = {}): Promise<unknown> {
   const request = extensionRequest.parse(input)
   if (request.op === 'context') {
     const [{ getProjectDir }, { getAllBaseTools }, { zodToJsonSchema }, { HOST_RECIPES, LLAMACPP_ENGINE_SHA }] = await Promise.all([import('../../sessions/transcripts/sessionStoragePortable.js'), import('../../tools/kit/toolList.js'), import('../../platform/primitives/zodToJsonSchema.js'), import('../../models/hosting/recipes.js')])

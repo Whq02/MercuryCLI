@@ -56,7 +56,3 @@ export function claimContinuation(
   s.continuationsThisTurn++
   return true
 }
-
-export function _resetContinuationLatchesForTesting(): void {
-  latches.clearAllForShutdown()
-}

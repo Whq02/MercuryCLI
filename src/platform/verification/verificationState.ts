@@ -73,10 +73,8 @@ interface OwnerVerificationState {
   lastMutationAt: number | null
   sessionRecords: EvidenceRecord[]
   persistedLoaded: boolean
-  pendingReadBack: Set<string>
   unreadChanges: Set<string>
   pendingUnknownMutation: boolean
-  evidenceDemands: number
   unscoredVerification?: string
 }
 
@@ -87,10 +85,8 @@ const ownerStates = new OwnerScopedStore<OwnerVerificationState>({
     lastMutationAt: null,
     sessionRecords: [],
     persistedLoaded: false,
-    pendingReadBack: new Set(),
     unreadChanges: new Set(),
     pendingUnknownMutation: false,
-    evidenceDemands: 0,
   }),
 })
 registerOwnerScopedStore(ownerStates)
@@ -116,10 +112,6 @@ export function subscribeVerification(cb: () => void): () => void {
   return () => {
     subscribers.delete(cb)
   }
-}
-
-export function disposeVerificationOwner(owner: OwnerKey): void {
-  ownerStates.dispose(owner)
 }
 
 const digestCache = new Map<string, { digest: string | null; at: number }>()
@@ -731,22 +723,15 @@ export function markMutation(
   owner?: OwnerKey,
   changedPaths?: readonly string[],
   cwd?: string,
-  opts?: {
-    digestReceipted?: boolean
-  },
 ): void {
   const state = ownerStates.get(effectiveOwner(owner))
   state.mutationSeq++
   state.lastMutationAt = Date.now()
   if (changedPaths && changedPaths.length > 0) {
     for (const p of changedPaths) state.unreadChanges.add(canonicalEvidencePath(p))
-    if (!opts?.digestReceipted) {
-      for (const p of changedPaths) state.pendingReadBack.add(canonicalEvidencePath(p))
-    }
   } else {
     state.pendingUnknownMutation = true
   }
-  state.evidenceDemands = 0
   if (cwd !== undefined) digestCache.delete(cwd)
   else digestCache.clear()
   if (cwd !== undefined && treeScanRecords.get(cwd) === null) treeScanRecords.delete(cwd)
@@ -861,7 +846,6 @@ export function workspaceVerifiable(cwd: string, owner?: OwnerKey): boolean {
 function noteReadBack(cwd: string, filePath: string, owner?: OwnerKey): void {
   const state = ownerStates.get(effectiveOwner(owner))
   const abs = canonicalEvidencePath(filePath)
-  state.pendingReadBack.delete(abs)
   if (!state.unreadChanges.delete(abs)) return
   if (
     state.unreadChanges.size === 0 &&
@@ -882,23 +866,6 @@ function noteReadBack(cwd: string, filePath: string, owner?: OwnerKey): void {
   }
 }
 
-const EMPTY_PATH_SET: ReadonlySet<string> = new Set()
-
-export function demandedReadBackPaths(cwd: string, owner?: OwnerKey): ReadonlySet<string> {
-  const state = ownerStates.peek(effectiveOwner(owner))
-  if (!state || state.pendingReadBack.size === 0) return EMPTY_PATH_SET
-  if (workspaceVerifiable(cwd, owner)) return EMPTY_PATH_SET
-  return new Set(state.pendingReadBack)
-}
-
-export function noteEvidenceDemandIssued(owner?: OwnerKey): void {
-  const state = ownerStates.get(effectiveOwner(owner))
-  state.evidenceDemands++
-}
-
-export function evidenceDemandCount(owner?: OwnerKey): number {
-  return ownerStates.peek(effectiveOwner(owner))?.evidenceDemands ?? 0
-}
 
 
 export function stripQuotedShellArgs(text: string): string {
@@ -1248,8 +1215,6 @@ function recordEvidence(
     seq: start?.mutationSeq ?? state.mutationSeq,
   }
   delete state.unscoredVerification
-  if (e.ok) state.evidenceDemands = 0
-  state.pendingReadBack.clear()
   state.unreadChanges.clear()
   state.pendingUnknownMutation = false
   state.sessionRecords.push(record)

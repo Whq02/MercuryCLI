@@ -918,11 +918,6 @@ function extractRtfText(rtf: string, filePath: string): string {
     .trim()
 }
 
-export function renderDocumentTarget(filePath: string, ext: string): string {
-  statBoundedContainer(filePath)
-  return renderDocumentBytes(readRegularFileSync(filePath), ext, filePath)
-}
-
 export function renderDocumentBytes(buf: Buffer, ext: string, filePath = `document.${ext}`): string {
   if (buf.length > RICH_CONTAINER_MAX_BYTES) throw new Error(`Container file (${formatFileSize(buf.length)}) exceeds the maximum allowed container size (${formatFileSize(RICH_CONTAINER_MAX_BYTES)}): ${filePath}`)
   if (ext !== 'rtf' && findEocdOffset(buf) === -1) throw new Error(`${filePath}: truncated ZIP; central directory is missing.`)

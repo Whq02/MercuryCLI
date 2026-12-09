@@ -20,7 +20,7 @@ export const TRANSACTION_STATES = [
 
 export type TransactionState = (typeof TRANSACTION_STATES)[number]
 
-export const TERMINAL_TRANSACTION_STATES: readonly TransactionState[] = [
+const TERMINAL_TRANSACTION_STATES: readonly TransactionState[] = [
   'settled',
   'failed',
   'cancelled',
@@ -48,10 +48,6 @@ const TRANSITIONS: Record<TransactionState, readonly TransactionState[]> = {
 
 export function canTransitionTransaction(from: TransactionState, to: TransactionState): boolean {
   return TRANSITIONS[from].includes(to)
-}
-
-export function legalTransactionTransitions(from: TransactionState): readonly TransactionState[] {
-  return TRANSITIONS[from]
 }
 
 export interface TransactionFailure {

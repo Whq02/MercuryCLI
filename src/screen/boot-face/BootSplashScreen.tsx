@@ -50,7 +50,7 @@ export { armBootSettingsLayerDeepLink };
 const KEY_MAP_ROW = (core: ReturnType<typeof createSplashCore>, hint: string): string =>
   '  ' + core.hexFg(core.FAINT, core.T256.faint) + hint + core.R;
 
-export function faceKeyMapHintOf(stripHint: string, modelDefaultDoor: boolean): string {
+function faceKeyMapHintOf(stripHint: string, modelDefaultDoor: boolean): string {
   if (!modelDefaultDoor) return stripHint;
   const phrase = `m ${SESSION_DEFAULTS_KEY_HINT}`;
   return stripHint === '' ? phrase : `${stripHint} · ${phrase}`;
@@ -79,7 +79,7 @@ function bottomRowWithNotice(
   return KEY_MAP_ROW(core, keyMapHint) + ' '.repeat(columns - 2 - hintW - noticeW - 2) + warning(notice);
 }
 
-export function concourseRowCtx(facts: { live: boolean; why: PlainWorldWhy | null; liveCount: number }): string {
+function concourseRowCtx(facts: { live: boolean; why: PlainWorldWhy | null; liveCount: number }): string {
   if (!facts.live) return 'unregistered in this build';
   const count = facts.liveCount > 0 ? ` · ${facts.liveCount} live` : '';
   return facts.why !== null ? `live view only — ${facts.why}${count}` : `the live board${count}`;

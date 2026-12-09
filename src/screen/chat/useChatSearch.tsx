@@ -79,7 +79,7 @@ type UseChatSearchResult = {
   transcriptMessages: Message[];
 };
 
-export function highlightTextOf(query: string): string {
+function highlightTextOf(query: string): string {
   return parseSearchQuery(query).text ?? '';
 }
 

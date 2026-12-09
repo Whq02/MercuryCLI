@@ -80,7 +80,7 @@ function assertStillHeld(path: string): void {
   }
 }
 
-export const VERSION_KEY = '_v'
+const VERSION_KEY = '_v'
 
 const DEFAULT_WATCH_DEBOUNCE_MS = 25
 
@@ -194,11 +194,6 @@ interface StoreFactory<T, A extends unknown[]> {
 }
 
 let emitReadGateForProofs: (() => Promise<void>) | null = null
-export function _setEmitReadGateForProofs(
-  gate: (() => Promise<void>) | null,
-): void {
-  emitReadGateForProofs = gate
-}
 
 
 export function defineStore<T, A extends unknown[] = []>(

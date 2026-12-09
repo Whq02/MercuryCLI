@@ -1,9 +1,5 @@
 export {
   buildCppProjectProfile,
-  cppCompileDbVerdict,
-  findCppProjectRoot,
-  parseCMakePresets,
-  _resetCppProjectForTesting,
 } from './cppProjectProfile.js'
 export {
   configurePreset,

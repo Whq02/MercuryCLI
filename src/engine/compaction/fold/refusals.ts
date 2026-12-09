@@ -61,7 +61,7 @@ export function malformedHistoryRefusalOf(row: AssistantMessage): string | null 
   return complaint === undefined ? null : complaint.words
 }
 
-export function foldRefusedForHistoryText(providerWords: string, opts: { nonInteractive: boolean }): string {
+function foldRefusedForHistoryText(providerWords: string, opts: { nonInteractive: boolean }): string {
   const remedy = opts.nonInteractive
     ? 'Start a fresh run, or pass --model with a larger window.'
     : '/compact tries again after the history heals, /clear starts fresh, or /model picks a model with a larger window.'

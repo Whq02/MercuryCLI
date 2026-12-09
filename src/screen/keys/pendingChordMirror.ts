@@ -22,8 +22,3 @@ export function subscribePendingChordMirror(fn: Listener): () => void {
     listeners.delete(fn)
   }
 }
-
-export function resetPendingChordMirrorForTesting(): void {
-  pending = null
-  listeners.clear()
-}

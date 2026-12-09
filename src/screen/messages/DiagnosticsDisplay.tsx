@@ -86,5 +86,3 @@ export function DiagnosticsDisplay({
     </Box>
   )
 }
-
-export default DiagnosticsDisplay

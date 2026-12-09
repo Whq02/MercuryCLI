@@ -43,7 +43,7 @@ import {
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 const EFFORT_POPUP_VIEW = 'effort'
-export const EFFORT_POPUP_HINT = '↑↓ move · ↵ apply · esc or click outside closes'
+const EFFORT_POPUP_HINT = '↑↓ move · ↵ apply · esc or click outside closes'
 const EFFORT_POPUP_AUTO = 'auto'
 const EFFORT_POPUP_ENV_VAR = 'MERCURY_EFFORT_LEVEL'
 const WORD_COLUMN = 8
@@ -52,7 +52,7 @@ const LEAD_COLUMN = 2
 
 type EffortPopupRow = { value: EffortLevel | typeof EFFORT_POPUP_AUTO; word: string; description: string }
 
-export function effortPopupRows(model: string): EffortPopupRow[] {
+function effortPopupRows(model: string): EffortPopupRow[] {
   const tiers: EffortPopupRow[] = selectableEffortLevels(model).map(level => ({ value: level, word: level, description: model.startsWith('compat/') ? getEffortLevelDescription(level).split(' · ')[0]! : getEffortLevelDescription(level) }))
   return [{ value: EFFORT_POPUP_AUTO, word: EFFORT_POPUP_AUTO, description: `The model's own default — currently ${getDisplayedEffortLabel(model, undefined)}` }, ...tiers]
 }
@@ -74,7 +74,7 @@ function focusedOpeningEffort(model: string, seatEffort: string | null, sentEffo
   return getDisplayedEffortLevel(model, sessionEffortValue)
 }
 
-export function effortPopupOpeningLevel(
+function effortPopupOpeningLevel(
   model: string,
   sessionEffortValue: EffortValue | undefined,
   initialEffortOverride?: EffortValue,
@@ -85,7 +85,7 @@ export function effortPopupOpeningLevel(
   return focusedOpeningEffort(model, seatEffort, sentEffort, sessionEffortValue)
 }
 
-export function effortPopupOpeningRow(
+function effortPopupOpeningRow(
   model: string,
   sessionEffortValue: EffortValue | undefined,
   initialEffortOverride?: EffortValue,

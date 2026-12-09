@@ -50,7 +50,7 @@ import { baseDirLine } from './baseDirLine.js'
 import { checkHasTrustDialogAccepted } from '../../platform/config/trust.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export type LoadedFrom =
+type LoadedFrom =
   | 'skills'
   | 'extension'
   | 'managed'
@@ -69,7 +69,7 @@ function recordSkillRefusal(path: string, error: string, source: string): void {
   skillLoadRefusals.set(path, { path, error, source })
 }
 
-export function slashNameProblem(name: string): string | null {
+function slashNameProblem(name: string): string | null {
   if (name === '' || name.endsWith(':') || name.startsWith(':')) {
     return 'derives an empty command name — no name to invoke'
   }
@@ -83,11 +83,11 @@ export function getSkillLoadRefusals(): SkillLoadRefusal[] {
   return [...skillLoadRefusals.values()]
 }
 
-export const EMPTY_SKILL_FILE_REASON = 'the file is empty — no frontmatter, no body'
+const EMPTY_SKILL_FILE_REASON = 'the file is empty — no frontmatter, no body'
 
 const BOOLEAN_OPT_OUT_KEYS = ['disable-model-invocation', 'user-invocable'] as const
 
-export function skillFrontmatterProblem(frontmatter: Record<string, unknown>): string | null {
+function skillFrontmatterProblem(frontmatter: Record<string, unknown>): string | null {
   for (const key of BOOLEAN_OPT_OUT_KEYS) {
     const value = frontmatter[key]
     if (value === undefined || value === null) continue
@@ -122,7 +122,7 @@ export function getSkillsPath(source: SettingSource | 'extension', dir: string):
 }
 
 
-export type ParsedSkillFrontmatterFields = {
+type ParsedSkillFrontmatterFields = {
   description: string
   hasUserSpecifiedDescription: boolean
   displayName?: string
@@ -141,7 +141,7 @@ export type ParsedSkillFrontmatterFields = {
   shell?: FrontmatterShell
 }
 
-export function parseSkillFrontmatterFields(
+function parseSkillFrontmatterFields(
   frontmatter: Record<string, unknown>,
   markdownContent: string,
   resolvedName: string,
@@ -229,7 +229,7 @@ export function isSkillSelfAuthEnabled(): boolean {
   return !isEnvDefinedFalsy(flagEnv('MERCURY_SKILL_SELF_AUTH'))
 }
 
-export function createSkillCommand(options: {
+function createSkillCommand(options: {
   name: string
   markdownContent: string
   source: SettingSource | 'extension' | 'builtin' | 'mcp' | 'bundled'
@@ -561,10 +561,6 @@ const skillsLoadedSignal = createSignal()
 const DYNAMIC_PROBE_TTL_MS = 30_000
 let dynamicProbeTtlMs = DYNAMIC_PROBE_TTL_MS
 
-export function setDynamicSkillProbeTtlForProofs(ms: number | null): void {
-  dynamicProbeTtlMs = ms ?? DYNAMIC_PROBE_TTL_MS
-}
-
 export function onDynamicSkillsLoaded(callback: () => void): () => void {
   return skillsLoadedSignal.subscribe(() => {
     try {
@@ -867,12 +863,4 @@ export function activateConditionalSkillsForPaths(
     skillsLoadedSignal.emit()
   }
   return activated
-}
-
-export function clearDynamicSkills(): void {
-  dynamicSkills.clear()
-  examinedCandidates.clear()
-  pendingConditional.clear()
-  conditionalBases.clear()
-  activatedSkillNames.clear()
 }

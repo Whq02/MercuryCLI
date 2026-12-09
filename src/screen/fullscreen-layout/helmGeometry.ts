@@ -1,13 +1,13 @@
 
 export const HELM_HOME_MIN_COLS = 100
 
-export const HELM_RAIL_W = 24
+const HELM_RAIL_W = 24
 
-export const HELM_CENTER_FLOOR = 78
+const HELM_CENTER_FLOOR = 78
 
-export const HELM_RAIL_SLIM = 20
+const HELM_RAIL_SLIM = 20
 
-export const HELM_RAIL_WIDE = 30
+const HELM_RAIL_WIDE = 30
 
 type RailPlan = {
   lanes: boolean
@@ -18,15 +18,11 @@ type RailPlan = {
   centerCols: number
 }
 
-export const HELM_BOTH_RAILS_MIN = 150
+const HELM_BOTH_RAILS_MIN = 150
 
-export const HELM_BOTH_RAILS_RELEASE = 144
+const HELM_BOTH_RAILS_RELEASE = 144
 
 let bothRailsEngaged = false
-
-export function resetRailTier(): void {
-  bothRailsEngaged = false
-}
 
 export function railPlan(columns: number): RailPlan {
   bothRailsEngaged = bothRailsEngaged
@@ -35,7 +31,7 @@ export function railPlan(columns: number): RailPlan {
   return railPlanAt(columns, bothRailsEngaged)
 }
 
-export function railPlanAt(columns: number, bothEngaged: boolean): RailPlan {
+function railPlanAt(columns: number, bothEngaged: boolean): RailPlan {
   const both = columns - 2 * HELM_RAIL_W - 2
   if (bothEngaged && both >= HELM_CENTER_FLOOR) {
     const centerPin = HELM_BOTH_RAILS_MIN - 2 - 2 * HELM_RAIL_W

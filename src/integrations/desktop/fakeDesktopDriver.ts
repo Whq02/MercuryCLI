@@ -37,7 +37,6 @@ import {
 } from './driver.js'
 import { GRANTS, SESSION_KINDS } from './nativeDriver.js'
 import { bundleWebEngine } from './webEngine.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
@@ -64,7 +63,7 @@ interface FakeSceneSwitch {
   frontmost: DesktopApplication
 }
 
-export interface FakeScene {
+interface FakeScene {
   displays: DesktopDisplay[]
   spanning?: boolean
   frontmost: DesktopApplication
@@ -82,7 +81,7 @@ export interface FakeScene {
 
 const FAKE_DRIVER_VERSION = 'fixture'
 
-export const FAKE_SCENE_DEFAULT: FakeScene = {
+const FAKE_SCENE_DEFAULT: FakeScene = {
   displays: [{ index: 0, id: 'fixture-1', originX: 0, originY: 0, width: 1440, height: 900, scale: 2, primary: true }],
   frontmost: { identity: 'com.example.TextEdit', name: 'TextEdit', pid: 4200, title: 'Untitled', bounds: { x: 100, y: 100, width: 800, height: 600 } },
   cursor: { x: 720, y: 450 },
@@ -125,7 +124,7 @@ type FakeActKind =
 
 type FakeActOutcome = 'done' | 'aborted'
 
-export interface FakeAct {
+interface FakeAct {
   act: FakeActKind
   at: number
   outcome: FakeActOutcome
@@ -360,7 +359,7 @@ function flattenTree(root: FakeTreeNode, limits: DesktopTreeLimits): DesktopTree
   return { elements, truncated, reason: unanswered ? TREE_UNANSWERED_REASON : null }
 }
 
-export function readFakeScene(path: string): FakeSceneRead {
+function readFakeScene(path: string): FakeSceneRead {
   let text: string
   try {
     text = readFileSync(path, 'utf8')
@@ -376,23 +375,6 @@ export function readFakeScene(path: string): FakeSceneRead {
   const problem = fakeSceneProblem(parsed)
   if (problem !== null) return { state: 'unavailable', note: `the scene file ${path} is malformed: ${problem}` }
   return { state: 'ok', scene: sceneFrom(parsed as Record<string, unknown>) }
-}
-
-export function readFakeActLog(path: string): FakeAct[] {
-  let text: string
-  try {
-    text = readFileSync(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
-      passedOver(error)
-      return []
-    }
-    throw error
-  }
-  return text
-    .split('\n')
-    .filter(line => line.trim() !== '')
-    .map(line => JSON.parse(line) as FakeAct)
 }
 
 export function fakeDesktopDriverFromEnvironment(): FakeDesktopDriverResolution {
@@ -419,7 +401,7 @@ function encodePng(pixels: Buffer, width: number, height: number): Buffer {
   return Buffer.concat([PNG_SIGNATURE, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw, { level: 1 })), pngChunk('IEND', new Uint8Array(0))])
 }
 
-export function pngDimensions(png: Buffer): { width: number; height: number } | null {
+function pngDimensions(png: Buffer): { width: number; height: number } | null {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString('ascii', 12, 16) !== 'IHDR') return null
   return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
 }
@@ -522,7 +504,7 @@ class FakeKeyboard {
   }
 }
 
-export class FakeDesktopDriver implements DesktopDriver {
+class FakeDesktopDriver implements DesktopDriver {
   readonly kind = 'fake' as const
   readonly acts: FakeAct[] = []
   readonly scene: FakeScene

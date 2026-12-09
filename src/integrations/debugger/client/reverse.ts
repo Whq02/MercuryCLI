@@ -5,14 +5,6 @@ const CHILD_SESSION_DEPTH_MAX_DEFAULT = 4
 let childSessionMax = CHILD_SESSION_MAX_DEFAULT
 let childSessionDepthMax = CHILD_SESSION_DEPTH_MAX_DEFAULT
 
-export function _setDapChildBoundsForTesting(
-  maxChildren = CHILD_SESSION_MAX_DEFAULT,
-  maxDepth = CHILD_SESSION_DEPTH_MAX_DEFAULT,
-): void {
-  childSessionMax = maxChildren
-  childSessionDepthMax = maxDepth
-}
-
 export function childBoundRefusal(session: DapSession): string | null {
   if (session.root().treeSize() - 1 >= childSessionMax) {
     return `child-session bound reached (${childSessionMax} per tree) — op:"disconnect" and re-launch to reset`

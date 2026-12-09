@@ -32,17 +32,8 @@ export function findOnPathLocal(name: string): string | undefined {
   return undefined
 }
 
-export function _resetGdbProbeForTesting(): void {
-  gdbProbeCache = null
-  gdbProbeRun = null
-}
-
 const NATIVE_ADAPTER_KEYS = new Set(['lldb', 'gdb', 'codelldb'])
 let darwinDebuggerAuthMemo: string | null | undefined
-
-export function _resetDarwinDebuggerAuthForTesting(): void {
-  darwinDebuggerAuthMemo = undefined
-}
 
 function devToolsSecurityStatus(): string | null {
   if (process.platform !== 'darwin') return null
@@ -82,11 +73,6 @@ interface LldbDapResolution {
 
 let lldbDapMemo: LldbDapResolution | null | undefined
 let lldbDapProbeRun: Promise<LldbDapResolution | null> | null = null
-
-export function _resetLldbDapForTesting(): void {
-  lldbDapMemo = undefined
-  lldbDapProbeRun = null
-}
 
 function lldbDapOnPathLocal(): LldbDapResolution | null {
   const onPath = findOnPathLocal('lldb-dap')

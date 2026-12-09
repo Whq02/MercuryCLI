@@ -94,7 +94,7 @@ type FittingRequest = {
 
 const PRUNE_PROJECTION = { pressure: true, supersededOnly: true } as const
 
-export async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolUseContext): AsyncGenerator<RunEvent, PlannedContext> {
+async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolUseContext): AsyncGenerator<RunEvent, PlannedContext> {
   const { emit, querySource } = run
   const { messages, pendingOverflow } = state
   const { options } = toolUseContext
@@ -209,7 +209,7 @@ function foldCommandNoticeRows(
     ...(output !== undefined ? [createCommandInputMessage(`<${output.tag}>${output.text}</${output.tag}>`)] : []),
   ]
 }
-export async function* foldContext(run: RunCtx, state: TurnState, toolUseContext: ToolUseContext, opened: Pick<FoldedContext, 'tracking' | 'overflowEpisode'>, planned: PlannedContext): AsyncGenerator<RunEvent, FoldedContext | SettledDecision> {
+async function* foldContext(run: RunCtx, state: TurnState, toolUseContext: ToolUseContext, opened: Pick<FoldedContext, 'tracking' | 'overflowEpisode'>, planned: PlannedContext): AsyncGenerator<RunEvent, FoldedContext | SettledDecision> {
   const { emit, querySource } = run
   const { pendingOverflow } = state
   const forced = pendingOverflow?.rung === 'fold' ? pendingOverflow.signal : undefined
@@ -354,7 +354,7 @@ export async function* foldContext(run: RunCtx, state: TurnState, toolUseContext
   }
 }
 
-export async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseContext: ToolUseContext, planned: PlannedContext, folded: FoldedContext): AsyncGenerator<RunEvent, FittingRequest | SettledDecision> {
+async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseContext: ToolUseContext, planned: PlannedContext, folded: FoldedContext): AsyncGenerator<RunEvent, FittingRequest | SettledDecision> {
   const { emit, querySource } = run
   const view = folded.messagesForRequest
   const fitted: ToolUseContext = { ...toolUseContext, messages: view }

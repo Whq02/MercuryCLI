@@ -14,10 +14,6 @@ export function lspLedgerNow(): number {
   return clock()
 }
 
-export function _setLspLedgerClockForTesting(now?: () => number): void {
-  clock = now ?? Date.now
-}
-
 export function lspCallKey(name: string, args: unknown): string {
   const canonical = JSON.stringify(sortKeysDeep(args)) ?? 'undefined'
   return `${name}\u0000${createHash('sha256').update(canonical).digest('hex').slice(0, 16)}`
@@ -60,8 +56,4 @@ export function clearLspCall(key: string): void {
 
 export function resetLspFailureLedger(): void {
   calls.clear()
-}
-
-export function _lspFailureLedgerForTesting(): Array<{ key: string } & CallEntry> {
-  return [...calls].map(([key, entry]) => ({ key, ...entry }))
 }

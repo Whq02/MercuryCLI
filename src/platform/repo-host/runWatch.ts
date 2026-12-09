@@ -155,10 +155,3 @@ export async function watchRun(owner: OwnerKey, root: string, runId: string): Pr
 export function cancelRunWatch(owner: OwnerKey, runId: string): (ExecutionRecord & { stopHookError?: string }) | undefined {
   return requestStopExecution(owner, `run-watch-${runId}`)
 }
-
-export function _resetRunWatchesForTesting(): void {
-  for (const watch of liveWatches.values()) {
-    if (watch.timer) stopTimeout(watch.timer)
-  }
-  liveWatches.clear()
-}

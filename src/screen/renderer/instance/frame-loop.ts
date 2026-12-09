@@ -26,9 +26,9 @@ import type ScreenInstance from '../screenInstance.js'
 import { startMicrotask } from '../../../platform/async/timers.js'
 import { consoleSizeNeedsPolling } from '../../../platform/host-os/terminal.js'
 
-export const RENDER_FAULT_RETRY_BUDGET = 3
+const RENDER_FAULT_RETRY_BUDGET = 3
 
-export function renderFaultRecoveryPlan(streak: number, budget: number = RENDER_FAULT_RETRY_BUDGET): 'repaint' | 'loud' {
+function renderFaultRecoveryPlan(streak: number, budget: number = RENDER_FAULT_RETRY_BUDGET): 'repaint' | 'loud' {
   return streak > budget ? 'loud' : 'repaint'
 }
 

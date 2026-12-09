@@ -354,5 +354,3 @@ export function SystemTextMessage({
       })
   }
 }
-
-export default SystemTextMessage

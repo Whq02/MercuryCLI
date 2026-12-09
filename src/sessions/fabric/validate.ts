@@ -228,11 +228,6 @@ const NOTICE_BODY_SHAPES: Record<string, z.ZodType> = {
   memory_saved: z.looseObject({ writtenPaths: z.array(z.string()) }),
 }
 
-export const BODY_SHAPE_KINDS = {
-  attachment: Object.keys(ATTACHMENT_BODY_SHAPES),
-  notice: Object.keys(NOTICE_BODY_SHAPES),
-} as const
-
 type ValidationIssue = {
   path: string
   message: string

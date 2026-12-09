@@ -86,13 +86,13 @@ const FETCH_TOOLS = new Set(['WebFetch'])
 const COMMAND_TOOLS = new Set(['Bash'])
 const BROWSER_TOOLS = new Set(['Browser'])
 
-export function formatDelegatedTokens(tokens: number): string {
+function formatDelegatedTokens(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
   if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`
   return String(tokens)
 }
 
-export function formatDelegatedCost(usd: number): string {
+function formatDelegatedCost(usd: number): string {
   if (usd > 0 && usd < 0.01) return '<$0.01'
   return `$${usd.toFixed(2)}`
 }
@@ -106,7 +106,7 @@ export function delegatedSpendLine(c: TurnReceiptCounts): string | null {
   return `${parts.join(' · ')}${unpriced}`
 }
 
-export function isScratchpadPath(p: string, tempRoot: string): boolean {
+function isScratchpadPath(p: string, tempRoot: string): boolean {
   const slashes = (value: string): string => value.replace(/\\/g, '/')
   const root = slashes(tempRoot).replace(/\/+$/, '') + '/'
   const path = slashes(p)
@@ -134,7 +134,7 @@ function chatRowOf(m: LooseMessage): Pick<SystemCrewChatMessage, 'turnId'> | nul
   return m.type === 'system' && m.subtype === 'crew_chat' ? m : null
 }
 
-export function promptTokensOf(usage: unknown): number | undefined {
+function promptTokensOf(usage: unknown): number | undefined {
   const u = usage as { input_tokens?: unknown; cache_read_input_tokens?: unknown; cache_creation_input_tokens?: unknown } | null | undefined
   if (!u || typeof u.input_tokens !== 'number') return undefined
   const read = typeof u.cache_read_input_tokens === 'number' ? u.cache_read_input_tokens : 0
@@ -210,7 +210,7 @@ function countHunkLines(hunks: unknown, c: TurnReceiptCounts): void {
   }
 }
 
-export function createdLineCount(content: string): number {
+function createdLineCount(content: string): number {
   if (content === '') return 0
   const lines = content.split(/\r\n|\n/)
   return lines[lines.length - 1] === '' ? lines.length - 1 : lines.length

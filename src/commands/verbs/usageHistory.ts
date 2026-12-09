@@ -22,7 +22,7 @@ function projectLabels(paths: string[]): Map<string, string> {
   }))
 }
 
-export function formatUsageHistory(report: UsageHistoryReport, columns = 80): string {
+function formatUsageHistory(report: UsageHistoryReport, columns = 80): string {
   const width = Math.max(40, Math.min(160, columns))
   const lines = ['Usage history', 'Local transcripts · days in UTC · estimated USD, not invoices', '']
   const table = (title: string, rows: Array<UsageTotals & { key: string }>): void => {

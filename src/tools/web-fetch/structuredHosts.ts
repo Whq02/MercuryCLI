@@ -75,10 +75,6 @@ function pacingFor(source: StructuredSource): FetchPacing {
   return pace
 }
 
-export function resetStructuredFetchPacing(): void {
-  sourcePacing.clear()
-}
-
 const obj = (v: unknown): Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')

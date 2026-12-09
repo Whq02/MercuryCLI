@@ -8,8 +8,8 @@ import { startInterval } from '../../platform/async/timers.js'
 
 export const WORKER_PARENT_PID_ENV = 'MERCURY_WORKER_PARENT_PID'
 
-export const WORKER_WATCH_INTERVAL_MS = 4000
-export const WORKER_WATCH_GRACE_CHECKS = 2
+const WORKER_WATCH_INTERVAL_MS = 4000
+const WORKER_WATCH_GRACE_CHECKS = 2
 
 export function parseWorkerParentPid(env: NodeJS.ProcessEnv = hostEnv()): number | null {
   const raw = flagEnv(WORKER_PARENT_PID_ENV, env)?.trim()
@@ -18,7 +18,7 @@ export function parseWorkerParentPid(env: NodeJS.ProcessEnv = hostEnv()): number
   return Number.isInteger(pid) && pid > 0 ? pid : null
 }
 
-export const WORKER_ORPHAN_CLEANUP_CAP_MS = 1_500
+const WORKER_ORPHAN_CLEANUP_CAP_MS = 1_500
 
 async function orphanExit(opts: {
   exit: (code: number) => void
@@ -32,14 +32,6 @@ async function orphanExit(opts: {
     passedOver(error)
   }
   opts.exit(0)
-}
-
-export function __workerOrphanExitForTest(opts: {
-  exit: (code: number) => void
-  cleanup: () => Promise<void>
-  capMs?: number
-}): Promise<void> {
-  return orphanExit(opts)
 }
 
 let armed = false

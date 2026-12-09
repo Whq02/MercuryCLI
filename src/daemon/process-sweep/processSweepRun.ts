@@ -36,7 +36,7 @@ import { collectPosixProcessTable } from './processSweepPosix.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 
 export const COCKPIT_HEARTBEAT_MS = 20_000
-export const COCKPIT_HEARTBEAT_ALLOWANCE_MS = 90_000
+const COCKPIT_HEARTBEAT_ALLOWANCE_MS = 90_000
 const REGISTRATION_SCHEMA = 1
 
 export function processSweepWaitMs(): number {
@@ -59,11 +59,11 @@ export function sweepRunnerRecord(record: ConcourseWorkerRecordV1 | undefined, p
   }
 }
 
-export function processRecordsDir(home: string = getMercuryHome()): string {
+function processRecordsDir(home: string = getMercuryHome()): string {
   return join(home, 'processes')
 }
 
-export function processSweepCensusPath(home: string = getMercuryHome()): string {
+function processSweepCensusPath(home: string = getMercuryHome()): string {
   return join(processRecordsDir(home), 'census.json')
 }
 
@@ -304,7 +304,7 @@ export function resolvePath(path: string): string | null {
   }
 }
 
-export function ownBundlePath(bundle: string | undefined = process.argv[1]): string | null {
+function ownBundlePath(bundle: string | undefined = process.argv[1]): string | null {
   if (typeof bundle !== 'string' || bundleArgOf([bundle]) === null) return null
   return resolvePath(bundle) ?? bundle
 }

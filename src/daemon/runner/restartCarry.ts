@@ -77,7 +77,7 @@ function relaunchNoteFor(held: HeldCrewmateNotice | undefined): string {
   return `${CREWMATE_RELAUNCH_NOTE} Before the restart, ${held.landedWrites}.`
 }
 
-export function requeueUndeliveredLines(lines: Iterable<string>, recoveredCommandIds: string[] = []): number {
+function requeueUndeliveredLines(lines: Iterable<string>, recoveredCommandIds: string[] = []): number {
   let requeued = 0
   for (const row of undeliveredLines(queueLogRows(lines))) {
     const uuid = (row.uuid ?? randomUUID()) as UUID

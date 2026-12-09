@@ -2,7 +2,7 @@
 const CAPABILITY_STATES = ['supported', 'unsupported', 'unknown'] as const
 export type CapabilityState = (typeof CAPABILITY_STATES)[number]
 
-export const CAPABILITY_KINDS = [
+const CAPABILITY_KINDS = [
   'steer-current',
   'hold-next',
   'start-turn',
@@ -88,7 +88,7 @@ export function forgetCapabilities(seatId: string): void {
   sets.delete(seatId)
 }
 
-export function capabilityStateOf(seatId: string, kind: CapabilityKind): CapabilityFact {
+function capabilityStateOf(seatId: string, kind: CapabilityKind): CapabilityFact {
   const set = sets.get(seatId)
   if (!set || set.invalidatedAt !== undefined) {
     return {
@@ -121,8 +121,4 @@ export function authorizeCapability(seatId: string, kind: CapabilityKind): Capab
         : `'${kind}' is unknown for ${set.adapterKind} — absence never means probably-works`,
     fact,
   }
-}
-
-export function _resetCapabilitiesForTesting(): void {
-  sets.clear()
 }

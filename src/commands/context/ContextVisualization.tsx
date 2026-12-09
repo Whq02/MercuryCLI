@@ -281,5 +281,3 @@ export function ContextVisualization({
     </Box>
   )
 }
-
-export default ContextVisualization

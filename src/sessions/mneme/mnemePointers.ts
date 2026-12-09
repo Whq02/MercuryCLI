@@ -19,7 +19,7 @@ import type { LedgerEntry } from './types.js'
 import { memoryGrade, recordGrade } from './memoryEvidence.js'
 import { day, ledgerPointer, ledgerPointers, matchedWords, matchers, matchesLine, type MemoryPointer } from './ledgerPointers.js'
 
-export { ledgerPointers, type MemoryPointer }
+export { type MemoryPointer }
 
 export interface PointerResult {
   pointers: MemoryPointer[]

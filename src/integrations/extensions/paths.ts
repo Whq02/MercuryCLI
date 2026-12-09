@@ -5,8 +5,8 @@ import { getMercuryHome } from '../../platform/environment/envUtils.js'
 export const MANIFEST_FILE = 'mercury-extension.json'
 export const CATALOGUE_FILE = 'mercury-extensions.json'
 export const PROJECT_EXTENSIONS_DIR = 'extensions'
-export const SOURCES_FILE = 'sources.json'
-export const INSTALLED_FILE = 'installed.json'
+const SOURCES_FILE = 'sources.json'
+const INSTALLED_FILE = 'installed.json'
 
 export function getExtensionsRoot(): string {
   const override = flagEnv('MERCURY_EXTENSIONS_DIR')
@@ -30,7 +30,7 @@ export function getInstalledDir(): string {
   return join(getExtensionsRoot(), 'installed')
 }
 
-export function getDataDir(): string {
+function getDataDir(): string {
   return join(getExtensionsRoot(), 'data')
 }
 
@@ -49,7 +49,7 @@ export class VersionFolderTraversalError extends Error {
   }
 }
 
-export function versionFolderName(version: string): string {
+function versionFolderName(version: string): string {
   const folded = version.replace(/[^A-Za-z0-9._-]/g, '_')
   if (folded === '' || folded === '.' || folded === '..') throw new VersionFolderTraversalError(version)
   return folded

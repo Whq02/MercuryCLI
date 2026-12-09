@@ -78,7 +78,7 @@ export function promptLabel(text: string): string {
   return clippedPrompt(flatPrompt(text))
 }
 
-export function sessionPromptFromWindow(chunk: string, builtIn: (name: string) => boolean = () => true): string {
+function sessionPromptFromWindow(chunk: string, builtIn: (name: string) => boolean = () => true): string {
   let commandFallback = ''
   for (const line of chunk.split('\n')) {
     if (!/"kind":\s*"input"/.test(line) || line.includes('"tool_result"') || /"isMeta":\s*true/.test(line)) continue
@@ -213,7 +213,7 @@ function scanTailActivity(tail: string, nowMs: number): ActivityScanResult {
   return earliestFuture !== undefined ? { rawLastUsedMs: null, recheckAtMs: earliestFuture } : { rawLastUsedMs: null }
 }
 
-export function lastConversationActivityMs(tail: string, nowMs: number = Date.now()): number | null {
+function lastConversationActivityMs(tail: string, nowMs: number = Date.now()): number | null {
   return clampAcceptedMs(scanTailActivity(tail, nowMs).rawLastUsedMs, nowMs)
 }
 

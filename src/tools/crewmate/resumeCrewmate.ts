@@ -81,7 +81,7 @@ export class BoardResumeDirectoryError extends Error {
   }
 }
 
-export function definitionForStoredType(
+function definitionForStoredType(
   storedType: string | undefined,
   activeAgents: readonly AgentDefinition[],
 ): AgentDefinition {

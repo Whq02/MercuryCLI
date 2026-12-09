@@ -41,5 +41,3 @@ export function StructuredDiffList({
     </Box>
   )
 }
-
-export default StructuredDiffList

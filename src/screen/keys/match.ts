@@ -28,7 +28,7 @@ export function getKeyName(input: string, key: Key): string | null {
   return input[0]!.toLowerCase()
 }
 
-export function matchesKeystroke(input: string, key: Key, target: ParsedKeystroke): boolean {
+function matchesKeystroke(input: string, key: Key, target: ParsedKeystroke): boolean {
   const name = getKeyName(input, key)
   return name === target.key && key.ctrl === target.ctrl && key.shift === target.shift && key.super === target.super &&
     (name !== 'escape' && key.meta) === (target.alt || target.meta)

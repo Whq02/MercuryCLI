@@ -126,7 +126,7 @@ async function sampleShownFamilies(families: readonly ProviderFamilyPresence[]):
   return sampled
 }
 
-export async function composeUsageReading(now: number = Date.now()): Promise<Record<string, unknown>> {
+async function composeUsageReading(now: number = Date.now()): Promise<Record<string, unknown>> {
   await refreshProviderUsage('local', { reason: 'open' }).catch(passedOverAs(undefined))
   const families = providerFamilyPresences()
   const sampled = await sampleShownFamilies(families)

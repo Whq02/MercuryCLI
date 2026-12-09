@@ -1,4 +1,4 @@
-export const LOCAL_SETUP_COMMAND = '/localsetup'
+const LOCAL_SETUP_COMMAND = '/localsetup'
 export const LOCAL_SETUP_OFFER = `or ${LOCAL_SETUP_COMMAND} sets one up`
 export const LOCAL_SETUP_PICKER_OFFER = `no local server · ${LOCAL_SETUP_COMMAND} sets one up`
 export const LOCAL_SETUP_CHOOSE_TITLE = 'choose the model'

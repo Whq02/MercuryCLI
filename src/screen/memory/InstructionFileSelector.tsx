@@ -20,7 +20,7 @@ import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { getRelativeInstructionFilePath } from './instructionFilePath.js'
 import { instructionFileListLayout } from './memoryCentreLayout.js'
 
-export function openMemoryFolder(
+function openMemoryFolder(
   dir: string,
   ops: { mkdirSync: typeof mkdirSync; openPath: typeof openPath } = { mkdirSync, openPath },
   onOpenError?: (message: string) => void,

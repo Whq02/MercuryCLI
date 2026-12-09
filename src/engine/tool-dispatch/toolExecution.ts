@@ -187,7 +187,7 @@ function extractKillTarget(toolName: string, input: AnyObject): string | undefin
   return target || undefined
 }
 
-export function toolUseError(content: string): string {
+function toolUseError(content: string): string {
   return `<tool_use_error>${content}</tool_use_error>`
 }
 

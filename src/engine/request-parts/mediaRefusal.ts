@@ -1,6 +1,6 @@
 import type { AssistantMessage, Message } from '../message-shapes/message.js'
 
-export type RefusedMediaBlockType = 'image' | 'document'
+type RefusedMediaBlockType = 'image' | 'document'
 
 export type MediaRefusal = {
   blockTypes: RefusedMediaBlockType[]

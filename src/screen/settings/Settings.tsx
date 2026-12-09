@@ -53,7 +53,7 @@ export function useSettingsPopupFrameIfAny(): SettingsPopupFrame | null {
 const RECEIPT_TIMEOUT_MS = 8000
 
 
-export function settingsPopupReceipt(
+function settingsPopupReceipt(
   view: string,
   summary: string,
   addNotification: (notification: Notification) => void,

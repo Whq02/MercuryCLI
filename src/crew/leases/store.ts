@@ -66,7 +66,7 @@ type Change<T> = (db: LeaseDatabase, tokens: ReadonlyMap<number, string | null>)
 type Sealed<T> = (result: T, generation: number) => T
 type Asked<T> = { requester?: LeaseHolder; sealed?: Sealed<T>; absent?: () => T }
 
-export const LEASE_DETAIL_LIMIT = 100
+const LEASE_DETAIL_LIMIT = 100
 
 const STORE_BUSY_MS = 5000
 const STORE_WRITE_WAIT_MS = 30_000
@@ -79,10 +79,6 @@ let closing = false
 let hooksInstalled = false
 let sessionRevision = 0
 let writeWaitForTests: number | null = null
-
-export function setLeaseStoreWaitForTests(waitMs: number | null): void {
-  writeWaitForTests = waitMs
-}
 
 export function leaseHolderEndedHere(root: string, holder: LeaseHolder): boolean {
   return ended.has(holderKey(root, holder)) || crewmateLifetimes.get(crewmateKey(holder))?.ended === true

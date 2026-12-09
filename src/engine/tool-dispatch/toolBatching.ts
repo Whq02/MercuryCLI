@@ -15,7 +15,7 @@ export type BatchClaim =
 const EXCLUSIVE: BatchClaim = { kind: 'exclusive' }
 const FREE: BatchClaim = { kind: 'free' }
 
-export function canonicalPath(raw: string): string {
+function canonicalPath(raw: string): string {
   let probe = expandPath(raw)
   const tail: string[] = []
   for (;;) {
@@ -33,7 +33,7 @@ export function canonicalPath(raw: string): string {
   return foldHostCaseInsensitivePath(resolved)
 }
 
-export function pathsOverlap(a: string, b: string): boolean {
+function pathsOverlap(a: string, b: string): boolean {
   if (a === b) return true
   const shorter = a.length <= b.length ? a : b
   const longer = shorter === a ? b : a

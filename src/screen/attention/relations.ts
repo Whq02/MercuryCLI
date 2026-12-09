@@ -1,13 +1,13 @@
 
-export const RELATION_EDGE_KINDS = [
+const RELATION_EDGE_KINDS = [
   'spawned-by',
   'depends-on',
   'worktree',
   'overlap',
 ] as const
-export type RelationEdgeKind = (typeof RELATION_EDGE_KINDS)[number]
+type RelationEdgeKind = (typeof RELATION_EDGE_KINDS)[number]
 
-export type OverlapProvenance = 'reported' | 'changed' | 'unknown'
+type OverlapProvenance = 'reported' | 'changed' | 'unknown'
 
 export interface OverlapPath {
   path: string
@@ -24,7 +24,7 @@ export interface RelationFact {
   paths?: readonly OverlapPath[]
 }
 
-export interface RelationEdge {
+interface RelationEdge {
   kind: RelationEdgeKind
   from: string
   to: string
@@ -65,8 +65,4 @@ export function foldRelations(
     })
   }
   return edges ? { edges } : state
-}
-
-export function relationEdges(state: RelationState): RelationEdge[] {
-  return [...state.edges.values()]
 }

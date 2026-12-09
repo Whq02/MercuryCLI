@@ -10,7 +10,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const SLOW_BOOT_FIRST_MARK_MS = 10_000
 
-export function slowBootMarkMs(marks: number): number {
+function slowBootMarkMs(marks: number): number {
   return SLOW_BOOT_FIRST_MARK_MS * 2 ** marks
 }
 

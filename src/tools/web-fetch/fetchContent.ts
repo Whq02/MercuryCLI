@@ -7,7 +7,7 @@ import { AbortError } from '../../platform/errors/errors.js'
 import { isBinaryContentType, persistBinaryContent } from '../../integrations/mcp/mcpOutputStorage.js'
 import { extractTextContent } from '../../engine/message-shapes/text.js'
 import { asSystemPrompt } from '../../engine/system-prompt/systemPromptType.js'
-import { makeSecondaryModelPrompt, WEB_FETCH_TOOL_NAME } from './prompt.js'
+import { makeSecondaryModelPrompt } from './prompt.js'
 import { isPreapprovedHost } from './preapproved.js'
 import { extractMainHtml } from './extractHtml.js'
 import { addTableRule } from './tableRule.js'
@@ -15,12 +15,11 @@ import { readHostedPage, fetchReaderEnabled } from './reader.js'
 import { FetchRefusedError } from './fetchErrors.js'
 import { fetchPage, type RawResponse, type RedirectResult } from './fetchTransport.js'
 import { pageAccessNotice } from './pageAccess.js'
-import { arxivPaperUrl, resetStructuredFetchPacing, tryStructuredFetch } from './structuredHosts.js'
+import { arxivPaperUrl, tryStructuredFetch } from './structuredHosts.js'
 import type TurndownService from 'turndown'
 import { extractPdfText, renderPdfText } from '../kit/pdfText.js'
 import { recognisePdfPage, renderOcr } from '../kit/ocr.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-export { EgressBlockedError } from './fetchErrors.js'
 
 type FetchedContent = {
   bytes: number
@@ -64,11 +63,6 @@ async function getMarkdownConverter(): Promise<TurndownService> {
     })
   }
   return markdownConverter
-}
-
-export function clearWebFetchCache(): void {
-  urlCache.clear()
-  resetStructuredFetchPacing()
 }
 
 function parseValidUrl(raw: string): URL | null {
@@ -339,5 +333,3 @@ export async function applyPromptToMarkdown(
     : ' When quoting from this content, keep every quotation under 125 characters and never reproduce song lyrics verbatim.'
   return `[The page was fetched, but no summariser model was available, so this is the page content itself, not an answer to the prompt.${quoteGuard} Road: ${roadDetails}.]\n\n${markdown}`
 }
-
-export { WEB_FETCH_TOOL_NAME }

@@ -15,7 +15,7 @@ type WorktreeDelta = {
   uncertainty: string | null
 }
 
-export function classifyPorcelainRecords(zOutput: string): {
+function classifyPorcelainRecords(zOutput: string): {
   tracked: string[]
   untrackedAuthored: string[]
   mercuryEphemeral: string[]

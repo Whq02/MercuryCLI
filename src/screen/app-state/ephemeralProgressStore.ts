@@ -80,10 +80,3 @@ export function useEphemeralProgressVersion(
   )
   return useSyncExternalStore(subscribe, get, get)
 }
-
-export function _resetEphemeralProgressForTesting(): void {
-  frames.clear()
-  versions.clear()
-  subscribers.clear()
-  epoch = 0
-}

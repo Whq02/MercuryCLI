@@ -9,7 +9,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 const COMPUTER_GRANT_FILE = 'computer-grant.json'
 const COMPUTER_GRANT_HOURS = [1, 24] as const
 type ComputerGrantHours = (typeof COMPUTER_GRANT_HOURS)[number]
-export const HOUR_MS = 3_600_000
+const HOUR_MS = 3_600_000
 
 export type ComputerGrantRecord =
   | { version: 1; kind: 'timed'; hours: ComputerGrantHours; grantedAt: number; until: number }
@@ -19,7 +19,7 @@ function sessionSegment(sessionId: string): string {
   return sessionId.replace(/[^A-Za-z0-9_.:-]+/g, '-') || 'session'
 }
 
-export function computerGrantPath(sessionId: string, home: string = getMercuryHome()): string {
+function computerGrantPath(sessionId: string, home: string = getMercuryHome()): string {
   return join(home, 'sessions', sessionSegment(sessionId), COMPUTER_GRANT_FILE)
 }
 
@@ -39,7 +39,7 @@ export function writeComputerGrant(sessionId: string, record: ComputerGrantRecor
   renameWithWin32RetrySync(temporary, path)
 }
 
-export function clearComputerGrant(sessionId: string, home: string = getMercuryHome()): void {
+function clearComputerGrant(sessionId: string, home: string = getMercuryHome()): void {
   try {
     unlinkSync(computerGrantPath(sessionId, home))
   } catch (error) {
@@ -126,12 +126,4 @@ export function challengeGranted(sessionId: string, app: ChallengeWindow, now: n
 export function settleChallenge(sessionId: string, app: ChallengeWindow, visible: boolean, now: number = Date.now()): void {
   const grant = challengeGranted(sessionId, app, now)
   if (grant !== null && grant.seen && !visible) challengeGrants.delete(challengeKey(sessionId, app))
-}
-
-export function clearChallengeGrants(sessionId?: string): void {
-  if (sessionId === undefined) {
-    challengeGrants.clear()
-    return
-  }
-  for (const key of [...challengeGrants.keys()]) if (key.startsWith(`${sessionId}\n`)) challengeGrants.delete(key)
 }

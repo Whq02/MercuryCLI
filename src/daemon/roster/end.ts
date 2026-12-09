@@ -5,9 +5,9 @@ import type { RosterOptions, WorkerHandle } from './types.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { supportsGracefulSigterm } from '../../platform/host-os/processes.js'
 
-export const RUNNER_ASK_BOUND_MS = 5_000
+const RUNNER_ASK_BOUND_MS = 5_000
 
-export function decideRunnerEnd(facts: {
+function decideRunnerEnd(facts: {
   platform: NodeJS.Platform
   signal: NodeJS.Signals
   turnActive: boolean

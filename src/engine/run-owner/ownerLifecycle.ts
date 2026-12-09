@@ -75,7 +75,7 @@ async function disposeOwnerIn(owner: OwnerKey, chosen: (store: StoreLike) => boo
   await Promise.all(draining.map(p => p.catch(passedOverAs(undefined))))
 }
 
-export async function disposeAllOwnersForShutdown(): Promise<void> {
+async function disposeAllOwnersForShutdown(): Promise<void> {
   for (const owner of [...adhoc.keys()]) await disposeOwner(owner)
   for (const store of stores) {
     try {

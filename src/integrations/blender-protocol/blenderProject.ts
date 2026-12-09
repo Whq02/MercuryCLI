@@ -11,7 +11,7 @@ import { whichSync } from '../../platform/processes/which.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { blenderProgramFilesRoot } from '../../platform/host-os/vendors.js'
 
-export const BLEND_FILE_CAP = 50
+const BLEND_FILE_CAP = 50
 const DIR_VISIT_CAP = 4_000
 const SKIP_DIRS = new Set(['.git', 'node_modules', '__pycache__'])
 
@@ -143,10 +143,6 @@ interface BlenderVersionProbe {
 const versionCache = new Map<string, { at: number; stamp?: string; result: BlenderVersionProbe }>()
 const VERSION_CACHE_TTL_MS = 30_000
 const VERSION_PROBE_TIMEOUT_MS = 30_000
-
-export function _resetBlenderVersionProbeForTesting(): void {
-  versionCache.clear()
-}
 
 function binaryStamp(bin: string): string {
   try {

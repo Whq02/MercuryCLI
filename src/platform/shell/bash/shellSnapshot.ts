@@ -45,7 +45,7 @@ type VersionedPathParts = {
   suffix: string
 }
 
-export function deriveVersionedPathParts(path: string): VersionedPathParts | null {
+function deriveVersionedPathParts(path: string): VersionedPathParts | null {
   const match = /^(.*[/\\]|)(versions)[/\\]([^/\\]+)([/\\].+)$/.exec(path)
   if (!match) return null
   return {
@@ -57,7 +57,7 @@ export function deriveVersionedPathParts(path: string): VersionedPathParts | nul
 
 const POSIX_SHELL_BASENAMES: ReadonlySet<string> = new Set(['bash', 'zsh', 'sh', 'dash'])
 
-export function isPosixSnapshotShell(shellPath: string): boolean {
+function isPosixSnapshotShell(shellPath: string): boolean {
   const segments = shellPath.split(/[/\\]/)
   const basename = (segments[segments.length - 1] ?? '').toLowerCase().replace(/\.exe$/, '')
   return POSIX_SHELL_BASENAMES.has(basename)
@@ -344,7 +344,7 @@ function runBounded(
 const defaultSnapshotPathExecutor: SnapshotPathExecutor = (file, args, timeoutMs) =>
   runBounded(file, args, { ...withOwnPrograms(withShippedPrograms(subprocessEnv(), file), file) }, timeoutMs, false)
 
-export async function resolveSnapshotPathValue(
+async function resolveSnapshotPathValue(
   shellPath: string,
   options?: { platform?: string; exec?: SnapshotPathExecutor; probeTimeoutMs?: number },
 ): Promise<string> {

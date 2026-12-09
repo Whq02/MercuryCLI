@@ -23,7 +23,7 @@ function fatalProtocolError(reason: string): never {
 }
 
 const BROKEN_STDOUT_HEAD = "stdout closed before the run's output was delivered (broken pipe) — the undelivered output is lost"
-export const BROKEN_STDOUT_LINE = `${BROKEN_STDOUT_HEAD}; the session transcript is intact`
+const BROKEN_STDOUT_LINE = `${BROKEN_STDOUT_HEAD}; the session transcript is intact`
 const BROKEN_STDOUT_EPHEMERAL_LINE = `${BROKEN_STDOUT_HEAD}, and --ephemeral kept no transcript of the run`
 
 export function isBrokenPipeError(error: unknown): boolean {
@@ -34,7 +34,7 @@ export function isBrokenPipeError(error: unknown): boolean {
 export const INPUT_REFUSED_CODE = 'input_refused'
 
 type OutboundNotificationMethod = typeof SESSION_VERBS.sessionApplied.runner.name | typeof SESSION_VERBS.elicitationComplete.runner.name
-export type OutboundNotification = { [M in OutboundNotificationMethod]: { method: M; params: ParamsOf<M> } }[OutboundNotificationMethod]
+type OutboundNotification = { [M in OutboundNotificationMethod]: { method: M; params: ParamsOf<M> } }[OutboundNotificationMethod]
 export type OutboundLine = RowDraft | OutboundNotification
 
 export function isRowLine(line: OutboundLine): line is RowDraft {
@@ -73,7 +73,7 @@ export function schemaFlagRefusal(text: string): string | null {
   return compiled.ok ? null : `--schema is not a JSON schema — ${compiled.error}`
 }
 
-export function inputRefusal(parsed: unknown): string | null {
+function inputRefusal(parsed: unknown): string | null {
   const check = InputRowSchema().safeParse(parsed)
   const type = parsed !== null && typeof parsed === 'object' ? (parsed as { type?: unknown }).type : undefined
   if (check.success) {

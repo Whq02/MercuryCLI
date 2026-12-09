@@ -8,7 +8,7 @@ import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 
 
-export function managedRootCandidates(platform: Platform): string[] {
+function managedRootCandidates(platform: Platform): string[] {
   switch (platform) {
     case 'macos':
       return ['/Library/Application Support/Mercury']
@@ -21,7 +21,7 @@ export function managedRootCandidates(platform: Platform): string[] {
   }
 }
 
-export function resolveManagedRoot(candidates: string[], exists: (path: string) => boolean): string {
+function resolveManagedRoot(candidates: string[], exists: (path: string) => boolean): string {
   for (const candidate of candidates) {
     try {
       if (exists(candidate)) return candidate

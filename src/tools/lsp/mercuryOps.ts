@@ -17,7 +17,6 @@ export type { MercuryLspOpInput, MercuryLspOpOutput } from './mercury-ops/types.
 export { clearDiagnosticsBaselines } from './mercury-ops/pull.js'
 export { syncServersAfterWrite, awaitDiagnosticStabilization } from './mercury-ops/afterWrite.js'
 export { NO_LSP_SERVERS_CONFIGURED, serverStatusLines } from './mercury-ops/serverStatus.js'
-export { actionIdentity } from './mercury-ops/codeActions.js'
 
 export async function runMercuryLspOp(env: OpEnv): Promise<MercuryLspOpOutput> {
   try {

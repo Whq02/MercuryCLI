@@ -14,7 +14,7 @@ import type { LedgerEntry, LiveSession } from './types.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { syncStartTokenSupported } from '../../platform/host-os/processes.js'
 
-export const LEDGER_FILES_CAP = 300
+const LEDGER_FILES_CAP = 300
 export const HANDOFF_TEXT_CAP = 8000
 
 export function ledgerClock(): string {
@@ -76,7 +76,7 @@ function rowProcessAlive(entry: LedgerEntry): boolean | null {
   return started <= claimed + PID_CLAIM_GRACE_MS
 }
 
-export interface LedgerFile {
+interface LedgerFile {
   entries: LedgerEntry[]
   skipped: number
 }
@@ -146,7 +146,7 @@ function ledgerOf(projectKey: string): LedgerRead | null {
   return read
 }
 
-export function readLedgerFile(projectKey: string): LedgerFile {
+function readLedgerFile(projectKey: string): LedgerFile {
   const read = ledgerOf(projectKey)
   if (read === null) return { entries: [], skipped: 0 }
   const entries = [...read.bySession.values()]
@@ -310,7 +310,7 @@ interface WorkerRow {
   attachedAt?: unknown
 }
 
-export function sessionWorkersFile(): string {
+function sessionWorkersFile(): string {
   return join(daemonDir(), 'concourse-workers.json')
 }
 

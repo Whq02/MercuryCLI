@@ -168,7 +168,7 @@ function validateBlock(block: unknown, index: number): KeybindingWarning[] {
   return warnings
 }
 
-export function validateUserConfig(userBlocks: unknown): KeybindingWarning[] {
+function validateUserConfig(userBlocks: unknown): KeybindingWarning[] {
   if (!Array.isArray(userBlocks)) {
     return [
       {
@@ -327,7 +327,7 @@ function checkDuplicates(blocks: KeybindingBlock[]): KeybindingWarning[] {
   return warnings
 }
 
-export function checkReservedShortcuts(bindings: ParsedBinding[]): KeybindingWarning[] {
+function checkReservedShortcuts(bindings: ParsedBinding[]): KeybindingWarning[] {
   const reservedByKey = new Map(
     getReservedShortcuts().map(entry => [normalizeKeyForComparison(entry.key), entry]),
   )

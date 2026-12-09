@@ -106,7 +106,7 @@ function showSetupDialog<T>(
   })
 }
 
-export async function exitWithMessage(
+async function exitWithMessage(
   root: Root,
   message: string,
   options?: {

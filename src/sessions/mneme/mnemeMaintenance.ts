@@ -72,7 +72,7 @@ function lockView(dir: string): LockView {
   }
 }
 
-export function dueForMaintenance(
+function dueForMaintenance(
   dir: string = mnemeLibraryDir(),
   now: Date = new Date(),
 ): { due: boolean; reason: string | null } {

@@ -82,7 +82,7 @@ function clipNestedGuide(entry: InstructionSourceEntry, cap: number): Instructio
   return { ...entry, content: `${kept}\n[the rest of this file, ${rest} characters, was not loaded: a folder guide is loaded up to ${cap} characters; read ${entry.path} for the rest]` }
 }
 
-export function instructionFilesToAttachments(memoryFiles: InstructionSourceEntry[], toolUseContext: ToolUseContext): Attachment[] {
+function instructionFilesToAttachments(memoryFiles: InstructionSourceEntry[], toolUseContext: ToolUseContext): Attachment[] {
   const { loadedNestedMemoryPaths: ledger, readFileState: cache } = toolUseContext
   const cap = getMaxInstructionFileCharacterCount()
   return memoryFiles.flatMap(entry => {

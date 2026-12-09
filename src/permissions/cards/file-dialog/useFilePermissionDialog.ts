@@ -13,7 +13,7 @@ type HandlerOptions = Parameters<(typeof PERMISSION_HANDLERS)['accept-session']>
 
 type DialogArgs<T> = { filePath: string | null; toolUseConfirm: ToolUseConfirm; onDone: () => void; onReject: () => void; parseInput: (input: unknown) => T; operationType?: FileOperationType; canApprove?: boolean }
 
-export function cycleModeMayApprove(state: { yesInputMode: boolean; noInputMode: boolean }): boolean {
+function cycleModeMayApprove(state: { yesInputMode: boolean; noInputMode: boolean }): boolean {
   return !(state.yesInputMode || state.noInputMode)
 }
 

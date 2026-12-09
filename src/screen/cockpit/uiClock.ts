@@ -22,15 +22,12 @@ const RECOVER_PROBES = 2
 const PROBE_MS = 5000
 
 let meterForProofs: { budgetMs: number; probeMs: number } | null = null
-export function _setUiClockMeterForProofs(cfg: { budgetMs: number; probeMs: number } | null): void {
-  meterForProofs = cfg
-}
 
 const buckets = new Map<number, Bucket>()
 
 const lastTickByCadence = new Map<number, number>()
 
-export function quantizedNow(ms: number): number {
+function quantizedNow(ms: number): number {
   return Math.floor(Date.now() / ms) * ms
 }
 
@@ -153,16 +150,4 @@ export function subscribeUiClock(ms: number, cb: () => void): () => void {
       buckets.delete(ms)
     }
   }
-}
-
-export function uiClockStatsForProofs(): Record<number, number> {
-  const out: Record<number, number> = {}
-  for (const [ms, b] of buckets) out[ms] = b.subs.size
-  return out
-}
-
-export function uiClockPostureForProofs(): Record<number, boolean> {
-  const out: Record<number, boolean> = {}
-  for (const [ms, b] of buckets) out[ms] = b.degraded
-  return out
 }

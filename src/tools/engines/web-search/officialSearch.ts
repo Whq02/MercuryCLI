@@ -12,22 +12,22 @@ const text = (value: unknown): string => typeof value === 'string' ? value : ''
 
 const GITHUB_TOKEN_ROAD = 'GitHub code search needs a token: `gh auth login` or GH_TOKEN'
 type WikipediaLeg = 'phrase' | 'words'
-export function wikipediaPhrase(words: string): string {
+function wikipediaPhrase(words: string): string {
   return `"${words.replace(/"/g, ' ').replace(/\s+/g, ' ').trim()}"`
 }
-export function wikipediaLegNote(leg: WikipediaLeg, words: string): string {
+function wikipediaLegNote(leg: WikipediaLeg, words: string): string {
   return leg === 'phrase' ? `Wikipedia: pages carrying the exact phrase ${wikipediaPhrase(words)}` : `Wikipedia: no page carries the exact phrase ${wikipediaPhrase(words)}; these pages carry its words in their titles`
 }
-export function wikipediaNothingNote(words: string): string {
+function wikipediaNothingNote(words: string): string {
   return `Wikipedia: no page carries the phrase ${wikipediaPhrase(words)}`
 }
-export function wikipediaTitleCarries(words: string, title: string): boolean {
+function wikipediaTitleCarries(words: string, title: string): boolean {
   const wanted = contentStems(wordsOf(words))
   const carried = new Set(contentStems(wordsOf(title)))
   return wanted.length > 0 && wanted.every(stem => carried.has(stem))
 }
 
-export function officialSearchUrl(source: OfficialSearchSource, words: string, count = DEFAULT_MAX_RESULTS, leg: WikipediaLeg = 'phrase'): URL {
+function officialSearchUrl(source: OfficialSearchSource, words: string, count = DEFAULT_MAX_RESULTS, leg: WikipediaLeg = 'phrase'): URL {
   const n = String(Math.min(DEFAULT_MAX_RESULTS, Math.max(1, count)))
   const endpoints: Record<OfficialSearchSource, [string, Record<string, string>]> = {
     stackexchange: ['https://api.stackexchange.com/2.3/search/advanced', { site: 'stackoverflow', q: words, sort: 'relevance', order: 'desc', pagesize: n }],
@@ -44,7 +44,7 @@ export function officialSearchUrl(source: OfficialSearchSource, words: string, c
   return url
 }
 
-export function decodeOfficialSearch(source: OfficialSearchSource, body: unknown): SearchHit[] | undefined {
+function decodeOfficialSearch(source: OfficialSearchSource, body: unknown): SearchHit[] | undefined {
   const o = object(body)
   const rows = source === 'stackexchange' || source === 'github' ? o.items
     : source === 'npm' ? o.objects : source === 'pypi' ? (typeof object(o.info).name === 'string' ? [o.info] : undefined)
@@ -70,18 +70,18 @@ export function decodeOfficialSearch(source: OfficialSearchSource, body: unknown
   return normaliseHits(hits)
 }
 
-export const EXCERPT_HITS = 3
+const EXCERPT_HITS = 3
 type ExcerptSource = 'stackexchange' | 'hackernews'
-export const HN_COMMENT_LABEL = 'top comment: '
+const HN_COMMENT_LABEL = 'top comment: '
 const idOf = (value: unknown): string => typeof value === 'number' || typeof value === 'string' ? String(value) : ''
-export function excerptOf(html: string, limit = MAX_SNIPPET_CHARS): string {
+function excerptOf(html: string, limit = MAX_SNIPPET_CHARS): string {
   const plain = htmlToText(html)
   return plain.length > limit ? `${plain.slice(0, limit - 1).trimEnd()}…` : plain
 }
-export function excerptIdOf(source: ExcerptSource, url: string): string | undefined {
+function excerptIdOf(source: ExcerptSource, url: string): string | undefined {
   return (source === 'stackexchange' ? /\/questions\/(\d+)/.exec(url) : /[?&]id=(\d+)/.exec(url))?.[1]
 }
-export function excerptUrl(source: ExcerptSource, ids: readonly string[]): URL {
+function excerptUrl(source: ExcerptSource, ids: readonly string[]): URL {
   if (source === 'stackexchange') {
     const url = new URL(`https://api.stackexchange.com/2.3/questions/${ids.join(';')}`)
     url.searchParams.set('site', 'stackoverflow')
@@ -93,7 +93,7 @@ export function excerptUrl(source: ExcerptSource, ids: readonly string[]): URL {
   url.searchParams.set('hitsPerPage', String(ids.length * 10))
   return url
 }
-export function decodeExcerpts(source: ExcerptSource, body: unknown): Map<string, string> | undefined {
+function decodeExcerpts(source: ExcerptSource, body: unknown): Map<string, string> | undefined {
   const o = object(body)
   const rows = source === 'stackexchange' ? o.items : o.hits
   if (!Array.isArray(rows)) return undefined

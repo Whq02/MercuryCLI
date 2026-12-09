@@ -59,7 +59,7 @@ const FOREGROUND_QUERY_SOURCES: ReadonlySet<string> = new Set([
   'side_question',
 ])
 
-export function isForegroundQuerySource(source: string): boolean {
+function isForegroundQuerySource(source: string): boolean {
   return FOREGROUND_QUERY_SOURCES.has(source) || source.startsWith('agent:')
 }
 
@@ -180,7 +180,7 @@ function parseMaxTokensContextOverflowError(
 }
 
 
-export function getRetryDelay(
+function getRetryDelay(
   attempt: number,
   retryAfterHeader?: string | null,
   maxDelayMs: number = MAX_DELAY_MS,
@@ -473,7 +473,7 @@ export type RetryFault = {
   silentMs?: number
 }
 
-export type RetryVerdict =
+type RetryVerdict =
   | { kind: 'again' | 'cancelled' | 'spent' | 'stream-reconnect-spent' }
   | { kind: 'outage-spent'; line: string }
 

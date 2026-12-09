@@ -35,14 +35,14 @@ export function win32TaskkillCommand(pid: number): { file: string; args: string[
   }
 }
 
-export function win32TaskkillSweepCommand(pids: readonly number[]): { file: string; args: string[] } {
+function win32TaskkillSweepCommand(pids: readonly number[]): { file: string; args: string[] } {
   return {
     file: win32TaskkillCommand(0).file,
     args: [...pids.flatMap(pid => ['/PID', String(pid)]), '/T', '/F'],
   }
 }
 
-export function taskkillActedPids(stdout: string): number[] {
+function taskkillActedPids(stdout: string): number[] {
   const acted: number[] = []
   for (const line of stdout.split(/\r?\n/)) {
     const match = /\bPID\s+(\d+)/i.exec(line)
@@ -195,11 +195,11 @@ async function endPosixTree(pid: number, signal: NodeJS.Signals): Promise<Proces
   return { ended: candidates.length - remaining.length, survivors: remaining }
 }
 
-export type MsysProcessRow = { pid: number; ppid: number; pgid: number; winpid: number }
+type MsysProcessRow = { pid: number; ppid: number; pgid: number; winpid: number }
 
-export type MsysTreeMemory = { pids: Set<number>; groups: Set<number> }
+type MsysTreeMemory = { pids: Set<number>; groups: Set<number> }
 
-export function parseMsysProcessTable(stdout: string): MsysProcessRow[] {
+function parseMsysProcessTable(stdout: string): MsysProcessRow[] {
   const rows: MsysProcessRow[] = []
   for (const line of stdout.split(/\r?\n/)) {
     const match = /^[A-Z ]?\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s|$)/.exec(line)
@@ -209,7 +209,7 @@ export function parseMsysProcessTable(stdout: string): MsysProcessRow[] {
   return rows
 }
 
-export function msysTreeRows(
+function msysTreeRows(
   rows: readonly MsysProcessRow[],
   memory: MsysTreeMemory,
   rootWinpids: readonly number[] = [],
@@ -268,7 +268,7 @@ export function runsInAnMsysRuntime(spawnfile: string | undefined, fileExists: (
   return typeof spawnfile === 'string' && pathWin32.isAbsolute(spawnfile) && msysRuntimesOf(spawnfile, fileExists).length > 0
 }
 
-export function msysTableReaderOf(spawnfile: string | undefined, fileExists: (file: string) => boolean = existsSync): MsysTableReader | undefined {
+function msysTableReaderOf(spawnfile: string | undefined, fileExists: (file: string) => boolean = existsSync): MsysTableReader | undefined {
   if (typeof spawnfile !== 'string' || !pathWin32.isAbsolute(spawnfile)) return undefined
   const runtimes = msysRuntimesOf(spawnfile, fileExists)
   const ps = runtimes.map(dir => pathWin32.join(dir, 'ps.exe')).find(file => fileExists(file))

@@ -533,8 +533,6 @@ function parsesCell(code: string): boolean {
 return { transformJsCell, splitTopLevelSegments }
 }
 
-export const { transformJsCell, splitTopLevelSegments } = createJsCellTransformer()
-
 export function jsCellTransformerSource(): string {
   return `(${createJsCellTransformer.toString()})()`
 }

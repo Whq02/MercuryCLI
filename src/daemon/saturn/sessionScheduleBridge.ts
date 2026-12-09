@@ -5,7 +5,7 @@ import type { SaturnFactsRowV1, ScheduleOpRequestV1 } from './saturn.js'
 import type { LocalWakeFacts } from '../../tools/schedule-wakeup/localWake.js'
 
 import type { ResultOf } from '../runner-wire/methods.js'
-import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { startTimeout } from '../../platform/async/timers.js'
 
 export type ScheduleEditAnswer = ResultOf<'schedule/edit'>
 type ScheduleEditDoor = (edit: ScheduleOpRequestV1, signal: AbortSignal) => Promise<ScheduleEditAnswer>
@@ -31,7 +31,7 @@ let wakeSink: ((prompt: string, facts?: LocalWakeFacts) => void) | null = null
 let wakeFailureSink: ((error: unknown, prompt: string, facts?: LocalWakeFacts) => void) | null = null
 const localWakeTimers = new Set<ReturnType<typeof setTimeout>>()
 
-export const PENDING_SCHEDULE_EDIT_CAP = 20
+const PENDING_SCHEDULE_EDIT_CAP = 20
 
 export function markScheduleSeatObserved(): void {
   seatObserved = true
@@ -129,16 +129,4 @@ export function applyWakeReason(prompt: string, reason: string | undefined): str
   const collapsed = reason?.replace(/[\r\n]+/g, ' ').trim()
   if (!collapsed) return prompt
   return `[self-paced wake — why you woke: ${collapsed}]\n\n${prompt}`
-}
-
-export function _resetScheduleBridgeForTesting(): void {
-  editDoor = null
-  pendingEdits = []
-  rosterCache = null
-  rosterPushedAtMs = null
-  seatObserved = false
-  wakeSink = null
-  wakeFailureSink = null
-  for (const t of localWakeTimers) stopTimeout(t)
-  localWakeTimers.clear()
 }

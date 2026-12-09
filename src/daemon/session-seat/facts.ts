@@ -31,7 +31,7 @@ const ZERO_USAGE: SessionFactsAnswerV1['usage'] = {
   hasUnknownModelCost: false,
 }
 
-export function spawnPostureWordOf(rec: Pick<ConcourseWorkerRecordV1, 'permissionMode'>): { permissionMode: PermissionMode } | Record<string, never> {
+function spawnPostureWordOf(rec: Pick<ConcourseWorkerRecordV1, 'permissionMode'>): { permissionMode: PermissionMode } | Record<string, never> {
   return rec.permissionMode !== undefined ? { permissionMode: rec.permissionMode } : {}
 }
 
@@ -49,7 +49,7 @@ function skeletonAnswer(rec: ConcourseWorkerRecordV1): Omit<SessionFactsAnswerV1
   }
 }
 
-export function queueReadinessFacts(seat: Pick<SeatState, 'lastAnswer'>): { queueReady: boolean } {
+function queueReadinessFacts(seat: Pick<SeatState, 'lastAnswer'>): { queueReady: boolean } {
   return { queueReady: seat.lastAnswer !== null }
 }
 
@@ -184,7 +184,7 @@ export function pushScheduleRosterForSession(sessionId: string, roster: SeatRost
   return pushed
 }
 
-export function onFactsAnswer(short: string, result: unknown, roster: SeatRosterPort, dir?: string): void {
+function onFactsAnswer(short: string, result: unknown, roster: SeatRosterPort, dir?: string): void {
   const answer = sessionFactsFromWire(result)
   if (answer === null) return
   seatOf(short).lastAnswer = answer

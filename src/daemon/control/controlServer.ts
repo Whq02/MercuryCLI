@@ -49,7 +49,7 @@ import type { ProcessSweepEntry } from '../process-sweep/processSweep.js'
 import { pollUntil, withDeadline } from '../../platform/async/deadline.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export type ControlOutcome = {
+type ControlOutcome = {
   outcome: 'applied' | 'noop' | 'refused' | 'draining' | 'queued'
   detail?: string
   respawned?: true
@@ -59,7 +59,7 @@ export type ControlOutcome = {
   mcpTools?: McpToolsV1
 }
 
-export type ShutdownReceipt = {
+type ShutdownReceipt = {
   reaped: number
   workers: Array<{ short: string; kind: 'long-lived' | 'one-shot'; purpose: string; pid?: number }>
 }
@@ -235,7 +235,7 @@ function requestedModel(raw: Record<string, unknown>): { model?: string; conflic
   return { model: model ?? alias }
 }
 
-export function isBirthKey(value: unknown): value is string {
+function isBirthKey(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(value)
 }
 
@@ -518,7 +518,7 @@ function echoAliasedOp<O extends string, L extends string>(
   return requestedOp === spec.legacyOp ? spec.legacyOp : spec.op
 }
 
-export const ESTARTING_HOLD_MS = 4_000
+const ESTARTING_HOLD_MS = 4_000
 const PROMPT_WHILE_STARTING = new Set([SESSION_VERBS.sessionList.daemon.op, 'list', 'has', 'status'])
 
 async function awaitReadiness(deps: ControlServerDeps, holdMs: number): Promise<boolean> {

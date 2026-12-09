@@ -161,7 +161,7 @@ export function workbenchFactsOf(
 
 let reported = new Map<string, { firstSeen: number; title?: string }>()
 
-export function gatherWithLifecycle(
+function gatherWithLifecycle(
   snap: Parameters<typeof workbenchFactsOf>[0],
   nowMs: number,
 ): { attention: AttentionFact[]; relations: RelationFact[] } {
@@ -190,10 +190,6 @@ export function gatherWithLifecycle(
   }
   reported = current
   return out
-}
-
-export function _resetBridgeLifecycleForTesting(): void {
-  reported = new Map()
 }
 
 function workbenchFacts(): { attention: AttentionFact[]; relations: RelationFact[] } {

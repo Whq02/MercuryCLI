@@ -5,9 +5,9 @@ import { formatLimit, minutesKnobToMs } from '../../platform/async/deadline.js'
 import { DENIAL_WORKAROUND_GUIDANCE } from '../../engine/message-shapes/rejectionText.js'
 import type { SessionKind } from '../../daemon/concourse-workers/sessionKind.js'
 
-export const FLOW_ASK_LIMIT_MINUTES = 10
-export const SOVEREIGN_ASK_LIMIT_MINUTES = 3
-export const CREWMATE_ASK_LIMIT_MINUTES = 10
+const FLOW_ASK_LIMIT_MINUTES = 10
+const SOVEREIGN_ASK_LIMIT_MINUTES = 3
+const CREWMATE_ASK_LIMIT_MINUTES = 10
 
 interface AskClockSubject {
   mode: PermissionMode | string | undefined

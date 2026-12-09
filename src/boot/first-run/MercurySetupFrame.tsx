@@ -18,13 +18,13 @@ export interface SetupRailStep {
   state: 'done' | 'current' | 'pending'
 }
 
-export function firstRunCardsCentred(settings: { view?: { firstRunCards?: string } } | undefined): boolean {
+function firstRunCardsCentred(settings: { view?: { firstRunCards?: string } } | undefined): boolean {
   return settings?.view?.firstRunCards !== 'top-left'
 }
 
 export const SetupFrameBody = React.createContext<{ rows: number; width: number } | null>(null)
 
-export function setupFrameBodyRows(input: { rows: number; bootNoteRows: number }): number {
+function setupFrameBodyRows(input: { rows: number; bootNoteRows: number }): number {
   const frameCap = Math.max(8, input.rows - 1)
   const gap = input.rows >= 28 ? 1 : 0
   const chrome = 2 + 1 + 1 + gap + (input.bootNoteRows > 0 ? gap + input.bootNoteRows : 0) + gap + 1

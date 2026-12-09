@@ -37,7 +37,7 @@ export function getStartingCwd(): string {
   return getOwnerContext()?.directory?.cwd ?? getOriginalCwd()
 }
 
-export function pwd(): string {
+function pwd(): string {
   return getOwnerContext()?.directory?.cwd ?? getCwdState()
 }
 

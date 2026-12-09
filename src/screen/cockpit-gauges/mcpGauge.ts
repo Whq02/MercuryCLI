@@ -8,7 +8,7 @@ import { withState, type Snapshot } from '../cockpit/types.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { collapseAndClip } from '../../platform/text/strings.js'
 
-export type McpServerState =
+type McpServerState =
   | 'ready'
   | 'starting'
   | 'needs-auth'
@@ -16,7 +16,7 @@ export type McpServerState =
   | 'disabled'
   | 'configured'
 
-export interface McpServerRow {
+interface McpServerRow {
   name: string
   state: McpServerState
   detail: string
@@ -25,7 +25,7 @@ export interface McpServerRow {
   error?: string
 }
 
-export interface McpCounts {
+interface McpCounts {
   ready: number
   starting: number
   needsAuth: number
@@ -45,7 +45,7 @@ export type McpData = {
   runtimeStampedAt: number | null
 }
 
-export interface McpRuntimeSnapshot {
+interface McpRuntimeSnapshot {
   connections: MCPServerConnection[]
   stampedAt: number
 }
@@ -66,21 +66,9 @@ export function publishMcpConnections(connections: MCPServerConnection[]): void 
   }
 }
 
-export function mcpConnectionsSnapshot(): McpRuntimeSnapshot | null {
+function mcpConnectionsSnapshot(): McpRuntimeSnapshot | null {
   return latest
 }
-
-export function subscribeMcpGauge(cb: () => void): () => void {
-  listeners.add(cb)
-  return () => {
-    listeners.delete(cb)
-  }
-}
-
-export function getMcpGaugeVersion(): number {
-  return version
-}
-
 
 function rowFor(
   name: string,
@@ -214,9 +202,4 @@ export function mcpGauge(): Snapshot<{ data: McpData }> {
     source: SOURCE,
     data: { servers, names, counts, maxRisk, mcpPolicyActive, mcpPolicyHint, runtimeStampedAt },
   }
-}
-
-export function resetMcpGaugeForTests(): void {
-  latest = null
-  version += 1
 }

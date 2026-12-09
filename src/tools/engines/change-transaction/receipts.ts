@@ -122,7 +122,3 @@ export function receiptById(
 ): ChangeReceipt | undefined {
   return receiptsFor(owner).find(r => r.id === id)
 }
-
-export function _resetChangeReceiptsForTesting(): void {
-  store.clearAllForShutdown()
-}

@@ -44,7 +44,7 @@ const APT_STANZA = /^([a-z0-9][a-z0-9.+-]*):\n {2}Installed: (.+)\n {2}Candidate
 const APT_LISTS = '/var/lib/apt/lists'
 const NO_PACKAGE_LIST = '\n  apt holds no package list on this machine, so the same call names the packages to install only after '
 
-export interface LibraryReads {
+interface LibraryReads {
   platform?: NodeJS.Platform
   run?: (file: string, args: string[]) => Promise<string>
   lists?: string
@@ -84,7 +84,7 @@ function updateLine(unknownToApt: boolean, reads: LibraryReads): string {
   }
 }
 
-export async function missingLibraryWords(failure: string, executablePath: string, reads: LibraryReads = {}): Promise<string | null> {
+async function missingLibraryWords(failure: string, executablePath: string, reads: LibraryReads = {}): Promise<string | null> {
   if ((reads.platform ?? process.platform) !== 'linux') return null
   const refused = LOADER_REFUSAL.exec(failure)
   if (refused === null) return null
@@ -105,7 +105,7 @@ export async function launchFailure(error: unknown, executablePath: string): Pro
   return words === null ? error : new Error(words, { cause: error })
 }
 
-export async function missingArchiverWords(failure: string, reads: LibraryReads = {}): Promise<string | null> {
+async function missingArchiverWords(failure: string, reads: LibraryReads = {}): Promise<string | null> {
   if ((reads.platform ?? process.platform) !== 'linux') return null
   if (!failure.includes(NO_ARCHIVER)) return null
   const apt = await aptPackagesFor(['unzip', ...new Set(debianPackages().values())], reads.run ?? runProbe)

@@ -5,7 +5,7 @@ const CGROUP_V2_CPU_MAX = '/sys/fs/cgroup/cpu.max'
 const CGROUP_V1_QUOTA = '/sys/fs/cgroup/cpu/cpu.cfs_quota_us'
 const CGROUP_V1_PERIOD = '/sys/fs/cgroup/cpu/cpu.cfs_period_us'
 
-export function coresFromCgroupQuota(input: {
+function coresFromCgroupQuota(input: {
   cpuMaxText?: string | null
   cfsQuotaUs?: string | null
   cfsPeriodUs?: string | null
@@ -30,7 +30,7 @@ export function coresFromCgroupQuota(input: {
   return null
 }
 
-export function resolveAvailableCores(facts: { hostCores: number; affinityCores?: number | null; quotaCores: number | null }): number {
+function resolveAvailableCores(facts: { hostCores: number; affinityCores?: number | null; quotaCores: number | null }): number {
   let cores = Math.max(1, Math.floor(facts.hostCores) || Math.floor(facts.affinityCores ?? 0) || 1)
   if (facts.affinityCores !== undefined && facts.affinityCores !== null && facts.affinityCores > 0) {
     cores = Math.min(cores, Math.floor(facts.affinityCores))

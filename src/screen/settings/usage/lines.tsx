@@ -123,10 +123,10 @@ export function IdentityLine({ family }: { family: ProviderFamilyId }): React.Re
   </Box>
 }
 
-export const SESSION_SPEND_LABEL = 'This session'
-export const SCHEDULED_SPEND_LABEL = 'Scheduled'
-export const ADVISOR_SPEND_LABEL = 'Advisor'
-export const SESSION_SPEND_NONE = `${SESSION_SPEND_LABEL}: 0 tokens.`
+const SESSION_SPEND_LABEL = 'This session'
+const SCHEDULED_SPEND_LABEL = 'Scheduled'
+const ADVISOR_SPEND_LABEL = 'Advisor'
+const SESSION_SPEND_NONE = `${SESSION_SPEND_LABEL}: 0 tokens.`
 
 function tokensLine(label: string, spend: ProviderSessionSpend, withCost: boolean): string {
   return `${label}: ${spend.inputTokens.toLocaleString()} input · ${spend.outputTokens.toLocaleString()} output tokens${withCost ? ` · ${formatLaneSpend(spend)}` : ''}`
@@ -139,9 +139,9 @@ function workloadLines(spend: ProviderSessionSpend, withCost: boolean): string[]
   return lines
 }
 
-export const MODEL_ROW_INDENT = '  '
+const MODEL_ROW_INDENT = '  '
 
-export function sessionSpendLines(route: ProviderFamilyId, screenSpend: ProviderSessionSpend, withCost: boolean): string[] {
+function sessionSpendLines(route: ProviderFamilyId, screenSpend: ProviderSessionSpend, withCost: boolean): string[] {
   const facts = getFocusedSessionConnector().usage()
   const session = sessionSpendOfFacts(facts, route)
   if (session === null) return workloadLines(screenSpend, withCost)
@@ -159,7 +159,7 @@ export function SlotSpend({ active, route, spend, withCost }: { active: boolean;
 export function absentSlotLine(route: string): string {
   return `none — ${route} · n/a`
 }
-export const INACTIVE_SLOT_LINE = 'not the active billing source this session'
+const INACTIVE_SLOT_LINE = 'not the active billing source this session'
 
 export function ApiKeySlot({
   presentLabel,
@@ -193,7 +193,7 @@ export function ApiKeySlot({
   )
 }
 
-export function UsageCredits({ usage }: { usage: Pick<ActiveSourceUsage, 'credits'> }): React.ReactNode {
+function UsageCredits({ usage }: { usage: Pick<ActiveSourceUsage, 'credits'> }): React.ReactNode {
   const line = usageCreditsLine(usage.credits)
   return line === undefined ? null : <Text dimColor>{line}</Text>
 }

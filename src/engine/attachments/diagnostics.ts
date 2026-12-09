@@ -69,7 +69,7 @@ function deliverDiagnostics(owner: OwnerKey | undefined): Attachment[] {
   }
 }
 
-export async function deliverAfterRevalidation(
+async function deliverAfterRevalidation(
   resynced: readonly string[],
   deadlineMs = RESYNC_REPORT_WAIT_MS,
   settle?: { owner: OwnerKey | undefined; written: readonly string[] },

@@ -623,12 +623,3 @@ export function notifyFold(querySource: string, agentId?: string): void {
     state.prevCacheReadTokens = null
   }
 }
-
-export function resetPromptCacheBreakDetection(): void {
-  laneStates.clear()
-  receipts.length = 0
-}
-
-export function recentCacheBreakReceipts(): readonly PromptCacheBreakReceipt[] {
-  return receipts
-}

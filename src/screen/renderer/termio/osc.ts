@@ -103,15 +103,15 @@ async function tmuxLoadBuffer(text: string): Promise<boolean> {
   return result.code === 0
 }
 
-export function windowsClipInput(text: string): Buffer {
+function windowsClipInput(text: string): Buffer {
   return Buffer.from(text, 'utf16le')
 }
 
-export function windowsPowershellInput(text: string): Buffer {
+function windowsPowershellInput(text: string): Buffer {
   return Buffer.from(text, 'utf8')
 }
 
-export function windowsPowershellEnv(base: NodeJS.ProcessEnv = hostEnv()): NodeJS.ProcessEnv {
+function windowsPowershellEnv(base: NodeJS.ProcessEnv = hostEnv()): NodeJS.ProcessEnv {
   const overrides: NodeJS.ProcessEnv = {}
   for (const key of Object.keys(base)) if (key.toUpperCase() === 'PSMODULEPATH') overrides[key] = undefined
   return overrides
@@ -144,12 +144,12 @@ async function runNative(
   return result.code === 0
 }
 
-export function pbcopyLocaleEnv(env: NodeJS.ProcessEnv = hostEnv()): NodeJS.ProcessEnv | undefined {
+function pbcopyLocaleEnv(env: NodeJS.ProcessEnv = hostEnv()): NodeJS.ProcessEnv | undefined {
   const effective = env.LC_ALL || env.LC_CTYPE || env.LANG || ''
   return /utf-?8/i.test(effective) ? undefined : { LC_ALL: 'en_US.UTF-8' }
 }
 
-export const SET_CLIPBOARD_SCRIPT =
+const SET_CLIPBOARD_SCRIPT =
   '$stdin = [Console]::OpenStandardInput(); $bytes = New-Object System.IO.MemoryStream; $stdin.CopyTo($bytes); Set-Clipboard -Value ([System.Text.Encoding]::UTF8.GetString($bytes.ToArray()))'
 
 async function copyNative(text: string): Promise<NativeRoute | null> {
@@ -197,7 +197,7 @@ async function copyNative(text: string): Promise<NativeRoute | null> {
 
 const TERMINALS_WITHOUT_OSC52: ReadonlySet<string> = new Set(['Apple_Terminal'])
 
-export function terminalDropsOsc52(env: NodeJS.ProcessEnv = hostEnv()): boolean {
+function terminalDropsOsc52(env: NodeJS.ProcessEnv = hostEnv()): boolean {
   return TERMINALS_WITHOUT_OSC52.has(env.TERM_PROGRAM ?? '')
 }
 

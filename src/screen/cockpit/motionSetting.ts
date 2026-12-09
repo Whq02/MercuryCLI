@@ -13,7 +13,7 @@ import { isOneOf } from '../../platform/primitives/isOneOf.js'
 export const MOTION_SETTINGS = ['auto', 'full', 'reduced', 'off'] as const
 export type MotionSetting = (typeof MOTION_SETTINGS)[number]
 
-export function isMotionSetting(value: unknown): value is MotionSetting {
+function isMotionSetting(value: unknown): value is MotionSetting {
   return typeof value === 'string' && isOneOf(MOTION_SETTINGS, value)
 }
 

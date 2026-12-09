@@ -232,7 +232,7 @@ function replyTextOf(messages: readonly AssistantMessage[]): string {
   return parts.join('')
 }
 
-export function readReply(iter: IterationState): NoToolReading {
+function readReply(iter: IterationState): NoToolReading {
   const { assistantMessages } = iter
   const lastMessage = assistantMessages.at(-1)
   const mayChant = lastMessage !== undefined && (lastMessage.isApiErrorMessage !== true || isWithheldMaxOutputTokens(lastMessage))
@@ -250,7 +250,7 @@ export function readReply(iter: IterationState): NoToolReading {
   return { lastMessage, chant, reasoningOnly, emptyKind, silentAlone }
 }
 
-export type NoToolReading = {
+type NoToolReading = {
   lastMessage: AssistantMessage | undefined
   chant: ChantDetection | null
   reasoningOnly: ReasoningOnlyTurn | null
@@ -259,7 +259,7 @@ export type NoToolReading = {
   said?: string | null
 }
 
-export type NoToolRule = (run: RunCtx, iter: IterationState, reply: NoToolReading) => AsyncGenerator<RunEvent, SettledDecision | undefined>
+type NoToolRule = (run: RunCtx, iter: IterationState, reply: NoToolReading) => AsyncGenerator<RunEvent, SettledDecision | undefined>
 
 async function* overflowRecovery(run: RunCtx, iter: IterationState, reply: NoToolReading): AsyncGenerator<RunEvent, SettledDecision | undefined> {
   const { emit, querySource } = run
@@ -840,7 +840,7 @@ async function* queuedMessage(run: RunCtx, iter: IterationState, reply: NoToolRe
   }
 }
 
-export async function* replyStands(run: RunCtx, iter: IterationState): AsyncGenerator<RunEvent, SettledDecision> {
+async function* replyStands(run: RunCtx, iter: IterationState): AsyncGenerator<RunEvent, SettledDecision> {
   const { emit, querySource, memoryWriteLostEvent, systemPrompt, userContext, systemContext } = run
   const { canUseTool } = run.params
   const { toolUseContext, messagesForRequest, assistantMessages } = iter
@@ -887,7 +887,7 @@ export async function* replyStands(run: RunCtx, iter: IterationState): AsyncGene
   return { kind: 'end', terminal }
 }
 
-export const NO_TOOL_RULES: ReadonlyArray<{ name: string; decide: NoToolRule }> = [
+const NO_TOOL_RULES: ReadonlyArray<{ name: string; decide: NoToolRule }> = [
   { name: 'overflow_recovery', decide: overflowRecovery },
   { name: 'pause_turn_continuation', decide: pauseTurnContinuation },
   { name: 'reasoning_only_recovery', decide: reasoningOnlyRecovery },

@@ -51,7 +51,7 @@ type ProbeOutcome =
 
 type ProbeResult = { outcome: ProbeOutcome; reason?: string }
 
-export async function probeServer(
+async function probeServer(
   name: string,
   config: ScopedMcpServerConfig,
 ): Promise<ProbeResult> {

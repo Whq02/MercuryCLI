@@ -5,7 +5,7 @@ import { packHints } from './geometry.js'
 const CLOSE_HINT_RE =
   /(?:\besc\b|←)[^·]*\b(?:close|cancel|keep|dismiss|back|exit|quit|later|clears?)\b/i
 
-export function footerAdvertisesClose(footer: string): boolean {
+function footerAdvertisesClose(footer: string): boolean {
   return CLOSE_HINT_RE.test(footer)
 }
 

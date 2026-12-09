@@ -25,11 +25,11 @@ const REFRESH_FLOOR_MS = 5000
 const SIGNATURE_SAMPLES = 500
 
 
-export function canonicalizeSuggestionPath(path: string, separator: string = sep): string {
+function canonicalizeSuggestionPath(path: string, separator: string = sep): string {
   return separator === '\\' ? path.replaceAll('\\', '/') : path
 }
 
-export function displaySuggestionPath(path: string, separator: string = sep): string {
+function displaySuggestionPath(path: string, separator: string = sep): string {
   return separator === '\\' ? path.replaceAll('/', '\\') : path
 }
 
@@ -63,7 +63,7 @@ function emitBuildComplete(): void {
   for (const listener of buildCompleteListeners) listener()
 }
 
-export function clearFileSuggestionCaches(): void {
+function clearFileSuggestionCaches(): void {
   index = null
   indexedFiles = []
   trackedOnly = null
@@ -282,7 +282,7 @@ function buildIndexFrom(paths: string[], merged: boolean, keyAtStart: string): v
   void queryable.then(() => emitBuildComplete())
 }
 
-export function resolveGitDir(gitRoot: string): string | null {
+function resolveGitDir(gitRoot: string): string | null {
   const dotGit = join(gitRoot, '.git')
   try {
     if (statSync(dotGit).isDirectory()) return dotGit

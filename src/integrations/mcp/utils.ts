@@ -303,7 +303,7 @@ export function mcpVariableCarriesCode(name: string): boolean {
   return CODE_PATH_VARIABLES.has(upper) || CODE_PATH_FAMILIES.test(upper) || (SETTING_FAMILIES.test(upper) && !NAMES_A_CREDENTIAL.test(upper))
 }
 
-export function projectMcpServerDefinitionDigest(config: McpServerConfig | ScopedMcpServerConfig): string {
+function projectMcpServerDefinitionDigest(config: McpServerConfig | ScopedMcpServerConfig): string {
   const record = config as McpDefinitionRecord
   const writtenEnv = record.unexpanded?.env ?? {}
   const code = Object.fromEntries(Object.entries(record.env ?? {}).filter(([name]) => mcpVariableCarriesCode(name)).map(([name, value]) => [name, writtenEnv[name] ?? value]))
@@ -325,7 +325,7 @@ function approvalEntryParts(entry: string): { name: string; digest?: string } {
   return { name: entry }
 }
 
-export function projectMcpApprovalEntry(serverName: string, config: McpServerConfig | ScopedMcpServerConfig): string {
+function projectMcpApprovalEntry(serverName: string, config: McpServerConfig | ScopedMcpServerConfig): string {
   return `${serverName}#${projectMcpServerDefinitionDigest(config)}`
 }
 

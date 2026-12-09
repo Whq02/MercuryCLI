@@ -46,7 +46,7 @@ const FLUSH_MAX_RETRIES = 5
 const HISTORY_MAX_BYTES = 8 * 1024 * 1024
 const HISTORY_KEEP_BYTES = 4 * 1024 * 1024
 
-export const historyIoCensus = { reads: 0, parsedLines: 0, compactions: 0 }
+const historyIoCensus = { reads: 0, parsedLines: 0, compactions: 0 }
 
 function historyFilePath(): string {
   return join(getMercuryHome(), 'history.jsonl')
@@ -146,10 +146,6 @@ async function flushWithRetries(): Promise<void> {
   } finally {
     retryFlushRunning = false
   }
-}
-
-export async function flushHistoryNow(): Promise<void> {
-  await flushOnce().catch(passedOver)
 }
 
 export function getHistoryFlushHealth(): {

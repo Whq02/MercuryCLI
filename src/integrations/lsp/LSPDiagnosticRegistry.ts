@@ -29,7 +29,7 @@ const MAX_BASELINE_TEXT_CHARS = 10_000_000
 const BASELINE_DIFF_TIMEOUT_MS = 5_000
 const MAX_ROOT_CLAIMS = 64
 const AWAITING_WRITE_MAX_AGE_MS = 60_000
-export const MAX_PENDING_PUBLISHES = 500
+const MAX_PENDING_PUBLISHES = 500
 
 export function foldDriveCase(path: string): string {
   return /^[a-z]:[\\/]/.test(path) ? path[0]!.toUpperCase() + path.slice(1) : path
@@ -534,20 +534,6 @@ export function noteOutOfBandWrite(path: string, versions: ReadonlyArray<{ serve
   logForDebugging(`LSP diagnostics: baseline for ${fileKey} pinned at a write outside the tools (${[...next.keys()].join(', ')}; document version ${versions.map(row => row.docVersion).join('/')})`)
 }
 
-export function _writeBaselineForTesting(path: string): Array<{ serverName: string; steps: number; docVersion: number | undefined }> {
-  const baselines = writeBaselines.peek(plainPathKey(path))
-  if (baselines === undefined) return []
-  return [...baselines].map(([serverName, baseline]) => ({ serverName, steps: baseline.steps.length, docVersion: baseline.docVersion }))
-}
-
-export function _pendingForTesting(): Array<{ serverName: string; uris: string[]; owner: OwnerKey | null }> {
-  return [...pending.values()].filter(entry => !entry.attachmentSent).map(entry => ({ serverName: entry.serverName, uris: entry.files.map(file => file.uri), owner: entry.owner }))
-}
-
-export function _writerForTesting(path: string): OwnerKey | null {
-  return writers.peek(plainPathKey(path))?.owner ?? null
-}
-
 export function _publishListenerCountForTesting(): number {
   return publishListeners.size
 }
@@ -719,23 +705,6 @@ export function clearDeliveredDiagnosticsForFile(fileUriOrPath: string): void {
       logForDebugging(`LSP diagnostics: cleared delivered set for ${key}`)
     }
   }
-}
-
-export function clearAllLSPDiagnostics(): void {
-  logForDebugging(`LSP diagnostics: clearing ${pending.size} pending entries`)
-  pending.clear()
-}
-
-export function resetAllLSPDiagnosticState(): void {
-  logForDebugging(`LSP diagnostics: reset (${pending.size} pending, ${delivered.size} tracked files)`)
-  pending.clear()
-  delivered.clear()
-  lastReports.clear()
-  writeBaselines.clear()
-  writers.clear()
-  roots.clear()
-  ended.clear()
-  awaitingWrites.clear()
 }
 
 export function getPendingLSPDiagnosticCount(): number {

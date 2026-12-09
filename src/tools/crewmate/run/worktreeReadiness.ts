@@ -22,10 +22,6 @@ export function releaseToolHold(agentId: string): void {
   holds.delete(agentId)
 }
 
-export function heldCrewmateCount(): number {
-  return holds.size
-}
-
 export function worktreeReadyOf(agentId: string): Promise<void> | undefined {
   return holds.get(agentId)
 }

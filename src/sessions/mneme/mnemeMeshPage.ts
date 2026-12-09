@@ -127,7 +127,7 @@ export function meshSummary(mesh: MemoryMesh): string {
 
 const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 
-export function meshAnchor(id: string): string {
+function meshAnchor(id: string): string {
   return `rec-${id.replace(/[^A-Za-z0-9]+/g, '-')}`
 }
 

@@ -11,24 +11,17 @@ import type { CredentialStoreUnread, SecureStorage, SecureStorageData } from './
 import { keysOf } from '../primitives/entriesOf.js'
 
 
-export { createFallbackStorage } from './fallbackStorage.js'
 export {
   clearKeychainCache,
-  CREDENTIALS_SERVICE_SUFFIX,
   getMacOsKeychainStorageServiceName,
   getUsername,
-  KEYCHAIN_CACHE_TTL_MS,
-  keychainCacheState,
   keychainReachable,
-  primeKeychainCacheFromPrefetch,
 } from './macOsKeychainHelpers.js'
-export { isMacOsKeychainLocked, macOsKeychainStorage } from './macOsKeychainStorage.js'
-export { credentialsPath, plainTextStorage } from './plainTextStorage.js'
+export { credentialsPath } from './plainTextStorage.js'
 export {
   clearLegacyApiKeyPrefetch,
   ensureKeychainPrefetchCompleted,
   getLegacyApiKeyPrefetchResult,
-  startKeychainPrefetch,
 } from './keychainPrefetch.js'
 export type { SecureStorage, SecureStorageData } from './types.js'
 

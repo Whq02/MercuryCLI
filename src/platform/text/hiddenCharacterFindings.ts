@@ -18,8 +18,7 @@ export type HiddenCharacterRecord = {
   removed: boolean
 }
 
-export const HIDDEN_CHARACTER_SOURCES: readonly HiddenCharacterSource[] = ['instruction', 'skill', 'settings', 'mcp']
-export const HIDDEN_CHARACTER_LINE_LIMIT = 3
+const HIDDEN_CHARACTER_LINE_LIMIT = 3
 
 type Scan = { source: HiddenCharacterSource; path: string; group?: string }
 
@@ -101,10 +100,4 @@ export function untoldHiddenCharacterLines(): string[] {
   const fresh = current.filter(record => !told.has(recordKey(record)))
   for (const record of fresh) told.add(recordKey(record))
   return fresh.map(hiddenCharacterLine)
-}
-
-export function resetHiddenCharacterFindings(): void {
-  records.clear()
-  scanned.clear()
-  told.clear()
 }

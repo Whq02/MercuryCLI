@@ -233,7 +233,7 @@ function modelListsCheck(): CheckSpec {
   }
 }
 
-export const ENGINE_UNAVAILABLE_CODES: readonly string[] = Object.freeze([
+const ENGINE_UNAVAILABLE_CODES: readonly string[] = Object.freeze([
   'discovery-pending:',
   'no-executable:',
   'no-auth:',

@@ -31,7 +31,7 @@ const DAY_NUMBERS: Record<string, number> = {
   sat: 6, saturday: 6,
 }
 
-export function parseTimeOfDay(raw: string): { hour: number; minute: number } | null {
+function parseTimeOfDay(raw: string): { hour: number; minute: number } | null {
   const s = raw.trim().toLowerCase()
   if (s === 'noon') return { hour: 12, minute: 0 }
   if (s === 'midnight') return { hour: 0, minute: 0 }

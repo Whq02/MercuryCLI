@@ -67,7 +67,7 @@ type ReplySettling = {
   fixedPrefix: PrefixVerdict['fixedPrefix']
 }
 
-export function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: EventMint, settling: ReplySettling, message: AssistantMessage): Generator<RunEvent> {
+function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: EventMint, settling: ReplySettling, message: AssistantMessage): Generator<RunEvent> {
   const { toolUseContext } = iter
   if (!responsesClassified.has(message.message.id)) {
     rememberClassifiedResponse(message.message.id)
@@ -121,7 +121,7 @@ export function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit
   }
 }
 
-export async function* settleReply(run: RunCtx, iter: IterationState, emit: EventMint, settling: ReplySettling, message: AssistantMessage, yieldMessage: AssistantMessage): AsyncGenerator<RunEvent> {
+async function* settleReply(run: RunCtx, iter: IterationState, emit: EventMint, settling: ReplySettling, message: AssistantMessage, yieldMessage: AssistantMessage): AsyncGenerator<RunEvent> {
   const { toolUseContext } = iter
   if (message !== yieldMessage) settling.projectedReplies.set(message, yieldMessage)
   settling.settleGauge(message)

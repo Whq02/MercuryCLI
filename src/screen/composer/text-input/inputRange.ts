@@ -8,7 +8,7 @@ export const CHIP_PATTERN =
   String.raw`\[(?:Pasted text #\d+(?: \+\d+ lines)?|Image #\d+|\.\.\.Truncated text #\d+ \+\d+ lines\.\.\.)\]`
 const CHIP_RE = new RegExp(CHIP_PATTERN, 'g')
 
-export function expandRangeToChips(text: string, range: InputRange): InputRange {
+function expandRangeToChips(text: string, range: InputRange): InputRange {
   let { start, end } = range
   CHIP_RE.lastIndex = 0
   for (const m of text.matchAll(CHIP_RE)) {

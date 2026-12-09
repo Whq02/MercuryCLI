@@ -18,7 +18,7 @@ const REMOTE_DIR = '/workspace/mercury-media'
 const REMOTE_PORT = 30080
 type MediaHostState = { id: string; name: string; token: string; url?: string; port: number }
 type RemoteSnapshot = { catalogue: unknown; config: MediaConfig; runtime: { installed: boolean; variant?: string }; files: { file: string; bytes: number; total: number; installed: boolean; checkpoint?: boolean }[]; totalMemoryBytes: number; usableMemoryBytes: number; freeBytes: number }
-export function mediaHostStatePath(id: string): string {
+function mediaHostStatePath(id: string): string {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id)) throw new Error(LLM_HOST_WORDS.manage)
   return join(hostDirectory(), 'media', id, 'connection.json')
 }
@@ -75,7 +75,7 @@ export async function connectMediaHost(id: string, signal: AbortSignal, runner: 
   }
   return pending
 }
-export function mediaHostInstallScript(bundle: string, token: string): string {
+function mediaHostInstallScript(bundle: string, token: string): string {
   const node = nodeLock.platforms['linux-x64']
   const root = REMOTE_DIR + '/data'
   const config = JSON.stringify({ root, port: REMOTE_PORT, token })

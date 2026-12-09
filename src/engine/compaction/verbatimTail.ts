@@ -8,8 +8,8 @@ import { stripThinkingFromIndex } from '../messages/apiFilters.js'
 import { turnAskRows, type TurnAsk } from './fold/turnAsk.js'
 
 export const MIN_HEAD_ROUNDS = 2
-export const LANDING_ROOM_FLOOR_TOKENS = 20_000
-export const LANDING_ROOM_MAX_SHARE = 2
+const LANDING_ROOM_FLOOR_TOKENS = 20_000
+const LANDING_ROOM_MAX_SHARE = 2
 export const FOLDED_RESULT_KEY = '[result folded into the summary above'
 
 export function isMercuryFoldKeepTailEnabled(): boolean {

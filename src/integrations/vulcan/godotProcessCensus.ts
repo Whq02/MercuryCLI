@@ -28,7 +28,7 @@ export function censusPlatform(platform: NodeJS.Platform = process.platform): Ce
   return normalizedOsPlatform(platform)
 }
 
-export function censusCommands(platform: CensusPlatform): Array<{ file: string; args: string[] }> {
+function censusCommands(platform: CensusPlatform): Array<{ file: string; args: string[] }> {
   switch (platform) {
     case 'darwin':
       return [
@@ -97,7 +97,7 @@ function factsOf(pid: number, executable: string, args: string): GodotProcess {
 }
 
 
-export function parseDarwinCensus(commTable: string, argsTable: string): GodotProcess[] {
+function parseDarwinCensus(commTable: string, argsTable: string): GodotProcess[] {
   const exeByPid = new Map<number, string>()
   for (const line of commTable.split('\n')) {
     const m = /^\s*(\d+)\s+(.+?)\s*$/.exec(line)
@@ -117,7 +117,7 @@ export function parseDarwinCensus(commTable: string, argsTable: string): GodotPr
   return out
 }
 
-export function parseLinuxCensus(
+function parseLinuxCensus(
   argsTable: string,
   readExeLink: (pid: number) => string | undefined = pid => {
     try {
@@ -142,7 +142,7 @@ export function parseLinuxCensus(
   return out
 }
 
-export function parseWin32Census(table: string): GodotProcess[] {
+function parseWin32Census(table: string): GodotProcess[] {
   const out: GodotProcess[] = []
   for (const raw of table.split(/\r?\n/)) {
     const line = raw.trim()

@@ -67,7 +67,7 @@ export type SpinnerWithVerbProps = {
   hideTail?: boolean
 }
 
-export function nextPendingTask<T extends { id: string; status: string; blockedBy?: readonly string[] }>(tasks: readonly T[]): T | undefined {
+function nextPendingTask<T extends { id: string; status: string; blockedBy?: readonly string[] }>(tasks: readonly T[]): T | undefined {
   const pending = tasks.filter(task => task.status === 'pending')
   const byId = new Map(tasks.map(task => [task.id, task]))
   const unblocked = pending.find(task =>

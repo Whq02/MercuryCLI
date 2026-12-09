@@ -34,7 +34,7 @@ const DOCUMENTATION_ESTATES: Readonly<Record<string, readonly string[]>> = {
   servers: ['git-scm.com', 'httpd.apache.org', 'nginx.org'],
 }
 
-export const PREAPPROVED_HOSTS: ReadonlySet<string> = new Set(Object.values(DOCUMENTATION_ESTATES).flat())
+const PREAPPROVED_HOSTS: ReadonlySet<string> = new Set(Object.values(DOCUMENTATION_ESTATES).flat())
 
 type Reach = { whole: true } | { prefixes: string[] }
 

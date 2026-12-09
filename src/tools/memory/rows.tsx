@@ -24,7 +24,7 @@ export function renderMemoryToolUse(
   }
 }
 
-export function conflictLines(outcomes: readonly RetainOutput['outcomes'][number][]): string[] {
+function conflictLines(outcomes: readonly RetainOutput['outcomes'][number][]): string[] {
   const lines: string[] = []
   for (const outcome of outcomes) {
     if (outcome.status === 'refused' && outcome.conflict !== undefined) lines.push(conflictNotice(outcome.conflict))

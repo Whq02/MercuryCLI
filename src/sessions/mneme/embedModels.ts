@@ -7,7 +7,7 @@ import { getInitialSettings } from '../../platform/settings/settings.js'
 import lock from '../../../vendor/embed-models.lock.json' with { type: 'json' }
 import { loadNativePack } from '../../platform/native/loader.js'
 
-export const EMBED_MODELS_LOCK_PATH = 'vendor/embed-models.lock.json'
+const EMBED_MODELS_LOCK_PATH = 'vendor/embed-models.lock.json'
 const EMBED_MODELS_SEGMENTS = ['models', 'embed'] as const
 export const EMBED_MODELS_VENDOR_PATH = 'vendor/embed-models'
 export const WORD_MATCH_ONLY_WORDS = 'word match only'
@@ -33,7 +33,7 @@ interface EmbedModelCatalogue {
 
 const HEX64 = /^[0-9a-f]{64}$/
 
-export function decodeEmbedModelsLock(raw: unknown): EmbedModelCatalogue {
+function decodeEmbedModelsLock(raw: unknown): EmbedModelCatalogue {
   if (typeof raw !== 'object' || raw === null) throw new Error(`${EMBED_MODELS_LOCK_PATH}: not an object`)
   const m = raw as Record<string, unknown>
   if (typeof m.license !== 'string' || typeof m.licenseNote !== 'string' || typeof m.source !== 'string' || typeof m.default !== 'string') {
@@ -102,7 +102,7 @@ export function mbWords(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`
 }
 
-export function embedModelsDir(home: string = getMercuryHome()): string {
+function embedModelsDir(home: string = getMercuryHome()): string {
   return join(home, ...EMBED_MODELS_SEGMENTS)
 }
 
@@ -113,11 +113,6 @@ type EmbedModelPin =
 
 let seededModelSpec: string | null = null
 let seededVendorDir: string | null = null
-
-export function seedEmbedModelForTest(spec: string | null, vendorDir: string | null = null): void {
-  seededModelSpec = spec
-  seededVendorDir = vendorDir
-}
 
 function configuredModelSpec(): string {
   if (seededModelSpec !== null) return seededModelSpec.trim()

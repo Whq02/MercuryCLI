@@ -54,11 +54,11 @@ const WATCHDOG_STALL_THRESHOLD_MS = 45_000
 const WATCHDOG_TAIL_BYTES = 1024
 
 
-export function keepTagClosed(text: string, tag: string): string {
+function keepTagClosed(text: string, tag: string): string {
   return text.split(`</${tag}>`).join(`<\\/${tag}>`)
 }
 
-export function shellNotificationText(facts: { taskId: string; toolUseId: string | undefined; command: string; outputPath: string; status: string; summary: string }): string {
+function shellNotificationText(facts: { taskId: string; toolUseId: string | undefined; command: string; outputPath: string; status: string; summary: string }): string {
   const lines = [
     `<${TASK_NOTIFICATION_TAG}>`,
     `<${TASK_ID_TAG}>${facts.taskId}</${TASK_ID_TAG}>`,

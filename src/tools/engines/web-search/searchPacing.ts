@@ -16,12 +16,12 @@ export const liveSearchClock: SearchClock = {
 }
 
 const COOL_DOWN_BASE_MS = 30_000
-export const COOL_DOWN_CAP_MS = 10 * 60_000
+const COOL_DOWN_CAP_MS = 10 * 60_000
 const COOL_DOWN_JITTER = 0.25
 const STREAK_DECAY_MS = 2 * COOL_DOWN_CAP_MS
 
-export const SEARCH_CACHE_ENTRIES = 64
-export const SEARCH_CACHE_TTL_MS = 10 * 60_000
+const SEARCH_CACHE_ENTRIES = 64
+const SEARCH_CACHE_TTL_MS = 10 * 60_000
 
 interface CoolDown {
   until: number
@@ -85,7 +85,7 @@ function sortedDomains(list: readonly string[] | undefined): string[] {
     .sort()
 }
 
-export function searchCacheKey(request: SearchRequest): string {
+function searchCacheKey(request: SearchRequest): string {
   return JSON.stringify([request.query.trim(), sortedDomains(request.allowedDomains), sortedDomains(request.blockedDomains), request.maxResults ?? null, request.cacheScope ?? null])
 }
 
@@ -131,18 +131,6 @@ let groupSeq = 0
 
 export function nextSearchGroupId(via: SearchBackendId): string {
   return `${via}-${++groupSeq}`
-}
-
-export function resetSearchPacing(): void {
-  coolDowns.clear()
-  turns.clear()
-  requestTimes.clear()
-  nextRequestAt.clear()
-  attempts.clear()
-  cache.clear()
-  keyedDoorHintSpent = false
-  searchNotices.clear()
-  groupSeq = 0
 }
 
 interface SearchRatePolicy {

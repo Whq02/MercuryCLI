@@ -5,12 +5,12 @@ import { paneWindow, shedToFit } from '../widgets/geometry.js'
 import { composerBorderStyle } from '../widgets/composerFloor.js'
 import { PARKING_NOW_LEAD, PARK_REFUSED_NOW_LEAD } from '../concourse-model/concourseSnapshot.js'
 
-export const COMPACT_SPLIT_MIN_COLS = 60
-export const COMPACT_STACK_MIN_ROWS = 16
-export const COMPACT_LIST_SHARE_PCT = 45
-export const COMPACT_LIST_FRAME_MIN_ROWS = 5
-export const COMPACT_FRAME_MIN_ROWS = 3
-export const COMPACT_MIRROR_KEEP_ROWS = 3
+const COMPACT_SPLIT_MIN_COLS = 60
+const COMPACT_STACK_MIN_ROWS = 16
+const COMPACT_LIST_SHARE_PCT = 45
+const COMPACT_LIST_FRAME_MIN_ROWS = 5
+const COMPACT_FRAME_MIN_ROWS = 3
+const COMPACT_MIRROR_KEEP_ROWS = 3
 
 export type CompactConcourseProfile = 'split' | 'single'
 
@@ -176,11 +176,11 @@ export const COMPACT_DOOR_NOTE = 'start a new chat to message here'
 export const COMPACT_DOOR_REST_HINT = 'type a message'
 export const COMPACT_DOOR_NOTE_MS = 5000
 
-export const COMPACT_LIST_FOOT = '↑↓ pick · ↵ steer'
-export const COMPACT_LIST_FOOT_REDUCED = '↑↓ pick · ↵ enter'
+const COMPACT_LIST_FOOT = '↑↓ pick · ↵ steer'
+const COMPACT_LIST_FOOT_REDUCED = '↑↓ pick · ↵ enter'
 export const COMPACT_FILTER_TAIL = '↵ apply · esc clear'
-export const COMPACT_FILTER_FOOT = `type to filter · ${COMPACT_FILTER_TAIL}`
-export const COMPACT_OPENED_FOOT_REDUCED = '↵ enter · x stop · p pause · esc back'
+const COMPACT_FILTER_FOOT = `type to filter · ${COMPACT_FILTER_TAIL}`
+const COMPACT_OPENED_FOOT_REDUCED = '↵ enter · x stop · p pause · esc back'
 
 export function compactListFoot(facts: { filtering: boolean; reduced: boolean }): string {
   if (facts.filtering) return COMPACT_FILTER_FOOT
@@ -225,7 +225,7 @@ export function compactSteerable(row: { sessionId: string; state: string; door?:
   return row.state !== 'parked'
 }
 
-export const COMPACT_LIST_ROW_LEAD = 5
+const COMPACT_LIST_ROW_LEAD = 5
 
 export function compactListRowText(row: { title: string }, selected: boolean, inner: number, glyph: string): { lead: string; name: string } {
   const lead = ` ${selected ? '❯' : ' '} ${glyph} `
@@ -234,8 +234,8 @@ export function compactListRowText(row: { title: string }, selected: boolean, in
 }
 
 export const COMPACT_NEW_SESSION_ROW = '   n  new session'
-export const COMPACT_STATE_COL = 10
-export const COMPACT_AGE_COL = 5
+const COMPACT_STATE_COL = 10
+const COMPACT_AGE_COL = 5
 
 export function compactBoardRowText(
   row: { title: string; stateWord: string; ageLabel?: string | null },

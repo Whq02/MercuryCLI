@@ -98,7 +98,7 @@ export class BoundedStreamSink {
   }
 }
 
-export function capLines(text: string, maxLine: number = EVAL_MAX_LINE_CHARS): string {
+function capLines(text: string, maxLine: number = EVAL_MAX_LINE_CHARS): string {
   if (!text.includes('\n') && text.length <= maxLine) return text
   return text
     .split('\n')

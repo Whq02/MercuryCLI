@@ -212,7 +212,7 @@ function pinnedOverLimit(): PinnedOverLimit {
   return read
 }
 
-export function pinnedOverLimitLine(status: { pinned: number; used: number; limit: number }): string {
+function pinnedOverLimitLine(status: { pinned: number; used: number; limit: number }): string {
   return `Pinned memory: ${status.pinned} rule${status.pinned === 1 ? '' : 's'}, ${formatTextSize(status.used)} of the ${formatTextSize(status.limit)} limit — all still loaded. Trim in /memory or raise the limit in /config.`
 }
 

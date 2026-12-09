@@ -41,7 +41,7 @@ function beginSpan(s: SelectionState, loCol: number, hiCol: number, row: number,
   s.anchorSpan = { lo, hi, kind }
 }
 
-export function wordBoundsAt(
+function wordBoundsAt(
   screen: Screen,
   col: number,
   row: number,

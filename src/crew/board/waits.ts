@@ -65,7 +65,7 @@ export function boardWaitWords(predicate: BoardWaitPredicate): string {
 
 const boardBroadcast = (event: RoutedEvent): boolean => (event.addresses ?? []).some(address => folded(address) === 'all')
 
-export function boardWakeEligible(event: RoutedEvent, agent: string): boolean {
+function boardWakeEligible(event: RoutedEvent, agent: string): boolean {
   return agent !== 'main' && event.author.agentId !== agent && event.authorRole !== 'system' && publicKinds.has(event.kind) && event.channel?.kind !== 'general' && (event.authorRole !== 'owner' || event.mentions.includes(agent))
 }
 

@@ -36,7 +36,7 @@ const noopUnsub = (): void => {}
 
 type LiveTileTail = Pick<SessionTailV1, 'atMs' | 'text'> & Partial<Pick<SessionTailV1, 'streamBlock' | 'stateWord' | 'waitingOnAgents' | 'wait'>>
 
-export function liveTilePhase(tail: LiveTileTail | null): string | null {
+function liveTilePhase(tail: LiveTileTail | null): string | null {
   if (tail === null) return null
   if (tail.stateWord === 'compacting') return 'compacting'
   if (tail.stateWord === 'waiting-on-agents') return `waiting on ${tail.waitingOnAgents ?? 1} ${(tail.waitingOnAgents ?? 1) === 1 ? 'crewmate' : 'crewmates'}`
@@ -50,7 +50,7 @@ export function liveTilePhase(tail: LiveTileTail | null): string | null {
 const nowEquals = (a: LiveTileNow, b: LiveTileNow): boolean =>
   a.kind === b.kind && (a.kind === 'still' || (b.kind !== 'still' && a.line === (b as { line: string }).line))
 
-export function lastLineOf(text: string): string {
+function lastLineOf(text: string): string {
   const lines = withoutMissionMetSentinel(text).split('\n')
   for (let i = lines.length - 1; i >= 0; i--) {
     const flat = (lines[i] ?? '').replace(/\s+/g, ' ').trim()
@@ -67,13 +67,13 @@ export function askTileCopy(title: string, question: string): string {
 }
 
 const TAIL_FRESH_MS = 10_000
-export function gateTailFreshness(tail: LiveTileTail | null, nowMs: number): LiveTileTail | null {
+function gateTailFreshness(tail: LiveTileTail | null, nowMs: number): LiveTileTail | null {
   if (tail === null || tail.text === null) return tail
   return nowMs - tail.atMs < TAIL_FRESH_MS ? tail : { ...tail, text: null }
 }
 const DRAIN_COALESCE_MS = 80
 const HEARTBEAT_MS = 1000
-export const TILE_BUDGET_MS_PER_S = 40
+const TILE_BUDGET_MS_PER_S = 40
 const DEGRADE_WINDOWS = 2
 const RECOVER_PROBES = 2
 const PROBE_MS = 5000
@@ -111,7 +111,7 @@ const defaultDeps = (): LiveTileStoreDeps => ({
   armMachinery: true,
 })
 
-export class LiveTileStore {
+class LiveTileStore {
   private readonly deps: LiveTileStoreDeps
   private readonly entries = new Map<string, TileEntry>()
   private readonly byFile = new Map<string, TileEntry>()
@@ -387,7 +387,7 @@ export function useLiveTile(
 }
 
 
-export function workChipTextOf(facts: { work?: readonly WorkRowV1[] } | null): string | null {
+function workChipTextOf(facts: { work?: readonly WorkRowV1[] } | null): string | null {
   if (facts === null) return null
   if (facts.work === undefined) return WORK_UNREPORTED_MARK
   const line = workChipLine(workCounts(facts.work))
@@ -396,7 +396,7 @@ export function workChipTextOf(facts: { work?: readonly WorkRowV1[] } | null): s
 
 const CHIP_FRESH_MS = TAIL_FRESH_MS
 
-export function workChipStoreDeps(nowMs: () => number = () => Date.now()): Partial<LiveTileStoreDeps> {
+function workChipStoreDeps(nowMs: () => number = () => Date.now()): Partial<LiveTileStoreDeps> {
   return {
     tailDir: () => sessionFactsDir(),
     tailPath: (sessionId: string) => sessionFactsPath(sessionId),

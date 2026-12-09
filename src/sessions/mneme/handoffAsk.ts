@@ -20,7 +20,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 export const inThousands = (n: number): string => n.toLocaleString('en-US')
 
-export const HANDOFF_ASK =
+const HANDOFF_ASK =
   `The session is ending. Leave one note for the next session to orient itself just enough for the next session to know the repo\'s workings, nothing else. Include only what this session did or saw: leave out any statement about a file or about git that no tool call of this session showed — do not guess it or copy it from an earlier note — and if this session did and saw nothing, say so in one line. Keep prose concise, effective, and short. Reply with the note alone; it is stored exactly as written, up to ${inThousands(HANDOFF_TEXT_CAP)} characters.`
 
 export const HANDOFF_ASK_BUDGET_MS = 120_000
@@ -31,7 +31,7 @@ export function handoffAsked(sessionId: string): boolean {
   return asked.has(sessionId)
 }
 
-export function sessionEndsWithThisTurn(): boolean {
+function sessionEndsWithThisTurn(): boolean {
   return isRunInputClosed() && !getCommandQueue().some(command => command.agentId === undefined)
 }
 
@@ -66,7 +66,7 @@ function finalAssistant(messages: readonly Message[]): Message | null {
   return message?.type === 'assistant' ? message : null
 }
 
-export function handoffAskText(sessionId: string): { text: string; tools: Set<string> } {
+function handoffAskText(sessionId: string): { text: string; tools: Set<string> } {
   const extra = sessionCloseAsks(sessionId)
   const tools = new Set<string>()
   for (const ask of extra) for (const tool of ask.tools ?? []) tools.add(tool)
@@ -174,8 +174,4 @@ export async function askForHandoff(input: {
     stopTimeout(budget)
     input.signal?.removeEventListener('abort', onParentAbort)
   }
-}
-
-export function _resetHandoffAskForTesting(): void {
-  asked.clear()
 }

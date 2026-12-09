@@ -106,5 +106,3 @@ export function GroupedToolUseContent({
     </Box>
   )
 }
-
-export default GroupedToolUseContent

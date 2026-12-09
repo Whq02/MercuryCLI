@@ -130,7 +130,7 @@ export async function noteAgyFailure(failure: AgyFailure): Promise<void> {
   }
 }
 
-export function liftAgySuspension(): void {
+function liftAgySuspension(): void {
   adoptAgyGeneration(readStop()?.generation ?? '')
 }
 

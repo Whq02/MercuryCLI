@@ -200,14 +200,14 @@ export function ConcourseComposer({
   );
 }
 
-export function seatDemandOf(snapshot: ConcourseSnapshotV1): number {
+function seatDemandOf(snapshot: ConcourseSnapshotV1): number {
   const queuedForSeat = snapshot.groups
     .flatMap(g => g.rows)
     .filter(r => r.state === 'queued' && (r.waitReason === undefined || r.waitReason === 'seat')).length
   return snapshot.counts.live + queuedForSeat
 }
 
-export function seatsCellText(demanded: number, live: number, ceiling: number): { text: string; over: boolean } {
+function seatsCellText(demanded: number, live: number, ceiling: number): { text: string; over: boolean } {
   const over = demanded > ceiling
   return { text: `${over ? demanded : live}/${ceiling}`, over }
 }

@@ -66,7 +66,7 @@ function shellNoticeIn(msg: RenderableMessage, found: NoticeText): ShellNotice |
   }
 }
 
-export function shellNoticesOf(msg: RenderableMessage): ShellNotice[] {
+function shellNoticesOf(msg: RenderableMessage): ShellNotice[] {
   const notices: ShellNotice[] = []
   for (const found of noticeTexts(msg)) {
     const notice = shellNoticeIn(msg, found)
@@ -81,7 +81,7 @@ function titleOf(detail: string): string {
   return m ? `${m[1]}${m[2] ?? ''}` : detail
 }
 
-export function foldedSummary(run: readonly ShellNotice[]): string {
+function foldedSummary(run: readonly ShellNotice[]): string {
   const done = run.filter(n => n.status === 'completed').length
   const failed = run.filter(n => n.status === 'failed')
   const stopped = run.filter(n => n.status === 'killed')

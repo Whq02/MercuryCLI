@@ -75,9 +75,3 @@ export async function getTaskReminderAttachments(
   const content = await listTasks(getTaskListId())
   return [{ type: 'task_reminder', content, itemCount: content.length }]
 }
-
-export function getContextEfficiencyAttachment(
-  _messages: Message[],
-): Attachment[] {
-  return []
-}

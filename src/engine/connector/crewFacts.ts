@@ -9,13 +9,13 @@ import { operatorPauseWaitParts, pauseGateChipWords } from '../loop/pauseGate.js
 import { parkedAskRowWords, type ParkedAskFacts } from '../../permissions/rules/askWords.js'
 import { CREW_VIEW_DOOR } from '../../screen/cockpit/crewmateWords.js'
 
-export type CrewmateKind = 'agent' | 'named'
+type CrewmateKind = 'agent' | 'named'
 
-export type CrewmateState = 'running' | 'idle' | 'paused' | 'landed' | 'stopped' | 'interrupted' | 'failed'
+type CrewmateState = 'running' | 'idle' | 'paused' | 'landed' | 'stopped' | 'interrupted' | 'failed'
 
 export const CREW_INTERRUPTED_BY_OPERATOR_WORDS = 'interrupted by the operator on its screen'
 
-export interface CrewmateTokens {
+interface CrewmateTokens {
   total: number
   context: number | null
   input: number | null
@@ -56,7 +56,7 @@ export interface CrewmateFacts {
   worktree: string | null
 }
 
-export function isCrewRow(row: WorkRowV1): boolean {
+function isCrewRow(row: WorkRowV1): boolean {
   return row.kind === 'agent'
 }
 
@@ -75,7 +75,7 @@ function tokensOf(row: WorkRowV1): CrewmateTokens | null {
   return total === null ? null : { total, context, input: null, output: null, cached }
 }
 
-export function crewStateOf(row: Pick<WorkRowV1, 'status' | 'paused' | 'stopReason' | 'idle'>): CrewmateState {
+function crewStateOf(row: Pick<WorkRowV1, 'status' | 'paused' | 'stopReason' | 'idle'>): CrewmateState {
   if (workRowRuns(row as WorkRowV1)) return row.idle === true ? 'idle' : 'running'
   if (decodeCrewmatePause(row.paused) !== null) return 'paused'
   switch (row.status) {
@@ -191,13 +191,13 @@ export function crewmateByToolUse(agents: readonly CrewmateFacts[], toolUseId: s
   return agents.find(a => a.toolUseId === toolUseId) ?? null
 }
 
-export function crewTokenSum(agents: readonly CrewmateFacts[]): number {
+function crewTokenSum(agents: readonly CrewmateFacts[]): number {
   let sum = 0
   for (const a of agents) sum += a.tokens?.total ?? 0
   return sum
 }
 
-export function crewSpendOf(agents: readonly CrewmateFacts[]): { costUSD: number; unpricedTurns: number } {
+function crewSpendOf(agents: readonly CrewmateFacts[]): { costUSD: number; unpricedTurns: number } {
   let costUSD = 0
   let unpricedTurns = 0
   for (const a of agents) {
@@ -210,7 +210,7 @@ export function crewSpendOf(agents: readonly CrewmateFacts[]): { costUSD: number
 
 export const CREW_EMPTY_LINE = 'no crewmates running'
 export const CREW_EMPTY_DOOR = 'ask the chat to delegate work'
-export const CREW_MODEL_UNKNOWN = '—'
+const CREW_MODEL_UNKNOWN = '—'
 
 export function crewModelLabel(facts: CrewmateFacts): string {
   return facts.model ?? CREW_MODEL_UNKNOWN
@@ -247,7 +247,7 @@ export function crewStatusWords(facts: CrewmateFacts, nowMs: number): string {
   return crewStateLabel(facts)
 }
 
-export function crewParkedAsks<T extends ParkedAskFacts>(facts: Pick<CrewmateFacts, 'id' | 'running'>, asks: readonly T[]): T[] {
+function crewParkedAsks<T extends ParkedAskFacts>(facts: Pick<CrewmateFacts, 'id' | 'running'>, asks: readonly T[]): T[] {
   if (!facts.running) return []
   return asks.filter(ask => ask.agentId === facts.id)
 }
@@ -264,7 +264,7 @@ export function crewOperatorPauseParts(facts: Pick<CrewmateFacts, 'running' | 'w
   return operatorPauseWaitParts(facts.wait)
 }
 
-export function crewOperatorPaused(agents: readonly CrewmateFacts[]): CrewmateFacts[] {
+function crewOperatorPaused(agents: readonly CrewmateFacts[]): CrewmateFacts[] {
   return agents.filter(a => crewOperatorPauseParts(a) !== null)
 }
 
@@ -273,7 +273,7 @@ export function crewPauseChipWords(agents: readonly CrewmateFacts[], gate: { pau
   return pauseGateChipWords({ paused: gate.paused || parkedRows > 0, parked: Math.max(gate.parked, parkedRows) })
 }
 
-export function crewPaused(agents: readonly CrewmateFacts[]): CrewmateFacts[] {
+function crewPaused(agents: readonly CrewmateFacts[]): CrewmateFacts[] {
   return agents.filter(a => a.state === 'paused')
 }
 
@@ -366,14 +366,4 @@ export function crewUsageLine(agents: readonly CrewmateFacts[]): string | null {
   const spend = crewSpendOf(counted)
   const spendPart = spend.costUSD > 0 || spend.unpricedTurns > 0 ? ` · ${formatSessionCost(spend.costUSD, spend.unpricedTurns)}` : ''
   return `crewmates ${formatTokens(crewTokenSum(counted))} spent · ${n} crewmate${n === 1 ? '' : 's'}${running > 0 ? ` · ${running} live` : ''}${spendPart}`
-}
-
-export function crewRowLine(facts: CrewmateFacts, nowMs: number): string {
-  return [
-    facts.name,
-    crewModelLabel(facts),
-    crewStateLabel(facts),
-    crewTokensLabel(facts) ?? CREW_MODEL_UNKNOWN,
-    crewElapsedLabel(facts, nowMs),
-  ].join(' · ')
 }

@@ -1,17 +1,6 @@
 import { normalizeNameForMCP } from '../../mcp-shapes/normalization.js'
 import type { ScopedMcpServerConfig } from '../../mcp-shapes/mcpServerRecords.js'
 
-export async function runWithLimit<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
-  let index = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (index < items.length) {
-      const item = items[index++] as T
-      await work(item)
-    }
-  })
-  await Promise.all(workers)
-}
-
 type McpPrefixCollision = { name: string; config: ScopedMcpServerConfig; winner: string; error: string }
 
 export function fenceMcpPrefixCollisions(configs: Record<string, ScopedMcpServerConfig>): {

@@ -84,7 +84,7 @@ function proseLineCount(content: string): number {
   return count
 }
 
-export function followPointerLaw(
+function followPointerLaw(
   entryPath: string,
   root: string,
 ): { targetPath: string; chain: string[] } {

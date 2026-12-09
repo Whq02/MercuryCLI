@@ -25,8 +25,6 @@ export {
 export type {
   AppState,
   AppStateStore,
-  CompletionBoundary,
-  SpeculationResult,
   SpeculationState,
 } from './AppStateStore.js'
 

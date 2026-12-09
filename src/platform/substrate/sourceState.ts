@@ -80,10 +80,6 @@ export function valueOr<T>(s: SourceState<T>, fallback: T): T {
   return s.state === 'ready' || s.state === 'stale' ? s.value : fallback
 }
 
-export function reasonOf(s: SourceHealth): string | undefined {
-  return s.state === 'ready' || s.state === 'empty' ? undefined : s.reason
-}
-
 export function wasObserved(s: { state: SourceHealth['state'] }): boolean {
   return s.state === 'ready' || s.state === 'empty' || s.state === 'stale'
 }

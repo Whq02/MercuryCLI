@@ -19,7 +19,6 @@ import {
   listJournalOperations,
   republishJournalOperation,
   runJournaledOperation,
-  type DurableOperation,
   type JournalRecoverySummary,
 } from '../../../platform/substrate/operationJournal.js'
 import {
@@ -32,11 +31,11 @@ import { sha256Hex } from '../../../platform/primitives/hash.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export const TEXT_CHANGE_SET_KIND = 'text-change-set'
+const TEXT_CHANGE_SET_KIND = 'text-change-set'
 
 const OPERATOR_SOURCE = 'rewind'
 
-export type CommitTargetKind = 'write' | 'create' | 'delete'
+type CommitTargetKind = 'write' | 'create' | 'delete'
 
 export interface CommitTarget {
   canonicalPath: string
@@ -58,7 +57,7 @@ interface PayloadTarget {
   kind?: CommitTargetKind
 }
 
-export interface TextChangeSetPayload {
+interface TextChangeSetPayload {
   v: 1 | 2
   source: string
   planDigest: string
@@ -103,9 +102,6 @@ class ChangeSetDriftBeforeRename extends Error {
 }
 
 let beforeRenameHookForProofs: ((path: string) => Promise<void> | void) | null = null
-export function _setBeforeRenameHookForProofs(hook: ((path: string) => Promise<void> | void) | null): void {
-  beforeRenameHookForProofs = hook
-}
 
 class ChangeSetCompensationIncomplete extends Error {
   constructor(
@@ -128,10 +124,6 @@ class ChangeSetCompensationIncomplete extends Error {
 
 
 const pathLocks = new Map<string, Promise<void>>()
-
-export function _heldPathLocksForProofs(): number {
-  return pathLocks.size
-}
 
 async function acquirePathLocks(paths: string[]): Promise<() => void> {
   const sorted = [...new Set(paths.map(canonicalPathKey))].sort()
@@ -671,7 +663,7 @@ export async function recoverChangeSetJournal(
   return summary
 }
 
-export async function compactChangeSetBundles(
+async function compactChangeSetBundles(
   bundleRoot: string,
   journalDir: string,
 ): Promise<number> {
@@ -769,8 +761,6 @@ export async function runVerbatimTextCommit(opts: {
     ...(opts.bundleRoot !== undefined && { bundleRoot: opts.bundleRoot }),
   })
 }
-
-export type { DurableOperation as ChangeSetJournalOperation }
 
 async function unlinkWithWin32Retry(path: string, doUnlink: (path: string) => void): Promise<void> {
   let attempt = 0

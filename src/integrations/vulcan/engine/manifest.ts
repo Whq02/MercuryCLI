@@ -10,8 +10,8 @@ const RUNNER_DEFAULT_QUIT_AFTER = 15000
 const RUNNER_DEFAULT_SUITE_TIMEOUT_MS = 240000
 const RUNNER_IMPORT_TIMEOUT_MS = 1200000
 const RUNNER_DEFAULT_SUITE_DIR = 'tests'
-export const RUNNER_UNCLEAN_SOURCE = 'SCRIPT ERROR|SHADER ERROR|Parse Error|^ERROR:|^FAIL:|leaked|resources still in use'
-export const RUNNER_UNCLEAN_FLAGS = 'im'
+const RUNNER_UNCLEAN_SOURCE = 'SCRIPT ERROR|SHADER ERROR|Parse Error|^ERROR:|^FAIL:|leaked|resources still in use'
+const RUNNER_UNCLEAN_FLAGS = 'im'
 
 export type EngineMarker = { kind: 'line'; text: string } | { kind: 'pattern'; source: string; flags: string }
 
@@ -70,7 +70,7 @@ export function engineManifestPath(projectRoot: string): string {
   return projectLocalPath(projectRoot, ENGINE_MANIFEST_FILE)
 }
 
-export function parseEngineMarker(raw: unknown): EngineMarker | null {
+function parseEngineMarker(raw: unknown): EngineMarker | null {
   if (typeof raw === 'string') {
     const m = /^\/(.+)\/([a-z]*)$/s.exec(raw)
     if (m) {
@@ -141,7 +141,7 @@ function engineManifestTeaching(projectRoot: string, found: boolean): string {
   )
 }
 
-export function parseEngineManifest(text: string, projectRoot: string, file: string): EngineManifest {
+function parseEngineManifest(text: string, projectRoot: string, file: string): EngineManifest {
   const defaults = runnerDefaults()
   const manifest: EngineManifest = {
     projectRoot,

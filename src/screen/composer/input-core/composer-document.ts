@@ -2,7 +2,7 @@
 import { randomUUID } from 'crypto'
 import stripAnsi from 'strip-ansi'
 
-export const SHELF_ITEM_KINDS = [
+const SHELF_ITEM_KINDS = [
   'file',
   'image',
   'selection',
@@ -11,7 +11,7 @@ export const SHELF_ITEM_KINDS = [
   'session-ref',
   'resource',
 ] as const
-export type ShelfItemKind = (typeof SHELF_ITEM_KINDS)[number]
+type ShelfItemKind = (typeof SHELF_ITEM_KINDS)[number]
 
 export interface ShelfItem {
   id: string

@@ -11,7 +11,7 @@ import { stripDisplayTagsAllowEmpty } from '../messages/displayTags.js'
 import { selectableUserMessagesFilter } from '../rewind-picker/RewindPicker.js'
 import { safeParseJSON } from '../../platform/storage/json.js'
 
-export type PromptMode = 'plain' | 'bash' | 'slash'
+type PromptMode = 'plain' | 'bash' | 'slash'
 
 export type PromptRow = {
   kind: 'prompt'
@@ -26,7 +26,7 @@ export type PromptRow = {
   queued?: true
 }
 
-export type CrewDirection = 'to' | 'from'
+type CrewDirection = 'to' | 'from'
 
 export type CrewRow = {
   kind: 'crew'
@@ -40,7 +40,7 @@ export type CrewRow = {
   summary?: string
 }
 
-export type CrewThreadRow = {
+type CrewThreadRow = {
   kind: 'crew-thread'
   key: string
   agent: string
@@ -66,7 +66,7 @@ function textOf(content: UserMessage['message']['content']): string {
   return out
 }
 
-export function firstLineOf(text: string): string {
+function firstLineOf(text: string): string {
   for (const line of text.split('\n')) {
     const t = line.trim()
     if (t) return t
@@ -79,7 +79,7 @@ function lineCount(text: string): number {
   return t === '' ? 0 : t.split('\n').length
 }
 
-export function classifyPrompt(raw: string): { mode: PromptMode; text: string } {
+function classifyPrompt(raw: string): { mode: PromptMode; text: string } {
   const trimmed = raw.trim()
   const bash = trimmed.match(new RegExp(`^<${BASH_INPUT_TAG}>([\\s\\S]*?)</${BASH_INPUT_TAG}>$`))
   if (bash) return { mode: 'bash', text: `! ${bash[1]!.trim()}` }

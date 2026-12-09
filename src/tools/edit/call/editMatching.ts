@@ -26,9 +26,7 @@ export type FileEdit = {
 }
 
 
-export { LEFT_DOUBLE_CURLY_QUOTE, LEFT_SINGLE_CURLY_QUOTE, RIGHT_DOUBLE_CURLY_QUOTE, RIGHT_SINGLE_CURLY_QUOTE }
-
-export function normalizeQuotes(s: string): string {
+function normalizeQuotes(s: string): string {
   return straightenQuotes(s)
 }
 
@@ -340,7 +338,7 @@ function isContraction(text: string, index: number): boolean {
   return LETTER.test(before) && LETTER.test(after)
 }
 
-export function preserveQuoteStyle(
+function preserveQuoteStyle(
   oldString: string,
   actualOldString: string,
   newString: string,

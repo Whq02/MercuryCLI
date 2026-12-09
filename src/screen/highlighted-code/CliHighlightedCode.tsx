@@ -103,5 +103,3 @@ export function CliHighlightedCode({
     </Suspense>
   )
 }
-
-export default CliHighlightedCode

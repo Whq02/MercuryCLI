@@ -167,14 +167,6 @@ async function probeClean(mode: UntrackedMode): Promise<{ value: boolean | null;
   return { value: true, fault: null }
 }
 
-export async function getIsClean(options?: {
-  ignoreUntracked?: boolean
-  untrackedFiles?: 'all' | 'normal'
-}): Promise<boolean> {
-  const mode: UntrackedMode = options?.ignoreUntracked ? 'no' : (options?.untrackedFiles ?? 'all')
-  return (await probeClean(mode)).value ?? false
-}
-
 async function getWorktreeCount(): Promise<number> {
   return getWorktreeCountFromFs()
 }
@@ -543,21 +535,6 @@ export async function getGitState(options?: { untrackedFiles?: 'all' | 'normal';
 
 export async function getGitWorktreeLanes(): Promise<LanesFact> {
   return readFact('lanes')
-}
-
-export function _gitFactsForTesting(): {
-  entries: Record<ProbeKey, { hasValue: boolean; dirty: boolean; inflight: boolean; computedAt: number; notBefore: number; failures: number }>
-  listeners: number
-  version: number
-  notice: string | null
-  trailingArmed: boolean
-} {
-  const entries = {} as ReturnType<typeof _gitFactsForTesting>['entries']
-  for (const key of PROBE_KEYS) {
-    const e = probeEntries[key]
-    entries[key] = { hasValue: e.value !== undefined, dirty: e.dirty, inflight: e.inflight !== null, computedAt: e.computedAt, notBefore: e.notBefore, failures: e.failures }
-  }
-  return { entries, listeners: factListeners.size, version: snapshotVersion, notice: probeNotice, trailingArmed: trailingTimer !== null }
 }
 
 export async function getGithubRepo(): Promise<string | null> {
