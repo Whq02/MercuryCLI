@@ -244,15 +244,12 @@ function debMember(deb: Buffer, member: string): Uint8Array | string {
   return 'the package holds no data.tar.zst'
 }
 
-function sourceNote(carried: CarriedLibrary[]): string {
-  return carried
-    .map(({ path, library, pinned }) =>
-      [
-        `${path} is ${basename(pinned.member)} from ${library.name} ${library.version} (${pinned.urls[0]}, sha256 ${pinned.packageSha256}), licensed ${library.license}.`,
-        `Its corresponding source is the source package ${library.source}.`,
-      ].join('\n'),
-    )
-    .join('\n\n') + '\n'
+function sourceNote({ path, library, pinned }: CarriedLibrary): string {
+  return [
+    `${path} is ${basename(pinned.member)} from ${library.name} ${library.version} (${pinned.urls[0]}, sha256 ${pinned.packageSha256}), licensed ${library.license}.`,
+    `Its corresponding source is the source package ${library.source}.`,
+    '',
+  ].join('\n')
 }
 
 function installSelected(lock: Lock, platform: NodePackPlatform, archivePath: string, libraries: Array<{ carried: CarriedLibrary; body: Uint8Array }>): void {
@@ -298,7 +295,7 @@ function installSelected(lock: Lock, platform: NodePackPlatform, archivePath: st
       }
       writeFileSync(join(licences, file), text)
     }
-    writeFileSync(join(licences, 'SOURCE'), sourceNote([carried]))
+    writeFileSync(join(licences, 'SOURCE'), sourceNote(carried))
   }
   if (process.platform !== 'win32' && !binary.endsWith('.exe')) chmodSync(join(tmp, ...binary.split('/')), 0o755)
   const files = walkFiles(tmp)

@@ -134,12 +134,8 @@ export function checkVendoredRuntime(payloadDir: string, record: VendoredRuntime
       }
     }
     for (const library of record.libraries) {
-      let carried = ''
-      try {
-        carried = createHash('sha256').update(readFileSync(join(payloadDir, ...lockPathParts(record.path), ...lockPathParts(library.path)))).digest('hex')
-      } catch {
-        carried = ''
-      }
+      const at = join(payloadDir, ...lockPathParts(record.path), ...lockPathParts(library.path))
+      const carried = existsSync(at) ? createHash('sha256').update(readFileSync(at)).digest('hex') : null
       if (carried !== library.sha256) {
         return { state: 'mismatch', binaryPath, note: `the library ${record.path}/${library.path} the vendored runtime carries does not match the manifest record` }
       }
