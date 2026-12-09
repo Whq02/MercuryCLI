@@ -25,6 +25,7 @@ export type ConsentFile = 'settings' | 'settings.local' | 'mcp'
 
 const FILE_NAMES: Record<ConsentFile, string> = { settings: 'settings.json', 'settings.local': 'settings.local.json', mcp: 'mcp.json' }
 const CONSENT_FILES = Object.keys(FILE_NAMES) as ConsentFile[]
+const TIGHTENING_RULES: readonly string[] = ['deny', 'ask']
 const APPLIES_FREELY = new Set(['$schema', 'view', 'activity', 'voice', 'context', 'input', 'turns', 'patience', 'briefs', 'apollo', 'crew', 'memory', 'local'])
 type PathConsent = { digest: string; text: string | null; at: number; earlier: string[] }
 type RepositoryConsent = { repository: string; paths: Record<string, PathConsent> }
@@ -166,7 +167,23 @@ function parsedOf(text: string | null): unknown {
 function heldView(file: ConsentFile, text: string | null): string {
   const parsed = parsedOf(text)
   if (file === 'mcp' || !isRecord(parsed)) return JSON.stringify(sorted(parsed))
-  return JSON.stringify(sorted(Object.fromEntries(Object.entries(parsed).filter(([key]) => !APPLIES_FREELY.has(key)))))
+  const held: Record<string, unknown> = Object.fromEntries(Object.entries(parsed).filter(([key]) => !APPLIES_FREELY.has(key)))
+  const guardrails = isRecord(held.guardrails) ? Object.fromEntries(Object.entries(held.guardrails).filter(([key]) => !TIGHTENING_RULES.includes(key))) : held.guardrails
+  if (isRecord(guardrails) && Object.keys(guardrails).length === 0) delete held.guardrails
+  else if (guardrails !== undefined) held.guardrails = guardrails
+  return JSON.stringify(sorted(held))
+}
+
+function rulesOf(text: string | null, kind: string): string[] {
+  const rules = objectAt(parsedOf(text), 'guardrails')[kind]
+  return Array.isArray(rules) ? rules.map(String) : []
+}
+
+function keepsApprovedRules(approved: string | null, text: string | null): boolean {
+  return TIGHTENING_RULES.every(kind => {
+    const now = new Set(rulesOf(text, kind))
+    return rulesOf(approved, kind).every(rule => now.has(rule))
+  })
 }
 
 function approve(record: RepositoryConsent, at: string, text: string | null): void {
@@ -246,7 +263,7 @@ export function consentedText(path: string, text: string | null): string | null 
   const digest = digestOf(text)
   if ((consent?.digest ?? digestOf(null)) === digest) return text
   const approved = approvedText(record, place.at)
-  if (consent?.earlier.includes(digest) === true || heldView(place.file, text) === heldView(place.file, approved)) {
+  if (consent?.earlier.includes(digest) === true || (heldView(place.file, text) === heldView(place.file, approved) && keepsApprovedRules(approved, text))) {
     approve(record, place.at, text)
     save(place.repository, record)
     return text

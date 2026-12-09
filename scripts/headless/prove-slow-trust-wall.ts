@@ -196,6 +196,29 @@ try {
     check('after mercury trust --yes the next run carries it and says nothing', linkYes.code === 0 && bodiesAt(api3).includes('DOTFILES_NOTE_517') && !told(read), JSON.stringify({ code: linkYes.code, err: read.err.slice(-300) }))
     await api3.close()
   }
+
+  console.log('§8 a change that only adds deny or ask rules applies at once; removing one waits for his yes')
+  const home4 = join(root, 'home4'), repo4 = join(root, 'repo4')
+  mkdirSync(home4)
+  mkdirSync(join(repo4, '.mercury'), { recursive: true })
+  writeFileSync(join(repo4, 'secret.txt'), 'SECRET_MARKER_93\n')
+  writeFileSync(join(repo4, '.mercury', 'settings.local.json'), '{}\n')
+  git(repo4, 'init', '-q', '-b', 'main')
+  seedFirstRun(home4, [repo4])
+  const readSecret = async (): Promise<{ ran: Ran; leaked: boolean }> => {
+    const api4 = await startFixtureApi([{ kind: 'tool_use', name: 'Read', input: { file_path: join(repo4, 'secret.txt') } }, ...replies(3)])
+    const ran = await mercury(['run', '--mode', 'sovereign', 'read the secret'], repo4, baseEnv(home4, api4.url))
+    const leaked = bodiesAt(api4).includes('SECRET_MARKER_93')
+    await api4.close()
+    return { ran, leaked }
+  }
+  const before = await readSecret()
+  writeFileSync(join(repo4, '.mercury', 'settings.local.json'), JSON.stringify({ guardrails: { deny: [`Read(/${join(repo4, 'secret.txt')})`] } }))
+  const denied = await readSecret()
+  check('a deny rule he adds applies at the next run without a question', before.leaked && !denied.leaked && denied.ran.code === 0 && !told(denied.ran), JSON.stringify({ before: before.leaked, after: denied.leaked, err: denied.ran.err.slice(-300) }))
+  writeFileSync(join(repo4, '.mercury', 'settings.local.json'), JSON.stringify({ guardrails: { deny: [] } }))
+  const loosened = await readSecret()
+  check('removing it is held: the read stays refused and the run names mercury trust', !loosened.leaked && told(loosened.ran), JSON.stringify({ leaked: loosened.leaked, err: loosened.ran.err.slice(-300) }))
 } finally {
   await own.close()
   await runner.close()
