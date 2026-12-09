@@ -12,7 +12,7 @@ import { passedOver } from '../platform/errors/passedOver.js'
 import type { ValidationError } from '../platform/settings/validation.js'
 
 export async function launchInvalidSettingsDialog(
-  root: Root,
+  ours: Promise<Root>,
   {
     settingsErrors,
     onExit,
@@ -35,6 +35,7 @@ export async function launchInvalidSettingsDialog(
     import('../platform/substrate/bootNotes.js'),
   ])
   const removals = removableUnknownKeys(settingsErrors)
+  const root = await ours
   await new Promise<void>(resolve => {
     const onRemove =
       removals.length === 0
@@ -83,13 +84,14 @@ type ResumeChooserProps = {
 }
 
 export async function launchResumeChooser(
-  root: Root,
+  ours: Promise<Root>,
   appProps: ResumeAppProps,
   worktreePathsPromise: Promise<string[]>,
   resumeProps: ResumeChooserProps,
 ): Promise<void> {
   let worktreeReadError: string | undefined
-  const [{ ResumeSession }, { App }, { KeybindingSetup }, worktreePaths] = await Promise.all([
+  const [root, { ResumeSession }, { App }, { KeybindingSetup }, worktreePaths] = await Promise.all([
+    ours,
     import('../screen/chat/ResumeSession.js'),
     import('./App.js'),
     import('../screen/keys/KeybindingProviderSetup.js'),
