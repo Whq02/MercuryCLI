@@ -204,11 +204,22 @@ export function SpinnerWithVerb({
       const text = still
         ? `${GLYPH.spark} ${truncateKeepingTail(message, Math.max(1, columns - 2))}`
         : truncateKeepingTail(message, Math.max(1, columns))
+      if (verbClick === undefined || compactWarning) {
+        return (
+          <Box height={1} width="100%">
+            <Text color={color} wrap="truncate-end">
+              {text}
+            </Text>
+          </Box>
+        )
+      }
       return (
-        <Box height={1} width="100%" onClick={verbClick}>
-          <Text color={color} wrap="truncate-end">
-            {text}
-          </Text>
+        <Box height={1} width="100%">
+          <Box onClick={verbClick}>
+            <Text color={color} wrap="truncate-end">
+              {text}
+            </Text>
+          </Box>
         </Box>
       )
     }
