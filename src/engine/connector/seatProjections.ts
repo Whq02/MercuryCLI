@@ -146,10 +146,24 @@ export interface SessionAskProjectionV1 {
   limitMs?: number
 }
 
+export interface SessionCloudSeatAskProjectionV1 {
+  requestId: string
+  askedAt: number
+  card: {
+    title: string
+    subtitle: string
+    lines: string[]
+    yesLabel: string
+    cancelLabel: string
+    legend: string
+  }
+}
+
 export interface SessionAsksV1 {
   schema: 1
   sessionId: string
   asks: SessionAskProjectionV1[]
+  cloudSeatAsks?: SessionCloudSeatAskProjectionV1[]
 }
 
 export interface SessionTailV1 {

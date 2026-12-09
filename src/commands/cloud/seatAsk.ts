@@ -1,13 +1,6 @@
-import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { connect, createServer, type Server, type Socket } from 'node:net'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
 import { modalComputeRate, runnerComputeSeconds } from '../../models/hosting/costs.js'
-import { hostDirectory } from '../../models/hosting/store.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
-import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
+import { callerInsideMercury } from '../../platform/processes/operatorCaller.js'
 import { formatDuration } from '../../platform/text/format.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
 
@@ -42,9 +35,11 @@ export type CloudSeatAskOutcome =
   | { readonly outcome: 'declined'; readonly reason: string }
   | { readonly outcome: 'no-screen'; readonly reason: string }
 
-const MAX_ASK_BYTES = 32_768
-const activeHosts = new Map<string, { server: Server; folder?: string }>()
-let cleanupRegistered = false
+type CloudSeatAskDoorFn = (card: CloudSeatCardPlan, signal: AbortSignal) => Promise<CloudSeatAskOutcome>
+type InProcessCloudSeatHandler = (card: CloudSeatCardPlan, signal: AbortSignal) => Promise<boolean>
+
+let runnerAskDoor: CloudSeatAskDoorFn | null = null
+const inProcessHandlers = new Map<string, InProcessCloudSeatHandler>()
 
 const money = (usd: number): string => '$' + usd.toFixed(2)
 const minutes = (seconds: number): string => (seconds % 60 === 0 ? `${seconds / 60} min` : formatDuration(seconds * 1000))
@@ -55,9 +50,28 @@ function clipOneLine(text: string, maxChars: number): string {
   return chars.length <= maxChars ? flat : `${chars.slice(0, maxChars - 1).join('')}…`
 }
 
-function addressFile(sessionId: string): string | null {
-  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return null
-  return join(hostDirectory(), 'seat-asks', sessionId)
+export function sanitizeCloudSeatCardPlan(raw: unknown): CloudSeatCardPlan | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (
+    typeof r.title !== 'string' ||
+    typeof r.subtitle !== 'string' ||
+    !Array.isArray(r.lines) ||
+    r.lines.some(line => typeof line !== 'string') ||
+    typeof r.yesLabel !== 'string' ||
+    typeof r.cancelLabel !== 'string' ||
+    typeof r.legend !== 'string'
+  ) {
+    return null
+  }
+  return {
+    title: clipOneLine(r.title, 240),
+    subtitle: clipOneLine(r.subtitle, 240),
+    lines: (r.lines as string[]).slice(0, 16).map(line => clipOneLine(line, 400)),
+    yesLabel: clipOneLine(r.yesLabel, 200),
+    cancelLabel: clipOneLine(r.cancelLabel, 80),
+    legend: clipOneLine(r.legend, 200),
+  }
 }
 
 export function buildCloudSeatCard(input: CloudSeatCardInput): CloudSeatCardPlan {
@@ -110,152 +124,71 @@ export function buildCloudSeatCard(input: CloudSeatCardInput): CloudSeatCardPlan
   }
 }
 
-function closeHost(sessionId: string): void {
-  const entry = activeHosts.get(sessionId)
-  if (entry === undefined) return
-  activeHosts.delete(sessionId)
-  entry.server.close()
-  const path = addressFile(sessionId)
-  if (path !== null) rmSync(path, { force: true })
-  if (entry.folder !== undefined) rmSync(entry.folder, { recursive: true, force: true })
+export function registerCloudSeatAskDoor(door: CloudSeatAskDoorFn): void {
+  runnerAskDoor = door
 }
 
-function readOneLine(socket: Socket): Promise<string | null> {
-  return new Promise(resolve => {
-    let text = ''
-    let done = false
-    const finish = (value: string | null): void => {
-      if (done) return
-      done = true
-      socket.off('data', onData)
-      socket.off('end', onEnd)
-      socket.off('error', onEnd)
-      resolve(value)
-    }
-    const onData = (chunk: string): void => {
-      text += chunk
-      if (Buffer.byteLength(text, 'utf8') > MAX_ASK_BYTES) return finish(null)
-      const nl = text.indexOf('\n')
-      if (nl >= 0) finish(text.slice(0, nl))
-    }
-    const onEnd = (): void => finish(null)
-    socket.setEncoding('utf8')
-    socket.on('data', onData)
-    socket.on('end', onEnd)
-    socket.on('error', onEnd)
-  })
+export function registerInProcessCloudSeatAskHandler(sessionId: string, handler: InProcessCloudSeatHandler): () => void {
+  inProcessHandlers.set(sessionId, handler)
+  return () => {
+    if (inProcessHandlers.get(sessionId) === handler) inProcessHandlers.delete(sessionId)
+  }
 }
 
-export async function openCloudSeatAskHost(
+export async function answerCloudSeatAskThroughDaemon(
   sessionId: string,
-  onAsk: (plan: CloudSeatCardPlan, signal: AbortSignal) => Promise<boolean>,
-): Promise<() => void> {
-  const path = addressFile(sessionId)
-  if (path === null) return () => {}
-  closeHost(sessionId)
-  const folder = process.platform === 'win32' ? undefined : mkdtempSync(join(tmpdir(), 'mercury-seat-ask-'))
-  const address = folder === undefined ? `\\\\.\\pipe\\mercury-seat-ask-${randomUUID()}` : join(folder, 'ask.sock')
-  const server = createServer(socket => {
-    const controller = new AbortController()
-    socket.on('close', () => controller.abort())
-    void (async () => {
-      try {
-        const line = await readOneLine(socket)
-        if (line === null) { socket.end(JSON.stringify({ approved: false }) + '\n'); return }
-        const parsed = JSON.parse(line) as { plan?: CloudSeatCardPlan } | null
-        const plan = parsed?.plan
-        if (!plan || typeof plan.title !== 'string' || !Array.isArray(plan.lines) || typeof plan.yesLabel !== 'string') {
-          socket.end(JSON.stringify({ approved: false }) + '\n')
-          return
-        }
-        const approved = await onAsk(plan, controller.signal)
-        if (!socket.destroyed) socket.end(JSON.stringify({ approved }) + '\n')
-      } catch (error) {
-        passedOver(error)
-        if (!socket.destroyed) socket.end(JSON.stringify({ approved: false }) + '\n')
-      }
-    })()
-  })
+  requestId: string,
+  allow: boolean,
+): Promise<boolean> {
+  if ((await callerInsideMercury()) !== null) return false
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      server.listen(address, resolve)
+    const [{ daemonControlRpc }, { SESSION_VERBS }] = await Promise.all([
+      import('../../daemon/control/controlSocket.js'),
+      import('../../daemon/runner-wire/sessionVerbs.js'),
+    ])
+    const reply = await daemonControlRpc({
+      op: SESSION_VERBS.sessionControl.daemon.op,
+      action: SESSION_VERBS.answerCloudSeatAsk.daemon.action,
+      sessionId,
+      by: `screen:${process.pid}`,
+      requestId,
+      allow,
     })
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-    publishAtomicSync(path, address + '\n', { mode: 0o600 })
+    return reply.ok === true
   } catch (error) {
-    server.close()
-    if (folder !== undefined) rmSync(folder, { recursive: true, force: true })
-    throw error
+    passedOver(error)
+    return false
   }
-  activeHosts.set(sessionId, { server, ...(folder === undefined ? {} : { folder }) })
-  if (!cleanupRegistered) {
-    cleanupRegistered = true
-    registerCleanup(async () => {
-      for (const id of [...activeHosts.keys()]) closeHost(id)
-    })
-  }
-  return () => closeHost(sessionId)
 }
 
 export async function askOperatorForCloudSeat(
   sessionId: string,
-  plan: CloudSeatCardPlan,
+  card: CloudSeatCardPlan,
   signal: AbortSignal,
 ): Promise<CloudSeatAskOutcome> {
-  if (signal.aborted) return { outcome: 'declined', reason: 'Nothing was started.' }
-  const path = addressFile(sessionId)
-  if (path === null || !existsSync(path)) {
+  if (signal.aborted) {
+    return { outcome: 'declined', reason: 'Cloud crewmate launch was cancelled before confirmation.' }
+  }
+  const inProcess = inProcessHandlers.get(sessionId)
+  if (inProcess !== undefined) {
+    if ((await callerInsideMercury()) !== null) {
+      return { outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL }
+    }
+    const approved = await inProcess(card, signal)
+    return approved
+      ? { outcome: 'approved' }
+      : { outcome: 'declined', reason: 'You declined to start this cloud crewmate, so nothing was started.' }
+  }
+  if (runnerAskDoor === null) {
     return { outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL }
   }
-  let address: string
   try {
-    address = readFileSync(path, 'utf8').trim()
-  } catch {
+    return await runnerAskDoor(card, signal)
+  } catch (error) {
+    passedOver(error)
+    if (signal.aborted) {
+      return { outcome: 'declined', reason: 'Cloud crewmate launch was cancelled before confirmation.' }
+    }
     return { outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL }
   }
-  if (!address) return { outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL }
-
-  return new Promise<CloudSeatAskOutcome>(resolve => {
-    let settled = false
-    const finish = (result: CloudSeatAskOutcome): void => {
-      if (settled) return
-      settled = true
-      signal.removeEventListener('abort', onAbort)
-      resolve(result)
-    }
-    const socket = connect(address)
-    const onAbort = (): void => {
-      socket.destroy()
-      finish({ outcome: 'declined', reason: 'Nothing was started.' })
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-
-    let response = ''
-    let connected = false
-    socket.setEncoding('utf8')
-    socket.once('connect', () => {
-      connected = true
-      socket.write(JSON.stringify({ plan }) + '\n')
-    })
-    socket.on('data', (chunk: string) => {
-      response += chunk
-      const nl = response.indexOf('\n')
-      if (nl < 0) return
-      try {
-        const parsed = JSON.parse(response.slice(0, nl)) as { approved?: unknown }
-        if (parsed.approved === true) finish({ outcome: 'approved' })
-        else finish({ outcome: 'declined', reason: 'Nothing was started.' })
-      } catch {
-        finish({ outcome: 'declined', reason: 'Nothing was started.' })
-      }
-      socket.end()
-    })
-    socket.once('error', () => {
-      finish(connected ? { outcome: 'declined', reason: 'Nothing was started.' } : { outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
-    })
-    socket.once('close', () => {
-      finish(connected ? { outcome: 'declined', reason: 'Nothing was started.' } : { outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
-    })
-  })
 }

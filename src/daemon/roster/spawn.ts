@@ -152,6 +152,7 @@ export class SpawnPart {
       onAsk: params => this.holdAsk(short, params),
       onApplied: params => this.forwardApplied(short, params),
       ...(this.opts.onScheduleEdit ? { onScheduleEdit: params => this.opts.onScheduleEdit!(short, params) } : {}),
+      ...(this.opts.onCloudSeatAsk ? { onCloudSeatAsk: (params, signal) => this.opts.onCloudSeatAsk!(short, params, signal) } : {}),
       onProtocolError: error => this.refuseRunner(short, ll, child, error),
       log: line => logForDebugging(`[daemon] ${short}: ${line}`),
     })

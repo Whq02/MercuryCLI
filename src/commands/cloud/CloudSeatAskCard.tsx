@@ -22,21 +22,25 @@ export function CloudSeatAskCard({
   const neededRows = wrappedTitle.length + wrappedSub.length + wrappedLines.length + 7
   const fitsWhole = rows >= neededRows
 
-  useInput((_input, key) => {
+  useInput((_input, key, event) => {
     if (key.escape || (key.ctrl && _input === 'c')) {
+      event.stopImmediatePropagation()
       onDecision(false)
       return
     }
     if (!fitsWhole) return
     if (key.downArrow) {
+      event.stopImmediatePropagation()
       setCursor(prev => (prev === -1 ? 0 : prev === 0 ? 1 : 0))
       return
     }
     if (key.upArrow) {
+      event.stopImmediatePropagation()
       setCursor(prev => (prev === -1 ? 1 : prev === 1 ? 0 : 1))
       return
     }
     if (key.return) {
+      event.stopImmediatePropagation()
       if (cursor === 0) onDecision(true)
       else if (cursor === 1) onDecision(false)
     }

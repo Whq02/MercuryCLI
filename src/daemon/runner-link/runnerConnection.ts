@@ -37,6 +37,7 @@ export type RunnerConnectionHooks = {
   onAsk: (params: PermissionRequestParams) => HeldAsk
   onApplied: (params: SessionAppliedParams) => void
   onScheduleEdit?: (params: ParamsOf<typeof SESSION_VERBS.scheduleEdit.runner.name>) => ResultOf<typeof SESSION_VERBS.scheduleEdit.runner.name> | Promise<ResultOf<typeof SESSION_VERBS.scheduleEdit.runner.name>>
+  onCloudSeatAsk?: (params: ParamsOf<typeof SESSION_VERBS.answerCloudSeatAsk.runner.name>, signal: AbortSignal) => ResultOf<typeof SESSION_VERBS.answerCloudSeatAsk.runner.name> | Promise<ResultOf<typeof SESSION_VERBS.answerCloudSeatAsk.runner.name>>
   onProtocolError: (error: RpcError) => void
   log: (line: string) => void
 }
@@ -80,6 +81,7 @@ export class RunnerConnection implements RunnerDoor {
       return held.answer
     })
     if (hooks.onScheduleEdit) this.peer.onRequest(SESSION_VERBS.scheduleEdit.runner.name, params => hooks.onScheduleEdit!(params))
+    if (hooks.onCloudSeatAsk) this.peer.onRequest(SESSION_VERBS.answerCloudSeatAsk.runner.name, (params, ctx) => hooks.onCloudSeatAsk!(params, ctx.signal))
     this.armBootMark(0)
     this.initialized = this.peer
       .request(SESSION_VERBS.initialize.runner.name, { protocol: 1, host: { name: 'mercury-daemon', version: MERCURY_VERSION }, capabilities })

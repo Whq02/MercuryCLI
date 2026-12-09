@@ -11,9 +11,11 @@ import { recordSettledObligation, resolveObligationByRef, upsertObligation } fro
 import {
   publishSessionAsks,
   type SessionAskProjectionV1,
+  type SessionCloudSeatAskProjectionV1,
 } from '../../engine/connector/seatProjections.js'
+import { CLOUD_SEAT_NO_SCREEN_REFUSAL } from '../../commands/cloud/seatAsk.js'
 import type { PermissionUpdate } from '../../permissions/rules/permissions.js'
-import type { PermissionAnswer, PermissionRequestParams } from '../runner-wire/methods.js'
+import type { CloudSeatAskParams, CloudSeatAskResult, PermissionAnswer, PermissionRequestParams } from '../runner-wire/methods.js'
 import type { HeldAsk } from '../runner-link/runnerConnection.js'
 import {
   DENIAL_WORKAROUND_GUIDANCE,
@@ -130,7 +132,17 @@ interface PendingAsk {
   local?: 'git-init'
 }
 
+interface PendingCloudSeatAsk {
+  workerId: string
+  sessionId: string
+  askedAt: number
+  card: CloudSeatAskParams['card']
+  resolve: (result: CloudSeatAskResult) => void
+  cleanup: () => void
+}
+
 const pending = new Map<string, PendingAsk>()
+const pendingCloudSeat = new Map<string, PendingCloudSeatAsk>()
 const retired = new Map<string, string>()
 const gitOfferGeneration = new Map<string, number>()
 const gitOfferSettlements = new Map<string, Promise<void>>()
@@ -170,6 +182,13 @@ export function retireWorkerAsks(short: string, cause: string, dir?: string): st
     console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${short}) withdrawn — ${cause}`)
     void settleAskObligation(ask, { kind: 'withdrawn', by: `daemon: ${cause}` })
   }
+  for (const [requestId, ask] of pendingCloudSeat) {
+    if (ask.workerId !== short) continue
+    pendingCloudSeat.delete(requestId)
+    ask.cleanup()
+    sessions.add(ask.sessionId)
+    ask.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
+  }
   for (const sessionId of sessions) publishAsksFor(sessionId, dir)
   return retiredIds
 }
@@ -207,12 +226,28 @@ function publishAsksFor(sessionId: string, dir?: string): void {
       ...(a.agentId !== undefined && a.limitMs !== undefined && a.limitMs > 0 ? { limitMs: a.limitMs } : {}),
     })
   }
+  const cloudSeatAsks: SessionCloudSeatAskProjectionV1[] = []
+  for (const [requestId, ask] of pendingCloudSeat) {
+    if (ask.sessionId !== sessionId) continue
+    cloudSeatAsks.push({
+      requestId,
+      askedAt: ask.askedAt,
+      card: {
+        title: ask.card.title,
+        subtitle: ask.card.subtitle,
+        lines: [...ask.card.lines],
+        yesLabel: ask.card.yesLabel,
+        cancelLabel: ask.card.cancelLabel,
+        legend: ask.card.legend,
+      },
+    })
+  }
   try {
-    publishSessionAsks({ schema: 1, sessionId, asks }, dir)
+    publishSessionAsks({ schema: 1, sessionId, asks, ...(cloudSeatAsks.length > 0 ? { cloudSeatAsks } : {}) }, dir)
   } catch (err) {
     logForDebugging(`[daemon] session asks publish failed for ${sessionId}: ${err}`)
   }
-  noteSessionAsking(sessionId, asks.length > 0, readSessionWorkers(dir))
+  noteSessionAsking(sessionId, asks.length > 0 || cloudSeatAsks.length > 0, readSessionWorkers(dir))
 }
 
 export interface SeatAskAnswerV1 {
@@ -523,5 +558,68 @@ export function answerPermissionAsk(
   return {
     outcome: 'applied',
     detail: `${allow ? 'allowed' : 'denied'} ${ask.toolName} for ${ask.workerId}`,
+  }
+}
+
+export function holdCloudSeatAsk(
+  short: string,
+  params: CloudSeatAskParams,
+  signal: AbortSignal,
+  dir?: string,
+): Promise<CloudSeatAskResult> {
+  const worker = readSessionWorkers(dir)[short]
+  const sessionId = worker?.sessionId
+  if (!sessionId) return Promise.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
+  if (operatorClientPresence(dir) === 'absent') {
+    return Promise.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
+  }
+  if (signal.aborted) {
+    return Promise.resolve({ outcome: 'declined', reason: 'Cloud crewmate launch was cancelled before confirmation.' })
+  }
+  if (pendingCloudSeat.size >= MAX_PENDING) {
+    return Promise.resolve({ outcome: 'declined', reason: 'Too many cloud crewmate confirmations are waiting at once; try again after answering one.' })
+  }
+  const requestId = `cloud-seat:${randomUUID()}`
+  return new Promise<CloudSeatAskResult>(resolve => {
+    const onAbort = (): void => {
+      if (!pendingCloudSeat.delete(requestId)) return
+      publishAsksFor(sessionId, dir)
+      resolve({ outcome: 'declined', reason: 'Cloud crewmate launch was cancelled before confirmation.' })
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    pendingCloudSeat.set(requestId, {
+      workerId: short,
+      sessionId,
+      askedAt: Date.now(),
+      card: params.card,
+      resolve,
+      cleanup: () => signal.removeEventListener('abort', onAbort),
+    })
+    publishAsksFor(sessionId, dir)
+  })
+}
+
+export function answerCloudSeatAsk(
+  requestId: string,
+  allow: boolean,
+  by: string,
+  dir?: string,
+): { outcome: 'applied' | 'noop' | 'refused'; detail?: string } {
+  const ask = pendingCloudSeat.get(requestId)
+  if (ask === undefined) {
+    return { outcome: 'noop', detail: `cloud-seat ask ${requestId} is no longer pending` }
+  }
+  pendingCloudSeat.delete(requestId)
+  ask.cleanup()
+  publishAsksFor(ask.sessionId, dir)
+  ask.resolve(
+    allow
+      ? { outcome: 'approved' }
+      : { outcome: 'declined', reason: 'You declined to start this cloud crewmate, so nothing was started.' },
+  )
+  logForDebugging(`[daemon] cloud-seat ask ${requestId} answered ${allow ? 'approved' : 'declined'} by ${by}`)
+  return {
+    outcome: 'applied',
+    detail: `${allow ? 'approved' : 'declined'} cloud-seat ask for ${ask.workerId}`,
   }
 }

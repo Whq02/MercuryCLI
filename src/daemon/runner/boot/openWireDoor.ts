@@ -10,6 +10,7 @@ import { gracefulShutdownSync } from '../../../platform/processes/gracefulShutdo
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { type AskHost, createRunnerAsks, createRuleOnlyAsks } from '../runnerAsks.js'
 import { registerScheduleEditDoor } from '../../saturn/sessionScheduleBridge.js'
+import { registerCloudSeatAskDoor } from '../../../commands/cloud/seatAsk.js'
 import { scheduleEditToWire } from '../../../engine/connector/seatWire.js'
 import { registerIdeToolDoor } from '../../../integrations/acp/ideToolBridge.js'
 import { requestFileCheckpoints } from '../../../tools/engines/change-transaction/fileHistory.js'
@@ -64,6 +65,7 @@ function run(ports: RunnerPorts): BootMade<'io' | 'wire' | 'bootSettled' | 'boot
   const asks: AskHost = peer !== null ? createRunnerAsks(peer, () => live.capabilities) : createRuleOnlyAsks()
   if (peer !== null) {
     registerScheduleEditDoor((edit, signal) => peer.request(SESSION_VERBS.scheduleEdit.runner.name, { edit: scheduleEditToWire(edit) }, { signal }))
+    registerCloudSeatAskDoor((card, signal) => peer.request(SESSION_VERBS.answerCloudSeatAsk.runner.name, { card: { ...card, lines: [...card.lines] } }, { deadlineMs: null, signal }))
     registerIdeToolDoor({
       capabilities: () => ({
         readTextFile: live.capabilities.fs_read_text_file === true,

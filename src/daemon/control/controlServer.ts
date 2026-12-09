@@ -464,6 +464,7 @@ const BASE_ADVERTISED_CONTROL_ROWS = [
   SESSION_VERBS.grantWorkflows,
   SESSION_VERBS.revokeWorkflows,
   SESSION_VERBS.answerAsk,
+  SESSION_VERBS.answerCloudSeatAsk,
   SESSION_VERBS.stop,
   SESSION_VERBS.setModel,
   SESSION_VERBS.setPermissionMode,
