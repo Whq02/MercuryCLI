@@ -236,36 +236,34 @@ check('arrival completed-tail when typedEnd stands',
   process.env.MERCURY_RECONNECT_SCALE = '0.001'
   try {
     const counts: Record<string, number> = {}
-    for (const route of routes) {
-      const ac = new AbortController()
-      const retries = openTurnRetries({
-        route,
-        signal: ac.signal,
-        maxAttempts: 2,
-        backoffMs: () => 1,
-        provider: route,
-        log: `[proof:${route}]`,
-        agent: false,
-        singleShot: false,
-        clock: openTurnWaitClock(60_000),
-      })
-      let attempts = 0
-      while (retries.next()) {
-        attempts++
-        const gen = retries.afterFault(
-          { kind: 'unknown-stream-error', code: 'invented-error', message: 'invented error', retryable: true },
-          { typed: 'server_error', retryEligible: true },
-        )
-        let step = await gen.next()
-        while (!step.done) step = await gen.next()
-        if (step.value.kind !== 'again') break
-      }
-      counts[route] = attempts
-    }
-    const wrong = routes.filter(r => counts[r] !== (ROAD_STREAM_FAULT_POLICY[r].empty200 === 'stop' ? 1 : EMPTY_STREAM_TRIES))
-    check('Item 4: invented unknown stream error gets exactly 3 attempts on every standard road (1 on melious/devin)',
-      wrong.length === 0,
-      wrong.map(r => `${r}=${counts[r]}`).join(', '))
+    const runRoutes = Promise.all(
+      routes.map(async route => {
+        const ac = new AbortController()
+        const retries = openTurnRetries({
+          route,
+          signal: ac.signal,
+          maxAttempts: 2,
+          backoffMs: () => 1,
+          provider: route,
+          log: `[proof:${route}]`,
+          agent: false,
+          singleShot: false,
+          clock: openTurnWaitClock(60_000),
+        })
+        let attempts = 0
+        while (retries.next()) {
+          attempts++
+          const gen = retries.afterFault(
+            { kind: 'unknown-stream-error', code: 'invented-error', message: 'invented error', retryable: true },
+            { typed: 'server_error', retryEligible: true },
+          )
+          let step = await gen.next()
+          while (!step.done) step = await gen.next()
+          if (step.value.kind !== 'again') break
+        }
+        counts[route] = attempts
+      }),
+    )
 
     const { mkdtempSync, rmSync } = await import('node:fs')
     const { tmpdir } = await import('node:os')
@@ -286,52 +284,60 @@ check('arrival completed-tail when typedEnd stands',
     process.env.NODE_ENV = 'test'
     delete process.env.MERCURY_HOME
     let anthAttempts = 0
-    try {
-      const fetchOverride: typeof fetch = (async () => {
-        anthAttempts++
-        const body = new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.error(new TypeError('invented-anthropic-stream-error'))
+    const runAnthropic = (async () => {
+      try {
+        const fetchOverride: typeof fetch = (async () => {
+          anthAttempts++
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(new TypeError('invented-anthropic-stream-error'))
+            },
+          })
+          return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+        }) as typeof fetch
+        const ac = new AbortController()
+        const stream = anthropicCallModel({
+          messages: [createUserMessage({ content: 'hi' })],
+          systemPrompt: asSystemPrompt(['test']),
+          thinkingConfig: { type: 'disabled' },
+          tools: [],
+          signal: ac.signal,
+          options: {
+            querySource: 'sdk',
+            isNonInteractiveSession: true,
+            getToolPermissionContext: async () => ({ mode: 'sovereign' } as never),
+            agents: [],
+            mcpTools: [],
+            hasAppendSystemPrompt: false,
+            model: 'claude-sonnet-5',
+            fetchOverride,
+            waitClock: openTurnWaitClock(60_000),
           },
         })
-        return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
-      }) as typeof fetch
-      const ac = new AbortController()
-      const stream = anthropicCallModel({
-        messages: [createUserMessage({ content: 'hi' })],
-        systemPrompt: asSystemPrompt(['test']),
-        thinkingConfig: { type: 'disabled' },
-        tools: [],
-        signal: ac.signal,
-        options: {
-          querySource: 'sdk',
-          isNonInteractiveSession: true,
-          getToolPermissionContext: async () => ({ mode: 'sovereign' } as never),
-          agents: [],
-          mcpTools: [],
-          hasAppendSystemPrompt: false,
-          model: 'claude-sonnet-5',
-          fetchOverride,
-          waitClock: openTurnWaitClock(60_000),
-        },
-      })
-      for await (const _item of stream) {
-        void _item
+        for await (const _item of stream) {
+          void _item
+        }
+      } finally {
+        if (prevKey === undefined) delete process.env.ANTHROPIC_API_KEY
+        else process.env.ANTHROPIC_API_KEY = prevKey
+        if (prevBase === undefined) delete process.env.ANTHROPIC_BASE_URL
+        else process.env.ANTHROPIC_BASE_URL = prevBase
+        if (prevCfg === undefined) delete process.env.MERCURY_CONFIG_DIR
+        else process.env.MERCURY_CONFIG_DIR = prevCfg
+        if (prevNodeEnv === undefined) delete process.env.NODE_ENV
+        else process.env.NODE_ENV = prevNodeEnv
+        if (prevHome !== undefined) process.env.MERCURY_HOME = prevHome
+        if (!hadMacro) delete g.MACRO
+        else g.MACRO = prevMacro
+        rmSync(scratchCfg, { recursive: true, force: true })
       }
-    } finally {
-      if (prevKey === undefined) delete process.env.ANTHROPIC_API_KEY
-      else process.env.ANTHROPIC_API_KEY = prevKey
-      if (prevBase === undefined) delete process.env.ANTHROPIC_BASE_URL
-      else process.env.ANTHROPIC_BASE_URL = prevBase
-      if (prevCfg === undefined) delete process.env.MERCURY_CONFIG_DIR
-      else process.env.MERCURY_CONFIG_DIR = prevCfg
-      if (prevNodeEnv === undefined) delete process.env.NODE_ENV
-      else process.env.NODE_ENV = prevNodeEnv
-      if (prevHome !== undefined) process.env.MERCURY_HOME = prevHome
-      if (!hadMacro) delete g.MACRO
-      else g.MACRO = prevMacro
-      rmSync(scratchCfg, { recursive: true, force: true })
-    }
+    })()
+
+    await Promise.all([runRoutes, runAnthropic])
+    const wrong = routes.filter(r => counts[r] !== (ROAD_STREAM_FAULT_POLICY[r].empty200 === 'stop' ? 1 : EMPTY_STREAM_TRIES))
+    check('Item 4: invented unknown stream error gets exactly 3 attempts on every standard road (1 on melious/devin)',
+      wrong.length === 0,
+      wrong.map(r => `${r}=${counts[r]}`).join(', '))
     check('Item 4: Anthropic streamCore catch-all routes invented stream error to 3 attempts (not 13-step after-headers ladder)',
       anthAttempts === EMPTY_STREAM_TRIES,
       `anthAttempts=${anthAttempts}`)
