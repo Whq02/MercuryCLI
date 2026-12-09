@@ -17,7 +17,7 @@ const { getBundledSkills } = await import('../../src/integrations/skills/bundled
 const { SkillTool } = await import('../../src/tools/skill/SkillTool.ts')
 const { getSkillListingAttachments } = await import('../../src/engine/attachment-shapes/skillListing.ts')
 initBundledSkills()
-const expected = ['mercury-docs', 'update-config', 'keybindings-help', 'loop', 'schedule', 'skillify', 'skill-forge', 'extension-maker', 'image-generation', 'mcp-smithy', 'provider-apis', 'debug', 'research', 'deep-research', 'code-review'].sort()
+const expected = ['mercury-docs', 'update-config', 'keybindings-help', 'loop', 'schedule', 'skillify', 'skill-forge', 'extension-maker', 'image-generation', 'mcp-smithy', 'provider-apis', 'debug', 'research', 'deep-research', 'code-review', 'cloud-runners'].sort()
 const absent = [['pdf', 'documents'], ['slide', 'decks'], ['spread', 'sheets'], ['word', 'documents'], ['sim', 'plify'], ['ver', 'ifier'], ['app', 'proof']].map((parts, index) => parts.join([2, 4, 5].includes(index) ? '' : '-'))
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -25,7 +25,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   if (!ok) failures++
 }
 const names = getBundledSkills().map(skill => skill.name).sort()
-check('the bundled shelf is exactly the fifteen named skills', JSON.stringify(names) === JSON.stringify(expected), `${names.join(' ')}; the registrations in initBundledSkills (src/integrations/skills/bundled/index.ts) must match the fifteen names listed in expected in this test`)
+check('the bundled shelf is exactly the sixteen named skills', JSON.stringify(names) === JSON.stringify(expected), `${names.join(' ')}; the registrations in initBundledSkills (src/integrations/skills/bundled/index.ts) must match the sixteen names listed in expected in this test`)
 const context = {
   options: { tools: [SkillTool], engineModel: 'fixture-model' },
   getAppState: () => ({ mcp: { commands: [] } }),

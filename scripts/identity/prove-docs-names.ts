@@ -380,7 +380,7 @@ function checkDoc(file: string, text: string, v: Vocab): Hit[] {
         const key = sub !== null && v.verbFlags.has(`${verb} ${sub}`) ? `${verb} ${sub}` : verb
         const allowed = v.verbFlags.get(key)
         const verbAll = v.verbFlags.get(verb)
-        if (allowed !== undefined && !['host', 'godot', 'daemon', 'acp', 'bridge'].includes(verb)) {
+        if (allowed !== undefined && !['host', 'cloud', 'godot', 'daemon', 'acp', 'bridge'].includes(verb)) {
           for (const flag of after) {
             if (flag === '--help') continue
             if (!allowed.has(flag) && !(verbAll?.has(flag) ?? false)) add(u.line, 'verb-flag', `${verb} ${flag}`, `${flag} is not a flag of ${key}`)
@@ -706,8 +706,9 @@ async function buildVocab(): Promise<Vocab> {
   const { addRootOptions } = await import('../../src/boot/main/rootOptions.ts')
   const rootProgram = new Command()
   addRootOptions(rootProgram)
-  const [hostUsage, godotUsage, feedbackEl] = await Promise.all([
+  const [hostUsage, cloudUsage, godotUsage, feedbackEl] = await Promise.all([
     cliOut(['host', '--help']),
+    cliOut(['cloud', '--help']),
     cliOut(['godot']),
     feedbackCall(() => {}, { abortController: new AbortController(), messages: [] } as never, '--short probe'),
   ])
@@ -715,6 +716,7 @@ async function buildVocab(): Promise<Vocab> {
   const fastFlags = new Set<string>([
     ...rootProgram.options.flatMap(option => (option.long === undefined ? [] : [option.long])),
     ...longFlagsOf(hostUsage),
+    ...longFlagsOf(cloudUsage),
     ...longFlagsOf(godotUsage),
     ACP_LOGIN_FLAG,
     ...(feedbackProps?.kind === 'tester' && feedbackProps?.initialDescription === 'probe' ? ['--short'] : []),

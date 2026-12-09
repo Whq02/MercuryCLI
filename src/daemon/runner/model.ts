@@ -9,6 +9,7 @@ import { daemonChoiceSignOuts, getEngineModel, parseUserSpecifiedModel } from '.
 import { isChooseAModel } from '../../models/facts/chooseAModel.js'
 import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
 import { isAgyModel } from '../../models/catalogue/agyModel.js'
+import { armedRelay } from '../../models/agent-host/remote/relayArm.js'
 
 function compatRefusalAfterReread(model: string): string | undefined {
   const refusal = compatModelRefusal(model)
@@ -24,7 +25,7 @@ export async function resolveHeadlessModel(requested: string): Promise<string> {
     if (dispatch === null) throw new Error(unrecognisedModelWordRefusal(word) ?? `The '${word}' class cannot resolve.`)
     model = dispatch.model
   } else model = parseUserSpecifiedModel(requested)
-  if (isAgyModel(model)) return model
+  if (isAgyModel(model) || armedRelay() !== undefined) return model
   const refusal = model.toLowerCase().startsWith('compat/')
     ? compatRefusalAfterReread(model)
     : await modelRefusalBeforeAnyRequest(model)

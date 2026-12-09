@@ -86,9 +86,9 @@ const TERMS: Term[] = [
 const INSIDER: RegExp[] = [/plain world/i, /classic feel/, /\breaped\b/, /Cells-tier/, /\bsupervisor\b/i, /\broads\b/, /display help for command/, /(?<!Boot |boot )\bface\b/]
 
 console.log('§0 the walk')
-failHint = 'every page printed by mercury <verb> --help must exit 0 and the walk must reach the 55 pages; command and option help text lives in src/boot/main/rootOptions.ts and src/boot/main/subcommands.ts; rebuild dist after editing'
+failHint = 'every page printed by mercury <verb> --help must exit 0 and the walk must reach the 56 pages; command and option help text lives in src/boot/main/rootOptions.ts and src/boot/main/subcommands.ts; rebuild dist after editing'
 check('every page exits 0', [...exits.values()].every(code => code === 0), [...exits].filter(([, code]) => code !== 0).map(([key, code]) => `${key}=${code}`).join(', '))
-check('folds 46aa and 46au: the walk reaches all 55 pages, including mcp-server, tune and extension-api', pages.size === 55 && ['sessions list', 'sessions delete', 'host', 'mcp-server', 'tune', 'extension-api'].every(page => pages.has(page)), `${pages.size}: ${[...pages.keys()].join(', ')}`)
+check('folds 46aa and 46au: the walk reaches all 56 pages, including cloud, mcp-server, tune and extension-api', pages.size === 56 && ['sessions list', 'sessions delete', 'host', 'cloud', 'mcp-server', 'tune', 'extension-api'].every(page => pages.has(page)), `${pages.size}: ${[...pages.keys()].join(', ')}`)
 
 console.log("§1 a name's first use on a page carries its plain words, once; later uses stand alone")
 failHint = 'edit the help text of the page named in the label (src/boot/main/rootOptions.ts for the root and run options, src/boot/main/subcommands.ts for the other verbs) so the first use of the term is followed by its plain words in brackets and later uses are bare'

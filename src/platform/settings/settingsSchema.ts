@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
 
 import { VideoProviderSettingsSchema } from '../../integrations/video-shapes/types.js'
+import type { CloudRunnerMode } from './cloudRunnerModes.js'
 import { CompatProviderSchema } from './compatProvider.js'
 import { ModelFactsSchema } from './modelFacts.js'
 import { EFFORT_LEVELS } from '../../models/effort/effortLadder.js'
@@ -117,6 +118,9 @@ export const SettingsSchema = lazySchema(() => {
     swarm: z.object({
       enabled: z.boolean().optional().describe('On unless false; the Swarm row in /config writes it'),
     }).optional().describe('Shows crew board messages in the chat; user settings only, on by default'),
+    cloudRunners: z.object({
+      mode: z.enum(['off', 'ask', 'auto'] satisfies [CloudRunnerMode, CloudRunnerMode, CloudRunnerMode]).optional().describe('off refuses mercury cloud ci and mercury cloud agent, ask starts one only after your yes at a terminal, auto starts without asking'),
+    }).optional().describe('Who may start work on a computer you rent or own; user settings only, off by default'),
     models: ModelFactsSchema().optional().describe('Model facts keyed by the full id: contextWindow, maxOutputTokens, prices, efforts, images, reasoning and thinkingBudget (the thinking-token cap a wire that documents one takes); _default maps provider families to facts for unknown ids; recorded capabilities are never reduced'),
     compatProvider: CompatProviderSchema().optional().describe('Custom endpoints keyed by name, or one endpoint named default: baseUrl, label, models, headers, sessionAffinityHeader and dialect; keys are kept by /logins, not in settings'),
     videoProvider: VideoProviderSettingsSchema.optional().describe('Named video generators: kind (minimax), optional baseUrl and model; billable calls use the existing /logins minimax key, never a key in settings'),

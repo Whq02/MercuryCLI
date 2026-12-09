@@ -1,0 +1,158 @@
+# Run work on a machine you rent or own: `mercury cloud`
+
+<!-- answers: Run a command, CI shards or a Mercury agent on a Linux machine you rent or own with `mercury cloud`, keep model keys and sign-ins on this computer, cap the spend, follow, reattach and stop a runner, and take its commits back. -->
+
+`mercury cloud` sends work to a Linux machine and brings the result back.
+`mercury cloud ci` runs a command there, and can start it several times in
+parallel as shards. `mercury cloud agent` runs a Mercury agent there whose model
+calls are made by this computer, so no key and no sign-in reaches the other
+machine. To serve a model from a GPU, see [LLM-HOST.md](LLM-HOST.md); that is a
+different feature with its own commands.
+
+```sh
+mercury cloud ci --target box:NAME -- bun test
+mercury cloud agent --target box:NAME --model-budget 5 -- "Fix the failing test and commit."
+mercury cloud ls
+mercury cloud logs <runner> --from 0
+mercury cloud attach <runner>
+mercury cloud down <runner>
+```
+
+## Turn it on
+
+Cloud runners are off until you turn them on. Set `cloudRunners.mode` in your
+user settings; a project's settings file cannot set it.
+
+| `cloudRunners.mode` | `mercury cloud ci` and `mercury cloud agent` |
+|---|---|
+| `off` (the default) | Refuse, and contact no machine. |
+| `ask` | Ask you once at the terminal before each start. With no terminal, as when an agent runs the command, they refuse. |
+| `auto` | Start without asking. |
+
+`mercury cloud ls`, `logs`, `attach` and `down` work in every mode, so you can
+always look at and stop what is running.
+
+## Targets
+
+**`box:NAME`** is a Linux machine you already run: a Runpod pod, a Vast.ai,
+Lambda, DigitalOcean, Hyperstack or Verda instance, or any VM you reach by SSH.
+Save it once:
+
+```sh
+mercury host add NAME --ssh HOST --os linux --user USER --port PORT --key PATH
+```
+
+You rent it and you stop its billing at the provider. When a runner ends,
+Mercury removes its own folder, processes and containers from the machine. It
+never powers the machine off.
+
+**`modal:im-ID`** rents a Modal sandbox with 2 cores and 4 GiB from that image.
+It needs `--cap-usd` and a Modal token connected in `/llmhost`. Mercury turns
+the cap into a lifetime that is set when the sandbox is created, so Modal stops
+it even if this computer is gone. The first row, `lease`, shows `pricePerHour`
+and `expiresAt`. The cap covers compute only: volumes, network and your account
+balance are outside it. The image needs `sshd` and `git`.
+
+Mercury rents a machine only where the provider enforces the stop. Today that
+is Modal: its limits are in [the Sandbox reference](https://modal.com/docs/reference/modal.Sandbox)
+and its rates on [the pricing page](https://modal.com/pricing). Hugging Face is
+not a target; it has model endpoints and no shell.
+
+Every runner also has a time limit, `--max-seconds` (default 3600). A watchdog
+on the machine removes the runner's folder and processes when it passes.
+
+## `mercury cloud ci`
+
+`ci` sends the current commit and your tracked changes, never an untracked
+file, and runs the command after `--`. With `--shards N` it starts the same
+command N times, `--parallel` at a time, each with `CI_SHARD_INDEX` and
+`CI_SHARD_TOTAL` set. The command itself must use those two to take its part;
+a command that ignores them runs everything N times.
+
+It runs inside the repository's devcontainer or Dockerfile when the machine has
+the tool, inside `--image IMAGE` when you name one, and on the machine itself
+with `--runtime bare-ssh`. `--cache-volume NAME` keeps dependency caches on an
+existing Modal volume; on a box they stay in the SSH user's cache folder.
+
+The output is JSON rows: `lease`, `runtime`, `start`, `log`, `verdict` for each
+part with its exit code, and `finished`. The command exits 0 only when every
+part did.
+
+## `mercury cloud agent`
+
+`agent` starts a Mercury agent on the machine with the task after `--`.
+
+**What the machine gets.** The committed work, so commit first: uncommitted
+and untracked files stay here. This build's JavaScript and the pinned Linux
+Node, on the first start and nothing after; they are kept in
+`~/.cache/mercury-runner`, or on `--cache-volume`, and the `staged` row says
+how many bytes were sent. This is not a release
+install: the bundled search, shell, language and media packs are not sent, so
+the agent has Grep and Glob there only when the machine has `rg`.
+
+**What the machine never gets.** A model key, a sign-in or your settings. The
+agent's model calls travel through an SSH socket back to this computer, which
+makes them on your accounts and returns the reply. `--model` picks the model
+(your default otherwise) and `--also-model A,B` allows more.
+
+**Two limits, counted apart.** `--cap-usd` bounds Modal compute, as above.
+`--model-budget` stops new calls and is no ceiling: once the agent's model calls have
+cost that much, this computer takes no new one, and up to 4 calls already running
+can pass it. A model Mercury has no price for, such as a subscription
+sign-in, is stopped by `--max-calls` (default 1000) instead.
+
+**Permissions.** The agent runs without permission prompts as the SSH user.
+Use a machine where that is acceptable.
+
+**What comes back.** The agent's commits arrive as
+`refs/mercury/cloud/<runner>/head`, fetched after each Bash or Git call and at
+the end, authored by `Mercury cloud runner`. Nothing is merged or checked out:
+
+```sh
+git log HEAD..refs/mercury/cloud/<runner>/head
+git merge refs/mercury/cloud/<runner>/head
+```
+
+If the machine is lost, as a preempted rental can be, the ref holds the
+commits fetched before the loss. Work after the last fetch is gone with the
+machine.
+
+The output is JSON rows: `lease`, `staged`, `started`, `agent` (each row of the
+agent's own `mercury run --format rows`, see [AUTOMATION.md](AUTOMATION.md)),
+`board`, `commits`, `reconnecting`, `model` (calls and spend), `returned` and
+`finished`, or `detached` when this computer gave up reaching the machine.
+
+A `board` row is a post the agent made on its own crew board, copied into this
+output and into the saved log. The agent has no seat on the crew board of the
+session that started it, and nothing is posted there for it.
+
+## Follow, reattach, stop
+
+- `mercury cloud ls` lists every runner this computer started, with its state.
+- `mercury cloud logs <runner> --from N` prints the saved log from event `N`.
+  Its last row, `cursor`, gives the next `N`.
+- A dropped connection reconnects by itself and continues where it stopped.
+  After about ten minutes without the machine the command exits 1 and tears
+  nothing down. A runner on a box goes on until its time limit. A Modal
+  sandbox nobody is connected to is stopped by Modal after `--idle-seconds`
+  (default 300), so by then it is usually gone and only the fetched commits
+  remain.
+- While the runner still runs, also after the command that started it died,
+  `mercury cloud attach <runner>` follows it again, fetches its commits and
+  ends it. Ctrl-C during `attach` leaves the agent running.
+- `mercury cloud down <runner>` stops a runner now. A state of `unconfirmed`
+  means the teardown did not answer: check the provider before renting again.
+
+## When it fails
+
+| It says | What to do |
+|---|---|
+| `Cloud runners are off` | Set `cloudRunners.mode` to `ask` or `auto` in your user settings. |
+| It asks you to install `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
+| `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's `sshd_config`. |
+| `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
+| `has made its … model calls`, `has spent $…` | Start again with a larger `--max-calls` or `--model-budget`. |
+| `is outside this cloud runner’s models` | Start again with `--also-model`. |
+| `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
+| `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |
+| `Connect a Modal token` | Connect it in `/llmhost`. |

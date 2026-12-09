@@ -6,6 +6,7 @@ import { KEY, mountOffscreen, pinSourceRef, waitFor, type Mounted } from '../lib
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, fakeSshRunner } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { childChecks } from './fixtures/childChecks.ts'
 import { hostListAction, hostListShown } from './hostList.ts'
 
 pinSourceRef()
@@ -199,3 +200,4 @@ try {
   await Promise.all(images)
   console.log('HOST RENT DRIVE GREEN — ' + checks + ' checks; real popup, REST fixture, SSH process shim and compatible reply server; zero billable calls')
 } finally { mounted?.unmount(); ssh?.close(); await rp.close(); f.close() }
+assert.deepEqual(['cloud-ci/driveChecks.ts', 'agent-host/driveChecks.ts'].filter(file => !childChecks(file)), [])

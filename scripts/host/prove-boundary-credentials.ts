@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { childChecks } from './fixtures/childChecks.ts'
 
 assert.ok(process.env.MERCURY_CONFIG_DIR, 'a scratch MERCURY_CONFIG_DIR is required')
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -104,5 +105,6 @@ if (childAt !== -1) {
     check('all captures created by these completed jobs have been removed', !existsSync(join(home, '.host-credentials')) || readdirSync(join(home, '.host-credentials')).length === 0, 'a capture file under .host-credentials was left behind; check removal in src/models/hosting/jobCredentials.ts and removeHostRecord in src/models/hosting/store.ts')
     console.log('BOUNDARY CREDENTIALS ' + (failures ? 'RED' : 'GREEN') + ' — ' + (checks - failures) + '/' + checks + '; synthetic credentials, actual spawned workers, no network')
   } finally { clearAuthScope(); delete process.env.HF_TOKEN; process.env.MERCURY_CONFIG_DIR = outer; rmSync(home, { recursive: true, force: true }) }
+  for (const file of ['agent-host/relayChecks.ts', 'agent-host/pullbackChecks.ts', 'agent-host/payloadChecks.ts']) if (!childChecks(file)) failures++
   process.exitCode = failures ? 1 : 0
 }

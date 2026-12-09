@@ -1,0 +1,29 @@
+import { shQuote as q } from '../boxExecution.js'
+
+export const workspaceFor = (id: string): string => '/tmp/mercury-' + id
+export function publishRunnerPid(dir: string, name: string): string {
+  const pending = q(dir + '/.' + name + '.part')
+  return `echo $$ > ${pending} && mv -f ${pending} ${q(dir + '/' + name)} || exit 1`
+}
+export function closeWorkspace(id: string): string {
+  const d = q(workspaceFor(id))
+  return `set -eu; d=${d}; [ -d "$d" ] || exit 0
+for f in "$d"/group-* "$d/watch"; do
+  [ -f "$f" ] || continue
+  if ! p=$(cat "$f" 2>/dev/null); then [ -e "$f" ] || continue; echo "Could not read runner process file: $f" >&2; exit 1; fi
+  case $p in ''|*[!0-9]*|0|1) exit 1;; esac
+  if [ "$p" != "$$" ] && [ -r "/proc/$p/environ" ] && tr '\\0' '\\n' < "/proc/$p/environ" | grep -Fxq MERCURY_RUNNER_ID=${id}; then /bin/kill -KILL -- -"$p" || [ ! -e "/proc/$p" ]; fi
+done
+if [ -f "$d/docker" ]; then
+  containers() { docker ps -aq --filter label=mercury.runner=${id}; }
+  images() { docker image ls -q --filter label=mercury.runner=${id}; }
+  ids=$(containers); if [ -n "$ids" ]; then docker rm -f $ids >/dev/null || { ids=$(containers); test -z "$ids"; }; fi
+  ids=$(images); if [ -n "$ids" ]; then docker image rm $ids >/dev/null || { ids=$(images); test -z "$ids"; }; fi
+fi
+rm -rf -- "$d"`
+}
+export function openWorkspace(id: string, seconds: number): string {
+  const d = q(workspaceFor(id))
+  const watch = `${publishRunnerPid(workspaceFor(id), 'watch')}; sleep ${seconds}; ${closeWorkspace(id)}`
+  return `set -eu; test "$(uname -s)" = Linux || { echo 'Runner requires Linux' >&2; exit 1; }; for t in git setsid timeout nohup; do command -v "$t" >/dev/null || { echo "Install $t on the runner" >&2; exit 1; }; done; umask 077; mkdir ${d}; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
+}
