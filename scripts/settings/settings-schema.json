@@ -16,6 +16,22 @@
       },
       "additionalProperties": false
     },
+    "cloudRunners": {
+      "description": "Who may start work on a computer you rent or own; user settings only, off by default",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "description": "off refuses mercury cloud ci and mercury cloud agent, ask starts one only after your yes at a terminal, auto starts without asking",
+          "type": "string",
+          "enum": [
+            "off",
+            "ask",
+            "auto"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "models": {
       "description": "Model facts keyed by the full id: contextWindow, maxOutputTokens, prices, efforts, images, reasoning and thinkingBudget (the thinking-token cap a wire that documents one takes); _default maps provider families to facts for unknown ids; recorded capabilities are never reduced",
       "type": "object",

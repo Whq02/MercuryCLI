@@ -87,7 +87,8 @@ async function readRawRecord(path: string): Promise<string | null> {
 }
 
 const REAP_CONFIRM_MS = 150
-
+const RECLAIM_STALE_MS = 5_000
+const MAX_ACQUIRE_ATTEMPTS = 12
 export function holderAlive(
   holder: PidLockHolder,
   polarity: LivenessPolarity,
@@ -144,6 +145,63 @@ async function claimLockAtomically(
   }
 }
 
+async function isReclaimTokenStale(raw: string): Promise<boolean> {
+  const holder = parseHolder(raw)
+  if (holder === null) return true
+  if (holder.acquiredAt > 0 && Date.now() - holder.acquiredAt > RECLAIM_STALE_MS) return true
+  return !holderAlive(holder, 'assume-dead', await liveTokenFor(holder))
+}
+
+async function restoreMovedLock(taken: string, path: string, takenRead: RawRead): Promise<boolean> {
+  try {
+    await link(taken, path)
+    return true
+  } catch (e: unknown) {
+    const code = getErrnoCode(e)
+    if (code === 'EEXIST') return true
+    if (takenRead.kind === 'ok' && (code === 'EPERM' || code === 'ENOSYS' || code === 'EOPNOTSUPP' || code === 'EMLINK')) {
+      try {
+        await writeFile(path, takenRead.raw, { flag: 'wx', mode: 0o600 })
+        return true
+      } catch (wxErr) {
+        if (getErrnoCode(wxErr) === 'EEXIST') return true
+      }
+    }
+    logForDebugging(`[pidLock] the live holder's record moved aside to ${taken} could not be linked back to ${path} (${code ?? e}), left at ${taken}`)
+    return false
+  }
+}
+
+async function tryAcquireReclaimToken(
+  reclaimPath: string,
+  reclaimPayload: string,
+): Promise<'won' | 'busy' | 'reaped'> {
+  const first = await claimLockAtomically(reclaimPath, reclaimPayload)
+  if (first === 'won') return 'won'
+  if (first !== 'held') return 'busy'
+  const raw = await readRawRecord(reclaimPath)
+  if (raw === null) return 'reaped'
+  if (!(await isReclaimTokenStale(raw))) return 'busy'
+  await sleep(REAP_CONFIRM_MS)
+  if ((await readRawRecord(reclaimPath)) !== raw) return 'reaped'
+  const taken = `${reclaimPath}.reap-${process.pid}-${randomUUID().slice(0, 8)}`
+  try {
+    await renameWithWin32Retry(reclaimPath, taken)
+  } catch (e) {
+    passedOver(e)
+    return 'reaped'
+  }
+  const takenRead = await readRawClassified(taken)
+  if (takenRead.kind === 'unreadable' || (takenRead.kind === 'ok' && takenRead.raw !== raw && !(await isReclaimTokenStale(takenRead.raw)))) {
+    const restored = await restoreMovedLock(taken, reclaimPath, takenRead)
+    if (restored) await unlink(taken).catch(passedOver)
+    return 'busy'
+  }
+  await unlink(taken).catch(passedOver)
+  const retry = await claimLockAtomically(reclaimPath, reclaimPayload)
+  return retry === 'won' ? 'won' : 'reaped'
+}
+
 export async function acquirePidLock(
   path: string,
   owner: string,
@@ -156,15 +214,17 @@ export async function acquirePidLock(
     logForDebugging(`[pidLock] refused to claim ${path}: empty owner identity`)
     return { held: false }
   }
+  const procStartField = (await currentProcStartAnyPlatform()).procStartField
   const payload = jsonStringify({
     ...(opts.extra ?? {}),
     owner,
     pid: process.pid,
     acquiredAt: Date.now(),
-    ...(await currentProcStartAnyPlatform()).procStartField,
+    ...procStartField,
   })
+  const reclaimPath = `${path}.reclaim`
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < MAX_ACQUIRE_ATTEMPTS; attempt++) {
     let claim = await claimLockAtomically(path, payload)
     if (claim === 'noparent') {
       try {
@@ -200,18 +260,57 @@ export async function acquirePidLock(
     if (judged === null) continue
     await sleep(REAP_CONFIRM_MS)
     if ((await readRawRecord(path)) !== judged) continue
-    const temp = `${path}.claim-${process.pid}-${randomUUID().slice(0, 8)}`
-    try {
-      await writeFile(temp, payload, { mode: 0o600 })
-      await renameWithWin32Retry(temp, path)
-    } catch (e) {
-      await unlink(temp).catch(passedOver)
-      logForDebugging(`[pidLock] stale-record reclaim failed at ${path}: ${e}`)
-      return { held: false }
+
+    const reclaimOwner = `reclaim-${randomUUID()}`
+    const reclaimPayload = jsonStringify({
+      owner: reclaimOwner,
+      pid: process.pid,
+      acquiredAt: Date.now(),
+      ...procStartField,
+    })
+    const token = await tryAcquireReclaimToken(reclaimPath, reclaimPayload)
+    if (token === 'busy') {
+      await sleep(15 + Math.floor(Math.random() * 25))
+      continue
     }
-    if ((await readRawRecord(path)) === payload) return { held: true, fresh: true }
+    if (token === 'reaped') continue
+
+    try {
+      const current = await readRawRecord(path)
+      if (current === null) {
+        const won = await claimLockAtomically(path, payload)
+        if (won === 'won') return { held: true, fresh: true }
+        continue
+      }
+      if (current !== judged) continue
+      const taken = `${path}.reap-${process.pid}-${randomUUID().slice(0, 8)}`
+      try {
+        await renameWithWin32Retry(path, taken)
+      } catch (e) {
+        if (getErrnoCode(e) === 'ENOENT') continue
+        logForDebugging(`[pidLock] stale-record move-aside failed at ${path}: ${e}`)
+        return { held: false }
+      }
+      const takenRead = await readRawClassified(taken)
+      const takenHolder = takenRead.kind === 'ok' ? parseHolder(takenRead.raw) : null
+      if (
+        takenRead.kind === 'unreadable' ||
+        (takenRead.kind === 'ok' && takenRead.raw !== judged && takenHolder !== null && holderAlive(takenHolder, opts.liveness, await liveTokenFor(takenHolder)))
+      ) {
+        const restored = await restoreMovedLock(taken, path, takenRead)
+        if (restored) await unlink(taken).catch(passedOver)
+        if (takenHolder) return { held: false, by: takenHolder }
+        continue
+      }
+      await unlink(taken).catch(passedOver)
+      const won = await claimLockAtomically(path, payload)
+      if (won === 'won') return { held: true, fresh: true }
+    } finally {
+      await releasePidLock(reclaimPath, reclaimOwner).catch(passedOver)
+    }
   }
-  return { held: false }
+  const by = await readHolder(path)
+  return by ? { held: false, by } : { held: false }
 }
 
 export async function restampPidLock(path: string, owner: string, extra: Record<string, unknown>): Promise<boolean> {
@@ -441,26 +540,7 @@ export async function probePidLock(
     }
     let keepTaken = false
     if (takenRead.kind === 'unreadable' || (takenHolder && holderAlive(takenHolder, opts.liveness, await liveTokenFor(takenHolder)))) {
-      try {
-        await link(taken, path)
-      } catch (e: unknown) {
-        const code = getErrnoCode(e)
-        if (code !== 'EEXIST') {
-          let restored = false
-          if (takenRead.kind === 'ok' && (code === 'EPERM' || code === 'ENOSYS' || code === 'EOPNOTSUPP' || code === 'EMLINK')) {
-            try {
-              await writeFile(path, takenRead.raw, { flag: 'wx', mode: 0o600 })
-              restored = true
-            } catch (wxErr) {
-              if (getErrnoCode(wxErr) === 'EEXIST') restored = true
-            }
-          }
-          if (!restored) {
-            keepTaken = true
-            logForDebugging(`[pidLock] the live holder's record moved aside to ${taken} could not be linked back to ${path} (${code ?? e}), left at ${taken}`)
-          }
-        }
-      }
+      keepTaken = !(await restoreMovedLock(taken, path, takenRead))
     }
     if (!keepTaken) await unlink(taken).catch(passedOver)
   }

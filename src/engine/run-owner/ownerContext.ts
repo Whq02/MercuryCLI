@@ -30,10 +30,22 @@ type OwnerDirectoryContext = {
   shellCwd: string | null
 }
 
+export type OwnerSpend = {
+  model: string
+  inputTokens: number
+  outputTokens: number
+  cacheReadInputTokens: number
+  cacheCreationInputTokens: number
+  webSearchRequests: number
+  costUSD: number
+  basis?: 'wire-stated' | 'same-attempt'
+}
+
 type OwnerContext = {
   agent?: CrewmateContext
   directory?: OwnerDirectoryContext
   workload?: string | undefined
+  spendSink?: (spend: OwnerSpend) => void
   authHome?: string
   fetchSession?: OwnerKey
   leaseHolder?: LeaseHolder

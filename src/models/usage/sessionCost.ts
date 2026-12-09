@@ -31,6 +31,7 @@ import {
 import type { ModelUsage, WorkloadUnpricedTurns, WorkloadUsage } from '../../boot/process-state/processState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { getWorkload } from '../roads/workloadContext.js'
+import { getOwnerContext } from '../../engine/run-owner/ownerContext.js'
 import type { NonNullableUsage } from '../../engine/requests/apiCallLogging.js'
 import type { ApiUsage } from '../../engine/message-shapes/wire.js'
 import { usageCount } from '../../engine/request-parts/emptyUsage.js'
@@ -110,6 +111,17 @@ export function addToTotalSessionCost(
     lastUsedAtMs: Date.now(),
   }
   addToTotalCostState(recordedCost, updated, model)
+
+  getOwnerContext()?.spendSink?.({
+    model,
+    inputTokens,
+    outputTokens,
+    cacheReadInputTokens,
+    cacheCreationInputTokens,
+    webSearchRequests,
+    costUSD: recordedCost,
+    ...(pricing === undefined ? {} : { basis: pricing.basis }),
+  })
 
   const workload = getWorkload()
   if (

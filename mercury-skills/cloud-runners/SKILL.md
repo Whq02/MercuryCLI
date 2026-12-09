@@ -1,0 +1,62 @@
+---
+name: cloud-runners
+description: "Use when running a command, CI shards or a Mercury agent on a Linux machine you rent or own with mercury cloud: start, inspect, reattach, stop or debug a runner. Not for hosting a model on a GPU (use /llmhost)."
+argument-hint: "[ci|agent|ls|logs|attach|down]"
+---
+# Cloud runners
+
+`mercury cloud` runs work on a Linux machine the operator rents or owns, and brings the result back. `docs/CLOUD-RUNNERS.md` is the full page; `mercury cloud --help` is the exact syntax.
+
+## Before starting one
+
+- The setting `cloudRunners.mode` in the operator's user settings decides. `off` (the default) refuses. `ask` needs the operator's yes at a terminal, so a command you run yourself is refused: give the operator the exact command to run. `auto` starts.
+- `ci` and `agent` follow the runner until it ends. Start them with `run_in_background` and read the JSON rows from the task output.
+
+## Targets
+
+| Target | Who rents it | Who stops the billing |
+|---|---|---|
+| `box:NAME` | The operator. Any Linux machine reachable by SSH: a Runpod pod, a Vast.ai, Lambda, DigitalOcean, Hyperstack or Verda instance, or a VM. Save it once with `mercury host add NAME --ssh HOST --os linux` (`--user`, `--port`, `--key` as needed). | The operator, at the provider. Mercury removes its own folder, processes and containers and never powers the machine off. |
+| `modal:im-ID` | Mercury rents a Modal sandbox (2 cores, 4 GiB) from that image. Needs `--cap-usd` and a Modal token connected in `/llmhost`. | Modal. Mercury turns the cap into a lifetime set when the sandbox is created; the `lease` row carries `pricePerHour` and `expiresAt`. |
+
+Hugging Face is not a target: it has model endpoints, no shell. Mercury rents only where the provider enforces the stop, which today is Modal: the limits are in [the Sandbox reference](https://modal.com/docs/reference/modal.Sandbox) and the rates on [the pricing page](https://modal.com/pricing). Before you state any provider's limit or price, read its current page with WebFetch.
+
+## Two money limits, never one
+
+- `--cap-usd` bounds compute on a new Modal sandbox. It does not cover volumes, network or the account balance.
+- `--model-budget` (agent only) stops new calls and is no ceiling: once the runner's model calls have cost that much on the operator's accounts, this computer takes no new one, and up to 4 calls already running can pass it. A model with no price on file, such as a subscription sign-in, is stopped by `--max-calls` (default 1000) instead.
+
+## `mercury cloud ci`
+
+`mercury cloud ci --target box:NAME -- bun test` sends the current commit plus tracked changes, runs the command, and prints `log` and `verdict` rows. `--shards N` starts the same command N times, each with `CI_SHARD_INDEX` and `CI_SHARD_TOTAL`: the command itself must use them to take its part, or every part runs everything. It uses the repo's devcontainer or Dockerfile when the machine has the tool, `--image IMAGE` when named, and `--runtime bare-ssh` to run on the machine itself. Untracked files are never sent. `--cache-volume NAME` keeps dependency caches on an existing Modal volume.
+
+## `mercury cloud agent`
+
+`mercury cloud agent --target box:NAME --model-budget 5 -- TASK` starts a Mercury agent on the machine.
+
+- It gets the committed work only. Commit first; uncommitted and untracked files stay here.
+- It gets this build's JavaScript and the pinned Linux Node on the first start and nothing after (kept in `~/.cache/mercury-runner`, or on `--cache-volume`); the `staged` row says how many bytes went. This is not a release install: the bundled search, shell, language and media packs are not sent, so Grep and Glob exist there only when the machine has `rg`.
+- It gets no key and no sign-in. Its model calls travel through an SSH socket back to this computer, which makes them. `--model` picks the model; `--also-model A,B` allows more.
+- It runs without permission prompts as the SSH user. Use a machine where that is acceptable.
+- Its commits come back as `refs/mercury/cloud/<runner>/head`, fetched after each Bash or Git call and at the end. Nothing is merged or checked out: read `git log HEAD..refs/mercury/cloud/<runner>/head`, then merge or cherry-pick. If the machine is lost, the ref holds what was fetched before the loss and later work is gone with it.
+- Rows: `agent` wraps each row of the runner's own `mercury run --format rows`; `board` is a CrewBoard post it made; `commits` is a fetch; `model` is the call count and spend; `returned` and `finished` close the run. The runner has no seat on your crew board and nothing is posted there for it: repost a `board` row yourself when the crew should see it.
+
+## Inspect, reattach, stop
+
+- `mercury cloud ls` lists runners and their state. `mercury cloud logs <runner> --from N` prints the saved log; its last row, `cursor`, gives the next `N`.
+- A dropped connection reconnects by itself (`reconnecting` rows). After about ten minutes without the machine the command exits 1 with a `detached` row and tears nothing down. A box runner goes on until `--max-seconds` (default 3600). A Modal sandbox nobody is connected to is stopped by Modal after `--idle-seconds` (default 300), so by then it is usually gone and only the fetched commits remain. While the runner still runs, also after the starting process died, `mercury cloud attach <runner>` follows the agent again from where the log stopped, fetches its commits and ends it; Ctrl-C there leaves it running.
+- `mercury cloud down <runner>` stops it now. A state of `unconfirmed` means the teardown did not answer: check the provider before renting again.
+
+## When it fails
+
+| Words | Do |
+|---|---|
+| `Cloud runners are off` or `no terminal here to ask at` | The setting above. Do not change it for the operator unasked. |
+| It asks for `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
+| `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's sshd_config. |
+| `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
+| `has made its … model calls` or `has spent $…` | The budget is used. Start again with a larger `--max-calls` or `--model-budget`. |
+| `is outside this cloud runner’s models` | Start again with `--also-model`. |
+| `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
+| `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |
+| `Connect a Modal token` | The operator connects it in `/llmhost`. |
