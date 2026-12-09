@@ -26,7 +26,9 @@ import { getGlobalConfig } from '../../platform/settings/config.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { describeEffortEnvOverride, type EffortLevel } from '../../models/effort/effort.js'
-import { isBareMode } from '../../platform/environment/envUtils.js'
+import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { getMercuryHome, isBareMode } from '../../platform/environment/envUtils.js'
 import { runSessionStartHooks } from '../../daemon/runner/sessionStart.js'
 import type { HookResultMessage } from '../../engine/message-shapes/message.js'
 import { modeBypassesPermissions, type PermissionMode } from '../../permissions/rules/permissionMode.js'
@@ -214,6 +216,16 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
   const config = getGlobalConfig()
   const effortEnv = describeEffortEnvOverride()
   if (effortEnv.state === 'ignored') process.stderr.write(`${effortEnv.sentence}\n`)
+  try {
+    const hostRoot = join(getMercuryHome(), 'host')
+    const hasJson = (dir: string) => existsSync(dir) && readdirSync(dir).some(file => file.endsWith('.json'))
+    if (hasJson(join(hostRoot, 'vast-unconfirmed')) || hasJson(join(hostRoot, 'runners'))) {
+      const { unconfirmedVastRentalNotices } = await import('../../models/hosting/compute/rental.js')
+      for (const notice of unconfirmedVastRentalNotices()) process.stderr.write(`${notice}\n`)
+    }
+  } catch (error) {
+    passedOver(error)
+  }
   const effortLevel =
     (opts.effort as EffortLevel | undefined) ??
     (effortEnv.state === 'level' ? effortEnv.override : undefined) ??

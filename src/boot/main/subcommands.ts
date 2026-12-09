@@ -433,7 +433,8 @@ function registerToolVerbs(program: CommanderCommand, cliName: string): void {
   for (const [name, description, usage] of [
     ['daemon [subcommand]', 'The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart', `Usage: ${cliName} daemon <run|status|stop|restart>`],
     ['acp', 'Serve an editor over the Agent Client Protocol on stdio', `Usage: ${cliName} acp`],
-    ['host [subcommand]', 'Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | recipes', `Usage: ${cliName} host --help`],
+    ['host [subcommand]', 'Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | remove | recipes', `Usage: ${cliName} host --help`],
+    ['cloud [subcommand]', 'Run a command or an agent on a Linux computer you rent or own: mode | ci | agent | ls | logs | attach | down', `Usage: ${cliName} cloud --help`],
   ] as const) {
     program
       .command(name)

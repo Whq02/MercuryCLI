@@ -196,6 +196,14 @@ The live [crew board](CREW.md#live-crew-board) is always on. This key, read from
 | --- | --- |
 | `swarm.enabled` | Shows Crew chat messages, the crew board's messages in the chat; on by default, `false` hides them in every session. The board itself stays on and every crewmate is on it, whichever way this is set; `/swarm off` hides the messages for one session. |
 
+## Cloud runners
+
+`mercury cloud` starts work on a Linux machine you rent or own; see [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md). This key is read from user settings only, so a project's settings cannot turn cloud runners on.
+
+| Key | What it sets |
+| --- | --- |
+| `cloudRunners.mode` | Who may start a runner with `mercury cloud ci` or `mercury cloud agent`: `off`, the default, refuses; `ask` asks you at the terminal before each start and refuses where there is no terminal; `auto` starts without asking. |
+
 ## Fold queue
 
 The [fold queue](CREW.md#folding-worktrees-back) merges finished worktrees back

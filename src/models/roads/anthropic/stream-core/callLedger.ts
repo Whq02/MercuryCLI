@@ -6,7 +6,7 @@ import type {
 import { randomUUID } from 'crypto'
 import { addToTotalSessionCost } from 'src/models/usage/sessionCost.js'
 import { logForDebugging } from 'src/platform/logs/debugLog.js'
-import { calculateUSDCost } from 'src/models/usage/modelCost.js'
+import { calculateUSDCost, modelPricingBasis } from 'src/models/usage/modelCost.js'
 import { roughTokenCountEstimation } from 'src/models/facts/tokenEstimation.js'
 import type { Tools } from '../../../../tools/kit/tool.js'
 import type { ConnectorTextBlock } from '../connectorText.js'
@@ -73,7 +73,7 @@ export function createCallLedger(
     logForDebugging(`served by ${model} (requested ${requestedWire})`)
   }
 
-  const pricingModel = (): string => call.servedModel ?? resolvedModel
+  const pricingModel = (): string => call.servedModel !== undefined && modelPricingBasis(call.servedModel) === 'recorded' ? call.servedModel : resolvedModel
 
   const mintAssistantMessage = (
     baseMessage: BetaMessage,
