@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 import { runCloudCi } from '../../../../src/models/hosting/compute/ci.js'
 import { runnerSpec } from '../../../../src/models/hosting/compute/admission.js'
-import { modalDefaultImageFacts, MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS, readCachedModalDefaultImage, rent, endRental, type ModalRentalProgress } from '../../../../src/models/hosting/compute/rental.js'
+import { modalDefaultImageFacts, MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS, prepareVastRental, readCachedModalDefaultImage, rent, endRental, unconfirmedVastRentalNotices, type ModalRentalProgress } from '../../../../src/models/hosting/compute/rental.js'
 import { withCommitSnapshot } from '../../../../src/models/hosting/compute/sync.js'
 import { appendRunnerEvent, readRunnerEvents } from '../../../../src/models/hosting/compute/events.js'
 import { hostDirectory } from '../../../../src/models/hosting/store.js'
 import { listRunnerRecords, type RunnerRecord } from '../../../../src/models/hosting/compute/lease.js'
-import { writeStoredModalToken } from '../../../../src/models/sign-in/account-ledger/providerSecrets.js'
+import { writeStoredModalToken, writeStoredVastApiKey } from '../../../../src/models/sign-in/account-ledger/providerSecrets.js'
+import { HOST_VENDOR_INFO } from '../../../../src/models/hosting/vendors/vendor.js'
+import { VastClient, vastHonestHostWatchdogOnstart } from '../../../../src/models/hosting/vendors/vast.js'
+import { vastFixture } from '../../vastFixture.mjs'
 import type { HostRunner } from '../../../../src/models/hosting/ssh.js'
 import { venvPythonPath } from '../../../../src/platform/host-os/programs.js'
 import { randomUUID } from 'node:crypto'
@@ -276,6 +280,218 @@ class Sandbox:
 
     await endRental({ id: 'run-' + randomUUID(), vendor: 'modal', resourceId: 'sb-gone', workdir: '/tmp/x', startedAt: new Date().toISOString(), expiresAt: new Date().toISOString(), pricePerHour: modalComputeRate, providerSeconds: 60, status: 'opening' }, standinRunner)
     console.log('Modal default image: build once and reuse, 0600 token-scoped cache, 404 recovery, build seconds counted against limit, explicit image untouched, three card facts: PASS')
+
+    assert.equal(
+      HOST_VENDOR_INFO.vast.keyHelp,
+      'Create a Vast.ai API key at https://cloud.vast.ai/manage-keys/.\nVast.ai’s only own limit on spending is a prepaid balance with no card saved.',
+    )
+
+    const fixture = await vastFixture()
+    const vastTiming = { pollMs: 20, readyTimeoutMs: 120, requestTimeoutMs: 5000 }
+    try {
+      writeStoredVastApiKey(fixture.key)
+
+      await assert.rejects(
+        prepareVastRental({ vendor: 'vast', maxMs: 60_000, idleMs: 30_000 }, AbortSignal.timeout(5000), { vastBaseUrl: 'https://evil.example/api/v0' }),
+        /official API URL only/,
+      )
+      assert.throws(() => vastHonestHostWatchdogOnstart(1_700_000_000, 'https://evil.example'), /official API URL only/)
+      assert.equal(fixture.requests.length, 0)
+
+      const prepared = await prepareVastRental({ vendor: 'vast', maxMs: 3_600_000, idleMs: 300_000 }, AbortSignal.timeout(5000), { vastBaseUrl: fixture.baseUrl, timing: vastTiming })
+      const searchReq = fixture.requests.find(row => row.path === '/api/v0/bundles/' && row.method === 'POST')
+      assert.equal(searchReq.body.type, 'ondemand')
+      assert.equal(searchReq.body.allocated_storage, 30)
+      assert.deepEqual(searchReq.body.verified, { eq: true })
+      assert.deepEqual(searchReq.body.inet_up_cost, { lte: 0.05 })
+      assert.deepEqual(searchReq.body.inet_down_cost, { lte: 0.05 })
+      assert.equal(prepared.offer.id, 102)
+      assert.equal(prepared.facts.vendor, 'vast')
+      assert.equal(prepared.facts.target, 'vast')
+      assert.equal(prepared.facts.ratePerHourUsd, prepared.offer.dphTotal)
+      assert.equal(prepared.facts.rateIncludesDisk, true)
+      assert.equal(prepared.facts.diskGb, 30)
+      assert.equal(prepared.facts.networkExtra, true)
+      assert.equal(prepared.facts.inetUpCostPerGb, 0.005)
+      assert.equal(prepared.facts.inetDownCostPerGb, 0.005)
+      assert.equal(prepared.facts.limitSeconds, 3600)
+      assert.equal(prepared.facts.estimatedComputeUsd, prepared.offer.dphTotal)
+      assert.equal(prepared.facts.isEstimateNotCap, true)
+      assert.equal(prepared.facts.destroyOnEnd, true)
+      assert.deepEqual(prepared.facts.unconfirmedNotices, [])
+
+      const badCommon = { datacenter: true, verification: 'verified', reliability2: 0.999, reliability: 0.999, direct_port_count: 1, rentable: true, rented: false, cuda_max_good: 13, disk_space: 100, gpu_name: 'RTX_4090', gpu_ram: 24 * 1024, num_gpus: 1, dph_total: 0.5, dph_base: 0.45, inet_up_cost: 0.01, inet_down_cost: 0.01, storage_cost: 0.15, machine_id: 9200 }
+      fixture.state.customOffers = [
+        { ...badCommon, id: 201, inet_up_cost: 5 },
+        { ...badCommon, id: 202, inet_down_cost: 5 },
+        { ...badCommon, id: 203, inet_up_cost: undefined },
+        { ...badCommon, id: 204, is_bid: true },
+        { ...badCommon, id: 205, verification: 'unverified' },
+        { ...badCommon, id: 206, reliability2: 0.95, reliability: 0.95 },
+        { ...badCommon, id: 207, direct_port_count: 0 },
+        { ...badCommon, id: 208, disk_space: 10 },
+        { ...badCommon, id: 209, dph_base: 99, dph_total: 0.5 },
+        { ...badCommon, id: 210, dph_total: 0.75, dph_base: 0.70 },
+      ]
+      const filtered = await prepared.client.computeOffers({}, AbortSignal.timeout(5000))
+      assert.deepEqual(filtered.map(row => row.id), [210])
+      fixture.state.customOffers = null
+
+      const endReasons = ['completed', 'failed', 'cancelled', 'deadline'] as const
+      for (const endReason of endReasons) {
+        const runId = 'run-' + randomUUID()
+        const beforeCount = fixture.state.creates
+        const opened = await rent(
+          { vendor: 'vast', maxMs: 60_000, idleMs: 30_000 },
+          runId,
+          standinRunner,
+          AbortSignal.timeout(5000),
+          () => {},
+          { vastBaseUrl: fixture.baseUrl, timing: vastTiming, readyPollMs: 10, readyTimeoutMs: 2000 },
+        )
+        assert.equal(fixture.state.creates, beforeCount + 1)
+        const createReq = fixture.requests.filter(row => row.method === 'PUT' && row.path.startsWith('/api/v0/asks/')).at(-1)
+        assert.equal(createReq.connection, 'close')
+        assert.equal(createReq.body.runtype, 'ssh_direct')
+        assert.equal(createReq.body.disk, 30)
+        assert.equal(createReq.body.label, runId)
+        assert.ok(createReq.body.onstart.includes(`DEADLINE=${opened.watchdogDeadlineEpoch}`))
+        assert.ok(!createReq.body.onstart.includes(fixture.key) && !JSON.stringify(createReq.body.env).includes(fixture.key))
+        await endRental(
+          { id: runId, vendor: 'vast', resourceId: opened.resourceId, pricePerHour: opened.pricePerHour, startedAt: new Date().toISOString(), expiresAt: opened.expiresAt, targetLabel: 'vast' },
+          standinRunner,
+          { vastBaseUrl: fixture.baseUrl, timing: vastTiming },
+        )
+        const delReq = fixture.requests.filter(row => row.method === 'DELETE' && row.path === `/api/v0/instances/${opened.resourceId}/`).at(-1)
+        assert.equal(delReq.connection, 'close', `destroy for ${endReason} uses fresh connection`)
+        assert.equal(fixture.state.stops, 0, `never stop on ${endReason}`)
+        assert.equal(fixture.state.pods.size, 0, `instance gone after ${endReason}`)
+      }
+
+      fixture.state.noDirect = true
+      const abortBoot = new AbortController()
+      setTimeout(() => abortBoot.abort(new Error('cancelled')), 50)
+      await assert.rejects(
+        rent(
+          { vendor: 'vast', maxMs: 60_000, idleMs: 30_000 },
+          'run-' + randomUUID(),
+          standinRunner,
+          abortBoot.signal,
+          () => {},
+          { vastBaseUrl: fixture.baseUrl, timing: vastTiming, readyPollMs: 20, readyTimeoutMs: 2000 },
+        ),
+        { name: 'AbortError' },
+      )
+      fixture.state.noDirect = false
+      assert.equal(fixture.state.stops, 0)
+      assert.equal(fixture.state.pods.size, 0)
+
+      const unconfirmedId = 'run-' + randomUUID()
+      const unconfirmedRent = await rent(
+        { vendor: 'vast', maxMs: 60_000, idleMs: 30_000 },
+        unconfirmedId,
+        standinRunner,
+        AbortSignal.timeout(5000),
+        () => {},
+        { vastBaseUrl: fixture.baseUrl, timing: vastTiming, readyPollMs: 10, readyTimeoutMs: 2000 },
+      )
+      fixture.state.holdTerminate = true
+      await assert.rejects(
+        endRental(
+          { id: unconfirmedId, vendor: 'vast', resourceId: unconfirmedRent.resourceId, pricePerHour: unconfirmedRent.pricePerHour, startedAt: new Date().toISOString(), expiresAt: unconfirmedRent.expiresAt, targetLabel: 'vast' },
+          standinRunner,
+          { vastBaseUrl: fixture.baseUrl, timing: vastTiming },
+        ),
+        error => {
+          const message = error instanceof Error ? error.message : String(error)
+          assert.ok(message.includes('destroy sent; Vast.ai did not confirm'))
+          assert.ok(message.includes(`it may still bill $${unconfirmedRent.pricePerHour.toFixed(2)}/hr`))
+          assert.ok(message.includes(`Try again: mercury cloud down ${unconfirmedId} · it is also under /llmhost, Machines I’m paying for`))
+          assert.ok(!/\bcap\b/i.test(message))
+          return true
+        },
+      )
+      const unconfirmedFile = join(hostDirectory(), 'vast-unconfirmed', unconfirmedId + '.json')
+      assert.ok(existsSync(unconfirmedFile))
+      if (process.platform !== 'win32') assert.equal(statSync(unconfirmedFile).mode & 0o777, 0o600)
+      const expectedNotice = `Vast.ai instance ${unconfirmedRent.resourceId} from a cloud run may still be billing $${unconfirmedRent.pricePerHour.toFixed(2)}/hr · end it: mercury cloud down ${unconfirmedId}`
+      assert.deepEqual(unconfirmedVastRentalNotices(), [expectedNotice])
+      const nextStartPrepared = await prepareVastRental({ vendor: 'vast', maxMs: 60_000, idleMs: 30_000 }, AbortSignal.timeout(5000), { vastBaseUrl: fixture.baseUrl, timing: vastTiming })
+      assert.deepEqual(nextStartPrepared.facts.unconfirmedNotices, [expectedNotice])
+      const livePods = await nextStartPrepared.client.pods(AbortSignal.timeout(5000))
+      const liveCloudPod = livePods.find(pod => pod.id === unconfirmedRent.resourceId)!
+      const paidLine = nextStartPrepared.client.paidRow(liveCloudPod)
+      assert.ok(paidLine.includes(`Vast.ai instance ${unconfirmedRent.resourceId}`) && paidLine.includes(`mercury cloud down ${unconfirmedId}`))
+
+      fixture.state.holdTerminate = false
+      await endRental(
+        { id: unconfirmedId, vendor: 'vast', resourceId: unconfirmedRent.resourceId, pricePerHour: unconfirmedRent.pricePerHour, startedAt: new Date().toISOString(), expiresAt: unconfirmedRent.expiresAt, targetLabel: 'vast' },
+        standinRunner,
+        { vastBaseUrl: fixture.baseUrl, timing: vastTiming },
+      )
+      assert.equal(fixture.state.pods.size, 0)
+      assert.ok(!existsSync(unconfirmedFile))
+      assert.deepEqual(unconfirmedVastRentalNotices(), [])
+      await endRental(
+        { id: unconfirmedId, vendor: 'vast', resourceId: unconfirmedRent.resourceId, pricePerHour: unconfirmedRent.pricePerHour, startedAt: new Date().toISOString(), expiresAt: unconfirmedRent.expiresAt, targetLabel: 'vast' },
+        standinRunner,
+        { vastBaseUrl: fixture.baseUrl, timing: vastTiming },
+      )
+
+      if (process.platform !== 'win32') {
+        const origin = new URL(fixture.baseUrl).origin
+        const waitGone = async (podId: number, maxMs: number): Promise<number> => {
+          const t0 = Date.now()
+          while (fixture.state.pods.has(podId) && Date.now() - t0 < maxMs) await delay(50)
+          return Date.now() - t0
+        }
+
+        fixture.state.pods.set(7099, { id: 7099, label: 'run-watchdog-1', actual_status: 'running', start_date: Math.floor(Date.now() / 1000), dph_total: 1.2, public_ipaddr: '127.0.0.1' })
+        const deadline1 = Math.floor(Date.now() / 1000) + 2
+        const onstart1 = vastHonestHostWatchdogOnstart(deadline1, origin)
+        execFileSync('/bin/sh', ['-c', onstart1], { env: { PATH: process.env.PATH, CONTAINER_API_KEY: fixture.containerKey, CONTAINER_ID: '7099' } })
+        assert.ok(fixture.state.pods.has(7099))
+        await waitGone(7099, 5000)
+        assert.ok(!fixture.state.pods.has(7099), 'honest-host watchdog destroyed instance at absolute deadline')
+        const wdReq = fixture.requests.filter(row => row.method === 'DELETE' && row.path === '/api/v0/instances/7099/').at(-1)
+        assert.equal(wdReq.authorization, 'Bearer ' + fixture.containerKey)
+        assert.equal(fixture.state.stops, 0)
+
+        fixture.state.pods.set(7100, { id: 7100, label: 'run-watchdog-restart', actual_status: 'running', start_date: Math.floor(Date.now() / 1000), dph_total: 1.2, public_ipaddr: '127.0.0.1' })
+        const deadline2 = Math.floor(Date.now() / 1000) + 3
+        const onstart2 = vastHonestHostWatchdogOnstart(deadline2, origin)
+        const firstRun = spawn('/bin/sh', ['-c', onstart2.replace('nohup ', '').replace(/ &\s*$/, '')], { env: { PATH: process.env.PATH, CONTAINER_API_KEY: fixture.containerKey, CONTAINER_ID: '7100' }, stdio: 'ignore' })
+        await delay(500)
+        firstRun.kill('SIGKILL')
+        await delay(700)
+        assert.ok(fixture.state.pods.has(7100))
+        const restartedAt = Date.now()
+        execFileSync('/bin/sh', ['-c', onstart2], { env: { PATH: process.env.PATH, CONTAINER_API_KEY: fixture.containerKey, CONTAINER_ID: '7100' } })
+        const afterRestartMs = await waitGone(7100, 4000)
+        assert.ok(!fixture.state.pods.has(7100), 'restarted watchdog destroyed instance at original absolute deadline')
+        assert.ok(Date.now() - restartedAt < 3200, `deadline stayed absolute across restart (${afterRestartMs}ms)`)
+
+        fixture.state.pods.set(7101, { id: 7101, label: 'run-watchdog-past', actual_status: 'running', start_date: Math.floor(Date.now() / 1000), dph_total: 1.2, public_ipaddr: '127.0.0.1' })
+        const pastOnstart = vastHonestHostWatchdogOnstart(Math.floor(Date.now() / 1000) - 5, origin)
+        execFileSync('/bin/sh', ['-c', pastOnstart], { env: { PATH: process.env.PATH, CONTAINER_API_KEY: fixture.containerKey, CONTAINER_ID: '7101' } })
+        const pastMs = await waitGone(7101, 2000)
+        assert.ok(!fixture.state.pods.has(7101), `past-deadline restart destroyed immediately (${pastMs}ms)`)
+
+        const hostileRunId = 'run-' + randomUUID()
+        fixture.state.pods.set(7102, { id: 7102, label: hostileRunId, actual_status: 'running', start_date: Math.floor(Date.now() / 1000), dph_total: 1.2, public_ipaddr: '127.0.0.1' })
+        writeFileSync(join(runs, hostileRunId + '.json'), JSON.stringify({ id: hostileRunId, vendor: 'vast', resourceId: '7102', pricePerHour: 1.2, workdir: '/tmp/mercury-' + hostileRunId, startedAt: new Date().toISOString(), expiresAt: new Date(Date.now() - 1000).toISOString(), status: 'running' }))
+        const blockedWatchdog = spawn('/bin/sh', ['-c', vastHonestHostWatchdogOnstart(Math.floor(Date.now() / 1000) + 10, origin).replace('nohup ', '').replace(/ &\s*$/, '')], { env: { PATH: process.env.PATH, CONTAINER_API_KEY: fixture.containerKey, CONTAINER_ID: '7102' }, stdio: 'ignore' })
+        blockedWatchdog.kill('SIGKILL')
+        assert.ok(fixture.state.pods.has(7102))
+        assert.ok(unconfirmedVastRentalNotices().some(line => line.includes('Vast.ai instance 7102') && line.includes(`mercury cloud down ${hostileRunId}`)))
+        rmSync(join(runs, hostileRunId + '.json'), { force: true })
+        fixture.state.pods.delete(7102)
+      }
+
+      console.log('Vast.ai rental: honest-pricing filter, official URL guard, fresh-connection destroy on every end, unconfirmed record/next-start notice/llmhost row, absolute-deadline watchdog surviving restart, card facts: PASS')
+    } finally {
+      await fixture.close()
+    }
   } finally {
     if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome
     if (prevUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUserProfile

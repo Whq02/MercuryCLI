@@ -8,10 +8,12 @@ import { HOST_VENDOR_INFO, type HostOffer, type HostPod, type HostVendor } from 
 import { HostCreateError, HostVendorHttpError, VendorApi, isOpenSshKey, keyMaterial, retryAfterSeconds, type VendorTiming } from './http.js'
 import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
 import { keptVolumes, matchesVolume } from '../volumes.js'
+import { shQuote } from '../boxExecution.js'
+import { readHostRecord } from '../store.js'
+import { hostPaidPodWords } from '../../../commands/llmhost/words.js'
 
 import type { LlmHostRoad } from '../../llm-host/index.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
-
 export class VastOfferGone extends HostCreateError {
   constructor(readonly replacement?: HostOffer, detail = '') {
     super('Vast.ai refused it; nothing was rented. That machine is no longer available. ' + (replacement ? 'Another machine is available at $' + replacement.price.toFixed(2) + '/hr; confirm before renting.' : detail || 'No other machine for this recipe is available.'), 'refused', undefined, 410, 'no_such_ask')
@@ -39,6 +41,33 @@ export const VAST_GPU_NAMES: Readonly<Record<string, string>> = {
   'RTX 5090': 'NVIDIA GeForce RTX 5090', 'RTX 4090': 'NVIDIA GeForce RTX 4090', 'RTX 3090': 'NVIDIA GeForce RTX 3090', 'RTX A6000': 'NVIDIA RTX A6000', A6000: 'NVIDIA RTX A6000', L40S: 'NVIDIA L40S', L4: 'NVIDIA L4',
 }
 const ONSTART = 'mkdir -p /workspace && touch /root/.no_auto_tmux'
+export const VAST_RUNNER_DISK_GB = 30
+export const VAST_RUNNER_IMAGE = 'vastai/base-image:ubuntu-22.04'
+export const VAST_MAX_NETWORK_USD_PER_GB = 0.05
+export interface VastComputeOffer {
+  readonly id: number
+  readonly machineId?: number
+  readonly gpuName: string
+  readonly numGpus: number
+  readonly dphTotal: number
+  readonly dphBase?: number
+  readonly diskGb: number
+  readonly inetUpCostPerGb: number
+  readonly inetDownCostPerGb: number
+  readonly reliability: number
+  readonly hostingType: NonNullable<HostOffer['hostingType']>
+  readonly geolocation?: string
+}
+export function vastHonestHostWatchdogOnstart(deadlineEpochSec: number, apiOrigin = 'https://console.vast.ai'): string {
+  if (!Number.isSafeInteger(deadlineEpochSec) || deadlineEpochSec <= 0) throw new Error('Vast.ai watchdog needs a positive Unix epoch deadline.')
+  let url: URL
+  try { url = new URL(apiOrigin) } catch { throw new Error('Vast.ai uses its official API URL only.') }
+  if (url.username || url.password || url.pathname !== '/' || url.search || url.hash || !(url.origin === 'https://console.vast.ai' || url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname))) {
+    throw new Error('Vast.ai uses its official API URL only.')
+  }
+  const body = `DEADLINE=${deadlineEpochSec}; API_BASE=${url.origin}; while :; do NOW=$(date -u +%s); REM=$((DEADLINE - NOW)); [ "$REM" -le 0 ] && break; STEP=$REM; [ "$STEP" -gt 15 ] && STEP=15; sleep "$STEP"; done; KEY="\${CONTAINER_API_KEY:-}"; CID="\${CONTAINER_ID:-}"; if [ -n "$KEY" ] && [ -n "$CID" ]; then while :; do if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 15 -X DELETE -H "Authorization: Bearer $KEY" "$API_BASE/api/v0/instances/$CID/" >/dev/null 2>&1 && break; elif command -v python3 >/dev/null 2>&1; then U="$API_BASE/api/v0/instances/$CID/" K="$KEY" python3 -c 'import os,urllib.request; urllib.request.urlopen(urllib.request.Request(os.environ["U"],method="DELETE",headers={"Authorization":"Bearer "+os.environ["K"]}),timeout=15).read()' >/dev/null 2>&1 && break; fi; sleep 15; done; fi`
+  return `(mkdir -p /workspace && touch /root/.no_auto_tmux) 2>/dev/null || true; nohup sh -c ${shQuote(body)} </dev/null >/dev/null 2>&1 &`
+}
 const gpuName = (name: string): string | undefined => VAST_GPU_NAMES[name.toUpperCase().replace(/^NVIDIA\s+/, '').replaceAll('_', ' ').replace(/\s+/g, ' ').trim()]
 const gigabytes = (mebibytes: number): number => mebibytes * 1048576 / 1e9
 const mebibyteFloor = (gigabytes: number): number => Math.floor(gigabytes * 1e9 / 1048576)
@@ -51,6 +80,8 @@ const directPort = (ports: unknown): number | undefined => {
 const idSchema = z.number().int().positive()
 const offerSchema = z.object({
   id: idSchema, gpu_name: z.string(), gpu_ram: z.number().positive(), num_gpus: z.number().int().positive(), dph_total: z.number().positive(),
+  dph_base: z.number().nonnegative().nullable().optional(), storage_cost: z.number().nonnegative().nullable().optional(),
+  inet_up_cost: z.number().nullable().optional(), inet_down_cost: z.number().nullable().optional(), is_bid: z.boolean().nullable().optional(),
   verification: z.string(), reliability2: z.number().nullable().optional(), reliability: z.number().nullable().optional(), direct_port_count: z.number(),
   rentable: z.boolean(), rented: z.boolean(), cuda_max_good: z.number(), disk_space: z.number(), geolocation: z.string().nullable().optional(), datacenter: z.boolean().nullable().optional(),
   machine_id: idSchema.nullable().optional(),
@@ -93,6 +124,7 @@ export class VastClient implements HostVendor {
   private lastShapes: HostOffer[] = []
   private note = ''
   private placements = new WeakMap<HostOffer, { id: number; fingerprint: string }>()
+  private computePlacements = new WeakMap<VastComputeOffer, { id: number; fingerprint: string }>()
   constructor(key: string, base = 'https://console.vast.ai/api/v0', private timing: VendorTiming = {}) {
     this.api = new VendorApi(this.label, key, base, ['https://console.vast.ai/api/v0', 'https://console.vast.ai/api/v1'], [400, 401, 403, 404, 410, 429], timing)
   }
@@ -159,6 +191,78 @@ export class VastClient implements HostVendor {
       offers.push(offer)
     }
     return offers.sort((a, b) => a.price - b.price)
+  }
+  async computeOffers(options: { diskGb?: number; askId?: number; maxHourlyUsd?: number; maxNetworkUsdPerGb?: number } = {}, signal?: AbortSignal): Promise<VastComputeOffer[]> {
+    const diskGb = options.diskGb ?? VAST_RUNNER_DISK_GB
+    const maxNet = options.maxNetworkUsdPerGb ?? VAST_MAX_NETWORK_USD_PER_GB
+    const found = await this.searchPage({
+      verified: { eq: true }, rentable: { eq: true }, rented: { eq: false }, reliability: { gte: 0.99 }, direct_port_count: { gte: 1 },
+      disk_space: { gte: diskGb }, allocated_storage: diskGb,
+      inet_up_cost: { lte: maxNet }, inet_down_cost: { lte: maxNet },
+      ...(options.askId !== undefined ? { id: { eq: options.askId } } : {}),
+      type: 'ondemand', order: [['dph_total', 'asc']],
+    }, signal)
+    const offers: VastComputeOffer[] = []
+    for (const hardware of found) {
+      const reliability = hardware.reliability2 ?? hardware.reliability ?? 0
+      if (hardware.verification !== 'verified' || !hardware.rentable || hardware.rented || hardware.is_bid === true) continue
+      if (reliability < 0.99 || reliability > 1 || (hardware.reliability != null && hardware.reliability < 0.99)) continue
+      if (hardware.direct_port_count < 1 || hardware.disk_space < diskGb) continue
+      if (!Number.isFinite(hardware.dph_total) || hardware.dph_total <= 0) continue
+      if (hardware.dph_base != null && (!Number.isFinite(hardware.dph_base) || hardware.dph_base < 0 || hardware.dph_base > hardware.dph_total + 1e-9)) continue
+      if (hardware.storage_cost != null && (!Number.isFinite(hardware.storage_cost) || hardware.storage_cost < 0)) continue
+      if (typeof hardware.inet_up_cost !== 'number' || !Number.isFinite(hardware.inet_up_cost) || hardware.inet_up_cost < 0 || hardware.inet_up_cost > maxNet) continue
+      if (typeof hardware.inet_down_cost !== 'number' || !Number.isFinite(hardware.inet_down_cost) || hardware.inet_down_cost < 0 || hardware.inet_down_cost > maxNet) continue
+      if (options.askId !== undefined && hardware.id !== options.askId) continue
+      if (options.maxHourlyUsd !== undefined && hardware.dph_total > options.maxHourlyUsd) continue
+      const gpuNameClean = this.api.redact(hardware.gpu_name).replaceAll('_', ' ').replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, 48) || 'GPU'
+      const offer: VastComputeOffer = {
+        id: hardware.id,
+        ...(hardware.machine_id ? { machineId: hardware.machine_id } : {}),
+        gpuName: gpuNameClean,
+        numGpus: hardware.num_gpus,
+        dphTotal: hardware.dph_total,
+        ...(hardware.dph_base != null ? { dphBase: hardware.dph_base } : {}),
+        diskGb,
+        inetUpCostPerGb: hardware.inet_up_cost,
+        inetDownCostPerGb: hardware.inet_down_cost,
+        reliability,
+        hostingType: hostingType(hardware.datacenter),
+        ...(hardware.geolocation ? { geolocation: hardware.geolocation } : {}),
+      }
+      this.computePlacements.set(offer, { id: hardware.id, fingerprint: JSON.stringify(offer) })
+      offers.push(offer)
+    }
+    return offers.sort((a, b) => a.dphTotal - b.dphTotal || a.id - b.id)
+  }
+  async createComputeInstance(offer: VastComputeOffer, publicKey: string, name: string, deadlineEpochSec: number, options: { image?: string; beforeCreate?: () => void } = {}): Promise<HostPod> {
+    const placement = this.computePlacements.get(offer)
+    if (!placement || placement.fingerprint !== JSON.stringify(offer)) throw new Error('Choose an unchanged offer returned by this Vast.ai client before renting.')
+    if (!isOpenSshKey(publicKey)) throw new Error('Vast.ai needs one OpenSSH public key.')
+    const onstart = vastHonestHostWatchdogOnstart(deadlineEpochSec, new URL(this.api.base).origin)
+    await this.api.reconcile(() => this.pods())
+    await this.registerKey(publicKey)
+    options.beforeCreate?.()
+    let contract: number
+    try {
+      contract = (await this.api.request('/api/v0/asks/' + placement.id + '/', z.object({ success: z.literal(true), new_contract: idSchema }), 'PUT', {
+        image: options.image ?? VAST_RUNNER_IMAGE, disk: offer.diskGb, label: name, runtype: 'ssh_direct', cancel_unavail: true, onstart,
+        env: { MERCURY_WATCHDOG_DEADLINE_EPOCH: String(deadlineEpochSec) },
+      }, undefined, true)).new_contract
+    } catch (error) {
+      if (error instanceof HostCreateError && error.outcome === 'ambiguous') this.api.remember(name)
+      throw error
+    }
+    const id = String(contract)
+    const launchedAt = new Date().toISOString()
+    const pod = await this.api.readBack(id, () => this.get(id))
+    return pod.createdAt ? pod : { ...pod, createdAt: launchedAt }
+  }
+  paidRow(pod: Pick<HostPod, 'id' | 'name' | 'status' | 'cost' | 'createdAt'>): string {
+    if (/^run-[0-9a-f-]{36}$/.test(pod.name)) {
+      return `Vast.ai instance ${pod.id} · cloud run ${pod.name} · ${pod.status.toLowerCase()} · $${pod.cost.toFixed(2)}/hr · end: mercury cloud down ${pod.name}`
+    }
+    return hostPaidPodWords({ ...pod, vendor: 'vast' }, readHostRecord(pod.id))
   }
   async volumeOffers(minGb: number, machineId?: number, signal?: AbortSignal): Promise<VastVolumeOffer[]> {
     const body = { verified: { eq: true }, external: { eq: false }, disk_space: { gte: minGb }, ...(machineId ? { machine_id: { eq: machineId } } : {}), order: [['storage_cost', 'asc']], limit: 64, allocated_storage: minGb }
@@ -322,7 +426,7 @@ export class VastClient implements HostVendor {
   }
   async terminate(id: string, readOnly?: HostReadOnly): Promise<void> {
     if (!/^[1-9][0-9]*$/.test(id)) throw new Error('Vast.ai requires a numeric instance ID.')
-    await this.api.request('/api/v0/instances/' + id + '/', success, 'DELETE')
+    try { await this.api.request('/api/v0/instances/' + id + '/', success, 'DELETE') } catch (error) { if (!(error instanceof HostVendorHttpError && error.status === 404)) throw error }
     let last = ''
     await pollUntil(
       async () => {

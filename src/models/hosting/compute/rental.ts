@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
+import { pollUntil } from '../../../platform/async/deadline.js'
+import { errorMessage } from '../../../platform/errors/errors.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
-import { readStoredModalToken } from '../../sign-in/account-ledger/providerSecrets.js'
+import { readStoredModalToken, readStoredVastApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { modalComputeRate, runnerComputeSeconds } from '../costs.js'
 import { ensureHostKey, type HostRunner } from '../ssh.js'
 import { hostDirectory } from '../store.js'
-import { HostVendorHttpError } from '../vendors/http.js'
+import { HostVendorHttpError, type VendorTiming } from '../vendors/http.js'
 import { ModalClient, modalToken } from '../vendors/modal.js'
+import { VastClient, VAST_RUNNER_DISK_GB, type VastComputeOffer } from '../vendors/vast.js'
 import modalSandboxAction from './modalSandbox.py' with { type: 'text' }
 import type { RunnerRecord } from './lease.js'
 
@@ -24,6 +27,18 @@ export type ModalRentSpec = {
   readonly cacheVolume?: string
 }
 
+export type VastRentSpec = {
+  readonly vendor: 'vast'
+  readonly askId?: number
+  readonly maxMs: number
+  readonly idleMs: number
+  readonly diskGb?: number
+  readonly maxHourlyUsd?: number
+  readonly image?: string
+}
+
+export type CloudRentSpec = ModalRentSpec | VastRentSpec
+
 export interface ModalDefaultImageCardFacts {
   readonly buildsDefaultImage: boolean
   readonly defaultImageBuildEstimateSeconds: number
@@ -31,15 +46,72 @@ export interface ModalDefaultImageCardFacts {
   readonly cachedImageId?: string
 }
 
+export interface VastRentalCardFacts {
+  readonly vendor: 'vast'
+  readonly target: string
+  readonly offer: VastComputeOffer
+  readonly ratePerHourUsd: number
+  readonly rateIncludesDisk: true
+  readonly diskGb: number
+  readonly networkExtra: true
+  readonly inetUpCostPerGb: number
+  readonly inetDownCostPerGb: number
+  readonly limitSeconds: number
+  readonly estimatedComputeUsd: number
+  readonly isEstimateNotCap: true
+  readonly destroyOnEnd: true
+  readonly unconfirmedNotices: readonly string[]
+}
+
+export interface UnconfirmedVastRental {
+  readonly runnerId: string
+  readonly instanceId?: string
+  readonly pricePerHour: number
+  readonly target: string
+  readonly startedAt: string
+  readonly deadlineAt: string
+  readonly reason: string
+  readonly recordedAt: string
+}
+
 export type ModalRentalProgress =
   | { readonly type: 'image-build-start'; readonly estimatedSeconds: number }
   | { readonly type: 'image-build-done'; readonly imageId: string; readonly elapsedMs: number }
+
+export type VastRentalProgress =
+  | { readonly type: 'unconfirmed-vast-notice'; readonly notice: string; readonly rental: UnconfirmedVastRental }
+
+export type CloudRentalProgress = ModalRentalProgress | VastRentalProgress
 
 export interface ModalRentOptions {
   readonly onProgress?: (event: ModalRentalProgress) => void
   readonly now?: () => number
 }
 
+export interface VastClientOptions {
+  readonly vastBaseUrl?: string
+  readonly timing?: VendorTiming
+}
+
+export interface VastRentOptions extends VastClientOptions {
+  readonly onProgress?: (event: VastRentalProgress) => void
+  readonly now?: () => number
+  readonly prepared?: { readonly client: VastClient; readonly offer: VastComputeOffer; readonly facts: VastRentalCardFacts }
+  readonly readyPollMs?: number
+  readonly readyTimeoutMs?: number
+}
+
+export type VastEndRecord = {
+  readonly id: string
+  readonly vendor: 'vast'
+  readonly resourceId?: string
+  readonly pricePerHour: number
+  readonly startedAt: string
+  readonly expiresAt: string
+  readonly targetLabel?: string
+}
+
+const runnerIdSchema = z.string().regex(/^run-[0-9a-f-]{36}$/)
 const imageIdSchema = z.string().regex(/^im-[a-zA-Z0-9]+$/)
 const cachedImageSchema = z.object({
   recipe: z.string(),
@@ -48,7 +120,19 @@ const cachedImageSchema = z.object({
   builtAt: z.string(),
 })
 
+const unconfirmedVastSchema = z.object({
+  runnerId: runnerIdSchema,
+  instanceId: z.string().regex(/^[1-9][0-9]*$/).optional(),
+  pricePerHour: z.number().nonnegative(),
+  target: z.string().min(1),
+  startedAt: z.string(),
+  deadlineAt: z.string(),
+  reason: z.string(),
+  recordedAt: z.string(),
+})
+
 const NO_MODAL_TOKEN = 'No Modal token is connected, so nothing was rented. In a Mercury session: /llmhost, MORE, Vendor keys, Connect Modal.'
+const NO_VAST_KEY = 'No Vast.ai API key is connected, so nothing was rented. In a Mercury session: /llmhost, MORE, Vendor keys, Connect Vast.ai.'
 
 function modalTokenIdHash(rawToken: string): string | undefined {
   try {
@@ -119,10 +203,93 @@ export function modalDefaultImageFacts(image?: string, rawToken = readStoredModa
   }
 }
 
+function unconfirmedVastDir(): string {
+  const dir = join(hostDirectory(), 'vast-unconfirmed')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  return dir
+}
+
+function unconfirmedVastPath(runnerId: string): string {
+  const checked = runnerIdSchema.parse(runnerId)
+  return join(unconfirmedVastDir(), checked + '.json')
+}
+
+export function recordUnconfirmedVastRental(entry: UnconfirmedVastRental): void {
+  const validated = unconfirmedVastSchema.parse(entry)
+  publishAtomicSync(unconfirmedVastPath(validated.runnerId), JSON.stringify(validated) + '\n', { mode: 0o600 })
+}
+
+export function clearUnconfirmedVastRental(runnerId: string): void {
+  const parsed = runnerIdSchema.safeParse(runnerId)
+  if (!parsed.success) return
+  rmSync(join(hostDirectory(), 'vast-unconfirmed', parsed.data + '.json'), { force: true })
+}
+
+export function listUnconfirmedVastRentals(): UnconfirmedVastRental[] {
+  const byId = new Map<string, UnconfirmedVastRental>()
+  const dir = join(hostDirectory(), 'vast-unconfirmed')
+  if (existsSync(dir)) {
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith('.json')) continue
+      try {
+        const parsed = unconfirmedVastSchema.safeParse(JSON.parse(readFileSync(join(dir, file), 'utf8')))
+        if (parsed.success) byId.set(parsed.data.runnerId, parsed.data)
+      } catch {
+        continue
+      }
+    }
+  }
+  const runnersDir = join(hostDirectory(), 'runners')
+  if (existsSync(runnersDir)) {
+    for (const file of readdirSync(runnersDir)) {
+      if (!file.endsWith('.json')) continue
+      try {
+        const raw = JSON.parse(readFileSync(join(runnersDir, file), 'utf8')) as Record<string, unknown>
+        if (raw.vendor !== 'vast' || raw.status === 'released') continue
+        const id = runnerIdSchema.safeParse(raw.id)
+        if (!id.success || byId.has(id.data)) continue
+        const pricePerHour = typeof raw.pricePerHour === 'number' && Number.isFinite(raw.pricePerHour) && raw.pricePerHour >= 0 ? raw.pricePerHour : 0
+        const instanceId = typeof raw.resourceId === 'string' && /^[1-9][0-9]*$/.test(raw.resourceId) ? raw.resourceId : undefined
+        const startedAt = typeof raw.startedAt === 'string' ? raw.startedAt : ''
+        const deadlineAt = typeof raw.expiresAt === 'string' ? raw.expiresAt : ''
+        const reason = typeof raw.reason === 'string' && raw.reason ? raw.reason : String(raw.status ?? 'unconfirmed')
+        byId.set(id.data, {
+          runnerId: id.data,
+          ...(instanceId ? { instanceId } : {}),
+          pricePerHour,
+          target: typeof raw.targetLabel === 'string' && raw.targetLabel ? raw.targetLabel : 'vast',
+          startedAt,
+          deadlineAt,
+          reason,
+          recordedAt: startedAt,
+        })
+      } catch {
+        continue
+      }
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.runnerId.localeCompare(b.runnerId))
+}
+
+export function formatUnconfirmedVastNotice(entry: Pick<UnconfirmedVastRental, 'runnerId' | 'instanceId' | 'pricePerHour'>): string {
+  const machine = entry.instanceId ? `Vast.ai instance ${entry.instanceId}` : `Vast.ai instance for runner ${entry.runnerId}`
+  return `${machine} from a cloud run may still be billing $${entry.pricePerHour.toFixed(2)}/hr · end it: mercury cloud down ${entry.runnerId}`
+}
+
+export function unconfirmedVastRentalNotices(): string[] {
+  return listUnconfirmedVastRentals().map(formatUnconfirmedVastNotice)
+}
+
 const modalClient = (runner: HostRunner) => {
   const token = readStoredModalToken()
   if (!token) throw new Error(NO_MODAL_TOKEN)
   return { token, api: new ModalClient(token, {}, runner) }
+}
+
+const vastClient = (options: VastClientOptions = {}) => {
+  const key = readStoredVastApiKey()
+  if (!key) throw new Error(NO_VAST_KEY)
+  return new VastClient(key, options.vastBaseUrl, options.timing)
 }
 
 const openReplySchema = z.object({
@@ -134,7 +301,40 @@ const openReplySchema = z.object({
 
 const ensureImageReplySchema = z.object({ id: imageIdSchema })
 
-export async function rent(
+export async function prepareVastRental(
+  spec: VastRentSpec,
+  signal: AbortSignal,
+  options: VastClientOptions = {},
+): Promise<{ readonly client: VastClient; readonly offer: VastComputeOffer; readonly facts: VastRentalCardFacts }> {
+  const limitSeconds = runnerComputeSeconds(0, 0, spec.maxMs)
+  const client = vastClient(options)
+  const diskGb = spec.diskGb ?? VAST_RUNNER_DISK_GB
+  const offers = await client.computeOffers({ diskGb, askId: spec.askId, maxHourlyUsd: spec.maxHourlyUsd }, signal)
+  const offer = offers[0]
+  if (!offer) {
+    throw new Error('No verified on-demand Vast.ai offer with direct SSH and bounded network pricing is available right now. Nothing was rented.')
+  }
+  const target = spec.askId !== undefined ? `vast:${spec.askId}` : 'vast'
+  const facts: VastRentalCardFacts = {
+    vendor: 'vast',
+    target,
+    offer,
+    ratePerHourUsd: offer.dphTotal,
+    rateIncludesDisk: true,
+    diskGb: offer.diskGb,
+    networkExtra: true,
+    inetUpCostPerGb: offer.inetUpCostPerGb,
+    inetDownCostPerGb: offer.inetDownCostPerGb,
+    limitSeconds,
+    estimatedComputeUsd: offer.dphTotal * limitSeconds / 3600,
+    isEstimateNotCap: true,
+    destroyOnEnd: true,
+    unconfirmedNotices: unconfirmedVastRentalNotices(),
+  }
+  return { client, offer, facts }
+}
+
+async function rentModal(
   spec: ModalRentSpec,
   id: string,
   runner: HostRunner,
@@ -189,7 +389,7 @@ export async function rent(
   const openWithImage = async (resolvedImageId: string): Promise<{ text: string; openSeconds: number }> => {
     const openSeconds = remainingSeconds()
     if (openSeconds < 1) {
-      throw new Error('Building Mercury’s default image on Modal used the whole compute limit; no sandbox was started. Raise --cap-usd or --max-seconds and run again (the built image is kept on Modal for next time).')
+      throw new Error('Building Mercury’s default image on Modal used the whole compute limit; no sandbox was started. The built image is kept on Modal, so the next run does not build it. Raise --cap-usd or --max-seconds and run again.')
     }
     beforeCreate(modalComputeRate, totalSeconds)
     const idleSeconds = Math.min(openSeconds, Math.ceil(spec.idleMs / 1000))
@@ -232,7 +432,143 @@ export async function rent(
   }
 }
 
-export async function endRental(record: RunnerRecord, runner: HostRunner): Promise<void> {
+export async function rentVast(
+  spec: VastRentSpec,
+  id: string,
+  runner: HostRunner,
+  signal: AbortSignal,
+  beforeCreate: (price: number, seconds: number) => void,
+  options: VastRentOptions = {},
+) {
+  signal.throwIfAborted()
+  for (const rental of listUnconfirmedVastRentals()) {
+    options.onProgress?.({ type: 'unconfirmed-vast-notice', notice: formatUnconfirmedVastNotice(rental), rental })
+  }
+  const seconds = runnerComputeSeconds(0, 0, spec.maxMs)
+  const now = options.now ?? Date.now
+  const startedMs = now()
+  const deadlineMs = startedMs + seconds * 1000
+  const deadlineEpochSec = Math.ceil(deadlineMs / 1000)
+  const prepared = options.prepared ?? await prepareVastRental(spec, signal, options)
+  const { client, offer, facts } = prepared
+  const key = await ensureHostKey(runner, signal)
+  signal.throwIfAborted()
+  const created = await client.createComputeInstance(offer, key.publicKey, id, deadlineEpochSec, {
+    image: spec.image,
+    beforeCreate: () => beforeCreate(offer.dphTotal, seconds),
+  })
+  const startedIso = new Date(startedMs).toISOString()
+  const deadlineIso = new Date(deadlineMs).toISOString()
+  const destroyOnAbortOrFailure = async (cause: unknown): Promise<never> => {
+    try {
+      await endVastRental({ id, vendor: 'vast', resourceId: created.id, pricePerHour: offer.dphTotal, startedAt: startedIso, expiresAt: deadlineIso, targetLabel: facts.target }, options)
+    } catch (cleanup) {
+      throw new AggregateError([cause, cleanup], `${errorMessage(cause)}; ${errorMessage(cleanup)}`)
+    }
+    throw cause
+  }
+  try {
+    const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 180_000, Math.max(1000, deadlineMs - now()))
+    const ready = await pollUntil(
+      async () => {
+        const pod = await client.get(created.id, signal)
+        if (pod.status === 'RUNNING' && pod.ssh?.direct) return pod
+        if (pod.status === 'ERROR' || pod.status === 'EXITED') {
+          throw new Error(`Vast.ai instance ${created.id} entered state ${pod.status.toLowerCase()} before SSH became reachable.`)
+        }
+        return undefined
+      },
+      options.readyPollMs ?? 2000,
+      readyTimeoutMs,
+      () => { throw new Error(`Vast.ai instance ${created.id} did not open direct SSH within ${Math.round(readyTimeoutMs / 1000)}s.`) },
+      { signal },
+    )
+    const direct = ready.ssh!.direct!
+    return {
+      vendor: 'vast' as const,
+      resourceId: ready.id,
+      target: { host: direct.host, user: direct.username, key: key.path, port: direct.port },
+      pricePerHour: offer.dphTotal,
+      seconds,
+      totalSeconds: seconds,
+      expiresAt: deadlineIso,
+      diskGb: offer.diskGb,
+      inetUpCostPerGb: offer.inetUpCostPerGb,
+      inetDownCostPerGb: offer.inetDownCostPerGb,
+      watchdogDeadlineEpoch: deadlineEpochSec,
+      cardFacts: facts,
+    }
+  } catch (error) {
+    return destroyOnAbortOrFailure(error)
+  }
+}
+
+export async function endVastRental(record: VastEndRecord, options: VastClientOptions = {}): Promise<void> {
+  const target = record.targetLabel ?? 'vast'
+  let instanceId = record.resourceId
+  try {
+    const api = vastClient(options)
+    if (!instanceId) {
+      const pods = await api.pods(AbortSignal.timeout(30_000))
+      const found = pods.find(pod => pod.name === record.id)
+      if (!found) {
+        clearUnconfirmedVastRental(record.id)
+        return
+      }
+      instanceId = found.id
+    }
+    await api.terminate(instanceId)
+    clearUnconfirmedVastRental(record.id)
+  } catch (error) {
+    const cause = errorMessage(error).replace(/[\r\n]+/g, ' ').trim()
+    recordUnconfirmedVastRental({
+      runnerId: record.id,
+      ...(instanceId && /^[1-9][0-9]*$/.test(instanceId) ? { instanceId } : {}),
+      pricePerHour: record.pricePerHour,
+      target,
+      startedAt: record.startedAt,
+      deadlineAt: record.expiresAt,
+      reason: cause,
+      recordedAt: new Date().toISOString(),
+    })
+    throw new Error(
+      `${target} · destroy sent; Vast.ai did not confirm (${cause})\n` +
+      `${target} · it may still bill $${record.pricePerHour.toFixed(2)}/hr\n` +
+      `Try again: mercury cloud down ${record.id} · it is also under /llmhost, Machines I’m paying for`,
+    )
+  }
+}
+
+export async function rent(
+  spec: ModalRentSpec,
+  id: string,
+  runner: HostRunner,
+  signal: AbortSignal,
+  beforeCreate: (price: number, seconds: number) => void,
+  options?: ModalRentOptions,
+): Promise<Awaited<ReturnType<typeof rentModal>>>
+export async function rent(
+  spec: VastRentSpec,
+  id: string,
+  runner: HostRunner,
+  signal: AbortSignal,
+  beforeCreate: (price: number, seconds: number) => void,
+  options?: VastRentOptions,
+): Promise<Awaited<ReturnType<typeof rentVast>>>
+export async function rent(
+  spec: CloudRentSpec,
+  id: string,
+  runner: HostRunner,
+  signal: AbortSignal,
+  beforeCreate: (price: number, seconds: number) => void,
+  options?: ModalRentOptions | VastRentOptions,
+) {
+  if (spec.vendor === 'vast') return rentVast(spec, id, runner, signal, beforeCreate, options as VastRentOptions | undefined)
+  return rentModal(spec, id, runner, signal, beforeCreate, options as ModalRentOptions | undefined)
+}
+
+export async function endRental(record: RunnerRecord | VastEndRecord, runner: HostRunner, options: VastClientOptions = {}): Promise<void> {
+  if (record.vendor === 'vast') return endVastRental(record, options)
   if (record.vendor !== 'modal') throw new Error('Unknown rental provider: ' + record.vendor)
   try {
     await modalClient(runner).api.sandboxControl(modalSandboxAction, ['end', record.resourceId ?? record.id], AbortSignal.timeout(120_000))

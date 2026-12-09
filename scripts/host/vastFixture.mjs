@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 
 export async function vastFixture() {
   const key = 'fixture-vast-key'
+  const containerKey = 'fixture-container-key'
   const requests = []
   const state = { failNext: null, retryAfter: undefined, noStock: false, stockLoss: false, ambiguousCreate: false, rateLimited: false, creates: 0, deletes: 0, stops: 0, pods: new Map(), customOffers: null, createStatus: 0, holdTerminate: false, badRead: false, logUrl: null, keys: [], keyCreates: 0, ambiguousKey: false, mismatchKey: false, noDirect: false, plainTextError: false, messageOnlyError: false, provisioningRead: false, listResponse: null, volumes: new Map(), volumeCreates: 0, volumeDeletes: 0, volumeOffers: null, volumeCreateStatus: 0, ambiguousVolumeCreate: false, holdVolumeDelete: false, volumeListShape: 'volumes', volumeNameOnly: true, createBodies: [], volumeSearches: [] }
   const defaultVolumeOffers = [
@@ -19,7 +20,8 @@ export async function vastFixture() {
     const json = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
     const fail = (status, msg) => json({ success: false, error: 'invalid_args', msg: msg + ' ' + key }, status)
     if (url.pathname.startsWith('/fixture-logs/')) { res.writeHead(200); res.end('booted\n' + key + '\nready\n'); return }
-    if (req.headers.authorization !== 'Bearer ' + key) { fail(401, 'Invalid user key'); return }
+    const containerDelete = req.method === 'DELETE' && /^\/api\/v0\/instances\/\d+\/$/.test(url.pathname) && req.headers.authorization === 'Bearer ' + containerKey
+    if (req.headers.authorization !== 'Bearer ' + key && !containerDelete) { fail(401, 'Invalid user key'); return }
     if (url.pathname === '/api/v0/instances/' && req.method === 'GET') { res.writeHead(410, { 'content-type': 'text/plain' }); res.end('/api/v0/instances/ is deprecated. Use /api/v1/instances/ instead.'); return }
     const failure = [state.failNext].flat().find(row => row && row.times > 0 && row.route === req.method + ' ' + url.pathname)
     if (failure) {
@@ -37,7 +39,7 @@ export async function vastFixture() {
     if (create) state.creates++
     if (state.rateLimited) { if (state.rateLimited === 'once') state.rateLimited = false; fail(429, 'API requests too frequent endpoint threshold=4.5'); return }
     if (url.pathname === '/api/v0/bundles/' && req.method === 'POST') {
-      const common = { datacenter: true, verification: 'verified', reliability2: 0.999, reliability: 0.999, direct_port_count: 1, rentable: true, rented: false, cuda_max_good: 13, disk_space: 2000 }
+      const common = { datacenter: true, verification: 'verified', reliability2: 0.999, reliability: 0.999, direct_port_count: 1, rentable: true, rented: false, cuda_max_good: 13, disk_space: 2000, inet_up_cost: 0.005, inet_down_cost: 0.005, storage_cost: 0.15 }
       const offers = state.customOffers ?? [
         { ...common, id: 101, gpu_name: 'H200', gpu_ram: 141 * 1024, num_gpus: 1, dph_total: 2.1, datacenter: true, machine_id: 9101 },
         { ...common, id: 102, gpu_name: 'RTX_PRO_6000', gpu_ram: 96 * 1024, num_gpus: 1, dph_total: 1.2, datacenter: false, machine_id: 9102 },
@@ -46,8 +48,8 @@ export async function vastFixture() {
         { ...common, id: 105, gpu_name: 'GB300', gpu_ram: 288 * 1024, num_gpus: 4, dph_total: 20, machine_id: 9105 },
         { ...common, id: 106, gpu_name: 'RTX_PRO_6000', gpu_ram: 96 * 1024, num_gpus: 1, dph_total: 1.35, machine_id: 9103 },
       ]
-      const wanted = row => (body.num_gpus === undefined || row.num_gpus === body.num_gpus.eq) && (body.machine_id === undefined || row.machine_id === body.machine_id.eq) && (state.customOffers !== null || body.gpu_ram === undefined || row.gpu_ram >= (body.gpu_ram?.gte ?? 0)) && (body.disk_space === undefined || row.disk_space >= body.disk_space.gte)
-      json({ offers: state.noStock ? [] : offers.filter(wanted).map(row => ({ ...row, dph_total: row.dph_total + body.allocated_storage / 10000 })) }); return
+      const wanted = row => (body.id === undefined || row.id === body.id.eq) && (body.num_gpus === undefined || row.num_gpus === body.num_gpus.eq) && (body.machine_id === undefined || row.machine_id === body.machine_id.eq) && (state.customOffers !== null || body.gpu_ram === undefined || row.gpu_ram >= (body.gpu_ram?.gte ?? 0)) && (state.customOffers !== null || body.disk_space === undefined || row.disk_space >= body.disk_space.gte)
+      json({ offers: state.noStock ? [] : offers.filter(wanted).map(row => ({ ...row, ...(row.dph_base === undefined ? { dph_base: row.dph_total } : {}), dph_total: row.dph_total + (body.allocated_storage ?? 0) / 10000 })) }); return
     }
     if (url.pathname === '/api/v0/volumes/search/' && req.method === 'POST') {
       state.volumeSearches.push(body)
@@ -154,5 +156,5 @@ export async function vastFixture() {
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const origin = 'http://127.0.0.1:' + server.address().port
-  return { key, requests, state, baseUrl: origin + '/api/v0', close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }) }
+  return { key, containerKey, requests, state, baseUrl: origin + '/api/v0', close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }) }
 }
