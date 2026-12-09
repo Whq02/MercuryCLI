@@ -1,10 +1,17 @@
+import { execFile } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { nextReconnect, openReconnectLadder, outageCauseWords, type ReconnectLadder } from '../../../engine/requests/reconnectLadder.js'
 import { sleep } from '../../../platform/async/sleep.js'
+import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { shQuote as q } from '../../hosting/boxExecution.js'
-import { execute, remote } from '../../hosting/compute/transport.js'
+import { execute, remote, runnerSshArgs } from '../../hosting/compute/transport.js'
 import { publishRunnerPid } from '../../hosting/compute/workspace.js'
 import { sshArguments, type SshTarget } from '../../hosting/ssh.js'
 
+const execSsh = promisify(execFile)
 export type RunnerPlace = { readonly id: string; readonly target: SshTarget; readonly workdir: string; readonly worktree: string }
 
 type RunnerLaunch = { readonly node: string; readonly entry: string; readonly model: string; readonly seconds: number; readonly capabilityFile: string; readonly promptFile: string }
@@ -17,8 +24,65 @@ export class RunnerLost extends Error {}
 
 const relaySocketOf = (workdir: string): string => `${workdir}/relay.sock`
 
-function relaySshArgs(target: SshTarget, socket: string, port: number): string[] {
-  return ['-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'ExitOnForwardFailure=yes', '-R', `${socket}:127.0.0.1:${port}`, ...sshArguments(target)]
+const ALLOWED_SSH_KEYS = new Set([
+  'hostname', 'port', 'user', 'identityfile', 'identitiesonly', 'certificatefile',
+  'proxyjump', 'proxycommand', 'checkhostip', 'addressfamily', 'connecttimeout',
+  'serveraliveinterval', 'serveralivecountmax', 'batchmode', 'identityagent',
+  'securitykeyprovider', 'preferredauthentications', 'pubkeyauthentication',
+  'passwordauthentication', 'kbdinteractiveauthentication', 'hostkeyalgorithms',
+  'pubkeyacceptedalgorithms', 'ciphers', 'macs', 'kexalgorithms', 'hashknownhosts',
+  'verifyhostkeydns', 'tcpkeepalive', 'compression',
+])
+
+function quoteSshConfigValue(value: string): string {
+  const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  return /[\s"\\]/.test(value) ? `"${escaped}"` : escaped
+}
+
+export function filterRelaySshConfig(resolved: string): string {
+  const lines: string[] = []
+  for (const raw of resolved.split(/\r?\n/)) {
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+    const space = trimmed.search(/\s/)
+    if (space < 0) continue
+    const key = trimmed.slice(0, space).toLowerCase()
+    const value = trimmed.slice(space + 1).trim()
+    if (!value || !ALLOWED_SSH_KEYS.has(key)) continue
+    if (key === 'proxycommand') {
+      lines.push(`${key} ${value}`)
+      continue
+    }
+    if ((key === 'proxyjump' || key === 'identityagent') && value.toLowerCase() === 'none') {
+      lines.push(`${key} none`)
+      continue
+    }
+    lines.push(`${key} ${quoteSshConfigValue(value)}`)
+  }
+  return lines.join('\n') + '\n'
+}
+
+async function resolveRelaySshConfig(target: SshTarget, signal: AbortSignal): Promise<string> {
+  const env = hostEnv()
+  const { stdout } = await execSsh('ssh', ['-G', ...runnerSshArgs(target)], {
+    signal,
+    encoding: 'utf8',
+    maxBuffer: 1024 * 1024,
+    env: { PATH: env.PATH, HOME: env.HOME, USERPROFILE: env.USERPROFILE, SystemRoot: env.SystemRoot, ...(env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: env.SSH_AUTH_SOCK } : {}), LC_ALL: 'C' },
+  })
+  return filterRelaySshConfig(stdout)
+}
+
+function relaySshArgs(target: SshTarget, configFile: string, socket: string, port: number): string[] {
+  const base = sshArguments(target)
+  const hostKeyOpts: string[] = []
+  for (let i = 0; i < base.length - 1; i++) {
+    if (base[i] === '-o' && /^(?:StrictHostKeyChecking|UserKnownHostsFile)=/.test(base[i + 1] ?? '')) {
+      hostKeyOpts.push('-o', base[i + 1]!)
+      i++
+    }
+  }
+  return ['-F', configFile, '-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'ExitOnForwardFailure=yes', '-o', 'Tunnel=no', ...hostKeyOpts, '-R', `${socket}:127.0.0.1:${port}`, target.host]
 }
 
 export async function launchRunner(place: RunnerPlace, launch: RunnerLaunch, signal: AbortSignal): Promise<void> {
@@ -54,46 +118,53 @@ type FollowHooks = { offset(): number; rows(lines: string[], bytes: number): voi
 export async function followRunner(place: RunnerPlace, port: number, hooks: FollowHooks, signal: AbortSignal): Promise<number> {
   const socket = relaySocketOf(place.workdir)
   const down = { code: 'SSH_DOWN', words: 'the runner cannot be reached over SSH' }
+  const sshDir = mkdtempSync(join(tmpdir(), 'runner-ssh-'))
+  const configFile = join(sshDir, 'config')
   let ladder: ReconnectLadder | undefined
-  for (;;) {
-    signal.throwIfAborted()
-    if (hooks.active && !hooks.active()) throw new Error(`Runner ${place.id} was taken down.`)
-    const started = Date.now()
-    let partial = ''
-    let notes = ''
-    let exit: number | undefined
-    let said = ''
-    try {
-      await remote(place.target, `test -d ${q(place.workdir)} || { echo ${FOLDER_GONE} >&2; exit 3; }; rm -f ${q(socket)}`, { signal })
-      const session = await execute('ssh', [...relaySshArgs(place.target, socket, port), followScript(place.id, place.workdir, hooks.offset())], {
-        signal,
-        log: (stream, text) => {
-          if (stream === 'stderr') {
-            notes += text
-            const ended = /^runner-exit (\d+)$/m.exec(notes)
-            if (ended) exit = Number(ended[1])
-            return
-          }
-          const lines = (partial + text).split('\n')
-          partial = lines.pop() ?? ''
-          if (lines.length > 0) hooks.rows(lines, lines.reduce((bytes, line) => bytes + Buffer.byteLength(line) + 1, 0))
-        },
-      })
-      if (exit !== undefined) return exit
-      said = session.stderr.trim()
-    } catch (error) {
+  try {
+    for (;;) {
       signal.throwIfAborted()
-      said = error instanceof Error ? error.message : String(error)
+      if (hooks.active && !hooks.active()) throw new Error(`Runner ${place.id} was taken down.`)
+      const started = Date.now()
+      let partial = ''
+      let notes = ''
+      let exit: number | undefined
+      let said = ''
+      try {
+        await remote(place.target, `test -d ${q(place.workdir)} || { echo ${FOLDER_GONE} >&2; exit 3; }; rm -f ${q(socket)}`, { signal })
+        writeFileSync(configFile, await resolveRelaySshConfig(place.target, signal), { mode: 0o600 })
+        const session = await execute('ssh', [...relaySshArgs(place.target, configFile, socket, port), followScript(place.id, place.workdir, hooks.offset())], {
+          signal,
+          log: (stream, text) => {
+            if (stream === 'stderr') {
+              notes += text
+              const ended = /^runner-exit (\d+)$/m.exec(notes)
+              if (ended) exit = Number(ended[1])
+              return
+            }
+            const lines = (partial + text).split('\n')
+            partial = lines.pop() ?? ''
+            if (lines.length > 0) hooks.rows(lines, lines.reduce((bytes, line) => bytes + Buffer.byteLength(line) + 1, 0))
+          },
+        })
+        if (exit !== undefined) return exit
+        said = session.stderr.trim()
+      } catch (error) {
+        signal.throwIfAborted()
+        said = error instanceof Error ? error.message : String(error)
+      }
+      if (hooks.active && !hooks.active()) throw new Error(`Runner ${place.id} was taken down.`)
+      if (/remote port forwarding failed|administratively prohibited/i.test(said + notes)) throw new Error('The runner’s SSH server refused the model relay’s socket forward. Allow it there (AllowStreamLocalForwarding yes in sshd_config), or use another machine.')
+      if ((said + notes).includes(SUPERSEDED)) throw new Error(`Another terminal is following runner ${place.id} now, so this one stopped following. The agent goes on there: mercury cloud ls shows it, mercury cloud down ${place.id} stops it.`)
+      if ((said + notes).includes(FOLDER_GONE)) throw new Error(`The runner’s folder ${place.workdir} is gone: its time limit passed or it was taken down.`)
+      if (Date.now() - started > STEADY_MS) ladder = undefined
+      ladder ??= openReconnectLadder(Date.now(), down)
+      const wait = nextReconnect(ladder, down, Date.now())
+      if (wait.waitMs <= 0) throw new RunnerLost(`${outageCauseWords(down)} after ${ladder.reconnects} reconnects (${said.split('\n').at(-1) ?? 'no words from ssh'})`)
+      hooks.waiting(said.split('\n').at(-1) ?? '', wait.waitMs)
+      await sleep(wait.waitMs, signal)
     }
-    if (hooks.active && !hooks.active()) throw new Error(`Runner ${place.id} was taken down.`)
-    if (/remote port forwarding failed|administratively prohibited/i.test(said + notes)) throw new Error('The runner’s SSH server refused the model relay’s socket forward. Allow it there (AllowStreamLocalForwarding yes in sshd_config), or use another machine.')
-    if ((said + notes).includes(SUPERSEDED)) throw new Error(`Another terminal is following runner ${place.id} now, so this one stopped following. The agent goes on there: mercury cloud ls shows it, mercury cloud down ${place.id} stops it.`)
-    if ((said + notes).includes(FOLDER_GONE)) throw new Error(`The runner’s folder ${place.workdir} is gone: its time limit passed or it was taken down.`)
-    if (Date.now() - started > STEADY_MS) ladder = undefined
-    ladder ??= openReconnectLadder(Date.now(), down)
-    const wait = nextReconnect(ladder, down, Date.now())
-    if (wait.waitMs <= 0) throw new RunnerLost(`${outageCauseWords(down)} after ${ladder.reconnects} reconnects (${said.split('\n').at(-1) ?? 'no words from ssh'})`)
-    hooks.waiting(said.split('\n').at(-1) ?? '', wait.waitMs)
-    await sleep(wait.waitMs, signal)
+  } finally {
+    rmSync(sshDir, { recursive: true, force: true })
   }
 }

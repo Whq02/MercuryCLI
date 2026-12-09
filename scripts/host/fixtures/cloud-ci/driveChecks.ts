@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -83,6 +83,35 @@ try {
   docker('exec', box, 'sh', '-ec', `d=/tmp/mercury-${orphan}; test -d "$d"; timeout 8 sh -c 'while test -d "$1"; do sleep 0.1; done' sh "$d"`)
   await releaseRunnerRecord(orphan, 'deadline')
   assert.equal(docker('exec', box, 'sh', '-c', 'find /tmp -maxdepth 1 -name "mercury-run-*"'), '')
+  const fakeUserKnown = join(root, 'user-known-hosts')
+  const wrongKey = join(root, 'wrong-host-key')
+  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', wrongKey])
+  const wrongPub = readFileSync(wrongKey + '.pub', 'utf8').trim().split(' ').slice(0, 2).join(' ')
+  writeFileSync(fakeUserKnown, `[127.0.0.1]:${port} ${wrongPub}\n`, { mode: 0o600 })
+  const { remote } = await import('../../../../src/models/hosting/compute/transport.js')
+  const freshConfig = join(root, 'fresh-config'); mkdirSync(freshConfig, { recursive: true })
+  const savedCfg = process.env.MERCURY_CONFIG_DIR
+  process.env.MERCURY_CONFIG_DIR = freshConfig
+  try {
+    await assert.rejects(remote({ host: '127.0.0.1', port, user: 'ci', key, extraKnownHostsFile: fakeUserKnown }, 'echo IMPOSTOR', { signal: AbortSignal.timeout(10_000) }), /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i)
+    console.log('P2: a host key contradicting the user known_hosts is refused even when Mercury has not seen the address: PASS')
+  } finally { process.env.MERCURY_CONFIG_DIR = savedCfg }
+  const agentOut = execFileSync('ssh-agent', ['-s'], { encoding: 'utf8' })
+  const agentSock = /SSH_AUTH_SOCK=([^;]+);/.exec(agentOut)?.[1]
+  const agentPid = Number(/SSH_AGENT_PID=(\d+);/.exec(agentOut)?.[1])
+  if (agentSock && agentPid) {
+    const savedSock = process.env.SSH_AUTH_SOCK
+    try {
+      execFileSync('ssh-add', [key], { env: { ...process.env, SSH_AUTH_SOCK: agentSock }, stdio: 'ignore' })
+      process.env.SSH_AUTH_SOCK = agentSock
+      const agentCheck = await remote({ host: '127.0.0.1', port, user: 'ci' }, 'uname -s && test -z "${SSH_AUTH_SOCK-}" && echo no-fwd', { signal: AbortSignal.timeout(10_000) })
+      assert.equal(agentCheck, 'Linux\nno-fwd')
+      console.log('#2151: SSH_AUTH_SOCK reaches ssh for auth while ForwardAgent=no keeps the agent off the box: PASS')
+    } finally {
+      if (savedSock === undefined) delete process.env.SSH_AUTH_SOCK; else process.env.SSH_AUTH_SOCK = savedSock
+      try { process.kill(agentPid, 'SIGTERM') } catch {}
+    }
+  }
   console.log('Git tip + tracked patch only, isolated Linux shards, cache reuse, nonzero verdict, idle teardown: PASS')
 } finally {
   try { if (started) docker('rm', '-f', box) } finally { try { if (built) docker('image', 'rm', image) } finally { rmSync(root, { recursive: true, force: true }) } }
