@@ -127,8 +127,11 @@ dependency caches on an existing Modal volume; on a box they stay in the SSH
 user's cache folder. The folder is named by a random id this computer keeps
 for the repository.
 
-The output is JSON rows: `lease`, `runtime`, `start`, `log`, `verdict` for each
-part with its exit code, and `finished`. The command exits 0 only when every
+The output is JSON rows: rental progress rows while a rented machine opens
+(`vast-waiting-ssh` with `runner`, `instanceId` and `ratePerHourUsd`,
+`vast-checking-identity`, `vast-installing-tools`, or Modal's
+`image-build-start` and `image-build-done`), then `lease`, `runtime`, `start`,
+`log`, `verdict` for each part with its exit code, and `finished`. The command exits 0 only when every
 part did. When something other than the command ends the start or the run, a
 `failed` row carries its words before `finished`; a start that opened no
 runner writes that row alone. The same words follow as a plain line.

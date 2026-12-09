@@ -292,7 +292,7 @@ async function openAgent(args: string[], io: AgentIo) {
   sealProjectSettings(repo)
   const pendingWarnings: string[] = []
   let warnSink: ((words: string) => void) | undefined
-  const lease = await openRunnerLease(plan.spec, hostRunner, io.signal, { onProgress: io.onProgress, onWarning: words => { if (warnSink) warnSink(words); else pendingWarnings.push(words) }, prepared: preparedVast, targetLabel: plan.target, kind: 'agent' })
+  const lease = await openRunnerLease(plan.spec, hostRunner, io.signal, { onProgress: io.onProgress ?? (event => { io.write(JSON.stringify(event) + '\n') }), onWarning: words => { if (warnSink) warnSink(words); else pendingWarnings.push(words) }, prepared: preparedVast, targetLabel: plan.target, kind: 'agent' })
   return { plan, repo, lease, bindWarnings: (sink: (words: string) => void) => { warnSink = sink; for (const words of pendingWarnings.splice(0)) sink(words) } }
 }
 
