@@ -2,8 +2,8 @@
 import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { standInMachineEnv, type StandInMachineSpec } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -56,60 +56,6 @@ server.listen(Number(after('--port')), '127.0.0.1')
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0))
 `
 
-function preloadFor(spec: { platform: 'win32' | 'linux'; ramGib: number; nvidiaSmi: string; cimOutput?: string }): string {
-  return `import childProcess from 'node:child_process'
-import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-import os from 'node:os'
-import { promisify } from 'node:util'
-const hostPlatform = process.platform
-Object.defineProperty(process, 'platform', { value: ${JSON.stringify(spec.platform)}, configurable: true })
-const TOTAL_BYTES = ${spec.ramGib} * 1024 ** 3
-const FREE_BYTES = Math.round(${spec.ramGib - 4} * 1024 ** 3)
-os.totalmem = () => TOTAL_BYTES
-os.freemem = () => FREE_BYTES
-const fixPath = p => (hostPlatform !== 'win32' && typeof p === 'string' && p.includes('\\\\') ? p.replace(/\\\\/g, '/') : p)
-if (hostPlatform !== 'win32' && ${JSON.stringify(spec.platform)} === 'win32') {
-  for (const fn of ['existsSync', 'statSync', 'lstatSync', 'mkdirSync', 'openSync', 'writeFileSync', 'appendFileSync', 'unlinkSync', 'rmSync', 'readdirSync', 'realpathSync', 'chmodSync']) {
-    const orig = fs[fn]
-    if (typeof orig === 'function') fs[fn] = function (...call) { call[0] = fixPath(call[0]); return orig.apply(this, call) }
-  }
-  const origRename = fs.renameSync
-  fs.renameSync = function (a, b) { return origRename.call(this, fixPath(a), fixPath(b)) }
-}
-const realReadFileSync = fs.readFileSync
-fs.readFileSync = function (...call) {
-  call[0] = fixPath(call[0])
-  if (String(call[0]) === '/proc/meminfo') {
-    const kib = Math.floor(FREE_BYTES / 1024)
-    return \`MemTotal: \${Math.floor(TOTAL_BYTES / 1024)} kB\\nMemFree: \${kib} kB\\nMemAvailable: \${kib} kB\\n\`
-  }
-  return realReadFileSync.apply(this, call)
-}
-const realExecFile = childProcess.execFile
-function standInExecFile(...call) {
-  const [file, args, options, callback] = call
-  const done = typeof args === 'function' ? args : typeof options === 'function' ? options : callback
-  if (file === 'nvidia-smi') {
-    if (typeof done === 'function') process.nextTick(() => done(null, ${JSON.stringify(spec.nvidiaSmi)}, ''))
-    return undefined
-  }
-  if (file === 'rocm-smi' || file === 'vulkaninfo') {
-    if (typeof done === 'function') process.nextTick(() => done(null, '', ''))
-    return undefined
-  }
-  if ((file === 'powershell' || file === 'powershell.exe' || file === 'pwsh') && ${JSON.stringify(spec.cimOutput ?? '')} !== '') {
-    if (typeof done === 'function') process.nextTick(() => done(null, ${JSON.stringify(spec.cimOutput ?? '')}, ''))
-    return undefined
-  }
-  return realExecFile.apply(this, call)
-}
-standInExecFile[promisify.custom] = realExecFile[promisify.custom]
-childProcess.execFile = standInExecFile
-syncBuiltinESMExports()
-`
-}
-
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
@@ -129,19 +75,17 @@ function resultOf(requests: Array<{ body: unknown }>, id: string): string {
   return ''
 }
 
-async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS], preloadSource: string): Promise<{ starts: string[][]; useOut: string; said: string }> {
+async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS], machine: StandInMachineSpec): Promise<{ starts: string[][]; useOut: string; said: string }> {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), `copyedit-win-cpu-${name}-`)))
   const home = join(scratch, 'home')
   const config = join(home, '.mercury')
   const bin = join(scratch, 'bin')
-  const winBin = join(home, 'AppData', 'Local', 'Mercury', 'host', 'runtime', 'llama.cpp', 'build', 'bin')
   const capture = join(scratch, 'starts.jsonl')
   const bankModel = join(home, 'mercury-model-bank', REPO.replace('/', '--'))
   const weights = join(bankModel, model.file)
   mkdirSync(join(config, 'host'), { recursive: true })
   mkdirSync(bankModel, { recursive: true })
   mkdirSync(bin, { recursive: true })
-  mkdirSync(winBin, { recursive: true })
   const fd = openSync(weights, 'w')
   ftruncateSync(fd, model.bytes)
   closeSync(fd)
@@ -150,13 +94,8 @@ async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS]
   writeFileSync(join(bankModel, 'SHA256SUMS'), `${model.sha256}  ${model.file}\n`)
   writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${model.file}`]: { path: bankModel, bytes: model.bytes, verifiedAt: new Date().toISOString(), sha256: model.sha256, check: 'manifest' } } }))
   writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-  const preload = join(scratch, 'preload.mjs')
-  writeFileSync(preload, preloadSource)
-  const wrapper = `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`
-  for (const target of [join(bin, 'llama-server'), join(winBin, 'llama-server.exe')]) {
-    writeFileSync(target, wrapper)
-    chmodSync(target, 0o755)
-  }
+  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
+  chmodSync(join(bin, 'llama-server'), 0o755)
 
   try {
     let starts: string[][] = []
@@ -180,7 +119,7 @@ async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS]
         said = resultOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')), 'toolu_ce')
         starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as string[]) : []
       },
-      { env: { HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, 'AppData', 'Local'), MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` } },
+      { env: { HOME: home, MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, ...standInMachineEnv(machine) } },
     )
     return { starts, useOut, said }
   } finally {
@@ -189,10 +128,10 @@ async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS]
 }
 
 const [win6Q3, win6Iq2, win8Q4, linuxCpu] = await Promise.all([
-  runCase('win6-q3', MODELS.q3, preloadFor({ platform: 'win32', ramGib: 16, nvidiaSmi: 'NVIDIA GeForce RTX 3060 Laptop GPU, 6144\n' })),
-  runCase('win6-iq2', MODELS.iq2, preloadFor({ platform: 'win32', ramGib: 16, nvidiaSmi: 'NVIDIA GeForce RTX 3060 Laptop GPU, 6144\n' })),
-  runCase('win8-q4', MODELS.q4, preloadFor({ platform: 'win32', ramGib: 16, nvidiaSmi: 'NVIDIA GeForce RTX 4060 Laptop GPU, 8188\n' })),
-  runCase('linux-cpu', MODELS.iq2, preloadFor({ platform: 'linux', ramGib: 16, nvidiaSmi: '' })),
+  runCase('win6-q3', MODELS.q3, { kind: 'discrete', platform: 'win32', ramGib: 16, freeRamGib: 12, gpuName: 'NVIDIA GeForce RTX 3060 Laptop GPU', vramGib: 6 }),
+  runCase('win6-iq2', MODELS.iq2, { kind: 'discrete', platform: 'win32', ramGib: 16, freeRamGib: 12, gpuName: 'NVIDIA GeForce RTX 3060 Laptop GPU', vramGib: 6 }),
+  runCase('win8-q4', MODELS.q4, { kind: 'discrete', platform: 'win32', ramGib: 16, freeRamGib: 12, gpuName: 'NVIDIA GeForce RTX 4060 Laptop GPU', vramGib: 8 }),
+  runCase('linux-cpu', MODELS.iq2, { kind: 'cpu', platform: 'linux', ramGib: 16, freeRamGib: 12 }),
 ])
 check('Windows 16 GB + 6 GB GPU runs Humanizer Q3-QAT (6.2 GiB > 5.4 GiB VRAM) on CPU with -ngl 0 --no-repack', win6Q3.starts.length === 1 && win6Q3.starts[0]!.includes('-ngl') && win6Q3.starts[0]!.includes('0'), `starts=${JSON.stringify(win6Q3.starts)} use=${win6Q3.useOut.slice(-300)} said=${win6Q3.said.slice(0, 200)}`)
 check('Windows 16 GB + 6 GB GPU keeps Humanizer IQ2_XS-QAT (4.7 GiB <= 5.4 GiB VRAM) on GPU without -ngl 0', win6Iq2.starts.length === 1 && !win6Iq2.starts[0]!.includes('-ngl'), `starts=${JSON.stringify(win6Iq2.starts)} use=${win6Iq2.useOut.slice(-300)} said=${win6Iq2.said.slice(0, 200)}`)

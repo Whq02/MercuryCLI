@@ -4,7 +4,7 @@ import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { standInMachineEnv } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -91,20 +91,6 @@ process.exit(42)
   return dir
 }
 
-function writeRamPreload(path: string, ramGib: number): string {
-  writeFileSync(
-    path,
-    `import { syncBuiltinESMExports } from 'node:module'
-import os from 'node:os'
-const bytes = ${ramGib} * 1024 ** 3
-os.totalmem = () => bytes
-os.freemem = () => bytes
-syncBuiltinESMExports()
-`,
-  )
-  return path
-}
-
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
@@ -127,7 +113,6 @@ try {
     mkdirSync(cfg, { recursive: true })
     mkdirSync(bin, { recursive: true })
     writeStandIn(bin, { deviceName: opts.deviceName, totalMib: opts.totalMib, freeMib: opts.freeMib, projectedMib: opts.projectedMib, meetsTarget: opts.meetsTarget, capture })
-    const preload = writeRamPreload(join(dir, 'preload.mjs'), opts.ramGib)
     const port = await freePort()
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -135,7 +120,15 @@ try {
       MERCURY_CONFIG_DIR: cfg,
       HF_HUB_CACHE: hfRoot,
       PATH: `${bin}:${dirname(nodeBinPath())}:/usr/bin:/bin`,
-      NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+      ...standInMachineEnv({
+        kind: 'discrete',
+        platform: 'linux',
+        ramGib: opts.ramGib,
+        freeRamGib: opts.ramGib,
+        gpuName: opts.deviceName,
+        vramGib: opts.totalMib / 1024,
+        freeVramGib: opts.freeMib / 1024,
+      }),
     }
     delete env.MERCURY_HOME
     delete env.MERCURY_DIST
