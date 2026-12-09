@@ -18,6 +18,9 @@ import type { GodotProcess } from './godotProcessCensus.js'
 import { getVulcanClient, type VulcanResult } from './vulcanClient.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { assertLeaseAllowsWrite, writeUnderLease } from '../../crew/leases/door.js'
+import { sectionSpan } from './godotConfigSection.js'
+
+export { sectionSpan }
 
 const LEGACY_TOKEN_FILE = path.join('.godot', 'mercury-vulcan-token')
 
@@ -179,15 +182,6 @@ async function mutateProjectGodot(
     conflict:
       'project.godot kept changing under concurrent edits (is the editor saving?) — no partial write was made; retry when the editor is idle',
   }
-}
-
-
-export function sectionSpan(text: string, section: string): [number, number] | null {
-  const m = new RegExp(`\\[${section}\\]`).exec(text)
-  if (!m) return null
-  const start = m.index + m[0].length
-  const rest = text.slice(start).search(/\n\[[^\]]+\]/)
-  return [start, rest === -1 ? text.length : start + rest]
 }
 
 function readRuntimeAutoloadEntry(projectRoot: string): string | undefined {

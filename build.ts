@@ -169,6 +169,7 @@ async function buildBundles() {
         MACRO: JSON.stringify(MACRO),
         MERCURY_DOC_PAGES_ASSET: JSON.stringify(BUNDLED_TEXTS.docPages.name),
         MERCURY_CHANGELOG_ASSET: JSON.stringify(BUNDLED_TEXTS.changelog.name),
+        MERCURY_HOST_WEIGHTS_ASSET: JSON.stringify(BUNDLED_TEXTS.hostWeights.name),
         'process.env.NODE_ENV': JSON.stringify('production'),
         'import.meta.url': ENTRY_URL_BINDING,
       },
@@ -1298,7 +1299,7 @@ const [{ cliFiles, cliLoadedAtStart, documentLibraries, warnings }, buildTree] =
     for (const file of Object.keys(library.licenseFiles)) copyFileSync(resolve(ROOT, ...library.licenseDir.split('/'), file), resolve(dest, file));
   }
 }
-const bundledAssets = vendorBundledAssets(OUT, [BUNDLED_TEXTS.docPages, BUNDLED_TEXTS.changelog]);
+const bundledAssets = vendorBundledAssets(OUT, [BUNDLED_TEXTS.docPages, BUNDLED_TEXTS.changelog, BUNDLED_TEXTS.hostWeights]);
 console.log(`VENDORED ${bundledAssets.files.length} bundled assets as zstd: ${(bundledAssets.rawBytes / 1048576).toFixed(2)} -> ${(bundledAssets.packedBytes / 1048576).toFixed(2)} MiB\n  -> ${bundledAssets.dir}`);
 
 const SPLASH_PAIR = [

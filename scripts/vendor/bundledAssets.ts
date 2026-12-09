@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { constants, zstdCompressSync } from 'node:zlib'
 import { buildMercuryChangelog } from '../../src/commands/update-notes/changelog.ts'
@@ -12,12 +12,14 @@ type BundledText = { name: string; text: string }
 
 const digestOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
-export function bundledTexts(root: string): { docPages: BundledText; changelog: BundledText } {
+export function bundledTexts(root: string): { docPages: BundledText; changelog: BundledText; hostWeights: BundledText } {
   const docPages = JSON.stringify(bundledDocPages())
   const changelog = buildMercuryChangelog(root)
+  const hostWeights = readFileSync(join(root, 'assets', 'host', 'weights.json'), 'utf8')
   return {
     docPages: { name: `mercury-docs-${digestOf(docPages)}.json`, text: docPages },
     changelog: { name: `changelog-${digestOf(changelog)}.md`, text: changelog },
+    hostWeights: { name: `host-weights-${digestOf(hostWeights)}.json`, text: hostWeights },
   }
 }
 
