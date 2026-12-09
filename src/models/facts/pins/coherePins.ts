@@ -1,6 +1,6 @@
 import { deriveLiveModelName } from '../liveModelName.js'
 
-export const COHERE_OBSERVED_AT = '2026-10-17'
+export const COHERE_OBSERVED_AT = '2026-12-09'
 const COHERE_EFFORTS = ['none', 'high'] as const
 
 export function isCohereModelId(model: string): boolean {
@@ -33,7 +33,7 @@ const thinks = { reasoning: true, efforts: COHERE_EFFORTS } as const
 
 export const COHERE_DISPLAY_PINS: readonly CohereDisplayPin[] = [
   { ...facts, ...thinks, id: 'command-a-plus-05-2026', displayName: 'Command A+', contextWindow: 128_000, outputMax: 64_000, images: true },
-  { ...facts, ...thinks, id: 'north-mini-code-1-0', displayName: 'North Mini Code 1.0', contextWindow: 256_000, outputMax: 64_000 },
+  { ...facts, ...thinks, id: 'north-mini-code-1.0', displayName: 'North Mini Code 1.0', source: 'https://docs.cohere.com/docs/models', contextWindow: 256_000, outputMax: 64_000 },
   { ...facts, ...thinks, id: 'command-a-reasoning-08-2025', displayName: 'Command A Reasoning', contextWindow: 256_000, outputMax: 32_000 },
   { ...facts, id: 'command-a-03-2025', displayName: 'Command A', contextWindow: 256_000, outputMax: 8_000, costInPerMtok: 2.5, costOutPerMtok: 10 },
   { ...facts, id: 'command-a-vision-07-2025', displayName: 'Command A Vision', contextWindow: 128_000, outputMax: 8_000, images: true },
@@ -46,7 +46,7 @@ export const COHERE_DISPLAY_PINS: readonly CohereDisplayPin[] = [
   { ...facts, id: 'tiny-aya-fire', displayName: 'Tiny Aya Fire', observedAt: '2026-10-25', source: 'https://docs.cohere.com/docs/tiny-aya', contextWindow: 8_000, outputMax: 8_000, tools: false },
   { ...facts, id: 'tiny-aya-water', displayName: 'Tiny Aya Water', observedAt: '2026-10-25', source: 'https://docs.cohere.com/docs/tiny-aya', contextWindow: 8_000, outputMax: 8_000, tools: false },
   { ...facts, id: 'command-a-translate-08-2025', displayName: 'Command A Translate', observedAt: '2026-10-25', source: 'https://docs.cohere.com/docs/models', contextWindow: 8_000, outputMax: 8_000, tools: false },
-  { ...facts, id: 'north-small-translate-09-2026', displayName: 'North Small Translate', observedAt: '2026-10-25', source: 'https://docs.cohere.com/docs/models', contextWindow: 16_000, outputMax: 16_000, tools: false },
+  { ...facts, id: 'north-small-translate-1.0', displayName: 'North Small Translate', source: 'https://docs.cohere.com/docs/models', contextWindow: 16_000, outputMax: 16_000, tools: false },
 ]
 
 function bareId(id: string): string {
