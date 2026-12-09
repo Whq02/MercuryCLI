@@ -1,4 +1,5 @@
 import { shQuote as q } from '../boxExecution.js'
+import { runnerBuilder } from './runtime.js'
 
 export const workspaceFor = (id: string): string => '/tmp/mercury-' + id
 export function publishRunnerPid(dir: string, name: string): string {
@@ -23,6 +24,7 @@ if [ -f "$d/docker" ]; then
   images() { docker image ls -q --filter label=mercury.runner=${id}; }
   ids=$(containers); if [ -n "$ids" ]; then docker rm -f $ids >/dev/null || { ids=$(containers); test -z "$ids"; }; fi
   ids=$(images); if [ -n "$ids" ]; then docker image rm $ids >/dev/null || { ids=$(images); test -z "$ids"; }; fi
+  docker buildx rm -f ${runnerBuilder(id)} >/dev/null 2>&1 || ! docker buildx inspect ${runnerBuilder(id)} >/dev/null 2>&1
 fi
 rm -rf -- "$d"`
 }

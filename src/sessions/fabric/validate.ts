@@ -18,7 +18,7 @@ const recordSource = z.discriminatedUnion('channel', [
   z.object({ channel: z.literal('interactive') }),
   z.object({ channel: z.literal('sdk') }),
   z.object({ channel: z.literal('task-notification') }),
-  z.object({ channel: z.literal('coordinator') }),
+  z.object({ channel: z.literal('coordinator') }).transform(() => ({ channel: 'task-notification' as const })),
   z.object({ channel: z.literal('channel-bus'), server: z.string() }),
   z.object({ channel: z.literal('recovery') }),
 ])

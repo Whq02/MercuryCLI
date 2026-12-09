@@ -53,6 +53,7 @@ async function run(
   const env = {
     HOME: home,
     PATH: `/usr/bin:/bin:${dirname(nodeBin!)}`,
+    ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
     TERM: 'dumb',
     MERCURY_CONFIG_DIR: join(home, '.mercury'),
     ANTHROPIC_BASE_URL: fixture.url,
