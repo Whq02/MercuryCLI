@@ -163,8 +163,13 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     if (owner) return `${envelope}\n${CREW_FRAMES.heads.owner}: ${proseForCaller(e.text)}`
     if (cloud) {
       const roleTag = e.target ? `[cloud · ${e.target}]` : '[cloud]'
-      const body = proseForCaller(`[${e.authorName ?? e.author.agentId}] ${roleTag}${e.team ? ` [${e.team}]` : ''} [${e.kind}]: ${e.text}`)
-      return `${envelope}\n${body}`
+      const header = proseForCaller(`[${e.authorName ?? e.author.agentId}] ${roleTag}${e.team ? ` [${e.team}]` : ''} [${e.kind}]:`)
+      const quoted = proseForCaller(e.text)
+        .replace(/\r\n?|\u0085|\u2028|\u2029/g, '\n')
+        .split('\n')
+        .map(line => (line === '' ? '│' : `│ ${line}`))
+        .join('\n')
+      return `${envelope}\n${header}\n${quoted}`
     }
     const body = proseForCaller(`[${boardSeatName({ name: e.authorName ?? e.author.agentId, captain: e.captain })}]${e.team ? ` [${e.team}]` : ''} [${e.kind}]: ${e.text}`)
     return `${envelope}\n${body}${e.payloads?.length ? `\n${renderCrewPayloads(e.payloads)}` : ''}`
