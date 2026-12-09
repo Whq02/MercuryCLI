@@ -98,7 +98,7 @@ section('§4 THE REGISTRY MARKING')
 section('§5 THE CURE: THE VENDORED SWIFT BLOB UNDER THE PRODUCT RUNTIME')
 {
   const nodeBin = Bun.which('node')
-  check('node binary available (the product runtime)', nodeBin !== null, '', 'put a node binary on PATH (the product runtime, Node 26.20 or newer)')
+  check('node binary available (the product runtime)', nodeBin !== null, '', 'put a node binary on PATH (the product runtime from .node-version)')
   if (nodeBin) {
     const childSource = [
       "const path = require('node:path');",
