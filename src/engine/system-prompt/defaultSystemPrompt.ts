@@ -241,7 +241,7 @@ export async function enhanceSystemPromptWithEnvDetails(
 }
 
 function memoryAtStartSpec(memoryTask: StartTask | undefined) {
-  return keyedSystemPromptSection('memory_at_start', () => memoryAtStartKey(memoryTask), () => memoryAtStartForSession(memoryTask))
+  return keyedSystemPromptSection('memory_at_start', () => memoryAtStartKey(memoryTask), () => memoryAtStartForSession(memoryTask), 'session')
 }
 
 const localStartTasks = new Map<string, StartTask | undefined>()
@@ -257,6 +257,7 @@ function entryPageSpec() {
     'entry_page',
     memorySwitchKey,
     () => composeEntryPage(mnemeProjectKey(), String(getSessionId()), journalOnEntryPage() ? { journal: () => lastJournalEntry(mnemeProjectKey()) } : {}),
+    'session',
   )
 }
 
@@ -266,7 +267,7 @@ function servedMissionHere(): ServedMission | undefined {
 }
 
 function missionSpec() {
-  return keyedSystemPromptSection('mission', () => missionSectionKey(servedMissionHere()), () => missionSection(servedMissionHere()))
+  return keyedSystemPromptSection('mission', () => missionSectionKey(servedMissionHere()), () => missionSection(servedMissionHere()), 'session')
 }
 
 function mcpInstructionsSpec(mcpClients: MCPServerConnection[] | undefined) {
@@ -280,16 +281,16 @@ function mcpInstructionsSpec(mcpClients: MCPServerConnection[] | undefined) {
 async function closingSections(): Promise<{ modeSections: NamedSection[]; wrapperSections: NamedSection[]; antiSycSections: string[] }> {
   const modeSections: NamedSection[] = []
   const [vulcan] = await resolveSystemPromptSections([
-    systemPromptSection('mode-vulcan', () => getVulcanSection()),
+    systemPromptSection('mode-vulcan', () => getVulcanSection(), 'project'),
   ])
   if (vulcan !== null && vulcan !== undefined) modeSections.push({ name: 'mode-vulcan', text: vulcan })
 
   const [contractFrozen, antiSycFrozen] = await resolveSystemPromptSections([
-    systemPromptSection('mercury-contract', () => JSON.stringify(getMercuryContractSections())),
+    systemPromptSection('mercury-contract', () => JSON.stringify(getMercuryContractSections()), 'product'),
     systemPromptSection('anti-sycophancy', () => {
       const arm = getAntiSycophancyAlwaysOnSection()
       return arm.length > 0 ? arm.join('\n\n') : null
-    }),
+    }, 'product'),
   ])
   const wrapperSections: NamedSection[] =
     typeof contractFrozen === 'string' ? (JSON.parse(contractFrozen) as NamedSection[]) : getMercuryContractSections()
@@ -347,7 +348,7 @@ function languageSpec() {
     const language = getInitialSettings().voice?.language
     if (!language) return null
     return `# Language\nAlways respond in ${language}. Use it for explanations, comments and communications; leave technical terms and code identifiers in their original form.`
-  })
+  }, 'product')
 }
 
 export async function getSystemPrompt(
@@ -375,42 +376,45 @@ export async function getSystemPrompt(
     if (layers === 'whole') return [liveHead, promptReplacementText()]
     await ensureLocalRecord(model)
     const [resolvedLocalLaw] = await resolveSystemPromptSections([
-      keyedSystemPromptSection('local_law', () => `${model}\n${localServerKind(model) ?? ''}`, () => localLaw(model)),
+      keyedSystemPromptSection('local_law', () => `${model}\n${localServerKind(model) ?? ''}`, () => localLaw(model), 'product'),
     ])
     const stockLaw = resolvedLocalLaw ?? localLaw(model)
     const selectedLaw = layers === 'replace' ? promptReplacementText() : stockLaw
-    if (bare) return [`${liveHead}\n\n${selectedLaw}`]
+    if (bare) return [`${selectedLaw}\n\n${liveHead}`]
 
     noteSessionEngine(model)
     const [frozenHead] = await resolveSystemPromptSections([
-      keyedSystemPromptSection('head', () => model, () => liveHead),
+      keyedSystemPromptSection('head', () => model, () => liveHead, 'project'),
     ])
     const dynamicSpecs = [
-      systemPromptSection('local_posture', () => localRuntimePostureSection()),
       keyedSystemPromptSection('local_estate', memorySwitchKey, () =>
         localEstateSection(
           toolNames.has(RECORD_CONVENTION_TOOL_NAME) ? RECORD_CONVENTION_TOOL_NAME : null,
           toolNames.has(RETAIN_TOOL_NAME) ? RETAIN_TOOL_NAME : null,
         ),
-      ),
-      keyedSystemPromptSection('memory', memorySwitchKey, () => loadMemoryPrompt()),
+      'product'),
       languageSpec(),
-      systemPromptSection('summarize_tool_results', () => (isUnattendedRun() ? null : SUMMARIZE_TOOL_RESULTS)),
-      keyedSystemPromptSection('local_env', () => model, () => computeSimpleEnvInfo(model, false)),
-      mcpInstructionsSpec(mcpClients),
+      systemPromptSection('summarize_tool_results', () => (isUnattendedRun() ? null : SUMMARIZE_TOOL_RESULTS), 'product'),
+      keyedSystemPromptSection('memory', memorySwitchKey, () => loadMemoryPrompt(), 'project'),
+      keyedSystemPromptSection('local_env', () => model, () => computeSimpleEnvInfo(model, false), 'project'),
+      systemPromptSection('local_posture', () => localRuntimePostureSection(), 'session'),
       memoryAtStartSpec(localStartTask(memoryTask)),
       entryPageSpec(),
-      systemPromptSection('local_scratchpad', () => scratchpadLineFor()),
+      systemPromptSection('local_scratchpad', () => scratchpadLineFor(), 'session'),
       missionSpec(),
+      mcpInstructionsSpec(mcpClients),
     ]
     const [dynamicResolved, closing] = await Promise.all([
       resolveSystemPromptSections(dynamicSpecs),
       closingSections(),
     ])
     return composeSystemPrompt({
-      staticSections: [frozenHead ?? liveHead, selectedLaw],
+      staticSections: [
+        { name: layers === 'replace' ? 'constitution-override' : 'constitution', cacheClass: 'product', text: selectedLaw },
+        { name: 'head', cacheClass: 'project', text: frozenHead ?? liveHead },
+      ],
       dynamicBoundary: [],
-      dynamicSpecs: dynamicSpecs.map(spec => ({ name: spec.name, cacheBreak: spec.cacheBreaking })),
+      dynamicSpecs: dynamicSpecs.map(spec => ({ name: spec.name, cacheClass: spec.sectionClass, cacheBreak: spec.cacheBreaking })),
       dynamicResolved,
       wrapperSections: closing.wrapperSections,
       modeSections: closing.modeSections,
@@ -421,44 +425,48 @@ export async function getSystemPrompt(
   const [resolvedConstitution] = await resolveSystemPromptSections([
     systemPromptSection('constitution', () =>
       isUnattendedRun() ? MERCURY_HEADLESS_CONSTITUTION : MERCURY_CONSTITUTION,
-    ),
+    'product'),
   ])
   const stockLaw = resolvedConstitution ?? MERCURY_CONSTITUTION
   const law = mainSeatLaw(model, stockLaw)
   recordCurrentStaticComposition(law)
   if (layers === 'whole') return [liveHead, promptReplacementText()]
   const selectedLaw = layers === 'replace' ? promptReplacementText() : law
-  if (bare) return [`${liveHead}\n\n${selectedLaw}`]
+  if (bare) return [`${selectedLaw}\n\n${liveHead}`]
 
   noteSessionEngine(model)
   const [frozenHead] = await resolveSystemPromptSections([
-    keyedSystemPromptSection('head', () => model, () => liveHead),
+    keyedSystemPromptSection('head', () => model, () => liveHead, 'project'),
   ])
   const dynamicSpecs = [
-    keyedSystemPromptSection('project_estate', memorySwitchKey, () => projectEstateSection(toolNames)),
-    keyedSystemPromptSection('memory', memorySwitchKey, () => loadMemoryPrompt()),
-    memoryAtStartSpec(memoryTask),
-    entryPageSpec(),
-    keyedSystemPromptSection('env_info_simple', () => model, () => computeSimpleEnvInfo(model)),
-    systemPromptSection('model_currency', () => getModelCurrencySection()),
+    keyedSystemPromptSection('project_estate', memorySwitchKey, () => projectEstateSection(toolNames), 'product'),
+    systemPromptSection('model_currency', () => getModelCurrencySection(), 'product'),
     languageSpec(),
-    mcpInstructionsSpec(mcpClients),
-    keyedSystemPromptSection('frc', () => model, () => null),
+    keyedSystemPromptSection('frc', () => model, () => null, 'product'),
     systemPromptSection('summarize_tool_results', () =>
       stockLaw === MERCURY_HEADLESS_CONSTITUTION ? null : SUMMARIZE_TOOL_RESULTS,
-    ),
-    systemPromptSection('runtime_posture', () => getRuntimePostureSection()),
-    systemPromptSection('harness_map', () => getHarnessMapSection()),
+    'product'),
+    systemPromptSection('harness_map', () => getHarnessMapSection(), 'product'),
+    keyedSystemPromptSection('memory', memorySwitchKey, () => loadMemoryPrompt(), 'project'),
+    keyedSystemPromptSection('env_info_simple', () => model, () => computeSimpleEnvInfo(model, false), 'project'),
+    memoryAtStartSpec(memoryTask),
+    entryPageSpec(),
+    systemPromptSection('scratchpad', () => scratchpadLineFor(), 'session'),
+    systemPromptSection('runtime_posture', () => getRuntimePostureSection(), 'session'),
     missionSpec(),
+    mcpInstructionsSpec(mcpClients),
   ]
   const [dynamicResolved, closing] = await Promise.all([
     resolveSystemPromptSections(dynamicSpecs),
     closingSections(),
   ])
   return composeSystemPrompt({
-    staticSections: [frozenHead ?? liveHead, selectedLaw],
+    staticSections: [
+      { name: layers === 'replace' ? 'constitution-override' : 'constitution', cacheClass: 'product', text: selectedLaw },
+      { name: 'head', cacheClass: 'project', text: frozenHead ?? liveHead },
+    ],
     dynamicBoundary: [],
-    dynamicSpecs: dynamicSpecs.map(spec => ({ name: spec.name, cacheBreak: spec.cacheBreaking })),
+    dynamicSpecs: dynamicSpecs.map(spec => ({ name: spec.name, cacheClass: spec.sectionClass, cacheBreak: spec.cacheBreaking })),
     dynamicResolved,
     wrapperSections: closing.wrapperSections,
     modeSections: closing.modeSections,

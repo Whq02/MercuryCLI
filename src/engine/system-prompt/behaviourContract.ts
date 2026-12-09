@@ -1,4 +1,5 @@
 import { createHash } from 'crypto'
+import { getSessionId } from '../../boot/process-state/processState.js'
 import type { PromptParts } from './composer.js'
 
 type BehaviourGroup =
@@ -13,15 +14,85 @@ type BehaviourGroup =
 
 type BehaviourScope = 'all' | 'anthropic-only' | 'openai-only'
 
-type BehaviourCacheClass = 'stable' | 'session' | 'turn'
+export type BehaviourCacheClass = 'product' | 'project' | 'session' | 'turn'
 
-interface BehaviourSection {
+const CACHE_CLASS_ORDER: Readonly<Record<BehaviourCacheClass, number>> = {
+  product: 0,
+  project: 1,
+  session: 2,
+  turn: 3,
+}
+
+export function isSharedPrefixClass(cacheClass: BehaviourCacheClass): boolean {
+  return cacheClass === 'product' || cacheClass === 'project'
+}
+
+export interface BehaviourSection {
   group: BehaviourGroup
   name: string
   scope: BehaviourScope
   owner: string
   cacheClass: BehaviourCacheClass
   text: string
+}
+
+export interface SharedPrefixViolation {
+  name: string
+  cacheClass: BehaviourCacheClass
+  reason: string
+}
+
+const SCRATCHPAD_RE = /Scratchpad directory:|\/scratchpad\//
+const LINEAGE_COUNT_RE = /# Lineage|First session of this work|\bSession \d+ of this work\b|\b\d+ sessions? before it\b/
+const TIMESTAMP_RE = /\b20\d{2}-\d{2}-\d{2}[ T]\d{2}:\d{2}\b/
+const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
+
+function currentSessionIdSafe(): string {
+  try {
+    return String(getSessionId() ?? '')
+  } catch {
+    return ''
+  }
+}
+
+export function findSharedPrefixViolations(
+  sections: readonly BehaviourSection[],
+  sessionId: string = currentSessionIdSafe(),
+): SharedPrefixViolation[] {
+  const violations: SharedPrefixViolation[] = []
+  for (const section of sections) {
+    if (!isSharedPrefixClass(section.cacheClass)) continue
+    if (sessionId.length >= 8 && section.text.includes(sessionId)) {
+      violations.push({ name: section.name, cacheClass: section.cacheClass, reason: 'names the live session id' })
+    }
+    if (SCRATCHPAD_RE.test(section.text)) {
+      violations.push({ name: section.name, cacheClass: section.cacheClass, reason: 'names a scratchpad path' })
+    }
+    if (LINEAGE_COUNT_RE.test(section.text)) {
+      violations.push({ name: section.name, cacheClass: section.cacheClass, reason: 'names a session count or lineage' })
+    }
+    if (section.name !== 'memory' && section.name !== 'constitution-override') {
+      if (TIMESTAMP_RE.test(section.text)) {
+        violations.push({ name: section.name, cacheClass: section.cacheClass, reason: 'names a timestamp' })
+      }
+      if (UUID_RE.test(section.text)) {
+        violations.push({ name: section.name, cacheClass: section.cacheClass, reason: 'names a session/UUID identifier' })
+      }
+    }
+  }
+  return violations
+}
+
+export function assertSharedPrefixClean(
+  sections: readonly BehaviourSection[],
+  sessionId?: string,
+): void {
+  const violations = findSharedPrefixViolations(sections, sessionId)
+  if (violations.length === 0) return
+  const detail = violations
+    .map(v => `section "${v.name}" declared as "${v.cacheClass}" ${v.reason}; declare it as "session" instead`)
+    .join('; ')
+  throw new Error(`Shared prompt prefix violation: ${detail}`)
 }
 
 export interface BehaviourContract {
@@ -85,20 +156,18 @@ function digestOf(
 }
 
 export function stableBehaviourDigest(contract: BehaviourContract): string {
-  return digestOf(contract.sections, section => section.cacheClass === 'stable')
+  return digestOf(contract.sections, section => isSharedPrefixClass(section.cacheClass))
 }
 
-const STATIC_SECTION_NAMES: readonly string[] = ['head', 'constitution']
-
 export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
-  const sections: BehaviourSection[] = []
+  const raw: BehaviourSection[] = []
   const push = (
     group: BehaviourGroup,
     name: string,
     cacheClass: BehaviourCacheClass,
     text: string,
   ): void => {
-    sections.push({
+    raw.push({
       group,
       name,
       scope: scopeFor(group, name),
@@ -108,12 +177,12 @@ export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
     })
   }
 
-  parts.staticSections.forEach((text, index) => {
-    if (text === null) return
-    push('static', STATIC_SECTION_NAMES[index] ?? `static-${index}`, 'stable', text)
-  })
+  for (const section of parts.staticSections) {
+    if (section.text === null) continue
+    push('static', section.name, section.cacheClass, section.text)
+  }
   for (const text of parts.dynamicBoundary) {
-    push('boundary', 'cache-boundary', 'stable', text)
+    push('boundary', 'cache-boundary', 'project', text)
   }
   parts.dynamicResolved.forEach((text, index) => {
     if (text === null) return
@@ -121,23 +190,25 @@ export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
     push(
       'dynamic',
       spec?.name ?? `dynamic-${index}`,
-      spec?.cacheBreak ? 'turn' : 'session',
+      spec?.cacheBreak ? 'turn' : (spec?.cacheClass ?? 'session'),
       text,
     )
   })
   for (const section of parts.wrapperSections) {
-    push('wrapper', section.name, 'session', section.text)
+    push('wrapper', section.name, 'product', section.text)
   }
   for (const section of parts.modeSections) {
-    push('mode', section.name, 'session', section.text)
+    push('mode', section.name, 'project', section.text)
   }
   parts.antiSycSections.forEach((text, index) => {
     const name =
       parts.antiSycSections.length === 1
         ? 'anti-sycophancy'
         : `anti-sycophancy-${index}`
-    push('antisyc', name, 'session', text)
+    push('antisyc', name, 'product', text)
   })
+  const sections = [...raw].sort((a, b) => CACHE_CLASS_ORDER[a.cacheClass] - CACHE_CLASS_ORDER[b.cacheClass])
+  assertSharedPrefixClean(sections)
   return { sections, digest: digestOf(sections) }
 }
 
@@ -168,21 +239,27 @@ export function renderOpenaiInstructions(contract: BehaviourContract): string {
   return renderContractSections(contract, 'openai').join('\n\n')
 }
 
-export function renderOpenaiSystemText(contract: BehaviourContract): { reusable: string; turn: string } {
-  const sections = sectionsFor(contract, 'openai')
-  const render = (turn: boolean): string => sections.filter(section => (section.cacheClass === 'turn') === turn).map(section => section.text).join('\n\n')
-  return { reusable: render(false), turn: render(true) }
+export function splitContractByPrefix(
+  contract: BehaviourContract,
+  family: ContractRenderFamily,
+): { shared: string; session: string; turn: string } {
+  const sections = sectionsFor(contract, family)
+  const shared = sections.filter(section => isSharedPrefixClass(section.cacheClass)).map(section => section.text).join('\n\n')
+  const session = sections.filter(section => section.cacheClass === 'session').map(section => section.text).join('\n\n')
+  const turn = sections.filter(section => section.cacheClass === 'turn').map(section => section.text).join('\n\n')
+  return { shared, session, turn }
+}
+
+export function renderOpenaiSystemText(contract: BehaviourContract): { shared: string; session: string; turn: string } {
+  return splitContractByPrefix(contract, 'openai')
 }
 
 export function renderGenericInstructions(contract: BehaviourContract): string {
   return renderContractSections(contract, 'generic').join('\n\n')
 }
 
-export function renderGenericInstructionsByLifetime(contract: BehaviourContract): { stable: string; volatile: string } {
-  const sections = sectionsFor(contract, 'generic')
-  if (!sections.some(section => section.cacheClass === 'stable')) return { stable: renderGenericInstructions(contract), volatile: '' }
-  const render = (stable: boolean): string => sections.filter(section => (section.cacheClass === 'stable') === stable).map(section => section.text).join('\n\n')
-  return { stable: render(true), volatile: render(false) }
+export function renderGenericInstructionsByLifetime(contract: BehaviourContract): { shared: string; session: string; turn: string } {
+  return splitContractByPrefix(contract, 'generic')
 }
 
 
@@ -235,7 +312,7 @@ export function resolveBehaviourContract(segments: readonly string[]): Behaviour
             name: 'system-context',
             scope: 'all',
             owner: GROUP_OWNERS.context,
-            cacheClass: 'turn',
+            cacheClass: 'session',
             text: segments[segments.length - 1]!,
           },
         ],

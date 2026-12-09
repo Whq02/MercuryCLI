@@ -8,10 +8,10 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 const STATIC_SET = 'static-composition'
 const RECORDED_WHOLE = 'recorded-composition'
-const currentStaticSets = [MERCURY_CONSTITUTION, MERCURY_HEADLESS_CONSTITUTION, MERCURY_SHORT_MAIN].map(law => JSON.stringify(['head', 'constitution-by-session', law]))
+const currentStaticSets = [MERCURY_CONSTITUTION, MERCURY_HEADLESS_CONSTITUTION, MERCURY_SHORT_MAIN].map(law => JSON.stringify(['product-project-session', law]))
 
 export function recordCurrentStaticComposition(law: string = MERCURY_CONSTITUTION): void {
-  setSystemPromptSectionCacheEntry(STATIC_SET, JSON.stringify(['head', 'constitution-by-session', law]), null)
+  setSystemPromptSectionCacheEntry(STATIC_SET, JSON.stringify(['product-project-session', law]), null)
 }
 
 export function carriesRecordedWhole(sections: readonly BoundPrefixSection[]): boolean {

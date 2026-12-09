@@ -151,6 +151,7 @@ type FittedCompatTurn = {
   callableTools: ApiShapedTool[]
   toolDeclarations: ReadonlyMap<string, ZaiWireMessage>
   systemText: string
+  sessionSystemText: string
   volatileSystemText: string
   discipline: CompatPrefixDiscipline | undefined
   wireModel: string
@@ -206,9 +207,15 @@ export async function prepareCompatTurn(
   const toolDeclarations = declared.rows
   const callableTools = [...apiTools, ...declared.admitted].filter(tool => !plan.isDeferredUnadmitted(tool.name))
   const contract = resolveBehaviourContract([...systemPrompt])
-  const system = discipline?.volatileSystem === 'latest-turn' ? renderGenericInstructionsByLifetime(contract) : { stable: renderGenericInstructions(contract), volatile: '' }
-  const systemText = system.stable
-  const volatileSystemText = system.volatile
+  const split = renderGenericInstructionsByLifetime(contract)
+  const systemText = split.shared !== '' ? split.shared : renderGenericInstructions(contract)
+  const sessionSystemText =
+    split.shared === ''
+      ? ''
+      : discipline?.volatileSystem === 'latest-turn'
+        ? split.session
+        : [split.session, split.turn].filter(Boolean).join('\n\n')
+  const volatileSystemText = split.shared !== '' && discipline?.volatileSystem === 'latest-turn' ? split.turn : ''
   const cacheDomainKey = mintCacheDomainKey({
     providerScope: profile.lane,
     servedModel: wireModel,
@@ -258,7 +265,26 @@ export async function prepareCompatTurn(
       ? retiredScreenshots.messages
       : stripThinkingFromIndex(retiredScreenshots.messages, retiredScreenshots.firstEdited)
   const fittedImages = await fitImagesToRequestCap(retiredMessages, { model: modelId, owner: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)) })
-  return { credential, plan, apiTools, callableTools, toolDeclarations, systemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages }
+  return { credential, plan, apiTools, callableTools, toolDeclarations, systemText, sessionSystemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages }
+}
+
+export function withLeadingSessionReminder(messages: ZaiWireMessage[], sessionText: string): ZaiWireMessage[] {
+  if (sessionText === '') return messages
+  const reminder = wrapInSystemReminder(sessionText)
+  const firstUser = messages.findIndex(m => 'content' in m && m.role === 'user')
+  if (firstUser === -1) {
+    const insertAt = messages[0]?.role === 'system' ? 1 : 0
+    return [...messages.slice(0, insertAt), { role: 'user', content: reminder }, ...messages.slice(insertAt)]
+  }
+  const target = messages[firstUser]!
+  if (!('content' in target)) return messages
+  const content =
+    typeof target.content === 'string'
+      ? `${reminder}\n\n${target.content}`
+      : Array.isArray(target.content)
+        ? [{ type: 'text' as const, text: reminder }, ...target.content]
+        : reminder
+  return messages.map((m, i) => (i === firstUser ? { ...target, content } : m))
 }
 
 const OUTPUT_LIMIT_FIELDS = ['max_tokens', 'max_completion_tokens', 'max_output_tokens'] as const
@@ -276,7 +302,7 @@ export function openCompatTurn(
   fitted: FittedCompatTurn,
 ): PreparedCompatTurn | { refusal: AssistantMessage } {
   const { messages, options } = turnParams
-  const { credential, plan, apiTools, callableTools, toolDeclarations, systemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages } = fitted
+  const { credential, plan, apiTools, callableTools, toolDeclarations, systemText, sessionSystemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages } = fitted
   const latestTurnSystem: ZaiWireMessage[] = volatileSystemText === '' ? [] : [{ role: 'user', content: wrapInSystemReminder(volatileSystemText) }]
   const wireMessagesForBridge =
     fittedImages.firstEdited === -1 || profile.keepsReasoningThroughEdits?.(wireModel) === true
@@ -291,18 +317,18 @@ export function openCompatTurn(
   const askedOut = allowance === undefined ? laneOut : Math.min(laneOut ?? allowance, allowance)
   const outputFit = askedOut === undefined
     ? undefined
-    : fitOutputTokensForRequest({ asked: askedOut, messages, model: modelId, fixed: [systemText, ...latestTurnSystem, apiTools] })
+    : fitOutputTokensForRequest({ asked: askedOut, messages, model: modelId, fixed: [systemText, sessionSystemText, ...latestTurnSystem, apiTools] })
   if (outputFit?.clamped === true) logForDebugging(outputFitWords(outputFit, modelId))
   const fittedOutputOverride = outputFit?.tokens
   const wireTools = mapToolsToZai(apiTools)
-  const mapForRequest = (rows: Message[]) => [...mapMessagesToZai(toolsInPrompt ? toolDialectSystemText(systemText, wireTools) : systemText, toBridgeMessages(rows), {
+  const mapForRequest = (rows: Message[]) => [...withLeadingSessionReminder(mapMessagesToZai(toolsInPrompt ? toolDialectSystemText(systemText, wireTools) : systemText, toBridgeMessages(rows), {
     keepReasoningHistory: profile.keepsReasoningHistory?.(wireModel, thinkingEnabled) ?? false,
     keepReasoningAfterLastUser: profile.keepsReasoningOnContinuations?.(wireModel) ?? false,
     imagesSupported,
     pdfSupported: (profile.lane === 'gemini' || profile.lane === 'mistral') && modelSupportsPDF(modelId),
     pdfFormat: profile.lane === 'mistral' ? 'document_url' : 'file',
     ...(toolDeclarations.size > 0 ? { toolDeclarations } : {}),
-  }), ...latestTurnSystem]
+  }), sessionSystemText), ...latestTurnSystem]
   const servedWindow = profile.servedWindowTokens?.()
   if (servedWindow !== undefined) {
     preparedMessages = fitToolResultImages(preparedMessages, rows => {

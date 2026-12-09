@@ -17,6 +17,7 @@ import type { OpenaiResponsesRequest } from './openaiWire.js'
 import type { EffortWireFact } from '../../effort/effortStamp.js'
 import type { NativeWebSearchRequest } from '../../../tools/engines/web-search/nativeSearchRequest.js'
 import { flagEnabled } from '../../../platform/substrate/flagRegistry.js'
+import { wrapInSystemReminder } from '../../../engine/message-shapes/text.js'
 import { pdfBlockData } from '../pdfBlock.js'
 
 
@@ -342,6 +343,7 @@ interface BuildOpenaiRequestInput {
   model: string
   instructions?: string
   developer?: string
+  sessionText?: string
   messages: readonly BridgeMessage[]
   tools?: readonly ApiShapedTool[]
   reasoningEffort?: string
@@ -380,9 +382,14 @@ export function buildOpenaiResponsesRequest(
     imagesSupported: i.imagesSupported !== false,
     pdfSupported: i.pdfSupported === true,
   })
-  const input: OpenaiInputItem[] = i.developer && i.developer.trim() !== ''
-    ? [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: wellFormed(i.developer) }] }, ...turns]
-    : turns
+  const leading: OpenaiInputItem[] = []
+  if (i.developer && i.developer.trim() !== '') {
+    leading.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: wellFormed(i.developer) }] })
+  }
+  if (i.sessionText && i.sessionText.trim() !== '') {
+    leading.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: wrapInSystemReminder(wellFormed(i.sessionText)) }] })
+  }
+  const input: OpenaiInputItem[] = leading.length > 0 ? [...leading, ...turns] : turns
   return {
     model: i.model,
     ...(i.instructions && i.instructions.trim() !== ''
