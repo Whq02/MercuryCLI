@@ -197,6 +197,12 @@ try {
   check('cloud down of an unknown runner fails with words', await down.done === 1 && down.rows.length > 0, down.rows)
 
   inBox('touch /tmp/go /tmp/go2')
+  const beforeQuote = fixture.captured.length
+  const small = cloud(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '0.001', '--max-seconds', '120', '--', TASK])
+  const smallCode = await small.done
+  const refusal = JSON.stringify(small.rows.filter(row => row.type === 'agent' && row.row?.type === 'outcome'))
+  const firstEstimate = /This input is estimated at \$([0-9.]+)/.exec(refusal)?.[1]
+  check(`the first prompt estimate on ${model} reaches the caller ($${firstEstimate})`, smallCode === 1 && Number(firstEstimate) > 0.001 && refusal.includes('is held') && refusal.includes('is spent') && refusal.includes('larger --model-budget') && fixture.captured.length === beforeQuote && noRunners(), { smallCode, firstEstimate, verdict: small.rows.at(-1) })
   const sentBeforeTheCap = fixture.captured.length
   const capped = cloud(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--max-calls', '2', '--max-seconds', '240', '--', TASK])
   const cappedCode = await capped.done

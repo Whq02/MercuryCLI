@@ -191,7 +191,8 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
       if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
       const inputTokens = Math.ceil(Buffer.byteLength(body) / 3)
       const cost = calculateUSDCost(call.options.model, { ...EMPTY_USAGE, input_tokens: inputTokens })
-      if (committedUsd() + cost > policy.maxUsd) throw new Refusal(402, `The estimated input and calls already in flight would exceed this runner's $${policy.maxUsd.toFixed(2)} model budget. No model call was started.`)
+      const committed = committedUsd()
+      if (committed + cost > policy.maxUsd) throw new Refusal(402, `This input is estimated at $${cost.toFixed(4)}; $${spentUsd.toFixed(4)} is spent and $${(committed - spentUsd).toFixed(4)} is held for other calls, against a $${policy.maxUsd.toFixed(2)} model budget. No model call was started. Start it again with a larger --model-budget.`)
       heldInput.set(call, cost)
       return { call, inputTokens }
     } catch (error) {
