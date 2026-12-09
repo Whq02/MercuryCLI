@@ -6,8 +6,8 @@ import { publishLibraryFile } from './mnemeLibrary.js'
 import { readSignalLog, signalCounts, type SignalCounts, type SignalFeatures, type SignalTurn } from './mnemeSignal.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const SIGNAL_FEATURE_NAMES = ['bias', 'bm25', 'recency', 'pinned', 'fact', 'ruling', 'pending', 'handoff', 'session', 'openRate', 'citeRate'] as const
-export const SIGNAL_FIT_STEPS = 240
+const SIGNAL_FEATURE_NAMES = ['bias', 'bm25', 'recency', 'pinned', 'fact', 'ruling', 'pending', 'handoff', 'session', 'openRate', 'citeRate'] as const
+const SIGNAL_FIT_STEPS = 240
 
 export interface SignalCandidate {
   id: string
@@ -69,11 +69,11 @@ function fitSignalWeights(turns: readonly SignalTurn[]): SignalWeights {
   return { version: 1, digest: digestOf(turns), samples: examples.length, features: SIGNAL_FEATURE_NAMES, weights }
 }
 
-export function signalWeightsPath(dir: string = mnemeLibraryDir()): string {
+function signalWeightsPath(dir: string = mnemeLibraryDir()): string {
   return join(dir, 'signal-weights.json')
 }
 
-export function readOrFitSignalWeights(dir: string = mnemeLibraryDir(), turns: readonly SignalTurn[] = readSignalLog(dir)): SignalWeights {
+function readOrFitSignalWeights(dir: string = mnemeLibraryDir(), turns: readonly SignalTurn[] = readSignalLog(dir)): SignalWeights {
   const digest = digestOf(turns)
   try {
     const cached = JSON.parse(readFileSync(signalWeightsPath(dir), 'utf8')) as SignalWeights

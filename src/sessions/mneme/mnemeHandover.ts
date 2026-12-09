@@ -11,10 +11,10 @@ import { getMnemeHome } from './paths.js'
 import { clearMnemeUnread, recordMnemeUnread } from './mnemeUnread.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const HANDOVER_FILE = 'handover.json'
+const HANDOVER_FILE = 'handover.json'
 const CHUNK_CHARS = 1900
 
-export const HANDOVER_PAGES: Record<string, string> = {
+const HANDOVER_PAGES: Record<string, string> = {
   preferences: 'how the user wants to work: standing rules and preferences',
   project: 'ongoing project facts, goals and decisions',
   references: 'where things live outside this repository',
@@ -63,7 +63,7 @@ function readNote(path: string): { head: NoteHead; body: string } | null {
   return { head, body }
 }
 
-export function flattenNote(body: string): string {
+function flattenNote(body: string): string {
   return body
     .split('\n')
     .map(l => l.trim())
@@ -73,7 +73,7 @@ export function flattenNote(body: string): string {
     .trim()
 }
 
-export function chunkNote(text: string, cap: number = CHUNK_CHARS): string[] {
+function chunkNote(text: string, cap: number = CHUNK_CHARS): string[] {
   if (text.length <= cap) return [text]
   const parts: string[] = []
   let rest = text
@@ -88,7 +88,7 @@ export function chunkNote(text: string, cap: number = CHUNK_CHARS): string[] {
   return parts.map((p, i) => `${p} (part ${i + 1}/${parts.length})`)
 }
 
-export function routeNote(head: NoteHead): { topic: string; pin: boolean } {
+function routeNote(head: NoteHead): { topic: string; pin: boolean } {
   if (head.card) return { topic: 'lessons', pin: false }
   switch (head.type) {
     case 'feedback':
@@ -103,7 +103,7 @@ export function routeNote(head: NoteHead): { topic: string; pin: boolean } {
   }
 }
 
-export function listOldNotes(memoryDir: string): string[] {
+function listOldNotes(memoryDir: string): string[] {
   let names: string[] = []
   try {
     names = readdirSync(memoryDir)
@@ -172,7 +172,7 @@ const handoverRewriter: MnemeRewriter = input => {
   return draft
 }
 
-export function handoverMemoryDir(memoryDir: string, now: Date = new Date()): HandoverReceipt {
+function handoverMemoryDir(memoryDir: string, now: Date = new Date()): HandoverReceipt {
   const dir = join(memoryDir, 'library')
   const existing = readHandoverReceiptStrict(dir)
   if (existing) return existing

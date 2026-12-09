@@ -13,11 +13,8 @@ import {
   MODEL_CONTEXT_WINDOW_DEFAULT,
 } from '../../engine/compaction-window/contextFill.js'
 import { normalizePathForComparison } from '../../platform/files/file.js'
-import { detectEncodingForResolvedPath } from '../../platform/files/syncFileRead.js'
-import type { FileStateCache } from '../../platform/files/fileStateCache.js'
 import { getFsImplementation, safeResolvePath } from '../../platform/files/fsOperations.js'
 import { findCanonicalGitRoot, findGitRoot } from '../../platform/git/git.js'
-import { stripBOM } from '../../platform/storage/jsonRead.js'
 import type { InstructionFileType } from '../instruction-contracts/instructionFileType.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { pathInWorkingPath } from '../../permissions/rules/filesystem.js'
@@ -49,9 +46,9 @@ import {
 import { resolveRequestedInstructionProfile } from './profile.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const MIN_INSTRUCTION_FILE_CHARACTER_COUNT = 40000
+const MIN_INSTRUCTION_FILE_CHARACTER_COUNT = 40000
 
-export const MAX_INSTRUCTION_FILE_TOKEN_CONTEXT_RATIO = 0.05
+const MAX_INSTRUCTION_FILE_TOKEN_CONTEXT_RATIO = 0.05
 
 const CHARS_PER_TOKEN_ESTIMATE = 4
 
@@ -763,7 +760,7 @@ export function getExternalInstructionIncludes(
   return includes
 }
 
-export function hasExternalInstructionIncludes(
+function hasExternalInstructionIncludes(
   files: InstructionSourceEntry[],
 ): boolean {
   return getExternalInstructionIncludes(files).length > 0
@@ -809,41 +806,11 @@ export function isInstructionFilePath(
   return false
 }
 
-export async function seedFileKnowledgeFromInjectedInstructions(
-  readFileState: FileStateCache,
-): Promise<void> {
-  try {
-    const { readFileSync, statSync } = await import('node:fs')
-    const files = filterInjectedInstructionFiles(await getInstructionFiles())
-    for (const f of files) {
-      try {
-        if (!f.path || !f.content) continue
-        if (readFileState.has(f.path)) continue
-        const known = f.contentDiffersFromDisk ? (f.rawContent ?? null) : f.content
-        if (known === null) continue
-        const disk = readFileSync(f.path).toString(detectEncodingForResolvedPath(f.path))
-        if (stripBOM(disk) !== known) continue
-        readFileState.set(f.path, {
-          content: disk,
-          timestamp: Math.floor(statSync(f.path).mtimeMs),
-          offset: undefined,
-          limit: undefined,
-        })
-      } catch (error) {
-        passedOver(error)
-      }
-    }
-  } catch (error) {
-    passedOver(error)
-  }
-}
-
-
 function sha256(content: string): string {
   return createHash('sha256').update(content).digest('hex')
 }
 
-export function buildInstructionBundle(
+function buildInstructionBundle(
   files: InstructionSourceEntry[],
   resolution: InstructionProfileResolution,
   adapterId: string,

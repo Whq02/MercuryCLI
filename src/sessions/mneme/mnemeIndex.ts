@@ -13,7 +13,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const INDEX_DIR = '.index'
 const INDEX_FILE = 'embeddings.json'
-export const INDEX_VERSION = 3
+const INDEX_VERSION = 3
 const INDEX_BUILDING_WORDS = 'index building…'
 const EMBED_IDLE_UNLOAD_MS = 5 * 60_000
 const VECTOR_DECIMALS = 5
@@ -37,7 +37,7 @@ interface IndexedFact {
   text: string
 }
 
-export function indexPath(dir: string): string {
+function indexPath(dir: string): string {
   return join(dir, INDEX_DIR, INDEX_FILE)
 }
 
@@ -53,12 +53,6 @@ let idleUnloadMs = EMBED_IDLE_UNLOAD_MS
 const building = new Map<string, Promise<RebuildOutcome>>()
 let fileCache: { path: string; stamp: string; file: EmbeddingIndexFile | null } | null = null
 
-export function resetEmbedIndexForTest(opts: { idleUnloadMs?: number } = {}): void {
-  unloadEmbedIndexEngine()
-  idleUnloadMs = opts.idleUnloadMs ?? EMBED_IDLE_UNLOAD_MS
-  fileCache = null
-}
-
 function unloadEmbedIndexEngine(): boolean {
   if (idleTimer !== null) {
     stopTimeout(idleTimer)
@@ -73,10 +67,6 @@ function unloadEmbedIndexEngine(): boolean {
   }
   engine = null
   return true
-}
-
-export function embedIndexEngineLoaded(): boolean {
-  return engine !== null
 }
 
 function touchEngine(): void {
@@ -208,14 +198,14 @@ function textDigest(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 16)
 }
 
-export function libraryFacts(dir: string, docs?: readonly MnemeTopicDoc[]): IndexedFact[] {
+function libraryFacts(dir: string, docs?: readonly MnemeTopicDoc[]): IndexedFact[] {
   const out: IndexedFact[] = []
   for (const doc of docs ?? [...listTopicDocs(dir), ...listArchiveDocs(dir)]) for (const s of doc.sections) for (const e of s.entries) out.push({ key: `seq:${e.seq}`, text: e.text })
   for (const row of pendingRows(dir)) out.push({ key: `pending:${row.ts}`, text: row.text })
   return out
 }
 
-export function embedIndexFreshness(index: EmbeddingIndexFile | null, facts: readonly IndexedFact[]): IndexFreshness {
+function embedIndexFreshness(index: EmbeddingIndexFile | null, facts: readonly IndexedFact[]): IndexFreshness {
   const live = new Map(facts.map(f => [f.key, textDigest(f.text)]))
   if (index === null) return { current: false, reason: 'absent', rows: 0 }
   if (index.model !== indexModelName()) return { current: false, reason: `built for ${index.model}, the pin now serves ${indexModelName()}`, rows: index.rows.length }
@@ -245,7 +235,7 @@ function embedIndexBuilding(dir: string): boolean {
   return building.has(indexPath(dir))
 }
 
-export function rebuildEmbedIndex(dir: string, facts: readonly IndexedFact[] = libraryFacts(dir)): Promise<RebuildOutcome> {
+function rebuildEmbedIndex(dir: string, facts: readonly IndexedFact[] = libraryFacts(dir)): Promise<RebuildOutcome> {
   const path = indexPath(dir)
   const running = building.get(path)
   if (running !== undefined) return running

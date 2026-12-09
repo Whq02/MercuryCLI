@@ -14,8 +14,8 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
 
 
-export const NOTICE_DEADLINE_DEFAULT_MS = 180_000
-export const NOTICE_DEADLINE_FLOOR_MS = 1_000
+const NOTICE_DEADLINE_DEFAULT_MS = 180_000
+const NOTICE_DEADLINE_FLOOR_MS = 1_000
 const SWEEP_FLOOR_MS = 25
 
 export function noticeDeadlineMs(): number {
@@ -40,7 +40,7 @@ function endedWords(status: string): string {
   }
 }
 
-export function noticeRecipientTask(tasks: Record<string, TaskState> | undefined, agentId: string): TaskState | undefined {
+function noticeRecipientTask(tasks: Record<string, TaskState> | undefined, agentId: string): TaskState | undefined {
   return tasks?.[agentId]
 }
 
@@ -66,7 +66,7 @@ export interface IdleNudgePorts {
   clearTimer?(handle: TimerHandle): void
 }
 
-export interface NudgeSweepReceipt {
+interface NudgeSweepReceipt {
   nudged: NoticeRecord[]
   retired: NoticeRecord[]
   waiting: number

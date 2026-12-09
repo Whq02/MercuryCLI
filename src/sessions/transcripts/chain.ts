@@ -85,16 +85,6 @@ export function removeExtraFields(
   return transcript.map(({ isSidechain, parentUuid, ...row }) => row)
 }
 
-export function applyPreservedSegmentRelinks(
-  messages: Map<UUID, TranscriptMessage>,
-): void {
-  transcriptRows(messages).relinkPreserved()
-}
-
-export function applySnipRemovals(messages: Map<UUID, TranscriptMessage>): void {
-  transcriptRows(messages).removeSnipped()
-}
-
 function* accepted<T>(rows: Iterable<T>, accepts: (row: T) => boolean): Generator<T> {
   for (const row of rows) if (accepts(row)) yield row
 }
@@ -202,7 +192,7 @@ export function writtenChainTail(messages: Message[], parentUuid?: UUID | null):
   return cleanForTranscript(messages).at(-1)?.uuid ?? parentUuid ?? undefined
 }
 
-export function isTranscribable(m: Message): boolean {
+function isTranscribable(m: Message): boolean {
   if (m.type === 'progress') return false
   if (m.type !== 'attachment') return true
   const attachment = m.attachment

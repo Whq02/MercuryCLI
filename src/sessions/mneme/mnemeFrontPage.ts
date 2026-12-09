@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { getMemoryBaseDir } from './paths.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -13,15 +13,15 @@ import { pinnedTextLimit, readPins, readUsage, type PinRecord, type UsageRecord 
 import { clearMnemeUnread, recordMnemeUnread } from './mnemeUnread.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const FRONT_PAGE_FILE = 'front-page.md'
-export const PINNED_STATUS_FILE = 'pinned-status.json'
+const FRONT_PAGE_FILE = 'front-page.md'
+const PINNED_STATUS_FILE = 'pinned-status.json'
 const INDEX_LINE_CAP = 160
-export const MEMORY_WRITE_VERBS_SENTENCE = 'Memory is written only when the user asks for something to be remembered; Correct supersedes a wrong record and keeps the old one as history.'
+const MEMORY_WRITE_VERBS_SENTENCE = 'Memory is written only when the user asks for something to be remembered; Correct supersedes a wrong record and keeps the old one as history.'
 const EMPTY_INDEX_LINE = '(nothing saved yet — memory is written only when the user asks for something to be remembered)'
 const EMPTY_INDEX_LINE_READ_ONLY = '(nothing saved yet)'
 const EMPTY_PAGE_WRITE_WORDS = ' Memory is written only when the user asks for something to be remembered;'
 
-export function emptyMemoryPage(dir: string): string {
+function emptyMemoryPage(dir: string): string {
   return `# Memory\nWhat Mercury remembers about this project lives in topic pages under ${dir}: nothing saved yet.${EMPTY_PAGE_WRITE_WORDS} Recall searches the pages once there are any.`
 }
 
@@ -80,7 +80,7 @@ export function indexLines(topics: readonly MnemeTopicDoc[]): IndexLine[] {
   return out
 }
 
-export function renderFrontPage(input: {
+function renderFrontPage(input: {
   dir: string
   topics: readonly MnemeTopicDoc[]
   archives: readonly MnemeTopicDoc[]
@@ -145,7 +145,7 @@ export function renderFrontPage(input: {
   return { text: lines.join('\n'), status }
 }
 
-export function frontPagePath(dir: string = mnemeLibraryDir()): string {
+function frontPagePath(dir: string = mnemeLibraryDir()): string {
   return join(dir, FRONT_PAGE_FILE)
 }
 
@@ -206,17 +206,7 @@ export function readPinnedStatus(dir: string = mnemeLibraryDir()): PinnedStatus 
   }
 }
 
-export function frontPageKey(dir: string = mnemeLibraryDir()): string {
-  try {
-    const st = statSync(frontPagePath(dir))
-    return `${st.mtimeMs}:${st.size}`
-  } catch (error) {
-    passedOver(error)
-    return 'none'
-  }
-}
-
-export function forReader(page: string, verbs: 'all' | 'read'): string {
+function forReader(page: string, verbs: 'all' | 'read'): string {
   if (verbs === 'all') return page
   return page.replace(` ${MEMORY_WRITE_VERBS_SENTENCE}`, '').replace(EMPTY_INDEX_LINE, EMPTY_INDEX_LINE_READ_ONLY).replace(EMPTY_PAGE_WRITE_WORDS, '')
 }

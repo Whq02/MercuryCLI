@@ -4,21 +4,8 @@ import { historyLines } from './historyParts.js'
 import type { Entry } from './transcriptEntries.js'
 import { decodeTranscriptBuffer } from '../fabric/transcriptDecode.js'
 import {
-  applyTranscriptEntry,
-  emptyFoldState,
   type TranscriptFoldState,
 } from './loading.js'
-
-interface MaterializedPoint {
-  ordinal: number
-  totalEntries: number
-  fold: TranscriptFoldState
-  digest: string
-}
-
-export async function readAllTranscriptEntries(transcriptPath: string): Promise<Entry[]> {
-  return [...fileEntries(transcriptPath)]
-}
 
 function* fileEntries(path: string): Generator<Entry> {
   statSync(path)
@@ -61,31 +48,4 @@ export function materializationDigest(fold: TranscriptFoldState): string {
   }
   feed(fold)
   return hash.digest('hex')
-}
-
-export function materializeEntriesAt(entries: readonly Entry[], ordinal?: number): MaterializedPoint {
-  const upTo = ordinal === undefined ? entries.length : Math.max(0, Math.min(ordinal, entries.length))
-  const fold = emptyFoldState()
-  for (let i = 0; i < upTo; i++) {
-    applyTranscriptEntry(fold, entries[i]!)
-  }
-  return {
-    ordinal: upTo,
-    totalEntries: entries.length,
-    fold,
-    digest: materializationDigest(fold),
-  }
-}
-
-export async function materializeTranscriptAt(
-  transcriptPath: string,
-  ordinal?: number,
-): Promise<MaterializedPoint> {
-  const fold = emptyFoldState()
-  let totalEntries = 0, taken = 0
-  for (const entry of fileEntries(transcriptPath)) {
-    if (ordinal === undefined || totalEntries < ordinal) { applyTranscriptEntry(fold, entry); taken++ }
-    totalEntries++
-  }
-  return { ordinal: taken, totalEntries, fold, digest: materializationDigest(fold) }
 }

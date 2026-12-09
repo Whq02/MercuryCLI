@@ -16,7 +16,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
 export const LITE_READ_BUF_SIZE = 65_536
-export const MAX_SANITIZED_LENGTH = 200
+const MAX_SANITIZED_LENGTH = 200
 export const SKIP_BEFORE_FOLD_BOUNDARY_THRESHOLD = 5 * 1024 * 1024
 
 export function validateUuid(maybeUuid: unknown): UUID | null {
@@ -291,7 +291,7 @@ export function projectSlug(canonical: string): string {
   return `${sanitizePath(canonical)}-${shortProjectHash(canonical)}`
 }
 
-export function projectSlugMatches(name: string, spelling: string): boolean {
+function projectSlugMatches(name: string, spelling: string): boolean {
   const sanitized = spelling.replace(/[^a-zA-Z0-9]/g, '-')
   const tail = `-${shortProjectHash(spelling)}`
   if (sanitized.length <= MAX_SANITIZED_LENGTH) return name === sanitized + tail
@@ -301,7 +301,7 @@ export function projectSlugMatches(name: string, spelling: string): boolean {
 
 const projectDirMemo = new Map<string, string>()
 
-export function foldProjectConfigHomeTail(dir: string): string {
+function foldProjectConfigHomeTail(dir: string): string {
   const base = basename(dir)
   if (!isOneOf(PROJECT_CONFIG_DIR_NAMES, base)) return dir
   const parent = dirname(dir)

@@ -7,13 +7,10 @@ import { activeProjectDir } from './paths.js'
 import { createTranscriptRows } from './rowGraph.js'
 import { computeResumeLeaves, readTranscript } from './transcriptReader.js'
 
-export { applyTranscriptEntry, emptyFoldState, type TranscriptFoldState } from './fold.js'
+export { type TranscriptFoldState } from './fold.js'
 export {
-  _resetTranscriptLoadDegradationForTesting,
-  pruneRecordBranchesBeforeParse,
   subscribeTranscriptLoadDegradation,
   transcriptLoadDegradation,
-  type TranscriptLoadDegradation,
 } from './transcriptReader.js'
 
 export type TranscriptLoadResult = Omit<TranscriptFoldState, 'progressBridge'> & {

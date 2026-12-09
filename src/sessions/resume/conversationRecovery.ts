@@ -68,7 +68,7 @@ type InternalInterruptionState =
   | TurnInterruptionState
   | { kind: 'interrupted_turn' }
 
-export function getResumePrompt(): string {
+function getResumePrompt(): string {
   return 'The previous run ended before its turn finished — stopped from outside or crashed; continue from where you left off.'
 }
 
@@ -461,11 +461,6 @@ export function createLiveTurnFold(): LiveTurnFold {
     },
   }
 }
-
-export function liveTurnStateOf(messages: Message[]): LiveTurnState {
-  return createLiveTurnFold().fold(messages, 0)
-}
-
 
 const PERSISTED_PATH_PHRASE = 'Full output saved to: '
 

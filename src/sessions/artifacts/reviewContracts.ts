@@ -198,19 +198,3 @@ export interface ReviewArtifactHead {
   openComments: number
   updatedAt: number
 }
-
-const STATUS_TRANSITIONS: Record<ReviewArtifactStatus, ReviewArtifactStatus[]> = {
-  draft: ['ready-for-review'],
-  'ready-for-review': ['reviewed', 'revision-requested', 'accepted'],
-  reviewed: ['accepted', 'revision-requested'],
-  'revision-requested': [],
-  accepted: [],
-  superseded: [],
-}
-
-export function canTransitionStatus(
-  from: ReviewArtifactStatus,
-  to: ReviewArtifactStatus,
-): boolean {
-  return STATUS_TRANSITIONS[from]?.includes(to) ?? false
-}

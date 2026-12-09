@@ -2,7 +2,7 @@ import { flippedPolarity, POLARITY_WORDS, polaritySides, type PolaritySides } fr
 import { stemLookupToken } from './mnemeStemmer.js'
 import { sentencesOf, wordsOf } from './mnemeText.js'
 
-export const CONSOLIDATE_SIMILARITY_THRESHOLD = 0.8
+const CONSOLIDATE_SIMILARITY_THRESHOLD = 0.8
 const PROTECTED_WINDOW = 4
 
 function shingleTokens(text: string): string[] {
@@ -24,11 +24,7 @@ function sharedShare(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   return shared / (a.size + b.size - shared)
 }
 
-export function shingleSimilarity(left: string, right: string): number {
-  return sharedShare(shingles(shingleTokens(left)), shingles(shingleTokens(right)))
-}
-
-export function properNames(text: string): string[] {
+function properNames(text: string): string[] {
   const names: string[] = []
   for (const sentence of sentencesOf(text)) {
     const words = sentence.split(/\s+/)
@@ -46,10 +42,6 @@ function protectedAmong(tokens: readonly string[], text: string): string[] {
     return /[0-9/_.-]/.test(word) ? [word] : []
   })
   return [...words, ...properNames(text)].sort()
-}
-
-export function protectedWords(text: string): string[] {
-  return protectedAmong(shingleTokens(text), text)
 }
 
 function polarityWindows(tokens: readonly string[]): Map<string, string> {
@@ -82,16 +74,8 @@ function polarityApart(left: MergeProfile, right: MergeProfile): boolean {
   return false
 }
 
-export function polarityKeepsApart(left: string, right: string): boolean {
-  return polarityApart(mergeProfile(left), mergeProfile(right))
-}
-
 export function profilesMerge(left: MergeProfile, right: MergeProfile): boolean {
   if (left.protectedKey !== right.protectedKey) return false
   if (polarityApart(left, right)) return false
   return sharedShare(left.shingles, right.shingles) >= CONSOLIDATE_SIMILARITY_THRESHOLD
-}
-
-export function mergeSimilar(left: string, right: string): boolean {
-  return profilesMerge(mergeProfile(left), mergeProfile(right))
 }

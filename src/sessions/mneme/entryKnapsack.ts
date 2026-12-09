@@ -16,7 +16,7 @@ import type { LedgerEntry } from './types.js'
 import { gradeLines, handoffGrade, recordGrade } from './memoryEvidence.js'
 
 export const MEMORY_AT_START_HEADING = '# Memory at start'
-export const EARLIER_NOTE_HEADING = '## An earlier note left'
+const EARLIER_NOTE_HEADING = '## An earlier note left'
 const FUSE_K = 60
 
 export interface StartTask {
@@ -25,7 +25,7 @@ export interface StartTask {
   required?: ReadonlyArray<{ id: string; source: string }>
 }
 
-export interface StartCandidate extends LookupCandidate {
+interface StartCandidate extends LookupCandidate {
   block: string
   chars: number
   stale?: boolean
@@ -199,7 +199,7 @@ function historicalMark(row: { names: number; latest: number }): string {
   return ` [historical — names beta.${row.names}; the library's latest cycle is beta.${row.latest}; not a current obligation]`
 }
 
-export function chooseAtStart(input: { candidates: readonly StartCandidate[]; chunks: readonly string[]; limit: number; pinnedChars: number; now: number; dir?: string; task?: StartTask }): StartChoice {
+function chooseAtStart(input: { candidates: readonly StartCandidate[]; chunks: readonly string[]; limit: number; pinnedChars: number; now: number; dir?: string; task?: StartTask }): StartChoice {
   const task = input.task
   const prompt = taskChannel(task?.prompt, input, true)
   const continuation = task?.continuation?.source ? taskChannel(task.continuation.objective, input, true) : new Map<string, ChannelHit>()
@@ -236,7 +236,7 @@ export function chooseAtStart(input: { candidates: readonly StartCandidate[]; ch
   return { rode, left, limit, pinnedChars: input.pinnedChars, used }
 }
 
-export function withThousands(n: number): string {
+function withThousands(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
@@ -296,7 +296,7 @@ interface StartPage {
   state: ProjectState
 }
 
-export function staleMark(confirmedAt: string | undefined): string {
+function staleMark(confirmedAt: string | undefined): string {
   return ` [${memoryStatusWords({ status: 'stale', confirmedAt })}]`
 }
 
@@ -304,7 +304,7 @@ function markStale(candidate: StartCandidate, mark: string): StartCandidate {
   return { ...candidate, stale: true, block: `${candidate.block}${mark}`, chars: candidate.chars + mark.length }
 }
 
-export function composeStartPage(input: { task?: StartTask; dir: string; projectKey: string; state: ProjectState; previous: readonly LedgerEntry[]; limit: number; now: number; root: string | null; stale?: (candidate: StartCandidate) => boolean; confirmedAt?: (candidate: StartCandidate) => string | undefined; mark?: (candidate: StartCandidate) => string | undefined }): StartPage {
+function composeStartPage(input: { task?: StartTask; dir: string; projectKey: string; state: ProjectState; previous: readonly LedgerEntry[]; limit: number; now: number; root: string | null; stale?: (candidate: StartCandidate) => boolean; confirmedAt?: (candidate: StartCandidate) => string | undefined; mark?: (candidate: StartCandidate) => string | undefined }): StartPage {
   const topics = listTopicDocs(input.dir)
   const archives = listArchiveDocs(input.dir)
   const pinned = pinnedNow(input.dir, topics)

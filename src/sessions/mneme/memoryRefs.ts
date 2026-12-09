@@ -7,15 +7,15 @@ import { toPosixSeparators } from '../../platform/host-os/paths.js'
 import { mnemeEnabled, mnemeLibraryDir } from './mnemeGates.js'
 import { lookupTokens } from './mnemeLookup.js'
 import { escapeRegExp } from '../../platform/text/strings.js'
-import { catalogDocs, grepLibrary, grepPending, libraryGrepPages, PENDING_SLUG } from './mnemeRetrieval.js'
+import { catalogDocs, grepLibrary, grepPending, libraryGrepPages } from './mnemeRetrieval.js'
 import type { LedgerEntry } from './types.js'
 import type { MnemeEntry } from './mnemeTopicDocs.js'
 import { lastUsedMs, readPins, readUsage, type PinRecord, type UsageRecord } from './mnemeUsage.js'
 import { ledgerPointers, type MemoryPointer } from './ledgerPointers.js'
 
-export const FACT_HALF_LIFE_DAYS = 30
+const FACT_HALF_LIFE_DAYS = 30
 const FACT_DECAY_LAMBDA = Math.LN2 / FACT_HALF_LIFE_DAYS
-export const FACT_STALE_FLOOR = 0.25
+const FACT_STALE_FLOOR = 0.25
 
 export function factMemoryState(
   entry: Pick<MnemeEntry, 'seq' | 'time' | 'text'>,
@@ -67,13 +67,13 @@ const CITATION_TRAIL = /[.,;:!?)'"`\]}>…]+$/
 const CITATION_LINE_REF = /(?::L?\d+(?:[-–:]L?\d+)*|#L?\d+(?:[-–]L?\d+)?)$/
 const CITATION_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i
 
-export interface CitedPathReport {
+interface CitedPathReport {
   checked: string[]
   missing: string[]
   other: string[]
 }
 
-export function citedPathTokens(text: string): string[] {
+function citedPathTokens(text: string): string[] {
   const out: string[] = []
   for (const raw of text.match(CITATION_TOKEN) ?? []) {
     const token = raw.replace(CITATION_LEAD, '').replace(CITATION_TRAIL, '').replace(CITATION_LINE_REF, '')
@@ -83,7 +83,7 @@ export function citedPathTokens(text: string): string[] {
   return out
 }
 
-export function validateCitedPaths(text: string, projectRoot: string | null): CitedPathReport {
+function validateCitedPaths(text: string, projectRoot: string | null): CitedPathReport {
   const report: CitedPathReport = { checked: [], missing: [], other: [] }
   if (!projectRoot) return report
   const root = resolve(projectRoot)
@@ -247,12 +247,6 @@ export function collectMemoryRefs(query: string, opts: CollectOpts = {}): Memory
   return out.slice(0, maxRefs)
 }
 
-export function renderMemoryRefLine(r: MemoryRef): string {
-  const words = memoryStatusWords(r)
-  const status = r.status === 'current' ? '' : ` [${words}]`
-  return `${r.refId}${status} — ${r.grade ?? memoryGrade({ source: r.source, pending: r.kind === 'mneme-pending', kind: r.kind === 'mneme-topic' ? 'structure' : r.kind === 'mneme-session' ? 'session' : 'fact' })} ${r.summary} (${r.why})`
-}
-
 export function memoryStatusWords(r: Pick<MemoryRef, 'status' | 'confirmedAt' | 'missingPaths'>): string {
   if (r.status === 'current') return 'current'
   if (r.status === 'unconsolidated') return 'recent, unconsolidated'
@@ -262,5 +256,3 @@ export function memoryStatusWords(r: Pick<MemoryRef, 'status' | 'confirmedAt' | 
   }
   return `stale — not confirmed since ${r.confirmedAt?.slice(0, 10) ?? 'unknown'}`
 }
-
-export { PENDING_SLUG }

@@ -97,12 +97,6 @@ function conflictOf(index: number, item: RetainItemInput, content: string, dir: 
 
 const sessionRetained = new Map<string, string>()
 
-export function _resetMemoryVerbSessionStateForTesting(): void {
-  sessionRetained.clear()
-  seenFullRows.clear()
-  seenPendingRows.clear()
-}
-
 export function retainItems(
   items: RetainItemInput[],
   provenance: { session: string; agent?: string; source?: string; pin?: boolean; asked?: boolean; authority?: RuleAuthority; pinIntent?: PinIntent },
@@ -369,7 +363,7 @@ const DOC_RENDER_BUDGET_CHARS = RECALL_RESULT_CAP_CHARS - 2_000
 const seenFullRows = new Set<number>()
 const seenPendingRows = new Set<string>()
 
-export function hasSeenFullRow(seq: number): boolean {
+function hasSeenFullRow(seq: number): boolean {
   return seenFullRows.has(seq)
 }
 

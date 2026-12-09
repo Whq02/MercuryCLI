@@ -45,7 +45,7 @@ function narrowingPatterns(paths: string | string[]): string[] {
   return patterns.every(pattern => pattern === '**') ? [] : patterns
 }
 
-export function parseFrontmatterPaths(rawContent: string): {
+function parseFrontmatterPaths(rawContent: string): {
   content: string
   paths?: string[]
 } {

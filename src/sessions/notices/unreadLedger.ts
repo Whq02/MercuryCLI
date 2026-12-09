@@ -20,10 +20,6 @@ let records: NoticeRecord[] = []
 let clock: () => number = () => Date.now()
 const changed = createSignal()
 
-export function setNoticeLedgerClock(next: (() => number) | null): void {
-  clock = next ?? (() => Date.now())
-}
-
 export const subscribeNoticeLedger = changed.subscribe
 
 const isOpen = (state: NoticeState): boolean => state === 'unread' || state === 'nudged'
@@ -38,7 +34,7 @@ function textOf(value: unknown): string {
   return ''
 }
 
-export function noticeWordsOf(value: unknown): string {
+function noticeWordsOf(value: unknown): string {
   const text = textOf(value)
   const summary = /<summary>([\s\S]*?)<\/summary>/.exec(text)
   if (summary !== null && summary[1]!.trim() !== '') return collapseAndClip(summary[1]!, MAX_WORDS)
@@ -67,7 +63,7 @@ type QueuedLike = {
   uuid?: unknown
 }
 
-export function noticeOfQueued(command: QueuedLike): { agentId: string; kind: NoticeKind; words: string } | null {
+function noticeOfQueued(command: QueuedLike): { agentId: string; kind: NoticeKind; words: string } | null {
   if (command.mode === 'task-notification') {
     const kind: NoticeKind = isAgentMessageNotice(textOf(command.value)) ? 'message' : 'completion'
     return { agentId: command.agentId ?? MAIN_THREAD_AGENT, kind, words: noticeWordsOf(command.value) }
@@ -87,7 +83,7 @@ function settle(): void {
   changed.emit()
 }
 
-export function recordNotice(input: { agentId: string; kind: NoticeKind; words: string; key?: string; altKey?: string }): NoticeRecord {
+function recordNotice(input: { agentId: string; kind: NoticeKind; words: string; key?: string; altKey?: string }): NoticeRecord {
   if (input.key !== undefined) {
     const existing = records.find(r => isOpen(r.state) && r.key === input.key)
     if (existing !== undefined) return existing
@@ -232,10 +228,4 @@ export function noticeRows(): NoticeRowV1[] {
   const open = records.filter(r => isOpen(r.state))
   const settled = records.filter(r => !isOpen(r.state)).reverse()
   return [...open, ...settled].slice(0, FACTS_ROWS).map(rowOf)
-}
-
-export function resetNoticeLedger(): void {
-  records = []
-  seq = 0
-  clock = () => Date.now()
 }
