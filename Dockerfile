@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/srv/mercury-source/vendor/node \
  && rm dist/splash.mjs dist/splash-core.mjs
 
 FROM ${RUNTIME_IMAGE}
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git procps && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git libatomic1 procps && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 1000 --shell /bin/bash mercury \
  && mkdir -p /work \
  && chown mercury:mercury /work \
