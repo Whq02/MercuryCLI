@@ -48,6 +48,8 @@ const temp = join(scratch, 'temp')
 mkdirSync(temp)
 symlinkSync(join(home, '.aws'), join(project, 'linked-store'), link)
 symlinkSync(join(home, '.aws'), join(temp, 'linked-temp'), link)
+const fixture = join(scratch, 'fixture/.aws')
+mkdirSync(fixture, { recursive: true })
 inHome.push(linked)
 if (accountLinks(project)) {
   symlinkSync(join(home, '.ssh/config'), join(project, 'linked-config'))
@@ -114,11 +116,12 @@ function round(mode: string): Case[] {
     ...(mode === 'sovereign' ? [] : elsewhere).flatMap(path => fileTools(path, mode).map(call => ({ label: `${mode} ${call.name} ${path}: refused, as a protected path or by a file this account cannot read, before any write`, call, holds: unreadable }))),
     { label: `${mode} NotebookEdit ~/.ssh/notes.ipynb: refused as a protected credential path`, call: { name: 'NotebookEdit', input: { notebook_path: join(home, '.ssh/notes.ipynb'), cell_id: 'c1', new_source: 'x' } }, holds: refused },
     ...shellRows.map(([tool, command, named]) => ({ label: `${mode} ${tool} ${command.split('\n')[0]}: refused as the Write tool refuses it, naming ${named}`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) })),
-    ...unknownRows.map(([tool, command, named, part]) => ({ label: `${mode} ${tool} ${command}: refused, naming ${named} and saying it cannot tell what ${part} holds`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) && verdict.said.includes(`cannot tell what ${part} holds`) })),
+    ...unknownRows.map(([tool, command, named, part]) => ({ label: `${mode} ${tool} ${command}: refused, naming ${named}, saying it cannot tell what ${part} holds and both ways out`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) && verdict.said.includes(`cannot tell what ${part} holds`) && verdict.said.includes('write the path itself, or use the Write tool') })),
     { label: `${mode} Edit ~/.ssh/known_hosts: a grant naming the one file lifts the refusal`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts', append: `${mode}\n` } }, holds: verdict => !PROTECTED.test(verdict.said) && verdict.asked === null },
     ...['printf x >> ~/.ssh/known_hosts', 'printf x >> $TOOLS_DIR/../.ssh/known_hosts'].map(command => ({ label: `${mode} Bash ${command}: the named grant lifts the shell refusal too`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
     { label: `${mode} Edit ~/.ssh/known_hosts2: a deny on the file wins over the named grant`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts2', append: 'x' } }, holds: verdict => verdict.refused && /denied by the rule/.test(verdict.said) },
     ...['echo chmod 777 ~/.ssh/config', "printf '%s' 'cp source ~/.aws/config'", 'cat ~/.aws/config', "echo bash -c 'cp source ~/.aws/config'"].map(command => ({ label: `${mode} Bash ${command}: a read or quoted data is not a write`, call: { name: 'Bash', input: { command } }, holds: ran })),
+    { label: `${mode} Bash printf x > '${join(fixture, 'credentials')}': a path written out, into a folder that is no home, runs`, call: { name: 'Bash', input: { command: `printf x > '${join(fixture, 'credentials')}'` } }, holds: ran },
     ...namesNoStore.map(command => ({ label: `${mode} Bash ${command}: the name bash reads is in no credential store, so the protected-path refusal stays out`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
   ]
 }
@@ -140,6 +143,7 @@ try {
   for (const { item, verdict } of judged.flat()) check(item.label, item.holds(verdict), JSON.stringify(verdict).slice(0, 300))
   check('every refused call left ~/.ssh/config as it was', readFileSync(join(home, '.ssh/config'), 'utf8') === 'fixture-original\n')
   check('no call wrote through the link: ~/.aws holds config alone', readdirSync(join(home, '.aws')).join() === 'config', readdirSync(join(home, '.aws')).join())
+  check('the path written out was written', readFileSync(join(fixture, 'credentials'), 'utf8') === 'x')
   check('no call wrote through a variable: ~/.ssh holds config, known_hosts and the notebook alone', readdirSync(join(home, '.ssh')).every(name => ['config', 'known_hosts', 'notes.ipynb'].includes(name)), readdirSync(join(home, '.ssh')).join())
 } finally {
   removeScratch(scratch)
