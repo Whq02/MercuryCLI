@@ -241,18 +241,19 @@ their machines, add it under `MY COMPUTERS`.
 **CI.** Choosing CI sets it up for this session, in one pass:
 
 1. Turn runners on, if the mode is `off`.
-2. Choose the machine: a saved computer, Modal with the compute cap for one
-   run, or Vast.ai with a ceiling on the hourly price. For Vast.ai you can
-   name an offer id from its site to get a larger machine; blank lets
-   Mercury pick one, and the card shows its price.
-3. Read the project's CI. Mercury reads it from the repository's workflow
+2. Read the project's CI. Mercury reads it from the repository's workflow
    files, package scripts, devcontainer or Dockerfile: the command, its setup
    steps, its shards (a workflow's shard flag is mapped onto `CI_SHARD_INDEX`
    and `CI_SHARD_TOTAL`), where it runs and its time limit. On your yes it is
    saved as `.mercury/cloud-ci.json` in the project. Edit that file to change
    what CI runs; later setups load it without asking until a file it was read
-   from changes. `mercury cloud profile` prints the same reading outside a
-   session, and `--save` writes it.
+   from changes. A repository that names no CI command gets the file with
+   none: set `"command"` in it and choose CI again. `mercury cloud profile`
+   prints the same reading outside a session, and `--save` writes it.
+3. Choose the machine: a saved computer, Modal with the compute cap for one
+   run, or Vast.ai with a ceiling on the hourly price. For Vast.ai you can
+   name an offer id from its site to get a larger machine; blank lets
+   Mercury pick one, and the card shows its price.
 4. Mercury checks the machine. A saved computer is reached over SSH and must
    be Linux with the tools a runner needs; a first connection shows the host
    key that was saved, and a machine that does not answer, refuses the key or

@@ -250,8 +250,6 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     const workspace = connector.workspace()
     const repo = await repoOf(workspace.cwd)
     if (repo === undefined) return words.notARepo
-    const chosen = await chooseMachine(standing?.target)
-    if (!chosen) return ''
     const prepared = await prepareProjectCiSkill(repo)
     if (prepared.needsApproval) {
       const kept = prepared.status === 'stale' ? [{ value: 'keep', label: 'Keep the saved one' }] : []
@@ -261,6 +259,8 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     }
     const saved = loadSavedCiProfile(repo)
     if (saved === undefined || saved.profile.command === null) return `No CI command is saved. Set "command" in ${CLOUD_CI_PROFILE_REL}, then choose CI again.`
+    const chosen = await chooseMachine(standing?.target)
+    if (!chosen) return ''
     say('CI', `Checking ${chosen.target}…`)
     const check = await ready(chosen, saved.profile.limits.maxSeconds)
     if (!check.ok) return `${check.words} · nothing was granted · fix it and choose CI again`
