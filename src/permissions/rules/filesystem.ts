@@ -24,6 +24,7 @@ import { shortProjectHash } from '../../sessions/transcripts/sessionStoragePorta
 import { MERCURY_PROJECT_DIR, PROJECT_CONFIG_DIR_NAMES, apolloSpecDirectory } from '../../platform/settings/projectConfig.js'
 import { APOLLO_REVIEW_TOOL_NAME } from '../../tools/kit/names/apolloReview.js'
 import { getSettingsFilePathForSource } from '../../platform/settings/settings.js'
+import { permissionRuleRoot } from '../../platform/settings/permissionValidation.js'
 import { getEnabledSettingSources } from '../../platform/settings/settingSources.js'
 import type { PermissionRule, PermissionUpdate } from './permissions.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
@@ -639,7 +640,7 @@ function rootForSource(source: PermissionRule['source'], behavior?: 'allow' | 'd
       try {
         const settingsPath = getSettingsFilePathForSource(source)
         if (!settingsPath) return null
-        const root = getDirectoryForPath(settingsPath)
+        const root = permissionRuleRoot(settingsPath)
         rememberedSourceRoots.set(source, root)
         return root
       } catch (error) {

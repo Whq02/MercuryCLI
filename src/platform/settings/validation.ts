@@ -1,7 +1,7 @@
 import { z } from 'zod/v4'
 
 import type { ConfigScope } from '../../integrations/mcp-shapes/mcpServerRecords.js'
-import { validatePermissionRule } from './permissionValidation.js'
+import { absolutePathWrittenAsRooted, validatePermissionRule } from './permissionValidation.js'
 import { generateSettingsJSONSchema } from './schemaOutput.js'
 import type { SettingsJson } from './settingsSchema.js'
 import { SettingsSchema } from './settingsSchema.js'
@@ -235,7 +235,11 @@ export function filterInvalidPermissionRules(data: unknown, filePath: string): V
         return false
       }
       const verdict = validatePermissionRule(rule)
-      if (verdict.valid) return true
+      if (verdict.valid) {
+        const misread = absolutePathWrittenAsRooted(rule, filePath)
+        if (misread !== null) found.push({ file: filePath, path, message: misread, invalidValue: rule, severity: 'warning', kept: true })
+        return true
+      }
       const stays = name !== 'allow' && verdict.advisory === true
       found.push({
         file: filePath,
