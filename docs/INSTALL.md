@@ -146,7 +146,7 @@ To build from source, you need:
   VS Code terminal. See
   [INSTALL-WINDOWS-FROM-SOURCE.md](INSTALL-WINDOWS-FROM-SOURCE.md).
 
-Builds and proofs run the exact `.node-version` from PATH. Check `node --version` before building; setting `MERCURY_NODE` alone selects the launcher runtime, not the proof runner.
+Builds and proofs run the Node first on PATH, which must match `.node-version`. Check `node --version` before building. `MERCURY_NODE` selects the runtime the launcher starts Mercury with; it does not change the Node that builds and proofs run.
 
 Launchers select Node in this order: the explicit `MERCURY_NODE` binary, the
 bundled runtime, then a compatible Node installation on PATH. If the runtime
