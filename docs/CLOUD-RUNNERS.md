@@ -76,8 +76,11 @@ balance are outside it. The image needs `sshd` and `git`.
 **`modal`** alone is the same from an image Mercury builds once on your Modal
 account, in about a minute.
 
-**`vast`** rents a Vast.ai machine and destroys it when the run ends;
-`vast:ID` rents the offer you name. It needs a Vast.ai key. Vast.ai has no
+**`vast`** rents the Vast.ai machine with the lowest hourly price among the
+ones Mercury will rent, and destroys it when the run ends; `vast:ID` rents
+the offer you name. When the cheapest machine bills its network by the GB
+and one with free network is on offer, the card names that one's price and
+its `vast:ID`. It needs a Vast.ai key. Vast.ai has no
 stop of its own, so `--cap-usd` is refused there: the card before the start
 shows the hourly price with its disk and what the time limit costs at it, an
 estimate and not a cap. If this computer is gone mid-run, the machine bills

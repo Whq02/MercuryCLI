@@ -80,6 +80,7 @@ type VastFactsLike = {
   readonly estimatedComputeUsd: number
   readonly inetUpCostPerGb?: number
   readonly inetDownCostPerGb?: number
+  readonly freeNetworkOffer?: { readonly listed: false } | { readonly listed: true; readonly id: number; readonly ratePerHourUsd: number }
   readonly unconfirmedNotices?: readonly string[]
 }
 type RentalPlanExtras = {
@@ -96,6 +97,13 @@ type RentalPlanExtras = {
 }
 type CiPlan = { target: string; vendor: CloudVendor; capUsd?: number; shards: number; command: string[] } & RentalPlanExtras
 type ExtendedAgentPlan = (Omit<AgentPlan, 'vendor'> & { vendor: CloudVendor }) & RentalPlanExtras
+
+function vastNetworkLine(up: number, down: number, free: VastFactsLike['freeNetworkOffer']): string {
+  const bills = `bills ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in, with no limit · whoever runs that machine can move data, and it bills here`
+  if (free === undefined) return `NETWORK · this machine ${bills}`
+  if (!free.listed) return `NETWORK · no machine with free network was on offer · this one ${bills}`
+  return `NETWORK · this machine ${bills} · one with free network is on offer at ${money(free.ratePerHourUsd)}/hr: --target vast:${free.id}`
+}
 
 function vastStep(event: CloudRentalProgress): string | undefined {
   switch (event.type) {
@@ -499,9 +507,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
         : pricedNet
           ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
           : `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is extra, at the host’s price · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
-      const netLine = pricedNet
-        ? [`NETWORK · no machine with free network was on offer · this one bills ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in, with no limit · whoever runs that machine can move data, and it bills here`]
-        : []
+      const netLine = pricedNet ? [vastNetworkLine(up, down, vast?.freeNetworkOffer)] : []
       const card = [
         join([`Run on ${this.target}`, this.command, this.parts > 1 ? `${this.parts} parts, ${parallel} at a time` : '']),
         'SENDS · every file of this commit and your changes to tracked files, secrets in them included · not its history, no untracked file, nothing from outside this repository',
@@ -822,9 +828,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         : pricedNet
           ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
           : `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is extra, at the host’s price · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
-      const netLine = pricedNet
-        ? [`NETWORK · no machine with free network was on offer · this one bills ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in, with no limit · whoever runs that machine can move data, and it bills here`]
-        : []
+      const netLine = pricedNet ? [vastNetworkLine(up, down, vast?.freeNetworkOffer)] : []
       const card = [
         join([`Start an agent on ${this.target}`, this.task]),
         'SENDS · every file of this commit, secrets in them included, the task, and this build of Mercury · not its history, nothing uncommitted, nothing from outside this repository',

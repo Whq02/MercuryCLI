@@ -237,7 +237,7 @@ export class VastClient implements HostVendor {
       this.computePlacements.set(offer, { id: hardware.id, fingerprint: JSON.stringify(offer) })
       offers.push(offer)
     }
-    return offers.sort((a, b) => Number(!a.networkFree) - Number(!b.networkFree) || a.dphTotal - b.dphTotal || a.id - b.id)
+    return offers.sort((a, b) => a.dphTotal - b.dphTotal || Number(!a.networkFree) - Number(!b.networkFree) || a.id - b.id)
   }
   async createComputeInstance(offer: VastComputeOffer, publicKey: string, name: string, deadlineEpochSec: number, options: { image?: string; rentalProof?: string; beforeCreate?: () => void } = {}): Promise<HostPod> {
     const placement = this.computePlacements.get(offer)
