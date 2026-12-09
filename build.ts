@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, realpathSync } from 'node:fs';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { promisify } from 'node:util';
@@ -9,6 +9,14 @@ import { ENTRY_URL_BINDING, entryUrlBanner, inFileLazyImports, nameChunksByConte
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
 
 const ROOT = import.meta.dir;
+if (isMainThread) {
+  const pinned = readFileSync(resolve(ROOT, '.node-version'), 'utf8').trim();
+  const found = spawnSync('node', ['--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true }).stdout?.trim();
+  if (found !== `v${pinned}`) {
+    console.error(`build: put Node v${pinned} (.node-version) first on PATH; found ${found || 'no usable node'}.`);
+    process.exit(78);
+  }
+}
 const SRC = resolve(ROOT, 'src');
 const OUT = resolve(ROOT, process.env.MERCURY_BUILD_OUTDIR ?? 'dist');
 
