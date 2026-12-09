@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 import {
+  EMPTY_STREAM_TRIES,
+  PROVIDER_ID_SPACES,
   ROAD_STREAM_FAULT_POLICY,
   STREAM_FAULT_NO_PROGRESS_LIMIT,
   classifyStreamArrival,
@@ -8,12 +10,15 @@ import {
   createAssistantMessage,
   createUserMessage,
   decideStreamFaultRecovery,
+  emptyStreamSpentWords,
   entryToRecord,
   nextStreamCutStep,
+  openAfterHeadersCutLadder,
   openStreamCutLadder,
   openTurnWaitClock,
   recordToEntry,
   reportOf,
+  requestWaitLine,
   roadStreamFaultPolicy,
   type CallModelRoute,
   type ClassifiedFaultInput,
@@ -27,8 +32,15 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail}` : ''}`)
 }
 
-const routes = Object.keys(ROAD_STREAM_FAULT_POLICY) as CallModelRoute[]
-check('ROAD_STREAM_FAULT_POLICY covers all 26 routes', routes.length === 26, `got ${routes.length}`)
+const canonicalRoutes = new Set<CallModelRoute>(['anthropic', ...PROVIDER_ID_SPACES.map(s => s.route)])
+const policyRoutes = new Set<CallModelRoute>(Object.keys(ROAD_STREAM_FAULT_POLICY) as CallModelRoute[])
+const missingRoutes = [...canonicalRoutes].filter(r => !policyRoutes.has(r))
+const extraRoutes = [...policyRoutes].filter(r => !canonicalRoutes.has(r))
+check('ROAD_STREAM_FAULT_POLICY matches every CallModelRoute in PROVIDER_ID_SPACES + anthropic',
+  missingRoutes.length === 0 && extraRoutes.length === 0 && policyRoutes.size === 26,
+  `missing=${JSON.stringify(missingRoutes)} extra=${JSON.stringify(extraRoutes)} size=${policyRoutes.size}`)
+
+const routes = [...policyRoutes]
 check('every route retries pre-header cuts', routes.every(r => ROAD_STREAM_FAULT_POLICY[r].beforeHeaders === 'retry'))
 check('melious declares empty200=stop, afterVisible=stop with reason and source',
   ROAD_STREAM_FAULT_POLICY.melious.empty200 === 'stop' &&
@@ -40,6 +52,15 @@ check('devin declares empty200=stop, afterVisible=stop with reason and source',
   ROAD_STREAM_FAULT_POLICY.devin.afterVisible === 'stop' &&
   typeof ROAD_STREAM_FAULT_POLICY.devin.reason === 'string' &&
   typeof ROAD_STREAM_FAULT_POLICY.devin.source === 'string')
+check('anthropic and openai declare settledToolsOnCut="keep"; every other route declares why not',
+  ROAD_STREAM_FAULT_POLICY.anthropic.settledToolsOnCut === 'keep' &&
+  ROAD_STREAM_FAULT_POLICY.openai.settledToolsOnCut === 'keep' &&
+  routes.every(r =>
+    r === 'anthropic' || r === 'openai'
+      ? ROAD_STREAM_FAULT_POLICY[r].settledToolsOnCut === 'keep'
+      : ROAD_STREAM_FAULT_POLICY[r].settledToolsOnCut === 'retry-unsettled' &&
+        typeof ROAD_STREAM_FAULT_POLICY[r].settledToolsNote === 'string' &&
+        ROAD_STREAM_FAULT_POLICY[r].settledToolsNote.length > 0))
 
 const std = roadStreamFaultPolicy('gemini')
 const mel = roadStreamFaultPolicy('melious')
@@ -47,12 +68,12 @@ const dev = roadStreamFaultPolicy('devin')
 
 const faultCases: Array<[string, ClassifiedFaultInput, string, string]> = [
   ['fetch-failed (EPIPE)', { kind: 'transport-error', code: 'fetch-failed', retryable: true }, 'transport-cut', 'transport-cut'],
-  ['read-failed (transport)', { kind: 'transport-error', code: 'read-failed', retryable: true }, 'transport-cut', 'terminal'],
-  ['read-failed (truncated)', { kind: 'truncated-stream', code: 'read-failed', retryable: true }, 'transport-cut', 'terminal'],
-  ['no-body', { kind: 'transport-error', code: 'no-body', retryable: true }, 'transport-cut', 'terminal'],
+  ['read-failed (transport)', { kind: 'transport-error', code: 'read-failed', retryable: true }, 'after-headers-cut', 'terminal'],
+  ['read-failed (truncated)', { kind: 'truncated-stream', code: 'read-failed', retryable: true }, 'after-headers-cut', 'terminal'],
+  ['no-body', { kind: 'transport-error', code: 'no-body', retryable: true }, 'after-headers-cut', 'terminal'],
   ['first-byte-timeout', { kind: 'timeout', code: 'first-byte-timeout', retryable: true }, 'transport-cut', 'transport-cut'],
-  ['idle-timeout', { kind: 'timeout', code: 'idle-timeout', retryable: true, silentMs: 5000 }, 'transport-cut', 'terminal'],
-  ['silent-after-headers', { kind: 'timeout', code: 'silent-after-headers', retryable: true, silentMs: 30000 }, 'transport-cut', 'terminal'],
+  ['idle-timeout', { kind: 'timeout', code: 'idle-timeout', retryable: true, silentMs: 5000 }, 'after-headers-cut', 'terminal'],
+  ['silent-after-headers', { kind: 'timeout', code: 'silent-after-headers', retryable: true, silentMs: 30000 }, 'after-headers-cut', 'terminal'],
   ['no-finish', { kind: 'truncated-stream', code: 'no-finish', retryable: true }, 'empty-eof', 'terminal'],
   ['no-terminal-event', { kind: 'truncated-stream', code: 'no-terminal-event', retryable: true }, 'empty-eof', 'terminal'],
   ['no-end-stream', { kind: 'truncated-stream', code: 'no-end-stream', retryable: true }, 'empty-eof', 'terminal'],
@@ -81,6 +102,52 @@ check('arrival settled-tool-calls when a tool call settled',
   classifyStreamArrival({ visibleTextStarted: false, settledToolCalls: 1, typedEnd: null }) === 'settled-tool-calls')
 check('arrival completed-tail when typedEnd stands',
   classifyStreamArrival({ visibleTextStarted: true, settledToolCalls: 0, typedEnd: { reason: 'closed-after-last-item', provider: 'OpenAI' } }) === 'completed-tail')
+
+{
+  const clock20mPre = openTurnWaitClock(20 * 60_000)
+  const preLadder = openStreamCutLadder(1)
+  let tPre = 1_000_000
+  let preSteps = 0
+  while (true) {
+    const s = nextStreamCutStep(preLadder, clock20mPre, tPre)
+    if (s === null) break
+    preSteps++
+    tPre += s.waitMs
+  }
+  const clock20mAfter = openTurnWaitClock(20 * 60_000)
+  const afterLadder = openAfterHeadersCutLadder(1)
+  let tAfter = 1_000_000
+  let afterSteps = 0
+  const firstTwoAfterMs: number[] = []
+  let maxAfterMs = 0
+  while (true) {
+    const s = nextStreamCutStep(afterLadder, clock20mAfter, tAfter)
+    if (s === null) break
+    afterSteps++
+    if (afterSteps <= 2) firstTwoAfterMs.push(s.waitMs)
+    if (s.waitMs > maxAfterMs) maxAfterMs = s.waitMs
+    tAfter += s.waitMs
+  }
+  check('after-headers cut ladder starts with two ~1s waits, backs off to ~5min (300s), and makes ~12-15 retries over 20m (strictly fewer than pre-header ladder)',
+    firstTwoAfterMs.every(ms => ms >= 750 && ms <= 1250) &&
+    maxAfterMs >= 200_000 &&
+    afterSteps >= 11 && afterSteps <= 16 &&
+    afterSteps < preSteps,
+    JSON.stringify({ preSteps, afterSteps, firstTwoAfterMs, maxAfterMs }))
+
+  const line = requestWaitLine({ kind: 'retry', reconnecting: true, attempt: 4, of: 13, reason: 'a dropped stream', delayMs: 8_000, sinceMs: Date.now() })
+  check('reconnecting wait line names attempt number and Esc ends',
+    line.includes('attempt 4') && line.includes('Esc ends'),
+    line)
+
+  const preEventWords = emptyStreamSpentWords('Gemini', 3_000, EMPTY_STREAM_TRIES, false)
+  const afterThinkingWords = emptyStreamSpentWords('Gemini', 3_000, EMPTY_STREAM_TRIES, true)
+  check('after-thinking empty-stream spent error does NOT say "before its first event"',
+    preEventWords.includes('before its first event') &&
+    !afterThinkingWords.includes('before its first event') &&
+    afterThinkingWords.includes('before any visible output'),
+    JSON.stringify({ preEventWords, afterThinkingWords }))
+}
 
 {
   const clock = openTurnWaitClock(10_000)

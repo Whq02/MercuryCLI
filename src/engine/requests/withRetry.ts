@@ -39,7 +39,7 @@ import { messageEffortRefusedBy } from '../../models/roads/anthropic/messageEffo
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { fateOfFault, fateOfRefusal, type RequestGate } from '../../models/roads/requestGate.js'
 import type { CallModelRoute } from '../../models/roads/idSpaces.js'
-import { classifyStreamFault, nextStreamCutStep, openStreamCutLadder, openTurnWaitClock, roadStreamFaultPolicy, type StreamCutLadder, type StreamFaultKind, type TurnWaitClock } from '../../models/roads/streamFaultPolicy.js'
+import { classifyStreamFault, nextStreamCutStep, openAfterHeadersCutLadder, openStreamCutLadder, roadStreamFaultPolicy, type StreamCutLadder, type StreamFaultKind, type TurnWaitClock } from '../../models/roads/streamFaultPolicy.js'
 const BASE_DELAY_MS = 500
 const MAX_DELAY_MS = 32_000
 const MAX_RETRY_AFTER_MS = 21_600_000
@@ -203,6 +203,7 @@ type WithRetryOptions = {
   healClientContract?: boolean
   reconnect?: boolean
   gate?: RequestGate
+  clock: TurnWaitClock
 }
 
 export async function* withRetry<T>(
@@ -220,7 +221,7 @@ export async function* withRetry<T>(
   let previousError: unknown
   let attempted = false
   let consecutive529Errors = options.initialConsecutive529Errors ?? 0
-  const waitClock = openTurnWaitClock()
+  const waitClock = options.clock
   let reconnectLadder: ReconnectLadder | undefined
   let busyLadder: BusyRetryLadder | undefined
   let authRecovered = false
@@ -496,12 +497,14 @@ type TurnRetryRoad = {
   singleShot: boolean
   onWait?: (wait: RequestWaitV1 | null) => void
   gate?: RequestGate
+  clock: TurnWaitClock
 }
 
 type FaultFacts = {
   typed: string
   retryEligible: boolean
   reissue?: boolean
+  hadInvisibleEvents?: boolean
 }
 
 export type TurnRetries<F extends RetryFault> = {
@@ -509,6 +512,7 @@ export type TurnRetries<F extends RetryFault> = {
   readonly left: boolean
   readonly busy: { ladder: BusyRetryLadder; fault: F } | undefined
   readonly emptyEnd: boolean
+  readonly emptyHadInvisible: boolean
   next(): boolean
   uncounted(): void
   again(fault: F): Promise<boolean>
@@ -525,7 +529,7 @@ function faultNoticeError(fault: RetryFault): Error {
 
 export async function* retryEmptyStream(
   counter: { emptyStreamEnds: number },
-  road: { provider: string; detail: string; cause?: unknown; log: string; signal: AbortSignal; onWait?: (wait: RequestWaitV1 | null) => void; whilePaused?: () => void; clock?: TurnWaitClock },
+  road: { provider: string; detail: string; cause?: unknown; log: string; signal: AbortSignal; onWait?: (wait: RequestWaitV1 | null) => void; whilePaused?: () => void; clock?: TurnWaitClock; hadInvisibleEvents?: boolean },
 ): AsyncGenerator<SystemAPIErrorMessage, 'again' | 'cancelled' | 'spent'> {
   counter.emptyStreamEnds++
   if (counter.emptyStreamEnds >= EMPTY_STREAM_TRIES) return 'spent'
@@ -533,7 +537,7 @@ export async function* retryEmptyStream(
   const waitMs = road.clock !== undefined ? road.clock.bound(rawWaitMs) : rawWaitMs
   if (waitMs <= 0) return 'spent'
   road.whilePaused?.()
-  const notice = emptyStreamRetryNotice({ provider: road.provider, detail: road.detail, ...(road.cause !== undefined ? { cause: road.cause } : {}), attempt: counter.emptyStreamEnds + 1, waitMs })
+  const notice = emptyStreamRetryNotice({ provider: road.provider, detail: road.detail, ...(road.cause !== undefined ? { cause: road.cause } : {}), attempt: counter.emptyStreamEnds + 1, waitMs, ...(road.hadInvisibleEvents ? { hadInvisibleEvents: true } : {}) })
   logForDebugging(`${road.log}${notice.error.message} — retrying in ${retrySeconds(waitMs)} (attempt ${counter.emptyStreamEnds + 1} of ${EMPTY_STREAM_TRIES})`, { level: 'warn' })
   yield notice
   road.onWait?.(retryNoticeWait(notice))
@@ -544,7 +548,7 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
   const { signal, log } = road
   const policy = roadStreamFaultPolicy(road.route)
   const startedAtMs = Date.now()
-  const waitClock = openTurnWaitClock()
+  const waitClock = road.clock
   const counter = { emptyStreamEnds: 0 }
   const again: RetryVerdict = { kind: 'again' }
   const cancelled: RetryVerdict = { kind: 'cancelled' }
@@ -552,7 +556,9 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
   let busy: { ladder: BusyRetryLadder; fault: F } | undefined
   let reconnect: ReconnectLadder | undefined
   let cutLadder: StreamCutLadder | undefined
+  let afterHeadersLadder: StreamCutLadder | undefined
   let emptyEnd = false
+  let emptyHadInvisible = false
   let rateLimited = false
 
   async function* afterFault(fault: F, facts: FaultFacts): AsyncGenerator<SystemAPIErrorMessage, RetryVerdict> {
@@ -615,8 +621,27 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
         attempt--
         return again
       }
+      case 'after-headers-cut': {
+        if (classified.staleSocket) resetApiConnectionPool()
+        const now = Date.now()
+        const ladder = afterHeadersLadder ?? openAfterHeadersCutLadder(reconnectScale())
+        afterHeadersLadder = ladder
+        const step = nextStreamCutStep(ladder, waitClock, now)
+        if (step === null) return { kind: 'stream-reconnect-spent' }
+        const wait = streamReconnectWait(step.attempt, step.of, step.waitMs, classified.silentMs ?? fault.silentMs)
+        const notice = createSystemAPIErrorMessage(Object.assign(new Error(requestWaitLine(wait)), { streamWait: wait }), step.waitMs, step.attempt, step.of)
+        road.onWait?.(wait)
+        yield notice
+        if (!(await paused(step.waitMs, signal))) {
+          road.onWait?.(null)
+          return cancelled
+        }
+        attempt--
+        return again
+      }
       case 'empty-eof': {
         emptyEnd = true
+        emptyHadInvisible = emptyHadInvisible || facts.hadInvisibleEvents === true
         const empty = yield* retryEmptyStream(counter, {
           provider: road.provider,
           detail: fault.code,
@@ -624,6 +649,7 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
           signal,
           whilePaused: resetApiConnectionPool,
           clock: waitClock,
+          ...(facts.hadInvisibleEvents ? { hadInvisibleEvents: true } : {}),
           ...(road.onWait !== undefined ? { onWait: road.onWait } : {}),
         })
         if (empty === 'cancelled') return cancelled
@@ -631,7 +657,7 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
           attempt--
           return again
         }
-        logForDebugging(`${log} ${emptyStreamSpentWords(road.provider, Date.now() - startedAtMs)} (${wireDetail})`, { level: 'error' })
+        logForDebugging(`${log} ${emptyStreamSpentWords(road.provider, Date.now() - startedAtMs, EMPTY_STREAM_TRIES, emptyHadInvisible)} (${wireDetail})`, { level: 'error' })
         return { kind: 'spent' }
       }
       case 'busy': {
@@ -696,6 +722,9 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
     },
     get emptyEnd() {
       return emptyEnd
+    },
+    get emptyHadInvisible() {
+      return emptyHadInvisible
     },
     next: () => {
       const going = ++attempt <= road.maxAttempts || busy !== undefined || rateLimited

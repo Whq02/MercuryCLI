@@ -19,6 +19,7 @@ import type { ModelRefusalRequest } from '../modelRefusal.js'
 import type { NonNullableUsage } from '../../../../engine/requests/apiCallLogging.js'
 import type { HeldBusyRetryWait } from '../../busyRetry.js'
 import type { RequestWaitV1 } from '../../streamIdleBudget.js'
+import type { StreamCutLadder, TurnWaitClock } from '../../streamFaultPolicy.js'
 import type { Options } from '../streamCore.js'
 import type { createCallLedger } from './callLedger.js'
 import type { wireRequestOf } from './requestPlan.js'
@@ -55,6 +56,9 @@ export type CallState = {
   preFirstEventStreamRetryUsed: boolean
   streamCutRetryUsed: boolean
   emptyStreamEnds: number
+  emptyHadInvisible: boolean
+  afterHeadersLadder: StreamCutLadder | undefined
+  waitClock: TurnWaitClock
   settledNormally: boolean
 }
 

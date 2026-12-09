@@ -5,6 +5,7 @@ export {
   classifyStreamArrival,
   openTurnWaitClock,
   openStreamCutLadder,
+  openAfterHeadersCutLadder,
   nextStreamCutStep,
   turnWaitBudgetMs,
   type RoadStreamFaultPolicy,
@@ -15,7 +16,9 @@ export {
   type TransportErrorCode,
   type TimeoutCode,
 } from '../../src/models/roads/streamFaultPolicy.js'
-export type { CallModelRoute } from '../../src/models/roads/idSpaces.js'
+export { PROVIDER_ID_SPACES, type CallModelRoute } from '../../src/models/roads/idSpaces.js'
+export { requestWaitLine } from '../../src/models/roads/streamIdleBudget.js'
+export { emptyStreamSpentWords, EMPTY_STREAM_TRIES } from '../../src/models/roads/emptyStreamRetry.js'
 export {
   STREAM_FAULT_NO_PROGRESS_LIMIT,
   decideStreamFaultRecovery,

@@ -116,6 +116,7 @@ export async function* afterTools(run: RunCtx, iter: IterationState): AsyncGener
     streamFaultRecoveryCount: 0,
     streamFaultNoProgressCount: 0,
     streamFaultStartedAtMs: undefined,
+    waitClock: undefined,
     toolCallRefusalRecoveryCount: 0,
   }
   return { kind: 'hand_over', next }

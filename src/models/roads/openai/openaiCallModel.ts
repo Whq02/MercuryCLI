@@ -148,9 +148,9 @@ async function* openaiTurn(
       yield* openaiTurn({ ...params, messages: trimmed.messages }, deferralFormReissued, trimmed.note)
       return
     }
-    const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, reissue: reissueAtServedWord })
+    if (outcome.discardPartial === true) options.onStreamingFallback?.()
+    const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, reissue: reissueAtServedWord, hadInvisibleEvents: outcome.discardPartial === true })
     if (verdict.kind === 'again') {
-      if (outcome.discardPartial === true) options.onStreamingFallback?.()
       continue
     }
     if (verdict.kind === 'cancelled') return

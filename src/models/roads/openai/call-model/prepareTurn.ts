@@ -10,6 +10,7 @@ import type {
 import type { CallModelParams } from '../../callModelContract.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../../../engine/requests/apiErrorRows.js'
 import { openTurnRetries } from '../../../../engine/requests/withRetry.js'
+import { openTurnWaitClock } from '../../streamFaultPolicy.js'
 import type { OpenaiFault, OpenaiResponsesRequest } from '../openaiWire.js'
 import { responsesNamedToolChoice, settleToolChoice } from '../../toolRules.js'
 import {
@@ -276,6 +277,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
       log: '[openai]',
       agent: options.agentId !== undefined,
       singleShot: options.querySource === 'overload_probe',
+      clock: options.waitClock ?? openTurnWaitClock(),
       ...(options.onWait !== undefined ? { onWait: options.onWait } : {}),
       ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
     }),

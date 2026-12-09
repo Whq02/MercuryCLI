@@ -22,6 +22,7 @@ import type { RequestContextPlan } from '../../run/requestContextPlan.js'
 import type { TurnLoopDeps } from '../../turn-entry/turnLoopDeps.js'
 import type { Terminal, Continue } from '../../turn-entry/transitions.js'
 import type { BudgetGuard } from '../budget-guard.js'
+import type { TurnWaitClock } from '../../../models/roads/streamFaultPolicy.js'
 import type { createEventMint, RunEvent } from '../events.js'
 import type { TurnParams } from '../turn-machine.js'
 
@@ -47,6 +48,7 @@ export type TurnState = {
   streamFaultRecoveryCount: number
   streamFaultNoProgressCount?: number
   streamFaultStartedAtMs?: number
+  waitClock?: TurnWaitClock
   toolCallRefusalRecoveryCount: number
 }
 
@@ -99,6 +101,7 @@ export type IterationState = {
   shouldPreventContinuation: boolean
   loopStoppedCycle: string[] | null
   loopStoppedRecord: Message | null
+  waitClock: TurnWaitClock
   updatedToolUseContext: ToolUseContext
 }
 

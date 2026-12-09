@@ -80,7 +80,6 @@ import {
   decideStreamFaultRecovery,
   decideToolCallRefusalRecovery,
 } from './judgements.js'
-import { turnWaitBudgetMs } from '../../../models/roads/streamFaultPolicy.js'
 import { trimChantedIteration, type EventMint, type IterationState, type NextTurn, type RunCtx, type SettledDecision, type TurnDecision } from './turnState.js'
 
 const OUTPUT_LIMIT_RECOVERY_TEXT =
@@ -443,7 +442,9 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
   if (lastMessage && isContinuableStreamFaultMessage(lastMessage)) {
     const addedText = replyTextOf(assistantMessages).trim()
     const now = Date.now()
-    const startedAtMs = state.streamFaultStartedAtMs ?? now
+    const waitClock = iter.waitClock
+    if (waitClock.startedAtMs === undefined) waitClock.startedAtMs = state.streamFaultStartedAtMs ?? now
+    const startedAtMs = waitClock.startedAtMs
     const prevNoProgress = state.streamFaultNoProgressCount ?? 0
     const noProgressStreak = streamFaultRecoveryCount === 0 ? 0 : addedText.length > 0 ? 0 : prevNoProgress + 1
     const decision = decideStreamFaultRecovery({
@@ -451,7 +452,7 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
       recoveryCount: streamFaultRecoveryCount,
       noProgressStreak,
       budgetElapsedMs: Math.max(0, now - startedAtMs),
-      budgetCapMs: turnWaitBudgetMs(),
+      budgetCapMs: waitClock.capMs,
     })
     if (decision.kind === 'continue') {
       const faultText = continuableStreamFaultTextOf(lastMessage)
@@ -481,6 +482,7 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
         streamFaultRecoveryCount: streamFaultRecoveryCount + 1,
         streamFaultNoProgressCount: noProgressStreak,
         streamFaultStartedAtMs: startedAtMs,
+        waitClock,
         toolCallRefusalRecoveryCount,
         stopHookActive: undefined,
         turnCount,

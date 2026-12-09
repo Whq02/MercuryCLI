@@ -205,7 +205,16 @@ export async function* streamOneOpenaiAttempt(ctx: OpenaiAttemptCtx): AsyncGener
   yield* closeOpenBlock()
   yield* emitLeadingNotes()
 
-  const completed = finish?.toolCalls ?? []
+  const completed: OpenaiCompletedToolCall[] =
+    finish !== undefined
+      ? finish.toolCalls
+      : settledFaultCalls.map(item => ({
+          ...(item.id !== undefined ? { itemId: item.id } : {}),
+          callId: item.call_id,
+          name: item.name,
+          argumentsRaw: item.arguments,
+          malformed: false,
+        }))
   const accepted: Array<{ call: OpenaiCompletedToolCall; input: Record<string, unknown> }> = []
   const refused: RefusedToolCall[] = []
   const answered: Array<{ call: OpenaiCompletedToolCall; refusal: RefusedToolCall }> = []
@@ -313,7 +322,7 @@ export async function* streamOneOpenaiAttempt(ctx: OpenaiAttemptCtx): AsyncGener
 
   if (fault && MODEL_NOT_FOUND_CODE.test(fault.code)) return { kind: 'fault', fault, retryEligible: false }
   if (fault && retryTemporary) return { kind: 'fault', fault, retryEligible: true }
-  if (fault && typedEnd === null) {
+  if (fault && typedEnd === null && accepted.length === 0 && answered.length === 0) {
     const faultRow = apiErrorMessage(
       streamFaultAfterPartialText(auth.account.label, fault.code, fault.message),
       undefined,

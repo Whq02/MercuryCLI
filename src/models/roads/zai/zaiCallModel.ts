@@ -16,13 +16,13 @@ import type {
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import { API_ERROR_MESSAGE_PREFIX, streamFaultAfterPartialText } from '../../../engine/requests/apiErrorRows.js'
 import { coldPrefixOf, estimateRequestTokens, silentAfterHeadersWindowMs, streamIdleTimeoutMsForRoute, streamReconnectSpentLine, typedStreamEndOf } from '../streamIdleBudget.js'
-import { classifyStreamArrival } from '../streamFaultPolicy.js'
+import { classifyStreamArrival, openTurnWaitClock } from '../streamFaultPolicy.js'
 import { retrySeconds, stampProviderWait } from '../../../engine/requests/recoveryBudget.js'
 import { markUnknownModel } from '../../../engine/requests/backupEngines.js'
 import { openTurnRetries } from '../../../engine/requests/withRetry.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { busyRecoveryDetail, busyRefusalFact, takesBusyLadder, type BusyRetryLadder } from '../busyRetry.js'
-import { emptyStreamSpentWords } from '../emptyStreamRetry.js'
+import { EMPTY_STREAM_TRIES, emptyStreamSpentWords } from '../emptyStreamRetry.js'
 import { getPublicModelDisplayName } from '../../catalogue/engineModel.js'
 import { classifyOverflowFault, type OverflowSignal } from '../../../engine/requests/overflowSignal.js'
 import { fitOutputTokensForRequest, outputFitWords } from '../../../engine/requests/outputFit.js'
@@ -290,6 +290,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     log: '[zai]',
     agent: options.agentId !== undefined,
     singleShot: options.querySource === 'overload_probe',
+    clock: options.waitClock ?? openTurnWaitClock(),
     ...(options.onWait !== undefined ? { onWait: options.onWait } : {}),
     ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
   })
@@ -360,9 +361,9 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
         }
       } else recovery = 'no-new-credential'
     }
-    const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible })
+    if (outcome.discardPartial === true) options.onStreamingFallback?.()
+    const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, hadInvisibleEvents: outcome.discardPartial === true })
     if (verdict.kind === 'again') {
-      if (outcome.discardPartial === true) options.onStreamingFallback?.()
       continue
     }
     if (verdict.kind === 'cancelled') return
@@ -374,7 +375,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
       yield withEffort(apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${verdict.line}`, typed, outcome.fault.code))
       return
     }
-    const { busy, emptyEnd } = retries
+    const { busy, emptyEnd, emptyHadInvisible } = retries
     if (outcome.fault.stated === true && outcome.fault.retryAfterMs !== undefined) recordZaiStatedWindow(Date.now() + outcome.fault.retryAfterMs)
     if (typed === 'billing_error') {
       recordLaneBillingRefusal('zai', {
@@ -400,7 +401,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
       busy !== undefined && takesBusyLadder(outcome.fault)
         ? `${API_ERROR_MESSAGE_PREFIX}: ${ZAI_FAULT_PROFILE.providerLabel} stayed busy through ${busy.ladder.waitsMs.length} ${busy.ladder.waitsMs.length === 1 ? 'retry' : 'retries'} over ${retrySeconds(Date.now() - busy.ladder.startedAtMs)} — ${terminalText.slice(`${API_ERROR_MESSAGE_PREFIX}: `.length)}`
         : emptyEnd
-          ? `${API_ERROR_MESSAGE_PREFIX}: ${emptyStreamSpentWords(ZAI_FAULT_PROFILE.providerLabel, Date.now() - turnStartedAtMs)} — ${terminalText.slice(`${API_ERROR_MESSAGE_PREFIX}: `.length)}`
+          ? `${API_ERROR_MESSAGE_PREFIX}: ${emptyStreamSpentWords(ZAI_FAULT_PROFILE.providerLabel, Date.now() - turnStartedAtMs, EMPTY_STREAM_TRIES, emptyHadInvisible)} — ${terminalText.slice(`${API_ERROR_MESSAGE_PREFIX}: `.length)}`
           : terminalText
     yield withEffort(stampProviderWait(
       markUnknownModel(apiErrorMessage(
@@ -510,6 +511,13 @@ async function* streamOneZaiAttempt(ctx: {
     typedEnd,
   })
   if (fault && !w.finish && arrival === 'nothing-visible') {
+    if (w.messageStarted || usageSeen !== undefined) {
+      const billed: AssistantMessage[] = blocks.open
+        ? [...minted, mintBlock(blocks.open.kind === 'thinking' ? { type: 'thinking' as const, thinking: blocks.open.value, signature: '' } : { type: 'text' as const, text: blocks.open.value, citations: null })]
+        : minted
+      const usage = usageSeen ? mapZaiUsageToAnthropic(usageSeen) : estimateFaultedRequestUsage({ lane: 'zai', model: modelId, request, minted: billed, faultCode: fault.code })
+      addToTotalSessionCost(calculateUSDCost(modelId, usage), usage, modelId)
+    }
     if (w.messageStarted) {
       if (blocks.open) yield streamEvent({ type: 'content_block_stop', index: blocks.index })
       yield streamEvent({ type: 'message_stop' })

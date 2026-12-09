@@ -23,6 +23,7 @@ import { nonstreamingFallbackCeilingMs, patienceSeconds } from '../../patience.j
 import type { Options } from '../streamCore.js'
 import { isAnthropicSignInRoad } from '../signInRoad.js'
 import type { RequestGate } from '../../requestGate.js'
+import type { TurnWaitClock } from '../../streamFaultPolicy.js'
 export function getNonstreamingFallbackTimeoutMs(): number {
   return nonstreamingFallbackCeilingMs()
 }
@@ -42,6 +43,7 @@ export async function* executeNonStreamingRequest(
     querySource?: QuerySource
     onHeldWait?: (wait: HeldBusyRetryWait) => void
     gate?: RequestGate
+    clock: TurnWaitClock
   },
   paramsFromContext: (context: RetryContext) => BetaMessageStreamParams,
   onAttempt: (attempt: number, start: number, maxOutputTokens: number) => void,
@@ -100,6 +102,7 @@ export async function* executeNonStreamingRequest(
       querySource: retryOptions.querySource,
       ...(retryOptions.onHeldWait !== undefined ? { onHeldWait: retryOptions.onHeldWait } : {}),
       ...(retryOptions.gate !== undefined ? { gate: retryOptions.gate } : {}),
+      clock: retryOptions.clock,
       healClientContract: isAnthropicSignInRoad(),
     },
   )

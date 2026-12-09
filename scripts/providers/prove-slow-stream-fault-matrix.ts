@@ -106,12 +106,16 @@ const anthropicEvent = (type: string, body: unknown): string => `event: ${type}\
 
 type StepAction =
   | { kind: 'answer'; text: string }
+  | { kind: 'answer-with-usage'; text: string; promptTokens: number; completionTokens: number }
   | { kind: 'tool-read'; filePath: string }
+  | { kind: 'settled-tool-cut'; filePath: string }
   | { kind: 'eof-empty' }
+  | { kind: 'eof-reasoning'; reasoning: string }
   | { kind: 'eof-text'; text: string }
   | { kind: 'eof-tool'; filePath: string }
   | { kind: 'malformed-empty' }
   | { kind: 'cut-reasoning'; reasoning: string }
+  | { kind: 'cut-reasoning-billed'; reasoning: string; promptTokens: number; completionTokens: number }
   | { kind: 'cut-text'; text: string }
   | { kind: 'http-400'; message: string }
   | { kind: 'tcp-rst' }
@@ -215,7 +219,33 @@ function sendToolRead(road: WireRoad, res: ServerResponse, filePath: string, seq
 
 function sendStep(road: WireRoad, res: ServerResponse, step: StepAction, stream: boolean, seq: number): void {
   if (step.kind === 'answer') { sendCompleteAnswer(road, res, step.text, stream, seq); return }
+  if (step.kind === 'answer-with-usage') {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(sse({ id: `chat_${seq}`, object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [{ index: 0, delta: { role: 'assistant', content: step.text }, finish_reason: null }] }))
+    res.write(sse({ id: `chat_${seq}`, object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: step.promptTokens, completion_tokens: step.completionTokens, total_tokens: step.promptTokens + step.completionTokens } }))
+    res.end('data: [DONE]\n\n')
+    return
+  }
   if (step.kind === 'tool-read') { sendToolRead(road, res, step.filePath, seq); return }
+  const destroyLater = () => setTimeout(() => res.destroy(), 25)
+  if (step.kind === 'settled-tool-cut') {
+    const args = JSON.stringify({ file_path: step.filePath })
+    const callId = `call_settled_${seq}`
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (road === 'anthropic') {
+      res.write(anthropicEvent('message_start', { type: 'message_start', message: { id: `msg_${seq}`, type: 'message', role: 'assistant', model: 'claude-sonnet-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 8, output_tokens: 1 } } }))
+      res.write(anthropicEvent('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: callId, name: 'Read', input: {} } }))
+      res.write(anthropicEvent('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: args } }))
+      res.write(anthropicEvent('content_block_stop', { type: 'content_block_stop', index: 0 }))
+    } else if (road === 'openai') {
+      res.write(sse({ type: 'response.created', response: { id: `resp_${seq}` } }))
+      res.write(sse({ type: 'response.output_item.added', item: { id: `fc_${seq}`, type: 'function_call', call_id: callId, name: 'Read', arguments: '' } }))
+      res.write(sse({ type: 'response.function_call_arguments.delta', item_id: `fc_${seq}`, delta: args }))
+      res.write(sse({ type: 'response.output_item.done', item: { id: `fc_${seq}`, type: 'function_call', call_id: callId, name: 'Read', arguments: args } }))
+    }
+    destroyLater()
+    return
+  }
   if (step.kind === 'http-400') {
     res.writeHead(400, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ error: { type: 'invalid_request_error', code: 'invalid_request', message: step.message } }))
@@ -231,7 +261,6 @@ function sendStep(road: WireRoad, res: ServerResponse, step: StepAction, stream:
     res.end(sse({ candidates: [{ index: 0, content: { role: 'model', parts: [{ thought: true, thoughtSignature: 'sig_malformed', text: '' }] }, finishReason: 'MALFORMED_RESPONSE' }] }))
     return
   }
-  const destroyLater = () => setTimeout(() => res.destroy(), 25)
   if (step.kind === 'eof-text' || step.kind === 'cut-text') {
     const cut = step.kind === 'cut-text'
     res.writeHead(200, { 'content-type': road === 'local' ? 'application/x-ndjson' : 'text/event-stream' })
@@ -256,7 +285,8 @@ function sendStep(road: WireRoad, res: ServerResponse, step: StepAction, stream:
     else res.end()
     return
   }
-  if (step.kind === 'cut-reasoning') {
+  if (step.kind === 'cut-reasoning' || step.kind === 'eof-reasoning' || step.kind === 'cut-reasoning-billed') {
+    const cut = step.kind !== 'eof-reasoning'
     res.writeHead(200, { 'content-type': road === 'local' ? 'application/x-ndjson' : 'text/event-stream' })
     if (road === 'anthropic') {
       res.write(anthropicEvent('message_start', { type: 'message_start', message: { id: `msg_${seq}`, type: 'message', role: 'assistant', model: 'claude-sonnet-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 8, output_tokens: 1 } } }))
@@ -274,8 +304,12 @@ function sendStep(road: WireRoad, res: ServerResponse, step: StepAction, stream:
       res.write(JSON.stringify({ model: 'qwen2.5:7b', message: { role: 'assistant', content: '', thinking: step.reasoning }, done: false }) + '\n')
     } else {
       res.write(sse({ id: `chat_${seq}`, object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: step.reasoning }, finish_reason: null }] }))
+      if (step.kind === 'cut-reasoning-billed') {
+        res.write(sse({ id: `chat_${seq}`, object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [], usage: { prompt_tokens: step.promptTokens, completion_tokens: step.completionTokens, total_tokens: step.promptTokens + step.completionTokens } }))
+      }
     }
-    destroyLater()
+    if (cut) destroyLater()
+    else res.end()
     return
   }
   if (step.kind === 'eof-tool') {
@@ -536,6 +570,31 @@ const rowTextsOf = (rows: readonly Record<string, unknown>[]): string[] =>
 const toolCallRowsOf = (rows: readonly Record<string, unknown>[]): Array<Record<string, unknown>> =>
   rows.filter(r => r.type === 'tool_call')
 
+const retractedMessageIdsOf = (rows: readonly Record<string, unknown>[]): Set<string> =>
+  new Set(rows.filter(r => r.type === 'retracted' && typeof r.message_id === 'string').map(r => String(r.message_id)))
+
+const partialMessageIdsOf = (rows: readonly Record<string, unknown>[]): string[] => {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const r of rows) {
+    if ((r.type === 'block_start' || r.type === 'reasoning_delta' || r.type === 'tool_input_delta' || r.type === 'text_delta') && typeof r.message_id === 'string' && !seen.has(r.message_id)) {
+      seen.add(r.message_id)
+      out.push(r.message_id)
+    }
+  }
+  return out
+}
+
+const thinkingOutputsOf = (transcript: readonly Record<string, unknown>[]): string[] =>
+  settledRecordsOf(transcript)
+    .filter(r => (r.payload as { kind?: string } | undefined)?.kind === 'output')
+    .flatMap(r => {
+      const p = r.payload as { model?: string; content?: Array<{ kind?: string; thinking?: string; text?: string }> }
+      const ann = r.annotations as { retracted?: boolean } | undefined
+      if (p.model === '<synthetic>' || ann?.retracted === true) return []
+      return (p.content ?? []).filter(b => b.kind === 'thinking').map(b => String(b.thinking ?? b.text ?? ''))
+    })
+
 const selected = WIRE_ROADS.filter(r => ONLY_ROAD === undefined || r.id === ONLY_ROAD)
 
 for (const spec of selected) {
@@ -555,23 +614,26 @@ for (const spec of selected) {
     const run = await runScenario(spec, 'c2-eof-text-progress', [
       { kind: 'eof-text', text: 'part-one ' },
       { kind: 'eof-text', text: 'part-two ' },
-      { kind: 'answer', text: 'part-three' },
+      { kind: 'eof-text', text: 'part-three ' },
+      { kind: 'answer', text: 'part-four' },
     ])
     const tx = textOutputsOf(run.transcript)
     const screen = rowTextsOf(run.rows).join('')
     if (policy.afterVisible === 'continue') {
       check(
-        `${spec.id} C2 (no-finish after text ×2 with progress): continues twice and keeps each part once in transcript and rows`,
+        `${spec.id} C2 (no-finish after text ×3 with progress — catches m4): continues 3× and keeps each part once in transcript and rows`,
         run.exit === 0 &&
           tx.filter(t => t.includes('part-one')).length === 1 &&
           tx.filter(t => t.includes('part-two')).length === 1 &&
+          tx.filter(t => t.includes('part-three')).length === 1 &&
           screen.includes('part-one') &&
           screen.includes('part-two') &&
-          screen.includes('part-three'),
-        `exit=${run.exit} seen=${JSON.stringify(run.seen)} tx=${JSON.stringify(tx)} screen=${JSON.stringify(screen)}`,
+          screen.includes('part-three') &&
+          screen.includes('part-four'),
+        `exit=${run.exit} seen=${JSON.stringify(run.seen.map(s => s.step))} tx=${JSON.stringify(tx)} screen=${JSON.stringify(screen)}`,
       )
     } else {
-      check(`${spec.id} C2 (afterVisible=stop): stops after partial text without continuation`, run.exit === 1 && run.seen.length === 1, `exit=${run.exit} seen=${JSON.stringify(run.seen)}`)
+      check(`${spec.id} C2 (afterVisible=stop): stops after partial text without continuation`, run.exit === 1 && run.seen.length === 1, `exit=${run.exit} seen=${JSON.stringify(run.seen.map(s => s.step))}`)
     }
   }
 
@@ -581,17 +643,47 @@ for (const spec of selected) {
       spec,
       'c3-eof-tool',
       [{ kind: 'eof-tool', filePath }, { kind: 'tool-read', filePath }, { kind: 'answer', text: 'read-ok' }],
-      { prompt: 'read note.txt', seedFile: { name: 'note.txt', body: 'hello-tool\n' } },
+      { prompt: 'read note.txt', seedFile: { name: 'note.txt', body: 'hello-tool\n' }, extraArgs: ['--partial'] },
     )
     if (policy.empty200 === 'retry') {
+      const partials = partialMessageIdsOf(run.rows)
+      const retracted = retractedMessageIdsOf(run.rows)
+      const toolDeltaIds = new Set(run.rows.filter(r => (r.type === 'tool_input_delta' || (r.type === 'block_start' && r.of === 'tool_call')) && typeof r.message_id === 'string').map(r => String(r.message_id)))
+      const settledToolIds = new Set(run.rows.filter(r => r.type === 'tool_call' && typeof r.message_id === 'string').map(r => String(r.message_id)))
+      const discardedToolDeltaIds = [...toolDeltaIds].filter(id => !settledToolIds.has(id))
       check(
-        `${spec.id} C3 (no-finish mid-tool-args): retries streamed, executes Read once, finishes cleanly`,
-        run.exit === 0 && toolCallRowsOf(run.rows).length === 1 && rowTextsOf(run.rows).join('').includes('read-ok') && run.seen.every(s => s.stream),
-        `exit=${run.exit} tools=${toolCallRowsOf(run.rows).length} seen=${JSON.stringify(run.seen)} rows=${JSON.stringify(rowTextsOf(run.rows))}`,
+        `${spec.id} C3 (no-finish mid-tool-args): retries streamed, executes Read once, retracts discarded tool deltas`,
+        run.exit === 0 &&
+          toolCallRowsOf(run.rows).length === 1 &&
+          rowTextsOf(run.rows).join('').includes('read-ok') &&
+          run.seen.every(s => s.stream) &&
+          discardedToolDeltaIds.every(id => retracted.has(id)),
+        `exit=${run.exit} tools=${toolCallRowsOf(run.rows).length} partials=${JSON.stringify(partials)} discarded=${JSON.stringify(discardedToolDeltaIds)} retracted=${JSON.stringify([...retracted])}`,
       )
     } else {
       check(`${spec.id} C3 (empty200=stop): stops without retrying tool request`, run.exit === 1 && run.seen.length === 1, `exit=${run.exit} seen=${JSON.stringify(run.seen)}`)
     }
+  }
+
+  if (policy.settledToolsOnCut === 'keep') {
+    const filePath = join(SCRATCH, `${spec.id}-settled-tool-cut`, 'work', 'settled.txt')
+    const run = await runScenario(
+      spec,
+      'settled-tool-cut',
+      [{ kind: 'settled-tool-cut', filePath }, { kind: 'answer', text: 'settled-tool-ok' }],
+      { prompt: 'read settled.txt', seedFile: { name: 'settled.txt', body: 'settled-body\n' } },
+    )
+    const allText = rowTextsOf(run.rows).join('')
+    check(
+      `${spec.id} settled tool call before socket cut: kept and executed once with no empty-reply or fault row`,
+      run.exit === 0 &&
+        toolCallRowsOf(run.rows).length === 1 &&
+        run.seen.length === 2 &&
+        allText.includes('settled-tool-ok') &&
+        !allText.includes('empty reply') &&
+        syntheticErrorsOf(run.transcript).length === 0,
+      `exit=${run.exit} tools=${toolCallRowsOf(run.rows).length} seen=${JSON.stringify(run.seen.map(s => s.step))} text=${JSON.stringify(allText)} synth=${syntheticErrorsOf(run.transcript).length}`,
+    )
   }
 
   if (spec.supportsMalformed) {
@@ -609,13 +701,26 @@ for (const spec of selected) {
   }
 
   {
-    const run = await runScenario(spec, 'c5a-cut-reasoning', [{ kind: 'cut-reasoning', reasoning: 'thinking...' }, { kind: 'answer', text: 'c5a-ok' }])
+    const run = await runScenario(
+      spec,
+      'c5a-cut-reasoning',
+      [{ kind: 'cut-reasoning', reasoning: 'discarded-thought-xyz' }, { kind: 'answer', text: 'c5a-ok' }],
+      { extraArgs: ['--partial'] },
+    )
     if (policy.empty200 === 'retry') {
       const streamCuts = run.transcript.filter(r => (r.payload as { noticeKind?: string } | undefined)?.noticeKind === 'stream_cut')
+      const reasoningIds = [...new Set(run.rows.filter(r => r.type === 'reasoning_delta' && typeof r.message_id === 'string').map(r => String(r.message_id)))]
+      const retracted = retractedMessageIdsOf(run.rows)
+      const unretractedThinking = thinkingOutputsOf(run.transcript)
       check(
-        `${spec.id} C5a (socket cut after reasoning-only): retries transparently without stream_cut nudge`,
-        run.exit === 0 && rowTextsOf(run.rows).join('').includes('c5a-ok') && streamCuts.length === 0,
-        `exit=${run.exit} seen=${JSON.stringify(run.seen)} streamCuts=${streamCuts.length} rows=${JSON.stringify(rowTextsOf(run.rows))}`,
+        `${spec.id} C5a (socket cut after reasoning-only — Must 3 / m7 / m8): retries without stream_cut, retracts discarded reasoning_delta, zero leaked thinking in transcript`,
+        run.exit === 0 &&
+          rowTextsOf(run.rows).join('').includes('c5a-ok') &&
+          streamCuts.length === 0 &&
+          reasoningIds.length >= 1 &&
+          reasoningIds.every(id => retracted.has(id)) &&
+          !unretractedThinking.some(t => t.includes('discarded-thought-xyz')),
+        `exit=${run.exit} seen=${JSON.stringify(run.seen.map(s => s.step))} streamCuts=${streamCuts.length} reasoningIds=${JSON.stringify(reasoningIds)} retracted=${JSON.stringify([...retracted])} unretractedThinking=${JSON.stringify(unretractedThinking)}`,
       )
     }
   }
@@ -685,6 +790,121 @@ if (ONLY_ROAD === undefined) {
       'mixed read-failed + TCP RST ×2 shares one ladder and recovers on attempt 4',
       run.exit === 0 && rowTextsOf(run.rows).join('').includes('mixed-recovered') && run.seen.length === 4,
       `exit=${run.exit} seen=${JSON.stringify(run.seen.map(s => s.step))} rows=${JSON.stringify(rowTextsOf(run.rows))}`,
+    )
+  }
+
+  {
+    const run = await runScenario(geminiSpec, 'm10-eof-empty-cap', Array.from({ length: 6 }, () => ({ kind: 'eof-empty' as const })))
+    check(
+      'clean early end (eof-empty) stops at 3 attempts (catches m10)',
+      run.exit === 1 && run.seen.length === 3,
+      `exit=${run.exit} reqs=${run.seen.length}`,
+    )
+  }
+
+  {
+    const run = await runScenario(
+      geminiSpec,
+      'after-thinking-eof-spent',
+      Array.from({ length: 5 }, () => ({ kind: 'eof-reasoning' as const, reasoning: 'spent-thought' })),
+      { extraArgs: ['--partial'] },
+    )
+    const reasoningIds = [...new Set(run.rows.filter(r => r.type === 'reasoning_delta' && typeof r.message_id === 'string').map(r => String(r.message_id)))]
+    const retracted = retractedMessageIdsOf(run.rows)
+    const errText = run.rows.filter(r => r.type === 'error' || r.type === 'text').map(r => String(r.text ?? r.message ?? '')).join(' ')
+    check(
+      'after-thinking clean-EOF spent stops at 3 tries, retracts all discarded deltas, and does not say "before its first event"',
+      run.exit === 1 &&
+        run.seen.length === 3 &&
+        reasoningIds.length === 3 &&
+        reasoningIds.every(id => retracted.has(id)) &&
+        !errText.includes('before its first event'),
+      `exit=${run.exit} reqs=${run.seen.length} reasoningIds=${reasoningIds.length} retracted=${retracted.size} errText=${errText.slice(0, 300)}`,
+    )
+  }
+
+  {
+    const preRun = await runScenario(
+      geminiSpec,
+      'regime-pre-header',
+      Array.from({ length: 40 }, () => ({ kind: 'tcp-rst' as const })),
+      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.002' } },
+    )
+    const afterRun = await runScenario(
+      geminiSpec,
+      'regime-after-headers',
+      Array.from({ length: 40 }, () => ({ kind: 'cut-reasoning' as const, reasoning: 'stall' })),
+      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.002' } },
+    )
+    check(
+      'Must 1: after-headers cut makes >3 retries under patience and strictly fewer requests than pre-header cut over the same budget',
+      preRun.exit === 1 &&
+        afterRun.exit === 1 &&
+        afterRun.seen.length > 3 &&
+        afterRun.seen.length < preRun.seen.length,
+      `preReqs=${preRun.seen.length} afterReqs=${afterRun.seen.length}`,
+    )
+  }
+
+  {
+    const anthropicSpec = WIRE_ROADS.find(r => r.id === 'anthropic')!
+    const t0 = Date.now()
+    const anthRun = await runScenario(
+      anthropicSpec,
+      'single-clock-anthropic',
+      [{ kind: 'tcp-rst' }, { kind: 'tcp-rst' }, ...Array.from({ length: 20 }, () => ({ kind: 'cut-reasoning' as const, reasoning: 'anth-think' }))],
+      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.005' } },
+    )
+    const anthElapsed = Date.now() - t0
+    const anthSynth = syntheticErrorsOf(anthRun.transcript)
+    const anthOutcome = (anthSynth[0]?.payload as { outcome?: { result?: string } } | undefined)?.outcome?.result
+    check(
+      'Must 2 (Anthropic): pre-header + after-headers cuts share one patience clock and stop promptly with outcome.result="error"',
+      anthRun.exit === 1 && anthRun.seen.length >= 3 && anthRun.seen.length < 18 && anthElapsed < 15_000 && anthOutcome === 'error',
+      `exit=${anthRun.exit} reqs=${anthRun.seen.length} elapsedMs=${anthElapsed} outcome=${String(anthOutcome)}`,
+    )
+
+    const deepseekSpec = WIRE_ROADS.find(r => r.id === 'deepseek')!
+    const t1 = Date.now()
+    const contRun = await runScenario(
+      deepseekSpec,
+      'single-clock-continuations',
+      [
+        { kind: 'cut-text', text: 'first-half ' },
+        { kind: 'tcp-rst' },
+        { kind: 'cut-text', text: 'second-half ' },
+        ...Array.from({ length: 25 }, () => ({ kind: 'tcp-rst' as const })),
+      ],
+      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.015', MERCURY_RECONNECT_SCALE: '0.005' } },
+    )
+    const contElapsed = Date.now() - t1
+    check(
+      'Must 2 (continuations): shared patience clock is not reset across continuations and stops within budget',
+      contRun.exit === 1 && contRun.seen.length >= 4 && contElapsed < 15_000,
+      `exit=${contRun.exit} reqs=${contRun.seen.length} elapsedMs=${contElapsed}`,
+    )
+  }
+
+  {
+    const zaiSpec = WIRE_ROADS.find(r => r.id === 'zai')!
+    const cleanRun = await runScenario(zaiSpec, 'zai-cost-baseline', [
+      { kind: 'answer-with-usage', text: 'zai-clean', promptTokens: 2000, completionTokens: 20 },
+    ])
+    const billedRetryRun = await runScenario(zaiSpec, 'zai-cost-discarded', [
+      { kind: 'cut-reasoning-billed', reasoning: 'expensive-discarded-thought', promptTokens: 2000, completionTokens: 4000 },
+      { kind: 'answer-with-usage', text: 'zai-after-discard', promptTokens: 2000, completionTokens: 20 },
+    ])
+    const costOf = (rows: readonly Record<string, unknown>[]): number => {
+      const outcomeRow = rows.find(r => r.type === 'outcome')
+      const cost = outcomeRow?.cost_usd ?? 0
+      return typeof cost === 'number' ? cost : 0
+    }
+    const cleanCost = costOf(cleanRun.rows)
+    const retryCost = costOf(billedRetryRun.rows)
+    check(
+      'Should 5 (Z.ai): discarded attempt with usage still records billed cost',
+      cleanRun.exit === 0 && billedRetryRun.exit === 0 && billedRetryRun.seen.length === 2 && retryCost > cleanCost,
+      `cleanExit=${cleanRun.exit} retryExit=${billedRetryRun.exit} cleanCost=${cleanCost} retryCost=${retryCost} outcomeRow=${JSON.stringify(billedRetryRun.rows.find(r => r.type === 'outcome'))}`,
     )
   }
 

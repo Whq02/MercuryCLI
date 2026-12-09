@@ -11,25 +11,39 @@ import type { StreamEndV1 } from './streamIdleBudget.js'
 export type PreHeaderCutPolicy = 'retry'
 export type Empty200CutPolicy = 'retry' | 'stop'
 export type AfterVisibleCutPolicy = 'continue' | 'stop'
+export type SettledToolsOnCutPolicy = 'keep' | 'retry-unsettled'
 
 export interface RoadStreamFaultPolicy {
   readonly beforeHeaders: PreHeaderCutPolicy
   readonly empty200: Empty200CutPolicy
   readonly afterVisible: AfterVisibleCutPolicy
+  readonly settledToolsOnCut: SettledToolsOnCutPolicy
+  readonly settledToolsNote?: string
   readonly reason?: string
   readonly source?: string
 }
 
-const STANDARD_POLICY: RoadStreamFaultPolicy = Object.freeze({
+const STANDARD_CHAT_POLICY: RoadStreamFaultPolicy = Object.freeze({
   beforeHeaders: 'retry',
   empty200: 'retry',
   afterVisible: 'continue',
+  settledToolsOnCut: 'retry-unsettled',
+  settledToolsNote: 'wire format streams tool arguments without a per-tool done frame before finish_reason, so nothing is settled until finish',
+})
+
+const SETTLED_TOOL_POLICY: RoadStreamFaultPolicy = Object.freeze({
+  beforeHeaders: 'retry',
+  empty200: 'retry',
+  afterVisible: 'continue',
+  settledToolsOnCut: 'keep',
 })
 
 const MELIOUS_POLICY: RoadStreamFaultPolicy = Object.freeze({
   beforeHeaders: 'retry',
   empty200: 'stop',
   afterVisible: 'stop',
+  settledToolsOnCut: 'retry-unsettled',
+  settledToolsNote: 'Chat Completions has no per-tool done frame before [DONE]',
   reason: 'HTTP 200 without [DONE] may already be billed with no idempotency key; after output Melious warns a resend is billed separately and may repeat tool calls',
   source: 'https://melious.ai/docs/concepts/pricing, https://melious.ai/docs/concepts/errors, https://melious.ai/docs/reference/chat-completions (2026-12-09)',
 })
@@ -38,37 +52,39 @@ const DEVIN_POLICY: RoadStreamFaultPolicy = Object.freeze({
   beforeHeaders: 'retry',
   empty200: 'stop',
   afterVisible: 'stop',
+  settledToolsOnCut: 'retry-unsettled',
+  settledToolsNote: 'ConnectRPC GetChatMessage settles tool calls only on its end frame',
   reason: 'Devin ConnectRPC GetChatMessage is server-stateful with no documented idempotency guarantee for retrying a 200 stream that closed without its end frame',
   source: 'https://docs.devin.ai/cli/models (2026-12-09)',
 })
 
 export const ROAD_STREAM_FAULT_POLICY: Readonly<Record<CallModelRoute, RoadStreamFaultPolicy>> = Object.freeze({
-  anthropic: STANDARD_POLICY,
-  openai: STANDARD_POLICY,
-  zai: STANDARD_POLICY,
-  moonshot: STANDARD_POLICY,
-  deepseek: STANDARD_POLICY,
-  xai: STANDARD_POLICY,
-  meta: STANDARD_POLICY,
-  'openai-compat': STANDARD_POLICY,
-  openrouter: STANDARD_POLICY,
-  gemini: STANDARD_POLICY,
-  huggingface: STANDARD_POLICY,
-  local: STANDARD_POLICY,
-  mistral: STANDARD_POLICY,
-  nous: STANDARD_POLICY,
-  zen: STANDARD_POLICY,
-  minimax: STANDARD_POLICY,
-  together: STANDARD_POLICY,
-  cohere: STANDARD_POLICY,
-  groq: STANDARD_POLICY,
+  anthropic: SETTLED_TOOL_POLICY,
+  openai: SETTLED_TOOL_POLICY,
+  zai: STANDARD_CHAT_POLICY,
+  moonshot: STANDARD_CHAT_POLICY,
+  deepseek: STANDARD_CHAT_POLICY,
+  xai: STANDARD_CHAT_POLICY,
+  meta: STANDARD_CHAT_POLICY,
+  'openai-compat': STANDARD_CHAT_POLICY,
+  openrouter: STANDARD_CHAT_POLICY,
+  gemini: STANDARD_CHAT_POLICY,
+  huggingface: STANDARD_CHAT_POLICY,
+  local: STANDARD_CHAT_POLICY,
+  mistral: STANDARD_CHAT_POLICY,
+  nous: STANDARD_CHAT_POLICY,
+  zen: STANDARD_CHAT_POLICY,
+  minimax: STANDARD_CHAT_POLICY,
+  together: STANDARD_CHAT_POLICY,
+  cohere: STANDARD_CHAT_POLICY,
+  groq: STANDARD_CHAT_POLICY,
   melious: MELIOUS_POLICY,
-  orcarouter: STANDARD_POLICY,
-  cerebras: STANDARD_POLICY,
-  fireworks: STANDARD_POLICY,
-  qwen: STANDARD_POLICY,
+  orcarouter: STANDARD_CHAT_POLICY,
+  cerebras: STANDARD_CHAT_POLICY,
+  fireworks: STANDARD_CHAT_POLICY,
+  qwen: STANDARD_CHAT_POLICY,
   devin: DEVIN_POLICY,
-  bedrock: STANDARD_POLICY,
+  bedrock: STANDARD_CHAT_POLICY,
 })
 
 export function roadStreamFaultPolicy(route: CallModelRoute): RoadStreamFaultPolicy {
@@ -123,7 +139,8 @@ export interface ClassifiedFaultInput {
 
 export type StreamFaultClass =
   | { kind: 'outage'; cause: OutageCause }
-  | { kind: 'transport-cut'; phase: 'before-headers' | 'after-headers'; staleSocket: boolean; silentMs?: number }
+  | { kind: 'transport-cut'; phase: 'before-headers'; staleSocket: boolean; silentMs?: number }
+  | { kind: 'after-headers-cut'; staleSocket: boolean; silentMs?: number }
   | { kind: 'empty-eof' }
   | { kind: 'busy' }
   | { kind: 'rate-limit' }
@@ -166,13 +183,9 @@ function classifyTransportError(code: TransportErrorCode, retryable: boolean, me
       if (message !== undefined && PERMANENT_FETCH_WORDS.test(message)) return { kind: 'terminal' }
       return { kind: 'transport-cut', phase: 'before-headers', staleSocket: true }
     case 'read-failed':
-      return policy.empty200 === 'stop'
-        ? { kind: 'terminal' }
-        : { kind: 'transport-cut', phase: 'after-headers', staleSocket: true }
+      return policy.empty200 === 'stop' ? { kind: 'terminal' } : { kind: 'after-headers-cut', staleSocket: true }
     case 'no-body':
-      return policy.empty200 === 'stop'
-        ? { kind: 'terminal' }
-        : { kind: 'transport-cut', phase: 'after-headers', staleSocket: false }
+      return policy.empty200 === 'stop' ? { kind: 'terminal' } : { kind: 'after-headers-cut', staleSocket: false }
     default: {
       const _exhaustive: never = code
       return _exhaustive
@@ -188,7 +201,7 @@ function classifyTimeout(code: TimeoutCode, silentMs: number | undefined, policy
     case 'idle-timeout':
       return policy.empty200 === 'stop'
         ? { kind: 'terminal' }
-        : { kind: 'transport-cut', phase: 'after-headers', staleSocket: true, ...(silentMs !== undefined ? { silentMs } : {}) }
+        : { kind: 'after-headers-cut', staleSocket: true, ...(silentMs !== undefined ? { silentMs } : {}) }
     case 'local-dead-server':
     case 'local-cap':
       return { kind: 'terminal' }
@@ -202,9 +215,7 @@ function classifyTimeout(code: TimeoutCode, silentMs: number | undefined, policy
 function classifyTruncatedStream(code: TruncatedStreamCode, policy: RoadStreamFaultPolicy): StreamFaultClass {
   switch (code) {
     case 'read-failed':
-      return policy.empty200 === 'stop'
-        ? { kind: 'terminal' }
-        : { kind: 'transport-cut', phase: 'after-headers', staleSocket: true }
+      return policy.empty200 === 'stop' ? { kind: 'terminal' } : { kind: 'after-headers-cut', staleSocket: true }
     case 'no-finish':
     case 'no-terminal-event':
     case 'no-end-stream':
@@ -280,6 +291,7 @@ export function classifyStreamArrival(facts: {
 }
 
 const STREAM_CUT_RUNGS_MS: readonly number[] = Object.freeze([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 60_000])
+const AFTER_HEADERS_CUT_RUNGS_MS: readonly number[] = Object.freeze([1_000, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000])
 const TEST_RECONNECT_BUDGET_MAX_MINUTES = 24 * 60
 
 function testReconnectBudgetOverrideMs(): number | undefined {
@@ -331,6 +343,11 @@ export interface StreamCutLadder {
 
 export function openStreamCutLadder(scale: number): StreamCutLadder {
   const rungsMs = STREAM_CUT_RUNGS_MS.map(ms => Math.max(1, Math.round(ms * scale)))
+  return { rungsMs, ceilingMs: rungsMs.at(-1)!, attempts: 0 }
+}
+
+export function openAfterHeadersCutLadder(scale: number): StreamCutLadder {
+  const rungsMs = AFTER_HEADERS_CUT_RUNGS_MS.map(ms => Math.max(1, Math.round(ms * scale)))
   return { rungsMs, ceilingMs: rungsMs.at(-1)!, attempts: 0 }
 }
 

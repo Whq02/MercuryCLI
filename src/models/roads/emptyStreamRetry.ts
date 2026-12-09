@@ -12,16 +12,18 @@ export function emptyStreamRetryWaitMs(scale: number = busyRetryScale()): number
   return Math.min(Math.max(floorMs, Math.round(jitterRetryDelay(rungMs, 'symmetric'))), Math.ceil(rungMs * 1.25))
 }
 
-function emptyStreamEndWords(provider: string, detail: string): string {
-  return `${provider} ${EMPTY_STREAM_END_MARKER} (${detail})`
+const NO_VISIBLE_OUTPUT_MARKER = 'ended the stream before any visible output'
+
+function emptyStreamEndWords(provider: string, detail: string, hadInvisibleEvents = false): string {
+  return `${provider} ${hadInvisibleEvents ? NO_VISIBLE_OUTPUT_MARKER : EMPTY_STREAM_END_MARKER} (${detail})`
 }
 
-export function emptyStreamRetryNotice(args: { provider: string; detail: string; cause?: unknown; attempt: number; waitMs: number }): SystemAPIErrorMessage {
-  const error = new Error(emptyStreamEndWords(args.provider, args.detail))
+export function emptyStreamRetryNotice(args: { provider: string; detail: string; cause?: unknown; attempt: number; waitMs: number; hadInvisibleEvents?: boolean }): SystemAPIErrorMessage {
+  const error = new Error(emptyStreamEndWords(args.provider, args.detail, args.hadInvisibleEvents === true))
   if (args.cause instanceof Error) Object.assign(error, { cause: args.cause })
   return createSystemAPIErrorMessage(error, args.waitMs, args.attempt, EMPTY_STREAM_TRIES)
 }
 
-export function emptyStreamSpentWords(provider: string, elapsedMs: number, tries: number = EMPTY_STREAM_TRIES): string {
-  return `${provider} ${EMPTY_STREAM_END_MARKER} ${tries} times in a row over ${retrySeconds(elapsedMs)}`
+export function emptyStreamSpentWords(provider: string, elapsedMs: number, tries: number = EMPTY_STREAM_TRIES, hadInvisibleEvents = false): string {
+  return `${provider} ${hadInvisibleEvents ? NO_VISIBLE_OUTPUT_MARKER : EMPTY_STREAM_END_MARKER} ${tries} times in a row over ${retrySeconds(elapsedMs)}`
 }
