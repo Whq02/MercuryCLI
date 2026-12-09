@@ -8,6 +8,7 @@ import { isSettingSourceEnabled, type SettingSource } from '../settings/settingS
 import { getInitialSettings, getSettingsForSource } from '../settings/settings.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { hostEnv } from './hostEnv.js'
+import { logForDebugging } from '../logs/debugLog.js'
 
 type EnvObject = Record<string, string>
 
@@ -69,6 +70,16 @@ export function applyConfigEnvironmentVariables(): void {
   clearMTLSCache()
   clearProxyCache()
   configureGlobalAgents()
+}
+
+export async function applyStartupConfigEnvironment(): Promise<void> {
+  applySafeConfigEnvironmentVariables()
+  try {
+    const { checkHasTrustDialogAccepted } = await import('../config/trust.js')
+    if (checkHasTrustDialogAccepted()) applyConfigEnvironmentVariables()
+  } catch (error) {
+    logForDebugging(`trusted env application skipped: ${String(error)}`)
+  }
 }
 
 export function configEnvironmentIsApplied(): boolean {

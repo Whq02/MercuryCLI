@@ -7,8 +7,10 @@ import { answersInRows, readSessionOption, type inspectSessionArgs } from '../se
 async function configsOn(): Promise<void> {
   const { enableConfigs } = await import('../../platform/settings/config.js')
   enableConfigs()
-  const { ensureDirectHttp1Dispatcher } = await import('../../platform/network/proxy.js')
-  ensureDirectHttp1Dispatcher()
+  const { applyStartupConfigEnvironment } = await import('../../platform/environment/settingsEnv.js')
+  await applyStartupConfigEnvironment()
+  const { configureGlobalAgents } = await import('../../platform/network/proxy.js')
+  configureGlobalAgents()
 }
 
 async function tellTheBuiltInCommands(): Promise<void> {

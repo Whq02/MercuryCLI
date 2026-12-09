@@ -109,26 +109,47 @@ process.on('beforeExit', () => {
   })
 })
 `)
-async function hostJob(): Promise<{ status: number | null; rows: EdgeRow[]; detail: string }> {
-  const ran = await builtRun(['--mercury-host-job', 'no-such-job', '0'], { env: { NODE_OPTIONS: `--require ${bareFetch}`, NODE_EXTRA_CA_CERTS: join(tlsDir, 'cert.pem'), BARE_FETCH_URL: `https://127.0.0.1:${EDGE}/host-job/fresh` }, timeoutMs: 60_000 })
-  return { status: ran.status, rows: edgeRows.filter(row => row.leg === 'host-job'), detail: `exit ${ran.status} · ${ran.stderr.trim().slice(-300)}` }
+type ShortRun = { status: number | null; rows: EdgeRow[]; tunnels: string[]; detail: string }
+async function shortPath(leg: string, args: string[], proxy?: { by: 'env' | 'settings'; through: Proxy }): Promise<ShortRun> {
+  const env: Record<string, string> = { NODE_OPTIONS: `--require ${bareFetch}`, NODE_EXTRA_CA_CERTS: join(tlsDir, 'cert.pem'), BARE_FETCH_URL: `https://127.0.0.1:${EDGE}/${leg}/fresh` }
+  if (proxy?.by === 'env') env.HTTPS_PROXY = proxy.through.url
+  if (proxy?.by === 'settings') {
+    const home = mkdtempSync(join(tlsDir, `${leg}-`))
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ environment: { values: { HTTPS_PROXY: proxy.through.url } } }))
+    env.MERCURY_CONFIG_DIR = home
+  }
+  const ran = await builtRun(args, { env, timeoutMs: 60_000 })
+  const rows = edgeRows.filter(row => row.leg === leg)
+  return { status: ran.status, rows, tunnels: proxy?.through.tunnels ?? [], detail: `exit ${ran.status} · ${JSON.stringify(rows)} · tunnels ${JSON.stringify(proxy?.through.tunnels ?? [])} · ${ran.stderr.trim().slice(-300)}` }
 }
+const SHORT_PATHS: [string, string[]][] = [
+  ['job', ['--mercury-host-job', 'no-such-job', '0']],
+  ['host', ['host', 'recipes']],
+  ['cloud', ['cloud', 'mode']],
+  ['daemon', ['daemon', 'status']],
+  ['acp', ['acp']],
+]
 
 const throughProxy = await startProxy()
 const bypassed = await startProxy()
 const upperWins = await startProxy()
 const resolving = await startProxy()
+const shortProxies = await Promise.all(SHORT_PATHS.map(() => startProxy()))
+const settingsProxy = await startProxy()
 try {
-  const [direct, proxied, noProxy, upper, verbatim, job] = await Promise.all([
+  const [direct, proxied, noProxy, upper, verbatim, job, fromSettings, ...shortProxied] = await Promise.all([
     run('direct', {}),
     run('proxied', { HTTPS_PROXY: throughProxy.url }),
     run('no-proxy', { HTTPS_PROXY: bypassed.url, NO_PROXY: '127.0.0.1' }),
     run('upper', { HTTPS_PROXY: upperWins.url, NO_PROXY: '127.0.0.1', no_proxy: 'elsewhere.invalid' }),
     run('verbatim', { HTTPS_PROXY: resolving.url, MERCURY_PROXY_RESOLVES_HOSTS: '1', ANTHROPIC_BASE_URL: `https://edge.invalid:${EDGE}/verbatim` }),
-    hostJob(),
+    shortPath('host-job', SHORT_PATHS[0]![1]),
+    shortPath('job-settings', SHORT_PATHS[0]![1], { by: 'settings', through: settingsProxy }),
+    ...SHORT_PATHS.map(([leg, args], index) => shortPath(`${leg}-proxied`, args, { by: 'env', through: shortProxies[index]! })),
   ])
   const messages = (rows: EdgeRow[]): EdgeRow[] => rows.filter(row => row.path.includes('/v1/messages'))
   const onlyHttp1 = (rows: EdgeRow[]): boolean => rows.length > 0 && rows.every(row => row.protocol === 'http/1.1')
+  const tunnelledHttp1 = (ran: ShortRun): boolean => ran.status === 0 && ran.rows.length === 2 && onlyHttp1(ran.rows) && ran.tunnels.length === 2 && ran.tunnels.every(target => target === `127.0.0.1:${EDGE}`)
 
   section('§1 the direct road: an edge that offers HTTP/2 is spoken to in HTTP/1.1')
   check('a turn against a TLS edge on loopback is answered', direct.answered && messages(direct.rows).length > 0, direct.detail)
@@ -148,10 +169,16 @@ try {
   check('and the turn is answered through it', verbatim.answered && messages(verbatim.rows).length > 0, verbatim.detail)
 
   section('§5 the hosting job, which starts on the short path: a bare fetch in it speaks HTTP/1.1 to an edge that offers h2')
-  check('the job process ends cleanly after both requests reached the edge', job.status === 0 && job.rows.length === 2, `${job.detail} · ${JSON.stringify(job.rows)}`)
-  check('both negotiated HTTP/1.1, each on its own connection', onlyHttp1(job.rows) && job.rows[0]?.connection !== job.rows[1]?.connection, JSON.stringify(job.rows))
+  check('the job process ends cleanly after both requests reached the edge', job.status === 0 && job.rows.length === 2, job.detail)
+  check('both negotiated HTTP/1.1, each on its own connection', onlyHttp1(job.rows) && job.rows[0]?.connection !== job.rows[1]?.connection, job.detail)
+
+  section('§6 HTTPS_PROXY set: each command that starts on the short path sends its bare fetch through the proxy, in HTTP/1.1')
+  SHORT_PATHS.forEach(([, args], index) => check(`mercury ${args.join(' ')}: both requests tunnelled through the proxy and negotiated HTTP/1.1`, tunnelledHttp1(shortProxied[index]!), shortProxied[index]!.detail))
+
+  section('§7 a proxy in the user settings is honoured on the short path as on the session road')
+  check('the hosting job with HTTPS_PROXY in settings.json: both requests tunnelled through that proxy and negotiated HTTP/1.1', tunnelledHttp1(fromSettings), fromSettings.detail)
 } finally {
-  for (const proxy of [throughProxy, bypassed, upperWins, resolving]) proxy.close()
+  for (const proxy of [throughProxy, bypassed, upperWins, resolving, settingsProxy, ...shortProxies]) proxy.close()
   edge.close()
   removeScratch(tlsDir)
 }
