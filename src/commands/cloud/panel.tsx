@@ -6,7 +6,7 @@ import { openSettingsPopup, type SettingsPopupGeometry } from '../../screen/cock
 import { runCloudPanel } from './panelRoad.js'
 import { CLOUD_WORDS as words } from './words.js'
 
-const FACE = { reading: words.reading, ended: words.opening, search: words.search, searching: words.searching, refresh: words.refresh }
+const FACE = { reading: words.reading, ended: words.opening, searching: words.searching, refresh: words.refresh }
 
 function CloudPopupBody({ geometry }: { geometry: SettingsPopupGeometry }): React.ReactNode {
   const frame = useSettingsPopupFrame()

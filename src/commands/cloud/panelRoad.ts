@@ -160,6 +160,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
 
   const connect = async (id: Rented): Promise<boolean> => {
     if (!await setupVendorTool(id, question, emit, signal)) return false
+    if (vendorKey(id)) return true
     const entered = await askVendorKey(id, question, signal, { willRun: words.keyGoes, failed: ' · nothing was saved' })
     if (!entered) return false
     saveVendorKey(id, entered.key)
@@ -211,7 +212,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       if (choice === 'add-box') { const said = await addBox(); if (said) say('My computers', said); continue }
       if (choice.startsWith('box:')) return { target: choice }
       const id = choice as Rented
-      if (!vendorKey(id) && !await connect(id)) { if (signal.aborted) return undefined; continue }
+      if (!await connect(id)) { if (signal.aborted) return undefined; continue }
       if (id === 'vast') return { target: 'vast' }
       const cap = usd(await typed('cloud-cap', 'Compute cap for one run, in USD', `Modal bills ${money(modalComputeRate)}/hr for the sandbox. Mercury turns the cap into a lifetime set when the sandbox is made, so Modal stops it even with this computer off. A volume and network are outside it.`, '1') ?? '')
       if (cap !== undefined) return { target: 'modal', capUsd: cap }
@@ -373,16 +374,18 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
   }
 
   let note = ''
+  let query = ''
   let landing: string | undefined
   for (;;) {
     if (signal.aborted) return closed
     const session = getFocusedSessionConnector().sessionId()
     const list = cloudList(session, Date.now(), landing)
     const tick = new AbortController()
-    const choice = await Promise.race([question({ step: 'cloud', title: words.opening, found: note, willRun: '', list }), sleep(REREAD_MS, tick.signal).then(() => undefined)])
+    const choice = await Promise.race([question({ step: 'cloud', title: words.opening, found: note, willRun: '', search: { placeholder: words.search, query }, list }), sleep(REREAD_MS, tick.signal).then(() => undefined)])
     tick.abort()
     if (choice === undefined || choice === 'refresh') continue
     if (choice === null) return closed
+    if (choice.startsWith('search:')) { query = choice.slice(7); continue }
     landing = choice.startsWith('connect:') || choice.startsWith('key:') ? 'heading:cloud:' + choice.slice(choice.indexOf(':') + 1) : choice === 'mode' ? 'heading:cloud:mode' : choice === 'add-box' ? 'heading:cloud:computers' : choice
     let next: LlmHostResult | string = ''
     try {

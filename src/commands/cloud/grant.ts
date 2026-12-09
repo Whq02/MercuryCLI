@@ -36,7 +36,7 @@ type Frame = { say: string } | { exit: number }
 
 const ASKER_WAIT_MS = 5000
 const SAID_MAX = 1500
-const BARE_CI = /(?:^|\s)cloud\s+ci\s*$/
+const BARE_CI = /(?:^|\s)cloud\s+ci(?:\s+--json)?\s*$/
 const held = new Map<string, Held>()
 let swept = false
 
