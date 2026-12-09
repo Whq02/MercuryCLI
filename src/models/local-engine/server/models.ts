@@ -9,7 +9,7 @@ export const ENGINE_AGENT_FLOOR = 65_536
 export const ENGINE_ADMISSION_SHARE = 0.7
 
 export type EngineKv = 'f16' | 'q8_0'
-type EngineOnGpu = { weightsBytes: number; contextBytes: number; computeBytes: number; computeBytesPerToken: number }
+type EngineOnGpu = { weightsBytes: number; contextBytes: number; computeBytes: number; computeBytesPerToken: number; computeBytesPerTokenByKv?: Partial<Record<EngineKv, number>> }
 export type EngineDraft =
   | { type: 'draft-mtp'; depth: number; sinceBuild: number; kvBytesPerToken: number; weightsBytes: number; contextBytes: number }
   | { type: 'draft-dflash2'; depth: number; sinceBuild: number; repo: string; weightsBytes: number; kvBytes: number; gguf: GgufSource }
@@ -57,18 +57,23 @@ function engineParts(load: EngineLoad, window: number, seat: EngineSeat): Engine
   const cache = Math.round((load.kvBytesPerToken + (head?.kvBytesPerToken ?? 0)) * window * KV_SHARE[seat.kv]) + (drafter?.kvBytes ?? 0)
   const promptCache = load.promptCacheGib * GIB
   if (seat.backend === 'cpu') return { weights: load.weightsBytes + (drafter?.weightsBytes ?? 0), cache, promptCache, runtime: ENGINE_RUNTIME_MARGIN }
-  const compute = load.onGpu.computeBytes + load.onGpu.computeBytesPerToken * window
+  const computePerToken = load.onGpu.computeBytesPerTokenByKv?.[seat.kv] ?? load.onGpu.computeBytesPerToken
+  const compute = load.onGpu.computeBytes + computePerToken * window
   return {
     weights: load.onGpu.weightsBytes + (head?.weightsBytes ?? 0) + (drafter?.weightsBytes ?? 0),
     cache: load.onGpu.contextBytes + (head?.contextBytes ?? 0) + cache,
     promptCache,
-    runtime: compute * (head !== undefined ? 2 : 1) + (seat.backend === 'metal' ? ENGINE_SHARED_GPU_MARGIN : 0),
+    runtime: compute * (head !== undefined ? 2 : 1),
   }
 }
 
-export function engineDeviceBytes(load: EngineLoad, window: number, seat: EngineSeat): number {
+function engineAllocatedBytes(load: EngineLoad, window: number, seat: EngineSeat): number {
   const parts = engineParts(load, window, seat)
   return parts.weights + parts.cache + parts.runtime + (seat.backend === 'cpu' ? parts.promptCache : 0)
+}
+
+export function engineDeviceBytes(load: EngineLoad, window: number, seat: EngineSeat): number {
+  return engineAllocatedBytes(load, window, seat) + (seat.backend === 'metal' ? ENGINE_SHARED_GPU_MARGIN : 0)
 }
 
 function hostPromptCacheBytes(load: Pick<EngineLoad, 'promptCacheGib'>, backend: EngineBackend): number {
@@ -76,7 +81,7 @@ function hostPromptCacheBytes(load: Pick<EngineLoad, 'promptCacheGib'>, backend:
 }
 
 export function engineMemoryBytes(load: EngineLoad, window: number, seat: EngineSeat): number {
-  return engineDeviceBytes(load, window, seat) + hostPromptCacheBytes(load, seat.backend)
+  return engineAllocatedBytes(load, window, seat) + hostPromptCacheBytes(load, seat.backend)
 }
 
 export function placeEngine(load: EngineLoad, window: number, limits: EngineLimits): EnginePlacement {
@@ -85,9 +90,15 @@ export function placeEngine(load: EngineLoad, window: number, limits: EngineLimi
   const tried = seats.flatMap(({ limitBytes, ...at }) =>
     load.kvCache.map(kv => {
       const seat = { ...at, kv }
+      const parts = engineParts(load, window, seat)
       const said = seat.backend === 'cpu' ? undefined : limits.projected?.(seat)
-      const sized: Pick<EnginePlacement, 'needBytes' | 'limitBytes' | 'refused'> = said !== undefined && llamaProjectionRefuses(said) ? { ...llamaProjectionNeeds(said), refused: true } : { limitBytes, needBytes: engineDeviceBytes(load, window, seat) }
-      return { ...seat, ...sized, memoryBytes: sized.needBytes + hostPromptCacheBytes(load, seat.backend), parts: engineParts(load, window, seat) }
+      const refused = said !== undefined && llamaProjectionRefuses(said)
+      const sized: Pick<EnginePlacement, 'needBytes' | 'limitBytes' | 'refused'> =
+        said !== undefined
+          ? { ...llamaProjectionNeeds(said), ...(refused ? { refused: true as const } : {}) }
+          : { limitBytes, needBytes: engineDeviceBytes(load, window, seat) }
+      const allocatedBytes = said !== undefined ? said.projectedBytes : engineAllocatedBytes(load, window, seat)
+      return { ...seat, ...sized, memoryBytes: allocatedBytes + hostPromptCacheBytes(load, seat.backend), parts }
     }),
   )
   const held = tried.find(seat => seat.refused !== true && seat.needBytes <= seat.limitBytes)
@@ -165,7 +176,7 @@ const QWEN_27B_GGUF: EngineCheckpoint = {
   weightsBytes: 16_564_259_744,
   downloadBytes: 16_564_259_744,
   kvBytesPerToken: 65_536,
-  onGpu: { weightsBytes: 14_769 * MIB, contextBytes: 155 * MIB, computeBytes: 124 * MIB, computeBytesPerToken: 5_120 },
+  onGpu: { weightsBytes: 14_769 * MIB, contextBytes: 155 * MIB, computeBytes: 124 * MIB, computeBytesPerToken: 1_024, computeBytesPerTokenByKv: { q8_0: 5_120 } },
   kvCache: ['f16', 'q8_0'],
   draft: { type: 'draft-mtp', depth: 3, sinceBuild: 13_024, kvBytesPerToken: 4_096, weightsBytes: 335 * MIB, contextBytes: 14 * MIB },
   drafters: [QWEN_27B_DFLASH2],

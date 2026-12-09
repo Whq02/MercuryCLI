@@ -40,10 +40,8 @@ export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' 
   return { cpuBytes: machine.usableBytes, ...(machine.gpu !== undefined ? { gpu: machine.gpu } : {}), ...(machine.llamaBuild !== undefined ? { llamaBuild: machine.llamaBuild } : {}), ...(projected !== undefined ? { projected } : {}) }
 }
 
-const ENGINE_MEMORY_TIGHT_BYTES = 2 * GIB
-
 export function engineStartTight(placed: { fits: boolean; backend: EngineBackend; memoryBytes: number }, freeBytes: number): boolean {
-  return !(placed.fits && onCard(placed.backend)) && freeBytes + ENGINE_MEMORY_TIGHT_BYTES < placed.memoryBytes
+  return !(placed.fits && onCard(placed.backend)) && freeBytes < placed.memoryBytes
 }
 
 function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachine): EngineFit {
