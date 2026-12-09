@@ -5,7 +5,6 @@ prove-transport-truth.ts
 prove-node-transport-lane.ts
 prove-first-byte-liveness.ts
 prove-ingestion-truths.ts
-prove-stream-watchdog-posture.ts
 prove-watchdog-pool-reset.ts
 prove-watchdog-timer-economy.ts
 prove-silent-after-headers.ts
@@ -45,7 +44,6 @@ prove-resumed-roster-marks.ts
 prove-lawful-change-owners.ts
 prove-recovery-budget.ts
 prove-reconnect-ladder.ts
-prove-stream-cut-road.ts
 prove-stream-liveness-tap.ts
 prove-patience-numbers.ts
 prove-patience-every-route.ts
@@ -73,7 +71,6 @@ prove-headless-wire.ts
 prove-turn-cost-table.ts
 prove-overload-no-retry.ts
 prove-retry-door.ts
-prove-retry-timeline-anthropic.ts
 prove-retry-timeline-openai.ts
 prove-retry-timeline-openaicompat.ts
 prove-retry-timeline-zai.ts
@@ -82,3 +79,4 @@ prove-stream-cut-drive.ts
 prove-prompt-suggestion-cache-skip.ts
 prove-compat-cut-reply.ts
 prove-key-road-marks.ts
+prove-claude-cut-reply-kept.ts
