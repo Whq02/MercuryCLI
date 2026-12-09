@@ -10,16 +10,16 @@ import { hasContentAfterIndex, MessageRow } from '../../messages/MessageRow.js'
 import { RowErrorBoundary } from '../../messages/RowErrorBoundary.js'
 import type { controlNoteOf } from '../contracts.js'
 import { isAssistantContinuationRow } from '../../messages/Messages.js'
-import { AttachedAttributionContext, NameplateAccentContext, NameplateContinuationContext } from '../../messages/TranscriptNameplate.js'
+import { AttachedViewContext, NameplateAccentContext, NameplateContinuationContext } from '../../messages/TranscriptNameplate.js'
 import { GLYPH, truncateToWidth } from '../../theme/glyphs.js'
 import type { mirrorHeaderFit } from '../mirrorHeader.js'
 import { WorkingGlyph } from '../../widgets/LiveGlyphs.js'
 import { InteractiveRow } from '../../widgets/InteractiveRow.js'
 import type { useMercuryTokens } from '../../widgets/useMercuryTokens.js'
-import type { deriveTranscriptRows, useCoordinatorAttribution, useWorkerTranscriptFold } from '../workerTranscriptFold.js'
+import type { deriveTranscriptRows, useWorkerTranscriptFold } from '../workerTranscriptFold.js'
 import type { SessionReceiptEntry } from '../../../daemon/switchboard/sessionReceipts.js'
 
-export function sessionMirrorView({ t, identityInk, fold, classifyAttribution, tools, derived, turnLive, canAnimate, scrollRef, away, jumpNewest, newSince, receiptsNewestFirst, receiptPlan, hintVisible, noteView, noteText, clusterReserve, titleShown, factsShown, nowShown, paneSize, paneRows, paneWidth, focused, onEnter, state, bare, liveTailLine, idScope, receiptRowText }: { t: ReturnType<typeof useMercuryTokens>; identityInk: string; fold: ReturnType<typeof useWorkerTranscriptFold>['fold']; classifyAttribution: ReturnType<typeof useCoordinatorAttribution>; tools: ReturnType<typeof getTools>; derived: ReturnType<typeof deriveTranscriptRows>; turnLive: boolean; canAnimate: boolean; scrollRef: React.RefObject<ScrollBoxHandle | null>; away: boolean; jumpNewest: () => void; newSince: number; receiptsNewestFirst: SessionReceiptEntry[]; receiptPlan: { shown: number; deepFirst: boolean; olderLine: boolean } | null; hintVisible: boolean; noteView: ReturnType<typeof controlNoteOf> | undefined; noteText: string | null; clusterReserve: number; titleShown: string; factsShown: ReturnType<typeof mirrorHeaderFit>['factsShown']; nowShown: ReturnType<typeof mirrorHeaderFit>['nowText']; paneSize: { columns: number; rows: number }; paneRows: number; paneWidth: number; focused: boolean; onEnter: (() => void) | undefined; state: string | undefined; bare: boolean; liveTailLine: string | null | undefined; idScope: string; receiptRowText: (e: SessionReceiptEntry) => string }) {
+export function sessionMirrorView({ t, identityInk, fold, tools, derived, turnLive, canAnimate, scrollRef, away, jumpNewest, newSince, receiptsNewestFirst, receiptPlan, hintVisible, noteView, noteText, clusterReserve, titleShown, factsShown, nowShown, paneSize, paneRows, paneWidth, focused, onEnter, state, bare, liveTailLine, idScope, receiptRowText }: { t: ReturnType<typeof useMercuryTokens>; identityInk: string; fold: ReturnType<typeof useWorkerTranscriptFold>['fold']; tools: ReturnType<typeof getTools>; derived: ReturnType<typeof deriveTranscriptRows>; turnLive: boolean; canAnimate: boolean; scrollRef: React.RefObject<ScrollBoxHandle | null>; away: boolean; jumpNewest: () => void; newSince: number; receiptsNewestFirst: SessionReceiptEntry[]; receiptPlan: { shown: number; deepFirst: boolean; olderLine: boolean } | null; hintVisible: boolean; noteView: ReturnType<typeof controlNoteOf> | undefined; noteText: string | null; clusterReserve: number; titleShown: string; factsShown: ReturnType<typeof mirrorHeaderFit>['factsShown']; nowShown: ReturnType<typeof mirrorHeaderFit>['nowText']; paneSize: { columns: number; rows: number }; paneRows: number; paneWidth: number; focused: boolean; onEnter: (() => void) | undefined; state: string | undefined; bare: boolean; liveTailLine: string | null | undefined; idScope: string; receiptRowText: (e: SessionReceiptEntry) => string }) {
   return (
     <TerminalSizeContext.Provider value={paneSize}>
     <Box flexDirection="column" height={paneRows} width={paneWidth} flexShrink={0} overflow="hidden">
@@ -86,7 +86,7 @@ export function sessionMirrorView({ t, identityInk, fold, classifyAttribution, t
           </Text>
         </Box>
       ) : (
-        <AttachedAttributionContext.Provider value={classifyAttribution}>
+        <AttachedViewContext.Provider value={true}>
           <NameplateAccentContext.Provider value={identityInk}>
             <ScrollBox ref={scrollRef} stickyScroll flexGrow={1} flexDirection="column" marginTop={bare ? 0 : 1}>
               {fold.shed > 0 ? (
@@ -132,7 +132,7 @@ export function sessionMirrorView({ t, identityInk, fold, classifyAttribution, t
               ))}
             </ScrollBox>
           </NameplateAccentContext.Provider>
-        </AttachedAttributionContext.Provider>
+        </AttachedViewContext.Provider>
       )}
       {receiptPlan !== null ? (
         <Box flexDirection="column" flexShrink={0} overflow="hidden">

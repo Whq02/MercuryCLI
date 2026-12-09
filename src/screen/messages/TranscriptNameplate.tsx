@@ -2,9 +2,8 @@ import os from 'node:os'
 import * as React from 'react'
 import { Text } from '../themedRenderer.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { ADVISOR_PLATE_NAME, SATURN_PLATE_NAME } from '../../engine/message-shapes/noticeRows.js'
 import { formatClock, replyAddressLine } from '../../engine/message-shapes/replyAddress.js'
-import { FAINT, TEAL } from '../theme/mercuryPalette.js'
+import { FAINT } from '../theme/mercuryPalette.js'
 import { truncateToWidth } from '../theme/glyphs.js'
 import { useSessionAccent } from '../widgets/sessionAccent.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
@@ -13,15 +12,7 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 type MessageRole = 'user' | 'assistant'
 
-type AttachedAuthor = 'user' | 'coordinator' | 'agent' | 'saturn' | 'advisor'
-
-function attachedPlateName(author: AttachedAuthor): string {
-  return author === 'agent' ? 'Mercury' : author === 'coordinator' ? 'Coordinator' : author === 'saturn' ? SATURN_PLATE_NAME : author === 'advisor' ? ADVISOR_PLATE_NAME : userHandle()
-}
-
-export const AttachedAttributionContext = React.createContext<
-  ((message: { type?: string }) => 'user' | 'coordinator') | null
->(null)
+export const AttachedViewContext = React.createContext<boolean>(false)
 
 export const NameplateAccentContext = React.createContext<string | null>(null)
 
@@ -31,7 +22,7 @@ type MessageMeta = {
   uuid?: string
   timestamp?: string
   role: MessageRole
-  attachedAuthor?: AttachedAuthor
+  attached?: true
   queued?: boolean
   heldFor?: 'compaction'
 }
@@ -63,12 +54,10 @@ export function MessageMetaProvider({
   const deliveryMs = Date.parse(delivery ?? '')
   const timestamp = delivery !== undefined && Number.isFinite(deliveryMs) && (!Number.isFinite(sentMs) || deliveryMs >= sentMs) ? delivery : message?.timestamp
   const heldFor = queued && message?.heldFor === 'compaction' ? ('compaction' as const) : undefined
-  const attachedClassify = React.useContext(AttachedAttributionContext)
-  const attachedAuthor: AttachedAuthor | undefined =
-    attachedClassify !== null ? (role === 'assistant' ? 'agent' : attachedClassify(message)) : undefined
+  const attached = React.useContext(AttachedViewContext)
   const value = React.useMemo<MessageMeta>(
-    () => ({ uuid: message.uuid, timestamp, role, attachedAuthor, queued, ...(heldFor !== undefined ? { heldFor } : {}) }),
-    [message.uuid, timestamp, role, attachedAuthor, queued, heldFor],
+    () => ({ uuid: message.uuid, timestamp, role, ...(attached ? { attached: true as const } : {}), queued, ...(heldFor !== undefined ? { heldFor } : {}) }),
+    [message.uuid, timestamp, role, attached, queued, heldFor],
   )
   return (
     <MessageMetaContext.Provider value={value}>
@@ -135,26 +124,16 @@ export function TranscriptNameplate(): React.ReactNode {
   if (!meta) return null
   if (isContinuation) return null
   const clock = formatClock(meta.timestamp)
-  if (!clock && !meta.attachedAuthor && crewmatePlate === null) return null
+  if (!clock && !meta.attached && crewmatePlate === null) return null
   const isAgent = meta.role === 'assistant'
   let name: string
   let nameColor: string
   if (crewmatePlate !== null) {
     name = isAgent ? crewmatePlate.agent : crewmatePlate.user
     nameColor = isAgent ? (paneAccent ?? critter.accent) : userBloom
-  } else if (meta.attachedAuthor) {
-    name = attachedPlateName(meta.attachedAuthor)
-    nameColor =
-      meta.attachedAuthor === 'agent'
-        ? (paneAccent ?? critter.accent)
-        : meta.attachedAuthor === 'coordinator'
-          ? TEAL
-          : meta.attachedAuthor === 'saturn' || meta.attachedAuthor === 'advisor'
-            ? FAINT
-            : userBloom
   } else {
     name = isAgent ? 'Mercury' : userHandle()
-    nameColor = isAgent ? critter.accent : userBloom
+    nameColor = isAgent ? (meta.attached ? (paneAccent ?? critter.accent) : critter.accent) : userBloom
   }
   const column = clockColumnOf(meta, 'plate')
   return (

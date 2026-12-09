@@ -225,7 +225,7 @@ const scheduledFireHead = (origin: MessageOrigin): string =>
   (origin as { fire?: string }).fire === 'wake' ? 'A self-paced wake fired while you were working:' : 'A schedule fired while you were working:'
 
 const coordinatorHead = (raw: string): string =>
-  isAgentMessageNotice(raw) ? agentMessageLine(raw) : 'The coordinator sent a message while you were working:'
+  isAgentMessageNotice(raw) ? agentMessageLine(raw) : 'The Session Manager sent a message while you were working:'
 
 type Framing = (raw: string, origin: MessageOrigin) => string
 
