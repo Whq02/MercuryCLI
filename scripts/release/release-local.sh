@@ -6,7 +6,7 @@ usage() {
 usage: bash scripts/release/release-local.sh --target <release target> [options]
 
 The release workflow's package job for ONE target, run on a machine of our own: the steps of
-.github/workflows/private-release.yml (the package job, then the bridge-gate job) in the same
+.github/workflows/private-release.yml (the package job, then the bridge job) in the same
 order, each step's exit code on its own line. The first red stops this target and names the
 step. Nothing publishes: the archive lands in release-out/ as the packager writes it.
 
@@ -21,17 +21,16 @@ options
                            shell-engine, shell-bash, native (rust-target cmake voice whisper
                            desktop embed
                            embed-model), build, package, verify, collect, bridge
-                           (bridge-rosetta bridge-journey bridge-reader)
   --packager-flag <flag>   handed to package.mjs as given (repeatable):
-                           --allow-stale-verify-receipts, --allow-degraded, --license-id <id>
+                           --allow-degraded, --license-id <id>
   --help
 
 environment
   MERCURY_SIGNING_KEY_FILE   the release key's PEM file: package.mjs reads it; nothing here
                              prints, copies or logs it
   MERCURY_RELEASE_LOCAL_HOME scratch config home for every child (default: a fresh temp dir)
-  MERCURY_BRIDGE_PREVIOUS    the previous release's asset for this target, already downloaded
-  MERCURY_BRIDGE_PREVIOUS_TAG  its tag
+  MERCURY_BRIDGE_PREVIOUS    the previous release's archive for this target, already downloaded
+                             (without it the bridge step downloads it with gh)
 
 lines
   step <name> rc=<n> [tolerated | skipped]
@@ -73,7 +72,7 @@ esac
 [ -n "$ROOT" ] || ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 ROOT=$(cd "$ROOT" && pwd) || { echo "release-local: --root $ROOT is not a directory" >&2; exit 2; }
 [ -f "$ROOT/scripts/release/package.mjs" ] || { echo "release-local: $ROOT carries no scripts/release/package.mjs" >&2; exit 2; }
-git -C "$ROOT" rev-parse --verify HEAD > /dev/null 2>&1 || { echo "release-local: git cannot read $ROOT as a repository with a HEAD (the build stamps its content tree from git, and the packager binds that tree to the gate ledger): $(git -C "$ROOT" rev-parse HEAD 2>&1 | head -1)" >&2; exit 2; }
+git -C "$ROOT" rev-parse --verify HEAD > /dev/null 2>&1 || { echo "release-local: git cannot read $ROOT as a repository with a HEAD (the build stamps its content tree from git): $(git -C "$ROOT" rev-parse HEAD 2>&1 | head -1)" >&2; exit 2; }
 [ -n "$LOGS" ] || LOGS="$ROOT/release-out/release-local-logs/$TARGET"
 mkdir -p "$LOGS" || exit 2
 LOGS=$(cd "$LOGS" && pwd)
@@ -124,7 +123,6 @@ is_skipped() {
   esac
   case "$1" in
     rust-target | voice | cmake | whisper | desktop | embed | embed-model) case ",$SKIP," in *",native,"*) return 0 ;; esac ;;
-    bridge-rosetta | bridge-journey | bridge-reader) case ",$SKIP," in *",bridge,"*) return 0 ;; esac ;;
   esac
   return 1
 }
@@ -212,16 +210,8 @@ collect_step() {
   (cd "$OUT" && for f in mercury-*.tar.gz mercury-*.zip; do [ -e "$f" ] || continue; if command -v sha256sum > /dev/null 2>&1; then sha256sum "$f"; else shasum -a 256 "$f"; fi; done > SHA256SUMS.txt) || return 1
   echo "collected $(basename "$archive") into $OUT; SHA256SUMS.txt refreshed over $(grep -c . "$OUT/SHA256SUMS.txt") archive(s)"
 }
-journey_step() {
-  local archive=$1 extract=$WORK/bridge-extract
-  rm -rf "$extract" && mkdir -p "$extract" && tar -xzf "$archive" -C "$extract" || return 1
-  with_node env MERCURY_JOURNEY_DIST="$extract/mercury/mercury.mjs" bun run scripts/updater/prove-update-journey.ts
-}
-bridge_reader_step() {
-  with_node env MERCURY_BRIDGE_CANDIDATE="$1" bun run scripts/updater/prove-release-bridge.ts --target "$TARGET"
-}
-rosetta_archive_step() {
-  with_node bun run scripts/updater/prove-cross-archive-rosetta.ts --target "$TARGET" --require
+bridge_step() {
+  with_node bun run scripts/release/bridge.ts --target "$TARGET" ${MERCURY_BRIDGE_PREVIOUS:+--previous "$MERCURY_BRIDGE_PREVIOUS"}
 }
 
 step install 0 bun install --frozen-lockfile
@@ -249,9 +239,7 @@ ARCHIVE=$ROOT/release-out/$ARCHIVE_NAME
 [ -f "$ARCHIVE" ] || is_skipped package || { echo "release-local: the packager wrote no $ARCHIVE"; red package 1 "$LOGS"; }
 step verify 0 verify_step "$ARCHIVE"
 step collect 0 collect_step "$ARCHIVE"
-[ "$CROSS" = 1 ] && step bridge-rosetta 0 rosetta_archive_step
-step bridge-journey 0 journey_step "$ARCHIVE"
-step bridge-reader 0 bridge_reader_step "$ARCHIVE"
+step bridge 0 bridge_step
 rm -rf "$WORK"
 if [ -f "$ARCHIVE" ]; then
   echo "TARGET $TARGET OK archive=$ARCHIVE sha256=$(sha256_of "$ARCHIVE")"
