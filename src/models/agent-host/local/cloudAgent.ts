@@ -10,10 +10,11 @@ import { acquirePidLock, holderAlive, releasePidLock, type PidLockHolder } from 
 import { getEngineModel, parseUserSpecifiedModel } from '../../catalogue/engineModel.js'
 import { isChooseAModel } from '../../facts/chooseAModel.js'
 import { failedRow, runnerEventWriter } from '../../hosting/compute/events.js'
-import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox } from '../../hosting/compute/lease.js'
+import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox, stoppedByOperator } from '../../hosting/compute/lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from '../../hosting/compute/rental.js'
 import { syncCommit } from '../../hosting/compute/sync.js'
 import { checked } from '../../hosting/compute/transport.js'
+import { NetworkLimitError } from '../../hosting/compute/vastNetworkWatch.js'
 import { hostRunner } from '../../hosting/ssh.js'
 import { sealProjectSettings } from '../../../platform/settings/projectConsent.js'
 import { hostDirectory } from '../../hosting/store.js'
@@ -38,6 +39,7 @@ export type AgentPlan = {
   estimatedComputeUsd?: number
   inetUpCostPerGb?: number
   inetDownCostPerGb?: number
+  maxNetworkUsd?: number
   unconfirmedNotices?: readonly string[]
   models: readonly string[]
   modelBudgetUsd: number
@@ -122,7 +124,7 @@ function parse(args: string[]) {
   const task = split < 0 ? '' : args.slice(split + 1).join(' ').trim()
   if (task === '') throw new Error(USAGE)
   const flags = new Map<string, string>()
-  const allowed = ['--target', '--model', '--also-model', '--model-budget', '--max-calls', '--cap-usd', '--max-seconds', '--idle-seconds', '--cache-volume']
+  const allowed = ['--target', '--model', '--also-model', '--model-budget', '--max-calls', '--cap-usd', '--max-network-usd', '--max-seconds', '--idle-seconds', '--cache-volume']
   for (let i = 0; i < split; i += 2) {
     const name = args[i]!, value = args[i + 1]
     if (!allowed.includes(name) || flags.has(name) || !value || i + 1 >= split) throw new Error('Unknown, repeated or incomplete cloud agent option: ' + name)
@@ -142,7 +144,7 @@ function parse(args: string[]) {
   const models: [string, ...string[]] = [model, ...also.filter((name, at) => name !== model && also.indexOf(name) === at)]
   const unpriced = models.filter(name => modelPricingBasis(name) === 'unpriced')
   if (unpriced.length && !flags.has('--max-calls')) throw new Error(`Give --max-calls for ${unpriced.join(', ')}: Mercury has no price for this model, so a dollar budget cannot limit it.`)
-  return { target, task, maxUsd, maxCalls, models, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: seconds('--idle-seconds'), maxMs: seconds('--max-seconds'), cacheVolume: flags.get('--cache-volume') }) }
+  return { target, task, maxUsd, maxCalls, models, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), maxNetworkUsd: flags.has('--max-network-usd') ? Number(flags.get('--max-network-usd')) : undefined, idleMs: seconds('--idle-seconds'), maxMs: seconds('--max-seconds'), cacheVolume: flags.get('--cache-volume') }) }
 }
 
 type Followed = PulledAdvisories & { code: number; ref?: string; head?: string; commits: number; log?: readonly PulledCommit[] }
@@ -282,19 +284,22 @@ async function openAgent(args: string[], io: AgentIo) {
         estimatedComputeUsd: preparedVast!.facts.estimatedComputeUsd,
         inetUpCostPerGb: preparedVast!.facts.inetUpCostPerGb,
         inetDownCostPerGb: preparedVast!.facts.inetDownCostPerGb,
+        maxNetworkUsd: preparedVast!.facts.maxNetworkUsd,
         unconfirmedNotices: preparedVast!.facts.unconfirmedNotices,
       }
       : {}
   if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, ...rentalPlanExtras, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT })) return undefined
   sealProjectSettings(repo)
-  const lease = await openRunnerLease(plan.spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: plan.target })
-  return { plan, repo, lease }
+  const pendingWarnings: string[] = []
+  let warnSink: ((words: string) => void) | undefined
+  const lease = await openRunnerLease(plan.spec, hostRunner, io.signal, { onProgress: io.onProgress, onWarning: words => { if (warnSink) warnSink(words); else pendingWarnings.push(words) }, prepared: preparedVast, targetLabel: plan.target, kind: 'agent' })
+  return { plan, repo, lease, bindWarnings: (sink: (words: string) => void) => { warnSink = sink; for (const words of pendingWarnings.splice(0)) sink(words) } }
 }
 
 export async function runCloudAgent(args: string[], io: AgentIo): Promise<number> {
   const opened = await openAgent(args, io).catch((error: unknown) => { io.write(JSON.stringify(failedRow(error)) + '\n'); throw error })
   if (opened === undefined) return 0
-  const { plan, repo, lease } = opened
+  const { plan, repo, lease, bindWarnings } = opened
   const writer = runnerEventWriter(lease.id)
   const event = (row: object): void => {
     const line = JSON.stringify({ runner: lease.id, ...row })
@@ -303,22 +308,26 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
   }
   let reason: 'completed' | 'failed' = 'failed'
   let lost: RunnerLost | undefined
+  let networkError: NetworkLimitError | undefined
   let releaseFollower: (() => Promise<void>) | undefined
   const scratch = mkdtempSync(join(tmpdir(), 'runner-launch-'))
   try {
     releaseFollower = await acquireFollower(lease.id, 'agent')
     return await lease.active(async () => {
+      bindWarnings(words => { event({ type: 'warning', words }) })
       event({
         type: 'lease',
         vendor: lease.vendor,
         pricePerHour: lease.vendor === 'box' ? undefined : lease.pricePerHour,
-        ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree } : {}),
+        ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree, maxNetworkUsd: lease.maxNetworkUsd } : {}),
         expiresAt: lease.expiresAt,
         ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
       })
       const { worktree, commit } = await syncCommit(lease, { repo, commit: 'HEAD' }, lease.signal)
-      const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl })
-      event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes })
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
+      const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl, onNode: arrival => { event({ type: 'node', ...arrival }) } })
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
+      event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes, node: payload.nodeArrival })
       const record: AgentRecord = { capability: randomBytes(32).toString('hex'), models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0, repo, base: commit, worktree, offset: 0, pulled: commit }
       save(lease.id, record)
       const place: RunnerPlace = { id: lease.id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree }
@@ -334,7 +343,11 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       return followed.code
     })
   } catch (error) {
-    if (lease.signal.aborted) return 1
+    if (lease.signal.reason instanceof NetworkLimitError) {
+      networkError = lease.signal.reason
+      throw networkError
+    }
+    if (lease.signal.aborted || stoppedByOperator(lease.id)) return 1
     if (!(error instanceof RunnerLost)) {
       event(failedRow(error))
       throw error
@@ -345,12 +358,12 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
     rmSync(scratch, { recursive: true, force: true })
     try {
       if (lost === undefined) {
-        let storedReason: string | undefined
-        try { storedReason = readRunnerRecord(lease.id).reason } catch {}
-        await lease.release(storedReason === 'operator' ? 'operator' : reason)
+        const down = stoppedByOperator(lease.id)
+        await lease.release(down ? 'operator' : networkError !== undefined ? 'network-limit' : reason)
         forgetCloudAgent(lease.id)
+        if (networkError !== undefined) event(failedRow(networkError))
         const elapsedMs = Date.now() - Date.parse(lease.startedAt)
-        const finishedReason = storedReason === 'operator' ? 'operator' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason
+        const finishedReason = down ? 'operator' : networkError !== undefined ? 'network-limit' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason
         event({ type: 'finished', reason: finishedReason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
       } else {
         lease.detach()

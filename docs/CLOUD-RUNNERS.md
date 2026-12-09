@@ -80,10 +80,16 @@ account, in about a minute.
 ones Mercury will rent, and destroys it when the run ends; `vast:ID` rents
 the offer you name. When the cheapest machine bills its network by the GB
 and one with free network is on offer, the card names that one's price and
-its `vast:ID`. It needs a Vast.ai key. Vast.ai has no
+its `vast:ID`. On any machine whose network is priced, Mercury checks
+Vast.ai's per-instance network charges every 15 seconds while the run is
+active, warns once after three failed reads, and stops the run and destroys
+the machine at `--max-network-usd` ($1.00 by default) or after five minutes
+unable to read them; traffic billed between checks, or while this computer
+is gone, can pass it. It needs a Vast.ai key. Vast.ai has no
 stop of its own, so `--cap-usd` is refused there: the card before the start
 shows the hourly price with its disk and what the time limit costs at it, an
-estimate and not a cap. If this computer is gone mid-run, the machine bills
+estimate and not a cap. A rented machine can take several minutes to start,
+and that wait is billed. If this computer is gone mid-run, the machine bills
 until Mercury next runs here and destroys it, or until your Vast.ai balance
 runs out.
 
@@ -102,7 +108,11 @@ file, and runs the command after `--`. A submodule goes as the commit id it
 is pinned at, never its files. With `--shards N` it starts the same
 command N times, `--parallel` at a time, each with `CI_SHARD_INDEX` and
 `CI_SHARD_TOTAL` set. The command itself must use those two to take its part;
-a command that ignores them runs everything N times.
+a command that ignores them runs everything N times. The command, and an
+agent's commands, run under the umask the machine gives an SSH login, and the
+commit is checked out under it, as a clone there would be. Mercury's folder
+on the machine is closed to other accounts by its own mode, 0700, and the
+cache folder likewise.
 
 It runs inside the repository's devcontainer or Dockerfile when the machine has
 the tool, inside `--image IMAGE` when you name one, and on the machine itself
@@ -131,7 +141,13 @@ runner writes that row alone. The same words follow as a plain line.
 and untracked files stay here. This build's JavaScript and the pinned Linux
 Node, on the first start and nothing after; they are kept in
 `~/.cache/mercury-runner`, or on `--cache-volume`, and the `staged` row says
-how many bytes were sent. The agent loads only those files as Mercury: a
+how many bytes were sent. A machine that has `curl` or `wget` downloads that
+Node from nodejs.org itself, which spares a slow connection from here about
+60 MB; the card before the start says so. The download is used only when it
+is the archive this build pins. When the machine has neither tool, the
+download fails, takes over a minute or brings another file, this computer
+sends Node instead, and a `node` row says which of those it was before the
+sending starts. The agent loads only those files as Mercury: a
 package folder beside them on the machine or on a shared cache volume is never
 read, and a kept copy that is not exactly what was sent is sent again. This is
 not a release install: the bundled search, shell, language and media packs are
@@ -204,7 +220,9 @@ If the machine is lost, as a preempted rental can be, the ref holds the
 commits fetched before the loss. Work after the last fetch is gone with the
 machine.
 
-The output is JSON rows: `lease`, `staged`, `started`, `agent` (each row of the
+The output is JSON rows: `lease`, `node` (how Node reached a machine that did
+not hold it: `fetched` by the machine, or `sent` from here with `why`),
+`staged` (including the same `node` road, or `held`), `started`, `agent` (each row of the
 agent's own `mercury run --format rows`, see [AUTOMATION.md](AUTOMATION.md)),
 `board`, `commits`, `reconnecting`, `model` (calls and spend), `returned` and
 `finished`, or `detached` when this computer gave up reaching the machine, and

@@ -14,23 +14,26 @@ import type { CloudRentalProgress, VastRentOptions } from './rental.js'
 import { hostDirectory } from '../store.js'
 import { hostRunner, type HostRunner, type SshTarget } from '../ssh.js'
 import { remote, remoteOnceReached } from './transport.js'
+import { NetworkLimitError } from './vastNetworkWatch.js'
 
-type Reason = 'completed' | 'failed' | 'cancelled' | 'idle' | 'deadline' | 'operator'
+type Reason = 'completed' | 'failed' | 'cancelled' | 'idle' | 'deadline' | 'operator' | 'network-limit'
 interface Times { id: string; workdir: string; startedAt: string; expiresAt: string }
 type Resource =
   | { vendor: 'box'; target: SshTarget }
   | { vendor: 'modal'; target: SshTarget; pricePerHour: number; resourceId: string; providerSeconds: number }
-  | { vendor: 'vast'; target: SshTarget; pricePerHour: number; resourceId: string; providerSeconds: number; inetUpCostPerGb?: number; inetDownCostPerGb?: number; networkFree?: boolean }
+  | { vendor: 'vast'; target: SshTarget; pricePerHour: number; resourceId: string; providerSeconds: number; inetUpCostPerGb?: number; inetDownCostPerGb?: number; networkFree?: boolean; maxNetworkUsd?: number }
 export type RunnerRecord = Times & (
   | { vendor: 'box'; target: SshTarget }
   | { vendor: 'modal'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }
   | { vendor: 'vast'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }
-) & { status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string; targetLabel?: string; endedAt?: string }
+) & { kind?: 'ci' | 'agent'; status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string; targetLabel?: string; endedAt?: string }
 export type RunnerLease = Times & Resource & { hostKeySaved?: HostKeySaved; signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; detach(): void; release(reason: Reason): Promise<void> }
 export interface OpenLeaseOptions {
   readonly onProgress?: (event: CloudRentalProgress) => void
+  readonly onWarning?: (words: string) => void
   readonly prepared?: VastRentOptions['prepared']
   readonly targetLabel: string
+  readonly kind?: 'ci' | 'agent'
 }
 const directory = () => { const dir = join(hostDirectory(), 'runners'); mkdirSync(dir, { mode: 0o700, recursive: true }); return dir }
 const pathOf = (id: string) => {
@@ -44,6 +47,9 @@ export function markRunnerStopping(id: string, reason: Reason): void {
   const record = readRunnerRecord(id)
   if (record.status === 'released' || record.reason === reason) return
   save({ ...record, reason })
+}
+export function stoppedByOperator(id: string): boolean {
+  try { return readRunnerRecord(id).reason === 'operator' } catch { return false }
 }
 export async function releaseRunnerRecord(id: string, reason: Reason, runner: HostRunner = hostRunner): Promise<void> {
   const record = readRunnerRecord(id)
@@ -79,7 +85,7 @@ export function savedRunnerBox(name: string): SshTarget {
 export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, signal: AbortSignal, options: OpenLeaseOptions): Promise<RunnerLease> {
   signal.throwIfAborted()
   const { idleMs, maxMs } = spec
-  const { targetLabel } = options
+  const { targetLabel, kind } = options
   const startedAt = new Date().toISOString(), id = 'run-' + randomUUID(), workdir = workspaceFor(id)
   let resource: Resource, seconds: number, expires = Date.parse(startedAt), hostKeySaved: HostKeySaved | undefined
   if (spec.vendor === 'box') {
@@ -91,7 +97,7 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     let requested = false
     try {
       const rental = await rent(spec, id, runner, signal, (pricePerHour, providerSeconds) => {
-        save({ id, vendor: 'modal', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
+        save({ id, vendor: 'modal', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, ...(kind === undefined ? {} : { kind }), expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
       }, { onProgress: options.onProgress })
       seconds = rental.totalSeconds; expires = Date.parse(rental.expiresAt); resource = { vendor: 'modal', target: rental.target, pricePerHour: rental.pricePerHour, resourceId: rental.resourceId, providerSeconds: seconds }
     } catch (error) {
@@ -103,30 +109,32 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     let requested = false
     try {
       const rental = await rent(spec, id, runner, signal, (pricePerHour, providerSeconds) => {
-        save({ id, vendor: 'vast', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
+        save({ id, vendor: 'vast', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, ...(kind === undefined ? {} : { kind }), expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
       }, { onProgress: options.onProgress, prepared: options.prepared })
       seconds = rental.totalSeconds; expires = Date.parse(rental.expiresAt)
-      resource = { vendor: 'vast', target: rental.target, pricePerHour: rental.pricePerHour, resourceId: rental.resourceId, providerSeconds: seconds, inetUpCostPerGb: rental.inetUpCostPerGb, inetDownCostPerGb: rental.inetDownCostPerGb, networkFree: rental.networkFree }
+      resource = { vendor: 'vast', target: rental.target, pricePerHour: rental.pricePerHour, resourceId: rental.resourceId, providerSeconds: seconds, inetUpCostPerGb: rental.inetUpCostPerGb, inetDownCostPerGb: rental.inetDownCostPerGb, networkFree: rental.networkFree, maxNetworkUsd: rental.maxNetworkUsd }
     } catch (error) {
       if (requested) try { await releaseRunnerRecord(id, 'failed', runner) } catch (cleanup) { throw new AggregateError([error, cleanup], `${error}; ${cleanup}`) }
       throw error
     }
   }
   const lease = { id, ...resource, workdir, startedAt, expiresAt: new Date(expires).toISOString() }
-  const record: RunnerRecord = { ...lease, status: 'opening', targetLabel }
+  const record: RunnerRecord = { ...lease, ...(kind === undefined ? {} : { kind }), status: 'opening', targetLabel }
   const controller = new AbortController()
+  const watchController = new AbortController()
   let ending: Promise<void> | undefined, idleTimer: NodeJS.Timeout | undefined, deadline: NodeJS.Timeout | undefined
   let attached = true
   const detach = (): void => {
     if (!attached) return
     attached = false
+    watchController.abort()
     stopTimeout(idleTimer); stopTimeout(deadline); signal.removeEventListener('abort', cancel)
   }
   const release = (reason: Reason): Promise<void> => {
     if (ending) return ending
     if (!attached) return Promise.resolve()
     detach()
-    controller.abort(new Error(reason))
+    if (!controller.signal.aborted) controller.abort(new Error(reason))
     ending = releaseRunnerRecord(id, reason, runner)
     return ending
   }
@@ -148,8 +156,19 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     save(record)
     signal.addEventListener('abort', cancel, { once: true }); signal.throwIfAborted()
     deadline = startTimeout(() => stop('deadline'), Math.max(0, expires - Date.now()))
+    if (resource.vendor === 'vast' && !resource.networkFree && resource.maxNetworkUsd !== undefined) {
+      const { startVastNetworkWatch } = await import('./rental.js')
+      void startVastNetworkWatch(resource.resourceId, targetLabel, resource.maxNetworkUsd, Date.parse(startedAt), watchController.signal, {
+        onWarning: words => { options.onWarning?.(words) },
+        onExceeded: error => { if (!controller.signal.aborted) controller.abort(error) },
+      }).catch(passedOver)
+    }
     await remoteOnceReached(resource.target, openWorkspace(id, Math.max(1, Math.ceil((expires - Date.now()) / 1000))), controller.signal)
     controller.signal.throwIfAborted(); record.status = 'running'; save(record)
     armIdle(); return { ...lease, ...(hostKeySaved === undefined ? {} : { hostKeySaved }), signal: controller.signal, active, detach, release }
-  } catch (error) { await release('failed'); throw error }
+  } catch (error) {
+    const net = controller.signal.reason instanceof NetworkLimitError ? controller.signal.reason : undefined
+    await release(net === undefined ? 'failed' : 'network-limit')
+    throw net ?? error
+  }
 }
