@@ -89,9 +89,6 @@ function reportText(view: CrewmateTranscriptView, running: boolean): string {
   const lines: string[] = []
   if (view.finalText) {
     lines.push(view.finalText)
-    if (view.finalTextTruncated) {
-      lines.push('', `[report truncated at cap — full stream behind this ref without ?child=report]`)
-    }
     if (running) {
       lines.push('', `[crewmate still RUNNING — this is the latest text, not a final report]`)
     }
@@ -233,7 +230,6 @@ export const agentAdapter: ResourceAdapter = {
             status,
             running,
             hasFinalText: view.finalText !== undefined,
-            finalTextTruncated: view.finalTextTruncated === true,
             truncatedRead: view.truncatedRead === true,
             toolCallsTotal: view.toolCallsTotal,
             model: view.model,
