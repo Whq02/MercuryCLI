@@ -108,7 +108,6 @@ export interface OpenaiResponsesRequest {
   stream: true
   include?: string[]
   prompt_cache_key?: string
-  prompt_cache_retention?: '24h'
   text?: {
     verbosity?: 'low' | 'medium' | 'high'
     format?: {
@@ -437,9 +436,6 @@ function isSelfRecovering4xx(
       return rec?.type === 'reasoning' && typeof rec.encrypted_content === 'string'
     })
   ) {
-    return true
-  }
-  if (reqObj?.prompt_cache_retention !== undefined && /prompt_cache_retention/i.test(wireMessage)) {
     return true
   }
   if (
