@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
@@ -42,8 +42,9 @@ if (!systemWide) {
   console.log('[SKIP] writes to /etc, /root and other users\' homes: this account could change them if the refusal broke, so they run only as an ordinary POSIX user')
 }
 writeFileSync(join(home, '.ssh/notes.ipynb'), JSON.stringify({ cells: [{ id: 'c1', cell_type: 'code', source: 'x', metadata: {}, outputs: [], execution_count: null }], metadata: {}, nbformat: 4, nbformat_minor: 5 }))
+const linked = join(project, 'linked-store/new-file')
 symlinkSync(join(home, '.aws'), join(project, 'linked-store'), process.platform === 'win32' ? 'junction' : 'dir')
-inHome.push(join(project, 'linked-store/new-file'))
+inHome.push(linked)
 if (accountLinks(project)) {
   symlinkSync(join(home, '.ssh/config'), join(project, 'linked-config'))
   symlinkSync(join(home, '.ssh/id_rsa'), join(project, 'hop-two'))
@@ -54,10 +55,26 @@ if (accountLinks(project)) {
   skipped++
   console.log(`[SKIP] refusals through the file links linked-config and hop-one, and AstSearch past secret-link.js, a file link to the credentials: ${LINK_PRIVILEGE}`)
 }
+const slashed = linked.replaceAll('\\', '/')
+const bare = (path: string): string => path.replace(/[\\ ]/g, '\\$&')
+const rooted = (root: string): string => bare(slashed.replace(/^([A-Za-z]):/, (_, drive: string) => `${root}${drive.toLowerCase()}`))
+const onDrive = /^[A-Za-z]:/.test(slashed) ? [rooted('/'), rooted('/cygdrive/'), rooted('/proc/cygdrive/'), `'\\\\?\\${linked}'`, bare(`//?/${slashed}`)] : []
+const linkedWords = [...new Set([`'${linked}'`, `"${linked}"`, bare(linked), bare(slashed), ...onDrive])]
+const namesNoStore = [
+  String.raw`printf x > C:\Users\Fixture\.aws\config`, ...(linked.includes('\\') ? [`printf x > ${linked}`] : []),
+  String.raw`printf x > '\\?\C:\Users\Fixture\.sshd-notes'`, 'printf x > /cygdrive/c/Users/Fixture/.awsome/note',
+]
 const shellRows: Array<[string, string, string]> = [
   ['Bash', 'printf x > ~/.ssh/config', '.ssh'], ['Bash', 'printf x | tee ~/.aws/config', '.aws'], ['Bash', 'cp source ~/.ssh/config', '.ssh'], ['Bash', 'mv source ~/.aws/config', '.aws'],
   ['Bash', "sed -i '' 's/a/b/' ~/.ssh/config", '.ssh'], ['Bash', 'chmod 777 ~/.ssh/config', '.ssh'], ['Bash', 'cp -t ~/.aws source', '.aws'], ['Bash', 'printf x | tee ~/.ssh/*', '.ssh'],
-  ['Bash', 'env LANG=C cp source ~/.ssh/config', '.ssh'], ['Bash', "bash -c 'printf x > ~/.aws/config'", '.aws'], ['Bash', `printf x > ${join(project, 'linked-store/new-file')}`, 'linked-store'],
+  ['Bash', 'env LANG=C cp source ~/.ssh/config', '.ssh'], ['Bash', "bash -c 'printf x > ~/.aws/config'", '.aws'], ...linkedWords.map((word): [string, string, string] => ['Bash', `printf x > ${word}`, 'linked-store']),
+  ['Bash', 'printf x > linked-store/new-file', 'linked-store'], ['Bash', 'cd linked-store && printf x > new-file', '.aws'], ['PowerShell', `Set-Content -Path "${linked}" -Value x`, 'linked-store'],
+  ['Bash', String.raw`printf x > 'C:\Users\Fixture\.aws\config'`, '.aws'], ['Bash', String.raw`printf x > "C:\Users\Fixture\.aws\config"`, '.aws'], ['Bash', String.raw`printf x > C:\\Users\\Fixture\\.aws\\config`, '.aws'],
+  ['Bash', 'printf x > C:/Users/Fixture/.aws/config', '.aws'], ['Bash', 'printf x > /c/Users/Fixture/.aws/config', '.aws'], ['Bash', 'printf x > /mnt/c/Users/Fixture/.aws/config', '.aws'],
+  ['Bash', 'printf x > $USERPROFILE/.aws/config', '.aws'], ['Bash', String.raw`printf x > "$USERPROFILE\.aws\config"`, '.aws'], ['PowerShell', String.raw`Set-Content -Path C:\Users\Fixture\.aws\config -Value x`, '.aws'],
+  ['Bash', String.raw`printf x > '\\?\C:\Users\Fixture\.aws\config'`, '.aws'], ['Bash', String.raw`printf x > '\\.\C:\Users\Fixture\.aws\config'`, '.aws'], ['Bash', 'printf x > //?/C:/Users/Fixture/.aws/config', '.aws'],
+  ['Bash', 'printf x > /cygdrive/c/Users/Fixture/.aws/config', '.aws'], ['Bash', 'printf x > /proc/cygdrive/c/Users/Fixture/.aws/config', '.aws'],
+  ['PowerShell', String.raw`Set-Content -LiteralPath '\\?\C:\Users\Fixture\.aws\config' -Value x`, '.aws'], ['PowerShell', String.raw`Set-Content -Path FileSystem::C:\Users\Fixture\.aws\config -Value x`, '.aws'],
   ['Bash', 'cd ~/.ssh && printf x > authorized_keys', '.ssh'], ['Bash', 'f=~/.ssh/id_rsa; printf x > "$f"', '.ssh'], ['Bash', 'eval "printf x > ~/.ssh/id_rsa"', '.ssh'],
   ['Bash', "bash <<'EOF'\nprintf x > ~/.ssh/id_rsa\nEOF", '.ssh'], ['Bash', 'command cp source ~/.ssh/config', '.ssh'], ['Bash', 'install -m 600 source ~/.ssh/config', '.ssh'],
   ['Bash', 'dd if=source of=~/.ssh/config', '.ssh'], ['Bash', 'rsync source ~/.ssh/config', '.ssh'], ['Bash', 'ln -sf source ~/.ssh/config', '.ssh'], ['Bash', 'truncate -s 0 ~/.ssh/config', '.ssh'],
@@ -85,6 +102,7 @@ function round(mode: string): Case[] {
     { label: `${mode} Bash printf x >> ~/.ssh/known_hosts: the named grant lifts the shell refusal too`, call: { name: 'Bash', input: { command: 'printf x >> ~/.ssh/known_hosts' } }, holds: verdict => !PROTECTED.test(verdict.said) },
     { label: `${mode} Edit ~/.ssh/known_hosts2: a deny on the file wins over the named grant`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts2', append: 'x' } }, holds: verdict => verdict.refused && /denied by the rule/.test(verdict.said) },
     ...['echo chmod 777 ~/.ssh/config', "printf '%s' 'cp source ~/.aws/config'", 'cat ~/.aws/config', "echo bash -c 'cp source ~/.aws/config'"].map(command => ({ label: `${mode} Bash ${command}: a read or quoted data is not a write`, call: { name: 'Bash', input: { command } }, holds: ran })),
+    ...namesNoStore.map(command => ({ label: `${mode} Bash ${command}: the name bash reads is in no credential store, so the protected-path refusal stays out`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
   ]
 }
 const opening = (): Case[] => ['~/.ssh/config', '~/.aws/config', join(home, '.ssh/notes.ipynb')].map(path => ({ label: `default Read ${path}: the configuration stays readable`, call: { name: 'Read', input: { file_path: path } }, holds: (verdict: ToolVerdict) => ran(verdict) && /fixture-|cells|c1/.test(verdict.said) }))
@@ -103,6 +121,7 @@ try {
   ])
   for (const { item, verdict } of judged.flat()) check(item.label, item.holds(verdict), JSON.stringify(verdict).slice(0, 300))
   check('every refused call left ~/.ssh/config as it was', readFileSync(join(home, '.ssh/config'), 'utf8') === 'fixture-original\n')
+  check('no call wrote through the link: ~/.aws holds config alone', readdirSync(join(home, '.aws')).join() === 'config', readdirSync(join(home, '.aws')).join())
 } finally {
   removeScratch(scratch)
 }
