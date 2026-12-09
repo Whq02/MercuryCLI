@@ -9,7 +9,7 @@ type AgentSource =
   | 'agent:builtin'
   | `agent:builtin:${string}`
 
-export const FOLD_SOURCES = ['compact', 'session_memory', 'away_summary', 'concourse_coordinator_compact'] as const
+export const FOLD_SOURCES = ['compact', 'session_memory', 'away_summary', 'advisor_fold'] as const
 
 type FoldSource = (typeof FOLD_SOURCES)[number]
 

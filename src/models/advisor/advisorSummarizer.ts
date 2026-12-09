@@ -31,7 +31,7 @@ export async function liveAdvisorSummarizer(args: {
     signal,
     options: {
       model: args.modelId,
-      querySource: 'concourse_coordinator_compact',
+      querySource: 'advisor_fold',
       agents: [],
       isNonInteractiveSession: true,
       hasAppendSystemPrompt: false,

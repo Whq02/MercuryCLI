@@ -41,7 +41,6 @@ export function registerSessionDoors(program: CommanderCommand, sessionOptions: 
     .option('--token-file <file>', 'Read client tokens and their reach from a private JSON file')
     .option('--client <name>', 'Choose the stdio client named in the token file')
     .option('--lead <session-id>', 'The session addressed by lead')
-    .option('--coordinator <session-id>', 'The session addressed by coordinator')
     .addOption(new Option('--max-mode <mode>', 'Permission ceiling for client-owned sessions').choices(['default', 'dontAsk', 'implement', 'sovereign', 'flow', 'apollo']))
     .option('--origin <url>', 'Allow this HTTPS tunnel origin')
     .action(async (options, command) => {

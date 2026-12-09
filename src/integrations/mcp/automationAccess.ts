@@ -10,6 +10,11 @@ import { posixProcessTableSupported } from '../../platform/host-os/processes.js'
 const name = z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f]+$/)
 const secret = z.string().regex(/^[A-Za-z0-9._~+\/-]{32,}={0,2}$/)
 const loopback = new Set(['127.0.0.1', 'localhost', '[::1]'])
+const sessionId = z.string().uuid()
+const sendTarget = z.string().superRefine((target, ctx) => {
+  if (target === 'coordinator') ctx.addIssue({ code: 'custom', message: "The 'coordinator' send role was removed with the Session Manager coordinator; list the session's id instead" })
+  else if (target !== 'lead' && !sessionId.safeParse(target).success) ctx.addIssue({ code: 'custom', message: `A send target is 'lead' or a session id, not ${JSON.stringify(target)}` })
+})
 const redirectUri = z.url().refine(value => {
   const url = new URL(value)
   return !url.hash && !url.username && !url.password && (url.protocol === 'https:' || (url.protocol === 'http:' && loopback.has(url.hostname)))
@@ -24,7 +29,7 @@ export const automationAccessSchema = z.strictObject({
       redirect_uris: z.array(redirectUri).min(1),
     }).optional(),
     run: z.boolean().default(false),
-    send: z.array(z.union([z.string().uuid(), z.enum(['lead', 'coordinator'])])).default([]),
+    send: z.array(sendTarget).default([]),
   }).refine(client => (client.token === undefined) !== (client.oauth === undefined), 'Each client needs either a token or an oauth entry')).min(1),
 }).superRefine(({ clients }, ctx) => {
   const tokens = clients.flatMap(client => client.token === undefined ? [] : [client.token])
@@ -56,12 +61,11 @@ export async function launchingSession(cwd: string): Promise<string | undefined>
   return undefined
 }
 
-export function clientReach(client: AutomationClient, roles: { lead?: string; coordinator?: string }): AutomationClient {
+export function clientReach(client: AutomationClient, lead: string | undefined): AutomationClient {
   return { ...client, send: client.send.map(target => {
-    if (target !== 'lead' && target !== 'coordinator') return target
-    const session = roles[target]
-    if (!session) throw new Error(`The ${target} session must be named at server startup`)
-    return z.string().uuid().parse(session)
+    if (target !== 'lead') return target
+    if (!lead) throw new Error('The lead session must be named at server startup')
+    return sessionId.parse(lead)
   }) }
 }
 

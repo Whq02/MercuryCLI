@@ -14,7 +14,7 @@ import { automationServerFactory } from '../../integrations/mcp/automationServer
 import { automationAccessSchema, clientReach, launchingSession } from '../../integrations/mcp/automationAccess.js'
 import { AutomationGateway } from '../../integrations/mcp/automationGateway.js'
 
-type McpServerOptions = Omit<AutomationOptions, 'mode'> & { transport?: 'stdio' | 'http'; bind?: string; port?: number; tokenFile?: string; origin?: string; client?: string; lead?: string; coordinator?: string; maxMode?: AutomationOptions['mode'] }
+type McpServerOptions = Omit<AutomationOptions, 'mode'> & { transport?: 'stdio' | 'http'; bind?: string; port?: number; tokenFile?: string; origin?: string; client?: string; lead?: string; maxMode?: AutomationOptions['mode'] }
 
 async function startMcpServer(options: McpServerOptions): Promise<{ close: () => Promise<void>; url?: string }> {
   const cwd = await realpath(options.cwd ?? getOriginalCwd())
@@ -31,13 +31,13 @@ async function startMcpServer(options: McpServerOptions): Promise<{ close: () =>
     if (!info.isFile() || !isPrivateFileMode(info.mode)) throw new Error('--token-file must be a private file (chmod 600)')
     grants = automationAccessSchema.parse(JSON.parse(await readFile(options.tokenFile, 'utf8'))).clients
   } else grants = [{ name: 'mcp-client', token: randomBytes(32).toString('base64url'), run: false, send: [] }]
-  const roles = { lead: options.lead ?? await launchingSession(cwd), coordinator: options.coordinator }
+  const lead = options.lead ?? await launchingSession(cwd)
   const factories = grants.map(grant => ({
     name: grant.name,
     expected: grant.token === undefined ? undefined : Buffer.from(`Bearer ${grant.token}`),
-    factory: automationServerFactory(new AutomationBridge({ ...options, cwd, mode: resolvedMode.mode as AutomationOptions['mode'], mercury: options.mercury ?? [process.execPath, process.argv[1]!] }, clientReach(grant, roles))),
+    factory: automationServerFactory(new AutomationBridge({ ...options, cwd, mode: resolvedMode.mode as AutomationOptions['mode'], mercury: options.mercury ?? [process.execPath, process.argv[1]!] }, clientReach(grant, lead))),
   }))
-  const oauthClients = grants.flatMap(grant => grant.oauth === undefined ? [] : [{ name: grant.name, run: grant.run, send: clientReach(grant, roles).send, ...grant.oauth }])
+  const oauthClients = grants.flatMap(grant => grant.oauth === undefined ? [] : [{ name: grant.name, run: grant.run, send: clientReach(grant, lead).send, ...grant.oauth }])
   if (transport === 'stdio') {
     const selected = options.client ? factories.find(entry => entry.name === options.client) : factories.length === 1 ? factories[0] : undefined
     if (!selected) throw new Error('Choose a client from --token-file with --client')
