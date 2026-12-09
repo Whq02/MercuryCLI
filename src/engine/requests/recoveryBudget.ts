@@ -1,6 +1,6 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { recoveryBudgetMinutesSetting } from '../../models/roads/patience.js'
-import { errorHeaders, headerValue, retryAfterHeaderMs, retryAfterOf } from './retryAfter.js'
+import { errorHeaders, headerValue, providerRetryMs } from './retryAfter.js'
 export function recoveryBudgetMs(): number {
   const raw = flagEnv('MERCURY_RECOVERY_BUDGET_MINUTES')
   const pinned = raw === undefined || raw.trim() === '' ? Number.NaN : Number.parseFloat(raw)
@@ -13,8 +13,8 @@ export function providerWaitIsWindow(waitMs: number | undefined, capMs: number =
 }
 
 export function providerAskedWaitMs(error: unknown, nowMs: number = Date.now()): number | undefined {
-  const asked = retryAfterHeaderMs(retryAfterOf(error), nowMs)
-  if (asked !== undefined) return asked
+  const asked = providerRetryMs(error, nowMs)
+  if (asked !== undefined && asked > 0) return asked
   const reset = headerValue(errorHeaders(error), 'anthropic-ratelimit-unified-reset')
   if (reset === undefined || reset.trim() === '') return undefined
   const resetsAtMs = Number(reset) * 1000
@@ -388,7 +388,7 @@ export function recoveryNoticeFacts(message: unknown): RecoveryNoticeFacts | nul
       ...(outage !== null ? { outage } : {}),
     }
   }
-  const providerDeclared = retryAfterOf(m.error) !== undefined
+  const providerDeclared = providerRetryMs(m.error) !== undefined
   const kind: RecoveryWaitClass =
     retryInMs <= 0 && ceilingMs > 0
       ? 'recovery'

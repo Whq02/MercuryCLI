@@ -16,11 +16,17 @@ export function errorHeaders(error: unknown): unknown {
   return (error as { headers?: unknown } | null)?.headers
 }
 
-export function retryAfterOf(error: unknown): string | undefined {
+function askedRetryMs(read: (name: string) => string | null | undefined, nowMs: number): number | undefined {
+  const askedMs = positiveMilliseconds(read('retry-after-ms'))
+  if (askedMs !== undefined) return askedMs
+  const header = read('retry-after')
+  if (retryAfterSaysNow(header, nowMs)) return 0
+  return retryAfterHeaderMs(header, nowMs)
+}
+
+export function providerRetryMs(error: unknown, nowMs: number = Date.now()): number | undefined {
   const headers = errorHeaders(error)
-  const askedMs = positiveMilliseconds(headerValue(headers, 'retry-after-ms'))
-  if (askedMs !== undefined) return String(askedMs / 1000)
-  return headerValue(headers, 'retry-after')
+  return askedRetryMs(name => headerValue(headers, name), nowMs)
 }
 
 function positiveMilliseconds(header: unknown): number | undefined {
@@ -69,9 +75,7 @@ function rateLimitResetDelayMs(value: string | null | undefined, nowMs = Date.no
 }
 
 export function compatRetryHeaderMs(headers: { get(name: string): string | null } | undefined, includeResets = true): number | undefined {
-  const explicit = headers?.get('retry-after')
-  if (retryAfterSaysNow(explicit)) return 0
-  const wait = retryAfterHeaderMs(explicit) ?? positiveMilliseconds(headers?.get('retry-after-ms'))
+  const wait = askedRetryMs(name => headers?.get(name), Date.now())
   if (wait !== undefined || !includeResets) return wait
   const resets = ['requests', 'tokens'].flatMap(bucket => {
     const remaining = headers?.get(`x-ratelimit-remaining-${bucket}`)
