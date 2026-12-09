@@ -429,9 +429,11 @@ export type CanUseToolFn<
 
 type ToolInputOf<T> = T extends ZodType ? ZodOutput<T> : T
 
+export const DEFAULT_TOOL_IS_ENABLED = (): boolean => true
+
 export function buildTool<D extends ToolDef<any, any, any>>(def: D): D & ToolDefaults {
   return {
-    isEnabled: () => true,
+    isEnabled: DEFAULT_TOOL_IS_ENABLED,
     isConcurrencySafe: () => false,
     isReadOnly: () => false,
     isDestructive: () => false,

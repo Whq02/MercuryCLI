@@ -1,4 +1,4 @@
-import { getCachedProviderDiscovery, primeLocalDiscovery } from '../providerDiscovery.js'
+import { primeLocalDiscovery } from '../providerDiscovery.js'
 import { cachedLocalModels, getCachedLocalDiscovery, localModelName } from './localDiscovery.js'
 import { LOCAL_MODEL_PREFIX } from './localCatalogue.js'
 import type {
@@ -28,7 +28,7 @@ export function localLiveCatalogue(): ProviderCatalogueEntry[] {
 }
 
 function describeLocalProvider(): ProviderDescription {
-  const discovery = getCachedProviderDiscovery('local') ?? primeLocalDiscovery()
+  const discovery = primeLocalDiscovery()
   const record = discovery?.provider === 'local' ? discovery : undefined
   const snapshot = getCachedLocalDiscovery()
   return {
@@ -48,6 +48,11 @@ function describeLocalProvider(): ProviderDescription {
             kind: 'none',
             label: 'no local server discovered (Ollama :11434 · LM Studio :1234 · vLLM :8000 · llama.cpp :8080)',
           },
+    presence: {
+      basis: 'process',
+      probed: record?.probed === true,
+      keyed: record?.keyPresent === true,
+    },
     catalogue: localLiveCatalogue(),
     ...(snapshot
       ? { catalogueSource: 'live-discovery' as const, discoveredAtMs: snapshot.probedAtMs }

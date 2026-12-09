@@ -90,6 +90,12 @@ interface ProviderAccountView {
   label: string
 }
 
+export interface ProviderPresenceFacts {
+  basis: 'process'
+  probed: boolean
+  keyed: boolean
+}
+
 export interface ProviderCatalogueEntry {
   id: string
   displayLabel: string
@@ -104,6 +110,7 @@ export interface ProviderDescription {
   capabilities: readonly ProviderCapabilityKey[]
   roles: readonly SpecialistRole[]
   account: ProviderAccountView
+  presence?: ProviderPresenceFacts
   catalogue: readonly ProviderCatalogueEntry[]
   catalogueSource: 'static-pin' | 'live-discovery'
   discoveredAtMs?: number

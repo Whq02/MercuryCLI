@@ -10,6 +10,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     resources: ['agent'],
     cancellation: 'cooperative',
     latency: 'long-running',
+    conditions: ['crewmates on for this session (/crewmates on), and in a daemon worker (MERCURY_CONCOURSE_WORKER=1): operator focus, the crewmates-allowed tag, or background crewmates on in /config'],
   },
   ApolloReview: {
     intents: ['present the closing review of an Apollo pre-flight spec', 'ask the operator to approve or revise an Apollo spec', 'close an Apollo interview'],
@@ -43,6 +44,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     operations: ['supersede', 'amend', 'retract'],
     cancellation: 'not-applicable',
     latency: 'fast',
+    conditions: ['memory on (memory.enabled is not false in settings)'],
   },
   Checkpoint: {
     intents: ['mark a named checkpoint in the session', 'snapshot the working state for a later rewind'],
@@ -50,6 +52,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'mutation',
     cancellation: 'not-applicable',
     latency: 'fast',
+    gate: 'MERCURY_CHECKPOINT_REWIND',
   },
   Rewind: {
     intents: ['rewind the session to a checkpoint', 'restore the checkpointed working state'],
@@ -57,6 +60,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'mutation',
     cancellation: 'not-applicable',
     latency: 'interactive',
+    gate: 'MERCURY_CHECKPOINT_REWIND',
   },
   CronCreate: {
     intents: ['schedule a recurring run', 'create a cron job'],
@@ -64,6 +68,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'mutation',
     cancellation: 'not-applicable',
     latency: 'fast',
+    conditions: ['scheduling enabled (MERCURY_SATURN_DISABLE unset) and a non-one-shot session'],
   },
   CronDelete: {
     intents: ['delete a scheduled run'],
@@ -71,6 +76,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'mutation',
     cancellation: 'not-applicable',
     latency: 'fast',
+    conditions: ['scheduling enabled (MERCURY_SATURN_DISABLE unset) and a non-one-shot session'],
   },
   CronList: {
     intents: ['list scheduled runs'],
@@ -78,6 +84,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'not-applicable',
     latency: 'fast',
+    conditions: ['scheduling enabled (MERCURY_SATURN_DISABLE unset) and a non-one-shot session'],
   },
   Debug: {
     intents: ['debug a program with breakpoints', 'step through code', 'inspect stack and variables', 'attach to a process'],
@@ -136,6 +143,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'not-applicable',
     latency: 'fast',
+    conditions: ['memory on (memory.enabled is not false in settings)'],
   },
   Reflect: {
     intents: ['synthesize an answer over project memory with citations'],
@@ -143,6 +151,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'cooperative',
     latency: 'interactive',
+    conditions: ['memory on (memory.enabled is not false in settings)'],
   },
   Retain: {
     intents: ['store durable facts into project memory'],
@@ -150,6 +159,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'mutation',
     cancellation: 'not-applicable',
     latency: 'fast',
+    conditions: ['memory on (memory.enabled is not false in settings)'],
   },
   Glob: {
     intents: ['find files by name pattern', 'list files matching a glob'],
@@ -297,6 +307,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'coordination',
     cancellation: 'not-applicable',
     latency: 'fast',
+    conditions: ['scheduling enabled (MERCURY_SATURN_DISABLE unset) and a non-one-shot session'],
   },
   CrewBoard: {
     intents: ['read selected posts from this wave', 'post a question, answer, blocker or result'],
@@ -416,6 +427,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'not-applicable',
     latency: 'fast',
+    conditions: ['tool deferral on (MERCURY_TOOL_SEARCH not off/auto:100 and a model that supports deferred tools)'],
   },
   Transaction: {
     intents: ['see what changed and was checked', 'finish the work after a passing check'],
@@ -425,6 +437,7 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     cancellation: 'not-applicable',
     latency: 'fast',
     gate: 'MERCURY_IDE_LOOP',
+    conditions: ['MERCURY_CHANGE_RECEIPTS and MERCURY_TX_AUTOCAPTURE enabled'],
   },
   WebFetch: {
     intents: ['fetch and read a web page'],
