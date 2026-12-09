@@ -83,7 +83,9 @@ applies as before: none of these can run a command, send a request somewhere
 new, read a file from outside the project into a request, or loosen a
 permission. From a project's settings, `memory.embeddingModel` takes only a
 model name Mercury carries, `crew.leases.requireOwned` can only turn leases on,
-and a project's tips are not shown while its settings wait for you.
+and a project's tips are not shown while its settings wait for you. A change
+that only adds `guardrails.deny` or `guardrails.ask` rules applies at once;
+removing one waits for you like any other change.
 
 - **At the screen,** a card names each change: the address a key would go to,
   the command that would run, `· a file in this repository` when the command
