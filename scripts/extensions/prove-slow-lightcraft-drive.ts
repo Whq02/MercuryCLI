@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import sharp from 'sharp'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
+import { shippedExtension } from '../lib/shippedExtension.ts'
 
 const repo = resolve(import.meta.dir, '../..')
 const args = process.argv.slice(2)
@@ -36,9 +37,7 @@ const modes = ['--install', '--check', '--headless', '--gui'].filter(flag => arg
 assert.equal(modes.length, 1, 'Choose exactly one proof mode.')
 assert.ok(args.every((arg, i) => ['--root', ...modes].includes(arg) || args[i - 1] === '--root'), 'Unknown argument')
 await mkdir(root, { recursive: true, mode: 0o700 })
-const delivered = join(root, 'extension')
-await cp(join(repo, 'src/integrations/extensions/bundled/lightcraft'), delivered, { recursive: true })
-await cp(join(repo, 'src/integrations/extensions/bundled/shared'), join(delivered, 'shared'), { recursive: true })
+const delivered = shippedExtension('lightcraft', join(root, 'extension'))
 const { adapter, privateEnvironment } = await import(pathToFileURL(join(delivered, 'server/install.mjs')).href)
 const { planInstall, installPinned, checkInstall } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
 const dataDir = join(root, 'data')
@@ -82,9 +81,7 @@ async function connect(command: string, commandArgs: string[], extraEnv: Record<
   return client
 }
 async function connectBridge(endpoint: string, library: string) {
-  const delivered = join(work, 'extension')
-  await cp(join(repo, 'src/integrations/extensions/bundled/lightcraft'), delivered, { recursive: true })
-  await cp(join(repo, 'src/integrations/extensions/bundled/shared'), join(delivered, 'shared'), { recursive: true })
+  const delivered = shippedExtension('lightcraft', join(work, 'extension'))
   const transport = new StdioClientTransport({ command: 'node', args: [join(delivered, 'server/bridge.mjs')], env: { ...env, MERCURY_EXTENSION_DATA: dataDir }, stderr: 'pipe', maxBufferSize: 64 * 1024 * 1024 })
   transport.stderr?.on('data', (bytes: Buffer) => { guiStderr += bytes.toString() })
   const client = new Client({ name: 'mercury-lightcraft-bridge-proof', version: '1' }, { capabilities: {} })

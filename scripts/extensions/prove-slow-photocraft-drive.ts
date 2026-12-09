@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import sharp from 'sharp'
+import { shippedExtension } from '../lib/shippedExtension.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const option = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
@@ -23,9 +24,7 @@ if (automatic) {
 assert(process.argv.some(v => ['--install', '--check', '--headless', '--gui'].includes(v)), 'Choose --install, --check, --headless or --gui')
 const dirs = { data: join(scratch, 'data'), home: join(scratch, 'home'), config: join(scratch, 'config'), tmp: join(scratch, 'tmp'), read: join(scratch, 'project'), output: join(scratch, 'outputs'), evidence: join(scratch, 'evidence') }
 for (const path of Object.values(dirs)) mkdirSync(path, { recursive: true, mode: 0o700 })
-const delivered = join(scratch, 'extension')
-cpSync(join(root, 'src/integrations/extensions/bundled/photocraft'), delivered, { recursive: true })
-cpSync(option('--shared-dir') ?? join(root, 'src/integrations/extensions/bundled/shared'), join(delivered, 'shared'), { recursive: true })
+const delivered = shippedExtension('photocraft', join(scratch, 'extension'))
 const { adapter, tokenPath, readPrivateToken, inspectControl } = await import(pathToFileURL(join(delivered, 'server/install.mjs')).href)
 const { installPinned, checkInstall, planInstall } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
 const { controlSession } = await import(pathToFileURL(join(delivered, 'shared/control.mjs')).href)
