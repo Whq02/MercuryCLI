@@ -37,8 +37,8 @@ export type NoticeBlock =
 
 const MONITOR_PLATE_NAME = 'Monitor'
 const PLAIN_NOTICE_WORD = 'notice'
-export const SATURN_PLATE_NAME = 'Saturn'
-export const ADVISOR_PLATE_NAME = 'advisor'
+const SATURN_PLATE_NAME = 'Saturn'
+const ADVISOR_PLATE_NAME = 'advisor'
 const SATURN_WAKE_WORD = 'self-paced wake'
 const SATURN_SCHEDULE_WORD = 'schedule'
 export const ROW_SECOND_CLOCK_GAP_MS = 60_000
