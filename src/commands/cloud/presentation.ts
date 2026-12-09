@@ -98,6 +98,7 @@ type RentalPlanExtras = {
 type CiPlan = { target: string; vendor: CloudVendor; capUsd?: number; shards: number; command: string[] } & RentalPlanExtras
 type ExtendedAgentPlan = (Omit<AgentPlan, 'vendor'> & { vendor: CloudVendor }) & RentalPlanExtras
 
+const NODE_DOWNLOAD = 'DOWNLOADS · a machine that does not hold Mercury’s Node yet gets it from nodejs.org itself, if it has curl or wget · used only if it is the archive this build pins · this computer sends it otherwise'
 const VAST_START_WAIT = ' · a rented machine can take several minutes to start, and the wait is billed'
 
 function vastNetworkLine(up: number, down: number, free: VastFactsLike['freeNetworkOffer']): string {
@@ -129,6 +130,8 @@ type CiRow =
 type AgentRow =
   | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number; hostKeySaved?: { host: string; port: number; key: string } }
   | { type: 'attached'; offset: number; calls: number; spentUsd: number }
+  | { type: 'node'; road: 'fetched'; from: string }
+  | { type: 'node'; road: 'sent'; bytes: number; why: 'no-tool' | 'digest' | 'timeout' | 'failed'; tool?: string; from?: string; seconds?: number; exit?: number }
   | { type: 'staged'; commit: string; uploaded: readonly string[]; uploadedBytes: number }
   | { type: 'started'; models: readonly string[]; modelBudgetUsd: number; maxCalls: number; ref: string }
   | { type: 'agent'; row?: Record<string, unknown>; text?: string }
@@ -345,7 +348,7 @@ export function inferRunnerKind(record: AnyRunnerRecord, hasRelay: boolean): 'ag
   try {
     const tail = readRunnerEvents(record.id, 0)
     for (const line of tail.lines.slice(0, 8)) {
-      if (line.includes('"type":"staged"') || line.includes('"type":"started"') || line.includes('"type":"attached"')) return 'agent'
+      if (line.includes('"type":"node"') || line.includes('"type":"staged"') || line.includes('"type":"started"') || line.includes('"type":"attached"')) return 'agent'
       if (line.includes('"type":"runtime"') || line.includes('"type":"verdict"')) return 'ci'
     }
   } catch { return '' }
@@ -662,6 +665,19 @@ function firstErrorLine(output: unknown): string {
   return ''
 }
 
+function nodeArrivalWords(row: Extract<AgentRow, { type: 'node' }>): string {
+  const site = (address: string | undefined): string => { try { return inline(new URL(address ?? '').hostname) } catch { return 'the pinned address' } }
+  if (row.road === 'fetched') return `the machine downloaded Mercury’s Node from ${site(row.from)} itself · it is the archive this build pins`
+  const sending = `sending Mercury’s Node from this computer (${uploadSize(row.bytes)})`
+  const tool = inline(row.tool ?? '')
+  switch (row.why) {
+    case 'no-tool': return `${sending} · the machine has neither curl nor wget to download it itself`
+    case 'digest': return `what the machine downloaded from ${site(row.from)} is not the Node archive this build pins, so none of it is used · ${sending}`
+    case 'timeout': return `the machine’s own download of Mercury’s Node from ${site(row.from)} did not finish in ${row.seconds ?? 0} s · ${sending}`
+    case 'failed': return `the machine could not download Mercury’s Node from ${site(row.from)} itself (${tool} exited ${row.exit ?? 0}) · ${sending}`
+  }
+}
+
 function uploadedWhat(uploaded: readonly string[]): string {
   const hasBuild = uploaded.includes('build'), hasNode = uploaded.includes('node')
   if (hasBuild && hasNode) return 'Mercury’s build and Node'
@@ -835,6 +851,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
       const card = [
         join([`Start an agent on ${this.target}`, this.task]),
         'SENDS · every file of this commit, secrets in them included, the task, and this build of Mercury · not its history, nothing uncommitted, nothing from outside this repository',
+        NODE_DOWNLOAD,
         'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there',
         'RUNS · without permission prompts, as the SSH user on that machine · this computer makes its model calls, so no key or sign-in goes there',
         billsLine + VAST_START_WAIT,
@@ -863,6 +880,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
     const card = [
       join([`Start an agent on ${this.target}`, this.task]),
       'SENDS · every file of this commit, secrets in them included, the task, and this build of Mercury · not its history, nothing uncommitted, nothing from outside this repository',
+      NODE_DOWNLOAD,
       modal ? 'SEEN BY · Modal runs the sandbox and can read what is sent and everything that runs there' : `SEEN BY · whoever runs ${this.target} can read what is sent and everything that runs there`,
       'RUNS · without permission prompts, as the SSH user on that machine · this computer makes its model calls, so no key or sign-in goes there',
       ...firstTime,
@@ -957,6 +975,8 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         else if (this.vendor === 'modal' && this.rate !== undefined) say(`sandbox rented · ${money(this.rate)}/hr · Modal stops it by ${clock(this.expires)} · runner ${this.id}`)
         else say(`connected · runner ${this.id} · ends by ${clock(this.expires)}`)
         this.phase('sending your commit and Mercury’s build…'); break
+      case 'node':
+        say(nodeArrivalWords(r)); break
       case 'staged':
         if (r.uploaded.length > 0) say(`commit ${r.commit.slice(0, 7)} sent · ${uploadedWhat(r.uploaded)} sent (${uploadSize(r.uploadedBytes)}), kept on the machine for next time`)
         else say(`commit ${r.commit.slice(0, 7)} sent · Mercury’s build was already there`)

@@ -317,8 +317,8 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
         ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
       })
       const { worktree, commit } = await syncCommit(lease, { repo, commit: 'HEAD' }, lease.signal)
-      const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl })
-      event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes })
+      const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl, onNode: arrival => { event({ type: 'node', ...arrival }) } })
+      event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes, node: payload.nodeArrival })
       const record: AgentRecord = { capability: randomBytes(32).toString('hex'), models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0, repo, base: commit, worktree, offset: 0, pulled: commit }
       save(lease.id, record)
       const place: RunnerPlace = { id: lease.id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree }

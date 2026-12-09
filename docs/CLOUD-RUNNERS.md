@@ -136,7 +136,13 @@ runner writes that row alone. The same words follow as a plain line.
 and untracked files stay here. This build's JavaScript and the pinned Linux
 Node, on the first start and nothing after; they are kept in
 `~/.cache/mercury-runner`, or on `--cache-volume`, and the `staged` row says
-how many bytes were sent. The agent loads only those files as Mercury: a
+how many bytes were sent. A machine that has `curl` or `wget` downloads that
+Node from nodejs.org itself, which spares a slow connection from here about
+60 MB; the card before the start says so. The download is used only when it
+is the archive this build pins. When the machine has neither tool, the
+download fails, takes over a minute or brings another file, this computer
+sends Node instead, and a `node` row says which of those it was before the
+sending starts. The agent loads only those files as Mercury: a
 package folder beside them on the machine or on a shared cache volume is never
 read, and a kept copy that is not exactly what was sent is sent again. This is
 not a release install: the bundled search, shell, language and media packs are
@@ -209,7 +215,9 @@ If the machine is lost, as a preempted rental can be, the ref holds the
 commits fetched before the loss. Work after the last fetch is gone with the
 machine.
 
-The output is JSON rows: `lease`, `staged`, `started`, `agent` (each row of the
+The output is JSON rows: `lease`, `node` (how Node reached a machine that did
+not hold it: `fetched` by the machine, or `sent` from here with `why`),
+`staged` (including the same `node` road, or `held`), `started`, `agent` (each row of the
 agent's own `mercury run --format rows`, see [AUTOMATION.md](AUTOMATION.md)),
 `board`, `commits`, `reconnecting`, `model` (calls and spend), `returned` and
 `finished`, or `detached` when this computer gave up reaching the machine, and

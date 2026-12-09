@@ -17,7 +17,7 @@ import { VastClient, VAST_KEY_NOTICE, VAST_RUNNER_DISK_GB, type VastComputeOffer
 import modalSandboxAction from './modalSandbox.py' with { type: 'text' }
 import type { RunnerRecord } from './lease.js'
 
-const MODAL_DEFAULT_IMAGE_RECIPE = 'debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1'
+const MODAL_DEFAULT_IMAGE_RECIPE = 'debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1,curl'
 const MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS = 60
 export type ModalRentSpec = {
   readonly vendor: 'modal'
