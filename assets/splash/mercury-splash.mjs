@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { closeSync, mkdirSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { Socket } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1574,8 +1575,30 @@ if (ONESHOT) {
   }
 }
 
+let mercuryReady = false
+function watchReadiness() {
+  let channel
+  try {
+    const kind = fs.fstatSync(3)
+    if (!kind.isFIFO() && !kind.isSocket()) return
+    channel = new Socket({ fd: 3, readable: true, writable: false })
+  } catch {
+    return
+  }
+  const onReady = () => {
+    if (mercuryReady) return
+    mercuryReady = true
+    channel.destroy()
+    if (inRipple) fireRippleInterrupt()
+  }
+  channel.on('data', onReady)
+  channel.on('end', onReady)
+  channel.on('error', onReady)
+}
+if (CINEMATIC && !ONESHOT) watchReadiness()
+
 function launch() {
-  if (rippleEnabled()) void ripple()
+  if (rippleEnabled() && !mercuryReady) void ripple()
   else collapse(0)
 }
 function cycleChoice(d) {
