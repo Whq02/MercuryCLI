@@ -98,7 +98,6 @@ check('triggers: a leading-dash first argument, a bare-word first argument (ever
 check('triggers: a print/help/version flag anywhere', facade.includes('-h|--help|-v|-V|--version) road=node ;;'))
 check('triggers: an argument carrying % ^ & | < > " or a line break', facade.includes(`*['%^&|<>"']*) road=node ;;`) && facade.includes('*"$nl"*) road=node ;;'))
 check('three runtime rungs in the cmd launcher\'s order: MERCURY_NODE, vendor/node/node.exe beside the bundle, a PATH node', facade.indexOf('MERCURY_NODE:-') !== -1 && facade.indexOf('MERCURY_NODE:-') < facade.indexOf('vendor/node/node.exe"') && facade.indexOf('vendor/node/node.exe"') < facade.indexOf('command -v node >/dev/null'))
-check('the full range is checked (major, no prerelease, the minor floor) with the launchers\' words', facade.includes('is required (found') && facade.includes('*-*) node_unsupported') && facade.includes('-ge 20 ] || node_unsupported'))
 check('the three-rung refusal carries the launchers\' words', facade.includes('no usable Node runtime — none of the three rungs answered:'))
 check('the console code page is set as the cmd launcher sets it, with the PRESET marker', facade.includes('chcp.com 65001 >/dev/null 2>&1 && export MERCURY_WIN32_UTF8_PRESET=1'))
 check('the compile cache uses the home the root block resolved (no second rung test) and the 200-character bound', facade.includes('cygpath -w "$home/compile-cache"') && facade.includes('[ -n "${home:-}" ] &&') && facade.includes('-le 200 ]'))
@@ -145,10 +144,12 @@ section('(5) the facade decides for real: a fixture layout with a cmd launcher t
   const r6 = run(['run', 'x'], { MERCURY_NODE: join(fx, 'absent-node') })
   check('a pinned-but-missing MERCURY_NODE refuses with the three-rung words, exit 1', r6.status === 1 && r6.stderr.includes('none of the three rungs answered'), `status=${r6.status} err=${r6.stderr.slice(0, 160)}`)
   const oldNode = join(fx, 'old-node')
-  writeFileSync(oldNode, '#!/bin/sh\ncase "$1" in -e) printf 22.21.0; exit 0 ;; -v) echo v22.21.0; exit 0 ;; esac\nexit 0\n')
-  chmodSync(oldNode, 0o755)
-  const r7 = run(['run', 'x'], { MERCURY_NODE: oldNode })
-  check('an unsupported Node refuses with the version words, exit 1', r7.status === 1 && r7.stderr.includes('is required (found v22.21.0'), `status=${r7.status} err=${r7.stderr.slice(0, 200)}`)
+  for (const version of ['22.21.0', '26.13.9', '26.14.0-rc.1']) {
+    writeFileSync(oldNode, `#!/bin/sh\ncase "$1" in -e|-p) echo ${version} ;; -v) echo v${version} ;; esac\n`)
+    chmodSync(oldNode, 0o755)
+    const refused = run(['run', 'x'], { MERCURY_NODE: oldNode })
+    check(`Node ${version} is refused before the bundle runs`, refused.status === 1 && refused.stderr.includes(`is required (found v${version}`) && !refused.stdout.includes('NODE-ROAD'), `status=${refused.status} err=${refused.stderr.slice(0, 200)}`)
+  }
 
   const script = spawnSync('which', ['script'], { encoding: 'utf8' }).stdout.trim()
   if (script && process.platform === 'darwin') {
