@@ -3,9 +3,10 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
+const driver = posixCaptureDriverOrSkip('first-run-exit-chord-drive')
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
   const at = process.argv.indexOf(flag)
@@ -30,11 +31,6 @@ function section(title: string): void {
 
 if (!existsSync(BIN)) {
   console.error(`  ${BIN} missing — bun run build.ts first (or pass --dist <bundle>)`)
-  process.exit(1)
-}
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.error(`  no POSIX pty capture driver on this host (${driver.kind})`)
   process.exit(1)
 }
 const PYTHON = driver.python

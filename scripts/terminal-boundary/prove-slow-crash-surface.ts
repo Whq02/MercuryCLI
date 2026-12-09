@@ -3,7 +3,10 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { requireDist, runArtifactArena, visibleText, type ArenaRun } from '../streaming/artifactArena.ts'
+
+posixPtyDriverOrSkip('crash-surface')
 
 function ptyText(run: ArenaRun): string {
   const raw = readFileSync(run.paths.drive, 'utf8')

@@ -18,20 +18,19 @@ except Exception:
     pass
 
 EMULATOR_MISSING_EXIT = 78
+_missing = []
 try:
     import pyte
 except ImportError:
-    sys.stderr.write(
-        "vshot-win: the terminal emulator (pyte) is not importable by %s; install it: %s -m pip install --user pyte\n"
-        % (sys.executable, sys.executable))
-    sys.exit(EMULATOR_MISSING_EXIT)
-
+    _missing.append("pyte")
 try:
     from winpty import PTY
 except ImportError:
+    _missing.append("pywinpty")
+if _missing:
     sys.stderr.write(
-        "vshot-win: the console backend (pywinpty) is not importable by %s; install it: %s -m pip install --user pywinpty (Windows only)\n"
-        % (sys.executable, sys.executable))
+        "vshot-win: missing Windows capture module(s) (%s) for %s; install both: %s -m pip install --user pywinpty pyte\n"
+        % (", ".join(_missing), sys.executable, sys.executable))
     sys.exit(EMULATOR_MISSING_EXIT)
 
 if len(sys.argv) > 1 and sys.argv[1] == "--preflight":

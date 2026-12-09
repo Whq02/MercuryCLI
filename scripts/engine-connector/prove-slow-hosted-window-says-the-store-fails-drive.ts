@@ -1,8 +1,11 @@
 #!/usr/bin/env bun
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { handoffTurn } from '../lib/fixtureApi.ts'
 import { firstOutputTs, grabScreens, requireDist, runArtifactArena } from '../streaming/artifactArena.ts'
+
+posixPtyDriverOrSkip('hosted-window-says-the-store-fails-drive')
 
 const arg = (key: string): string | undefined => (process.argv.includes(key) ? process.argv[process.argv.indexOf(key) + 1] : undefined)
 const distPath = arg('--dist')
