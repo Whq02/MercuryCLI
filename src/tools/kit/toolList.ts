@@ -92,6 +92,7 @@ import { CheckpointTool } from '../checkpoint/CheckpointTool.js'
 import { RewindTool } from '../rewind/RewindTool.js'
 import { StructureTool } from '../structure/StructureTool.js'
 import { DocumentTool } from '../document/DocumentTool.js'
+import { MCPTool } from '../mcp/MCPTool.js'
 import { StructuredOutputTool } from '../structured-output/StructuredOutputTool.js'
 import { TaskCreateTool } from '../task-create/TaskCreateTool.js'
 import { TaskGetTool } from '../task-get/TaskGetTool.js'
@@ -168,6 +169,10 @@ function baseToolRows(): BaseToolRow[] {
 
 export function getAllBaseTools(): Tools {
   return baseToolRows().flatMap(([on, tools]) => (on ? tools() : []))
+}
+
+export function getAllDeclaredTools(): Tools {
+  return [...baseToolRows().flatMap(([, tools]) => tools()), StructuredOutputTool, MCPTool]
 }
 
 export function offeredToolNames(): Set<string> {

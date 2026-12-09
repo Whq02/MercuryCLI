@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { checkToolViewContract, runToolCardDumpSmoke } from '../lib/toolViewParity.ts'
+import { checkToolViewContract, runToolCardCoverageGate } from '../lib/toolViewParity.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -7,24 +7,30 @@ function check(label: string, cond: boolean, detail = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
 }
 
-console.log('── tool-view boundary contract, reachability graph & full card-dump smoke ──')
+console.log('── tool-view boundary contract, reachability graph & self-measuring coverage gate ──')
 const result = await checkToolViewContract()
 check(
-  `registered tool views, single-source meta, sentinel identity, and ${result.graphChecked} module-graph reachability proofs (${result.checkedViews} view(s))`,
+  `registered tool views, single-source meta, stripped dynamic views, sentinel identity, and ${result.graphChecked} module-graph reachability proofs (${result.checkedViews} view(s))`,
   result.failures.length === 0,
   result.failures.join('; '),
 )
 
-const dump = runToolCardDumpSmoke()
+const cov = runToolCardCoverageGate()
+const pct = cov.totalLines > 0 ? ((100 * cov.reachedLines) / cov.totalLines).toFixed(1) : '0.0'
 check(
-  `dump-tool-cards renders all base tools + screen wrappers with 0 schema/render errors (tools=${dump.toolCount}, errors=${dump.errorCount})`,
-  dump.status === 0 && dump.toolCount >= 57 && dump.errorCount === 0,
-  dump.detail,
+  `dump-tool-cards runs all declared tools + wrappers with 0 errors (${cov.targetFiles} drawing files, ${cov.reachedLines}/${cov.totalLines} lines = ${pct}%)`,
+  cov.status === 0 && cov.targetFiles >= 95 && cov.reachedLines > 5500,
+  cov.detail,
 )
 check(
-  'Grep and Glob render from registry and _wrappers renders cleanly',
-  dump.grepSource === 'registry' && dump.globSource === 'registry' && dump.wrappersBytes > 1000,
-  `Grep=${dump.grepSource} Glob=${dump.globSource} wrappers=${dump.wrappersBytes}`,
+  'every unreached line in target drawing files is listed with a reason in toolCardCoverageExceptions.ts',
+  cov.status === 0 && cov.unexplainedLines.length === 0,
+  `unexplained (${cov.unexplainedLines.length}): ${cov.unexplainedLines.slice(0, 20).join(', ')}`,
+)
+check(
+  'no stale exception ranges in toolCardCoverageExceptions.ts (all listed ranges still have unreached lines)',
+  cov.status === 0 && cov.staleExceptions.length === 0,
+  `stale (${cov.staleExceptions.length}): ${cov.staleExceptions.slice(0, 20).join(', ')}`,
 )
 
 if (failures > 0) {

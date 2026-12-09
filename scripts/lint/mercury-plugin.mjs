@@ -403,7 +403,7 @@ export default {
         const ALLOWED_TOOL_LEAVES_RE =
           /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress)(?:\.[cm]?[jt]sx?)?$/
         const UI_SIDE_RE =
-          /(?:^|\/)src\/(?:screen|permissions\/cards)\/|(?:^|\/)src\/boot\/(?:main\/interactiveLaunch|setupScreens|chatLauncher)\.tsx?$|(?:^|\/)src\/boot\/desktop\//
+          /(?:^|\/)src\/(?:screen|permissions\/cards)\/|(?:^|\/)src\/boot\/main\/interactiveLaunch\.tsx?$|(?:^|\/)src\/.*\.tsx$/
         const resolveSpec = (fromFile, spec) => {
           if (typeof spec !== 'string' || spec.length === 0) return null
           const normalized = spec.replace(/\\/g, '/')

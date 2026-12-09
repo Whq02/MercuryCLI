@@ -1,3 +1,6 @@
+import { FILE_NOT_FOUND_CWD_NOTE } from '../../src/platform/files/file.js'
+import { REJECT_MESSAGE_WITH_REASON_PREFIX } from '../../src/engine/message-shapes/rejectionText.js'
+
 export type ToolCardFixture = {
   inputs: Array<{ label: string; value: Record<string, unknown>; allowNullUse?: boolean }>
   outputs: Array<{ label: string; value: unknown; allowNullResult?: boolean }>
@@ -11,7 +14,7 @@ export const WIDE_PATH = '/workspace/demo-repo/中文目录/测试文件_🚀_lo
 
 const STD_FILE = '/workspace/demo-repo/src/index.ts'
 const STD_CWD = '/workspace/demo-repo'
-const STD_CWD_NOTE = 'Note: paths are resolved relative to the current working directory.'
+export const STD_REJECTED_WITH_REASON = `${REJECT_MESSAGE_WITH_REASON_PREFIX}use ripgrep on src/ only`
 
 export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   Grep: {
@@ -29,7 +32,8 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     ],
     errors: [
       { label: 'plain', value: 'ripgrep exited with code 2: regex parse error' },
-      { label: 'cwd-note', value: `<tool_use_error>Path does not exist: missing/dir. ${STD_CWD_NOTE}</tool_use_error>` },
+      { label: 'multiline-stack', value: 'Error: regex failed\nline 2 detail\nline 3 detail\nline 4 detail\nline 5 detail\n    at search (grep.ts:10:2)\n    at run (grep.ts:20:4)' },
+      { label: 'cwd-note', value: `<tool_use_error>Path does not exist: missing/dir. ${FILE_NOT_FOUND_CWD_NOTE}</tool_use_error>` },
       { label: 'denied', value: 'Permission to use Grep has been denied.' },
       { label: 'wide', value: `<tool_use_error>路径不存在: ${WIDE_PATH}</tool_use_error>` },
     ],
@@ -47,7 +51,7 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     ],
     errors: [
       { label: 'plain', value: 'ENOENT: no such file or directory' },
-      { label: 'cwd-note', value: `<tool_use_error>Directory missing. ${STD_CWD_NOTE}</tool_use_error>` },
+      { label: 'cwd-note', value: `<tool_use_error>Directory missing. ${FILE_NOT_FOUND_CWD_NOTE}</tool_use_error>` },
       { label: 'denied', value: 'Permission to use Glob has been denied.' },
       { label: 'wide', value: `无法读取 ${WIDE_PATH}` },
     ],
@@ -121,7 +125,7 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
       { label: 'file-unchanged', value: { type: 'file_unchanged', file: { filePath: STD_FILE } } },
     ],
     errors: [
-      { label: 'not-found', value: `<tool_use_error>File does not exist. ${STD_CWD_NOTE}</tool_use_error>` },
+      { label: 'not-found', value: `<tool_use_error>File does not exist. ${FILE_NOT_FOUND_CWD_NOTE}</tool_use_error>` },
       { label: 'generic-tag', value: '<tool_use_error>Permission denied reading file</tool_use_error>' },
     ],
   },
@@ -375,8 +379,16 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'No active checkpoint' }],
   },
   CrewBoard: {
-    inputs: [{ label: 'read', value: { op: 'read' } }],
-    outputs: [{ label: 'ok-null-result-by-design', value: { op: 'read', events: [], summary: '0 events' }, allowNullResult: true }],
+    inputs: [
+      { label: 'read', value: { op: 'read' } },
+      { label: 'post', value: { op: 'post', kind: 'result', text: 'Done' } },
+    ],
+    outputs: [
+      { label: 'events', value: { op: 'read', events: [], summary: '0 events' } },
+      { label: 'posted', value: { ok: true, seq: 42, reach: { running: ['main'], wakes: [], held: [], parked: 0 } } },
+      { label: 'posted-plain', value: { ok: true, seq: 43 } },
+      { label: 'reason', value: { ok: false, reason: 'Seat is paused' } },
+    ],
     errors: [{ label: 'plain', value: 'Board unavailable' }],
   },
   ResumeCrewmate: {
@@ -385,8 +397,8 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Seat not found' }],
   },
   Sleep: {
-    inputs: [{ label: '5s-null-use-by-design', value: { seconds: 5 }, allowNullUse: true }],
-    outputs: [{ label: 'slept-null-result-by-design', value: { message: 'Slept 5s', slept_seconds: 5, interrupted: false }, allowNullResult: true }],
+    inputs: [{ label: '5s', value: { seconds: 5 } }],
+    outputs: [{ label: 'slept', value: { message: 'Slept 5s', slept_seconds: 5, interrupted: false } }],
     errors: [{ label: 'plain', value: 'Interrupted' }],
   },
   CronCreate: {
@@ -416,7 +428,7 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   },
   ContextLeft: {
     inputs: [{ label: 'empty-null-use-by-design', value: {}, allowNullUse: true }],
-    outputs: [{ label: 'ok-null-result-by-design', value: { remainingTokens: 120000, windowTokens: 200000 }, allowNullResult: true }],
+    outputs: [{ label: 'ok', value: { remainingTokens: 120000, windowTokens: 200000 } }],
     errors: [{ label: 'plain', value: 'Unavailable' }],
   },
   RecordConvention: {
@@ -466,5 +478,133 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     inputs: [{ label: 'inspect-null-use-by-design', value: { op: 'inspect', source: '/workspace/demo-repo/doc.pdf' }, allowNullUse: true }],
     outputs: [{ label: 'ok-null-result-by-design', value: { op: 'inspect', pages: 3, summary: '3 pages' }, allowNullResult: true }],
     errors: [{ label: 'plain', value: 'Document unreadable' }],
+  },
+  PowerShell: {
+    inputs: [
+      { label: 'simple', value: { command: 'Get-ChildItem', description: 'List items' } },
+      { label: 'no-desc', value: { command: 'Write-Output "hi"' } },
+    ],
+    outputs: [
+      { label: 'stdout', value: { stdout: 'Name\nindex.ts\n', stderr: '', interrupted: false, isImage: false, noOutputExpected: false } },
+      { label: 'empty-expected', value: { stdout: '', stderr: '', interrupted: false, isImage: false, noOutputExpected: true } },
+    ],
+    errors: [
+      { label: 'exit-1', value: 'Exit code 1\nCommand failed' },
+      { label: 'denied', value: 'Permission to use PowerShell has been denied.' },
+    ],
+    progress: [
+      { label: 'live-tail', items: [{ data: { type: 'powershell_progress', output: 'line 1', fullOutput: 'line 1', elapsedTimeSeconds: 2, totalLines: 1, totalBytes: 6 } }] },
+    ],
+  },
+  Debug: {
+    inputs: [{ label: 'launch', value: { op: 'launch', program: STD_FILE } }],
+    outputs: [{ label: 'ok', value: { op: 'launch', session: 'dbg-1', summary: 'Stopped at line 1' } }],
+    errors: [{ label: 'plain', value: 'Debugger failed to attach' }],
+  },
+  Video: {
+    inputs: [{ label: 'gen', value: { prompt: 'A calm mountain lake at sunrise', duration: 4 } }],
+    outputs: [{ label: 'ok', value: { result: 'Generated 4s video\nSaved to /tmp/out.mp4' } }],
+    errors: [{ label: 'plain', value: 'Video provider unavailable' }],
+  },
+  Godot: {
+    inputs: [{ label: 'status', value: { op: 'status', args: { project: STD_CWD } } }],
+    outputs: [{ label: 'ok', value: { result: 'Godot 4.3 connected' } }],
+    errors: [{ label: 'plain', value: 'Godot bridge offline' }],
+  },
+  Unity: {
+    inputs: [{ label: 'status', value: { op: 'status', args: { project: STD_CWD } } }],
+    outputs: [{ label: 'ok', value: { result: 'Unity editor connected' } }],
+    errors: [{ label: 'plain', value: 'Unity bridge offline' }],
+  },
+  Blender: {
+    inputs: [{ label: 'status', value: { op: 'status', args: { scene: 'Main' } } }],
+    outputs: [{ label: 'ok', value: { result: 'Blender 4.2 connected' } }],
+    errors: [{ label: 'plain', value: 'Blender bridge offline' }],
+  },
+  Aseprite: {
+    inputs: [{ label: 'status', value: { op: 'status' } }],
+    outputs: [{ label: 'ok', value: { op: 'status', summary: 'Aseprite ready' } }],
+    errors: [{ label: 'plain', value: 'Aseprite not installed' }],
+  },
+  Copyedit: {
+    inputs: [{ label: 'prose', value: { text: 'This is a draft sentence.' } }],
+    outputs: [{ label: 'ok', value: [{ type: 'text', text: 'This is a clear sentence.' }, { type: 'text', text: '0 changes flagged' }] }],
+    errors: [{ label: 'plain', value: 'Copyedit engine unavailable' }],
+  },
+  Paraphrase: {
+    inputs: [{ label: 'prose', value: { text: 'This is a draft sentence.' } }],
+    outputs: [{ label: 'ok', value: [{ type: 'text', text: 'Here is a revised sentence.' }] }],
+    errors: [{ label: 'plain', value: 'Paraphrase is switched off' }],
+  },
+  ParaphraseStatus: {
+    inputs: [{ label: 'offline', value: { offline: true } }],
+    outputs: [{ label: 'ok', value: 'Paraphrase ready' }],
+    errors: [{ label: 'plain', value: 'Status check failed' }],
+  },
+  JevEval: {
+    inputs: [{ label: 'check', value: { goal: 'Verify boundary', evidence: [{ kind: 'text', text: '0 errors' }], questions: [{ id: 'passed', kind: 'noul', ask: 'Did all checks pass?' }] } }],
+    outputs: [{ label: 'ok', value: { verdict: 'pass', summary: 'All checks pass' } }],
+    errors: [{ label: 'plain', value: 'Eval unavailable' }],
+  },
+  AskAdvisor: {
+    inputs: [{ label: 'ask', value: { question: 'Should we split this leaf?' } }],
+    outputs: [{ label: 'ok', value: { answer: 'Yes, keep leaves pure.' } }],
+    errors: [{ label: 'plain', value: 'Advisor unavailable' }],
+  },
+  Journal: {
+    inputs: [{ label: 'entry', value: { entry: 'Completed Stage 0 boundary verification.' } }],
+    outputs: [{ label: 'ok', value: { saved: true, path: '/tmp/journal.md' } }],
+    errors: [{ label: 'plain', value: 'Journal write failed' }],
+  },
+  TestingPermission: {
+    inputs: [{ label: 'empty-null-use-by-design', value: {}, allowNullUse: true }],
+    outputs: [{ label: 'ok-null-result-by-design', value: { ok: true }, allowNullResult: true }],
+    errors: [{ label: 'plain', value: 'Denied' }],
+  },
+  TaskCreate: {
+    inputs: [{ label: 'create-null-use-by-design', value: { subject: 'Audit views', description: 'Check all tool views', activeForm: 'Auditing views' }, allowNullUse: true }],
+    outputs: [{ label: 'ok-null-result-by-design', value: { task: { id: 't1', subject: 'Audit views' } }, allowNullResult: true }],
+    errors: [{ label: 'plain', value: 'Task creation failed' }],
+  },
+  TaskGet: {
+    inputs: [{ label: 'get-null-use-by-design', value: { taskId: 't1' }, allowNullUse: true }],
+    outputs: [{ label: 'ok-null-result-by-design', value: { task: { id: 't1', subject: 'Audit views', description: 'Check all tool views', status: 'in_progress', blocks: [], blockedBy: [] } }, allowNullResult: true }],
+    errors: [{ label: 'plain', value: 'Task not found' }],
+  },
+  TaskUpdate: {
+    inputs: [{ label: 'complete-null-use-by-design', value: { taskId: 't1', status: 'completed' }, allowNullUse: true }],
+    outputs: [{ label: 'ok-null-result-by-design', value: { success: true, taskId: 't1', updatedFields: ['status'], statusChange: { from: 'in_progress', to: 'completed' } }, allowNullResult: true }],
+    errors: [{ label: 'plain', value: 'Task update failed' }],
+  },
+  TaskList: {
+    inputs: [{ label: 'list-null-use-by-design', value: {}, allowNullUse: true }],
+    outputs: [{ label: 'ok-null-result-by-design', value: { tasks: [{ id: 't1', subject: 'Audit views', status: 'in_progress', owner: 'main', blockedBy: [] }] }, allowNullResult: true }],
+    errors: [{ label: 'plain', value: 'Task list unavailable' }],
+  },
+  StructuredOutput: {
+    inputs: [{ label: 'payload', value: { outcome: 'done' } }],
+    outputs: [{ label: 'ok', value: 'Structured output recorded' }],
+    errors: [{ label: 'plain', value: 'Invalid schema' }],
+  },
+  mcp: {
+    inputs: [
+      { label: 'args', value: { query: 'mercury', limit: 5 } },
+      { label: 'empty', value: {} },
+    ],
+    outputs: [
+      { label: 'plain', value: 'match 1\nmatch 2' },
+      { label: 'empty', value: '' },
+      { label: 'craft-attached', value: JSON.stringify({ app: 'FilmCraft', version: '1.2', state: 'installed', destination: '/Applications', bytes: 1024, attached: { project: 'Demo', headless: false } }) },
+      { label: 'slack-link', value: JSON.stringify({ message_link: 'https://demo.slack.com/archives/C12345/p1700000000' }) },
+      { label: 'large-warning', value: 'x'.repeat(45_000) },
+    ],
+    errors: [
+      { label: 'plain', value: 'MCP server error' },
+      { label: 'denied', value: 'Permission to use mcp has been denied.' },
+    ],
+    progress: [
+      { label: 'bar', items: [{ data: { type: 'mcp_progress', progress: 3, total: 10, progressMessage: 'Indexing…' } }] },
+      { label: 'count-only', items: [{ data: { type: 'mcp_progress', progress: 7 } }] },
+    ],
   },
 }

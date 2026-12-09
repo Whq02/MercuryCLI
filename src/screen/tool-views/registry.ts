@@ -1,8 +1,9 @@
-import type { Tool } from '../../tools/kit/tool.js'
-import { safeUserFacingName } from '../../tools/kit/tool.js'
+import { safeUserFacingName, type Tool } from '../../tools/kit/tool.js'
 import type { ToolView, ToolViewTarget } from './contract.js'
+import { crewBoardToolView } from './crewBoard.js'
 import { globToolView } from './glob.js'
 import { grepToolView } from './grep.js'
+import { mcpToolView } from './mcp.js'
 
 export function buildToolViewIndex(views: readonly ToolView[]): {
   exact: ReadonlyMap<string, ToolView>
@@ -44,10 +45,11 @@ export function findRegisteredToolView(name: string): ToolView | undefined {
   return TOOL_VIEW_INDEX.exact.get(name) ?? TOOL_VIEW_INDEX.folded.get(name.toLowerCase())
 }
 
-function fallbackToolView(target: string | ToolViewTarget): ToolView {
+function makeGenericView(target: string | ToolViewTarget): ToolView {
   const name = typeof target === 'string' ? target : target.name
   const fallbackTarget: ToolViewTarget = typeof target === 'string' ? { name } : target
   return {
+    ...mcpToolView,
     name,
     userFacingName(input?: unknown, tool?: ToolViewTarget): string {
       return safeUserFacingName(tool ?? fallbackTarget, input)
@@ -55,9 +57,24 @@ function fallbackToolView(target: string | ToolViewTarget): ToolView {
   }
 }
 
+function findSpecialToolView(target: string | ToolViewTarget): ToolView | undefined {
+  const name = typeof target === 'string' ? target : target.name
+  const lower = name.toLowerCase()
+  if (lower === 'crewboard') return crewBoardToolView
+  if (
+    (typeof target === 'object' && target !== null && target.isMcp === true) ||
+    lower === 'mcp' ||
+    lower === 'paraphrase' ||
+    lower === 'paraphrasestatus'
+  ) {
+    return makeGenericView(target)
+  }
+  return undefined
+}
+
 export function findToolView(target: string | ToolViewTarget): ToolView {
   const name = typeof target === 'string' ? target : target.name
-  return findRegisteredToolView(name) ?? fallbackToolView(target)
+  return findRegisteredToolView(name) ?? findSpecialToolView(target) ?? makeGenericView(target)
 }
 
 function legacyToolFallback<K extends keyof ToolView>(
@@ -73,7 +90,9 @@ export function viewMethodOf<K extends keyof ToolView>(
 ): ToolView[K] | undefined {
   if (!tool) return undefined
   const registered = findRegisteredToolView(tool.name)
-  if (registered && registered[key] !== undefined) return registered[key]
+  if (registered) return registered[key]
+  const special = findSpecialToolView(tool)
+  if (special) return special[key]
   return legacyToolFallback(tool, key)
 }
 

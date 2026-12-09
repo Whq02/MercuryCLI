@@ -6,7 +6,7 @@ import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js
 import { extractTag } from '../../engine/message-shapes/text.js'
 import { FILE_NOT_FOUND_CWD_NOTE } from '../../platform/files/file.js'
 import { GREP_TOOL_META } from '../../tools/kit/meta/grep.js'
-import { Text } from '../themedRenderer.js'
+import { Text } from './kit/primitives.js'
 import type { ToolView } from './contract.js'
 import { FallbackToolUseErrorMessage, ShortErrorLine } from './kit/FallbackToolUseErrorMessage.js'
 import { SearchResultSummary } from './kit/SearchResultSummary.js'

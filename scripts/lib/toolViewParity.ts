@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { TOOL_CARD_COVERAGE_EXCEPTIONS } from '../ui/toolCardCoverageExceptions.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const SRC_ROOT = resolve(REPO_ROOT, 'src')
 
 const ALLOWED_TOOL_LEAVES_RE =
   /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress)(?:\.[cm]?[jt]sx?)?$/
@@ -20,12 +22,92 @@ const OPTIONAL_TOOL_UI_KEYS = [
   'isResultTruncated',
 ] as const
 
+const MIGRATED_READ_ONLY_EXPECTATIONS: Readonly<Record<string, Array<{ input: Record<string, unknown>; expected: boolean }>>> = {
+  Grep: [{ input: { pattern: 'findToolView' }, expected: true }],
+  Glob: [{ input: { pattern: 'src/**/*.tsx' }, expected: true }],
+}
+
+const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
+  'src/screen/cockpit/critterData.ts',
+  'src/screen/cockpit/uiClock.ts',
+  'src/screen/composer/input-core/command-queue.ts',
+  'src/screen/messages/displayTags.ts',
+  'src/screen/renderer/cell-grid.ts',
+  'src/screen/renderer/colorize.ts',
+  'src/screen/renderer/instances.ts',
+  'src/screen/renderer/launcherAltHold.ts',
+  'src/screen/renderer/line-width-cache.ts',
+  'src/screen/renderer/recent-cache.ts',
+  'src/screen/renderer/root/teardown.ts',
+  'src/screen/renderer/root/terminalModeLedger.ts',
+  'src/screen/renderer/stringWidth.ts',
+  'src/screen/renderer/terminal-session/capabilities.ts',
+  'src/screen/renderer/terminal-session/terminalTextCells.ts',
+  'src/screen/renderer/termio/ansi.ts',
+  'src/screen/renderer/termio/clipboardFile.ts',
+  'src/screen/renderer/termio/csi.ts',
+  'src/screen/renderer/termio/dec.ts',
+  'src/screen/renderer/termio/osc.ts',
+  'src/screen/renderer/warn.ts',
+  'src/screen/renderer/wrap-text.ts',
+  'src/screen/renderer/wrapAnsi.ts',
+  'src/screen/theme/glyphs.ts',
+  'src/screen/theme/mercuryPalette.ts',
+  'src/screen/theme/mercuryTokens.ts',
+  'src/screen/theme/storedThemeSetting.ts',
+  'src/screen/theme/systemTheme.ts',
+  'src/screen/theme/theme.ts',
+  'src/screen/widgets/sessionAccentState.ts',
+  'src/screen/widgets/signInPageLook.ts',
+])
+
+const COVERAGE_WRAPPERS: ReadonlySet<string> = new Set([
+  'src/screen/messages/AssistantToolUseMessage.tsx',
+  'src/screen/messages/user-tool-result/UserToolSuccessMessage.tsx',
+  'src/screen/messages/user-tool-result/UserToolErrorMessage.tsx',
+  'src/screen/messages/user-tool-result/UserToolRejectMessage.tsx',
+  'src/screen/tasks/renderToolActivity.tsx',
+  'src/screen/messages/collapsed-read-search/views.tsx',
+  'src/engine/user-input/BashModeProgress.tsx',
+])
+
+function isCoverageTarget(file: string): boolean {
+  return (
+    /^src\/screen\/tool-views\/.+\.tsx$/.test(file) ||
+    /^src\/tools\/[^/]+\/rows\.tsx$/.test(file) ||
+    /^src\/permissions\/cards\/.+\.tsx$/.test(file) ||
+    COVERAGE_WRAPPERS.has(file)
+  )
+}
+
 function toRepoRel(path: string): string {
   const norm = path.replace(/\\/g, '/')
   const rootNorm = REPO_ROOT.replace(/\\/g, '/') + '/'
   if (norm.startsWith(rootNorm)) return norm.slice(rootNorm.length)
   const idx = norm.lastIndexOf('/src/')
   return idx >= 0 ? norm.slice(idx + 1) : norm
+}
+
+function probeSrcFile(base: string): string | null {
+  const candidates = [
+    base,
+    base + '.ts',
+    base + '.tsx',
+    base + '.js',
+    base + '.mjs',
+    base + '/index.ts',
+    base + '/index.tsx',
+    base + '/index.js',
+    base.replace(/\.js$/, '.ts'),
+    base.replace(/\.js$/, '.tsx'),
+  ]
+  for (const candidate of candidates) {
+    try {
+      if (statSync(candidate).isFile()) return candidate
+    } catch {
+    }
+  }
+  return null
 }
 
 async function analyzeReachability(entrypointRel: string): Promise<{
@@ -41,6 +123,17 @@ async function analyzeReachability(entrypointRel: string): Promise<{
     packages: 'external',
     write: false,
     metafile: true,
+    plugins: [
+      {
+        name: 'mercury-src-alias',
+        setup(build) {
+          build.onResolve({ filter: /^src\// }, args => {
+            const found = probeSrcFile(resolve(SRC_ROOT, args.path.slice('src/'.length)))
+            return found ? { path: found } : undefined
+          })
+        },
+      },
+    ],
     define: {
       'MACRO.VERSION': '"1.1.6"',
       'MACRO.PACKAGE_URL': '"https://github.com/Whq02/MercuryCLI"',
@@ -105,7 +198,7 @@ export async function checkToolViewContract(): Promise<{
     ISSUES_EXPLAINER: 'report the issue with /feedback',
   }
   const { DEFAULT_TOOL_RENDERERS } = await import('../../src/tools/kit/tool.js')
-  const { getAllBaseTools } = await import('../../src/tools/kit/toolList.js')
+  const { getAllDeclaredTools } = await import('../../src/tools/kit/toolList.js')
   const {
     buildToolMetaIndex,
     GREP_TOOL_META,
@@ -125,7 +218,7 @@ export async function checkToolViewContract(): Promise<{
   const { GlobTool } = await import('../../src/tools/glob/GlobTool.js')
 
   const failures: string[] = []
-  const baseByName = new Map(getAllBaseTools().map(tool => [tool.name, tool]))
+  const declaredByName = new Map(getAllDeclaredTools().map(tool => [tool.name, tool]))
   const views = registeredToolViews()
 
   if (views.length < 2) {
@@ -147,14 +240,59 @@ export async function checkToolViewContract(): Promise<{
     if (!threw) failures.push(`fail-fast registration did not throw on ${label}`)
   }
 
-  const mcpFake = { name: 'mcp__github__search', isMcp: true, userFacingName: () => 'github - search (MCP)' }
-  const mcpView = findToolView(mcpFake)
-  if (!mcpView || mcpView.userFacingName?.({}, mcpFake) !== 'github - search (MCP)') {
-    failures.push(`findToolView dynamic MCP fallback returned wrong label: ${String(mcpView?.userFacingName?.({}, mcpFake))}`)
-  }
-  const absentView = findToolView('absent_custom_tool')
-  if (!absentView || absentView.userFacingName?.({}) !== 'absent_custom_tool') {
-    failures.push(`findToolView dynamic absent-tool fallback returned wrong label: ${String(absentView?.userFacingName?.({}))}`)
+  const strippedDynamicCases = [
+    {
+      label: 'dynamic MCP tool',
+      tool: { name: 'mcp__github__search', isMcp: true, userFacingName: () => 'github - search (MCP)' },
+      expectedName: 'github - search (MCP)',
+      useInput: { query: 'mercury' },
+      expectedUseContains: 'query: "mercury"',
+      resultInput: 'ok result',
+    },
+    {
+      label: 'absentToolShim',
+      tool: { name: 'legacy_removed_tool', isMcp: true, userFacingName: () => 'legacy_removed_tool' },
+      expectedName: 'legacy_removed_tool',
+      useInput: { file: 'a.ts' },
+      expectedUseContains: 'file: "a.ts"',
+      resultInput: 'old output',
+    },
+    {
+      label: 'agyStepTool',
+      tool: { name: 'agy', isMcp: true, userFacingName: () => "Google's agy" },
+      expectedName: "Google's agy",
+      useInput: { title: 'Run step' },
+      expectedUseContains: 'title: "Run step"',
+      resultInput: 'done',
+    },
+    {
+      label: 'CrewBoard',
+      tool: { name: 'CrewBoard' },
+      expectedName: 'CrewBoard',
+      useInput: { op: 'read' },
+      expectedUseContains: 'read',
+      resultInput: { events: [] },
+    },
+  ]
+  for (const c of strippedDynamicCases) {
+    const v = findToolView(c.tool)
+    if (viewUserFacingName(c.tool as never, c.useInput) !== c.expectedName) {
+      failures.push(`${c.label}: viewUserFacingName returned "${viewUserFacingName(c.tool as never, c.useInput)}" expected "${c.expectedName}"`)
+    }
+    const rUse = viewMethodOf(c.tool as never, 'renderToolUseMessage')
+    const rRes = viewMethodOf(c.tool as never, 'renderToolResultMessage')
+    if (typeof rUse !== 'function' || typeof rRes !== 'function' || typeof v.renderToolUseMessage !== 'function' || typeof v.renderToolResultMessage !== 'function') {
+      failures.push(`${c.label}: findToolView/viewMethodOf returned missing drawing methods on stripped tool`)
+      continue
+    }
+    const renderedUse = String(rUse(c.useInput, { verbose: false }) ?? '')
+    if (!renderedUse.includes(c.expectedUseContains)) {
+      failures.push(`${c.label}: stripped renderToolUseMessage returned "${renderedUse}", expected to include "${c.expectedUseContains}"`)
+    }
+    const renderedRes = rRes(c.resultInput, [], { verbose: false })
+    if (renderedRes === null || renderedRes === undefined) {
+      failures.push(`${c.label}: stripped renderToolResultMessage returned null/undefined`)
+    }
   }
   if (findRegisteredToolView('mcp__github__search') !== undefined) {
     failures.push('findRegisteredToolView unexpectedly matched unregistered MCP tool')
@@ -165,9 +303,9 @@ export async function checkToolViewContract(): Promise<{
     if (!meta) {
       failures.push(`registered ToolView "${view.name}" has no entry in src/tools/kit/toolMeta.ts`)
     }
-    const live = baseByName.get(view.name)
+    const live = declaredByName.get(view.name)
     if (!live) {
-      failures.push(`registered ToolView "${view.name}" matches no base tool in getAllBaseTools()`)
+      failures.push(`registered ToolView "${view.name}" matches no declared tool in getAllDeclaredTools()`)
       continue
     }
     if (meta) {
@@ -183,8 +321,15 @@ export async function checkToolViewContract(): Promise<{
       if (live.isReadOnly !== meta.isReadOnly) {
         failures.push(`${view.name}: live tool isReadOnly does not share reference with ToolMeta`)
       }
-      if (live.isReadOnly({}) !== meta.isReadOnly({})) {
-        failures.push(`${view.name}: live isReadOnly({}) differs from ToolMeta`)
+      const roCases = MIGRATED_READ_ONLY_EXPECTATIONS[view.name]
+      if (!roCases || roCases.length === 0) {
+        failures.push(`${view.name}: missing explicit isReadOnly truth expectation in MIGRATED_READ_ONLY_EXPECTATIONS`)
+      } else {
+        for (const ro of roCases) {
+          if (meta.isReadOnly(ro.input) !== ro.expected || live.isReadOnly(ro.input) !== ro.expected) {
+            failures.push(`${view.name}: isReadOnly(${JSON.stringify(ro.input)}) returned ${String(live.isReadOnly(ro.input))}, expected ${String(ro.expected)}`)
+          }
+        }
       }
       if (meta.getToolUseSummary) {
         if (live.getToolUseSummary !== meta.getToolUseSummary) {
@@ -224,8 +369,8 @@ export async function checkToolViewContract(): Promise<{
   }
 
   for (const meta of TOOL_META_LIST) {
-    const live = baseByName.get(meta.name)
-    if (!live) failures.push(`TOOL_META entry "${meta.name}" matches no base tool`)
+    const live = declaredByName.get(meta.name)
+    if (!live) failures.push(`TOOL_META entry "${meta.name}" matches no declared tool`)
     if (!findRegisteredToolView(meta.name)) failures.push(`TOOL_META entry "${meta.name}" has no registered ToolView`)
   }
 
@@ -281,38 +426,29 @@ export async function checkToolViewContract(): Promise<{
     }
   }
 
-  for (const [toolEntry, familyPrefix] of [
-    ['src/tools/grep/GrepTool.ts', 'src/tools/grep/'],
-    ['src/tools/glob/GlobTool.ts', 'src/tools/glob/'],
-  ] as const) {
+  for (const toolEntry of ['src/tools/grep/GrepTool.ts', 'src/tools/glob/GlobTool.ts'] as const) {
     const toolGraph = await analyzeReachability(toolEntry)
     if (toolGraph.buildError) {
       failures.push(toolGraph.buildError)
       continue
     }
-    const leakedToolViews = toolGraph.inputs.filter(
-      p =>
-        p.startsWith('src/screen/tool-views/') ||
-        p.startsWith('src/permissions/cards/') ||
-        (p.startsWith(familyPrefix) && p.endsWith('.tsx')),
-    )
-    if (leakedToolViews.length > 0) {
-      failures.push(`${toolEntry} transitively reaches tool-views/permission-cards/family-TSX: ${leakedToolViews.join(', ')}`)
+    const leakedTsx = toolGraph.inputs.filter(p => p.endsWith('.tsx'))
+    if (leakedTsx.length > 0) {
+      failures.push(`${toolEntry} transitively reaches .tsx files: ${leakedTsx.join(', ')}`)
     }
-    for (const [from, targets] of toolGraph.directImportsByFile.entries()) {
-      if (!from.startsWith(familyPrefix)) continue
-      const badDirect = targets.filter(
-        t => t.startsWith('src/screen/') || t.startsWith('src/permissions/cards/') || t.endsWith('.tsx'),
-      )
-      if (badDirect.length > 0) {
-        failures.push(`${from} directly imports UI/TSX modules: ${badDirect.join(', ')}`)
-      }
+    const leakedPermCards = toolGraph.inputs.filter(p => p.startsWith('src/permissions/cards/'))
+    if (leakedPermCards.length > 0) {
+      failures.push(`${toolEntry} transitively reaches permission cards: ${leakedPermCards.join(', ')}`)
     }
-    const directReact = toolGraph.externalImports.filter(
-      e => e.from.startsWith(familyPrefix) && REACT_OR_YOGA_SPEC_RE.test(e.spec),
+    const leakedScreen = toolGraph.inputs.filter(
+      p => p.startsWith('src/screen/') && !PRE_EXISTING_PLATFORM_SCREEN_UTILITIES.has(p),
     )
-    if (directReact.length > 0) {
-      failures.push(`${toolEntry} family directly imports React/Yoga: ${directReact.map(e => `${e.from}->${e.spec}`).join(', ')}`)
+    if (leakedScreen.length > 0) {
+      failures.push(`${toolEntry} transitively reaches forbidden src/screen/ modules: ${leakedScreen.join(', ')}`)
+    }
+    const leakedReact = toolGraph.externalImports.filter(e => REACT_OR_YOGA_SPEC_RE.test(e.spec))
+    if (leakedReact.length > 0) {
+      failures.push(`${toolEntry} transitively imports React/Yoga: ${leakedReact.map(e => `${e.from}->${e.spec}`).join(', ')}`)
     }
   }
 
@@ -348,38 +484,100 @@ export async function checkToolViewContract(): Promise<{
   return { checkedViews: views.length, graphChecked: 6, failures }
 }
 
-export function runToolCardDumpSmoke(): {
+export function runToolCardCoverageGate(): {
   status: number
-  toolCount: number
-  errorCount: number
-  grepSource: string
-  globSource: string
-  wrappersBytes: number
+  targetFiles: number
+  reachedLines: number
+  totalLines: number
+  unexplainedLines: string[]
+  staleExceptions: string[]
   detail: string
 } {
-  const dumpDir = mkdtempSync(join(tmpdir(), 'prove-tool-cards-'))
+  const covDir = mkdtempSync(join(tmpdir(), 'prove-tool-cards-cov-'))
   try {
     const run = spawnSync(
       process.execPath,
-      [join(REPO_ROOT, 'scripts/ui/dump-tool-cards.ts'), '--out', dumpDir],
+      [
+        'test',
+        '--coverage',
+        '--coverage-reporter=lcov',
+        `--coverage-dir=${covDir}`,
+        join(REPO_ROOT, 'scripts/ui/toolCardCoverage.test.mjs'),
+      ],
       { cwd: REPO_ROOT, encoding: 'utf8', timeout: 120_000 },
     )
-    let summary: { toolCount?: number; errorCount?: number; tools?: Record<string, { source: string; bytes: number }> } = {}
-    try {
-      summary = JSON.parse(readFileSync(join(dumpDir, '_summary.json'), 'utf8'))
-    } catch {
+    if (run.status !== 0) {
+      return {
+        status: run.status ?? -1,
+        targetFiles: 0,
+        reachedLines: 0,
+        totalLines: 0,
+        unexplainedLines: [],
+        staleExceptions: [],
+        detail: `bun test coverage rc=${run.status} out=${(run.stdout + run.stderr).trim().slice(0, 400)}`,
+      }
+    }
+    const lcov = readFileSync(join(covDir, 'lcov.info'), 'utf8')
+    const byFile = new Map<string, Map<number, number>>()
+    let current: Map<number, number> | null = null
+    for (const line of lcov.split('\n')) {
+      if (line.startsWith('SF:')) {
+        const file = line.slice(3).replace(/\\/g, '/')
+        current = new Map<number, number>()
+        byFile.set(file, current)
+      } else if (line.startsWith('DA:') && current) {
+        const [lnStr, cntStr] = line.slice(3).split(',')
+        const ln = Number(lnStr)
+        const cnt = Number(cntStr)
+        if (!Number.isNaN(ln) && !Number.isNaN(cnt)) {
+          current.set(ln, (current.get(ln) ?? 0) + cnt)
+        }
+      }
+    }
+    let targetFiles = 0
+    let reachedLines = 0
+    let totalLines = 0
+    const unexplainedLines: string[] = []
+    const staleExceptions: string[] = []
+    for (const [file, lines] of [...byFile.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      if (!isCoverageTarget(file)) continue
+      targetFiles++
+      const exceptions = TOOL_CARD_COVERAGE_EXCEPTIONS[file] ?? []
+      for (const [ln, hits] of [...lines.entries()].sort((a, b) => a[0] - b[0])) {
+        totalLines++
+        if (hits > 0) {
+          reachedLines++
+          continue
+        }
+        const coveredByException = exceptions.some(r => ln >= r.start && ln <= r.end)
+        if (!coveredByException) {
+          unexplainedLines.push(`${file}:${ln}`)
+        }
+      }
+      for (const ex of exceptions) {
+        let anyMissed = false
+        for (let ln = ex.start; ln <= ex.end; ln++) {
+          if (lines.get(ln) === 0) {
+            anyMissed = true
+            break
+          }
+        }
+        if (!anyMissed) {
+          staleExceptions.push(`${file}:${ex.start}-${ex.end}`)
+        }
+      }
     }
     return {
-      status: run.status ?? -1,
-      toolCount: summary.toolCount ?? 0,
-      errorCount: summary.errorCount ?? -1,
-      grepSource: summary.tools?.Grep?.source ?? 'missing',
-      globSource: summary.tools?.Glob?.source ?? 'missing',
-      wrappersBytes: summary.tools?._wrappers?.bytes ?? 0,
-      detail: `rc=${run.status} out=${(run.stdout + run.stderr).trim().slice(0, 320)}`,
+      status: 0,
+      targetFiles,
+      reachedLines,
+      totalLines,
+      unexplainedLines,
+      staleExceptions,
+      detail: `files=${targetFiles} reached=${reachedLines}/${totalLines}`,
     }
   } finally {
-    rmSync(dumpDir, { recursive: true, force: true })
+    rmSync(covDir, { recursive: true, force: true })
   }
 }
 
@@ -389,6 +587,8 @@ export async function stageToolViewLintFixtures(rootDir: string): Promise<string
     join(rootDir, 'src', 'tools', 'kit', 'meta'),
     join(rootDir, 'src', 'screen', 'tool-views'),
     join(rootDir, 'src', 'permissions', 'cards'),
+    join(rootDir, 'src', 'engine', 'user-input'),
+    join(rootDir, 'src', 'boot'),
   ]) {
     mkdirSync(dir, { recursive: true })
   }
@@ -403,6 +603,8 @@ export async function stageToolViewLintFixtures(rootDir: string): Promise<string
     [join(rootDir, 'src', 'screen', 'tool-views', 'badExec.ts'), "import { GrepTool } from '../../tools/grep/GrepTool.js'\nexport const z = GrepTool\n"],
     [join(rootDir, 'src', 'screen', 'tool-views', 'badNotebook.ts'), "import { readNotebook } from '../../tools/kit/notebook.js'\nexport const n = readNotebook\n"],
     [join(rootDir, 'src', 'permissions', 'cards', 'badPermCard.tsx'), "import { GrepTool } from '../../tools/grep/GrepTool.js'\nexport const c = GrepTool\n"],
+    [join(rootDir, 'src', 'engine', 'user-input', 'badUi.tsx'), "import { GrepTool } from '../../tools/grep/GrepTool.js'\nexport const u = GrepTool\n"],
+    [join(rootDir, 'src', 'boot', 'App.tsx'), "import { GrepTool } from '../tools/grep/GrepTool.js'\nexport const a = GrepTool\n"],
     [join(rootDir, 'src', 'tools', 'demo', 'cleanTool.ts'), "import type { Theme } from '../../screen/theme/theme.js'\nimport type * as React from 'react'\nexport type T = [Theme, React.ReactNode]\n"],
     [join(rootDir, 'src', 'tools', 'kit', 'meta', 'cleanLeaf.ts'), "import { GREP_TOOL_NAME } from '../names/grep.js'\nexport const cleanName = GREP_TOOL_NAME\n"],
     [join(rootDir, 'src', 'screen', 'tool-views', 'cleanView.ts'), "import type { Input } from '../../tools/grep/GrepTool.js'\nimport { GREP_TOOL_META } from '../../tools/kit/meta/grep.js'\nexport const ok: [string, Input | null] = [GREP_TOOL_META.name, null]\n"],
@@ -412,14 +614,20 @@ export async function stageToolViewLintFixtures(rootDir: string): Promise<string
 }
 
 export const MIGRATED_TOOL_VIEW_PREFIXES: readonly string[] = [
-  "src/tools/grep/",
-  "src/tools/glob/",
-  "src/screen/tool-views/",
-  "src/tools/kit/meta/",
+  'src/tools/grep/',
+  'src/tools/glob/',
+  'src/screen/tool-views/',
+  'src/tools/kit/meta/',
 ]
 
 export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/boot/main/interactiveLaunch.ts",
+  "src/commands/agents/agents.tsx",
+  "src/commands/copyedit/copyedit.tsx",
+  "src/commands/hooks/hooks.tsx",
+  "src/commands/sessions/sessions.tsx",
+  "src/engine/tasks/local-agent/crewmateTask.tsx",
+  "src/engine/user-input/processBashCommand.tsx",
   "src/permissions/cards/ConsentFileEditDiff.tsx",
   "src/permissions/cards/FallbackPermissionRequest.tsx",
   "src/permissions/cards/PermissionRequest.tsx",
@@ -485,7 +693,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/screen/session-chooser/SessionPreview.tsx",
   "src/screen/settings/config/configRowsCrew.tsx",
   "src/screen/settings/config/configRowsView.tsx",
-  "src/screen/shell-output/OutputLine.tsx",
   "src/screen/shell-output/ShellLiveTail.tsx",
   "src/screen/shell-output/ShellProgressMessage.tsx",
   "src/screen/tasks/CrewmateDetailDialog.tsx",

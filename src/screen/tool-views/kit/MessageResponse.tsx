@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from 'react'
-import { Box, NoSelect, Text } from '../../themedRenderer.js'
+import { Box, NoSelect, Text } from './primitives.js'
 import { OUTPUT_CONNECTOR } from '../../theme/rowGlyphs.js'
 import { Ratchet } from '../../theme/Ratchet.js'
 

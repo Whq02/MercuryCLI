@@ -170,15 +170,21 @@ try {
       `found ${ratchet.noBareCreateRequire.length}`,
     )
     check(
-      `tool-view-coupling ratchet ceiling holds (${ratchet.noToolViewCoupling.length} <= ${MAX_TOOL_VIEW_COUPLING_FILES})`,
-      ratchet.noToolViewCoupling.length <= MAX_TOOL_VIEW_COUPLING_FILES,
-      `found ${ratchet.noToolViewCoupling.length}`,
+      `tool-view-coupling ratchet equals frozen baseline count (${ratchet.noToolViewCoupling.length} === ${MAX_TOOL_VIEW_COUPLING_FILES})`,
+      ratchet.noToolViewCoupling.length === MAX_TOOL_VIEW_COUPLING_FILES,
+      `found ${ratchet.noToolViewCoupling.length}, expected ${MAX_TOOL_VIEW_COUPLING_FILES} (remove cured files from STAGE0_TOOL_VIEW_RATCHET_BASELINE too so they cannot come back)`,
     )
     const addedToRatchet = ratchet.noToolViewCoupling.filter(f => !STAGE0_TOOL_VIEW_RATCHET_BASELINE.has(f))
     check(
-      'tool-view-coupling ratchet is a strict subset of the frozen Stage 0 baseline (no 1-for-1 path swaps)',
+      'tool-view-coupling ratchet has no path outside the frozen baseline (no 1-for-1 path swaps)',
       addedToRatchet.length === 0,
       `unlisted files in ratchet: ${addedToRatchet.join(', ')}`,
+    )
+    const missingFromRatchet = [...STAGE0_TOOL_VIEW_RATCHET_BASELINE].filter(f => !ratchet.noToolViewCoupling.includes(f))
+    check(
+      'frozen baseline has no cured files left behind (cured files removed from both ratchet and baseline)',
+      missingFromRatchet.length === 0,
+      `remove cured files from STAGE0_TOOL_VIEW_RATCHET_BASELINE: ${missingFromRatchet.join(', ')}`,
     )
     const migratedInRatchet = ratchet.noToolViewCoupling.filter(f =>
       MIGRATED_TOOL_VIEW_PREFIXES.some(prefix => f.startsWith(prefix)),
@@ -297,6 +303,8 @@ try {
     check('no-tool-view-coupling refuses tool execution value import under screen', tvHits.has('badExec.ts'), tvRun.raw.slice(0, 240))
     check('no-tool-view-coupling refuses notebook.ts import under screen (not an allowed leaf)', tvHits.has('badNotebook.ts'), tvRun.raw.slice(0, 240))
     check('no-tool-view-coupling refuses tool execution value import under permissions/cards', tvHits.has('badPermCard.tsx'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses tool execution value import in any non-screen .tsx (engine/user-input)', tvHits.has('badUi.tsx'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses tool execution value import in boot/App.tsx', tvHits.has('App.tsx'), tvRun.raw.slice(0, 240))
     check(
       'no-tool-view-coupling allows import type across the boundary + pure meta leaves',
       !tvHits.has('cleanTool.ts') && !tvHits.has('cleanLeaf.ts') && !tvHits.has('cleanView.ts'),

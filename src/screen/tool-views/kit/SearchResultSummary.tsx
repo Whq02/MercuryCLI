@@ -3,7 +3,7 @@ import * as React from 'react'
 import { CtrlOToExpand } from '../../messages/CtrlOToExpand.js'
 import { ToolCardMeta, toolCardCountColor } from '../../widgets/toolCardMeta.js'
 import { useMercuryTokens } from '../../widgets/useMercuryTokens.js'
-import { Box, Text } from '../../themedRenderer.js'
+import { Box, Text } from './primitives.js'
 import { MessageResponse } from './MessageResponse.js'
 
 function labelForCount(count: number, pluralLabel: string): string {
