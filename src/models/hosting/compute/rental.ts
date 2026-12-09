@@ -551,7 +551,7 @@ export async function rentVast(
           }
           const out = (await runner.run(
             'ssh',
-            ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=' + quotedKnownHosts, '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'IdentitiesOnly=yes', '-i', key.path, '-p', String(direct.port), '-l', direct.username, direct.host, challengeScript],
+            ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=' + quotedKnownHosts, '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'GSSAPIDelegateCredentials=no', '-o', 'ClearAllForwardings=yes', '-o', 'Tunnel=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'IdentitiesOnly=yes', '-i', key.path, '-p', String(direct.port), '-l', direct.username, direct.host, challengeScript],
             signal,
             Math.min(30_000, challengeBudgetMs),
           )).trim().toLowerCase()
