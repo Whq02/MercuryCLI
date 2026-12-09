@@ -9,7 +9,6 @@ import { localServerKind } from './localPromptProfile.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { geminiKeyInteractionsRoad } from './gemini/geminiAccounts.js'
-import { isAnthropicSignInRoad } from './anthropic/signInRoad.js'
 import { thinkingCarryRides } from './anthropic/thinkingBinding.js'
 
 export type DeferralWireForm =
@@ -199,6 +198,5 @@ export function supportsToolDeferral(model: string, form: DeferralWireForm = def
   if (form !== 'text') return true
   const verdict = classifyModelRoute(model)
   if (verdict.kind === 'absence') return false
-  if (verdict.kind === 'route' && verdict.route !== 'anthropic') return true
-  return !isAnthropicSignInRoad() && !thinkingCarryRides()
+  return (verdict.kind === 'route' && verdict.route !== 'anthropic') || !thinkingCarryRides()
 }

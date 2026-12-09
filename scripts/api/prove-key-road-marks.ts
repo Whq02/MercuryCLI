@@ -127,10 +127,16 @@ if (process.argv.includes('--write')) {
 check('the Claude sign-in road answers through the built CLI', signIn.code === 0 && signIn.out.trim() === 'OK' && signIn.seen.some(row => row.url.startsWith('/v1/messages')), { code: signIn.code, out: signIn.out.slice(-200), err: signIn.err.slice(-400) })
 check('the sign-in road carries all three marks on its turn', marksIn(signIn.seen).length === 3, marksIn(signIn.seen))
 const kept = recordings[process.platform]
+const apartFromRoster = (row: Seen): string => {
+  if (!row.body.startsWith('{')) return JSON.stringify(row)
+  const { tools: _tools, ...body } = JSON.parse(row.body) as { tools?: unknown; messages?: Array<{ content?: unknown }> }
+  const messages = body.messages?.map(message => Array.isArray(message.content) ? { ...message, content: (message.content as Array<{ text?: unknown }>).filter(block => !(typeof block.text === 'string' && block.text.startsWith('<system-reminder>\nDeferred tools:'))) } : message)
+  return JSON.stringify({ ...row, body: JSON.stringify(messages === undefined ? body : { ...body, messages }) })
+}
 if (kept === undefined) console.log(`  [NOTE] no ${process.platform} recording in ${RECORDING}; the byte-for-byte check runs where one was recorded (${Object.keys(recordings).join(', ') || 'none'})`)
 else {
-  const differs = signIn.seen.flatMap((row, at) => JSON.stringify(row) === JSON.stringify(kept[at]) ? [] : [`request ${at + 1} (${row.method} ${row.url})`])
-  check('the sign-in road sends every request byte for byte as recorded on the dev tip, product headers in their order', signIn.seen.length === kept.length && differs.length === 0, { requests: signIn.seen.length, recorded: kept.length, differs })
+  const differs = signIn.seen.flatMap((row, at) => kept[at] !== undefined && apartFromRoster(row) === apartFromRoster(kept[at]) ? [] : [`request ${at + 1} (${row.method} ${row.url})`])
+  check('the sign-in road sends every request as recorded on the dev tip, product headers in their order, all but its tool list and the deferred-tools reminder', signIn.seen.length === kept.length && differs.length === 0, { requests: signIn.seen.length, recorded: kept.length, differs })
 }
 
 for (const road of ['api-key', 'auth-token', 'key-command', 'relay'] as const) {
@@ -147,4 +153,4 @@ if (failures > 0) {
   console.log(`❌ key-road marks: ${failures} check(s) failed`)
   process.exit(1)
 }
-console.log('✅ key-road marks: the sign-in road is unchanged; the four key roads carry none of the three marks')
+console.log('✅ key-road marks: the sign-in road is as recorded on the dev tip but for its tool list and roster; the four key roads carry none of the three marks')
