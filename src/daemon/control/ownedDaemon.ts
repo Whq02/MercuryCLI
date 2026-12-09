@@ -1,9 +1,10 @@
 import { stampAgyGeneration } from '../../platform/environment/agyRunGeneration.js'
 import { stampAgyLaunchRoots } from '../../platform/environment/agyLaunchRoots.js'
 import { daemonDir } from './controlSocket.js'
+import { nodeForBuild, resolveScriptPath } from './daemonBuild.js'
 import { spawn } from 'node:child_process'
 import { closeSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { renameWithWin32RetrySync } from '../../platform/substrate/durablePublish.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { pidAlive } from '../../platform/processes/pidAlive.js'
@@ -266,11 +267,11 @@ export function spawnOwnedDaemon(
 ): number | undefined {
   const label = opts?.label ?? 'daemon'
   const script = opts?.script ?? process.argv[1]
-  const node = opts?.node ?? process.execPath
   if (!script) {
     logForDebugging(`[${label}] spawnOwnedDaemon: no process.argv[1]; cannot spawn daemon`)
     return undefined
   }
+  const node = opts?.node ?? nodeForBuild(dirname(resolveScriptPath(script)))
   if (opts?.script === undefined && script === hostEntry && !isMercuryEntry(script)) {
     logForDebugging(`[${label}] spawnOwnedDaemon: ${script} is the running script and not a Mercury entry; the daemon is not spawned from it (the script would only relaunch itself)`)
     return undefined
