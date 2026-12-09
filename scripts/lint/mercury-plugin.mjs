@@ -397,5 +397,47 @@ export default {
         }
       },
     },
+    'no-local-fit-outside-module': {
+      createOnce(context) {
+        const LOCAL_FIT_NAMES = new Set([
+          'ADMISSION_SHARE',
+          'ENGINE_SHARED_GPU_MARGIN',
+          'COPYEDIT_RUNTIME_BYTES',
+          'HELPER_2B_PROJECTED_BYTES',
+          'HELPER_4B_PROJECTED_BYTES',
+          'parseLinuxMemAvailable',
+          'parseDarwinVmStat',
+          'parseMetalWorkingSet',
+          'parseNvidiaSmiLine',
+        ])
+        const LOCAL_FIT_PATTERNS = /recommendedMaxWorkingSetSize|MemAvailable:\\s|page size of \\(\\d\+\\) bytes/
+        const LOCAL_FIT_MSG = 'Local model sizing and machine-memory probing belong in src/models/local-fit/ (use readLocalMachine, evaluateLocalFit, or readAvailableRamBytes).'
+        let inLocalFit = false
+        return {
+          before() {
+            const normalized = context.filename.replaceAll('\\', '/')
+            inLocalFit = normalized.includes('/src/models/local-fit/')
+            return !inLocalFit
+          },
+          VariableDeclarator(node) {
+            if (node.id.type === 'Identifier' && LOCAL_FIT_NAMES.has(node.id.name)) {
+              context.report({ node, message: `${node.id.name}: ${LOCAL_FIT_MSG}` })
+            }
+          },
+          FunctionDeclaration(node) {
+            if (node.id && LOCAL_FIT_NAMES.has(node.id.name)) {
+              context.report({ node, message: `${node.id.name}: ${LOCAL_FIT_MSG}` })
+            }
+          },
+          Literal(node) {
+            if (typeof node.value === 'string' && LOCAL_FIT_PATTERNS.test(node.value)) {
+              context.report({ node, message: LOCAL_FIT_MSG })
+            } else if (node.regex && LOCAL_FIT_PATTERNS.test(node.regex.pattern)) {
+              context.report({ node, message: LOCAL_FIT_MSG })
+            }
+          },
+        }
+      },
+    },
   },
 }

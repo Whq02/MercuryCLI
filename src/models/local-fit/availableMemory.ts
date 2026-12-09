@@ -17,11 +17,14 @@ export function runProbeOutput(file: string, args: string[]): Promise<string | u
 export function parseDarwinVmStat(text: string): number | undefined {
   const page = Number(/page size of (\d+) bytes/.exec(text)?.[1])
   if (!Number.isFinite(page) || page <= 0) return undefined
-  const required = ['free', 'inactive', 'speculative'].map(name => Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)?.[1]))
+  const required = ['free', 'inactive'].map(name => Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)?.[1]))
   if (required.some(value => !Number.isFinite(value))) return undefined
-  const purgeableMatch = /Pages purgeable:\s+(\d+)/.exec(text)
-  const purgeable = purgeableMatch ? Number(purgeableMatch[1]) : 0
-  return (required.reduce((sum, value) => sum + value, 0) + (Number.isFinite(purgeable) ? purgeable : 0)) * page
+  const optional = ['speculative', 'purgeable'].map(name => {
+    const match = new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)
+    const n = match ? Number(match[1]) : 0
+    return Number.isFinite(n) ? n : 0
+  })
+  return [...required, ...optional].reduce((sum, value) => sum + value, 0) * page
 }
 
 export function parseLinuxMemAvailable(text: string | undefined): number | undefined {
