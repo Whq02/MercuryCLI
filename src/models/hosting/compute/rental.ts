@@ -495,7 +495,7 @@ export async function rentVast(
     )
   }
   options.onProgress?.({ type: 'vast-waiting-ssh', ratePerHourUsd: offer.dphTotal })
-  const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 180_000, Math.max(1000, deadlineMs - now()))
+  const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 600_000, Math.max(1000, deadlineMs - now()))
   let ready: Awaited<ReturnType<VastClient['get']>>
   try {
     ready = await pollUntil(
@@ -537,8 +537,8 @@ export async function rentVast(
   const expectedDigest = createHash('sha256').update(`${rentalSecret}:${challenge}`).digest()
   const quotedKnownHosts = /[\s"']/.test(pinnedHostsFile) ? '"' + pinnedHostsFile.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : pinnedHostsFile
   const challengeScript = `set -eu; s="\${MERCURY_RENTAL_PROOF:-}"; [ -n "$s" ] || [ ! -r /run/mercury-rental-proof ] || s=$(cat /run/mercury-rental-proof); [ -n "$s" ] || exit 2; [ -f /run/mercury-onstart-ready ] || exit 3; printf 'mercury-rental-proof %s\\n' "$(printf '%s:%s' "$s" ${challenge} | sha256sum | cut -d' ' -f1)"`
-  const waitWords = readyTimeoutMs % 60_000 === 0 ? `${readyTimeoutMs / 60_000} min` : formatDuration(readyTimeoutMs)
-  const challengeBudgetMs = Math.max(1000, readyTimeoutMs - Math.max(0, now() - startedMs))
+  const challengeBudgetMs = Math.min(300_000, Math.max(1000, deadlineMs - now()))
+  const waitWords = challengeBudgetMs % 60_000 === 0 ? `${challengeBudgetMs / 60_000} min` : formatDuration(challengeBudgetMs)
   let notifiedChecking = false
   let notifiedInstalling = false
   try {
@@ -573,7 +573,7 @@ export async function rentVast(
       },
       options.readyPollMs ?? 2000,
       challengeBudgetMs,
-      () => { throw new Error(`Vast.ai instance ${created.id} did not answer by SSH in ${waitWords}, so nothing was run.`) },
+      () => { throw new Error(`Vast.ai instance ${created.id} started but was not ready for a runner in ${waitWords}, so nothing was run.`) },
       { signal },
     )
   } catch (error) {
