@@ -8,45 +8,80 @@ import { InteractiveRow } from '../../screen/widgets/InteractiveRow.js'
 import { GLYPH, padTo } from '../../screen/theme/glyphs.js'
 import {
   ALL_CRITTERS,
-  getSessionAccent,
+  isCritterShown,
+  setCritterShown,
   setSessionCritter,
   persistSessionCritter,
+  useCritterShown,
+  useSessionAccent,
+  type Critter,
 } from '../../screen/widgets/sessionAccent.js'
 import { useInteractiveList } from '../../screen/widgets/useInteractiveList.js'
+import { critterVisibilityReceipt } from './critter.js'
 
 const NAME_CELL_WIDTH = 16
 
+type CritterRow =
+  | { kind: 'critter'; critter: Critter; index: number }
+  | { kind: 'visibility' }
+
 export function CritterSelect({ onClose }: { onClose: () => void }): React.ReactNode {
-  const activeIndex = Math.max(
+  const activeAccent = useSessionAccent()
+  const shown = useCritterShown()
+  const liveActive = activeAccent.key
+  const liveActiveIndex = Math.max(
     0,
-    ALL_CRITTERS.findIndex(c => c.key === getSessionAccent().key),
+    ALL_CRITTERS.findIndex(c => c.key === liveActive),
   )
   const dockDefs = React.useMemo(() => ALL_CRITTERS.map(c => critterDefForKey(c.key)), [])
+  const rows = React.useMemo<readonly CritterRow[]>(
+    () => [
+      ...ALL_CRITTERS.map((critter, index): CritterRow => ({ kind: 'critter', critter, index })),
+      { kind: 'visibility' },
+    ],
+    [],
+  )
 
   const nav = useInteractiveList({
-    rows: ALL_CRITTERS,
-    rowId: c => c.key,
+    rows,
+    rowId: row => (row.kind === 'critter' ? row.critter.key : 'visibility'),
     idNamespace: 'critter',
-    initialId: ALL_CRITTERS[activeIndex]?.key,
+    initialId: ALL_CRITTERS[liveActiveIndex]?.key,
     orientation: 'vertical',
     onClose,
     actions: [
       {
         key: 'return',
+        when: row => row.kind === 'critter',
         run: picked => {
-          if (picked) {
-            setSessionCritter(picked.key)
-            persistSessionCritter(picked.key)
+          if (picked?.kind === 'critter') {
+            setSessionCritter(picked.critter.key)
+            persistSessionCritter(picked.critter.key)
+            return `switched to ${picked.critter.name} — kept across relaunches (MERCURY_CRITTER overrides)`
           }
-          return `switched to ${picked?.name ?? 'crab'} — yours across relaunches (MERCURY_CRITTER overrides)`
+          return null
         },
         hint: 'pick',
       },
       {
+        key: 'return',
+        when: row => row.kind === 'visibility',
+        run: () => {
+          const next = !isCritterShown()
+          setCritterShown(next)
+          return critterVisibilityReceipt(next, true)
+        },
+        hint: 'toggle',
+      },
+      {
         key: 't',
+        when: row => row.kind === 'critter',
         run: picked => {
-          if (picked) setSessionCritter(picked.key)
-          return `trying ${picked?.name ?? 'crab'} — this session only (↵ to keep it)`
+          if (picked?.kind === 'critter') {
+            setSessionCritter(picked.critter.key)
+            return `trying ${picked.critter.name} — this session only (↵ to keep it)`
+          }
+          return null
         },
         hint: 'try once',
       },
@@ -59,7 +94,7 @@ export function CritterSelect({ onClose }: { onClose: () => void }): React.React
       return
     }
     if (key.rightArrow) {
-      nav.moveTo(Math.min(ALL_CRITTERS.length - 1, nav.selectedIndex + 1))
+      nav.moveTo(Math.min(rows.length - 1, nav.selectedIndex + 1))
       return
     }
     const n = Number(input)
@@ -67,7 +102,8 @@ export function CritterSelect({ onClose }: { onClose: () => void }): React.React
   })
 
   const sel = nav.selectedIndex
-  const liveActive = getSessionAccent().key
+  const selectedRow = rows[sel]
+  const previewIndex = selectedRow?.kind === 'critter' ? selectedRow.index : liveActiveIndex
 
   return (
     <CommandCenter
@@ -79,14 +115,26 @@ export function CritterSelect({ onClose }: { onClose: () => void }): React.React
       <SectionHeader>Session theme</SectionHeader>
       <Box flexDirection="row">
         <Box flexDirection="column" width={27} flexShrink={0}>
-          {ALL_CRITTERS.map((c, i) => {
+          {rows.map((row, i) => {
             const on = i === sel
+            if (row.kind === 'visibility') {
+              return (
+                <InteractiveRow key="visibility" {...nav.rowProps(row, i)} height={1}>
+                  <Text wrap="truncate-end">
+                    <Text color={on ? activeAccent.accent : FAINT}>{on ? `${GLYPH.prompt} ` : '  '}</Text>
+                    <Text bold={on}>{padTo('show critter', NAME_CELL_WIDTH)}</Text>
+                    <Text color={shown ? TEAL : FAINT}>{shown ? 'on' : 'off'}</Text>
+                  </Text>
+                </InteractiveRow>
+              )
+            }
+            const c = row.critter
             const active = c.key === liveActive
             return (
-              <InteractiveRow key={c.key} {...nav.rowProps(c, i)} height={1}>
+              <InteractiveRow key={c.key} {...nav.rowProps(row, i)} height={1}>
                 <Text wrap="truncate-end">
                   <Text color={on ? c.accent : FAINT}>{on ? `${GLYPH.prompt} ` : '  '}</Text>
-                  <Text bold={on} color={c.accent}>{padTo(`[${i + 1}] ${c.name}`, NAME_CELL_WIDTH)}</Text>
+                  <Text bold={on} color={c.accent}>{padTo(`[${row.index + 1}] ${c.name}`, NAME_CELL_WIDTH)}</Text>
                   {active ? <Text color={TEAL}>current</Text> : null}
                 </Text>
               </InteractiveRow>
@@ -94,7 +142,7 @@ export function CritterSelect({ onClose }: { onClose: () => void }): React.React
           })}
         </Box>
         <Box marginLeft={4} height={SQUARE_DOCK_ART_LINES} flexDirection="column" justifyContent="flex-end" flexShrink={0}>
-          <AnimatedCritterArt def={dockDefs[sel]!} square specimen />
+          <AnimatedCritterArt def={dockDefs[previewIndex]!} square specimen />
         </Box>
       </Box>
       {nav.note ? (

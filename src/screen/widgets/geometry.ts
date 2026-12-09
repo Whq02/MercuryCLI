@@ -2,6 +2,7 @@
 import { stringWidth } from '../renderer/stringWidth.js'
 import { COMPOSER_BORDER_SHED_ROWS } from './composerFloor.js'
 import { CR_COLS, SQUARE_DOCK_ART_LINES } from '../cockpit/critterData.js'
+import { isCritterShown } from './sessionAccent.js'
 
 export { paneWindow, scrolledWindow, fitGroupedWindow, fitMeasuredWindow, type PaneWindow } from './paneWindow.js'
 
@@ -98,7 +99,7 @@ const COMPACT_BAND_CRITTER_MIN_COLUMNS = CR_COLS + 3 + 12
 
 export function compactBandForm(columns: number, rows: number): CompactBandForm {
   if (rows < COMPACT_BAND_LINE_MIN_ROWS) return 'none'
-  if (rows < COMPACT_BAND_DOCK_MIN_ROWS || columns < COMPACT_BAND_CRITTER_MIN_COLUMNS) return 'line'
+  if (!isCritterShown() || rows < COMPACT_BAND_DOCK_MIN_ROWS || columns < COMPACT_BAND_CRITTER_MIN_COLUMNS) return 'line'
   return 'dock'
 }
 

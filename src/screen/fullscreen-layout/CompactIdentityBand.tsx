@@ -6,7 +6,7 @@ import { useTerminalSize } from './useTerminalSize.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { compactBandForm } from '../widgets/geometry.js'
 import { AnimatedCritterArt } from '../widgets/AnimatedCritterArt.js'
-import { cycleSessionCritter, useSessionAccent } from '../widgets/sessionAccent.js'
+import { cycleSessionCritter, useCritterShown, useSessionAccent } from '../widgets/sessionAccent.js'
 import { Wordmark } from '../widgets/assets.js'
 import { EffortChip, RecordedEffortChip } from '../widgets/EffortChip.js'
 import { FailoverMark } from '../widgets/FailoverMark.js'
@@ -55,6 +55,7 @@ function compactBandIdle(inFlight: boolean, landing: boolean): boolean {
 export function CompactIdentityBand(): React.ReactNode {
   const tok = useMercuryTokens()
   const { columns, rows } = useTerminalSize()
+  useCritterShown()
   const form = compactBandForm(columns, rows)
   const sa = useSessionAccent()
   const rawDef = critterDefForKey(sa.key)
