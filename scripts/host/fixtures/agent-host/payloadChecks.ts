@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +7,7 @@ import nodeLock from '../../../../vendor/node.lock.json' with { type: 'json' }
 
 const root = mkdtempSync(join(tmpdir(), 'agent-host-payload-'))
 process.env.MERCURY_CONFIG_DIR = join(root, 'config')
-const { runnerNodeArchive, stageRunnerPayload } = await import('../../../../src/models/agent-host/local/payload.ts')
+const { declaredRunnerFiles, runnerNodeArchive, stageRunnerPayload } = await import('../../../../src/models/agent-host/local/payload.ts')
 
 let failures = 0
 let checks = 0
@@ -28,6 +28,19 @@ const serving = (body: Uint8Array, status = 200): typeof fetch => (async (url: u
 const said = async (run: Promise<unknown>): Promise<string> => run.then(() => '', error => String(error))
 
 try {
+  const packed = 'vendor/bundled-assets/mercury-docs-0123456789abcdef.json.zst'
+  const body = Buffer.from('fixture')
+  const member = { name: packed, bytes: body.length, sha256: createHash('sha256').update(body).digest('hex') }
+  mkdirSync(join(root, 'vendor', 'bundled-assets'), { recursive: true })
+  writeFileSync(join(root, packed), body)
+  writeFileSync(join(root, 'extra.mjs'), 'not a build member')
+  writeFileSync(join(root, 'manifest.json'), JSON.stringify({ runnerFiles: [member] }))
+  check('only declared build members are staged', declaredRunnerFiles(root).map(row => row.name).join() === `manifest.json,${packed}`)
+  writeFileSync(join(root, packed), 'changed')
+  check('a damaged packed asset is refused locally', /differs from its manifest/.test(await said(Promise.resolve().then(() => declaredRunnerFiles(root)))))
+  rmSync(join(root, packed))
+  check('a missing packed asset is refused locally', (await said(Promise.resolve().then(() => declaredRunnerFiles(root)))).includes(packed))
+
   const wrong = await said(runnerNodeArchive('linux-arm64', signal, serving(Buffer.from('not the archive'))))
   check('a download that does not match the pinned digest is refused and leaves nothing behind', /does not match the digest this build pins/.test(wrong) && asked[0] === pin.url && (!existsSync(held) || readdirSync(held).length === 0), { wrong, asked, held: existsSync(held) ? readdirSync(held) : [] }, 'runnerNodeArchive() in src/models/agent-host/local/payload.ts must compare the sha256 before it publishes the file')
   const refusedStatus = await said(runnerNodeArchive('linux-arm64', signal, serving(new Uint8Array(), 503)))

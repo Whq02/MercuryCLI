@@ -1,8 +1,8 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import nodeLock from '../../../../vendor/node.lock.json' with { type: 'json' }
 import { OVERFLOW_LANES, startOverflowFixture } from '../../../compact/overflowFixture.ts'
@@ -122,7 +122,12 @@ try {
   check('a project’s own settings cannot turn cloud runners on', await project.done === 1 && /Cloud runners are off/.test(JSON.stringify(project.rows)) && noRunners(), project.rows, 'mayStart() must read cloudRunners.mode from user settings only')
 
   const first = cloud(agentArgs)
-  if (await until('the runner’s first model call arrives through the relay', () => fixture.captured.some(row => JSON.stringify(row.body).includes(TASK)), first)) {
+  const reachedModel = await until('the runner’s first model call arrives through the relay', () => fixture.captured.some(row => JSON.stringify(row.body).includes(TASK)), first)
+  const assets = join(dirname(dist), 'vendor', 'bundled-assets')
+  const expected = readdirSync(assets, { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.zst')).map(name => `${createHash('sha256').update(readFileSync(join(assets, name))).digest('hex')}  ./vendor/bundled-assets/${name.split(sep).join('/')}`).sort()
+  const staged = inBox('cd /home/ci/.cache/mercury-runner/build-* && find ./vendor -type f -exec sha256sum {} + 2>/dev/null || true').split('\n').sort()
+  check('the remote build carries the shipped bundled assets byte-for-byte and no other vendor files', expected.length > 0 && JSON.stringify(staged) === JSON.stringify(expected), { expected, staged }, 'stageRunnerPayload must send exactly the packed assets declared by the build')
+  if (reachedModel) {
     const id = runnerOf(first)
     const dir = `/tmp/mercury-${id}`
     const capability = String(JSON.parse(readFileSync(join(config, 'host', 'runners', id + '.relay'), 'utf8')).capability)

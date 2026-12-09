@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -83,12 +83,36 @@ function tarOf(files: readonly { name: string; bytes: Buffer }[]): Buffer {
   return Buffer.concat(parts)
 }
 
+const runnerName = /^(?:[a-z0-9-]+\.mjs|vendor\/bundled-assets\/(?:extensions\/)?[a-z0-9-]+-[a-f0-9]{16}\.(?:md|json)\.zst)$/u
+
+export function declaredRunnerFiles(dir: string): { name: string; bytes: Buffer }[] {
+  const root = realpathSync(dir)
+  const read = (name: string): Buffer => {
+    const path = join(root, name)
+    if (realpathSync(path) !== path || !statSync(path).isFile()) throw new Error(`Runner payload member ${name} is not a regular build file. Nothing was sent.`)
+    return readFileSync(path)
+  }
+  const manifest = read('manifest.json')
+  const { runnerFiles } = JSON.parse(manifest.toString('utf8'))
+  if (!Array.isArray(runnerFiles) || !runnerFiles.length) throw new Error('The manifest has no runner payload. Rebuild or reinstall Mercury. Nothing was sent.')
+  const files = [{ name: 'manifest.json', bytes: manifest }]
+  const seen = new Set<string>()
+  for (const row of runnerFiles) {
+    if (!row || typeof row.name !== 'string' || !runnerName.test(row.name) || /[\r\n]/u.test(row.name) || seen.has(row.name)) throw new Error('Invalid file name in the runner manifest. Rebuild or reinstall Mercury. Nothing was sent.')
+    seen.add(row.name)
+    const bytes = read(row.name)
+    if (bytes.length !== row.bytes || createHash('sha256').update(bytes).digest('hex') !== row.sha256) throw new Error(`Runner payload member ${row.name} differs from its manifest. Rebuild or reinstall Mercury. Nothing was sent.`)
+    files.push({ name: row.name, bytes })
+  }
+  return files
+}
+
 function runningBuild(): { name: string; bytes: Buffer }[] {
   const dir = runningBundlePayloadDir()
   if (dir === null || runningBuildTree() === null) {
     throw new Error('mercury cloud agent sends this computer’s built Mercury to the runner, and this process runs from source. Run it from an installed Mercury, or from dist/mercury.mjs after bun run build.ts. Nothing was sent.')
   }
-  return readdirSync(dir).filter(name => name.endsWith('.mjs') || name === 'manifest.json').sort().map(name => ({ name, bytes: readFileSync(join(dir, name)) }))
+  return declaredRunnerFiles(dir)
 }
 
 export async function stageRunnerPayload(target: SshTarget, signal: AbortSignal, options: PayloadOptions = {}): Promise<RunnerPayload> {
@@ -126,7 +150,7 @@ mkdir "$t/build"; tar -xf - -C "$t/build"; cd "$t/build"
 sha256sum -c - >/dev/null <<'SUMS'
 ${sums}
 SUMS
-test "$(ls -A | wc -l)" -eq ${files.length}
+test "$(find . -type f | wc -l)" -eq ${files.length}
 mv -T "$t/build" "$root/${build}" 2>/dev/null || test -f "$root/${build}/mercury.mjs"`, { signal, inputFile: tar })
     } finally {
       rmSync(scratch, { recursive: true, force: true })

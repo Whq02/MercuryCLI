@@ -1262,7 +1262,7 @@ let grammarPackMissing: string[] = [];
 
 const [{ cliFiles, cliLoadedAtStart, documentLibraries, warnings }, buildTree] = await pending;
 const bundledAssets = vendorBundledAssets(OUT, [BUNDLED_TEXTS.docPages, BUNDLED_TEXTS.changelog]);
-console.log(`VENDORED ${bundledAssets.files} bundled assets as zstd: ${(bundledAssets.rawBytes / 1048576).toFixed(2)} -> ${(bundledAssets.packedBytes / 1048576).toFixed(2)} MiB\n  -> ${bundledAssets.dir}`);
+console.log(`VENDORED ${bundledAssets.files.length} bundled assets as zstd: ${(bundledAssets.rawBytes / 1048576).toFixed(2)} -> ${(bundledAssets.packedBytes / 1048576).toFixed(2)} MiB\n  -> ${bundledAssets.dir}`);
 
 const SPLASH_PAIR = [
   { src: resolve(ROOT, 'assets', 'splash', 'mercury-splash.mjs'), name: 'splash.mjs' },
@@ -1300,6 +1300,11 @@ const manifest = {
   bundle: cliEntry.name,
   bundleBytes: cliEntry.bytes,
   bundleSha256: cliEntry.sha256,
+  runnerFiles: [
+    ...cliFiles,
+    ...[...Object.values(BUNDLE_FILES).filter(name => name !== BUNDLE_FILES.cli), ...SPLASH_PAIR.map(member => member.name)].map(name => ({ name, bytes: statSync(resolve(OUT, name)).size, sha256: sha256OfFile(resolve(OUT, name)) })),
+    ...bundledAssets.files,
+  ],
   chunks: cliFiles.filter((file) => file !== cliEntry).map((file) => ({ file: file.name, bytes: file.bytes, sha256: file.sha256, loadedAtStart: cliLoadedAtStart.includes(file.name) })),
   localEngine: {
     bundle: 'local-engine.mjs',
