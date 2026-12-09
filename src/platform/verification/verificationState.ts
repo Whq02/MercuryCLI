@@ -836,13 +836,10 @@ export function workspaceVerifiable(cwd: string, owner?: OwnerKey): boolean {
         return false
       }
     }
-    if (has('scripts/run-all-suites.sh')) verdict = true
-    if (!verdict) {
-      try {
-        if (loadDeclaredGates(cwd).length > 0) verdict = true
-      } catch (error) {
-        logForDebugging(`[verify] declared gates unreadable in ${cwd}, so they are not counted: ${String(error)}`, { level: 'warn' })
-      }
+    try {
+      if (loadDeclaredGates(cwd).length > 0) verdict = true
+    } catch (error) {
+      logForDebugging(`[verify] declared gates unreadable in ${cwd}, so they are not counted: ${String(error)}`, { level: 'warn' })
     }
     if (!verdict && has('project.godot')) verdict = true
     if (!verdict && has('package.json')) {
@@ -1062,12 +1059,6 @@ export function classifyVerifySegment(
       logForDebugging(`[verify] declared gates unreadable in ${cwd}: ${String(error)}`, { level: 'warn' })
     }
   }
-  if (/run-all-suites\.sh/.test(c)) {
-    const m = c.match(/run-all-suites\.sh\s+([a-z0-9 _-]+)/)
-    return m?.[1]?.trim()
-      ? { scope: 'suite', coverage: `gate subset: ${m[1].trim()}` }
-      : { scope: 'full-gate', coverage: 'full gate (every domain suite)' }
-  }
   if (/scripts\/typecheck\/run-all\.sh|bun run typecheck\b/.test(c)) {
     return { scope: 'typecheck', coverage: 'strict typecheck floor' }
   }
@@ -1075,7 +1066,7 @@ export function classifyVerifySegment(
   if (suite?.[1]) return { scope: 'suite', coverage: `scripts/${suite[1]} suite` }
   const proof = c.match(/(prove-[a-z0-9-]+\.ts)/)
   if (proof?.[1]) return { scope: 'proof', coverage: proof[1] }
-  if (/scripts\/verify\/fast\.ts|bun run verify:fast\b/.test(c)) {
+  if (/bun run verify:fast\b/.test(c)) {
     return { scope: 'fast', coverage: 'verify:fast (slice rung)' }
   }
   if (/bun run verify\b/.test(c)) return { scope: 'full-gate', coverage: 'full gate (bun run verify)' }
