@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { shQuote as q } from '../boxExecution.js'
 import { hostRunner } from '../ssh.js'
+import { sealProjectSettings } from '../../../platform/settings/projectConsent.js'
 import { openRunnerLease, readRunnerRecord, runnerSpec } from './lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from './rental.js'
 import { publishRunnerPid } from './workspace.js'
@@ -70,6 +71,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
   }
   const cwd = await checked('git', ['rev-parse', '--show-toplevel'], { cwd: io.cwd, signal: io.signal })
   const key = createHash('sha256').update(realpathSync(cwd)).digest('hex').slice(0, 24)
+  sealProjectSettings(cwd)
   const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: target })
   let writer: ReturnType<typeof runnerEventWriter> | undefined
   const event = (row: object) => { const line = JSON.stringify({ runner: lease.id, ...row }); writer?.append(line); io.write(line + '\n') }
