@@ -162,7 +162,7 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     const envelope = crewFrameJson({ eventId: e.eventId, seq: e.seq, who: e.author.agentId, when: e.createdAt, kind: e.kind, authorRole: e.authorRole ?? 'peer', ...(cloud && e.target !== undefined ? { target: e.target } : {}), ...(owner && e.channel ? { channel: e.channel } : {}), thread: e.threadId, ...(e.taskId === undefined ? {} : { task: e.taskId }), about: e.about, refs: e.refs })
     if (owner) return `${envelope}\n${CREW_FRAMES.heads.owner}: ${proseForCaller(e.text)}`
     if (cloud) {
-      const roleTag = e.target ? `[cloud · ${e.target}]` : '[cloud]'
+      const roleTag = e.target ? `[cloud · ${e.target} · outside this computer]` : '[cloud · outside this computer]'
       const header = proseForCaller(`[${e.authorName ?? e.author.agentId}] ${roleTag}${e.team ? ` [${e.team}]` : ''} [${e.kind}]:`)
       const quoted = proseForCaller(e.text)
         .replace(/\r\n?|\u0085|\u2028|\u2029/g, '\n')

@@ -37,7 +37,7 @@ function ChatLine({ message, expanded }: { message: SystemCrewChatMessage; expan
   const body = blocker ? tokens.failureText : tokens.textSecondary
   const lines = message.lifecycle?.kind === 'parked' ? noticeLines(message.lifecycle.result ?? '') : []
   const fold = lines.length === 0 ? null : `${SEAT_SIDE_JOIN}${lines.length} line${lines.length === 1 ? '' : 's'} ${expanded ? '⌄' : '›'}`
-  const cloudTag = message.authorRole === 'cloud' ? ` [${message.target ? `cloud · ${stripTerminalControls(message.target)}` : 'cloud'}]` : ''
+  const cloudTag = message.authorRole === 'cloud' ? ` [${message.target ? `cloud · ${stripTerminalControls(message.target)} · outside this computer` : 'cloud · outside this computer'}]` : ''
   const row = (
     <Text color={tokens.textSecondary} wrap="wrap">
       {formatClock(message.timestamp)} [<Text color={name}>{crewChatPlate(message)}</Text>]{cloudTag} <Text color={body} bold={blocker && colorStripped()}>{stripTerminalControls(message.content)}</Text>{fold}

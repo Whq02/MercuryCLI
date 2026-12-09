@@ -1,6 +1,6 @@
 import { CREW_FRAMES, crewFrameJson, proseForCaller } from '../../../engine/message-shapes/crewFrames.js'
 import { randomUUID } from 'node:crypto'
-import { BOARD_PACKET_RULE, type BoardEvent, type BoardPacket, type BoardPrincipal, type BoardRead } from '../contracts.js'
+import { BOARD_CLOUD_PACKET_RULE, BOARD_PACKET_RULE, type BoardEvent, type BoardPacket, type BoardPrincipal, type BoardRead } from '../contracts.js'
 import { digest } from './shared.js'
 import { boardNamesSeat } from '../waits.js'
 import type { StoreContext } from './context.js'
@@ -83,13 +83,16 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
     const own = seats().find(seat => seat.agent === agent)
     const naming: string[] = []
     const from: string[] = []
+    let hasCloud = false
     events(pending).forEach((event, at) => {
       if (seen.has(event.eventId)) return
+      if (event.authorRole === 'cloud') hasCloud = true
       parts.push(`${CREW_FRAMES.heads.event}${event.eventId}\n${packetText(event)}`); ids.push(event.eventId)
       if (own !== undefined && boardNamesSeat(event, own)) naming.push(event.authorRole === 'owner' ? 'owner' : event.author.agentId)
       if (event.authorRole !== 'owner' && (agent === 'main' ? String(pending[at]!.mode).startsWith('mention-') : own !== undefined && boardNamesSeat(event, own))) from.push(event.author.agentId)
     })
-    return parts.length ? { text: `${BOARD_PACKET_RULE}\n${parts.join('\n')}`, eventIds: ids, named: naming.length > 0, lead: naming.includes('main'), from } : null
+    const rule = hasCloud ? `${BOARD_PACKET_RULE} ${BOARD_CLOUD_PACKET_RULE}` : BOARD_PACKET_RULE
+    return parts.length ? { text: `${rule}\n${parts.join('\n')}`, eventIds: ids, named: naming.length > 0, lead: naming.includes('main'), from } : null
   })
 }
 

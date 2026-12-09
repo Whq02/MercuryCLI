@@ -433,7 +433,7 @@ try {
 
   check('join frame reached main with agreed words', allLeadBodies.includes('cloud-worker is a cloud seat: an agent on box:flaky, a machine outside this computer.'))
   check('named question 1 reached the remote cloud seat over the lease socket', allRemoteBodies.includes('QUESTION-ONE'))
-  check('canonical reply 1 reached the lead stamped [cloud-worker] [cloud · box:flaky]', allLeadBodies.includes('ANSWER-ONE-SENT') && allLeadBodies.includes('[cloud-worker] [cloud · box:flaky]') && allLeadBodies.includes('"authorRole":"cloud"') && allLeadBodies.includes('"target":"box:flaky"'))
+  check('canonical reply 1 reached the lead stamped [cloud-worker] [cloud · box:flaky · outside this computer]', allLeadBodies.includes('ANSWER-ONE-SENT') && allLeadBodies.includes('[cloud-worker] [cloud · box:flaky · outside this computer]') && allLeadBodies.includes('"authorRole":"cloud"') && allLeadBodies.includes('"target":"box:flaky"'))
   check('connection was dropped mid-run and named question 2 still reached the remote seat after reconnect', droppedOnce && allRemoteBodies.includes('QUESTION-TWO'))
   check('canonical reply 2 reached the lead and duplicate key returned replay:true with nothing delivered twice', allLeadBodies.includes('ANSWER-TWO-SENT') && allRemoteBodies.includes('"replay":true'))
 
