@@ -404,8 +404,8 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
           finished = true
         } finally {
           if (hold !== undefined && sent && fate !== 'unread') {
-            const completed = finished && !signal.aborted && minted.length > 0 && minted.at(-1)?.isApiErrorMessage !== true
-            if (!completed || reportedUsd <= 0 || estimatedSeen) charge(Math.max(0, unreportedUsd(quote, hold) - (spend.reduce((sum, row) => sum + row.costUSD, 0) - charged)))
+            const cut = !finished || signal.aborted || fate === 'streamed'
+            if (cut || reportedUsd <= 0 || estimatedSeen) charge(Math.max(0, unreportedUsd(quote, hold) - (spend.reduce((sum, row) => sum + row.costUSD, 0) - charged)))
           }
           hold = undefined
           release(call)

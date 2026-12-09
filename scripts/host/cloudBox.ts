@@ -36,7 +36,7 @@ type Answer = { status: number; text: string; frames: Row[] }
 
 type CloudBox = {
   agent(flags: string[], task: string): AgentRun
-  call(model: string, content: unknown[]): string
+  call(model: string, content: unknown[], options?: Row): string
   asRunner(runner: string, bodies: string[]): Promise<Answer[]>
   ledger(runner: string): { calls: number; spentUsd: number }
   sh(command: string): Promise<string>
@@ -55,26 +55,30 @@ export const rowsOf = (run: { rows: Row[] }, type: string): Row[] => run.rows.fi
 
 export const holdOpen = (flag: string): string => `while [ ! -e ${flag} ]; do sleep 0.2; done`
 
-type AnthropicReply = { model: string; usage: { input_tokens: number; output_tokens: number }; text?: string; shell?: string }
+type AnthropicReply = { model: string; usage: { input_tokens: number; output_tokens: number }; text?: string; shell?: string; stop?: string; cut?: true }
 
 export function anthropicReply(response: ServerResponse, streamed: boolean, reply: AnthropicReply): void {
   const usage = { ...reply.usage, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
   const id = randomUUID().slice(0, 12)
   const message = { id: `msg_${id}`, type: 'message', role: 'assistant', model: reply.model, content: [], stop_reason: null, stop_sequence: null, usage }
   const block = reply.shell === undefined ? { type: 'text', text: reply.text ?? 'Done.' } : { type: 'tool_use', id: `toolu_${id}`, name: 'Bash', input: { command: reply.shell, description: 'proof step' } }
-  const stop = reply.shell === undefined ? 'end_turn' : 'tool_use'
+  const stop = reply.stop ?? (reply.shell === undefined ? 'end_turn' : 'tool_use')
   if (!streamed) return void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...message, content: [block], stop_reason: stop }))
-  const events: [string, unknown][] = [
+  const opening: [string, unknown][] = [
     ['message_start', { type: 'message_start', message }],
     ...(block.type === 'text'
       ? [['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }], ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: block.text } }]] as [string, unknown][]
       : [['content_block_start', { type: 'content_block_start', index: 0, content_block: { ...block, input: {} } }], ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } }]] as [string, unknown][]),
+  ]
+  const closing: [string, unknown][] = [
     ['content_block_stop', { type: 'content_block_stop', index: 0 }],
     ['message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: reply.usage.output_tokens } }],
     ['message_stop', { type: 'message_stop' }],
   ]
+  const sse = (events: [string, unknown][]): string => events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('')
   response.writeHead(200, { 'content-type': 'text/event-stream' })
-  response.end(events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''))
+  if (reply.cut !== true) return void response.end(sse([...opening, ...closing]))
+  response.write(sse(opening), () => response.destroy())
 }
 
 export function openCloudBox(label: string, providers: Record<string, string>): CloudBox {
@@ -162,13 +166,13 @@ export function openCloudBox(label: string, providers: Record<string, string>): 
         },
       }
     },
-    call: (model, content) => JSON.stringify({
+    call: (model, content, options = {}) => JSON.stringify({
       build,
       messages: [{ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content } }],
       systemPrompt: ['You answer in one word.'],
       thinkingConfig: { type: 'disabled' },
       tools: [],
-      options: { model, querySource: 'sdk', isNonInteractiveSession: true, hasAppendSystemPrompt: false, mcpToolNames: [], listens: [] },
+      options: { model, querySource: 'sdk', isNonInteractiveSession: true, hasAppendSystemPrompt: false, mcpToolNames: [], listens: [], ...options },
     }),
     ledger: runner => {
       const { calls, spentUsd } = record<{ calls: number; spentUsd: number }>(runner, 'relay')

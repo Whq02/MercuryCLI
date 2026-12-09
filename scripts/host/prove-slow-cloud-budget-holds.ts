@@ -27,12 +27,15 @@ function blankPdf(pages: number): Buffer {
 }
 
 const pdf = blankPdf(PAGES)
+const AT_THE_LIMIT = { input_tokens: 1000, output_tokens: 2000 }
 type Asked = { model: string; stream?: boolean; messages: { content: unknown }[] }
 const pagesIn = (asked: Asked): number[] => asked.messages.flatMap(message => Array.isArray(message.content) ? message.content : []).filter((block): block is { type: 'document'; source: { data: string } } => (block as { type?: unknown }).type === 'document').map(block => Buffer.from(block.source.data, 'base64').toString('latin1').split('/Type /Page ').length - 1)
 
 const documents: { model: string; pages: number }[] = []
 let agentCalls = 0
 let documentsAtOnce = 0, mostDocumentsAtOnce = 0
+const reached: string[] = []
+const release: Record<string, () => void> = {}
 const provider = createServer((request, response) => {
   const chunks: Buffer[] = []
   request.on('data', chunk => chunks.push(chunk))
@@ -40,6 +43,12 @@ const provider = createServer((request, response) => {
     if (!(request.url ?? '').startsWith('/v1/messages')) return void response.writeHead(200, { 'content-type': 'application/json' }).end('{}')
     const asked = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Asked
     const pages = pagesIn(asked).reduce((sum, count) => sum + count, 0)
+    const ending = /PROOF:(stops-at-the-limit|cut-mid-reply)/.exec(JSON.stringify(asked.messages))?.[1]
+    if (ending !== undefined) {
+      reached.push(ending)
+      await new Promise<void>(go => { release[ending] = go })
+      return anthropicReply(response, asked.stream === true, ending === 'cut-mid-reply' ? { model: asked.model, usage: { input_tokens: 1000, output_tokens: 1 }, text: 'Half a', cut: true } : { model: asked.model, usage: AT_THE_LIMIT, text: 'As far as the limit', stop: 'max_tokens' })
+    }
     if (pages === 0) return anthropicReply(response, asked.stream === true, { model: asked.model, usage: { input_tokens: 1200, output_tokens: 30 }, ...(agentCalls++ === 0 ? { shell: holdOpen(GO) } : {}) })
     documents.push({ model: asked.model, pages })
     mostDocumentsAtOnce = Math.max(mostDocumentsAtOnce, ++documentsAtOnce)
@@ -56,7 +65,7 @@ try {
   const runner = await run.runner()
   await until('the agent to wait in its shell', () => rowsOf(run, 'agent').some(row => (row.row as { type?: string } | undefined)?.type === 'tool_call'))
   const reading = (model: string): string => box.call(model, [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf.toString('base64') } }, { type: 'text', text: 'What does this say?' }])
-  const spentBy = (answer: { frames: Record<string, unknown>[] }) => (answer.frames.at(-1)?.spend ?? []) as { inputTokens: number; costUSD: number; estimated?: true }[]
+  const spentBy = (answered: { frames: Record<string, unknown>[] }) => (answered.frames.at(-1)?.spend ?? []) as { inputTokens: number; outputTokens: number; costUSD: number; estimated?: true }[]
 
   const before = box.ledger(runner)
   const dear = await box.asRunner(runner, Array.from({ length: 4 }, () => reading(DEAR)))
@@ -72,15 +81,36 @@ try {
   const after = box.ledger(runner)
   check(`the same four calls on a model whose whole window fits the budget are held one at a time: the provider reads the ${PAGES} pages of one before the next is sent, and each is charged the ${PAGES * TOKENS_A_PAGE} tokens the provider billed`, cheap.every(answer => answer.status === 200) && documents.length === 4 && documents.every(sent => sent.model === CHEAP && sent.pages === PAGES) && mostDocumentsAtOnce === 1 && billed.length === 4 && billed.every(row => row.inputTokens === PAGES * TOKENS_A_PAGE && row.estimated !== true) && Math.abs(after.spentUsd - before.spentUsd - billed.reduce((sum, row) => sum + row.costUSD, 0)) < 1e-9 && rowsOf(run, 'model-wait').length > 0, { statuses: cheap.map(answer => answer.status), documents, mostDocumentsAtOnce, billed, before, after, waits: rowsOf(run, 'model-wait').length, first: cheap[0]?.text.slice(0, 600) })
 
+  const settled = async (ending: string, options?: Record<string, unknown>) => {
+    const spent = box.ledger(runner).spentUsd
+    let answered: Awaited<ReturnType<typeof box.asRunner>>[number] | undefined
+    const asking = box.asRunner(runner, [box.call(DEAR, [{ type: 'text', text: `PROOF:${ending}` }], options)]).then(answers => { answered = answers[0] })
+    await until(`the ${ending} call to reach the provider or be refused`, () => reached.includes(ending) || answered !== undefined)
+    const heldUsd = box.ledger(runner).spentUsd - spent
+    release[ending]?.()
+    await asking
+    return { heldUsd, chargedUsd: box.ledger(runner).spentUsd - spent, answered: answered! }
+  }
+
+  const limit = await settled('stops-at-the-limit')
+  const told = limit.answered.frames.filter(frame => (frame.yield as { apiError?: string } | undefined)?.apiError === 'max_output_tokens').length
+  const usage = spentBy(limit.answered)
+  check(`a reply the provider ends at max_tokens with its usage reported is charged that usage: the runner is told the reply stopped at the limit, the one spend row carries the provider's ${AT_THE_LIMIT.input_tokens} input and ${AT_THE_LIMIT.output_tokens} output tokens, and the ledger moves by its price, not by the larger hold`, limit.answered.status === 200 && told === 1 && usage.length === 1 && usage[0]!.inputTokens === AT_THE_LIMIT.input_tokens && usage[0]!.outputTokens === AT_THE_LIMIT.output_tokens && usage[0]!.estimated !== true && Math.abs(limit.chargedUsd - usage[0]!.costUSD) < 1e-9 && limit.heldUsd > limit.chargedUsd, { status: limit.answered.status, told, usage, heldUsd: limit.heldUsd, chargedUsd: limit.chargedUsd })
+
+  const cut = await settled('cut-mid-reply', { maxOutputTokensOverride: 4096 })
+  const failed = cut.answered.frames.filter(frame => (frame.yield as { isApiErrorMessage?: boolean } | undefined)?.isApiErrorMessage === true).length
+  check('a reply cut before the provider reported its usage is charged its whole hold, the part the provider never reported as an estimate, and the runner is told the call failed', cut.answered.status === 200 && failed === 1 && spentBy(cut.answered).at(-1)?.estimated === true && cut.heldUsd > 0 && Math.abs(cut.chargedUsd - cut.heldUsd) < 1e-9, { status: cut.answered.status, failed, spend: spentBy(cut.answered), heldUsd: cut.heldUsd, chargedUsd: cut.chargedUsd, frames: cut.answered.text.slice(-500) })
+
+  const last = box.ledger(runner)
   await box.sh(`touch ${GO}`)
   const ended = await run.ended
   const model = rowsOf(ended, 'model').at(-1) as { calls?: number; spentUsd?: number } | undefined
-  check('the agent finishes, and its model row counts its own two calls and the four that were made, with a spend inside the budget', ended.code === 0 && ended.stray.length === 0 && model?.calls === 6 && (model.spentUsd ?? 0) > after.spentUsd && (model.spentUsd ?? Infinity) <= BUDGET, { code: ended.code, stray: ended.stray, model, after, err: ended.err.slice(-600) })
+  check('the agent finishes, and its model row counts its own two calls and the six that were made, with a spend inside the budget', ended.code === 0 && ended.stray.length === 0 && model?.calls === 8 && (model.spentUsd ?? 0) > last.spentUsd && (model.spentUsd ?? Infinity) <= BUDGET, { code: ended.code, stray: ended.stray, model, last, err: ended.err.slice(-600) })
 } finally {
   provider.closeAllConnections()
   provider.close()
   box.close()
 }
 
-console.log(failures === 0 ? '✅ cloud budget holds: a call that carries a document is held at the most a provider can bill for it, and one that does not fit the budget is refused in words' : `❌ cloud budget holds: ${failures} check(s) failed`)
+console.log(failures === 0 ? '✅ cloud budget holds: a call that carries a document is held at the most a provider can bill for it, one that does not fit the budget is refused in words, and a reply is charged the usage its provider reported whatever stopped it' : `❌ cloud budget holds: ${failures} check(s) failed`)
 process.exit(failures === 0 ? 0 : 1)
