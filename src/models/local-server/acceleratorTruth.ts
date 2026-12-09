@@ -15,7 +15,7 @@ type AcceleratorTruth = {
   usableBytes: number
   usableSource: AcceleratorUsableSource
   chip: string
-  gpu?: { name: string; memoryBytes: number }
+  gpu?: { name: string; memoryBytes: number; freeBytes?: number }
 }
 
 export type AcceleratorIo = {
@@ -46,13 +46,14 @@ function parseMetalWorkingSet(text: string | undefined): { bytes: number; name: 
   return bytes === undefined ? undefined : { bytes, name: match[2] ?? '' }
 }
 
-function parseNvidiaSmiLine(text: string | undefined): { name: string; memoryBytes: number } | undefined {
+function parseNvidiaSmiLine(text: string | undefined): { name: string; memoryBytes: number; freeBytes?: number } | undefined {
   const line = (text ?? '').split('\n').map(row => row.trim()).find(row => row !== '')
   if (line === undefined) return undefined
-  const [name, mib] = line.split(',').map(cell => cell.trim())
+  const [name, mib, freeMib] = line.split(',').map(cell => cell.trim())
   const memory = positive(mib)
   if (!name || memory === undefined) return undefined
-  return { name, memoryBytes: Math.round(memory * 1024 * 1024) }
+  const free = positive(freeMib)
+  return { name, memoryBytes: Math.round(memory * 1024 * 1024), ...(free !== undefined ? { freeBytes: Math.round(free * 1024 * 1024) } : {}) }
 }
 
 function parseVulkanDevice(text: string | undefined): string | undefined {
@@ -95,7 +96,7 @@ export async function readAcceleratorTruth(io: AcceleratorIo = {}): Promise<Acce
     return { ...base, ...seventy }
   }
   if (platform === 'linux' || platform === 'win32') {
-    const card = parseNvidiaSmiLine(await run('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits']))
+    const card = parseNvidiaSmiLine(await run('nvidia-smi', ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits']))
     if (card !== undefined) return { platform, ramBytes, chip: card.name, gpu: card, usableBytes: card.memoryBytes - llamaCardKeptBytes(card.memoryBytes), usableSource: 'cuda' }
     return { platform, ramBytes, chip: platform === 'win32' ? (cpuModelWords() ?? 'Windows') : 'no NVIDIA GPU found', ...seventy }
   }
