@@ -1,4 +1,6 @@
-import { getModelUsage, getUnpricedTurns, getWorkloadUnpricedTurns, getWorkloadUsage, type ModelUsage } from '../../../boot/process-state/processState.js'
+import type { ModelUsage } from '../../../boot/process-state/processState.js'
+import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
+import { sessionModelSpendRows } from '../../../engine/connector/modelSpendFacts.js'
 import type { ModelSpendRowV1, UsageFactsV1 } from '../../../engine/connector/types.js'
 import { formatLaneSpend } from '../spendSpelling.js'
 import { formatTokens } from '../../../platform/text/format.js'
@@ -12,12 +14,21 @@ export function providerSessionSpend(route: ProviderFamilyId): ProviderSessionSp
   return spendForRoute(route)
 }
 
+export function focusedSessionRows(): readonly ModelSpendRowV1[] | undefined {
+  return getFocusedSessionConnector().usage().modelSpend
+}
+
+function sessionRows(): readonly ModelSpendRowV1[] {
+  return focusedSessionRows() ?? sessionModelSpendRows()
+}
+
 export function spendForRoute(route: ProviderFamilyId | 'unrecognised'): ProviderSessionSpend {
+  const rows = sessionRows()
   const admit = (model: string): boolean => (declaredRouteOf(model) ?? 'unrecognised') === route
-  const spend = spendOf(getModelUsage(), getUnpricedTurns(), admit)
-  const scheduled = spendOf(scheduledUsage(), scheduledUnpricedTurns(), admit)
+  const spend = spendOfRows(rows.filter(row => row.workload === undefined), admit)
+  const scheduled = spendOfRows(rows.filter(row => row.workload === WORKLOAD_CRON), admit)
   if (scheduled.models > 0) spend.scheduled = scheduled
-  const advisor = spendOf(advisorUsage(), advisorUnpricedTurns(), admit)
+  const advisor = spendOfRows(rows.filter(row => row.workload === WORKLOAD_ADVISOR), admit)
   if (advisor.models > 0) spend.advisor = advisor
   return spend
 }
@@ -38,20 +49,6 @@ function spendOfRows(rows: readonly ModelSpendRowV1[], admit: (model: string) =>
   return spendOf(usage, unpriced, admit)
 }
 
-export function sessionSpendOfFacts(
-  facts: Pick<UsageFactsV1, 'modelSpend'>,
-  route: ProviderFamilyId | 'unrecognised',
-): ProviderSessionSpend | null {
-  if (facts.modelSpend === undefined) return null
-  const admit = (model: string): boolean => (declaredRouteOf(model) ?? 'unrecognised') === route
-  const spend = spendOfRows(facts.modelSpend.filter(row => row.workload === undefined), admit)
-  const scheduled = spendOfRows(facts.modelSpend.filter(row => row.workload === WORKLOAD_CRON), admit)
-  if (scheduled.models > 0) spend.scheduled = scheduled
-  const advisor = spendOfRows(facts.modelSpend.filter(row => row.workload === WORKLOAD_ADVISOR), admit)
-  if (advisor.models > 0) spend.advisor = advisor
-  return spend
-}
-
 export function sessionSpendByModel(
   facts: Pick<UsageFactsV1, 'modelSpend'>,
   route: ProviderFamilyId | 'unrecognised',
@@ -66,28 +63,12 @@ export function sessionSpendByModel(
   return out
 }
 
-function scheduledUsage(): { [modelName: string]: ModelUsage } {
-  return getWorkloadUsage()[WORKLOAD_CRON] ?? {}
-}
-
-function scheduledUnpricedTurns(): { [modelName: string]: number } {
-  return getWorkloadUnpricedTurns()[WORKLOAD_CRON] ?? {}
-}
-
-function advisorUsage(): { [modelName: string]: ModelUsage } {
-  return getWorkloadUsage()[WORKLOAD_ADVISOR] ?? {}
-}
-
-function advisorUnpricedTurns(): { [modelName: string]: number } {
-  return getWorkloadUnpricedTurns()[WORKLOAD_ADVISOR] ?? {}
-}
-
 export function scheduledSessionSpend(): ProviderSessionSpend {
-  return spendOf(scheduledUsage(), scheduledUnpricedTurns(), () => true)
+  return spendOfRows(sessionRows().filter(row => row.workload === WORKLOAD_CRON), () => true)
 }
 
 export function advisorSessionSpend(): ProviderSessionSpend {
-  return spendOf(advisorUsage(), advisorUnpricedTurns(), () => true)
+  return spendOfRows(sessionRows().filter(row => row.workload === WORKLOAD_ADVISOR), () => true)
 }
 
 export const ADVISOR_WORK_WORD = 'advisor'
