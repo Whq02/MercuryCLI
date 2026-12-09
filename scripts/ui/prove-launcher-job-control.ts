@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runJobControlHost, journeyTail, mark, type HostReport } from './jobcontrolHost.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { hostLauncher } from '../lib/hostLauncher.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist')
@@ -13,18 +14,14 @@ if (!existsSync(join(DIST, 'mercury.mjs'))) { console.error('FAIL prove-launcher
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : `: ${detail}`}`); if (!ok) failures++ }
 
-const { posixLauncher, parseEnginesNode } = await import('../release/launcherTemplates.mjs') as {
-  posixLauncher: (p: unknown) => string
-  parseEnginesNode: (engines: string) => unknown
-}
-const policy = parseEnginesNode(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).engines.node)
+const launcher = hostLauncher()
+if (launcher.state !== 'built') { console.log(`SKIP prove-launcher-job-control: ${launcher.skip}`); process.exit(0) }
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'launcher-job-')))
 const install = join(work, 'install')
 mkdirSync(install, { recursive: true })
 cpSync(DIST, install, { recursive: true })
-writeFileSync(join(install, 'mercury'), posixLauncher(policy))
-chmodSync(join(install, 'mercury'), 0o755)
+copyFileSync(launcher.path, join(install, 'mercury'))
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'launcher-job-home-')))
 const cwd = join(home, 'project')
@@ -81,14 +78,14 @@ try {
     const gridAt = (label: string): string => mark(report, label)?.grid ?? ''
     const afterStop = gridAt('after-stop')
     const suspendedSpoken = [...afterStop.split('\n'), ...report.shellLines].some(l => /suspended|Stopped/i.test(l))
-    check('the shell reports the suspended job (job control reached it)', suspendedSpoken, `shellLines=${JSON.stringify(report.shellLines)} tail=${journeyTail(run)} \u00b7 ctrl+z did not stop the launched runtime: the launcher must exec the runtime in the shell's own process (see posixLauncher in scripts/release/launcherTemplates.mjs)`)
-    check('the shell prompt returns after ctrl+z (the terminal is the shell\'s again)', afterStop.includes('host$'), `${JSON.stringify(afterStop.split('\n').filter(r => r.trim() !== '').slice(-3))} \u00b7 the shell never got its prompt back after ctrl+z: look at posixLauncher in scripts/release/launcherTemplates.mjs`)
+    check('the shell reports the suspended job (job control reached it)', suspendedSpoken, `shellLines=${JSON.stringify(report.shellLines)} tail=${journeyTail(run)} \u00b7 ctrl+z did not stop the launched runtime: the launcher must exec the runtime in the shell's own process (see boot in native/windows-launcher/src/unix.rs)`)
+    check('the shell prompt returns after ctrl+z (the terminal is the shell\'s again)', afterStop.includes('host$'), `${JSON.stringify(afterStop.split('\n').filter(r => r.trim() !== '').slice(-3))} \u00b7 the shell never got its prompt back after ctrl+z: look at boot in native/windows-launcher/src/unix.rs`)
     const stoppedSample = report.samples.filter(s => s.label === 'stopped').at(-1)
-    check('the runtime is stopped (T state), not running on behind the shell', stoppedSample !== undefined && stoppedSample.stat !== null && stoppedSample.stat.startsWith('T'), `${JSON.stringify(stoppedSample)} \u00b7 the runtime must stop on ctrl+z and not run on behind the shell: look at posixLauncher in scripts/release/launcherTemplates.mjs`)
+    check('the runtime is stopped (T state), not running on behind the shell', stoppedSample !== undefined && stoppedSample.stat !== null && stoppedSample.stat.startsWith('T'), `${JSON.stringify(stoppedSample)} \u00b7 the runtime must stop on ctrl+z and not run on behind the shell: look at boot in native/windows-launcher/src/unix.rs`)
     const resumedSample = report.samples.filter(s => s.label === 'resumed').at(-1)
-    check('fg brings the cockpit back to the foreground', resumedSample !== undefined && resumedSample.foreground === true, `${JSON.stringify(resumedSample)} \u00b7 fg must return the runtime to the foreground process group: look at posixLauncher in scripts/release/launcherTemplates.mjs`)
-    check('the resumed cockpit is alive (not stopped)', resumedSample !== undefined && resumedSample.stat !== null && !resumedSample.stat.startsWith('T'), `${JSON.stringify(resumedSample)} \u00b7 the runtime stayed stopped after fg: look at posixLauncher in scripts/release/launcherTemplates.mjs`)
-    check('the journey ends back at the shell prompt (a clean exit)', report.endReason === 'done' || (report.finalGrid ?? '').includes('host$'), `${journeyTail(run)} \u00b7 two ctrl+c presses must quit the runtime and return to the shell prompt: look at posixLauncher in scripts/release/launcherTemplates.mjs`)
+    check('fg brings the cockpit back to the foreground', resumedSample !== undefined && resumedSample.foreground === true, `${JSON.stringify(resumedSample)} \u00b7 fg must return the runtime to the foreground process group: look at boot in native/windows-launcher/src/unix.rs`)
+    check('the resumed cockpit is alive (not stopped)', resumedSample !== undefined && resumedSample.stat !== null && !resumedSample.stat.startsWith('T'), `${JSON.stringify(resumedSample)} \u00b7 the runtime stayed stopped after fg: look at boot in native/windows-launcher/src/unix.rs`)
+    check('the journey ends back at the shell prompt (a clean exit)', report.endReason === 'done' || (report.finalGrid ?? '').includes('host$'), `${journeyTail(run)} \u00b7 two ctrl+c presses must quit the runtime and return to the shell prompt: look at boot in native/windows-launcher/src/unix.rs`)
   }
 } finally {
   rmSync(work, { recursive: true, force: true })

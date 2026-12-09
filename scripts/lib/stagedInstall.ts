@@ -2,6 +2,7 @@ import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readdirSync,
 import { delimiter, join, resolve } from 'node:path'
 import { writeShimSet } from '../../src/platform/update-channel/installLayout.ts'
 import { distBuildInputs } from './distProvenance.ts'
+import { hostLauncher } from './hostLauncher.ts'
 
 const { parseEnginesNode, posixLauncher } = (await import('../release/launcherTemplates.mjs')) as {
   parseEnginesNode: (range: string | undefined) => unknown
@@ -61,12 +62,19 @@ export function stageInstall(kind: 'source' | 'release', userHome: string): Stag
     executable(join(bin, 'mercury'), readFileSync(join(TREE, 'scripts', 'ops', 'launcher-mercury.sh'), 'utf8'))
     return { kind, userHome, home, bin, command: join(bin, 'mercury'), bundle: join(runtime, 'current', 'mercury.mjs'), env: envWith(bin) }
   }
+  const launcher = hostLauncher()
+  if (launcher.state !== 'built') throw new Error(launcher.skip)
   const { version } = JSON.parse(readFileSync(join(DIST, 'manifest.json'), 'utf8')) as { version: string }
   const { engines } = JSON.parse(readFileSync(join(TREE, 'package.json'), 'utf8')) as { engines?: { node?: string } }
   const versionsDir = join(home, 'versions')
   const bin = join(userHome, '.local', 'bin')
   stageBuild(join(versionsDir, version))
-  executable(join(versionsDir, version, 'mercury'), posixLauncher(parseEnginesNode(engines?.node)))
+  if (process.platform === 'darwin') {
+    executable(join(versionsDir, version, 'mercury'), posixLauncher(parseEnginesNode(engines?.node)))
+    copyFileSync(launcher.path, join(versionsDir, version, 'mercury-native'))
+  } else {
+    copyFileSync(launcher.path, join(versionsDir, version, 'mercury'))
+  }
   writeFileSync(join(versionsDir, 'current.txt'), `${version}\n`)
   writeShimSet({ versionsDir, binDir: bin, shimPath: join(bin, 'mercury'), isWindows: false })
   return { kind, userHome, home, bin, command: join(bin, 'mercury'), bundle: join(versionsDir, version, 'mercury.mjs'), env: envWith(bin) }
