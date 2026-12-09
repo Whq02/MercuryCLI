@@ -155,17 +155,22 @@ async function drive(name: string, commands: string[], settings: { user?: string
 }
 
 try {
-  const refused = await drive('refused', REFUSED)
+  const lift = 'systemd-run --user true'
+  const half = Math.ceil(REFUSED.length / 2)
+  const [first, second, allowed, lifted, wide, project] = await Promise.all([
+    drive('refused-a', REFUSED.slice(0, half)),
+    drive('refused-b', REFUSED.slice(half)),
+    drive('allowed', ALLOWED),
+    drive('lifted', [lift], { user: [`Bash(${lift})`] }),
+    drive('wide', [lift], { user: ['Bash(systemd-run *)'] }),
+    drive('project', [lift], { project: [`Bash(${lift})`] }),
+  ])
+  const refused = new Map([...first, ...second])
   const passed = [...refused].filter(([, text]) => !text.includes(WARD))
   check(`each of ${REFUSED.length} commands that start or type a command outside the session’s tree is refused by the brokered-start ward, naming what to use instead`, passed.length === 0 && [...refused.values()].every(text => text.includes('run_in_background') && text.includes('Service tool') && text.includes('ask the operator')), passed.map(([command, text]) => `${command}: ${text.slice(0, 200)}`).join(' | '))
-  const allowed = await drive('allowed', ALLOWED)
   const caught = [...allowed].filter(([, text]) => text.includes(WARD))
   check(`each of ${ALLOWED.length} commands that only read, list or reach another machine passes the ward`, caught.length === 0, caught.map(([command]) => command).join(' | '))
-  const lift = 'systemd-run --user true'
-  const lifted = await drive('lifted', [lift], { user: [`Bash(${lift})`] })
   check('an exact allow rule in the person’s own settings lifts the ward for that one command', !(lifted.get(lift) ?? WARD).includes(WARD), lifted.get(lift))
-  const wide = await drive('wide', [lift], { user: ['Bash(systemd-run *)'] })
-  const project = await drive('project', [lift], { project: [`Bash(${lift})`] })
   check('a wildcard rule, or the exact rule in project settings, does not lift it', (wide.get(lift) ?? '').includes(WARD) && (project.get(lift) ?? '').includes(WARD), JSON.stringify({ wide: wide.get(lift), project: project.get(lift) }))
 } finally {
   removeScratch(scratch)

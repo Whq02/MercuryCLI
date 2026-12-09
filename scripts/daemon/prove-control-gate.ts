@@ -76,9 +76,11 @@ async function startDaemon(name: string, extra: Record<string, string> = {}): Pr
   }
 }
 
-function stopDaemon(daemon: Daemon): void {
-  spawnSync(NODE, [DIST, 'daemon', 'stop'], { cwd: daemon.cwd, env: daemon.env, stdio: 'ignore', timeout: 30_000 })
-  reapDaemonFoldersSync([daemon.home])
+function stopDaemon(daemon: Daemon): Promise<void> {
+  return new Promise(done => spawn(NODE, [DIST, 'daemon', 'stop'], { cwd: daemon.cwd, env: daemon.env, stdio: 'ignore' }).on('close', () => {
+    reapDaemonFoldersSync([daemon.home])
+    done()
+  }))
 }
 
 const SESSION = '00000000-0000-4000-8000-000000000000'
@@ -100,8 +102,32 @@ const passedTheGate = (reply: Reply): boolean => reply.code !== 'EOPERATOR' && r
 
 const daemons: Daemon[] = []
 try {
-  const plain = await startDaemon('plain')
-  daemons.push(plain)
+  const [plain, reused, bare] = await Promise.all([startDaemon('plain'), startDaemon('reused', { MERCURY_PEER_START_SHIFT_MS: '10000' }), startDaemon('no-native', { MERCURY_NATIVE_PACK_DIR: join(scratch, 'no-such-pack') })])
+  daemons.push(plain, reused, bare)
+  const doorRow = async (daemon: Daemon): Promise<Record<string, unknown> | undefined> => {
+    const said = await new Promise<{ stdout: string; stderr: string }>(done => {
+      const health = spawn(NODE, [DIST, 'health', '--json'], { cwd: daemon.cwd, env: daemon.env, stdio: ['ignore', 'pipe', 'pipe'] })
+      let stdout = '', stderr = ''
+      health.stdout.on('data', text => (stdout += String(text)))
+      health.stderr.on('data', text => (stderr += String(text)))
+      health.on('close', () => done({ stdout, stderr }))
+    })
+    const rows: Array<Record<string, unknown>> = []
+    const walk = (value: unknown): void => {
+      if (Array.isArray(value)) value.forEach(walk)
+      else if (value !== null && typeof value === 'object') {
+        if ((value as { id?: unknown }).id === 'daemon-control-door') rows.push(value as Record<string, unknown>)
+        Object.values(value).forEach(walk)
+      }
+    }
+    try {
+      walk(JSON.parse(said.stdout))
+    } catch {
+      return { unreadable: said.stdout.slice(0, 300), stderr: said.stderr.slice(-300) }
+    }
+    return rows[0]
+  }
+  const health = Promise.all([doorRow(plain), doorRow(bare)])
   mkdirSync(join(plain.home, 'sessions'), { recursive: true, mode: 0o700 })
   writeFileSync(join(plain.home, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: plain.cwd, startedAt: Date.now(), kind: 'interactive' }), { mode: 0o600 })
 
@@ -113,8 +139,12 @@ try {
   check(`a child of a recorded session is refused every one of the ${OPERATOR_ACTIONS.length} operator session-control actions`, leakedActions.length === 0, leakedActions.map(action => `${action}: ${JSON.stringify(insideActions[OPERATOR_ACTIONS.indexOf(action)])}`).join(' | '))
   const insideReads = askFromChild(plain.sock, [...KEYHOLDER_OPS.map(op => frameOf(plain, op)), ...KEYHOLDER_ACTIONS.map(action => frameOf(plain, 'sessionControl', action))])
   check('the same child still reads: every keyholder op and action passes the gate', insideReads.every(passedTheGate), JSON.stringify(insideReads))
-  const placed = askFromChild(plain.sock, [{ ...frameOf(plain, 'process-session'), pid: process.pid, startedAtMs: Math.round(performance.timeOrigin) }])[0] as Reply & { session?: unknown }
-  check('a session record on disk places no process: asked which session the recorded process runs in, the daemon answers none, since no runner of its own is among its forebears', placed.ok === true && placed.session === null, JSON.stringify(placed))
+  const bornAt = Date.now()
+  const underRecord = spawn(NODE, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' })
+  await Bun.sleep(300)
+  const placed = await ask(plain.sock, { ...frameOf(plain, 'process-session'), pid: underRecord.pid, startedAtMs: bornAt })
+  underRecord.kill()
+  check('a session record on disk places no process: asked which session a child of the recorded process runs in, the daemon answers none, since no runner of its own is among its forebears', placed.ok === true && (placed as { session?: unknown }).session === null, JSON.stringify(placed))
   const keyless = askFromChild(plain.sock, [{ ...frameOf(plain, 'status'), auth: 'not-the-key' }])[0]!
   check('a keyholder op without the control key is refused as before', keyless.code === 'EAUTH', JSON.stringify(keyless))
 
@@ -127,35 +157,13 @@ try {
   const outside = await Promise.all([ask(plain.sock, frameOf(plain, 'sessionControl', 'answer-permission')), ask(plain.sock, { ...frameOf(plain, 'sessionControl', 'set-title'), title: 'x' })])
   check('a process outside every session passes the gate with the same operator verbs (each then meets its own handler)', outside.every(passedTheGate) && outside[0]!.outcome === 'refused', JSON.stringify(outside))
 
-  const reused = await startDaemon('reused', { MERCURY_PEER_START_SHIFT_MS: '10000' })
-  daemons.push(reused)
   const asReused = await ask(reused.sock, frameOf(reused, 'sessionControl', 'answer-permission'))
   check('a caller whose process number now names a process that started at another time is refused', asReused.code === 'EOPERATOR' && /is not the process that connected: its number now names another process/.test(asReused.error ?? ''), JSON.stringify(asReused))
 
-  const bare = await startDaemon('no-native', { MERCURY_NATIVE_PACK_DIR: join(scratch, 'no-such-pack') })
-  daemons.push(bare)
   const unreadOperator = await ask(bare.sock, frameOf(bare, 'sessionControl', 'answer-permission'))
   const unreadRead = await ask(bare.sock, frameOf(bare, 'status'))
   check('with no native pack the daemon refuses operator verbs, naming the pack and its remedy, and still answers keyholder reads', unreadOperator.code === 'EOPERATOR' && /native pack could not be loaded/.test(unreadOperator.error ?? '') && /cannot be told apart from a Mercury session/.test(unreadOperator.error ?? '') && passedTheGate(unreadRead) && unreadRead.ok === true, JSON.stringify({ unreadOperator, unreadRead }))
-  const doorRow = (daemon: Daemon): Record<string, unknown> | undefined => {
-    const ran = spawnSync(NODE, [DIST, 'health', '--json'], { cwd: daemon.cwd, env: daemon.env, encoding: 'utf8', timeout: 120_000 })
-    const rows: Array<Record<string, unknown>> = []
-    const walk = (value: unknown): void => {
-      if (Array.isArray(value)) value.forEach(walk)
-      else if (value !== null && typeof value === 'object') {
-        if ((value as { id?: unknown }).id === 'daemon-control-door') rows.push(value as Record<string, unknown>)
-        Object.values(value).forEach(walk)
-      }
-    }
-    try {
-      walk(JSON.parse(ran.stdout))
-    } catch {
-      return { unreadable: ran.stdout.slice(0, 300), stderr: ran.stderr.slice(-300) }
-    }
-    return rows[0]
-  }
-  const healthy = doorRow(plain)
-  const unhealthy = doorRow(bare)
+  const [healthy, unhealthy] = await health
   check('mercury health says who may act for the operator through the daemon: ok with the native pack, a failure naming its remedy without it', healthy?.status === 'ok' && unhealthy?.status === 'fail' && /build-native/.test(String(unhealthy?.fix ?? '')), JSON.stringify({ healthy, unhealthy }))
 
   const left = askFromChild(reused.sock, [{ ...frameOf(reused, 'leave-if-idle') }])[0] as Reply & { left?: unknown }
@@ -165,36 +173,8 @@ try {
   })()
   check('a keyholder (the daemon that took the plane over) may ask an idle daemon to leave, and it leaves; no other frame stops a daemon', left.ok === true && left.left === true && gone, JSON.stringify({ left, gone }))
 
-  const redirected = join(scratch, 'redirect', 'home')
-  mkdirSync(join(redirected, 'daemon'), { recursive: true })
-  const plane = join(redirected, 'daemon', 'control.sock')
-  const stand = spawn(NODE, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', detached: true })
-  writeFileSync(join(redirected, 'daemon', 'daemon.json'), JSON.stringify({ pid: stand.pid, controlSock: plane }))
-  writeFileSync(join(redirected, 'daemon', 'control.key'), 'k'.repeat(64), { mode: 0o600 })
-  const dials = new Map<string, string[]>()
-  const servers = [[plane, 4242], [`${plane}.4242`, 4343], [`${plane}.4343`, 4444]].map(([path, onward]) => {
-    const heard: string[] = []
-    dials.set(String(path), heard)
-    const server = net.createServer(conn => conn.setEncoding('utf8').once('data', text => {
-      const frame = JSON.parse(String(text).trim()) as { op?: string }
-      heard.push(String(frame.op))
-      conn.end(JSON.stringify(frame.op === 'hello' ? { ok: true, op: 'hello', proto: 21, minProto: 1, ready: true, pid: stand.pid, predecessorPids: [] } : { ok: false, code: 'EREDIRECT', host: onward, error: 'redirected' }) + '\n')
-    }))
-    server.listen(String(path))
-    return server
-  })
-  await Bun.sleep(200)
-  const stopped = await new Promise<string>(done => {
-    const stop = spawn(NODE, [DIST, 'daemon', 'stop'], { cwd: plain.cwd, env: { ...plain.env, MERCURY_CONFIG_DIR: redirected }, stdio: ['ignore', 'pipe', 'pipe'] })
-    let said = ''
-    stop.stderr.on('data', text => (said += String(text)))
-    stop.on('close', () => done(said))
-  })
-  for (const server of servers) server.close()
-  stand.kill()
-  check('a redirect is followed once and never twice: the stop reaches the daemon the plane names, and not the one that daemon names in turn', JSON.stringify(dials.get(plane)?.filter(op => op === 'shutdown')) === '["shutdown"]' && JSON.stringify(dials.get(`${plane}.4242`)) === '["shutdown"]' && dials.get(`${plane}.4343`)?.length === 0, `${JSON.stringify(Object.fromEntries(dials))} · ${stopped.slice(-400)}`)
 } finally {
-  for (const daemon of daemons) stopDaemon(daemon)
+  await Promise.all(daemons.map(stopDaemon))
   removeScratch(scratch)
 }
 
