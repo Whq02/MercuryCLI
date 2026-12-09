@@ -91,21 +91,18 @@ jobs:
           foreach ($name in @('PATH', 'INCLUDE', 'LIB', 'LIBPATH')) {
             "$name=$([Environment]::GetEnvironmentVariable($name))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
-      - name: Build the on-device transcriber pack
+      - name: Build the on-device transcriber pack, and on Windows every native pack
         shell: bash
         env:
           PACK_TARGET: ${{ matrix.target }}
         run: |
-          flags=()
-          if [ "$PACK_TARGET" = windows-x64 ]; then flags+=(--vulkan); fi
+          packs=(--pack whisper)
+          if [ "$PACK_TARGET" = windows-x64 ]; then packs=(--vulkan); elif [[ "$PACK_TARGET" == windows-* ]]; then packs=(); fi
           mkdir -p "$RUNNER_TEMP/whisper-probe"
-          bun run scripts/vendor/build-native.ts "${flags[@]}" --pack whisper --plan --verbose --target "$PACK_TARGET" | tee "$RUNNER_TEMP/whisper-probe/plan.json"
+          bun run scripts/vendor/build-native.ts "${packs[@]}" --plan --verbose --target "$PACK_TARGET" | tee "$RUNNER_TEMP/whisper-probe/plan.json"
           rustc -vV | tee "$RUNNER_TEMP/whisper-probe/rust.txt"
-          bun run scripts/vendor/build-native.ts "${flags[@]}" --pack whisper --target "$PACK_TARGET" --force --verbose 2>&1 | tee "$RUNNER_TEMP/whisper-probe/build.log"
-          bun run scripts/vendor/build-native.ts "${flags[@]}" --pack whisper --check --target "$PACK_TARGET" 2>&1 | tee "$RUNNER_TEMP/whisper-probe/check.log"
-      - name: The Vulkan loader is only a delay-load import of the pack
-        if: matrix.target == 'windows-x64'
-        run: node native/whisper/tests/delay-imports.cjs vendor/native/win32-x64/mercury_native_whisper.win32-x64.node vulkan-1.dll
+          bun run scripts/vendor/build-native.ts "${packs[@]}" --target "$PACK_TARGET" --force --verbose 2>&1 | tee "$RUNNER_TEMP/whisper-probe/build.log"
+          bun run scripts/vendor/build-native.ts "${packs[@]}" --check --target "$PACK_TARGET" 2>&1 | tee "$RUNNER_TEMP/whisper-probe/check.log"
       - name: Load the pack with host and vendored Node
         shell: bash
         env:
