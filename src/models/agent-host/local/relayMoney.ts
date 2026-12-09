@@ -8,9 +8,11 @@ const ALLOWANCE_FLOOR_TOKENS = 4_096
 const OPEN_GRACE_MS = 5_000
 const OUTPUT_TOKENS_PER_SECOND_CEILING: Partial<Record<CallModelRoute, number>> = { cerebras: 6_000 }
 
+export type DocumentHold = { readonly tokens: number; readonly bytes: number; readonly wholeWindow?: string }
+
 export type CallQuote = {
   readonly inputTokens: number
-  readonly documentTokens: number
+  readonly document: DocumentHold | undefined
   readonly inputUsd: number
   readonly unreportedInputUsd: number
   readonly searchUsd: number
@@ -39,8 +41,11 @@ export function mostInputTokens(model: string): number | undefined {
   return Math.max(window.effectiveWindow, window.staticDefault ?? 0, window.catalogueMaximum ?? 0)
 }
 
-export function quoteCall(model: string, bodyBytes: number, documentTokens: number, askedOutput: unknown, searching: boolean): CallQuote {
-  const estimated = Math.max(Math.ceil(bodyBytes / 3), documentTokens)
+export function quoteCall(model: string, bodyBytes: number, document: DocumentHold | undefined, askedOutput: unknown, searching: boolean): CallQuote {
+  const textBytes = Math.max(0, bodyBytes - (document?.bytes ?? 0))
+  const weighed = document?.tokens ?? 0
+  const whole = document?.wholeWindow !== undefined
+  const estimated = whole ? Math.max(Math.ceil(textBytes / 3), weighed) : Math.ceil(textBytes / 3) + weighed
   const most = getModelMaxOutputTokens(model).upperLimit
   const asked = typeof askedOutput === 'number' && Number.isFinite(askedOutput) && askedOutput >= 1 ? Math.min(Math.floor(askedOutput), most) : most
   const prompt = calculateUSDCost(model, usage({ input_tokens: estimated }))
@@ -48,9 +53,9 @@ export function quoteCall(model: string, bodyBytes: number, documentTokens: numb
   const route = declaredRouteOf(model)
   return {
     inputTokens: estimated,
-    documentTokens,
+    document,
     inputUsd: dearestInputUsd(model, estimated),
-    unreportedInputUsd: dearestInputUsd(model, Math.max(bodyBytes, documentTokens)),
+    unreportedInputUsd: dearestInputUsd(model, whole ? Math.max(textBytes, weighed) : textBytes + weighed),
     searchUsd: calculateUSDCost(model, usage({ server_tool_use: { ...EMPTY_USAGE.server_tool_use, web_search_requests: searches } })),
     searches,
     outputUsdPerToken: (calculateUSDCost(model, usage({ input_tokens: estimated, output_tokens: 1_000_000 })) - prompt) / 1_000_000,

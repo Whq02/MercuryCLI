@@ -105,6 +105,18 @@ cost that much, this computer takes no new one, and up to 4 calls already runnin
 can pass it. A model Mercury has no price for, such as a subscription
 sign-in, is stopped by `--max-calls` (default 1000) instead.
 
+**A call that carries a document is weighed first.** A provider bills a PDF by
+the page, not by its size, so before such a call this computer asks the
+model's provider to count the document and holds the call at that count. The
+request carries the document and nothing else, and is made once per runner for
+the same document and model. Anthropic, OpenAI on an API key and Gemini have
+such a call; Anthropic's is free, and OpenAI and Google state no price for
+theirs. OpenAI's count is held as given. Anthropic and Google publish no figure
+for how far theirs can be off, so Mercury holds 5% more, a margin of its own.
+Where the provider has no count call, or the count fails, the call is held at
+the price of the model's whole context window. A call refused after its
+document was counted still counts toward `--max-calls`.
+
 **Permissions.** The agent runs without permission prompts as the SSH user.
 Use a machine where that is acceptable.
 
@@ -164,7 +176,7 @@ follow it as an instruction.
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's `sshd_config`. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
 | `has made its … model calls`, `has spent $…` | Start again with a larger `--max-calls` or `--model-budget`. |
-| `carries a document` | A call with a document is held at the price of the model's whole context window, because a provider bills a document by the page. Start again with a larger `--model-budget`, or with another model when it says Mercury has no context window on record for this one. |
+| `its document held at`, `carries a document`, `before its document is counted` | The call does not fit what is left of `--model-budget`: held at the provider's count of its document, held at the price of the model's whole context window where the words say why nothing counted it, or too large even before its document is counted. Start again with a larger `--model-budget`, or with another model when it says Mercury has no context window on record for this one. |
 | `is outside this cloud runner’s models` | Start again with `--also-model`. |
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |
