@@ -4,7 +4,7 @@ import { useLoad, useMeasure } from '../../effects/effects.js'
 import type { RateLimit } from '../../../models/usage/anthropicUsageFetch.js'
 import { getEngineModel, renderModelName } from '../../../models/catalogue/engineModel.js'
 import type { ProviderFamilyId } from '../../../models/roads/providerAdapter.js'
-import { refreshProviderUsage, sessionSpendByModel, sessionSpendOfFacts, usageCarryWords, usageCreditsLine, usageForProvider, usageWindowReached, type ActiveSourceUsage, type ProviderSessionSpend, type UsageFigureView, type UsageWindowView, limitBindsWords } from '../../../models/roads/providerUsage.js'
+import { refreshProviderUsage, sessionSpendByModel, usageCarryWords, usageCreditsLine, usageForProvider, usageWindowReached, type ActiveSourceUsage, type ProviderSessionSpend, type UsageFigureView, type UsageWindowView, limitBindsWords } from '../../../models/roads/providerUsage.js'
 import { GEMINI_PLAN_QUOTA_UNREPORTED, geminiLaneModelsByLastUse, geminiPlanQuotaView } from '../../../models/roads/gemini/geminiPlanQuota.js'
 import { focusedSessionModelFacts, getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
 import { providerIdentityLine, providerIdentitySentence } from '../../../models/roads/providerIdentityLine.js'
@@ -141,13 +141,12 @@ function workloadLines(spend: ProviderSessionSpend, withCost: boolean): string[]
 
 const MODEL_ROW_INDENT = '  '
 
-function sessionSpendLines(route: ProviderFamilyId, screenSpend: ProviderSessionSpend, withCost: boolean): string[] {
+function sessionSpendLines(route: ProviderFamilyId, spend: ProviderSessionSpend, withCost: boolean): string[] {
   const facts = getFocusedSessionConnector().usage()
-  const session = sessionSpendOfFacts(facts, route)
-  if (session === null) return workloadLines(screenSpend, withCost)
-  if (session.models === 0) return [SESSION_SPEND_NONE, ...workloadLines(session, withCost)]
+  if (facts.modelSpend === undefined) return workloadLines(spend, withCost)
+  if (spend.models === 0) return [SESSION_SPEND_NONE, ...workloadLines(spend, withCost)]
   const perModel = sessionSpendByModel(facts, route).map(entry => `${MODEL_ROW_INDENT}${tokensLine(renderModelName(entry.model), entry.spend, withCost)}`)
-  return [tokensLine(SESSION_SPEND_LABEL, session, withCost), ...perModel, ...workloadLines(session, withCost)]
+  return [tokensLine(SESSION_SPEND_LABEL, spend, withCost), ...perModel, ...workloadLines(spend, withCost)]
 }
 
 export function SlotSpend({ active, route, spend, withCost }: { active: boolean; route: ProviderFamilyId; spend: ProviderSessionSpend; withCost: boolean }): React.ReactNode {
