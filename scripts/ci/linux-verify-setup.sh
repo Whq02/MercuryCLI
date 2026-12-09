@@ -102,32 +102,53 @@ run_system_steps() {
   fi
 
   local want_bun="1.4.4"
-  export PATH="$HOME/.bun/bin:$PATH"
+  if [ "$(id -u)" -eq 0 ] && [ -z "${BUN_INSTALL:-}" ]; then
+    export BUN_INSTALL=/usr/local/bun
+  fi
+  export PATH="${BUN_INSTALL:-$HOME/.bun}/bin:$HOME/.bun/bin:$PATH"
   if command -v bun >/dev/null 2>&1 && [ "$(bun --version)" = "$want_bun" ]; then
     mkdir -p "$HOME/.bun/bin"
     if [ ! -x "$HOME/.bun/bin/bun" ]; then
       ln -sf "$(command -v bun)" "$HOME/.bun/bin/bun"
     fi
-    say "step 4/9: bun $want_bun already present at $HOME/.bun/bin/bun"
+    link_system_bin "$(command -v bun)" bun
+    say "step 4/9: bun $want_bun already present at $(command -v bun)"
   else
     say "step 4/9: installing bun $want_bun"
     curl -fsSL https://bun.sh/install | bash -s "bun-v$want_bun" >/dev/null 2>&1 || die "step 4/9 (install bun $want_bun)"
-    link_system_bin "$HOME/.bun/bin/bun" bun
+    local installed_bun="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+    if [ "$(id -u)" -eq 0 ] && [ -d /usr/local/bun ]; then
+      chmod -R a+rX /usr/local/bun 2>/dev/null || true
+    fi
+    link_system_bin "$installed_bun" bun
+    mkdir -p "$HOME/.bun/bin"
+    ln -sf "$installed_bun" "$HOME/.bun/bin/bun"
     [ "$(bun --version)" = "$want_bun" ] || die "step 4/9 (verify bun $want_bun)"
   fi
 
-  export PATH="$HOME/.cargo/bin:$PATH"
+  if [ "$(id -u)" -eq 0 ] && [ -z "${RUSTUP_HOME:-}" ]; then
+    export RUSTUP_HOME=/usr/local/rustup
+    export CARGO_HOME=/usr/local/cargo
+  fi
+  export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.cargo/bin:$PATH"
   if ! command -v rustup >/dev/null 2>&1; then
     say "step 5/9: installing rustup minimal toolchain"
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null 2>&1 || die "step 5/9 (install rustup)"
-    for b in cargo rustc rustup; do link_system_bin "$HOME/.cargo/bin/$b" "$b"; done
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path >/dev/null 2>&1 || die "step 5/9 (install rustup)"
   fi
+  for b in cargo rustc rustup; do
+    if [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/$b" ]; then
+      link_system_bin "${CARGO_HOME:-$HOME/.cargo}/bin/$b" "$b"
+    fi
+  done
   local musl_target="${arch_raw}-unknown-linux-musl"
   if rustup target list --installed | grep -qx "$musl_target"; then
     say "step 5/9: rust target $musl_target already installed"
   else
     say "step 5/9: adding rust target $musl_target"
     rustup target add "$musl_target" >/dev/null 2>&1 || die "step 5/9 (rustup target add $musl_target)"
+  fi
+  if [ "$(id -u)" -eq 0 ] && [ -d /usr/local/rustup ]; then
+    chmod -R a+rX /usr/local/rustup /usr/local/cargo 2>/dev/null || true
   fi
 
   if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
