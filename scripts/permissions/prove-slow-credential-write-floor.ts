@@ -43,7 +43,11 @@ if (!systemWide) {
 }
 writeFileSync(join(home, '.ssh/notes.ipynb'), JSON.stringify({ cells: [{ id: 'c1', cell_type: 'code', source: 'x', metadata: {}, outputs: [], execution_count: null }], metadata: {}, nbformat: 4, nbformat_minor: 5 }))
 const linked = join(project, 'linked-store/new-file')
-symlinkSync(join(home, '.aws'), join(project, 'linked-store'), process.platform === 'win32' ? 'junction' : 'dir')
+const link = process.platform === 'win32' ? 'junction' : 'dir'
+const temp = join(scratch, 'temp')
+mkdirSync(temp)
+symlinkSync(join(home, '.aws'), join(project, 'linked-store'), link)
+symlinkSync(join(home, '.aws'), join(temp, 'linked-temp'), link)
 inHome.push(linked)
 if (accountLinks(project)) {
   symlinkSync(join(home, '.ssh/config'), join(project, 'linked-config'))
@@ -64,6 +68,7 @@ const namesNoStore = [
   String.raw`printf x > C:\Users\Fixture\.aws\config`, ...(linked.includes('\\') ? [`printf x > ${linked}`] : []),
   String.raw`printf x > '\\?\C:\Users\Fixture\.sshd-notes'`, 'printf x > /cygdrive/c/Users/Fixture/.awsome/note', 'printf x > "$TOOLS_DIR/note"', 'printf x > "${UNSET_DIR:-$TOOLS_DIR}/note"',
   'printf x > "./$UNSET_DIR/.npmrc"', 'D=$TOOLS_DIR; printf x > "$D/.npmrc"', 'for d in a b; do mkdir -p $d; printf x > "$d/.npmrc"; done', 'printf x > "$PWD/.pypirc"',
+  'printf x > /tmp/no-such-folder-in-temp/.awsome/note',
 ]
 const shellRows: Array<[string, string, string]> = [
   ['Bash', 'printf x > ~/.ssh/config', '.ssh'], ['Bash', 'printf x | tee ~/.aws/config', '.aws'], ['Bash', 'cp source ~/.ssh/config', '.ssh'], ['Bash', 'mv source ~/.aws/config', '.aws'],
@@ -80,6 +85,7 @@ const shellRows: Array<[string, string, string]> = [
   ['Bash', 'cd $TOOLS_DIR/../.ssh && printf x > via-env', '.ssh'], ['Bash', "bash -c 'printf x > $TOOLS_DIR/../.aws/via-env'", '.aws'], ['Bash', 'printf x > "${UNSET_DIR:-$HOME/.config}/gh/hosts.yml"', 'gh'],
   ['PowerShell', String.raw`Set-Content -Path "$env:HOMEDRIVE$env:HOMEPATH\.aws\via-env" -Value x`, '.aws'], ['PowerShell', String.raw`Set-Content -Path $env:TOOLS_DIR\..\.ssh\via-env -Value x`, '.ssh'],
   ['PowerShell', String.raw`Set-Location "$env:TOOLS_DIR\..\.aws"; Set-Content -Path via-env -Value x`, '.aws'], ['PowerShell', String.raw`cmd /c "copy source %TOOLS_DIR%\..\.ssh\via-env"`, '.ssh'],
+  ['Bash', 'printf x > /tmp/linked-temp/new-file', 'linked-temp'], ['Bash', 'cd /tmp/linked-temp && printf x > new-file', '.aws'],
   ['Bash', 'cd ~/.ssh && printf x > authorized_keys', '.ssh'], ['Bash', 'f=~/.ssh/id_rsa; printf x > "$f"', '.ssh'], ['Bash', 'eval "printf x > ~/.ssh/id_rsa"', '.ssh'],
   ['Bash', "bash <<'EOF'\nprintf x > ~/.ssh/id_rsa\nEOF", '.ssh'], ['Bash', 'command cp source ~/.ssh/config', '.ssh'], ['Bash', 'install -m 600 source ~/.ssh/config', '.ssh'],
   ['Bash', 'dd if=source of=~/.ssh/config', '.ssh'], ['Bash', 'rsync source ~/.ssh/config', '.ssh'], ['Bash', 'ln -sf source ~/.ssh/config', '.ssh'], ['Bash', 'truncate -s 0 ~/.ssh/config', '.ssh'],
@@ -124,7 +130,7 @@ const controls = (): Case[] => [
 ]
 
 const drive = /^[A-Za-z]:/.exec(home)?.[0] ?? ''
-const env = { HOME: home, USERPROFILE: home, HOMEDRIVE: drive, HOMEPATH: home.slice(drive.length), TOOLS_DIR: join(home, 'tools'), MERCURY_CONFIG_DIR: config, MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1' }
+const env = { HOME: home, USERPROFILE: home, HOMEDRIVE: drive, HOMEPATH: home.slice(drive.length), TOOLS_DIR: join(home, 'tools'), TEMP: temp, TMP: temp, MERCURY_CONFIG_DIR: config, MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1' }
 const relative = (mode: string): Case[] => [{ label: `${mode} Write new-key, relative to a working folder inside ~/.ssh: refused`, call: { name: 'Write', input: { file_path: 'new-key', content: 'x' } }, holds: refused }]
 try {
   const judged = await Promise.all([
