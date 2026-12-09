@@ -13,7 +13,7 @@ import { isMercurySubstrateProfileOn } from '../../settings/config.js'
 import { formatAge } from '../healthCertCore.js'
 import { daemonSnapshot } from '../../../screen/cockpit-gauges/daemonSnapshot.js'
 import { healthFixEnabled } from '../healthFix.js'
-import { assessDeployedAssets } from '../healthDeployedAssets.js'
+import { assessDeployedAssets, LAUNCHER_REDEPLOY } from '../healthDeployedAssets.js'
 import { MERCURY_CONSTITUTION, MERCURY_CREWMATE_CONTRACT } from '../../../engine/system-prompt/mercuryContract.js'
 import { clientContractCheck, modelRefusalsCheck, computeWorkingTreeSha, runRemedyCmd, type CheckSpec, type HealthContext } from '../healthReport.js'
 import { passedOver } from '../../errors/passedOver.js'
@@ -44,11 +44,11 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
           import('../../substrate/directSplash.js'),
           import('../../update-channel/vendoredRuntime.js'),
         ])
-        const splash = resolveSplashAsset({ bundleDir: runningBundlePayloadDir(), home: getMercuryHome() })
+        const splash = resolveSplashAsset({ bundleDir: runningBundlePayloadDir() })
         const splashWords =
           splash === null
             ? 'splash asset absent (a direct start boots plain)'
-            : `splash asset ${splash.rung === 'payload' ? 'beside the bundle' : splash.rung === 'home' ? 'in the config home' : 'in the source tree'}`
+            : `splash asset ${splash.rung === 'payload' ? 'beside the bundle' : 'in the source tree'}`
         let daemonBuild = ''
         if (daemonSnapshot().state === 'live') {
           const { daemonBuildBesideScreen, handshakeDaemon } = await import('../../../daemon/control/handshake.js')
@@ -254,7 +254,7 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
         if (
           !root ||
           !existsSync(join(root, 'build.ts')) ||
-          !existsSync(join(root, 'scripts', 'ops', 'launcher-mercury.sh'))
+          !existsSync(join(root, 'scripts', 'ops', 'deploy-launcher.sh'))
         ) {
           return {
             status: 'info',
@@ -262,32 +262,27 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
           }
         }
         const home = getMercuryHome()
-        const a = assessDeployedAssets(root, home)
+        const a = assessDeployedAssets(home)
+        const [command, ...commandArgs] = LAUNCHER_REDEPLOY
         return {
           status: a.status,
           evidence: a.evidence,
           ...(a.fix ? { fix: a.fix } : {}),
-          ...(healthFixEnabled() && a.drifted.length > 0
+          ...(healthFixEnabled() && a.launcherStale
             ? {
                 remedy: {
-                  plan: `redeploy ${a.drifted.map(d => d.label).join(' + ')} (${[...new Set(a.drifted.map(d => d.redeploy))].join(' && ')} in ${root})`,
+                  plan: `relink the launcher (${LAUNCHER_REDEPLOY.join(' ')} in ${root})`,
                   class: 'safe' as const,
                   apply: async () => {
-                    for (const redeploy of new Set(a.drifted.map(d => d.redeploy))) {
-                      const argv = redeploy.split(' ')
-                      const res = await runRemedyCmd(argv[0]!, argv.slice(1), root, 60_000)
-                      if (res.status !== 0) {
-                        return { ok: false, note: `${a.drifted.filter(d => d.redeploy === redeploy).map(d => d.label).join(' + ')} redeploy exited ${res.status}: ${res.tail.slice(-200)}` }
-                      }
-                    }
-                    return { ok: true, note: 'redeploy script(s) exited 0' }
+                    const res = await runRemedyCmd(command, commandArgs, root, 60_000)
+                    return res.status === 0
+                      ? { ok: true, note: 'deploy-launcher.sh exited 0' }
+                      : { ok: false, note: `deploy-launcher.sh exited ${res.status}: ${res.tail.slice(-200)}` }
                   },
-                  verify: async () => {
-                    const after = assessDeployedAssets(root, home)
-                    return after.drifted.length === 0
-                      ? { ok: true, note: 'deployed copies byte-match the repo canon' }
-                      : { ok: false, note: `still drifted: ${after.drifted.map(d => d.label).join(', ')}` }
-                  },
+                  verify: async () =>
+                    assessDeployedAssets(home).launcherStale
+                      ? { ok: false, note: 'bin/mercury is still not the link to runtime/current/mercury' }
+                      : { ok: true, note: 'bin/mercury is the link to runtime/current/mercury' },
                 },
               }
             : {}),

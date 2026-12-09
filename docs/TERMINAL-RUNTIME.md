@@ -52,23 +52,18 @@ hot-swap a running product:
   its own. A `runtime/dist` that is still a real folder from the earlier
   layout is left exactly where it is while a daemon runs from it and
   becomes the link once that daemon is gone; `runtime/current` names the
-  new build from the first deploy on. The deploy also publishes the
-  launcher and the enter screen, so the three never drift apart.
-- `bash scripts/ops/deploy-launcher.sh` installs the `mercury` launcher at
-  `<config-home>/bin/mercury` on its own; put that directory on your `PATH`.
+  new build from the first deploy on. Each build folder carries the native
+  launcher built for this machine as `mercury`, so a build and its launcher
+  never drift apart; building it needs a Rust toolchain (`cargo`).
+- `bash scripts/ops/deploy-launcher.sh` links `<config-home>/bin/mercury` to
+  `runtime/current/mercury`; put that directory on your `PATH`.
 
-The launcher resolves the config home without creating one
-(`MERCURY_CONFIG_DIR`, then `MERCURY_HOME`, else `~/.mercury`) and boots
-`<config-home>/runtime/current/mercury.mjs` (falling back to
-`runtime/dist/mercury.mjs` where no `current` pointer exists yet) on the
-Node it resolves the same way the release launchers do (`MERCURY_NODE`,
-the vendored `vendor/node` beside the deployed bundle, then a PATH node;
-when no rung answers, a refusal card names all three and exits 127);
-`MERCURY_DIST` points a development boot at another bundle. A missing
-deployed runtime prints a refusal card naming the deploy command and exits 66,
-without falling back onto stale files. When the deployed runtime is
-older than the repository HEAD, the launcher prints a one-line drift
-note and continues.
+The launcher is the one the release archives carry. It boots the
+`mercury.mjs` beside it, so `<config-home>/bin/mercury` starts the build
+`runtime/current` names, on the Node it resolves the same way a release
+install does (`MERCURY_NODE`, the vendored `vendor/node` beside the deployed
+bundle, then a PATH node; when no rung answers, a refusal card names all
+three and exits 127).
 
 A config home that belongs to another tool (`~/.codex`, `~/.gemini`,
 `~/.copilot`, `~/.cursor`, `~/.kiro`, `~/.cline`, `~/.continue`, `~/.qwen`,
@@ -102,8 +97,8 @@ the terminal back if the runtime stops before it answers. The splash then
 paints its own first frame over the launcher's rows, and replaces or removes
 a saved frame that does not match it. A direct `node dist/mercury.mjs` start takes the POSIX
 road: the runtime runs the same asset itself (found beside the bundle first,
-where the build copies the pair, then in the config home, then in the source
-tree), so the boot that follows is the same on every road. A direct start with
+where the build copies the pair, then in the source tree), so the boot that
+follows is the same on every road. A direct start with
 any argument boots straight, and a boot whose launcher ran the splash is never
 splashed twice.
 

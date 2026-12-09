@@ -52,18 +52,19 @@ export function stageInstall(kind: 'source' | 'release', userHome: string): Stag
     ANTHROPIC_BASE_URL: DEAD_ADDRESS,
     ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
   })
+  const launcher = hostLauncher()
+  if (launcher.state !== 'built') throw new Error(launcher.skip)
   if (kind === 'source') {
     const runtime = join(home, 'runtime')
     const bin = join(home, 'bin')
     stageBuild(join(runtime, 'builds', 'staged'))
     writeFileSync(join(runtime, 'builds', 'staged', 'runtime-manifest.json'), `${JSON.stringify({ schema: 1, dirty: false })}\n`)
+    copyFileSync(launcher.path, join(runtime, 'builds', 'staged', 'mercury'))
     symlinkSync(join('builds', 'staged'), join(runtime, 'current'))
     mkdirSync(bin, { recursive: true })
-    executable(join(bin, 'mercury'), readFileSync(join(TREE, 'scripts', 'ops', 'launcher-mercury.sh'), 'utf8'))
+    symlinkSync(join('..', 'runtime', 'current', 'mercury'), join(bin, 'mercury'))
     return { kind, userHome, home, bin, command: join(bin, 'mercury'), bundle: join(runtime, 'current', 'mercury.mjs'), env: envWith(bin) }
   }
-  const launcher = hostLauncher()
-  if (launcher.state !== 'built') throw new Error(launcher.skip)
   const { version } = JSON.parse(readFileSync(join(DIST, 'manifest.json'), 'utf8')) as { version: string }
   const { engines } = JSON.parse(readFileSync(join(TREE, 'package.json'), 'utf8')) as { engines?: { node?: string } }
   const versionsDir = join(home, 'versions')
