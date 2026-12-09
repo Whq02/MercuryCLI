@@ -150,6 +150,9 @@ export function extensionsCheck(): CheckSpec {
         }
       }
       if (row.status === 'warn') {
+        if (row.onlyPlatformUnavailable) {
+          return { status: 'info', evidence: `${row.evidence} (bundled extensions with no release for this platform)` }
+        }
         return { status: 'warn', evidence: row.evidence, fix: '/extensions shows each partial extension\'s reasons (a missing binary, an unset env var or option, a dead contribution).' }
       }
       return { status: 'ok', evidence: row.evidence }

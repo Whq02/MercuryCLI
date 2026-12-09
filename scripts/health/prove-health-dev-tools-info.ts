@@ -75,6 +75,7 @@ try {
       MERCURY_SKIP_PERMISSIONS: '1',
       MERCURY_GODOT_TOOLS: '1',
       MERCURY_VULCAN_PORT: '1',
+      MERCURY_CRAFT_PLATFORM: 'linux-arm64',
       ANTHROPIC_API_KEY: 'fixture-anthropic-key',
     },
   })
@@ -112,6 +113,12 @@ try {
       'vulcan reads info (not warn) when tools are armed with addon installed/enabled and editor is simply not open',
       vulcan?.status === 'info' && Boolean(vulcan.evidence.includes('addon installed')) && Boolean(vulcan.evidence.includes('addon enabled')),
       JSON.stringify(vulcan),
+    )
+    const extensions = findCheck(cert, 'extensions')
+    check(
+      'extensions reads info (not warn) when bundled extensions only lack a release for this platform',
+      extensions?.status === 'info' && Boolean(extensions.evidence.includes('no release for this platform')),
+      JSON.stringify(extensions),
     )
     const warns = cert.sections.flatMap(s => s.checks).filter(c => c.status === 'warn' || c.status === 'fail' || c.status === 'unknown')
     check(
