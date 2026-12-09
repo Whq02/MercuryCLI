@@ -102,6 +102,8 @@ try {
         'export const ignored: number = "x"',
         'export function badDebug(): void { debugger }',
         "export const badEval = eval('1')",
+        'export const ADMISSION_SHARE = 0.7',
+        "export const metalProbe = 'recommendedMaxWorkingSetSize'",
         'export const keepImports = [Anthropic, OpenAI, render, delay]',
       ].join('\n') + '\n',
     )
@@ -122,6 +124,7 @@ try {
     check('bans debugger via eslint(no-debugger)', (codes.get('eslint(no-debugger)') ?? 0) >= 1, summary)
     check('bans eval via eslint(no-eval)', (codes.get('eslint(no-eval)') ?? 0) >= 1, summary)
     check('bans an import nothing reads via mercury(no-unused-imports)', (codes.get('mercury(no-unused-imports)') ?? 0) === 1, `${summary} — the rule is no-unused-imports in the rules module scripts/lint/oxlint.json loads`)
+    check('bans parallel local-fit sizing outside src/models/local-fit/ via mercury(no-local-fit-outside-module)', (codes.get('mercury(no-local-fit-outside-module)') ?? 0) >= 2, summary)
 
     const cleanFile = join(work, 'clean.ts')
     writeFileSync(

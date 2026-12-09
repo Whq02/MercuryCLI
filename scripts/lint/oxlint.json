@@ -8,6 +8,7 @@
     "mercury/no-bare-create-require": "error",
     "mercury/no-code-comments": "error",
     "mercury/no-unused-imports": "error",
+    "mercury/no-local-fit-outside-module": "error",
     "eslint/no-debugger": "error",
     "eslint/no-eval": "error",
     "eslint/no-implied-eval": "error",
