@@ -390,7 +390,7 @@ export class VastClient implements HostVendor {
     let outUsd = 0
     const tokens = new Set<string>()
     for (let pageCount = 0; pageCount < 20; pageCount++) {
-      const page = await this.api.request('/api/v0/charges?' + query, chargesPageSchema, 'GET', undefined, signal)
+      const page = await this.api.request('/api/v0/charges/?' + query, chargesPageSchema, 'GET', undefined, signal)
       for (const row of page.results) {
         if (row.source !== target) continue
         for (const item of row.items ?? []) {

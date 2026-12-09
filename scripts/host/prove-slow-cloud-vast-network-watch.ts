@@ -99,6 +99,10 @@ const vast = createServer((req, res) => {
       return json(200, { success: true, instances: rows, instances_found: rows.length, total_instances: rows.length, next_token: null })
     }
     if (req.method === 'GET' && url.pathname === '/api/v0/charges') {
+      res.writeHead(301, { location: `/api/v0/charges/${url.search}` }).end()
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v0/charges/') {
       chargeCalls++
       const current = [...live.values()].at(-1)
       const otherRow = { source: 'instance-99999999', amount: 16.5, items: [{ type: 'bwd', amount: 12.5 }, { type: 'bwu', amount: 4.0 }] }
