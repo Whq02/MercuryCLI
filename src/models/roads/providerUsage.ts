@@ -1191,6 +1191,12 @@ function deriveOtherWindowUsages(
 const API_KEY_USAGE_ABSENCE_NOTE =
   'no usage endpoint is read for an API key on this lane — the provider console is the view'
 
+const ANTHROPIC_KEY_CREDITS: UsageCreditsView = {
+  state: 'unreported',
+  reason: 'Anthropic publishes no balance for an API key — the Claude Console billing page shows it: platform.claude.com/settings/billing',
+  compact: 'console only',
+}
+
 function deriveActiveSourceUsage(opts?: {
   model?: string
   reads?: ActiveUsageReads
@@ -1299,7 +1305,7 @@ function deriveUsageForProvider(
       shape: 'api-spend',
       windows: [],
       pools: [],
-      credits: CREDITS_UNREPORTED,
+      credits: provider === 'anthropic' ? ANTHROPIC_KEY_CREDITS : CREDITS_UNREPORTED,
       spend,
       tier: API_BILLING_TIER,
       absence: API_KEY_USAGE_ABSENCE_NOTE,
