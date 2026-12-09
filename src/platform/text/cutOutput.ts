@@ -338,6 +338,97 @@ function lineModeCut(text: string, options: CutForModelOptions): CutForModelResu
   }
 }
 
+export interface CutFileWindowOptions {
+  maxChars: number
+  headShare?: number
+  maxLineChars?: number
+  noun?: string
+  road?: string | ((info: CutPointInfo) => string)
+  note?: string
+}
+
+export function cutFileHeadAndTail(
+  headChunk: string,
+  tailChunk: string,
+  totalBytes: number,
+  options: CutFileWindowOptions,
+): CutForModelResult {
+  const maxChars = Math.max(1, Math.floor(options.maxChars))
+  const headShare = Math.min(1, Math.max(0, options.headShare ?? 0.3))
+  const estimatedRoad = typeof options.road === 'string' ? options.road.length : typeof options.road === 'function' ? 140 : 0
+  const markerReserve = Math.min(Math.floor(maxChars * 0.35), 96 + estimatedRoad + (options.note?.length ?? 0))
+  const contentBudget = Math.max(1, maxChars - markerReserve)
+  const headBudget = headShare >= 1 ? contentBudget : Math.max(1, Math.floor(contentBudget * headShare))
+  const tailBudget = headShare >= 1 ? 0 : Math.max(0, contentBudget - headBudget)
+
+  let headEnd = findBlockHeadEnd(headChunk, headBudget)
+  let headRaw = headChunk.slice(0, headEnd)
+  let syntheticCloseFence = ''
+  const headFence = fenceStateOf(headRaw)
+  if (headFence.open) {
+    if (headFence.openedLineStart >= Math.floor(headBudget * 0.25)) {
+      headEnd = headFence.openedLineStart > 0 && headChunk[headFence.openedLineStart - 1] === '\n'
+        ? headFence.openedLineStart - 1
+        : headFence.openedLineStart
+      headRaw = headChunk.slice(0, headEnd)
+    } else {
+      syntheticCloseFence = `\n${headFence.char.repeat(headFence.length)}`
+    }
+  }
+
+  let tailRaw = ''
+  if (tailBudget > 0 && tailChunk.length > 0) {
+    const tailStart = findBlockTailStart(tailChunk, 0, tailBudget)
+    tailRaw = tailChunk.slice(tailStart)
+  }
+
+  const headTrimmed = headRaw.trimEnd()
+  const tailTrimmed = tailRaw.replace(/^\n+/, '')
+  const headLines = lineCountOf(headRaw)
+  const tailLines = lineCountOf(tailRaw)
+  const shownBytes = Buffer.byteLength(headRaw, 'utf8') + Buffer.byteLength(tailRaw, 'utf8')
+  const omittedBytes = Math.max(0, totalBytes - shownBytes)
+  const shownChars = headRaw.length + tailRaw.length
+  const info: CutPointInfo = {
+    headEndIndex: headEnd,
+    tailStartIndex: headEnd,
+    headLines,
+    tailLines,
+    totalLines: headLines + tailLines,
+    omittedChars: omittedBytes,
+    omittedLines: 0,
+    omittedBytes,
+    shownChars,
+    totalChars: totalBytes,
+  }
+  const road = typeof options.road === 'function' ? options.road(info) : options.road
+  const marker = formatCutMarker({
+    omitted: formatFileSize(omittedBytes),
+    shown: formatFileSize(shownBytes),
+    total: formatFileSize(totalBytes),
+    noun: options.noun,
+    road,
+    note: options.note,
+  })
+  const headOut = clampLinesInBlock(headTrimmed, options.maxLineChars).text + syntheticCloseFence
+  const tailOut = tailTrimmed === '' ? '' : clampLinesInBlock(tailTrimmed, options.maxLineChars).text
+  const assembled = tailOut === '' ? `${headOut}\n${marker}` : `${headOut}\n${marker}\n${tailOut}`
+  return {
+    text: assembled,
+    head: headOut,
+    tail: tailOut,
+    cut: true,
+    headEndIndex: headEnd,
+    tailStartIndex: headEnd,
+    shownChars,
+    omittedChars: omittedBytes,
+    omittedLines: 0,
+    totalChars: totalBytes,
+    totalLines: headLines + tailLines,
+    marker,
+  }
+}
+
 export function cutForModel(text: string, options: CutForModelOptions): CutForModelResult {
   const maxChars = Math.max(1, Math.floor(options.maxChars))
   if (options.mode === 'line') return lineModeCut(text, { ...options, maxChars })
