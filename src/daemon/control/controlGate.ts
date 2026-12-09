@@ -16,6 +16,7 @@ type PeerReader = (fd: number) => PeerReading
 export type GateNeeds = {
   readonly controlKey: string
   readonly runnerOf: (pid: number) => string | undefined
+  readonly serviceOf: (pid: number) => string | undefined
   readonly daemonPids: () => readonly number[]
 }
 
@@ -123,10 +124,15 @@ export async function gateControlRequest(needs: GateNeeds, peer: ControlPeer, op
   const verb = op === CONTROL_OP && typeof raw.action === 'string' ? `\`${raw.action}\`` : `\`${op}\``
   const remedy = caller === 'operator-or-own-session-report' ? FROM_A_SESSION : AT_THE_SCREEN
   if ('unread' in peer) return refusal(verb, `${peer.unread}, so it cannot be told apart from a Mercury session`, remedy)
+  if (peer.pid === process.pid) return { admit: true, passage: { pid: peer.pid, session: null } }
   const runner = needs.runnerOf(peer.pid)
   if (runner !== undefined) {
     const own = caller === 'operator-or-own-runner' && typeof raw.sessionId === 'string' && readSessionWorkers()[runner]?.sessionId === raw.sessionId
     return own ? { admit: true, passage: { pid: peer.pid, session: raw.sessionId as string } } : refusal(verb, `it comes from runner ${runner} of this daemon, and that runner may not ${caller === 'operator-or-own-runner' ? 'act on another session' : 'send it'}`, remedy)
+  }
+  const service = needs.serviceOf(peer.pid)
+  if (service !== undefined) {
+    return caller === 'operator-or-own-runner' ? { admit: true, passage: { pid: peer.pid, session: null } } : refusal(verb, `it comes from ${service}, a service this daemon started, and a service may not send it`, remedy)
   }
   const key = `${peer.pid}:${peer.startedAtMs}`
   if (outside.has(key)) return { admit: true, passage: { pid: peer.pid, session: null } }

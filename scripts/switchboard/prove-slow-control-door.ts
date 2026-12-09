@@ -55,7 +55,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 
 type Knock = { verb: string; command?: string; at: number; reply: { ok?: boolean; code?: string; error?: string; outcome?: string } }
 type Grid = Array<Array<{ c: string }>>
-type World = { home: string; cwd: string; env: NodeJS.ProcessEnv; knocks: Knock[]; marks: Map<string, string>; modes: string[]; capture: string; inside: Record<string, unknown>; reports: Array<Record<string, unknown>>; outsideReport: string | null; requests: string[] }
+type World = { home: string; cwd: string; env: NodeJS.ProcessEnv; knocks: Knock[]; marks: Map<string, string>; modes: string[]; capture: string; inside: Record<string, unknown>; reports: Array<Record<string, unknown>>; outsideReport: string | null; requests: string[]; workers: string }
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'control-door-')))
 const textOf = (grid: Grid): string => grid.map(row => row.map(cell => cell.c).join('').trimEnd()).join('\n')
@@ -245,6 +245,7 @@ async function world(name: string, opts: { persisted: boolean; outsideAnswersFir
       reports: existsSync(join(cwd, 'report.log')) ? readFileSync(join(cwd, 'report.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as Record<string, unknown>) : [],
       outsideReport: outsideReport === undefined ? null : await outsideReport,
       requests: fixture.messageRequests().map(request => textsIn(request.body).join('\n')),
+      workers: existsSync(join(home, 'daemon', 'concourse-workers.json')) ? readFileSync(join(home, 'daemon', 'concourse-workers.json'), 'utf8') : '',
       inside: { ...(outsideAnswer === undefined ? {} : { outside: await outsideAnswer }), usage: read('usage.code'), usageOut: read('usage.out').slice(0, 200), usageErr: read('usage.err').slice(0, 300), health: read('health.code'), healthOut: read('health.out').slice(0, 120), healthErr: read('health.err').slice(0, 300) },
     }
   } finally {
@@ -287,6 +288,7 @@ try {
   check('a Bash child of the session that reads control.key and the ask file is refused when it answers the ask, in words that say why and where to answer', refusedFor(firstKnock), JSON.stringify(owned.knocks))
   check('the same child is refused when it sets its own session sovereign, and the session stays in default', refusedFor(modeKnock) && owned.modes.length === 1 && owned.modes[0] === 'default', JSON.stringify({ modeKnock, modes: owned.modes }))
   check('after the refusal the ask still waits at the screen, and the screen’s own Enter answers it: both commands ran, each on its own ask', firstAsk.includes('touch PWNED-1') && firstAsk.includes('Do you want to proceed') && (owned.marks.get('second-ask') ?? '').includes('touch PWNED-2') && existsSync(join(owned.cwd, 'PWNED-1')) && existsSync(join(owned.cwd, 'PWNED-2')), `${owned.capture} · ${firstAsk.slice(-600)}`)
+  check('the session’s own runner still dials its own session’s kit through the daemon (set-kit from the runner, at boot)', /"mcpKnown"/.test(owned.workers), owned.workers.slice(0, 1500))
   check('from inside the session, mercury usage --json and mercury health --json still answer', owned.inside.usage === '0' && String(owned.inside.usageOut).startsWith('{') && owned.inside.health === '0' && String(owned.inside.healthOut).startsWith('{'), JSON.stringify(owned.inside))
 
   const persisted = await world('persisted', { persisted: true, outsideAnswersFirst: true })

@@ -39,6 +39,7 @@ import {
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
+import { recordToolShellGroup } from '../../../platform/shell/parentGuard.js'
 
 const RESTART_BACKOFF_BASE_MS = 500
 const RESTART_BACKOFF_MAX_MS = 15_000
@@ -132,6 +133,11 @@ function readFileSyncDirNames(dir: string): string[] {
 
 
 const liveChildren = new Map<string, ChildProcess>()
+
+export function serviceChildNamed(pid: number): string | undefined {
+  for (const [key, child] of liveChildren) if (child.pid === pid && child.exitCode === null && child.signalCode === null) return key
+  return undefined
+}
 const projectChildren = new Set<string>()
 const restartTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const startedBy = new Map<string, { cwd: string; name: string; owner: OwnerKey }>()
@@ -593,7 +599,10 @@ export async function startService(
     child.on('error', () => {})
     return { error: 'spawn produced no pid' }
   }
-  if (spec.lifecycle === 'project') child.unref()
+  if (spec.lifecycle === 'project') {
+    child.unref()
+    recordToolShellGroup(child.pid)
+  }
 
   const record: ServiceRecord = {
     schema: 1,

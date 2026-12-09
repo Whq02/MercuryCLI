@@ -35,6 +35,7 @@ import {
   daemonStatePath,
 } from './controlSocket.js'
 import { SESSION_VERBS, type DaemonOpFor, type SessionControlAction, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
+import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { gateControlRequest, isServedOp, readControlPeer, stampedReport, type ControlPeer } from './controlGate.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { predecessorSockPidOf } from './handover.js'
@@ -593,7 +594,7 @@ async function routeControlRequest(
     return answer(sock, { ok: true, op: 'leases', clients: Array.from(leases.values()) })
   }
   const verdict = await gateControlRequest(
-    { controlKey: deps.controlKey, runnerOf: pid => deps.roster.runnerOf(pid), daemonPids: () => deps.hello?.().predecessorPids ?? [] },
+    { controlKey: deps.controlKey, runnerOf: pid => deps.roster.runnerOf(pid), serviceOf: serviceChildNamed, daemonPids: () => deps.hello?.().predecessorPids ?? [] },
     peer,
     op,
     raw,
