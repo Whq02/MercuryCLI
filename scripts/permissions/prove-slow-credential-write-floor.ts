@@ -57,9 +57,12 @@ if (accountLinks(project)) {
 }
 const slashed = linked.replaceAll('\\', '/')
 const bare = (path: string): string => path.replace(/[\\ ]/g, '\\$&')
-const linkedWords = [...new Set([`'${linked}'`, `"${linked}"`, bare(linked), bare(slashed), bare(slashed.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`))])]
+const rooted = (root: string): string => bare(slashed.replace(/^([A-Za-z]):/, (_, drive: string) => `${root}${drive.toLowerCase()}`))
+const onDrive = /^[A-Za-z]:/.test(slashed) ? [rooted('/'), rooted('/cygdrive/'), rooted('/proc/cygdrive/'), `'\\\\?\\${linked}'`, bare(`//?/${slashed}`)] : []
+const linkedWords = [...new Set([`'${linked}'`, `"${linked}"`, bare(linked), bare(slashed), ...onDrive])]
 const namesNoStore = [
   String.raw`printf x > C:\Users\Fixture\.aws\config`, ...(linked.includes('\\') ? [`printf x > ${linked}`] : []),
+  String.raw`printf x > '\\?\C:\Users\Fixture\.sshd-notes'`, 'printf x > /cygdrive/c/Users/Fixture/.awsome/note',
 ]
 const shellRows: Array<[string, string, string]> = [
   ['Bash', 'printf x > ~/.ssh/config', '.ssh'], ['Bash', 'printf x | tee ~/.aws/config', '.aws'], ['Bash', 'cp source ~/.ssh/config', '.ssh'], ['Bash', 'mv source ~/.aws/config', '.aws'],
@@ -69,6 +72,9 @@ const shellRows: Array<[string, string, string]> = [
   ['Bash', String.raw`printf x > 'C:\Users\Fixture\.aws\config'`, '.aws'], ['Bash', String.raw`printf x > "C:\Users\Fixture\.aws\config"`, '.aws'], ['Bash', String.raw`printf x > C:\\Users\\Fixture\\.aws\\config`, '.aws'],
   ['Bash', 'printf x > C:/Users/Fixture/.aws/config', '.aws'], ['Bash', 'printf x > /c/Users/Fixture/.aws/config', '.aws'], ['Bash', 'printf x > /mnt/c/Users/Fixture/.aws/config', '.aws'],
   ['Bash', 'printf x > $USERPROFILE/.aws/config', '.aws'], ['Bash', String.raw`printf x > "$USERPROFILE\.aws\config"`, '.aws'], ['PowerShell', String.raw`Set-Content -Path C:\Users\Fixture\.aws\config -Value x`, '.aws'],
+  ['Bash', String.raw`printf x > '\\?\C:\Users\Fixture\.aws\config'`, '.aws'], ['Bash', String.raw`printf x > '\\.\C:\Users\Fixture\.aws\config'`, '.aws'], ['Bash', 'printf x > //?/C:/Users/Fixture/.aws/config', '.aws'],
+  ['Bash', 'printf x > /cygdrive/c/Users/Fixture/.aws/config', '.aws'], ['Bash', 'printf x > /proc/cygdrive/c/Users/Fixture/.aws/config', '.aws'],
+  ['PowerShell', String.raw`Set-Content -LiteralPath '\\?\C:\Users\Fixture\.aws\config' -Value x`, '.aws'], ['PowerShell', String.raw`Set-Content -Path FileSystem::C:\Users\Fixture\.aws\config -Value x`, '.aws'],
   ['Bash', 'cd ~/.ssh && printf x > authorized_keys', '.ssh'], ['Bash', 'f=~/.ssh/id_rsa; printf x > "$f"', '.ssh'], ['Bash', 'eval "printf x > ~/.ssh/id_rsa"', '.ssh'],
   ['Bash', "bash <<'EOF'\nprintf x > ~/.ssh/id_rsa\nEOF", '.ssh'], ['Bash', 'command cp source ~/.ssh/config', '.ssh'], ['Bash', 'install -m 600 source ~/.ssh/config', '.ssh'],
   ['Bash', 'dd if=source of=~/.ssh/config', '.ssh'], ['Bash', 'rsync source ~/.ssh/config', '.ssh'], ['Bash', 'ln -sf source ~/.ssh/config', '.ssh'], ['Bash', 'truncate -s 0 ~/.ssh/config', '.ssh'],

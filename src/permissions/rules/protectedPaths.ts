@@ -6,15 +6,22 @@ import { getPathsForPermissionCheck } from '../../platform/files/fsOperations.js
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { projectConsentFolder } from '../../platform/settings/projectConsent.js'
 
-export function spelling(path: string): string {
+function homed(word: string): string {
   const home = hostEnv().HOME || hostEnv().USERPROFILE || homedir()
   const profile = hostEnv().USERPROFILE || home
-  return path.trim().replace(/\\/g, '/')
+  return word
     .replace(/^~(?=\/|$)/, home.replace(/\\/g, '/'))
     .replace(/^(?:\$\{HOME\}|\$HOME|%HOME%)(?=\/|$)/i, home.replace(/\\/g, '/'))
     .replace(/^(?:%USERPROFILE%|\$\{?(?:env:)?USERPROFILE\}?)(?=\/|$)/i, profile.replace(/\\/g, '/'))
     .replace(/^(?:\$\{MERCURY_CONFIG_DIR\}|\$MERCURY_CONFIG_DIR|%MERCURY_CONFIG_DIR%|\$env:MERCURY_CONFIG_DIR)(?=\/|$)/i, getMercuryHome().replace(/\\/g, '/'))
-    .replace(/^\/(?:mnt\/)?([a-z])(?:\/|$)/i, '$1:/')
+}
+
+const slashed = (path: string): string => path.trim().replace(/\\/g, '/')
+
+export function spelling(path: string): string {
+  return homed(slashed(path).replace(/^(?:[a-z0-9_.]+\/)?filesystem::(?=[a-z]:|[/~$%])/i, ''))
+    .replace(/^\/+(?:\/[?.]|\?\?)\/+(?=[a-z]:)/i, '')
+    .replace(/^\/(?:(?:mnt|cygdrive|proc\/cygdrive)\/)?([a-z])(?:\/|$)/i, '$1:/')
 }
 
 function comparable(path: string): string {
@@ -22,9 +29,8 @@ function comparable(path: string): string {
 }
 
 export function protectedPathForms(path: string, cwd = getCwd()): string[] {
-  const expanded = spelling(path)
-  const absolute = expanded.startsWith('/') || /^[a-z]:\//i.test(expanded) ? expanded : resolve(cwd, expanded)
-  return [...new Set(getPathsForPermissionCheck(absolute).map(comparable))]
+  const starts = new Set([spelling(path), homed(slashed(path))].map(word => (word.startsWith('/') || /^[a-z]:\//i.test(word) ? word : resolve(cwd, word))))
+  return [...new Set([...starts].flatMap(start => getPathsForPermissionCheck(start)).map(comparable))]
 }
 
 const HOME_TREES = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', 'library/keychains', '.local/share/keyrings']
