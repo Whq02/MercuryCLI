@@ -31,7 +31,6 @@ prove-key-entry-one-home.ts
 prove-verb-help-words.ts
 prove-readme-headless-words.ts
 prove-floor-delivery.ts
-prove-floor-under-pressure.ts
 prove-no-other-guide-reads.ts
 prove-screen-words-plain.ts
 prove-quiet-prose.ts

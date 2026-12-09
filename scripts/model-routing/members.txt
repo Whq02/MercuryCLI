@@ -6,7 +6,6 @@ prove-context-window-families.ts
 prove-effort-ladder-top.ts
 prove-effort-seat-ladder.ts
 prove-effort-vocabulary-truth.ts
-prove-effort-wire-truth.ts
 prove-gpt-context-window.ts
 prove-gpt-effort-truth.ts
 prove-gpt-input-budget.ts

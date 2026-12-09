@@ -21,6 +21,7 @@ import {
 import type { HeldBusyRetryWait } from '../../busyRetry.js'
 import { nonstreamingFallbackCeilingMs, patienceSeconds } from '../../patience.js'
 import type { Options } from '../streamCore.js'
+import { isAnthropicSignInRoad } from '../signInRoad.js'
 export function getNonstreamingFallbackTimeoutMs(): number {
   return nonstreamingFallbackCeilingMs()
 }
@@ -96,7 +97,7 @@ export async function* executeNonStreamingRequest(
       initialConsecutive529Errors: retryOptions.initialConsecutive529Errors,
       querySource: retryOptions.querySource,
       ...(retryOptions.onHeldWait !== undefined ? { onHeldWait: retryOptions.onHeldWait } : {}),
-      healClientContract: true,
+      healClientContract: isAnthropicSignInRoad(),
     },
   )
 

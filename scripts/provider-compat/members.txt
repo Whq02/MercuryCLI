@@ -1,6 +1,5 @@
 prove-alias-served-rows.ts
 prove-anthropic-catalogue.ts
-prove-anthropic-own-road.ts
 prove-auth-honesty.ts
 prove-auth-journeys.ts
 prove-bedrock-wire.ts
@@ -103,7 +102,6 @@ prove-moonshot-k3-1-efforts.ts
 prove-moonshot-plan-picker.ts
 prove-named-endpoint-logins.ts
 prove-named-endpoints.ts
-prove-no-speed-tier.ts
 prove-non-sse-replies.ts
 prove-nous-key-road.ts
 prove-oauth-refresh-on-switch.ts

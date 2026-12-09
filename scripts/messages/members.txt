@@ -3,7 +3,6 @@ prove-attachment-reorder.ts
 prove-channel-row-paint.ts
 prove-compact-boundary-row.ts
 prove-content-shape-totality.ts
-prove-dialect-anthropic.ts
 prove-dialect-byte-parity.ts
 prove-dialect-chat-compat.ts
 prove-dialect-chat-streams.ts

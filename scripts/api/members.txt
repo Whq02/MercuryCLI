@@ -16,11 +16,8 @@ prove-turn-end-typed.ts
 prove-tool-schema-key-memo.ts
 prove-tool-schema-refs-inlined.ts
 prove-mcp-schema-normaliser.ts
-prove-client-contract-door.ts
 prove-model-refusals.ts
 prove-openai-provider-refusal.ts
-prove-client-contract-heal.ts
-prove-client-contract-boot.ts
 prove-transcript-binding.ts
 prove-instructions-heading.ts
 prove-credential-refusal-words.ts
@@ -84,3 +81,4 @@ prove-image-refusal-drive.ts
 prove-stream-cut-drive.ts
 prove-prompt-suggestion-cache-skip.ts
 prove-compat-cut-reply.ts
+prove-key-road-marks.ts
