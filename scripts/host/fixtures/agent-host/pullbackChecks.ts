@@ -86,6 +86,16 @@ try {
   git(runner, ['commit', '-qm', 'needs a parent this computer lacks', '--allow-empty'])
   const missing = await refused('run-missing', bundleOf('HEAD', `^${parent}`), base)
   check('a bundle that needs a commit this computer lacks is refused with words', missing !== '' && !refs().includes('run-missing') && state() === before, missing.slice(0, 300))
+
+  const other = join(root, 'other')
+  mkdirSync(other)
+  git(other, ['init', '-q', '-b', 'main'])
+  writeFileSync(join(other, 'secret.txt'), 'OTHER-REPO-SECRET\n')
+  git(other, ['add', '.']); git(other, ['commit', '-qm', 'other secret'])
+  const gitfile = join(root, 'fake.bundle')
+  writeFileSync(gitfile, `gitdir: ${join(other, '.git')}\n`)
+  const k1 = await refused('run-gitfile', gitfile, base)
+  check('K1: a gitfile in place of a bundle is refused before git fetch and never reads another repository', /not a Git bundle/.test(k1) && !refs().includes('run-gitfile') && state() === before, { k1, refs: refs() })
 } finally {
   rmSync(root, { recursive: true, force: true })
 }

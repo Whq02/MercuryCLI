@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { closeSync, mkdtempSync, openSync, readSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -168,7 +168,25 @@ async function inspectPulled(repo: string, base: string, ref: string, signal: Ab
 
 export const pullBackRef = (lease: string): string => `refs/mercury/cloud/${lease}/head`
 
+const BUNDLE_HEADERS = ['# v2 git bundle\n', '# v3 git bundle\n'] as const
+
+function assertBundleHeader(bundle: string): void {
+  const fd = openSync(bundle, 'r')
+  const head = Buffer.alloc(16)
+  let n = 0
+  try {
+    n = readSync(fd, head, 0, head.length, 0)
+  } finally {
+    closeSync(fd)
+  }
+  const text = head.subarray(0, n).toString('utf8')
+  if (!BUNDLE_HEADERS.includes(text as (typeof BUNDLE_HEADERS)[number])) {
+    throw new Error('The runner returned a file that is not a Git bundle; nothing was fetched.')
+  }
+}
+
 export async function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: string, signal: AbortSignal): Promise<PulledBack> {
+  assertBundleHeader(bundle)
   const ref = pullBackRef(lease)
   await checked('git', ['-c', 'fetch.fsckObjects=true', '-c', 'transfer.fsckObjects=true', 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--end-of-options', bundle, `+HEAD:${ref}`], { cwd: repo, signal })
   const head = await checked('git', ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], { cwd: repo, signal })
