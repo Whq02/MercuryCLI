@@ -2,6 +2,7 @@ import { partiallySanitizeUnicode } from './unicodeSanitization.js'
 import {
   codePointLabel,
   describeHiddenCodePoint,
+  escapeControlCharacters,
   findHiddenCodePoints,
   summarizeHiddenCodePoints,
   type HiddenCodePoint,
@@ -72,18 +73,18 @@ export function hiddenCharacterLine(record: HiddenCharacterRecord): string {
   const count = plural(record.findings.length, 'hidden character')
   if (record.source === 'mcp') {
     const where = record.removed ? 'removed before the model read it' : 'the model reads the description as sent'
-    return `MCP tool ${record.path} carried ${count} in its definition (${summarizeHiddenCodePoints(record.findings)}) — ${where}; see /health`
+    return `MCP tool ${escapeControlCharacters(record.path)} carried ${count} in its definition (${summarizeHiddenCodePoints(record.findings)}) — ${where}; see /health`
   }
   const shown = record.findings.slice(0, HIDDEN_CHARACTER_LINE_LIMIT).map(describeHiddenCodePoint)
   const more = record.findings.length - shown.length
-  return `${record.path} carries ${count}: ${shown.join('; ')}${more > 0 ? `; and ${more} more` : ''} — loaded as written, nothing changed; see /health`
+  return `${escapeControlCharacters(record.path)} carries ${count}: ${shown.join('; ')}${more > 0 ? `; and ${more} more` : ''} — loaded as written, nothing changed; see /health`
 }
 
 export function hiddenCharacterDetailLines(record: HiddenCharacterRecord): string[] {
   if (record.source === 'mcp') {
-    return [`${record.path}: ${record.findings.map(f => `${f.class} (${codePointLabel(f.codePoint)})`).join(', ')}${record.removed ? ' — removed before the model read it' : ''}`]
+    return [`${escapeControlCharacters(record.path)}: ${record.findings.map(f => `${f.class} (${codePointLabel(f.codePoint)})`).join(', ')}${record.removed ? ' — removed before the model read it' : ''}`]
   }
-  return record.findings.map(f => `${record.path} · ${describeHiddenCodePoint(f)}`)
+  return record.findings.map(f => `${escapeControlCharacters(record.path)} · ${describeHiddenCodePoint(f)}`)
 }
 
 const recordKey = (record: HiddenCharacterRecord): string =>

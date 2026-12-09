@@ -37,6 +37,13 @@ const isTag = (cp: number): boolean => cp >= 0xe0000 && cp <= 0xe007f
 const isSkinTone = (cp: number): boolean => cp >= 0x1f3fb && cp <= 0x1f3ff
 const str = (cp: number): string => String.fromCodePoint(cp)
 
+const CONTROL = /\p{Cc}/gu
+const CONTROL_BUT_LAYOUT = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)/g
+
+export function escapeControlCharacters(text: string, { multiline = false }: { multiline?: boolean } = {}): string {
+  return text.replace(multiline ? CONTROL_BUT_LAYOUT : CONTROL, ch => `\\x${ch.charCodeAt(0).toString(16).padStart(2, '0')}`)
+}
+
 export function codePointLabel(codePoint: number): string {
   return `U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`
 }
