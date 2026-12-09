@@ -1,8 +1,9 @@
 # Engines: the provider estate
 
-Mercury runs models from 85 providers: 24 sign-in provider families and
-61 more hosts and sign-ins, plus local servers and custom endpoints, with
-per-family credentials, model lists, usage meters and web tools.
+Mercury runs models from 24 provider families, the hosts listed under
+[Built-in key hosts](#built-in-key-hosts), the sign-ins listed under
+[Built-in sign-ins](#built-in-sign-ins), local servers and custom endpoints,
+with per-family credentials, model lists, usage meters and web tools.
 
 Each provider's own terms say how its account may be used: check them before you sign in.
 
