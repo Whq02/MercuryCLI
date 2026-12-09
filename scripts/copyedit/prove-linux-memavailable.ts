@@ -75,6 +75,7 @@ const DARWIN_PURGEABLE = `import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import { promisify } from 'node:util'
+Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
 const TOTAL_BYTES = 8 * 1024 ** 3
 const USABLE_BYTES = 5_726_633_984
 const PAGE_BYTES = 16384
