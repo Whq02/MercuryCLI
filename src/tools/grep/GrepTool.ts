@@ -22,9 +22,8 @@ import {
 } from '../../platform/text/curlyQuotes.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { isENOENT } from '../../platform/errors/errors.js'
-import { formatFileSize, truncate } from '../../platform/text/format.js'
-import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
-import { GREP_TOOL_META } from '../kit/toolMeta.js'
+import { formatFileSize } from '../../platform/text/format.js'
+import { GREP_TOOL_META } from '../kit/meta/grep.js'
 import { globSearchDepth, resolveSearchGlob, splitGrepGlobField } from '../glob/globPattern.js'
 import {
   FILE_NOT_FOUND_CWD_NOTE,
@@ -1041,7 +1040,8 @@ function mapGrepResultToBlock(output: Output, toolUseID: string) {
 export const GrepTool = buildTool({
   name: GREP_TOOL_META.name,
   strict: true,
-  isReadOnly: () => GREP_TOOL_META.isReadOnly,
+  userFacingName: GREP_TOOL_META.userFacingName,
+  isReadOnly: GREP_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   maxResultSizeChars: 20_000,
   straightQuoteInputs: ['pattern', 'path', 'glob'],
@@ -1051,14 +1051,9 @@ export const GrepTool = buildTool({
   get outputSchema() {
     return rankedModeEnabled() ? rankedOutputSchema : outputSchema
   },
-  isSearchOrReadCommand: () => ({ isSearch: true, isRead: false }),
-  getToolUseSummary(input?: Partial<Input>) {
-    if (!input?.pattern) return null
-    return truncate(input.pattern, TOOL_SUMMARY_MAX_LENGTH)
-  },
-  getActivityDescription(input?: Partial<Input>) {
-    return input?.pattern ? `Searching for ${input.pattern}` : 'Searching'
-  },
+  isSearchOrReadCommand: GREP_TOOL_META.isSearchOrReadCommand,
+  getToolUseSummary: GREP_TOOL_META.getToolUseSummary,
+  getActivityDescription: GREP_TOOL_META.getActivityDescription,
   getPath(input?: Partial<Input>) {
     return input?.path || getCwd()
   },

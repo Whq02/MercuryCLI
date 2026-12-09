@@ -17,9 +17,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { suggestPathUnderCwd } from '../../platform/files/file.js'
 import { NUL_PATH_MESSAGE, controlCharacterPathRefusal, expandPath, hasNulByte, toRelativePath } from '../../platform/files/path.js'
 import { DESCRIPTION, GLOB_TOOL_NAME } from './prompt.js'
-import { truncate } from '../../platform/text/format.js'
-import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
-import { GLOB_TOOL_META } from '../kit/toolMeta.js'
+import { GLOB_TOOL_META } from '../kit/meta/glob.js'
 
 
 const DEFAULT_RESULT_LIMIT = 100
@@ -91,12 +89,10 @@ export const GlobTool = buildTool({
   straightQuoteInputs: ['pattern', 'path'],
   inputSchema,
   outputSchema,
-  getToolUseSummary(input?: Partial<Input>) {
-    if (!input?.pattern) return null
-    return truncate(input.pattern, TOOL_SUMMARY_MAX_LENGTH)
-  },
+  userFacingName: GLOB_TOOL_META.userFacingName,
+  getToolUseSummary: GLOB_TOOL_META.getToolUseSummary,
   isEnabled: () => true,
-  isReadOnly: () => GLOB_TOOL_META.isReadOnly,
+  isReadOnly: GLOB_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   async description() {
     return DESCRIPTION
@@ -104,7 +100,7 @@ export const GlobTool = buildTool({
   async prompt() {
     return DESCRIPTION
   },
-  isSearchOrReadCommand: () => ({ isSearch: true, isRead: false }),
+  isSearchOrReadCommand: GLOB_TOOL_META.isSearchOrReadCommand,
   getPath(input?: Partial<Input>) {
     const remote = remoteSearchRoot(input?.path, input?.pattern ?? '')
     if (remote !== null) return remote.root

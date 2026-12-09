@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Box, Text } from '../../../screen/themedRenderer.js'
+import { viewMethodOf } from '../../../screen/tool-views/registry.js'
 import { Select } from '../../../screen/select/Select.js'
 import { resolveThemeName } from '../resolveThemeName.js'
 import { WebFetchTool } from '../../../tools/web-fetch/WebFetchTool.js'
@@ -85,10 +86,11 @@ export function WebFetchPermissionRequest({
     }
   }
 
-  const useMessage = toolUseConfirm.tool.renderToolUseMessage(toolUseConfirm.input, {
-    theme: resolveThemeName(),
-    verbose,
-  })
+  const useMessage =
+    viewMethodOf(toolUseConfirm.tool, 'renderToolUseMessage')?.(toolUseConfirm.input, {
+      theme: resolveThemeName(),
+      verbose,
+    }) ?? null
 
   return (
     <PermissionDialog

@@ -1,23 +1,40 @@
-import { GLOB_TOOL_NAME } from './names/glob.js'
-import { GREP_TOOL_NAME } from './names/grep.js'
+import type { SearchOrReadClassification } from './tool.js'
+import { GLOB_TOOL_META } from './meta/glob.js'
+import { GREP_TOOL_META } from './meta/grep.js'
 
-export interface ToolMeta {
+export interface ToolMeta<TInput = any> {
   readonly name: string
   readonly aliases?: readonly string[]
-  readonly isReadOnly: boolean
-  readonly groupable: boolean
+  readonly userFacingName: (input?: Partial<TInput>) => string
+  readonly getToolUseSummary?: (input?: Partial<TInput>) => string | null
+  readonly getActivityDescription?: (input?: Partial<TInput>) => string | null
+  readonly isReadOnly: (input?: Partial<TInput>) => boolean
+  readonly isSearchOrReadCommand?: (input?: unknown) => SearchOrReadClassification
 }
 
-export const GREP_TOOL_META: ToolMeta = {
-  name: GREP_TOOL_NAME,
-  isReadOnly: true,
-  groupable: false,
-}
+export { GLOB_TOOL_META, GREP_TOOL_META }
 
-export const GLOB_TOOL_META: ToolMeta = {
-  name: GLOB_TOOL_NAME,
-  isReadOnly: true,
-  groupable: false,
+export function buildToolMetaIndex(metas: readonly ToolMeta[]): {
+  exact: ReadonlyMap<string, ToolMeta>
+  folded: ReadonlyMap<string, ToolMeta>
+} {
+  const exact = new Map<string, ToolMeta>()
+  const folded = new Map<string, ToolMeta>()
+  for (const meta of metas) {
+    const keys = [meta.name, ...(meta.aliases ?? [])]
+    for (const key of keys) {
+      if (exact.has(key)) {
+        throw new Error(`Duplicate ToolMeta key "${key}" (conflicts with "${exact.get(key)!.name}")`)
+      }
+      const lower = key.toLowerCase()
+      if (folded.has(lower)) {
+        throw new Error(`Case-folded ToolMeta key collision "${key}" (conflicts with "${folded.get(lower)!.name}")`)
+      }
+      exact.set(key, meta)
+      folded.set(lower, meta)
+    }
+  }
+  return { exact, folded }
 }
 
 export const TOOL_META_LIST: readonly ToolMeta[] = [
@@ -25,13 +42,10 @@ export const TOOL_META_LIST: readonly ToolMeta[] = [
   GLOB_TOOL_META,
 ]
 
-export const TOOL_META_BY_NAME: ReadonlyMap<string, ToolMeta> = new Map(
-  TOOL_META_LIST.flatMap(meta => [
-    [meta.name, meta] as const,
-    ...(meta.aliases ?? []).map(alias => [alias, meta] as const),
-  ]),
-)
+const TOOL_META_INDEX = buildToolMetaIndex(TOOL_META_LIST)
+
+export const TOOL_META_BY_NAME: ReadonlyMap<string, ToolMeta> = TOOL_META_INDEX.exact
 
 export function toolMetaOf(name: string): ToolMeta | undefined {
-  return TOOL_META_BY_NAME.get(name)
+  return TOOL_META_INDEX.exact.get(name) ?? TOOL_META_INDEX.folded.get(name.toLowerCase())
 }

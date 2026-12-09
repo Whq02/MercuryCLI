@@ -401,7 +401,9 @@ export default {
       createOnce(context) {
         const REACT_OR_YOGA_RE = /^(?:react|react-reconciler|yoga)(?:\/|$|-)/
         const ALLOWED_TOOL_LEAVES_RE =
-          /^src\/tools\/kit\/(?:names\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolTable|commandDisplay|truncatedOutput|shellTools|notebook|toolProgress)(?:\.[cm]?[jt]sx?)?$/
+          /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress)(?:\.[cm]?[jt]sx?)?$/
+        const UI_SIDE_RE =
+          /(?:^|\/)src\/(?:screen|permissions\/cards)\/|(?:^|\/)src\/boot\/(?:main\/interactiveLaunch|setupScreens|chatLauncher)\.tsx?$|(?:^|\/)src\/boot\/desktop\//
         const resolveSpec = (fromFile, spec) => {
           if (typeof spec !== 'string' || spec.length === 0) return null
           const normalized = spec.replace(/\\/g, '/')
@@ -418,18 +420,51 @@ export default {
           node.exportKind === 'type' ||
           (Array.isArray(node.specifiers) && node.specifiers.length > 0 && node.specifiers.every(s => s.exportKind === 'type'))
         let file = ''
+        let relFile = ''
         let isToolFile = false
+        let isAllowedToolLeaf = false
         let isScreenSide = false
         let reported = false
+        let createRequireFns
+        let moduleNamespaces
+        let requireAliases
+        const isCreateRequireCall = node => {
+          if (!node || node.type !== 'CallExpression') return false
+          const callee = node.callee
+          if (callee?.type === 'Identifier' && createRequireFns.has(callee.name)) return true
+          if (
+            callee?.type === 'MemberExpression' &&
+            !callee.computed &&
+            callee.object?.type === 'Identifier' &&
+            moduleNamespaces.has(callee.object.name) &&
+            callee.property?.type === 'Identifier' &&
+            callee.property.name === 'createRequire'
+          ) {
+            return true
+          }
+          return false
+        }
         const checkSpec = (node, spec) => {
           const target = resolveSpec(file, spec)
           if (target === null) return
           if (isToolFile) {
-            if (REACT_OR_YOGA_RE.test(target) || target.startsWith('src/screen/')) {
+            if (
+              REACT_OR_YOGA_RE.test(target) ||
+              target.startsWith('src/screen/') ||
+              target.startsWith('src/permissions/cards/')
+            ) {
               reported = true
               context.report({
                 node,
-                message: `Tool execution code under src/tools/ cannot value-import React or src/screen/ ("${spec}"). Type-only imports (\`import type\`) are allowed; put rendering in src/screen/tool-views/<family>.tsx and register it in src/screen/tool-views/registry.ts.`,
+                message: `Tool execution code under src/tools/ cannot value-import React, src/screen/, or src/permissions/cards/ ("${spec}"). Type-only imports (\`import type\`) are allowed; put rendering in src/screen/tool-views/<family>.tsx and register it in src/screen/tool-views/registry.ts.`,
+              })
+              return
+            }
+            if (isAllowedToolLeaf && target.startsWith('src/tools/') && !ALLOWED_TOOL_LEAVES_RE.test(target)) {
+              reported = true
+              context.report({
+                node,
+                message: `Shared tool leaf "${relFile}" cannot value-import non-leaf tool module ("${spec}"). Shared leaves under src/tools/kit/ may only value-import platform/engine leaves or other allowed tool leaves so screen views never pull tool execution code.`,
               })
             }
             return
@@ -438,23 +473,42 @@ export default {
             reported = true
             context.report({
               node,
-              message: `Screen code cannot value-import tool execution or legacy tool-UI modules ("${spec}"). Type-only imports (\`import type\`) are allowed; look up views via findToolView() in src/screen/tool-views/registry.ts and read shared constants from src/tools/kit/toolMeta.ts or src/tools/kit/names/.`,
+              message: `UI code cannot value-import tool execution or legacy tool-UI modules ("${spec}"). Type-only imports (\`import type\`) are allowed; look up views via findToolView() in src/screen/tool-views/registry.ts and read shared constants from src/tools/kit/toolMeta.ts, src/tools/kit/meta/, or src/tools/kit/names/.`,
             })
           }
         }
         return {
           before() {
             file = resolve(context.filename).replace(/\\/g, '/')
+            const srcIdx = file.lastIndexOf('/src/')
+            relFile = srcIdx >= 0 ? file.slice(srcIdx + 1) : file
             isToolFile = /(?:^|\/)src\/tools\//.test(file)
-            isScreenSide =
-              /(?:^|\/)src\/screen\//.test(file) ||
-              /(?:^|\/)src\/boot\/main\/interactiveLaunch\.tsx?$/.test(file)
+            isAllowedToolLeaf = isToolFile && ALLOWED_TOOL_LEAVES_RE.test(relFile)
+            isScreenSide = UI_SIDE_RE.test(file)
             reported = false
+            createRequireFns = new Set(['createRequire'])
+            moduleNamespaces = new Set()
+            requireAliases = new Set()
             return isToolFile || isScreenSide
           },
           ImportDeclaration(node) {
+            const src = node.source?.value
+            if (src === 'module' || src === 'node:module') {
+              for (const s of node.specifiers ?? []) {
+                if (s.type === 'ImportSpecifier' && s.imported?.name === 'createRequire' && s.local?.name) {
+                  createRequireFns.add(s.local.name)
+                } else if ((s.type === 'ImportDefaultSpecifier' || s.type === 'ImportNamespaceSpecifier') && s.local?.name) {
+                  moduleNamespaces.add(s.local.name)
+                }
+              }
+            }
             if (isTypeOnlyImport(node)) return
-            checkSpec(node, node.source?.value)
+            checkSpec(node, src)
+          },
+          VariableDeclarator(node) {
+            if (node.id?.type === 'Identifier' && isCreateRequireCall(node.init)) {
+              requireAliases.add(node.id.name)
+            }
           },
           ExportNamedDeclaration(node) {
             if (!node.source || isTypeOnlyExport(node)) return
@@ -469,9 +523,14 @@ export default {
             if (spec !== null) checkSpec(node, spec)
           },
           CallExpression(node) {
-            if (node.callee?.type === 'Identifier' && node.callee.name === 'require' && node.arguments.length >= 1) {
-              const spec = literalString(node.arguments[0])
-              if (spec !== null) checkSpec(node, spec)
+            if (node.arguments.length < 1) return
+            const spec = literalString(node.arguments[0])
+            if (spec === null) return
+            if (
+              (node.callee?.type === 'Identifier' && (node.callee.name === 'require' || requireAliases.has(node.callee.name))) ||
+              isCreateRequireCall(node.callee)
+            ) {
+              checkSpec(node, spec)
             }
           },
           'Program:exit'(node) {

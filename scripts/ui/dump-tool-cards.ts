@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 import { createHash } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import React from 'react'
+import { TOOL_CARD_FIXTURES } from './toolCardFixtures.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = {
   VERSION: '1.1.6',
@@ -14,29 +16,44 @@ import React from 'react'
   ISSUES_EXPLAINER: 'report the issue with /feedback',
 }
 
-const { mkdtempSync } = await import('node:fs')
-const { tmpdir } = await import('node:os')
 const dumpHome = mkdtempSync(join(tmpdir(), 'dump-cards-home-'))
 process.env.MERCURY_CONFIG_DIR = dumpHome
 process.env.HOME = dumpHome
-process.on('exit', () => { try { rmSync(dumpHome, { recursive: true, force: true }) } catch {} })
+process.on('exit', () => {
+  try {
+    rmSync(dumpHome, { recursive: true, force: true })
+  } catch {
+  }
+})
 
 const { enableConfigs } = await import('../../src/platform/settings/config.js')
 enableConfigs()
 const { runWithCwdOverride } = await import('../../src/platform/files/cwd.js')
-
 const { getAllBaseTools } = await import('../../src/tools/kit/toolList.js')
 const { renderToAnsiString } = await import('../../src/screen/renderer/staticRender.js')
 const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.js')
 const { AppStateProvider } = await import('../../src/screen/app-state/AppState.js')
 const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.js')
-const { FILE_NOT_FOUND_CWD_NOTE } = await import('../../src/platform/files/file.js')
+const { FilesystemPermissionRequest } = await import('../../src/permissions/cards/filesystem/FilesystemPermissionRequest.js')
+const { FallbackPermissionRequest } = await import('../../src/permissions/cards/FallbackPermissionRequest.js')
+const { PermissionRequest } = await import('../../src/permissions/cards/PermissionRequest.js')
+const { renderToolActivity } = await import('../../src/screen/tasks/renderToolActivity.js')
+const { AssistantToolUseMessage } = await import('../../src/screen/messages/AssistantToolUseMessage.js')
+const { UserToolSuccessMessage } = await import('../../src/screen/messages/user-tool-result/UserToolSuccessMessage.js')
+const { UserToolErrorMessage } = await import('../../src/screen/messages/user-tool-result/UserToolErrorMessage.js')
+const { UserToolRejectMessage } = await import('../../src/screen/messages/user-tool-result/UserToolRejectMessage.js')
+const { verboseGroupView } = await import('../../src/screen/messages/collapsed-read-search/views.js')
+const { getTheme } = await import('../../src/screen/theme/theme.js')
 
-let findToolView: ((name: string) => Record<string, unknown> | undefined) | undefined
+let viewMethodOfFn: ((tool: unknown, key: string) => unknown) | undefined
+let viewUserFacingNameFn: ((tool: unknown, input?: unknown) => string) | undefined
+let findRegisteredToolViewFn: ((name: string) => unknown) | undefined
 try {
   const regPath = resolve(import.meta.dir, '../../src/screen/tool-views/registry.ts')
   const reg = await import(regPath)
-  if (typeof reg.findToolView === 'function') findToolView = reg.findToolView
+  if (typeof reg.viewMethodOf === 'function') viewMethodOfFn = reg.viewMethodOf
+  if (typeof reg.viewUserFacingName === 'function') viewUserFacingNameFn = reg.viewUserFacingName
+  if (typeof reg.findRegisteredToolView === 'function') findRegisteredToolViewFn = reg.findRegisteredToolView
 } catch {
 }
 
@@ -46,330 +63,335 @@ const outDir = outIdx >= 0 && args[outIdx + 1] ? resolve(args[outIdx + 1]!) : '/
 const toolsIdx = args.indexOf('--tools')
 const onlyTools = toolsIdx >= 0 && args[toolsIdx + 1] ? new Set(args[toolsIdx + 1]!.split(',').map(s => s.trim()).filter(Boolean)) : null
 
-type FixtureSet = {
-  input: Record<string, unknown>
-  wideInput: Record<string, unknown>
-  outputs: Array<{ label: string; value: Record<string, unknown> }>
-  errors: Array<{ label: string; value: string }>
-  progress?: Array<{ data: Record<string, unknown> }>
-}
-
-const LONG_LINE = 'x'.repeat(180)
-const WIDE_PATH = '/workspace/demo-repo/中文目录/测试文件_🚀_long_name.ts'
-
-const TOOL_FIXTURES: Record<string, FixtureSet> = {
-  Grep: {
-    input: { pattern: 'renderToolResultMessage', path: '/workspace/demo-repo/src/screen', glob: '*.tsx', output_mode: 'files_with_matches' },
-    wideInput: { pattern: `中文搜索_${LONG_LINE.slice(0, 60)}`, path: WIDE_PATH, output_mode: 'content' },
-    outputs: [
-      {
-        label: 'files-hit',
-        value: {
-          mode: 'files_with_matches',
-          numFiles: 3,
-          filenames: ['src/a.tsx', 'src/b.tsx', 'src/c.tsx'],
-        },
-      },
-      {
-        label: 'files-zero',
-        value: {
-          mode: 'files_with_matches',
-          numFiles: 0,
-          filenames: [],
-        },
-      },
-      {
-        label: 'files-one-truncated',
-        value: {
-          mode: 'files_with_matches',
-          numFiles: 1,
-          filenames: ['src/only.tsx'],
-          appliedLimit: 1,
-          appliedOffset: 5,
-        },
-      },
-      {
-        label: 'content-wide',
-        value: {
-          mode: 'content',
-          numFiles: 2,
-          numLines: 4,
-          filenames: [WIDE_PATH, 'src/other.ts'],
-          content: `${WIDE_PATH}:12:const greeting = "你好世界 🎉"\nsrc/other.ts:44:${LONG_LINE}`,
-          appliedLimit: 250,
-        },
-      },
-      {
-        label: 'count-mode',
-        value: {
-          mode: 'count',
-          numFiles: 2,
-          numMatches: 7,
-          filenames: ['src/a.tsx', 'src/b.tsx'],
-          content: 'src/a.tsx:5\nsrc/b.tsx:2',
-        },
-      },
-    ],
-    errors: [
-      { label: 'plain', value: 'ripgrep exited with code 2: regex parse error' },
-      { label: 'cwd-note', value: `<tool_use_error>Path does not exist: missing/dir. ${FILE_NOT_FOUND_CWD_NOTE}</tool_use_error>` },
-      { label: 'denied', value: 'Permission to use Grep has been denied.' },
-      { label: 'wide', value: `<tool_use_error>路径不存在: ${WIDE_PATH}</tool_use_error>` },
-    ],
-  },
-  Glob: {
-    input: { pattern: 'src/**/*.tsx', path: '/workspace/demo-repo/src' },
-    wideInput: { pattern: `**/中文_*_🚀_${LONG_LINE.slice(0, 60)}.tsx`, path: WIDE_PATH },
-    outputs: [
-      {
-        label: 'files-hit',
-        value: {
-          durationMs: 14,
-          numFiles: 3,
-          filenames: ['src/a.tsx', 'src/b.tsx', 'src/c.tsx'],
-          truncated: false,
-        },
-      },
-      {
-        label: 'files-empty',
-        value: {
-          durationMs: 0,
-          numFiles: 0,
-          filenames: [],
-          truncated: false,
-        },
-      },
-      {
-        label: 'files-wide-truncated',
-        value: {
-          durationMs: 88,
-          numFiles: 100,
-          filenames: [WIDE_PATH, `src/${LONG_LINE.slice(0, 80)}.ts`],
-          truncated: true,
-        },
-      },
-    ],
-    errors: [
-      { label: 'plain', value: 'ENOENT: no such file or directory' },
-      { label: 'cwd-note', value: `<tool_use_error>Directory missing. ${FILE_NOT_FOUND_CWD_NOTE}</tool_use_error>` },
-      { label: 'wide', value: `无法读取 ${WIDE_PATH}` },
-    ],
-  },
-  Read: {
-    input: { file_path: '/workspace/demo-repo/src/index.ts', offset: 1, limit: 40 },
-    wideInput: { file_path: WIDE_PATH, offset: 1, limit: 20 },
-    outputs: [
-      {
-        label: 'text',
-        value: {
-          type: 'text',
-          file: { filePath: '/workspace/demo-repo/src/index.ts', content: 'export const x = 1\n', numLines: 1, startLine: 1, totalLines: 10 },
-        },
-      },
-    ],
-    errors: [{ label: 'plain', value: 'File does not exist.' }],
-  },
-  Bash: {
-    input: { command: 'echo hello && ls -la', description: 'List files' },
-    wideInput: { command: `echo "你好 🎉 ${LONG_LINE.slice(0, 50)}"`, description: '中文命令' },
-    outputs: [
-      {
-        label: 'stdout',
-        value: { stdout: 'hello\nline2\n', stderr: '', interrupted: false, isImage: false, noOutputExpected: false },
-      },
-    ],
-    errors: [{ label: 'plain', value: 'Exit code 1\nfatal: error' }],
-  },
-  Edit: {
-    input: { file_path: '/workspace/demo-repo/src/index.ts', old_string: 'const a = 1', new_string: 'const a = 2' },
-    wideInput: { file_path: WIDE_PATH, old_string: '你好', new_string: '世界 🎉' },
-    outputs: [
-      {
-        label: 'patch',
-        value: {
-          filePath: '/workspace/demo-repo/src/index.ts',
-          oldString: 'const a = 1',
-          newString: 'const a = 2',
-          originalFile: 'const a = 1\n',
-          structuredPatch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-const a = 1', '+const a = 2'] }],
-          userModified: false,
-          replaceAll: false,
-        },
-      },
-    ],
-    errors: [{ label: 'plain', value: 'String to replace not found in file.' }],
-  },
-  Write: {
-    input: { file_path: '/workspace/demo-repo/src/new.ts', content: 'export const ok = true\n' },
-    wideInput: { file_path: WIDE_PATH, content: 'export const msg = "你好 🎉"\n' },
-    outputs: [
-      {
-        label: 'create',
-        value: { type: 'create', filePath: '/workspace/demo-repo/src/new.ts', content: 'export const ok = true\n', structuredPatch: [], originalFile: null },
-      },
-    ],
-    errors: [{ label: 'plain', value: 'EACCES: permission denied' }],
-  },
-}
-
-const DEFAULT_FIXTURE: FixtureSet = {
-  input: { path: '/workspace/demo-repo/src/index.ts', query: 'sample', command: 'check', name: 'demo', pattern: 'foo' },
-  wideInput: { path: WIDE_PATH, query: '中文查询 🎉', command: 'echo 你好', name: '中文', pattern: '中文*' },
-  outputs: [{ label: 'generic', value: { ok: true, count: 2, result: 'done', content: 'sample output\nline 2', filenames: ['a.ts', 'b.ts'], numFiles: 2, durationMs: 12 } }],
-  errors: [{ label: 'plain', value: '<tool_use_error>sample failure: 中文错误</tool_use_error>' }],
-}
+const fatalErrors: string[] = []
 
 async function renderNode(node: unknown, cols: number): Promise<string> {
   if (node === null || node === undefined || node === false) return '<null>'
   if (typeof node === 'string' || typeof node === 'number') return `STR:${JSON.stringify(String(node))}`
   const wrapped = React.createElement(
     AppStateProvider,
-    { initialState: getDefaultAppState() },
-    React.createElement(ThemeProvider, { initialState: 'dark' }, node as React.ReactElement),
+    { initialState: getDefaultAppState(), children: React.createElement(ThemeProvider, { initialState: 'dark', children: node as React.ReactElement }) },
   )
   return await renderToAnsiString(wrapped, cols)
 }
 
-function safeCall<T>(fn: () => T): { ok: true; value: T } | { ok: false; error: string } {
-  try {
-    return { ok: true, value: fn() }
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+function resolveMember(tool: Record<string, unknown>, _view: Record<string, unknown> | undefined, key: string): unknown {
+  if (key === 'userFacingName' && viewUserFacingNameFn) {
+    return (input?: unknown) => viewUserFacingNameFn!(tool, input)
   }
-}
-
-function resolveMember(tool: Record<string, unknown>, view: Record<string, unknown> | undefined, key: string): unknown {
-  if (view && key in view && view[key] !== undefined) return view[key]
+  if (viewMethodOfFn) return viewMethodOfFn(tool, key)
   return tool[key]
 }
 
-async function dumpTool(tool: Record<string, unknown>): Promise<string> {
+async function dumpTool(tool: Record<string, unknown>, allTools: Array<Record<string, unknown>>): Promise<string> {
   const name = String(tool.name)
-  const view = findToolView?.(name)
-  const fix = TOOL_FIXTURES[name] ?? DEFAULT_FIXTURE
-  const sections: string[] = [`### TOOL: ${name} (view=${view ? 'registry' : 'tool'})`]
+  const fix = TOOL_CARD_FIXTURES[name]
+  if (!fix) {
+    fatalErrors.push(`${name}: missing explicit entry in TOOL_CARD_FIXTURES`)
+    return `### TOOL: ${name}\nMISSING_FIXTURE\n`
+  }
 
-  const record = async (label: string, fn: () => unknown, renderCols?: number[]) => {
-    const called = safeCall(fn)
-    if (!called.ok) {
-      sections.push(`== ${label} ==\nTHREW: ${called.error}`)
+  const inputSchema = tool.inputSchema as { safeParse?: (v: unknown) => { success: boolean; data?: unknown; error?: unknown } } | undefined
+  const outputSchema = tool.outputSchema as { safeParse?: (v: unknown) => { success: boolean; data?: unknown; error?: unknown } } | undefined
+
+  const parsedInputs: Array<{ label: string; value: Record<string, unknown>; allowNullUse?: boolean }> = []
+  for (const inp of fix.inputs) {
+    if (inputSchema?.safeParse) {
+      const parsed = inputSchema.safeParse(inp.value)
+      if (!parsed.success) {
+        fatalErrors.push(`${name}: input fixture "${inp.label}" failed inputSchema: ${String(parsed.error).slice(0, 180)}`)
+        continue
+      }
+      parsedInputs.push({ label: inp.label, value: parsed.data as Record<string, unknown>, allowNullUse: inp.allowNullUse })
+    } else {
+      parsedInputs.push(inp)
+    }
+  }
+
+  const parsedOutputs: Array<{ label: string; value: unknown; allowNullResult?: boolean }> = []
+  for (const out of fix.outputs) {
+    if (outputSchema?.safeParse) {
+      const parsed = outputSchema.safeParse(out.value)
+      if (!parsed.success) {
+        fatalErrors.push(`${name}: output fixture "${out.label}" failed outputSchema: ${String(parsed.error).slice(0, 180)}`)
+        continue
+      }
+      parsedOutputs.push({ label: out.label, value: parsed.data, allowNullResult: out.allowNullResult })
+    } else {
+      parsedOutputs.push(out)
+    }
+  }
+
+  const view = undefined
+  const sections: string[] = [`### TOOL: ${name}`]
+
+  const record = async (label: string, fn: () => unknown, renderCols?: number[], forbidNull = false) => {
+    let value: unknown
+    try {
+      value = fn()
+    } catch (err) {
+      const msg = `${name}.${label} THREW: ${err instanceof Error ? err.message : String(err)}`
+      fatalErrors.push(msg)
+      sections.push(`== ${label} ==\n${msg}`)
       return
     }
     if (!renderCols) {
-      sections.push(`== ${label} ==\n${JSON.stringify(called.value)}`)
+      sections.push(`== ${label} ==\n${JSON.stringify(value)}`)
       return
     }
     for (const cols of renderCols) {
-      const rendered = await safeCall(async () => await renderNode(called.value, cols))
-      if (!rendered.ok) {
-        sections.push(`== ${label} [cols=${cols}] ==\nRENDER_THREW: ${rendered.error}`)
-      } else {
-        try {
-          const text = await rendered.value
-          sections.push(`== ${label} [cols=${cols}] ==\n${text}`)
-        } catch (err) {
-          sections.push(`== ${label} [cols=${cols}] ==\nRENDER_THREW: ${err instanceof Error ? err.message : String(err)}`)
+      try {
+        const text = await renderNode(value, cols)
+        if (forbidNull && text === '<null>') {
+          fatalErrors.push(`${name}.${label} [cols=${cols}] unexpectedly rendered <null>`)
         }
+        if (text.includes('a part of this view could not be rendered')) {
+          fatalErrors.push(`${name}.${label} [cols=${cols}] hit RowErrorBoundary`)
+        }
+        sections.push(`== ${label} [cols=${cols}] ==\n${text}`)
+      } catch (err) {
+        const msg = `${name}.${label} [cols=${cols}] RENDER_THREW: ${err instanceof Error ? err.message : String(err)}`
+        fatalErrors.push(msg)
+        sections.push(`== ${label} [cols=${cols}] ==\n${msg}`)
       }
     }
   }
 
   const ufn = resolveMember(tool, view, 'userFacingName') as ((input?: unknown) => string) | undefined
   if (typeof ufn === 'function') {
-    await record('userFacingName(default)', () => ufn(fix.input))
-    await record('userFacingName(wide)', () => ufn(fix.wideInput))
+    for (const inp of parsedInputs) await record(`userFacingName(${inp.label})`, () => ufn(inp.value))
     await record('userFacingName(undefined)', () => ufn(undefined))
+  }
+
+  const bgColor = resolveMember(tool, view, 'userFacingNameBackgroundColor') as ((input?: unknown) => string | undefined) | undefined
+  if (typeof bgColor === 'function') {
+    for (const inp of parsedInputs) await record(`userFacingNameBackgroundColor(${inp.label})`, () => bgColor(inp.value))
   }
 
   const sum = resolveMember(tool, view, 'getToolUseSummary') as ((input?: unknown) => string | null) | undefined
   if (typeof sum === 'function') {
-    await record('getToolUseSummary(default)', () => sum(fix.input))
-    await record('getToolUseSummary(wide)', () => sum(fix.wideInput))
+    for (const inp of parsedInputs) await record(`getToolUseSummary(${inp.label})`, () => sum(inp.value))
     await record('getToolUseSummary(undefined)', () => sum(undefined))
   }
 
   const act = resolveMember(tool, view, 'getActivityDescription') as ((input?: unknown) => string | null) | undefined
   if (typeof act === 'function') {
-    await record('getActivityDescription(default)', () => act(fix.input))
-    await record('getActivityDescription(wide)', () => act(fix.wideInput))
+    for (const inp of parsedInputs) await record(`getActivityDescription(${inp.label})`, () => act(inp.value))
   }
 
   const trunc = resolveMember(tool, view, 'isResultTruncated') as ((out?: unknown) => boolean) | undefined
   if (typeof trunc === 'function') {
-    for (const out of fix.outputs) {
-      await record(`isResultTruncated(${out.label})`, () => trunc(out.value))
-    }
-    await record('isResultTruncated(undefined)', () => trunc(undefined))
+    for (const out of parsedOutputs) await record(`isResultTruncated(${out.label})`, () => trunc(out.value))
   }
 
   const head = resolveMember(tool, view, 'settledToolUseHead') as ((inp?: unknown, out?: unknown) => unknown) | undefined
-  if (typeof head === 'function') {
-    for (const out of fix.outputs) {
-      await record(`settledToolUseHead(${out.label})`, () => head(fix.input, out.value))
-    }
+  if (typeof head === 'function' && parsedInputs[0]) {
+    for (const out of parsedOutputs) await record(`settledToolUseHead(${out.label})`, () => head(parsedInputs[0]!.value, out.value))
   }
 
   const rUse = resolveMember(tool, view, 'renderToolUseMessage') as ((inp?: unknown, opts?: unknown) => unknown) | undefined
   if (typeof rUse === 'function') {
-    await record('renderToolUseMessage(collapsed)', () => rUse(fix.input, { verbose: false, theme: 'dark', commands: [] }), [120, 44])
-    await record('renderToolUseMessage(expanded)', () => rUse(fix.input, { verbose: true, theme: 'dark', commands: [] }), [120, 44])
-    await record('renderToolUseMessage(wide-collapsed)', () => rUse(fix.wideInput, { verbose: false, theme: 'dark', commands: [] }), [120, 44])
-    await record('renderToolUseMessage(wide-expanded)', () => rUse(fix.wideInput, { verbose: true, theme: 'dark', commands: [] }), [120, 44])
+    for (const inp of parsedInputs) {
+      await record(`renderToolUseMessage(${inp.label},collapsed)`, () => rUse(inp.value, { verbose: false, theme: 'dark', commands: [] }), [120, 44], !inp.allowNullUse)
+      await record(`renderToolUseMessage(${inp.label},expanded)`, () => rUse(inp.value, { verbose: true, theme: 'dark', commands: [] }), [120, 44], !inp.allowNullUse)
+    }
   }
 
   const rTag = resolveMember(tool, view, 'renderToolUseTag') as ((inp?: unknown, opts?: unknown) => unknown) | undefined
-  if (typeof rTag === 'function') {
-    await record('renderToolUseTag(collapsed)', () => rTag(fix.input, { verbose: false }), [120])
-    await record('renderToolUseTag(expanded)', () => rTag(fix.input, { verbose: true }), [120])
+  if (typeof rTag === 'function' && parsedInputs[0]) {
+    await record('renderToolUseTag(collapsed)', () => rTag(parsedInputs[0]!.value, { verbose: false }), [120])
+    await record('renderToolUseTag(expanded)', () => rTag(parsedInputs[0]!.value, { verbose: true }), [120])
   }
 
+  const firstProg = fix.progress?.[0]?.items ?? []
   const rRes = resolveMember(tool, view, 'renderToolResultMessage') as ((out?: unknown, prog?: unknown, opts?: unknown) => unknown) | undefined
   if (typeof rRes === 'function') {
-    for (const out of fix.outputs) {
-      await record(`renderToolResultMessage(${out.label},collapsed)`, () => rRes(out.value, [], { verbose: false, isTranscriptMode: false, theme: 'dark', tools: [] }), [120, 44])
-      await record(`renderToolResultMessage(${out.label},expanded)`, () => rRes(out.value, [], { verbose: true, isTranscriptMode: true, theme: 'dark', tools: [] }), [120, 44])
+    for (const out of parsedOutputs) {
+      const inp = parsedInputs[0]?.value
+      await record(`renderToolResultMessage(${out.label},collapsed)`, () => rRes(out.value, firstProg, { verbose: false, isTranscriptMode: false, theme: 'dark', tools: allTools, input: inp, width: 120 }), [120, 44], !out.allowNullResult)
+      await record(`renderToolResultMessage(${out.label},transcript)`, () => rRes(out.value, firstProg, { verbose: false, isTranscriptMode: true, theme: 'dark', tools: allTools, input: inp, width: 120 }), [120], !out.allowNullResult)
+      await record(`renderToolResultMessage(${out.label},expanded)`, () => rRes(out.value, firstProg, { verbose: true, isTranscriptMode: true, theme: 'dark', tools: allTools, input: inp, width: 120 }), [120, 44], !out.allowNullResult)
     }
   }
 
   const rErr = resolveMember(tool, view, 'renderToolUseErrorMessage') as ((err?: unknown, opts?: unknown) => unknown) | undefined
   if (typeof rErr === 'function') {
     for (const err of fix.errors) {
-      await record(`renderToolUseErrorMessage(${err.label},collapsed)`, () => rErr(err.value, { verbose: false, progressMessagesForMessage: [], tools: [] }), [120, 44])
-      await record(`renderToolUseErrorMessage(${err.label},expanded)`, () => rErr(err.value, { verbose: true, progressMessagesForMessage: [], tools: [] }), [120, 44])
+      await record(`renderToolUseErrorMessage(${err.label},collapsed)`, () => rErr(err.value, { verbose: false, progressMessagesForMessage: firstProg, tools: allTools }), [120, 44])
+      await record(`renderToolUseErrorMessage(${err.label},expanded)`, () => rErr(err.value, { verbose: true, progressMessagesForMessage: firstProg, tools: allTools }), [120, 44])
     }
   }
 
   const rRej = resolveMember(tool, view, 'renderToolUseRejectedMessage') as ((inp?: unknown, opts?: unknown) => unknown) | undefined
-  if (typeof rRej === 'function') {
-    await record('renderToolUseRejectedMessage(default)', () => rRej(fix.input, { columns: 120, verbose: false, progressMessagesForMessage: [], tools: [], style: 'condensed' }), [120, 44])
-    await record('renderToolUseRejectedMessage(wide)', () => rRej(fix.wideInput, { columns: 44, verbose: true, progressMessagesForMessage: [], tools: [], style: 'condensed' }), [44])
+  if (typeof rRej === 'function' && parsedInputs[0]) {
+    for (const cols of [120, 44]) {
+      await record(`renderToolUseRejectedMessage(default,cols=${cols})`, () => rRej(parsedInputs[0]!.value, { columns: cols, width: cols, verbose: false, progressMessagesForMessage: firstProg, tools: allTools, style: 'condensed' }), [cols])
+    }
   }
 
   const rProg = resolveMember(tool, view, 'renderToolUseProgressMessage') as ((prog?: unknown, opts?: unknown) => unknown) | undefined
   if (typeof rProg === 'function') {
-    await record('renderToolUseProgressMessage(empty)', () => rProg([], { verbose: false, tools: [] }), [120])
+    await record('renderToolUseProgressMessage(empty)', () => rProg([], { verbose: false, tools: allTools, terminalSize: { columns: 120, rows: 40 } }), [120])
+    for (const prog of fix.progress ?? []) {
+      await record(`renderToolUseProgressMessage(${prog.label},collapsed)`, () => rProg(prog.items, { verbose: false, tools: allTools, terminalSize: { columns: 120, rows: 40 } }), [120])
+      await record(`renderToolUseProgressMessage(${prog.label},expanded)`, () => rProg(prog.items, { verbose: true, tools: allTools, terminalSize: { columns: 120, rows: 40 } }), [120])
+    }
   }
 
   const rQueue = resolveMember(tool, view, 'renderToolUseQueuedMessage') as ((inp?: unknown, opts?: unknown) => unknown) | undefined
-  if (typeof rQueue === 'function') {
-    await record('renderToolUseQueuedMessage(default)', () => rQueue(fix.input, { verbose: false }), [120])
+  if (typeof rQueue === 'function' && parsedInputs[0]) {
+    await record('renderToolUseQueuedMessage(default)', () => rQueue(parsedInputs[0]!.value, { verbose: false }), [120])
   }
 
   const rGroup = resolveMember(tool, view, 'renderGroupedToolUse') as ((items?: unknown, opts?: unknown) => unknown) | undefined
-  if (typeof rGroup === 'function') {
-    const items = [
-      { param: { id: 'u1', name, input: fix.input }, isResolved: true, isError: false, isInProgress: false, progressMessages: [], result: { content: 'ok', toolUseResult: fix.outputs[0]?.value } },
-      { param: { id: 'u2', name, input: fix.wideInput }, isResolved: true, isError: false, isInProgress: false, progressMessages: [], result: { content: 'ok', toolUseResult: fix.outputs[0]?.value } },
+  if (typeof rGroup === 'function' && parsedInputs[0]) {
+    const secondInp = parsedInputs[1]?.value ?? parsedInputs[0]!.value
+    const groupItems = [
+      { toolUse: { id: 'u1', name, input: parsedInputs[0]!.value }, isResolved: true, isErrored: false, isDenied: false, isInProgress: false, progressMessages: firstProg, rawResult: parsedOutputs[0]?.value },
+      { toolUse: { id: 'u2', name, input: secondInp }, isResolved: false, isErrored: false, isDenied: false, isInProgress: true, progressMessages: firstProg, rawResult: undefined },
     ]
-    await record('renderGroupedToolUse(collapsed)', () => rGroup(items, { verbose: false, isTranscriptMode: false, shouldAnimate: false }), [120, 44])
-    await record('renderGroupedToolUse(expanded)', () => rGroup(items, { verbose: true, isTranscriptMode: true, shouldAnimate: false }), [120, 44])
+    await record('renderGroupedToolUse(collapsed)', () => rGroup(groupItems, { tools: allTools, verbose: false, isTranscriptMode: false, shouldAnimate: false }), [120, 44])
+    await record('renderGroupedToolUse(expanded)', () => rGroup(groupItems, { tools: allTools, verbose: true, isTranscriptMode: true, shouldAnimate: false }), [120, 44])
   }
 
   const rComp = resolveMember(tool, view, 'renderCompactSummary') as ((...args: unknown[]) => unknown) | undefined
-  if (typeof rComp === 'function') {
-    await record('renderCompactSummary(default)', () => rComp(fix.input, fix.outputs[0]?.value), [120])
+  if (typeof rComp === 'function' && parsedInputs[0]) {
+    await record('renderCompactSummary(default)', () => rComp(parsedInputs[0]!.value, parsedOutputs[0]?.value), [120])
   }
 
+  return sections.join('\n\n') + '\n'
+}
+
+async function dumpScreenWrappers(allTools: Array<Record<string, unknown>>): Promise<string> {
+  const byName = new Map(allTools.map(t => [String(t.name), t]))
+  const sections: string[] = ['### SCREEN WRAPPERS & PERMISSION CARDS']
+  const fakeContext = {
+    options: { tools: allTools, verbose: false, commands: [] },
+    getAppState: () => getDefaultAppState(),
+    setAppState: () => {},
+  }
+  const makeConfirm = (tool: Record<string, unknown>, input: Record<string, unknown>, id: string) => ({
+    tool,
+    input,
+    toolUseID: id,
+    description: `${String(tool.name)} permission check`,
+    assistantMessage: { type: 'assistant', uuid: `a-${id}`, message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name: String(tool.name), input }] } },
+    permissionResult: { behavior: 'ask', message: 'Allow this tool?' },
+    onAllow: () => {},
+    onReject: () => {},
+  })
+
+  const emptyLookups = {
+    resolvedToolUseIDs: new Set<string>(['tu-grep-1', 'tu-glob-1']),
+    erroredToolUseIDs: new Set<string>(),
+    deniedToolUseIDs: new Set<string>(),
+    toolUseByToolUseID: new Map<string, { id: string; name: string; input: Record<string, unknown> }>([
+      ['tu-grep-1', { id: 'tu-grep-1', name: 'Grep', input: { pattern: 'findToolView', path: '/workspace/demo-repo/src' } }],
+      ['tu-glob-1', { id: 'tu-glob-1', name: 'Glob', input: { pattern: 'src/**/*.tsx', path: '/workspace/demo-repo/src' } }],
+    ]),
+    toolResultByToolUseID: new Map<string, unknown>([
+      ['tu-grep-1', { type: 'user', uuid: 'r-grep-1', toolUseResult: { mode: 'files_with_matches', numFiles: 2, filenames: ['src/a.tsx', 'src/b.tsx'] }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-grep-1', content: 'src/a.tsx\nsrc/b.tsx' }] } }],
+      ['tu-glob-1', { type: 'user', uuid: 'r-glob-1', toolUseResult: { durationMs: 12, numFiles: 2, filenames: ['src/a.tsx', 'src/b.tsx'], truncated: false }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-glob-1', content: 'src/a.tsx\nsrc/b.tsx' }] } }],
+    ]),
+    progressMessagesByToolUseID: new Map(),
+    inProgressHookCounts: new Map(),
+    resolvedHookCounts: new Map(),
+  }
+
+  const cases: Array<[string, () => React.ReactNode, number[]]> = []
+
+  const grepTool = byName.get('Grep')!
+  const globTool = byName.get('Glob')!
+  const readTool = byName.get('Read')!
+  const bashTool = byName.get('Bash')!
+
+  cases.push(
+    ['FilesystemPermissionRequest(Grep)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'p-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120, 44]],
+    ['FilesystemPermissionRequest(Glob)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env', path: '/tmp/secret' }, 'p-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120, 44]],
+    ['PermissionRequest(Grep)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'pr-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+    ['PermissionRequest(Glob)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env', path: '/tmp/secret' }, 'pr-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+    ['FallbackPermissionRequest(Grep)', () => React.createElement(FallbackPermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'fb-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+    ['FallbackPermissionRequest(Glob)', () => React.createElement(FallbackPermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env' }, 'fb-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+    ['AssistantToolUseMessage(Grep)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-grep-1', name: 'Grep', input: { pattern: 'findToolView', path: '/workspace/demo-repo/src' } }, tools: allTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120, 44]],
+    ['AssistantToolUseMessage(Glob)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-glob-1', name: 'Glob', input: { pattern: 'src/**/*.tsx', path: '/workspace/demo-repo/src' } }, tools: allTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120, 44]],
+    ['UserToolSuccessMessage(Grep,expanded)', () => React.createElement(UserToolSuccessMessage as any, { message: emptyLookups.toolResultByToolUseID.get('tu-grep-1'), toolUseID: 'tu-grep-1', tool: grepTool, tools: allTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: true, isTranscriptMode: true, width: 120 }), [120]],
+    ['UserToolSuccessMessage(Glob,expanded)', () => React.createElement(UserToolSuccessMessage as any, { message: emptyLookups.toolResultByToolUseID.get('tu-glob-1'), toolUseID: 'tu-glob-1', tool: globTool, tools: allTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: true, isTranscriptMode: true, width: 120 }), [120]],
+    ['UserToolErrorMessage(Grep)', () => React.createElement(UserToolErrorMessage as any, { param: { type: 'tool_result', tool_use_id: 'tu-grep-1', is_error: true, content: '<tool_use_error>Path does not exist: missing</tool_use_error>' }, tool: grepTool, tools: allTools, progressMessagesForMessage: [], verbose: false }), [120]],
+    ['UserToolRejectMessage(Grep)', () => React.createElement(UserToolRejectMessage as any, { input: { pattern: 'API_KEY', path: '/tmp/.env' }, tool: grepTool, tools: allTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: false }), [120]],
+    ['renderToolActivity(Grep)', () => renderToolActivity({ toolName: 'Grep', input: { pattern: 'findToolView', path: '/workspace/demo-repo/src' } } as any, allTools as any, getTheme('dark')), [120]],
+    ['renderToolActivity(Glob)', () => renderToolActivity({ toolName: 'Glob', input: { pattern: 'src/**/*.tsx' } } as any, allTools as any, getTheme('dark')), [120]],
+    ['renderToolActivity(Read)', () => renderToolActivity({ toolName: 'Read', input: { file_path: '/workspace/demo-repo/src/index.ts' } } as any, allTools as any, getTheme('dark')), [120]],
+    ['renderToolActivity(Bash)', () => renderToolActivity({ toolName: 'Bash', input: { command: 'echo hi' } } as any, allTools as any, getTheme('dark')), [120]],
+    ['verboseGroupView(Grep+Glob+Read)', () => verboseGroupView({
+      message: {
+        type: 'collapsed_read_search_group',
+        uuid: 'cg-1',
+        messages: [
+          { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'tu-grep-1', name: 'Grep', input: { pattern: 'findToolView', path: '/workspace/demo-repo/src' } }] } },
+          { type: 'assistant', uuid: 'a2', message: { content: [{ type: 'tool_use', id: 'tu-glob-1', name: 'Glob', input: { pattern: 'src/**/*.tsx', path: '/workspace/demo-repo/src' } }] } },
+          { type: 'assistant', uuid: 'a3', message: { content: [{ type: 'tool_use', id: 'tu-read-1', name: 'Read', input: { file_path: '/workspace/demo-repo/src/index.ts' } }] } },
+        ],
+      } as any,
+      tools: allTools as any,
+      lookups: emptyLookups as any,
+      verbose: true,
+      shellId: null,
+      selectedBg: undefined,
+      memberResultText: () => '',
+    }), [120]],
+  )
+
+  const crewmateTool = byName.get('Crewmate')
+  if (crewmateTool && typeof crewmateTool.renderGroupedToolUse === 'function') {
+    const mkProgress = (toolName: string, input: Record<string, unknown>) => ({
+      data: {
+        type: 'agent_progress',
+        agentId: `a-${toolName}`,
+        prompt: 'Check codebase',
+        message: {
+          type: 'assistant',
+          uuid: `ap-${toolName}`,
+          message: {
+            id: `am-${toolName}`,
+            role: 'assistant',
+            type: 'message',
+            model: 'claude-opus-5-5',
+            content: [{ type: 'tool_use', id: `atu-${toolName}`, name: toolName, input }],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 10, output_tokens: 5 },
+          },
+        },
+        normalizedMessages: [],
+      },
+    })
+    const items = [
+      { toolUse: { id: 'cm-1', name: 'Crewmate', input: { description: 'Search code', prompt: 'find refs' } }, isResolved: false, isErrored: false, isDenied: false, isInProgress: true, progressMessages: [mkProgress('Grep', { pattern: 'findToolView' })], rawResult: undefined },
+      { toolUse: { id: 'cm-2', name: 'Crewmate', input: { description: 'Glob files', prompt: 'list files' } }, isResolved: false, isErrored: false, isDenied: false, isInProgress: true, progressMessages: [mkProgress('Glob', { pattern: 'src/**/*.tsx' })], rawResult: undefined },
+    ]
+    cases.push([
+      'Crewmate.renderGroupedToolUse(Grep+Glob)',
+      () => (crewmateTool.renderGroupedToolUse as (...a: unknown[]) => React.ReactNode)(items, { tools: allTools, shouldAnimate: false }),
+      [120],
+    ])
+  }
+
+  for (const [label, fn, colsList] of cases) {
+    for (const cols of colsList) {
+      try {
+        const text = await renderNode(fn(), cols)
+        if (text === '<null>') fatalErrors.push(`wrapper ${label} [cols=${cols}] rendered <null>`)
+        if (text.includes('a part of this view could not be rendered')) {
+          fatalErrors.push(`wrapper ${label} [cols=${cols}] hit RowErrorBoundary`)
+        }
+        sections.push(`== ${label} [cols=${cols}] ==\n${text}`)
+      } catch (err) {
+        const msg = `wrapper ${label} [cols=${cols}] THREW: ${err instanceof Error ? err.message : String(err)}`
+        fatalErrors.push(msg)
+        sections.push(`== ${label} [cols=${cols}] ==\n${msg}`)
+      }
+    }
+  }
   return sections.join('\n\n') + '\n'
 }
 
@@ -383,17 +405,29 @@ const hashes: Record<string, { bytes: number; sha256: string; source: string }> 
 await runWithCwdOverride('/workspace/demo-repo', async () => {
   for (const tool of selected) {
     const name = String(tool.name)
-    const text = await dumpTool(tool)
-    const normalized = text.replace(/\(view=(registry|tool)\)/, '(view=*)')
-    writeFileSync(join(outDir, `${name}.txt`), normalized)
+    const text = await dumpTool(tool, allTools)
+    writeFileSync(join(outDir, `${name}.txt`), text)
     hashes[name] = {
-      bytes: Buffer.byteLength(normalized),
-      sha256: createHash('sha256').update(normalized).digest('hex'),
-      source: findToolView?.(name) ? 'registry' : 'tool',
+      bytes: Buffer.byteLength(text),
+      sha256: createHash('sha256').update(text).digest('hex'),
+      source: findRegisteredToolViewFn?.(name) ? 'registry' : 'tool',
+    }
+  }
+  if (!onlyTools) {
+    const wrappers = await dumpScreenWrappers(allTools)
+    writeFileSync(join(outDir, '_wrappers.txt'), wrappers)
+    hashes['_wrappers'] = {
+      bytes: Buffer.byteLength(wrappers),
+      sha256: createHash('sha256').update(wrappers).digest('hex'),
+      source: 'wrappers',
     }
   }
 })
 
-writeFileSync(join(outDir, '_summary.json'), JSON.stringify({ toolCount: selected.length, tools: hashes }, null, 2) + '\n')
-console.log(`DUMPED ${selected.length} tool(s) to ${outDir} (total ${Object.values(hashes).reduce((a, b) => a + b.bytes, 0).toLocaleString()} B)`)
+writeFileSync(join(outDir, '_summary.json'), JSON.stringify({ toolCount: selected.length, errorCount: fatalErrors.length, tools: hashes }, null, 2) + '\n')
+console.log(`DUMPED ${selected.length} tool(s) + wrappers to ${outDir} (total ${Object.values(hashes).reduce((a, b) => a + b.bytes, 0).toLocaleString()} B, errors=${fatalErrors.length})`)
+if (fatalErrors.length > 0) {
+  console.error('DUMP ERRORS:\n  ' + fatalErrors.slice(0, 25).join('\n  '))
+  process.exit(1)
+}
 process.exit(0)

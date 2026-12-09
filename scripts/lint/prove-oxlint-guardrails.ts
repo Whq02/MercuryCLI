@@ -6,7 +6,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { stageToolViewLintFixtures } from '../lib/toolViewParity.ts'
+import {
+  MIGRATED_TOOL_VIEW_PREFIXES,
+  STAGE0_TOOL_VIEW_RATCHET_BASELINE,
+  stageToolViewLintFixtures,
+} from '../lib/toolViewParity.ts'
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const OXLINT_BIN = join(REPO, 'node_modules', '.bin', 'oxlint')
@@ -14,7 +18,7 @@ const CONFIG_PATH = join(REPO, 'scripts', 'lint', 'oxlint.json')
 const RATCHET_PATH = join(REPO, 'scripts', 'lint', 'ratchet.json')
 const MAX_TERMINAL_CHECK_FILES = 16
 const MAX_BARE_CREATE_REQUIRE_FILES = 1
-const MAX_TOOL_VIEW_COUPLING_FILES = 123
+const MAX_TOOL_VIEW_COUPLING_FILES = STAGE0_TOOL_VIEW_RATCHET_BASELINE.size
 
 type OxlintDiag = {
   code?: string
@@ -170,6 +174,20 @@ try {
       ratchet.noToolViewCoupling.length <= MAX_TOOL_VIEW_COUPLING_FILES,
       `found ${ratchet.noToolViewCoupling.length}`,
     )
+    const addedToRatchet = ratchet.noToolViewCoupling.filter(f => !STAGE0_TOOL_VIEW_RATCHET_BASELINE.has(f))
+    check(
+      'tool-view-coupling ratchet is a strict subset of the frozen Stage 0 baseline (no 1-for-1 path swaps)',
+      addedToRatchet.length === 0,
+      `unlisted files in ratchet: ${addedToRatchet.join(', ')}`,
+    )
+    const migratedInRatchet = ratchet.noToolViewCoupling.filter(f =>
+      MIGRATED_TOOL_VIEW_PREFIXES.some(prefix => f.startsWith(prefix)),
+    )
+    check(
+      'migrated tool families and tool-views have zero entries in tool-view-coupling ratchet',
+      migratedInRatchet.length === 0,
+      `found migrated paths in ratchet: ${migratedInRatchet.join(', ')}`,
+    )
     const overrides = config.overrides ?? []
     const norm = (p: string): string => p.replace(/^\*\*\//, '')
     const termOverrides = overrides
@@ -271,9 +289,19 @@ try {
     )
     check('no-tool-view-coupling refuses React value import under tools', tvHits.has('badReact.ts'), tvRun.raw.slice(0, 240))
     check('no-tool-view-coupling refuses screen value import under tools', tvHits.has('badScreen.ts'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses permissions/cards value import under tools', tvHits.has('badPermImport.ts'), tvRun.raw.slice(0, 240))
     check('no-tool-view-coupling refuses .tsx file under tools', tvHits.has('badJsx.tsx'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses createRequire React import under tools', tvHits.has('badCreateRequire.ts'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses dynamic import("react") under tools', tvHits.has('badDynamicImport.ts'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses allowed tool leaf importing non-leaf tool module', tvHits.has('badLeaf.ts'), tvRun.raw.slice(0, 240))
     check('no-tool-view-coupling refuses tool execution value import under screen', tvHits.has('badExec.ts'), tvRun.raw.slice(0, 240))
-    check('no-tool-view-coupling allows import type across the boundary in both directions + pure toolMeta leaf', !tvHits.has('cleanTool.ts') && !tvHits.has('cleanView.ts'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses notebook.ts import under screen (not an allowed leaf)', tvHits.has('badNotebook.ts'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses tool execution value import under permissions/cards', tvHits.has('badPermCard.tsx'), tvRun.raw.slice(0, 240))
+    check(
+      'no-tool-view-coupling allows import type across the boundary + pure meta leaves',
+      !tvHits.has('cleanTool.ts') && !tvHits.has('cleanLeaf.ts') && !tvHits.has('cleanView.ts'),
+      tvRun.raw.slice(0, 240),
+    )
 
     const tree = join(work, 'tree')
     const suite = join(tree, 'scripts', 'suite', 'deep')

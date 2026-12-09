@@ -3,11 +3,9 @@ import * as React from 'react'
 import type { Input as GrepInput, Output as GrepOutput } from '../../tools/grep/GrepTool.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js'
-import { extractTag } from '../../engine/messages/messages.js'
+import { extractTag } from '../../engine/message-shapes/text.js'
 import { FILE_NOT_FOUND_CWD_NOTE } from '../../platform/files/file.js'
-import { truncate } from '../../platform/text/format.js'
-import { GREP_TOOL_META } from '../../tools/kit/toolMeta.js'
-import { TOOL_SUMMARY_MAX_LENGTH } from '../../tools/kit/toolLimits.js'
+import { GREP_TOOL_META } from '../../tools/kit/meta/grep.js'
 import { Text } from '../themedRenderer.js'
 import type { ToolView } from './contract.js'
 import { FallbackToolUseErrorMessage, ShortErrorLine } from './kit/FallbackToolUseErrorMessage.js'
@@ -31,14 +29,9 @@ export function renderSearchToolUseErrorMessage(
 
 export const grepToolView: ToolView<GrepInput, GrepOutput> = {
   name: GREP_TOOL_META.name,
-  userFacingName: () => 'Search',
-  getToolUseSummary(input?: Partial<GrepInput>): string | null {
-    if (!input?.pattern) return null
-    return truncate(input.pattern, TOOL_SUMMARY_MAX_LENGTH)
-  },
-  getActivityDescription(input?: Partial<GrepInput>): string {
-    return input?.pattern ? `Searching for ${input.pattern}` : 'Searching'
-  },
+  userFacingName: GREP_TOOL_META.userFacingName,
+  getToolUseSummary: GREP_TOOL_META.getToolUseSummary,
+  getActivityDescription: GREP_TOOL_META.getActivityDescription,
   renderToolUseMessage(
     input: Partial<GrepInput> | undefined,
     _options: { verbose: boolean },

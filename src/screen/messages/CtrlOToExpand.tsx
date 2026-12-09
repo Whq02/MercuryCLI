@@ -3,7 +3,7 @@ import React, { createContext, useContext } from 'react'
 import { Text } from '../themedRenderer.js'
 import { GLYPH } from '../theme/glyphs.js'
 import { useShortcutDisplay } from '../keys/useShortcutDisplay.js'
-import { InVirtualListContext } from './messageActions.js'
+import { InVirtualListContext } from './inVirtualListContext.js'
 
 const NestedRowsContext = createContext(false)
 

@@ -469,7 +469,7 @@ export function MessageActionsBar({
 
 export const MessageActionsSelectedContext = createContext<boolean>(false)
 
-export const InVirtualListContext = createContext<boolean>(false)
+export { InVirtualListContext } from './inVirtualListContext.js'
 
 export function useSelectedMessageBg(): string | undefined {
   const selected = useContext(MessageActionsSelectedContext)

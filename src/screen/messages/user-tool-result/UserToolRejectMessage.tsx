@@ -9,7 +9,7 @@ import type { MessageLookups } from '../../../engine/messages/lookups.js'
 import { getTheme } from '../../theme/theme.js'
 import { useTheme } from '../../theme/ThemeProvider.js'
 import { useTerminalSize } from '../../fullscreen-layout/useTerminalSize.js'
-import { FallbackToolUseRejectedMessage } from '../../../tools/kit/FallbackToolUseRejectedMessage.js'
+import { FallbackToolUseRejectedMessage } from '../../tool-views/kit/FallbackToolUseRejectedMessage.js'
 import { viewMethodOf } from '../../tool-views/registry.js'
 
 export function UserToolRejectMessage({

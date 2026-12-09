@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useMemo, useRef, useState } from 'react'
 import { useLoad } from '../../../screen/effects/effects.js'
 import { Box, Text } from '../../../screen/themedRenderer.js'
+import { viewMethodOf } from '../../../screen/tool-views/registry.js'
 import { ConsentBodyText } from '../ConsentBodyText.js'
 import { boundLines, consentBodyBudget, consentContentWidth } from '../consentBodyBudget.js'
 import { drawnRows, reasonCutToFit, ROWS_ROUND_THE_CARD_TEXT } from '../consentReasonBudget.js'
@@ -180,10 +181,10 @@ export function PowerShellPermissionRequest({
               />
             ) : (
               <Text dimColor={explainer.visible}>
-                {toolUseConfirm.tool.renderToolUseMessage(toolUseConfirm.input, {
+                {viewMethodOf(toolUseConfirm.tool, 'renderToolUseMessage')?.(toolUseConfirm.input, {
                   theme: resolveThemeName(),
                   verbose: true,
-                })}
+                }) ?? null}
               </Text>
             )}
             {explainer.visible ? null : <Text dimColor>{description}</Text>}

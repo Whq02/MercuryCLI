@@ -1,7 +1,7 @@
 import type { ToolResultBlockParam } from '../../../engine/message-shapes/wire.js'
 import * as React from 'react'
 import stripAnsi from 'strip-ansi'
-import { extractTag } from '../../../engine/messages/messages.js'
+import { extractTag } from '../../../engine/message-shapes/text.js'
 import { OUTPUT_CONNECTOR } from '../../theme/rowGlyphs.js'
 import { Box, Text } from '../../themedRenderer.js'
 import { classifyToolError } from '../../../engine/tool-errors/classifyToolError.js'

@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useMemo } from 'react'
 import { Box, Text } from '../../../screen/themedRenderer.js'
+import { viewMethodOf } from '../../../screen/tool-views/registry.js'
 import { Select } from '../../../screen/select/Select.js'
 import { ATTACH_OP, ATTACH_SEES, approvalScopeWords, checkedRuleContent, crossingScopeWords } from '../../../integrations/browser/browserWords.js'
 import { shouldShowAlwaysAllowOptions } from '../../rules/permissionsLoader.js'
@@ -93,10 +94,11 @@ export function BrowserPermissionRequest({
     }
   }
 
-  const useMessage = toolUseConfirm.tool.renderToolUseMessage(toolUseConfirm.input, {
-    theme: resolveThemeName(),
-    verbose,
-  })
+  const useMessage =
+    viewMethodOf(toolUseConfirm.tool, 'renderToolUseMessage')?.(toolUseConfirm.input, {
+      theme: resolveThemeName(),
+      verbose,
+    }) ?? null
 
   if (provisioning) {
     return (

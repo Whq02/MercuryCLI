@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Text } from '../../../screen/themedRenderer.js'
+import { viewMethodOf, viewUserFacingName } from '../../../screen/tool-views/registry.js'
 import { resolveThemeName } from '../resolveThemeName.js'
 import { ConsentBodyText } from '../ConsentBodyText.js'
 import { FallbackPermissionRequest } from '../FallbackPermissionRequest.js'
@@ -42,11 +43,14 @@ export function FilesystemPermissionRequest(props: PermissionRequestProps): Reac
     )
   }
 
-  const name = tool.userFacingName(toolUseConfirm.input)
-  const useMessage = tool.renderToolUseMessage(toolUseConfirm.input, {
-    theme: resolveThemeName(),
-    verbose,
-  })
+  const name = viewUserFacingName(tool, toolUseConfirm.input)
+  const renderUse = viewMethodOf(tool, 'renderToolUseMessage')
+  const useMessage = renderUse
+    ? renderUse(toolUseConfirm.input, {
+        theme: resolveThemeName(),
+        verbose,
+      })
+    : null
 
   return (
     <FilePermissionDialog<ToolInput>
