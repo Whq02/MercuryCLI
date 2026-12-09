@@ -6,7 +6,7 @@ import { useDisplayedSessionModel, useFocusedServedModel } from '../model-picker
 import { useSessionSignInGate } from '../focused-session/useSessionSignInGate.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { NOT_SIGNED_IN_WORDS, SIGN_IN_COMMAND } from '../../models/sign-in/accounts/sessionSignIn.js'
-import { Box, Text } from '../themedRenderer.js'
+import { Box, MotionParkContext, Text } from '../themedRenderer.js'
 import { CockpitActiveContext } from '../cockpit/cockpitActiveContext.js'
 import { useCwdState } from '../focused-session/useCwdState.js'
 import { findGitRoot } from '../../platform/git/git.js'
@@ -111,14 +111,15 @@ export function MercuryHome(): React.ReactNode {
 }
 
 function useMemoryAtStartRow(): string | null {
+  const parked = useContext(MotionParkContext)
   const [words, setWords] = useState<string | null>(() => (mnemeEnabled() ? null : 'off (memory.enabled is false in settings)'))
   useLoad(signal => {
-    if (!mnemeEnabled()) return
+    if (parked || !mnemeEnabled()) return
     void composeMemoryAtStart({ projectKey: mnemeProjectKey(), sessionId: String(getSessionId()), root: getProjectRoot() }).then(() => {
       const status = memoryAtStartStatus()
       if (!signal.aborted && status !== null) setWords(memoryAtStartRowWords(status))
     })
-  }, [])
+  }, [parked])
   return words
 }
 
