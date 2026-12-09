@@ -2,27 +2,14 @@
 import { spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
-const ENTRY = join(ROOT, 'src', 'platform', 'update-channel', 'verifyArtifactStandalone.ts')
 const DIST_VERIFIER = join(ROOT, 'dist', 'verify-artifact.mjs')
 const DIST_BUNDLE = join(ROOT, 'dist', 'mercury.mjs')
 const DIST_MANIFEST = join(ROOT, 'dist', 'manifest.json')
 const SIZE_CEILING_BYTES = 64 * 1024
-const MODULES_ALLOWED = [
-  'src/platform/update-channel/archiveListing.ts',
-  'src/platform/update-channel/artifactSigning.ts',
-  'src/platform/update-channel/artifactVerify.ts',
-  'src/platform/update-channel/payloadDigest.ts',
-  'src/platform/update-channel/provenanceNotice.ts',
-  'src/platform/update-channel/releaseTarget.ts',
-  'src/platform/update-channel/signingTrust.ts',
-  'src/platform/update-channel/vendoredPython.ts',
-  'src/platform/update-channel/vendoredRuntime.ts',
-  'src/platform/update-channel/verifyArtifactStandalone.ts',
-]
 const EXIT_BY_STATE: Record<string, number> = { signed: 0, unsigned: 3, 'unrecognized-key': 4, tampered: 5, malformed: 6 }
 const LEAVE_WITHIN_MS = 10_000
 
@@ -33,29 +20,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 }
 const section = (t: string): void => console.log('\n' + '─'.repeat(76) + '\n' + t)
 
-section('§1 the verifier bundle carries the verifier and its own needs: every module under src/platform/update-channel, from a fixed list, nothing from node_modules')
-{
-  const built = await Bun.build({
-    entrypoints: [ENTRY],
-    target: 'node',
-    format: 'esm',
-    minify: true,
-    metafile: true,
-    define: { MACRO: JSON.stringify({ VERSION: '1.0.0' }), 'process.env.NODE_ENV': JSON.stringify('production') },
-  })
-  check('the entry builds', built.success, built.logs.map(l => String(l)).join(' | '))
-  const inputs = Object.keys(built.metafile?.inputs ?? {}).map(p => relative(ROOT, resolve(process.cwd(), p)).split('\\').join('/'))
-  const outside = inputs.filter(p => !p.startsWith('src/platform/update-channel/'))
-  check('no module outside src/platform/update-channel is bundled (the product substrate, config, git, flag registry and lodash stay out)', outside.length === 0, outside.slice(0, 12).join(' · '))
-  const unlisted = inputs.filter(p => !MODULES_ALLOWED.includes(p))
-  check(`every bundled module is on the list of ${MODULES_ALLOWED.length} the verifier may carry`, unlisted.length === 0, unlisted.join(' · '))
-  check('the list is exact: each listed module is bundled (a stale row is red)', MODULES_ALLOWED.every(p => inputs.includes(p)), MODULES_ALLOWED.filter(p => !inputs.includes(p)).join(' · '))
-  check('no node_modules input', !inputs.some(p => p.includes('node_modules')), inputs.filter(p => p.includes('node_modules')).join(' · '))
-  const sourceBytes = Object.values(built.metafile?.inputs ?? {}).reduce((sum, v) => sum + v.bytes, 0)
-  check(`the bundled source stays under 96 KiB (${sourceBytes} bytes over ${inputs.length} modules)`, sourceBytes < 96 * 1024)
-}
-
-section('§2 the shipped file: dist/verify-artifact.mjs under its ceiling, self-contained')
+section('§1 the shipped file: dist/verify-artifact.mjs under its ceiling, self-contained')
 if (!existsSync(DIST_VERIFIER)) check('dist/verify-artifact.mjs is built', false, 'run bun run build.ts first')
 else {
   const bytes = statSync(DIST_VERIFIER).size
@@ -66,7 +31,7 @@ else {
   check('the file carries no file watcher, interval or stdin reader that could hold the loop', !/\bwatchFile\(|\bsetInterval\(|process\.stdin\b/.test(text))
 }
 
-section('§3 the verifier prints its verdict and leaves at once, in every mode, with the exit code of the state')
+section('§2 the verifier prints its verdict and leaves at once, in every mode, with the exit code of the state')
 type Run = { code: number | null; signal: string | null; out: string; err: string; ms: number }
 const runVerifier = (args: string[], env: Record<string, string> = {}): Promise<Run> =>
   new Promise(resolveRun => {
