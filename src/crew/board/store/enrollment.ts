@@ -1,4 +1,4 @@
-import { SEAT_NAME_REFUSAL, boardLabelKey, type BoardPrincipal, type BoardSeat } from '../contracts.js'
+import { SEAT_NAME_REFUSAL, boardLabelKey, boardSeatKey, checkBoardSeatIdentity, type BoardPrincipal, type BoardSeat } from '../contracts.js'
 import { validTeam } from './shared.js'
 import type { StoreContext } from './context.js'
 
@@ -7,16 +7,14 @@ export function reserveEnrollment(ctx: StoreContext, p: BoardPrincipal, seat: Om
   const retired = transaction(() => {
     checkPrincipal(p)
     if (p.author.agentId !== 'main') throw new Error('Only the lead launches board seats.')
-    if (!seat.agent || !seat.name.trim() || seat.agent.toLowerCase() === 'owner' || seat.name.trim().toLowerCase() === 'owner') throw new Error('Owner is reserved for the operator.')
-    if (seat.name.trim().toLowerCase() === 'main') throw new Error('Main is reserved for the lead.')
-    if (seat.agent.toLowerCase() === 'all' || seat.name.trim().toLowerCase() === 'all') throw new Error('All is reserved for the whole crew.')
+    checkBoardSeatIdentity(seat.agent, seat.name)
     if (member(seat.agent)) throw new Error('This seat is already enrolled; use swarm_captain to appoint it.')
     if (seat.cloud === true && seat.captain) throw new Error('A cloud seat cannot be appointed captain.')
     if (seat.captain && !seat.team) throw new Error('A captain launch needs name and team.')
     const team = seat.team === undefined ? undefined : canonicalTeam(seat.team)
     let took = false
     if (seat.cloud === true) {
-      const carries = (other: unknown): boolean => String(other).toLowerCase() === seat.name.toLowerCase()
+      const carries = (other: unknown): boolean => boardSeatKey(String(other)) === boardSeatKey(seat.name)
       const heldByMember = roster().some(row => row.agent !== seat.agent && carries(row.name))
       const heldByReservation = db.prepare('SELECT agent, name FROM enrollments').all().some(row => row.agent !== seat.agent && carries(row.name))
       if (heldByMember || heldByReservation) {
@@ -52,9 +50,7 @@ export function cancelEnrollment(ctx: StoreContext, p: BoardPrincipal, agent: st
 export function enroll(ctx: StoreContext, p: BoardPrincipal): void {
   const { sessionId, transaction, db, reinstate, teamOf, canonicalTeam, member, takeName, checkEnrollment, latest, wakes, appoint, succeed, lifecycleEvent, publish, isCloudSeat, hasCloudTables, cloudJoinNoticeText } = ctx
   if (p.author.sessionId !== sessionId) throw new Error('A board cannot enroll another session.')
-  if (p.author.agentId.toLowerCase() === 'owner' || p.name.trim().toLowerCase() === 'owner') throw new Error('Owner is reserved for the operator.')
-  if (p.author.agentId !== 'main' && p.name.trim().toLowerCase() === 'main') throw new Error('Main is reserved for the lead.')
-  if (p.author.agentId.toLowerCase() === 'all' || p.name.trim().toLowerCase() === 'all') throw new Error('All is reserved for the whole crew.')
+  checkBoardSeatIdentity(p.author.agentId, p.name)
   transaction(() => {
     if (isCloudSeat(p.author.agentId)) throw new Error('A cloud seat enrolls through openCloudDoor.')
     if (p.author.agentId === 'main') {

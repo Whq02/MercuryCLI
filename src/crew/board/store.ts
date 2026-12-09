@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { basename, dirname, resolve, toNamespacedPath } from 'node:path'
 import { createRequire } from 'node:module'
-import { SEAT_NAME_REFUSAL, boardSeatName, boardLabelKey, type BoardEvent, type BoardPacket, type BoardPrincipal, type BoardReceipt, type BoardSeat, type BoardStore, type BoardViewSnapshot } from './contracts.js'
+import { SEAT_NAME_REFUSAL, boardSeatKey, boardSeatName, boardLabelKey, type BoardEvent, type BoardPacket, type BoardPrincipal, type BoardReceipt, type BoardSeat, type BoardStore, type BoardViewSnapshot } from './contracts.js'
 import { CHAT_OFF, type BoardChat } from './party.js'
 import type { CrewChatLifecycle } from '../../engine/message-shapes/message.js'
 import { sleep } from '../../platform/async/sleep.js'
@@ -207,7 +207,7 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     for (const member of roster()) if (!isCloudSeat(String(member.agent))) db.prepare('INSERT INTO roster_changes VALUES (?, ?, ?)').run(id, String(member.agent), record)
   }
   const takeName = (name: string, agent: string): boolean => {
-    const carries = (other: unknown): boolean => String(other).toLowerCase() === name.toLowerCase()
+    const carries = (other: unknown): boolean => boardSeatKey(String(other)) === boardSeatKey(name)
     const running = (): Error => Object.assign(new Error(`A seat named ${name} is running on this board; stop it, or launch this one under another name.`), { code: SEAT_NAME_REFUSAL })
     const launching = db.prepare('SELECT agent, name FROM enrollments').all().filter(row => row.agent !== agent && carries(row.name)).map(row => String(row.agent))
     if (launching.some(live)) throw running()

@@ -5,6 +5,8 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import {
   SEAT_NAME_REFUSAL,
   boardLabelKey,
+  boardSeatKey,
+  checkBoardSeatIdentity,
   type BoardEvent,
   type BoardPost,
   type BoardSeat,
@@ -142,12 +144,10 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
   const requestedTeam = options.team === undefined ? undefined : stripCloudControls(options.team).trim()
 
   if (!agent) throw new Error('A cloud seat needs an agent id.')
-  if (!rawName || rawName.includes('@') || rawName === '*') throw new Error('A cloud seat needs a valid seat name.')
   if (!lease) throw new Error('A cloud seat needs a lease.')
   if (!cleanTarget) throw new Error('A cloud seat needs a target.')
-  if (agent.toLowerCase() === 'owner' || rawName.toLowerCase() === 'owner') throw new Error('Owner is reserved for the operator.')
-  if (agent.toLowerCase() === 'main' || rawName.toLowerCase() === 'main') throw new Error('Main is reserved for the lead.')
-  if (agent.toLowerCase() === 'all' || rawName.toLowerCase() === 'all') throw new Error('All is reserved for the whole crew.')
+  checkBoardSeatIdentity(agent, rawName)
+  if (boardSeatKey(agent) === 'main') throw new Error('Main is reserved for the lead.')
   if (requestedTeam !== undefined && !validTeam(requestedTeam)) throw new Error('Use a team label of letters, numbers, dots, dashes or underscores; all and general are reserved.')
 
   const schedule = options.schedule ?? defaultSchedule
@@ -163,7 +163,7 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
     }
     if (existingCloud != null && existingMember != null) {
       const keptName = String(existingMember.name)
-      if (keptName.toLowerCase() !== rawName.toLowerCase()) {
+      if (boardSeatKey(keptName) !== boardSeatKey(rawName)) {
         throw new Error(`Resuming cloud seat ${agent} must keep its name ${keptName}.`)
       }
       settledName = keptName
@@ -185,7 +185,7 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
       return
     }
 
-    const carries = (other: unknown): boolean => String(other).toLowerCase() === rawName.toLowerCase()
+    const carries = (other: unknown): boolean => boardSeatKey(String(other)) === boardSeatKey(rawName)
     const heldByMember = ctx.roster().some(row => row.agent !== agent && carries(row.name))
     const heldByReservation = ctx.db.prepare('SELECT agent, name FROM enrollments').all().some(row => row.agent !== agent && carries(row.name))
     if (heldByMember || heldByReservation) {

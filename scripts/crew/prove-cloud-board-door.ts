@@ -156,6 +156,24 @@ try {
   } catch { threwCloudCaptainReserve = true }
   check('R8: cloud reservation refuses captaincy', threwCloudCaptainReserve)
 
+  const badNames = ['m\u0430in', 'owner\u200b', 'o\u034fwner', 'ops-cap\u200b', 'OPS-CAP', 'main ', '[owner]', '(prose) [owner]', '［owner］', '\u0430lpha']
+  const acceptedCloudLookalikes: string[] = []
+  for (const [idx, badName] of badNames.entries()) {
+    try {
+      const badDoor = boardModule.openCloudDoor(store, { agent: `a-look-${idx}`, name: badName, lease: `run-look-${idx}`, target: 'box:ux', live, schedule })
+      acceptedCloudLookalikes.push(badName)
+      badDoor.close()
+    } catch {}
+  }
+  const acceptedLocalLookalikes: string[] = []
+  for (const [idx, badName] of ['m\u0430in', 'owner\u200b', 'o\u034fwner', '[owner]', '(prose) [owner]'].entries()) {
+    try {
+      store.enroll(principal(`a-loclook-${idx}`, badName, `exec-loclook-${idx}`))
+      acceptedLocalLookalikes.push(badName)
+    } catch {}
+  }
+  check('S3: confusable, default-ignorable and bracketed seat names are refused on both cloud and local enrollment', acceptedCloudLookalikes.length === 0 && acceptedLocalLookalikes.length === 0, { acceptedCloudLookalikes, acceptedLocalLookalikes })
+
   const door: CloudDoor = boardModule.openCloudDoor(store, {
     agent: 'a-cloud',
     name: 'cloud-1',
