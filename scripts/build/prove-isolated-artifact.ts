@@ -8,6 +8,7 @@ import { builtinModules } from 'module'
 import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { readDistCliChunks } from '../lib/copyDistChunks.ts'
+import { settledCliSource } from './cliChunks.ts'
 
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'iso-artifact-home-'))
 delete process.env.MERCURY_SESSION_ROOM
@@ -263,18 +264,18 @@ let manifestOk = false
           check('splash record bytes match the real file', splash.bytes === real.length, `manifest ${splash.bytes} vs real ${real.length}`, 'the splash bytes in dist/manifest.json are stale against the shipped driver; rebuild with bun run build.ts')
           check('splash record sha256 matches the real file', splash.sha256 === createHash('sha256').update(real).digest('hex'), '', 'the splash sha256 in dist/manifest.json is stale against the shipped driver; rebuild with bun run build.ts')
           check(
-            'the shipped driver is the canonical asset byte-for-byte',
-            real.equals(readFileSync(join(root, 'assets', 'splash', 'mercury-splash.mjs'))),
+            'the shipped driver matches the ASCII-settled canonical asset byte-for-byte',
+            real.equals(Buffer.from(settledCliSource('splash.mjs', readFileSync(join(root, 'assets', 'splash', 'mercury-splash.mjs'), 'utf8')), 'utf8')),
             '',
-            'the dist driver differs from assets/splash/mercury-splash.mjs; rebuild with bun run build.ts',
+            'the dist driver differs from settledCliSource(assets/splash/mercury-splash.mjs); rebuild with bun run build.ts',
           )
         }
         if (existsSync(corePath)) {
           check(
-            'the shipped core is the canonical asset byte-for-byte',
-            readFileSync(corePath).equals(readFileSync(join(root, 'assets', 'splash', 'splash-core.mjs'))),
+            'the shipped core matches the ASCII-settled canonical asset byte-for-byte',
+            readFileSync(corePath).equals(Buffer.from(settledCliSource('splash-core.mjs', readFileSync(join(root, 'assets', 'splash', 'splash-core.mjs'), 'utf8')), 'utf8')),
             '',
-            'the dist core differs from assets/splash/splash-core.mjs; rebuild with bun run build.ts',
+            'the dist core differs from settledCliSource(assets/splash/splash-core.mjs); rebuild with bun run build.ts',
           )
         }
       }

@@ -1310,7 +1310,13 @@ for (const member of SPLASH_PAIR) {
     console.error(`BUILD FAILED: ${member.src} missing — the enter screen ships as a pair beside mercury.mjs`);
     process.exit(1);
   }
-  copyFileSync(member.src, resolve(OUT, member.name));
+  const settledSplash = settledCliSource(member.name, readFileSync(member.src, 'utf8'));
+  const wide = beyondAscii(settledSplash);
+  if (wide !== null) {
+    console.error(`BUILD FAILED: dist/${member.name} holds ${wide}. Node keeps a file's whole text at two bytes a character once one character in it is not ASCII. settledCliSource in scripts/build/cliChunks.ts writes such a character as an escape wherever an escape means the same; this one stands where none does.`);
+    process.exit(1);
+  }
+  writeFileSync(resolve(OUT, member.name), settledSplash);
 }
 
 {
