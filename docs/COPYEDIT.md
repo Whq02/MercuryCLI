@@ -56,9 +56,9 @@ pinned to one revision). Larger files keep more of the model's quality.
 
 The memory needed comes from Mercury's shared local-fit rule using llama.cpp
 b13082's device and host breakdown at the 4,096-token window (weights, 544 MiB
-KV cache, 125 MiB GPU compute, and host buffers) plus whatever prompt cache
-fits in the remaining headroom (in 256 MiB steps, up to 1 GiB, or 0 when
-headroom is tight).
+KV cache, 125 MiB GPU compute, and host buffers). Copyedit runs its server
+with no prompt cache, so none is counted (see [the engine
+process](#the-engine-process)).
 
 ## Which engine is the best fit
 
@@ -243,15 +243,15 @@ The server is started at the first `Copyedit` call of a session, so that call
 waits for the file to load. It loads every layer onto the graphics processor,
 as Mercury's engine does, unless the model overflows that processor or the
 machine has no GPU (in which case it runs on the CPU with `-ngl 0 --no-repack`),
-and passes an explicit `--cache-ram` sized from remaining memory headroom in
-256 MiB steps up to 1 GiB (or 0 when headroom is tight), so a part sent again
-is read back rather than processed anew without invoking llama.cpp's 8 GiB
-default. It listens on the loopback address only, on a free port that is
-never your local model's, and Mercury reaches it directly: a proxy you have
-configured never sees the request. When it starts the server, Mercury checks
-that the server answering on that port is its own and serves the engine's
-file; before each later draft it checks that this server is still running, and
-starts a fresh one if it is not.
+and starts with no prompt cache (`--cache-ram 0`, where llama.cpp's default
+would set 8 GiB aside): a draft tried again reuses the server's own checkpoint
+of that part, and a new part is processed whole whatever a cache holds. It
+listens on the loopback address only, on a free port that is never your local
+model's, and Mercury reaches it directly: a proxy you have configured never
+sees the request. When it starts the server, Mercury checks that the server
+answering on that port is its own and serves the engine's file; before each
+later draft it checks that this server is still running, and starts a fresh
+one if it is not.
 
 Each part goes with the prompt and sampling the humanizer's own guide gives,
 with one change: an answer may run to twice the part's length in the engine's

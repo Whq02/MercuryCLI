@@ -9,7 +9,8 @@ const CARRIED = 'ContextLeft'
 const CREWMATE_MODEL = 'claude-sonnet-5-5'
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 const HOLD_MS = 45_000
-const WHERE = 'a first-turn fold (including mercury run and crewmates) must carry its recorded bound_prefix into iter.messagesForRequest (readStream.ts -> modelReply.ts) so carryFoldPrefix preserves the recorded roster and cached prefix across the fold, and planToolPayload / readmitAcrossFold carry loaded tools in each request\'s own form'
+const TOOL_SEARCH_BETA = 'advanced-tool-use-2025-11-20'
+const WHERE = 'a first-turn or later-turn fold (including mercury run and crewmates) must carry its recorded bound_prefix into iter.messagesForRequest (readStream.ts -> modelReply.ts) so carryFoldPrefix preserves the recorded roster and cached prefix across the fold, planToolPayload / readmitAcrossFold carry loaded tools in each request\'s own form, and toolToAPISchema in src/engine/messages/apiSystemAndToolSchema.ts sends a recorded definition\'s defer_loading only on a request that defers the tool'
 
 type Tool = { name?: string; defer_loading?: boolean }
 type SystemBlock = { text?: string; cache_control?: unknown }
@@ -35,6 +36,7 @@ const turn = (name: string, input: Record<string, unknown>, id: string, model = 
 const blockForm = (body: Body): boolean => (body.tools ?? []).some(tool => tool.defer_loading === true)
 const listedInFull = (body: Body, name: string): boolean => (body.tools ?? []).some(tool => tool.name === name && tool.defer_loading !== true)
 const deferred = (body: Body, name: string): boolean => (body.tools ?? []).some(tool => tool.name === name && tool.defer_loading === true)
+const sentWithBeta = (beta: string): boolean => beta.split(',').some(value => value.trim() === TOOL_SEARCH_BETA)
 const references = (body: Body): string[] =>
   (body.messages ?? [])
     .flatMap(row => (Array.isArray(row.content) ? (row.content as Array<{ type?: string; content?: unknown }>) : []))
@@ -96,10 +98,11 @@ function holdAfterFold(world: World): { started: string; go: string } {
   return { started, go }
 }
 
-async function crossFold(label: string, verdictAgeMs: number | null, expireBeforeNext: boolean): Promise<{ world: World; main: Body[]; heldUntilExpiry: boolean }> {
+async function crossFold(label: string, verdictAgeMs: number | null, expireBeforeNext: boolean, foldTurn: 'first' | 'second' = 'first'): Promise<{ world: World; main: Body[]; betas: string[]; heldUntilExpiry: boolean }> {
   const world = await makeWorld(label, [
     turn('ToolSearch', { query: `select:${CARRIED}` }, 'discover'),
     turn(CARRIED, {}, 'before-fold-call'),
+    ...(foldTurn === 'second' ? [{ kind: 'text', text: 'TURN-1-DONE', thinking: 'fixture reasoning turn 1', model: LEAD_MODEL } satisfies ScriptedTurn] : []),
     { ...turn('Read', { file_path: 'note.txt' }, 'read-note'), usage: { input_tokens: 150_000 } },
     { kind: 'text', text: 'Where Work Stands: Summary: ContextLeft was loaded and called.', model: LEAD_MODEL, whenBody: 'Produce the summary now.' },
     turn(CARRIED, {}, 'after-fold-call'),
@@ -115,7 +118,13 @@ async function crossFold(label: string, verdictAgeMs: number | null, expireBefor
   const session = bootLead(world, ['--sovereign'], ['ToolSearch', 'Read', CARRIED])
   let heldUntilExpiry = false
   try {
-    session.submit(`Load ${CARRIED}, call it, read the synthetic note, then call ${CARRIED} again.`)
+    if (foldTurn === 'second') {
+      session.submit(`Load ${CARRIED} and call it.`)
+      await session.waitFor('the first turn finished', () => session.stdout().includes('TURN-1-DONE'), 90_000)
+      session.submit(`Read the synthetic note, then call ${CARRIED} again.`)
+    } else {
+      session.submit(`Load ${CARRIED}, call it, read the synthetic note, then call ${CARRIED} again.`)
+    }
     await session.waitFor('the fold reached its after hook', () => existsSync(started), 90_000)
     const foldAt = statSync(started).mtimeMs
     const expiry = verdictAt + WEEK_MS
@@ -128,22 +137,38 @@ async function crossFold(label: string, verdictAgeMs: number | null, expireBefor
   } finally {
     await session.terminate()
   }
-  const main = world.fixture
-    .messageRequests()
-    .filter(request => !isHandoffRequest(request) && !request.raw.includes('Produce the summary now.'))
-    .map(request => request.body as Body)
-  return { world, main, heldUntilExpiry }
+  const requests = world.fixture.messageRequests().filter(request => !isHandoffRequest(request) && !request.raw.includes('Produce the summary now.'))
+  return { world, main: requests.map(request => request.body as Body), betas: requests.map(request => request.headers['anthropic-beta'] ?? ''), heldUntilExpiry }
 }
 
-console.log('\na relay whose recorded block form expires between the fold and the next request')
+console.log('\na relay whose recorded block form expires between a first-turn fold and the next request')
 {
-  const { world, main, heldUntilExpiry } = await crossFold('fold-form-moves', WEEK_MS - HOLD_MS, true)
+  const { world, main, betas, heldUntilExpiry } = await crossFold('fold-form-moves', WEEK_MS - HOLD_MS, true, 'first')
   try {
     const [first, , beforeFold, afterFold] = main
+    const receipts = foldReceipts(join(world.config, 'projects'))
     check('the requests before the fold are on the block form and name the tool by a tool_reference', first !== undefined && blockForm(first) && beforeFold !== undefined && references(beforeFold).includes(CARRIED), JSON.stringify(main.map(blockForm)))
     check('the fold landed while the block form was still recorded', heldUntilExpiry, 'the fold came after the recorded form had expired, so this leg proves nothing; raise HOLD_MS')
-    check('the request after the fold is on the text form', afterFold !== undefined && !blockForm(afterFold), JSON.stringify(main.map(blockForm)))
-    check(`the request after the fold lists ${CARRIED} in full and writes no tool_reference record`, afterFold !== undefined && listedInFull(afterFold, CARRIED) && references(afterFold).length === 0, JSON.stringify({ listed: afterFold !== undefined && listedInFull(afterFold, CARRIED), references: afterFold === undefined ? null : references(afterFold) }))
+    check('the first-turn fold carried the roster that turn recorded (its cache epoch says preserved)', receipts.length > 0 && receipts.every(r => r.state === 'preserved'), JSON.stringify(receipts))
+    check('the request after the fold is on the text form, without the advanced-tool-use beta', afterFold !== undefined && !blockForm(afterFold) && !sentWithBeta(betas[3]!), JSON.stringify({ forms: main.map(blockForm), betas }))
+    check(`the request after the fold lists ${CARRIED} in full and writes no tool_reference record`, afterFold !== undefined && listedInFull(afterFold, CARRIED) && references(afterFold).length === 0, JSON.stringify({ listed: afterFold !== undefined && listedInFull(afterFold, CARRIED), defer_loading: afterFold?.tools?.find(tool => tool.name === CARRIED)?.defer_loading ?? null, references: afterFold === undefined ? null : references(afterFold) }))
+    check(`${CARRIED} called after the fold runs`, toolResultOf(world, 'after-fold-call')?.isError === false, JSON.stringify(toolResultOf(world, 'after-fold-call')))
+  } finally {
+    await closeWorld(world)
+  }
+}
+
+console.log('\nthe same, the fold landing in the second turn')
+{
+  const { world, main, betas, heldUntilExpiry } = await crossFold('fold-form-moves-later-turn', WEEK_MS - HOLD_MS, true, 'second')
+  try {
+    const [first, , , beforeFold, afterFold] = main
+    const receipts = foldReceipts(join(world.config, 'projects'))
+    check('the requests before the fold are on the block form and name the tool by a tool_reference', first !== undefined && blockForm(first) && beforeFold !== undefined && blockForm(beforeFold) && references(beforeFold).includes(CARRIED), JSON.stringify(main.map(blockForm)))
+    check('the fold landed while the block form was still recorded', heldUntilExpiry, 'the fold came after the recorded form had expired, so this leg proves nothing; raise HOLD_MS')
+    check('the fold carried the roster the first turn recorded (its cache epoch says preserved)', receipts.length > 0 && receipts.every(r => r.state === 'preserved'), JSON.stringify(receipts))
+    check('the request after the fold is on the text form, without the advanced-tool-use beta', afterFold !== undefined && !sentWithBeta(betas[4]!), JSON.stringify(betas))
+    check(`the request after the fold lists ${CARRIED} in full and writes no tool_reference record`, afterFold !== undefined && listedInFull(afterFold, CARRIED) && references(afterFold).length === 0, JSON.stringify({ listed: afterFold !== undefined && listedInFull(afterFold, CARRIED), defer_loading: afterFold?.tools?.find(tool => tool.name === CARRIED)?.defer_loading ?? null, references: afterFold === undefined ? null : references(afterFold) }))
     check(`${CARRIED} called after the fold runs`, toolResultOf(world, 'after-fold-call')?.isError === false, JSON.stringify(toolResultOf(world, 'after-fold-call')))
   } finally {
     await closeWorld(world)

@@ -155,6 +155,16 @@ function toolCacheKey(tool: Tool): string {
   return `${tool.name}:${serialized}`
 }
 
+function recordedAsSent(stored: string, deferLoading: boolean | undefined, cacheControl: ApiTool['cache_control'] | undefined): ApiTool {
+  const parsed = JSON.parse(stored) as ApiTool
+  let sent = parsed
+  if (parsed.defer_loading === true && deferLoading !== true) {
+    const { defer_loading: _deferLoading, ...loadedInFull } = parsed
+    sent = loadedInFull
+  }
+  return cacheControl !== undefined ? { ...sent, cache_control: cacheControl } : sent
+}
+
 export async function toolToAPISchema(
   tool: Tool,
   options: {
@@ -179,10 +189,7 @@ export async function toolToAPISchema(
     initialStored !== undefined &&
     (typeof tool.prompt !== 'function' || options.bound !== false)
   ) {
-    const parsed = JSON.parse(initialStored) as ApiTool
-    return options.cacheControl !== undefined
-      ? { ...parsed, cache_control: options.cacheControl }
-      : parsed
+    return recordedAsSent(initialStored, options.deferLoading, options.cacheControl)
   }
 
   const route = declaredRouteOf(model)
@@ -271,11 +278,7 @@ export async function toolToAPISchema(
       const { cache_control: _cacheControl, ...withoutCacheControl } = definition
       conversationMap.set(tool.name, jsonStringify(withoutCacheControl))
     }
-    const finalStored = conversationMap.get(tool.name)!
-    const parsed = JSON.parse(finalStored) as ApiTool
-    return options.cacheControl !== undefined
-      ? { ...parsed, cache_control: options.cacheControl }
-      : parsed
+    return recordedAsSent(conversationMap.get(tool.name)!, options.deferLoading, options.cacheControl)
   }
 
   return definition
