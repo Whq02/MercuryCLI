@@ -29,6 +29,7 @@ export type RelayPolicy = {
   readonly maxUsd: number
   readonly maxCalls: number
   readonly maxInFlight: number
+  running(): boolean
 }
 
 type RelayLedger = { readonly calls: number; readonly spentUsd: number }
@@ -246,6 +247,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
   }
 
   const admitted = async (request: IncomingMessage, signal: AbortSignal) => {
+    if (!policy.running()) throw new Refusal(410, `Runner ${policy.lease} was taken down; no model call was started.`)
     if (calls >= policy.maxCalls) throw new Refusal(402, `This cloud runner has made its ${policy.maxCalls} model calls; start it again with a larger --max-calls to go on.`)
     if (spentUsd >= policy.maxUsd) throw new Refusal(402, `This cloud runner has spent $${spentUsd.toFixed(2)} of its $${policy.maxUsd.toFixed(2)} model budget; start it again with a larger --model-budget to go on.`)
     calls += 1
@@ -314,6 +316,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
         release(call)
       },
       another: async () => {
+        if (!policy.running()) return false
         if (fate === 'unread' && hold !== undefined) {
           fate = 'pending'
           sent = false

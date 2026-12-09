@@ -170,7 +170,18 @@ function lostWords(vendor: 'box' | 'modal' | 'vast', id: string, lost: RunnerLos
 
 async function follow(place: RunnerPlace, record: AgentRecord, event: (row: object) => void, signal: AbortSignal): Promise<Followed> {
   const relay = await startModelRelay(
-    { lease: place.id, capability: record.capability, models: record.models, maxUsd: record.maxUsd, maxCalls: record.maxCalls, maxInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT },
+    {
+      lease: place.id,
+      capability: record.capability,
+      models: record.models,
+      maxUsd: record.maxUsd,
+      maxCalls: record.maxCalls,
+      maxInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT,
+      running: () => {
+        const runner = readRunnerRecord(place.id)
+        return runner.status === 'running' && runner.reason !== 'operator'
+      },
+    },
     callModelForRunner,
     { calls: record.calls, spentUsd: record.spentUsd },
     {
