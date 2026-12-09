@@ -1,8 +1,8 @@
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import type { SettingsJson } from '../../platform/settings/settingsSchema.js'
-import { gibWords, kvCacheBytes, projectLoad, tokensWords, type KvGeometry } from './localServerMemory.js'
+import { gibWords, kvCacheBytes, tokensWords, type KvGeometry } from './localServerMemory.js'
 import type { LocalServerTruth } from './localServerTruth.js'
-import { fitLocalWindow, serverCacheTypeOf, serverSlotsOf } from './localWindowFit.js'
+import { fitLocalWindow, localWindowLoad, serverCacheTypeOf, serverSlotsOf } from './localWindowFit.js'
 
 export type LocalServerKnobId = 'maxLoadedModels' | 'parallelSlots' | 'keepAlive' | 'contextLength'
 
@@ -219,7 +219,10 @@ export function fitVerdict(facts: MemoryFacts, chosen: ChosenKnobs): FitVerdict 
   const models = [...facts.models]
     .sort((a, b) => b.weightsBytes - a.weightsBytes)
     .slice(0, count)
-    .map(model => ({ name: model.name, bytes: projectLoad(model, chosen.window, chosen.slots, facts.cacheType).totalBytes }))
+    .map(model => {
+      const measured = model.loadedBytes !== undefined && model.loadedWindow !== undefined ? { bytes: model.loadedBytes, window: model.loadedWindow, ...(model.loadedSlots !== undefined ? { slots: model.loadedSlots } : {}) } : undefined
+      return { name: model.name, bytes: localWindowLoad({ weightsBytes: model.weightsBytes, geometry: model.geometry, usableBytes: facts.usableBytes, slots: chosen.slots, ...(facts.cacheType !== undefined ? { cacheType: facts.cacheType } : {}), ...(measured !== undefined ? { measured } : {}) }, chosen.window).totalBytes }
+    })
   const projectedBytes = models.reduce((sum, model) => sum + model.bytes, 0)
   const usableBytes = facts.usableBytes
   const fits = usableBytes <= 0 || models.length === 0 || projectedBytes <= usableBytes
@@ -237,9 +240,10 @@ export function knobDetailWords(id: LocalServerKnobId, facts: MemoryFacts, chose
   if (id === 'maxLoadedModels') {
     const loads = facts.models.map(model => {
       const window = model.loadedWindow ?? chosen.window
-      const projected = projectLoad(model, window, chosen.slots, facts.cacheType)
+      const measured = model.loadedBytes !== undefined && model.loadedWindow !== undefined ? { bytes: model.loadedBytes, window: model.loadedWindow, ...(model.loadedSlots !== undefined ? { slots: model.loadedSlots } : {}) } : undefined
+      const projected = localWindowLoad({ weightsBytes: model.weightsBytes, geometry: model.geometry, usableBytes: facts.usableBytes, slots: chosen.slots, ...(facts.cacheType !== undefined ? { cacheType: facts.cacheType } : {}), ...(measured !== undefined ? { measured } : {}) }, window)
       const bytes = model.loadedBytes ?? projected.totalBytes
-      return { name: model.name, bytes, words: `${model.name} ${gibWords(bytes)} at ${tokensWords(window)}${model.loadedBytes !== undefined ? '' : ' (projected)'}` }
+      return { name: model.name, bytes, words: `${model.name} ${gibWords(bytes)} at ${tokensWords(window)}${model.loadedBytes !== undefined ? '' : ' (estimate)'}` }
     })
     const total = loads.reduce((sum, load) => sum + load.bytes, 0)
     const together = loads.length > 1 ? ` · all ${loads.length} together ${gibWords(total)} — ${total <= facts.usableBytes ? `fit in ${usable}` : `do not fit in ${usable}`}` : ''
@@ -248,19 +252,21 @@ export function knobDetailWords(id: LocalServerKnobId, facts: MemoryFacts, chose
   if (id === 'parallelSlots') {
     if (!largest) return `how many requests one loaded model answers at once; each slot holds its own window of cache · one slot for a single session; 2–4 slots with a 32k window for a crew · ←/→ move it`
     const at = (window: number): string => gibWords(kvCacheBytes(largest.geometry, window, 1, facts.cacheType))
-    const fleet = projectLoad(largest, 32768, chosen.slots, facts.cacheType)
+    const measured = largest.loadedBytes !== undefined && largest.loadedWindow !== undefined ? { bytes: largest.loadedBytes, window: largest.loadedWindow, ...(largest.loadedSlots !== undefined ? { slots: largest.loadedSlots } : {}) } : undefined
+    const fleet = localWindowLoad({ weightsBytes: largest.weightsBytes, geometry: largest.geometry, usableBytes: facts.usableBytes, slots: chosen.slots, ...(facts.cacheType !== undefined ? { cacheType: facts.cacheType } : {}), ...(measured !== undefined ? { measured } : {}) }, 32768)
     return `how many requests one loaded model answers at once; each slot holds a full window of cache (${largest.name}: ${at(chosen.window)} per slot at ${tokensWords(chosen.window)}, ${at(32768)} at 32k) · one slot for a single session; 2–4 slots with a 32k window for a crew — ${chosen.slots} slot${chosen.slots === 1 ? '' : 's'} at 32k load ${largest.name} as ${gibWords(fleet.totalBytes)} of ${usable} usable · ←/→ move it`
   }
   if (id === 'keepAlive') {
     return `how long an idle model stays loaded before it unloads; a reload ingests the session's prompt again from scratch · -1 keeps it loaded, 0 unloads after every reply, a request's own keep_alive outranks it · ←/→ move it`
   }
   const fits = facts.models.map(model => {
-    const projected = projectLoad(model, chosen.window, chosen.slots, facts.cacheType)
+    const measured = model.loadedBytes !== undefined && model.loadedWindow !== undefined ? { bytes: model.loadedBytes, window: model.loadedWindow, ...(model.loadedSlots !== undefined ? { slots: model.loadedSlots } : {}) } : undefined
+    const projected = localWindowLoad({ weightsBytes: model.weightsBytes, geometry: model.geometry, usableBytes: facts.usableBytes, slots: chosen.slots, ...(facts.cacheType !== undefined ? { cacheType: facts.cacheType } : {}), ...(measured !== undefined ? { measured } : {}) }, chosen.window)
     return `${model.name} ${gibWords(projected.totalBytes)}`
   })
   const biggest = facts.models.map(model => {
     const measured = model.loadedBytes !== undefined && model.loadedWindow !== undefined ? { bytes: model.loadedBytes, window: model.loadedWindow, ...(model.loadedSlots !== undefined ? { slots: model.loadedSlots } : {}) } : undefined
     return `${model.name} ${tokensWords(fitLocalWindow({ ...model, machineBytes: facts.machineBytes, usableBytes: facts.usableBytes, slots: chosen.slots, ...(facts.cacheType !== undefined ? { cacheType: facts.cacheType } : {}), ...(measured !== undefined ? { measured } : {}) }).window)}`
   })
-  return `the window a request gets when it names none; a bigger window costs cache per slot · at ${tokensWords(chosen.window)} with ${chosen.slots} slot${chosen.slots === 1 ? '' : 's'}: ${fits.length ? fits.join(', ') : 'no model geometry read'} (before the runner's buffers) of ${usable} usable${biggest.length ? ` · the biggest window that fits each alone (auto's rule, which tops out at 128k): ${biggest.join(', ')}` : ''} · a model's own window setting outranks this · ←/→ move it`
+  return `the window a request gets when it names none; a bigger window costs cache per slot · at ${tokensWords(chosen.window)} with ${chosen.slots} slot${chosen.slots === 1 ? '' : 's'}: ${fits.length ? fits.join(', ') : 'no model geometry read'} of ${usable} usable${biggest.length ? ` · the biggest window that fits each alone (auto's rule, which tops out at 128k): ${biggest.join(', ')}` : ''} · a model's own window setting outranks this · ←/→ move it`
 }

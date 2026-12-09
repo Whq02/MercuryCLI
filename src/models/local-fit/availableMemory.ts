@@ -1,7 +1,18 @@
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { freemem } from 'node:os'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { runForOutput } from '../local-server/acceleratorTruth.js'
+import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
+
+export function runProbeOutput(file: string, args: string[]): Promise<string | undefined> {
+  return new Promise(resolve => {
+    try {
+      execFile(file, args, { encoding: 'utf8', timeout: 4_000, maxBuffer: 1 << 20, windowsHide: true, env: subprocessEnv() }, (error, stdout) => resolve(error ? undefined : String(stdout)))
+    } catch {
+      resolve(undefined)
+    }
+  })
+}
 
 export function parseDarwinVmStat(text: string): number | undefined {
   const page = Number(/page size of (\d+) bytes/.exec(text)?.[1])
@@ -39,7 +50,7 @@ export type AvailableRamIo = {
 export async function readAvailableRamBytes(io: AvailableRamIo = {}): Promise<number> {
   const platform = io.platform ?? process.platform
   if (platform === 'darwin') {
-    const text = (await (io.run ?? runForOutput)('/usr/bin/vm_stat', [])) ?? ''
+    const text = (await (io.run ?? runProbeOutput)('/usr/bin/vm_stat', [])) ?? ''
     return parseDarwinVmStat(text) ?? freemem()
   }
   if (platform === 'linux') {

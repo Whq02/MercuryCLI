@@ -144,7 +144,7 @@ try {
       const said = resultOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')), 'toolu_release')
       const starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean) : []
       check('on an 8 GiB Mac with 4.4 GiB free, less than the 4.5 GiB llama.cpp b13082 allocates for IQ2_XS-QAT at -c 4096 -np 1, Copyedit does not start the engine', starts.length === 0, starts.join(' · ').slice(0, 300))
-      check('the refusal names the 4.7 GiB the engine needs and the 4.4 GiB free', said.includes('Humanizer · IQ2_XS-QAT needs 4.7 GiB free and 4.4 GiB is free right now'), said.slice(0, 400))
+      check('the refusal names the 4.6 GiB the engine needs and the 4.4 GiB free', said.includes('Humanizer · IQ2_XS-QAT needs 4.6 GiB free and 4.4 GiB is free right now'), said.slice(0, 400))
     },
     { env: { HOME: home, MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, NODE_OPTIONS: `--import=${pathToFileURL(air).href}` } },
   )

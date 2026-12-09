@@ -1,8 +1,7 @@
-import { totalmem } from 'node:os'
+import { localMachineFrom } from '../local-fit/index.js'
 import { localWindowRungs } from '../local-server/localWindowFit.js'
 import type { EngineFit, EngineLadderRung } from './contracts.js'
-import { cpuModelWords } from './server/identity.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, GIB, onCard, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
+import { ENGINE_AGENT_FLOOR, GIB, onCard, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
 import type { LlamaProjection } from './server/projection.js'
 
 export type EngineVerdicts = (point: EngineCheckpoint, window: number, name?: string) => (seat: EngineSeat) => LlamaProjection | undefined
@@ -26,9 +25,8 @@ export type MachineIo = {
 }
 
 export function readEngineMachine(io: MachineIo = {}): EngineMachine {
-  const platform = io.platform ?? process.platform
-  const ramBytes = io.ramBytes ?? totalmem()
-  return { platform, ramBytes, usableBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), chip: cpuModelWords() ?? (platform === 'darwin' ? 'this Mac' : 'this machine'), ...(io.gpu !== undefined ? { gpu: io.gpu } : {}), ...(io.llamaBuild !== undefined ? { llamaBuild: io.llamaBuild } : {}) }
+  const base = localMachineFrom({ ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.ramBytes !== undefined ? { ramBytes: io.ramBytes } : {}), ...(io.gpu !== undefined ? { gpu: io.gpu } : {}) })
+  return { platform: base.platform, ramBytes: base.ramBytes, usableBytes: base.ramUsableBytes, chip: base.chip, ...(io.gpu !== undefined ? { gpu: io.gpu } : {}), ...(io.llamaBuild !== undefined ? { llamaBuild: io.llamaBuild } : {}) }
 }
 
 function gibOf(bytes: number): number {
@@ -48,6 +46,7 @@ function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachi
   const placed = placeEngine(point, window, engineLimits(machine, { point, window }))
   return {
     ...(machine.freeBytes !== undefined && engineStartTight(placed, machine.freeBytes) ? { tight: true as const } : {}),
+    ...(placed.cpuFallback === true ? { cpuFallback: true as const } : {}),
     verdict: placed.fits ? 'fits' : 'too-big',
     neededGib: gibOf(placed.needBytes),
     availableGib: gibOf(placed.limitBytes),
