@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { nodePackPlatform, runtimeBinaryFor } from '../../platform/update-channel/vendoredRuntime.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { withNodeLibraries } from '../../platform/node-runtime/nodeLibraries.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { vendoredNodeRelativePath } from '../../platform/host-os/programs.js'
 
@@ -65,7 +66,7 @@ export async function runJsonQuery(
     execArgv: [],
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
     windowsHide: true,
-    env: { HOME: request.directory, USERPROFILE: request.directory, TMPDIR: request.directory, LANG: 'C.UTF-8', ...(hostEnv().SystemRoot ? { SystemRoot: hostEnv().SystemRoot! } : {}), ...(hostEnv().WINDIR ? { WINDIR: hostEnv().WINDIR! } : {}) },
+    env: withNodeLibraries({ HOME: request.directory, USERPROFILE: request.directory, TMPDIR: request.directory, LANG: 'C.UTF-8', ...(hostEnv().SystemRoot ? { SystemRoot: hostEnv().SystemRoot! } : {}), ...(hostEnv().WINDIR ? { WINDIR: hostEnv().WINDIR! } : {}) }),
   })
   const kill = (): void => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }
   process.once('exit', kill)

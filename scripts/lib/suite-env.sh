@@ -2,6 +2,14 @@
 
 suite_env_guard() {
   local runner="${1:?suite_env_guard: the path of the runner}" dir name line declared="" foreign=""
+  local pinned found
+  IFS= read -r pinned < "${BASH_SOURCE[0]%/*}/../../.node-version" || exit 78
+  found=$(node --version 2>/dev/null) || found='no usable node'
+  pinned=${pinned%$'\r'}; found=${found%$'\r'}
+  if [ "$found" != "v$pinned" ]; then
+    printf 'suite environment: put Node v%s (.node-version) first on PATH; found %s. After bun run setup, use vendor/node/extracted/<platform>/bin (the platform folder itself on Windows).\n' "$pinned" "$found" >&2
+    exit 78
+  fi
   local -a inputs
   unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_OBJECT_DIRECTORY GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_INTERNAL_SUPER_PREFIX GIT_SHALLOW_FILE GIT_COMMON_DIR
   if [ -n "${MERCURY_GATE_FEATURE_TRACE_DIR:-}" ]; then

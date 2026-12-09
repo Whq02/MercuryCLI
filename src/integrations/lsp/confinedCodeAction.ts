@@ -1,5 +1,5 @@
 import { withDeadline } from '../../platform/async/deadline.js'
-import { startReadOnly } from './readOnlyLspLaunch.js'
+import { classifyBwrapStartFailure, startReadOnly } from './readOnlyLspLaunch.js'
 import { createLSPClient, type LSPClient } from './LSPClient.js'
 import type { LSPServerInstance } from './LSPServerInstance.js'
 import { buildInitializeParams } from './server-instance/initializeParams.js'
@@ -32,7 +32,13 @@ export async function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: 
     await startReadOnly(client, server, root)
     const initialization = buildInitializeParams(root, server.config.initializationOptions)
     initialization.capabilities.workspace = { ...initialization.capabilities.workspace, applyEdit: true }
-    await within(client.initialize(initialization), 'server initialization', server.config.startupTimeout ?? 10_000)
+    try {
+      await within(client.initialize(initialization), 'server initialization', server.config.startupTimeout ?? 10_000)
+    } catch (error) {
+      const bwrapRefusal = process.platform === 'linux' ? classifyBwrapStartFailure(error instanceof Error ? error.message : String(error)) : null
+      if (bwrapRefusal) throw bwrapRefusal
+      throw error
+    }
     return await run({ capabilities: client.capabilities, request, notify: client.sendNotification.bind(client), capture: async command => {
       if (!client.capabilities?.executeCommandProvider?.commands.includes(command.command)) throw new Error(`the confined server does not advertise command ${command.command}`)
       const held: NonNullable<typeof capture> = { count: 0 }

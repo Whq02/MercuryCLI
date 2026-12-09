@@ -95,21 +95,19 @@ npm-лаунчер використовує ту саму структуру р�
 
 ## Вимоги
 
-Архіви релізів містять Node 24 LTS. Лаунчер, `mercury install` і `mercury update` використовують цей вбудований runtime; `git` — єдина окрема вимога для самого релізу.
+Архіви релізів містять Node 26 LTS. Лаунчер, `mercury install` і `mercury update` використовують цей вбудований runtime; `git` — єдина окрема вимога для самого релізу.
 
 Щоб зібрати з вихідного коду, потрібно:
 
-- **Node 24 LTS** у підтримуваному діапазоні `>=24.20.0 <25`. `.node-version` фіксує патч-версію, яка використовується для збирання і входить до архівів релізів.
+- **Node 26 LTS** у підтримуваному діапазоні `>=26.14.0 <27`. `.node-version` фіксує патч-версію, яка використовується для збирання і входить до архівів релізів.
 - **bun 1.4.4** для збирання. У релізи він не входить.
 - **git**. У Windows запускайте PowerShell 7 всередині Windows Terminal або терміналу VS Code. Див. [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-Мінімальна версія Node містить виправлення nodejs/node#56645. Нижче за 24.20.0 headless-команди `run`, які викликають інструмент, аварійно завершуються під час виходу у Windows.
 
 Лаунчери обирають Node в такому порядку: явний бінарний файл `MERCURY_NODE`, вбудований runtime, потім сумісне встановлення Node у PATH. Якщо runtime немає, лаунчер повідомляє про помилку.
 
 ## Збірка з вихідного коду
 
-Mercury збирається за допомогою bun і працює на Node 24 LTS. Встановіть [вимоги до збирання з вихідного коду](#вимоги), зокрема bun 1.4.4:
+Mercury збирається за допомогою bun і працює на Node 26 LTS. Встановіть [вимоги до збирання з вихідного коду](#вимоги), зокрема bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS та Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-В образі є бандл, його Node 24 runtime (у `PATH`), вбудовані інструменти пошуку, shell, налагоджувача, мов і зображень, `git` та сховище сертифікатів; початкового екрана й процедури входу немає. Образ працює від непривілейованого користувача `mercury`, а його каталог конфігурації міститься всередині контейнера (`MERCURY_CONFIG_DIR`), `/work` — робочий каталог. Колір і миша визначаються власним розпізнаванням терміналу, а `--user 0` запускає від root із тим самим сповіщенням sovereign, що описане вище.
+В образі є бандл, його Node 26 runtime (у `PATH`), вбудовані інструменти пошуку, shell, налагоджувача, мов і зображень, `git` та сховище сертифікатів; початкового екрана й процедури входу немає. Образ працює від непривілейованого користувача `mercury`, а його каталог конфігурації міститься всередині контейнера (`MERCURY_CONFIG_DIR`), `/work` — робочий каталог. Колір і миша визначаються власним розпізнаванням терміналу, а `--user 0` запускає від root із тим самим сповіщенням sovereign, що описане вище.
 
 Ключ провайдера передається як змінна середовища, у тих самих написаннях, які продукт читає скрізь: `ANTHROPIC_API_KEY` або `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` або `GOOGLE_API_KEY`, `XAI_API_KEY` (і `XAI_MANAGEMENT_API_KEY` для його лічильника використання), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (і `MISTRAL_ADMIN_API_KEY` для лічильника організації), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` або `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` або `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` або `META_API_KEY`, `MERCURY_COMPAT_API_KEY` для власної кінцевої точки, сумісної з OpenAI, і `MERCURY_LOCAL_API_KEY` для локального сервера. Без ключа запуск одним рядком повідомляє про відмову і завершується з кодом 1. `docker run -i … mercury run -` читає промпт зі stdin.
 

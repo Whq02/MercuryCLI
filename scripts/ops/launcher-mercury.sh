@@ -14,11 +14,12 @@ MERCURY_RUNTIME_DIR="$MERCURY_HOME/runtime/dist"
 MERCURY_DIST_OVERRIDE="${MERCURY_DIST:-}"
 MERCURY_DIST="${MERCURY_DIST_OVERRIDE:-$MERCURY_RUNTIME_DIR/mercury.mjs}"
 
+MERCURY_NODE_PACK="$(CDPATH= cd -- "$(dirname -- "$MERCURY_DIST")" 2>/dev/null && pwd)/vendor/node"
 MERCURY_NODE_BIN=""
 if [ -n "${MERCURY_NODE:-}" ]; then
   if [ -f "$MERCURY_NODE" ] && [ -x "$MERCURY_NODE" ]; then MERCURY_NODE_BIN="$MERCURY_NODE"; fi
-elif [ -f "$(dirname "$MERCURY_DIST")/vendor/node/bin/node" ] && [ -x "$(dirname "$MERCURY_DIST")/vendor/node/bin/node" ]; then
-  MERCURY_NODE_BIN="$(dirname "$MERCURY_DIST")/vendor/node/bin/node"
+elif [ -f "$MERCURY_NODE_PACK/bin/node" ] && [ -x "$MERCURY_NODE_PACK/bin/node" ]; then
+  MERCURY_NODE_BIN="$MERCURY_NODE_PACK/bin/node"
 elif command -v node >/dev/null 2>&1; then
   MERCURY_NODE_BIN="$(command -v node)"
 fi
@@ -30,12 +31,17 @@ if [ -z "$MERCURY_NODE_BIN" ]; then
     echo '╚════════════════════════════════════════════════════════════════════╝'
     printf '\033[0m'
     echo '  none of the three rungs answered:'
-    echo '  1. MERCURY_NODE : unset, or names no executable file (point it at a Node 24.x binary)'
+    echo '  1. MERCURY_NODE : unset, or names no executable file (point it at a Node 26.x binary)'
     echo "  2. vendored     : no runtime at $(dirname "$MERCURY_DIST")/vendor/node/bin/node"
     echo '                    (bun run scripts/vendor/fetch-node.ts && bun run build.ts, then redeploy)'
-    echo '  3. PATH         : no `node` on PATH (install Node 24 LTS from https://nodejs.org)'
+    echo '  3. PATH         : no `node` on PATH (install Node 26 LTS from https://nodejs.org)'
   } >&2
   exit 127
+fi
+if [ "$MERCURY_NODE_BIN" = "$MERCURY_NODE_PACK/bin/node" ] && [ -f "$MERCURY_NODE_PACK/lib/libatomic.so.1" ] && ! "$MERCURY_NODE_BIN" -e '' 2>/dev/null; then
+  LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$MERCURY_NODE_PACK/lib"
+  MERCURY_NODE_LIBRARIES="$MERCURY_NODE_PACK/lib"
+  export LD_LIBRARY_PATH MERCURY_NODE_LIBRARIES
 fi
 if [ ! -f "$MERCURY_DIST" ]; then
   {
