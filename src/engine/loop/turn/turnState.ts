@@ -82,7 +82,7 @@ export type IterationState = {
   maxOutputTokensOverride: number | undefined
   assistantMessages: AssistantMessage[]
   toolResults: (UserMessage | AttachmentMessage)[]
-  thinkingRecords: AttachmentMessage[]
+  turnRecords: AttachmentMessage[]
   toolUseBlocks: ToolUseBlock[]
   needsFollowUp: boolean
   closingTurn: boolean
