@@ -134,6 +134,7 @@ function askTruecolorOnce() {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      process.stdin.pause()
       process.stdin.removeListener('data', onData)
       resolve(val)
     }
@@ -1202,7 +1203,9 @@ function restoreAndBrand() {
     writeScreenReceipt('restored')
     if (!cancelled) stampBootAttempt()
   }
-  try { process.stdin.setRawMode(false) } catch { }
+  if (!(HOLD_ALT_FOR_HANDOFF && !cancelled && Number.isInteger(TELL_FD) && TELL_FD >= 3)) {
+    try { process.stdin.setRawMode(false) } catch { }
+  }
 }
 
 let exiting = false
@@ -1237,7 +1240,7 @@ function collapse(code, drainCapMs = 2000) {
   else if (code === 0 && screenAtExit === 'restored') exitCode = 20
   const bye = () => {
     process.stdin.pause()
-    if (!cancelled) tellParent(typedAhead)
+    if (!cancelled) tellParent(typedAhead + pendingInput)
     process.exit(exitCode)
   }
   setTimeout(bye, drainCapMs)
@@ -1246,7 +1249,7 @@ function collapse(code, drainCapMs = 2000) {
 
 let cancelled = false
 function cancelExit() {
-  if (leaving && !sweeping) return
+  if (exiting) return
   cancelled = true
   writeSplashAction('cancel')
   if (leaving && sweeping) {
@@ -1384,15 +1387,17 @@ if (!ONESHOT && queuedBeforePaint !== '') {
 }
 
 function handleKey(s) {
-  if (s === '\x03') { cancelExit(); return }
+  if (exiting) { typedAhead += s; return }
+  if (s.includes('\x03')) { cancelExit(); return }
   if (CINEMATIC) {
-    const isEnter = s === '\r' || s === '\n' || s === '\r\n'
-    if (!isEnter) { typedAhead += s; return }
+    const withoutEnter = s.replace(/[\r\n]+/g, '')
+    if (withoutEnter !== '') typedAhead += withoutEnter
+    if (withoutEnter === s) return
     if (sweeping) { interruptSweep(); return }
     if (!leaving) { leaving = true; collapse(0) }
     return
   }
-  if (leaving) return
+  if (leaving) { typedAhead += s; return }
   if (view === 'lockup') {
     if ((s === 'm' || s === 'M') && menuAvailable) { view = 'menu'; paintView(); return }
     const isUp = s === '\x1b[A' || s === '\x1bOA'

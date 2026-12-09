@@ -162,6 +162,11 @@ const TELL_FD = 4
 
 export function runSplashBeside(driver: string, delegated: boolean): SplashBeside {
   const frame = adoptLauncherFrame()
+  try {
+    process.stdin.setRawMode?.(true)
+  } catch (error) {
+    passedOver(error)
+  }
   const child = spawn(process.execPath, [driver], {
     stdio: ['inherit', 'inherit', 'inherit', 'pipe', 'pipe'],
     env: {
@@ -213,8 +218,8 @@ export function runSplashBeside(driver: string, delegated: boolean): SplashBesid
       process.removeListener('exit', stop)
       splashPlaysBeside(null)
       const code = shellExitCodeOf(r)
-      if (received === 'SIGTERM' || received === 'SIGHUP') {
-        if (received === 'SIGTERM' && !stopped && code !== SPLASH_EXIT.CANCEL && code !== SPLASH_EXIT.HANDOFF_RESTORED) writeToTerminal(SPLASH_ABNORMAL_HEAL)
+      if (received !== null && (received !== 'SIGINT' || r.status !== SPLASH_EXIT.CANCEL)) {
+        if (received !== 'SIGHUP' && !stopped && r.status !== SPLASH_EXIT.CANCEL && r.status !== SPLASH_EXIT.HANDOFF_RESTORED) writeToTerminal(SPLASH_ABNORMAL_HEAL)
         resolve({ verdict: 'cancel', code: shellExitCodeOf({ status: null, signal: received }) })
         return
       }

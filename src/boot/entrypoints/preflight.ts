@@ -6,7 +6,6 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { consoleNeedsUtf8Codepage } from '../../platform/host-os/terminal.js'
 import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/nodePolicy.js'
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
-import type { SplashTruecolorAnswer } from '../../platform/substrate/splashHandover.js'
 
 async function armCompileCache(home: string): Promise<void> {
   if (hostEnv().NODE_COMPILE_CACHE !== undefined || hostEnv().NODE_DISABLE_COMPILE_CACHE !== undefined) return
@@ -63,8 +62,7 @@ export async function preflight(): Promise<void> {
     await armCompileCache(home)
   }
   if (splashDelegated) deleteFlagEnv('MERCURY_SPLASH_DELEGATED')
-  let splashLeft: Promise<SplashLeft> | undefined
-  let splashTruecolor: SplashTruecolorAnswer | undefined
+  let splashLeft: SplashLeft | Promise<SplashLeft> | undefined
   if ((splashDelegated || args.length === 0) && process.stdout.isTTY && !projectGiven) {
     if (consoleWantsUtf8) {
       const { ensureWin32ConsoleUtf8 } = await import('../../platform/node-runtime/win32Console.js')
@@ -85,11 +83,10 @@ export async function preflight(): Promise<void> {
         adoptLauncherAltHold()
         return { typed: settled.typed, truecolor: consumeSplashHandover() }
       })
-      if (await splash.playsAlone) splashLeft = left
-      else splashTruecolor = (await left).truecolor
+      splashLeft = (await splash.playsAlone) ? left : await left
     }
   }
-  if (flagEnv('MERCURY_SPLASH_HANDOFF', env) === '1') splashTruecolor = (await import('../../platform/substrate/splashHandover.js')).consumeSplashHandover()
+  if (flagEnv('MERCURY_SPLASH_HANDOFF', env) === '1') splashLeft = { typed: '', truecolor: (await import('../../platform/substrate/splashHandover.js')).consumeSplashHandover() }
 
   const { applyBankedFlagSpellings } = await import('../../platform/substrate/argvSpellings.js')
   applyBankedFlagSpellings(process.argv)
@@ -100,5 +97,5 @@ export async function preflight(): Promise<void> {
       .catch(passedOver)
   }
   const { dispatch } = await loadDispatch()
-  return dispatch(args, invocation, consoleWantsUtf8, splashTruecolor, splashLeft)
+  return dispatch(args, invocation, consoleWantsUtf8, splashLeft)
 }
