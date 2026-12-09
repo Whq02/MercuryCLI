@@ -5,8 +5,9 @@ suite_env_guard() {
   local pinned found
   IFS= read -r pinned < "${BASH_SOURCE[0]%/*}/../../.node-version" || exit 78
   found=$(node --version 2>/dev/null) || found='no usable node'
+  pinned=${pinned%$'\r'}; found=${found%$'\r'}
   if [ "$found" != "v$pinned" ]; then
-    printf 'suite environment: put Node v%s (.node-version) first on PATH; found %s.\n' "$pinned" "$found" >&2
+    printf 'suite environment: put Node v%s (.node-version) first on PATH; found %s. After bun run setup, use vendor/node/extracted/<platform>/bin (the platform folder itself on Windows).\n' "$pinned" "$found" >&2
     exit 78
   fi
   local -a inputs

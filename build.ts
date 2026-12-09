@@ -13,7 +13,7 @@ if (isMainThread) {
   const pinned = readFileSync(resolve(ROOT, '.node-version'), 'utf8').trim();
   const found = spawnSync('node', ['--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true }).stdout?.trim();
   if (found !== `v${pinned}`) {
-    console.error(`build: put Node v${pinned} (.node-version) first on PATH; found ${found || 'no usable node'}.`);
+    console.error(`build: put Node v${pinned} (.node-version) first on PATH; found ${found || 'no usable node'}. After bun run setup, use vendor/node/extracted/<platform>/bin (the platform folder itself on Windows).`);
     process.exit(78);
   }
 }
