@@ -1,6 +1,6 @@
 import { deriveLiveModelName } from '../liveModelName.js'
 
-export const GROQ_OBSERVED_AT = '2026-10-18'
+export const GROQ_OBSERVED_AT = '2026-12-09'
 const GROQ_MODEL_PREFIX = 'groq/'
 
 interface GroqDisplayPin {
@@ -19,8 +19,8 @@ interface GroqDisplayPin {
 const base = { contextWindow: 131_072, images: false } as const
 const oss = { ...base, outputMax: 65_536, reasoning: 'included', efforts: ['low', 'medium', 'high'] } as const
 export const GROQ_DISPLAY_PINS: readonly GroqDisplayPin[] = [
-  { ...oss, id: 'openai/gpt-oss-120b', displayName: 'GPT OSS 120B', costInPerMtok: 0.15, costOutPerMtok: 0.6, cachedInPerMtok: 0.075 },
-  { ...oss, id: 'openai/gpt-oss-20b', displayName: 'GPT OSS 20B', costInPerMtok: 0.075, costOutPerMtok: 0.3, cachedInPerMtok: 0.0375 },
+  { ...oss, id: 'openai/gpt-oss-120b', displayName: 'GPT OSS 120B', costInPerMtok: 0.33, costOutPerMtok: 0.71, cachedInPerMtok: 0.17 },
+  { ...oss, id: 'openai/gpt-oss-20b', displayName: 'GPT OSS 20B', costInPerMtok: 0.17, costOutPerMtok: 0.36, cachedInPerMtok: 0.09 },
   { ...base, id: 'qwen/qwen3.8-27b', displayName: 'Qwen 3.8 27B', outputMax: 16_384, reasoning: 'parsed', efforts: ['none', 'low', 'medium', 'high'], images: true, costInPerMtok: 0.8, costOutPerMtok: 4 },
   { ...base, id: 'minimaxai/minimax-m2.7', displayName: 'MiniMax M2.7', contextWindow: 196_608, outputMax: 131_072, reasoning: 'parsed', efforts: [] },
   { ...base, id: 'meta-models/muse-spark-open', displayName: 'Muse Spark Open', outputMax: 131_072, reasoning: 'parsed', efforts: ['low', 'medium', 'high', 'xhigh'], images: true },

@@ -41,7 +41,7 @@ import { isMistralModelId } from './pins/mistralPins.js'
 import { isZenModelId, zenDisplayPin } from './pins/zenPins.js'
 import { refineGeminiEffortVocabulary } from './pins/geminiPins.js'
 import { isMinimaxModelId, minimaxDisplayPin } from './pins/minimaxPins.js'
-import { isTogetherModelId, togetherDisplayPin, togetherEffortVocabulary, togetherThinkingDial } from './pins/togetherPins.js'
+import { isTogetherModelId, togetherDisplayPin, togetherThinkingDial } from './pins/togetherPins.js'
 import { isCohereModelId } from './pins/coherePins.js'
 import { isGroqModelId, groqDisplayPin, groqEffortVocabulary } from './pins/groqPins.js'
 import { isCerebrasModelId, cerebrasDisplayPin, cerebrasEffortVocabulary } from './pins/cerebrasPins.js'
@@ -208,7 +208,7 @@ export function modelThinkingAlwaysOn(model: string): boolean {
   }
   if (isMinimaxModelId(model)) return minimaxDisplayPin(model)?.thinking !== 'toggle'
   if (isQwenModelId(model)) return false
-  if (isTogetherModelId(model)) return togetherThinkingDial(model) === 'effort'
+  if (isTogetherModelId(model)) return false
   if (isCohereModelId(model)) return false
   if (isBedrockModelId(model)) return true
   if (isCarrierShapedId(model)) return false
@@ -456,12 +456,7 @@ function baseEffortVocabularyFor(model: string): EffortVocabularyView {
       ? { kind: 'provider', source: 'minimax', vocabulary, defaultEffort: 'max', thinkingGated: true, thinkingOffWire: thinkingOffWireEffort(vocabulary) }
       : { kind: 'none', source: 'minimax' }
   }
-  if (route === 'together') {
-    const vocabulary = togetherEffortVocabulary(model)
-    return vocabulary.length > 0
-      ? { kind: 'provider', source: 'together', vocabulary, thinkingGated: true, thinkingOffWire: togetherThinkingDial(model) === 'effort' ? thinkingOffWireEffort(vocabulary) : undefined }
-      : { kind: 'none', source: 'together' }
-  }
+  if (route === 'together') return { kind: 'none', source: 'together' }
   if (isCohereModelId(model) || route === 'cohere') {
     const vocabulary = cohereModelFacts(model).efforts
     return vocabulary.length > 0
