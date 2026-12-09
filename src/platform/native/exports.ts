@@ -6,6 +6,7 @@ export const NATIVE_EXPORTS = {
   darwin: {
     tty: [
       'ownProcessGroup',
+      'peerProcess',
       'reclaimTerminal',
       'ttyForegroundGroup',
     ],
@@ -85,6 +86,7 @@ export const NATIVE_EXPORTS = {
   linux: {
     tty: [
       'ownProcessGroup',
+      'peerProcess',
       'reclaimTerminal',
       'ttyForegroundGroup',
     ],

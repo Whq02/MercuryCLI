@@ -48,13 +48,16 @@ export interface RunnerSchemaKit {
   readonly row: typeof RowSchema
 }
 
+export const DAEMON_CALLERS = ['anyone', 'keyholder', 'operator', 'operator-or-own-runner'] as const
+export type DaemonCaller = (typeof DAEMON_CALLERS)[number]
+
 interface DaemonFaceSpec {
   readonly op: string
   readonly action?: string
   readonly legacyOp?: string
   readonly bornAt?: number
   readonly bornOrder?: number
-  readonly auth?: boolean
+  readonly caller: DaemonCaller
 }
 
 interface RunnerFaceSpec {
@@ -238,68 +241,68 @@ export const SESSION_VERBS = {
     runner: { name: 'project/query', from: 'host', kind: 'request', scope: 'none', deadlineMs: 30_000, params: projectQueryParamsShape, result: k => k.record() },
   },
   sessionFacts: {
-    daemon: { op: 'sessionControl', action: 'session-facts' },
+    daemon: { op: 'sessionControl', action: 'session-facts', caller: 'keyholder' },
     runner: { name: 'session/facts', from: 'host', kind: 'request', scope: 'none', deadlineMs: 30_000, params: k => k.empty(), result: k => k.record() },
     codec: 'sessionFacts',
   },
   setModel: {
     connector: 'setModel',
-    daemon: { op: 'sessionControl', action: 'set-model' },
+    daemon: { op: 'sessionControl', action: 'set-model', caller: 'operator-or-own-runner' },
     runner: { name: 'session/set_model', from: 'host', kind: 'request', scope: 'session', deadlineMs: 5_000, params: k => k.z.object({ model: k.z.string().optional(), words: k.z.string().optional(), replaced_default: k.z.string().optional() }), result: k => k.z.object({ model: k.z.string(), at: k.applied() }) },
   },
   setEffort: {
     connector: 'setEffort',
-    daemon: { op: 'sessionControl', action: 'set-effort', bornAt: 3, bornOrder: 6 },
+    daemon: { op: 'sessionControl', action: 'set-effort', bornAt: 3, bornOrder: 6, caller: 'operator' },
     runner: { name: 'session/set_effort', from: 'host', kind: 'request', scope: 'session', deadlineMs: 5_000, params: k => k.z.object({ effort: k.z.string() }), result: k => k.z.object({ effort: k.z.string(), at: k.applied() }) },
   },
   setPermissionMode: {
     connector: 'setPermissionMode',
-    daemon: { op: 'sessionControl', action: 'set-permission-mode' },
+    daemon: { op: 'sessionControl', action: 'set-permission-mode', caller: 'operator' },
     runner: { name: 'session/set_mode', from: 'host', kind: 'request', scope: 'session', deadlineMs: 5_000, params: k => k.z.object({ mode: k.z.string() }), result: k => k.z.object({ mode: k.permissionMode() }) },
   },
   setSpawnSwitch: {
     connector: 'setSpawnSwitch',
-    daemon: { op: 'sessionControl', action: 'set-spawn-switch', bornAt: 6 },
+    daemon: { op: 'sessionControl', action: 'set-spawn-switch', bornAt: 6, caller: 'operator' },
     runner: { name: 'session/set_spawn_switch', from: 'host', kind: 'request', scope: 'session', deadlineMs: 5_000, params: k => k.z.object({ switch: k.z.enum(['subagents', 'workflows']), on: k.z.boolean() }), result: k => k.z.object({ switch: k.z.enum(['subagents', 'workflows']), on: k.z.boolean(), at: k.applied() }) },
   },
   mcpAction: {
     connector: 'mcpAction',
-    daemon: { op: 'sessionControl', action: 'mcp-action', bornAt: 15 },
+    daemon: { op: 'sessionControl', action: 'mcp-action', bornAt: 15, caller: 'operator' },
     runner: { name: 'mcp/action', from: 'host', kind: 'request', scope: 'none', deadlineMs: 300_000, params: k => k.z.object({ name: k.z.string().min(1).max(200), action: k.z.enum(['authenticate', 'reconnect', 'cancel-auth']) }), result: k => k.z.object({ outcome: k.z.enum(['applied', 'refused']), detail: k.z.string().optional() }) },
   },
   mcpTools: {
     connector: 'mcpTools',
-    daemon: { op: 'sessionControl', action: 'mcp-tools', bornAt: 16 },
+    daemon: { op: 'sessionControl', action: 'mcp-tools', bornAt: 16, caller: 'keyholder' },
     runner: { name: 'mcp/tools', from: 'host', kind: 'request', scope: 'none', deadlineMs: 10_000, params: k => k.z.object({ name: k.z.string().min(1).max(200) }), result: mcpToolsResultShape },
     codec: 'mcpTools',
   },
   setKit: {
     connector: 'setKit',
-    daemon: { op: 'sessionControl', action: 'set-kit' },
+    daemon: { op: 'sessionControl', action: 'set-kit', caller: 'operator-or-own-runner' },
     runner: { name: 'session/set_kit', from: 'host', kind: 'request', scope: 'mcp', deadlineMs: 30_000, params: k => k.z.object({ kit: k.z.unknown() }), result: k => k.z.object({ applied: k.z.literal(true), connected: k.z.array(k.z.string()), disconnected: k.z.array(k.z.string()), errors: k.z.record(k.z.string(), k.z.string()) }) },
     codec: 'sessionKit',
   },
   rewind: {
     connector: 'rewind',
-    daemon: { op: 'sessionRewind', bornAt: 5 },
+    daemon: { op: 'sessionRewind', bornAt: 5, caller: 'operator' },
     runner: { name: 'session/rewind', from: 'host', kind: 'request', scope: 'session', deadlineMs: 30_000, params: k => k.z.object({ user_message_id: k.z.string(), mode: k.z.enum(['code', 'conversation', 'both']), dry_run: k.z.boolean().optional() }), result: k => k.record() },
     codec: 'rewindOutcome',
   },
   fileRestore: {
     connector: 'rewind',
-    daemon: { op: 'sessionFileRestore', bornAt: 17 },
+    daemon: { op: 'sessionFileRestore', bornAt: 17, caller: 'operator' },
     runner: { name: 'session/file_restore', from: 'host', kind: 'request', scope: 'session', deadlineMs: 30_000, params: k => k.z.discriminatedUnion('action', [k.z.object({ action: k.z.literal('restore'), user_message_id: k.z.string(), file_path: k.z.string().min(1), dry_run: k.z.boolean().optional() }), k.z.object({ action: k.z.literal('undo'), user_message_id: k.z.string(), dry_run: k.z.boolean().optional() })]), result: k => k.record() },
     codec: 'rewindOutcome',
   },
   pauseGate: {
     connector: 'pauseGate',
-    daemon: { op: 'sessionControl', action: 'pause-gate', bornAt: 12 },
+    daemon: { op: 'sessionControl', action: 'pause-gate', bornAt: 12, caller: 'operator' },
     runner: { name: 'session/pause_gate', from: 'host', kind: 'request', scope: 'session', deadlineMs: 10_000, params: k => k.z.object({ paused: k.z.boolean() }), result: k => k.z.object({ paused: k.z.boolean(), parked: k.z.number().int().min(0), changed: k.z.boolean() }) },
     detailJson: true,
   },
   postBoard: {
     connector: 'postBoard',
-    daemon: { op: 'sessionControl', action: 'board-post', bornAt: 19 },
+    daemon: { op: 'sessionControl', action: 'board-post', bornAt: 19, caller: 'operator' },
     runner: { name: 'session/board_post', from: 'host', kind: 'request', scope: 'session', deadlineMs: 10_000, params: k => k.z.object({ client_op_id: k.z.string().min(1).max(160), channel: k.z.enum(['general', 'team', 'whisper']), target: k.z.string().optional(), text: k.z.string().min(1) }), result: k => k.z.union([k.z.object({ ok: k.z.literal(true), event_id: k.z.string(), seq: k.z.number().int(), replay: k.z.boolean(), address: k.z.string(), recipients: k.z.array(k.z.string()) }), k.z.object({ ok: k.z.literal(false), reason: k.z.string(), candidates: k.z.array(k.z.string()).optional() })]) },
     detailJson: true,
   },
@@ -308,47 +311,47 @@ export const SESSION_VERBS = {
   },
   leave: {
     connector: 'leave',
-    daemon: { op: 'sessionControl', action: 'leave', bornAt: 14 },
+    daemon: { op: 'sessionControl', action: 'leave', bornAt: 14, caller: 'operator' },
     runner: { name: 'session/leave', from: 'host', kind: 'request', scope: 'none', deadlineMs: null, params: k => k.empty(), result: k => k.z.object({ note: k.z.enum(['stored', 'skipped', 'none']), ledger: k.z.enum(['closed', 'absent']), noteChars: k.z.number().int().min(0).optional() }) },
     detailJson: true,
   },
   sendWords: {
     connector: 'sendWords',
-    daemon: { op: 'sessionDispatch', legacyOp: 'concourseDispatch', bornAt: 3, bornOrder: 2 },
+    daemon: { op: 'sessionDispatch', legacyOp: 'concourseDispatch', bornAt: 3, bornOrder: 2, caller: 'operator' },
     runner: { name: 'queue/add', from: 'host', kind: 'request', scope: 'queue', deadlineMs: 5_000, params: k => k.inputRow(), result: k => k.z.discriminatedUnion('accepted', [k.z.object({ accepted: k.z.literal(true) }), k.z.object({ accepted: k.z.literal(false), reason: k.z.literal('duplicate') })]) },
   },
   withdrawSend: {
     connector: 'withdrawSend',
-    daemon: { op: 'sessionControl', action: 'withdraw-send', bornAt: 9 },
+    daemon: { op: 'sessionControl', action: 'withdraw-send', bornAt: 9, caller: 'operator' },
     runner: { name: 'queue/withdraw', from: 'host', kind: 'request', scope: 'queue', deadlineMs: 5_000, params: k => k.z.object({ id: k.z.string() }), result: k => k.z.discriminatedUnion('withdrawn', [k.z.object({ withdrawn: k.z.literal(true), text: k.z.string() }), k.z.object({ withdrawn: k.z.literal(false), reason: k.z.enum(['taken', 'unknown']) })]) },
   },
   interrupt: {
     connector: 'interrupt',
-    daemon: { op: 'sessionControl', action: 'interrupt' },
+    daemon: { op: 'sessionControl', action: 'interrupt', caller: 'operator' },
     runner: { name: 'turn/interrupt', from: 'host', kind: 'request', scope: 'none', deadlineMs: 5_000, params: k => k.z.object({ hard: k.z.boolean().optional(), op_id: k.z.string().optional(), turn_id: k.z.string().optional() }), result: k => k.z.object({ interrupted: k.z.boolean() }) },
   },
   stopAgent: {
     connector: 'stopAgent',
-    daemon: { op: 'sessionControl', action: 'stop-agent', bornAt: 8 },
+    daemon: { op: 'sessionControl', action: 'stop-agent', bornAt: 8, caller: 'operator' },
     runner: { name: 'agent/stop', from: 'host', kind: 'request', scope: 'none', deadlineMs: 10_000, params: k => k.z.object({ agent_id: k.z.string(), note: k.z.string().optional() }), result: k => k.record() },
     detailJson: true,
   },
   resumeAgent: {
     connector: 'resumeAgent',
-    daemon: { op: 'sessionControl', action: 'resume-agent', bornAt: 8 },
+    daemon: { op: 'sessionControl', action: 'resume-agent', bornAt: 8, caller: 'operator' },
     runner: { name: 'agent/resume', from: 'host', kind: 'request', scope: 'none', deadlineMs: 10_000, params: k => k.z.object({ agent_id: k.z.string(), note: k.z.string().optional() }), result: k => k.record() },
     detailJson: true,
   },
   backgroundShell: {
     connector: 'backgroundShell',
-    daemon: { op: 'sessionControl', action: 'background-shell', bornAt: 11 },
+    daemon: { op: 'sessionControl', action: 'background-shell', bornAt: 11, caller: 'operator' },
     runner: { name: 'shell/background', from: 'host', kind: 'request', scope: 'none', deadlineMs: 10_000, params: k => k.empty(), result: k => k.z.object({ taken: k.z.number().int().positive() }) },
     detailJson: true,
     carrier: 'empty-detail',
   },
   sendNow: {
     connector: 'sendNow',
-    daemon: { op: 'sessionControl', action: 'send-now', bornAt: 18 },
+    daemon: { op: 'sessionControl', action: 'send-now', bornAt: 18, caller: 'operator' },
     runner: { name: 'session/send_now', from: 'host', kind: 'request', scope: 'none', deadlineMs: 10_000, params: k => k.empty(), result: k => k.z.object({ queued: k.z.number().int().min(0), released: k.z.number().int().min(0), crewmates: k.z.number().int().min(0), shells: k.z.number().int().min(0) }) },
     detailJson: true,
     carrier: 'empty-detail',
@@ -365,7 +368,7 @@ export const SESSION_VERBS = {
     runner: { name: 'credentials/changed', from: 'host', kind: 'notification', scope: 'none', deadlineMs: null, params: k => k.empty(), result: k => k.empty() },
   },
   extensionsChanged: {
-    daemon: { op: 'extensionsChanged', bornAt: 20 },
+    daemon: { op: 'extensionsChanged', bornAt: 20, caller: 'keyholder' },
     runner: { name: 'extensions/changed', from: 'host', kind: 'notification', scope: 'none', deadlineMs: null, params: k => k.empty(), result: k => k.empty() },
   },
   cancelRequest: {
@@ -373,7 +376,7 @@ export const SESSION_VERBS = {
   },
   answerAsk: {
     connector: 'answerAsk',
-    daemon: { op: 'sessionControl', action: 'answer-permission' },
+    daemon: { op: 'sessionControl', action: 'answer-permission', caller: 'operator' },
     runner: { name: 'permission/request', from: 'runner', kind: 'request', scope: 'none', deadlineMs: null, params: permissionRequestParamsShape, result: permissionAnswerShape },
   },
   elicitationRequest: {
@@ -409,29 +412,40 @@ export const SESSION_VERBS = {
   elicitationComplete: {
     runner: { name: 'elicitation/complete', from: 'runner', kind: 'notification', scope: 'none', deadlineMs: null, capability: 'elicitation', params: k => k.z.object({ server: k.z.string(), elicitation_id: k.z.string() }), result: k => k.empty() },
   },
-  sessionAdmit: { daemon: { op: 'sessionAdmit', legacyOp: 'concourseAdmit', bornAt: 3, bornOrder: 1 } },
-  sessionList: { daemon: { op: 'sessionList', legacyOp: 'concourseList', bornAt: 3, bornOrder: 3 } },
-  sessionRelease: { daemon: { op: 'sessionRelease', legacyOp: 'concourseRelease', bornAt: 3, bornOrder: 4 } },
-  sessionControl: { daemon: { op: 'sessionControl', legacyOp: 'concourseControl', bornAt: 3, bornOrder: 5 } },
-  concourseWithdraw: { daemon: { op: 'concourseWithdraw' } },
-  concourseWarm: { daemon: { op: 'concourseWarm' } },
-  pause: { daemon: { op: 'sessionControl', action: 'pause' } },
-  resume: { daemon: { op: 'sessionControl', action: 'resume' } },
-  attach: { daemon: { op: 'sessionControl', action: 'attach' } },
-  detach: { daemon: { op: 'sessionControl', action: 'detach' } },
-  grantWorkflows: { daemon: { op: 'sessionControl', action: 'grant-workflows' } },
-  revokeWorkflows: { daemon: { op: 'sessionControl', action: 'revoke-workflows' } },
-  stop: { daemon: { op: 'sessionControl', action: 'stop' } },
-  setTitle: { daemon: { op: 'sessionControl', action: 'set-title' } },
-  focus: { daemon: { op: 'sessionControl', action: 'focus' } },
-  blur: { daemon: { op: 'sessionControl', action: 'blur' } },
-  park: { daemon: { op: 'sessionControl', action: 'park' } },
-  parkAll: { daemon: { op: 'sessionControl', action: 'park-all' } },
-  setSchedule: { daemon: { op: 'sessionControl', action: 'set-schedule' } },
-  hello: { daemon: { op: 'hello', bornAt: 2, auth: false } },
-  restartWhenIdle: { daemon: { op: 'restart-when-idle', bornAt: 2 } },
-  signIns: { daemon: { op: 'signIns', bornAt: 7 } },
-  processSweep: { daemon: { op: 'processSweep', bornAt: 10 } },
+  sessionAdmit: { daemon: { op: 'sessionAdmit', legacyOp: 'concourseAdmit', bornAt: 3, bornOrder: 1, caller: 'operator' } },
+  sessionList: { daemon: { op: 'sessionList', legacyOp: 'concourseList', bornAt: 3, bornOrder: 3, caller: 'keyholder' } },
+  sessionRelease: { daemon: { op: 'sessionRelease', legacyOp: 'concourseRelease', bornAt: 3, bornOrder: 4, caller: 'operator' } },
+  sessionControl: { daemon: { op: 'sessionControl', legacyOp: 'concourseControl', bornAt: 3, bornOrder: 5, caller: 'keyholder' } },
+  concourseWithdraw: { daemon: { op: 'concourseWithdraw', caller: 'operator' } },
+  concourseWarm: { daemon: { op: 'concourseWarm', caller: 'operator' } },
+  pause: { daemon: { op: 'sessionControl', action: 'pause', caller: 'operator' } },
+  resume: { daemon: { op: 'sessionControl', action: 'resume', caller: 'operator' } },
+  attach: { daemon: { op: 'sessionControl', action: 'attach', caller: 'operator' } },
+  detach: { daemon: { op: 'sessionControl', action: 'detach', caller: 'operator' } },
+  grantWorkflows: { daemon: { op: 'sessionControl', action: 'grant-workflows', caller: 'operator' } },
+  revokeWorkflows: { daemon: { op: 'sessionControl', action: 'revoke-workflows', caller: 'operator' } },
+  stop: { daemon: { op: 'sessionControl', action: 'stop', caller: 'operator' } },
+  setTitle: { daemon: { op: 'sessionControl', action: 'set-title', caller: 'operator-or-own-runner' } },
+  focus: { daemon: { op: 'sessionControl', action: 'focus', caller: 'operator' } },
+  blur: { daemon: { op: 'sessionControl', action: 'blur', caller: 'operator' } },
+  park: { daemon: { op: 'sessionControl', action: 'park', caller: 'operator' } },
+  parkAll: { daemon: { op: 'sessionControl', action: 'park-all', caller: 'operator' } },
+  setSchedule: { daemon: { op: 'sessionControl', action: 'set-schedule', caller: 'operator' } },
+  hello: { daemon: { op: 'hello', bornAt: 2, caller: 'anyone' } },
+  restartWhenIdle: { daemon: { op: 'restart-when-idle', bornAt: 2, caller: 'operator' } },
+  signIns: { daemon: { op: 'signIns', bornAt: 7, caller: 'keyholder' } },
+  processSweep: { daemon: { op: 'processSweep', bornAt: 10, caller: 'operator' } },
+  ping: { daemon: { op: 'ping', caller: 'anyone' } },
+  nudge: { daemon: { op: 'nudge', caller: 'anyone' } },
+  leases: { daemon: { op: 'leases', caller: 'anyone' } },
+  shutdown: { daemon: { op: 'shutdown', caller: 'operator' } },
+  rosterList: { daemon: { op: 'list', caller: 'keyholder' } },
+  rosterHas: { daemon: { op: 'has', caller: 'keyholder' } },
+  status: { daemon: { op: 'status', caller: 'keyholder' } },
+  rosterDispatch: { daemon: { op: 'dispatch', caller: 'operator' } },
+  rosterReply: { daemon: { op: 'reply', caller: 'operator' } },
+  rosterKill: { daemon: { op: 'kill', caller: 'operator' } },
+  rosterReconfigure: { daemon: { op: 'reconfigure', caller: 'operator' } },
 } as const satisfies Record<string, SessionVerbRow>
 
 type SessionVerbKey = keyof typeof SESSION_VERBS
@@ -443,6 +457,8 @@ export type RunnerVerbKey = {
 type DaemonVerbKey = {
   [K in SessionVerbKey]: (typeof SESSION_VERBS)[K] extends { readonly daemon: DaemonFaceSpec } ? K : never
 }[SessionVerbKey]
+
+export type DaemonOp = (typeof SESSION_VERBS)[DaemonVerbKey]['daemon']['op']
 
 export type SessionControlAction = {
   [K in SessionVerbKey]: (typeof SESSION_VERBS)[K] extends { readonly daemon: { readonly op: 'sessionControl'; readonly action: infer A extends string } }

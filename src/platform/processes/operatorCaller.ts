@@ -57,20 +57,17 @@ function forebears(table: Map<number, ProcessRow>, from = process.pid): number[]
 
 const startedBy = (row: ProcessRow | undefined, recordedAt: number): boolean => row !== undefined && row.startedAt !== null && row.startedAt <= recordedAt + START_CLOCK_SLACK_MS
 
-async function insideMercury(): Promise<string | null> {
-  if (toolShellStamped()) return 'it runs in a Mercury tool shell or hook'
-  const table = await processTable()
-  if (table === null) return UNREADABLE
-  const chain = forebears(table)
+async function insideOf(table: Map<number, ProcessRow>, pid: number, helpersOfHome: () => Promise<ReadonlySet<number>>): Promise<string | null> {
+  const chain = forebears(table, pid)
   const sessions = recordedSessionStarts()
-  for (const pid of chain) {
-    const recorded = sessions.get(pid)
+  for (const forebear of chain) {
+    const recorded = sessions.get(forebear)
     if (recorded === undefined) continue
-    const row = table.get(pid)
-    if (row?.startedAt === null) return `it runs under process ${pid}, which this home records as a Mercury session and whose start time could not be read`
-    if (startedBy(row, recorded.startedAt)) return `it runs under Mercury session ${pid}`
+    const row = table.get(forebear)
+    if (row?.startedAt === null) return `it runs under process ${forebear}, which this home records as a Mercury session and whose start time could not be read`
+    if (startedBy(row, recorded.startedAt)) return `it runs under Mercury session ${forebear}`
   }
-  const own = table.get(process.pid)!
+  const own = table.get(pid)!
   const shells = recordedToolShells()
   for (const leader of new Set([own.group, own.session])) {
     if (leader === null) continue
@@ -79,10 +76,30 @@ async function insideMercury(): Promise<string | null> {
     const row = table.get(leader)
     if (row === undefined || row.startedAt === null || startedBy(row, recorded.at)) return `it was started from Mercury tool shell ${leader}`
   }
-  const { helperPidsOfHome } = await import('../../daemon/control/status.js')
-  const helpers = new Set(await helperPidsOfHome())
-  const helper = chain.find(pid => helpers.has(pid))
+  const helpers = await helpersOfHome()
+  const helper = chain.find(forebear => helpers.has(forebear))
   return helper === undefined ? null : `it runs under Mercury's background service ${helper}`
+}
+
+async function insideMercury(): Promise<string | null> {
+  if (toolShellStamped()) return 'it runs in a Mercury tool shell or hook'
+  const table = await processTable()
+  if (table === null) return UNREADABLE
+  return insideOf(table, process.pid, async () => {
+    const { helperPidsOfHome } = await import('../../daemon/control/status.js')
+    return new Set(await helperPidsOfHome())
+  })
+}
+
+export type PeerProcess = { readonly pid: number; readonly startedAtMs: number }
+
+export async function peerInsideMercury(peer: PeerProcess, helpers: ReadonlySet<number>): Promise<string | null> {
+  const table = await processTable()
+  if (table === null) return UNREADABLE
+  const row = table.get(peer.pid)
+  if (row === undefined) return `process ${peer.pid} ended before it could be told apart from a Mercury session`
+  if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return `process ${peer.pid} is not the process that connected: its number now names another process`
+  return insideOf(table, peer.pid, async () => helpers)
 }
 
 async function sessionOfProcess(pid: number): Promise<string | null> {

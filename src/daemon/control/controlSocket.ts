@@ -255,8 +255,6 @@ export function verifyControlAuth(
 }
 
 
-const DAEMON_WIDE_AUTH_OPS = ['list', 'has', 'status', 'dispatch', 'reply', 'kill', 'reconfigure'] as const
-
 const ALIASED_SESSION_ROWS = (Object.values(SESSION_VERBS) as readonly SessionVerbRow[])
   .filter(
     (row): row is SessionVerbRow & { daemon: { op: string; legacyOp: string; bornAt?: number; bornOrder?: number } } =>
@@ -264,16 +262,11 @@ const ALIASED_SESSION_ROWS = (Object.values(SESSION_VERBS) as readonly SessionVe
   )
   .sort((a, b) => (a.daemon.bornOrder ?? 0) - (b.daemon.bornOrder ?? 0))
 
-const AUTH_STAMPED_OPS: ReadonlySet<string> = (() => {
-  const ops = new Set<string>(DAEMON_WIDE_AUTH_OPS)
-  for (const row of Object.values(SESSION_VERBS) as readonly SessionVerbRow[]) {
-    const d = row.daemon
-    if (!d || d.auth === false) continue
-    ops.add(d.op)
-    if (d.legacyOp !== undefined) ops.add(d.legacyOp)
-  }
-  return ops
-})()
+const AUTH_STAMPED_OPS: ReadonlySet<string> = new Set(
+  (Object.values(SESSION_VERBS) as readonly SessionVerbRow[]).flatMap(row =>
+    row.daemon === undefined || row.daemon.caller === 'anyone' ? [] : [row.daemon.op, ...(row.daemon.legacyOp === undefined ? [] : [row.daemon.legacyOp])],
+  ),
+)
 
 const SESSION_OP_DOWNGRADES: Readonly<Record<string, { legacyOp: string; bornAt: number }>> = Object.fromEntries(
   ALIASED_SESSION_ROWS.map(row => [row.daemon.op, { legacyOp: row.daemon.legacyOp, bornAt: row.daemon.bornAt ?? 3 }]),

@@ -141,6 +141,13 @@ export class TaskRoster {
     return facts
   }
 
+  runnerOf(pid: number): string | undefined {
+    for (const h of this.handles.values()) {
+      if (h.child?.pid === pid && h.child.exitCode === null && h.child.signalCode === null) return h.entry.short
+    }
+    return undefined
+  }
+
   list(): WireRosterEntry[] {
     return Array.from(this.handles.values()).map(h => wireEntry(h, this.retargetPart))
   }

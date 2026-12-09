@@ -61,6 +61,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       }
       const answered = answerPermissionAsk(
         requestId,
+        sessionId,
         allow === true,
         by,
         {

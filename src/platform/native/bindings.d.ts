@@ -180,6 +180,13 @@ export declare namespace embed {
 
 export declare namespace tty {
   export function ownProcessGroup(): tty.ProcessGroupAnswer
+  export function peerProcess(fd: number): tty.PeerProcessAnswer
+  export interface PeerProcessAnswer {
+    pid?: number
+    uid?: number
+    startedAtMs?: number
+    reason?: string
+  }
   export interface ProcessGroupAnswer {
     pgid?: number
     reason?: string
