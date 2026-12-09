@@ -105,8 +105,8 @@ export function foldHostPathCase(filePath: string, platform: Platform = getPlatf
 }
 
 export function isEscapingRelativePath(relative: string, platform: Platform = getPlatform()): boolean {
-  if (relative === '..' || relative.startsWith('../')) return true
-  return platform === 'windows' && relative.startsWith('..\\')
+  if (relative === '..' || relative.startsWith('../') || relative.startsWith('/')) return true
+  return platform === 'windows' && (relative.startsWith('..\\') || /^[a-z]:/i.test(relative))
 }
 
 export function extractPatternDriveRoot(
