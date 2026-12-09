@@ -258,6 +258,26 @@ try {
     await estimateTunnel.close(); await estimated.close()
   }
 
+  let attempts = 0
+  const interrupted: CallModel = async function* () {
+    attempts++
+    yield createAssistantMessage({ content: 'Partial fixture reply.' })
+    throw new DOMException('Fixture stream cancelled', 'AbortError')
+  }
+  const pricedModel = 'gpt-5.6-sol'
+  const opening = { calls: 0, spentUsd: 0.999999 }
+  let saved = opening
+  const cancelled = await startModelRelay(policyOf('cancelled', [pricedModel], { maxUsd: 1 }), interrupted, opening, ledger => { saved = ledger })
+  const cancelledTunnel = await tunnelTo(cancelled.port, 'cancelled')
+  try {
+    const body = JSON.stringify({ ...good, options: { ...good.options, model: pricedModel } })
+    const cut = await post(cancelledTunnel.socketPath, 'capability-cancelled', body)
+    const next = await post(cancelledTunnel.socketPath, 'capability-cancelled', body)
+    check('an interrupted priced stream persists its estimate before another dispatch', cut.body.includes('Fixture stream cancelled') && saved.spentUsd >= 1 && saved.spentUsd === cancelled.spentUsd() && saved.calls === 1 && attempts === 1 && next.status === 402, { saved, attempts, next: next.status })
+  } finally {
+    await cancelledTunnel.close(); await cancelled.close()
+  }
+
   const charging: CallModel = async function* (params) {
     addToTotalSessionCost(0.75, { ...EMPTY_USAGE, input_tokens: 1200, output_tokens: 300 }, params.options.model)
     yield createAssistantMessage({ content: 'charged' })
