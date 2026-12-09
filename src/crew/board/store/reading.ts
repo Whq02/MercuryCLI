@@ -1,3 +1,4 @@
+import { CREW_FRAMES, crewFrameJson, proseForCaller } from '../../../engine/message-shapes/crewFrames.js'
 import { randomUUID } from 'node:crypto'
 import { BOARD_PACKET_RULE, type BoardEvent, type BoardPacket, type BoardPrincipal, type BoardRead } from '../contracts.js'
 import { digest } from './shared.js'
@@ -58,17 +59,17 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
       const waits = wakes.open(seats())
       const id = `waits:${digest(JSON.stringify(waits))}`
       if (waits.length && !seen.has(id)) {
-        parts.push(`${JSON.stringify({ waits })}\n${waits.map(wait => `${wait.seat} · waiting on ${wait.event}`).join('\n')}`)
+        parts.push(`${crewFrameJson({ waits })}\n${waits.map(wait => proseForCaller(`${wait.seat} · waiting on ${wait.event}`)).join('\n')}`)
         ids.push(id)
       }
     }
     if (agent === 'main') for (const row of db.prepare('SELECT id, text FROM lead_notices WHERE presented = 0 ORDER BY rowid').all()) {
       if (seen.has(String(row.id))) continue
-      parts.push(`crew-board-event:${row.id}\n${JSON.stringify({ notice: row.text })}`); ids.push(String(row.id))
+      parts.push(`${CREW_FRAMES.heads.event}${row.id}\n${crewFrameJson({ notice: row.text })}`); ids.push(String(row.id))
     }
     for (const row of db.prepare('SELECT id, record FROM roster_changes WHERE recipient = ? ORDER BY rowid').all(agent)) {
       if (seen.has(String(row.id))) continue
-      parts.push(`crew-board-event:${row.id}\n${JSON.stringify({ roster: JSON.parse(String(row.record)) })}`); ids.push(String(row.id))
+      parts.push(`${CREW_FRAMES.heads.event}${row.id}\n${crewFrameJson({ roster: JSON.parse(String(row.record)) })}`); ids.push(String(row.id))
     }
     const pending = db.prepare("SELECT e.record, e.payloads, d.mode FROM deliveries d JOIN events e ON e.id = d.event WHERE d.recipient = ? AND d.state = 'pending' AND NOT EXISTS (SELECT 1 FROM seen_events WHERE agent = d.recipient AND event = d.event) ORDER BY CASE WHEN d.mode LIKE 'mention-%' THEN 0 WHEN d.mode LIKE 'thread-%' THEN 1 ELSE 2 END, e.seq").all(agent)
     const own = seats().find(seat => seat.agent === agent)
@@ -76,7 +77,7 @@ export function boundary(ctx: StoreContext, p: BoardPrincipal, seen: ReadonlySet
     const from: string[] = []
     events(pending).forEach((event, at) => {
       if (seen.has(event.eventId)) return
-      parts.push(`crew-board-event:${event.eventId}\n${packetText(event)}`); ids.push(event.eventId)
+      parts.push(`${CREW_FRAMES.heads.event}${event.eventId}\n${packetText(event)}`); ids.push(event.eventId)
       if (own !== undefined && boardNamesSeat(event, own)) naming.push(event.authorRole === 'owner' ? 'owner' : event.author.agentId)
       if (event.authorRole !== 'owner' && (agent === 'main' ? String(pending[at]!.mode).startsWith('mention-') : own !== undefined && boardNamesSeat(event, own))) from.push(event.author.agentId)
     })

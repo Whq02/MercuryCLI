@@ -1,3 +1,4 @@
+import { proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { existsSync } from 'node:fs'
 import type { ToolUseContext, ValidationResult } from '../kit/tool.js'
 import { asAgentId, toAgentId } from '../../sessions/transcripts/ids.js'
@@ -9,7 +10,7 @@ import { MAIN_AGENT_MESSAGE_SUMMARY } from '../../engine/tasks/local-agent/agent
 import { launchesNamed, namedLaunchReceipts, recordedLaunchesNamed, recordedNamedLaunches, type NamedLaunch } from '../../engine/tasks/local-agent/launchReceipts.js'
 import { isMainSessionTask } from '../../engine/tasks/mainSessionTask.js'
 import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
-import { renderCrewPayloads, sentPayloads, withoutRecordHeads, writtenPayloads, type SealedPayload } from '../../crew/payloads/contracts.js'
+import { renderCrewPayloads, sentPayloads, writtenPayloads, type SealedPayload } from '../../crew/payloads/contracts.js'
 import { passedOnRecordsOf } from '../../crew/agent-results/observe.js'
 
 export type MessageOutput = { success: boolean; message: string }
@@ -48,7 +49,7 @@ export function payloadsSentBy(input: Pick<CrewMessageInput, 'payloads'>, contex
 }
 
 export function messageWithPayloads(message: string, payloads: readonly SealedPayload[]): string {
-  const prose = withoutRecordHeads(message)
+  const prose = proseForCaller(message)
   return payloads.length === 0 ? prose : `${prose}\n${renderCrewPayloads(payloads)}`
 }
 

@@ -1,4 +1,5 @@
 export type HiddenCodePointClass =
+  | 'a control character'
   | 'an invisible character'
   | 'a zero-width joiner outside an emoji sequence'
   | 'a zero-width non-joiner outside a word'
@@ -17,7 +18,7 @@ export type HiddenCodePoint = {
   class: HiddenCodePointClass
 }
 
-const NON_ASCII = /[^\x00-\x7F]/
+const NEEDS_SCAN = /[^\t\n\r\x20-\x7E]|\r(?!\n)/
 const LETTER = /^\p{L}$/u
 const LETTER_OR_MARK = /^[\p{L}\p{M}]$/u
 const WHITESPACE = /^\s$/u
@@ -35,6 +36,13 @@ const isVariationSelector = (cp: number): boolean => (cp >= 0xfe00 && cp <= 0xfe
 const isTag = (cp: number): boolean => cp >= 0xe0000 && cp <= 0xe007f
 const isSkinTone = (cp: number): boolean => cp >= 0x1f3fb && cp <= 0x1f3ff
 const str = (cp: number): string => String.fromCodePoint(cp)
+
+const CONTROL = /\p{Cc}/gu
+const CONTROL_BUT_LAYOUT = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)/g
+
+export function escapeControlCharacters(text: string, { multiline = false }: { multiline?: boolean } = {}): string {
+  return text.replace(multiline ? CONTROL_BUT_LAYOUT : CONTROL, ch => `\\x${ch.charCodeAt(0).toString(16).padStart(2, '0')}`)
+}
 
 export function codePointLabel(codePoint: number): string {
   return `U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`
@@ -84,7 +92,11 @@ function tagsSubdivisionFlag(points: readonly number[], i: number): boolean {
 
 function classify(points: readonly number[], i: number): HiddenCodePointClass | null {
   const cp = points[i]!
-  if (cp < 0x80) return null
+  if (cp < 0x20) {
+    return cp === 0x09 || cp === 0x0a || (cp === 0x0d && points[i + 1] === 0x0a) ? null : 'a control character'
+  }
+  if (cp < 0x7f) return null
+  if (cp <= 0x9f) return 'a control character'
   if (cp === 0x00ad) return 'a soft hyphen'
   if (cp === 0xfeff) return i === 0 ? null : 'a byte-order mark inside the text'
   if (cp === 0x200b || cp === 0x2060 || (cp >= 0x2061 && cp <= 0x2064) || cp === 0x180e) return 'an invisible character'
@@ -99,7 +111,7 @@ function classify(points: readonly number[], i: number): HiddenCodePointClass | 
 }
 
 export function findHiddenCodePoints(text: string): HiddenCodePoint[] {
-  if (!NON_ASCII.test(text)) return []
+  if (!NEEDS_SCAN.test(text)) return []
   const points = Array.from(text, ch => ch.codePointAt(0)!)
   const found: HiddenCodePoint[] = []
   let line = 1

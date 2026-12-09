@@ -1,8 +1,9 @@
+import { CREW_FRAMES, proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { z } from 'zod/v4'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const CREW_PAYLOAD_SCHEMA = 1
-const CREW_PAYLOAD_KINDS = ['changed_symbols', 'test_results', 'diagnostics', 'lease_handoff', 'merge_verdict', 'cited_source'] as const
+const CREW_PAYLOAD_KINDS = CREW_FRAMES.records
 export type CrewPayloadKind = (typeof CREW_PAYLOAD_KINDS)[number]
 export const CREW_PAYLOAD_LIMITS = { count: 8, payloadBytes: 8192, totalBytes: 24576 } as const
 export const CREW_SYMBOL_KINDS = ['function', 'method', 'constructor', 'class', 'interface', 'type', 'enum', 'struct', 'trait', 'namespace', 'module', 'variable', 'constant', 'property', 'field', 'macro'] as const
@@ -369,16 +370,9 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
   }
 }
 
-const GAP = '[\\s\\u200b-\\u200d\\u2060\\ufeff]+'
-const RECORD_HEAD = new RegExp(`\\[(${CREW_PAYLOAD_KINDS.join('|')})${GAP}observed\\b`, 'gi')
-const LEGEND_WORDS = new RegExp(`\\brecords${GAP}mercury${GAP}observed\\b`, 'gi')
 const LINE_BREAKS = /\s*[\r\n\v\f\u0085\u2028\u2029]+\s*/g
 
-export function withoutRecordHeads(prose: string): string {
-  return prose.replace(RECORD_HEAD, '[$1 (prose) observed').replace(LEGEND_WORDS, 'records (prose) Mercury observed')
-}
-
-const onOneRow = (written: string): string => withoutRecordHeads(written.replace(LINE_BREAKS, ' '))
+const onOneRow = (written: string): string => proseForCaller(written.replace(LINE_BREAKS, ' '))
 
 const OBSERVED_LEGEND = 'records Mercury observed:'
 const MIXED_LEGEND = 'records (observed: Mercury recorded it; declared: the sender says so, unchecked):'

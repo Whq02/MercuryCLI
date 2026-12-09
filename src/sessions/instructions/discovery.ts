@@ -8,7 +8,8 @@ import { getOriginalCwd } from '../../boot/process-state/processState.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { normalizePathForComparison } from '../../platform/files/file.js'
-import { detectEncodingForResolvedPath } from '../../platform/files/syncFileRead.js'
+import { getAuthConfigHomeDir, getMercuryHome } from '../../platform/environment/envUtils.js'
+import { firstProfileHome } from '../../platform/profiles/profiles.js'
 import type { FsOperations } from '../../platform/files/fsOperations.js'
 import { getFsImplementation, isUncLikePath, safeResolvePath } from '../../platform/files/fsOperations.js'
 import type { InstructionFileType } from '../instruction-contracts/instructionFileType.js'
@@ -35,21 +36,48 @@ export function pathInInstructionRoots(path: string): boolean {
   return withinInstructionDir(safeResolvePath(fs, path).resolvedPath, safeResolvePath(fs, getOriginalCwd()).resolvedPath)
 }
 
-export async function safelyReadInstructionFileAsync(
+type ResolvedInstructionPath = ReturnType<typeof safeResolvePath>
+
+function instructionPathHeld(
+  fs: FsOperations,
+  filePath: string,
+  resolved: ResolvedInstructionPath,
+  type: InstructionFileType,
+  includeExternal: ExternalImports,
+  diagnostics?: InstructionDiagnostic[],
+): boolean {
+  if (type === 'User' || type === 'Managed') return false
+  const { resolvedPath } = resolved
+  for (const home of new Set([getMercuryHome(), getAuthConfigHomeDir(), firstProfileHome()])) {
+    if (withinInstructionDir(resolvedPath, safeResolvePath(fs, home).resolvedPath)) {
+      diagnostics?.push({ kind: 'external-import-blocked', path: resolvedPath, parent: filePath, detail: 'inside the Mercury config folder — never composed as project instructions' })
+      return true
+    }
+  }
+  if (includeExternal === true || !resolved.isSymlink) return false
+  const ownFolder = safeResolvePath(fs, hostOrWin32PathModule(rememberedPlatform()).dirname(filePath)).resolvedPath
+  if (pathInInstructionRoots(resolvedPath) || withinInstructionDir(resolvedPath, ownFolder)) return false
+  diagnostics?.push({ kind: 'external-import-blocked', path: resolvedPath, parent: filePath, detail: 'outside the instruction roots — composed only after operator approval' })
+  if (typeof includeExternal === 'object' && !includeExternal.heldShares.some(row => row.path === resolvedPath)) {
+    includeExternal.heldShares.push({ path: resolvedPath, parent: filePath })
+  }
+  return true
+}
+
+async function readInstructionText(
   filePath: string,
   type: InstructionFileType,
-  includeBasePath?: string,
-): Promise<{
-  info: InstructionSourceEntry | null
-  includePaths: string[]
-  bareMentionPaths: string[]
-}> {
+  resolved: ResolvedInstructionPath,
+  includeExternal: ExternalImports,
+  diagnostics?: InstructionDiagnostic[],
+): Promise<string | null> {
   try {
     const fs = getFsImplementation()
-    const bytes = await fs.readFileBytes(filePath)
-    const encoding = detectEncodingForResolvedPath(filePath)
-    const content = bytes.toString(encoding)
-    return parseInstructionFileContent(content, filePath, type, includeBasePath)
+    if (!resolved.isCanonical && !isUncLikePath(filePath)) return null
+    if (instructionPathHeld(fs, filePath, resolved, type, includeExternal, diagnostics)) return null
+    if (await leftOutByRule(resolved.resolvedPath, resolved)) return null
+    const bytes = await fs.readFileBytes(resolved.resolvedPath)
+    return bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf16le' : 'utf8')
   } catch (error) {
     const code = getErrnoCode(error)
     if (code !== 'ENOENT' && code !== 'EISDIR') {
@@ -58,8 +86,26 @@ export async function safelyReadInstructionFileAsync(
         { level: 'error' },
       )
     }
-    return { info: null, includePaths: [], bareMentionPaths: [] }
+    return null
   }
+}
+
+export async function safelyReadInstructionFileAsync(
+  filePath: string,
+  type: InstructionFileType,
+  includeBasePath?: string,
+  includeExternal: ExternalImports = false,
+  diagnostics?: InstructionDiagnostic[],
+  resolved = safeResolvePath(getFsImplementation(), filePath),
+): Promise<{
+  info: InstructionSourceEntry | null
+  includePaths: string[]
+  bareMentionPaths: string[]
+}> {
+  const content = await readInstructionText(filePath, type, resolved, includeExternal, diagnostics)
+  return content === null
+    ? { info: null, includePaths: [], bareMentionPaths: [] }
+    : parseInstructionFileContent(content, filePath, type, includeBasePath)
 }
 
 async function leftOutByRule(filePath: string, resolved: { isSymlink: boolean; isCanonical: boolean }): Promise<boolean> {
@@ -175,6 +221,7 @@ async function tryImportRecognizedRule(
   fs: FsOperations,
   includePath: string,
   parentPath: string,
+  includeExternal: ExternalImports,
   type: InstructionFileType,
   processedPaths: Set<string>,
   diagnostics?: InstructionDiagnostic[],
@@ -225,6 +272,7 @@ async function tryImportRecognizedRule(
       processedPaths,
       diagnostics,
       matchedLoc.source,
+      includeExternal,
     )
   }
 
@@ -269,12 +317,13 @@ export async function processInstructionFile(
     processedPaths.add(normalizedResolved)
   }
 
-  if (await leftOutByRule(filePath, resolved)) return []
-
   const { info, includePaths, bareMentionPaths } = await safelyReadInstructionFileAsync(
     filePath,
     type,
     resolvedPath,
+    includeExternal,
+    diagnostics,
+    resolved,
   )
   if (!info || !info.content.trim()) return []
 
@@ -370,6 +419,7 @@ export async function processInstructionFile(
       fs,
       includePath,
       filePath,
+      includeExternal,
       type,
       processedPaths,
       diagnostics,
@@ -449,6 +499,7 @@ export async function processRuleFile(
   processedPaths: Set<string>,
   diagnostics?: InstructionDiagnostic[],
   alone: boolean = false,
+  includeExternal: ExternalImports = false,
 ): Promise<InstructionSourceEntry[]> {
   const format = convention.rules
   if (format === undefined) return []
@@ -465,23 +516,8 @@ export async function processRuleFile(
     processedPaths.add(normalizedResolved)
   }
 
-  if (await leftOutByRule(filePath, resolved)) return []
-
-  let rawText: string
-  try {
-    const bytes = await fs.readFileBytes(filePath)
-    const encoding = detectEncodingForResolvedPath(filePath)
-    rawText = bytes.toString(encoding)
-  } catch (error) {
-    const code = getErrnoCode(error)
-    if (code !== 'ENOENT' && code !== 'EISDIR') {
-      logForDebugging(
-        `instruction discovery: skipping unreadable file ${filePath} (${code ?? (error instanceof Error ? error.message : String(error))})`,
-        { level: 'error' },
-      )
-    }
-    return []
-  }
+  const rawText = await readInstructionText(filePath, type, resolved, includeExternal, diagnostics)
+  if (rawText === null) return []
 
   const { info, unreadable, reading } = readRuleSource(rawText, filePath, type, format, alone)
   if (unreadable) {
@@ -587,6 +623,7 @@ export async function processRulesDir({
 
   const fs = getFsImplementation()
   const resolvedDir = safeResolvePath(fs, rulesDir)
+  if (resolvedDir.isCanonical && instructionPathHeld(fs, rulesDir, resolvedDir, type, includeExternal, diagnostics)) return []
   if (resolvedDir.isSymlink) {
     const normalizedResolvedDir = normalizePathForComparison(resolvedDir.resolvedPath)
     if (normalizedResolvedDir !== normalizedDir && visitedDirs.has(normalizedResolvedDir)) return []
@@ -598,7 +635,7 @@ export async function processRulesDir({
     const format = convention.rules
     if (entries === null) {
       if (format !== undefined && (await standsAsRuleFile(fs, rulesDir))) {
-        const read = await processRuleFile(convention, rulesDir, type, processedPaths, diagnostics, true)
+        const read = await processRuleFile(convention, rulesDir, type, processedPaths, diagnostics, true, includeExternal)
         return every
           ? read
           : read.filter(entry => entry.dormant === undefined && matchesConditionSplit(entry, conditionalRule))
@@ -620,7 +657,9 @@ export async function processRulesDir({
 
       if (dirent.isSymbolicLink()) {
         try {
-          targetPath = safeResolvePath(fs, entryPath).resolvedPath
+          const resolvedEntry = safeResolvePath(fs, entryPath)
+          if (instructionPathHeld(fs, entryPath, resolvedEntry, type, includeExternal, diagnostics)) continue
+          targetPath = resolvedEntry.resolvedPath
           const st = await fs.stat(targetPath)
           isDir = st.isDirectory()
           isFile = st.isFile()
@@ -646,7 +685,7 @@ export async function processRulesDir({
       } else if (isFile) {
         if (format !== undefined) {
           if (!format.accepts(dirent.name)) continue
-          const loaded = await processRuleFile(convention, targetPath, type, processedPaths, diagnostics, false)
+          const loaded = await processRuleFile(convention, targetPath, type, processedPaths, diagnostics, false, includeExternal)
           if (every) {
             results.push(...loaded)
           } else {
