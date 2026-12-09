@@ -1,12 +1,17 @@
 #!/usr/bin/env bun
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { builtRun } from '../lib/builtProduct.ts'
+import { builtRun, fixtureCli } from '../lib/builtProduct.ts'
+import type { ScriptedTurn } from '../lib/fixtureApi.ts'
 import { answerOf, frameLines, lastOutcome } from '../lib/rows.ts'
 
-const WHERE = 'the OrcaRouter request headers are set by extraHeaders in src/models/roads/orcarouter/orcarouterCallModel.ts and the body key by buildOrcarouterExtras beside it; rebuild with bun run build.ts after a change'
+const WHERE = 'the OrcaRouter request headers are set by extraHeaders in src/models/roads/orcarouter/orcarouterCallModel.ts and the body key by buildOrcarouterExtras beside it; the forced tool choice is decided by orcarouterNamed in src/models/roads/toolRules.ts; rebuild with bun run build.ts after a change'
 const DOCUMENTED = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'orcarouter-documented.json'), 'utf8')) as { catalogue: unknown; usage: Record<string, unknown> }
 const LOWER_SESSION_HEADERS = ['x-conversation-id', 'session-id', 'thread-id', 'x-codex-parent-thread-id', 'x-session-id']
+const TOOL = 'StructuredOutput'
+const ANSWER = { answer: 'the forced hand-back arrived' }
+const SCHEMA = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false }
+const PARENT = 'ORCA-FORCED-PARENT-ASK'
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -14,7 +19,7 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 900)} — ${WHERE}`}`)
 }
 
-type Seen = { headers: Record<string, string>; body: { model?: string; prompt_cache_key?: unknown; messages?: Array<{ role?: string }> } }
+type Seen = { headers: Record<string, string>; body: { model?: string; prompt_cache_key?: unknown; messages?: Array<{ role?: string }>; tool_choice?: unknown } }
 const seen: Seen[] = []
 const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
 
@@ -23,8 +28,10 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req: Requ
   if (req.method !== 'POST') return path === '/v1/models' ? Response.json(DOCUMENTED.catalogue) : Response.json({}, { status: 404 })
   const body = await req.json() as Seen['body']
   seen.push({ headers: Object.fromEntries(req.headers.entries()), body })
-  const toolTurn = body.model === 'anthropic/claude-sonnet-4.6' && !body.messages?.some(message => message.role === 'tool')
-  const delta = toolTurn ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call-glob', type: 'function', function: { name: 'Glob', arguments: '{"pattern":"*"}' } }] } : { role: 'assistant', content: `ANSWERED ${body.model}` }
+  const forced = (body.tool_choice as { type?: string; function?: { name?: string } } | undefined)?.function?.name
+  const toolTurn = forced !== undefined || (body.model === 'anthropic/claude-sonnet-4.6' && !body.messages?.some(message => message.role === 'tool'))
+  const call = forced === undefined ? { name: 'Glob', arguments: '{"pattern":"*"}' } : { name: forced, arguments: JSON.stringify(ANSWER) }
+  const delta = toolTurn ? { role: 'assistant', tool_calls: [{ index: 0, id: `call-${seen.length}`, type: 'function', function: call }] } : { role: 'assistant', content: `ANSWERED ${body.model}` }
   return sse([{ id: 'chat', model: body.model, choices: [{ index: 0, delta, finish_reason: null }] }, { id: 'chat', choices: [{ index: 0, delta: {}, finish_reason: toolTurn ? 'tool_calls' : 'stop' }], usage: DOCUMENTED.usage }])
 } })
 
@@ -33,8 +40,20 @@ const ask = (model: string, words: string) => builtRun(['run', '--model', model,
   timeoutMs: 60_000,
 })
 
+const handBack = (model: string) => {
+  const turns: ScriptedTurn[] = [
+    { kind: 'tool_use', name: 'Crewmate', id: 'orca-forced-launch', input: { description: 'forced hand-back', prompt: `ORCA-FORCED-BRIEF ${model}`, output_schema: SCHEMA, model }, whenSaid: PARENT },
+    { kind: 'text', text: 'PARENT-DONE', whenSaid: PARENT },
+  ]
+  return fixtureCli(turns, ['run', '--allowed-tools', 'Crewmate', '--sovereign', '--format', 'rows', PARENT], {
+    env: { ORCAROUTER_API_KEY: 'proof-key-orcarouter-not-real', MERCURY_ORCAROUTER_API_BASE: `http://127.0.0.1:${server.port}/v1`, MERCURY_THINKING_BUDGET: '0' },
+    timeoutMs: 60_000,
+  }).then(answer => answer.api.requests.at(-1)?.raw ?? '')
+}
+const launchStatus = (raw: string): string => /structured status=\\"(\w+)\\"/.exec(raw)?.[1] ?? 'none'
+
 try {
-  const [named, auto] = await Promise.all([ask('orcarouter/anthropic/claude-sonnet-4.6', 'ORCA-NAMED-ASK'), ask('orcarouter/orcarouter/auto', 'ORCA-AUTO-ASK')])
+  const [named, auto, plain, claude] = await Promise.all([ask('orcarouter/anthropic/claude-sonnet-4.6', 'ORCA-NAMED-ASK'), ask('orcarouter/orcarouter/auto', 'ORCA-AUTO-ASK'), handBack('orcarouter/openai/gpt-4o-mini'), handBack('orcarouter/anthropic/claude-opus-4.8')])
   check('both runs settle with the stand-in\'s answer', answerOf(lastOutcome(frameLines(named.stdout))).includes('ANSWERED anthropic/claude-sonnet-4.6') && answerOf(lastOutcome(frameLines(auto.stdout))).includes('ANSWERED orcarouter/auto'), `exits ${String(named.status)}/${String(auto.status)} ${named.stderr.slice(-300)} ${auto.stderr.slice(-300)}`)
   const conversation = seen.filter(row => row.body.model === 'anthropic/claude-sonnet-4.6')
   const other = seen.filter(row => row.body.model === 'orcarouter/auto')
@@ -47,8 +66,16 @@ try {
   check('it fits the Sessions run key: at most 64 characters of a-z 0-9 - _ . :', seen.every(row => /^[a-z0-9\-_.:]{1,64}$/.test(row.headers['x-orcarouter-session-id'] ?? '')), JSON.stringify(ids(seen)))
   check('no lower-priority session header is sent beside it', seen.every(row => LOWER_SESSION_HEADERS.every(name => row.headers[name] === undefined)), JSON.stringify(seen.map(row => LOWER_SESSION_HEADERS.filter(name => row.headers[name] !== undefined))))
   check('the cost opt-in still rides every request', seen.every(row => row.headers['x-orcarouter-include-cost'] === 'true'), JSON.stringify(seen.map(row => row.headers['x-orcarouter-include-cost'])))
+
+  console.log('\n── a crewmate\'s forced hand-back: the named tool choice the chat schema documents ──')
+  const choices = (model: string): string[] => seen.filter(row => row.body.model === model).map(row => JSON.stringify(row.body.tool_choice) ?? 'none')
+  const gpt = choices('openai/gpt-4o-mini')
+  check(`with thinking off, the last repair turn on openai/gpt-4o-mini names ${TOOL} as {"type":"function","function":{"name":"${TOOL}"}}, and the turns before it ask "auto"`, gpt.length >= 3 && gpt[2] === JSON.stringify({ type: 'function', function: { name: TOOL } }) && gpt.slice(0, 2).every(choice => choice === '"auto"'), `tool_choice per request: ${gpt.join(' ')}`)
+  check(`the crewmate answers through the forced ${TOOL} and its launch comes back repaired`, launchStatus(plain) === 'repaired' && plain.includes(ANSWER.answer), `the launch came back ${launchStatus(plain)}`)
+  const opus = choices('anthropic/claude-opus-4.8')
+  check('a Claude model is never forced, because OrcaRouter gives it manual thinking for the effort the crewmate sends', opus.length === 3 && opus.every(choice => choice === '"auto"'), `tool_choice per request: ${opus.join(' ')}; launch ${launchStatus(claude)}`)
 } catch (error) {
-  check('both runs ended', false, String(error))
+  check('the runs ended', false, String(error))
 } finally {
   server.stop(true)
 }

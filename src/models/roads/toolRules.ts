@@ -123,6 +123,12 @@ function openrouterNamed(facts: NamedToolFacts): NamedToolRule {
   return facts.thinking ? cannot('an OpenRouter upstream may reject a named tool choice while the model is thinking') : CAN
 }
 
+function orcarouterNamed(facts: NamedToolFacts): NamedToolRule {
+  if (facts.model.startsWith('anthropic/')) return cannot('OrcaRouter sends the reasoning effort to Claude as manual thinking, which rejects a named tool choice')
+  if (facts.model.startsWith('orcarouter/')) return cannot('an OrcaRouter router may answer with Claude, which rejects a named tool choice under the manual thinking OrcaRouter gives it')
+  return facts.thinking ? cannot('an OrcaRouter upstream may reject a named tool choice while the model is thinking') : CAN
+}
+
 export const ROAD_TOOL_RULES: Record<CallModelRoute, RoadToolRule> = {
   anthropic: { named: anthropicNamed, none: true, ...PLAIN, strict: anthropicStrict },
   openai: { named: always(CAN), none: true, ownWords: block => block.phase !== 'commentary', settlesOnCall: () => true, strict: openaiStrict },
@@ -144,7 +150,7 @@ export const ROAD_TOOL_RULES: Record<CallModelRoute, RoadToolRule> = {
   cohere: { named: always(cannot('the Cohere compatibility API has no tool_choice field')), none: true, ...PLAIN },
   groq: { named: always(CAN), none: true, ...PLAIN },
   melious: { named: always(cannot('Melious publishes no tool_choice contract')), none: true, ...PLAIN },
-  orcarouter: { named: always(cannot('OrcaRouter publishes no tool_choice contract')), none: true, ...PLAIN },
+  orcarouter: { named: orcarouterNamed, none: true, ...PLAIN },
   cerebras: { named: always(CAN), none: true, ...PLAIN },
   fireworks: { named: always({ can: true, allowedTools: true }), none: true, ...PLAIN },
   qwen: { named: unlessThinking('Qwen'), none: true, ...PLAIN },
