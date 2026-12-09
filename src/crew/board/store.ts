@@ -17,6 +17,7 @@ import { post, postOwner } from './store/posting.js'
 import { read, leadPosts, leadPainted, markLeadPainted, boundary, presented, waiting } from './store/reading.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { renderCrewPayloads, storedCrewPayloads } from '../payloads/contracts.js'
+import { BOARD_POST_CAP_CHARS, cutForModel } from '../../platform/text/cutOutput.js'
 
 const requireRuntime = createRequire(import.meta.url)
 const feeds = new Map<string, Set<() => void>>()
@@ -141,8 +142,14 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
   const packetText = (e: BoardEvent): string => {
     const owner = e.authorRole === 'owner'
     const envelope = crewFrameJson({ eventId: e.eventId, seq: e.seq, who: e.author.agentId, when: e.createdAt, kind: e.kind, authorRole: e.authorRole ?? 'peer', ...(owner && e.channel ? { channel: e.channel } : {}), thread: e.threadId, ...(e.taskId === undefined ? {} : { task: e.taskId }), about: e.about, refs: e.refs })
-    if (owner) return `${envelope}\n${CREW_FRAMES.heads.owner}: ${proseForCaller(e.text)}`
-    const body = proseForCaller(`[${boardSeatName({ name: e.authorName ?? e.author.agentId, captain: e.captain })}]${e.team ? ` [${e.team}]` : ''} [${e.kind}]: ${e.text}`)
+    const deliveredText = cutForModel(e.text, {
+      maxChars: BOARD_POST_CAP_CHARS,
+      headShare: 1,
+      noun: 'post',
+      road: `CrewBoard(op: "read", since: ${Math.max(0, e.seq - 1)}, snapshot: ${e.seq})`,
+    }).text
+    if (owner) return `${envelope}\n${CREW_FRAMES.heads.owner}: ${proseForCaller(deliveredText)}`
+    const body = proseForCaller(`[${boardSeatName({ name: e.authorName ?? e.author.agentId, captain: e.captain })}]${e.team ? ` [${e.team}]` : ''} [${e.kind}]: ${deliveredText}`)
     return `${envelope}\n${body}${e.payloads?.length ? `\n${renderCrewPayloads(e.payloads)}` : ''}`
   }
   const canonicalTeam = (team: string): string => {
