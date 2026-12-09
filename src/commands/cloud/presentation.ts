@@ -99,7 +99,7 @@ type CiPlan = { target: string; vendor: CloudVendor; capUsd?: number; shards: nu
 type ExtendedAgentPlan = (Omit<AgentPlan, 'vendor'> & { vendor: CloudVendor }) & RentalPlanExtras
 
 function vastNetworkLine(up: number, down: number, free: VastFactsLike['freeNetworkOffer']): string {
-  const bills = `bills ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in, with no limit · whoever runs that machine can move data, and it bills here`
+  const bills = `bills ${perGb(up)}/GB out and ${perGb(down)}/GB in, with no limit · whoever runs that machine can move data, and it bills here`
   if (free === undefined) return `NETWORK · this machine ${bills}`
   if (!free.listed) return `NETWORK · no machine with free network was on offer · this one ${bills}`
   return `NETWORK · this machine ${bills} · one with free network is on offer at ${money(free.ratePerHourUsd)}/hr: --target vast:${free.id}`
@@ -108,7 +108,7 @@ function vastNetworkLine(up: number, down: number, free: VastFactsLike['freeNetw
 function vastStep(event: CloudRentalProgress): string | undefined {
   switch (event.type) {
     case 'vast-waiting-ssh': return 'waiting for the machine to answer…'
-    case 'vast-checking-identity': return 'checking it is the machine Vast.ai rented…'
+    case 'vast-checking-identity': return 'checking it is the rented machine…'
     case 'vast-installing-tools': return 'installing the tools a runner needs…'
     default: return undefined
   }
@@ -172,6 +172,7 @@ const arg = (value: string): string => /^[a-zA-Z0-9_./:=+-]+$/.test(value) ? val
 const money = (value: number): string => '$' + value.toFixed(2)
 const approxMoney = (value: number): string => value > 0 && value < 0.01 ? 'under $0.01' : '~' + money(value)
 const exactMoney = (value: number): string => Number(value.toFixed(2)) === value ? money(value) : '$' + String(value)
+const perGb = (value: number): string => value > 0 && value < 0.0001 ? 'under $0.0001' : '$' + String(Number(value.toPrecision(3)))
 const measuredDuration = (ms: number): string => ms < 1000 ? 'under 1s' : formatDuration(ms)
 const clock = (iso: string): string => { const d = new Date(iso); return [d.getHours(), d.getMinutes()].map(n => String(n).padStart(2, '0')).join(':') }
 
@@ -501,7 +502,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
       const down = vast?.inetDownCostPerGb ?? plan.inetDownCostPerGb
       const freeNet = up === 0 && down === 0
       const pricedNet = up !== undefined && down !== undefined && (up > 0 || down > 0)
-      this.vastNet = freeNet ? 'network free' : pricedNet ? `network ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in` : 'network extra'
+      this.vastNet = freeNet ? 'network free' : pricedNet ? `network ${perGb(up)}/GB out and ${perGb(down)}/GB in` : 'network extra'
       const billsLine = freeNet
         ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is free on this machine · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
         : pricedNet
@@ -822,7 +823,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
       const down = vast?.inetDownCostPerGb ?? plan.inetDownCostPerGb
       const freeNet = up === 0 && down === 0
       const pricedNet = up !== undefined && down !== undefined && (up > 0 || down > 0)
-      this.vastNet = freeNet ? 'network free' : pricedNet ? `network ${exactMoney(up)}/GB out and ${exactMoney(down)}/GB in` : 'network extra'
+      this.vastNet = freeNet ? 'network free' : pricedNet ? `network ${perGb(up)}/GB out and ${perGb(down)}/GB in` : 'network extra'
       const billsLine = freeNet
         ? `BILLS · Vast.ai bills your account for the machine · ${money(rate)}/hr with its disk · network is free on this machine · ~${money(est)} for ${durationLimit(this.life)} · an estimate, not a cap`
         : pricedNet
