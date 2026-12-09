@@ -52,7 +52,7 @@ const report = tag => {
     enterAt, cancelAt, reportAt: now,
     enterToReportMs: enterAt ? now - enterAt : null,
     cancelToReportMs: cancelAt ? now - cancelAt : null,
-    rippleWallMs: enterAt && lastWriteAfterEnter ? lastWriteAfterEnter - enterAt : null,
+    motionWallMs: enterAt && lastWriteAfterEnter ? lastWriteAfterEnter - enterAt : null,
     stalledWrites,
   }, null, 2))
 }

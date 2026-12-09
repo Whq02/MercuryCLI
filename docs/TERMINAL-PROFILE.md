@@ -135,7 +135,7 @@ Two inputs, either suffices:
 - `MERCURY_REDUCED_MOTION=1` (registered; reaches the pre-boot splash too).
 
 Reduced motion suppresses authored animation across the product: the launch
-ripple, the greeting shimmer, live glyph animation, spinner and tool-use
+sweep, the greeting shimmer, live glyph animation, spinner and tool-use
 ticking, and streaming paint effects. The appearance snapshot records the resulting
 `motion: reduced | full` beside the color and theme facts, so captures and
 diagnostics state the active profile plainly.

@@ -205,11 +205,11 @@ export const STARTUP_MENU: readonly MenuRow[] = [
     kind: 'toggle',
     options: ['0'],
     defaultLabel: 'on',
-    summary: 'the splash ripple on launch — turn off for the fastest boot handoff',
+    summary: 'the light that sweeps across the splash while the session loads',
     detail: {
-      controls: 'The circuit-trace ripple the splash plays while handing the session over. Off is the fast-boot lever: the splash paints once and hands over immediately. Reduced-motion (MERCURY_REDUCED_MOTION=1) also suppresses it; MERCURY_SPLASH=off skips the splash entirely.',
-      on: ['the authored launch ripple on truecolor terminals'],
-      off: ['no animation — the fastest handoff to the session'],
+      controls: 'The light that sweeps once across the splash while the session loads; it ends as soon as the session is ready. Off: the splash paints once and stays still until the session is ready. Reduced-motion (MERCURY_REDUCED_MOTION=1) also suppresses it; MERCURY_SPLASH=off skips the splash entirely.',
+      on: ['a light sweep across the splash on truecolor terminals'],
+      off: ['no animation — the splash paints once'],
     },
   },
   {
