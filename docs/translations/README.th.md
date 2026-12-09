@@ -95,21 +95,19 @@ archive ที่ไม่มีลายเซ็นของรุ่นเผ
 
 ## ข้อกำหนดเบื้องต้น
 
-archive ของรีลีสมาพร้อม Node 24 LTS ตัวเปิด `mercury install` และ `mercury update` ใช้รันไทม์ที่รวมมานี้ ส่วน `git` เป็นข้อกำหนดเดียวที่ต้องติดตั้งแยกสำหรับตัวรีลีสเอง
+archive ของรีลีสมาพร้อม Node 26 LTS ตัวเปิด `mercury install` และ `mercury update` ใช้รันไทม์ที่รวมมานี้ ส่วน `git` เป็นข้อกำหนดเดียวที่ต้องติดตั้งแยกสำหรับตัวรีลีสเอง
 
 หากต้องการบิลด์จากซอร์ส คุณต้องมี:
 
-- **Node 24 LTS** ในช่วงที่รองรับ `>=24.20.0 <25` `.node-version` ปักหมุดแพตช์ที่ใช้สำหรับการบิลด์และรวมอยู่ใน archive ของรีลีส
+- **Node 26 LTS** ในช่วงที่รองรับ `>=26.14.0 <27` `.node-version` ปักหมุดแพตช์ที่ใช้สำหรับการบิลด์และรวมอยู่ใน archive ของรีลีส
 - **bun 1.4.4** สำหรับการบิลด์ ไม่ได้รวมมากับรีลีส
 - **git** บน Windows ให้รัน PowerShell 7 ภายใน Windows Terminal หรือเทอร์มินัลของ VS Code ดู [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md)
-
-เวอร์ชัน Node ขั้นต่ำรวมการแก้ไขสำหรับ nodejs/node#56645 ต่ำกว่า 24.20.0 คำสั่ง headless `run` ที่เรียกใช้เครื่องมือจะถูกยกเลิกเมื่อออกจากโปรแกรมบน Windows
 
 ตัวเปิดจะเลือก Node ตามลำดับนี้: ไบนารี `MERCURY_NODE` ที่ระบุไว้อย่างชัดเจน รันไทม์ที่รวมมา แล้วจึงเป็นการติดตั้ง Node ที่เข้ากันได้บน PATH หากไม่มีรันไทม์ ตัวเปิดจะรายงานข้อผิดพลาด
 
 ## การบิลด์จากซอร์ส
 
-Mercury บิลด์ด้วย bun และรันบน Node 24 LTS ติดตั้ง [ข้อกำหนดสำหรับการบิลด์จากซอร์ส](#ข้อกำหนดเบื้องต้น) รวมถึง bun 1.4.4:
+Mercury บิลด์ด้วย bun และรันบน Node 26 LTS ติดตั้ง [ข้อกำหนดสำหรับการบิลด์จากซอร์ส](#ข้อกำหนดเบื้องต้น) รวมถึง bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS และ Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-อิมเมจประกอบด้วย bundle, รันไทม์ Node 24 ของมัน (อยู่บน `PATH`), เครื่องมือค้นหา shell debugger เครื่องมือด้านภาษา และเครื่องมือด้านรูปภาพที่ vendor ไว้, `git` และ certificate store ไม่มีหน้าจอเข้าสู่ระบบและไม่มีขั้นตอนลงชื่อเข้าใช้ มันรันด้วยผู้ใช้ที่ไม่ใช่ root ชื่อ `mercury` โดยมี config home อยู่ภายในคอนเทนเนอร์ (`MERCURY_CONFIG_DIR`) และ `/work` คือไดเรกทอรีทำงาน สีและเมาส์เป็นไปตามการตรวจจับเทอร์มินัลของผลิตภัณฑ์เอง และ `--user 0` จะรันด้วยสิทธิ์ root พร้อมการแจ้งเตือน sovereign หนึ่งครั้งที่กล่าวไว้ข้างต้น
+อิมเมจประกอบด้วย bundle, รันไทม์ Node 26 ของมัน (อยู่บน `PATH`), เครื่องมือค้นหา shell debugger เครื่องมือด้านภาษา และเครื่องมือด้านรูปภาพที่ vendor ไว้, `git` และ certificate store ไม่มีหน้าจอเข้าสู่ระบบและไม่มีขั้นตอนลงชื่อเข้าใช้ มันรันด้วยผู้ใช้ที่ไม่ใช่ root ชื่อ `mercury` โดยมี config home อยู่ภายในคอนเทนเนอร์ (`MERCURY_CONFIG_DIR`) และ `/work` คือไดเรกทอรีทำงาน สีและเมาส์เป็นไปตามการตรวจจับเทอร์มินัลของผลิตภัณฑ์เอง และ `--user 0` จะรันด้วยสิทธิ์ root พร้อมการแจ้งเตือน sovereign หนึ่งครั้งที่กล่าวไว้ข้างต้น
 
 คีย์ของผู้ให้บริการจะส่งเข้ามาเป็นตัวแปรสภาพแวดล้อม โดยใช้การสะกดชื่อเดียวกับที่ผลิตภัณฑ์อ่านทุกที่: `ANTHROPIC_API_KEY` หรือ `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` หรือ `GOOGLE_API_KEY`, `XAI_API_KEY` (และ `XAI_MANAGEMENT_API_KEY` สำหรับมิเตอร์การใช้งาน), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (และ `MISTRAL_ADMIN_API_KEY` สำหรับมิเตอร์ขององค์กร), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` หรือ `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` หรือ `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` หรือ `META_API_KEY`, `MERCURY_COMPAT_API_KEY` สำหรับ endpoint ที่เข้ากันได้กับ OpenAI แบบกำหนดเอง และ `MERCURY_LOCAL_API_KEY` สำหรับเซิร์ฟเวอร์ในเครื่อง ถ้าไม่มีคีย์ การรันจะปฏิเสธในหนึ่งบรรทัดและออกด้วย 1 `docker run -i … mercury run -` อ่าน prompt จาก stdin
 

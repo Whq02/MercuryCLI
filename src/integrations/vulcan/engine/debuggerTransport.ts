@@ -200,6 +200,7 @@ export class GodotDebuggerTransport {
       const decoder = new GodotPacketDecoder()
       socket.on('data', bytes => {
         try {
+          if (typeof bytes === 'string') throw new Error('Godot debugger stream must carry binary packets')
           decoder.push(bytes, (raw, length) => {
             this.receivedBytes += length
             if (this.receivedBytes > 64 * 1024 * 1024) throw new Error('Godot debugger stream exceeds 64 MiB; shorten the sample window')

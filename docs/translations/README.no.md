@@ -95,21 +95,19 @@ Utgivelsesarkiver for Intel-Mac er tilgjengelige.
 
 ## Krav
 
-Utgivelsesarkiver inkluderer Node 24 LTS. Launcheren, `mercury install` og `mercury update` bruker den medfølgende kjøretiden; `git` er det eneste separate kravet for selve utgivelsen.
+Utgivelsesarkiver inkluderer Node 26 LTS. Launcheren, `mercury install` og `mercury update` bruker den medfølgende kjøretiden; `git` er det eneste separate kravet for selve utgivelsen.
 
 For å bygge fra kildekoden trenger du:
 
-- **Node 24 LTS**, i det støttede området `>=24.20.0 <25`. `.node-version` låser patch-versjonen som brukes til bygg og er med i utgivelsesarkivene.
+- **Node 26 LTS**, i det støttede området `>=26.14.0 <27`. `.node-version` låser patch-versjonen som brukes til bygg og er med i utgivelsesarkivene.
 - **bun 1.4.4** for bygget. Den følger ikke med utgivelsene.
 - **git**. På Windows kjører du PowerShell 7 inne i Windows Terminal eller VS Code-terminalen. Se [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-Minimumsversjonen av Node inkluderer rettelsen for nodejs/node#56645. Under 24.20.0 avbrytes headless `run`-kommandoer som kaller et verktøy, ved avslutning på Windows.
 
 Launcherne velger Node i denne rekkefølgen: den eksplisitte `MERCURY_NODE`-binæren, den medfølgende kjøretiden og deretter en kompatibel Node-installasjon i PATH. Mangler kjøretiden, rapporterer launcheren en feil.
 
 ## Bygg fra kildekoden
 
-Mercury bygges med bun og kjører på Node 24 LTS. Installer [kravene for bygg fra kildekoden](#krav), inkludert bun 1.4.4:
+Mercury bygges med bun og kjører på Node 26 LTS. Installer [kravene for bygg fra kildekoden](#krav), inkludert bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS og Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-Imaget inneholder bundlen, Node 24-kjøretiden (på `PATH`), de medfølgende verktøyene for søk, shell, debugger, språk og bilder, `git` og sertifikatlageret; ingen velkomstskjerm og ingen innloggingsflyt. Det kjører som ikke-root-brukeren `mercury` med sin config home i containeren (`MERCURY_CONFIG_DIR`), og `/work` er arbeidskatalogen. Farger og mus følger produktets egen terminalgjenkjenning, og `--user 0` kjører som root med det ene sovereign-varselet over.
+Imaget inneholder bundlen, Node 26-kjøretiden (på `PATH`), de medfølgende verktøyene for søk, shell, debugger, språk og bilder, `git` og sertifikatlageret; ingen velkomstskjerm og ingen innloggingsflyt. Det kjører som ikke-root-brukeren `mercury` med sin config home i containeren (`MERCURY_CONFIG_DIR`), og `/work` er arbeidskatalogen. Farger og mus følger produktets egen terminalgjenkjenning, og `--user 0` kjører som root med det ene sovereign-varselet over.
 
 En leverandørnøkkel kommer som en miljøvariabel, med de samme skrivemåtene som produktet leser overalt: `ANTHROPIC_API_KEY` eller `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` eller `GOOGLE_API_KEY`, `XAI_API_KEY` (og `XAI_MANAGEMENT_API_KEY` for forbruksmåleren), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (og `MISTRAL_ADMIN_API_KEY` for organisasjonsmåleren), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` eller `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` eller `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` eller `META_API_KEY`, `MERCURY_COMPAT_API_KEY` for et egendefinert OpenAI-kompatibelt endepunkt og `MERCURY_LOCAL_API_KEY` for en lokal server. Uten nøkkel avviser kjøringen i én linje og avsluttes med exitkode 1. `docker run -i … mercury run -` leser prompten fra stdin.
 

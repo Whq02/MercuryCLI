@@ -95,21 +95,19 @@ Arhive izdanja za Intel Mac računare su dostupne.
 
 ## Zahtjevi
 
-Arhive izdanja uključuju Node 24 LTS. Launcher, `mercury install` i `mercury update` koriste to ugrađeno izvršno okruženje; `git` je jedini zasebni zahtjev za samo izdanje.
+Arhive izdanja uključuju Node 26 LTS. Launcher, `mercury install` i `mercury update` koriste to ugrađeno izvršno okruženje; `git` je jedini zasebni zahtjev za samo izdanje.
 
 Za izgradnju iz izvornog koda potrebno je:
 
-- **Node 24 LTS**, u podržanom rasponu `>=24.20.0 <25`. `.node-version` fiksira zakrpu (patch) koja se koristi za izgradnju i uključena je u arhive izdanja.
+- **Node 26 LTS**, u podržanom rasponu `>=26.14.0 <27`. `.node-version` fiksira zakrpu (patch) koja se koristi za izgradnju i uključena je u arhive izdanja.
 - **bun 1.4.4** za izgradnju. Nije uključen u izdanja.
 - **git**. Na Windows-u pokrenite PowerShell 7 unutar Windows Terminal-a ili terminala VS Code-a. Pogledajte [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-Minimalna verzija Node-a uključuje ispravku za nodejs/node#56645. Ispod 24.20.0, `run` naredbe bez interfejsa koje pozivaju alat prekidaju se pri izlasku na Windows-u.
 
 Launcher-i biraju Node ovim redoslijedom: eksplicitno navedeni binarni fajl `MERCURY_NODE`, ugrađeno izvršno okruženje, pa zatim kompatibilna instalacija Node-a u PATH-u. Ako izvršno okruženje nedostaje, launcher prijavljuje grešku.
 
 ## Izgradnja iz izvornog koda
 
-Mercury se gradi pomoću bun-a i radi na Node-u 24 LTS. Instalirajte [zahtjeve za izgradnju iz izvornog koda](#zahtjevi), uključujući bun 1.4.4:
+Mercury se gradi pomoću bun-a i radi na Node-u 26 LTS. Instalirajte [zahtjeve za izgradnju iz izvornog koda](#zahtjevi), uključujući bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS i Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-Slika sadrži bundle, njegovo Node 24 izvršno okruženje (na `PATH`-u), ugrađene alate za pretragu, shell, debugiranje, jezike i slike, `git` i skladište certifikata; nema ekrana za unos niti toka prijave. Pokreće se kao korisnik bez root prava `mercury`, s matičnim direktorijem konfiguracije unutar kontejnera (`MERCURY_CONFIG_DIR`), a `/work` je njen radni direktorij. Boje i miš prate vlastitu detekciju terminala proizvoda, a `--user 0` pokreće kao root uz jedno sovereign obavještenje opisano iznad.
+Slika sadrži bundle, njegovo Node 26 izvršno okruženje (na `PATH`-u), ugrađene alate za pretragu, shell, debugiranje, jezike i slike, `git` i skladište certifikata; nema ekrana za unos niti toka prijave. Pokreće se kao korisnik bez root prava `mercury`, s matičnim direktorijem konfiguracije unutar kontejnera (`MERCURY_CONFIG_DIR`), a `/work` je njen radni direktorij. Boje i miš prate vlastitu detekciju terminala proizvoda, a `--user 0` pokreće kao root uz jedno sovereign obavještenje opisano iznad.
 
 Ključ dobavljača stiže kao varijabla okruženja, s istim pisanjem koje proizvod svuda čita: `ANTHROPIC_API_KEY` ili `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` ili `GOOGLE_API_KEY`, `XAI_API_KEY` (i `XAI_MANAGEMENT_API_KEY` za njegov brojač potrošnje), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (i `MISTRAL_ADMIN_API_KEY` za njegov brojač organizacije), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` ili `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` ili `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` ili `META_API_KEY`, `MERCURY_COMPAT_API_KEY` za prilagođenu krajnju tačku kompatibilnu s OpenAI i `MERCURY_LOCAL_API_KEY` za lokalni server. Bez ključa, pokretanje odbija u jednoj liniji i izlazi s kodom 1. `docker run -i … mercury run -` čita prompt sa stdin-a.
 

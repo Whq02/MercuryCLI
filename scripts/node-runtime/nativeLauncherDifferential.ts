@@ -140,7 +140,7 @@ export function proveNativeAnswersAsTheShellLauncher(o: { check: Check; base: st
     { name: '--version with the bundle missing', args: ['--version'], payload: 'no-bundle' },
     { name: '--version with MERCURY_NODE naming no file', args: ['--version'], env: { MERCURY_NODE: join(o.base, 'no-such-node') } },
     { name: '--version on a Node below the floor', args: ['--version'], nodeVersion: '22.21.0' },
-    { name: '--version on a prerelease Node', args: ['--version'], nodeVersion: '24.99.0-nightly' },
+    { name: '--version on a prerelease Node', args: ['--version'], nodeVersion: '26.99.0-nightly' },
     { name: '--version on a Node that cannot run', args: ['--version'], nodeVersion: '' },
     { name: 'a verb', args: ['health'] },
     { name: '--help', args: ['--help'] },

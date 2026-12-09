@@ -20,6 +20,7 @@ import { connectTimeoutMs, mcpStdioMaxMessageBytes } from './limits.js'
 import { type FetchLike, wrapFetchWithTimeout, loggedHeadersOf, createAnthropicProxyFetch } from './fetch.js'
 import { OwnedStdioClientTransport } from './protocolClient.js'
 import { createWsTransport } from './wsTransport.js'
+import { withNodeLibraries } from '../../../platform/node-runtime/nodeLibraries.js'
 
 export type RemoteConfig = ScopedMcpServerConfig & { url?: string; headers?: Record<string, string> }
 
@@ -49,10 +50,11 @@ export function buildStdioTransport(name: string, serverRef: ScopedMcpServerConf
   const args = prefix ? [[stdioConfig.command, ...(stdioConfig.args ?? [])].join(' ')] : (stdioConfig.args ?? [])
   const refusal = mcpStdioCommandRefusal(name, { command, args })
   if (refusal !== null) throw new Error(refusal)
+  const serverEnv = { ...scrubSessionEnvStamps(subprocessEnv({ stripProviderCredentials: true })).env, ...(stdioConfig.env ?? {}) }
   const parameters = {
     command,
     args,
-    env: { ...(scrubSessionEnvStamps(subprocessEnv({ stripProviderCredentials: true })).env as Record<string, string>), ...(stdioConfig.env ?? {}) },
+    env: (command === process.execPath ? withNodeLibraries(serverEnv) : serverEnv) as Record<string, string>,
     stderr: 'pipe' as const,
     maxBufferSize: mcpStdioMaxMessageBytes(),
   }

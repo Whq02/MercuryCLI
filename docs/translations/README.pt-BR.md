@@ -95,21 +95,19 @@ Há arquivos de versão disponíveis para Mac Intel.
 
 ## Requisitos
 
-Os arquivos de release incluem o Node 24 LTS. O launcher, o `mercury install` e o `mercury update` usam esse runtime empacotado; o `git` é o único requisito separado para a própria release.
+Os arquivos de release incluem o Node 26 LTS. O launcher, o `mercury install` e o `mercury update` usam esse runtime empacotado; o `git` é o único requisito separado para a própria release.
 
 Para compilar a partir do código-fonte, você precisa de:
 
-- **Node 24 LTS**, na faixa suportada `>=24.20.0 <25`. O `.node-version` fixa o patch usado nas compilações e incluído nos arquivos de release.
+- **Node 26 LTS**, na faixa suportada `>=26.14.0 <27`. O `.node-version` fixa o patch usado nas compilações e incluído nos arquivos de release.
 - **bun 1.4.4** para a compilação. Ele não vem empacotado com as releases.
 - **git**. No Windows, execute o PowerShell 7 dentro do Windows Terminal ou do terminal do VS Code. Veja [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-O mínimo do Node inclui a correção do nodejs/node#56645. Abaixo de 24.20.0, comandos `run` headless que chamam uma ferramenta são abortados ao sair no Windows.
 
 Os launchers escolhem o Node nesta ordem: o binário indicado em `MERCURY_NODE`, o runtime empacotado e, depois, uma instalação compatível do Node no PATH. Se o runtime estiver ausente, o launcher informa um erro.
 
 ## Compilar a partir do código-fonte
 
-O Mercury compila com bun e roda no Node 24 LTS. Instale [os requisitos para compilar a partir do código-fonte](#requisitos), incluindo o bun 1.4.4:
+O Mercury compila com bun e roda no Node 26 LTS. Instale [os requisitos para compilar a partir do código-fonte](#requisitos), incluindo o bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS e Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-A imagem traz o pacote, o runtime do Node 24 dela (no `PATH`), as ferramentas incluídas de busca, shell, depurador, linguagens e imagens, o `git` e o armazenamento de certificados; não há tela de entrada nem fluxo de login. Ela roda com o usuário não root `mercury`, com o diretório de configuração dentro do contêiner (`MERCURY_CONFIG_DIR`), e `/work` é o diretório de trabalho. Cor e mouse seguem a detecção de terminal do próprio produto, e `--user 0` executa como root, com o único aviso de sovereign descrito acima.
+A imagem traz o pacote, o runtime do Node 26 dela (no `PATH`), as ferramentas incluídas de busca, shell, depurador, linguagens e imagens, o `git` e o armazenamento de certificados; não há tela de entrada nem fluxo de login. Ela roda com o usuário não root `mercury`, com o diretório de configuração dentro do contêiner (`MERCURY_CONFIG_DIR`), e `/work` é o diretório de trabalho. Cor e mouse seguem a detecção de terminal do próprio produto, e `--user 0` executa como root, com o único aviso de sovereign descrito acima.
 
 Uma chave de provedor chega como variável de ambiente, com as mesmas grafias que o produto lê em todos os lugares: `ANTHROPIC_API_KEY` ou `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` ou `GOOGLE_API_KEY`, `XAI_API_KEY` (e `XAI_MANAGEMENT_API_KEY` para o seu medidor de uso), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (e `MISTRAL_ADMIN_API_KEY` para o seu medidor da organização), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` ou `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` ou `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` ou `META_API_KEY`, `MERCURY_COMPAT_API_KEY` para um endpoint personalizado compatível com OpenAI e `MERCURY_LOCAL_API_KEY` para um servidor local. Sem chave, a execução é recusada em uma linha e sai com código 1. `docker run -i … mercury run -` lê o prompt a partir do stdin.
 

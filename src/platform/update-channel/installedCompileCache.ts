@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
+import { getCompileCacheDir } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { hostEnv } from '../environment/hostEnv.js'
@@ -69,7 +70,12 @@ function publish(file: string, dest: string): void {
 
 type WarmResult = { state: 'warmed'; modules: number } | { state: 'skipped' } | { state: 'failed'; note: string }
 
-export async function prewarmInstalledBundle(payload: string, primary: string): Promise<WarmResult> {
+export function hasInstalledBytecode(payload: string): boolean {
+  const bucket = getCompileCacheDir()
+  return bucket !== undefined && existsSync(join(bucket, owner(payload)))
+}
+
+export async function prewarmInstalledBundle(payload: string, primary: string, options?: { node: string; timeout: number }): Promise<WarmResult> {
   const env = hostEnv()
   const home = getMercuryHome()
   const root = join(home, 'compile-cache')
@@ -85,10 +91,10 @@ export async function prewarmInstalledBundle(payload: string, primary: string): 
       const modules = [primary, ...readdirSync(payload).filter(name => /^chunk-[a-f0-9]+\.mjs$/.test(name))]
       const finish = "import{getCompileCacheDir,flushCompileCache}from'node:module';import{writeSync}from'node:fs';flushCompileCache();writeSync(1,getCompileCacheDir());process.exit(0)"
       const imports = ['data:text/javascript,' + encodeURIComponent(finish), ...modules.map(name => pathToFileURL(join(payload, name)).href)]
-      const node = flagEnv('MERCURY_NODE') || payloadVendoredRuntime(payload)?.binaryPath || process.execPath
+      const node = options?.node || flagEnv('MERCURY_NODE') || payloadVendoredRuntime(payload)?.binaryPath || process.execPath
       const generated = execFileSync(node, ['--input-type=module', '-'], {
         input: imports.map(url => `import ${JSON.stringify(url)};`).join('\n'),
-        env: { ...subprocessEnv(), NODE_COMPILE_CACHE: tmp }, windowsHide: true, encoding: 'utf8', timeout: 60_000, stdio: 'pipe',
+        env: { ...subprocessEnv(), NODE_COMPILE_CACHE: tmp }, windowsHide: true, encoding: 'utf8', timeout: options?.timeout ?? 60_000, killSignal: 'SIGKILL', stdio: 'pipe',
       })
       const bucket = basename(generated)
       if (!isCompileCacheBucket(bucket) || !samePathCase(canonical(join(tmp, bucket)), canonical(generated))) throw new Error(`unexpected Node cache directory: ${generated}`)
