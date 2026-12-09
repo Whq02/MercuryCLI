@@ -11,6 +11,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { sessionRuns } from '../../platform/processes/operatorCaller.js'
+import { peerRoad, readPeerProcess } from '../../platform/processes/peerProcess.js'
 import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
@@ -131,8 +132,10 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
   socket.on('error', () => stop.abort(new Error('cancelled')))
   socket.on('close', () => stop.abort(new Error('cancelled')))
   let code = 1
+  const peer = readPeerProcess(socket)
   try {
-    const asker = await askerOf(socket)
+    const written = await askerOf(socket)
+    const asker = 'unread' in peer ? (peerRoad() === 'key-only' && written !== null ? { pid: written } : null) : peer
     if (asker === null || !await sessionRuns(asker, grant.session, BARE_CI)) { send({ say: words.notThisSession }); return }
     const refused = refusal(grant)
     if (refused !== undefined) { send({ say: refused }); return }

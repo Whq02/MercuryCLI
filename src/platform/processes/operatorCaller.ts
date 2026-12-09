@@ -140,8 +140,13 @@ export async function processCommand(pid: number): Promise<string | null> {
 
 export const callerSessionId = (): Promise<string | null> => sessionOfProcess(process.pid)
 
-export async function sessionRuns(pid: number, sessionId: string, command: RegExp): Promise<boolean> {
-  if (await sessionOfProcess(pid) !== sessionId) return false
+export async function sessionRuns(asker: { readonly pid: number; readonly startedAtMs?: number }, sessionId: string, command: RegExp): Promise<boolean> {
+  const { pid } = asker
+  const table = await processTable()
+  const row = table?.get(pid)
+  if (table === null || row === undefined) return false
+  if (asker.startedAtMs !== undefined && (row.startedAt === null || Math.abs(row.startedAt - asker.startedAtMs) > START_CLOCK_SLACK_MS)) return false
+  if (sessionIn(table, pid) !== sessionId) return false
   const read = process.platform === 'win32'
     ? await execFileNoThrow('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
     : await execFileNoThrow('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })

@@ -36,7 +36,8 @@ import {
 } from './controlSocket.js'
 import { SESSION_VERBS, type DaemonOpFor, type SessionControlAction, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
-import { gateControlRequest, isServedOp, readControlPeer, stampedReport, type ControlPeer } from './controlGate.js'
+import { gateControlRequest, isServedOp, stampedReport } from './controlGate.js'
+import { readPeerProcess, type PeerRead } from '../../platform/processes/peerProcess.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { predecessorSockPidOf } from './handover.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
@@ -343,7 +344,7 @@ export async function startControlServer(
       leases.delete(sock)
     })
 
-    const peer = readControlPeer(sock)
+    const peer = readPeerProcess(sock)
 
     readControlFrame(
       sock,
@@ -526,7 +527,7 @@ async function routeControlRequest(
   deps: ControlServerDeps,
   leases: Map<net.Socket, LeaseClient>,
   sock: net.Socket,
-  peer: ControlPeer,
+  peer: PeerRead,
   line: string,
 ): Promise<void> {
   let raw: { op?: string; [k: string]: unknown }
