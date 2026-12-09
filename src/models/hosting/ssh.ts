@@ -15,7 +15,7 @@ import { hostEngineOomWords, type HostEngineDeathFacts } from '../../commands/ll
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { endProcessTree } from '../../platform/processes/processGroup.js'
-export interface SshTarget { host: string; user?: string; key?: string; port?: number }
+export interface SshTarget { host: string; user?: string; key?: string; port?: number; pinnedHostsFile?: string; extraKnownHostsFile?: string; strictHostKey?: boolean }
 export interface HostRunner {
   run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string | undefined>, onStop?: () => void, outputChars?: number): Promise<string>
   tunnel(args: string[]): { stop(): void; failed(): string | undefined }
@@ -77,11 +77,15 @@ export const hostRunner: HostRunner = {
   },
 }
 const quote = (value: string): string => "'" + value.replaceAll("'", "'\\''") + "'"
+const quoteSshPath = (value: string): string => /[\s"']/.test(value) ? '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : value
 export function sshArguments(target: SshTarget): string[] {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9.:%_-]*$/.test(target.host) || target.user && !/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(target.user)) throw new Error('Give a host or SSH config alias, and a separate user; not a command or URL.')
   if (target.port !== undefined && (!Number.isInteger(target.port) || target.port < 1 || target.port > 65535)) throw new Error('SSH port must be 1–65535.')
-  const knownHosts = join(hostDirectory(), 'known_hosts')
-  return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=' + (/[\s']/.test(knownHosts) ? '"' + knownHosts + '"' : knownHosts), ...(target.key ? ['-i', target.key] : []), ...(target.port ? ['-p', String(target.port)] : []), ...(target.user ? ['-l', target.user] : []), target.host]
+  const knownHosts = target.pinnedHostsFile ?? join(hostDirectory(), 'known_hosts')
+  const userKnownHosts = target.pinnedHostsFile
+    ? quoteSshPath(knownHosts)
+    : `${quoteSshPath(knownHosts)} ${quoteSshPath(target.extraKnownHostsFile ?? '~/.ssh/known_hosts')}`
+  return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=' + (target.pinnedHostsFile || target.strictHostKey ? 'yes' : 'accept-new'), '-o', 'UserKnownHostsFile=' + userKnownHosts, ...(target.key ? ['-i', target.key] : []), ...(target.port ? ['-p', String(target.port)] : []), ...(target.user ? ['-l', target.user] : []), target.host]
 }
 export function scpArguments(target: SshTarget): string[] {
   return sshArguments({ ...target, user: undefined }).slice(0, -1).map(arg => arg === '-p' ? '-P' : arg)

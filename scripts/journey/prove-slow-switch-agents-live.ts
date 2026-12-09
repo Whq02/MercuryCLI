@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { reachesTool } from '../lib/toolReach.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -99,15 +100,10 @@ function routeOf(body: unknown): { route: Route; seat: string | null; resultText
   }
   const last = [...items].reverse().find(i => i.role === 'user')
   const text = last ? textOf(last.content) : ''
-  if (text.includes('switch-seat:') && offersTool(body, 'Bash')) return { route: 'seat', seat: text.includes(SEAT_ONE) ? SEAT_ONE : SEAT_TWO, resultText: '', notices }
-  if (text.includes('switch-drive:') && text.includes('continue') && offersTool(body, 'Inspect')) return { route: 'continue', seat: null, resultText: '', notices }
-  if (text.includes('switch-drive:') && !text.includes('continue') && offersTool(body, 'Crewmate')) return { route: 'launch', seat: null, resultText: '', notices }
+  if (text.includes('switch-seat:') && reachesTool(body, 'Bash')) return { route: 'seat', seat: text.includes(SEAT_ONE) ? SEAT_ONE : SEAT_TWO, resultText: '', notices }
+  if (text.includes('switch-drive:') && text.includes('continue') && reachesTool(body, 'Inspect')) return { route: 'continue', seat: null, resultText: '', notices }
+  if (text.includes('switch-drive:') && !text.includes('continue') && reachesTool(body, 'Crewmate')) return { route: 'launch', seat: null, resultText: '', notices }
   return { route: 'side', seat: null, resultText: '', notices }
-}
-
-function offersTool(body: unknown, name: string): boolean {
-  const tools = (body as { tools?: unknown[] })?.tools
-  return Array.isArray(tools) && tools.some(t => (t as { name?: string })?.name === name)
 }
 
 type Answer = { type: 'text'; text: string } | { type: 'tool_use'; name: string; input: Record<string, unknown> }

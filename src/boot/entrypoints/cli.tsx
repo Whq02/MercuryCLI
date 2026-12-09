@@ -1,4 +1,6 @@
 import './noStartFolderLookup.js'
+import { existsSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { evaluateNodeRuntime, nodeRefusalMessage } from '../../platform/node-runtime/nodePolicy.js'
@@ -6,6 +8,7 @@ import { evaluateNodeRuntime, nodeRefusalMessage } from '../../platform/node-run
 hostEnv().COREPACK_ENABLE_AUTO_PIN = '0'
 
 async function main(): Promise<void> {
+  if (hostEnv().MERCURY_NODE_LIBRARIES !== undefined) (await import('../../platform/node-runtime/nodeLibraries.js')).adoptNodeLibraries()
   if (process.versions.bun === undefined) {
     const decision = evaluateNodeRuntime(process.versions.node)
     if (decision.verdict !== 'supported') {
@@ -18,8 +21,22 @@ async function main(): Promise<void> {
     const { runShellParentGuard } = await import('../../platform/shell/parentGuard.js')
     return runShellParentGuard()
   }
+  if (args.length === 1 && args[0] === '--prewarm-install-cache') {
+    const { warmActiveInstall } = await (await import('./app.js')).loadInstallLayout()
+    await warmActiveInstall(process.argv[1]!, MACRO.VERSION)
+    return
+  }
   const runtimeVersion = args.length === 2 && args[0] === '--version' && args[1] === '--'
   if (runtimeVersion || (args.length === 1 && (args[0] === '--version' || args[0] === '-v' || args[0] === '-V' || args[0] === 'version'))) {
+    const entry = process.argv[1]
+    if (args.length === 1 && args[0] === '--version' && entry && basename(dirname(entry)) === MACRO.VERSION && existsSync(join(dirname(entry), '..', '.update.lock', 'pid'))) {
+      try {
+        const { warmDuringActivationSmoke } = await (await import('./app.js')).loadInstallLayout()
+        warmDuringActivationSmoke(entry, MACRO.VERSION)
+      } catch (error) {
+        passedOver(error)
+      }
+    }
     const { featureReached } = await import('../../platform/substrate/featureReached.js')
     featureReached('verb', args[0] === 'version' ? 'version' : '--version')
     console.log(`Mercury ${MACRO.VERSION}`)

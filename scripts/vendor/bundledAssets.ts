@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { constants, zstdCompressSync } from 'node:zlib'
 import { buildMercuryChangelog } from '../../src/commands/update-notes/changelog.ts'
 import { bundledMetadata } from '../../src/integrations/extensions/bundled/content.generated.ts'
@@ -21,15 +21,15 @@ export function bundledTexts(root: string): { docPages: BundledText; changelog: 
   }
 }
 
-function writeBundledAsset(output: string, { name, text }: BundledText): number {
+function writeBundledAsset(output: string, { name, text }: BundledText) {
   const packed = zstdCompressSync(Buffer.from(text), { params: { [constants.ZSTD_c_compressionLevel]: 19, [constants.ZSTD_c_checksumFlag]: 1 } })
   const file = bundledAssetFile(output, name)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, packed)
-  return packed.length
+  return { name: relative(output, file).split(sep).join('/'), bytes: packed.length, sha256: createHash('sha256').update(packed).digest('hex') }
 }
 
-export function vendorBundledAssets(output: string, texts: readonly BundledText[]): { dir: string; files: number; rawBytes: number; packedBytes: number } {
+export function vendorBundledAssets(output: string, texts: readonly BundledText[]) {
   const dir = join(output, 'vendor', 'bundled-assets')
   rmSync(dir, { recursive: true, force: true })
   const extensions = Object.entries(bundledMetadata).map(([name, { digest }]) => {
@@ -38,10 +38,9 @@ export function vendorBundledAssets(output: string, texts: readonly BundledText[
     return { name: `extensions/${name}-${digest}.json`, text }
   })
   let rawBytes = 0
-  let packedBytes = 0
-  for (const asset of [...extensions, ...texts]) {
+  const files = [...extensions, ...texts].map(asset => {
     rawBytes += Buffer.byteLength(asset.text)
-    packedBytes += writeBundledAsset(output, asset)
-  }
-  return { dir, files: extensions.length + texts.length, rawBytes, packedBytes }
+    return writeBundledAsset(output, asset)
+  })
+  return { dir, files, rawBytes, packedBytes: files.reduce((sum, file) => sum + file.bytes, 0) }
 }

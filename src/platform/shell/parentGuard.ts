@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { endProcessTree, registerProcessTreeGuard, runsInAnMsysRuntime, type ProcessTreeKillReceipt } from '../processes/processGroup.js'
 import { startTimeout, stopTimeout } from '../async/timers.js'
 import { canReraiseOwnSignal, msysSignalExitCode } from '../host-os/processes.js'
+import { withNodeLibraries, withoutNodeLibraries } from '../node-runtime/nodeLibraries.js'
 
 const SHELL_PARENT_GUARD = '--tool-shell-parent'
 const SHELL_PARENT_GUARD_BUNDLE = 'shell-parent-guard.mjs'
@@ -40,6 +41,7 @@ export async function spawnOwnedShell(file: string, args: string[], options: Spa
   const stdio = Array.isArray(options.stdio) ? options.stdio : ['pipe', 'pipe', 'pipe'] as const
   const guard = spawn(process.execPath, [entry, SHELL_PARENT_GUARD], {
     ...options,
+    ...(options.env === undefined ? {} : { env: withNodeLibraries(options.env) }),
     detached: true,
     windowsHide: true,
     windowsVerbatimArguments: false,
@@ -129,6 +131,7 @@ export async function runShellParentGuard(): Promise<void> {
   }
   try {
     child = spawn(launch.file, launch.args, {
+      env: withoutNodeLibraries(process.env),
       stdio: [0, 1, 2],
       detached: launch.detached,
       windowsHide: true,

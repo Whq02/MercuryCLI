@@ -247,6 +247,32 @@ function thinkingBlockCount(body: WireBody): number {
   return n
 }
 
+function referencedToolNames(body: WireBody): Set<string> {
+  const names = new Set<string>()
+  for (const m of (body.messages ?? []) as Array<{ content?: unknown }>) {
+    if (!Array.isArray(m.content)) continue
+    for (const block of m.content as Array<{ type?: string; content?: unknown }>) {
+      if (block.type !== 'tool_result' || !Array.isArray(block.content)) continue
+      for (const inner of block.content as Array<{ type?: string; tool_name?: unknown }>) {
+        if (inner.type === 'tool_reference' && typeof inner.tool_name === 'string') names.add(inner.tool_name)
+      }
+    }
+  }
+  return names
+}
+
+function foldListsAdmittedInFull(prev: WireBody, cur: WireBody): boolean {
+  const pt = withoutCacheControl(prev.tools ?? []) as Array<Record<string, unknown>>
+  const ct = withoutCacheControl(cur.tools ?? []) as Array<Record<string, unknown>>
+  if (j(toolNames(pt)) !== j(toolNames(ct))) return false
+  const admitted = referencedToolNames(prev)
+  return pt.every((tool, at) => {
+    if (j(tool) === j(ct[at])) return true
+    const { defer_loading: deferred, ...rest } = tool
+    return deferred === true && admitted.has(String(tool.name)) && j(rest) === j(ct[at])
+  })
+}
+
 export interface PairReport {
   index: number
   prevSeq: number
@@ -285,7 +311,7 @@ export function reportPairs(rows: CaptureRow[]): PairReport[] {
     const headMove =
       !verdict.held &&
       verdict.diff !== null &&
-      (verdict.diff.path.startsWith('messages[0]') || verdict.diff.path.startsWith('system[0]'))
+      (verdict.diff.path.startsWith('messages[0]') || verdict.diff.path.startsWith('system[0]') || (verdict.term === 'tools' && foldListsAdmittedInFull(pb, cb)))
     let lawful: PairReport['lawful'] = null
     if (prevModel !== curModel) lawful = 'model-switch'
     else if (headMove && ((isSummariserRequest(pb) && !isSummariserRequest(cb)) || (isPostCompactionRequest(cb) && !isPostCompactionRequest(pb)))) lawful = 'compaction'

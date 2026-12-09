@@ -1,7 +1,7 @@
 import type { CallModel, CallModelParams, CallModelStream } from './callModelContract.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../engine/requests/apiErrorRows.js'
 import { APIUserAbortError } from '../../engine/request-parts/sdkErrors.js'
-import type { AssistantMessage } from '../../engine/message-shapes/message.js'
+import type { AssistantMessage, Message } from '../../engine/message-shapes/message.js'
 import { createAssistantAPIErrorMessage } from '../../engine/messages/messages.js'
 import { classifyModelRoute, type CallModelRoute } from './routeLaw.js'
 import { LIVE_LIST_FAMILIES, type ModelRouteVerdict } from './idSpaces.js'
@@ -13,6 +13,7 @@ import { withBackupVote } from '../../engine/requests/backupEngines.js'
 import { CHOOSE_A_MODEL_DOOR, isChooseAModel } from '../catalogue/computedDefault.js'
 import { rosterRefusal } from '../catalogue/modelAllowlist.js'
 import { isAgyModel } from '../catalogue/agyModel.js'
+import { armedRelay, type RelayLink } from '../agent-host/remote/relayArm.js'
 
 const ROUTE_CALLS: Record<Exclude<CallModelRoute, 'anthropic'>, () => Promise<CallModel>> = {
   zai: async () => (await import('./zai/zaiCallModel.js')).zaiCallModel,
@@ -113,7 +114,7 @@ function rosterRefusalOf(model: string): string | null {
 }
 
 export async function modelRefusalBeforeAnyRequest(model: string): Promise<string | null> {
-  if (isChooseAModel(model)) return null
+  if (isChooseAModel(model) || armedRelay() !== undefined) return null
   const outside = rosterRefusalOf(model)
   if (outside !== null) return outside
   const verdict = await classifyAfterLiveLists(model)
@@ -123,10 +124,19 @@ export async function modelRefusalBeforeAnyRequest(model: string): Promise<strin
 }
 
 export async function* routedCallModel(params: CallModelParams): CallModelStream {
-  yield* withBackupVote(dispatchRoute(params), params.options)
+  const relay = armedRelay()
+  yield* withBackupVote(relay === undefined ? dispatchRoute(params, readStoredImageRefsForRequest) : relayedRoute(params, relay), params.options)
 }
 
-async function* dispatchRoute(params: CallModelParams): CallModelStream {
+export async function* callModelForRunner(params: CallModelParams): CallModelStream {
+  yield* dispatchRoute(params, async messages => [...messages])
+}
+
+async function* relayedRoute(params: CallModelParams, relay: RelayLink): CallModelStream {
+  yield* (await import('../agent-host/remote/relayClient.js')).relayCallModel(params, relay)
+}
+
+async function* dispatchRoute(params: CallModelParams, withImages: (messages: readonly Message[]) => Promise<Message[]>): CallModelStream {
   if (isChooseAModel(params.options.model)) {
     yield createAssistantAPIErrorMessage({ content: CHOOSE_A_MODEL_DOOR, error: 'authentication_failed' })
     return
@@ -148,7 +158,7 @@ async function* dispatchRoute(params: CallModelParams): CallModelStream {
     })
     return
   }
-  const request = { ...params, messages: await readStoredImageRefsForRequest(params.messages) }
+  const request = { ...params, messages: await withImages(params.messages) }
   if (verdict.kind === 'unrecognised' || verdict.route === 'anthropic') {
     yield* homeLaneCall(request)
     return

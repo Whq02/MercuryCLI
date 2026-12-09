@@ -254,9 +254,12 @@ function linuxProcess(pid) {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
     const startTicks = Number(stat.slice(stat.lastIndexOf(')') + 1).trim().split(/\s+/)[19])
     const upSeconds = Number(fs.readFileSync('/proc/uptime', 'utf8').trim().split(/\s+/)[0])
-    const command = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0+$/, '').replace(/\0/g, ' ').trim()
+    const rawCmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0+$/, '')
+    const parts = rawCmd ? rawCmd.split('\0') : []
+    const command = parts.join(' ').trim()
+    const args = parts.slice(1).join(' ').trim()
     if (!Number.isFinite(startTicks) || !Number.isFinite(upSeconds) || !command) return null
-    return { state: 'ok', bornMs: Date.now() - (upSeconds - startTicks / LINUX_CLOCK_TICKS_PER_SECOND) * 1000, command }
+    return { state: 'ok', bornMs: Date.now() - (upSeconds - startTicks / LINUX_CLOCK_TICKS_PER_SECOND) * 1000, command, args }
   } catch {
     return null
   }
@@ -317,17 +320,35 @@ function hasBoundedScratchRoot(command, root, win32) {
   const pattern = new RegExp(escapeRegex(clean) + '(?:/|$|[\\s"\'])')
   return pattern.test(command)
 }
-function commandMatchesScratchOrRepo(command, roots) {
+function commandArguments(command, repoRoot, win32) {
+  const trimmed = String(command || '').trimStart()
+  if (!trimmed) return ''
+  if (trimmed[0] === '"' || trimmed[0] === "'") {
+    const end = trimmed.indexOf(trimmed[0], 1)
+    return end > 0 ? trimmed.slice(end + 1).trimStart() : ''
+  }
+  const sep = win32 ? '\\' : path.sep
+  const normCmd = win32 ? trimmed.replace(/\//g, '\\').toLowerCase() : trimmed
+  const normRepo = (win32 ? repoRoot.replace(/\//g, '\\').toLowerCase() : repoRoot).replace(/[\\/]+$/, '')
+  const start = normCmd.startsWith(normRepo + sep) ? normRepo.length + 1 : 0
+  const rest = trimmed.slice(start)
+  const ws = rest.search(/\s/)
+  return ws < 0 ? '' : rest.slice(ws).trimStart()
+}
+function commandMatchesScratchOrRepo(command, roots, explicitArgs) {
   if (!command) return false
   const repoRoot = path.resolve(__dirname, '..', '..')
-  if (process.platform === 'win32') {
+  const win32 = process.platform === 'win32'
+  const args = typeof explicitArgs === 'string' ? explicitArgs : commandArguments(command, repoRoot, win32)
+  if (!args) return false
+  if (win32) {
     const norm = s => String(s).replace(/\//g, '\\').toLowerCase().replace(/\\+$/, '')
-    const cmdNorm = String(command).replace(/\//g, '\\').toLowerCase()
-    if (roots.some(root => hasBoundedScratchRoot(command, root, true))) return true
-    return cmdNorm.includes(norm(repoRoot) + '\\')
+    const argsNorm = String(args).replace(/\//g, '\\').toLowerCase()
+    if (roots.some(root => hasBoundedScratchRoot(args, root, true))) return true
+    return argsNorm.includes(norm(repoRoot) + '\\')
   }
-  if (roots.some(root => hasBoundedScratchRoot(command, root, false))) return true
-  return command.includes(repoRoot + path.sep)
+  if (roots.some(root => hasBoundedScratchRoot(args, root, false))) return true
+  return args.includes(repoRoot + path.sep)
 }
 function folderBirthBoundMs(list) {
   let latest = -Infinity
@@ -370,7 +391,7 @@ function ownedByScratch(pid, roots, notAfterMs) {
     return false
   }
   if (info.bornMs > notAfterMs + BIRTH_SLACK_MS) return false
-  return commandMatchesScratchOrRepo(info.command, roots)
+  return commandMatchesScratchOrRepo(info.command, roots, info.args)
 }
 function daemonPidsInFolder(dir) {
   const daemonEntries = []

@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs'
 import { passedOver } from '../errors/passedOver.js'
 
-const MIN = { major: 24, minor: 20, patch: 0 } as const
+const MIN = { major: 26, minor: 14, patch: 0 } as const
 
 const MINIMUM = `${MIN.major}.${MIN.minor}.${MIN.patch}`
 
@@ -9,10 +9,8 @@ export const NODE_SUPPORT = {
   range: `>=${MINIMUM} <${MIN.major + 1}`,
   major: MIN.major,
   minimum: MINIMUM,
-  label: 'Node 24 LTS',
+  label: `Node ${MIN.major} LTS`,
 } as const
-
-export const NODE_FLOOR_REASON = `Node ${MINIMUM} carries the fix for nodejs/node#56645 — below it, a headless run that dispatched any tool aborts at exit on win32 with 0xC0000409`
 
 type NodeRuntimeVerdict =
   | 'supported'
@@ -68,9 +66,6 @@ export function nodeRefusalMessage(decision: NodeRuntimeDecision): string {
     `mercury: ${why}`,
     `mercury: Mercury currently supports ${NODE_SUPPORT.label} (${NODE_SUPPORT.range}); newer majors are not yet qualified.`,
   ]
-  if (decision.verdict === 'too-old' && decision.observed?.startsWith(`${NODE_SUPPORT.major}.`)) {
-    lines.push(`mercury: ${NODE_FLOOR_REASON}.`)
-  }
   lines.push(`mercury: install a current Node ${NODE_SUPPORT.major}.x release from https://nodejs.org and retry.`)
   return lines.join('\n')
 }

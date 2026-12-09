@@ -24,7 +24,7 @@ import { basename, dirname, join } from 'node:path'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { errorMessage } from '../errors/errors.js'
 import { logError } from '../logs/errorLog.js'
-import { hostOrWin32PathModule, stripExtendedLengthPrefixForPlatform } from '../host-os/paths.js'
+import { hostOrWin32PathModule, samePathCase, stripExtendedLengthPrefixForPlatform } from '../host-os/paths.js'
 import { stripExtendedLengthPrefix } from '../files/windowsPaths.js'
 import { NODE_SUPPORT } from '../node-runtime/nodePolicy.js'
 import { TEARDOWN_SUITE } from '../../screen/renderer/root/teardown.js'
@@ -37,7 +37,7 @@ import {
 } from './channelCore.js'
 import { checkVendoredRuntime, payloadVendoredRuntime, readRuntimeRecord } from './vendoredRuntime.js'
 import { checkVendoredPython, payloadVendoredPython, readPythonRecord } from './vendoredPython.js'
-import { removeInstalledBytecode } from './installedCompileCache.js'
+import { hasInstalledBytecode, prewarmInstalledBundle, removeInstalledBytecode } from './installedCompileCache.js'
 import { payloadDigestOf } from './payloadDigest.js'
 import { blobStoreDir, dropStore, keepOnlyBlobs, stageThroughBlobStore } from './blobStore.js'
 import { keepOnlyUnpackedVendors } from '../archive/unpackedVendor.js'
@@ -379,6 +379,32 @@ export function acquireUpdateLock(roots: LayoutRoots): LockResult {
     return { state: 'acquired' }
   }
   return { state: 'held', byPid: null }
+}
+
+function activeInstallSmoke(entry: string, version: string): { payload: string; holder: number } | null {
+  const roots = resolveLayoutRoots()
+  const payload = join(roots.versionsDir, version)
+  if (!samePathCase(join(payload, 'mercury.mjs'), stripExtendedLengthPrefix(entry))) return null
+  const lock = join(roots.versionsDir, '.update.lock')
+  if (!lstatSync(lock, { throwIfNoEntry: false })?.isDirectory()) return null
+  const pidFile = lstatSync(join(lock, 'pid'), { throwIfNoEntry: false })
+  if (!pidFile?.isFile() || pidFile.size > 32) return null
+  const holder = lockHolder(lock)
+  return holder !== null && readCurrentVersion(roots) === version ? { payload, holder } : null
+}
+
+export function warmDuringActivationSmoke(entry: string, version: string): void {
+  if (hostEnv().NODE_DISABLE_COMPILE_CACHE !== undefined) return
+  const active = activeInstallSmoke(entry, version)
+  if (!active || active.holder !== process.ppid || hasInstalledBytecode(active.payload)) return
+  execFileSync(process.execPath, [entry, '--prewarm-install-cache'], {
+    stdio: 'ignore', windowsHide: true, timeout: 15_000, killSignal: 'SIGKILL', env: subprocessEnv(),
+  })
+}
+
+export async function warmActiveInstall(entry: string, version: string): Promise<void> {
+  const active = activeInstallSmoke(entry, version)
+  if (active && !hasInstalledBytecode(active.payload)) await prewarmInstalledBundle(active.payload, basename(entry), { node: process.execPath, timeout: 10_000 })
 }
 
 export function releaseUpdateLock(roots: LayoutRoots): void {

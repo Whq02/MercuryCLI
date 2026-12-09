@@ -7,6 +7,8 @@ import { answersInRows, readSessionOption, type inspectSessionArgs } from '../se
 async function configsOn(): Promise<void> {
   const { enableConfigs } = await import('../../platform/settings/config.js')
   enableConfigs()
+  const { ensureDirectHttp1Dispatcher } = await import('../../platform/network/proxy.js')
+  ensureDirectHttp1Dispatcher()
 }
 
 async function tellTheBuiltInCommands(): Promise<void> {
@@ -43,7 +45,7 @@ export async function dispatch(
     invocation.command !== 'run' &&
     !args.includes('-h') &&
     !args.includes('--help') &&
-    !['daemon', 'acp', 'runner', 'host', 'tune', 'extension-api'].includes(args[0])
+    !['daemon', 'acp', 'runner', 'host', 'cloud', 'tune', 'extension-api'].includes(args[0])
   if (flagEnv('MERCURY_ALT_HELD') === '1' && !takesTheTerminalOver) {
     const { releaseLauncherAltHoldNow } = await import('../../screen/renderer/launcherAltHold.js')
     releaseLauncherAltHoldNow()
@@ -88,12 +90,17 @@ export async function dispatch(
     const { runTcpBridgeEntry } = await import('../../daemon/tcp-bridge/entry.js')
     return runTcpBridgeEntry(process.argv.slice(3))
   }
-  if (args[0] === 'host') {
+  if (args[0] === 'host' || args[0] === 'cloud') {
     await configsOn()
     await tellTheBuiltInCommands()
-    featureReached('verb', 'host')
-    const { hostCommand } = await import('../../commands/host/index.js')
-    process.exitCode = await hostCommand(args.slice(1))
+    featureReached('verb', args[0] === 'host' ? 'host' : 'cloud')
+    if (args[0] === 'host') {
+      const { hostCommand } = await import('../../commands/host/index.js')
+      process.exitCode = await hostCommand(args.slice(1))
+    } else {
+      const { cloudCommand } = await import('../../commands/cloud/index.js')
+      process.exitCode = await cloudCommand(args.slice(1))
+    }
     return
   }
   if (args[0] === 'daemon') {

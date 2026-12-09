@@ -139,6 +139,7 @@ const GENERATED_HEAD_LINES = 12
 const GENERATED_HEAD_CHARS = 4096
 
 const BUNDLED_SKILLS = [
+  'cloud-runners',
   'code-review',
   'deep-research',
   'extension-maker',

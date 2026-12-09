@@ -28,6 +28,8 @@ import { armScratchpadSweep, ensureScratchpadDir } from '../../platform/files/sc
 import { onSessionSwitch } from '../process-state/processState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startImmediate } from '../../platform/async/timers.js'
+import { flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { armRelay } from '../../models/agent-host/remote/relayArm.js'
 
 function runArgumentsLeaveBashOut(args: readonly string[]): boolean {
   const toolset = readSessionOptionValues(args, '--toolset')
@@ -41,6 +43,7 @@ function runArgumentsLeaveBashOut(args: readonly string[]): boolean {
 export const init: () => Promise<void> = memoize(async (): Promise<void> => {
   try {
     profileCheckpoint('init_function_start')
+    armRelay(flagEnv('MERCURY_CLOUD_RELAY_SOCKET'), flagEnv('MERCURY_CLOUD_RELAY_FD'))
     enableConfigs()
     profileCheckpoint('init_configs_enabled')
 
