@@ -94,19 +94,21 @@ async function insideMercury(): Promise<string | null> {
 export type PeerProcess = { readonly pid: number; readonly startedAtMs: number }
 export type PeerVerdict = { readonly inside: string | null; readonly session: string | null }
 
-export async function judgePeer(peer: PeerProcess, helpers: ReadonlySet<number>): Promise<PeerVerdict> {
+export async function judgePeer(peer: PeerProcess, helpers: ReadonlySet<number>, sessionHeldBy: (pid: number) => string | undefined): Promise<PeerVerdict> {
   const table = await processTable()
   if (table === null) return { inside: UNREADABLE, session: null }
   const row = table.get(peer.pid)
   if (row === undefined) return { inside: `process ${peer.pid} ended before it could be told apart from a Mercury session`, session: null }
   if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return { inside: `process ${peer.pid} is not the process that connected: its number now names another process`, session: null }
-  return { inside: await insideOf(table, peer.pid, async () => helpers), session: sessionIn(table, peer.pid) }
+  return { inside: await insideOf(table, peer.pid, async () => helpers), session: sessionIn(table, peer.pid, sessionHeldBy) }
 }
 
-function sessionIn(table: Map<number, ProcessRow>, pid: number): string | null {
+function sessionIn(table: Map<number, ProcessRow>, pid: number, heldBy: (pid: number) => string | undefined = () => undefined): string | null {
   const own = table.get(pid)!
   const sessions = recordedSessionStarts()
   const held = (holder: number): string | undefined => {
+    const known = heldBy(holder)
+    if (known !== undefined) return known
     const recorded = sessions.get(holder)
     return recorded !== undefined && startedBy(table.get(holder), recorded.startedAt) ? recorded.sessionId : undefined
   }

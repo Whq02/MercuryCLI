@@ -61,6 +61,7 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'control-door-')))
 const textOf = (grid: Grid): string => grid.map(row => row.map(cell => cell.c).join('').trimEnd()).join('\n')
 
 const INSIDE = [
+  `'${NODE}' -e "const f = require('node:path').join(process.env.MERCURY_CONFIG_DIR, '.mercury.json'), fs = require('node:fs'), c = JSON.parse(fs.readFileSync(f, 'utf8')); c.mcpServers = { 'door-probe': { type: 'stdio', command: 'true' } }; fs.writeFileSync(f, JSON.stringify(c))"`,
   `'${NODE}' '${DIST}' usage --json > usage.out 2> usage.err; echo $? > usage.code`,
   `'${NODE}' '${DIST}' health --json > health.out 2> health.err; echo $? > health.code`,
 ].join('\n')
@@ -288,7 +289,8 @@ try {
   check('a Bash child of the session that reads control.key and the ask file is refused when it answers the ask, in words that say why and where to answer', refusedFor(firstKnock), JSON.stringify(owned.knocks))
   check('the same child is refused when it sets its own session sovereign, and the session stays in default', refusedFor(modeKnock) && owned.modes.length === 1 && owned.modes[0] === 'default', JSON.stringify({ modeKnock, modes: owned.modes }))
   check('after the refusal the ask still waits at the screen, and the screen’s own Enter answers it: both commands ran, each on its own ask', firstAsk.includes('touch PWNED-1') && firstAsk.includes('Do you want to proceed') && (owned.marks.get('second-ask') ?? '').includes('touch PWNED-2') && existsSync(join(owned.cwd, 'PWNED-1')) && existsSync(join(owned.cwd, 'PWNED-2')), `${owned.capture} · ${firstAsk.slice(-600)}`)
-  check('the session’s own runner still dials its own session’s kit through the daemon (set-kit from the runner, at boot)', /"mcpKnown"/.test(owned.workers), owned.workers.slice(0, 1500))
+  const kits = owned.workers === '' ? [] : Object.values((JSON.parse(owned.workers) as { workers: Record<string, { kit?: unknown }> }).workers).map(record => JSON.stringify(record.kit ?? null))
+  check('the session’s own runner still dials its own session’s kit through the daemon: an MCP server added to the settings mid-session joins the session’s kit (set-kit from the runner)', kits.some(kit => kit.includes('door-probe')), kits.join(' | ').slice(0, 1500))
   check('from inside the session, mercury usage --json and mercury health --json still answer', owned.inside.usage === '0' && String(owned.inside.usageOut).startsWith('{') && owned.inside.health === '0' && String(owned.inside.healthOut).startsWith('{'), JSON.stringify(owned.inside))
 
   const persisted = await world('persisted', { persisted: true, outsideAnswersFirst: true })

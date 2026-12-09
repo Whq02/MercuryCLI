@@ -73,7 +73,10 @@ export async function gateControlRequest(needs: GateNeeds, peer: PeerRead, op: s
   }
   const key = `${peer.pid}:${peer.startedAtMs}`
   if (outside.has(key)) return { admit: true, passage: { pid: peer.pid, session: null } }
-  const judged = await judgePeer(peer, new Set([process.pid, ...needs.daemonPids()]))
+  const judged = await judgePeer(peer, new Set([process.pid, ...needs.daemonPids()]), pid => {
+    const held = needs.runnerOf(pid)
+    return held === undefined ? undefined : readSessionWorkers()[held]?.sessionId
+  })
   if (judged.inside === null) {
     rememberOutside(key)
     return { admit: true, passage: { pid: peer.pid, session: null } }
