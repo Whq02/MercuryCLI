@@ -19,7 +19,7 @@ import { StructuredDiff } from '../../../screen/structured-diff/StructuredDiff.j
 import { intersperse } from '../../../platform/primitives/array.js'
 import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
 import { getPatchForDisplay } from '../../../platform/text/diff.js'
-import { parseCellId } from '../../../tools/kit/notebook.js'
+import { parseCellId } from '../../../tools/kit/meta/notebookEdit.js'
 import { safeParseJSON } from '../../../platform/storage/json.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { StructuredPatchHunk } from 'diff'

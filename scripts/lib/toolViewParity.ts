@@ -9,7 +9,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const SRC_ROOT = resolve(REPO_ROOT, 'src')
 
 const ALLOWED_TOOL_LEAVES_RE =
-  /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress)(?:\.[cm]?[jt]sx?)?$/
+  /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolErrorReason|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress|pathPrefix|readResolvedNames|sqliteRowTarget)(?:\.[cm]?[jt]sx?)?$/
 
 const REACT_OR_YOGA_SPEC_RE = /^(?:react|react-reconciler|yoga)(?:\/|$|-)/
 
@@ -25,7 +25,28 @@ const OPTIONAL_TOOL_UI_KEYS = [
 const MIGRATED_READ_ONLY_EXPECTATIONS: Readonly<Record<string, Array<{ input: Record<string, unknown>; expected: boolean }>>> = {
   Grep: [{ input: { pattern: 'findToolView' }, expected: true }],
   Glob: [{ input: { pattern: 'src/**/*.tsx' }, expected: true }],
+  Read: [{ input: { file_path: '/workspace/demo-repo/src/index.ts' }, expected: true }],
+  Edit: [{ input: { file_path: '/workspace/demo-repo/src/index.ts', old_string: 'a', new_string: 'b' }, expected: false }],
+  Write: [{ input: { file_path: '/workspace/demo-repo/src/index.ts', content: 'x' }, expected: false }],
+  NotebookEdit: [{ input: { notebook_path: '/workspace/demo-repo/nb.ipynb', new_source: 'x' }, expected: false }],
 }
+
+const MIGRATED_TOOL_DIRS_RE = /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit)\//
+
+const MIGRATED_PERMISSION_CARDS: readonly string[] = [
+  'src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx',
+  'src/permissions/cards/file-edit/FileEditPermissionRequest.tsx',
+  'src/permissions/cards/file-write/FileWritePermissionRequest.tsx',
+  'src/permissions/cards/file-write/WriteDiff.tsx',
+  'src/permissions/cards/file-write/SqliteDeletePermissionRequest.tsx',
+  'src/permissions/cards/notebook-edit/NotebookEditPermissionRequest.tsx',
+  'src/permissions/cards/notebook-edit/NotebookEditDiff.tsx',
+]
+
+const MIGRATED_PERMISSION_CARD_SET: ReadonlySet<string> = new Set(MIGRATED_PERMISSION_CARDS)
+
+const MIGRATED_VIEW_FILES_RE =
+  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage)\.tsx)$/
 
 const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
   'src/screen/cockpit/critterData.ts',
@@ -216,13 +237,17 @@ export async function checkToolViewContract(): Promise<{
   const { grepToolView } = await import('../../src/screen/tool-views/grep.js')
   const { GrepTool } = await import('../../src/tools/grep/GrepTool.js')
   const { GlobTool } = await import('../../src/tools/glob/GlobTool.js')
+  const { ReadTool } = await import('../../src/tools/read/ReadTool.js')
+  const { EditTool } = await import('../../src/tools/edit/EditTool.js')
+  const { WriteTool } = await import('../../src/tools/write/WriteTool.js')
+  const { NotebookEditTool } = await import('../../src/tools/notebook-edit/NotebookEditTool.js')
 
   const failures: string[] = []
   const declaredByName = new Map(getAllDeclaredTools().map(tool => [tool.name, tool]))
   const views = registeredToolViews()
 
-  if (views.length < 2) {
-    failures.push(`expected at least 2 registered tool views (Grep, Glob), got ${views.length}`)
+  if (views.length < 6) {
+    failures.push(`expected at least 6 registered tool views (Grep, Glob, Read, Edit, Write, NotebookEdit), got ${views.length}`)
   }
 
   for (const [label, fn] of [
@@ -374,7 +399,14 @@ export async function checkToolViewContract(): Promise<{
     if (!findRegisteredToolView(meta.name)) failures.push(`TOOL_META entry "${meta.name}" has no registered ToolView`)
   }
 
-  for (const [label, tool] of [['GrepTool', GrepTool], ['GlobTool', GlobTool]] as const) {
+  for (const [label, tool, expectedName] of [
+    ['GrepTool', GrepTool, 'Search'],
+    ['GlobTool', GlobTool, 'Search'],
+    ['ReadTool', ReadTool, 'Read'],
+    ['EditTool', EditTool, 'Update'],
+    ['WriteTool', WriteTool, 'Write'],
+    ['NotebookEditTool', NotebookEditTool, 'Edit Notebook'],
+  ] as const) {
     for (const [key, sentinel] of Object.entries(DEFAULT_TOOL_RENDERERS)) {
       if ((tool as Record<string, unknown>)[key] !== sentinel) {
         failures.push(`${label}.${key} is not the buildTool default sentinel (migrated tool still attaches its own drawing method)`)
@@ -385,8 +417,8 @@ export async function checkToolViewContract(): Promise<{
         failures.push(`${label}.${key} is defined on a migrated tool instead of living only in ToolView`)
       }
     }
-    if (tool.userFacingName({}) !== 'Search') {
-      failures.push(`${label}.userFacingName({}) expected "Search", got "${tool.userFacingName({})}"`)
+    if (tool.userFacingName({}) !== expectedName) {
+      failures.push(`${label}.userFacingName({}) expected "${expectedName}", got "${tool.userFacingName({})}"`)
     }
   }
 
@@ -426,7 +458,13 @@ export async function checkToolViewContract(): Promise<{
     }
   }
 
-  for (const toolEntry of ['src/tools/grep/GrepTool.ts', 'src/tools/glob/GlobTool.ts'] as const) {
+  let graphChecked = 2
+  for (const toolEntry of [
+    'src/tools/grep/GrepTool.ts',
+    'src/tools/glob/GlobTool.ts',
+    'src/tools/notebook-edit/NotebookEditTool.ts',
+  ] as const) {
+    graphChecked++
     const toolGraph = await analyzeReachability(toolEntry)
     if (toolGraph.buildError) {
       failures.push(toolGraph.buildError)
@@ -452,28 +490,57 @@ export async function checkToolViewContract(): Promise<{
     }
   }
 
-  const fsPermGraph = await analyzeReachability('src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx')
-  if (fsPermGraph.buildError) {
-    failures.push(fsPermGraph.buildError)
-  } else {
-    const leakedMigrated = fsPermGraph.inputs.filter(
-      p => p.startsWith('src/tools/grep/') || p.startsWith('src/tools/glob/'),
+  for (const toolEntry of [
+    'src/tools/read/ReadTool.ts',
+    'src/tools/edit/EditTool.ts',
+    'src/tools/write/WriteTool.ts',
+  ] as const) {
+    graphChecked++
+    const toolGraph = await analyzeReachability(toolEntry)
+    if (toolGraph.buildError) {
+      failures.push(toolGraph.buildError)
+      continue
+    }
+    const leakedPermCards = toolGraph.inputs.filter(p => p.startsWith('src/permissions/cards/'))
+    if (leakedPermCards.length > 0) {
+      failures.push(`${toolEntry} transitively reaches permission cards: ${leakedPermCards.join(', ')}`)
+    }
+    const leakedMigratedViews = toolGraph.inputs.filter(p => MIGRATED_VIEW_FILES_RE.test(p))
+    if (leakedMigratedViews.length > 0) {
+      failures.push(`${toolEntry} transitively reaches migrated view files: ${leakedMigratedViews.join(', ')}`)
+    }
+    const leakedToolTsx = toolGraph.inputs.filter(
+      p => p.startsWith('src/tools/') && p.endsWith('.tsx') && !STAGE0_TOOL_VIEW_RATCHET_BASELINE.has(p),
     )
-    if (leakedMigrated.length > 0) {
-      failures.push(
-        `src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx reaches migrated tools: ${leakedMigrated.join(', ')}`,
-      )
+    if (leakedToolTsx.length > 0) {
+      failures.push(`${toolEntry} transitively reaches non-ratcheted tool .tsx files: ${leakedToolTsx.join(', ')}`)
     }
   }
 
+  for (const cardEntry of [
+    ...MIGRATED_PERMISSION_CARDS,
+    'src/permissions/cards/file-dialog/FilePermissionDialog.tsx',
+    'src/permissions/cards/ConsentFileEditDiff.tsx',
+  ] as const) {
+    graphChecked++
+    const cardGraph = await analyzeReachability(cardEntry)
+    if (cardGraph.buildError) {
+      failures.push(cardGraph.buildError)
+      continue
+    }
+    const leakedMigrated = cardGraph.inputs.filter(p => MIGRATED_TOOL_DIRS_RE.test(p))
+    if (leakedMigrated.length > 0) {
+      failures.push(`${cardEntry} transitively reaches migrated tools: ${leakedMigrated.join(', ')}`)
+    }
+  }
+
+  graphChecked++
   const permGraph = await analyzeReachability('src/permissions/cards/PermissionRequest.tsx')
   if (permGraph.buildError) {
     failures.push(permGraph.buildError)
   } else {
     const directPermImports = permGraph.directImportsByFile.get('src/permissions/cards/PermissionRequest.tsx') ?? []
-    const leakedDirect = directPermImports.filter(
-      p => p.startsWith('src/tools/grep/') || p.startsWith('src/tools/glob/'),
-    )
+    const leakedDirect = directPermImports.filter(p => MIGRATED_TOOL_DIRS_RE.test(p))
     if (leakedDirect.length > 0) {
       failures.push(
         `src/permissions/cards/PermissionRequest.tsx directly imports migrated tools: ${leakedDirect.join(', ')}`,
@@ -481,7 +548,7 @@ export async function checkToolViewContract(): Promise<{
     }
   }
 
-  return { checkedViews: views.length, graphChecked: 6, failures }
+  return { checkedViews: views.length, graphChecked, failures }
 }
 
 export function runToolCardCoverageGate(): {
@@ -569,6 +636,9 @@ export function runToolCardCoverageGate(): {
           if (file.startsWith('src/screen/tool-views/') && !STAGE0_ACCEPTED_KIT_DEFERRALS.has(file)) {
             forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end}`)
           }
+          if (MIGRATED_PERMISSION_CARD_SET.has(file)) {
+            forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end}`)
+          }
           if (file === 'src/engine/user-input/BashModeProgress.tsx' && (ex.start !== 43 || ex.end !== 43)) {
             forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end}`)
           }
@@ -635,8 +705,15 @@ export async function stageToolViewLintFixtures(rootDir: string): Promise<string
 export const MIGRATED_TOOL_VIEW_PREFIXES: readonly string[] = [
   'src/tools/grep/',
   'src/tools/glob/',
+  'src/tools/read/',
+  'src/tools/edit/',
+  'src/tools/write/',
+  'src/tools/notebook-edit/',
   'src/screen/tool-views/',
   'src/tools/kit/meta/',
+  ...MIGRATED_PERMISSION_CARDS,
+  'src/permissions/cards/file-dialog/FilePermissionDialog.tsx',
+  'src/permissions/cards/ConsentFileEditDiff.tsx',
 ]
 
 export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
@@ -647,7 +724,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/commands/sessions/sessions.tsx",
   "src/engine/tasks/local-agent/crewmateTask.tsx",
   "src/engine/user-input/processBashCommand.tsx",
-  "src/permissions/cards/ConsentFileEditDiff.tsx",
   "src/permissions/cards/FallbackPermissionRequest.tsx",
   "src/permissions/cards/PermissionRequest.tsx",
   "src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx",
@@ -659,12 +735,7 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/permissions/cards/bash/ShellPermissionRequest.tsx",
   "src/permissions/cards/change-set/ChangeSetPermissionRequest.tsx",
   "src/permissions/cards/computer/ComputerPermissionRequest.tsx",
-  "src/permissions/cards/file-dialog/FilePermissionDialog.tsx",
-  "src/permissions/cards/file-edit/FileEditPermissionRequest.tsx",
-  "src/permissions/cards/file-write/FileWritePermissionRequest.tsx",
   "src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx",
-  "src/permissions/cards/notebook-edit/NotebookEditDiff.tsx",
-  "src/permissions/cards/notebook-edit/NotebookEditPermissionRequest.tsx",
   "src/permissions/cards/powershell/PowerShellPermissionRequest.tsx",
   "src/permissions/cards/rule-manager/PermissionRuleInput.tsx",
   "src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx",
@@ -735,9 +806,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/crewmate/rows.tsx",
   "src/tools/cron/rows.tsx",
   "src/tools/debug/rows.tsx",
-  "src/tools/edit/EditDiff.tsx",
-  "src/tools/edit/EditUpdatedMessage.tsx",
-  "src/tools/edit/rows.tsx",
   "src/tools/enter-worktree/rows.tsx",
   "src/tools/eval/rows.tsx",
   "src/tools/exit-worktree/rows.tsx",
@@ -758,12 +826,9 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/lsp/rows.tsx",
   "src/tools/mcp/rows.tsx",
   "src/tools/memory/rows.tsx",
-  "src/tools/notebook-edit/NotebookEditRejectedMessage.tsx",
-  "src/tools/notebook-edit/rows.tsx",
   "src/tools/powershell/PowerShellTool.tsx",
   "src/tools/powershell/rows.tsx",
   "src/tools/read-mcp-resource/rows.tsx",
-  "src/tools/read/rows.tsx",
   "src/tools/record-convention/rows.tsx",
   "src/tools/resume-crewmate/rows.tsx",
   "src/tools/rewind/RewindTool.tsx",
@@ -786,8 +851,5 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/video/VideoTool.tsx",
   "src/tools/video/VideoToolResult.tsx",
   "src/tools/web-fetch/rows.tsx",
-  "src/tools/web-search/rows.tsx",
-  "src/tools/write/FileEditToolUseRejectedMessage.tsx",
-  "src/tools/write/SqliteDeletePermissionRequest.tsx",
-  "src/tools/write/rows.tsx"
+  "src/tools/web-search/rows.tsx"
 ])

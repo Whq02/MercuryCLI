@@ -1,19 +1,28 @@
 import React from 'react'
 import { relative } from 'path'
-import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.js'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { isRemotePath } from '../../platform/remote-file-target/target.js'
-import { getCwd } from '../../platform/files/cwd.js'
-import type { StructuredPatchHunk } from '../../platform/text/diff.js'
-import { HighlightedCode } from '../../screen/highlighted-code/HighlightedCode.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { StructuredDiffList } from '../../screen/structured-diff/StructuredDiffList.js'
+import { useTerminalSize } from '../../fullscreen-layout/useTerminalSize.js'
+import { isRemotePath } from '../../../platform/remote-file-target/target.js'
+import { getCwd } from '../../../platform/files/cwd.js'
+import type { StructuredPatchHunk } from '../../../platform/text/diff.js'
+import { HighlightedCode } from '../../highlighted-code/HighlightedCode.js'
+import { StructuredDiffList } from '../../structured-diff/StructuredDiffList.js'
+import { MessageResponse } from './MessageResponse.js'
+import { Box, Text } from './primitives.js'
 
 const PREVIEW_LINES = 10
 
 const BODY_INSET = 12
 
-type Props = { file_path: string; operation: 'write' | 'update'; patch?: StructuredPatchHunk[]; firstLine: string | null; fileContent?: string; content?: string; style?: 'condensed'; verbose: boolean }
+type Props = {
+  file_path: string
+  operation: 'write' | 'update'
+  patch?: StructuredPatchHunk[]
+  firstLine: string | null
+  fileContent?: string
+  content?: string
+  style?: 'condensed'
+  verbose: boolean
+}
 
 function Headline({ file_path, operation, verbose }: Props): React.ReactNode {
   const displayPath = verbose || isRemotePath(file_path) ? file_path : relative(getCwd(), file_path)

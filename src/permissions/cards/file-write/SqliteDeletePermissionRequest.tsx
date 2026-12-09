@@ -1,12 +1,13 @@
 import * as React from 'react'
 import { useMemo } from 'react'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { FilePermissionDialog } from '../../permissions/cards/file-dialog/FilePermissionDialog.js'
-import { WriteDiff } from '../../permissions/cards/file-write/WriteDiff.js'
-import type { PermissionRequestProps } from '../../permissions/cards/PermissionRequest.js'
-import { getDisplayPath } from '../../platform/files/file.js'
-import type { FileWriteInput } from './WriteTool.js'
-import { hostPathOfWriteTarget, previewSqliteDeletion, SQLITE_ROW_NOT_CHECKPOINTED } from './structuredTargets.js'
+import { Box, Text } from '../../../screen/themedRenderer.js'
+import { FilePermissionDialog } from '../file-dialog/FilePermissionDialog.js'
+import { WriteDiff } from './WriteDiff.js'
+import type { PermissionRequestProps } from '../PermissionRequest.js'
+import { getDisplayPath } from '../../../platform/files/file.js'
+import type { FileWriteInput } from '../../../tools/write/WriteTool.js'
+import { hostPathOfWriteTarget, previewSqliteDeletion } from '../../../platform/files/sqliteTargetPreview.js'
+import { SQLITE_ROW_NOT_CHECKPOINTED } from '../../../tools/kit/sqliteRowTarget.js'
 
 const parseInput = (input: unknown): FileWriteInput => input as FileWriteInput
 

@@ -1,8 +1,6 @@
 
 import type { ToolEffect } from '../../kit/tool.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
-import { isEnvDefinedFalsy } from '../../../platform/environment/envUtils.js'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 
 export const CHANGE_CONTRACT_VERSION = 1
 
@@ -53,6 +51,4 @@ export function isReceiptShaped(effect: ToolEffect): boolean {
   return effect.changedPaths.length > 0 || isMutationOperation(effect.operation)
 }
 
-export function changeTransactionEnabled(): boolean {
-  return !isEnvDefinedFalsy(flagEnv('MERCURY_CHANGE_RECEIPTS'))
-}
+export { changeTransactionEnabled } from '../../../platform/text/lineAnchors.js'

@@ -16,414 +16,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Registered bashToolView progress dispatch activates when Bash migrates in Stage 1"
     }
   ],
-  "src/permissions/cards/ConsentBodyText.tsx": [
-    {
-      "start": 37,
-      "end": 39,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/FallbackPermissionRequest.tsx": [
-    {
-      "start": 28,
-      "end": 29,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 32,
-      "end": 32,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 88,
-      "end": 109,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    }
-  ],
-  "src/permissions/cards/MediaPermissionRequest.tsx": [
-    {
-      "start": 13,
-      "end": 28,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/PermissionDecisionDebugInfo.tsx": [
-    {
-      "start": 19,
-      "end": 21,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 26,
-      "end": 31,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 33,
-      "end": 34,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 38,
-      "end": 41,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 43,
-      "end": 43,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 47,
-      "end": 50,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 52,
-      "end": 52,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 55,
-      "end": 64,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 68,
-      "end": 70,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 75,
-      "end": 76,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 78,
-      "end": 84,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 86,
-      "end": 104,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 106,
-      "end": 110,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 112,
-      "end": 117,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 119,
-      "end": 143,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 145,
-      "end": 146,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 149,
-      "end": 153,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 158,
-      "end": 160,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 165,
-      "end": 171,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 173,
-      "end": 176,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 178,
-      "end": 179,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 181,
-      "end": 196,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 198,
-      "end": 210,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 212,
-      "end": 227,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/PermissionDialog.tsx": [
-    {
-      "start": 47,
-      "end": 50,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 55,
-      "end": 57,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 86,
-      "end": 88,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/PermissionExplanation.tsx": [
-    {
-      "start": 55,
-      "end": 65,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 67,
-      "end": 67,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 75,
-      "end": 94,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 111,
-      "end": 115,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 120,
-      "end": 121,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 124,
-      "end": 125,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 128,
-      "end": 136,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/PermissionPrompt.tsx": [
-    {
-      "start": 49,
-      "end": 54,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 56,
-      "end": 58,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 61,
-      "end": 62,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 70,
-      "end": 70,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 73,
-      "end": 73,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 77,
-      "end": 83,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 91,
-      "end": 92,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 121,
-      "end": 129,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/PermissionRequest.tsx": [
-    {
-      "start": 106,
-      "end": 108,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 113,
-      "end": 115,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 118,
-      "end": 128,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 132,
-      "end": 138,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 141,
-      "end": 141,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 143,
-      "end": 146,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 148,
-      "end": 165,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 173,
-      "end": 176,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 206,
-      "end": 206,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/PermissionRuleExplanation.tsx": [
-    {
-      "start": 21,
-      "end": 34,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 36,
-      "end": 43,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 45,
-      "end": 49,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 62,
-      "end": 79,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 83,
-      "end": 99,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 102,
-      "end": 122,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 126,
-      "end": 135,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 138,
-      "end": 152,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 156,
-      "end": 157,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
   "src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx": [
     {
       "start": 74,
@@ -446,6 +38,44 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 113,
       "end": 115,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
+  "src/permissions/cards/ask-user-question/askUserQuestionParts.tsx": [
+    {
+      "start": 29,
+      "end": 47,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 49,
+      "end": 54,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 56,
+      "end": 58,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 115,
+      "end": 115,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 138,
+      "end": 142,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 144,
+      "end": 156,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
@@ -532,6 +162,44 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 116,
       "end": 119,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
+  "src/permissions/cards/ask-user-question/previewQuestionBody.tsx": [
+    {
+      "start": 30,
+      "end": 45,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 47,
+      "end": 50,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 52,
+      "end": 58,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 60,
+      "end": 79,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 81,
+      "end": 85,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 87,
+      "end": 101,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
@@ -1326,78 +994,46 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
-  "src/permissions/cards/ask-user-question/askUserQuestionParts.tsx": [
+  "src/permissions/cards/bash/shellAskOptions.tsx": [
+    {
+      "start": 10,
+      "end": 12,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 15,
+      "end": 25,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
     {
       "start": 29,
-      "end": 47,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 49,
-      "end": 54,
-      "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 56,
-      "end": 58,
+      "end": 34,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
-      "start": 115,
-      "end": 115,
+      "start": 37,
+      "end": 37,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
-      "start": 138,
-      "end": 142,
+      "start": 61,
+      "end": 68,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
-      "start": 144,
-      "end": 156,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/ask-user-question/previewQuestionBody.tsx": [
-    {
-      "start": 30,
-      "end": 45,
+      "start": 76,
+      "end": 99,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
-      "start": 47,
-      "end": 50,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 52,
-      "end": 58,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 60,
-      "end": 79,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 81,
-      "end": 85,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 87,
-      "end": 101,
+      "start": 106,
+      "end": 113,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
@@ -1508,50 +1144,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 292,
       "end": 295,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/bash/shellAskOptions.tsx": [
-    {
-      "start": 10,
-      "end": 12,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 15,
-      "end": 25,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 29,
-      "end": 34,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 37,
-      "end": 37,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 61,
-      "end": 68,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 76,
-      "end": 99,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 106,
-      "end": 113,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
@@ -1772,6 +1364,34 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
+  "src/permissions/cards/ConsentBodyText.tsx": [
+    {
+      "start": 37,
+      "end": 39,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
+  "src/permissions/cards/FallbackPermissionRequest.tsx": [
+    {
+      "start": 28,
+      "end": 29,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 32,
+      "end": 32,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 88,
+      "end": 109,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    }
+  ],
   "src/permissions/cards/file-dialog/FilePermissionDialog.tsx": [
     {
       "start": 37,
@@ -1948,6 +1568,14 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
+  "src/permissions/cards/MediaPermissionRequest.tsx": [
+    {
+      "start": 13,
+      "end": 28,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
   "src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx": [
     {
       "start": 12,
@@ -1992,6 +1620,404 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 188,
       "kind": "unrenderable",
       "reason": "Interactive ctrl+f confirm:toggleFullPreview expanded-toggle hint (requires keyboard event)"
+    }
+  ],
+  "src/permissions/cards/PermissionDecisionDebugInfo.tsx": [
+    {
+      "start": 19,
+      "end": 21,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 26,
+      "end": 31,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 33,
+      "end": 34,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 38,
+      "end": 41,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 43,
+      "end": 43,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 47,
+      "end": 50,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 52,
+      "end": 52,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 55,
+      "end": 64,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 68,
+      "end": 70,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 75,
+      "end": 76,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 78,
+      "end": 84,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 86,
+      "end": 104,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 106,
+      "end": 110,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 112,
+      "end": 117,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 119,
+      "end": 143,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 145,
+      "end": 146,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 149,
+      "end": 153,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 158,
+      "end": 160,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 165,
+      "end": 171,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 173,
+      "end": 176,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 178,
+      "end": 179,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 181,
+      "end": 196,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 198,
+      "end": 210,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 212,
+      "end": 227,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
+  "src/permissions/cards/PermissionDialog.tsx": [
+    {
+      "start": 47,
+      "end": 50,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 55,
+      "end": 57,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 86,
+      "end": 88,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
+  "src/permissions/cards/PermissionExplanation.tsx": [
+    {
+      "start": 55,
+      "end": 65,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 67,
+      "end": 67,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 75,
+      "end": 94,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 111,
+      "end": 115,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 120,
+      "end": 121,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 124,
+      "end": 125,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 128,
+      "end": 136,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
+  "src/permissions/cards/PermissionPrompt.tsx": [
+    {
+      "start": 49,
+      "end": 54,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 56,
+      "end": 58,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 61,
+      "end": 62,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 70,
+      "end": 70,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 73,
+      "end": 73,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 77,
+      "end": 83,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 91,
+      "end": 92,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 121,
+      "end": 129,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
+  "src/permissions/cards/PermissionRequest.tsx": [
+    {
+      "start": 106,
+      "end": 108,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 113,
+      "end": 115,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 118,
+      "end": 128,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 132,
+      "end": 138,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 141,
+      "end": 141,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 143,
+      "end": 146,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 148,
+      "end": 165,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 173,
+      "end": 176,
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+    },
+    {
+      "start": 206,
+      "end": 206,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
+  "src/permissions/cards/PermissionRuleExplanation.tsx": [
+    {
+      "start": 21,
+      "end": 34,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 36,
+      "end": 43,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 45,
+      "end": 49,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 62,
+      "end": 79,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 83,
+      "end": 99,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 102,
+      "end": 122,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 126,
+      "end": 135,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 138,
+      "end": 152,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 156,
+      "end": 157,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    }
+  ],
+  "src/permissions/cards/powershell/powershellAskOptions.tsx": [
+    {
+      "start": 24,
+      "end": 29,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 31,
+      "end": 42,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 45,
+      "end": 48,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+    },
+    {
+      "start": 57,
+      "end": 58,
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/powershell/PowerShellPermissionRequest.tsx": [
@@ -2076,32 +2102,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 232,
       "end": 232,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    }
-  ],
-  "src/permissions/cards/powershell/powershellAskOptions.tsx": [
-    {
-      "start": 24,
-      "end": 29,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 31,
-      "end": 42,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 45,
-      "end": 48,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 57,
-      "end": 58,
       "kind": "unmigrated",
       "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
@@ -2782,6 +2782,52 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     }
   ],
+  "src/screen/tool-views/kit/bridgeToolRows.tsx": [
+    {
+      "start": 42,
+      "end": 42,
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: >12-line bridge trailer and bridge text helpers exercised when Godot/Blender migrate in Stage 1"
+    },
+    {
+      "start": 48,
+      "end": 53,
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: >12-line bridge trailer and bridge text helpers exercised when Godot/Blender migrate in Stage 1"
+    },
+    {
+      "start": 56,
+      "end": 58,
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: >12-line bridge trailer and bridge text helpers exercised when Godot/Blender migrate in Stage 1"
+    }
+  ],
+  "src/screen/tool-views/kit/EditDiff.tsx": [
+    {
+      "start": 72,
+      "end": 84,
+      "kind": "unrenderable",
+      "reason": "Defensive catch fallback in diffRemoteEdits() splitting batch patch into single-edit patches when getPatchForEdits throws"
+    },
+    {
+      "start": 87,
+      "end": 87,
+      "kind": "unrenderable",
+      "reason": "Defensive fallback return in diffRemoteEdits() catch block"
+    },
+    {
+      "start": 106,
+      "end": 106,
+      "kind": "unrenderable",
+      "reason": "Large-edit (>= CHUNK_SIZE 64KB) short-circuit to safeDiffToolInputs() in loadDiff()"
+    },
+    {
+      "start": 128,
+      "end": 128,
+      "kind": "unrenderable",
+      "reason": "Truncated-context fallback in loadDiff() when scanForContext() returns truncated or empty"
+    }
+  ],
   "src/screen/tool-views/kit/InlineChangeView.tsx": [
     {
       "start": 57,
@@ -2842,26 +2888,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 194,
       "kind": "unmigrated",
       "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
-    }
-  ],
-  "src/screen/tool-views/kit/bridgeToolRows.tsx": [
-    {
-      "start": 42,
-      "end": 42,
-      "kind": "unmigrated",
-      "reason": "Stage-0 accepted shared-kit deferral: >12-line bridge trailer and bridge text helpers exercised when Godot/Blender migrate in Stage 1"
-    },
-    {
-      "start": 48,
-      "end": 53,
-      "kind": "unmigrated",
-      "reason": "Stage-0 accepted shared-kit deferral: >12-line bridge trailer and bridge text helpers exercised when Godot/Blender migrate in Stage 1"
-    },
-    {
-      "start": 56,
-      "end": 58,
-      "kind": "unmigrated",
-      "reason": "Stage-0 accepted shared-kit deferral: >12-line bridge trailer and bridge text helpers exercised when Godot/Blender migrate in Stage 1"
     }
   ],
   "src/screen/tool-views/mcp.tsx": [
@@ -3622,14 +3648,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 28,
       "kind": "unmigrated",
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/read/rows.tsx": [
-    {
-      "start": 36,
-      "end": 38,
-      "kind": "unrenderable",
-      "reason": "Defensive catch guard around getTaskOutputDir() in crewmateOutputTaskId"
     }
   ],
   "src/tools/record-convention/rows.tsx": [

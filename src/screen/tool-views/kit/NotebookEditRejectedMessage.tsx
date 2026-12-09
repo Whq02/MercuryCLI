@@ -1,10 +1,10 @@
 import React from 'react'
 import { relative } from 'path'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { getCwd } from '../../platform/files/cwd.js'
-import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.js'
-import { HighlightedCode } from '../../screen/highlighted-code/HighlightedCode.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
+import { getCwd } from '../../../platform/files/cwd.js'
+import { useTerminalSize } from '../../fullscreen-layout/useTerminalSize.js'
+import { HighlightedCode } from '../../highlighted-code/HighlightedCode.js'
+import { MessageResponse } from './MessageResponse.js'
+import { Box, Text } from './primitives.js'
 
 const BODY_INSET = 12
 
