@@ -491,8 +491,13 @@ export function runToolCardCoverageGate(): {
   totalLines: number
   unexplainedLines: string[]
   staleExceptions: string[]
+  forbiddenUnmigratedInViews: string[]
   detail: string
 } {
+  const STAGE0_ACCEPTED_KIT_DEFERRALS = new Set([
+    'src/screen/tool-views/kit/InlineChangeView.tsx',
+    'src/screen/tool-views/kit/bridgeToolRows.tsx',
+  ])
   const covDir = mkdtempSync(join(tmpdir(), 'prove-tool-cards-cov-'))
   try {
     const run = spawnSync(
@@ -514,6 +519,7 @@ export function runToolCardCoverageGate(): {
         totalLines: 0,
         unexplainedLines: [],
         staleExceptions: [],
+        forbiddenUnmigratedInViews: [],
         detail: `bun test coverage rc=${run.status} out=${(run.stdout + run.stderr).trim().slice(0, 400)}`,
       }
     }
@@ -539,6 +545,7 @@ export function runToolCardCoverageGate(): {
     let totalLines = 0
     const unexplainedLines: string[] = []
     const staleExceptions: string[] = []
+    const forbiddenUnmigratedInViews: string[] = []
     for (const [file, lines] of [...byFile.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
       if (!isCoverageTarget(file)) continue
       targetFiles++
@@ -555,6 +562,17 @@ export function runToolCardCoverageGate(): {
         }
       }
       for (const ex of exceptions) {
+        if (ex.kind !== 'unrenderable' && ex.kind !== 'unmigrated') {
+          forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end} invalid kind=${String(ex.kind)}`)
+        }
+        if (ex.kind === 'unmigrated') {
+          if (file.startsWith('src/screen/tool-views/') && !STAGE0_ACCEPTED_KIT_DEFERRALS.has(file)) {
+            forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end}`)
+          }
+          if (file === 'src/engine/user-input/BashModeProgress.tsx' && (ex.start !== 43 || ex.end !== 43)) {
+            forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end}`)
+          }
+        }
         let anyMissed = false
         for (let ln = ex.start; ln <= ex.end; ln++) {
           if (lines.get(ln) === 0) {
@@ -574,6 +592,7 @@ export function runToolCardCoverageGate(): {
       totalLines,
       unexplainedLines,
       staleExceptions,
+      forbiddenUnmigratedInViews,
       detail: `files=${targetFiles} reached=${reachedLines}/${totalLines}`,
     }
   } finally {

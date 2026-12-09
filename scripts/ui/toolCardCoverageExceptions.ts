@@ -1,6 +1,9 @@
+export type CoverageExceptionKind = 'unrenderable' | 'unmigrated'
+
 export type CoverageExceptionRange = {
   readonly start: number
   readonly end: number
+  readonly kind: CoverageExceptionKind
   readonly reason: string
 }
 
@@ -9,3545 +12,4142 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 43,
       "end": 43,
-      "reason": "Stage-1 registered bashToolView progress dispatch activates once Bash migrates"
+      "kind": "unmigrated",
+      "reason": "Registered bashToolView progress dispatch activates when Bash migrates in Stage 1"
     }
   ],
   "src/permissions/cards/ConsentBodyText.tsx": [
     {
       "start": 37,
       "end": 39,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/FallbackPermissionRequest.tsx": [
     {
       "start": 28,
       "end": 29,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 32,
       "end": 32,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 88,
       "end": 109,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     }
   ],
   "src/permissions/cards/MediaPermissionRequest.tsx": [
     {
       "start": 13,
       "end": 28,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/PermissionDecisionDebugInfo.tsx": [
     {
       "start": 19,
       "end": 21,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 26,
       "end": 31,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 33,
       "end": 34,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 38,
       "end": 41,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 43,
       "end": 43,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 47,
       "end": 50,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 52,
       "end": 52,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 55,
       "end": 64,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 68,
       "end": 70,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 75,
       "end": 76,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 78,
       "end": 84,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 86,
       "end": 104,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 106,
       "end": 110,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 112,
       "end": 117,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 119,
       "end": 143,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 145,
       "end": 146,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 149,
       "end": 153,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 158,
       "end": 160,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 165,
       "end": 171,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 173,
       "end": 176,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 178,
       "end": 179,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 181,
       "end": 196,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 198,
       "end": 210,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 212,
       "end": 227,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/PermissionDialog.tsx": [
     {
       "start": 47,
       "end": 50,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 55,
       "end": 57,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 86,
       "end": 88,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/PermissionExplanation.tsx": [
     {
       "start": 55,
       "end": 65,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 67,
       "end": 67,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 75,
       "end": 94,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 111,
       "end": 115,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 120,
       "end": 121,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 124,
       "end": 125,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 128,
       "end": 136,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/PermissionPrompt.tsx": [
     {
       "start": 49,
       "end": 54,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 56,
       "end": 58,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 61,
       "end": 62,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 70,
       "end": 70,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 73,
       "end": 73,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 77,
       "end": 83,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 91,
       "end": 92,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 121,
       "end": 129,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/PermissionRequest.tsx": [
     {
       "start": 106,
       "end": 108,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 113,
       "end": 115,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 118,
       "end": 128,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 132,
       "end": 138,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 141,
       "end": 141,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 143,
       "end": 146,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 148,
       "end": 165,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 173,
       "end": 176,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 206,
       "end": 206,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/PermissionRequestTitle.tsx": [
     {
       "start": 32,
       "end": 32,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/PermissionRuleExplanation.tsx": [
     {
       "start": 21,
       "end": 34,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 36,
       "end": 43,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 45,
       "end": 49,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 62,
       "end": 79,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 83,
       "end": 99,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 102,
       "end": 122,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 126,
       "end": 135,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 138,
       "end": 152,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 156,
       "end": 157,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/RemotePathSubtitle.tsx": [
     {
       "start": 4,
       "end": 16,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 18,
       "end": 18,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx": [
     {
       "start": 74,
       "end": 86,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 88,
       "end": 93,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 96,
       "end": 99,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 113,
       "end": 115,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/ask-user-question/PreviewBox.tsx": [
     {
       "start": 29,
       "end": 32,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 34,
       "end": 37,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 41,
       "end": 43,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 46,
       "end": 52,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 54,
       "end": 56,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 58,
       "end": 61,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 63,
       "end": 67,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 69,
       "end": 75,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 77,
       "end": 79,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 81,
       "end": 83,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 85,
       "end": 86,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 88,
       "end": 97,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 101,
       "end": 114,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 116,
       "end": 119,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/ask-user-question/PreviewQuestionView.tsx": [
     {
       "start": 53,
       "end": 69,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 71,
       "end": 73,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 75,
       "end": 78,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 80,
       "end": 83,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 85,
       "end": 85,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 88,
       "end": 92,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 94,
       "end": 99,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 102,
       "end": 105,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 107,
       "end": 108,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 110,
       "end": 130,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 132,
       "end": 144,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 146,
       "end": 150,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 152,
       "end": 154,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 156,
       "end": 161,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 163,
       "end": 168,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 170,
       "end": 171,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 173,
       "end": 180,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 182,
       "end": 186,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 188,
       "end": 188,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 190,
       "end": 195,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 197,
       "end": 201,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 203,
       "end": 204,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 206,
       "end": 216,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 218,
       "end": 221,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 223,
       "end": 226,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 228,
       "end": 245,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 247,
       "end": 260,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 262,
       "end": 262,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 264,
       "end": 271,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 274,
       "end": 284,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 286,
       "end": 302,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 305,
       "end": 312,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 322,
       "end": 334,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 336,
       "end": 339,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 341,
       "end": 342,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 346,
       "end": 355,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 367,
       "end": 388,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 390,
       "end": 390,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 392,
       "end": 392,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 394,
       "end": 394,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 398,
       "end": 400,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 415,
       "end": 415,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 417,
       "end": 428,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 430,
       "end": 430,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 433,
       "end": 436,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 438,
       "end": 438,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 441,
       "end": 444,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 447,
       "end": 452,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 454,
       "end": 454,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 457,
       "end": 461,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 464,
       "end": 467,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 470,
       "end": 473,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 476,
       "end": 480,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/ask-user-question/QuestionNavigationBar.tsx": [
     {
       "start": 26,
       "end": 26,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 31,
       "end": 37,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 59,
       "end": 59,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 71,
       "end": 71,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 77,
       "end": 81,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 83,
       "end": 83,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 85,
       "end": 85,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/ask-user-question/QuestionPermissionRequest.tsx": [
     {
       "start": 47,
       "end": 50,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 53,
       "end": 55,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 61,
       "end": 61,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 105,
       "end": 109,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 119,
       "end": 122,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 124,
       "end": 127,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 130,
       "end": 135,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 137,
       "end": 143,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 145,
       "end": 154,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 157,
       "end": 161,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 171,
       "end": 181,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 186,
       "end": 189,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 191,
       "end": 194,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 196,
       "end": 198,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 200,
       "end": 200,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 203,
       "end": 211,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 213,
       "end": 216,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 218,
       "end": 234,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 237,
       "end": 247,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 284,
       "end": 284,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 290,
       "end": 290,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 307,
       "end": 308,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 315,
       "end": 317,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 321,
       "end": 325,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 327,
       "end": 328,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 337,
       "end": 340,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 346,
       "end": 351,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 353,
       "end": 353,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 357,
       "end": 359,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 363,
       "end": 366,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 368,
       "end": 374,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 378,
       "end": 385,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 391,
       "end": 395,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 401,
       "end": 403,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 409,
       "end": 415,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 417,
       "end": 426,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 432,
       "end": 433,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 437,
       "end": 439,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 449,
       "end": 461,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 490,
       "end": 492,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 494,
       "end": 499,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/ask-user-question/QuestionView.tsx": [
     {
       "start": 77,
       "end": 79,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 81,
       "end": 81,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 83,
       "end": 85,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 90,
       "end": 90,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 93,
       "end": 93,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 144,
       "end": 149,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 158,
       "end": 158,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 160,
       "end": 160,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 163,
       "end": 163,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 170,
       "end": 175,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 177,
       "end": 179,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 186,
       "end": 191,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 193,
       "end": 193,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 199,
       "end": 209,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 211,
       "end": 216,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 223,
       "end": 223,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 231,
       "end": 233,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 276,
       "end": 288,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 290,
       "end": 295,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 298,
       "end": 305,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 307,
       "end": 315,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 317,
       "end": 322,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 339,
       "end": 344,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 349,
       "end": 351,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     }
   ],
   "src/permissions/cards/ask-user-question/SubmitQuestionsView.tsx": [
     {
       "start": 29,
       "end": 39,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 41,
       "end": 62,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 64,
       "end": 78,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 80,
       "end": 96,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 99,
       "end": 104,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/ask-user-question/askUserQuestionParts.tsx": [
     {
       "start": 29,
       "end": 47,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 49,
       "end": 54,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 56,
       "end": 58,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 115,
       "end": 115,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 138,
       "end": 142,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 144,
       "end": 156,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/ask-user-question/previewQuestionBody.tsx": [
     {
       "start": 30,
       "end": 45,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 47,
       "end": 50,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 52,
       "end": 58,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 60,
       "end": 79,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 81,
       "end": 85,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 87,
       "end": 101,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/bash/ShellPermissionRequest.tsx": [
     {
       "start": 43,
       "end": 48,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 51,
       "end": 51,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 61,
       "end": 62,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 66,
       "end": 66,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 89,
       "end": 91,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 136,
       "end": 136,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 150,
       "end": 151,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 159,
       "end": 160,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 166,
       "end": 169,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 200,
       "end": 206,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 208,
       "end": 211,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 213,
       "end": 227,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 229,
       "end": 230,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 232,
       "end": 234,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 246,
       "end": 246,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 271,
       "end": 276,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 281,
       "end": 283,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 292,
       "end": 295,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/bash/shellAskOptions.tsx": [
     {
       "start": 10,
       "end": 12,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 15,
       "end": 25,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 29,
       "end": 34,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 37,
       "end": 37,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 61,
       "end": 68,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 76,
       "end": 99,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 106,
       "end": 113,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/browser/BrowserPermissionRequest.tsx": [
     {
       "start": 39,
       "end": 39,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 48,
       "end": 52,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 58,
       "end": 62,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 64,
       "end": 65,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 72,
       "end": 93,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 104,
       "end": 114,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 119,
       "end": 128,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 138,
       "end": 138,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 141,
       "end": 141,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/change-set/ChangeSetPermissionRequest.tsx": [
     {
       "start": 35,
       "end": 37,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 51,
       "end": 51,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 54,
       "end": 54,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 56,
       "end": 59,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 61,
       "end": 61,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 80,
       "end": 83,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 85,
       "end": 87,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 90,
       "end": 92,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 111,
       "end": 113,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 115,
       "end": 122,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 132,
       "end": 136,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 138,
       "end": 159,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 161,
       "end": 167,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 169,
       "end": 178,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 185,
       "end": 186,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 188,
       "end": 188,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/computer/ComputerPermissionRequest.tsx": [
     {
       "start": 49,
       "end": 50,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 64,
       "end": 66,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 78,
       "end": 79,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 99,
       "end": 105,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 107,
       "end": 113,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 115,
       "end": 118,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 120,
       "end": 128,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 156,
       "end": 163,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 165,
       "end": 166,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 181,
       "end": 181,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/file-dialog/FilePermissionDialog.tsx": [
     {
       "start": 37,
       "end": 40,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 89,
       "end": 89,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 99,
       "end": 100,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 104,
       "end": 110,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 112,
       "end": 112,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 116,
       "end": 116,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 121,
       "end": 121,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 136,
       "end": 140,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/file-dialog/permissionOptions.tsx": [
     {
       "start": 56,
       "end": 59,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 72,
       "end": 76,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 78,
       "end": 83,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 86,
       "end": 86,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 110,
       "end": 113,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 115,
       "end": 115,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 117,
       "end": 123,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 127,
       "end": 130,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 132,
       "end": 132,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 134,
       "end": 140,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 150,
       "end": 155,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 157,
       "end": 160,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 162,
       "end": 164,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
-    },
-    {
-      "start": 176,
-      "end": 176,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 195,
       "end": 198,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 224,
       "end": 232,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 243,
       "end": 251,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/file-edit/FileEditPermissionRequest.tsx": [
     {
       "start": 39,
       "end": 44,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 52,
       "end": 55,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 57,
       "end": 66,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 68,
       "end": 68,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 71,
       "end": 76,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 78,
       "end": 84,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 86,
       "end": 86,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 89,
       "end": 103,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 105,
       "end": 106,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 108,
       "end": 108,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 113,
       "end": 113,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 116,
       "end": 116,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 119,
       "end": 124,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 126,
       "end": 133,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 177,
       "end": 177,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/file-write/FileWritePermissionRequest.tsx": [
     {
       "start": 31,
       "end": 31,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/file-write/WriteDiff.tsx": [
     {
       "start": 47,
       "end": 57,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 66,
       "end": 85,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 87,
       "end": 87,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 117,
       "end": 121,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 124,
       "end": 126,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx": [
     {
       "start": 30,
       "end": 31,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 35,
       "end": 42,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 53,
       "end": 53,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
-    },
-    {
-      "start": 63,
-      "end": 63,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Defensive null fallback when tool has no renderToolUseMessage"
     }
   ],
   "src/permissions/cards/git/GitPermissionRequest.tsx": [
     {
       "start": 14,
       "end": 16,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 19,
       "end": 40,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 42,
       "end": 42,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 44,
       "end": 49,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 56,
       "end": 61,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx": [
     {
       "start": 12,
       "end": 13,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 16,
       "end": 18,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 21,
       "end": 29,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 31,
       "end": 34,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 36,
       "end": 42,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/notebook-edit/NotebookEditDiff.tsx": [
     {
       "start": 60,
       "end": 60,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 83,
       "end": 89,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 100,
       "end": 103,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 115,
       "end": 119,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 123,
       "end": 123,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 127,
       "end": 127,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 129,
       "end": 129,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 154,
       "end": 169,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 171,
       "end": 171,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 179,
       "end": 183,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 186,
       "end": 188,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/notebook-edit/NotebookEditPermissionRequest.tsx": [
     {
       "start": 23,
       "end": 24,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 40,
       "end": 40,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 42,
       "end": 42,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/powershell/PowerShellPermissionRequest.tsx": [
     {
       "start": 50,
       "end": 50,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 66,
       "end": 66,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 84,
       "end": 85,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 92,
       "end": 93,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 119,
       "end": 125,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 127,
       "end": 130,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 132,
       "end": 137,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 139,
       "end": 149,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 151,
       "end": 153,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 161,
       "end": 161,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 183,
       "end": 188,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 192,
       "end": 194,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 203,
       "end": 206,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 232,
       "end": 232,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/powershell/powershellAskOptions.tsx": [
     {
       "start": 24,
       "end": 29,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 31,
       "end": 42,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 45,
       "end": 48,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 57,
       "end": 58,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/record-convention/RecordConventionPermissionRequest.tsx": [
     {
       "start": 61,
       "end": 61,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx": [
     {
       "start": 22,
       "end": 26,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 28,
       "end": 29,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 31,
       "end": 45,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 47,
       "end": 49,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 51,
       "end": 55,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 57,
       "end": 68,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 70,
       "end": 71,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 73,
       "end": 74,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 77,
       "end": 85,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 87,
       "end": 90,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 93,
       "end": 103,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 105,
       "end": 109,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/shellAskParts.tsx": [
     {
       "start": 12,
       "end": 13,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 16,
       "end": 22,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 25,
       "end": 26,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 29,
       "end": 31,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 34,
       "end": 39,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 42,
       "end": 52,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 55,
       "end": 67,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 70,
       "end": 82,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 86,
       "end": 89,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 91,
       "end": 95,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 98,
       "end": 103,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 107,
       "end": 110,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 113,
       "end": 116,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 118,
       "end": 120,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 122,
       "end": 129,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 131,
       "end": 134,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 136,
       "end": 140,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 146,
       "end": 147,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 149,
       "end": 149,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 151,
       "end": 156,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 160,
       "end": 169,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 173,
       "end": 178,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 182,
       "end": 186,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 190,
       "end": 195,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 198,
       "end": 199,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/skill/SkillPermissionRequest.tsx": [
     {
       "start": 32,
       "end": 33,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 39,
       "end": 39,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 64,
       "end": 70,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 72,
       "end": 72,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 84,
       "end": 121,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 126,
       "end": 128,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     }
   ],
   "src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx": [
     {
       "start": 16,
       "end": 23,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     },
     {
       "start": 59,
       "end": 85,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unrenderable",
+      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
     },
     {
       "start": 104,
       "end": 104,
-      "reason": "Interactive permission-card selection/keyboard/decision handlers and alternate rule-scope UI states not driven by static frame render"
+      "kind": "unmigrated",
+      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/screen/messages/AssistantToolUseMessage.tsx": [
     {
       "start": 46,
       "end": 49,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 51,
       "end": 51,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 54,
       "end": 57,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 63,
       "end": 69,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 71,
       "end": 73,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 75,
       "end": 82,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 85,
       "end": 106,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 111,
       "end": 112,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 114,
       "end": 122,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 125,
       "end": 126,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 132,
       "end": 136,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 138,
       "end": 142,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 146,
       "end": 148,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 150,
       "end": 157,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 195,
       "end": 196,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 212,
       "end": 212,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 228,
       "end": 240,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 246,
       "end": 248,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 258,
       "end": 262,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 272,
       "end": 274,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 281,
       "end": 282,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 284,
       "end": 284,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 294,
       "end": 294,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 301,
       "end": 303,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 306,
       "end": 307,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 315,
       "end": 319,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 326,
       "end": 330,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 340,
       "end": 340,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 348,
       "end": 348,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 351,
       "end": 351,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 365,
       "end": 369,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 378,
       "end": 380,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 393,
       "end": 395,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 399,
       "end": 401,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 406,
       "end": 409,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 414,
       "end": 418,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 421,
       "end": 426,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 429,
       "end": 432,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 454,
       "end": 456,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 459,
       "end": 459,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     }
   ],
   "src/screen/messages/collapsed-read-search/views.tsx": [
     {
       "start": 38,
       "end": 41,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 57,
       "end": 59,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 66,
       "end": 69,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 79,
       "end": 80,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 84,
       "end": 84,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 92,
       "end": 94,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 127,
       "end": 130,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 151,
       "end": 201,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     }
   ],
   "src/screen/messages/user-tool-result/UserToolErrorMessage.tsx": [
     {
       "start": 26,
       "end": 28,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 31,
       "end": 50,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 70,
       "end": 73,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 83,
       "end": 83,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     }
   ],
   "src/screen/messages/user-tool-result/UserToolRejectMessage.tsx": [
     {
       "start": 39,
       "end": 41,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 43,
       "end": 54,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 56,
       "end": 56,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     }
   ],
   "src/screen/messages/user-tool-result/UserToolSuccessMessage.tsx": [
     {
       "start": 23,
       "end": 25,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 27,
       "end": 44,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 46,
       "end": 46,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 78,
       "end": 91,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 107,
       "end": 107,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 127,
       "end": 129,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     }
   ],
   "src/screen/tasks/renderToolActivity.tsx": [
     {
       "start": 26,
       "end": 27,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 33,
       "end": 33,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     },
     {
       "start": 40,
       "end": 41,
-      "reason": "Screen wrapper runtime/interactive/error-boundary branches (hooks, selection highlight, transcript scrolling, absent-tool fallback)"
-    }
-  ],
-  "src/screen/tool-views/kit/FallbackToolUseErrorMessage.tsx": [
-    {
-      "start": 21,
-      "end": 33,
-      "reason": "Array-block ToolResultBlockParam error content branch (covered when array tool_result errors are rendered)"
-    },
-    {
-      "start": 41,
-      "end": 41,
-      "reason": "Null/empty error content fallback guard"
-    },
-    {
-      "start": 63,
-      "end": 68,
-      "reason": "Structured denial-text banner branch (covered by permission denial runtime flows)"
-    },
-    {
-      "start": 87,
-      "end": 90,
-      "reason": "Overflow hidden-lines count badge when error exceeds classifier line budget"
+      "kind": "unmigrated",
+      "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     }
   ],
   "src/screen/tool-views/kit/InlineChangeView.tsx": [
     {
       "start": 57,
       "end": 60,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
       "start": 63,
       "end": 66,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
       "start": 69,
       "end": 71,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
       "start": 76,
       "end": 89,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
       "start": 91,
       "end": 116,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
       "start": 119,
       "end": 132,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
       "start": 136,
       "end": 154,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
       "start": 156,
       "end": 157,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
       "start": 159,
       "end": 162,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
       "start": 164,
       "end": 194,
-      "reason": "InlineChangeView full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
-    }
-  ],
-  "src/screen/tool-views/kit/MessageResponse.tsx": [
-    {
-      "start": 20,
-      "end": 20,
-      "reason": "Defensive primitive-child wrap branch when non-element child passed"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     }
   ],
   "src/screen/tool-views/kit/bridgeToolRows.tsx": [
     {
       "start": 42,
       "end": 42,
-      "reason": "Bridge result >12-line collapsed truncation trailer"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: >12-line bridge trailer and bridge text helpers exercised when Godot/Blender migrate in Stage 1"
     },
     {
       "start": 48,
       "end": 53,
-      "reason": "Bridge text summary/format helpers used by tool call execution, not JSX rendering"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: >12-line bridge trailer and bridge text helpers exercised when Godot/Blender migrate in Stage 1"
     },
     {
       "start": 56,
       "end": 58,
-      "reason": "Bridge text summary/format helpers used by tool call execution, not JSX rendering"
+      "kind": "unmigrated",
+      "reason": "Stage-0 accepted shared-kit deferral: >12-line bridge trailer and bridge text helpers exercised when Godot/Blender migrate in Stage 1"
     }
   ],
   "src/screen/tool-views/mcp.tsx": [
     {
-      "start": 66,
-      "end": 66,
-      "reason": "MCP progress without total but with custom progressMessage"
-    },
-    {
-      "start": 112,
-      "end": 118,
-      "reason": "MCP image content-block placeholder"
-    },
-    {
       "start": 138,
       "end": 138,
-      "reason": "Slack channel fallback when input specifies channel field"
-    },
-    {
-      "start": 181,
-      "end": 184,
-      "reason": "MCP array-block empty/non-text output branches"
-    },
-    {
-      "start": 194,
-      "end": 194,
-      "reason": "MCP array-block empty/non-text output branches"
-    },
-    {
-      "start": 220,
-      "end": 221,
-      "reason": "MCP isResultTruncated helper checked via toolViewParity"
+      "kind": "unrenderable",
+      "reason": "Defensive fallback after SLACK_PERMALINK non-empty capture group ([A-Z0-9]+) — unreachable at runtime"
     }
   ],
   "src/tools/apollo-review/rows.tsx": [
     {
       "start": 40,
       "end": 50,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 65,
       "end": 69,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 98,
       "end": 99,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 101,
       "end": 101,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 105,
       "end": 106,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 108,
       "end": 108,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/aseprite/rows.tsx": [
     {
       "start": 24,
       "end": 24,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 27,
       "end": 30,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 33,
       "end": 34,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 37,
       "end": 38,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 63,
       "end": 63,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/ast-edit/rows.tsx": [
     {
       "start": 32,
       "end": 37,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 47,
       "end": 61,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 80,
       "end": 85,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 93,
       "end": 96,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 106,
       "end": 106,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 125,
       "end": 125,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/ast-search/rows.tsx": [
     {
       "start": 74,
       "end": 76,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/browser/rows.tsx": [
     {
       "start": 25,
       "end": 25,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 27,
       "end": 29,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 36,
       "end": 36,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 38,
       "end": 39,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 42,
       "end": 43,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 50,
       "end": 51,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 87,
       "end": 87,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/change-set/rows.tsx": [
     {
       "start": 22,
       "end": 24,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 26,
       "end": 29,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 54,
       "end": 54,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 73,
       "end": 73,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/computer/rows.tsx": [
     {
       "start": 18,
       "end": 19,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 31,
       "end": 76,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 110,
       "end": 110,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/crewmate/rows.tsx": [
     {
       "start": 77,
       "end": 79,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 82,
       "end": 82,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 120,
       "end": 122,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 136,
       "end": 136,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 215,
       "end": 217,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 221,
       "end": 222,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 224,
       "end": 226,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 229,
       "end": 230,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 232,
       "end": 239,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 242,
       "end": 242,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 245,
       "end": 246,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 248,
       "end": 250,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 252,
       "end": 254,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 257,
       "end": 259,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 261,
       "end": 262,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 285,
       "end": 285,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 299,
       "end": 311,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 321,
       "end": 324,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 329,
       "end": 329,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 340,
       "end": 343,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 399,
       "end": 399,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 418,
       "end": 418,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 430,
       "end": 430,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 445,
       "end": 445,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 498,
       "end": 500,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 594,
       "end": 598,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 635,
       "end": 635,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 640,
       "end": 640,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 677,
       "end": 686,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 690,
       "end": 692,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 694,
       "end": 700,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 725,
       "end": 728,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 735,
       "end": 738,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 742,
       "end": 742,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 754,
       "end": 755,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unrenderable",
+      "reason": "Defensive catch guard around getToolUseSummary()"
     },
     {
       "start": 780,
       "end": 780,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 809,
       "end": 809,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 813,
       "end": 815,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 817,
       "end": 817,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 824,
       "end": 824,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 833,
       "end": 833,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/cron/rows.tsx": [
     {
       "start": 28,
       "end": 28,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 43,
       "end": 45,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 48,
       "end": 50,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 91,
       "end": 94,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 99,
       "end": 102,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/debug/rows.tsx": [
     {
       "start": 25,
       "end": 25,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 28,
       "end": 29,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 32,
       "end": 32,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 35,
       "end": 35,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 38,
       "end": 38,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 41,
       "end": 41,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 78,
       "end": 78,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/edit/rows.tsx": [
     {
       "start": 90,
       "end": 90,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/eval/rows.tsx": [
     {
       "start": 34,
       "end": 36,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 72,
       "end": 121,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 168,
       "end": 170,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 174,
       "end": 176,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/exit-worktree/rows.tsx": [
     {
       "start": 18,
       "end": 24,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/git/rows.tsx": [
     {
       "start": 27,
       "end": 28,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 74,
       "end": 74,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/inspect/rows.tsx": [
     {
       "start": 47,
       "end": 47,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/journal/rows.tsx": [
     {
       "start": 15,
       "end": 15,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/journey/rows.tsx": [
     {
       "start": 55,
       "end": 55,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/launch/rows.tsx": [
     {
       "start": 54,
       "end": 54,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/list-mcp-resources/rows.tsx": [
     {
       "start": 25,
       "end": 28,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/lsp/rows.tsx": [
     {
       "start": 79,
       "end": 79,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 86,
       "end": 90,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 93,
       "end": 102,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 126,
       "end": 126,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 140,
       "end": 140,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 145,
       "end": 156,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 158,
       "end": 160,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 162,
       "end": 168,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 171,
       "end": 171,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 182,
       "end": 182,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 216,
       "end": 216,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/memory/rows.tsx": [
     {
       "start": 43,
       "end": 45,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 52,
       "end": 54,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 92,
       "end": 95,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 109,
       "end": 115,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 124,
       "end": 125,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 127,
       "end": 136,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/notebook-edit/rows.tsx": [
     {
       "start": 71,
       "end": 75,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 84,
       "end": 84,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 91,
       "end": 94,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/powershell/rows.tsx": [
     {
       "start": 61,
       "end": 61,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 79,
       "end": 81,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 83,
       "end": 84,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 88,
       "end": 90,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 92,
       "end": 93,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/read-mcp-resource/rows.tsx": [
     {
       "start": 25,
       "end": 28,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/read/rows.tsx": [
     {
       "start": 33,
       "end": 38,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 106,
       "end": 111,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/record-convention/rows.tsx": [
     {
       "start": 25,
       "end": 25,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/resume-crewmate/rows.tsx": [
     {
       "start": 18,
       "end": 24,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/service/rows.tsx": [
     {
       "start": 57,
       "end": 57,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/shell/rows.tsx": [
     {
       "start": 43,
       "end": 47,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 119,
       "end": 127,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 129,
       "end": 140,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/skill/rows.tsx": [
     {
       "start": 75,
       "end": 75,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 126,
       "end": 126,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/structure/rows.tsx": [
     {
       "start": 58,
       "end": 58,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 77,
       "end": 77,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/task-stop/rows.tsx": [
     {
       "start": 43,
       "end": 43,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/test/rows.tsx": [
     {
       "start": 33,
       "end": 36,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 64,
       "end": 69,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 78,
       "end": 78,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/transaction/rows.tsx": [
     {
       "start": 66,
       "end": 66,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/web-search/rows.tsx": [
     {
       "start": 28,
       "end": 31,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 33,
       "end": 37,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 40,
       "end": 40,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 48,
       "end": 48,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 61,
       "end": 62,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 67,
       "end": 67,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 87,
       "end": 93,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/write/rows.tsx": [
     {
       "start": 105,
       "end": 108,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 121,
       "end": 123,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 138,
       "end": 138,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 158,
       "end": 169,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 221,
       "end": 222,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 226,
       "end": 234,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 240,
       "end": 241,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 248,
       "end": 251,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
       "start": 255,
       "end": 264,
-      "reason": "Unmigrated Stage-1 tool rows branches (rare flags, interactive/streaming edge states, or optional error/diff variants); tightened per family in Stage 1"
+      "kind": "unmigrated",
+      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ]
 }

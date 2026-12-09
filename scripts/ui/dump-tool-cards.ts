@@ -64,6 +64,7 @@ export async function runToolCardDump(options: {
     const { UserToolRejectMessage } = await import('../../src/screen/messages/user-tool-result/UserToolRejectMessage.js')
     const { verboseGroupView } = await import('../../src/screen/messages/collapsed-read-search/views.js')
     const { BashModeProgress } = await import('../../src/engine/user-input/BashModeProgress.js')
+    const { MessageResponse } = await import('../../src/tools/kit/MessageResponse.js')
     const { findToolForRender } = await import('../../src/tools/mcp/absentToolShim.js')
     const { MCPTool } = await import('../../src/tools/mcp/MCPTool.js')
     const { getTheme } = await import('../../src/screen/theme/theme.js')
@@ -380,6 +381,7 @@ export async function runToolCardDump(options: {
 
       cases.push(
         ['FilesystemPermissionRequest(Grep)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'p-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120, 44]],
+        ['FilesystemPermissionRequest(Grep,no-path)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY' }, 'p-grep-nopath'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['FilesystemPermissionRequest(Glob)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env', path: '/tmp/secret' }, 'p-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120, 44]],
         ['PermissionRequest(Grep)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'pr-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Glob)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env', path: '/tmp/secret' }, 'pr-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
@@ -395,10 +397,13 @@ export async function runToolCardDump(options: {
         ['UserToolSuccessMessage(Grep,expanded)', () => React.createElement(UserToolSuccessMessage as any, { message: emptyLookups.toolResultByToolUseID.get('tu-grep-1'), toolUseID: 'tu-grep-1', tool: grepTool, tools: wrapperTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: true, isTranscriptMode: true, width: 120 }), [120]],
         ['UserToolSuccessMessage(Glob,expanded)', () => React.createElement(UserToolSuccessMessage as any, { message: emptyLookups.toolResultByToolUseID.get('tu-glob-1'), toolUseID: 'tu-glob-1', tool: globTool, tools: wrapperTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: true, isTranscriptMode: true, width: 120 }), [120]],
         ['UserToolErrorMessage(Grep)', () => React.createElement(UserToolErrorMessage as any, { param: { type: 'tool_result', tool_use_id: 'tu-grep-1', is_error: true, content: '<tool_use_error>Path does not exist: missing</tool_use_error>' }, tool: grepTool, tools: wrapperTools, progressMessagesForMessage: [], verbose: false }), [120]],
+        ['UserToolErrorMessage(Grep,array-blocks)', () => React.createElement(UserToolErrorMessage as any, { param: { type: 'tool_result', tool_use_id: 'tu-grep-1', is_error: true, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } }, { type: 'text', text: 'array block failure' }] }, tool: grepTool, tools: wrapperTools, progressMessagesForMessage: [], verbose: false }), [120]],
+        ['UserToolErrorMessage(Grep,empty-array)', () => React.createElement(UserToolErrorMessage as any, { param: { type: 'tool_result', tool_use_id: 'tu-grep-1', is_error: true, content: [] }, tool: grepTool, tools: wrapperTools, progressMessagesForMessage: [], verbose: false }), [120]],
         ['UserToolErrorMessage(Grep,rejected-with-reason)', () => React.createElement(UserToolErrorMessage as any, { param: { type: 'tool_result', tool_use_id: 'tu-grep-1', is_error: true, content: STD_REJECTED_WITH_REASON }, tool: grepTool, tools: wrapperTools, progressMessagesForMessage: [], verbose: false }), [120]],
         ['UserToolRejectMessage(Grep)', () => React.createElement(UserToolRejectMessage as any, { input: { pattern: 'API_KEY', path: '/tmp/.env' }, tool: grepTool, tools: wrapperTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: false }), [120]],
         ['BashModeProgress(waiting)', () => React.createElement(BashModeProgress as any, { input: 'ls -la', progress: null, verbose: false }), [120]],
         ['BashModeProgress(running)', () => React.createElement(BashModeProgress as any, { input: 'ls -la', progress: { type: 'bash_progress', output: 'file.ts', fullOutput: 'file.ts', elapsedTimeSeconds: 1, totalLines: 1, totalBytes: 7 }, verbose: false }), [120]],
+        ['MessageResponse(primitive-child)', () => React.createElement(MessageResponse as any, null, 'plain text child'), [120]],
         ['renderToolActivity(Grep)', () => renderToolActivity({ toolName: 'Grep', input: { pattern: 'findToolView', path: '/workspace/demo-repo/src' } } as any, allTools as any, getTheme('dark')), [120]],
         ['renderToolActivity(Glob)', () => renderToolActivity({ toolName: 'Glob', input: { pattern: 'src/**/*.tsx' } } as any, allTools as any, getTheme('dark')), [120]],
         ['renderToolActivity(Read)', () => renderToolActivity({ toolName: 'Read', input: { file_path: '/workspace/demo-repo/src/index.ts' } } as any, allTools as any, getTheme('dark')), [120]],

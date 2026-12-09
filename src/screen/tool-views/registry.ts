@@ -1,4 +1,4 @@
-import { safeUserFacingName, type Tool } from '../../tools/kit/tool.js'
+import type { Tool } from '../../tools/kit/tool.js'
 import type { ToolView, ToolViewTarget } from './contract.js'
 import { crewBoardToolView } from './crewBoard.js'
 import { globToolView } from './glob.js'
@@ -52,7 +52,7 @@ function makeGenericView(target: string | ToolViewTarget): ToolView {
     ...mcpToolView,
     name,
     userFacingName(input?: unknown, tool?: ToolViewTarget): string {
-      return safeUserFacingName(tool ?? fallbackTarget, input)
+      return mcpToolView.userFacingName!(input, tool ?? fallbackTarget)
     },
   }
 }

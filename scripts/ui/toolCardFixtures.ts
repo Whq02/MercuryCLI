@@ -1,5 +1,5 @@
 import { FILE_NOT_FOUND_CWD_NOTE } from '../../src/platform/files/file.js'
-import { REJECT_MESSAGE_WITH_REASON_PREFIX } from '../../src/engine/message-shapes/rejectionText.js'
+import { DONT_ASK_REJECT_MESSAGE, REJECT_MESSAGE_WITH_REASON_PREFIX } from '../../src/engine/message-shapes/rejectionText.js'
 
 export type ToolCardFixture = {
   inputs: Array<{ label: string; value: Record<string, unknown>; allowNullUse?: boolean }>
@@ -32,9 +32,9 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     ],
     errors: [
       { label: 'plain', value: 'ripgrep exited with code 2: regex parse error' },
-      { label: 'multiline-stack', value: 'Error: regex failed\nline 2 detail\nline 3 detail\nline 4 detail\nline 5 detail\n    at search (grep.ts:10:2)\n    at run (grep.ts:20:4)' },
+      { label: 'multiline-stack', value: 'Error: regex failed\nline 2 detail\nline 3 detail\nline 4 detail\nline 5 detail\nline 6 detail\nline 7 detail\nline 8 detail\nline 9 detail\nline 10 detail\nline 11 detail\nline 12 detail\n    at search (grep.ts:10:2)\n    at run (grep.ts:20:4)' },
       { label: 'cwd-note', value: `<tool_use_error>Path does not exist: missing/dir. ${FILE_NOT_FOUND_CWD_NOTE}</tool_use_error>` },
-      { label: 'denied', value: 'Permission to use Grep has been denied.' },
+      { label: 'denied', value: DONT_ASK_REJECT_MESSAGE('Grep') },
       { label: 'wide', value: `<tool_use_error>路径不存在: ${WIDE_PATH}</tool_use_error>` },
     ],
   },
@@ -533,7 +533,11 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   },
   Paraphrase: {
     inputs: [{ label: 'prose', value: { text: 'This is a draft sentence.' } }],
-    outputs: [{ label: 'ok', value: [{ type: 'text', text: 'Here is a revised sentence.' }] }],
+    outputs: [
+      { label: 'ok', value: [{ type: 'text', text: 'Here is a revised sentence.' }] },
+      { label: 'empty-array', value: [] },
+      { label: 'image-and-other-blocks', value: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } }, { type: 'text', text: 'captioned' }, { type: 'tool_reference', tool_name: 'Read' }] },
+    ],
     errors: [{ label: 'plain', value: 'Paraphrase is switched off' }],
   },
   ParaphraseStatus: {
@@ -605,6 +609,7 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     progress: [
       { label: 'bar', items: [{ data: { type: 'mcp_progress', progress: 3, total: 10, progressMessage: 'Indexing…' } }] },
       { label: 'count-only', items: [{ data: { type: 'mcp_progress', progress: 7 } }] },
+      { label: 'message-no-total', items: [{ data: { type: 'mcp_progress', progress: 4, progressMessage: 'Fetching rows…' } }] },
     ],
   },
 }

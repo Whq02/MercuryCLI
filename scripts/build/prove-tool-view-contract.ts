@@ -32,6 +32,11 @@ check(
   cov.status === 0 && cov.staleExceptions.length === 0,
   `stale (${cov.staleExceptions.length}): ${cov.staleExceptions.slice(0, 20).join(', ')}`,
 )
+check(
+  'no migrated file under src/screen/tool-views/** carries a kind-(b) unmigrated range (except accepted Stage-0 shared-kit deferrals)',
+  cov.status === 0 && cov.forbiddenUnmigratedInViews.length === 0,
+  `forbidden (${cov.forbiddenUnmigratedInViews.length}): ${cov.forbiddenUnmigratedInViews.slice(0, 20).join(', ')}`,
+)
 
 if (failures > 0) {
   console.log(`❌ tool-view contract FAILED (${failures} check(s))`)
