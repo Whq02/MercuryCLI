@@ -137,7 +137,9 @@ export function crewmateToolResultBlock(
     if (kept !== null) trailerParts.push(proseForCaller(kept))
     trailerParts.push(usageBlock(output))
     const envelope = envelopeFor(output)
-    if (envelope) trailerParts.push(formatEnvelopeBlock(envelope))
+    const bodyChars = (output.content ?? []).reduce((sum, block) => sum + block.text.length, 0)
+    const resultWhole = (output.content ?? []).length > 0 && bodyChars > 0 && bodyChars <= 100_000
+    if (envelope) trailerParts.push(formatEnvelopeBlock(envelope, { resultWhole }))
     blocks.push({ type: 'text' as const, text: trailerParts.join('\n') })
     return {
       type: 'tool_result' as const,

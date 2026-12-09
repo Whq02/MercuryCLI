@@ -9,6 +9,8 @@ import * as path from 'node:path'
 import { getCwd } from '../../platform/files/cwd.js'
 import { storeArtifact } from '../../sessions/artifacts/store.js'
 import { logError } from '../../platform/logs/errorLog.js'
+import { formatCutMarker } from '../../platform/text/cutOutput.js'
+import { formatFileSize } from '../../platform/text/format.js'
 import {
   latestRunAtRoot,
   persistTestRun,
@@ -835,7 +837,7 @@ export async function runRunnerProfile(
     return {
       combined:
         droppedBytes > 0
-          ? `${head}\n[output truncated: ${droppedBytes} byte(s) dropped mid-stream — head and tail retained]\n${tail}`
+          ? `${head}\n${formatCutMarker({ omitted: formatFileSize(droppedBytes), note: 'head and tail retained' })}\n${tail}`
           : head + tail,
       code,
       ...(errMsg !== undefined && code === null ? { errMsg } : {}),

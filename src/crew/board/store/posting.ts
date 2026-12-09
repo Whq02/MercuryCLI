@@ -4,6 +4,7 @@ import { boardAddressesSeat, parseBoardWait } from '../waits.js'
 import { digest, normalize } from './shared.js'
 import type { StoreContext } from './context.js'
 import { crewPayloadLimitRefusal } from '../../payloads/contracts.js'
+import { BOARD_POST_CAP_CHARS } from '../../../platform/text/cutOutput.js'
 
 function seatsNamed(seats: readonly BoardSeat[]): string {
   const cap = 12
@@ -72,7 +73,12 @@ export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, del
           db.prepare('INSERT INTO deliveries (recipient, event, mode) VALUES (?, ?, ?)').run(recipient, eventId, mode)
         }
       }
-      const note = reach ? boardReachNote(reach) : undefined
+      const reachNote = reach ? boardReachNote(reach) : undefined
+      const cutNote =
+        delivery !== 'mirror' && post.text.length > BOARD_POST_CAP_CHARS
+          ? `Your post is ${post.text.length.toLocaleString('en-US')} characters; readers receive the first ${BOARD_POST_CAP_CHARS.toLocaleString('en-US')} characters with a CrewBoard(op: "read", since: ${Math.max(0, event.seq - 1)}, snapshot: ${event.seq}) pointer to the rest.`
+          : undefined
+      const note = [reachNote, cutNote].filter(Boolean).join(' ') || undefined
       return { ok: true, eventId, seq: event.seq, replay: false, ...(addressing.unknownMentions.length ? { unknownMentions: addressing.unknownMentions } : {}), ...(reach ? { reach } : {}), ...(note ? { note } : {}) }
     })
   } catch (error) { return { ok: false, reason: error instanceof Error ? error.message : String(error) } }

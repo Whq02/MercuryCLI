@@ -154,6 +154,7 @@ export const MonitorTool = buildTool({
     const mailbox = createWatchMailbox({
       now: () => Date.now(),
       wall: () => sessionLaneWall(),
+      outputPath: () => shellCommand?.taskOutput.path,
       deliver: (text, summary) => {
         enqueuePendingNotification({
           value: monitorNoticeBlock(taskId, input.description, text, summary),
@@ -171,7 +172,6 @@ export const MonitorTool = buildTool({
         stopTimeout(handle)
       },
     })
-
     const requestStop = (reason: 'timeout' | 'overflow'): void => {
       if (taskId) {
         void stopTask(taskId, {
@@ -239,6 +239,7 @@ export const MonitorTool = buildTool({
       preventCwdChanges: true,
       onStdout,
     })
+    shellCommand.taskOutput.mirrorToDisk()
 
     const handle = await spawnShellTask(
       {

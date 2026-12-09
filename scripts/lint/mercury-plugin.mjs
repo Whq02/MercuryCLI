@@ -18,7 +18,11 @@ const TERM_FAST_RE = /TERM_PROGRAM|WT_SESSION|KITTY_WINDOW_ID|WEZTERM_EXECUTABLE
 const COMMENT_FAST_RE = /\/\/|\/\*/
 
 const KEEP_COMMENT = /^\s*(?:\/?\s*<reference\b|\/?\s*<amd-|#?\s*source(?:MappingURL|URL)=|@ts-(?:expect-error|ignore|nocheck|check)\b|@jsx|!|@license\b|@preserve\b|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|gate-(?:class|watch|env|inputs):|webpackChunkName\b|@flow\b)/
-
+const CUT_OUTPUT_FILE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'platform', 'text', 'cutOutput.ts')
+const BANNED_CUT_FN_NAMES = new Set(['generatePreview', 'boundNotificationResult', 'truncateMcpContent', 'cutAroundSpillNotice', 'getLargeOutputInstructions'])
+const ADHOC_CUT_MARKER_RE = /\[\s*\.\.\.\s*[\s\S]*?(?:omitted|truncated)|\[[^\]]*\b(?:characters|chars|bytes|lines?)\s+(?:omitted|removed|truncated|skipped)\b|\[Output truncated:|\[Report shortened to fit|\[First-page preview cut at|\[\+\d*\s*more line|…\s*\[(?:truncated|line clamped|line truncated|\d+[^\]]*skipped)|\[…\s+[^\]]*omitted/i
+const ADHOC_CUT_FAST_RE = /omitted|truncated|removed|skipped|shortened|line clamped|more line|generatePreview|boundNotificationResult|truncateMcpContent|cutAroundSpillNotice|getLargeOutputInstructions/i
+const ADHOC_CUT_MSG = 'Ad-hoc model-facing cut or marker is forbidden here: route every model-facing cut through cutForModel() / formatCutMarker() in src/platform/text/cutOutput.ts.'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SOURCE_ROOT = join(ROOT, 'src')
 const SOURCE_DIR = SOURCE_ROOT + sep
@@ -434,6 +438,37 @@ export default {
               context.report({ node, message: LOCAL_FIT_MSG })
             } else if (node.regex && LOCAL_FIT_PATTERNS.test(node.regex.pattern)) {
               context.report({ node, message: LOCAL_FIT_MSG })
+            }
+          },
+        }
+      },
+    },
+    'no-adhoc-model-cut': {
+      createOnce(context) {
+        return {
+          before() {
+            if (resolve(context.filename) === CUT_OUTPUT_FILE) return false
+            return ADHOC_CUT_FAST_RE.test(context.sourceCode.text)
+          },
+          Literal(node) {
+            if (typeof node.value === 'string' && ADHOC_CUT_MARKER_RE.test(node.value)) {
+              context.report({ node, message: ADHOC_CUT_MSG })
+            }
+          },
+          TemplateLiteral(node) {
+            const joined = node.quasis.map(q => q.value.cooked ?? q.value.raw ?? '').join(' 0 ')
+            if (ADHOC_CUT_MARKER_RE.test(joined)) {
+              context.report({ node, message: ADHOC_CUT_MSG })
+            }
+          },
+          FunctionDeclaration(node) {
+            if (node.id && BANNED_CUT_FN_NAMES.has(node.id.name)) {
+              context.report({ node: node.id, message: ADHOC_CUT_MSG })
+            }
+          },
+          VariableDeclarator(node) {
+            if (node.id.type === 'Identifier' && BANNED_CUT_FN_NAMES.has(node.id.name)) {
+              context.report({ node: node.id, message: ADHOC_CUT_MSG })
             }
           },
         }

@@ -107,7 +107,7 @@ export async function readTextLane(
       : null
   if (reach !== null && outline === null) return readTextLane(resolvedPath, keyPath, input, ext, context, declared, ownRead, reserve, null)
   let outlineBody = outline?.body ?? null
-  const rendered = outlineBody ?? numberedReadContent(shown.content, lineOffset + 1, anchored, input.lossless)
+  const rendered = outlineBody ?? numberedReadContent(shown.content, lineOffset + 1, anchored, input.lossless, resolvedPath)
   const tokens = await tokensOverCap(rendered, ext, limits.maxTokens, limits.room !== true)
   if (tokens !== undefined) {
     if (input.lossless) throw new Error(`Lossless read exceeds the ${limits.maxTokens}-token budget; narrow the range (a single line cannot be split).`)
