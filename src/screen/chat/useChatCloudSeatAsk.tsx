@@ -78,7 +78,6 @@ export function useChatCloudSeatAsk(sessionId: string, setToolJSX: SetToolJSXFn)
                   answeredDaemonIds.add(head.id)
                   const idx = daemonQueue.findIndex(item => item.id === head.id)
                   if (idx !== -1) daemonQueue.splice(idx, 1)
-                  paintedId = null
                   repaint()
                   void answerCloudSeatAskThroughDaemon(sessionId, head.id, approved)
                 },
@@ -115,7 +114,6 @@ export function useChatCloudSeatAsk(sessionId: string, setToolJSX: SetToolJSXFn)
               signal.removeEventListener('abort', onAbort)
               const idx = localQueue.findIndex(item => item.id === id)
               if (idx !== -1) localQueue.splice(idx, 1)
-              if (paintedId === id) paintedId = null
               repaint()
               resolve(approved)
             }

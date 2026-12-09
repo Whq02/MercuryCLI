@@ -26,7 +26,7 @@ export function makeDaemonRoster(state: DaemonRunState): TaskRoster {
       if (!short.startsWith('concourse-w') || state.roster === null) return { outcome: 'refused', detail: 'unknown-session: no live worker record owns this session' }
       return answerSeatScheduleEdit(short, params, state.roster)
     },
-    onCloudSeatAsk: (short, params, signal) => holdCloudSeatAsk(short, params, signal, dir),
+    onCloudSeatAsk: (short, params, signal) => holdCloudSeatAsk(short, params, signal),
     onChildRelaunched: short => {
       if (!short.startsWith('concourse-w') || state.roster === null) return
       onSeatSpawned(short, state.roster)
