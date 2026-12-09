@@ -42,12 +42,33 @@ const bare = (await sessions.ensureBrowserSession(ownerOf(reference), { origin: 
 Connection.prototype._rawSend = send
 
 const FIND = `
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import vm from 'node:vm'
-const text = readFileSync(process.env.MARKED_NAMES_BUNDLE, 'utf8')
-const mark = text.indexOf('get webdriver')
+const entry = process.env.MARKED_NAMES_BUNDLE
+const dir = dirname(entry)
+const manifestPath = join(dir, 'manifest.json')
+let chunkNames = []
+if (existsSync(manifestPath)) {
+  try {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    if (Array.isArray(manifest.chunks)) chunkNames = manifest.chunks.map(c => c && c.file).filter(f => typeof f === 'string')
+  } catch {}
+}
+if (chunkNames.length === 0) {
+  chunkNames = readdirSync(dir).filter(name => /^chunk-[a-f0-9]+\\.mjs$/.test(name)).sort()
+}
+const files = [entry, ...chunkNames.map(name => join(dir, name)).filter(p => existsSync(p))]
+const hits = []
+for (const file of files) {
+  const text = readFileSync(file, 'utf8')
+  for (let at = text.indexOf('get webdriver'); at !== -1; at = text.indexOf('get webdriver', at + 1)) {
+    hits.push({ file, text, mark: at })
+  }
+}
 let found = null
-if (mark !== -1 && text.indexOf('get webdriver', mark + 1) === -1) {
+if (hits.length === 1) {
+  const { text, mark } = hits[0]
   for (let from = text.lastIndexOf('function', mark); from !== -1 && mark - from < 20000 && found === null; from = from === 0 ? -1 : text.lastIndexOf('function', from - 1)) {
     for (let end = text.indexOf('}', mark); end !== -1 && end - mark < 40000; end = text.indexOf('}', end + 1)) {
       try {
