@@ -444,13 +444,16 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     }
   }
 
+  const answering = new Set<Promise<void>>()
   const server = createServer((request, response) => {
     const stopped = new AbortController()
     response.on('close', () => { if (!response.writableEnded) stopped.abort() })
-    answer(request, response, stopped.signal).catch((error: unknown) => {
+    const answered = answer(request, response, stopped.signal).catch((error: unknown) => {
       if (response.headersSent) response.destroy()
       else refuse(response, error)
     })
+    answering.add(answered)
+    void answered.finally(() => answering.delete(answered))
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -463,6 +466,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
       server.closeAllConnections()
       server.close()
       await once(server, 'close')
+      await Promise.allSettled(answering)
     },
   }
 }
