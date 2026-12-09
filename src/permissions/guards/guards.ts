@@ -14,6 +14,7 @@ export type ToolCallUnderGuard = {
   toolRef?: Tool
   asksAnswerable?: boolean
   offeredTools?: readonly string[]
+  operatorAllows?: readonly string[]
 }
 
 type ToolGuardVerdict =
