@@ -35,6 +35,7 @@ const distDir = dirname(builtDist())
 const boardModule = (await import(pathToFileURL(join(distDir, 'crew-board.mjs')).href)) as {
   open(path: string, sessionId: string, now?: () => number): BoardStore
   openCloudDoor(store: BoardStore, options: CloudDoorOptions): CloudDoor
+  view(host: Record<string, unknown>): unknown
 }
 
 type Scheduled = { at: number; fn: () => void; cancelled: boolean }
@@ -335,6 +336,36 @@ try {
 
   const storedFirst = store.read(mainP, { since: 0 }).events.find(event => event.eventId === firstPost.eventId)!
   check('condition 2: stored with authorRole cloud and target', storedFirst.authorRole === 'cloud' && storedFirst.target === 'box:ux', { authorRole: storedFirst.authorRole, target: storedFirst.target })
+  const renderBoardText = (snapshot: unknown): string => {
+    const collect = (node: unknown): string => {
+      if (node === null || node === undefined || typeof node === 'boolean') return ''
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map(collect).join('')
+      if (typeof node === 'object' && 'children' in node) return collect((node as { children: unknown }).children)
+      return ''
+    }
+    const fakeReact = {
+      createElement: (_type: unknown, _props: unknown, ...children: unknown[]) => ({ children }),
+      useState: <T,>(init: T) => [init, () => {}],
+      useMemo: <T,>(fn: () => T) => fn(),
+      useSyncExternalStore: (_sub: unknown, get: () => unknown) => get(),
+    }
+    const tree = boardModule.view({
+      React: fakeReact,
+      Text: 'Text',
+      Box: 'Box',
+      tokens: { textPrimary: 'white', textSecondary: 'white', textMuted: 'gray', focus: 'cyan', accent: 'blue', success: 'green', warning: 'yellow', error: 'red', info: 'blue', agentAccents: ['cyan', 'magenta', 'yellow', 'green'] },
+      wrapText: (text: string) => text,
+      useInput: () => {},
+      snapshot,
+      onBack: () => {},
+      width: 200,
+      height: 40,
+    })
+    return collect(tree)
+  }
+  const boardViewRendered = renderBoardText(store.view())
+  check('F3: /board viewer shows cloud role and target (outside this computer) on cloud posts', boardViewRendered.includes('[cloud · box:ux · outside this computer]'), boardViewRendered.slice(0, 400))
   check('condition 15: control chars (C0 except tab/LF, DEL, C1, bidi) struck from text and about, tab and LF kept', storedFirst.text.includes('Line\twith\ttab andnullescdelc1bidiisoalm.') && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Bidi_Control}]/u.test(storedFirst.text) && storedFirst.about === 'cloud runner field receipt', { text: storedFirst.text, about: storedFirst.about })
   check('condition 14 & R3: @all and @latecomer in text deliver to nobody; only main and seat-waiter receive it', store.boundary(lateP, new Set()) === null && store.boundary(alphaP, new Set()) === null && store.boundary(captainP, new Set()) === null, {
     late: store.boundary(lateP, new Set()),

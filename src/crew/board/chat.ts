@@ -2,7 +2,7 @@ import type { BoardModule, BoardSeat, BoardViewSnapshot } from './contracts.js'
 import type { MercuryThemeTokens } from '../../screen/theme/mercuryTokens.js'
 
 type Traffic = NonNullable<Parameters<BoardModule['view']>[0]['traffic']>
-type ChatRow = { id: string; at: string; name: string; colorName: string; slot?: number; team?: string; kind: string; text: string; thread: string; parent?: string; reply: boolean; traffic: boolean }
+type ChatRow = { id: string; at: string; name: string; colorName: string; slot?: number; team?: string; cloud?: { target?: string }; kind: string; text: string; thread: string; parent?: string; reply: boolean; traffic: boolean }
 
 export const parkedWords = (event: string): string => `parked · waiting on ${event}`
 
@@ -14,7 +14,7 @@ export function chatSeatSlot(seats: readonly BoardSeat[] | undefined, agent: str
 }
 
 export function chatRows(snapshot: BoardViewSnapshot, traffic: Traffic = [], team?: string, thread?: string): ChatRow[] {
-  const board = snapshot.events.map(event => ({ id: event.eventId, at: event.createdAt, name: event.authorName ?? event.author.agentId, colorName: event.authorName ?? event.author.agentId, slot: chatSeatSlot(snapshot.seats, event.author.agentId), team: event.team, kind: snapshot.events.some(correction => correction.corrects === event.eventId) ? `${event.kind} → correction` : event.kind, text: event.text, thread: event.threadId, parent: event.corrects ?? event.replyTo, reply: event.replyTo !== undefined || event.corrects !== undefined, traffic: event.kind === 'message' || event.kind === 'notice' }))
+  const board = snapshot.events.map(event => ({ id: event.eventId, at: event.createdAt, name: event.authorName ?? event.author.agentId, colorName: event.authorName ?? event.author.agentId, slot: chatSeatSlot(snapshot.seats, event.author.agentId), team: event.team, ...(event.authorRole === 'cloud' ? { cloud: { ...(event.target !== undefined ? { target: event.target } : {}) } } : {}), kind: snapshot.events.some(correction => correction.corrects === event.eventId) ? `${event.kind} → correction` : event.kind, text: event.text, thread: event.threadId, parent: event.corrects ?? event.replyTo, reply: event.replyTo !== undefined || event.corrects !== undefined, traffic: event.kind === 'message' || event.kind === 'notice' }))
   const mirrored = new Set(snapshot.events.map(event => event.clientOpId.replace(/^(message|resume):/, 'crew:')))
   const extra: ChatRow[] = traffic.filter(row => !mirrored.has(row.key) && !snapshot.events.some(event => (event.authorName === row.agent || event.author.agentId === row.agent) && event.text === row.text)).map(row => ({
     id: row.key, at: row.at, name: row.dir === 'to' ? 'main' : row.agent, colorName: row.dir === 'to' ? 'main' : row.agent, ...(row.dir === 'to' ? {} : { slot: chatSeatSlot(snapshot.seats, row.agent) }),
