@@ -1,4 +1,0 @@
-{
-  "comment": "Grouped contracts — every sanctioned deep-import module carries a group justification. A module joining ungrouped fails the gate until placed deliberately (--record parks it in 'unclassified').",
-  "groups": {}
-}
