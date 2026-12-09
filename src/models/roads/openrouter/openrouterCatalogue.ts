@@ -290,7 +290,7 @@ export function refreshOpenrouterCatalogue(
 }
 
 
-export type OpenrouterDisabledWhy =
+type OpenrouterDisabledWhy =
   | 'no-account'
   | 'auth-invalid'
   | 'catalogue-pending'
@@ -425,11 +425,11 @@ export function openrouterEffortVocabularyFor(
 
 export const OPENROUTER_MODEL_GROUP = 'Mercury — OpenRouter models'
 export const OPENROUTER_CONNECT_OPTION_VALUE = '__mercury_openrouter_connect__'
-export const OPENROUTER_EXPAND_OPTION_VALUE = '__mercury_openrouter_expand__'
+const OPENROUTER_EXPAND_OPTION_VALUE = '__mercury_openrouter_expand__'
 
 const OPENROUTER_PICKER_ROW_BOUND = 24
 
-export function openrouterDispatchReady(
+function openrouterDispatchReady(
   route: (model: string) => string | null = declaredRouteOf,
 ): boolean {
   return route('openrouter/auto') === 'openrouter'
@@ -569,9 +569,4 @@ function openrouterCatalogueRows(
     })
   }
   return rows
-}
-
-export function __resetOpenrouterCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
 }

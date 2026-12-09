@@ -31,7 +31,6 @@ import {
   clearCredentialStoreReadError,
   clearKeychainCache,
   clearLegacyApiKeyPrefetch,
-  ensureKeychainPrefetchCompleted,
   getLegacyApiKeyPrefetchResult,
   getMacOsKeychainStorageServiceName,
   getSecureStorage,
@@ -261,16 +260,7 @@ export function hasFirstPartyCredential(): boolean {
   }
 }
 
-export function hasAnthropicApiKeyAuth(): boolean {
-  try {
-    return getAnthropicApiKeyWithSource({ skipRetrievingKeyFromApiKeyHelper: true }).key !== null
-  } catch (error) {
-    passedOver(error)
-    return false
-  }
-}
-
-export function isCustomApiKeyApproved(key: string): boolean {
+function isCustomApiKeyApproved(key: string): boolean {
   const approved = getGlobalConfig().customApiKeyResponses?.approved ?? []
   return approved.includes(normalizeApiKeyForConfig(key))
 }
@@ -559,14 +549,6 @@ export function removeApiKeySync(): void {
 type UnsavedRefresh = { tokens: OAuthTokens; supersedes: string; warning: string; at: number }
 let unsavedRefresh: UnsavedRefresh | null = null
 
-export function getOAuthRefreshSaveFailure(): { warning: string; at: number } | null {
-  return unsavedRefresh === null ? null : { warning: unsavedRefresh.warning, at: unsavedRefresh.at }
-}
-
-export function __resetUnsavedRefreshForTest(): void {
-  unsavedRefresh = null
-}
-
 export function clearUnsavedRefresh(): void {
   unsavedRefresh = null
 }
@@ -704,9 +686,6 @@ export function markKnownDeadRefreshToken(refreshToken: string): void {
   knownDeadRefreshTokens.add(refreshToken)
 }
 
-export function __resetKnownDeadRefreshTokensForTest(): void {
-  knownDeadRefreshTokens.clear()
-}
 export function isAnthropicOAuthSignInExpired(): boolean {
   try {
     const tokens = getClaudeAIOAuthTokens()
@@ -832,5 +811,3 @@ export function getOauthAccountInfo() {
   }
   return getGlobalConfig().oauthAccount
 }
-
-export { ensureKeychainPrefetchCompleted }

@@ -72,12 +72,6 @@ export function nousAccountFailure(env: NodeJS.ProcessEnv = hostEnv()): NousAcco
   return failure
 }
 
-export function __resetNousUsageForTest(): void {
-  observed = null
-  failure = null
-  observedIdentity = 'none'
-}
-
 function num(v: unknown): number | undefined {
   if (typeof v === 'number' && Number.isFinite(v)) return v
   if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v)

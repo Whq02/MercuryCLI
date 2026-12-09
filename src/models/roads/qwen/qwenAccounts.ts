@@ -19,7 +19,7 @@ export interface QwenEndpoint {
   baseUrl: string
 }
 
-export const QWEN_SHARED_ENDPOINTS: readonly QwenEndpoint[] = [
+const QWEN_SHARED_ENDPOINTS: readonly QwenEndpoint[] = [
   { id: 'singapore', label: 'International (Singapore)', plan: 'pay-as-you-go', baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' },
   { id: 'beijing', label: 'China (Beijing)', plan: 'pay-as-you-go', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
   { id: 'hongkong', label: 'China (Hong Kong)', plan: 'pay-as-you-go', baseUrl: 'https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1' },
@@ -55,7 +55,7 @@ export function qwenEndpointBase(endpoint: QwenEndpoint, env: NodeJS.ProcessEnv 
   return seam ? `${seam}/${endpoint.id}` : endpoint.baseUrl
 }
 
-export function qwenProbeEndpoints(env: NodeJS.ProcessEnv = hostEnv()): QwenEndpoint[] {
+function qwenProbeEndpoints(env: NodeJS.ProcessEnv = hostEnv()): QwenEndpoint[] {
   const workspace = qwenWorkspaceId(env)
   const dedicated = workspace
     ? WORKSPACE_REGIONS.map(row => ({ id: row.id, label: row.label, plan: 'pay-as-you-go' as const, baseUrl: `https://${workspace}.${row.region}.maas.aliyuncs.com/compatible-mode/v1` }))
@@ -165,10 +165,6 @@ function qwenBindingIdentity(key: string): string {
 
 export function rememberQwenBoundBase(key: string, baseUrl: string): void {
   boundBases.set(qwenBindingIdentity(key), baseUrl.replace(/\/+$/, ''))
-}
-
-export function forgetQwenBoundBases(): void {
-  boundBases.clear()
 }
 
 export function qwenBoundBase(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {

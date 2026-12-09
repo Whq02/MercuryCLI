@@ -67,7 +67,7 @@ async function readRentingSessionRow(record: Pick<HostRecord, 'sessionId'>): Pro
     return { state: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
 }
-export async function rentingSessionModel(record: Pick<HostRecord, 'sessionId'>): Promise<string | undefined> {
+async function rentingSessionModel(record: Pick<HostRecord, 'sessionId'>): Promise<string | undefined> {
   const result = await readRentingSessionRow(record)
   return result.state === 'found' ? result.row.modelKey : undefined
 }
@@ -86,7 +86,7 @@ async function attemptSwitchRentingSession(record: Pick<HostRecord, 'sessionId'>
     return { state: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
 }
-export async function switchRentingSession(record: Pick<HostRecord, 'sessionId'>, model: string): Promise<boolean> {
+async function switchRentingSession(record: Pick<HostRecord, 'sessionId'>, model: string): Promise<boolean> {
   return (await attemptSwitchRentingSession(record, model)).state === 'restored'
 }
 export async function restoreRentingSessionOutcome(record: Pick<HostRecord, 'sessionId' | 'sessionModel' | 'sessionModelBefore'>): Promise<SessionRestoreOutcome> {
@@ -96,9 +96,6 @@ export async function restoreRentingSessionOutcome(record: Pick<HostRecord, 'ses
   if (row.state === 'failed') return { state: 'failed', detail: row.detail }
   if (row.row.modelKey !== record.sessionModel) return { state: 'skipped' }
   return attemptSwitchRentingSession(record, record.sessionModelBefore)
-}
-export async function restoreRentingSession(record: Pick<HostRecord, 'sessionId' | 'sessionModel' | 'sessionModelBefore'>): Promise<boolean> {
-  return (await restoreRentingSessionOutcome(record)).state === 'restored'
 }
 function watchedSourceFor(source: WeightsSource | undefined, hit: HostVendorId, managed: boolean, volume: KeptVolume | undefined): { source?: WeightsSource; skip?: string } {
   if (!source) return {}

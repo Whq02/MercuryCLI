@@ -10,7 +10,7 @@ import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
 
 export const LAMBDA_STORAGE_NOTICE = 'Root disk survives restart; Terminate deletes it. No Stop: compute bills until Terminate.'
 export const LAMBDA_KEY_NOTICE = 'Adds an SSH key to your Lambda account for new rentals. Remove it in the console when finished.'
-export const LAMBDA_USER_DATA = '#cloud-config\n' + JSON.stringify({
+const LAMBDA_USER_DATA = '#cloud-config\n' + JSON.stringify({
   package_update: true, packages: ['tmux', 'curl', 'util-linux'],
   runcmd: [['mkdir', '-p', '/workspace'], ['chown', 'ubuntu:ubuntu', '/workspace'], ['groupadd', '-f', 'docker'], ['usermod', '-aG', 'docker', 'ubuntu']],
 })
@@ -28,7 +28,7 @@ const catalogueSchema = z.object({ data: z.record(z.string(), z.object({ instanc
 const keyName = (publicKey: string): string => 'mercury-host-' + createHash('sha256').update(keyMaterial(publicKey)).digest('hex').slice(0, 16)
 const sortOffers = (a: HostOffer, b: HostOffer): number => Number(a.recipe.verified.by === 'unverified') - Number(b.recipe.verified.by === 'unverified') || a.price - b.price || a.recipe.id.localeCompare(b.recipe.id) || (a.dataCenter ?? '').localeCompare(b.dataCenter ?? '')
 
-export function lambdaGpu(description: string): { id: string; memory: number } | undefined {
+function lambdaGpu(description: string): { id: string; memory: number } | undefined {
   const memory = /\b(\d+(?:\.\d+)?)\s*(?:GB|GiB)\b/i.exec(description)
   if (!memory || Number(memory[1]) <= 0) return undefined
   return { id: description, memory: Number(memory[1]) }

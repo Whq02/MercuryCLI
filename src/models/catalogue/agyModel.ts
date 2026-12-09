@@ -32,7 +32,7 @@ export function writeAgyOffer(offer: AgyOffer): void {
   publishAtomicSync(offerPath(), JSON.stringify(offer), { mode: 0o600 })
 }
 
-export function readAgyOffer(): AgyOffer | null {
+function readAgyOffer(): AgyOffer | null {
   const path = offerPath()
   if (!existsSync(path)) return null
   try {

@@ -181,7 +181,7 @@ function providerWord(value: unknown, absent: string): string {
   return clean === '' ? absent : clean.slice(0, PROVIDER_WORD_LIMIT).toWellFormed()
 }
 
-export function readInputTransformations(response: Record<string, unknown> | undefined): OpenaiInputTransformation[] {
+function readInputTransformations(response: Record<string, unknown> | undefined): OpenaiInputTransformation[] {
   const rows = Array.isArray(response?.input_transformations) ? response.input_transformations : []
   const out: OpenaiInputTransformation[] = []
   for (const raw of rows) {
@@ -607,10 +607,6 @@ function parseUsage(usage: Record<string, unknown>): OpenaiUsage {
 }
 
 let bareStreamErrors = 0
-
-export function bareStreamErrorCount(): number {
-  return bareStreamErrors
-}
 
 const ordinal = (n: number): string => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`)
 

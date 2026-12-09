@@ -29,7 +29,7 @@ function uuidOf(seed: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
-export function devinMetadata(token: string, identity: 'cli' | 'catalogue', platform: NodeJS.Platform = process.platform): Buffer {
+function devinMetadata(token: string, identity: 'cli' | 'catalogue', platform: NodeJS.Platform = process.platform): Buffer {
   const cli = identity === 'cli'
   const version = cli ? DEVIN_CLI_VERSION : DEVIN_CATALOGUE_VERSION
   return Buffer.concat([
@@ -48,7 +48,7 @@ export function devinUnaryRequest(token: string, identity: 'cli' | 'catalogue'):
   return protoMessage(1, devinMetadata(token, identity))
 }
 
-export function devinToolCallId(id: string): string {
+function devinToolCallId(id: string): string {
   return id.length <= TOOL_CALL_ID_LIMIT && /^[A-Za-z0-9_-]+$/.test(id) ? id : `call_${createHash('sha256').update(id).digest('hex').slice(0, 32)}`
 }
 
@@ -151,7 +151,7 @@ export function encodeDevinChatRequest(request: CompatChatRequest, turn: DevinTu
 const text = (field: ProtoField): string => field.wire === 'bytes' ? field.value.toString('utf8') : ''
 const count = (field: ProtoField): number => field.wire === 'varint' ? field.value : 0
 
-export interface DevinToolCallDelta {
+interface DevinToolCallDelta {
   id: string
   name: string
   argumentsJson: string

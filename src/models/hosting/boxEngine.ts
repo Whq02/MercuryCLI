@@ -20,7 +20,7 @@ const OLLAMA_BOX_RELEASE = {
 } as const
 
 interface BoxStartOptions { runner?: HostRunner; signal?: AbortSignal; timeoutMs?: number; pauseMs?: number; port?: number; bank: boolean; destination: string; confirmed: boolean; onStep?: (words: string) => void }
-export function boxEngineScript(box: HostBox, recipe: BoxRecipe, executable: string, destination: string, port: number, loadModel = true): string {
+function boxEngineScript(box: HostBox, recipe: BoxRecipe, executable: string, destination: string, port: number, loadModel = true): string {
   const env: Record<string, string> = recipe.engine === 'ollama' ? { OLLAMA_HOST: '127.0.0.1:' + port, OLLAMA_MODELS: destination, OLLAMA_KEEP_ALIVE: '-1', ...(recipe.contextPerSlot ? { OLLAMA_CONTEXT_LENGTH: String(recipe.contextPerSlot) } : {}) } : {}
   const args = recipe.engine === 'ollama' ? ['serve'] : ['--model', boxJoin(box, destination, recipe.files![0]!), '--alias', recipe.model, '--host', '127.0.0.1', '--port', String(port), '--jinja', '--n-gpu-layers', 'all', '--ctx-size', String(recipe.contextPerSlot! * (recipe.slots ?? 1)), '--parallel', String(recipe.slots ?? 1), '--flash-attn', 'on', '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0', '--metrics']
   const body = JSON.stringify({ model: recipe.model, keep_alive: -1, ...(recipe.contextPerSlot ? { options: { num_ctx: recipe.contextPerSlot } } : {}) })

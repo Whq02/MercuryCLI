@@ -1,4 +1,4 @@
-import { getInitialSettings, updateSettingsForSource } from '../../platform/settings/settings.js'
+import { getInitialSettings } from '../../platform/settings/settings.js'
 import type { SettingsJson } from '../../platform/settings/settingsSchema.js'
 import { gibWords, kvCacheBytes, projectLoad, tokensWords, type KvGeometry } from './localServerMemory.js'
 import type { LocalServerTruth } from './localServerTruth.js'
@@ -26,7 +26,7 @@ export const PARALLEL_SLOTS_LADDER: readonly number[] = [1, 2, 3, 4, 6, 8]
 export const KEEP_ALIVE_LADDER: readonly string[] = ['5m', '10m', '30m', '1h', '4h', '24h', '-1']
 export const CONTEXT_LENGTH_LADDER: readonly number[] = [4096, 8192, 16384, 32768, 65536, 131072, 262144]
 
-export const KEEP_ALIVE_PATTERN = /^(-?\d+|-?(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+)$/
+const KEEP_ALIVE_PATTERN = /^(-?\d+|-?(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+)$/
 
 export interface LocalServerSettings {
   maxLoadedModels?: number
@@ -35,7 +35,7 @@ export interface LocalServerSettings {
   contextLength?: number
 }
 
-export function localServerSettingsOf(merged: SettingsJson | undefined): LocalServerSettings {
+function localServerSettingsOf(merged: SettingsJson | undefined): LocalServerSettings {
   const raw = merged?.local?.server
   if (!raw || typeof raw !== 'object') return {}
   const out: LocalServerSettings = {}
@@ -50,11 +50,7 @@ export function readLocalServerSettings(): LocalServerSettings {
   return localServerSettingsOf(getInitialSettings() as SettingsJson)
 }
 
-export function writeLocalServerSetting(id: LocalServerKnobId, value: number | string | undefined): { error: Error | null } {
-  return updateSettingsForSource('userSettings', { local: { server: { [id]: value } } } as Partial<SettingsJson>)
-}
-
-export function knobEnvValue(value: number | string): string {
+function knobEnvValue(value: number | string): string {
   return String(value)
 }
 
@@ -67,11 +63,11 @@ export function settingsAsEnv(settings: LocalServerSettings): Record<string, str
   return env
 }
 
-export type KeepAlive = { kind: 'seconds'; seconds: number } | { kind: 'forever' } | { kind: 'unload' }
+type KeepAlive = { kind: 'seconds'; seconds: number } | { kind: 'forever' } | { kind: 'unload' }
 
 const UNITS: Record<string, number> = { ns: 1e-9, us: 1e-6, 'µs': 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 }
 
-export function parseKeepAlive(text: string | undefined): KeepAlive | undefined {
+function parseKeepAlive(text: string | undefined): KeepAlive | undefined {
   const raw = (text ?? '').trim()
   if (!KEEP_ALIVE_PATTERN.test(raw)) return undefined
   if (/^-?\d+$/.test(raw)) {
@@ -88,7 +84,7 @@ export function parseKeepAlive(text: string | undefined): KeepAlive | undefined 
   return { kind: 'seconds', seconds }
 }
 
-export function keepAliveWords(text: string | undefined): string {
+function keepAliveWords(text: string | undefined): string {
   const parsed = parseKeepAlive(text)
   if (!parsed) return text === undefined ? 'unset' : `${text} (not a duration)`
   if (parsed.kind === 'forever') return `${text} · never unloads`

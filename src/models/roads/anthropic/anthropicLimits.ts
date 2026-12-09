@@ -147,11 +147,6 @@ function currentAnthropicOwner(now: () => number = Date.now): string {
 
 let ownerOverrideForTest: (() => string) | null = null
 let accountNameOverrideForTest: (() => string) | null = null
-export function __setAnthropicOwnerResolverForTest(resolver: (() => string) | null, accountName: (() => string) | null = null): void {
-  ownerOverrideForTest = resolver
-  accountNameOverrideForTest = accountName
-  ownerCache = null
-}
 function resolveOwner(): string {
   return ownerOverrideForTest !== null ? ownerOverrideForTest() : currentAnthropicOwner()
 }
@@ -227,7 +222,7 @@ function wordOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
 }
 
-export function decodeAnthropicExtraUsage(body: unknown, observedAtMs: number): AnthropicExtraUsageRecord {
+function decodeAnthropicExtraUsage(body: unknown, observedAtMs: number): AnthropicExtraUsageRecord {
   const stamp = { source: 'endpoint' as const, observedAtMs }
   const top = typeof body === 'object' && body !== null ? (body as { extra_usage?: unknown; spend?: unknown }) : {}
   const spend = typeof top.spend === 'object' && top.spend !== null ? (top.spend as Record<string, unknown>) : undefined
@@ -441,7 +436,7 @@ function detectEarlyWarning(headers: Headers, fallbackAvailable: boolean): Early
   return warning
 }
 
-export function computeNewLimitsFromHeaders(headers: Headers): AnthropicLimits {
+function computeNewLimitsFromHeaders(headers: Headers): AnthropicLimits {
   const stated = (name: string): string | undefined => headerValue(headers, `anthropic-ratelimit-unified-${name}`) || undefined
   const status = (stated('status') ?? 'allowed') as QuotaStatus
   const reset = stated('reset')
@@ -734,11 +729,6 @@ export function extractQuotaStatusFromError(error: unknown): void {
 }
 
 
-export function __setRawUtilizationForTest(record: RawUtilization): void {
-  rawUtilization = record
-  noteUsageRecordChanged()
-}
-
 export function resetLimitsForCredentialSwitch(): void {
   usageCredentialEpoch++
   rawUtilization = {}
@@ -754,4 +744,4 @@ export function resetLimitsForCredentialSwitch(): void {
   }
 }
 
-export { getRateLimitErrorMessage, getRateLimitWarning, getUsingOverageText } from './rateLimitMessages.js'
+export { getRateLimitErrorMessage } from './rateLimitMessages.js'

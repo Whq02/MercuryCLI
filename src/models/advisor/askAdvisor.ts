@@ -13,13 +13,13 @@ import {
 } from './advisorNote.js'
 import { advisorDispatchEffort, advisorSeatRefusal, readAdvisorSettings, resolveAdvisorModel } from './advisorSettings.js'
 
-export const ADVISOR_QUESTION_MAX_CHARS = 4000
+const ADVISOR_QUESTION_MAX_CHARS = 4000
 
-export const ADVISOR_ASK_PROMPT_TAIL = 'The agent asked you the question above between your scheduled notes. Answer it directly in at most eight lines, addressed to the agent: what you would check, what you think it is missing, or the decision you would take and why. If you cannot tell from what you were shown, say what the agent should look at to find out.'
+const ADVISOR_ASK_PROMPT_TAIL = 'The agent asked you the question above between your scheduled notes. Answer it directly in at most eight lines, addressed to the agent: what you would check, what you think it is missing, or the decision you would take and why. If you cannot tell from what you were shown, say what the agent should look at to find out.'
 
 export type AskAdvisorResult = { ok: true; reply: string; model: string } | { ok: false; reason: string }
 
-export function composeAskPrompt(memory: string, digest: string, question: string): string {
+function composeAskPrompt(memory: string, digest: string, question: string): string {
   return [
     '<your_earlier_notes>',
     memory,

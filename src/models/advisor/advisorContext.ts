@@ -6,7 +6,7 @@ import { getProjectDir } from '../../sessions/transcripts/paths.js'
 import { ADVISOR_INCOMPLETE_EVIDENCE_RULE, advisorTranscriptTail, clipAdvisorText } from './advisorProjection.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export type AdvisorRowKind = 'digest' | 'note' | 'question' | 'reply' | 'summary'
+type AdvisorRowKind = 'digest' | 'note' | 'question' | 'reply' | 'summary'
 
 export interface AdvisorRow {
   kind: AdvisorRowKind
@@ -26,12 +26,12 @@ export interface AdvisorContext {
   lookedAt?: number
 }
 
-export const ADVISOR_CONTEXT_SCHEMA = 1
-export const ADVISOR_CONTEXT_DIR = 'advisor'
-export const ADVISOR_FOLD_KEEP = 6
-export const ADVISOR_FOLD_RESERVE_TOKENS = 20_000
-export const ADVISOR_SUMMARY_MAX_CHARS = 4000
-export const ADVISOR_BYTES_PER_TOKEN = 4
+const ADVISOR_CONTEXT_SCHEMA = 1
+const ADVISOR_CONTEXT_DIR = 'advisor'
+const ADVISOR_FOLD_KEEP = 6
+const ADVISOR_FOLD_RESERVE_TOKENS = 20_000
+const ADVISOR_SUMMARY_MAX_CHARS = 4000
+const ADVISOR_BYTES_PER_TOKEN = 4
 const ADVISOR_ROW_TOKEN_OVERHEAD = 8
 const FOLD_TRANSCRIPT_MAX_CHARS = 60_000
 
@@ -39,20 +39,16 @@ const contexts = new Map<string, AdvisorContext>()
 
 let defaultClock: () => number = Date.now
 
-export function setAdvisorClockForTests(now: (() => number) | null): void {
-  defaultClock = now ?? Date.now
-}
-
 export function advisorDefaultClock(): () => number {
   return defaultClock
 }
 
-export function advisorContextDir(): string {
+function advisorContextDir(): string {
   const projectDir = getSessionProjectDir() ?? getProjectDir(getOriginalCwd())
   return join(projectDir, getSessionId(), ADVISOR_CONTEXT_DIR)
 }
 
-export function advisorContextPath(agentId: string, dir: string = advisorContextDir()): string {
+function advisorContextPath(agentId: string, dir: string = advisorContextDir()): string {
   return join(dir, `${agentId}.jsonl`)
 }
 
@@ -74,7 +70,7 @@ function headLine(agentId: string): string {
   return `${JSON.stringify({ schema: ADVISOR_CONTEXT_SCHEMA, kind: 'head', agentId })}\n`
 }
 
-export function parseAdvisorContextLines(agentId: string, text: string): AdvisorRow[] {
+function parseAdvisorContextLines(agentId: string, text: string): AdvisorRow[] {
   const rows: AdvisorRow[] = []
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue
@@ -127,7 +123,7 @@ export async function loadAdvisorContext(
   return context
 }
 
-export function advisorLastNoteAt(context: Pick<AdvisorContext, 'rows'>): number | undefined {
+function advisorLastNoteAt(context: Pick<AdvisorContext, 'rows'>): number | undefined {
   for (let i = context.rows.length - 1; i >= 0; i--) {
     const row = context.rows[i]!
     if (row.kind !== 'note') continue
@@ -139,18 +135,6 @@ export function advisorLastNoteAt(context: Pick<AdvisorContext, 'rows'>): number
 
 export function advisorClockStart(context: Pick<AdvisorContext, 'rows' | 'openedAt' | 'lookedAt'>): number {
   return context.lookedAt ?? advisorLastNoteAt(context) ?? context.openedAt
-}
-
-export function peekAdvisorContext(agentId: string): AdvisorContext | undefined {
-  return contexts.get(agentId)
-}
-
-export function forgetAdvisorContext(agentId: string): void {
-  contexts.delete(agentId)
-}
-
-export function resetAdvisorContextsForTests(): void {
-  contexts.clear()
 }
 
 async function appendFoldMarker(context: AdvisorContext, marker: AdvisorRow): Promise<void> {
@@ -175,25 +159,25 @@ export async function appendAdvisorRow(context: AdvisorContext, row: AdvisorRow)
   }
 }
 
-export function advisorRowTokens(row: AdvisorRow): number {
+function advisorRowTokens(row: AdvisorRow): number {
   return Math.ceil(row.text.length / ADVISOR_BYTES_PER_TOKEN) + ADVISOR_ROW_TOKEN_OVERHEAD
 }
 
-export function advisorGaugeTokens(context: Pick<AdvisorContext, 'rows'>): number {
+function advisorGaugeTokens(context: Pick<AdvisorContext, 'rows'>): number {
   let total = 0
   for (const row of context.rows) total += advisorRowTokens(row)
   return total
 }
 
-export function advisorFoldThreshold(window: number): number {
+function advisorFoldThreshold(window: number): number {
   return Math.max(Math.floor(window / 2), window - ADVISOR_FOLD_RESERVE_TOKENS)
 }
 
-export function advisorShouldFold(tokens: number, window: number): boolean {
+function advisorShouldFold(tokens: number, window: number): boolean {
   return window > 0 && tokens >= advisorFoldThreshold(window)
 }
 
-export async function advisorWindowOf(model: string): Promise<number> {
+async function advisorWindowOf(model: string): Promise<number> {
   const { getEffectiveContextWindowSize } = await import('../../engine/compaction/autoFold.js')
   return getEffectiveContextWindowSize(model)
 }
@@ -213,14 +197,14 @@ const roleWord = (row: AdvisorRow): string => {
   }
 }
 
-export function renderAdvisorFoldTranscript(rows: readonly AdvisorRow[]): string {
+function renderAdvisorFoldTranscript(rows: readonly AdvisorRow[]): string {
   return advisorTranscriptTail(
     rows.filter(row => row.text.trim() !== '').map(row => `[${roleWord(row)}] ${row.text}`),
     FOLD_TRANSCRIPT_MAX_CHARS,
   )
 }
 
-export function advisorFoldSummaryPrompt(): string {
+function advisorFoldSummaryPrompt(): string {
   return [
     "You are summarizing the older portion of an advisor's own memory. The advisor is a second model that reads a working agent's conversation on a cadence and writes the agent short notes. The newest rows are kept verbatim; your summary REPLACES the older rows and is the advisor's only memory of them.",
     '',
@@ -242,7 +226,7 @@ export interface AdvisorFoldResult {
   refused?: string
 }
 
-export async function foldAdvisorContext(
+async function foldAdvisorContext(
   context: AdvisorContext,
   opts: { model: string; keep?: number; summarize?: AdvisorSummarizer },
 ): Promise<AdvisorFoldResult> {

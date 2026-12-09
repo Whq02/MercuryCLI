@@ -70,7 +70,7 @@ function liveCatalogue(): { entries: ProviderCatalogueEntry[]; fetchedAtMs: numb
   return { entries, fetchedAtMs: snapshot.fetchedAtMs }
 }
 
-export function describeOpenaiProvider(): ProviderDescription {
+function describeOpenaiProvider(): ProviderDescription {
   const account = activeAccount()
   const live = liveCatalogue()
   return {
@@ -102,7 +102,7 @@ function openaiStatus(): ProviderStatus {
   return { available: true }
 }
 
-export function listOpenaiModels(): ProviderModel[] {
+function listOpenaiModels(): ProviderModel[] {
   if (!openaiStatus().available) return []
   const live = liveCatalogue()
   if (!live) return []
@@ -118,7 +118,7 @@ export function listOpenaiModels(): ProviderModel[] {
   }))
 }
 
-export function resolveOpenaiModel(
+function resolveOpenaiModel(
   modelClass: ProviderModelClass,
 ): ProviderModelRef | null {
   if (modelClass !== 'gpt') return null

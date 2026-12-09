@@ -31,7 +31,7 @@ const PRODUCTION_CONFIG: OauthConfig = {
 }
 
 export const ANTHROPIC_CLIENT_CONTRACT_VERSION = '2.1.337'
-export const ANTHROPIC_CLIENT_CONTRACT_AS_OF = '2026-12-07'
+const ANTHROPIC_CLIENT_CONTRACT_AS_OF = '2026-12-07'
 
 const CLIENT_CONTRACT_VERSION_SHAPE = /^\d+\.\d+\.\d+$/
 
@@ -80,7 +80,7 @@ export const INFERENCE_SCOPE = 'user:inference'
 export const PROFILE_SCOPE = 'user:profile'
 export const OAUTH_BETA_HEADER = 'oauth-2025-04-20'
 
-export function isLoopbackOauthOrigin(url: string): boolean {
+function isLoopbackOauthOrigin(url: string): boolean {
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false

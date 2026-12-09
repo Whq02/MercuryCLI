@@ -77,7 +77,7 @@ export function noteOpenaiSourceIdentity(source: OpenaiLimitSource, identity: st
 }
 
 
-export interface OpenaiObservedWindow {
+interface OpenaiObservedWindow {
   usedPct?: number
   windowMinutes?: number
   resetsAtMs?: number
@@ -85,7 +85,7 @@ export interface OpenaiObservedWindow {
   source?: 'headers' | 'endpoint'
 }
 
-export interface OpenaiObservedCredits {
+interface OpenaiObservedCredits {
   hasCredits: boolean
   unlimited: boolean
   balance?: string
@@ -106,7 +106,7 @@ export function openaiSubscriptionRevision(): number {
   return subscriptionRevision
 }
 
-export function decodeOpenaiCredits(raw: unknown, observedAtMs: number, source: 'headers' | 'endpoint'): OpenaiObservedCredits | undefined {
+function decodeOpenaiCredits(raw: unknown, observedAtMs: number, source: 'headers' | 'endpoint'): OpenaiObservedCredits | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const o = raw as Record<string, unknown>
   if (typeof o.has_credits !== 'boolean' || typeof o.unlimited !== 'boolean') return undefined
@@ -244,15 +244,6 @@ export function adoptOpenaiWindowFact(record: unknown): boolean {
   if (held !== null && held.observedAtMs >= observedAtMs) return false
   recordOpenaiUsageLimit(state === 'clear' ? 0 : resetsAtMs, source, () => observedAtMs)
   return true
-}
-
-export function __resetOpenaiLimitStateForTest(): void {
-  observedBySource['chatgpt-subscription'] = null
-  observedBySource['api-key'] = null
-  identityBySource['chatgpt-subscription'] = null
-  identityBySource['api-key'] = null
-  observedUsage = {}
-  subscriptionRevision++
 }
 
 export function clearOpenaiUsageLimit(source: OpenaiLimitSource): void {

@@ -2,9 +2,9 @@ import { resolveSetupIo, seconds, shellArgv, type ResolvedSetupIo } from './setu
 import { SETUP_EXEC_TIMEOUT_MS, SETUP_INSTALL_POLL_MS, type ExecResult, type InstallPlan, type InstallVia, type OllamaInstallFound, type SetupIo, type SetupPlatform } from './setupTypes.js'
 import { ollamaFixedPlaces, ollamaWindowsExeCandidate } from '../../platform/host-os/vendors.js'
 
-export type InstallDoc = { platform: SetupPlatform; via: InstallVia; url: string; excerpt: string; command: string }
+type InstallDoc = { platform: SetupPlatform; via: InstallVia; url: string; excerpt: string; command: string }
 
-export const INSTALL_DOCS: readonly InstallDoc[] = [
+const INSTALL_DOCS: readonly InstallDoc[] = [
   {
     platform: 'darwin',
     via: 'brew',

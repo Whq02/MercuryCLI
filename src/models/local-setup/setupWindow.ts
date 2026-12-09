@@ -1,18 +1,9 @@
-import { kvGeometryOf, type KvGeometry } from '../local-server/localServerMemory.js'
+import { kvGeometryOf } from '../local-server/localServerMemory.js'
 import { parseOllamaTags } from '../local-server/localServerTruth.js'
-import { fitLocalWindow, fitLocalWindowOn, localWindowFitWords, type LocalWindowFit } from '../local-server/localWindowFit.js'
+import { fitLocalWindowOn } from '../local-server/localWindowFit.js'
 import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
 import { num, readJson, rec, resolveSetupIo, str } from './setupIo.js'
 import type { SetupIo, WindowChoice } from './setupTypes.js'
-
-export function windowWords(choice: Omit<LocalWindowFit, 'words'>): string {
-  return localWindowFitWords(choice)
-}
-
-export function chooseWindowFrom(args: { tag: string; weightsBytes: number; geometry: KvGeometry; trainedMax?: number; machineBytes: number; usableBytes: number; usableSource?: string; slots: number; cacheType?: string }): WindowChoice {
-  const { tag, ...input } = args
-  return { ...cappedLocalWindowFit(fitLocalWindow({ name: tag, ...input })), tag }
-}
 
 export async function chooseWindow(root: string, tag: string, seam: SetupIo = {}): Promise<WindowChoice> {
   const io = resolveSetupIo(seam)

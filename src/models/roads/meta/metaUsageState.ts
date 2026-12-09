@@ -35,13 +35,6 @@ function currentGrantIdentity(): string {
   return grant ? credentialFingerprint(grant.accessToken) : 'none'
 }
 
-export function __resetMetaUsageForTest(): void {
-  lastFailure = null
-  lastFailureIdentity = 'none'
-  lastAttemptAtMs = 0
-  inFlight = null
-}
-
 export function metaObservedMuseCodeUsage(): {
   usage: MetaMuseCodeUsageView | null
   failure: MetaMuseCodeUsageFailure | null

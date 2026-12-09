@@ -48,6 +48,7 @@ for (const family of FAMILIES) {
     writeFileSync(join(home, 'settings.json'), '{}')
     const provider = family === 'zai' ? 'zai' : 'moonshot'
     const retired = family === 'zai' ? 'glm-5.3' : 'kimi-k3'
+    const pinned = family === 'zai' ? 'glm-5.4' : 'kimi-k3'
     const next = family === 'zai' ? 'glm-fixture-next' : 'kimi-fixture-next'
     const kept = family === 'zai' ? 'glm-5.2' : 'kimi-k2.6'
     const live = { object: 'list', data: [
@@ -70,7 +71,7 @@ for (const family of FAMILIES) {
         const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}
         const isList = req.method === 'GET' && path.endsWith('/models')
         const isChat = req.method === 'POST' && path.endsWith('/chat/completions')
-        const served = live.data.some(row => row.id === body.model) || (serveRetired && body.model === retired)
+        const served = live.data.some(row => row.id === body.model) || (serveRetired && body.model === pinned)
         const status = req.headers.authorization !== `Bearer ${KEY}` ? 401 : isList ? listMode === 'unreachable' ? 503 : 200 : isChat && served ? 200 : 404
         const hit = { method: req.method ?? '', url: path, ...(typeof body.model === 'string' ? { model: body.model } : {}), status }
         wire.push(hit)
@@ -137,7 +138,7 @@ for (const family of FAMILIES) {
           { name: 'retired', model: retired, providerReason: true },
           { name: 'empty', model: next, list: 'empty', expected: next },
           { name: 'unreachable', model: next, list: 'unreachable', expected: next },
-          { name: 'unread-default', list: 'unreachable', oldServed: true, expected: retired },
+          { name: 'unread-default', list: 'unreachable', oldServed: true, expected: pinned },
           { name: 'traffic-off', model: next, dark: true, expected: next },
         ] : [
           { name: 'default', expected: next },

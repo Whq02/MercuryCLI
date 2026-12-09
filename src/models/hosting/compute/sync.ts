@@ -7,7 +7,7 @@ import { checked, remote } from './transport.js'
 
 type Selection = { repo: string; commit: string; trackedPatch?: boolean }
 type Snapshot = { commit: string; pack: string; patch?: string }
-export async function withCommitSnapshot<T>(spec: Selection, signal: AbortSignal, use: (snapshot: Snapshot) => Promise<T>): Promise<T> {
+async function withCommitSnapshot<T>(spec: Selection, signal: AbortSignal, use: (snapshot: Snapshot) => Promise<T>): Promise<T> {
   const scratch = mkdtempSync(join(tmpdir(), 'runner-sync-'))
   const run = { cwd: spec.repo, signal }
   try {

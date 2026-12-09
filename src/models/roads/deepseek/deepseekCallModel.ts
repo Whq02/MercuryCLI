@@ -8,7 +8,7 @@ import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProvide
 import { deepseekChatCompletionsUrl, resolveDeepseekApiKey } from './deepseekAccounts.js'
 import { deepseekCurrentModelId } from '../../facts/pins/deepseekPins.js'
 
-export const deepseekLaneProfile: CompatLaneProfile = {
+const deepseekLaneProfile: CompatLaneProfile = {
   lane: 'deepseek',
   providerLabel: 'DeepSeek',
   resolveCredential: () => {

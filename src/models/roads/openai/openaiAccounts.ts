@@ -140,7 +140,7 @@ function jwtExpiryMs(token: string): number | undefined {
   return typeof exp === 'number' ? exp * 1000 : undefined
 }
 
-export function tokensFromExchange(raw: {
+function tokensFromExchange(raw: {
   id_token: string
   access_token: string
   refresh_token: string

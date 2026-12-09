@@ -24,7 +24,7 @@ import { ALL_MODEL_CONFIGS, familyHeadOf } from '../facts/builtInModelTable.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 
-export type ModelCosts = {
+type ModelCosts = {
   inputTokens: number
   outputTokens: number
   promptCacheWriteTokens: number
@@ -51,12 +51,12 @@ function tierFromInputOutput(input: number, output: number): ModelCosts {
   }
 }
 
-export const COST_TIER_2_10: ModelCosts = tierFromInputOutput(2, 10)
+const COST_TIER_2_10: ModelCosts = tierFromInputOutput(2, 10)
 const COST_TIER_3_15: ModelCosts = tierFromInputOutput(3, 15)
 const COST_TIER_15_75: ModelCosts = tierFromInputOutput(15, 75)
-export const COST_TIER_5_25: ModelCosts = tierFromInputOutput(5, 25)
-export const COST_TIER_10_50: ModelCosts = tierFromInputOutput(10, 50)
-export const COST_FABLE_5_1: ModelCosts = {
+const COST_TIER_5_25: ModelCosts = tierFromInputOutput(5, 25)
+const COST_TIER_10_50: ModelCosts = tierFromInputOutput(10, 50)
+const COST_FABLE_5_1: ModelCosts = {
   ...COST_TIER_10_50,
   promptCacheReadTokens: 0.25,
 }
@@ -64,7 +64,7 @@ const COST_FABLE_5_2: ModelCosts = {
   ...tierFromInputOutput(8, 40),
   promptCacheReadTokens: 0.2,
 }
-export const COST_OPUS_5_5: ModelCosts = {
+const COST_OPUS_5_5: ModelCosts = {
   ...tierFromInputOutput(4, 20),
   promptCacheReadTokens: 0.2,
 }
@@ -73,7 +73,7 @@ const COST_HAIKU_45: ModelCosts = tierFromInputOutput(1, 5)
 const COST_HAIKU_55: ModelCosts = tierFromInputOutput(0.1, 0.5)
 const COST_HAIKU_55_LONG: ModelCosts = tierFromInputOutput(0.5, 2.5)
 
-export const COST_LOCAL_SERVER: ModelCosts = {
+const COST_LOCAL_SERVER: ModelCosts = {
   inputTokens: 0,
   outputTokens: 0,
   promptCacheWriteTokens: 0,
@@ -81,9 +81,9 @@ export const COST_LOCAL_SERVER: ModelCosts = {
   webSearchRequests: 0,
 }
 
-export const COST_UNPRICED: ModelCosts = { ...COST_LOCAL_SERVER }
+const COST_UNPRICED: ModelCosts = { ...COST_LOCAL_SERVER }
 
-export const MODEL_COSTS: Record<ModelShortName, ModelCosts> = {
+const MODEL_COSTS: Record<ModelShortName, ModelCosts> = {
   'claude-haiku-4-5': COST_HAIKU_45,
   'claude-haiku-5-5': COST_HAIKU_55,
   'claude-sonnet-4-5': COST_TIER_3_15,
@@ -98,25 +98,6 @@ export const MODEL_COSTS: Record<ModelShortName, ModelCosts> = {
   'claude-fable-5': COST_TIER_10_50,
   'claude-fable-5-1': COST_FABLE_5_1,
   'claude-fable-5-2': COST_FABLE_5_2,
-}
-
-export const ANTHROPIC_PRICING_PAGE = 'https://platform.claude.com/docs/en/about-claude/pricing'
-
-export const ANTHROPIC_PRICE_OBSERVED_AT: Readonly<Partial<Record<ModelShortName, { observedAt: string; source: string }>>> = {
-  'claude-haiku-4-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-haiku-5-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-sonnet-4-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-sonnet-4-6': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-sonnet-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-sonnet-5-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-opus-4-1': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-opus-4-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-opus-4-6': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-opus-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-opus-5-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-fable-5': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-fable-5-1': { observedAt: '2026-10-31', source: ANTHROPIC_PRICING_PAGE },
-  'claude-fable-5-2': { observedAt: '2026-11-09', source: ANTHROPIC_PRICING_PAGE },
 }
 
 type UsageLike = {
@@ -306,7 +287,7 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
   },
   minimax: (model, promptTokens) => {
     const pin = minimaxDisplayPin(model)
-    return recorded(engineTier(pin?.longContext && promptTokens !== undefined && promptTokens > (pin.longContextThreshold ?? Infinity) ? { ...pin.longContext, cacheWritePerMtok: pin.cacheWritePerMtok } : pin))
+    return recorded(engineTier(pin?.longContext && promptTokens !== undefined && promptTokens > (pin.longContextThreshold ?? Infinity) ? pin.longContext : pin))
   },
   together: model => recorded(engineTier(togetherDisplayPin(model))),
   cohere: model => recorded(engineTier(cohereDisplayPin(model))),
@@ -343,7 +324,7 @@ export function modelPricingBasis(model: string): PricingBasis {
   return resolveModelPricing(model).basis
 }
 
-export function getModelCosts(model: string, opts?: { promptTokens?: number; startedAtMs?: number }): ModelCosts {
+function getModelCosts(model: string, opts?: { promptTokens?: number; startedAtMs?: number }): ModelCosts {
   const resolved = resolveModelPricing(model, opts)
   if (resolved.basis !== 'recorded') setHasUnknownModelCost()
   return resolved.costs
@@ -363,35 +344,4 @@ export function calculateUSDCost(resolvedModel: string, usage: UsageLike): numbe
     reads * costs.promptCacheReadTokens / 1_000_000 +
     (writes - hour) * costs.promptCacheWriteTokens / 1_000_000 +
     hour * hourPrice / 1_000_000 + searches * costs.webSearchRequests
-}
-
-export function calculateCostFromTokens(
-  model: string,
-  tokens: { inputTokens: number; outputTokens: number; cacheReadInputTokens: number; cacheCreationInputTokens: number },
-): number {
-  return calculateUSDCost(model, {
-    input_tokens: tokens.inputTokens,
-    output_tokens: tokens.outputTokens,
-    cache_read_input_tokens: tokens.cacheReadInputTokens,
-    cache_creation_input_tokens: tokens.cacheCreationInputTokens,
-  })
-}
-
-export function formatModelPricing(costs: ModelCosts): string {
-  const price = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`
-  return `${price(costs.inputTokens)}/${price(costs.outputTokens)} per Mtok`
-}
-
-export function getModelPricingString(model: string): string | undefined {
-  const route = declaredRouteOf(model)
-  if (route === 'melious') {
-    const { meliousPricingString } = require('../roads/melious/meliousCatalogue.js') as typeof import('../roads/melious/meliousCatalogue.js')
-    return meliousPricingString(model)
-  }
-  if (route === 'qwen') {
-    const { qwenRegionalPrice } = require('../roads/qwen/qwenPricing.js') as typeof import('../roads/qwen/qwenPricing.js')
-    if (qwenRegionalPrice(model)) return formatModelPricing(resolveModelPricing(model).costs)
-  }
-  const pricing = resolveModelPricing(model)
-  return pricing.basis === 'recorded' || pricing.basis === 'floor' ? formatModelPricing(pricing.costs) : undefined
 }

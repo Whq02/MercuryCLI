@@ -12,7 +12,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 const KEY_PROBE_TIMEOUT_MS = 10_000
 
 
-export interface OpenrouterBudget {
+interface OpenrouterBudget {
   scope: 'workspace_default_member' | 'workspace_default_key' | 'member' | 'api_key' | 'workspace' | 'key_limit'
   guardrailId?: string | null
   budgetId?: string | null
@@ -24,7 +24,7 @@ export interface OpenrouterBudget {
   includeByok?: boolean
 }
 
-export interface OpenrouterFreeRequests {
+interface OpenrouterFreeRequests {
   used: number
   limit: number | null
   remaining: number | null
@@ -83,7 +83,7 @@ function num(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined
 }
 
-export const OPENROUTER_LOW_BALANCE_FLOOR_USD = 10
+const OPENROUTER_LOW_BALANCE_FLOOR_USD = 10
 
 export function openrouterLowBalanceNote(usage: OpenrouterKeyUsage | null): string | undefined {
   const remaining = usage?.limitRemaining
@@ -342,17 +342,6 @@ export function openrouterObservedWall(): { resetsAtMs: number; observedAtMs: nu
 
 export function forgetOpenrouterObservedLimit(): void {
   observedLimit = null
-}
-
-export function __resetOpenrouterUsageStateForTest(): void {
-  observedKeyUsage = null
-  lastError = undefined
-  lastErrorSource = undefined
-  lastErrorStatus = undefined
-  lastAttemptAtMs = 0
-  inFlight.clear()
-  observedLimit = null
-  observedIdentity = 'none'
 }
 
 export function clearOpenrouterUsageLimit(): void {

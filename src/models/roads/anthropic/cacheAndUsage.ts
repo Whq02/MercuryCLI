@@ -14,7 +14,7 @@ import { getCacheControl } from './requestParams.js'
 import { normalizeAnthropicToolIds } from './toolIds.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export function buildSystemPromptBlocks(systemPrompt: SystemPrompt, enablePromptCaching: boolean): TextBlockParam[] {
+function buildSystemPromptBlocks(systemPrompt: SystemPrompt, enablePromptCaching: boolean): TextBlockParam[] {
   return splitSystemPromptBlocks(systemPrompt).map(block => ({
     type: 'text',
     text: block.text,
@@ -22,7 +22,7 @@ export function buildSystemPromptBlocks(systemPrompt: SystemPrompt, enablePrompt
   }))
 }
 
-export function assembleTurnSystemPrompt(
+function assembleTurnSystemPrompt(
   attribution: string,
   systemPrompt: SystemPrompt,
 ): SystemPrompt {

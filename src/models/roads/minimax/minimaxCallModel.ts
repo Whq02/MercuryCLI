@@ -14,7 +14,7 @@ import { getCachedMinimaxCatalogue, minimaxListedModel, minimaxModelFacts, minim
 import { MINIMAX_DISPLAY_PINS, isMinimaxTextModelId, minimaxDisplayPin } from '../../facts/pins/minimaxPins.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export function buildMinimaxExtras(args: LaneExtrasArgs): Record<string, unknown> {
+function buildMinimaxExtras(args: LaneExtrasArgs): Record<string, unknown> {
   const facts = minimaxModelFacts(args.wireModel)
   const effort = facts.thinking !== 'tunable' ? undefined
     : !args.thinkingEnabled ? thinkingOffWireEffort(facts.efforts)

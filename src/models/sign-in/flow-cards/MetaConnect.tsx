@@ -160,5 +160,3 @@ export function MetaConnect({ onResult, onBack }: {
     </Box>
   )
 }
-
-export default MetaConnect

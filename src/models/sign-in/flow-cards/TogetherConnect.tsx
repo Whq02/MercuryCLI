@@ -52,5 +52,3 @@ export function TogetherConnect({ onResult, onBack }: {
     </Box>
   )
 }
-
-export default TogetherConnect

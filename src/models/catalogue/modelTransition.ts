@@ -23,7 +23,7 @@ interface ModelTransitionInput {
   turnActive: boolean
 }
 
-export function decideModelTransition(i: ModelTransitionInput): ModelTransitionDecision {
+function decideModelTransition(i: ModelTransitionInput): ModelTransitionDecision {
   const currentResolved =
     i.currentSetting === null ? null : parseUserSpecifiedModel(i.currentSetting)
   const nextResolved = i.nextSetting === null ? null : parseUserSpecifiedModel(i.nextSetting)

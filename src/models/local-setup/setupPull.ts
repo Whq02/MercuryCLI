@@ -12,7 +12,7 @@ export async function modelListed(root: string, tag: string, seam: SetupIo = {})
   return parseOllamaTags(tags).some(m => m.name === tag)
 }
 
-export function pullProgressLine(p: Omit<PullProgress, 'line'>): string {
+function pullProgressLine(p: Omit<PullProgress, 'line'>): string {
   const digest = p.digest ? p.digest.replace(/^sha256:/, '').slice(0, 8) : undefined
   const status = /^pulling (sha256:)?[0-9a-f]{12,}/.test(p.status) && digest ? `pulling ${digest}` : p.status
   if (p.total !== undefined && p.total > 0) {

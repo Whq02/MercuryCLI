@@ -1,11 +1,11 @@
 
-export const ADVISOR_SUMMARY_WALL_MS = 60_000
+const ADVISOR_SUMMARY_WALL_MS = 60_000
 
-export function deadlineExpired(signal: AbortSignal): boolean {
+function deadlineExpired(signal: AbortSignal): boolean {
   return signal.aborted && (signal.reason as { name?: string } | undefined)?.name === 'TimeoutError'
 }
 
-export function deadlineWords(signal: AbortSignal, budgetMs: number, what: string, err: unknown): string {
+function deadlineWords(signal: AbortSignal, budgetMs: number, what: string, err: unknown): string {
   if (deadlineExpired(signal)) return `${what} hit its ${Math.round(budgetMs / 1000)} s budget before the provider finished`
   return err instanceof Error ? err.message : String(err)
 }

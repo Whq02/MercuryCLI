@@ -97,11 +97,6 @@ function classForCanonical(canonical: string): ProviderModelClass | null {
   return null
 }
 
-export function classOfModel(model: string | undefined): ProviderModelClass | undefined {
-  if (!model?.trim()) return undefined
-  return classForCanonical(getCanonicalName(familyDefaultsModel(parseUserSpecifiedModel(model.trim())))) ?? undefined
-}
-
 function defaultExactEffort(modelClass: ProviderModelClass): ProviderEffortLevel {
   return modelClass === 'opus' ? 'xhigh' : 'high'
 }

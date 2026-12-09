@@ -94,6 +94,8 @@ function boundTailForInline(
 
 const SETTLE_LINGER_MS = 2000
 
+const NAMEPLATE = <MercuryStreamingNameplate />
+
 const TEXT_FLOWING = 'text-flowing'
 
 export function LiveStreamingTail({
@@ -153,7 +155,7 @@ export function LiveStreamingTail({
       {bounded.truncated ? (
         <Text dimColor>… the reply continues above-fold at settle</Text>
       ) : null}
-      <StreamingMarkdown leadingInline={<MercuryStreamingNameplate />} color={ink}>
+      <StreamingMarkdown leadingInline={NAMEPLATE} color={ink}>
         {text}
       </StreamingMarkdown>
     </Box>

@@ -16,9 +16,9 @@ import { HOST_VENDOR_INFO } from './vendors/vendor.js'
 import { keptDiskPrice, readKeptVolume, writeKeptVolume } from './volumes.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const HOST_IDLE_LIMIT_MS = 2 * 3600_000
+const HOST_IDLE_LIMIT_MS = 2 * 3600_000
 export const HOST_IDLE_POLL_MS = 5 * 60_000
-export const hostIdleHoursWords = Math.round(HOST_IDLE_LIMIT_MS / 3600_000) + ' hours'
+const hostIdleHoursWords = Math.round(HOST_IDLE_LIMIT_MS / 3600_000) + ' hours'
 
 interface HostIdleVerdict { kind: 'paused' | 'idle'; since: number }
 
@@ -27,7 +27,7 @@ const plainError = (value: unknown): string => (value instanceof Error ? value.m
 const idleReadFailing = new Set<string>()
 const idleReadEpisodes = new Map<string, number>()
 
-export function hostEndpointLastTurnAt(record: HostRecord): number | undefined {
+function hostEndpointLastTurnAt(record: HostRecord): number | undefined {
   try {
     const endpoint = configuredCompatEndpoints().find(row => row.hostPodId === record.id || Boolean(record.provider) && row.name === record.provider)
     return endpoint ? compatEndpointLastTurnAt(endpoint) : undefined
@@ -80,18 +80,6 @@ function noteIdleUnread(record: HostRecord, error: unknown): void {
   const episode = (idleReadEpisodes.get(record.id) ?? 0) + 1
   idleReadEpisodes.set(record.id, episode)
   hostNotice(record, 'idle-unread-' + episode, idleUnreadWords(record, error))
-}
-
-export function hostIdleSince(record: HostRecord, lastTurnAt: (record: HostRecord) => number | undefined = hostEndpointLastTurnAt): number | undefined {
-  return readIdleSince(record, lastTurnAt).since
-}
-
-export function hostIdleVerdict(record: HostRecord, now = Date.now(), options: { watchedSince?: number; lastTurnAt?: (record: HostRecord) => number | undefined } = {}): HostIdleVerdict | undefined {
-  const since = hostIdleSince(record, options.lastTurnAt)
-  if (since === undefined) return
-  const floor = Math.max(since, options.watchedSince ?? since)
-  if (now - floor < HOST_IDLE_LIMIT_MS) return
-  return { kind: record.jobState === 'paused' ? 'paused' : 'idle', since: floor }
 }
 
 function hostIdleReason(verdict: HostIdleVerdict, record?: HostRecord): string {

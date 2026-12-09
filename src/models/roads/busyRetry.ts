@@ -6,7 +6,7 @@ import type { BusyRefusalV1, SystemAPIErrorMessage } from '../../engine/message-
 import type { RequestWaitV1 } from './streamIdleBudget.js'
 
 export const BUSY_RETRY_RUNGS_MS: readonly number[] = Object.freeze([1_000, 2_000, 4_000, 8_000, 16_000, 30_000])
-export const BUSY_RETRY_QUIET_MS = 30_000
+const BUSY_RETRY_QUIET_MS = 30_000
 
 export function busyRetryScale(): number {
   const raw = flagEnv('MERCURY_BUSY_RETRY_SCALE')
@@ -18,7 +18,7 @@ const BUSY_STATUSES: ReadonlySet<number> = new Set([503, 529])
 const BUSY_CODES: ReadonlySet<string> = new Set(['api-UNAVAILABLE', 'openai-service_unavailable', 'openai-overloaded', 'zai-1305'])
 const BUSY_WORD = /overload|unavailable/i
 
-export function isBusyRefusal(fault: { code: string; status?: number; retryable: boolean }): boolean {
+function isBusyRefusal(fault: { code: string; status?: number; retryable: boolean }): boolean {
   if (!fault.retryable) return false
   if (fault.status !== undefined && BUSY_STATUSES.has(fault.status)) return true
   if (BUSY_CODES.has(fault.code)) return true
@@ -88,10 +88,6 @@ export function nextBusyRetry(ladder: BusyRetryLadder, askedMs: number | undefin
   ladder.spentMs += waitMs
   ladder.waitsMs.push(waitMs)
   return { waitMs, quiet, attempt, of }
-}
-
-export function busyRetryLeftMs(ladder: BusyRetryLadder): number {
-  return Math.max(0, ladder.budgetMs - ladder.spentMs)
 }
 
 export { nextBusyRetry as nextBusyRetryWithinBudget }

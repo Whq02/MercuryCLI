@@ -28,7 +28,7 @@ const sha256Hex = (data: string): string =>
 
 const MAX_PLAN_ITEMS = 200
 
-export function transitionSourceRevision(messages: readonly Message[]): string {
+function transitionSourceRevision(messages: readonly Message[]): string {
   const last = messages.at(-1) as
     | { uuid?: string; timestamp?: string }
     | undefined
@@ -37,7 +37,7 @@ export function transitionSourceRevision(messages: readonly Message[]): string {
   )
 }
 
-export function transitionCapabilityEpoch(
+function transitionCapabilityEpoch(
   to: string | null,
   imagesSupported: boolean,
   window?: Pick<TransitionWindowFact, 'window' | 'limit'>,
@@ -51,7 +51,7 @@ export function transitionCapabilityEpoch(
   )
 }
 
-export function transitionWindowFact(
+function transitionWindowFact(
   messages: readonly Message[],
   to: string | null,
 ): TransitionWindowFact | undefined {
@@ -90,7 +90,7 @@ function blocksOf(m: Message): Blocks {
   return Array.isArray(content) ? (content as Blocks) : []
 }
 
-export function buildTransitionPlan(args: {
+function buildTransitionPlan(args: {
   messages: readonly Message[]
   from: string | null
   to: string | null

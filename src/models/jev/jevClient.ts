@@ -46,15 +46,15 @@ export function jevBaseUrl(): string {
   return (pinned || JEV_BASE_URL).replace(/\/+$/, '')
 }
 
-export function jevSystemOneUrl(road: JevRoad = 'official'): string {
+function jevSystemOneUrl(road: JevRoad = 'official'): string {
   return road === 'openrouter' ? `${openrouterApiBase().replace(/\/+$/, '')}/systemone` : `${jevBaseUrl()}${JEV_SYSTEMONE_PATH}`
 }
 
-export function jevUserAgent(): string {
+function jevUserAgent(): string {
   return `mercury/${MACRO.VERSION}`
 }
 
-export function jevWireRequest(input: JevRequestInput, road: JevRoad = 'official'): JevRequest {
+function jevWireRequest(input: JevRequestInput, road: JevRoad = 'official'): JevRequest {
   return {
     model: road === 'openrouter' ? JEV_OPENROUTER_MODEL_PIN : JEV_MODEL_PIN,
     state: input.state,
@@ -117,7 +117,7 @@ function decodeAnswer(raw: unknown, question: JevQuestion, path: string): Decode
   return { ok: true, value: { type: 'score', score: raw.score, legend, probabilities: probabilities.value, confidence: raw.confidence } }
 }
 
-export function decodeJevResponse(body: unknown, questions: Record<string, JevQuestion>): JevDecode {
+function decodeJevResponse(body: unknown, questions: Record<string, JevQuestion>): JevDecode {
   if (!isRecord(body)) return { ok: false, path: '$', reason: 'the body is not a JSON object' }
   if (typeof body.model !== 'string' || body.model === '') return { ok: false, path: 'model', reason: 'missing or not a string' }
   if (!isRecord(body.answers)) return { ok: false, path: 'answers', reason: 'missing or not an object' }
@@ -159,14 +159,14 @@ function wireMessage(parsed: unknown, depth = 0): string | undefined {
   return undefined
 }
 
-export function jevFailureDetail(text: string): string {
+function jevFailureDetail(text: string): string {
   const message = wireMessage(parseJson(text))
   const words = (message ?? text).replace(/\s+/g, ' ').trim()
   if (words === '') return '(empty body)'
   return words.length > JEV_DETAIL_CLIP ? `${words.slice(0, JEV_DETAIL_CLIP - 3)}...` : words
 }
 
-export function jevRetryAfterMs(headers: Headers, nowMs: number = Date.now()): number | undefined {
+function jevRetryAfterMs(headers: Headers, nowMs: number = Date.now()): number | undefined {
   const ms = headers.get(JEV_RETRY_AFTER_MS_HEADER)
   if (ms !== null && ms.trim() !== '') {
     const parsed = Number(ms.trim())

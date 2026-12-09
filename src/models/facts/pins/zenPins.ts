@@ -1,7 +1,7 @@
 import { deriveLiveModelName } from '../liveModelName.js'
 
 const ZEN_OBSERVED_AT = '2026-10-09'
-export const ZEN_MODEL_PREFIX = 'zen/'
+const ZEN_MODEL_PREFIX = 'zen/'
 
 export type ZenWireShape = 'chat' | 'responses'
 export type ZenServedShape = ZenWireShape | 'anthropic' | 'google' | 'systemone'
@@ -66,38 +66,23 @@ export const ZEN_DISPLAY_PINS: readonly ZenDisplayPin[] = [
   { id: 'mistral-large-4', displayName: 'Mistral Large 4', shape: 'chat', contextWindow: 524_288, outputMax: 262_144, costInPerMtok: 0.68, costOutPerMtok: 2.09, cachedInPerMtok: 0.07, efforts: ['none', 'high'], images: true },
   { id: 'deepseek-v4.1-flash', displayName: 'DeepSeek V4.1 Flash', shape: 'chat', contextWindow: 1_000_000, outputMax: 384_000, costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.006, efforts: ['low', 'high', 'max'], images: true },
   { id: 'deepseek-v4-pro', displayName: 'DeepSeek V4 Pro', shape: 'chat', contextWindow: 1_000_000, outputMax: 384_000, costInPerMtok: 1.74, costOutPerMtok: 3.48, cachedInPerMtok: 0.145, efforts: ['high', 'max'], thinkingToggle: true },
-  { id: 'deepseek-v4-flash', displayName: 'DeepSeek V4 Flash', shape: 'chat', contextWindow: 1_000_000, outputMax: 384_000, costInPerMtok: 0.14, costOutPerMtok: 0.28, cachedInPerMtok: 0.028, efforts: ['low', 'high', 'max'], thinkingToggle: true },
-  { id: 'deepseek-v4-flash-vision-exp', displayName: 'DeepSeek V4 Flash Vision Exp', shape: 'chat', contextWindow: 1_000_000, outputMax: 384_000, costInPerMtok: 0.14, costOutPerMtok: 0.28, cachedInPerMtok: 0.028, efforts: ['low', 'high', 'max'], thinkingToggle: true, images: true },
   { id: 'glm-5.3-flash', displayName: 'GLM 5.3 Flash', shape: 'chat', contextWindow: 1_000_000, outputMax: 131_072, costInPerMtok: 0.15, costOutPerMtok: 0.5, cachedInPerMtok: 0.03, efforts: ['low', 'high', 'max'], images: true },
   { id: 'glm-5.3', displayName: 'GLM 5.3', shape: 'chat', contextWindow: 1_000_000, outputMax: 131_072, costInPerMtok: 1.4, costOutPerMtok: 4.4, cachedInPerMtok: 0.26, efforts: ['low', 'high', 'max'] },
-  { id: 'glm-5.2', displayName: 'GLM 5.2', shape: 'chat', contextWindow: 1_000_000, outputMax: 131_072, costInPerMtok: 1.4, costOutPerMtok: 4.4, cachedInPerMtok: 0.26, efforts: ['high', 'max'] },
-  { id: 'glm-5.1', displayName: 'GLM 5.1', shape: 'chat', contextWindow: 204_800, outputMax: 131_072, costInPerMtok: 1.4, costOutPerMtok: 4.4, cachedInPerMtok: 0.26, thinkingToggle: true },
-  { id: 'glm-5', displayName: 'GLM 5', shape: 'chat', contextWindow: 204_800, outputMax: 131_072, costInPerMtok: 1, costOutPerMtok: 3.2, cachedInPerMtok: 0.2, thinkingToggle: true },
   { id: 'minimax-m3', displayName: 'MiniMax M3', shape: 'chat', contextWindow: 512_000, outputMax: 128_000, costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.06, images: true },
   { id: 'minimax-m2.7', displayName: 'MiniMax M2.7', shape: 'chat', contextWindow: 204_800, outputMax: 131_072, costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.06 },
   { id: 'minimax-m2.5', displayName: 'MiniMax M2.5', shape: 'chat', contextWindow: 204_800, outputMax: 131_072, costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.06 },
+  { id: 'kimi-k3.1-pro', displayName: 'Kimi K3.1 Pro', observedAt: '2026-12-09', source: 'https://opencode.ai/docs/console/models/', shape: 'chat', contextWindow: 1_048_576, outputMax: 131_072, costInPerMtok: 2, costOutPerMtok: 10, cachedInPerMtok: 0.2, cacheWritePerMtok: 2, images: true },
   { id: 'kimi-k3', displayName: 'Kimi K3', shape: 'chat', contextWindow: 1_048_576, outputMax: 131_072, costInPerMtok: 3, costOutPerMtok: 15, cachedInPerMtok: 0.3, efforts: ['max'], images: true },
-  { id: 'kimi-k2.7-code', displayName: 'Kimi K2.7 Code', shape: 'chat', contextWindow: 262_144, outputMax: 262_144, costInPerMtok: 0.95, costOutPerMtok: 4, cachedInPerMtok: 0.19, images: true },
   { id: 'kimi-k2.6', displayName: 'Kimi K2.6', shape: 'chat', contextWindow: 262_144, outputMax: 65_536, costInPerMtok: 0.95, costOutPerMtok: 4, cachedInPerMtok: 0.16, thinkingToggle: true, images: true },
   { id: 'kimi-k2.5', displayName: 'Kimi K2.5', shape: 'chat', contextWindow: 262_144, outputMax: 65_536, costInPerMtok: 0.6, costOutPerMtok: 3, cachedInPerMtok: 0.1, thinkingToggle: true, images: true },
+  { id: 'amazon-ergo-1.0', displayName: 'Amazon Ergo 1.0', observedAt: '2026-12-09', source: 'https://opencode.ai/docs/console/models/', shape: 'chat', costInPerMtok: 1.1, costOutPerMtok: 3.3, cachedInPerMtok: 0.033, cacheWritePerMtok: 1.375 },
   { id: 'qwen3.8-max', displayName: 'Qwen3.8 Max', shape: 'chat', contextWindow: 262_144, outputMax: 131_072, costInPerMtok: 2, costOutPerMtok: 6, cachedInPerMtok: 0.25, cacheWritePerMtok: 2.5, thinkingToggle: true, images: true },
-  { id: 'glm-5.3-flash-free', displayName: 'GLM 5.3 Flash Free', observedAt: '2026-10-25', source: 'https://opencode.ai/docs/console/models/', shape: 'chat', costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
   { id: 'deepseek-v4.1-flash-free', displayName: 'DeepSeek V4.1 Flash Free', observedAt: '2026-10-25', source: 'https://opencode.ai/docs/console/models/', shape: 'chat', costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
-  { id: 'beam-free', displayName: 'Beam Free', observedAt: '2026-10-25', source: 'https://opencode.ai/docs/console/models/', shape: 'chat', costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
   { id: 'flint-40b-free', displayName: 'Flint 40B Free', observedAt: '2026-10-25', source: 'https://opencode.ai/docs/console/models/', shape: 'chat', costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
   { id: 'nemotron-3.5-super-vl-free', displayName: 'Nemotron 3.5 Super VL Free', observedAt: '2026-10-25', source: 'https://opencode.ai/docs/console/models/', shape: 'chat', costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
   { id: 'big-pickle', displayName: 'Big Pickle', shape: 'chat', contextWindow: 200_000, outputMax: 32_000, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
-  { id: 'exo-free', displayName: 'Exo Free', shape: 'chat', contextWindow: 1_048_576, outputMax: 131_072, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, efforts: ['high'], images: true, free: true },
-  { id: 'muse-spark-1.3-contributor-free', displayName: 'Muse Spark 1.3 Contributor Free', shape: 'responses', contextWindow: 1_048_576, outputMax: 131_072, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], images: true, free: true },
-  { id: 'muse-spark-1.2-contributor-free', displayName: 'Muse Spark 1.2 Contributor Free', shape: 'responses', contextWindow: 1_048_576, outputMax: 131_072, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], images: true, free: true },
   { id: 'mimo-v2.6-flash-free', displayName: 'MiMo-V2.6-Flash Free', shape: 'chat', contextWindow: 200_000, outputMax: 32_000, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, images: true, free: true },
-  { id: 'space-bunny-free', displayName: 'Space Bunny Free', shape: 'chat', contextWindow: 1_048_576, outputMax: 524_288, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], images: true, free: true },
-  { id: 'longcat-2.5-preview-free', displayName: 'LongCat 2.5 Preview Free', shape: 'chat', contextWindow: 1_000_000, outputMax: 131_072, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, thinkingToggle: true, images: true, free: true },
-  { id: 'step-5-preview-free', displayName: 'Step 5 Preview Free', shape: 'chat', contextWindow: 1_000_000, outputMax: 65_536, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, efforts: ['low', 'medium', 'high'], images: true, free: true },
-  { id: 'ling-3.0-flash-fin-free', displayName: 'Ling 3.0 Flash Fin Free', shape: 'chat', contextWindow: 262_144, outputMax: 32_768, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, thinkingToggle: true, free: true },
-  { id: 'nemotron-3-ultra-free', displayName: 'Nemotron 3 Ultra Free', shape: 'chat', contextWindow: 1_000_000, outputMax: 128_000, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
   { id: 'nemotron-3.5-lightning-free', displayName: 'Nemotron 3.5 Lightning Free', shape: 'chat', contextWindow: 262_144, outputMax: 262_144, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, free: true },
-  { id: 'ling-3.1-flash-free', displayName: 'Ling 3.1 Flash Free', shape: 'chat', contextWindow: 262_144, outputMax: 32_768, costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0, thinkingToggle: true, free: true },
 ]
 
 const ANNOTATION_RE = /\[(?:[0-9]+m|served)\]/gi
@@ -147,12 +132,4 @@ export function zenServedShapeOf(id: string): ZenServedShape {
 export function zenWireShapeOf(id: string): ZenWireShape | undefined {
   const shape = zenServedShapeOf(id)
   return shape === 'chat' || shape === 'responses' ? shape : undefined
-}
-
-export function zenAcceptsEffort(model: string, effort: string): boolean {
-  return zenDisplayPin(model)?.efforts?.includes(effort) === true
-}
-
-export function zenIsFreeModel(id: string): boolean {
-  return zenDisplayPin(id)?.free === true || /-free$/i.test(zenWireId(id)) || zenWireId(id).toLowerCase() === 'big-pickle'
 }

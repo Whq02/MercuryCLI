@@ -22,7 +22,7 @@ import { SPAWN_SWITCH_LABEL } from '../../../daemon/switchboard/spawnSwitches.js
 import { consumeLawfulPrefixChange } from '../lawfulPrefixChange.js'
 import { PUBLIC_HOME_SLUG } from '../../../platform/update-channel/channelCore.js'
 import { DEAD_THINKING_PLACEHOLDER } from '../../facts/deadThinkingPlaceholder.js'
-import { forgetPersistedDropState, persistedDropState, rememberDropState, withoutCacheControl } from './prefixLedger.js'
+import { persistedDropState, rememberDropState, withoutCacheControl } from './prefixLedger.js'
 import type { RequestContextPlan } from '../../../engine/run/requestContextPlan.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { promptTierOf } from '../../../engine/system-prompt/promptTier.js'
@@ -88,7 +88,7 @@ export function inputTransformationsOf(message: unknown): InputTransformation[] 
   )
 }
 
-export function describeInputTransformations(list: readonly InputTransformation[]): string | null {
+function describeInputTransformations(list: readonly InputTransformation[]): string | null {
   if (list.length === 0) return null
   const dropped = list.filter(entry => entry.type === 'thinking_dropped')
   const count = dropped.length > 0 ? dropped.length : list.length
@@ -143,11 +143,11 @@ const SETTING_LABELS: Record<string, string> = {
   profile: 'the response profile',
 }
 
-export function productBuild(): string {
+function productBuild(): string {
   return typeof MACRO !== 'undefined' && typeof MACRO.VERSION === 'string' && MACRO.VERSION !== '' ? MACRO.VERSION : 'unknown'
 }
 
-export function describeBuildMove(previous: string | undefined, current: string): string {
+function describeBuildMove(previous: string | undefined, current: string): string {
   return previous === undefined || previous === current ? `the update to ${current}` : `the update from ${previous} to ${current}`
 }
 
@@ -163,7 +163,7 @@ function spellOperatorSettings(live: LiveOperatorSettings | undefined): string {
   return `mode=${live?.permissionMode ?? '?'};profile=${profile ?? '?'}`
 }
 
-export function describeSettingsMove(previous: string, current: string): string | null {
+function describeSettingsMove(previous: string, current: string): string | null {
   const parse = (spelled: string): Map<string, string> =>
     new Map(spelled.split(';').filter(Boolean).map(part => {
       const at = part.indexOf('=')
@@ -285,12 +285,6 @@ export function takeRewriteNoticeOnce(owner: string): boolean {
   if (rewriteNoticed.has(owner)) return false
   rewriteNoticed.add(owner)
   return true
-}
-
-export function resetThinkingDropStates(): void {
-  dropStates.clear()
-  rewriteNoticed.clear()
-  forgetPersistedDropState()
 }
 
 export function classifyThinkingDrops(
@@ -584,7 +578,7 @@ export function stripDeadThinking<M extends Message>(messages: M[], marks: Reado
 }
 
 
-export function isSameModel(a: string, b: string): boolean {
+function isSameModel(a: string, b: string): boolean {
   return getCanonicalName(a) === getCanonicalName(b)
 }
 
@@ -604,7 +598,7 @@ const THINKING_READ_BY: Readonly<Record<string, readonly string[]>> = {
   'claude-haiku-5-5': [],
 }
 
-export function readsThinkingOf(target: string, writer: string): boolean {
+function readsThinkingOf(target: string, writer: string): boolean {
   const [to, from] = [getCanonicalName(target), getCanonicalName(writer)]
   if (to === from) return true
   const reads = Object.hasOwn(THINKING_READ_BY, to) ? THINKING_READ_BY[to] : undefined
@@ -640,7 +634,7 @@ function expectedToCarry(row: AssistantMessage, target: string, standing: string
   return carriesThinking(row, target, standing, dropped)
 }
 
-export function lastServedRow(messages: readonly Message[]): { uuid: string; model: string } | null {
+function lastServedRow(messages: readonly Message[]): { uuid: string; model: string } | null {
   for (let index = messages.length - 1; index >= 0; index--) {
     const row = messages[index]!
     if (row.type !== 'assistant') continue
@@ -701,7 +695,7 @@ interface ThinkingDropLedger {
   }
 }
 
-export function thinkingDropLedgerPath(): string {
+function thinkingDropLedgerPath(): string {
   return join(getMercuryHome(), 'preserved-thinking.json')
 }
 
@@ -822,7 +816,7 @@ export function readThinkingDropLedgerStrict(): ThinkingDropLedger | null {
   return parsed as ThinkingDropLedger
 }
 
-export function readThinkingDropLedger(): ThinkingDropLedger | null {
+function readThinkingDropLedger(): ThinkingDropLedger | null {
   try {
     return readThinkingDropLedgerStrict()
   } catch (error) {

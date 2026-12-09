@@ -30,7 +30,7 @@ function boxPath(name: string): string {
 export function readBox(name: string): HostBox | undefined {
   try { return boxSchema.parse(JSON.parse(readFileSync(boxPath(name), 'utf8'))) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error }
 }
-export function writeBox(box: HostBox): void { publishAtomicSync(boxPath(box.name), JSON.stringify(boxSchema.parse(box)) + '\n', { mode: 0o600 }) }
+function writeBox(box: HostBox): void { publishAtomicSync(boxPath(box.name), JSON.stringify(boxSchema.parse(box)) + '\n', { mode: 0o600 }) }
 export function removeBox(name: string): boolean {
   boxNameSchema.parse(name)
   if (name === 'this-computer') throw new Error('this-computer cannot be removed.')

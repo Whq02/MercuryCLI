@@ -2,7 +2,7 @@ import { formatAge } from '../../platform/health/healthCertCore.js'
 import type { AnthropicDoorState } from './anthropic/anthropicCatalogue.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
-export type ModelListFamily = 'anthropic' | 'openai' | 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'gemini' | 'huggingface' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen'
+type ModelListFamily = 'anthropic' | 'openai' | 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'gemini' | 'huggingface' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen'
 
 export interface TypedIdVerdict {
   rows: Array<{ id: string; served: boolean }>
@@ -25,7 +25,7 @@ export function judgeTypedIds(
   }
 }
 
-export type ModelListSource =
+type ModelListSource =
   | { kind: 'list'; ids: string[]; fetchedAtMs: number }
   | { kind: 'unread'; lastError?: string; lastAttemptAtMs?: number }
   | { kind: 'no-credential' }
@@ -40,7 +40,7 @@ export interface ModelListFact {
   current?: (id: string) => string
 }
 
-export type ModelListsStatus = 'ok' | 'warn' | 'unknown' | 'info'
+type ModelListsStatus = 'ok' | 'warn' | 'unknown' | 'info'
 
 export interface ModelListsRow {
   status: ModelListsStatus
@@ -49,13 +49,13 @@ export interface ModelListsRow {
   fix?: string
 }
 
-export const MODEL_LISTS_FIX = 'pick from the live rows in /model — a typed id the list lacks is refused before the wire; /bug reports the stale ids'
-export const MODEL_LISTS_READ_HINT = '/model or a chat naming the family reads it'
-export const MODEL_LISTS_UNREAD_EVIDENCE = `no list read in this process — ${MODEL_LISTS_READ_HINT}; the release-day check reads every list`
+const MODEL_LISTS_FIX = 'pick from the live rows in /model — a typed id the list lacks is refused before the wire; /bug reports the stale ids'
+const MODEL_LISTS_READ_HINT = '/model or a chat naming the family reads it'
+const MODEL_LISTS_UNREAD_EVIDENCE = `no list read in this process — ${MODEL_LISTS_READ_HINT}; the release-day check reads every list`
 
 const NOT_JUDGED = (n: number): string => `${n} typed ${n === 1 ? 'id' : 'ids'} not judged`
 
-export function modelListFamilyLines(fact: ModelListFact, nowMs: number): string[] {
+function modelListFamilyLines(fact: ModelListFact, nowMs: number): string[] {
   const head = `${fact.name} · ${fact.source ?? 'no credential'}`
   const list = fact.list
   switch (list.kind) {

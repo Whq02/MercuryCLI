@@ -61,13 +61,6 @@ export function minimaxObservedPlanUsage(env: NodeJS.ProcessEnv = hostEnv()): Mi
   return observation
 }
 
-export function __resetMinimaxUsageForTest(): void {
-  observation = { usage: null, plan: 'unknown', failure: null }
-  observedIdentity = 'none'
-  inFlight = null
-  lastAttemptAtMs = 0
-}
-
 function epochMs(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value > 1e12 ? value : value * 1000
   if (typeof value === 'string' && value.trim() !== '') {

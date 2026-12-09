@@ -66,7 +66,7 @@ export async function vastRentalVolume(api: VastClient, recipe: HostRecipe, offe
   if (volume.state === 'preparing' && volume.preparingPod && (await api.pods(signal)).some(pod => pod.id === volume.preparingPod)) throw new Error('Instance ' + volume.preparingPod + ' is still filling Vast.ai volume ' + volume.id + '; rent when the Bank shows it kept, or terminate that instance in Machines I’m paying for. No instance was created.')
   return { id: volume.id, kind: 'vast', machineId: volume.machineId }
 }
-export async function createVastKeptVolume(api: VastClient, recipe: HostRecipe, offer: VastVolumeOffer, sizeGb: number, signal: AbortSignal): Promise<KeptVolume> {
+async function createVastKeptVolume(api: VastClient, recipe: HostRecipe, offer: VastVolumeOffer, sizeGb: number, signal: AbortSignal): Promise<KeptVolume> {
   if (vastVolumeFor(recipe)) throw new Error('This model already has a Vast.ai volume: ' + vastVolumeFor(recipe)!.id)
   signal.throwIfAborted()
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)

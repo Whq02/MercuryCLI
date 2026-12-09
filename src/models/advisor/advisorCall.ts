@@ -14,10 +14,10 @@ export type AdvisorReply = { ok: true; text: string } | { ok: false; reason: str
 
 export type AdvisorCall = (args: AdvisorCallArgs) => Promise<AdvisorReply>
 
-export const ADVISOR_EMPTY_REASON = 'the advisor answered with no text'
+const ADVISOR_EMPTY_REASON = 'the advisor answered with no text'
 export const ADVISOR_EMPTY_TWICE_REASON = 'the advisor answered with no text twice'
 
-export function advisorReplyIsEmpty(reply: AdvisorReply): boolean {
+function advisorReplyIsEmpty(reply: AdvisorReply): boolean {
   return reply.ok ? reply.text.trim() === '' : reply.empty === true
 }
 

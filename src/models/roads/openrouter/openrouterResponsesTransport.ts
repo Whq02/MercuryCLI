@@ -50,7 +50,7 @@ function openrouterResponsesUrl(chatUrl: string): string {
   return chatUrl.replace(/\/chat\/completions\/?$/, '/responses')
 }
 
-export function openrouterNativeTools(tools: readonly CompatTool[], deferredNames: ReadonlySet<string>): Record_[] {
+function openrouterNativeTools(tools: readonly CompatTool[], deferredNames: ReadonlySet<string>): Record_[] {
   return [
     { type: OPENROUTER_TOOL_SEARCH_TYPE },
     ...tools.map(tool => ({
@@ -432,11 +432,11 @@ export async function* streamOpenrouterResponses(options: CompatStreamOptions, b
 
 const MIXED_UPSTREAM_HISTORY_WORDS = /encrypted reasoning or compaction content from multiple providers/i
 
-export function isMixedUpstreamHistoryFault(fault: CompatFault): boolean {
+function isMixedUpstreamHistoryFault(fault: CompatFault): boolean {
   return fault.kind === 'http-error' && fault.status === 400 && MIXED_UPSTREAM_HISTORY_WORDS.test(fault.message)
 }
 
-export function withoutEncryptedReasoning(input: readonly unknown[]): { input: unknown[]; dropped: number } {
+function withoutEncryptedReasoning(input: readonly unknown[]): { input: unknown[]; dropped: number } {
   const kept = input.filter(item => {
     const rec = asRecord(item)
     return !(rec?.type === 'reasoning' && typeof rec.encrypted_content === 'string')
@@ -444,7 +444,7 @@ export function withoutEncryptedReasoning(input: readonly unknown[]): { input: u
   return { input: kept, dropped: input.length - kept.length }
 }
 
-export function mixedUpstreamRetryWords(dropped: number): string {
+function mixedUpstreamRetryWords(dropped: number): string {
   return `OpenRouter refused the history: it held encrypted reasoning from more than one upstream — replaying it without the ${dropped} reasoning item${dropped === 1 ? '' : 's'}`
 }
 

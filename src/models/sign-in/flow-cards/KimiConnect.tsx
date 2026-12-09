@@ -264,5 +264,3 @@ function MoonshotKeyLeg({
     </Box>
   )
 }
-
-export default KimiConnect

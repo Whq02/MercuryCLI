@@ -14,10 +14,10 @@ import { presentedNousClient } from './nousClientContract.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export const NOUS_DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
-export const NOUS_REFRESH_TOKEN_HEADER = 'x-nous-refresh-token'
+const NOUS_DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
+const NOUS_REFRESH_TOKEN_HEADER = 'x-nous-refresh-token'
 export const NOUS_SIGNIN_EXPIRED_LINE = 'Nous Portal sign-in expired — sign in again (/logins nous) or use an API key'
-export const NOUS_GRANT_DEAD_CODES = new Set(['invalid_grant', 'invalid_token', 'refresh_token_reused'])
+const NOUS_GRANT_DEAD_CODES = new Set(['invalid_grant', 'invalid_token', 'refresh_token_reused'])
 const REFRESH_SKEW_MS = 120_000
 const EXCHANGE_DEADLINE_MS = 15_000
 
@@ -135,7 +135,7 @@ export function nousSigninRefusalNote(refusal: Pick<NousSigninRefusal, 'status' 
   return `${NOUS_SIGNIN_EXPIRED_LINE} — the Portal answered HTTP ${refusal.status} (${refusal.code}${refusal.message ? `: ${refusal.message}` : ''})`
 }
 
-export function markNousSigninRefused(tokens: NousTokens, status: number, code: string, message: string, now: () => number = Date.now): void {
+function markNousSigninRefused(tokens: NousTokens, status: number, code: string, message: string, now: () => number = Date.now): void {
   const file = readAuth()
   const stored = tokensOf(file)
   if (stored === undefined || stored.accessToken !== tokens.accessToken) return
@@ -176,7 +176,7 @@ function trustedInferenceBase(value: unknown, io?: NousOauthIo): string | undefi
   }
 }
 
-export function tokensFromNousBody(body: Record<string, unknown>, io?: NousOauthIo, old?: NousTokens): NousTokens {
+function tokensFromNousBody(body: Record<string, unknown>, io?: NousOauthIo, old?: NousTokens): NousTokens {
   if (typeof body.access_token !== 'string' || !body.access_token.trim()) throw new Error('the Portal returned no access token')
   const refreshToken = typeof body.refresh_token === 'string' && body.refresh_token.trim() ? body.refresh_token : old?.refreshToken
   if (!refreshToken) throw new Error('the Portal returned no refresh token')
@@ -200,7 +200,7 @@ function portalBase(env: NodeJS.ProcessEnv | undefined): string {
   return (flagEnv('MERCURY_NOUS_PORTAL_BASE', env ?? hostEnv())?.trim() || 'https://portal.nousresearch.com').replace(/\/+$/, '')
 }
 
-export interface NousPortalAnswer {
+interface NousPortalAnswer {
   status: number
   body: Record<string, unknown>
   edge?: string

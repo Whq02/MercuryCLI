@@ -32,7 +32,6 @@ import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js
 
 export { compatDispatchModelId, imagesSupportedForCompatModel, laneExtrasWithOperatorEffort, type CompatCallModelParams, type CompatLaneProfile, type CompatPrefixDiscipline, type CompatWirePrompt } from './chat-call-model/lane.js'
 export { compatFaultToTypedError, compatTerminalFaultText } from './chat-call-model/faults.js'
-export { mapCompatUsageToAnthropic } from './chat-call-model/attemptSettle.js'
 
 const COMPAT_MAX_ATTEMPTS = 2
 const COMPAT_RETRY_BACKOFF_MS = 400

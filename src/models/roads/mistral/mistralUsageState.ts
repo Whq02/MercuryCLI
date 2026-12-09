@@ -233,13 +233,3 @@ export function refreshMistralUsage(io?: MistralUsageIo): Promise<MistralObserve
   inFlight = { identity: id, work }
   return work
 }
-
-export function __resetMistralUsageForTest(): void {
-  observedIdentity = null
-  observedLimits = null
-  failure = null
-  identity = ''
-  lastAttempt = undefined
-  generation += 1
-  inFlight = null
-}

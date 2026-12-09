@@ -52,5 +52,3 @@ export function MinimaxConnect({ onResult, onBack }: {
     </Box>
   )
 }
-
-export default MinimaxConnect

@@ -10,16 +10,6 @@ export interface ZaiDispatch {
   planSource: ZaiPlanSource
 }
 
-export function resolveZaiApiKey(
-  env: Record<string, string | undefined> = hostEnv(),
-): string | undefined {
-  const envKey = env.ZAI_API_KEY?.trim()
-  if (envKey) return envKey
-  const fromCommand = resolveProviderKeyCommand('zai')
-  if (fromCommand) return fromCommand
-  return readStoredZaiApiKey()
-}
-
 export function resolveZaiDispatch(
   env: Record<string, string | undefined> = hostEnv(),
 ): ZaiDispatch | undefined {

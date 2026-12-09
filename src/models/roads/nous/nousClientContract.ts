@@ -11,16 +11,16 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { compareClientContractVersions, readAnswerText } from '../../../engine/requests/clientContractLearned.js'
 
-export const NOUS_PORTAL_CLIENT_ID = 'hermes-cli'
-export const NOUS_PORTAL_SIGNIN_SCOPE = 'inference:invoke'
-export const NOUS_CLIENT_CONTRACT_RELEASE = '0.23.6'
-export const NOUS_CLIENT_CONTRACT_AS_OF = '2026-12-07'
-export const NOUS_CLIENT_SOURCE_DEFAULT_BASE = 'https://api.github.com'
-export const NOUS_CLIENT_SOURCE_REPO = 'NousResearch/hermes-agent'
-export const NOUS_CLIENT_SOURCE_FILE = 'hermes_cli/auth_constants.py'
-export const NOUS_CLIENT_CONTRACT_FILE = '.nous-client-contract.json'
-export const NOUS_CLIENT_SOURCE_DEADLINE_MS = 3_000
-export const NOUS_CLIENT_PEEK_EVERY_MS = 24 * 60 * 60 * 1000
+const NOUS_PORTAL_CLIENT_ID = 'hermes-cli'
+const NOUS_PORTAL_SIGNIN_SCOPE = 'inference:invoke'
+const NOUS_CLIENT_CONTRACT_RELEASE = '0.23.6'
+const NOUS_CLIENT_CONTRACT_AS_OF = '2026-12-07'
+const NOUS_CLIENT_SOURCE_DEFAULT_BASE = 'https://api.github.com'
+const NOUS_CLIENT_SOURCE_REPO = 'NousResearch/hermes-agent'
+const NOUS_CLIENT_SOURCE_FILE = 'hermes_cli/auth_constants.py'
+const NOUS_CLIENT_CONTRACT_FILE = '.nous-client-contract.json'
+const NOUS_CLIENT_SOURCE_DEADLINE_MS = 3_000
+const NOUS_CLIENT_PEEK_EVERY_MS = 24 * 60 * 60 * 1000
 
 const RECORD_MAX_BYTES = 8_192
 const ANSWER_MAX_BYTES = 256 * 1024
@@ -28,26 +28,26 @@ const RELEASE_SHAPE = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8
 const CLIENT_ID_LINE = /^DEFAULT_NOUS_CLIENT_ID\s*=\s*"([A-Za-z0-9._:-]{1,128})"\s*$/m
 const SCOPE_LINE = /^NOUS_INFERENCE_INVOKE_SCOPE\s*=\s*"([A-Za-z0-9._:-]{1,128}(?: [A-Za-z0-9._:-]{1,128}){0,7})"\s*$/m
 
-export interface NousClientFacts {
+interface NousClientFacts {
   clientId: string
   scope: string
   release: string
 }
 
-export interface LearnedNousClient extends NousClientFacts {
+interface LearnedNousClient extends NousClientFacts {
   learnedAtMs: number
   from: string
 }
 
 export type NousClientPresented = NousClientFacts & { source: 'constant' | 'learned'; asOf: string }
 
-export interface NousClientRecord {
+interface NousClientRecord {
   learned?: LearnedNousClient
   lastPeekAtMs?: number
   lastFailure?: { atMs: number; words: string }
 }
 
-export type NousClientSourceAnswer = { ok: true; facts: NousClientFacts; from: string } | { ok: false; words: string }
+type NousClientSourceAnswer = { ok: true; facts: NousClientFacts; from: string } | { ok: false; words: string }
 
 export type NousClientPeek =
   | { kind: 'read'; answer: NousClientSourceAnswer; learned: boolean }
@@ -59,11 +59,11 @@ export interface NousClientIo {
   now?: () => number
 }
 
-export function isoDay(ms: number): string {
+function isoDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
 }
 
-export function nousClientContractPath(): string {
+function nousClientContractPath(): string {
   return join(getAuthConfigHomeDir(), NOUS_CLIENT_CONTRACT_FILE)
 }
 
@@ -91,7 +91,7 @@ function decodeLearned(value: unknown): LearnedNousClient | undefined {
   return { clientId: row.clientId, scope: row.scope, release: row.release, learnedAtMs: row.learnedAtMs, from }
 }
 
-export function decodeNousClientRecord(value: unknown): NousClientRecord {
+function decodeNousClientRecord(value: unknown): NousClientRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
   const raw = value as Record<string, unknown>
   const record: NousClientRecord = {}
@@ -125,7 +125,7 @@ function readNousClientRecordState(): { state: 'ok'; record: NousClientRecord } 
   }
 }
 
-export function readNousClientRecord(): NousClientRecord {
+function readNousClientRecord(): NousClientRecord {
   const read = readNousClientRecordState()
   if (read.state === 'unreadable') {
     passedOver(read.error)
@@ -139,7 +139,7 @@ function writeNousClientRecord(next: NousClientRecord): void {
   durableAtomicPublishSync(nousClientContractPath(), JSON.stringify({ ...next, version: 1 }) + '\n', { mode: 0o600 })
 }
 
-export function learnedNousClient(): LearnedNousClient | null {
+function learnedNousClient(): LearnedNousClient | null {
   return readNousClientRecord().learned ?? null
 }
 
@@ -156,22 +156,22 @@ export function nousClientSourceBase(env: NodeJS.ProcessEnv = hostEnv()): string
   return pinned && /^https?:\/\//i.test(pinned) ? pinned.replace(/\/+$/, '') : NOUS_CLIENT_SOURCE_DEFAULT_BASE
 }
 
-export function nousClientReleaseUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
+function nousClientReleaseUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${nousClientSourceBase(env)}/repos/${NOUS_CLIENT_SOURCE_REPO}/releases/latest`
 }
 
-export function nousClientSourceUrl(tag: string, env: NodeJS.ProcessEnv = hostEnv()): string {
+function nousClientSourceUrl(tag: string, env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${nousClientSourceBase(env)}/repos/${NOUS_CLIENT_SOURCE_REPO}/contents/${NOUS_CLIENT_SOURCE_FILE}?ref=${encodeURIComponent(tag)}`
 }
 
-export function decodeNousClientFacts(text: string, release: string): NousClientFacts | undefined {
+function decodeNousClientFacts(text: string, release: string): NousClientFacts | undefined {
   const clientId = CLIENT_ID_LINE.exec(text)?.[1]
   const scope = SCOPE_LINE.exec(text)?.[1]
   if (clientId === undefined || scope === undefined || !isRelease(release)) return undefined
   return { clientId, scope, release }
 }
 
-export function releaseOfTag(tag: unknown): string | undefined {
+function releaseOfTag(tag: unknown): string | undefined {
   if (typeof tag !== 'string') return undefined
   const bare = tag.replace(/^v/, '')
   return isRelease(bare) ? bare : undefined
@@ -202,7 +202,7 @@ async function readSource(url: string, accept: string, io: NousClientIo | undefi
   return { ok: true, text }
 }
 
-export async function readNousClientFromSource(io?: NousClientIo): Promise<NousClientSourceAnswer> {
+async function readNousClientFromSource(io?: NousClientIo): Promise<NousClientSourceAnswer> {
   const env = io?.env ?? hostEnv()
   if (isProofShapeRun() && !isLoopbackUrl(nousClientSourceBase(env))) return { ok: false, words: proofShapeReason() }
   const controller = new AbortController()

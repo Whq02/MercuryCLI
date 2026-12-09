@@ -14,7 +14,7 @@ import { getCachedFireworksCatalogue, fireworksListedModel, fireworksOutputMaxFo
 import { fireworksDisplayPin, fireworksEffortVocabulary, fireworksWireId, isFireworksModelId, isFireworksTextModelId } from '../../facts/pins/fireworksPins.js'
 import { fireworksRecordHeaders } from './fireworksUsageState.js'
 
-export function buildFireworksExtras(args: LaneExtrasArgs): Record<string, unknown> {
+function buildFireworksExtras(args: LaneExtrasArgs): Record<string, unknown> {
   const vocabulary = fireworksEffortVocabulary(args.wireModel)
   const requested = args.effortValue === 'minimal' ? 'low' : args.effortValue
   const effort = !args.thinkingEnabled ? thinkingOffWireEffort(vocabulary)

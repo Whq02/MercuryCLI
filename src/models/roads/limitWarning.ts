@@ -7,7 +7,6 @@ import { getEngineModel } from '../catalogue/engineModel.js'
 
 import { FIRST_WARNING_PCT, SECOND_WARNING_PCT, usageWarningTier, type UsageWarningTier } from './usageTiers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-export { FIRST_WARNING_PCT, SECOND_WARNING_PCT, APPROACHING_LIMIT_PCT, usageWarningTier, usageWindowState, type UsageWarningTier } from './usageTiers.js'
 
 export interface ProviderLimitWarningView {
   provider: string

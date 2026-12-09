@@ -16,7 +16,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const QWEN_KEY_PAGE = 'qwencloud.com (API Keys) or modelstudio.alibabacloud.com (API-KEY)'
 
-export function buildQwenExtras(args: LaneExtrasArgs): Record<string, unknown> {
+function buildQwenExtras(args: LaneExtrasArgs): Record<string, unknown> {
   const facts = qwenModelFacts(args.wireModel)
   const thinks = facts.thinking === 'hybrid' && args.thinkingEnabled
   const budget = thinks ? operatorModelFacts(args.wireModel)?.thinkingBudget : undefined

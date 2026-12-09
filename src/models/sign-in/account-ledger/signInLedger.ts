@@ -9,7 +9,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { endpointHasSharedVariable, familyHasSharedVariable } from '../credentials/credentialEnvSpellings.js'
 import { startMicrotask } from '../../../platform/async/timers.js'
 
-export const SIGN_IN_LEDGER_FILE = '.sign-ins.json'
+const SIGN_IN_LEDGER_FILE = '.sign-ins.json'
 const SIGN_IN_LEDGER_VERSION = 1
 
 export type SignInKind = 'oauth' | 'subscription' | 'api-key' | 'operator-switch'

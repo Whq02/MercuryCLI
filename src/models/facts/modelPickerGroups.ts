@@ -23,20 +23,18 @@ export type PickerRow = {
 
 export type FoldState = 'folded' | 'top' | 'full'
 
-export const PICKER_FOLD_BOUND = 12
-export const PICKER_TOP_ROWS = 12
-export const PICKER_FILTER_REACH = 50
+const PICKER_FOLD_BOUND = 12
+const PICKER_TOP_ROWS = 12
+const PICKER_FILTER_REACH = 50
 
-export const MODEL_PICKER_TITLE = 'Mercury · model'
 export const MODEL_PICKER_FILTER_PLACEHOLDER = 'type to search by name or id'
 export const MODEL_PICKER_SEARCH_PLACEHOLDER = 'search by name or id'
 export const MODEL_PICKER_CONTEXT_CHORD_KEY = 'w'
 export const MODEL_PICKER_CONTEXT_CHORD = `ctrl+${MODEL_PICKER_CONTEXT_CHORD_KEY}`
 export const MODEL_PICKER_EFFORT_CHORD_KEY = 'e'
-export const MODEL_PICKER_EFFORT_CHORD = `ctrl+${MODEL_PICKER_EFFORT_CHORD_KEY}`
+const MODEL_PICKER_EFFORT_CHORD = `ctrl+${MODEL_PICKER_EFFORT_CHORD_KEY}`
 export const MODEL_PICKER_CONTEXT_WORDS = `${MODEL_PICKER_CONTEXT_CHORD} context`
 export const MODEL_PICKER_EFFORT_WORDS = `${MODEL_PICKER_EFFORT_CHORD} changes it`
-export const MODEL_PICKER_HINT = `↑↓ select · ↵ switch · ${MODEL_PICKER_CONTEXT_WORDS} · → ← fold · tab to search · esc or click outside closes`
 
 export function isSearchCharacter(input: string, key: { ctrl: boolean; meta: boolean; tab: boolean }): boolean {
   return input.length > 0 && !key.ctrl && !key.meta && !key.tab && input >= ' ' && input.charCodeAt(0) !== 0x7f
@@ -71,7 +69,7 @@ export function isModelRow(row: PickerRow): boolean {
   return row.action !== true && row.expand === undefined && row.choice === undefined
 }
 
-export function isLiveRow(row: PickerRow): boolean {
+function isLiveRow(row: PickerRow): boolean {
   return isModelRow(row) && row.gated !== true && row.pending !== true
 }
 
@@ -83,7 +81,7 @@ export function hasAlias(row: PickerRow): boolean {
   return row.name.trim() !== '' && row.name.trim() !== row.id.trim()
 }
 
-export function matchesPickerFilter(row: PickerRow, filter: string): boolean {
+function matchesPickerFilter(row: PickerRow, filter: string): boolean {
   const needle = filter.trim().toLowerCase()
   if (needle === '' || row.foundBy?.toLowerCase() === needle) return true
   if (row.id.toLowerCase().includes(needle) || row.name.toLowerCase().includes(needle)) return true
@@ -111,12 +109,12 @@ export function groupPickerRows<T extends PickerRow>(rows: readonly T[]): Picker
   return out
 }
 
-export function groupSize<T extends PickerRow>(group: PickerGroup<T>): number {
+function groupSize<T extends PickerRow>(group: PickerGroup<T>): number {
   const listed = group.rows.filter(isModelRow).length
   return group.door !== undefined ? Math.max(listed, group.door.expand?.total ?? 0) : listed
 }
 
-export function groupLiveSize<T extends PickerRow>(group: PickerGroup<T>): number {
+function groupLiveSize<T extends PickerRow>(group: PickerGroup<T>): number {
   const live = liveCount(group.rows)
   return group.door !== undefined ? Math.max(live, group.door.expand?.total ?? 0) : live
 }

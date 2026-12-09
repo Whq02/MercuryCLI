@@ -36,7 +36,7 @@ async function sha256Of(path: string): Promise<string> {
   return hash.digest('hex')
 }
 
-export async function runnerNodeArchive(platform: LinuxNode, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<string> {
+async function runnerNodeArchive(platform: LinuxNode, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<string> {
   const pin = nodeLock.platforms[platform]
   const dir = join(hostDirectory(), 'runner-runtime')
   const path = join(dir, pin.archive)
@@ -64,7 +64,7 @@ export async function runnerNodeArchive(platform: LinuxNode, signal: AbortSignal
 
 const nodeBinaryCache = new Map<string, string>()
 
-export async function tarMemberSha256(archivePath: string, member: string, cacheKey?: string): Promise<string> {
+async function tarMemberSha256(archivePath: string, member: string, cacheKey?: string): Promise<string> {
   if (cacheKey !== undefined) {
     const cached = nodeBinaryCache.get(cacheKey)
     if (cached !== undefined) return cached
@@ -235,7 +235,7 @@ function tarOf(files: readonly { name: string; bytes: Buffer }[]): Buffer {
 
 const runnerName = /^(?:[a-z0-9-]+\.mjs|vendor\/bundled-assets\/(?:extensions\/)?[a-z0-9-]+-[a-f0-9]{16}\.(?:md|json)\.zst)$/u
 
-export function declaredRunnerFiles(dir: string): { name: string; bytes: Buffer }[] {
+function declaredRunnerFiles(dir: string): { name: string; bytes: Buffer }[] {
   const root = realpathSync(dir)
   const read = (name: string): Buffer => {
     const path = join(root, name)

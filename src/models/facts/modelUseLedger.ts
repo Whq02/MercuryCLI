@@ -36,7 +36,7 @@ const ledgerStore = defineStore<ModelUseLedger, [string]>({
   decode: decodeLedger,
 })
 
-export function modelUseLedgerPath(home: string = getMercuryHome()): string {
+function modelUseLedgerPath(home: string = getMercuryHome()): string {
   return join(home, MODEL_USE_LEDGER_FILE)
 }
 

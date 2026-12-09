@@ -111,14 +111,6 @@ export type Options = {
   callReference?: ModelCallReference
 }
 
-export {
-  accumulateUsage,
-  addCacheBreakpoints,
-  buildSystemPromptBlocks,
-  cleanupStream,
-  updateUsage,
-} from './cacheAndUsage.js'
-
 export async function anthropicCallModelSettled(
   request: CallModelParams,
 ): Promise<AssistantMessage> {
@@ -155,9 +147,7 @@ function spokenByProvider(error: unknown): boolean {
   return error instanceof APIError && !(error instanceof APIConnectionError)
 }
 
-export { executeNonStreamingRequest } from './stream-core/nonStreaming.js'
-
-export function cutToolCallOf(block: { type: string; id?: string; name?: string; input?: unknown }): RefusedToolCall | null {
+function cutToolCallOf(block: { type: string; id?: string; name?: string; input?: unknown }): RefusedToolCall | null {
   if (block.type !== 'tool_use' || typeof block.input !== 'string' || block.input.length === 0) return null
   if (safeParseJSON(block.input, false) !== null) return null
   return {
@@ -828,7 +818,5 @@ export async function callWithModel(question: OneShotQuestion): Promise<Assistan
   for await (const row of stream) if (row.type === 'assistant') replies.push(row)
   return settleAssistantTurn(replies, question.signal.aborted)
 }
-
-export { MAX_NON_STREAMING_TOKENS, adjustParamsForNonStreaming } from './stream-core/nonStreaming.js'
 
 export { getMaxOutputTokensForModel } from './stream-core/wireParams.js'

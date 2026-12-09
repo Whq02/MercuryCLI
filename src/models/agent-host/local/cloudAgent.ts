@@ -60,7 +60,7 @@ type AgentRecord = {
   pulled: string
 }
 
-export const CLOUD_AGENT_CALLS_IN_FLIGHT = 4
+const CLOUD_AGENT_CALLS_IN_FLIGHT = 4
 const DEFAULT_MAX_CALLS = 1000
 const USAGE = 'Use cloud agent --target TARGET --model-budget USD [--model MODEL] [--also-model MODEL,…] [--max-calls N] [--cap-usd USD] [--max-seconds N] [--idle-seconds N] [--cache-volume NAME] -- TASK.'
 

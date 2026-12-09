@@ -10,7 +10,7 @@ export interface ZenKeyLoginOutcome {
   receipt: string
 }
 
-export const ZEN_KEY_RECEIPT_TAIL = 'Requests use opencode.ai/zen at the vendor\'s pay-as-you-go prices; the balance and auto-reload live in the console.'
+const ZEN_KEY_RECEIPT_TAIL = 'Requests use opencode.ai/zen at the vendor\'s pay-as-you-go prices; the balance and auto-reload live in the console.'
 
 export async function storeZenApiKeyLogin(key: string, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<ZenKeyLoginOutcome> {
   key = key.trim()

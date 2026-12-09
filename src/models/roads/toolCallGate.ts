@@ -56,7 +56,7 @@ function declaredShapes(schema: unknown, depth = 0): Array<Record<string, unknow
   return []
 }
 
-export function dropEmptyOptionalArgs(
+function dropEmptyOptionalArgs(
   input: Record<string, unknown>,
   tool: { inputSchema: unknown; keepEmptyInputs?: readonly string[] },
 ): Record<string, unknown> {
@@ -92,7 +92,7 @@ function straightenValue(value: unknown): unknown {
   return changed ? items : value
 }
 
-export function straightenQuoteArgs(
+function straightenQuoteArgs(
   input: Record<string, unknown>,
   tool: { straightQuoteInputs?: readonly string[] },
 ): Record<string, unknown> {
@@ -127,7 +127,7 @@ function refused(call: IncomingToolCall, code: RefusedToolCall['code'], reason: 
   }
 }
 
-export const REFUSAL_RAW_DIAGNOSTIC_CHARS = 2_000
+const REFUSAL_RAW_DIAGNOSTIC_CHARS = 2_000
 
 export function toolCallRefusalDiagnostic(refusal: RefusedToolCall): string {
   const name = refusal.name.trim() === '' ? 'unnamed' : displayToolName(refusal.name)
@@ -142,11 +142,11 @@ interface ToolCallGateHints {
   straightenQuotes?: boolean
 }
 
-export function schemaNotSentSentence(toolName: string): string {
+function schemaNotSentSentence(toolName: string): string {
   return `This tool's schema was not sent to the model: ${toolName} is a deferred tool this session has not admitted yet. Load it first: call ToolSearch with query "select:${toolName}", then retry the call with the schema in hand.`
 }
 
-export function gateToolCall(tools: Tools, call: IncomingToolCall, hints?: ToolCallGateHints): ToolCallVerdict {
+function gateToolCall(tools: Tools, call: IncomingToolCall, hints?: ToolCallGateHints): ToolCallVerdict {
   if (call.providerRefusal !== undefined) {
     return refused(call, 'provider-malformed', call.providerRefusal)
   }
@@ -289,7 +289,7 @@ export function unansweredRefusals(messages: readonly AssistantMessage[]): Refus
   return collectRefusedToolCalls(messages).filter(refusal => !refusalAnsweredBy(refusal, messages))
 }
 
-export const TOOL_CALL_REFUSAL_CORRECTION_HEAD =
+const TOOL_CALL_REFUSAL_CORRECTION_HEAD =
   'One or more of your tool calls were refused by the harness before execution:'
 
 export function toolCallRefusalCorrection(refusals: readonly RefusedToolCall[]): string {
@@ -318,7 +318,7 @@ const MEMORY_WRITE_LOST_LINES: Record<string, string> = {
   [CORRECT_TOOL_NAME]: 'the correction did not happen — say it again',
 }
 
-export function isMemoryWriteTool(name: string): boolean {
+function isMemoryWriteTool(name: string): boolean {
   return Object.prototype.hasOwnProperty.call(MEMORY_WRITE_LOST_LINES, name)
 }
 
@@ -326,7 +326,7 @@ export function memoryWriteRefusals(refusals: readonly RefusedToolCall[]): Refus
   return refusals.filter(refusal => isMemoryWriteTool(refusal.name))
 }
 
-export function memoryWriteLostLine(name: string): string {
+function memoryWriteLostLine(name: string): string {
   return MEMORY_WRITE_LOST_LINES[name] ?? `the ${name} call did not happen — say it again`
 }
 
@@ -339,7 +339,7 @@ function normalizedFactText(text: string): string {
   return text.toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
-export function refusedFactTexts(refusal: RefusedToolCall): string[] {
+function refusedFactTexts(refusal: RefusedToolCall): string[] {
   const out: string[] = []
   try {
     const parsed = JSON.parse(refusal.argumentsRaw) as { items?: unknown }
@@ -358,7 +358,7 @@ export function refusedFactTexts(refusal: RefusedToolCall): string[] {
   return out
 }
 
-export function executedCallAnswersRefusal(refusal: RefusedToolCall, call: { name: string; input: unknown }): boolean {
+function executedCallAnswersRefusal(refusal: RefusedToolCall, call: { name: string; input: unknown }): boolean {
   if (call.name !== refusal.name) return false
   const wanted = refusedFactTexts(refusal)
   if (wanted.length === 0) return true
@@ -376,10 +376,6 @@ export function settleMemoryWriteRefusals(pending: RefusedToolCall[], executed: 
     const refusal = pending[i]!
     if (executed.some(call => executedCallAnswersRefusal(refusal, call))) pending.splice(i, 1)
   }
-}
-
-export function isToolCallRefusalCorrectionText(text: string): boolean {
-  return text.startsWith(TOOL_CALL_REFUSAL_CORRECTION_HEAD)
 }
 
 export function collectRefusedToolCalls(messages: readonly AssistantMessage[]): RefusedToolCall[] {
