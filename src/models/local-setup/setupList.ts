@@ -5,6 +5,7 @@ import { fetchHuggingFaceRepo, huggingFaceTokenRead, huggingFaceTokenUnreadNote,
 import { HOST_RECIPES, type HostRecipe } from '../hosting/recipes.js'
 import { gibWords } from '../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
+import { readStandInLocalMachine } from '../local-fit/machine.js'
 import { LOCAL_MODEL_PREFIX, LOCAL_SERVER_NAMES } from '../roads/local/localCatalogue.js'
 import { discoverLocalServers, localModelName, refreshLocalDiscovery, type LocalServerKind } from '../roads/local/localDiscovery.js'
 import { flagPair } from '../../platform/substrate/flagRegistry.js'
@@ -52,14 +53,17 @@ const sum = (rows: readonly { recipe: HostRecipe }[]): number => rows.reduce((to
 
 export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMachine> {
   const io = resolveSetupIo(seam)
+  const standIn = readStandInLocalMachine()
+  const platform = standIn?.platform ?? io.platform
+  const totalMemoryBytes = standIn?.ramBytes ?? io.totalMemoryBytes
   const available = await availableGgufMemory(seam)
-  const machine = seam.machine ?? (await readGgufMachine(io.platform, io.totalMemoryBytes))
+  const machine = seam.machine ?? (await readGgufMachine(platform, totalMemoryBytes))
   const engines = await llamaEngineCandidates(seam)
   const ollama = await findOllamaInstall(seam)
   const first = engines.find(engine => engine.unstartable === undefined)
-  const fetches = first === undefined && (seam.release ?? (await pickLlamaRelease({ platform: io.platform }))).asset !== undefined
+  const fetches = first === undefined && (seam.release ?? (await pickLlamaRelease({ platform }))).asset !== undefined
   const engineWords = first === undefined ? 'no llama.cpp' : llamaEngineName(first)
-  const line = [place(io.platform), gibWords(io.totalMemoryBytes), `${gibWords((llamaDevice(machine, first) ?? machine).limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
+  const line = [place(platform), gibWords(totalMemoryBytes), `${gibWords((llamaDevice(machine, first) ?? machine).limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
   return { line, machine, engines, fetches, ollama: ollama.found !== 'none' }
 }
 

@@ -14,7 +14,7 @@ async function configsOn(): Promise<void> {
 }
 
 async function tellTheBuiltInCommands(): Promise<void> {
-  const { builtInCommandNames } = await import('../../commands/catalogue/commands.js')
+  const { builtInCommandNames } = await import('../../commands/catalogue/builtInCommandNames.js')
   const { tellSessionStorageTheBuiltInCommands } = await import('../../sessions/transcripts/builtInCommands.js')
   tellSessionStorageTheBuiltInCommands(builtInCommandNames)
 }

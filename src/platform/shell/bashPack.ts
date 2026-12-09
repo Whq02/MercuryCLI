@@ -53,6 +53,7 @@ interface BashTarballManifest extends BashPackManifestBase {
   tarballSha256: string
   patchesSha256: string
   configure: string[]
+  builder?: string
   toolchain: string
   links: string[]
 }
@@ -151,7 +152,8 @@ function readBashPackManifest(dir: string): BashPackManifest | null {
   }
   if (m.source === 'gnu-tarball') {
     if (!isHex(m.tarballSha256) || !isHex(m.patchesSha256) || !isStrings(m.configure) || typeof m.toolchain !== 'string' || !isStrings(m.links)) return null
-    return { ...base, source: 'gnu-tarball', tarballSha256: m.tarballSha256, patchesSha256: m.patchesSha256, configure: m.configure, toolchain: m.toolchain, links: m.links }
+    const builder = typeof m.builder === 'string' && m.builder.length > 0 ? { builder: m.builder } : {}
+    return { ...base, source: 'gnu-tarball', tarballSha256: m.tarballSha256, patchesSha256: m.patchesSha256, configure: m.configure, ...builder, toolchain: m.toolchain, links: m.links }
   }
   if (m.source === 'msys2-packages') {
     const packages = msys2Packages(m.packages)

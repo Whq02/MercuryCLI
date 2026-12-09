@@ -60,7 +60,8 @@ Targets
   Whoever runs the machine can read what is sent and what runs there.
 
 Options
-  ci           --shards N  --parallel N  --image IMAGE | --runtime bare-ssh
+  ci           --shards N  --parallel N  --setup SCRIPT
+               --image IMAGE | --runtime bare-ssh
   agent        --model MODEL  --also-model A,B  --max-calls N
   both         --cap-usd USD  --max-network-usd USD  --max-seconds N
                --idle-seconds N  --cache-volume NAME  --json
@@ -125,7 +126,9 @@ function vastStep(event: CloudRentalProgress): string | undefined {
 type CiRow =
   | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number; hostKeySaved?: { host: string; port: number; key: string } }
   | { type: 'runtime'; mode: string; commit: string; shards: number; parallel: number }
-  | { type: 'build' | 'log'; text: string; shard?: number }
+  | { type: 'build' | 'log' | 'setup'; text: string; shard?: number }
+  | { type: 'setup-start' }
+  | { type: 'setup-verdict'; wallMs: number; code: number }
   | { type: 'start'; shard: number }
   | { type: 'verdict'; shard: number; wallMs: number; code: number }
   | { type: 'warning'; words: string }
@@ -441,6 +444,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
   private active = 0
   private passed = 0
   private ended = 0
+  private setupFailed = false
   private buildingImage = false
   private vendor: CloudVendor = 'box'
   private buildNote = ''
@@ -610,6 +614,17 @@ class CloudCiPresentation implements CloudSessionPresentation {
       }
       case 'log': case 'build':
         this.lastOutput = this.now(); this.log(r.shard ?? -1, r.text); this.terminal.refresh(this.status); break
+      case 'setup-start':
+        this.log(-1, '', true); this.startedAny = true; this.lastOutput = this.now()
+        this.phase('running setup…', this.defaultCtrl()); break
+      case 'setup':
+        this.lastOutput = this.now(); this.log(-2, r.text); this.terminal.refresh(this.status); break
+      case 'setup-verdict':
+        this.log(-2, '', true)
+        if (r.code !== 0) this.setupFailed = true
+        say(`setup ${r.code === 0 ? 'passed' : 'failed · exit ' + r.code} · ${measuredDuration(r.wallMs)}`)
+        if (r.code !== 0) this.phase(this.vendor === 'modal' ? 'ending the sandbox…' : this.vendor === 'vast' ? 'destroying the machine…' : 'removing Mercury’s folder…', '')
+        break
       case 'start':
         this.log(-1, '', true); this.startedAny = true; this.active++; this.lastOutput = this.now()
         if (this.parts > 1) say(`part ${r.shard + 1} of ${this.parts} started`)
@@ -648,7 +663,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
     for (const shard of this.fragments.keys()) this.log(shard, '', true)
     const r = this.finish
     if (!r) return
-    const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : reason === 'network-limit' ? 'stopped at its network charge limit' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
+    const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : reason === 'network-limit' ? 'stopped at its network charge limit' : this.setupFailed ? 'setup failed' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
     const after = this.vendor === 'modal'
       ? `the sandbox is ended · ${approxMoney(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
       : this.vendor === 'vast'

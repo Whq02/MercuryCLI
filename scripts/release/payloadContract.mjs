@@ -218,6 +218,7 @@ export function bundledVendorPacks(target) {
         manifestKey: 'bash',
         dir: `vendor/bash/${platform}`,
         files: ['bash', '.vendor-manifest.json', ...lock.licenseFiles, lock.sourceNote, ...(platform.startsWith('linux-') ? [lock.linuxBuilder.libc.licenseFile] : [])],
+        ...(platform.startsWith('linux-') ? { record: { builder: lock.linuxBuilder.image } } : {}),
         tree: true,
         carries: 'the bash Mercury ships, the shell the Bash tool runs',
         prepare: `bun run scripts/vendor/build-bash.ts --target ${target}`,
@@ -296,6 +297,13 @@ export function checkBundledVendorPacks(payloadDir, target) {
       if (digest !== record.binarySha256) findings.push(`${pack.dir}/${pack.binary} does not match its record's sha256 (the record says ${String(record.binarySha256).slice(0, 12)}…, the bytes hash to ${digest.slice(0, 12)}…)`)
     }
     for (const [field, pinned] of Object.entries(pack.record ?? {})) {
+      if (field === 'builder' && pack.name === 'bash' && pack.platform.startsWith('linux-')) {
+        const legacyDockerOk = record.builder === undefined && typeof record.toolchain === 'string' && record.toolchain.includes(pinned)
+        if (record.builder !== pinned && !legacyDockerOk) {
+          findings.push(`${pack.dir}/${PACK_RECORD_FILE} was not built with the pinned Docker builder image ${pinned} (got ${String(record.builder ?? record.toolchain ?? 'unknown')}) — build the release pack with Docker: ${pack.prepare} --force`)
+        }
+        continue
+      }
       if (!sameValue(record[field], pinned)) findings.push(`${pack.dir}/${PACK_RECORD_FILE} names another ${field} than vendor/${pack.name}.lock.json pins`)
     }
     if (pack.tree === true) {

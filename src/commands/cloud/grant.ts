@@ -166,7 +166,8 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
       }
       if (log === '') return
       const text = typeof row.text === 'string' ? stripTerminalControls(row.text) : ''
-      if ((row.type === 'log' || row.type === 'build') && text !== '') appendFileSync(log, text.split('\n').map(line => `[${row.type === 'build' ? 'build' : 'shard ' + String(row.shard)}] ${line}\n`).join(''), { mode: 0o600 })
+      if ((row.type === 'log' || row.type === 'build' || row.type === 'setup') && text !== '') appendFileSync(log, text.split('\n').map(line => `[${row.type === 'build' ? 'build' : row.type === 'setup' ? 'setup' : 'shard ' + String(row.shard)}] ${line}\n`).join(''), { mode: 0o600 })
+      if (row.type === 'setup-verdict') appendFileSync(log, `[setup] exit ${String(row.code)} after ${String(row.wallMs)} ms\n`, { mode: 0o600 })
       if (row.type === 'verdict') appendFileSync(log, `[shard ${String(row.shard)}] exit ${String(row.code)} after ${String(row.wallMs)} ms\n`, { mode: 0o600 })
     }
     code = await start(['ci', ...args], { cwd: grant.repo, signal: stop.signal, write: line => keep(JSON.parse(line) as Record<string, unknown>), print: text => { said.push(text) } })

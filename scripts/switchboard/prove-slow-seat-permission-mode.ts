@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { tmpdir, totalmem } from 'node:os'
 import { join } from 'node:path'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { builtDist } from '../lib/builtProduct.ts'
@@ -106,9 +106,23 @@ const labels: Record<string, string> = {
   'unreadable-settings': 'M5 an unreadable settings store fails soft: past its card the seat boots default',
 }
 
+function effectiveMemBytes(): number {
+  let bytes = totalmem()
+  for (const path of ['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes']) {
+    try {
+      const raw = readFileSync(path, 'utf8').trim()
+      const n = Number(raw)
+      if (Number.isFinite(n) && n > 0 && n < bytes) bytes = n
+    } catch {
+    }
+  }
+  return bytes
+}
+
 try {
+  const batch = Math.max(1, Math.min(3, Math.floor(effectiveMemBytes() / (4 * 1024 ** 3))))
   const born: Array<Awaited<ReturnType<typeof bornIn>>> = []
-  for (let at = 0; at < worlds.length; at += 3) born.push(...(await Promise.all(worlds.slice(at, at + 3).map(bornIn))))
+  for (let at = 0; at < worlds.length; at += batch) born.push(...(await Promise.all(worlds.slice(at, at + batch).map(bornIn))))
   for (const [index, world] of worlds.entries()) {
     const seat = born[index]!
     const badge = seat.screen.split('\n').find(line => BADGE.test(line))?.trim() ?? ''

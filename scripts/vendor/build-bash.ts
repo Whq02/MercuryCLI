@@ -65,6 +65,7 @@ const argv = process.argv.slice(2)
 const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 const all = argv.includes('--all')
+const native = argv.includes('--native')
 
 function fail(msg: string): never {
   console.error(`build-bash: ${msg}`)
@@ -160,7 +161,7 @@ function configureArgs(lock: Lock, platform: BashPackPlatform): string[] {
   return [...lock.build.configure, ...lock.platforms[platform]!.configure]
 }
 
-function packInvalidReason(lock: Lock, platform: BashPackPlatform): string | null {
+function packInvalidReason(lock: Lock, platform: BashPackPlatform, opts: { requireDocker?: boolean } = {}): string | null {
   const dir = packDirFor(platform)
   const check = checkBashPackDir(dir, { digest: true, platform })
   if (check.state !== 'ok') return check.note
@@ -171,6 +172,7 @@ function packInvalidReason(lock: Lock, platform: BashPackPlatform): string | nul
   if (manifest.patchesSha256 !== bashPatchesDigest(lock.patches)) return "the pack's patch set is not the lock's"
   if (manifest.target !== lock.platforms[platform]!.target) return `the pack's target ${manifest.target} is not the lock's ${lock.platforms[platform]!.target}`
   if (JSON.stringify(manifest.configure) !== JSON.stringify(configureArgs(lock, platform))) return "the pack was configured with other flags than the lock's"
+  if (opts.requireDocker && platform.startsWith('linux-') && manifest.builder === 'native') return `the pack was built with --native, not the pinned Docker builder image ${lock.linuxBuilder.image}`
   for (const file of expectedLicenceFiles(lock, platform)) {
     if (!manifest.licenseFiles.includes(file) || !existsSync(join(dir, file))) return `licence file missing: ${file}`
   }
@@ -219,9 +221,19 @@ function skipReason(lock: Lock, platform: BashPackPlatform): string | null {
   const tail = `The build ships without the shipped bash (degraded: shell-bash; the Bash tool runs the system's bash, then the bundled engine) and says so; re-run ${rerun}`
   if (!works('patch', ['--version'])) return `no patch on PATH, so the official patches cannot be applied. ${tail} once it is installed.`
   if (platform.startsWith('linux-')) {
-    if (!works('docker', ['version', '--format', '{{.Server.Version}}'])) return `no docker daemon answers, and the ${platform} pack is a static build inside the pinned ${lock.linuxBuilder.image.split('@')[0]} image. ${tail} with docker running.`
+    if (native) {
+      if (process.platform !== 'linux' || bashPackPlatform() !== platform) {
+        fail(`--native builds ${platform} only on a matching Linux host (this host is ${process.platform}/${process.arch})`)
+      }
+      for (const tool of ['gcc', 'make', 'strip']) {
+        if (!works(tool, ['--version'])) return `no ${tool} on PATH, needed for --native static bash build on ${platform}. ${tail} --native once it is installed.`
+      }
+      return null
+    }
+    if (!works('docker', ['version', '--format', '{{.Server.Version}}'])) return `no docker daemon answers, and the ${platform} pack is a static build inside the pinned ${lock.linuxBuilder.image.split('@')[0]} image. ${tail} with docker running, or pass --native on a matching Linux host without Docker for a non-release test build.`
     return null
   }
+  if (native) fail('--native applies only to Linux bash packs')
   if (process.platform !== 'darwin') return `the ${platform} pack is built on a Mac with the Xcode command line tools. ${tail} there.`
   if (!works('/usr/bin/xcrun', ['--find', 'clang']) || !works('/usr/bin/make', ['--version'])) return `the Xcode command line tools are absent (xcode-select --install). ${tail} once they are installed.`
   if (platform === 'darwin-x64' && process.arch !== 'x64' && !works('/usr/bin/arch', ['-x86_64', '/usr/bin/true'])) return `Rosetta 2 is absent, and on an Apple-silicon Mac configure runs the x86_64 programs it compiles (softwareupdate --install-rosetta). ${tail} once it is installed.`
@@ -245,7 +257,7 @@ function elfIsStatic(path: string): boolean {
   return true
 }
 
-type Built = { binary: string; bashVersion: string; toolchain: string; links: string[] }
+type Built = { binary: string; bashVersion: string; builder: string; toolchain: string; links: string[] }
 
 function buildDarwin(lock: Lock, platform: BashPackPlatform, source: string, work: string): Built {
   const entry = lock.platforms[platform]!
@@ -274,7 +286,7 @@ function buildDarwin(lock: Lock, platform: BashPackPlatform, source: string, wor
   const version = run(binary, ['--norc', '--noprofile', '-c', 'printf %s "$BASH_VERSION"'], { env })
   const compiler = run('/usr/bin/cc', ['--version'], { env }).stdout.split('\n')[0] ?? ''
   const sdk = run('/usr/bin/xcrun', ['--show-sdk-version'], { env }).stdout.trim()
-  return { binary, bashVersion: version.stdout, toolchain: `${compiler}${triple === null ? '' : ` with -arch x86_64, configured as ${triple} on an Apple-silicon host`}; macOS SDK ${sdk}; deployment target ${entry.deploymentTarget}`, links: libraries }
+  return { binary, bashVersion: version.stdout, builder: 'darwin-xcode', toolchain: `${compiler}${triple === null ? '' : ` with -arch x86_64, configured as ${triple} on an Apple-silicon host`}; macOS SDK ${sdk}; deployment target ${entry.deploymentTarget}`, links: libraries }
 }
 
 function buildLinux(lock: Lock, platform: BashPackPlatform, work: string): Built {
@@ -303,8 +315,45 @@ function buildLinux(lock: Lock, platform: BashPackPlatform, work: string): Built
   return {
     binary,
     bashVersion: readFileSync(join(work, 'bash-version.txt'), 'utf8'),
+    builder: lock.linuxBuilder.image,
     toolchain: `${toolchain[0] ?? ''}; ${libc}; ${lock.linuxBuilder.image}`,
     links: [`static: no program interpreter; ${lock.linuxBuilder.libc.name} ${lock.linuxBuilder.libc.version} inside the binary`],
+  }
+}
+
+function buildLinuxNative(lock: Lock, platform: BashPackPlatform, source: string, work: string, libcTarball: string): Built {
+  const libc = lock.linuxBuilder.libc
+  const muslSrc = join(work, 'musl-src')
+  const muslOut = join(work, 'musl')
+  mkdirSync(muslSrc, { recursive: true })
+  const extracted = extractTarGz({ tarballPath: libcTarball, destDir: muslSrc, stripComponents: 1 })
+  if (!extracted.ok) fail(`musl tar extraction failed: ${extracted.message}`)
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: work, LC_ALL: 'C' }
+  const jobs = `-j${availableParallelism()}`
+  const step = (label: string, cmd: string[], cwd: string, extraEnv: NodeJS.ProcessEnv, log: string): void => {
+    const res = run(cmd[0]!, cmd.slice(1), { cwd, env: { ...env, ...extraEnv }, log })
+    if (res.error || res.status !== 0) fail(`${label} failed for ${platform} (exit ${String(res.status)}); its output is in ${log}`)
+  }
+  step('musl configure', ['/bin/sh', './configure', `--prefix=${muslOut}`, '--disable-shared'], muslSrc, {}, join(work, 'musl-configure.log'))
+  step('musl make', ['make', jobs], muslSrc, {}, join(work, 'musl-make.log'))
+  step('musl install', ['make', 'install'], muslSrc, {}, join(work, 'musl-install.log'))
+  const muslGcc = join(muslOut, 'bin', 'musl-gcc')
+  if (!existsSync(muslGcc)) fail(`musl install left no musl-gcc at ${muslGcc}`)
+  const bashEnv: NodeJS.ProcessEnv = { CC: muslGcc, CFLAGS: lock.build.cflags, LDFLAGS: '-static' }
+  step('configure', ['/bin/sh', './configure', ...configureArgs(lock, platform)], source, bashEnv, join(work, 'configure.log'))
+  step('make', ['make', jobs, ...lock.build.make], source, bashEnv, join(work, 'make.log'))
+  const binary = join(source, BASH_PACK_BINARY)
+  if (!existsSync(binary)) fail(`make left no ${BASH_PACK_BINARY} for ${platform}`)
+  step('strip', ['strip', binary], source, {}, join(work, 'strip.log'))
+  if (!elfIsStatic(binary)) fail(`the ${platform} binary asks for a program interpreter: it is not a static build`)
+  const version = run(binary, ['--norc', '--noprofile', '-c', 'printf %s "$BASH_VERSION"'], { env })
+  const compiler = run('gcc', ['--version'], { env }).stdout.split('\n')[0] ?? ''
+  return {
+    binary,
+    bashVersion: version.stdout,
+    builder: 'native',
+    toolchain: `native (${compiler}); ${libc.name} ${libc.version} (built from pinned ${libc.tarball.file})`,
+    links: [`static: no program interpreter; ${libc.name} ${libc.version} inside the binary`],
   }
 }
 
@@ -322,6 +371,7 @@ function sourceNote(lock: Lock, platform: BashPackPlatform, built: Built): strin
     'How this binary was built, by scripts/vendor/build-bash.ts from vendor/bash.lock.json of the Mercury source tree (https://github.com/Whq02/MercuryCLI):',
     `  CFLAGS=${lock.build.cflags} ./configure ${configureArgs(lock, platform).join(' ')}`,
     `  make ${lock.build.make.join(' ')}`,
+    `  builder: ${built.builder}`,
     `  toolchain: ${built.toolchain}`,
     ...built.links.map(link => `  links: ${link}`),
   ]
@@ -347,9 +397,13 @@ async function buildOne(lock: Lock, platform: BashPackPlatform): Promise<void> {
     const res = run('patch', ['-p0', '-s', '-i', patch], { cwd: source, log: join(work, 'patch.log') })
     if (res.error || res.status !== 0) fail(`${patch} did not apply (exit ${String(res.status)}); its output is in ${join(work, 'patch.log')}`)
   }
-  console.log(`build-bash: ${lock.tarball.file} with ${patches.length} patches applied, building ${platform}`)
+  console.log(`build-bash: ${lock.tarball.file} with ${patches.length} patches applied, building ${platform}${native ? ' (native against pinned musl)' : ''}`)
 
-  const built = platform.startsWith('linux-') ? buildLinux(lock, platform, work) : buildDarwin(lock, platform, source, work)
+  const built = platform.startsWith('linux-')
+    ? native
+      ? buildLinuxNative(lock, platform, source, work, libcTarball!)
+      : buildLinux(lock, platform, work)
+    : buildDarwin(lock, platform, source, work)
   const expected = `${lock.version}(1)-release`
   if (built.bashVersion !== expected) fail(`the ${platform} binary says BASH_VERSION ${JSON.stringify(built.bashVersion)}; the lock pins ${expected}`)
 
@@ -387,6 +441,7 @@ async function buildOne(lock: Lock, platform: BashPackPlatform): Promise<void> {
     tarballSha256: lock.tarball.sha256,
     patchesSha256: bashPatchesDigest(lock.patches),
     configure: configureArgs(lock, platform),
+    builder: built.builder,
     toolchain: built.toolchain,
     links: built.links,
     fileCount: tree.fileCount,
@@ -398,7 +453,7 @@ async function buildOne(lock: Lock, platform: BashPackPlatform): Promise<void> {
   rmSync(work, { recursive: true, force: true })
   const post = packInvalidReason(lock, platform)
   if (post !== null) fail(`post-install validation failed for ${platform}: ${post}`)
-  console.log(`build-bash: DONE — ${BASH_PACK_NAME} ${built.bashVersion} ${platform} ready for the build (${statSync(join(dir, BASH_PACK_BINARY)).size} bytes; ${built.links.join(', ')}; bun run build.ts)`)
+  console.log(`build-bash: DONE — ${BASH_PACK_NAME} ${built.bashVersion} ${platform} ready for the build (${statSync(join(dir, BASH_PACK_BINARY)).size} bytes; builder: ${built.builder}; ${built.links.join(', ')}; bun run build.ts)`)
 }
 
 async function main(): Promise<void> {
@@ -408,8 +463,14 @@ async function main(): Promise<void> {
     let stale = 0
     for (const platform of platforms) {
       const invalid = packInvalidReason(lock, platform)
-      if (invalid === null) console.log(`build-bash --check: OK — ${BASH_PACK_NAME} ${lock.version} ${platform} pack valid against the lock's digests (the tarball and ${lock.patches.length} patches by sha256, the flags, the binary's own sha256); no signature is checked: the key in the lock is a note of what the pins were verified with by hand on ${lock.pinsVerifiedWith.on}`)
-      else {
+      if (invalid === null) {
+        const checked = checkBashPackDir(packDirFor(platform), { platform })
+        const builderNote =
+          checked.state === 'ok' && checked.manifest.source === 'gnu-tarball'
+            ? `builder: ${checked.manifest.builder ?? checked.manifest.toolchain}`
+            : 'builder: unknown'
+        console.log(`build-bash --check: OK — ${BASH_PACK_NAME} ${lock.version} ${platform} pack valid against the lock's digests (the tarball and ${lock.patches.length} patches by sha256, the flags, the binary's own sha256; ${builderNote}); no signature is checked: the key in the lock is a note of what the pins were verified with by hand on ${lock.pinsVerifiedWith.on}`)
+      } else {
         stale++
         console.error(`build-bash --check: STALE — ${platform}: ${invalid}`)
       }
@@ -421,7 +482,7 @@ async function main(): Promise<void> {
     process.exit(0)
   }
   for (const platform of platforms) {
-    const invalid = packInvalidReason(lock, platform)
+    const invalid = packInvalidReason(lock, platform, { requireDocker: !native })
     if (invalid === null && !force) {
       console.log(`build-bash: pack already valid for ${BASH_PACK_NAME} ${lock.version} ${platform} — nothing to do (--force rebuilds)`)
       continue

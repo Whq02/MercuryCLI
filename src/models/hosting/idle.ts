@@ -10,7 +10,7 @@ import { terminateVerified } from './keptWeights.js'
 import { hostNotice } from './notices.js'
 import { HostTerminationUnconfirmed, hostJobReadOnly } from './retry.js'
 import { closeHostTunnel } from './ssh.js'
-import { hostRecords, patchHostRecord, readHostRecord, type HostRecord } from './store.js'
+import { forgetPodKnownHosts, hostRecords, patchHostRecord, readHostRecord, type HostRecord } from './store.js'
 import { runpodOnly, vendorClient, vendorLabel } from './vendors/client.js'
 import { HOST_VENDOR_INFO } from './vendors/vendor.js'
 import { keptDiskPrice, readKeptVolume, writeKeptVolume } from './volumes.js'
@@ -114,6 +114,7 @@ async function releaseIdleRental(record: HostRecord, verdict: HostIdleVerdict): 
     if (volume && volume.preparingPod === record.id) writeKeptVolume({ ...volume, preparingPod: undefined })
     const disk = volume && volume.state !== 'gone' ? 'weights disk ' + volume.id + ' is kept and bills ' + keptDiskPrice(volume) : record.volumeId ? 'weights disk billing is not verified; check your account' : ''
     const ended = reason + ' · ' + machine + ' terminated · ' + (disk || 'nothing more bills') + restoreNote
+    forgetPodKnownHosts(record.id, record.target?.pinnedHostsFile)
     patchHostRecord(record.id, { status: 'TERMINATED', jobState: 'failed', step: 'terminated after ' + hostIdleHoursWords + ' idle', error: ended })
     hostNotice(record, 'ended', record.name + ' · ' + ended)
   } catch (error) {
