@@ -4,9 +4,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import {
-  copyFileSync,
   existsSync,
-  linkSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -22,8 +20,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { processGone, silentSeatReport } from '../lib/seatForensics.ts'
 import { nodeBinPath, requireLiveDaemon } from '../lib/nodeBin.ts'
-import { copyDistChunks } from '../lib/copyDistChunks.ts'
-import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { copyInstalledBuild } from '../lib/copyInstalledBuild.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_PROOF_DIST ?? join(REPO, 'dist', 'mercury.mjs')
@@ -32,8 +29,6 @@ if (!existsSync(DIST)) {
   process.exit(1)
 }
 const NODE = nodeBinPath()
-const PACK_NODE = vendoredNodeIn(dirname(DIST))
-const STANDALONE = existsSync(PACK_NODE)
 const KEEP = process.env.UPDATE_RESTART_KEEP === '1'
 let failures = 0
 const SECTION_HINTS: Record<string, string> = {
@@ -124,24 +119,8 @@ const SHORT_Y = TREE_Y.slice(0, 12)
 const SHORT_Z = TREE_Z.slice(0, 12)
 const SHORT_W = TREE_W.slice(0, 12)
 
-const mkBuild = (name: string, tree: string, buildTime: string): string => {
-  const dir = join(builds, name)
-  mkdirSync(dirname(vendoredNodeIn(dir)), { recursive: true })
-  copyDistChunks(dirname(DIST), dir)
-  const manifest = JSON.parse(readFileSync(join(dirname(DIST), 'manifest.json'), 'utf8')) as Record<string, unknown>
-  manifest.buildTree = tree
-  manifest.buildTime = buildTime
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2))
-  if (STANDALONE) {
-    const nodeAt = vendoredNodeIn(dir)
-    try {
-      linkSync(PACK_NODE, nodeAt)
-    } catch {
-      copyFileSync(PACK_NODE, nodeAt)
-    }
-  }
-  return dir
-}
+const mkBuild = (name: string, tree: string, buildTime: string): string =>
+  copyInstalledBuild(dirname(DIST), join(builds, name), tree, buildTime)
 const X = mkBuild('X', TREE_X, '2026-01-01T00:00:00.000Z')
 mkBuild('X2', TREE_X, '2026-01-01T00:00:00.000Z')
 const Y = mkBuild('Y', TREE_Y, '2026-02-01T00:00:00.000Z')

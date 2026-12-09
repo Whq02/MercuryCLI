@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 import { spawn, type ChildProcess } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { copyDistChunks } from '../lib/copyDistChunks.ts'
+import { copyInstalledBuild } from '../lib/copyInstalledBuild.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const dist = resolve(process.env.HELPERS_DIST ?? join(root, 'dist'))
@@ -48,14 +48,8 @@ const deploy = (dir: string): void => {
   rmSync(join(home, 'runtime/current'), { force: true })
   symlinkSync(dir, join(home, 'runtime/current'))
 }
-const payload = (name: string): string => {
-  const dir = join(world, name)
-  mkdirSync(dir)
-  copyDistChunks(dist, dir)
-  const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'))
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, buildTree: name.repeat(12) }))
-  return dir
-}
+const payload = (name: string): string =>
+  copyInstalledBuild(dist, join(world, name), name.repeat(12))
 const boot = async (dir: string, predecessor?: number): Promise<number> => {
   deploy(dir)
   const child = spawn('node', [join(dir, 'mercury.mjs'), 'daemon', 'run', work], { cwd: work, env: { ...process.env, MERCURY_DAEMON_HANDOVER_FROM: predecessor === undefined ? undefined : String(predecessor) }, stdio: ['ignore', 'pipe', 'pipe'] })

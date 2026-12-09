@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
+import { copyInstalledBuild } from '../lib/copyInstalledBuild.ts'
 import React from 'react'
 import stripAnsi from 'strip-ansi'
 import { EventEmitter } from 'node:events'
@@ -8,13 +9,12 @@ import { PassThrough } from 'node:stream'
 import type { BoardStore } from '../../src/crew/board/contracts.ts'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { nodeBinPath, requireLiveDaemon } from '../lib/nodeBin.ts'
-import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const SRC = join(REPO, 'src')
@@ -532,30 +532,11 @@ const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 seedFirstRun(home, [work])
 writeFileSync(join(home, 'settings.json'), JSON.stringify({ swarm: { enabled: true } }))
 
-const PACK_NODE = vendoredNodeIn(dirname(DIST))
-const STANDALONE = existsSync(PACK_NODE)
 const TREE_X = '111122223333'.padEnd(40, '0')
 const TREE_Y = '999988887777'.padEnd(40, '0')
 const SHORT_Y = TREE_Y.slice(0, 12)
-const mkBuild = (name: string, tree: string, buildTime: string): string => {
-  const dir = join(builds, name)
-  mkdirSync(dirname(vendoredNodeIn(dir)), { recursive: true })
-  copyFileSync(DIST, join(dir, 'mercury.mjs'))
-  for (const file of readdirSync(dirname(DIST))) if (file.endsWith('.mjs') && file !== 'mercury.mjs') copyFileSync(join(dirname(DIST), file), join(dir, file))
-  const manifest = JSON.parse(readFileSync(join(dirname(DIST), 'manifest.json'), 'utf8')) as Record<string, unknown>
-  manifest.buildTree = tree
-  manifest.buildTime = buildTime
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2))
-  if (STANDALONE) {
-    const nodeAt = vendoredNodeIn(dir)
-    try {
-      linkSync(PACK_NODE, nodeAt)
-    } catch {
-      copyFileSync(PACK_NODE, nodeAt)
-    }
-  }
-  return dir
-}
+const mkBuild = (name: string, tree: string, buildTime: string): string =>
+  copyInstalledBuild(dirname(DIST), join(builds, name), tree, buildTime)
 mkBuild('X', TREE_X, '2026-01-01T00:00:00.000Z')
 mkBuild('Y', TREE_Y, '2026-02-01T00:00:00.000Z')
 const pointAt = (name: string, target: string): void => {
