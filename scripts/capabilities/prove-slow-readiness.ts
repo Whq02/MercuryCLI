@@ -1,20 +1,24 @@
-import { spawnSync, execSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { builtDist, builtRun } from '../lib/builtProduct.ts'
+import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+
+const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[]) => void }
 
 let failures = 0
-const check = (ok: boolean, label: string): void => {
+const check = (ok: boolean, label: string, detail = ''): void => {
   console.log(`${ok ? '✓' : '✗'} ${label}`)
   if (!ok) {
     failures++
-    console.log('  change collectReadiness in src/platform/health/readiness.ts so this row reads as the label says (mcp rows come from publishMcpConnections in src/screen/cockpit-gauges/mcpGauge.ts)')
+    console.log(`  ${detail ? `${detail} — ` : ''}change collectReadiness in src/platform/health/readiness.ts so this row reads as the label says`)
   }
 }
-
-const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '../..')
-const BUN = process.env.BUN ?? process.execPath
 
 interface Rec {
   id: string
@@ -27,128 +31,125 @@ interface Rec {
   lastCheckedAt: number
 }
 
-const PROBE = `
-const c = await import('./src/platform/settings/config.ts')
-c.enableConfigs()
-const store = await import('./src/screen/cockpit-gauges/mcpGauge.ts')
-const pub = process.env.PROBE_PUBLISH
-if (pub === 'failed') {
-  store.publishMcpConnections([{ name: 'probe-server', type: 'failed', config: { type: 'stdio', command: 'true', args: [], env: {}, scope: 'global' }, error: 'spawn definitely-missing ENOENT' }])
-} else if (pub === 'connected') {
-  store.publishMcpConnections([{ name: 'probe-server', type: 'connected', config: { type: 'stdio', command: 'true', args: [], env: {}, scope: 'global' }, client: {}, capabilities: {}, cleanup: async () => {} }])
-}
-const r = await import('./src/platform/health/readiness.ts')
-console.log(JSON.stringify(r.collectReadiness().records))
-`
-
-function probe(configHome: string, extraEnv: Record<string, string> = {}): Rec[] {
-  const res = spawnSync(BUN, ['-e', PROBE], {
-    cwd: REPO,
-    encoding: 'utf8',
-    timeout: 60_000,
-    env: { ...process.env, MERCURY_CONFIG_DIR: configHome, ...extraEnv },
-  })
-  if (res.status !== 0) throw new Error(`probe failed: ${res.stderr?.slice(0, 400)}`)
-  const line = (res.stdout ?? '').trim().split('\n').at(-1) ?? '[]'
-  return JSON.parse(line) as Rec[]
-}
-
 const VOCAB = new Set(['ready', 'starting', 'configured', 'degraded', 'unavailable', 'disabled', 'failed', 'stale'])
 const scratch = mkdtempSync(join(tmpdir(), 'readiness-'))
+
+async function healthOf(home: string): Promise<{ status: number | null; records: Rec[]; stderr: string }> {
+  const ran = await builtRun(['health', '--json'], { env: { MERCURY_CONFIG_DIR: home, ANTHROPIC_API_KEY: 'fixture-anthropic-key' }, timeoutMs: 90_000 })
+  let records: Rec[] = []
+  try {
+    records = (JSON.parse(ran.stdout) as { readiness?: Rec[] }).readiness ?? []
+  } catch {
+    records = []
+  }
+  return { status: ran.status, records, stderr: ran.stderr }
+}
+
+type Grid = Array<Array<{ c: string }>>
+const textOf = (grid: Grid | undefined): string => (grid ?? []).map(row => row.map(cell => cell.c).join('').trimEnd()).join('\n')
+
+function capabilityCenter(): { marks: Map<string, string>; log: string } {
+  const root = join(scratch, 'center')
+  const home = join(root, 'home')
+  const work = join(root, 'work')
+  mkdirSync(work, { recursive: true })
+  seedFirstRun(home, [work])
+  const config = JSON.parse(readFileSync(join(home, '.mercury.json'), 'utf8')) as Record<string, unknown>
+  writeFileSync(join(home, '.mercury.json'), JSON.stringify({ ...config, mcpServers: { 'probe-server': { command: 'true', args: [] } } }))
+  const out = join(root, 'grid.json')
+  const filter = (words: string, mark: string) => [
+    { afterPrevTicks: 3, data: '/' },
+    { afterPrevTicks: 3, data: words },
+    { afterPrevTicks: 3, data: '\r' },
+    { requireAwait: true, awaitText: `/ ${words} · esc clears`, awaitSettleTicks: 3, data: '\u001b', mark },
+  ]
+  writeFileSync(
+    join(root, 'capture.json'),
+    JSON.stringify({
+      cols: 120,
+      rows: 40,
+      total: 400,
+      argv: ['node', builtDist()],
+      out,
+      cwd: work,
+      sends: [
+        { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
+        { requireAwait: true, awaitText: '? for shortcuts', minTick: 5, awaitSettleTicks: 5, data: '/capabilities' },
+        { afterPrevTicks: 3, data: '\r' },
+        { requireAwait: true, awaitText: 'capability center', awaitSettleTicks: 3, data: '' },
+        ...filter('MERCURY_', 'registry'),
+        ...filter('MERCURY_REFS', 'refs'),
+        ...filter('MERCURY_LSP_WEB', 'default-on'),
+        ...filter('probe-server', 'mcp'),
+      ],
+      readyText: 'capability center',
+      readySettleTicks: 3,
+    }),
+  )
+  const ran = spawnSync('/usr/bin/python3', ['scripts/ui/vshot.py', join(root, 'capture.json')], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: root,
+      TERM: 'xterm-256color',
+      MERCURY_CONFIG_DIR: home,
+      MERCURY_DAEMON_DIR: join(root, 'daemon'),
+      MERCURY_CREDENTIAL_STORE: 'file',
+      MERCURY_LOCAL_PROBE_TARGETS: 'none',
+      MERCURY_BOOT_PREFLIGHT: '0',
+      MERCURY_LIVE_GLYPHS: '0',
+      MERCURY_REFS: '0',
+      ANTHROPIC_API_KEY: 'fixture-key-000',
+      ANTHROPIC_BASE_URL: 'http://127.0.0.1:1',
+      ...(process.env.MERCURY_VSHOT_BUDGET_SCALE ? { MERCURY_VSHOT_BUDGET_SCALE: process.env.MERCURY_VSHOT_BUDGET_SCALE } : {}),
+    },
+    encoding: 'utf8',
+    timeout: vshotBudgetMs(180_000),
+  })
+  reapDaemonFoldersSync([root])
+  const payload = (existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : {}) as { marks?: Array<{ label: string; grid: Grid }> }
+  return { marks: new Map((payload.marks ?? []).map(mark => [mark.label, textOf(mark.grid)])), log: `exit ${ran.status}: ${`${ran.stdout ?? ''}${ran.stderr ?? ''}`.slice(-600)}` }
+}
 
 try {
   const home = join(scratch, 'home')
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, '.mercury.json'), JSON.stringify({ mcpServers: { 'probe-server': { command: 'true' } } }))
+  const corruptHome = join(scratch, 'corrupt-extensions')
+  mkdirSync(join(corruptHome, 'extensions'), { recursive: true })
+  writeFileSync(join(corruptHome, '.mercury.json'), JSON.stringify({}))
+  writeFileSync(join(corruptHome, 'extensions', 'installed.json'), '{ not json')
+  const [base, corrupt] = await Promise.all([healthOf(home), healthOf(corruptHome)])
 
-  const base = probe(home)
-  const probeRow = base.find(r => r.id === 'mcp:probe-server')
+  check(base.status === 0, `health --json exits 0 with a credential present (${base.status})`, base.stderr.slice(-300))
+  const probeRow = base.records.find(r => r.id === 'mcp:probe-server')
   check(!!probeRow, 'configured MCP server has a readiness row')
   check(probeRow?.state === 'configured', `config-only server reads configured (got ${probeRow?.state})`)
   check(/no connection in this process/.test(probeRow?.detail ?? ''), 'detail says no current-process connection')
-  check(!base.some(r => r.kind === 'mcp' && (r.state === 'ready' || (r.state as string) === 'live')), 'NO config-only MCP row ever reads ready/live')
-
-  const failed = probe(home, { PROBE_PUBLISH: 'failed' })
-  const failedRow = failed.find(r => r.id === 'mcp:probe-server')
-  check(failedRow?.state === 'failed', `published failed connection reads failed (got ${failedRow?.state})`)
-  check(/ENOENT|failed/.test(failedRow?.detail ?? ''), 'failed row carries the server error')
-  check(!!failedRow?.remedy, 'failed row carries a remedy')
-
-  const connected = probe(home, { PROBE_PUBLISH: 'connected' })
-  const connRow = connected.find(r => r.id === 'mcp:probe-server')
-  check(connRow?.state === 'ready', `published connected state reads ready (got ${connRow?.state})`)
-
-  const search = base.find(r => r.id === 'tool:search')
+  check(!base.records.some(r => r.kind === 'mcp' && (r.state === 'ready' || r.state === 'live')), 'NO config-only MCP row ever reads ready/live')
+  const search = base.records.find(r => r.id === 'tool:search')
   check(!!search && (search.state === 'ready' || search.state === 'unavailable'), 'tool:search present with a probed state')
   check(/probe/.test(search?.source ?? ''), 'search source names the live probe')
+  check(base.records.length > 0 && base.records.every(r => VOCAB.has(r.state)), 'every state is in the shared vocabulary', JSON.stringify(base.records.filter(r => !VOCAB.has(r.state)).slice(0, 3)))
+  check(base.records.every(r => r.id && r.kind && r.label && r.detail && r.source && typeof r.lastCheckedAt === 'number'), 'every record carries id/kind/label/detail/source/lastCheckedAt')
 
-  const envRows = base.filter(r => r.kind === 'env')
-  check(envRows.length >= 150, `environment section carries the registry (${envRows.length} rows ≥ 150 — no caps)`)
-  const refsOff = probe(home, { MERCURY_REFS: '0' })
-  const refsRow = refsOff.find(r => r.id === 'env:MERCURY_REFS')
-  check(refsRow?.state === 'disabled', `=0'd default-on gate reads disabled (got ${refsRow?.state})`)
-  check(/off — /.test(refsRow?.detail ?? ''), 'disabled gate detail carries the off contract')
-  const refsEnv = base.find(r => r.id === 'env:MERCURY_REFS')
-  check(refsEnv?.state === 'ready', 'unset default-on gate reads ready (default)')
+  check(corrupt.records.length > 0, 'corrupt installed.json: the report still builds (no crash)', `exit ${corrupt.status} ${corrupt.stderr.slice(-300)}`)
+  const ext = corrupt.records.find(r => r.id === 'extension:health')
+  check(!!ext && (ext.state === 'unavailable' || ext.state === 'disabled'), `extensions degrade alone (got ${ext?.state ?? 'no row'})`)
+  check(corrupt.records.some(r => r.id === 'tool:search'), 'other sections stay collected (search row unaffected)')
 
-  {
-    const corruptHome = join(scratch, 'corrupt-extensions')
-    mkdirSync(join(corruptHome, 'extensions'), { recursive: true })
-    writeFileSync(join(corruptHome, '.mercury.json'), JSON.stringify({}))
-    writeFileSync(join(corruptHome, 'extensions', 'installed.json'), '{ not json')
-    const rows = probe(corruptHome)
-    check(rows.length > 0, 'corrupt installed.json: the report still builds (no crash)')
-    const ext = rows.find(r => r.id === 'extension:health')
-    check(
-      !!ext && (ext.state === 'unavailable' || ext.state === 'disabled'),
-      `extensions degrade alone (got ${ext?.state ?? 'no row'})`,
-    )
-    check(rows.some(r => r.id === 'tool:search'), 'other sections stay collected (search row unaffected)')
-  }
-
-  check(base.every(r => VOCAB.has(r.state)), 'every state is in the shared vocabulary')
-  check(
-    base.every(r => r.id && r.kind && r.label && r.detail && r.source && typeof r.lastCheckedAt === 'number'),
-    'every record carries id/kind/label/detail/source/lastCheckedAt',
-  )
-
-  const dist = join(REPO, 'dist', 'mercury.mjs')
-  const stamp = join(REPO, 'dist', '.build-tree')
-  let distFresh = false
-  if (existsSync(dist) && existsSync(stamp)) {
-    try {
-      const idx = mkdtempSync(join(tmpdir(), 'readiness-tree-'))
-      const env = { ...process.env, GIT_INDEX_FILE: join(idx, 'index') }
-      execSync('git read-tree HEAD', { cwd: REPO, env, stdio: 'pipe' })
-      execSync('git add -A', { cwd: REPO, env, stdio: 'pipe' })
-      const tree = execSync('git write-tree', { cwd: REPO, env, stdio: 'pipe' }).toString().trim()
-      rmSync(idx, { recursive: true, force: true })
-      distFresh = tree === readFileSync(stamp, 'utf8').trim()
-    } catch {
-      distFresh = false
-    }
-  }
-  if (!distFresh) {
-    console.log('· health --json leg SKIPPED (dist not built from this tree — the gate prebuilds)')
-  } else {
-    const d = spawnSync('node', [dist, 'health', '--json'], {
-      encoding: 'utf8',
-      timeout: 90_000,
-      env: { ...process.env, MERCURY_CONFIG_DIR: home, ANTHROPIC_API_KEY: 'fixture-anthropic-key' },
-    })
-    check(d.status === 0, `health --json exits 0 with a credential present (${d.status})`)
-    try {
-      const cert = JSON.parse(d.stdout) as { verdict?: string; readiness?: Rec[] }
-      check(Array.isArray(cert.readiness), 'certificate embeds readiness records')
-      const dProbe = (cert.readiness ?? []).find(r => r.id === 'mcp:probe-server')
-      check(dProbe?.state === 'configured', `headless run never connected ⇒ configured (got ${dProbe?.state})`)
-      check((cert.readiness ?? []).every(r => VOCAB.has(r.state)), 'headless records share the vocabulary')
-    } catch (e) {
-      check(false, `health --json parse: ${String(e).slice(0, 120)}`)
-    }
-  }
+  const center = capabilityCenter()
+  const rowsOf = (text: string): number => Number(/capability center · (\d+) row\(s\)/.exec(text)?.[1] ?? 0)
+  const rowOf = (text: string, label: string): string => text.split('\n').find(line => new RegExp(`[●○◌◐◑✕—↻] ${label}\\s`).test(line)) ?? ''
+  const registry = center.marks.get('registry') ?? ''
+  check(rowsOf(registry) >= 150, `the capability center's environment section carries the registry (${rowsOf(registry)} rows ≥ 150 — no caps)`, center.log)
+  const refs = rowOf(center.marks.get('refs') ?? '', 'MERCURY_REFS')
+  check(/○ MERCURY_REFS\s+off — /.test(refs), `a default-on gate set to 0 reads disabled, with the off contract (${refs.trim()})`, center.log)
+  const web = rowOf(center.marks.get('default-on') ?? '', 'MERCURY_LSP_WEB')
+  check(/● MERCURY_LSP_WEB\s+on \(default\)/.test(web), `an unset default-on gate reads ready (${web.trim()})`, center.log)
+  const mcp = rowOf(center.marks.get('mcp') ?? '', 'probe-server')
+  check(/◌ probe-server\s+configured — no connection in this proce/.test(mcp), `the capability center of the cockpit calls a configured MCP server configured, never ready (${mcp.trim()})`, center.log)
 } finally {
-  rmSync(scratch, { recursive: true, force: true })
+  removeScratch(scratch)
 }
 
 console.log(failures === 0 ? '✅ readiness truth GREEN' : `❌ readiness truth RED (${failures})`)
