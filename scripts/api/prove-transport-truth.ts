@@ -128,7 +128,6 @@ const PROBE_PRELUDE = `
       format: 'esm',
       outdir: tmp,
       naming: 'proxy.node.mjs',
-      external: ['undici', 'axios', 'https-proxy-agent'],
       plugins: [
         {
           name: 'jsonc-parser-esm-as-dist',
