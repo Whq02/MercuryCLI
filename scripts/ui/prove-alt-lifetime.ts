@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { fixtureCli } from '../lib/builtProduct.ts';
 
 let fail = 0;
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -6,19 +6,24 @@ const check = (label: string, cond: boolean, detail = ''): void => {
   if (!cond) fail = 1;
 };
 
-const out = execFileSync(
-  process.execPath.includes('bun') ? process.execPath : `${process.env.HOME}/.bun/bin/bun`,
+type Part = { type?: string; tool_use_id?: string; content?: unknown };
+const ran = await fixtureCli(
   [
-    '-e',
-    `const m = await import('./src/screen/renderer/launcherAltHold.ts');
-     console.log(JSON.stringify([m.launcherAltHoldPending(), m.consumeLauncherAltHold(), m.consumeLauncherAltHold(), process.env.MERCURY_ALT_HELD ?? null]));`,
+    { kind: 'tool_use', id: 'toolu_alt_env', name: 'Bash', input: { command: 'printf "%s|%s" "${MERCURY_ALT_HELD-unset}" "${ALT_HELD_CONTROL-unset}"' } },
+    { kind: 'text', text: 'The child said.' },
   ],
-  { encoding: 'utf8', env: { ...process.env, MERCURY_ALT_HELD: '1' } },
-).trim();
+  ['run', '--sovereign', 'print the hold'],
+  { env: { MERCURY_ALT_HELD: '1', ALT_HELD_CONTROL: 'inherited' } },
+);
+const result = ran.api
+  .messageRequests()
+  .flatMap(request => ((request.body as { messages?: Array<{ content?: unknown }> }).messages ?? []).flatMap(message => (Array.isArray(message.content) ? (message.content as Part[]) : [])))
+  .find(part => part.type === 'tool_result' && part.tool_use_id === 'toolu_alt_env');
+const said = typeof result?.content === 'string' ? result.content : Array.isArray(result?.content) ? result.content.map(part => String((part as { text?: unknown }).text ?? '')).join('') : '';
 check(
-  'one-shot semantics: pending → consumed once → env deleted',
-  out === '[true,true,false,null]',
-  `${out} (expected [true,true,false,null]); to fix, make consumeLauncherAltHold in src/screen/renderer/launcherAltHold.ts return true once and delete MERCURY_ALT_HELD`,
+  'a session launched inside a held alternate screen consumes the hold: a command it runs inherits the rest of its environment but not MERCURY_ALT_HELD',
+  ran.status === 0 && said.split('\n')[0] === 'unset|inherited',
+  `exit ${ran.status}, the command printed ${JSON.stringify(said)}; to fix, make adoptLauncherAltHold in src/screen/renderer/launcherAltHold.ts delete MERCURY_ALT_HELD when it takes the hold`,
 );
 
 process.exit(fail);
