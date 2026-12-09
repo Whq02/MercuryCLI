@@ -7,6 +7,8 @@
 *.md   text eol=lf
 NOTICE text eol=lf
 integrations/vscode/LICENSE.txt text eol=lf
+sdk/LICENSE text eol=lf
+sdk-py/LICENSE text eol=lf
 src/integrations/extensions/bundled/mercury-media/server/LICENSE text eol=lf
 src/integrations/extensions/bundled/mercury-media/server/THIRD_PARTY_NOTICES text eol=lf
 *.mts  text eol=lf
@@ -24,5 +26,6 @@ scripts/vendor/patches/*.patch text eol=lf
 vendor/document-licences/** -text
 vendor/python-licences/** -text
 vendor/grammar-licences/** -text
+vendor/libatomic-licences/** -text
 src/models/hosts/all.ts merge=union
 src/models/sign-in/slot/all.ts merge=union
