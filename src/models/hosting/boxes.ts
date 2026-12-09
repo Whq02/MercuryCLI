@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
@@ -31,6 +31,14 @@ export function readBox(name: string): HostBox | undefined {
   try { return boxSchema.parse(JSON.parse(readFileSync(boxPath(name), 'utf8'))) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error }
 }
 export function writeBox(box: HostBox): void { publishAtomicSync(boxPath(box.name), JSON.stringify(boxSchema.parse(box)) + '\n', { mode: 0o600 }) }
+export function removeBox(name: string): boolean {
+  boxNameSchema.parse(name)
+  if (name === 'this-computer') throw new Error('this-computer cannot be removed.')
+  const file = boxPath(name)
+  if (!existsSync(file)) return false
+  rmSync(file, { force: true })
+  return true
+}
 export function listBoxes(): HostBox[] {
   const dir = join(hostDirectory(), 'boxes')
   try { return readdirSync(dir).filter(file => file.endsWith('.json')).sort().flatMap(file => { const box = boxSchema.safeParse(JSON.parse(readFileSync(join(dir, file), 'utf8'))); return box.success ? [box.data] : [] }) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
@@ -56,12 +64,22 @@ export function boxFacts(input: BoxInput, text: string): HostBox {
   })
   return boxSchema.parse({ ...input, os, arch, home: value('HOME'), ...(value('UID') ? { uid: Number(value('UID')) } : {}), memoryGb, unifiedMemory, gpus, engines, bankPaths: lines.filter(line => line.startsWith('BANK ')).map(line => line.slice(5)), discoveredAt: new Date().toISOString() })
 }
-export async function discoverBox(input: BoxInput, runner: HostRunner = hostRunner, signal: AbortSignal = new AbortController().signal): Promise<HostBox> {
+function targetSummary(box: HostBox): string {
+  if (!box.target) return 'this computer'
+  const user = box.target.user ? `${box.target.user}@` : ''
+  const port = box.target.port ? `:${box.target.port}` : ''
+  return `${user}${box.target.host}${port}`
+}
+export async function discoverBox(input: BoxInput, runner: HostRunner = hostRunner, signal: AbortSignal = new AbortController().signal, options: { replace?: boolean } = {}): Promise<HostBox> {
   boxNameSchema.parse(input.name)
   if (input.kind === 'ssh' && input.name === 'this-computer') throw new Error('The name this-computer is reserved for the computer running Mercury.')
   if (input.kind === 'ssh' && !input.target || input.kind === 'this-computer' && input.target) throw new Error('Choose this computer or an SSH target, not both.')
   const previous = readBox(input.name)
-  if (previous && (previous.kind !== input.kind || JSON.stringify(previous.target) !== JSON.stringify(input.target))) throw new Error('That name belongs to another computer. Choose a different name.')
+  if (previous && (previous.kind !== input.kind || JSON.stringify(previous.target) !== JSON.stringify(input.target))) {
+    if (!options.replace || previous.kind !== input.kind) {
+      throw new Error(`That name is already saved for ${targetSummary(previous)}. Pass --replace to update it, or run mercury host remove ${input.name} first.`)
+    }
+  }
   const text = input.target ? (await inspectSsh(input.target, runner, signal, input.os ?? 'linux')).facts! : await inspectBoxMachine(undefined, input.os, runner, signal)
   const box = boxFacts(input, text)
   writeBox(box)

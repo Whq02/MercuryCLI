@@ -1,27 +1,34 @@
 import { parseArgs } from 'node:util'
 import { registerBoxServer, stopBoxTunnel } from '../../models/hosting/boxRegistration.js'
-import { discoverBox, listBoxes, readBox, type HostBox } from '../../models/hosting/boxes.js'
+import { discoverBox, listBoxes, readBox, removeBox, type HostBox } from '../../models/hosting/boxes.js'
 import { BOX_RECIPES, boxFitWords, boxWeightsWords, fitsBox } from '../../models/hosting/boxRecipes.js'
 import { boxEngineLogs, boxEngineStatus, restartBoxEngine, startBoxEngine, stopBoxEngine } from '../../models/hosting/boxEngine.js'
 import { boxServiceLifetimeWords } from '../../models/hosting/boxService.js'
 import { hostRunner, localKeyPath, type HostRunner } from '../../models/hosting/ssh.js'
 
-export const HOST_HELP = 'Usage: mercury host start <box|this-computer> <recipe> (--bank <folder> | --download <folder>) [--yes]\n       mercury host add <name> --ssh <host> --os darwin|linux|windows [--user <user>] [--port <port>] [--key <path>]\n       mercury host status [box]\n       mercury host stop|restart|logs|uninstall <box>\n       mercury host recipes [box]\n\nBank paths belong to the selected computer. Without --yes, start prints the size and destination only. Uninstall removes the service, never weights. A service runs while you are logged in on that computer and returns at login after a reboot; on Linux, loginctl enable-linger keeps it running without a login.\n'
+export const HOST_HELP = 'Usage: mercury host start <box|this-computer> <recipe> (--bank <folder> | --download <folder>) [--yes]\n       mercury host add <name> --ssh <host> --os darwin|linux|windows [--user <user>] [--port <port>] [--key <path>] [--replace]\n       mercury host remove <box>\n       mercury host status [box]\n       mercury host stop|restart|logs|uninstall <box>\n       mercury host recipes [box]\n\nBank paths belong to the selected computer. Without --yes, start prints the size and destination only. Uninstall removes the service, never weights. Remove forgets a saved SSH computer on this computer without touching the machine. A service runs while you are logged in on that computer and returns at login after a reboot; on Linux, loginctl enable-linger keeps it running without a login.\n'
 export async function hostCommand(args: string[], options: { runner?: HostRunner; signal?: AbortSignal; print?: (text: string) => void } = {}): Promise<number> {
   const print = options.print ?? console.log
   const runner = options.runner ?? hostRunner
   const signal = options.signal ?? new AbortController().signal
   try {
-    const parsed = parseArgs({ args, allowPositionals: true, strict: true, options: { bank: { type: 'string' }, download: { type: 'string' }, yes: { type: 'boolean' }, ssh: { type: 'string' }, user: { type: 'string' }, port: { type: 'string' }, key: { type: 'string' }, os: { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
+    const parsed = parseArgs({ args, allowPositionals: true, strict: true, options: { bank: { type: 'string' }, download: { type: 'string' }, yes: { type: 'boolean' }, replace: { type: 'boolean' }, ssh: { type: 'string' }, user: { type: 'string' }, port: { type: 'string' }, key: { type: 'string' }, os: { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
     const [action, name, recipeId, ...extra] = parsed.positionals
     const value = parsed.values
     if (!action || value.help) { print(HOST_HELP); return 0 }
-    if (extra.length || !['start', 'add', 'status', 'stop', 'restart', 'logs', 'uninstall', 'recipes'].includes(action)) throw new Error(HOST_HELP)
+    if (extra.length || !['start', 'add', 'remove', 'status', 'stop', 'restart', 'logs', 'uninstall', 'recipes'].includes(action)) throw new Error(HOST_HELP)
     if (action !== 'start' && recipeId) throw new Error('Unexpected argument: ' + recipeId)
     if (action === 'add') {
       if (!name || !value.ssh || !['darwin', 'linux', 'windows'].includes(value.os ?? '')) throw new Error('host add needs a name, --ssh host and --os darwin|linux|windows.')
-      const box = await discoverBox({ name, kind: 'ssh', os: value.os as HostBox['os'], target: { host: value.ssh, user: value.user, key: value.key ? localKeyPath(value.key) : undefined, port: value.port ? Number(value.port) : undefined } }, runner, signal)
-      print('Saved computer ' + box.name); return 0
+      const existed = readBox(name) !== undefined
+      const box = await discoverBox({ name, kind: 'ssh', os: value.os as HostBox['os'], target: { host: value.ssh, user: value.user, key: value.key ? localKeyPath(value.key) : undefined, port: value.port ? Number(value.port) : undefined } }, runner, signal, { replace: value.replace === true })
+      print((existed && value.replace ? 'Updated computer ' : 'Saved computer ') + box.name); return 0
+    }
+    if (action === 'remove') {
+      if (!name) throw new Error('Name a saved computer to remove.')
+      if (name === 'this-computer') throw new Error('this-computer cannot be removed.')
+      if (!removeBox(name)) throw new Error('Unknown computer: ' + name + ' · mercury host status lists saved computers')
+      print(`Removed ${name} from this computer. The machine itself was not touched.`); return 0
     }
     if (action === 'recipes') {
       const box = name ? readBox(name) : undefined

@@ -159,12 +159,9 @@ function presentSharedError(action: 'ci' | 'agent', target: string, id: string, 
       dev ? 'Install it there (npm install -g @devcontainers/cli), or run on the machine itself: --runtime bare-ssh' : 'Install Docker there, or run on the machine itself: --runtime bare-ssh',
     ]
   }
-  const tool = text.match(/Install (git|setsid|timeout|nohup) on the runner/)
-  if (tool && target) {
-    return [join([target, `${tool[1]} is not installed on the machine`, 'nothing was started']), 'Install it there and run this again']
-  }
-  if (text.includes('Runner requires Linux') && target) {
-    return [join([target, 'is not a Linux machine', 'nothing was started'])]
+  const sourceSentence = text.match(/^(?:ssh exited \d+: )?((?:Install [^\n]+|That machine is not Linux[^\n]+|Runner requires Linux[^\n]*))/)
+  if (sourceSentence && target) {
+    return [join([target, inline(sourceSentence[1]!)])]
   }
   if (text.startsWith(`Runner ${id} teardown is unconfirmed.`) && id) {
     const cause = text.trim().split('\n').at(-1)!.replace(/^.*before renting again: /u, '').replace(/^(?:Error: )?(?:ssh exited \d+: )?/u, '')
@@ -730,7 +727,7 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
           if (anyCut) this.terminal.line(`Every changed path: git diff --stat HEAD...${r.ref} | cat -v`)
           if (r.controlChars?.length) {
             const list = cap(r.controlChars.map(p => truncateToWidth(inline(p), 60)))
-            say(`${list.text} ${r.controlChars.length === 1 ? 'holds' : 'hold'} characters a terminal hides · read it with cat -v`)
+            say(`${list.text} ${r.controlChars.length === 1 ? 'holds' : 'hold'} characters a terminal hides · read ${r.controlChars.length === 1 ? 'it' : 'them'} with cat -v`)
           }
         }
         this.terminal.refresh(this.status); break

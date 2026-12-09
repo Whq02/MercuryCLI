@@ -247,7 +247,7 @@ assert.equal(capText.split('Commit 0').length - 1, 1)
 assert.ok(capText.includes(`  … and 2 more: git log --oneline HEAD..refs/mercury/cloud/${id}/head | cat -v\n`))
 assert.ok(capText.includes('box:ux · these change what Mercury runs or reads here once merged: .mercury/f0.json, .mercury/f1.json, .mercury/f2.json, .mercury/f3.json and 6 more · read them first\n'))
 assert.ok(capText.includes(`Every changed path: git diff --stat HEAD...refs/mercury/cloud/${id}/head | cat -v\n`))
-assert.ok(capText.includes('box:ux · file-0.md, file-1.md, file-2.md, file-3.md and 2 more hold characters a terminal hides · read it with cat -v\n'))
+assert.ok(capText.includes('box:ux · file-0.md, file-1.md, file-2.md, file-3.md and 2 more hold characters a terminal hides · read them with cat -v\n'))
 console.log('Commit deduplication and 4-name advisory caps hold: PASS')
 
 const { CLOUD_HELP_TEXT, CloudModePresentation, createCloudSession } = await import('../../../../src/commands/cloud/presentation.js')
