@@ -107,13 +107,22 @@ export function ptyDriverPython(what: string, driver: CaptureDriver = resolveCap
   throw new Error(`${what} drives a POSIX pty through scripts/streaming/ptydrive.py and this host has no posix-pty capture driver (${noPosixPtyWords(driver)}); a proof that only drives the pty skips before setup through posixPtyDriverOrSkip`)
 }
 
+export function noteProofSkip(proof: string, reason: string, opts?: { hostedFail?: boolean }): void {
+  const line = `${proof} (${process.platform}): ${reason}`
+  if (opts?.hostedFail && process.platform !== 'win32' && resolveExecutionProfile(join(import.meta.dir, '..', '..')).kind === 'hosted-gate') {
+    console.error(`  [FAIL] the hosted gate cannot skip — ${line}`)
+    process.exit(1)
+  }
+  console.log(`__SUITE_SKIPPED ${line}`)
+}
+
+export function skipProof(proof: string, reason: string, opts?: { hostedFail?: boolean }): never {
+  noteProofSkip(proof, reason, opts)
+  process.exit(0)
+}
+
 export function posixPtyDriverOrSkip(proof: string, driver: CaptureDriver = resolveCaptureDriver()): PosixPtyDriver {
   if (driver.kind === 'posix-pty') return driver
   const why = `no posix-pty capture driver on this host (${noPosixPtyWords(driver)}) — the proof drives a POSIX pty through scripts/streaming/ptydrive.py`
-  if (resolveExecutionProfile(join(import.meta.dir, '..', '..')).kind === 'hosted-gate') {
-    console.error(`  [FAIL] the hosted gate cannot drive the pty — ${why}`)
-    process.exit(1)
-  }
-  console.log(`__SUITE_SKIPPED ${proof}: ${why}`)
-  process.exit(0)
+  skipProof(proof, why, { hostedFail: true })
 }

@@ -4,8 +4,9 @@ import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { firstPtyVisibility, markEpochs, runArtifactArena, type ArenaRun } from './artifactArena.ts'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixPtyDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 
+const driver = posixPtyDriverOrSkip('viewport-continuity')
 const HERE = dirname(fileURLToPath(import.meta.url))
 
 let failures = 0
@@ -24,7 +25,7 @@ const LAST_NEEDLE = `vp-line-${LINES}`
 
 function screens(run: ArenaRun, offsets: number[]): { atMs: number; rows: string[] }[] {
   const res = spawnSync(
-    '/usr/bin/python3',
+    driver.python,
     [join(HERE, 'screengrab.py'), run.paths.drive, '120', '40', ...offsets.map(String)],
     { encoding: 'utf8', timeout: 60_000 },
   )

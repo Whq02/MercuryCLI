@@ -2,8 +2,10 @@
 // gate-watch: src/models/roads/gemini/geminiCatalogue.ts src/commands/model/picker/MercuryModelPicker.tsx src/commands/model/mercuryModel.tsx
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { grabScreens, requireDist, runArtifactArena, sendStamp } from '../streaming/artifactArena.ts'
 
+posixPtyDriverOrSkip('model-banana-no-image-row-drive')
 requireDist()
 
 const CAPTURE_DIR = process.env.MERCURY_BANANA_CAPTURE_DIR ?? null
