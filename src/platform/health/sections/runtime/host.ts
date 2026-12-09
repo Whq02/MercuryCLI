@@ -1,5 +1,5 @@
 import chalk from 'chalk'
-import { NODE_FLOOR_REASON, NODE_SUPPORT, nodeRuntimeProjection } from '../../../node-runtime/nodePolicy.js'
+import { NODE_SUPPORT, nodeRuntimeProjection } from '../../../node-runtime/nodePolicy.js'
 import { cpus, loadavg } from 'node:os'
 import { deviceHeadroom } from '../../../../screen/cockpit/deviceHeadroom.js'
 import { basename } from 'node:path'
@@ -61,11 +61,10 @@ export function runtimeCheck(): CheckSpec {
       const rgPresent = rg.present
       const evidence = `${nodePart} · ripgrep ${rg.mode} @ ${basename(rg.path)} ${rgPresent ? 'present' : 'MISSING'}${rg.working === false ? ' · probe FAILED' : ''}`
       if (rt.verdict !== 'supported') {
-        const belowFloor = rt.verdict === 'too-old' && rt.observed?.startsWith(`${NODE_SUPPORT.major}.`)
         return {
           status: 'fail',
           evidence,
-          fix: `Install Node ${NODE_SUPPORT.minimum} or newer in the ${NODE_SUPPORT.major}.x line (${NODE_SUPPORT.label}) from https://nodejs.org and retry${belowFloor ? ` — ${NODE_FLOOR_REASON}` : ''}.`,
+          fix: `Install Node ${NODE_SUPPORT.minimum} or newer in the ${NODE_SUPPORT.major}.x line (${NODE_SUPPORT.label}) from https://nodejs.org and retry.`,
         }
       }
       if (!rgPresent || rg.working === false) {
