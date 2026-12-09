@@ -37,7 +37,7 @@
     "bun 1.4.4"
   ],
   "sources": {
-    ".github/workflows/ci.yml": "167be6ff4e09707ac5dcc672c65014607e79dff947c6021ee7340c1f66dd9904",
+    ".github/workflows/ci.yml": "060ea2d892e31d7329372abc7f5d999ec8fee5da560ffe9276fb9fcc8b6708f8",
     ".github/workflows/private-release.yml": "f45a8cbabb856d27b51fb76cb6d953751f1d453174d0af0c1f2fcb061b05eb05",
     ".node-version": "8b63fe5b52bd454d83cf9b49e4327ffdd50378dbf5f7292e3b93c6ba13249743",
     "Dockerfile": "81f90b4f229cd59f09344b73b495c1e7ab4ab5ae926e89c5bc7a881168b84053"
