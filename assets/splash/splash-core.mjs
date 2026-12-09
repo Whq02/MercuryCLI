@@ -119,7 +119,6 @@ const MODEL_NAMES = {
   "grok-4.3": "Grok 4.3",
   "grok-4.20-0309-reasoning": "Grok 4.20",
   "grok-4.20-0309-non-reasoning": "Grok 4.20 (Non-Reasoning)",
-  "grok-build-0.1": "Grok Build 0.1",
   "muse-spark-1.3": "Muse Spark 1.3",
   "muse-wonder-1.0": "Muse Wonder 1.0",
   "muse-spark-1.2": "Muse Spark 1.2",
