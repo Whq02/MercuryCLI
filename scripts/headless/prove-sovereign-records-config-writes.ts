@@ -19,7 +19,7 @@ mkdirSync(project)
 execFileSync('git', ['init', '-q'], { cwd: project })
 seedFirstRun(home, [project])
 const write = (path: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Write', input: { file_path: join(project, path), content: '{}\n' } })
-const guarded = ['.mercury/mcp.json', '.mercury/hooks/guard.mjs', 'tools/.git/config']
+const guarded = ['.mercury/mcp.json', '.mercury/hooks/guard.mjs', '.mercury/launch.json', 'tools/.git/config']
 const api = await startFixtureApi([write('.mercury/SESSION_STATE.md'), write('tools/notes.md'), ...guarded.map(write), { kind: 'text', text: 'written' }])
 const transcripts = (dir: string): string[] => existsSync(dir) ? readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? transcripts(join(dir, name)) : name.endsWith('.jsonl') ? [readFileSync(join(dir, name), 'utf8')] : []) : []
 try {

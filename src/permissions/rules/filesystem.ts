@@ -521,11 +521,6 @@ function ownGround(path: string): string | null {
 }
 
 function editableInternalCategory(path: string): string | null {
-  const folded = normalizeCaseForComparison(path)
-  const cwd = getOriginalCwd()
-  if (folded === normalizeCaseForComparison(joinWithSep(joinWithSep(cwd, MERCURY_PROJECT_DIR), 'launch.json'))) {
-    return 'preview launch config'
-  }
   if (isAgentMemory(path)) return 'agent-memory directory'
   return ownGround(path)
 }
