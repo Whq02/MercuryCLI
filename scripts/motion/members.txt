@@ -1,1 +1,2 @@
-prove-motion-wire-trip.ts
+prove-recall-cursor.ts
+prove-splash-choreography.ts

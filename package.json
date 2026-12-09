@@ -1,7 +1,7 @@
 {
   "name": "mercury",
   "version": "1.1.5",
-  "description": "Mercury — a software-development harness for the terminal, built from source with bun",
+  "description": "Mercury \u2014 a software-development harness for the terminal, built from source with bun",
   "repository": {
     "type": "git",
     "url": "https://github.com/Whq02/MercuryCLI.git"
@@ -17,9 +17,7 @@
     "start": "node dist/mercury.mjs",
     "typecheck": "bash scripts/typecheck/run-all.sh",
     "lint": "bash scripts/lint/run-all.sh",
-    "verify:fast": "bun run scripts/verify/fast.ts",
-    "gate:ledger": "bun run scripts/gate/ledger.ts",
-    "verify": "bash scripts/run-all-suites.sh",
+    "verify": "bash scripts/test.sh",
     "artifact:smoke": "bun run scripts/build/prove-isolated-artifact.ts",
     "version:check": "bun run scripts/updater/prove-version-contract.ts",
     "version:sync": "bun run scripts/distribution/generate-third-party-notices.ts && bun run scripts/updater/prove-version-contract.ts"

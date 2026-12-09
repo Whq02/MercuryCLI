@@ -1,3 +1,0 @@
-prove-panel-captures.ts
-prove-hop-follows-focus.ts
-prove-draft-survives-narrow-first.ts

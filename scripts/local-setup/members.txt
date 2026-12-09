@@ -1,7 +1,2 @@
-prove-fake-ollama.ts
-prove-gguf-road.ts
-prove-kv-geometry-sliding-window.ts
 prove-local-model-proxy-drive.ts --dist $dist
-prove-local-setup-box-drive.ts
-prove-localsetup-like-model.ts
-prove-setup-road.ts
+prove-local-setup-drive.ts

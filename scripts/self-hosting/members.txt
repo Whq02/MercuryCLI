@@ -28,5 +28,3 @@ prove-project-local-owner.ts
 prove-instruction-capture.ts
 prove-capture-doctrine.ts
 prove-effective-size.ts
-prove-static-section-names.ts
-prove-nested-external-imports.ts

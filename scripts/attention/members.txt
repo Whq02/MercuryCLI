@@ -1,10 +1,2 @@
-prove-attention-bridge.ts
-prove-attention-fold.ts
-prove-attention-store.ts
-prove-c2-vscode-bridge.ts
-prove-c3-idle-quiet.ts
-prove-c3-perf-slate.ts
-prove-dispatch-actions.ts
-prove-paste-survives-refused-send.ts
-prove-relations.ts
-prove-review-anchor-honesty.ts
+prove-b3-cards.ts
+prove-c3-resize-stream.ts

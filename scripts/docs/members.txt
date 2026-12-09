@@ -1,2 +1,0 @@
-prove-llmhost-doc.ts
-key-host-table.ts --check

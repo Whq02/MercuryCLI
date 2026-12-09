@@ -1,3 +1,0 @@
-prove-frame-wire.ts
-prove-frames-identical.ts
-prove-frame-cost.ts

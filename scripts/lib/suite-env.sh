@@ -61,7 +61,7 @@ suite_dead_letter_fence() {
     [ -z "$dead_letter_pid" ] || trap suite_home_cleanup EXIT
     return 0
   fi
-  echo "suite $(basename "$(dirname "$1")"): refusing to start — the dead-letter box did not start (scripts/gate/dead-letter.py), so a proof could reach a real provider host" >&2
+  echo "suite $(basename "$(dirname "$1")"): refusing to start — the dead-letter box did not start (scripts/lib/dead-letter.py), so a proof could reach a real provider host" >&2
   echo "  it needs a Python 3 on PATH; MERCURY_SUITE_ENV=any runs the suite on the machine's own environment for a deliberate run" >&2
   exit 78
 }

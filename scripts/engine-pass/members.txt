@@ -1,1 +1,2 @@
 prove-engine-contract.ts
+prove-frames-identical.ts

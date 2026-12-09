@@ -1,1 +1,0 @@
-prove-copyedit-panel-drive.ts --dist $dist

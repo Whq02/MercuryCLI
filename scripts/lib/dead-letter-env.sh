@@ -23,7 +23,7 @@ dead_letter_fence() {
   if [ -z "${MERCURY_GATE_DEAD_LETTER:-}" ]; then
     [ -n "$py" ] || py=$(python3_door) || return 1
     dead_letter_dir=$(command mktemp -d "${temp%/}/mercury-dead-letter.XXXXXX") || return 1
-    "$py" "$(dirname "${BASH_SOURCE[0]}")/../gate/dead-letter.py" "$dead_letter_dir/port" &
+    "$py" "$(dirname "${BASH_SOURCE[0]}")/dead-letter.py" "$dead_letter_dir/port" &
     dead_letter_pid=$!
     while [ ! -s "$dead_letter_dir/port" ] && [ "$tick" -lt 500 ] && kill -0 "$dead_letter_pid" 2>/dev/null; do
       sleep 0.02

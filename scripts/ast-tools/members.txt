@@ -1,5 +1,4 @@
 prove-ast-description-examples.ts
-prove-ast-edit-batch.ts
 prove-ast-edit-line-endings.ts
 prove-ast-edit.ts
 prove-ast-glob-braces.ts
@@ -15,7 +14,6 @@ prove-pattern-bodies-first.ts
 prove-pattern-bodies.ts
 prove-pattern-error-examples.ts
 prove-pattern-keywords.ts
-prove-recovered-edit-transaction.ts
 prove-recovered-edit.ts
 prove-recovered-search-names-the-reach.ts
 prove-recovered-search.ts

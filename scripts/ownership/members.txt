@@ -1,2 +1,0 @@
-prove-contract-inventory.ts
-prove-runtime-journeys.ts

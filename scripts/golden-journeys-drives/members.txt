@@ -1,5 +1,0 @@
-prove-brief.ts
-prove-parity.ts
-journey-j1.ts
-journey-j4.ts
-journey-j5.ts

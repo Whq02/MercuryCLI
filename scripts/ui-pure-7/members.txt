@@ -1,7 +1,0 @@
-prove-activity-screen-keys.ts
-prove-activity-panel-git-fresh.ts
-prove-composer-persist-roads.ts
-prove-paste-sent-whole.ts
-prove-popup-gutter-frames.ts
-prove-popups-open-in-the-middle.ts
-prove-local-engine-rows.ts

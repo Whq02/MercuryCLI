@@ -1,5 +1,0 @@
-{
-  "bytes": 11996,
-  "measures": "UTF-8 bytes of JSON.stringify({ name, description: JevEvalTool.prompt(), input_schema }) — the entry the tool adds to every request's tool list when the switch is on and a key is stored",
-  "rule": "report the current size beside this recorded observation; never fail on size or trim a tool definition to fit it"
-}

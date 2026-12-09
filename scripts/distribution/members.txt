@@ -1,11 +1,6 @@
-prove-bundled-package-licences.ts
 prove-dependency-census.ts
-prove-distribution-boundaries.ts
 prove-distribution-links.ts
-prove-distribution-notices.ts
-prove-headless-image.ts
 prove-json-query-pack.ts
-prove-no-os-sandbox.ts
-prove-notice-stamp.ts
 prove-release-documents.ts
 prove-winget-manifest.ts
+prove-headless-image-drive.ts

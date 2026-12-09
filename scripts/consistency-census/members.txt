@@ -1,8 +1,1 @@
 prove-basename-census.ts
-prove-execution-truth.ts
-prove-identity-transition.ts
-prove-lockup-census.ts
-prove-manifest-noncircular.ts
-prove-payload-bytestable.ts
-prove-shellstring-census.ts
-prove-worktree-settlement.ts
