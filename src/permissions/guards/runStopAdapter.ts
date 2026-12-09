@@ -174,7 +174,7 @@ export async function evaluateStopAttempt(
 
 const deliveredRuns = new Set<string>()
 
-export function mintDeliveryArtifact(owner: OwnerKey, runId: string, hasChanges: boolean): void {
+function mintDeliveryArtifact(owner: OwnerKey, runId: string, hasChanges: boolean): void {
   if (!hasChanges) return
   if (!getIsInteractive()) return
   if (deliveredRuns.has(runId)) return

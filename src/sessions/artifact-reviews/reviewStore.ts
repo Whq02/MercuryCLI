@@ -40,7 +40,7 @@ import { sleepSync } from '../../platform/async/timers.js'
 
 const BODY_MAX_BYTES = 512 * 1024
 
-export function reviewArtifactsRoot(): string {
+function reviewArtifactsRoot(): string {
   return path.join(getMercuryHome(), 'review-artifacts')
 }
 

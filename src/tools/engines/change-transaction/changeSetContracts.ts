@@ -17,7 +17,7 @@ export function changeSetEnabled(): boolean {
   )
 }
 
-export function changeSetHomeDir(): string {
+function changeSetHomeDir(): string {
   return join(getMercuryHome(), 'changesets')
 }
 

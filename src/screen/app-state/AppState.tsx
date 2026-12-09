@@ -19,7 +19,6 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { MailboxProvider } from './mailbox.js'
 
 export {
-  getDefaultAppState,
   IDLE_SPECULATION_STATE,
 } from './AppStateStore.js'
 export type {

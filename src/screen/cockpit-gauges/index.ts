@@ -1,7 +1,5 @@
 
 export * from '../cockpit/types.js'
-export * from './modelGauge.js'
-export * from './contextGauge.js'
 export * from './contextUsageLive.js'
 export * from '../cockpit/gitSnapshot.js'
 export * from './substrateSnapshot.js'

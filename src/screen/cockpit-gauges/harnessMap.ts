@@ -11,7 +11,7 @@ import { canAnswerAsks, getSessionKind } from '../../boot/process-state/processS
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 
-export function harnessMapEnabled(): boolean {
+function harnessMapEnabled(): boolean {
   return !isSessionMarkedNonInteractive() || (canAnswerAsks() && getSessionKind() === 'oculus')
 }
 

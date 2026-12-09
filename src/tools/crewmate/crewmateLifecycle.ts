@@ -330,7 +330,7 @@ export const crewmateToolResultSchema = lazySchema(() =>
 
 export type CrewmateToolResult = z.input<ReturnType<typeof crewmateToolResultSchema>>
 
-export function countToolUses(messages: readonly Message[], source?: ContractSource): number {
+function countToolUses(messages: readonly Message[], source?: ContractSource): number {
   let count = 0
   const nestedIds = new Set<string>()
   for (const message of messages) {

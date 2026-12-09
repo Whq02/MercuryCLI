@@ -40,13 +40,6 @@ export function getEphemeralProgressFrame(
   return frames.get(toolUseID)
 }
 
-export function subscribeEphemeralProgress(
-  toolUseID: string,
-  cb: () => void,
-): () => void {
-  return subscribeKey(toolUseID, cb)
-}
-
 function subscribeKey(key: string, cb: () => void): () => void {
   let set = subscribers.get(key)
   if (!set) {

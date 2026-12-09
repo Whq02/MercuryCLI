@@ -17,10 +17,10 @@ function once<T>(build: () => T): () => T {
   }
 }
 
-export const ConfigScopeSchema = once(() =>
+const ConfigScopeSchema = once(() =>
   z.enum(['local', 'user', 'project', 'dynamic', 'enterprise', 'claudeai', 'managed']),
 )
-export const TransportSchema = once(() => z.enum(['stdio', 'sse', 'http', 'ws']))
+const TransportSchema = once(() => z.enum(['stdio', 'sse', 'http', 'ws']))
 export type ConfigScope = z.infer<ReturnType<typeof ConfigScopeSchema>>
 export type Transport = z.infer<ReturnType<typeof TransportSchema>>
 

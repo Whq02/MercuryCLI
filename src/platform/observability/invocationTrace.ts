@@ -262,7 +262,7 @@ export interface FoldTrace {
   agentId?: string
 }
 
-export function isFoldTraceEnabled(): boolean {
+function isFoldTraceEnabled(): boolean {
   return isInvocationTraceEnabled()
 }
 

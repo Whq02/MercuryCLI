@@ -24,7 +24,7 @@ export type TaskStatus = (typeof TASK_STATUSES)[number]
 
 const TaskStatusSchema = lazySchema(() => z.enum(TASK_STATUSES))
 
-export const TaskSchema = lazySchema(() =>
+const TaskSchema = lazySchema(() =>
   z.object({
     id: z.string(),
     subject: z.string(),
@@ -186,42 +186,6 @@ async function readHighWatermark(taskListId: string): Promise<number> {
     throw new SyntaxError(`invalid highwatermark in ${highWatermarkPath(taskListId)}`)
   }
   return parsed
-}
-
-export async function resetTaskList(
-  taskListId: string,
-  opts?: { onlyIfAllCompleted?: boolean },
-): Promise<boolean> {
-  await ensureTasksDir(taskListId)
-  const reset = await withLock(listLockPath(taskListId), 'tasks-reset', async () => {
-    if (opts?.onlyIfAllCompleted) {
-      const tasks = await listTasks(taskListId)
-      if (tasks.length === 0 || tasks.some(task => task.status !== 'completed')) return false
-    }
-    const highest = await highestNumericIdOnDisk(taskListId)
-    if (highest > (await readHighWatermark(taskListId))) {
-      await publishAtomic(highWatermarkPath(taskListId), jsonStringify(highest))
-    }
-    const epoch = (await readTaskEpoch(taskListId)) + 1
-    await publishAtomic(epochPath(taskListId), jsonStringify({ epoch, resetAt: new Date().toISOString() }))
-    let names: string[] = []
-    try {
-      names = await fs.promises.readdir(getTasksDir(taskListId))
-    } catch (error) {
-      passedOver(error)
-    }
-    for (const name of names) {
-      if (!isTaskBodyName(name)) continue
-      try {
-        await fs.promises.unlink(join(getTasksDir(taskListId), name))
-      } catch (error) {
-        passedOver(error)
-      }
-    }
-    return true
-  })
-  if (reset) notifyTasksUpdated()
-  return reset
 }
 
 export async function sweepDeadEpochTasks(taskListId: string): Promise<number> {

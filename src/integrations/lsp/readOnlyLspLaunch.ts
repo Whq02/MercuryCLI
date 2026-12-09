@@ -75,7 +75,7 @@ export function classifyBwrapStartFailure(message: string): Error | null {
   const match = /server said:\s*(bwrap:[^\r\n]*)/i.exec(message)
   return match ? new Error(`write confinement unavailable: ${match[1]!.trim()}`) : null
 }
-export function bwrapReadOnlyArgs(command: string, args: readonly string[], supportsDisableUserns: boolean): string[] {
+function bwrapReadOnlyArgs(command: string, args: readonly string[], supportsDisableUserns: boolean): string[] {
   return [
     '--unshare-all',
     ...(supportsDisableUserns ? ['--unshare-user', '--disable-userns'] : []),

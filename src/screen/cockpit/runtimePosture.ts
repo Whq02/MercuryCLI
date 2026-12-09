@@ -21,7 +21,7 @@ export function markSessionBootRules(context: ToolPermissionContext): void {
 
 const MODE_LINE = 'Permission mode for this run: '
 
-export function permissionModeChangedReminder(permissionMode: string, bootMode: string | undefined): string {
+function permissionModeChangedReminder(permissionMode: string, bootMode: string | undefined): string {
   return `${MODE_LINE}${permissionMode} (changed by the operator${bootMode ? ` from ${bootMode}` : ''} after boot; the Runtime posture section states the mode at boot).`
 }
 
@@ -163,11 +163,4 @@ export function getRuntimePostureDoctrineLine(): string | null {
   if (!nonInteractive) return null
   if (canAnswerAsks() && getSessionKind() === 'oculus') return OCULUS_DOCTRINE_LINE
   return 'Runtime posture: this process is headless: an unanswerable permission ask is denied automatically, and a denial is policy, not tool failure; a file-lease denial means another agent holds those paths (coordinate, do not force).'
-}
-
-export function resetRuntimePostureForTest(): void {
-  memo = undefined
-  nonInteractive = false
-  bootPermissionMode = undefined
-  bootRules = undefined
 }

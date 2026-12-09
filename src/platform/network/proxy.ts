@@ -163,7 +163,7 @@ export function getProxyFetchOptions(opts?: { forAnthropicAPI?: boolean }): {
 }
 
 
-export function getAddressFamily(options: { family?: number | string }): number {
+function getAddressFamily(options: { family?: number | string }): number {
   const family = options.family
   if (family === 0 || family === 4 || family === 6) return family
   if (family === 'IPv6') return 6
@@ -226,7 +226,7 @@ function buildProxyAgentOptions(uri: string): ProxyDispatcherOptions {
 let proxyDispatcherCache = new Map<string, Dispatcher>()
 let tunnelAgentCache = new Map<string, HttpsProxyAgent<string>>()
 
-export function getProxyAgent(uri: string): Dispatcher {
+function getProxyAgent(uri: string): Dispatcher {
   const cached = proxyDispatcherCache.get(uri)
   if (cached !== undefined) return cached
   const agent = new EnvHttpProxyAgent(buildProxyAgentOptions(uri))

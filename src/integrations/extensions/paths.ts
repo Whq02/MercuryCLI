@@ -7,7 +7,7 @@ export const PROJECT_EXTENSIONS_DIR = 'extensions'
 const SOURCES_FILE = 'sources.json'
 const INSTALLED_FILE = 'installed.json'
 
-export function getExtensionsRoot(): string {
+function getExtensionsRoot(): string {
   return join(getMercuryHome(), 'extensions')
 }
 

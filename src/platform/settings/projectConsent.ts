@@ -18,7 +18,7 @@ import { publishAtomicSync } from '../substrate/fileStore.js'
 import { escapeControlCharacters } from '../text/hiddenCodePoints.js'
 import { MERCURY_PROJECT_DIR } from './projectConfig.js'
 
-export type ConsentFile = 'settings' | 'settings.local' | 'mcp'
+type ConsentFile = 'settings' | 'settings.local' | 'mcp'
 
 const FILE_NAMES: Record<ConsentFile, string> = { settings: 'settings.json', 'settings.local': 'settings.local.json', mcp: 'mcp.json' }
 const CONSENT_FILES = Object.keys(FILE_NAMES) as ConsentFile[]
