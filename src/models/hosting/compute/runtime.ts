@@ -7,12 +7,13 @@ export function detectRuntime(path: string, image?: string): string {
 if [ -f .devcontainer/devcontainer.json ] || [ -f .devcontainer.json ]; then
   command -v devcontainer >/dev/null || { echo 'Install devcontainer CLI on the runner for this repo' >&2; exit 1; }; echo devcontainer
 elif command -v docker >/dev/null; then
-  if [ -f Dockerfile ]; then echo dockerfile; else echo image; fi
+  if [ -f Dockerfile ]; then docker buildx version >/dev/null 2>&1 || { echo 'Install Docker Buildx on the runner for this Dockerfile or explicitly choose --runtime bare-ssh' >&2; exit 1; }; echo dockerfile; else echo image; fi
 elif [ -f Dockerfile ]; then
   echo 'Install Docker on the runner for this Dockerfile or explicitly choose --runtime bare-ssh' >&2; exit 1
 else echo bare-ssh; fi`
 }
-export const buildImage = (worktree: string, id: string, image: string): string => `cd ${q(worktree)} && docker build --label mercury.runner=${id} -t ${q(image)} .`
+export const runnerBuilder = (id: string): string => 'mercury-' + id
+export const buildImage = (worktree: string, id: string, image: string): string => `cd ${q(worktree)} && docker buildx create --name ${runnerBuilder(id)} --driver docker-container >/dev/null && docker buildx build --builder ${runnerBuilder(id)} --load --label mercury.runner=${id} -t ${q(image)} .`
 export function launchCommand(mode: Runtime, id: string, shard: number, shards: number, selected: string, command: string[]): string {
   const cache = mode === 'bare-ssh' ? '"$cache"' : '/mercury-cache'
   const env = [`CI_SHARD_INDEX=${shard}`, `CI_SHARD_TOTAL=${shards}`, `XDG_CACHE_HOME=${cache}`, `BUN_INSTALL_CACHE_DIR=${cache}/bun`, `npm_config_cache=${cache}/npm`, `PIP_CACHE_DIR=${cache}/pip`, `CARGO_HOME=${cache}/cargo`, `GOCACHE=${cache}/go`, `GOMODCACHE=${cache}/modules`, `UV_CACHE_DIR=${cache}/uv`]

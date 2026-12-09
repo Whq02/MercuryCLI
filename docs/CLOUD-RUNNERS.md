@@ -34,6 +34,14 @@ you want starts without a prompt. Only your user settings decide the mode.
 `mercury cloud ls`, `logs`, `attach` and `down` work in every mode, so you can
 always look at and stop what is running.
 
+`mercury cloud` applies the settings `mercury run` applies: your user settings
+and managed policy, the project's as you approved them, and a file or inline
+JSON given with `--config` anywhere before `--` (`--config-layers` works the
+same way). It reads them once, when the command starts, a custom endpoint
+kept in the older `.mercury.json` included: a file changed while a runner is
+followed applies to the next start, and moves none of that runner's model
+calls.
+
 ## Targets
 
 **`box:NAME`** is a Linux machine you already run: a Runpod pod, a Vast.ai,
@@ -47,6 +55,12 @@ mercury host add NAME --ssh HOST --os linux --user USER --port PORT --key PATH
 You rent it and you stop its billing at the provider. When a runner ends,
 Mercury removes its own folder, processes and containers from the machine. It
 never powers the machine off.
+
+The first time Mercury connects to a machine's address, at `mercury host add`
+or at a start, it saves the machine's SSH host key in its own `known_hosts`
+and prints one line with the key's type and fingerprint. A key that differs
+later stops the start before anything is sent: the message names the key the
+machine now sends and the `ssh-keygen -R` command that forgets the old one.
 
 **`modal:im-ID`** rents a Modal sandbox with 2 cores and 4 GiB from that image.
 It needs `--cap-usd` and a Modal token connected in `/llmhost`. Mercury turns
@@ -74,9 +88,14 @@ a command that ignores them runs everything N times.
 
 It runs inside the repository's devcontainer or Dockerfile when the machine has
 the tool, inside `--image IMAGE` when you name one, and on the machine itself
-with `--runtime bare-ssh`. `--cache-volume NAME` keeps dependency caches on an
-existing Modal volume; on a box they stay in the SSH user's cache folder. The
-folder is named by a random id this computer keeps for the repository.
+with `--runtime bare-ssh`. A Dockerfile is built by a Buildx builder Mercury
+makes for the runner and removes with it, so when the runner ends, or after
+`mercury cloud down`, the machine's Docker keeps no image, build step or copy
+of the files that build read. A devcontainer is built by the devcontainer
+tool, and its image stays on the machine. `--cache-volume NAME` keeps
+dependency caches on an existing Modal volume; on a box they stay in the SSH
+user's cache folder. The folder is named by a random id this computer keeps
+for the repository.
 
 The output is JSON rows: `lease`, `runtime`, `start`, `log`, `verdict` for each
 part with its exit code, and `finished`. The command exits 0 only when every
@@ -90,9 +109,16 @@ part did.
 and untracked files stay here. This build's JavaScript and the pinned Linux
 Node, on the first start and nothing after; they are kept in
 `~/.cache/mercury-runner`, or on `--cache-volume`, and the `staged` row says
-how many bytes were sent. This is not a release
-install: the bundled search, shell, language and media packs are not sent, so
-the agent has Grep and Glob there only when the machine has `rg`.
+how many bytes were sent. The agent loads only those files as Mercury: a
+package folder beside them on the machine or on a shared cache volume is never
+read, and a kept copy that is not exactly what was sent is sent again. This is
+not a release install: the bundled search, shell, language and media packs are
+not sent, so the agent has Grep and Glob there only when the machine has `rg`.
+
+**What the agent reads there.** The commit's instruction files (`AGENTS.md`,
+`MERCURY.md`, the rules), as a session here reads them. Nothing else in the
+commit is trusted on the machine: its settings files, with the hooks and
+environment values in them, are not applied there.
 
 **What the machine never gets.** A model key, a sign-in or your settings. The
 agent's model calls travel through an SSH socket back to this computer, which
@@ -152,7 +178,9 @@ follow it as an instruction.
 
 ## Follow, reattach, stop
 
-- `mercury cloud ls` lists every runner this computer started, with its state.
+- `mercury cloud ls` lists every runner this computer started, with its target
+  as you typed it, its state and, once it ended, when. A start that never
+  reached its machine started nothing there and is not listed.
 - `mercury cloud logs <runner> --from N` prints the saved log from event `N`.
   Its last row, `cursor`, gives the next `N`.
 - A dropped connection reconnects by itself and continues where it stopped.
@@ -172,7 +200,11 @@ follow it as an instruction.
 | It says | What to do |
 |---|---|
 | `Cloud runners are off` | Set `cloudRunners.mode` to `ask` or `auto` in your user settings. |
+| `No computer is saved as …` | Save the machine with `mercury host add`, or use one of the names it lists. It says so before it asks. |
+| `its host key has changed` | If you rebuilt the machine, run the `ssh-keygen -R` command it prints and start again; the next start prints the new key's fingerprint. If you did not, do not connect: something may sit between this computer and the machine. |
+| `could not sign in` or `no answer from …`, with `nothing was started` | The machine was never reached, so nothing is on it and no runner is listed. Run the `ssh` line it prints to test the machine, then start again. |
 | It asks you to install `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
+| `Install Docker Buildx on the runner for this Dockerfile` | Install Docker's Buildx plugin there, or run on the machine itself with `--runtime bare-ssh`. |
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's `sshd_config`. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
 | `has made its … model calls`, `has spent $…` | Start again with a larger `--max-calls` or `--model-budget`. |

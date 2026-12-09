@@ -2,10 +2,10 @@ import memoize from 'lodash-es/memoize.js'
 import { dirname, parse, relative, resolve, sep } from 'path'
 
 import { getOriginalCwd } from '../../boot/process-state/processState.js'
-import { untrustedWorkspaceHeadless } from '../../platform/config/trust.js'
 import { normalizePathForComparison } from '../../platform/files/file.js'
 import { getFsImplementation } from '../../platform/files/fsOperations.js'
 import { toTildePath } from '../../platform/files/path.js'
+import { checkoutInstructionsHeld } from './checkoutInstructions.js'
 import { decidingGuideOf, folderSources, isFile } from './adapters/index.js'
 import { attachedInstructions, instructionAttached, type AttachedInstruction } from './attachedText.js'
 import { agentsMdConvention } from './adapters/agentsMd.js'
@@ -86,7 +86,7 @@ const rulesOf = (convention: InstructionConvention, source: string): Promise<Ins
 
 export const getInstructionListing = memoize(async (): Promise<InstructionListingRow[]> => {
   armListingInvalidation()
-  if (untrustedWorkspaceHeadless()) return []
+  if (checkoutInstructionsHeld()) return []
   const files = await getInstructionFiles()
   const { resolution, fallbackComposed, nearestHolders, importedScoped, namedRules } = getInstructionCompositionState()
   if (resolution.resolved !== 'auto') return []
@@ -136,7 +136,7 @@ export const getInstructionListing = memoize(async (): Promise<InstructionListin
 export async function otherToolsImportLines(): Promise<{ project: string[]; aside: string[] }> {
   const project: string[] = []
   const aside: string[] = []
-  if (untrustedWorkspaceHeadless()) return { project, aside }
+  if (checkoutInstructionsHeld()) return { project, aside }
   await getInstructionFiles()
   const { resolution, fallbackComposed, nearestHolders, namedRules } = getInstructionCompositionState()
   if (resolution.resolved !== 'auto' || !fallbackComposed) return { project, aside }

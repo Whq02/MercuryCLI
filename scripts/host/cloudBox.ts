@@ -9,7 +9,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
-const FIXTURE = join(import.meta.dir, 'fixtures', 'cloud-sshd')
+const FIXTURES = join(import.meta.dir, 'fixtures')
 const HOST = 'proof'
 
 const POST_FROM_THE_BOX = `
@@ -36,8 +36,10 @@ type Answer = { status: number; text: string; frames: Row[] }
 
 type CloudBox = {
   readonly work: string
+  readonly container: string
   mercury(...args: string[]): Promise<Ran>
   mercuryIn(cwd: string, ...args: string[]): Promise<Ran>
+  atTerminal(cwd: string, typed: string, ...args: string[]): Promise<Ran>
   agent(flags: string[], task: string): AgentRun
   call(model: string, content: unknown[], options?: Row): string
   asRunner(runner: string, bodies: string[]): Promise<Answer[]>
@@ -58,14 +60,15 @@ export const rowsOf = (run: { rows: Row[] }, type: string): Row[] => run.rows.fi
 
 export const holdOpen = (flag: string): string => `while [ ! -e ${flag} ]; do sleep 0.2; done`
 
-type AnthropicReply = { model: string; usage: { input_tokens: number; output_tokens: number }; text?: string; shell?: string; stop?: string; cut?: true }
+type AnthropicReply = { model: string; usage: { input_tokens: number; output_tokens: number }; text?: string; shell?: string; tool?: { name: string; input: Row }; stop?: string; cut?: true }
 
 export function anthropicReply(response: ServerResponse, streamed: boolean, reply: AnthropicReply): void {
   const usage = { ...reply.usage, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
   const id = randomUUID().slice(0, 12)
   const message = { id: `msg_${id}`, type: 'message', role: 'assistant', model: reply.model, content: [], stop_reason: null, stop_sequence: null, usage }
-  const block = reply.shell === undefined ? { type: 'text', text: reply.text ?? 'Done.' } : { type: 'tool_use', id: `toolu_${id}`, name: 'Bash', input: { command: reply.shell, description: reply.text ?? 'proof step' } }
-  const stop = reply.stop ?? (reply.shell === undefined ? 'end_turn' : 'tool_use')
+  const tool = reply.tool ?? (reply.shell === undefined ? undefined : { name: 'Bash', input: { command: reply.shell, description: reply.text ?? 'proof step' } })
+  const block = tool === undefined ? { type: 'text', text: reply.text ?? 'Done.' } : { type: 'tool_use', id: `toolu_${id}`, ...tool }
+  const stop = reply.stop ?? (tool === undefined ? 'end_turn' : 'tool_use')
   if (!streamed) return void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...message, content: [block], stop_reason: stop }))
   const opening: [string, unknown][] = [
     ['message_start', { type: 'message_start', message }],
@@ -84,7 +87,11 @@ export function anthropicReply(response: ServerResponse, streamed: boolean, repl
   response.write(sse(opening), () => response.destroy())
 }
 
-export function openCloudBox(label: string, providers: Record<string, string>, settings: Row = {}): CloudBox {
+type Machine = { fixture: string; runs: string[] }
+
+export const WITH_DOCKER: Machine = { fixture: 'cloud-dockerd', runs: ['--privileged'] }
+
+export function openCloudBox(label: string, providers: Record<string, string>, settings: Row = {}, machine: Machine = { fixture: 'cloud-sshd', runs: [] }): CloudBox {
   const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 30_000 })
   if (available.status !== 0) {
     console.log(`  [SKIP] ${label}: Docker is not reachable on this machine (docker info: ${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'})`)
@@ -96,7 +103,8 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   const work = mkdtempSync(join(tmpdir(), 'cloud-box-'))
   const home = join(work, 'home'), config = join(work, 'config'), repo = join(work, 'repo'), key = join(work, 'id_ed25519')
   for (const dir of [home, config, repo]) mkdirSync(dir)
-  const image = `mercury-cloud-sshd:${createHash('sha256').update(readFileSync(join(FIXTURE, 'Dockerfile'))).update(readFileSync(join(FIXTURE, 'serve.sh'))).digest('hex').slice(0, 12)}`
+  const fixture = join(FIXTURES, machine.fixture)
+  const image = `mercury-${machine.fixture}:${createHash('sha256').update(readFileSync(join(fixture, 'Dockerfile'))).update(readFileSync(join(fixture, 'serve.sh'))).digest('hex').slice(0, 12)}`
   const box = `mercury-cloud-proof-${randomUUID().slice(0, 8)}`
   const env = { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/true', TERM: 'dumb', ...providers }
   const build = (JSON.parse(readFileSync(join(dirname(dist), 'manifest.json'), 'utf8')) as { buildTree: string }).buildTree.slice(0, 12)
@@ -124,9 +132,9 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
     return stdout
   }
   try {
-    docker('build', '-q', '-t', image, FIXTURE)
+    docker('build', '-q', '-t', image, fixture)
     execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key])
-    docker('run', '-d', '--name', box, '-p', '127.0.0.1::22', '-v', `${key}.pub:/proof.pub:ro`, image)
+    docker('run', '-d', '--name', box, ...machine.runs, '-p', '127.0.0.1::22', '-v', `${key}.pub:/proof.pub:ro`, image)
     started = true
     docker('exec', box, 'timeout', '20', 'sh', '-c', 'until ssh-keyscan -T 1 -t ed25519 localhost >/dev/null 2>&1; do sleep 0.1; done')
     const port = docker('port', box, '22/tcp').split(':').pop()!
@@ -149,9 +157,19 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   }
   return {
     work,
+    container: box,
     close,
     mercury: (...args) => ran(node, [dist, ...args], { cwd: repo, env }, ''),
     mercuryIn: (cwd, ...args) => ran(node, [dist, ...args], { cwd, env }, ''),
+    atTerminal: async (cwd, typed, ...args) => {
+      let stdout = ''
+      const child = Bun.spawn([node, dist, ...args], { cwd, env, terminal: { cols: 400, rows: 50, data: (_terminal: unknown, bytes: Uint8Array) => { stdout += Buffer.from(bytes).toString('utf8') } } })
+      const timer = setTimeout(() => child.kill('SIGKILL'), 120_000)
+      child.terminal!.write(typed)
+      const status = await child.exited
+      clearTimeout(timer)
+      return { status, stdout, stderr: '' }
+    },
     sh: command => onBox(command, [], ''),
     agent: (flags, task) => {
       const rows: Row[] = [], stray: string[] = []

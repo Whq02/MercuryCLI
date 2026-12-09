@@ -1,7 +1,4 @@
-import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { existsSync, writeFileSync } from 'node:fs'
 import { featureReached } from '../platform/substrate/featureReached.js'
 import { Command as CommanderCommand } from 'commander'
 import {
@@ -22,16 +19,14 @@ import { binaryName } from '../platform/settings/config.js'
 import { logForDebugging } from '../platform/logs/debugLog.js'
 import { stopCapturingEarlyInput } from './earlyInput.js'
 import { ensurePrivateConfigHome } from '../platform/environment/envUtils.js'
-import { logError } from '../platform/logs/errorLog.js'
 import { profileCheckpoint, profileReport } from './startupProfiler.js'
 import { settingsChangeDetector } from '../platform/settings/changeDetector.js'
-import { parseSettingSourcesFlag } from '../platform/settings/settingSources.js'
 import { resetSettingsCache } from '../platform/settings/settingsCache.js'
-import { setFlagSettingsInline, setFlagSettingsPath, setAllowedSettingSources } from './process-state/processState.js'
 import { startMdmRawRead } from '../platform/settings/mdm/rawRead.js'
 import { ensureKeychainPrefetchCompleted, startKeychainPrefetch, startWaitNote } from '../platform/secure-storage/keychainPrefetch.js'
 import { initSinks } from './sinks.js'
-import { inspectSessionArgs as inspectRunArgs, isInstallDryRunArgv, isSessionRunArgv as isRunArgv, readSessionOption } from './sessionArgs.js'
+import { inspectSessionArgs as inspectRunArgs, isInstallDryRunArgv, isSessionRunArgv as isRunArgv } from './sessionArgs.js'
+import { takeSettingsFlags } from './settingsFlags.js'
 import { exitForCommanderError, failCli, PRINT_ONLY_VERBS, USAGE_ERROR_CODES, wantsOutcomeEnvelope, type RootOptions } from './main/cli.js'
 import { addRootOptions } from './main/rootOptions.js'
 import { registerSubcommands } from './main/subcommands.js'
@@ -129,60 +124,7 @@ export async function main(): Promise<void> {
 
 function eagerLoadSettings(): void {
   profileCheckpoint('eagerLoadSettings_start')
-  const argv = process.argv
-  const ddIndex = argv.indexOf('--')
-  const optionArgv = ddIndex >= 0 ? argv.slice(0, ddIndex) : argv
-  const eagerFlagValue = (name: string): string | undefined => readSessionOption(optionArgv.slice(2), name).value
-  const settingsValue = eagerFlagValue('--config')
-  if (settingsValue !== undefined) {
-    const value = settingsValue
-    if (value && value.length > 0) {
-      const trimmed = value.trim()
-      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-        let parsed: Record<string, unknown>
-        try {
-          parsed = JSON.parse(trimmed) as Record<string, unknown>
-        } catch {
-          failCli('The JSON supplied to --config is invalid.')
-        }
-        const serialized = JSON.stringify(parsed).replace(
-          /[-]/g,
-          ch => `\\u${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
-        )
-        const hash = createHash('sha256').update(serialized).digest('hex').slice(0, 16)
-        const settingsPath = join(tmpdir(), `mercury-settings-${hash}.json`)
-        writeFileSync(settingsPath, serialized)
-        setFlagSettingsInline(parsed)
-        setFlagSettingsPath(settingsPath)
-        resetSettingsCache()
-      } else {
-        try {
-          const resolved = resolve(value)
-          if (!existsSync(resolved)) {
-            failCli(`Settings file not found: ${resolved}`)
-          }
-          readFileSync(resolved, 'utf8')
-          setFlagSettingsPath(resolved)
-          resetSettingsCache()
-        } catch (error) {
-          if (error instanceof Error && error.message.startsWith('Settings file not found')) throw error
-          logError(error)
-          failCli(`Failed while processing --config: ${error instanceof Error ? error.message : String(error)}`, 1)
-        }
-      }
-    }
-  }
-  const sourcesValue = eagerFlagValue('--config-layers')
-  if (sourcesValue !== undefined || readSessionOption(optionArgv.slice(2), '--config-layers').present) {
-    try {
-      const value = sourcesValue ?? ''
-      setAllowedSettingSources(parseSettingSourcesFlag(value))
-      resetSettingsCache()
-    } catch (error) {
-      logError(error)
-      failCli(`Failed to process --config-layers: ${error instanceof Error ? error.message : String(error)}`, 1)
-    }
-  }
+  takeSettingsFlags(process.argv.slice(2))
   profileCheckpoint('eagerLoadSettings_end')
 }
 
