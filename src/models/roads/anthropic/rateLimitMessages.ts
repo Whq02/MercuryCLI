@@ -217,8 +217,7 @@ export function composeAnthropicWallRemedies(reads?: WallRemedyReads): string {
         reads?.upsellEligible ??
         ((): boolean => {
           const { isClaudeAISubscriber } = require('../../sign-in/credentials/auth.js') as typeof import('../../sign-in/credentials/auth.js')
-          const { getCurrentMockScenario } = require('./mockRateLimits.js') as typeof import('./mockRateLimits.js')
-          return isClaudeAISubscriber() || getCurrentMockScenario() !== null
+          return isClaudeAISubscriber()
         })
       )()
       return getUpsellMessage({ shouldShowUpsell: eligible })

@@ -80,9 +80,3 @@ export function getMcpServerConnectionBatchSize(): number {
   const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 3
 }
-
-export function getRemoteConnectionBatchSize(): number {
-  const raw = flagEnv('MERCURY_MCP_REMOTE_CONNECTION_BATCH')
-  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 20
-}

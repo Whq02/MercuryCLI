@@ -6,7 +6,6 @@ import { anthropicRefusalFactsOf, classifyAnthropicRefusal } from '../anthropicR
 import { accountIdentityShown } from '../../wallet/identityWords.js'
 import type { UsageFeed } from '../usageFreshness.js'
 import type { AnthropicObservedUsageV1 } from '../../../engine/connector/types.js'
-import { processRateLimitHeaders, shouldProcessRateLimits } from './rateLimitMocking.js'
 import { providerAskedWaitMs, providerWaitIsWindow } from '../../../engine/requests/recoveryBudget.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
@@ -682,7 +681,7 @@ function handleGateClosed(): void {
 }
 
 export function extractQuotaStatusFromHeaders(headers: Headers, startedAtMs: number = Date.now()): void {
-  if (!shouldProcessRateLimits(isClaudeAISubscriber())) {
+  if (!isClaudeAISubscriber()) {
     handleGateClosed()
     return
   }
@@ -690,9 +689,8 @@ export function extractQuotaStatusFromHeaders(headers: Headers, startedAtMs: num
     logForDebugging(`[limits] a reply that began at ${new Date(startedAtMs).toISOString()} folds nothing: the standing verdict (${currentLimits.status}) was observed later, at ${new Date(verdictObservedAtMs).toISOString()}`)
     return
   }
-  const effective = processRateLimitHeaders(headers)
-  recomputeRawUtilization(effective)
-  const next = computeNewLimitsFromHeaders(effective)
+  recomputeRawUtilization(headers)
+  const next = computeNewLimitsFromHeaders(headers)
   windowObserved = true
   stampVerdictOwner(startedAtMs)
   if (!limitsEqual(next, currentLimits)) {
@@ -701,9 +699,8 @@ export function extractQuotaStatusFromHeaders(headers: Headers, startedAtMs: num
 }
 
 function refusedVerdictOf(error: unknown): AnthropicLimits {
-  const carried = (error as { headers?: Headers } | null)?.headers
-  if (!carried) return { ...DEFAULT_LIMITS }
-  const headers = processRateLimitHeaders(carried)
+  const headers = (error as { headers?: Headers } | null)?.headers
+  if (!headers) return { ...DEFAULT_LIMITS }
   if (headers.has('anthropic-ratelimit-unified-5h-utilization') || headers.has('anthropic-ratelimit-unified-7d-utilization')) {
     recomputeRawUtilization(headers)
   }
@@ -713,7 +710,7 @@ function refusedVerdictOf(error: unknown): AnthropicLimits {
 
 export function extractQuotaStatusFromError(error: unknown): void {
   try {
-    if (!shouldProcessRateLimits(isClaudeAISubscriber())) return
+    if (!isClaudeAISubscriber()) return
     const kind = classifyAnthropicRefusal(anthropicRefusalFactsOf(error))
     const askedWaitMs = providerAskedWaitMs(error)
     if (kind !== 'window' && !(kind === 'rate-limit' && providerWaitIsWindow(askedWaitMs))) return

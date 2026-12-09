@@ -149,28 +149,6 @@ export function mcpToolAllowed(
   return RISK_RANK[risk] <= RISK_RANK[max]
 }
 
-type UrlElicitationVerdict = {
-  refuse: boolean
-  posture: string
-}
-
-export function urlElicitationVerdict(serverName: string): UrlElicitationVerdict {
-  const ceiling = effectiveExposureCeiling(serverName)
-  if (ceiling === 'low') {
-    return {
-      refuse: true,
-      posture: `risk ceiling low (MERCURY_MCP_MAX_RISK) — URL-open requests from "${serverName}" are refused by policy`,
-    }
-  }
-  const hardened =
-    isUntrustedMcpHardeningOn() && !isTrustedMcpServer(serverName)
-  const clamp = isMcpPolicyActive() ? `risk ceiling ${ceiling}` : 'risk ceiling high (no MERCURY_MCP_MAX_RISK clamp)'
-  return {
-    refuse: false,
-    posture: hardened ? `${clamp} · untrusted server (third-party gate)` : clamp,
-  }
-}
-
 export function mcpPolicyDenyReason(
   serverName: string,
   toolName: string,
