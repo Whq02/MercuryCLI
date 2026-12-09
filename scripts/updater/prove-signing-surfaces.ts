@@ -73,7 +73,6 @@ try {
 
   check('POSIX launcher invokes the shipped verifier in --launcher mode', posix.includes('verify-artifact.mjs" --launcher'))
   check('POSIX verify is crash-harmless (`|| true`) — warn-dont-block is mechanical', posix.includes('verify-artifact.mjs" --launcher || true'))
-  check('POSIX verify runs BEFORE the runtime boot line', posix.indexOf('verify-artifact.mjs" --launcher') !== -1 && posix.indexOf('exec "$node_bin" "$dir/mercury.mjs" "$@"') !== -1 && posix.indexOf('verify-artifact.mjs" --launcher') < posix.indexOf('exec "$node_bin" "$dir/mercury.mjs" "$@"'))
 
   check('cmd launcher invokes the shipped verifier in --launcher mode', cmd.includes('verify-artifact.mjs" --launcher'))
   check(

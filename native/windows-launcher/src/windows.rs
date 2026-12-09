@@ -113,7 +113,7 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
     if take && !splash_verifies {
         let verifier = dir.join("verify-artifact.mjs");
         if verifier.is_file() {
-            let _ = child(node, &verifier, &["--launcher".into()]).status();
+            let _ = child(node, &[], &verifier, &["--launcher".into()]).status();
         }
     }
     if delegate {
@@ -121,7 +121,7 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
         env::set_var("MERCURY_SPLASH_DELEGATED", "1");
     }
     prepare_cache(dry_run, true);
-    let result = child(node, &bundle, args)
+    let result = child(node, &[super::UI_HEAP_ARG], &bundle, args)
         .status()
         .map(|s| s.code().unwrap_or(1));
     if io::stdout().is_terminal() && !matches!(result, Ok(0)) {

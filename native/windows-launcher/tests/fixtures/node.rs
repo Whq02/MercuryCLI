@@ -19,6 +19,9 @@ fn main() {
         println!("{}", std::env::var("STUB_NODE_VERSION").unwrap());
         return;
     }
+    let capped = args.first().is_some_and(|a| a == "--max-semi-space-size=32");
+    let args = &args[usize::from(capped)..];
+    assert_eq!(capped, std::path::Path::new(&args[0]).ends_with("mercury.mjs"));
     #[cfg(windows)]
     if let Some(file) = std::env::var_os("STUB_CONSOLE_STATE") {
         use std::io::IsTerminal;

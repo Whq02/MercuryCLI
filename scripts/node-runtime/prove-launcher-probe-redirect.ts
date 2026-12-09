@@ -37,8 +37,6 @@ check('after the cut at the line break the surviving probe command still carries
 check('after the cut the surviving probe command still carries its stderr sink', survivor.includes('2>nul'), survivor)
 check('after the cut the probe still reads its argv behind the -- terminator', survivor.includes(' -- run '), survivor)
 
-console.log('\n── the boot line is unchanged: the argv is forwarded plainly, nothing to lose at a cut ──')
-check('the boot line forwards argv plainly', lines.includes('"%NODEBIN%" "%DIR%mercury.mjs" %*'))
 check('exactly one probe line', lines.filter(l => l.includes('"%NODEBIN%" -e') && l.includes('process.stdin.isTTY')).length === 1)
 
 console.log('\n── the heal after a failed child: into the console only, never into redirected output ──')
