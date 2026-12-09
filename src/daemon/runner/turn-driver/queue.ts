@@ -4,7 +4,7 @@ import type { TurnDriverPorts } from '../turnDriver.js'
 export const isTaskNotification = (command: QueuedCommand | undefined): command is QueuedCommand =>
   command !== undefined && command.mode === 'task-notification'
 
-export function canBatchWith(
+function canBatchWith(
   head: QueuedCommand,
   next: QueuedCommand | undefined,
 ): boolean {

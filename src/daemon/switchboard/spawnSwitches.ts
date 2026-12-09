@@ -47,7 +47,7 @@ export function spawnSwitchOnFromValue(value: string | null | undefined): boolea
   return value !== '0'
 }
 
-export function bornSpawnSwitch(kind: SpawnSwitchKind, env: NodeJS.ProcessEnv = hostEnv()): SpawnSwitchState {
+function bornSpawnSwitch(kind: SpawnSwitchKind, env: NodeJS.ProcessEnv = hostEnv()): SpawnSwitchState {
   const row = SPAWN_SWITCH_ENV[kind]
   const value = flagSpellings(row)
     .map(spelling => env[spelling])
@@ -78,11 +78,6 @@ export function setSpawnSwitch(kind: SpawnSwitchKind, on: boolean): { changed: b
 export function spawnSwitchFacts(): SpawnSwitchFacts {
   return { subagents: spawnSwitch('subagents'), workflows: WIRE_WORKFLOWS }
 }
-
-export function _resetSpawnSwitchesForTesting(): void {
-  latched = {}
-}
-
 
 interface SpawnSwitchRecordView {
   spawnSwitches?: Partial<Record<SpawnSwitchKind, 'on' | 'off'>>

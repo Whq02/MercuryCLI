@@ -4,10 +4,8 @@ import type { QueuedCommand } from '../../screen/composer/input-core/textInput.j
 import { turnOpened, isOutcome, type LooseRow } from '../../engine/rows/read.js'
 import type { RowDraft } from '../../engine/rows/project.js'
 import { wallRecheckDelayMs, type WatchWall } from '../../tools/monitor/watchMailbox.js'
-import { joinBatchedContent } from '../../engine/message-shapes/batchedContent.js'
 import { driverQueue, isTaskNotification } from './turn-driver/queue.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-export { canBatchWith } from './turn-driver/queue.js'
 
 export type PromptValue = string | ContentBlockParam[]
 
@@ -36,11 +34,7 @@ export function foldNotifications(batch: readonly QueuedCommand[]): QueuedComman
   }
 }
 
-export function joinPromptValues(values: PromptValue[]): PromptValue {
-  return joinBatchedContent(values)
-}
-
-export type DriverPhase =
+type DriverPhase =
   | 'idle'
   | 'starting'
   | 'draining_commands'

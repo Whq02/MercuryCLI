@@ -78,16 +78,16 @@ function findGitInitFolderByRef(requestId: string): string | undefined {
   return readGitInitAsks()[requestId]
 }
 
-export function expiredAskDenialMessage(toolName: string, limitMs: number, cause: 'expired' | 'evicted'): string {
+function expiredAskDenialMessage(toolName: string, limitMs: number, cause: 'expired' | 'evicted'): string {
   if (cause === 'expired') return unansweredAskRefusal(toolName, limitMs)
   return `Permission to use ${toolName} has been denied: the permission ask was dropped unanswered because the switchboard's parked-ask table was full. ${DENIAL_WORKAROUND_GUIDANCE}`
 }
 
-export const NO_CLIENT_ATTACHED_CAUSE = 'no operator client is attached to the switchboard'
+const NO_CLIENT_ATTACHED_CAUSE = 'no operator client is attached to the switchboard'
 
 export type OperatorClientPresence = 'attached' | 'absent' | 'unknown'
 
-export function operatorClientPresence(dir?: string, now: number = Date.now()): OperatorClientPresence {
+function operatorClientPresence(dir?: string, now: number = Date.now()): OperatorClientPresence {
   const beat = clientPresenceVerdict(now)
   if (beat === 'attached') return 'attached'
   let record: { ownerPid?: unknown } | null
@@ -103,7 +103,7 @@ export function operatorClientPresence(dir?: string, now: number = Date.now()): 
   return beat
 }
 
-export function unattendedAskDenialMessage(toolName: string): string {
+function unattendedAskDenialMessage(toolName: string): string {
   return UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_CLIENT_ATTACHED_CAUSE)
 }
 
@@ -146,7 +146,6 @@ function holdGitOffer(requestId: string, ask: PendingAsk): void {
 const MAX_RETIRED = 200
 
 export const RUNNER_RESTARTED_ASK_CAUSE = "the session's runner restarted before this ask was answered — nothing was run"
-export const RUNNER_ENDED_ASK_CAUSE = "the session's runner ended before this ask was answered — nothing was run"
 
 function rememberRetired(requestId: string, cause: string): void {
   retired.delete(requestId)
@@ -420,7 +419,7 @@ function settleGitOffer(requestId: string, outcome: { kind: 'withdrawn' | 'answe
   })
 }
 
-export function onWorkerAskWithdrawn(requestId: string, dir?: string, cause?: string): void {
+function onWorkerAskWithdrawn(requestId: string, dir?: string, cause?: string): void {
   const ask = pending.get(requestId)
   if (!ask || ask.local !== undefined) return
   pending.delete(requestId)
@@ -525,24 +524,4 @@ export function answerPermissionAsk(
     outcome: 'applied',
     detail: `${allow ? 'allowed' : 'denied'} ${ask.toolName} for ${ask.workerId}`,
   }
-}
-
-export function listPendingPermissionAsks(): ReadonlyArray<{
-  requestId: string
-  workerId: string
-  sessionId: string
-  toolName: string
-  agentId?: string
-  askedAt?: number
-  limitMs?: number
-}> {
-  return [...pending.entries()].map(([requestId, a]) => ({
-    requestId,
-    workerId: a.workerId,
-    sessionId: a.sessionId,
-    toolName: a.toolName,
-    ...(a.agentId !== undefined ? { agentId: a.agentId } : {}),
-    ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),
-    ...(a.limitMs !== undefined ? { limitMs: a.limitMs } : {}),
-  }))
 }

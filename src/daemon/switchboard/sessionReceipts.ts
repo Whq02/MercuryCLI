@@ -101,7 +101,7 @@ type MachineFloorDetails = {
   tailBytesSkipped?: number
 }
 
-export function machineFloorDetailsOf(entry: SessionReceiptEntry): MachineFloorDetails | null {
+function machineFloorDetailsOf(entry: SessionReceiptEntry): MachineFloorDetails | null {
   if (entry.kind !== 'machine-floor' || entry.details === undefined) return null
   const d = entry.details as Partial<MachineFloorDetails>
   if (d.turns === undefined || d.toolCalls === undefined) return null
@@ -150,7 +150,7 @@ function readTranscriptWindow(path: string): { text: string; tailBytesSkipped: n
   return { text: raw.slice(dropped), tailBytesSkipped: from + dropped }
 }
 
-export function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCloseSeam): WalkedTranscript | null {
+function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCloseSeam): WalkedTranscript | null {
   const transcriptPath = join(home, `${sessionId}.jsonl`)
   if (!existsSync(transcriptPath)) return null
   const { text, tailBytesSkipped } = readTranscriptWindow(transcriptPath)

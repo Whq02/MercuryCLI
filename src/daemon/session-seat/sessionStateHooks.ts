@@ -60,8 +60,3 @@ export function noteSessionAsking(sessionId: string, asking: boolean, workers: R
   else askingSessions.delete(sessionId)
   observeSessionStates(workers)
 }
-
-export function forgetSessionStates(): void {
-  lastStates.clear()
-  askingSessions.clear()
-}

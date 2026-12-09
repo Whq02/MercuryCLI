@@ -64,7 +64,7 @@ export interface ConcourseDispatchRecordV1 {
   heldOp?: HeldOpEnvelopeV1
 }
 
-export interface HeldOpEnvelopeV1 {
+interface HeldOpEnvelopeV1 {
   prompt: string
   workspaceDir: string
   isolation?: string
@@ -247,10 +247,6 @@ function publishDispatchesAfterReply(dispatches: Record<string, ConcourseDispatc
   deferredPublish.set(path, entry)
 }
 
-export async function flushDeferredDispatchPublishes(): Promise<void> {
-  await Promise.all([...deferredPublish.values()].map(e => e.done))
-}
-
 function keepUnusedLedgerAside(path: string, why: string, asBefore: string): void {
   try {
     const aside = keepDamagedFileAsideSync({ store: 'concourse-dispatches', path, reason: why, by: 'rename', asideAt: stamp => `${path}.corrupt.${stamp}` })
@@ -378,7 +374,7 @@ export function reconcileWorkingDispatches(
   })
 }
 
-export function promptDigestOf(prompt: string): string {
+function promptDigestOf(prompt: string): string {
   return createHash('sha256').update(prompt, 'utf8').digest('hex')
 }
 
@@ -392,7 +388,7 @@ export interface ConcourseControlOpRecordV1 {
   atMs: number
 }
 
-export function concourseControlOpsPath(dir: string = daemonDir()): string {
+function concourseControlOpsPath(dir: string = daemonDir()): string {
   return join(dir, 'concourse-control-ops.json')
 }
 
@@ -457,7 +453,7 @@ export function readConcourseControlOps(dir?: string): Record<string, ConcourseC
   return ops
 }
 
-export function recordConcourseControlOp(rec: ConcourseControlOpRecordV1, dir?: string): void {
+function recordConcourseControlOp(rec: ConcourseControlOpRecordV1, dir?: string): void {
   if (!daemonHomeStands('the control-op ledger', dir)) return
   const path = concourseControlOpsPath(dir)
   withDaemonStoreLock('the control-op ledger', path, dir, ({ homeGone, assertStillHeld }) => {
@@ -475,7 +471,7 @@ export async function recordConcourseControlOpRidingOut(rec: ConcourseControlOpR
   await rideOutHeldFile(() => recordConcourseControlOp(rec, dir), isDurablePublishError)
 }
 
-export function envelopeDigestOf(req: ConcourseDispatchRequest, version: 1 | 2 = 2): string {
+function envelopeDigestOf(req: ConcourseDispatchRequest, version: 1 | 2 = 2): string {
   return createHash('sha256')
     .update(
       JSON.stringify({
@@ -584,7 +580,7 @@ function advance(
 }
 
 
-export interface ConcoursePreflightRefusal {
+interface ConcoursePreflightRefusal {
   code: 'invalid-workspace' | 'invalid-model' | 'invalid-effort' | 'no-repository' | 'runtime-ceiling' | 'workspace-collision'
   reason: string
   moves?: ConcourseMoveV1[]
@@ -1240,7 +1236,7 @@ async function replayHeldRecord(
   }
 }
 
-export function folderClaimHeld(folder: string, dir?: string): boolean {
+function folderClaimHeld(folder: string, dir?: string): boolean {
   const canonical = canonicalWorkspaceId(folder)
   return Object.values(readSessionWorkers(dir)).some(
     r =>

@@ -5,9 +5,7 @@ import type { ProcessSweepObservation, ProcessSweepRead, ProcessSweepTable } fro
 import { isMercuryExecutableName, parseProcessStartToken, processNamesMercury } from './processSweep.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export { parseProcessStartToken } from './processSweep.js'
-
-export function parsePosixProcessTable(text: string): ProcessSweepTable {
+function parsePosixProcessTable(text: string): ProcessSweepTable {
   const observations: ProcessSweepObservation[] = []
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue
@@ -25,7 +23,7 @@ export function parsePosixProcessTable(text: string): ProcessSweepTable {
   return { observations, complete: true }
 }
 
-export function parsePidColumn(text: string): Map<number, string> {
+function parsePidColumn(text: string): Map<number, string> {
   const out = new Map<number, string>()
   for (const line of text.split('\n')) {
     const match = /^\s*(\d+)\s+(.*)$/.exec(line)
@@ -34,9 +32,9 @@ export function parsePidColumn(text: string): Map<number, string> {
   return out
 }
 
-export const TERMINAL_FRESH_MS = 90_000
+const TERMINAL_FRESH_MS = 90_000
 
-export function probePosixTerminal(terminal: string, pid: number, table: readonly ProcessSweepObservation[], nowMs: number = Date.now(), freshMs: number = TERMINAL_FRESH_MS): ProcessSweepRead {
+function probePosixTerminal(terminal: string, pid: number, table: readonly ProcessSweepObservation[], nowMs: number = Date.now(), freshMs: number = TERMINAL_FRESH_MS): ProcessSweepRead {
   if (!/^(?:ttys\d+|tty[A-Za-z0-9]+|pts\/\d+)$/.test(terminal)) return null
   const otherLeader = table.some(row => row.process.pid !== pid && row.process.terminal === terminal && row.state.includes('s') && !row.state.startsWith('Z'))
   if (otherLeader) return true
@@ -48,7 +46,7 @@ export function probePosixTerminal(terminal: string, pid: number, table: readonl
   }
 }
 
-export function linuxExecutableLink(pid: number): string | null {
+function linuxExecutableLink(pid: number): string | null {
   try {
     const target = readlinkSync(`/proc/${pid}/exe`)
     return target === '' ? null : target
@@ -63,7 +61,7 @@ function lastPathSegment(path: string): string {
   return trimmed.slice(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1)
 }
 
-export function linuxExecutableName(pid: number, args: readonly string[], commandName: string, executableOf: (pid: number) => string | null): string {
+function linuxExecutableName(pid: number, args: readonly string[], commandName: string, executableOf: (pid: number) => string | null): string {
   const first = args[0] ?? ''
   if (isMercuryExecutableName(first)) return lastPathSegment(first)
   const linked = executableOf(pid)

@@ -52,11 +52,7 @@ function decideOwnedSpawn(
 
 const spawnHistory = new Map<string, OwnedSpawnHistory>()
 
-export function resetOwnedDaemonBreakerForTesting(): void {
-  spawnHistory.clear()
-}
-
-export function decideDaemonReap(facts: {
+function decideDaemonReap(facts: {
   platform: NodeJS.Platform
   gracefulAsked: boolean
   stillAlive: boolean
@@ -66,7 +62,7 @@ export function decideDaemonReap(facts: {
   return facts.gracefulAsked ? 'asked' : 'hard-kill'
 }
 
-export async function shutdownOwnedDaemonGracefully(
+async function shutdownOwnedDaemonGracefully(
   pid: number,
   opts?: {
     rpc?: (req: { op: 'shutdown'; reapWorkers: boolean }, o: { timeoutMs: number }) => Promise<unknown>
@@ -93,7 +89,7 @@ export async function shutdownOwnedDaemonGracefully(
 
 const DAEMON_GRACEFUL_WAIT_MS = 1_500
 
-export function anotherLiveCockpitHoldsDaemon(
+function anotherLiveCockpitHoldsDaemon(
   exceptPid: number,
   workersPath: string = join(daemonDir(), 'concourse-workers.json'),
 ): boolean {
@@ -170,15 +166,6 @@ let ownedSpawnLabelThisProcess: string | null = null
 
 let envKeptAuthAtSpawn = false
 let freshSigninRestartAsked = false
-
-export function __resetOwnedDaemonFreshSigninForTest(opts?: {
-  envKeptAuthAtSpawn?: boolean
-  spawnLabel?: string | null
-}): void {
-  envKeptAuthAtSpawn = opts?.envKeptAuthAtSpawn ?? false
-  freshSigninRestartAsked = false
-  if (opts?.spawnLabel !== undefined) ownedSpawnLabelThisProcess = opts.spawnLabel
-}
 
 export async function restartOwnedDaemonForFreshSignin(opts?: {
   rpc?: (req: { op: 'restart-when-idle'; proto: number; by: string }, o: { timeoutMs: number }) => Promise<unknown>

@@ -18,9 +18,9 @@ export const SEAT_COST_BYTES: Readonly<Record<SeatKind, number>> = {
   agent: 32 * 2 ** 20,
   runner: 384 * 2 ** 20,
 }
-export const SEAT_COST_KIND: SeatKind = 'runner'
-export const SEATS_PER_CORE = 2
-export const SEAT_FLOOR = 2
+const SEAT_COST_KIND: SeatKind = 'runner'
+const SEATS_PER_CORE = 2
+const SEAT_FLOOR = 2
 
 const MB = 2 ** 20
 const GB = 2 ** 30
@@ -34,7 +34,7 @@ export interface MemorySample {
   read: MemoryRead
 }
 
-export function availableFromVmStat(text: string): number | null {
+function availableFromVmStat(text: string): number | null {
   const page = Number(/page size of (\d+) bytes/.exec(text)?.[1])
   if (!Number.isFinite(page) || page <= 0) return null
   const pages = (name: string): number | null => {
@@ -49,12 +49,12 @@ export function availableFromVmStat(text: string): number | null {
   return (free + inactive + speculative + purgeable) * page
 }
 
-export function availableFromMeminfo(text: string): number | null {
+function availableFromMeminfo(text: string): number | null {
   const m = /^MemAvailable:\s+(\d+)\s*kB\s*$/m.exec(text)
   return m ? Number(m[1]) * 1024 : null
 }
 
-export function availableFromCounter(bytes: number): number | null {
+function availableFromCounter(bytes: number): number | null {
   return Number.isFinite(bytes) && bytes >= 0 ? bytes : null
 }
 
@@ -70,7 +70,7 @@ function rememberMemorySample(sample: MemorySample): MemorySample {
   return sample
 }
 
-export function sampleAvailableMemory(): MemorySample {
+function sampleAvailableMemory(): MemorySample {
   const totalBytes = totalmem()
   const fallback = runtimeMemorySample()
   try {
@@ -95,7 +95,7 @@ export function sampleAvailableMemory(): MemorySample {
 }
 
 
-export function machineSeatReading(
+function machineSeatReading(
   cores: number = availableCores(),
   availableBytes: number = sampleAvailableMemory().availableBytes,
   kind: SeatKind = SEAT_COST_KIND,
@@ -105,7 +105,7 @@ export function machineSeatReading(
   return Math.max(SEAT_FLOOR, Math.min(byCores, byMemory))
 }
 
-export interface SeatReadingSample {
+interface SeatReadingSample {
   cores: number
   availableBytes: number
   read: MemoryRead
@@ -195,11 +195,11 @@ function freshSample(): SeatReadingSample {
   return { cores: availableCores(), availableBytes: memory.availableBytes, read: memory.read, sampledAt: Date.now() }
 }
 
-export function heldMachineSeatReading(): number {
+function heldMachineSeatReading(): number {
   return heldMachineSeatFacts().seats
 }
 
-export function heldMachineSeatFacts(): { seats: number; sample: SeatReadingSample | null } {
+function heldMachineSeatFacts(): { seats: number; sample: SeatReadingSample | null } {
   if (fixture !== null) return fixture
   const now = Date.now()
   if (held === null || now - lastSampledAt >= SAMPLE_TTL_MS) {
@@ -216,26 +216,12 @@ export function heldMachineSeatFacts(): { seats: number; sample: SeatReadingSamp
   return held
 }
 
-export function _setHeldMachineSeatReadingForTesting(reading: number | null, sample?: SeatReadingSample): void {
-  fixture = reading === null ? null : { seats: reading, sample: sample ?? null }
-  if (reading === null) {
-    held = null
-    lastSampledAt = 0
-  }
-}
-
-export function _setMemorySamplerForTesting(next: (() => { cores: number; availableBytes: number; read: MemoryRead }) | null): void {
-  sampler = next
-  held = null
-  lastSampledAt = 0
-}
-
 export function stampedSeats(): number | null {
   const n = Number.parseInt(flagEnv('MERCURY_SEATS') ?? '', 10)
   return Number.isFinite(n) && n >= 1 ? n : null
 }
 
-export function seatReadingInputsWords(sample: SeatReadingSample): string {
+function seatReadingInputsWords(sample: SeatReadingSample): string {
   const gb = sample.availableBytes / GB
   const available = gb >= 10 ? gb.toFixed(0) : gb.toFixed(1)
   return `${sample.cores} core${sample.cores === 1 ? '' : 's'}, ${available} GB available, ${Math.round(SEAT_COST_BYTES[SEAT_COST_KIND] / MB)} MB a seat`
@@ -263,7 +249,7 @@ export function describeSeatReading(ceiling: number): string {
   return machineReadingSentence(ceiling)
 }
 
-export interface CapacityProbe {
+interface CapacityProbe {
   cores: number
   totalMemBytes: number
   availableMemBytes: number
@@ -281,7 +267,7 @@ function basenameOf(token: string): string {
   return (cut >= 0 ? clean.slice(cut + 1) : clean).toLowerCase()
 }
 
-export function looksLikeAgentCli(command: string): boolean {
+function looksLikeAgentCli(command: string): boolean {
   const tokens = command.trim().split(/\s+/)
   if (tokens.length === 0 || tokens[0] === undefined) return false
   const exe = basenameOf(tokens[0])
@@ -322,7 +308,7 @@ function otherAgentClisUnread(reason: string): number {
   return 0
 }
 
-export async function probeCapacity(): Promise<CapacityProbe> {
+async function probeCapacity(): Promise<CapacityProbe> {
   const memory = await refreshMemorySample()
   return {
     cores: availableCores(),
@@ -332,7 +318,7 @@ export async function probeCapacity(): Promise<CapacityProbe> {
   }
 }
 
-export function recommendSeats(probe: CapacityProbe): number {
+function recommendSeats(probe: CapacityProbe): number {
   const reading = machineSeatReading(probe.cores, probe.availableMemBytes)
   return Math.max(SEAT_FLOOR, probe.otherAgentClis >= OTHER_AGENT_CLIS_HOLDING_A_SEAT ? reading - 1 : reading)
 }
@@ -408,7 +394,7 @@ export function seatCeilingFacts(): SeatCeilingFacts {
   }
 }
 
-export function machineReadingSentence(reading: number = stampedSeats() ?? heldMachineSeatReading()): string {
+function machineReadingSentence(reading: number = stampedSeats() ?? heldMachineSeatReading()): string {
   const head = `this machine's reading: ${reading} seat${reading === 1 ? '' : 's'}`
   if (stampedSeats() !== null) return `${head} (the daemon's reading, stamped on this session at its spawn)`
   const sample = heldMachineSeatFacts().sample
@@ -417,7 +403,7 @@ export function machineReadingSentence(reading: number = stampedSeats() ?? heldM
 
 export const SEAT_DOORS = "/seats N in a chat, the Seats row of the Boot Menu, or the Seats row of /config (one setting; /seats auto returns to the machine's reading)"
 
-export function seatCeilingLever(): string {
+function seatCeilingLever(): string {
   return `set the ceiling with ${SEAT_DOORS} — it applies to the next admission at once`
 }
 

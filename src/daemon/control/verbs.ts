@@ -50,7 +50,7 @@ export function isScreenHealAsk(by: string): boolean {
   return SCREEN_HEAL_ASK.test(by)
 }
 
-export function looksLikeDirectoryArg(word: string, isDir: (p: string) => boolean = defaultIsDir): boolean {
+function looksLikeDirectoryArg(word: string, isDir: (p: string) => boolean = defaultIsDir): boolean {
   if (word.startsWith('-')) return false
   if (isAbsolute(word) || /^[A-Za-z]:[\\/]/.test(word)) return true
   if (word.includes('/') || word.includes('\\')) return true
@@ -82,7 +82,7 @@ export function parseDaemonVerb(args: readonly string[], isDir: (p: string) => b
   }
 }
 
-export function startTokenEpochMs(token: string): number | null {
+function startTokenEpochMs(token: string): number | null {
   const trimmed = token.trim()
   if (trimmed === '') return null
   const cim = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\.(\d{1,6}))?([+-](?:\d{1,4}|\*{3}))?$/.exec(trimmed)
@@ -106,11 +106,11 @@ export function startTokenEpochMs(token: string): number | null {
   return Number.isNaN(parsed) ? null : parsed
 }
 
-export const START_TOKEN_SKEW_MS = 5_000
+const START_TOKEN_SKEW_MS = 5_000
 
 type StaleStopVerdict = 'sweep-recycled' | 'alive-refuse' | 'unknown-refuse'
 
-export function staleStopVerdict(recordStartedAtMs: number, liveTokenEpochMs: number | null): StaleStopVerdict {
+function staleStopVerdict(recordStartedAtMs: number, liveTokenEpochMs: number | null): StaleStopVerdict {
   if (liveTokenEpochMs === null) return 'unknown-refuse'
   return liveTokenEpochMs > recordStartedAtMs + START_TOKEN_SKEW_MS ? 'sweep-recycled' : 'alive-refuse'
 }

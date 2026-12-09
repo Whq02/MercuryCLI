@@ -9,7 +9,7 @@ export interface LongLivedRespawnConfig {
 }
 
 export const DEFAULT_HEALTHY_RESET_MS = 5 * 60 * 1000
-export const DEFAULT_MAX_LIFETIME_CRASHES = 20
+const DEFAULT_MAX_LIFETIME_CRASHES = 20
 
 export const DEFAULT_LONG_LIVED_CONFIG: LongLivedRespawnConfig = {
   maxRespawns: 5,
@@ -19,7 +19,7 @@ export const DEFAULT_LONG_LIVED_CONFIG: LongLivedRespawnConfig = {
   maxLifetimeCrashes: DEFAULT_MAX_LIFETIME_CRASHES,
 }
 
-export function longLivedBackoffMs(
+function longLivedBackoffMs(
   respawns: number,
   cfg: LongLivedRespawnConfig = DEFAULT_LONG_LIVED_CONFIG,
 ): number {
@@ -56,9 +56,9 @@ export function decideRespawn(
 }
 
 
-export const DEFAULT_RECONFIGURE_IDLE_MS = 15_000
+const DEFAULT_RECONFIGURE_IDLE_MS = 15_000
 
-export function workerIsIdle(
+function workerIsIdle(
   lastDeliveredAt: number | undefined,
   now: number,
   idleMs: number = DEFAULT_RECONFIGURE_IDLE_MS,
@@ -114,7 +114,7 @@ export function deriveWireSpec(args: {
 }
 
 
-export const DEFAULT_MAX_TURN_MS = 20 * 60 * 1000
+const DEFAULT_MAX_TURN_MS = 20 * 60 * 1000
 
 export function getMaxTurnMs(env: string | undefined): number {
   const n = env ? parseInt(env, 10) : NaN
@@ -129,7 +129,7 @@ export function isTurnOpenRow(row: LooseRow | null): boolean {
   return turnOpened(row)
 }
 
-export const ERROR_TEXT_CAP = 240
+const ERROR_TEXT_CAP = 240
 
 export function errorTextOfOutcome(row: LooseRow | null): string | undefined {
   if (!isOutcome(row) || !outcomeFailed(row)) return undefined
@@ -141,7 +141,7 @@ export function errorTextOfOutcome(row: LooseRow | null): string | undefined {
   return (listed.length > 0 ? listed.join('; ') : `the turn ended ${String((row as { status?: unknown }).status ?? 'without an answer')}`).slice(0, ERROR_TEXT_CAP)
 }
 
-export const STDERR_TAIL_BYTES = 4096
+const STDERR_TAIL_BYTES = 4096
 
 export function keepStderrTail(tail: Buffer | undefined, chunk: Buffer): Buffer {
   const joined = Buffer.concat(tail === undefined ? [chunk] : [tail, chunk])
