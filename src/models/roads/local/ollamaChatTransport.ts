@@ -364,7 +364,11 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
   let finished = false
   const fault = (f: Extract<CompatStreamEvent, { type: 'stream-fault' }>['fault']): CompatStreamEvent => {
     shape.ended = f.kind === 'cancelled' ? 'cancelled' : `fault ${f.code}`
-    return { type: 'stream-fault', fault: hop.left !== undefined ? offMachineFault(f, options.url, hop.left) : f }
+    return {
+      type: 'stream-fault',
+      fault: hop.left !== undefined ? offMachineFault(f, options.url, hop.left) : f,
+      ...(f.kind !== 'cancelled' && calls.length > 0 ? { settledToolCalls: [...calls] } : {}),
+    }
   }
   try {
     let response: Response

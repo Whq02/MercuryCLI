@@ -149,7 +149,7 @@ export type CompatStreamEvent =
       rawReason: string
       toolCalls: CompatCompletedToolCall[]
     }
-  | { type: 'stream-fault'; fault: CompatFault }
+  | { type: 'stream-fault'; fault: CompatFault; settledToolCalls?: CompatCompletedToolCall[] }
 
 export interface CompatFault {
   kind:

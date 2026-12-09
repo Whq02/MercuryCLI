@@ -4,6 +4,8 @@ import {
   PROVIDER_ID_SPACES,
   ROAD_STREAM_FAULT_POLICY,
   STREAM_FAULT_NO_PROGRESS_LIMIT,
+  anthropicCallModel,
+  asSystemPrompt,
   classifyStreamArrival,
   classifyStreamFault,
   createAssistantAPIErrorMessage,
@@ -15,6 +17,7 @@ import {
   nextStreamCutStep,
   openAfterHeadersCutLadder,
   openStreamCutLadder,
+  openTurnRetries,
   openTurnWaitClock,
   recordToEntry,
   reportOf,
@@ -52,11 +55,11 @@ check('devin declares empty200=stop, afterVisible=stop with reason and source',
   ROAD_STREAM_FAULT_POLICY.devin.afterVisible === 'stop' &&
   typeof ROAD_STREAM_FAULT_POLICY.devin.reason === 'string' &&
   typeof ROAD_STREAM_FAULT_POLICY.devin.source === 'string')
-check('anthropic and openai declare settledToolsOnCut="keep"; every other route declares why not',
-  ROAD_STREAM_FAULT_POLICY.anthropic.settledToolsOnCut === 'keep' &&
-  ROAD_STREAM_FAULT_POLICY.openai.settledToolsOnCut === 'keep' &&
+const SETTLED_TOOL_ROUTES = new Set<CallModelRoute>(['anthropic', 'openai', 'gemini', 'local'])
+check('anthropic, openai, gemini, and local declare settledToolsOnCut="keep"; every other route declares truthful settledToolsNote',
+  [...SETTLED_TOOL_ROUTES].every(r => ROAD_STREAM_FAULT_POLICY[r].settledToolsOnCut === 'keep') &&
   routes.every(r =>
-    r === 'anthropic' || r === 'openai'
+    SETTLED_TOOL_ROUTES.has(r)
       ? ROAD_STREAM_FAULT_POLICY[r].settledToolsOnCut === 'keep'
       : ROAD_STREAM_FAULT_POLICY[r].settledToolsOnCut === 'retry-unsettled' &&
         typeof ROAD_STREAM_FAULT_POLICY[r].settledToolsNote === 'string' &&
@@ -79,6 +82,9 @@ const faultCases: Array<[string, ClassifiedFaultInput, string, string]> = [
   ['no-end-stream', { kind: 'truncated-stream', code: 'no-end-stream', retryable: true }, 'empty-eof', 'terminal'],
   ['no-done', { kind: 'truncated-stream', code: 'no-done', retryable: false }, 'empty-eof', 'terminal'],
   ['finish:MALFORMED_RESPONSE', { kind: 'truncated-stream', code: 'finish:MALFORMED_RESPONSE', retryable: true }, 'empty-eof', 'terminal'],
+  ['unknown-stream-error (explicit)', { kind: 'unknown-stream-error', code: 'invented-boom', retryable: true }, 'empty-eof', 'terminal'],
+  ['unknown truncated code (default)', { kind: 'truncated-stream', code: 'invented-truncated-code', retryable: true }, 'empty-eof', 'terminal'],
+  ['unknown fault kind (default)', { kind: 'invented-kind' as never, code: 'invented-code', retryable: true }, 'empty-eof', 'terminal'],
   ['http 400 invalid_request', { kind: 'http-error', code: 'http-400', status: 400, retryable: false }, 'terminal', 'terminal'],
   ['permanent fetch-failed (bad port)', { kind: 'transport-error', code: 'fetch-failed', message: 'fetch failed (cause: bad port)', retryable: true }, 'terminal', 'terminal'],
   ['permanent fetch-failed (non-retryable SSL)', { kind: 'transport-error', code: 'fetch-failed', message: 'self-signed certificate', retryable: false }, 'terminal', 'terminal'],
@@ -223,6 +229,116 @@ check('arrival completed-tail when typedEnd stands',
   check('Condition 5: failed turn with own words returns only that turn\'s own words',
     failedWithOwnWords.blocks.length === 1 && failedWithOwnWords.blocks[0] === 'partial progress in turn two',
     JSON.stringify(failedWithOwnWords))
+}
+
+{
+  const prevScale = process.env.MERCURY_RECONNECT_SCALE
+  process.env.MERCURY_RECONNECT_SCALE = '0.001'
+  try {
+    const counts: Record<string, number> = {}
+    for (const route of routes) {
+      const ac = new AbortController()
+      const retries = openTurnRetries({
+        route,
+        signal: ac.signal,
+        maxAttempts: 2,
+        backoffMs: () => 1,
+        provider: route,
+        log: `[proof:${route}]`,
+        agent: false,
+        singleShot: false,
+        clock: openTurnWaitClock(60_000),
+      })
+      let attempts = 0
+      while (retries.next()) {
+        attempts++
+        const gen = retries.afterFault(
+          { kind: 'unknown-stream-error', code: 'invented-error', message: 'invented error', retryable: true },
+          { typed: 'server_error', retryEligible: true },
+        )
+        let step = await gen.next()
+        while (!step.done) step = await gen.next()
+        if (step.value.kind !== 'again') break
+      }
+      counts[route] = attempts
+    }
+    const wrong = routes.filter(r => counts[r] !== (ROAD_STREAM_FAULT_POLICY[r].empty200 === 'stop' ? 1 : EMPTY_STREAM_TRIES))
+    check('Item 4: invented unknown stream error gets exactly 3 attempts on every standard road (1 on melious/devin)',
+      wrong.length === 0,
+      wrong.map(r => `${r}=${counts[r]}`).join(', '))
+
+    const { mkdtempSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const scratchCfg = mkdtempSync(join(tmpdir(), 'mercury-policy-anth-'))
+    const prevKey = process.env.ANTHROPIC_API_KEY
+    const prevBase = process.env.ANTHROPIC_BASE_URL
+    const prevCfg = process.env.MERCURY_CONFIG_DIR
+    const prevNodeEnv = process.env.NODE_ENV
+    const prevHome = process.env.MERCURY_HOME
+    const g = globalThis as Record<string, unknown>
+    const hadMacro = 'MACRO' in g
+    const prevMacro = g.MACRO
+    if (!hadMacro) g.MACRO = { VERSION: '1.1.6', ISSUETIME: '', IS_DEMO: false }
+    process.env.ANTHROPIC_API_KEY = 'proof-key'
+    process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:1'
+    process.env.MERCURY_CONFIG_DIR = scratchCfg
+    process.env.NODE_ENV = 'test'
+    delete process.env.MERCURY_HOME
+    let anthAttempts = 0
+    try {
+      const fetchOverride: typeof fetch = (async () => {
+        anthAttempts++
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.error(new TypeError('invented-anthropic-stream-error'))
+          },
+        })
+        return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      }) as typeof fetch
+      const ac = new AbortController()
+      const stream = anthropicCallModel({
+        messages: [createUserMessage({ content: 'hi' })],
+        systemPrompt: asSystemPrompt(['test']),
+        thinkingConfig: { type: 'disabled' },
+        tools: [],
+        signal: ac.signal,
+        options: {
+          querySource: 'sdk',
+          isNonInteractiveSession: true,
+          getToolPermissionContext: async () => ({ mode: 'sovereign' } as never),
+          agents: [],
+          mcpTools: [],
+          hasAppendSystemPrompt: false,
+          model: 'claude-sonnet-5',
+          fetchOverride,
+          waitClock: openTurnWaitClock(60_000),
+        },
+      })
+      for await (const _item of stream) {
+        void _item
+      }
+    } finally {
+      if (prevKey === undefined) delete process.env.ANTHROPIC_API_KEY
+      else process.env.ANTHROPIC_API_KEY = prevKey
+      if (prevBase === undefined) delete process.env.ANTHROPIC_BASE_URL
+      else process.env.ANTHROPIC_BASE_URL = prevBase
+      if (prevCfg === undefined) delete process.env.MERCURY_CONFIG_DIR
+      else process.env.MERCURY_CONFIG_DIR = prevCfg
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = prevNodeEnv
+      if (prevHome !== undefined) process.env.MERCURY_HOME = prevHome
+      if (!hadMacro) delete g.MACRO
+      else g.MACRO = prevMacro
+      rmSync(scratchCfg, { recursive: true, force: true })
+    }
+    check('Item 4: Anthropic streamCore catch-all routes invented stream error to 3 attempts (not 13-step after-headers ladder)',
+      anthAttempts === EMPTY_STREAM_TRIES,
+      `anthAttempts=${anthAttempts}`)
+  } finally {
+    if (prevScale === undefined) delete process.env.MERCURY_RECONNECT_SCALE
+    else process.env.MERCURY_RECONNECT_SCALE = prevScale
+  }
 }
 
 console.log(`\n${checks} checks, ${failures} failures`)

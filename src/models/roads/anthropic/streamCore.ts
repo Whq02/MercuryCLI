@@ -563,7 +563,7 @@ async function* runStreamPass(
             ? { kind: 'truncated-stream', code: 'no-finish', retryable: true }
             : spokenByProvider(streamingError)
               ? { kind: 'api-error', code: 'api-error', retryable: false }
-              : { kind: 'transport-error', code: 'read-failed', retryable: true }
+              : { kind: 'unknown-stream-error', code: 'unknown', retryable: true }
       const classified = classifyStreamFault(anthropicFault, policy)
 
       if (!ctx.signal.aborted && arrival === 'settled-tool-calls' && policy.settledToolsOnCut === 'keep') {

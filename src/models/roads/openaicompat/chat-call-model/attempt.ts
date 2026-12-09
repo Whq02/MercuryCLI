@@ -22,6 +22,7 @@ import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import { type ApiShapedTool } from '../../zai/zaiCodec.js'
 import {
   type CompatChatRequest,
+  type CompatCompletedToolCall,
   type CompatDeferralFacts,
   type CompatFault,
 } from '../compatChatClient.js'
@@ -73,6 +74,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
   let kimiContent = ''
   let served: string | undefined
   let fault: CompatFault | undefined
+  let settledOnFault: CompatCompletedToolCall[] = []
 
   const extraHeaders = profile.extraHeaders?.(ctx.conversationKey, ctx.options.ownerKey ?? String(processOwnerForLane(ctx.options.agentId ?? null)))
   const idleTimeoutMs = streamIdleTimeoutMsForRoute(profile.lane, profile.dialect)
@@ -192,6 +194,9 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
         break
       case 'stream-fault':
         fault = fault ?? event.fault
+        if (event.settledToolCalls !== undefined && event.settledToolCalls.length > 0) {
+          settledOnFault = event.settledToolCalls
+        }
         break
     }
   }
@@ -206,7 +211,8 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
     return { kind: 'cancelled' }
   }
   const policy = roadStreamFaultPolicy(profile.lane)
-  const retryTemporary = fault !== undefined && isTemporaryStreamFault(fault) && (w.finish?.toolCalls.length ?? 0) === 0
+  const keptFaultCalls = w.finish === undefined && policy.settledToolsOnCut === 'keep' ? settledOnFault : []
+  const retryTemporary = fault !== undefined && isTemporaryStreamFault(fault) && (w.finish?.toolCalls.length ?? 0) === 0 && keptFaultCalls.length === 0
   const typedEnd =
     fault !== undefined && !w.finish && !retryTemporary
       ? typedStreamEndOf({
@@ -218,7 +224,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
       : null
   const arrival = classifyStreamArrival({
     visibleTextStarted: w.visibleTextStarted,
-    settledToolCalls: w.finish?.toolCalls.length ?? 0,
+    settledToolCalls: (w.finish?.toolCalls.length ?? 0) + keptFaultCalls.length,
     typedEnd,
   })
   if (fault && arrival === 'nothing-visible' && (!w.finish || retryTemporary)) {
@@ -230,7 +236,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
   }
 
   yield* ensureMessageStart()
-  let completed = w.finish?.toolCalls ?? []
+  let completed = w.finish?.toolCalls ?? keptFaultCalls
   if (profile.lane === 'local' && blocks.open !== null && blocks.open.kind !== 'tool' && w.finish !== undefined && completed.length === 0) {
     const extracted = extractToolCallMarkup(blocks.open.value, ctx.callableTools ?? [])
     if (extracted !== undefined) {
@@ -325,7 +331,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
   yield streamEvent({ type: 'message_stop' })
 
   if (fault && policy.afterVisible === 'stop') return { kind: 'fault', fault, retryEligible: false }
-  if (fault && typedEnd === null) {
+  if (fault && typedEnd === null && accepted.length === 0 && answered.size === 0) {
     const faultRow = apiErrorMessage(
       streamFaultAfterPartialText(profile.providerLabel, fault.code, fault.message),
       profile.classifyFault?.(fault) ?? compatFaultToTypedError(fault),

@@ -28,7 +28,7 @@ const STANDARD_CHAT_POLICY: RoadStreamFaultPolicy = Object.freeze({
   empty200: 'retry',
   afterVisible: 'continue',
   settledToolsOnCut: 'retry-unsettled',
-  settledToolsNote: 'wire format streams tool arguments without a per-tool done frame before finish_reason, so nothing is settled until finish',
+  settledToolsNote: 'Chat Completions streams tool arguments without a per-tool done frame before finish_reason, so nothing is settled until finish',
 })
 
 const SETTLED_TOOL_POLICY: RoadStreamFaultPolicy = Object.freeze({
@@ -68,9 +68,9 @@ export const ROAD_STREAM_FAULT_POLICY: Readonly<Record<CallModelRoute, RoadStrea
   meta: STANDARD_CHAT_POLICY,
   'openai-compat': STANDARD_CHAT_POLICY,
   openrouter: STANDARD_CHAT_POLICY,
-  gemini: STANDARD_CHAT_POLICY,
+  gemini: SETTLED_TOOL_POLICY,
   huggingface: STANDARD_CHAT_POLICY,
-  local: STANDARD_CHAT_POLICY,
+  local: SETTLED_TOOL_POLICY,
   mistral: STANDARD_CHAT_POLICY,
   nous: STANDARD_CHAT_POLICY,
   zen: STANDARD_CHAT_POLICY,
@@ -102,6 +102,7 @@ export type StreamFaultKind =
   | 'cancelled'
   | 'transport-error'
   | 'usage-limit'
+  | 'unknown-stream-error'
 
 export type TruncatedStreamCode =
   | 'no-finish'
@@ -188,7 +189,8 @@ function classifyTransportError(code: TransportErrorCode, retryable: boolean, me
       return policy.empty200 === 'stop' ? { kind: 'terminal' } : { kind: 'after-headers-cut', staleSocket: false }
     default: {
       const _exhaustive: never = code
-      return _exhaustive
+      void _exhaustive
+      return policy.empty200 === 'stop' ? { kind: 'terminal' } : { kind: 'empty-eof' }
     }
   }
 }
@@ -207,7 +209,8 @@ function classifyTimeout(code: TimeoutCode, silentMs: number | undefined, policy
       return { kind: 'terminal' }
     default: {
       const _exhaustive: never = code
-      return _exhaustive
+      void _exhaustive
+      return policy.empty200 === 'stop' ? { kind: 'terminal' } : { kind: 'empty-eof' }
     }
   }
 }
@@ -230,7 +233,8 @@ function classifyTruncatedStream(code: TruncatedStreamCode, policy: RoadStreamFa
       return { kind: 'terminal' }
     default: {
       const _exhaustive: never = code
-      return _exhaustive
+      void _exhaustive
+      return policy.empty200 === 'stop' ? { kind: 'terminal' } : { kind: 'empty-eof' }
     }
   }
 }
@@ -250,6 +254,8 @@ export function classifyStreamFault(
       return classifyTimeout(fault.code as TimeoutCode, fault.silentMs, policy)
     case 'truncated-stream':
       return classifyTruncatedStream(fault.code as TruncatedStreamCode, policy)
+    case 'unknown-stream-error':
+      return policy.empty200 === 'stop' ? { kind: 'terminal' } : { kind: 'empty-eof' }
     case 'provider-termination':
     case 'mid-stream-failure':
       if (TRANSIENT_TERMINATION_CODES.has(fault.code)) {
@@ -268,7 +274,8 @@ export function classifyStreamFault(
       return { kind: 'terminal' }
     default: {
       const _exhaustive: never = fault.kind
-      return _exhaustive
+      void _exhaustive
+      return policy.empty200 === 'stop' ? { kind: 'terminal' } : { kind: 'empty-eof' }
     }
   }
 }

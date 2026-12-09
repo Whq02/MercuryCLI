@@ -19,6 +19,9 @@ export {
 export { PROVIDER_ID_SPACES, type CallModelRoute } from '../../src/models/roads/idSpaces.js'
 export { requestWaitLine } from '../../src/models/roads/streamIdleBudget.js'
 export { emptyStreamSpentWords, EMPTY_STREAM_TRIES } from '../../src/models/roads/emptyStreamRetry.js'
+export { openTurnRetries } from '../../src/engine/requests/withRetry.js'
+export { anthropicCallModel } from '../../src/models/roads/anthropic/streamCore.js'
+export { asSystemPrompt } from '../../src/engine/system-prompt/systemPromptType.js'
 export {
   STREAM_FAULT_NO_PROGRESS_LIMIT,
   decideStreamFaultRecovery,

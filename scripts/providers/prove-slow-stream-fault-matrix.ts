@@ -116,9 +116,10 @@ type StepAction =
   | { kind: 'malformed-empty' }
   | { kind: 'cut-reasoning'; reasoning: string }
   | { kind: 'cut-reasoning-billed'; reasoning: string; promptTokens: number; completionTokens: number }
-  | { kind: 'cut-text'; text: string }
+  | { kind: 'cut-text'; text: string; delayMs?: number }
   | { kind: 'http-400'; message: string }
   | { kind: 'tcp-rst' }
+  | { kind: 'nonstream-rst' }
 
 function sendCompleteAnswer(road: WireRoad, res: ServerResponse, text: string, stream: boolean, seq: number): void {
   if (road === 'anthropic') {
@@ -231,7 +232,7 @@ function sendStep(road: WireRoad, res: ServerResponse, step: StepAction, stream:
   if (step.kind === 'settled-tool-cut') {
     const args = JSON.stringify({ file_path: step.filePath })
     const callId = `call_settled_${seq}`
-    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.writeHead(200, { 'content-type': road === 'local' ? 'application/x-ndjson' : 'text/event-stream' })
     if (road === 'anthropic') {
       res.write(anthropicEvent('message_start', { type: 'message_start', message: { id: `msg_${seq}`, type: 'message', role: 'assistant', model: 'claude-sonnet-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 8, output_tokens: 1 } } }))
       res.write(anthropicEvent('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: callId, name: 'Read', input: {} } }))
@@ -242,6 +243,14 @@ function sendStep(road: WireRoad, res: ServerResponse, step: StepAction, stream:
       res.write(sse({ type: 'response.output_item.added', item: { id: `fc_${seq}`, type: 'function_call', call_id: callId, name: 'Read', arguments: '' } }))
       res.write(sse({ type: 'response.function_call_arguments.delta', item_id: `fc_${seq}`, delta: args }))
       res.write(sse({ type: 'response.output_item.done', item: { id: `fc_${seq}`, type: 'function_call', call_id: callId, name: 'Read', arguments: args } }))
+    } else if (road === 'gemini') {
+      res.write(sse({ candidates: [{ index: 0, content: { role: 'model', parts: [{ functionCall: { id: callId, name: 'Read', args: { file_path: step.filePath } } }] } }] }))
+    } else if (road === 'gemini-interactions') {
+      res.write(sse({ event_type: 'step.start', index: 0, step: { type: 'function_call', id: callId, name: 'Read', arguments: {} } }))
+      res.write(sse({ event_type: 'step.delta', index: 0, delta: { type: 'arguments_delta', arguments: args } }))
+      res.write(sse({ event_type: 'step.stop', index: 0 }))
+    } else if (road === 'local') {
+      res.write(JSON.stringify({ model: 'qwen2.5:7b', message: { role: 'assistant', content: '', tool_calls: [{ id: callId, function: { name: 'Read', arguments: { file_path: step.filePath } } }] }, done: false }) + '\n')
     }
     destroyLater()
     return
@@ -281,7 +290,7 @@ function sendStep(road: WireRoad, res: ServerResponse, step: StepAction, stream:
     } else {
       res.write(sse({ id: `chat_${seq}`, object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [{ index: 0, delta: { role: 'assistant', content: step.text }, finish_reason: null }] }))
     }
-    if (cut) destroyLater()
+    if (cut) setTimeout(() => res.destroy(), step.delayMs ?? 25)
     else res.end()
     return
   }
@@ -386,9 +395,9 @@ async function startFixture(road: WireRoad, steps: readonly StepAction[]): Promi
         return
       }
       const next = queue.shift() ?? { kind: 'answer', text: 'fallback-done' }
-      const stream = body.stream !== false
+      const stream = road === 'anthropic' ? body.stream === true : body.stream !== false
       seen.push({ step: next.kind, stream, path, body: raw })
-      if (next.kind === 'tcp-rst') {
+      if (next.kind === 'tcp-rst' || next.kind === 'nonstream-rst') {
         res.socket?.resetAndDestroy()
         return
       }
@@ -595,11 +604,25 @@ const thinkingOutputsOf = (transcript: readonly Record<string, unknown>[]): stri
       return (p.content ?? []).filter(b => b.kind === 'thinking').map(b => String(b.thinking ?? b.text ?? ''))
     })
 
+const SETTLED_TOOL_ROADS: ReadonlySet<WireRoad> = new Set(['anthropic', 'openai', 'gemini', 'gemini-interactions', 'local'])
+const WHOLE_TOOL_ON_WIRE_ROADS: ReadonlySet<WireRoad> = new Set(['gemini', 'local'])
+const EXPECTED_LEGS_BY_ROAD: Readonly<Record<WireRoad, number>> = {
+  anthropic: 8,
+  openai: 8,
+  gemini: 9,
+  'gemini-interactions': 8,
+  deepseek: 7,
+  melious: 6,
+  zai: 7,
+  local: 8,
+}
+
 const selected = WIRE_ROADS.filter(r => ONLY_ROAD === undefined || r.id === ONLY_ROAD)
 
 for (const spec of selected) {
+  const checksBeforeRoad = checks
   const policy = ROAD_STREAM_FAULT_POLICY[spec.route]
-  section(`Road: ${spec.id} (route=${spec.route}, model=${spec.model}, policy=${policy.beforeHeaders}/${policy.empty200}/${policy.afterVisible})`)
+  section(`Road: ${spec.id} (route=${spec.route}, model=${spec.model}, policy=${policy.beforeHeaders}/${policy.empty200}/${policy.afterVisible}/${policy.settledToolsOnCut})`)
 
   {
     const run = await runScenario(spec, 'c1-eof-empty', [{ kind: 'eof-empty' }, { kind: 'eof-empty' }, { kind: 'answer', text: 'c1-ok' }])
@@ -642,10 +665,22 @@ for (const spec of selected) {
     const run = await runScenario(
       spec,
       'c3-eof-tool',
-      [{ kind: 'eof-tool', filePath }, { kind: 'tool-read', filePath }, { kind: 'answer', text: 'read-ok' }],
+      WHOLE_TOOL_ON_WIRE_ROADS.has(spec.id)
+        ? [{ kind: 'eof-tool', filePath }, { kind: 'answer', text: 'read-ok' }]
+        : [{ kind: 'eof-tool', filePath }, { kind: 'tool-read', filePath }, { kind: 'answer', text: 'read-ok' }],
       { prompt: 'read note.txt', seedFile: { name: 'note.txt', body: 'hello-tool\n' }, extraArgs: ['--partial'] },
     )
-    if (policy.empty200 === 'retry') {
+    if (WHOLE_TOOL_ON_WIRE_ROADS.has(spec.id)) {
+      check(
+        `${spec.id} C3 (whole tool call before clean EOF): keeps settled call, executes Read once, finishes cleanly`,
+        run.exit === 0 &&
+          toolCallRowsOf(run.rows).length === 1 &&
+          run.seen.length === 2 &&
+          rowTextsOf(run.rows).join('').includes('read-ok') &&
+          syntheticErrorsOf(run.transcript).length === 0,
+        `exit=${run.exit} tools=${toolCallRowsOf(run.rows).length} seen=${JSON.stringify(run.seen.map(s => s.step))} rows=${JSON.stringify(rowTextsOf(run.rows))}`,
+      )
+    } else if (policy.empty200 === 'retry') {
       const partials = partialMessageIdsOf(run.rows)
       const retracted = retractedMessageIdsOf(run.rows)
       const toolDeltaIds = new Set(run.rows.filter(r => (r.type === 'tool_input_delta' || (r.type === 'block_start' && r.of === 'tool_call')) && typeof r.message_id === 'string').map(r => String(r.message_id)))
@@ -665,7 +700,7 @@ for (const spec of selected) {
     }
   }
 
-  if (policy.settledToolsOnCut === 'keep') {
+  if (SETTLED_TOOL_ROADS.has(spec.id)) {
     const filePath = join(SCRATCH, `${spec.id}-settled-tool-cut`, 'work', 'settled.txt')
     const run = await runScenario(
       spec,
@@ -675,14 +710,15 @@ for (const spec of selected) {
     )
     const allText = rowTextsOf(run.rows).join('')
     check(
-      `${spec.id} settled tool call before socket cut: kept and executed once with no empty-reply or fault row`,
-      run.exit === 0 &&
+      `${spec.id} settled tool call before socket cut: policy keeps it and Read executes once with no empty-reply or fault row`,
+      policy.settledToolsOnCut === 'keep' &&
+        run.exit === 0 &&
         toolCallRowsOf(run.rows).length === 1 &&
         run.seen.length === 2 &&
         allText.includes('settled-tool-ok') &&
         !allText.includes('empty reply') &&
         syntheticErrorsOf(run.transcript).length === 0,
-      `exit=${run.exit} tools=${toolCallRowsOf(run.rows).length} seen=${JSON.stringify(run.seen.map(s => s.step))} text=${JSON.stringify(allText)} synth=${syntheticErrorsOf(run.transcript).length}`,
+      `policy=${policy.settledToolsOnCut} exit=${run.exit} tools=${toolCallRowsOf(run.rows).length} seen=${JSON.stringify(run.seen.map(s => s.step))} text=${JSON.stringify(allText)} synth=${syntheticErrorsOf(run.transcript).length}`,
     )
   }
 
@@ -765,6 +801,13 @@ for (const spec of selected) {
       `exit=${run.exit} seen=${JSON.stringify(run.seen)} outcomeResult=${String(outcomeResult)}`,
     )
   }
+
+  const roadLegsRun = checks - checksBeforeRoad
+  check(
+    `${spec.id} ran all ${EXPECTED_LEGS_BY_ROAD[spec.id]} required legs`,
+    roadLegsRun === EXPECTED_LEGS_BY_ROAD[spec.id],
+    `expected=${EXPECTED_LEGS_BY_ROAD[spec.id]} actual=${roadLegsRun}`,
+  )
 }
 
 if (ONLY_ROAD === undefined) {
@@ -827,20 +870,22 @@ if (ONLY_ROAD === undefined) {
     const preRun = await runScenario(
       geminiSpec,
       'regime-pre-header',
-      Array.from({ length: 40 }, () => ({ kind: 'tcp-rst' as const })),
-      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.002' } },
+      Array.from({ length: 45 }, () => ({ kind: 'tcp-rst' as const })),
+      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.06', MERCURY_RECONNECT_SCALE: '0.003' } },
     )
     const afterRun = await runScenario(
       geminiSpec,
       'regime-after-headers',
-      Array.from({ length: 40 }, () => ({ kind: 'cut-reasoning' as const, reasoning: 'stall' })),
-      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.002' } },
+      Array.from({ length: 45 }, () => ({ kind: 'cut-reasoning' as const, reasoning: 'stall' })),
+      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.06', MERCURY_RECONNECT_SCALE: '0.003' } },
     )
     check(
-      'Must 1: after-headers cut makes >3 retries under patience and strictly fewer requests than pre-header cut over the same budget',
+      'Must 1: after-headers cut makes ~12-16 retries over 20m ratio (catches r6) and strictly fewer than pre-header cut',
       preRun.exit === 1 &&
         afterRun.exit === 1 &&
-        afterRun.seen.length > 3 &&
+        afterRun.seen.length >= 10 &&
+        afterRun.seen.length <= 17 &&
+        preRun.seen.length >= 20 &&
         afterRun.seen.length < preRun.seen.length,
       `preReqs=${preRun.seen.length} afterReqs=${afterRun.seen.length}`,
     )
@@ -848,40 +893,46 @@ if (ONLY_ROAD === undefined) {
 
   {
     const anthropicSpec = WIRE_ROADS.find(r => r.id === 'anthropic')!
-    const t0 = Date.now()
     const anthRun = await runScenario(
       anthropicSpec,
-      'single-clock-anthropic',
-      [{ kind: 'tcp-rst' }, { kind: 'tcp-rst' }, ...Array.from({ length: 20 }, () => ({ kind: 'cut-reasoning' as const, reasoning: 'anth-think' }))],
-      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.005' } },
+      'single-clock-anthropic-fallback',
+      [
+        { kind: 'cut-text', text: 'first-kept ' },
+        { kind: 'tcp-rst' },
+        { kind: 'cut-text', text: 'second-reissue ', delayMs: 1350 },
+        { kind: 'cut-text', text: 'third-fallback ', delayMs: 250 },
+        ...Array.from({ length: 20 }, () => ({ kind: 'nonstream-rst' as const })),
+      ],
+      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.02' } },
     )
-    const anthElapsed = Date.now() - t0
+    const nonStreamReqs = anthRun.seen.filter(s => s.step === 'nonstream-rst' && !s.stream).length
     const anthSynth = syntheticErrorsOf(anthRun.transcript)
     const anthOutcome = (anthSynth[0]?.payload as { outcome?: { result?: string } } | undefined)?.outcome?.result
     check(
-      'Must 2 (Anthropic): pre-header + after-headers cuts share one patience clock and stop promptly with outcome.result="error"',
-      anthRun.exit === 1 && anthRun.seen.length >= 3 && anthRun.seen.length < 18 && anthElapsed < 15_000 && anthOutcome === 'error',
-      `exit=${anthRun.exit} reqs=${anthRun.seen.length} elapsedMs=${anthElapsed} outcome=${String(anthOutcome)}`,
+      'Must 2 (Anthropic longest path — catches r4): waits + reissue + non-streamed fallback share one clock (nonStreamReqs 1..4, not fresh-clock 7+)',
+      anthRun.exit === 1 && nonStreamReqs >= 1 && nonStreamReqs <= 4 && anthOutcome === 'error',
+      `exit=${anthRun.exit} nonStreamReqs=${nonStreamReqs} seen=${JSON.stringify(anthRun.seen.map(s => `${s.step}:${s.stream ? 's' : 'ns'}`))} outcome=${String(anthOutcome)}`,
     )
 
     const deepseekSpec = WIRE_ROADS.find(r => r.id === 'deepseek')!
-    const t1 = Date.now()
     const contRun = await runScenario(
       deepseekSpec,
       'single-clock-continuations',
       [
-        { kind: 'cut-text', text: 'first-half ' },
         { kind: 'tcp-rst' },
-        { kind: 'cut-text', text: 'second-half ' },
-        ...Array.from({ length: 25 }, () => ({ kind: 'tcp-rst' as const })),
+        { kind: 'cut-text', text: 'first-half ', delayMs: 750 },
+        { kind: 'cut-text', text: 'second-half ', delayMs: 750 },
+        ...Array.from({ length: 20 }, () => ({ kind: 'tcp-rst' as const })),
       ],
-      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.015', MERCURY_RECONNECT_SCALE: '0.005' } },
+      { extraEnv: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.03', MERCURY_RECONNECT_SCALE: '0.02' } },
     )
-    const contElapsed = Date.now() - t1
+    const cutIndices = contRun.seen.map((s, idx) => (s.step === 'cut-text' ? idx : -1)).filter(idx => idx >= 0)
+    const secondCutIdx = cutIndices[1] ?? -1
+    const postSecondCutResets = secondCutIdx >= 0 ? contRun.seen.slice(secondCutIdx + 1).filter(s => s.step === 'tcp-rst').length : 0
     check(
-      'Must 2 (continuations): shared patience clock is not reset across continuations and stops within budget',
-      contRun.exit === 1 && contRun.seen.length >= 4 && contElapsed < 15_000,
-      `exit=${contRun.exit} reqs=${contRun.seen.length} elapsedMs=${contElapsed}`,
+      'Must 2 (compat continuations — catches r5): clock is shared across 2 continuations (postSecondCutResets 1..5, not fresh-clock 7+)',
+      contRun.exit === 1 && secondCutIdx >= 2 && postSecondCutResets >= 1 && postSecondCutResets <= 5,
+      `exit=${contRun.exit} secondCutIdx=${secondCutIdx} postSecondCutResets=${postSecondCutResets} seen=${JSON.stringify(contRun.seen.map(s => s.step))}`,
     )
   }
 
@@ -1049,7 +1100,7 @@ if (ONLY_ROAD === undefined) {
         }
         childAttempt++
         if (childAttempt === 1) {
-          sendStep('gemini', res, { kind: 'eof-tool', filePath: join(cwd, 'README.md') }, true, childAttempt)
+          sendStep('gemini', res, { kind: 'cut-reasoning', reasoning: 'crew-think' }, true, childAttempt)
           return
         }
         if (childAttempt === 2) {

@@ -282,14 +282,16 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
         for (const event of events) {
           if (event.kind === 'fault') {
             providerFailed = true
-            yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'sse-dangling-event', message: 'Gemini ended with an incomplete stream event', retryable: false } }
+            if (calls.length > 0) options.onTurn({ model: options.request.model, parts, calls: nativeCalls, projection: '' })
+            yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'sse-dangling-event', message: 'Gemini ended with an incomplete stream event', retryable: false }, ...(calls.length > 0 ? { settledToolCalls: [...calls] } : {}) }
             continue
           }
           let value: unknown
           try { value = JSON.parse(event.event.data) }
           catch {
             providerFailed = true
-            yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'bad-json-chunk', message: 'Gemini returned an invalid JSON stream event', retryable: false } }
+            if (calls.length > 0) options.onTurn({ model: options.request.model, parts, calls: nativeCalls, projection: '' })
+            yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'bad-json-chunk', message: 'Gemini returned an invalid JSON stream event', retryable: false }, ...(calls.length > 0 ? { settledToolCalls: [...calls] } : {}) }
             continue
           }
           for (const decoded of decode(value)) {
@@ -305,12 +307,14 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
     }
     if (providerFailed) return
     if (!finish) {
-      yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'no-finish', message: 'Gemini ended without a finish reason', retryable: true } }
+      if (calls.length > 0) options.onTurn({ model: options.request.model, parts, calls: nativeCalls, projection: '' })
+      yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'no-finish', message: 'Gemini ended without a finish reason', retryable: true }, ...(calls.length > 0 ? { settledToolCalls: [...calls] } : {}) }
       return
     }
     if (options.signal?.aborted) return
     if (finish === GEMINI_MALFORMED_RESPONSE) {
-      yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'finish:MALFORMED_RESPONSE', message: `Gemini ended the response: ${finish}`, retryable: true } }
+      if (calls.length > 0) options.onTurn({ model: options.request.model, parts, calls: nativeCalls, projection: '' })
+      yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'finish:MALFORMED_RESPONSE', message: `Gemini ended the response: ${finish}`, retryable: true }, ...(calls.length > 0 ? { settledToolCalls: [...calls] } : {}) }
       return
     }
     if (finish === GEMINI_MALFORMED_FUNCTION_CALL) {
@@ -328,6 +332,7 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
     const cancelled = options.signal?.aborted === true
     const idle = error instanceof StreamIdleTimeoutError
     const outage = cancelled || firstByteFired || idle || headersReceived ? null : outageCauseOfFetchFailure(error)
+    if (!cancelled && calls.length > 0) options.onTurn({ model: options.request.model, parts, calls: nativeCalls, projection: '' })
     yield { type: 'stream-fault', fault: cancelled
       ? { kind: 'cancelled', code: 'cancelled', message: 'cancelled', retryable: false }
       : firstByteFired
@@ -336,7 +341,9 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
           ? { kind: 'timeout', code: SILENT_AFTER_HEADERS_CODE, silentMs: error.silentMs, message: silentAfterHeadersFaultWords(wait.model, error.silentMs, wait.promptTokens), retryable: true }
           : idle
             ? { kind: 'timeout', code: 'idle-timeout', silentMs: error.silentMs, message: streamIdleFaultWords(idleMs), retryable: true }
-            : { kind: headersReceived ? 'truncated-stream' : 'transport-error', code: headersReceived ? 'read-failed' : 'fetch-failed', message: safe(describeTransportFailure(error, options.url)), retryable: headersReceived || !isPermanentFetchFailure(error), ...(outage !== null ? { outage } : {}) } }
+            : { kind: headersReceived ? 'truncated-stream' : 'transport-error', code: headersReceived ? 'read-failed' : 'fetch-failed', message: safe(describeTransportFailure(error, options.url)), retryable: headersReceived || !isPermanentFetchFailure(error), ...(outage !== null ? { outage } : {}) },
+      ...(!cancelled && calls.length > 0 ? { settledToolCalls: [...calls] } : {}),
+    }
   } finally {
     if (firstTimer) stopTimeout(firstTimer)
     options.firstByte?.onWait?.(null)
