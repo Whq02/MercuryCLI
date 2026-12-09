@@ -185,10 +185,10 @@ jobs:
           cargo test --locked --manifest-path native/windows-launcher/Cargo.toml --target-dir release-out/launcher-tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/release/windowsLauncher.mjs --target ${{ matrix.target }}
-      - name: Build and test the native launcher (Linux)
-        if: runner.os == 'Linux'
+      - name: Build and test the native launcher (macOS and Linux)
+        if: runner.os != 'Windows'
         run: |
-          rustup target add "$(uname -m)-unknown-linux-musl"
+          if [ "$RUNNER_OS" = Linux ]; then rustup target add "$(uname -m)-unknown-linux-musl"; fi
           cargo test --locked --manifest-path native/windows-launcher/Cargo.toml --target-dir release-out/launcher-tests
           node scripts/release/windowsLauncher.mjs --target ${{ matrix.target }}
       - name: ALSA headers for the voice pack (Linux)

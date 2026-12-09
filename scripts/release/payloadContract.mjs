@@ -33,6 +33,8 @@ export function cliChunksOf(manifest) {
 const NATIVE_LAUNCHERS = {
   'windows-x64': 'mercury.exe',
   'windows-arm64': 'mercury.exe',
+  'macos-arm64': 'mercury-native',
+  'macos-x64': 'mercury-native',
   'linux-x64': 'mercury',
   'linux-arm64': 'mercury',
 }
@@ -57,6 +59,7 @@ export function topAllowlist(target, floor, chunks = []) {
     'mercury-vscode.vsix',
     ...DOC_SET,
     ...(isWin ? ['mercury.exe', 'mercury.cmd', 'mercury.ps1', 'install.ps1'] : ['mercury', 'install.sh']),
+    ...(target.startsWith('macos-') ? ['mercury-native'] : []),
   ]
   return members.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
@@ -68,7 +71,7 @@ export function memberRole(name) {
   if (name === 'shell-parent-guard.mjs') return 'shell-guard'
   if (name === 'local-engine.mjs') return 'local-engine'
   if (name === 'manifest.json') return 'manifest'
-  if (name === 'mercury' || name === 'mercury.cmd' || name === 'mercury.exe') return 'launcher'
+  if (name === 'mercury' || name === 'mercury.cmd' || name === 'mercury.exe' || name === 'mercury-native') return 'launcher'
   if (name === 'mercury.ps1') return 'launcher-ps'
   if (name === 'install.sh' || name === 'install.ps1') return 'installer'
   if (name === 'splash.mjs') return 'splash'
