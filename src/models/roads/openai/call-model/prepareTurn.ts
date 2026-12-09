@@ -35,7 +35,6 @@ import {
   type GptReasoningProfile,
 } from '../openaiCatalogue.js'
 import { type EffortAdjustedV1 } from '../../../effort/effort.js'
-import { openaiCacheRetention } from '../openaiCacheRetention.js'
 import { getModelMaxOutputTokens, modelSupportsPDF } from '../../../facts/capabilities.js'
 import { operatorModelFacts } from '../../../catalogue/modelOverrides.js'
 import {
@@ -203,7 +202,6 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   })
   const statedMaxOut = auth.account.kind === 'api-key' && operatorModelFacts(modelId)?.maxOutputTokens !== undefined ? getModelMaxOutputTokens(modelId).default : undefined
   const wireMaxOut = options.outputAllowance === undefined ? statedMaxOut : Math.min(statedMaxOut ?? options.outputAllowance, options.outputAllowance)
-  const cacheSourceKind = auth.account.kind
   const toolChoice = settleToolChoice<OpenaiResponsesRequest['tool_choice']>({
     route: 'openai',
     ask: options.toolChoice,
@@ -212,7 +210,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     ...(apiTools.length === 0 ? { cannotCarry: 'this request carries no tools' } : {}),
     report: options.onToolChoiceSettled,
   })
-  const buildRequest = (wireEffort: string | undefined) => fitWireImages({ ...buildOpenaiResponsesRequest({
+  const buildRequest = (wireEffort: string | undefined) => fitWireImages(buildOpenaiResponsesRequest({
     model: modelId,
     ...systemText,
     messages: bridge.rows,
@@ -227,7 +225,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     ...(options.nativeWebSearch && auth.account.kind === 'api-key' ? { maxBuiltInToolCalls: options.nativeWebSearch.maxUses } : {}),
     ...(nativeDeferral ? { deferredToolNames: plan.deferredNames, toolSearch: true } : {}),
     ...(toolChoice !== undefined ? { toolChoice } : {}),
-  }), ...openaiCacheRetention(modelId, cacheSourceKind) }, OPENAI_IMAGE_LIMITS).request
+  }), OPENAI_IMAGE_LIMITS).request
   let request = buildRequest(profile.wireEffort)
 
   recordPromptState({
