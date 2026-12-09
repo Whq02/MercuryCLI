@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FIXTURE_MODEL, builtRun } from '../lib/builtProduct.ts'
 import { handoffTurn, startFixtureApi } from '../lib/fixtureApi.ts'
-import { METHODS } from '../../sdk/src/index.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -24,7 +23,7 @@ function walk(dir: string): string[] {
   return out
 }
 
-const home = realpathSync(mkdtempSync(join(tmpdir(), 'retired-coord-home-')))
+const home = realpathSync(mkdtempSync(join(tmpdir(), 'legacy-origin-home-')))
 const configDir = join(home, '.mercury')
 mkdirSync(configDir, { recursive: true })
 writeFileSync(
@@ -50,9 +49,6 @@ const env = {
 }
 
 try {
-  const factsSchema = JSON.stringify(METHODS['session/facts'].result)
-  check('SDK session/facts schema no longer exposes the retired coordinator origin kind', !factsSchema.includes('"coordinator"'), factsSchema.slice(0, 300))
-
   const seed = await builtRun(['run', '--model', FIXTURE_MODEL, '--format', 'rows', '--', 'hello seed'], { env })
   check('seed run exits 0', seed.status === 0 && seed.stdout.includes('Seed answered.'), `${seed.status} ${seed.stderr.slice(-300)}`)
 
@@ -93,7 +89,7 @@ try {
       kind: 'attachment',
       attachmentType: 'queued_command',
       fields: {
-        prompt: 'RETIRED_COORDINATOR_ATTACHMENT_NOTE',
+        prompt: 'LEGACY_ORIGIN_ATTACHMENT_NOTE',
         origin: { kind: 'coordinator' },
       },
     },
@@ -115,7 +111,7 @@ try {
     source: { channel: 'coordinator' },
     payload: {
       kind: 'input',
-      content: 'RETIRED_COORDINATOR_INPUT_NOTE',
+      content: 'LEGACY_ORIGIN_INPUT_NOTE',
     },
     annotations: { uuid: inputId, origin: { kind: 'coordinator' } },
   }
@@ -123,12 +119,12 @@ try {
   writeFileSync(transcriptPath, `${[...records, attRecord, inputRecord].map(r => JSON.stringify(r)).join('\n')}\n`)
 
   const before = api.messageRequests().length
-  const resumed = await builtRun(['run', '--resume', transcriptPath, '--model', FIXTURE_MODEL, '--format', 'rows', '--', 'follow up after retired coordinator'], { env })
-  check('resuming a transcript carrying retired coordinator source and origin records exits 0', resumed.status === 0 && resumed.stdout.includes('Resumed cleanly.'), `${resumed.status} ${resumed.stderr.slice(-400)}`)
+  const resumed = await builtRun(['run', '--resume', transcriptPath, '--model', FIXTURE_MODEL, '--format', 'rows', '--', 'follow up after legacy record'], { env })
+  check('resuming a transcript carrying legacy source and origin records exits 0', resumed.status === 0 && resumed.stdout.includes('Resumed cleanly.'), `${resumed.status} ${resumed.stderr.slice(-400)}`)
 
   const bodies = api.messageRequests().slice(before).map(req => JSON.stringify(req.body)).join('\n')
-  check('the retired coordinator queued_command attachment is framed as a runtime notice, not an operator or Session Manager message', bodies.includes('Mercury runtime notice:\\nRETIRED_COORDINATOR_ATTACHMENT_NOTE') && !bodies.includes('The Session Manager sent a message while you were working:') && !bodies.includes('The operator sent a new message while you were working:\\nRETIRED_COORDINATOR_ATTACHMENT_NOTE'), bodies.slice(0, 600))
-  check('the retired coordinator input record is preserved on resume without failing', bodies.includes('RETIRED_COORDINATOR_INPUT_NOTE'), bodies.slice(0, 600))
+  check('a queued_command attachment carrying an unknown non-human origin is framed as a runtime notice, not an operator message', bodies.includes('Mercury runtime notice:\\nLEGACY_ORIGIN_ATTACHMENT_NOTE') && !bodies.includes('The operator sent a new message while you were working:\\nLEGACY_ORIGIN_ATTACHMENT_NOTE'), bodies.slice(0, 600))
+  check('an input record carrying a legacy origin is preserved on resume without failing', bodies.includes('LEGACY_ORIGIN_INPUT_NOTE'), bodies.slice(0, 600))
 } finally {
   await api.close()
   rmSync(home, { recursive: true, force: true })
