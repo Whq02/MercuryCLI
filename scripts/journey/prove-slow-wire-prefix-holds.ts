@@ -63,9 +63,19 @@ function canonicalPrefix(body: WireBody, upToMessage?: number): string {
   )
 }
 
-function cachedThroughSystem(body: WireBody): boolean {
+function cachedSystemPrefix(body: WireBody): string | null {
   const system = Array.isArray(body.system) ? (body.system as Block[]) : []
-  return system.at(-1)?.cache_control !== undefined
+  let lastCached = -1
+  for (let i = 0; i < system.length; i++) {
+    if (system[i]?.cache_control !== undefined) lastCached = i
+  }
+  if (lastCached === -1) return null
+  return JSON.stringify(
+    withoutCacheControl({
+      system: system.slice(0, lastCached + 1),
+      tools: body.tools ?? [],
+    }),
+  )
 }
 
 function rowText(row: Row | undefined): string {
@@ -406,10 +416,12 @@ function serve(captureFile: string, mainModel: string): void {
       const verdict = previous === null ? null : comparePrefix(previous, body)
       const prefixBytes = previous === null ? 0 : Buffer.byteLength(canonicalPrefix(previous))
       const bytes = Buffer.byteLength(canonicalPrefix(body))
+      const prevSys = previous === null ? null : cachedSystemPrefix(previous)
+      const curSys = cachedSystemPrefix(body)
       const readBytes =
         previous === null || verdict === null ? 0
         : verdict.held ? prefixBytes
-        : verdict.term === 'messages' && cachedThroughSystem(previous) ? Buffer.byteLength(canonicalPrefix(previous, 0))
+        : prevSys !== null && prevSys === curSys ? Buffer.byteLength(prevSys)
         : 0
       const cacheRead = Math.ceil(readBytes / 4)
       const usage = {
