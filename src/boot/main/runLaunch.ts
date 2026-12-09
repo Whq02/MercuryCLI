@@ -161,7 +161,8 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
 
   const sessionRunner = flagEnv('MERCURY_CONCOURSE_WORKER') === '1'
   const awaitingClaim = sessionRunner && !opts.continue && !opts.resume && !typedString(opts.sessionId)
-  if (!awaitingClaim) await initializeRunLsp()
+  const lspReady = awaitingClaim ? Promise.resolve() : initializeRunLsp()
+  lspReady.catch(passedOver)
 
   let tools = [...getTools(args.toolPermissionContext)]
   const jsonSchemaOpt = typedString(opts.schema)
@@ -264,12 +265,14 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
     setSdkBetas(filterAllowedSdkBetas(opts.providerPreview.filter((beta): beta is string => typeof beta === 'string')))
   }
 
-  const initializeMcp = await armRunMcp(args, opts, awaitingClaim, store)
+  const [initializeMcp, { runHeadless }, { seedDynamicMcpConfig }] = await Promise.all([
+    armRunMcp(args, opts, awaitingClaim, store),
+    import('../../daemon/runner/runHeadless.js'),
+    import('../../integrations/mcp/dynamicMcpSeed.js'),
+    lspReady,
+  ])
 
-  const { runHeadless } = await import('../../daemon/runner/runHeadless.js')
-  const { seedDynamicMcpConfig } = await import('../../integrations/mcp/dynamicMcpSeed.js')
-
-  if (!awaitingClaim) await startRunBackground()
+  if (!awaitingClaim) void startRunBackground().catch(passedOver)
   seedDynamicMcpConfig(Object.fromEntries(Object.entries(await args.mcpConfigPromise).filter(([, config]) => config.scope === 'dynamic' && config.extensionSource === undefined)), Boolean(opts.onlyMcp) || isBareMode())
   try {
     await runHeadless(
