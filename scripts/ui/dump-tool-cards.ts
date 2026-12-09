@@ -444,7 +444,7 @@ export async function runToolCardDump(options: {
         ['Read', { file_path: '/tmp/secret.txt' }],
         ['Bash', { command: 'rm -rf /tmp/demo', description: 'Clean temp dir' }],
         ['Monitor', { description: 'Tail log', command: 'tail -f /tmp/app.log' }],
-        ['PowerShell', { command: 'Get-ChildItem', description: 'List files' }],
+        ['PowerShell', { command: 'Invoke-Expression "Get-ChildItem"', description: 'Run expression' }],
         ['Edit', { file_path: '/workspace/demo-repo/src/index.ts', old_string: 'a', new_string: 'b' }],
         ['Write', { file_path: '/workspace/demo-repo/src/new.ts', content: 'export const x = 1\n' }],
         ['WebFetch', { url: 'https://example.com/docs', prompt: 'Summarize' }],
