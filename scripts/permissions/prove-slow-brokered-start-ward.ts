@@ -180,5 +180,5 @@ try {
   removeScratch(scratch)
 }
 
-console.log(failures === 0 ? '\nprove-brokered-start-ward: ALL LAWS HOLD' : `\nprove-brokered-start-ward: ${failures} FAILURE(S)`)
+console.log(failures === 0 ? '\nprove-slow-brokered-start-ward: ALL LAWS HOLD' : `\nprove-slow-brokered-start-ward: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)
