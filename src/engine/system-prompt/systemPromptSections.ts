@@ -2,8 +2,11 @@ import { clearSystemPromptSectionState, getSystemPromptSectionCache, setSystemPr
 
 type SectionValue = string | null
 
+export type PromptSectionClass = 'product' | 'project' | 'session'
+
 type SystemPromptSection = {
   name: string
+  sectionClass: PromptSectionClass | 'turn'
   compute: () => SectionValue | Promise<SectionValue>
   computeKey: (() => string | null) | null
   cacheBreaking: boolean
@@ -14,16 +17,18 @@ const clearListeners = new Set<() => void>()
 export function systemPromptSection(
   name: string,
   compute: () => SectionValue | Promise<SectionValue>,
+  sectionClass: PromptSectionClass,
 ): SystemPromptSection {
-  return { name, compute, computeKey: null, cacheBreaking: false }
+  return { name, sectionClass, compute, computeKey: null, cacheBreaking: false }
 }
 
 export function keyedSystemPromptSection(
   name: string,
   computeKey: () => string | null,
   compute: () => SectionValue | Promise<SectionValue>,
+  sectionClass: PromptSectionClass,
 ): SystemPromptSection {
-  return { name, compute, computeKey, cacheBreaking: false }
+  return { name, sectionClass, compute, computeKey, cacheBreaking: false }
 }
 
 export function DANGEROUS_uncachedSystemPromptSection(
@@ -31,7 +36,8 @@ export function DANGEROUS_uncachedSystemPromptSection(
   compute: () => SectionValue | Promise<SectionValue>,
   reason: string,
 ): SystemPromptSection {
-  return { name, compute, computeKey: null, cacheBreaking: true }
+  void reason
+  return { name, sectionClass: 'turn', compute, computeKey: null, cacheBreaking: true }
 }
 
 export function resolveSystemPromptSections(

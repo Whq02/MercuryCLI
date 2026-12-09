@@ -6,6 +6,7 @@ import { hostRunner, inspectBoxMachine } from '../hosting/ssh.js'
 import { cpuModelWords } from '../local-engine/server/identity.js'
 import { llamaCardKeptBytes } from '../local-engine/server/projection.js'
 import { readAvailableRamBytes, runProbeOutput } from './availableMemory.js'
+import { readStandInMachineRaw } from './standIn.js'
 
 const MIB = 1024 ** 2
 const GIB = 1024 ** 3
@@ -128,6 +129,29 @@ export function unifiedGpuOf(name: string, workingSetBytes: number, source: stri
   return { kind: 'unified', backend: 'metal', name, totalBytes: workingSetBytes, usableBytes: workingSetBytes, freeBytes: workingSetBytes, reserveBytes: LOCAL_FIT_METAL_TARGET_BYTES, source }
 }
 
+export function readStandInLocalMachine(env?: NodeJS.ProcessEnv): LocalMachine | undefined {
+  const raw = readStandInMachineRaw(env)
+  if (raw === undefined) return undefined
+  const ramUsableBytes = Math.round(raw.ramBytes * LOCAL_FIT_CPU_SHARE)
+  const gpu: LocalMachineGpu | undefined =
+    raw.gpu === undefined
+      ? undefined
+      : raw.gpu.kind === 'unified'
+        ? unifiedGpuOf(raw.gpu.name, raw.gpu.usableBytes ?? raw.gpu.totalBytes, raw.gpu.source ?? "Metal's working set")
+        : discreteGpuOf(raw.gpu.backend, raw.gpu.name, raw.gpu.totalBytes, raw.gpu.freeBytes ?? raw.gpu.totalBytes, raw.gpu.source ?? 'stand-in', raw.gpu.usableBytes)
+  const gpuState: LocalGpuState = raw.gpuState ?? (gpu !== undefined ? 'present' : 'none')
+  const chip = raw.chip ?? gpu?.name ?? (raw.platform === 'darwin' ? 'this Mac' : 'this machine')
+  return {
+    platform: raw.platform,
+    ramBytes: raw.ramBytes,
+    ramUsableBytes,
+    ...(raw.availableRamBytes !== undefined ? { availableRamBytes: raw.availableRamBytes } : {}),
+    chip,
+    gpuState,
+    ...(gpu !== undefined ? { gpu } : {}),
+  }
+}
+
 export function localMachineFrom(input: {
   platform?: NodeJS.Platform
   ramBytes?: number
@@ -137,24 +161,26 @@ export function localMachineFrom(input: {
   gpuState?: LocalGpuState
   gpu?: LocalMachineGpu | { backend: LocalGpuBackend; name: string; totalBytes: number; usableBytes: number; freeBytes: number; source?: string }
 }): LocalMachine {
-  const platform = input.platform ?? process.platform
-  const ramBytes = input.ramBytes ?? totalmem()
-  const ramUsableBytes = input.ramUsableBytes ?? Math.round(ramBytes * LOCAL_FIT_CPU_SHARE)
-  const chip = input.chip ?? cpuModelWords() ?? (platform === 'darwin' ? 'this Mac' : 'this machine')
+  const standIn = input.ramBytes === undefined ? readStandInLocalMachine() : undefined
+  const platform = input.platform ?? standIn?.platform ?? process.platform
+  const ramBytes = input.ramBytes ?? standIn?.ramBytes ?? totalmem()
+  const ramUsableBytes = input.ramUsableBytes ?? standIn?.ramUsableBytes ?? Math.round(ramBytes * LOCAL_FIT_CPU_SHARE)
+  const chip = input.chip ?? standIn?.chip ?? cpuModelWords() ?? (platform === 'darwin' ? 'this Mac' : 'this machine')
   const gpu: LocalMachineGpu | undefined =
     input.gpu === undefined
-      ? undefined
+      ? standIn?.gpu
       : 'kind' in input.gpu
         ? input.gpu
         : input.gpu.backend === 'metal'
           ? unifiedGpuOf(input.gpu.name, input.gpu.usableBytes, input.gpu.source ?? 'llama.cpp')
           : discreteGpuOf(input.gpu.backend, input.gpu.name, input.gpu.totalBytes, input.gpu.freeBytes, input.gpu.source ?? 'llama.cpp', input.gpu.usableBytes)
-  const gpuState: LocalGpuState = input.gpuState ?? (gpu !== undefined ? 'present' : 'none')
+  const gpuState: LocalGpuState = input.gpuState ?? (input.gpu === undefined && standIn !== undefined ? standIn.gpuState : gpu !== undefined ? 'present' : 'none')
+  const availableRamBytes = input.availableRamBytes ?? standIn?.availableRamBytes
   return {
     platform,
     ramBytes,
     ramUsableBytes,
-    ...(input.availableRamBytes !== undefined ? { availableRamBytes: input.availableRamBytes } : {}),
+    ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
     chip,
     gpuState,
     ...(gpu !== undefined ? { gpu } : {}),
@@ -162,6 +188,25 @@ export function localMachineFrom(input: {
 }
 
 export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMachine> {
+  const standIn = readStandInLocalMachine()
+  if (standIn !== undefined) {
+    const availableRamBytes = io.availableRamBytes ?? (io.readAvailableRam === false ? undefined : standIn.availableRamBytes)
+    if (io.llamaGpu !== undefined) {
+      return localMachineFrom({
+        platform: standIn.platform,
+        ramBytes: standIn.ramBytes,
+        ramUsableBytes: standIn.ramUsableBytes,
+        ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
+        chip: io.llamaGpu.name,
+        gpuState: 'present',
+        gpu: { ...io.llamaGpu, source: 'llama.cpp' },
+      })
+    }
+    return {
+      ...standIn,
+      ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
+    }
+  }
   const platform = io.platform ?? process.platform
   const ramBytes = io.ramBytes ?? totalmem()
   const ramUsableBytes = Math.round(ramBytes * LOCAL_FIT_CPU_SHARE)

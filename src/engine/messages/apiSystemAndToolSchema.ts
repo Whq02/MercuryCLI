@@ -1,3 +1,4 @@
+import { resolveBehaviourContract, splitContractByPrefix } from '../system-prompt/behaviourContract.js'
 import { isWholeRecordedComposition } from '../system-prompt/recordedComposition.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import {
@@ -56,6 +57,15 @@ export function splitSystemPromptBlocks(systemPrompt: readonly string[]): System
   if (attribution !== undefined) {
     blocks.push({ text: attribution, cached: false })
   }
+  const split = splitContractByPrefix(resolveBehaviourContract(others), 'anthropic')
+  if (split.shared !== '') {
+    blocks.push({ text: split.shared, cached: true })
+    const tail = [split.session, split.turn].filter(Boolean).join('\n\n')
+    if (tail !== '') {
+      blocks.push({ text: tail, cached: false })
+    }
+    return blocks
+  }
   const joined = joinGroup(others)
   if (joined) {
     blocks.push({ text: joined, cached: true })
@@ -76,13 +86,14 @@ export function appendSystemContext(
   const segments = localProfile
     ? systemPrompt.filter(segment => !firstTurnSegment(segment))
     : [...systemPrompt]
-  const contextLines: string[] = []
+  const projectLines: string[] = []
+  const sessionLines: string[] = []
   for (const [name, value] of Object.entries(context)) {
     if (localProfile && name === 'gitStatus') continue
-    contextLines.push(`${name}: ${value}`)
+    if (name === 'gitRules') projectLines.push(`${name}: ${value}`)
+    else sessionLines.push(`${name}: ${value}`)
   }
-  const contextSegment = contextLines.join('\n')
-  return [...segments, contextSegment].filter(segment => segment !== '')
+  return [...segments, projectLines.join('\n'), sessionLines.join('\n')].filter(segment => segment !== '')
 }
 
 function firstTurnSegment(segment: string): boolean {
