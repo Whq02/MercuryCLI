@@ -10,7 +10,7 @@ export const host: KeyHost = {
   models: [
     { id: 'zai-org/GLM-5.3', contextWindow: 1048576, images: false },
     { id: 'deepseek-ai/DeepSeek-V4-Pro', contextWindow: 1048576, images: false },
-    { id: 'deepseek-ai/DeepSeek-V4-Flash', contextWindow: 1024000, maxOutputTokens: 384000, images: false, efforts: ['high', 'max'] },
+    { id: 'deepseek-ai/DeepSeek-V4-Flash', contextWindow: 1024000, maxOutputTokens: 384000, images: false, efforts: ['low', 'high', 'max'] },
     { id: 'deepseek-ai/DeepSeek-V4.1-Flash', contextWindow: 1048576, images: true },
     { id: 'Qwen/Qwen3.8-27B', contextWindow: 256000, images: true },
   ],
@@ -20,7 +20,7 @@ export const host: KeyHost = {
   sources: [
     { url: 'https://docs.siliconflow.cn/docs/api/chat-completions-post', read: '2026-12-04' },
     { url: 'https://docs.siliconflow.cn/docs/api/models-get', read: '2026-12-04' },
-    { url: 'https://www.siliconflow.cn/models', read: '2026-12-04' },
+    { url: 'https://www.siliconflow.cn/models', read: '2026-12-09' },
     { url: 'https://www.siliconflow.cn/models/zai-org%2FGLM-5.3', read: '2026-12-04' },
     { url: 'https://www.siliconflow.cn/models/deepseek-ai%2FDeepSeek-V4.1-Flash', read: '2026-12-04' },
   ],
