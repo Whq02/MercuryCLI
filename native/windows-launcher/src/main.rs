@@ -140,9 +140,9 @@ fn prepare_cache(dry_run: bool, enable_default: bool) {
     }
 }
 
-fn child(node: &OsStr, script: &Path, args: &[OsString]) -> Command {
+fn child(node: &OsStr, options: &[&str], script: &Path, args: &[OsString]) -> Command {
     let mut command = Command::new(node);
-    command.arg(script).args(args);
+    command.args(options).arg(script).args(args);
     command
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())

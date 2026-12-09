@@ -192,7 +192,7 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
         && io::stderr().is_terminal()
         && verifier.is_file()
     {
-        let _ = child(node, &verifier, &["--launcher".into()]).status();
+        let _ = child(node, &[], &verifier, &["--launcher".into()]).status();
     }
     prepare_cache(dry_run, true);
     match screen {
@@ -213,6 +213,6 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
     }
     Err(format!(
         "mercury: could not start Node: {}\n",
-        child(node, &bundle, args).exec()
+        child(node, &[super::UI_HEAP_ARG], &bundle, args).exec()
     ))
 }

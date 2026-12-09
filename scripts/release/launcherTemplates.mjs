@@ -74,6 +74,7 @@ export const SPLASH_VERSION_TTY_PROBE_JS =
   "const d=a.length>0&&a[0].charAt(0)==='-';const e=a.indexOf('--');" +
   "process.stdout.write(process.versions.node+' '+(process.stdin.isTTY&&!d&&!a.some(x=>f.includes(x))?'1':'0')+' '+(a[0]==='install'&&(e<0?a:a.slice(0,e)).includes('--dry-run')?'1':'0'))"
 
+export const UI_HEAP_ARG = '--max-semi-space-size=32'
 export const VENDORED_RUNTIME_POSIX = 'vendor/node/bin/node'
 export const VENDORED_RUNTIME_WIN32 = 'vendor\\node\\node.exe'
 
@@ -253,7 +254,7 @@ fi
 # failsafe timer) restore the terminal modes; the shell's post-child heal
 # covered only a SIGKILL, where no process remains to write restore bytes
 # in either shape.
-exec "$node_bin" "$dir/mercury.mjs" "$@"
+exec "$node_bin" ${UI_HEAP_ARG} "$dir/mercury.mjs" "$@"
 `
 }
 
@@ -437,7 +438,7 @@ goto :boot\r
 set "MERCURY_SPLASH_HANDOFF=1"\r
 if "%MERCURY_SA_EXIT%"=="0" if not "%MERCURY_FULLSCREEN%"=="0" set "MERCURY_ALT_HELD=1"\r
 :boot\r
-"%NODEBIN%" "%DIR%mercury.mjs" %*\r
+"%NODEBIN%" ${UI_HEAP_ARG} "%DIR%mercury.mjs" %*\r
 set "RT_EXIT=%errorlevel%"\r
 rem post-child heal (FN-002 F1, field T4): a killed/crashed runtime cannot\r
 rem restore terminal modes — the launcher is the only cover. TTY-gated\r
@@ -626,7 +627,7 @@ if ($takeover -and $interactive -and (Test-Path $splashPath) -and ($noBanner -ne
   }
   if (($saExit -eq 0) -and ($env:MERCURY_FULLSCREEN -ne '0')) { $env:MERCURY_ALT_HELD = '1' }
 }
-if ($MyInvocation.ExpectingInput) { $input | & $nodeBin (Join-Path $dir 'mercury.mjs') @args } else { & $nodeBin (Join-Path $dir 'mercury.mjs') @args }
+if ($MyInvocation.ExpectingInput) { $input | & $nodeBin ${UI_HEAP_ARG} (Join-Path $dir 'mercury.mjs') @args } else { & $nodeBin ${UI_HEAP_ARG} (Join-Path $dir 'mercury.mjs') @args }
 $rtExit = $LASTEXITCODE
 # post-child heal: TTY-gated, abnormal-exit only, code preserved. Focus
 # tracking (?1004l) is re-reset AFTER ?1049l: on win32 a reset written before

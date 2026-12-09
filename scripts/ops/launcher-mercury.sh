@@ -175,4 +175,4 @@ fi
 args=()
 [ -f "$MCP" ] && args+=(--mcp "$MCP" --only-mcp)
 
-exec env MERCURY_CONFIG_DIR="$MERCURY_HOME" "$MERCURY_NODE_BIN" "$MERCURY_DIST" ${args[@]+"${args[@]}"} "$@"
+exec env MERCURY_CONFIG_DIR="$MERCURY_HOME" "$MERCURY_NODE_BIN" --max-semi-space-size=32 "$MERCURY_DIST" ${args[@]+"${args[@]}"} "$@"

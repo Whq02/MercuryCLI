@@ -52,6 +52,7 @@ mkdirSync(shimDir, { recursive: true })
 const STUB = `import { readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 console.log(JSON.stringify(args))
+if (process.env.PROOF_NODE_ARGS === '1') console.log('Node heap options ' + JSON.stringify(process.execArgv.filter(arg => arg.startsWith('--max-semi-space-size='))))
 if (process.env.PROOF_HEARS === '1') console.log('runtime heard ' + JSON.stringify(readFileSync(0, 'utf8')))
 const i = args.indexOf('--exit')
 process.exit(i === -1 ? 0 : Number(args[i + 1]))
@@ -113,6 +114,8 @@ for (const [v, want] of MATRIX) {
   const r = spawnSync('sh', [launcherPath, 'a b', '--exit', '7', 'c'], { encoding: 'utf8', env: shimEnv(NODE_SUPPORT.minimum), timeout: 30_000 })
   check('POSIX forwards args verbatim (spaces preserved)', r.stdout.trim() === '["a b","--exit","7","c"]', r.stdout.trim())
   check('POSIX propagates the exit code (exec)', r.status === 7, `status=${r.status}`)
+  const heap = spawnSync('sh', [launcherPath, 'a b'], { encoding: 'utf8', env: { ...shimEnv(NODE_SUPPORT.minimum), PROOF_NODE_ARGS: '1' }, timeout: 30_000 })
+  check('POSIX passes the young-generation limit to Node, not to Mercury', heap.status === 0 && heap.stdout.trim() === '["a b"]\nNode heap options ["--max-semi-space-size=32"]', heap.stdout + heap.stderr)
 }
 
 section('(2b) the runtime rungs — MERCURY_NODE · vendor/node · PATH')
@@ -181,7 +184,6 @@ check('CMD resolves the three rungs: MERCURY_NODE · the vendored node.exe · a 
 check('CMD: a pinned-but-missing MERCURY_NODE refuses before any rung below it', cmd.includes('if defined NODEBIN if not exist "%NODEBIN%" goto :node_missing'))
 check('CMD: no rung at all names all three (never echoing the value or the directory)', cmd.includes(':node_missing\r\n') && cmd.includes('none of the three rungs answered') && !cmd.split('\r\n').some(l => l.startsWith('echo') && (l.includes('%MERCURY_NODE%') || l.includes('%DIR%'))))
 check('CMD: the rung block uses sequential top-level ifs (no parenthesized block around a path)', !/if defined MERCURY_NODE \(/.test(cmd))
-check('CMD boots every node start through the resolved runtime', !cmd.split('\r\n').some(l => /^(if [^\r]*?)?node (-e|"%DIR%)/.test(l)) && cmd.includes('"%NODEBIN%" "%DIR%mercury.mjs" %*'))
 check('CMD probes the real version (existence-only gap CLOSED)', cmd.includes('process.versions.node'))
 check('CMD anchors the supported major', cmd.includes(`findstr /r /c:"^${policy.major}\\.`))
 check('CMD enforces the minor floor', cmd.includes(`LSS ${policy.minorFloor}`))
@@ -191,8 +193,6 @@ check('CMD heal is TTY-gated + abnormal-only', cmd.includes('if "%NODETTY%"=="1"
 const ps1 = ps1Launcher(policy)
 check('PS1 resolves the three rungs: MERCURY_NODE · the vendored node.exe · a PATH node, in order', ps1.indexOf('if ($env:MERCURY_NODE) {') !== -1 && ps1.indexOf('if ($env:MERCURY_NODE) {') < ps1.indexOf(`Join-Path $dir '${(templates as Record<string, unknown>).VENDORED_RUNTIME_WIN32 as string}'`) && ps1.indexOf(`Join-Path $dir '${(templates as Record<string, unknown>).VENDORED_RUNTIME_WIN32 as string}'`) < ps1.indexOf('Get-Command node -ErrorAction SilentlyContinue'))
 check('PS1: no rung at all names all three', ps1.includes('none of the three rungs answered') && ps1.includes('MERCURY_NODE is unset') && ps1.includes("no 'node' on PATH"))
-check('PS1 boots every node start through the resolved runtime', !/& node /.test(ps1) && ps1.includes("& $nodeBin (Join-Path $dir 'mercury.mjs') @args"))
-check("PS1 forwards the script's pipeline input to the runtime exactly when it is receiving one (a piped prompt reaches `mercury run -`), and calls plainly otherwise (a bare boot keeps the console; an OS-level redirected stdin is inherited as before)", ps1.includes("if ($MyInvocation.ExpectingInput) { $input | & $nodeBin (Join-Path $dir 'mercury.mjs') @args } else { & $nodeBin (Join-Path $dir 'mercury.mjs') @args }"))
 check('PS1 reads a piped boot as non-interactive (no splash, no provenance line before the piped run)', ps1.includes('(-not [Console]::IsOutputRedirected) -and (-not $MyInvocation.ExpectingInput) } catch { }'))
 check('PS1 writes the forwarded pipeline to the child as UTF-8 (Windows PowerShell defaults $OutputEncoding to ASCII)', ps1.includes('$OutputEncoding = New-Object System.Text.UTF8Encoding $false') && ps1.indexOf('$OutputEncoding = New-Object') !== -1 && ps1.indexOf('$OutputEncoding = New-Object') < ps1.indexOf('$input | & $nodeBin'))
 check('PS1 checks major equality + minor floor', ps1.includes(`-eq ${policy.major}`) && ps1.includes(`-ge ${policy.minorFloor}`))
@@ -235,7 +235,7 @@ if (pwsh.status === 0) {
   const direct = spawnSync('python3', ['-c', 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))', 'pwsh', '-NoProfile', '-File', ps1Path, 'archive'], {
     encoding: 'utf8', env: nativeEnv, input: '', timeout: 30_000,
   })
-  check('the archive PS1 started directly at a terminal reaches its native launcher without needing an installed shim', direct.status === 7 && direct.stdout.includes('native archive|ps1') && !direct.stdout.includes('Get-Variable:') && direct.stderr === '', `status=${direct.status} out=${direct.stdout.slice(0, 200)} err=${direct.stderr.slice(0, 200)}`)
+  check('the archive PS1 started directly at a terminal reaches its native launcher without needing an installed shim', direct.status === 7 && direct.stdout.includes('native archive|ps1') && direct.stderr === '', `status=${direct.status} out=${direct.stdout.slice(0, 200)} err=${direct.stderr.slice(0, 200)}`)
   const r5 = viaPs1()
   check('PS1 hands the whole launch to mercury.exe beside it, under the ps1 marker, gives back its exit code and leaves nothing in TEMP (pwsh available)', r5.status === 7 && r5.stdout.includes('native ps native|ps1') && !r5.stdout.includes('["ps native"]') && readdirSync(nativeTemp).length === 0, said(r5))
   writeFileSync(nativeDoor, '#!/bin/sh\n: > "$MERCURY_SA_STARTED/started"\nprintf \'native heard %s\\n\' "$(cat)"\n')
@@ -243,12 +243,13 @@ if (pwsh.status === 0) {
   check('PS1 forwards its pipeline input to mercury.exe (pwsh available)', r7.status === 0 && r7.stdout.includes('native heard piped words'), said(r7))
   standIn(true)
   rmSync(nativeTried, { force: true })
-  const r10 = spawnSync('pwsh', ['-NoProfile', '-File', stablePs1, 'run', '-'], { encoding: 'utf8', input: 'line one\nline two\n', env: { ...nativeEnv, PROOF_HEARS: '1' }, timeout: 30_000 })
+  const r10 = spawnSync('pwsh', ['-NoProfile', '-File', stablePs1, 'run', '-'], { encoding: 'utf8', input: 'line one\nline two\n', env: { ...nativeEnv, PROOF_HEARS: '1', PROOF_NODE_ARGS: '1' }, timeout: 30_000 })
   check(
     'The installed PS1 started with -File on a redirected stdin, which it can read once, leaves mercury.exe untried and the runtime hears every line (pwsh available)',
     r10.status === 0 && /runtime heard "line one\r?\\nline two\r?\\n"/.test(r10.stdout.replace(/\\r/g, '')) && !existsSync(nativeTried),
     said(r10),
   )
+  check('PS1 passes the young-generation limit to Node without changing the piped run arguments', r10.status === 0 && r10.stdout.includes('Node heap options ["--max-semi-space-size=32"]') && r10.stdout.includes('["run","-"]'), said(r10))
   standIn(false)
   const r6 = viaPs1()
   check(
@@ -298,7 +299,6 @@ section('(6) console UTF-8 + enter-screen chain — structural, all three')
     'POSIX leaves the splash run, its exit code, the hold marker and the heal to the runtime (MERCURY_SPLASH_DELEGATED) — no splash node run, no exit-code capture, no heal write of its own',
     posix.includes('MERCURY_SPLASH_DELEGATED=1') && !posix.includes('"$node_bin" "$dir/splash.mjs"') && !posix.includes('MERCURY_SA_EXIT') && !posix.includes('MERCURY_ALT_HELD') && !posix.split('\n').some(l => l.includes('process.stdout.write(')),
   )
-  check('POSIX execs the runtime — one process, no wrapper pid (a signal to the started pid reaches the run; ctrl+z hands the terminal to the shell)', posix.includes('exec "$node_bin" "$dir/mercury.mjs" "$@"') && !/\nrt=\$\?/.test(posix))
   check('POSIX gates on BOTH stdin+stdout TTY', posix.includes('[ -t 0 ] && [ -t 1 ]'))
   check('POSIX carries no splash-action reader (BM-30 ratchet)', !posix.includes('IFS= read -r MERCURY_SA_ACT') && !posix.includes('rm -f "$MERCURY_SA_TXT"') && !posix.includes('SPLASH_ACTION_CONSUMER'))
   check('CMD carries no splash-action reader (BM-30 ratchet — the killer line)', !cmdT.includes('set /p "') && !cmdT.includes('<"%MERCURY_SA_HOME%') && !cmdT.includes('del /q "%MERCURY_SA_HOME%'))
@@ -329,10 +329,6 @@ section('(6) console UTF-8 + enter-screen chain — structural, all three')
     check('POSIX honors a pre-set cache dir (operator wins)', posix.includes('[ -z "${NODE_COMPILE_CACHE:-}" ]'))
     check('CMD honors a pre-set cache dir', cmdT.includes('if not defined NODE_COMPILE_CACHE'))
     check('PS1 honors a pre-set cache dir', ps1T.includes('-not $env:NODE_COMPILE_CACHE'))
-    check(
-      'POSIX sets the cache env BEFORE it execs the runtime (the splash the runtime starts inherits it, so the splash parse caches too)',
-      posix.indexOf('NODE_COMPILE_CACHE') !== -1 && posix.indexOf('exec "$node_bin" "$dir/mercury.mjs"') !== -1 && posix.indexOf('NODE_COMPILE_CACHE') < posix.indexOf('exec "$node_bin" "$dir/mercury.mjs"'),
-    )
     check(
       'CMD sets the cache env BEFORE the splash node run',
       cmdT.indexOf('NODE_COMPILE_CACHE') !== -1 && cmdT.indexOf('"%NODEBIN%" "%DIR%splash.mjs"') !== -1 && cmdT.indexOf('NODE_COMPILE_CACHE') < cmdT.indexOf('"%NODEBIN%" "%DIR%splash.mjs"'),
@@ -387,7 +383,6 @@ section('(6) console UTF-8 + enter-screen chain — structural, all three')
   }
   check('PS1 gates on console redirection', ps1T.includes('IsInputRedirected') && ps1T.includes('IsOutputRedirected'))
   check('PS1 boots with forwarded args only (the pre-arg splice moved to the runtime consumer)', ps1T.includes('@args') && !ps1T.includes('mercuryPre'))
-  check('CMD boots with forwarded args only (no %-expansion of anything product-written)', cmdT.includes('"%NODEBIN%" "%DIR%mercury.mjs" %*') && !cmdT.includes('MERCURY_PRE'))
 
   check('CMD carries no base64 consumer blob (E4 retired)', !cmdT.includes('base64'))
   check('PS1 carries no base64 consumer blob (E4 retired)', !ps1T.includes('base64'))

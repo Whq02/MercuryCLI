@@ -115,7 +115,7 @@ section('(5) the facade decides for real: a fixture layout with a cmd launcher t
   writeFileSync(join(versions, 'current.txt'), '9.9.0-beta.2\n')
   writeFileSync(join(vdir, 'mercury.cmd'), '#!/bin/sh\necho CMD-ROAD\nexit 0\n')
   chmodSync(join(vdir, 'mercury.cmd'), 0o755)
-  writeFileSync(join(vdir, 'mercury.mjs'), 'process.stdout.write("NODE-ROAD " + JSON.stringify(process.argv.slice(2)) + "\\n"); process.exit(Number(process.env.FX_EXIT ?? 0))\n')
+  writeFileSync(join(vdir, 'mercury.mjs'), 'process.stdout.write("NODE-ROAD " + JSON.stringify(process.argv.slice(2)) + "\\n"); console.log("HEAP-OPTIONS " + JSON.stringify(process.execArgv.filter(a => a.startsWith("--max-semi-space-size=")))); process.exit(Number(process.env.FX_EXIT ?? 0))\n')
   mkdirSync(join(vdir, 'vendor', 'node'), { recursive: true })
   const realNode = nodeBinPath()
   writeFileSync(join(vdir, 'vendor', 'node', 'node.exe'), `#!/bin/sh\nexec "${realNode}" "$@"\n`)
@@ -128,6 +128,7 @@ section('(5) the facade decides for real: a fixture layout with a cmd launcher t
 
   const r1 = run(['run', 'keep [50% done ^caret %USERPROFILE% end]'])
   check('run + a prompt with % and ^: the Node road, the argument intact', r1.stdout.startsWith('NODE-ROAD ') && r1.stdout.includes('"keep [50% done ^caret %USERPROFILE% end]"'), `status=${r1.status} out=${r1.stdout.slice(0, 120)} err=${r1.stderr.slice(0, 200)}`)
+  check('the Git Bash Node road gives V8 one semi-space limit without adding it to the user arguments', r1.status === 0 && r1.stdout.trim().split(/\r?\n/).join('\n') === 'NODE-ROAD ["run","keep [50% done ^caret %USERPROFILE% end]"]\nHEAP-OPTIONS ["--max-semi-space-size=32"]', r1.stdout + r1.stderr)
   const r2 = run(['run', 'Line one.\nLine two.'])
   check('run + a two-line prompt: both lines arrive', r2.stdout.includes('"Line one.\\nLine two."'), r2.stdout.slice(0, 120))
   const r3 = run(['--version'])

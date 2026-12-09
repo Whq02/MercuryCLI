@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { parseEnginesNode, POLICY_SOURCES, posixRefusals, SPLASH_SKIP_FLAGS, SPLASH_SKIP_VERBS, STATIC_BANNER_TONES, VENDORED_RUNTIME_POSIX, VENDORED_RUNTIME_WIN32 } from '../../scripts/release/launcherTemplates.mjs'
+import { parseEnginesNode, POLICY_SOURCES, posixRefusals, SPLASH_SKIP_FLAGS, SPLASH_SKIP_VERBS, STATIC_BANNER_TONES, UI_HEAP_ARG, VENDORED_RUNTIME_POSIX, VENDORED_RUNTIME_WIN32 } from '../../scripts/release/launcherTemplates.mjs'
 
 const family = process.argv[2]
 if (family !== 'unix' && family !== 'windows') throw new Error('policy.mjs takes the target family: unix or windows')
@@ -10,6 +10,7 @@ const list = values => `&[${values.map(literal).join(',')}]`
 const lines = [
   ...POLICY_SOURCES.map(path => `// reads ${path}`),
   `const NODE_MINIMUM: (u32, u32, u32) = (${p.major}, ${p.minorFloor}, ${p.patchFloor});`,
+  `const UI_HEAP_ARG: &str = ${literal(UI_HEAP_ARG)};`,
   `const SKIP_VERBS: &[&str] = ${list(SPLASH_SKIP_VERBS)};`,
   `const SKIP_FLAGS: &[&str] = ${list(SPLASH_SKIP_FLAGS)};`,
 ]

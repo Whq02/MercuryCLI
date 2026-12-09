@@ -868,7 +868,7 @@ if [ -f "$root/$ver/mercury.cmd" ] && [ -f "$root/$ver/mercury.mjs" ]; then
     fi
     bundle="$dir/mercury.mjs"
     if command -v cygpath >/dev/null 2>&1; then bundle="$(cygpath -w "$bundle" 2>/dev/null || echo "$dir/mercury.mjs")"; fi
-    "$node_bin" "$bundle" "$@"
+    "$node_bin" --max-semi-space-size=32 "$bundle" "$@"
     rt=$?
     if [ -t 1 ] && [ "$rt" != "0" ]; then
       "$node_bin" -e ${JSON.stringify(`process.stdout.write(${JSON.stringify(TEARDOWN_SUITE.flatMap(step => step.kind === 'bytes' && (step.when === 'always' || step.when === 'alt-only') ? [step.bytes] : []).join(''))})`)} 2>/dev/null || true
