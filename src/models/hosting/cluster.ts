@@ -5,8 +5,8 @@ import { pollUntil } from '../../platform/async/deadline.js'
 import { RunpodClient, cents, clusterCreateRefusal, createRefusal, type HostCluster, type HostClusterPod, type HostOffer, type HostPod, type HostVolumeMount } from './runpod.js'
 import { recipeFits, type HostRecipe } from './recipes.js'
 import { hostNotice } from './notices.js'
-import { patchHostRecord, readHostRecord, type HostRecord } from './store.js'
-import { sshArguments, startHostEngine, waitHostEngine, type HostRunner, type SshTarget } from './ssh.js'
+import { forgetPodKnownHosts, patchHostRecord, readHostRecord, type HostRecord } from './store.js'
+import { pinPodSshTarget, sshArguments, startHostEngine, waitHostEngine, type HostRunner, type SshTarget } from './ssh.js'
 import { hostJobReadOnly, HostTerminationUnconfirmed, type HostReadOnly } from './retry.js'
 import { shQuote as quote } from './boxExecution.js'
 import { runpodOnly } from './vendors/runpodOnly.js'
@@ -73,6 +73,7 @@ export async function terminateHostResource(api: RunpodClient | HostVendor, pod:
     try { pods = await (readOnly ? readOnly('pod listing', signal => api.pods(signal)) : api.pods()) } catch (error) { if (readOnly) throw new HostTerminationUnconfirmed(label, error); throw error }
     if (pods.some(row => row.id === pod.id && row.status !== 'TERMINATED')) throw new Error(label + ' accepted termination but still lists this pod. Check it again; deletion is not yet verified.')
   }
+  forgetPodKnownHosts(pod.id, readHostRecord(pod.id)?.target?.pinnedHostsFile)
 }
 
 function privateIp(value?: string): value is string {
@@ -116,8 +117,10 @@ export async function startHostCluster(api: RunpodClient, record: HostRecord, re
           const cuda = node.cudaVersion?.split('.').map(Number)
           if (!cuda || cuda[0]! < floor[0]! || cuda[0] === floor[0] && cuda[1]! < floor[1]!) await endHostCluster(record, 'was placed on node ' + node.id + ' reporting CUDA ' + (node.cudaVersion ?? 'unknown') + ', below the recipe’s ' + recipe.cuda, '')
         }
-        try { await Promise.all(targets.map(target => runner.run('ssh', [...sshArguments(target), 'true'], signal))) } catch (error) { last = String(error); return undefined }
-        return { nodes, targets }
+        try {
+          const pinned = await Promise.all(targets.map((target, rank) => pinPodSshTarget(record.id + '-' + nodes[rank]!.id, target, 'true', runner, signal)))
+          return { nodes, targets: pinned }
+        } catch (error) { last = String(error); return undefined }
       }
       return undefined
     },

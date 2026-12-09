@@ -68,7 +68,7 @@ section('§2 — faults in a live session of the built product: a module the run
     withLiveRunner(
       async runner => {
         const signalled = Date.now()
-        fireCue(work, runner.child.pid!)
+        await fireCue(work, runner.child.pid!)
         const status = await Promise.race([runner.exited, new Promise<'alive'>(resume => setTimeout(() => resume('alive'), waitMs))])
         return { status, ms: Date.now() - signalled, stderr: runner.stderr() }
       },
