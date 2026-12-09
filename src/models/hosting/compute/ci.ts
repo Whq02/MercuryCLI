@@ -5,7 +5,7 @@ import { shQuote as q } from '../boxExecution.js'
 import { hostRunner } from '../ssh.js'
 import { hostDirectory } from '../store.js'
 import { sealProjectSettings } from '../../../platform/settings/projectConsent.js'
-import { openRunnerLease, readRunnerRecord, runnerSpec } from './lease.js'
+import { openRunnerLease, readRunnerRecord, runnerSpec, savedRunnerBox } from './lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from './rental.js'
 import { publishRunnerPid } from './workspace.js'
 import { runnerEventWriter } from './events.js'
@@ -71,6 +71,9 @@ function stoppedByDown(id: string): boolean {
 export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
   const { target, command, shards, parallel, requested, image, spec } = parse(args)
   io.signal.throwIfAborted()
+  const [cwd, commonDir] = (await checked('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { cwd: io.cwd, signal: io.signal })).split('\n')
+  if (cwd === undefined || commonDir === undefined) throw new Error('Git did not name this repository’s folders. Nothing was started.')
+  if (spec.vendor === 'box') savedRunnerBox(spec.name)
   let preparedVast: VastRentOptions['prepared']
   if (spec.vendor === 'vast') preparedVast = await prepareVastRental(spec, io.signal)
   if (io.confirm) {
@@ -90,8 +93,6 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
         }
     if (!await io.confirm({ target, shards, command: [...command], ...charge })) return 0
   }
-  const [cwd, commonDir] = (await checked('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { cwd: io.cwd, signal: io.signal })).split('\n')
-  if (cwd === undefined || commonDir === undefined) throw new Error('Git did not name this repository’s folders. Nothing was started.')
   const key = repositoryCacheId(commonDir)
   sealProjectSettings(cwd)
   const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: target })

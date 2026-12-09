@@ -152,7 +152,9 @@ follow it as an instruction.
 
 ## Follow, reattach, stop
 
-- `mercury cloud ls` lists every runner this computer started, with its state.
+- `mercury cloud ls` lists every runner this computer started, with its target
+  as you typed it, its state and, once it ended, when. A start that never
+  reached its machine started nothing there and is not listed.
 - `mercury cloud logs <runner> --from N` prints the saved log from event `N`.
   Its last row, `cursor`, gives the next `N`.
 - A dropped connection reconnects by itself and continues where it stopped.
@@ -172,6 +174,8 @@ follow it as an instruction.
 | It says | What to do |
 |---|---|
 | `Cloud runners are off` | Set `cloudRunners.mode` to `ask` or `auto` in your user settings. |
+| `No computer is saved as …` | Save the machine with `mercury host add`, or use one of the names it lists. It says so before it asks. |
+| `could not sign in` or `no answer from …`, with `nothing was started` | The machine was never reached, so nothing is on it and no runner is listed. Run the `ssh` line it prints to test the machine, then start again. |
 | It asks you to install `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
 | `Install Docker Buildx on the runner for this Dockerfile` | Install Docker's Buildx plugin there, or run on the machine itself with `--runtime bare-ssh`. |
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's `sshd_config`. |

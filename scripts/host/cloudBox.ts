@@ -39,6 +39,7 @@ type CloudBox = {
   readonly container: string
   mercury(...args: string[]): Promise<Ran>
   mercuryIn(cwd: string, ...args: string[]): Promise<Ran>
+  atTerminal(cwd: string, typed: string, ...args: string[]): Promise<Ran>
   agent(flags: string[], task: string): AgentRun
   call(model: string, content: unknown[], options?: Row): string
   asRunner(runner: string, bodies: string[]): Promise<Answer[]>
@@ -160,6 +161,15 @@ export function openCloudBox(label: string, providers: Record<string, string>, m
     close,
     mercury: (...args) => ran(node, [dist, ...args], { cwd: repo, env }, ''),
     mercuryIn: (cwd, ...args) => ran(node, [dist, ...args], { cwd, env }, ''),
+    atTerminal: async (cwd, typed, ...args) => {
+      let stdout = ''
+      const child = Bun.spawn([node, dist, ...args], { cwd, env, terminal: { cols: 400, rows: 50, data: (_terminal: unknown, bytes: Uint8Array) => { stdout += Buffer.from(bytes).toString('utf8') } } })
+      const timer = setTimeout(() => child.kill('SIGKILL'), 120_000)
+      child.terminal!.write(typed)
+      const status = await child.exited
+      clearTimeout(timer)
+      return { status, stdout, stderr: '' }
+    },
     sh: command => onBox(command, [], ''),
     agent: (flags, task) => {
       const rows: Row[] = [], stray: string[] = []

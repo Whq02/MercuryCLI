@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join as pathJoin } from 'node:path'
 import type { AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { shQuote } from '../../models/hosting/boxExecution.js'
-import { listBoxes, readBox, type HostBox } from '../../models/hosting/boxes.js'
+import { listBoxes, type HostBox } from '../../models/hosting/boxes.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
 import type { CloudRentalProgress } from '../../models/hosting/compute/rental.js'
@@ -184,15 +184,6 @@ const uploadSize = (bytes: number): string => bytes >= 1_000_000 ? `${Math.round
 function flagOf(flags: string[], name: string): string | undefined {
   for (let i = 0; i < flags.length; i += 2) if (flags[i] === name) return flags[i + 1]
   return undefined
-}
-
-function checkLocalBox(target: string): void {
-  const name = target.slice(4), box = readBox(name)
-  if (!box) {
-    const names = listBoxes().filter(b => b.kind === 'ssh' && b.os === 'linux').map(b => b.name)
-    throw new Error(`No computer is saved as ${name}. Save one: mercury host add ${name} --ssh HOST --os linux [--user USER] [--port PORT] [--key PATH]` + (names.length ? '\nSaved: ' + names.join(', ') : ''))
-  }
-  if (!box.target || box.os !== 'linux') throw new Error('Choose a registered Linux SSH computer with box:NAME.')
 }
 
 function modalCapInfo(capUsd: number, maxSeconds: number): { life: number; most: string } {
@@ -477,7 +468,6 @@ class CloudCiPresentation implements CloudSessionPresentation {
     this.vendor = plan.vendor
     this.command = truncateToWidth(plan.command.map(arg).join(' '), 60)
     this.parts = plan.shards
-    if (this.vendor === 'box') checkLocalBox(this.target)
     const parallel = Number(flagOf(this.flags, '--parallel') ?? Math.min(4, this.parts))
     const maxSeconds = Number(flagOf(this.flags, '--max-seconds') ?? 3600)
     const vast = plan.vast ?? plan.facts
@@ -791,7 +781,6 @@ class CloudAgentPresentation implements CloudSessionPresentation {
     this.target = plan.target
     this.vendor = plan.vendor
     this.budgetUsd = plan.modelBudgetUsd
-    if (this.vendor === 'box') checkLocalBox(this.target)
     const maxSeconds = Number(flagOf(this.flags, '--max-seconds') ?? 3600)
     const budget = exactMoney(plan.modelBudgetUsd)
     const unpriced = plan.models.filter(name => modelPricingBasis(name) === 'unpriced')
