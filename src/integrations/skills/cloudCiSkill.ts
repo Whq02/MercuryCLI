@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { parse as parseJsonc, type ParseError as JsoncParseError } from 'jsonc-parser'
 import { roughTokenCountEstimation } from '../../engine/context-window/roughTokenEstimation.js'
+import { forcedRuntimeForVendor } from '../../models/hosting/compute/runtime.js'
 import { toPosixSeparators } from '../../platform/host-os/paths.js'
 import { sha256Hex } from '../../platform/primitives/hash.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
@@ -1248,7 +1249,7 @@ function formatSummary(
   return `CI: ${cmd} · ${shardText} · ${runtimeLabel(profile.runtime)} · ${limitLabel(profile.limits)}${fromText}${staleText}`
 }
 
-export function renderCloudCiSkill(profile: CloudCiProfile): string {
+export function renderCloudCiSkill(profile: CloudCiProfile, options?: { target?: string }): string {
   if (profile.command === null) {
     const sources = Object.keys(profile.sources)
     const checkedLabel =
@@ -1259,9 +1260,11 @@ export function renderCloudCiSkill(profile: CloudCiProfile): string {
     ].join('\n')
   }
   const shardText = profile.shards ? `${profile.shards.total} shards` : '1 shard'
+  const forced = options?.target ? forcedRuntimeForVendor(parseTargetVendor(options.target)) : undefined
+  const runtime = forced ? { kind: forced } : profile.runtime
   return [
     'Action: run `mercury cloud ci` with no arguments via Bash (`run_in_background: true`) from the repo root.',
-    `CI: ${profile.command} (${shardText}, ${runtimeLabel(profile.runtime, true)}, ${limitLabel(profile.limits)}).`,
+    `CI: ${profile.command} (${shardText}, ${runtimeLabel(runtime, true)}, ${limitLabel(profile.limits)}).`,
     'Output: per-shard verdict/wall/cost, failing test names with last lines, and full log path.',
   ].join('\n')
 }

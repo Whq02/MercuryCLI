@@ -6,6 +6,7 @@ import { listBoxes, type HostBox } from '../../models/hosting/boxes.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
 import type { CloudRentalProgress } from '../../models/hosting/compute/rental.js'
+import { forcedRuntimeForVendor } from '../../models/hosting/compute/runtime.js'
 import { modalComputeRate, runnerComputeSeconds } from '../../models/hosting/costs.js'
 import { hostDirectory } from '../../models/hosting/store.js'
 import { vendorKeyNotice } from '../../models/hosting/vendors/client.js'
@@ -513,7 +514,9 @@ class CloudCiPresentation implements CloudSessionPresentation {
         join([`Run on ${this.target}`, this.command, this.parts > 1 ? `${this.parts} parts, ${parallel} at a time` : '']),
         'SENDS · every file of this commit and your changes to tracked files, secrets in them included · not its history, no untracked file, nothing from outside this repository',
         'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there',
-        'RUNS · on the machine itself · a Vast.ai machine is a container with no Docker, so a Dockerfile or devcontainer in this repository is not used',
+        ...(forcedRuntimeForVendor(this.vendor) === 'bare-ssh'
+          ? ['RUNS · on the machine itself · a Vast.ai machine is a container with no Docker, so a Dockerfile or devcontainer in this repository is not used']
+          : []),
         billsLine,
         ...netLine,
         `ENDS · when the command ends, on Ctrl+C, or after ${durationLimit(this.life)}: Mercury destroys the machine and checks that it is gone`,

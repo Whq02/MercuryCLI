@@ -289,7 +289,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     if (granted !== 'grant') return ''
     const grant: CiGrant = { session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.vast?.maxHourlyUsd === undefined ? {} : { vast: { ...(machine.vast.askId === undefined ? {} : { askId: machine.vast.askId }), maxHourlyUsd: machine.vast.maxHourlyUsd } }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
     await grantCi(grant, (args, io) => cloudCommand(args, { ...io, mode: 'auto' }))
-    const receipt = await connector.sendWords(`${renderCloudCiSkill(saved.profile)}\n${words.ready(machine.target, runs)}`, { metaFrom: { command: 'cloud' } })
+    const receipt = await connector.sendWords(`${renderCloudCiSkill(saved.profile, { target: machine.target })}\n${words.ready(machine.target, runs)}`, { metaFrom: { command: 'cloud' } })
     return { ok: true, words: `CI is set up for this session on ${machine.target} · ${plural(runs, 'run')} · ${receipt.state === 'refused' ? 'the session did not take the note (' + receipt.detail + '): tell it to run mercury cloud ci' : 'ask for a run in the chat'}` }
   }
 
