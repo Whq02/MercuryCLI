@@ -196,15 +196,14 @@ console.log('\n── R1: ↵ on a parked row rides the warm claim ──')
   check('R1 the seat hook fired for the claimed short', spawned.some(s => s.runnerId === warmShort))
   const { rewarmAfterFirstLine } = await import('../../src/daemon/concourse-workers/admitWarm.ts')
   const { materializedWholeConfigKit } = await import('../../src/daemon/session-seat/sessionKit.ts')
-  const keptBehind = (short: string, facts: { totalBytes: number; availableBytes: number }): number => {
+  const keptBehind = (short: string, available: number): number => {
     const kept: string[] = []
-    rewarmAfterFirstLine({ roster: () => roster, ensureWarm: workspaceDir => void kept.push(workspaceDir), memory: () => facts }, short, wsId, materializedWholeConfigKit(), false)
+    rewarmAfterFirstLine({ roster: () => roster, ensureWarm: workspaceDir => void kept.push(workspaceDir), memory: () => available }, short, wsId, materializedWholeConfigKit(), false)
     roster.deliverFirstLine(short)
     return kept.length
   }
-  check('R1 a host of 32 GiB with 8 GiB available keeps one warm runner behind the answer', keptBehind('host-roomy', { totalBytes: 32 * GIB, availableBytes: 8 * GIB }) === 1)
-  check('R1 a host of 8 GiB keeps none, whatever is available', keptBehind('host-eight', { totalBytes: 8 * GIB, availableBytes: 6 * GIB }) === 0)
-  check('R1 a host with under 1 GiB available keeps none, whatever it holds', keptBehind('host-starved', { totalBytes: 32 * GIB, availableBytes: GIB - 1 }) === 0)
+  check('R1 exactly 1 GiB available admits the spare', keptBehind('host-at-floor', GIB) === 1)
+  check('R1 under 1 GiB available holds the spare back', keptBehind('host-below-floor', GIB - 1) === 0)
 }
 
 console.log('\n── R2: no warm runner ⇒ the same record respawns with --resume ──')

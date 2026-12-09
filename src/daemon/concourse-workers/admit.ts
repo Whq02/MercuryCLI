@@ -65,7 +65,7 @@ export interface ConcourseAdmitDeps {
     { claimed: true; short: string; pid?: number; spec: RunnerChildSpec; startInstant?: Promise<string | null> } | { claimed: false; reason: string }
   >
   ensureWarm?: (workspaceDir: string, kit?: SessionKitV1, bypassConsent?: boolean) => void
-  memory?: () => { totalBytes: number; availableBytes: number }
+  memory?: () => number
 }
 
 export interface ConcourseAdmitRequest {
