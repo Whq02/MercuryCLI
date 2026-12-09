@@ -60,9 +60,12 @@ import {
   readDaemonState,
   daemonExitTeardownSync,
   daemonStatePath,
+  predecessorSockPath,
   writeDaemonState,
 } from './controlSocket.js'
-import { handoverState, parseHandoverFrom, predecessorSockPath, readHandoverHosts, renameSocketForPredecessor, type HandoverStateV1 } from './handover.js'
+import { stopEveryDaemon } from './stopDaemons.js'
+import { adoptOrphans } from '../../platform/processes/adoptOrphans.js'
+import { handoverState, parseHandoverFrom, readHandoverHosts, renameSocketForPredecessor, type HandoverStateV1 } from './handover.js'
 import { holdBuild, invokedScriptPath, selfScriptPath } from './daemonBuild.js'
 import { decidePlaneBoot, type PlaneBootFactsV1 } from './planeBoot.js'
 import { lockHeldByLivePidSync, readPlaneOwnerSync } from './planeRecords.js'
@@ -139,7 +142,7 @@ async function daemonStopCmd(): Promise<void> {
     process.exitCode = 1
     return
   }
-  const reply = await daemonControlRpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: 12_000 })
+  const reply = await stopEveryDaemon(12_000)
   if (reply.ok && reply.op === 'shutdown') {
     console.error(`[daemon] shutdown acknowledged — reaped ${reply.reaped} worker(s)`)
   } else if (!reply.ok && reply.code === 'ENOCONN') {
@@ -305,6 +308,8 @@ async function daemonRun(args: string[]): Promise<void> {
     process.once('exit', code => {
       if (!state.teardownComplete) daemonExitTeardownSync('exit-before-teardown', code)
     })
+    const unadopted = adoptOrphans()
+    if (unadopted !== null) console.error(`[daemon] processes its sessions leave behind are not adopted, so on leaving its tree they can no longer be told apart from the operator's: ${unadopted}`)
     try {
       await atBootStep(state, 'the seat ceiling')(seatCeiling)
       state.releaseHeldReading = serveHeldReadingFromBackground()
@@ -453,7 +458,7 @@ async function daemonRun(args: string[]): Promise<void> {
       })
       armPeriodic('the armed-restart beat', () => armedRestartBeat(state, restartNeeds))
       armPeriodic('the sessionless beat', makeSessionlessBeat(state, { liveWorkers, requestShutdown: signal => requestShutdown(signal) }))
-      armHandoverBeats(state, { handoverPredecessor, armPeriodic })
+      armHandoverBeats(state, { handoverPredecessor, controlKey, armPeriodic })
       const { startHostJobSweep } = await atBootStep(state, 'the host job sweep')(import('../../models/hosting/jobs.js'))
       state.stopHostJobs = startHostJobSweep()
       markDaemonReady(state)

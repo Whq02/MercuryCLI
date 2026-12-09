@@ -4,7 +4,9 @@ import type { SessionKitEditV1, SessionKitV1 } from '../session-seat/sessionKit.
 import type { DurablePublishHealth } from '../../platform/substrate/fileStore.js'
 import { DAEMON_VERB_BORN_AT, type DaemonOpFor, type SESSION_VERBS, type SessionControlAction } from '../runner-wire/sessionVerbs.js'
 
-export const MERCURY_DAEMON_PROTO = 20
+export const MERCURY_DAEMON_PROTO = 21
+
+export const OPERATOR_GATE_PROTO = 21
 
 export const MIN_PROTO = 1
 
@@ -31,6 +33,7 @@ type DaemonErrorCode =
   | 'ESTALE'
   | 'EAUTH'
   | 'EOPERATOR'
+  | 'EREDIRECT'
   | 'EPROTO'
   | 'ETOOLARGE'
   | 'ENOREPLY'
@@ -278,6 +281,14 @@ export type DaemonRequest =
       action: 'facts' | 'end'
       expected?: ProcessSweepEntry
     }
+  | {
+      op: DaemonOpFor<'processSession'>
+      proto?: number
+      auth?: string
+      pid: number
+      startedAtMs: number
+      sessionId: string
+    }
 export interface SignInFamilyViewV1 {
   family: string
   credentialed: boolean
@@ -416,6 +427,8 @@ export type DaemonReply =
   | { ok: true; op: DaemonOpFor<'restartWhenIdle'>; state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
   | { ok: true; op: DaemonOpFor<'signIns'>; view: DaemonSignInViewV1 }
   | { ok: true; op: typeof SESSION_VERBS.extensionsChanged.daemon.op; told: number }
+  | { ok: true; op: typeof SESSION_VERBS.leaveIfIdle.daemon.op; left: boolean; live: number }
+  | { ok: true; op: DaemonOpFor<'processSession'>; session: string | null }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'facts'; facts: ProcessSweepDaemonAnswer }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'end'; ended: boolean; road: 'daemon' | 'none'; reason: string }
   | {
@@ -430,6 +443,7 @@ export type DaemonReply =
       moves?: Array<{ verb: string; label: string }>
       serverProto?: number
       serverVersion?: string
+      host?: number
     }
 
 export type DaemonReplyTo<Op extends DaemonRequest['op'], Reply = DaemonReply> = Reply extends { ok: true; op: infer Answered }

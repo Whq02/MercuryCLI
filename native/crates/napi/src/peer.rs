@@ -19,6 +19,17 @@ pub fn peer_process(fd: i32) -> PeerProcessAnswer {
     }
 }
 
+#[export(namespace = "tty")]
+pub fn adopt_orphans() -> Option<String> {
+    imp::adopt_orphans().err()
+}
+
+#[export(namespace = "tty")]
+pub fn reap_child(pid: i32) -> bool {
+    let mut status: libc::c_int = 0;
+    unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) == pid }
+}
+
 fn os_error() -> String {
     std::io::Error::last_os_error().to_string()
 }
@@ -38,6 +49,10 @@ fn option<T>(fd: i32, level: libc::c_int, name: libc::c_int) -> Result<T, String
 
 #[cfg(target_os = "macos")]
 mod imp {
+    pub fn adopt_orphans() -> Result<(), String> {
+        Err("macOS lets no process but launchd adopt an orphan".to_string())
+    }
+
     pub fn peer(fd: i32) -> Result<(i32, u32), String> {
         let pid: libc::pid_t = super::option(fd, libc::SOL_LOCAL, libc::LOCAL_PEERPID)?;
         let cred: libc::xucred = super::option(fd, libc::SOL_LOCAL, libc::LOCAL_PEERCRED)?;
@@ -57,6 +72,13 @@ mod imp {
 
 #[cfg(target_os = "linux")]
 mod imp {
+    pub fn adopt_orphans() -> Result<(), String> {
+        if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
+            return Err(super::os_error());
+        }
+        Ok(())
+    }
+
     pub fn peer(fd: i32) -> Result<(i32, u32), String> {
         let cred: libc::ucred = super::option(fd, libc::SOL_SOCKET, libc::SO_PEERCRED)?;
         Ok((cred.pid, cred.uid))

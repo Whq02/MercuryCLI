@@ -1,11 +1,12 @@
 import { unlink } from 'fs/promises'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { acquireDaemonLock, currentVersion } from '../control/controlSocket.js'
+import { acquireDaemonLock, currentVersion, predecessorSockPath } from '../control/controlSocket.js'
 import { daemonHomeStands } from '../control/daemonHome.js'
-import { forwardFrame, predecessorSockPath } from '../control/handover.js'
+import { forwardFrame } from '../control/handover.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import { lockHeldByLivePidSync } from '../control/planeRecords.js'
-import { MERCURY_DAEMON_PROTO } from '../control/protocol.js'
+import { MERCURY_DAEMON_PROTO, OPERATOR_GATE_PROTO } from '../control/protocol.js'
+import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { helperPidSocketsOnDisk } from '../control/status.js'
 import type { periodicArmer } from './periodic.js'
 import { successorRuntime } from './restart.js'
@@ -18,10 +19,11 @@ const FIRST_IDLE_SWEEP_MS = 1_000
 
 interface HandoverNeeds {
   handoverPredecessor: number | null
+  controlKey: string
   armPeriodic: ReturnType<typeof periodicArmer>
 }
 
-export function armHandoverBeats(state: DaemonRunState, { handoverPredecessor, armPeriodic }: HandoverNeeds): void {
+export function armHandoverBeats(state: DaemonRunState, { handoverPredecessor, controlKey, armPeriodic }: HandoverNeeds): void {
   const { bootBuildTree } = state
   if (state.handover !== null) {
     const idleReads = new Map<number, number>()
@@ -50,7 +52,8 @@ export function armHandoverBeats(state: DaemonRunState, { handoverPredecessor, a
           if (reads < (holdsLock ? 1 : IDLE_PREDECESSOR_READS)) continue
           idleReads.delete(pid)
           console.error(`[daemon] the daemon this one took over from (pid ${pid}, v${reply.version}) holds no live session and has not left on its own — asking it to leave`)
-          await forwardFrame(predecessorSockPath(pid), JSON.stringify({ op: 'shutdown', reapWorkers: false, forwarded: true }), 3000).catch(passedOverAs(undefined))
+          const leave = reply.proto >= OPERATOR_GATE_PROTO ? { op: SESSION_VERBS.leaveIfIdle.daemon.op, proto: OPERATOR_GATE_PROTO, auth: controlKey } : { op: 'shutdown', reapWorkers: false, forwarded: true }
+          await forwardFrame(predecessorSockPath(pid), JSON.stringify(leave), 3000).catch(passedOverAs(undefined))
         }
       } finally {
         sweepInflight = false

@@ -47,21 +47,3 @@ export function readPeerProcess(sock: net.Socket): PeerRead {
   if (answer.startedAtMs === undefined) return { unread: `process ${answer.pid} ended before it could be read (${answer.reason ?? 'no reason given'})` }
   return { pid: answer.pid, startedAtMs: answer.startedAtMs + (Number(flagEnv('MERCURY_PEER_START_SHIFT_MS')) || 0) }
 }
-
-
-export function listenerPid(path: string): Promise<number | null> {
-  const read = peerReader()
-  if (typeof read === 'string') return Promise.resolve(null)
-  return new Promise(resolve => {
-    const sock = net.connect(path)
-    const done = (pid: number | null): void => {
-      sock.destroy()
-      resolve(pid)
-    }
-    sock.once('connect', () => {
-      const fd = (sock as unknown as { _handle?: { fd?: unknown } })._handle?.fd
-      done(typeof fd === 'number' && fd >= 0 ? read(fd).pid ?? null : null)
-    })
-    sock.once('error', () => done(null))
-  })
-}

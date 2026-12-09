@@ -10,7 +10,8 @@ import { errorMessage } from '../../platform/errors/errors.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
-import { sessionRuns } from '../../platform/processes/operatorCaller.js'
+import { daemonControlRpc } from '../../daemon/control/controlSocket.js'
+import { processArgv, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { peerRoad, readPeerProcess } from '../../platform/processes/peerProcess.js'
 import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
@@ -38,7 +39,6 @@ type Frame = { say: string } | { exit: number }
 const ASKER_WAIT_MS = 5000
 const ASKER_LINE_MAX = 64
 const SAID_MAX = 1500
-const BARE_CI = /(?:^|\s)cloud\s+ci(?:\s+--json)?\s*$/
 const held = new Map<string, Held>()
 let swept = false
 
@@ -107,7 +107,18 @@ async function composed(grant: CiGrant, signal: AbortSignal): Promise<string[] |
   } catch (error) { return unfit(error) }
 }
 
-function askerOf(socket: Socket): Promise<number | null> {
+function isBareCi(argv: readonly string[] | null): boolean {
+  if (argv === null || argv.length < 4 || argv.length > 5) return false
+  const [runtime, entry, ...verb] = argv as [string, string, ...string[]]
+  return /(?:^|[\\/])node(?:\.exe)?$/.test(runtime) && /(?:^|[\\/])mercury\.mjs$/.test(entry) && verb[0] === 'cloud' && verb[1] === 'ci' && (verb[2] === undefined || verb[2] === '--json')
+}
+
+async function asksForSession(asker: PeerProcess, session: string): Promise<boolean> {
+  const placed = await daemonControlRpc({ op: 'process-session', pid: asker.pid, startedAtMs: asker.startedAtMs, sessionId: session }, { timeoutMs: 10_000 })
+  return placed.ok && placed.op === 'process-session' && placed.session === session && isBareCi(await processArgv(asker.pid))
+}
+
+function askerOf(socket: Socket): Promise<PeerProcess | null> {
   return new Promise(resolve => {
     let text = ''
     const timer = startTimeout(() => resolve(null), ASKER_WAIT_MS)
@@ -117,8 +128,8 @@ function askerOf(socket: Socket): Promise<number | null> {
       if (end < 0 && text.length <= ASKER_LINE_MAX) return
       socket.off('data', heard)
       stopTimeout(timer)
-      const pid = /^\{"pid":([1-9][0-9]*)\}$/.exec(text.slice(0, Math.max(0, end)))?.[1]
-      resolve(pid === undefined ? null : Number(pid))
+      const said = /^\{"pid":([1-9][0-9]*),"startedAtMs":([1-9][0-9]*)\}$/.exec(text.slice(0, Math.max(0, end)))
+      resolve(said === null ? null : { pid: Number(said[1]), startedAtMs: Number(said[2]) })
     }
     socket.setEncoding('utf8')
     socket.on('data', heard)
@@ -135,8 +146,8 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
   const peer = readPeerProcess(socket)
   try {
     const written = await askerOf(socket)
-    const asker = 'unread' in peer ? (peerRoad() === 'key-only' && written !== null ? { pid: written } : null) : peer
-    if (asker === null || !await sessionRuns(asker, grant.session, BARE_CI)) { send({ say: words.notThisSession }); return }
+    const asker = 'unread' in peer ? (peerRoad() === 'key-only' ? written : null) : peer
+    if (asker === null || !await asksForSession(asker, grant.session)) { send({ say: words.notThisSession }); return }
     const refused = refusal(grant)
     if (refused !== undefined) { send({ say: refused }); return }
     grant.runsLeft -= 1
@@ -177,7 +188,7 @@ export function askGrantedCi(session: string, print: (text: string) => void): Pr
     let pending = ''
     let address: string
     try { address = readFileSync(addressFile(session), 'utf8').trim() } catch { print(words.noGrant); done(1); return }
-    const socket = connect(address, () => { socket.write(JSON.stringify({ pid: process.pid }) + '\n') })
+    const socket = connect(address, () => { socket.write(JSON.stringify({ pid: process.pid, startedAtMs: Math.round(performance.timeOrigin) }) + '\n') })
     socket.setEncoding('utf8')
     socket.on('data', (text: string) => {
       const lines = (pending + text).split('\n')

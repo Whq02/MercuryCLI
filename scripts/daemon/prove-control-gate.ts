@@ -15,7 +15,7 @@ const DIST = builtDist()
 const HINT = 'every daemon op and session-control action declares its caller (anyone, keyholder, operator, operator-or-own-runner) on its SESSION_VERBS row in src/daemon/runner-wire/sessionVerbs.ts, and src/daemon/control/controlGate.ts refuses an operator verb to a process the kernel names as running inside a Mercury session of this home; rebuild with bun run build.ts'
 
 const OPERATOR_OPS = ['shutdown', 'dispatch', 'reply', 'kill', 'reconfigure', 'sessionAdmit', 'concourseAdmit', 'concourseWithdraw', 'concourseWarm', 'sessionDispatch', 'concourseDispatch', 'sessionFileRestore', 'sessionRewind', 'sessionRelease', 'concourseRelease', 'restart-when-idle', 'processSweep']
-const KEYHOLDER_OPS = ['list', 'has', 'status', 'sessionList', 'concourseList', 'signIns', 'extensionsChanged']
+const KEYHOLDER_OPS = ['list', 'has', 'status', 'sessionList', 'concourseList', 'signIns', 'extensionsChanged', 'process-session']
 const OPERATOR_ACTIONS = ['answer-permission', 'set-permission-mode', 'grant-workflows', 'revoke-workflows', 'set-spawn-switch', 'send-now', 'board-post', 'set-model', 'set-effort', 'set-kit', 'set-schedule', 'set-title', 'focus', 'blur', 'pause', 'resume', 'attach', 'detach', 'park', 'park-all', 'stop', 'interrupt', 'leave', 'stop-agent', 'resume-agent', 'withdraw-send', 'background-shell', 'pause-gate', 'mcp-action']
 const KEYHOLDER_ACTIONS = ['session-facts', 'mcp-tools']
 const UNADVERTISED_ACTIONS = ['mcp-action', 'mcp-tools']
@@ -93,6 +93,7 @@ const frameOf = (daemon: Daemon, op: string, action?: string): Record<string, un
   peerPid: process.pid,
   ...(action === undefined ? {} : { action }),
   ...(op === 'processSweep' ? { action: 'facts' } : {}),
+  ...(op === 'process-session' ? { startedAtMs: Date.now() } : {}),
 })
 const refusedAsInside = (reply: Reply): boolean => reply.ok === false && reply.code === 'EOPERATOR' && /acts for the operator, so the daemon did not take it: process \d+ cannot be the operator — it runs under Mercury session \d+\. Do it at the session’s screen, or from a terminal of your own outside any Mercury session/.test(reply.error ?? '')
 const passedTheGate = (reply: Reply): boolean => reply.code !== 'EOPERATOR' && reply.code !== 'EAUTH' && reply.code !== 'ECHILD' && reply.code !== 'ECONN'
@@ -112,6 +113,8 @@ try {
   check(`a child of a recorded session is refused every one of the ${OPERATOR_ACTIONS.length} operator session-control actions`, leakedActions.length === 0, leakedActions.map(action => `${action}: ${JSON.stringify(insideActions[OPERATOR_ACTIONS.indexOf(action)])}`).join(' | '))
   const insideReads = askFromChild(plain.sock, [...KEYHOLDER_OPS.map(op => frameOf(plain, op)), ...KEYHOLDER_ACTIONS.map(action => frameOf(plain, 'sessionControl', action))])
   check('the same child still reads: every keyholder op and action passes the gate', insideReads.every(passedTheGate), JSON.stringify(insideReads))
+  const placed = askFromChild(plain.sock, [{ ...frameOf(plain, 'process-session'), pid: process.pid, startedAtMs: Math.round(performance.timeOrigin) }])[0] as Reply & { session?: unknown }
+  check('a session record on disk places no process: asked which session the recorded process runs in, the daemon answers none, since no runner of its own is among its forebears', placed.ok === true && placed.session === null, JSON.stringify(placed))
   const keyless = askFromChild(plain.sock, [{ ...frameOf(plain, 'status'), auth: 'not-the-key' }])[0]!
   check('a keyholder op without the control key is refused as before', keyless.code === 'EAUTH', JSON.stringify(keyless))
 
@@ -154,6 +157,42 @@ try {
   const healthy = doorRow(plain)
   const unhealthy = doorRow(bare)
   check('mercury health says who may act for the operator through the daemon: ok with the native pack, a failure naming its remedy without it', healthy?.status === 'ok' && unhealthy?.status === 'fail' && /build-native/.test(String(unhealthy?.fix ?? '')), JSON.stringify({ healthy, unhealthy }))
+
+  const left = askFromChild(reused.sock, [{ ...frameOf(reused, 'leave-if-idle') }])[0] as Reply & { left?: unknown }
+  const gone = await (async () => {
+    for (const until = Date.now() + 15_000; Date.now() < until; await Bun.sleep(100)) if ((await ask(reused.sock, { op: 'ping' })).code === 'ECONN') return true
+    return false
+  })()
+  check('a keyholder (the daemon that took the plane over) may ask an idle daemon to leave, and it leaves; no other frame stops a daemon', left.ok === true && left.left === true && gone, JSON.stringify({ left, gone }))
+
+  const redirected = join(scratch, 'redirect', 'home')
+  mkdirSync(join(redirected, 'daemon'), { recursive: true })
+  const plane = join(redirected, 'daemon', 'control.sock')
+  const stand = spawn(NODE, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', detached: true })
+  writeFileSync(join(redirected, 'daemon', 'daemon.json'), JSON.stringify({ pid: stand.pid, controlSock: plane }))
+  writeFileSync(join(redirected, 'daemon', 'control.key'), 'k'.repeat(64), { mode: 0o600 })
+  const dials = new Map<string, string[]>()
+  const servers = [[plane, 4242], [`${plane}.4242`, 4343], [`${plane}.4343`, 4444]].map(([path, onward]) => {
+    const heard: string[] = []
+    dials.set(String(path), heard)
+    const server = net.createServer(conn => conn.setEncoding('utf8').once('data', text => {
+      const frame = JSON.parse(String(text).trim()) as { op?: string }
+      heard.push(String(frame.op))
+      conn.end(JSON.stringify(frame.op === 'hello' ? { ok: true, op: 'hello', proto: 21, minProto: 1, ready: true, pid: stand.pid, predecessorPids: [] } : { ok: false, code: 'EREDIRECT', host: onward, error: 'redirected' }) + '\n')
+    }))
+    server.listen(String(path))
+    return server
+  })
+  await Bun.sleep(200)
+  const stopped = await new Promise<string>(done => {
+    const stop = spawn(NODE, [DIST, 'daemon', 'stop'], { cwd: plain.cwd, env: { ...plain.env, MERCURY_CONFIG_DIR: redirected }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let said = ''
+    stop.stderr.on('data', text => (said += String(text)))
+    stop.on('close', () => done(said))
+  })
+  for (const server of servers) server.close()
+  stand.kill()
+  check('a redirect is followed once and never twice: the stop reaches the daemon the plane names, and not the one that daemon names in turn', JSON.stringify(dials.get(plane)?.filter(op => op === 'shutdown')) === '["shutdown"]' && JSON.stringify(dials.get(`${plane}.4242`)) === '["shutdown"]' && dials.get(`${plane}.4343`)?.length === 0, `${JSON.stringify(Object.fromEntries(dials))} · ${stopped.slice(-400)}`)
 } finally {
   for (const daemon of daemons) stopDaemon(daemon)
   removeScratch(scratch)

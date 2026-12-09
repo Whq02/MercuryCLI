@@ -5,7 +5,8 @@ import { listConcourseWorkers, readSessionWorkers, settleConcourseWorker } from 
 import type { ControlServerDeps } from '../control/controlServer.js'
 import { currentVersion } from '../control/controlSocket.js'
 import type { HandoverStateV1 } from '../control/handover.js'
-import { forwardFrame, handoverRoadOf, predecessorSockPath } from '../control/handover.js'
+import { forwardFrame, handoverRoadOf } from '../control/handover.js'
+import { predecessorSockPath } from '../control/controlSocket.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import type { TaskRoster } from '../roster/roster.js'
 import { requestSessionFacts, rewindSession, relayToLongLivedRunners } from '../session-seat/sessionSeat.js'
@@ -18,6 +19,7 @@ import { restartWhenIdle } from './restart.js'
 import { stopVerb } from './shutdown.js'
 import type { DaemonRunState } from './state.js'
 import { processSweep } from './sweep.js'
+import { startImmediate } from '../../platform/async/timers.js'
 
 const PREDECESSOR_RELAY_MS = 3_000
 
@@ -47,6 +49,7 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
       ? {
           handover: {
             roadOf: (op, raw) => handoverRoadOf(op, raw, handoverRef),
+            gatedHostOf: raw => handoverRef.gatedHostOf(raw),
             forward: line => handoverRef.forward(line),
           },
         }
@@ -97,7 +100,13 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
       return rewindSession(req.sessionId, { mode: req.mode, userMessageId: req.userMessageId, ...(req.dryRun === true ? { dryRun: true } : {}) }, state.roster)
     },
     concourseControl: makeConcourseControl(state, { concourseDispatchHandler }),
-    onShutdown: (reapWorkers, forwardedFromPlane) => stopVerb(state, { requestShutdown: signal => requestShutdown(signal) }, reapWorkers, forwardedFromPlane),
+    onShutdown: reapWorkers => stopVerb(state, { requestShutdown: signal => requestShutdown(signal) }, reapWorkers),
+    leaveIfIdle: () => {
+      const { live } = liveWorkers()
+      if (live > 0) return { left: false, live }
+      startImmediate(() => requestShutdown('control:leave-if-idle'))
+      return { left: true, live }
+    },
     hello: () => ({
       version: currentVersion(),
       buildTree: bootBuildTree,

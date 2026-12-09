@@ -439,6 +439,8 @@ export const SESSION_VERBS = {
   nudge: { daemon: { op: 'nudge', caller: 'anyone' } },
   leases: { daemon: { op: 'leases', caller: 'anyone' } },
   shutdown: { daemon: { op: 'shutdown', caller: 'operator' } },
+  leaveIfIdle: { daemon: { op: 'leave-if-idle', bornAt: 21, caller: 'keyholder' } },
+  processSession: { daemon: { op: 'process-session', bornAt: 21, caller: 'keyholder' } },
   rosterList: { daemon: { op: 'list', caller: 'keyholder' } },
   rosterHas: { daemon: { op: 'has', caller: 'keyholder' } },
   status: { daemon: { op: 'status', caller: 'keyholder' } },

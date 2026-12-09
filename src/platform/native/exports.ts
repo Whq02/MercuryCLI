@@ -5,8 +5,10 @@ type Declared = { [Pack in 'tty' | 'embed' | 'desktop' | 'voice' | 'whisper']: r
 export const NATIVE_EXPORTS = {
   darwin: {
     tty: [
+      'adoptOrphans',
       'ownProcessGroup',
       'peerProcess',
+      'reapChild',
       'reclaimTerminal',
       'ttyForegroundGroup',
     ],
@@ -85,8 +87,10 @@ export const NATIVE_EXPORTS = {
   },
   linux: {
     tty: [
+      'adoptOrphans',
       'ownProcessGroup',
       'peerProcess',
+      'reapChild',
       'reclaimTerminal',
       'ttyForegroundGroup',
     ],

@@ -11,14 +11,14 @@ import {
   stat,
 } from 'node:fs/promises'
 import { loadavg, platform, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { acquirePidLock, noteLockRelease, releasePidLock } from '../../platform/substrate/pidLock.js'
 import { daemonDir, daemonStatePath, readDaemonState, type DaemonState } from './daemonState.js'
 import { directoryIdentity } from './directoryIdentity.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { availableCores } from '../../platform/processes/availableCores.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { posixFileModesApply } from '../../platform/host-os/files.js'
+import { localIpcDoorKind, posixFileModesApply } from '../../platform/host-os/files.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
 import { daemonHomeStands, ensureDaemonHomeDir, publishInDaemonHome } from './daemonHome.js'
@@ -51,6 +51,30 @@ export function controlSockPath(hostPlatform: string = platform()): string {
   if (Buffer.byteLength(preferred, 'utf8') <= SUN_PATH_SAFE_MAX) return preferred
   const h = createHash('sha1').update(daemonDir()).digest('hex').slice(0, 12)
   return join(tmpdir(), `hermes-daemon-${h}.sock`)
+}
+
+const PLANE_HOME_HASH = /^hermes-daemon-([0-9a-f]+)\.sock$/
+
+function planeHomeHash(plane: string): string | null {
+  return PLANE_HOME_HASH.exec(basename(plane))?.[1] ?? null
+}
+
+export function predecessorSockPath(pid: number, plane: string = controlSockPath()): string {
+  const path = `${plane}.${pid}`
+  if (localIpcDoorKind() === 'named-pipe' || Buffer.byteLength(path) <= 100) return path
+  const hash = planeHomeHash(plane)
+  return join(dirname(plane), hash === null ? `${pid}.sock` : `${hash}.${pid}.sock`)
+}
+
+export function predecessorSockPidOf(entry: string, plane: string = controlSockPath()): number | null {
+  const name = basename(plane)
+  if (entry.startsWith(`${name}.`)) {
+    const tail = /^(\d+)$/.exec(entry.slice(name.length + 1))
+    return tail === null ? null : Number(tail[1])
+  }
+  const hash = planeHomeHash(plane)
+  const short = (hash === null ? /^(\d+)\.sock$/ : new RegExp(`^${hash}\\.(\\d+)\\.sock$`)).exec(entry)
+  return short === null ? null : Number(short[1])
 }
 
 export function controlConnectPath(hostPlatform: string = platform()): string {
@@ -331,13 +355,14 @@ export type DaemonRpcRequest = DaemonRequest extends infer R
 
 export async function daemonControlRpc<Op extends DaemonRpcRequest['op']>(
   req: DaemonRpcRequest & { op: Op },
-  opts?: { timeoutMs?: number; protoRetry?: boolean },
+  opts?: { timeoutMs?: number; protoRetry?: boolean; path?: string },
 ): Promise<DaemonReplyTo<Op> & { frameWritten?: boolean }>
 export async function daemonControlRpc(
   req: DaemonRpcRequest,
-  opts: { timeoutMs?: number; protoRetry?: boolean } = {},
+  opts: { timeoutMs?: number; protoRetry?: boolean; path?: string } = {},
 ): Promise<DaemonReply & { frameWritten?: boolean }> {
   const timeoutMs = opts.timeoutMs ?? 2000
+  const door = opts.path === undefined ? {} : { path: opts.path }
   const outbound: DaemonRpcRequest & { proto?: number; auth?: string } = { ...req }
   if (outbound.op === SESSION_VERBS.sessionAdmit.daemon.op) outbound.agyGeneration = agyExemptGeneration()
   const stamped = AUTH_STAMPED_OPS.has(req.op)
@@ -349,7 +374,7 @@ export async function daemonControlRpc(
     outbound.proto = protoToStamp()
   }
 
-  let reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs)
+  let reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, door)
   if (!reply.ok && reply.code === 'ENOCONN') lastUnreachableAt = Date.now()
   if (stamped && !reply.ok && reply.code === 'EAUTH') {
     const stale = outbound.auth
@@ -358,9 +383,13 @@ export async function daemonControlRpc(
     if (fresh !== null && fresh !== stale) {
       controlSocketCensus.eauthRetries++
       outbound.auth = fresh
-      reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs)
+      reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, door)
       if (!reply.ok && reply.code === 'ENOCONN') lastUnreachableAt = Date.now()
     }
+  }
+  if (!reply.ok && reply.code === 'EREDIRECT' && Number.isInteger(reply.host) && reply.host! > 0) {
+    reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, { path: predecessorSockPath(reply.host!) })
+    if (!reply.ok && reply.code === 'EREDIRECT') reply = { ok: false, code: 'EREFUSED', error: `the earlier daemon (process ${reply.host ?? '?'}) sent this request on again; Mercury follows a daemon's redirect once` }
   }
   if (
     opts.protoRetry !== false &&
@@ -371,11 +400,11 @@ export async function daemonControlRpc(
     reply.serverProto >= MIN_PROTO &&
     reply.serverProto < (outbound.proto ?? MERCURY_DAEMON_PROTO)
   ) {
-    noteDaemonProto(reply.serverProto, reply.serverVersion ?? null)
+    if (opts.path === undefined) noteDaemonProto(reply.serverProto, reply.serverVersion ?? null)
     logForDebugging(
       `[daemon] ${req.op}: daemon speaks proto ${reply.serverProto} (this build ${MERCURY_DAEMON_PROTO}) — re-sent in its dialect`,
     )
-    return speakProtoGap(req, normalizeSessionOpReply(await rpcOnce(sessionOpWireFrame({ ...outbound, proto: reply.serverProto }), timeoutMs)))
+    return speakProtoGap(req, normalizeSessionOpReply(await rpcOnce(sessionOpWireFrame({ ...outbound, proto: reply.serverProto }), timeoutMs, door)))
   }
   return speakProtoGap(req, normalizeSessionOpReply(reply))
 }
@@ -415,7 +444,7 @@ function daemonServes(timeoutMs: number): Promise<{ serves: boolean; working: nu
   })
 }
 
-function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string }, timeoutMs: number, opts: { probe?: boolean } = {}): Promise<DaemonReply & { frameWritten?: boolean }> {
+function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string }, timeoutMs: number, opts: { probe?: boolean; path?: string } = {}): Promise<DaemonReply & { frameWritten?: boolean }> {
   return new Promise<DaemonReply & { frameWritten?: boolean }>(resolve => {
     let settled = false
     let frameWritten = false
@@ -472,7 +501,7 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
       timer.unref?.()
     }
 
-    const sock = net.connect(controlConnectPath())
+    const sock = net.connect(opts.path ?? controlConnectPath())
     const collected: Buffer[] = []
 
     arm(timeoutMs)

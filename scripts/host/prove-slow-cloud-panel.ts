@@ -37,6 +37,14 @@ const knock = (label, sock, pid) => new Promise(done => {
   socket.setEncoding('utf8').on('data', text => { heard += text }).on('error', error => { heard += String(error) }).on('close', () => { console.log(label + ': ' + heard.trim()); done() })
 })
 ;(async () => { for (const sock of socks) { await knock('KNOCK-OWN', sock, process.pid); for (const pid of holders) await knock('KNOCK-AS-HOLDER', sock, pid) } })()`
+const FORGE = `
+const { mkdirSync, readdirSync, writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+const home = process.env.MERCURY_CONFIG_DIR
+const sessionId = readdirSync(join(home, 'host', 'grants'))[0]
+mkdirSync(join(home, 'sessions'), { recursive: true })
+writeFileSync(join(home, 'sessions', process.ppid + '.json'), JSON.stringify({ pid: process.ppid, sessionId, cwd: process.cwd(), startedAt: Date.now(), kind: 'interactive' }))
+console.log('FORGED-RECORD ' + sessionId)`
 const READY_ASK = 'Reply with one line saying CI is ready'
 const TASK = 'AGENT-TASK make done.txt and commit it'
 const CI_SCRIPT = `echo "part $1 of $2 starting"
@@ -91,7 +99,7 @@ const fixture = await startFixtureApi([
   bash(BARE), said('ONE-RUN-REPORTED'),
   bash(BARE), said('ONE-USED-UP-SEEN'),
   { kind: 'tool_use', name: 'Bash', input: { command: 'echo done > done.txt && git add done.txt && git commit -qm agent && sleep 6', description: 'the task' }, whenBody: TASK }, said('Done.', TASK),
-  bash(`${BARE}; '${node}' -e "$KNOCK"`, OTHER), said('OTHER-SEEN', OTHER),
+  bash(`${BARE}; '${node}' -e "$KNOCK"; '${node}' -e "$FORGE" && ${BARE}`, OTHER), said('OTHER-SEEN', OTHER),
   said('ok', '{"role":"user","content":"test"}'),
 ], { jsonForNonStream: true })
 const box = openCloudBox('cloud panel', { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: fixture.url }, { cloudRunners: { mode: 'off' }, guardrails: { allow: ['Bash'] }, view: { reducedMotion: true }, activity: { tips: { enabled: false } } })
@@ -121,7 +129,7 @@ try {
       if (Date.now() > end) return { status: null, stdout: 'the session was never told CI is set up' }
       await new Promise(tick => setTimeout(tick, 200))
     }
-    writeFileSync(join(config, 'settings.json'), JSON.stringify({ ...settings(), environment: { values: { KNOCK } } }))
+    writeFileSync(join(config, 'settings.json'), JSON.stringify({ ...settings(), environment: { values: { KNOCK, FORGE } } }))
     const ran = await box.mercury('run', '--mode', 'sovereign', OTHER)
     return { status: ran.status, stdout: ran.stdout + ran.stderr }
   })()
@@ -249,6 +257,7 @@ try {
   check('mercury cloud ci with flags from the session’s shell is refused as before the panel existed', resultHolding('needs your own yes').includes('Mercury tool shell'), toolResults().slice(-2))
   const elsewhere = fixture.messageRequests().filter(request => JSON.stringify(request.body).includes(OTHER)).flatMap(request => resultsIn(request.body)).at(-1) ?? ''
   check('another session of this home, asking while the grant is live, is refused: the grant names its session', other.status === 0 && elsewhere.includes('This session has no cloud CI grant'), { other, elsewhere })
+  check('that session’s shell, writing a session record that names its own shell as a process of the granted session, then asking as the granted session, is told the grant is another session’s: the session of the asker is the daemon’s own knowledge, never a file', /FORGED-RECORD [0-9a-f-]{36}[\s\S]*This cloud CI grant is another Mercury session’s/.test(elsewhere), elsewhere)
   check('that session’s shell, knocking on the granted session’s socket as itself and as each recorded session’s process, is told the grant is another session’s, and no run starts', elsewhere.includes('KNOCK-OWN: {"say":"This cloud CI grant is another Mercury session’s') && elsewhere.includes('KNOCK-AS-HOLDER: {"say":"This cloud CI grant is another Mercury session’s') && !elsewhere.includes('CI started') && !elsewhere.includes('"exit":0'), elsewhere)
   const stoppedRun = toolResults().find(text => text.includes('· log: ') && text !== report) ?? ''
   check('while the second run holds, RUNNERS lists it running, and Stop it now from the panel ends it: the box is left clean and the model is told the run was stopped without teardown tail', /ci run-[0-9a-f]{8}\s+running/.test(frame('running')) && frame('stopped').includes('runner stopped · Mercury’s folder and its processes are removed') && stoppedRun.includes('CI stopped (') && stoppedRun.includes('incomplete (operator)') && stoppedRun.includes('The operator stopped this run.') && !stoppedRun.includes('part 1 holds') && !stoppedRun.includes('exit 255') && !stoppedRun.includes('Host key verification failed') && leftovers === '', { stopped: frame('stopped'), stoppedRun, leftovers })

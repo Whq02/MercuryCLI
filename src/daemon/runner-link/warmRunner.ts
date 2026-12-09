@@ -78,7 +78,7 @@ interface WarmRosterPort {
   onExit?(short: string, listener: () => void): () => void
   patchSeatClaim(
     short: string,
-    patch: { model: string; agyGeneration?: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
+    patch: { sessionId: string; model: string; agyGeneration?: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
   ): RunnerChildSpec | null
 }
 
@@ -423,6 +423,7 @@ export async function claimWarmRunner(
   }
   pool.delete(args.workspaceId)
   const spec = roster.patchSeatClaim(entry.short, {
+    sessionId: args.sessionId,
     agyGeneration: args.agyGeneration ?? agyExemptGeneration(),
     model: args.modelKey,
     ...(args.modelSignOuts !== undefined ? { modelSignOuts: args.modelSignOuts } : {}),
