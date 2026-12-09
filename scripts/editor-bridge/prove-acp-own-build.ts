@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
+import { listedCommandLine } from '../lib/seatForensics.ts'
+import { shellTreeRows } from '../lib/toolShellTree.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -38,7 +40,7 @@ process.env.MERCURY_CONFIG_DIR = configHome
 const runtime = join(scratch, 'runtime')
 const builds = join(runtime, 'builds')
 mkdirSync(builds, { recursive: true })
-symlinkSync(dirname(DIST), join(builds, 'live'))
+symlinkSync(dirname(DIST), join(builds, 'live'), 'junction')
 const nextBuild = join(builds, 'next')
 mkdirSync(nextBuild)
 const marker = join(scratch, 'next-build-ran')
@@ -47,7 +49,7 @@ writeFileSync(
   `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(marker)}, process.argv.slice(1).join(' ') + '\\n')\nsetTimeout(() => process.exit(0), 200)\n`,
 )
 const current = join(runtime, 'current')
-symlinkSync(join('builds', 'live'), current)
+symlinkSync(join('builds', 'live'), current, 'junction')
 const pointerScript = join(current, 'mercury.mjs')
 
 const servers: ChildProcess[] = []
@@ -71,23 +73,9 @@ const api = await startFixtureApi([{ kind: 'text', text: 'never asked' }])
 const acp = await import('@agentclientprotocol/sdk')
 
 function childPids(serverPid: number): number[] {
-  try {
-    return execFileSync('pgrep', ['-P', String(serverPid)], { encoding: 'utf8' })
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number)
-  } catch {
-    return []
-  }
+  return shellTreeRows(serverPid).filter(row => row.ppid === serverPid).map(row => row.pid)
 }
-function argvOf(pid: number): string {
-  try {
-    return execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim()
-  } catch {
-    return ''
-  }
-}
+const argvOf = listedCommandLine
 async function untilTrue(cond: () => boolean, ms: number): Promise<boolean> {
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
@@ -126,10 +114,9 @@ check('the server answers initialize', init.protocolVersion === acp.PROTOCOL_VER
 check('the server itself runs through the pointer path', argvOf(server.pid!).includes(pointerScript), `${argvOf(server.pid!)} — the server process must be started as node <runtime pointer>/mercury.mjs acp; this fixture launch is in section (1) of this proof`)
 
 section('(2) the runtime pointer moves to another build')
-const tmpLink = join(runtime, 'current.next')
-symlinkSync(join('builds', 'next'), tmpLink)
-renameSync(tmpLink, current)
-check('the pointer now names the other build', realpathSync(pointerScript) === realpathSync(join(nextBuild, 'mercury.mjs')), `${realpathSync(pointerScript)} — the renameSync swap of the current link in section (2) of this proof did not land; check the runtime link setup at the top of this file`)
+rmSync(current)
+symlinkSync(join('builds', 'next'), current, 'junction')
+check('the pointer now names the other build', realpathSync(pointerScript) === realpathSync(join(nextBuild, 'mercury.mjs')), `${realpathSync(pointerScript)} — the relinking of the current link in section (2) of this proof did not land; check the runtime link setup at the top of this file`)
 
 section('(3) session/new spawns the build the server booted from')
 let children: string[] = []
