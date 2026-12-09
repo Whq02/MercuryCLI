@@ -40,6 +40,7 @@ export interface ResolvedModelPricing {
 }
 
 const WEB_SEARCH_PER_REQUEST = 0.01
+const OPENAI_WEB_SEARCH_TOOL_PER_CALL = 0.01
 
 function tierFromInputOutput(input: number, output: number): ModelCosts {
   return {
@@ -253,7 +254,8 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
   anthropic: (model, promptTokens) => firstPartyPricing(model, promptTokens),
   openai: (model, promptTokens, startedAtMs) => {
     const pin = gptDisplayPin(model)
-    return pin === undefined ? undefined : recorded(engineTier(gptPriceTierFor(pin, promptTokens, utcDayOf(startedAtMs))))
+    const tier = pin === undefined ? undefined : engineTier(gptPriceTierFor(pin, promptTokens, utcDayOf(startedAtMs)))
+    return recorded(tier === undefined ? undefined : { ...tier, webSearchRequests: OPENAI_WEB_SEARCH_TOOL_PER_CALL })
   },
   zai: model => recorded(engineTier(glmPricePin(model))),
   moonshot: model => recorded(engineTier(kimiDisplayPin(model))),

@@ -119,6 +119,7 @@ export interface OpenaiResponsesRequest {
     }
   }
   max_output_tokens?: number
+  max_tool_calls?: number
 }
 
 

@@ -25,7 +25,7 @@ Hugging Face is not a target: it has model endpoints, no shell. Mercury rents on
 ## Two money limits, never one
 
 - `--cap-usd` bounds compute on a new Modal sandbox. It does not cover volumes, network or the account balance.
-- `--model-budget` (agent only) stops new calls and is no ceiling: once the runner's model calls have cost that much on the operator's accounts, this computer takes no new one, and up to 4 calls already running can pass it. A model with no price on file, such as a subscription sign-in, is stopped by `--max-calls` (default 1000) instead.
+- `--model-budget` (agent only) stops new calls and is no ceiling: once the runner's model calls have cost that much on the operator's accounts, this computer takes no new one, and up to 4 calls already running can pass it. A subscription sign-in is priced by its model, as an API key is. A model with no price on file (one on a custom endpoint, a local model on another machine, an id its provider's price list in Mercury lacks) is stopped by `--max-calls` (default 1000) alone, and the start asks for that flag.
 
 ## `mercury cloud ci`
 

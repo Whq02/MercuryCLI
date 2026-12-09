@@ -169,6 +169,11 @@ try {
       { status: small.answered.status, counts: countsOf(model), read: read.at(-1), heldUsd: small.heldUsd, chargedUsd: small.chargedUsd, spend: spentBy(small.answered), refused: large && refusal(large), text: small.answered.text.slice(0, 600) })
   }
 
+  const [words] = await box.asRunner(runner, [box.call(GPT, [{ type: 'document', source: { type: 'text', media_type: 'text/plain', data: 'A page of words.' } }, { type: 'text', text: 'What does this say?' }], { maxOutputTokensOverride: REPLY_TOKENS })])
+  check('a document that is no PDF, on a road where Mercury asks for a count of PDFs alone, is held as the model’s whole window and refused in words that say so, with no count asked',
+    words?.status === 402 && refusal(words).includes('-token window because it carries a document and Mercury asks OpenAI to count a PDF alone') && countsOf(GPT).length === 2,
+    { status: words?.status, refused: words && refusal(words), counts: countsOf(GPT) })
+
   const asked = counts.length, made = box.ledger(runner).calls
   const [heavy] = await box.asRunner(runner, [box.call(DEAR, [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: blankPdf(7).toString('base64') } }, { type: 'text', text: 'x'.repeat(1_500_000) }], { maxOutputTokensOverride: REPLY_TOKENS })])
   check('a call whose text alone no longer fits what is left is refused before its document is counted: the provider is asked for no count and the call is not one of the runner’s calls',

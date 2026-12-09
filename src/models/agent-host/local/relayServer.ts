@@ -1,7 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { z } from 'zod/v4'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
 import { EMPTY_USAGE } from '../../../engine/request-parts/emptyUsage.js'
@@ -44,7 +47,7 @@ export type RelayWatch = {
 }
 
 type ModelRelay = {
-  readonly port: number
+  readonly address: string
   readonly bodyLimitBytes: number
   spentUsd(): number
   calls(): number
@@ -58,6 +61,7 @@ class Refusal extends Error {
 }
 
 const SCAN_DEPTH = 64
+const SOCKET_PATH_BYTES = 103
 
 const digestOf = (value: string): Buffer => createHash('sha256').update(value).digest()
 
@@ -496,10 +500,19 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     answering.add(answered)
     void answered.finally(() => answering.delete(answered))
   })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
+  const folder = process.platform === 'win32' ? undefined : mkdtempSync(join(tmpdir(), 'mercury-relay-'))
+  const socket = folder === undefined ? undefined : join(folder, 'relay.sock')
+  try {
+    if (socket !== undefined && Buffer.byteLength(socket) > SOCKET_PATH_BYTES) throw new Error(`The model relay’s socket would be ${socket}, a longer path than a socket can have. Set TMPDIR to a shorter folder and start again.`)
+    if (socket === undefined) server.listen(0, '127.0.0.1')
+    else server.listen(socket)
+    await once(server, 'listening')
+  } catch (error) {
+    if (folder !== undefined) rmSync(folder, { recursive: true, force: true })
+    throw error
+  }
   return {
-    port: (server.address() as AddressInfo).port,
+    address: socket ?? `127.0.0.1:${(server.address() as AddressInfo).port}`,
     bodyLimitBytes,
     spentUsd: () => spentUsd,
     calls: () => calls,
@@ -507,6 +520,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
       server.closeAllConnections()
       server.close()
       await once(server, 'close')
+      if (folder !== undefined) rmSync(folder, { recursive: true, force: true })
       await Promise.allSettled(answering)
     },
   }

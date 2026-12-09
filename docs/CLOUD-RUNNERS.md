@@ -138,13 +138,25 @@ environment values in them, are not applied there.
 **What the machine never gets.** A model key, a sign-in or your settings. The
 agent's model calls travel through an SSH socket back to this computer, which
 makes them on your accounts and returns the reply. `--model` picks the model
-(your default otherwise) and `--also-model A,B` allows more.
+(your default otherwise) and `--also-model A,B` allows more. On macOS and
+Linux this computer answers on a socket in a folder only you can enter, and
+every SSH connection of a run ends when `mercury cloud` does, however it ends.
 
 **Two limits, counted apart.** `--cap-usd` bounds Modal compute, as above.
 `--model-budget` stops new calls and is no ceiling: once the agent's model calls have
 cost that much, this computer takes no new one, and up to 4 calls already running
-can pass it. A model Mercury has no price for, such as a subscription
-sign-in, is stopped by `--max-calls` (default 1000) instead.
+can pass it. A call is held before it starts at what its request can cost,
+with the fee of the 8 web searches it may make, and charged afterwards what
+the provider reports. The text a search brings back is billed as input inside
+the call, so it is charged and not held; on a ChatGPT sign-in the same goes
+for a search past the eighth in one call.
+
+`--max-calls` (default 1000) bounds the number of calls whatever they cost. A
+model with no price on file is stopped by it alone, and a start that names
+one asks for the flag: a model on a custom endpoint, a local model that runs
+on another machine, or an id its provider's price list in Mercury does not
+carry, unless `models` in your settings states its prices. A subscription
+sign-in is priced by its model, as an API key is.
 
 **A call that carries a document is weighed first.** A provider bills a PDF by
 the page, not by its size, so before such a call this computer asks the
@@ -157,6 +169,11 @@ for how far theirs can be off, so Mercury holds 5% more, a margin of its own.
 Where the provider has no count call, or the count fails, the call is held at
 the price of the model's whole context window. A call refused after its
 document was counted still counts toward `--max-calls`.
+
+**Images are sized on the machine.** The agent's tools size their images
+before they send them. This computer passes an image to the provider as it
+arrived and decodes none; a call that carries an image larger than the model
+allows a side is refused.
 
 **Permissions.** The agent runs without permission prompts as the SSH user.
 Use a machine where that is acceptable.
@@ -292,11 +309,13 @@ A session that never opens `/cloud` carries nothing for it.
 | `its host key has changed` | If you rebuilt the machine, run the `ssh-keygen -R` command it prints and start again; the next start prints the new key's fingerprint. If you did not, do not connect: something may sit between this computer and the machine. |
 | `could not sign in` or `no answer from …`, with `nothing was started` | The machine was never reached, so nothing is on it and no runner is listed. Run the `ssh` line it prints to test the machine, then start again. |
 | It asks you to install `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
+| `a longer path than a socket can have` | The model relay listens on a socket in a folder of its own under `TMPDIR`. Set `TMPDIR` to a shorter folder and start again. |
 | `Install Docker Buildx on the runner for this Dockerfile` | Install Docker's Buildx plugin there, or run on the machine itself with `--runtime bare-ssh`. |
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's `sshd_config`. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
 | `has made its … model calls`, `has spent $…` | Start again with a larger `--max-calls` or `--model-budget`. |
 | `its document held at`, `carries a document`, `before its document is counted` | The call does not fit what is left of `--model-budget`: held at the provider's count of its document, held at the price of the model's whole context window where the words say why nothing counted it, or too large even before its document is counted. Start again with a larger `--model-budget`, or with another model when it says Mercury has no context window on record for this one. |
+| `sizes no image for a cloud runner` | A call carried an image larger than the model allows a side. The agent's tools size their images on the machine before sending, and this computer does not. Start the agent again. |
 | `is outside this cloud runner’s models` | Start again with `--also-model`. |
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |

@@ -2,7 +2,9 @@ import { declaredRouteOf, providerDisplayName, type CallModelRoute } from './rou
 
 export type DocumentCount = { readonly tokens: number } | { readonly uncounted: string }
 
-export type DocumentCounter = (model: string, documents: readonly object[], signal: AbortSignal, asking: () => void) => Promise<number | undefined>
+export type DocumentCounter = (model: string, documents: readonly object[], signal: AbortSignal, asking: () => void) => Promise<number | { readonly uncounted: string }>
+
+export const COUNT_TIMEOUT_MS = 30_000
 
 export class CountAnswered extends Error {
   constructor(readonly status: number) {
@@ -25,7 +27,7 @@ export async function countDocuments(model: string, documents: readonly object[]
   const provider = providerDisplayName(route)
   try {
     const tokens = await (await counter.load())(model, documents, signal, asking)
-    if (tokens === undefined) return { uncounted: `${provider} has no call that counts one for this account` }
+    if (typeof tokens !== 'number') return tokens
     if (!Number.isFinite(tokens) || tokens < 0) return { uncounted: `${provider}’s count call answered without a count` }
     return { tokens: Math.ceil(tokens + tokens * counter.marginPercent / 100) }
   } catch (error) {

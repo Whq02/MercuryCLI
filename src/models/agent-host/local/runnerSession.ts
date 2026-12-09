@@ -78,7 +78,7 @@ async function resolveRelaySshConfig(target: SshTarget, signal: AbortSignal): Pr
   return filterRelaySshConfig(stdout)
 }
 
-function relaySshArgs(target: SshTarget, configFile: string, socket: string, port: number): string[] {
+function relaySshArgs(target: SshTarget, configFile: string, socket: string, relay: string): string[] {
   const base = sshArguments(target)
   const knownHostsOpts: string[] = []
   for (let i = 0; i < base.length - 1; i++) {
@@ -87,7 +87,7 @@ function relaySshArgs(target: SshTarget, configFile: string, socket: string, por
       i++
     }
   }
-  return ['-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'GSSAPIDelegateCredentials=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'ExitOnForwardFailure=yes', '-o', 'Tunnel=no', '-o', 'StrictHostKeyChecking=yes', ...knownHostsOpts, '-R', `${socket}:127.0.0.1:${port}`, '-F', configFile, target.host]
+  return ['-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'GSSAPIDelegateCredentials=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'ExitOnForwardFailure=yes', '-o', 'Tunnel=no', '-o', 'StrictHostKeyChecking=yes', ...knownHostsOpts, '-R', `${socket}:${relay}`, '-F', configFile, target.host]
 }
 
 export async function launchRunner(place: RunnerPlace, launch: RunnerLaunch, signal: AbortSignal): Promise<void> {
@@ -120,7 +120,7 @@ emit
 
 type FollowHooks = { offset(): number; rows(lines: string[], bytes: number): void; waiting(words: string, waitMs: number): void; active?: () => boolean }
 
-export async function followRunner(place: RunnerPlace, port: number, hooks: FollowHooks, signal: AbortSignal): Promise<number> {
+export async function followRunner(place: RunnerPlace, relay: string, hooks: FollowHooks, signal: AbortSignal): Promise<number> {
   const socket = relaySocketOf(place.workdir)
   const strictTarget: SshTarget = { ...place.target, strictHostKey: true }
   const down = { code: 'SSH_DOWN', words: 'the runner cannot be reached over SSH' }
@@ -139,7 +139,7 @@ export async function followRunner(place: RunnerPlace, port: number, hooks: Foll
       try {
         await remote(strictTarget, `test -d ${q(place.workdir)} || { echo ${FOLDER_GONE} >&2; exit 3; }; rm -f ${q(socket)}`, { signal })
         writeFileSync(configFile, await resolveRelaySshConfig(strictTarget, signal), { mode: 0o600 })
-        const session = await execute('ssh', [...relaySshArgs(strictTarget, configFile, socket, port), followScript(place.id, place.workdir, hooks.offset())], {
+        const session = await execute('ssh', [...relaySshArgs(strictTarget, configFile, socket, relay), followScript(place.id, place.workdir, hooks.offset())], {
           signal,
           log: (stream, text) => {
             if (stream === 'stderr') {

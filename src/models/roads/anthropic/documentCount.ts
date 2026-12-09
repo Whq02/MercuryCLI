@@ -1,10 +1,8 @@
 import type { MessageParam } from '../../../engine/message-shapes/wire.js'
 import { normalizeModelStringForAPI } from '../../catalogue/engineModel.js'
 import { getModelBetas } from '../../facts/capabilities.js'
-import type { DocumentCounter } from '../documentCount.js'
+import { COUNT_TIMEOUT_MS, type DocumentCounter } from '../documentCount.js'
 import { getAnthropicClient } from './anthropicClientFactory.js'
-
-const COUNT_TIMEOUT_MS = 30_000
 
 export const countAnthropicDocuments: DocumentCounter = async (model, documents, signal, asking) => {
   const betas = getModelBetas(model)
