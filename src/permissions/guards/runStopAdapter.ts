@@ -24,7 +24,6 @@ import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
-  evidenceDemandCount,
   verificationSummary,
   workspaceVerifiable,
 } from '../../platform/verification/verificationState.js'
@@ -96,7 +95,6 @@ export async function evaluateStopAttempt(
         state: 'verified' | 'stale' | 'failed' | 'unverified'
         mutationsSinceEvidence: number
         workspaceVerifiable?: boolean
-        priorEvidenceDemands?: number
       }
     | null = null
   try {
@@ -105,7 +103,6 @@ export async function evaluateStopAttempt(
       state: s.state,
       mutationsSinceEvidence: s.mutationsSinceEvidence,
       workspaceVerifiable: workspaceVerifiable(cwd, owner),
-      priorEvidenceDemands: evidenceDemandCount(owner),
     }
   } catch {
     verification = null
