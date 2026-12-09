@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { runCloudCi } from '../../../../src/models/hosting/compute/ci.js'
 import { runnerSpec } from '../../../../src/models/hosting/compute/admission.js'
+import { modalDefaultImageFacts, MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS, readCachedModalDefaultImage, rent, endRental, type ModalRentalProgress } from '../../../../src/models/hosting/compute/rental.js'
 import { withCommitSnapshot } from '../../../../src/models/hosting/compute/sync.js'
 import { appendRunnerEvent, readRunnerEvents } from '../../../../src/models/hosting/compute/events.js'
 import { hostDirectory } from '../../../../src/models/hosting/store.js'
 import { listRunnerRecords, type RunnerRecord } from '../../../../src/models/hosting/compute/lease.js'
+import { writeStoredModalToken } from '../../../../src/models/sign-in/account-ledger/providerSecrets.js'
+import type { HostRunner } from '../../../../src/models/hosting/ssh.js'
+import { venvPythonPath } from '../../../../src/platform/host-os/programs.js'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { modalComputeRate, runnerComputeSeconds } from '../../../../src/models/hosting/costs.js'
 import { fileURLToPath } from 'node:url'
@@ -50,12 +54,32 @@ try {
     assert.notEqual(spawnSync('git', ['cat-file', '-e', parent], { cwd: dest }).status, 0); assert.equal(git(dest, 'ls-files'), 'tracked'); assert.equal(git(dest, 'remote'), ''); git(dest, 'apply', '--binary', patch!); assert.deepEqual(readFileSync(join(dest, 'tracked')), Buffer.from([0, 255, 17]))
   })
   writeFileSync(join(dir, 'modal.py'), `import json,os
+class NotFoundError(Exception):
+ pass
 class App:
  @staticmethod
  def lookup(name,create_if_missing=False): return name
+class BuiltImage:
+ def __init__(self,python_version=None):
+  self.python_version=python_version
+  self.packages=[]
+  self.object_id=None
+ def apt_install(self,*pkgs):
+  self.packages.extend(pkgs); return self
+ def build(self,app):
+  count=int(open('build_count').read())+1 if os.path.exists('build_count') else 1
+  open('build_count','w').write(str(count))
+  self.object_id=f'im-default{count}'
+  open('build_request','w').write(json.dumps(dict(app=app,python_version=self.python_version,packages=self.packages,id=self.object_id)))
+  return self
 class Image:
  @staticmethod
- def from_id(id): return id
+ def from_id(id):
+  missing=set(open('missing_images').read().splitlines()) if os.path.exists('missing_images') else set()
+  if id in missing: raise NotFoundError(f'Image {id} not found')
+  return id
+ @staticmethod
+ def debian_slim(python_version=None): return BuiltImage(python_version)
 class Volume:
  @staticmethod
  def from_name(name,create_if_missing=False): assert not create_if_missing; return name
@@ -75,7 +99,9 @@ class Sandbox:
  def create(*args,**ks):
   open('request','w').write(json.dumps([args,ks])); return Sandbox()
  @staticmethod
- def from_id(id): assert id=='sb-fixture'; return Sandbox()
+ def from_id(id):
+  if id=='sb-gone': raise NotFoundError('Sandbox sb-gone not found')
+  assert id=='sb-fixture'; return Sandbox()
  def exec(self,*args): return Proc()
  def tunnels(self): return {22:Tunnel()}
  def wait_until_ready(self,**ks): pass
@@ -89,4 +115,170 @@ class Sandbox:
   assert.equal(request.timeout, seconds); assert.equal(request.idle_timeout, 2); assert.deepEqual(request.cpu, [2, 2]); assert.deepEqual(request.memory, [4096, 4096]); assert.equal(request.include_oidc_identity_token, false); assert.deepEqual(request.volumes, { '/mercury-cache': 'warm-cache' }); assert.ok(!JSON.stringify([argv, request]).includes('fixture-local-only'))
   run('end', 'sb-fixture'); assert.equal(readFileSync(join(dir, 'terminated'), 'utf8'), '1')
   console.log('Compute-cap admission/floor, provider-enforced lifetime, existing cache volume, isolated creation payload and verified termination: PASS')
+
+  const prevHome = process.env.HOME
+  const prevUserProfile = process.env.USERPROFILE
+  const prevCredStore = process.env.MERCURY_CREDENTIAL_STORE
+  const fakeHome = join(dir, 'home')
+  mkdirSync(fakeHome, { recursive: true })
+  process.env.HOME = fakeHome
+  process.env.USERPROFILE = fakeHome
+  process.env.MERCURY_CREDENTIAL_STORE = 'file'
+  try {
+    const modalVenvDir = join(fakeHome, '.local', 'share', 'mercury-host', 'modal', 'venv')
+    const modalPy = venvPythonPath(modalVenvDir)
+    mkdirSync(dirname(modalPy), { recursive: true })
+    writeFileSync(modalPy, '', { mode: 0o700 })
+    writeFileSync(join(modalVenvDir, '.mercury-modal'), '1.7.0\n', { mode: 0o600 })
+    writeStoredModalToken('ak-fixture1:as-fixturesecret1')
+
+    const explicitFacts = modalDefaultImageFacts('im-explicit')
+    assert.deepEqual(explicitFacts, { buildsDefaultImage: false, defaultImageBuildEstimateSeconds: 0, defaultImageCountsAgainstLimit: true })
+    const beforeBuildFacts = modalDefaultImageFacts(undefined)
+    assert.deepEqual(beforeBuildFacts, { buildsDefaultImage: true, defaultImageBuildEstimateSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS, defaultImageCountsAgainstLimit: true })
+
+    let clockMs = 1_700_000_000_000
+    let buildAdvanceMs = 17_000
+    const standinRunner: HostRunner = {
+      async run(command, args, _signal, _timeoutMs, env) {
+        if (command === 'ssh-keygen') {
+          if (args[0] === '-y') return 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIfixtureKey mercury-host\n'
+          const fileAt = args.indexOf('-f')
+          writeFileSync(args[fileAt + 1]!, 'fixture-private-key', { mode: 0o600 })
+          return ''
+        }
+        const opArgs = args.slice(3)
+        if (opArgs[0] === 'ensure-image') clockMs += buildAdvanceMs
+        const child = spawnSync('python3', ['-c', args[2]!, ...opArgs], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, PYTHONPATH: dir, ...(env ?? {}) } })
+        if (child.status !== 0) throw new Error((child.stderr || child.stdout || 'python exited ' + child.status).trim())
+        return child.stdout
+      },
+      tunnel() { throw new Error('no tunnel in stand-in') },
+    }
+
+    const progress1: ModalRentalProgress[] = []
+    const beforeCreate1: { price: number; seconds: number }[] = []
+    const rent1 = await rent(
+      { vendor: 'modal', capUsd: 1, maxMs: 120_000, idleMs: 60_000 },
+      'run-' + randomUUID(),
+      standinRunner,
+      AbortSignal.timeout(10_000),
+      (price, secs) => beforeCreate1.push({ price, seconds: secs }),
+      { onProgress: event => progress1.push(event), now: () => clockMs },
+    )
+    assert.equal(readFileSync(join(dir, 'build_count'), 'utf8'), '1')
+    const buildReq = JSON.parse(readFileSync(join(dir, 'build_request'), 'utf8'))
+    assert.equal(buildReq.app, 'mercury-cloud-runners')
+    assert.equal(buildReq.python_version, '3.12')
+    assert.deepEqual(buildReq.packages, ['git', 'openssh-server', 'ca-certificates', 'procps'])
+    assert.deepEqual(progress1, [
+      { type: 'image-build-start', estimatedSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS },
+      { type: 'image-build-done', imageId: 'im-default1', elapsedMs: 17_000 },
+    ])
+    const [, openReq1] = JSON.parse(readFileSync(join(dir, 'request'), 'utf8'))
+    assert.equal(openReq1.image, 'im-default1')
+    assert.equal(openReq1.timeout, 103)
+    assert.equal(openReq1.idle_timeout, 60)
+    assert.equal(rent1.seconds, 103)
+    assert.equal(rent1.totalSeconds, 120)
+    assert.equal(rent1.imageId, 'im-default1')
+    assert.equal(rent1.imageBuilt, true)
+    assert.equal(rent1.imageBuildMs, 17_000)
+    assert.deepEqual(beforeCreate1, [{ price: modalComputeRate, seconds: 120 }])
+
+    const cachePath = join(hostDirectory(), 'modal-default-image.json')
+    if (process.platform !== 'win32') assert.equal(statSync(cachePath).mode & 0o777, 0o600)
+    const cacheRaw = readFileSync(cachePath, 'utf8')
+    assert.ok(!cacheRaw.includes('ak-fixture1') && !cacheRaw.includes('as-fixturesecret1'))
+    assert.equal(readCachedModalDefaultImage(), 'im-default1')
+    assert.deepEqual(modalDefaultImageFacts(undefined), {
+      buildsDefaultImage: false,
+      defaultImageBuildEstimateSeconds: 0,
+      defaultImageCountsAgainstLimit: true,
+      cachedImageId: 'im-default1',
+    })
+
+    const progress2: ModalRentalProgress[] = []
+    const rent2 = await rent(
+      { vendor: 'modal', capUsd: 1, maxMs: 120_000, idleMs: 60_000 },
+      'run-' + randomUUID(),
+      standinRunner,
+      AbortSignal.timeout(10_000),
+      () => {},
+      { onProgress: event => progress2.push(event), now: () => clockMs },
+    )
+    assert.equal(readFileSync(join(dir, 'build_count'), 'utf8'), '1')
+    assert.deepEqual(progress2, [])
+    const [, openReq2] = JSON.parse(readFileSync(join(dir, 'request'), 'utf8'))
+    assert.equal(openReq2.image, 'im-default1')
+    assert.equal(openReq2.timeout, 120)
+    assert.equal(rent2.imageBuilt, false)
+    assert.equal(rent2.imageBuildMs, 0)
+
+    writeFileSync(join(dir, 'missing_images'), 'im-default1\n')
+    buildAdvanceMs = 11_000
+    const progress3: ModalRentalProgress[] = []
+    const rent3 = await rent(
+      { vendor: 'modal', capUsd: 1, maxMs: 120_000, idleMs: 60_000 },
+      'run-' + randomUUID(),
+      standinRunner,
+      AbortSignal.timeout(10_000),
+      () => {},
+      { onProgress: event => progress3.push(event), now: () => clockMs },
+    )
+    assert.equal(readFileSync(join(dir, 'build_count'), 'utf8'), '2')
+    assert.deepEqual(progress3, [
+      { type: 'image-build-start', estimatedSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS },
+      { type: 'image-build-done', imageId: 'im-default2', elapsedMs: 11_000 },
+    ])
+    const [, openReq3] = JSON.parse(readFileSync(join(dir, 'request'), 'utf8'))
+    assert.equal(openReq3.image, 'im-default2')
+    assert.equal(openReq3.timeout, 109)
+    assert.equal(rent3.seconds, 109)
+    assert.equal(rent3.imageId, 'im-default2')
+    assert.equal(rent3.imageBuilt, true)
+    assert.equal(readCachedModalDefaultImage(), 'im-default2')
+
+    const rent4 = await rent(
+      { vendor: 'modal', image: 'im-custom9', capUsd: 1, maxMs: 120_000, idleMs: 60_000 },
+      'run-' + randomUUID(),
+      standinRunner,
+      AbortSignal.timeout(10_000),
+      () => {},
+      { now: () => clockMs },
+    )
+    assert.equal(readFileSync(join(dir, 'build_count'), 'utf8'), '2')
+    const [, openReq4] = JSON.parse(readFileSync(join(dir, 'request'), 'utf8'))
+    assert.equal(openReq4.image, 'im-custom9')
+    assert.equal(rent4.imageId, 'im-custom9')
+    assert.equal(rent4.imageBuilt, false)
+    assert.equal(readCachedModalDefaultImage(), 'im-default2')
+
+    writeStoredModalToken('ak-fixture2:as-fixturesecret2')
+    assert.equal(modalDefaultImageFacts(undefined).buildsDefaultImage, true)
+    buildAdvanceMs = 125_000
+    rmSync(join(dir, 'request'), { force: true })
+    await assert.rejects(
+      rent(
+        { vendor: 'modal', capUsd: 1, maxMs: 120_000, idleMs: 60_000 },
+        'run-' + randomUUID(),
+        standinRunner,
+        AbortSignal.timeout(10_000),
+        () => {},
+        { now: () => clockMs },
+      ),
+      /used the whole compute limit/,
+    )
+    assert.equal(readFileSync(join(dir, 'build_count'), 'utf8'), '3')
+    assert.equal(readCachedModalDefaultImage(), 'im-default3')
+    assert.equal(modalDefaultImageFacts(undefined).buildsDefaultImage, false)
+    assert.throws(() => readFileSync(join(dir, 'request'), 'utf8'))
+
+    await endRental({ id: 'run-' + randomUUID(), vendor: 'modal', resourceId: 'sb-gone', workdir: '/tmp/x', startedAt: new Date().toISOString(), expiresAt: new Date().toISOString(), pricePerHour: modalComputeRate, providerSeconds: 60, status: 'opening' }, standinRunner)
+    console.log('Modal default image: build once and reuse, 0600 token-scoped cache, 404 recovery, build seconds counted against limit, explicit image untouched, three card facts: PASS')
+  } finally {
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUserProfile
+    if (prevCredStore === undefined) delete process.env.MERCURY_CREDENTIAL_STORE; else process.env.MERCURY_CREDENTIAL_STORE = prevCredStore
+  }
 } finally { rmSync(dir, { recursive: true, force: true }) }

@@ -172,9 +172,9 @@ export class ModalClient implements HostVendor {
     if (/App is already stopped\./.test(text)) return new HostVendorHttpError('Modal says the app is already stopped', 410)
     return new Error('Modal could not ' + what + ': ' + said)
   }
-  async sandboxControl(script: string, args: string[], signal: AbortSignal): Promise<string> {
+  async sandboxControl(script: string, args: string[], signal: AbortSignal, timeoutMs = 120_000): Promise<string> {
     if (!installed()) throw new Error(WORDS.notInstalled)
-    try { return await this.runner.run(venvPython(), ['-I', '-c', script, ...args], signal, 120_000, this.env()) } catch (error) { throw this.failure(error, 'sandbox control', 120_000) }
+    try { return await this.runner.run(venvPython(), ['-I', '-c', script, ...args], signal, timeoutMs, this.env()) } catch (error) { throw this.failure(error, 'sandbox control', timeoutMs) }
   }
   private async call(command: string, args: readonly string[], what: string, signal?: AbortSignal, timeoutMs = this.timing.requestTimeoutMs ?? 60_000, outputChars?: number): Promise<string> {
     if (!installed()) throw new Error(WORDS.notInstalled)
