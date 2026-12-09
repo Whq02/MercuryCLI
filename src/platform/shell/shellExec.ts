@@ -18,6 +18,7 @@ import { appendNoFollowFlags } from '../host-os/files.js'
 import { nativeCwdFromRecordedShell, shellPathToNative } from '../host-os/paths.js'
 import { posixExitSignalsCount } from '../host-os/processes.js'
 import { invalidateSessionEnvCache } from '../environment/sessionEnvironment.js'
+import { getSessionEnvVars } from '../environment/sessionEnvVars.js'
 import { createBashShellProvider } from './bashProvider.js'
 import { createEngineCommandProvider, perCommandEngineBinary, resolveShellEngine, runEngineCommand, resolveEngineSessionCeiling } from './engineSession.js'
 import { getInitialSettings } from '../settings/settings.js'
@@ -25,7 +26,7 @@ import { getCachedPowerShellPath } from './powershellDetection.js'
 import { createPowerShellProvider } from './powershellProvider.js'
 import type { ShellProvider, ShellType } from './shellProvider.js'
 import type { ClosingPlace, FrameHandOver } from './shellProvider.js'
-import { fallbackEngineBinary, systemShellRecord } from './shellRecord.js'
+import { fallbackEngineBinary, settledSystemShell, systemShellRecord } from './shellRecord.js'
 import { wrapSpawn, createAbortedCommand, createFailedCommand, type ExecResult, type ShellCommand } from './shellProcess.js'
 import { noteMsysGroupLeftBehind, noteShellOfThisProcess, tellProcessGroupTheShell, tellWhatProcessGroupEnds } from '../processes/processGroup.js'
 import { toolShellEnv, subprocessEnv, withLoginExports } from '../processes/subprocessEnv.js'
@@ -80,6 +81,14 @@ async function spawnRoad(shellType: ShellType): Promise<SpawnRoad> {
   return { provider, engineBinary, recordsBash }
 }
 
+function startingEnvironment(overrides: NodeJS.ProcessEnv, loginShell: string | undefined, inheritSessionEnv: boolean): { env: NodeJS.ProcessEnv; scrubbed: string[] } {
+  const base = inheritSessionEnv
+    ? { env: subprocessEnv(), scrubbed: [] as string[] }
+    : scrubSessionEnvStamps(subprocessEnv())
+  const env = toolShellEnv(base.env, overrides)
+  return { env: loginShell === undefined ? env : withLoginExports(env, loginExports(loginShell), base.scrubbed), scrubbed: base.scrubbed }
+}
+
 async function commandEnvironment(
   road: SpawnRoad,
   shellType: ShellType,
@@ -87,14 +96,15 @@ async function commandEnvironment(
   inheritSessionEnv: boolean,
 ): Promise<{ env: NodeJS.ProcessEnv; scrubbed: string[] }> {
   const environmentOverrides = await road.provider.getEnvironmentOverrides(command)
-  const base = inheritSessionEnv
-    ? { env: subprocessEnv(), scrubbed: [] as string[] }
-    : scrubSessionEnvStamps(subprocessEnv())
-  const env = toolShellEnv(base.env, {
-    ...(road.recordsBash ? {} : { SHELL: shellType === 'bash' ? road.provider.shellPath : undefined }),
-    ...environmentOverrides,
-  })
-  return { env: shellType === 'bash' ? withLoginExports(env, loginExports(road.provider.shellPath), base.scrubbed) : env, scrubbed: base.scrubbed }
+  return startingEnvironment(
+    { ...(road.recordsBash ? {} : { SHELL: shellType === 'bash' ? road.provider.shellPath : undefined }), ...environmentOverrides },
+    shellType === 'bash' ? road.provider.shellPath : undefined,
+    inheritSessionEnv,
+  )
+}
+
+export function toolShellStartingEnv(): NodeJS.ProcessEnv {
+  return startingEnvironment(Object.fromEntries(getSessionEnvVars()), settledSystemShell()?.path ?? '', false).env
 }
 
 export async function terminalShellInvocation(

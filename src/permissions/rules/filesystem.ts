@@ -42,6 +42,7 @@ import { uncPathRisk, uncPathMessage } from './uncPath.js'
 import { suspiciousWindowsPattern } from './windowsPath.js'
 import { credentialStorePath, mercurySecretPath, mercurySecretReadIgnores, protectedPathForms, spelling } from './protectedPaths.js'
 import { runtimeWritePath } from './runtimeProtection.js'
+import { credentialStorePath as shellStorePath, shellWord } from './shell-protected-paths/paths.js'
 import {
   isRemotePath,
   REMOTE_RULE_ROOT,
@@ -1157,8 +1158,8 @@ function exactCredentialStoreGrant(path: string, credential: string, context: To
 }
 
 export function credentialStoreWriteRefusal(written: string, cwd: string, context: ToolPermissionContext): string | null {
-  const credential = credentialStorePath(written.replace(/ \(Mercury could not read this command[^)]*\)$/, ''), cwd)
-  if (credential !== null && context.mode !== 'apollo' && exactCredentialStoreGrant(expandPath(spelling(written), cwd), credential, context) !== undefined) return null
+  const credential = shellStorePath(written.replace(/ \(Mercury could not read this command[^)]*\)$/, ''), cwd)
+  if (credential !== null && context.mode !== 'apollo' && exactCredentialStoreGrant(expandPath(spelling(shellWord(written, cwd)), cwd), credential, context) !== undefined) return null
   return 'Writing ' + written + ' is refused: ' + (credential ?? written) + ' is a protected system or credential path.'
 }
 

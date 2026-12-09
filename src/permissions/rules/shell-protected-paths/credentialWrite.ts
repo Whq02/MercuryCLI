@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
-import { type CommandReading, layersOf } from '../decision/commandAnalysis.js'
-import { credentialStorePath } from './paths.js'
+import { type CommandReading, layersOf, wordKnown } from '../decision/commandAnalysis.js'
+import { credentialStorePath, shellWord, spelling } from './paths.js'
 import { OTHER_WRITERS, UNREAD_ADVICE, WRITERS, WRITE_REDIRECT, expandedLayerArgvs, pathLike, pipedPrinterOperands, spelledTargetWord, unreadWords, verb, writeOperands, writtenLayerArgv } from './words.js'
 import { inlineScriptOf, inlineScriptOfArgv, inlineScriptWrites } from './inlineScripts.js'
 import { expandShellConstants, walkShellCommands } from './walk.js'
@@ -73,10 +73,17 @@ function credentialWriteWalked(command: string, powershell: boolean, cwd: string
   }, cwd)
 }
 
+function knownFolder(word: string): string | undefined {
+  const known = shellWord(word)
+  return known !== word && wordKnown(known) && /^(?:\/|[A-Za-z]:[\\/])/.test(known) ? posix.normalize(spelling(known)) : undefined
+}
+
+const readWrites = (command: string, powershell: boolean, cwd: string, returnsTo?: string): Promise<CommandReading | null> => readForFloors(command, powershell, cwd, returnsTo, knownFolder)
+
 async function credentialWritePowerShell(command: string, cwd: string): Promise<string | null> {
   const walked = await credentialWriteWalked(command, true, cwd)
   if (walked !== null) return walked
-  const read = await readForFloors(command, true, cwd)
+  const read = await readWrites(command, true, cwd)
   if (read !== null) {
     for (const [at, simple] of read.commands.entries()) {
       const after = foldersAfter(read, at, cwd)
@@ -99,7 +106,7 @@ async function credentialWritePowerShell(command: string, cwd: string): Promise<
     }
   }
   for (const text of new Set([expandShellConstants(command, true), command])) {
-    const blockRead = text === command ? read : await readForFloors(text, true, cwd)
+    const blockRead = text === command ? read : await readWrites(text, true, cwd)
     if (blockRead === null) continue
     for (const [at, simple] of blockRead.commands.entries()) {
       const ps = simple.dialect === 'powershell'
@@ -125,13 +132,14 @@ async function credentialWritePowerShell(command: string, cwd: string): Promise<
 function credentialWriteFromRead(read: CommandReading, cwd: string): string | null {
   const anchored = (path: string): boolean => /^(?:[/~$%]|[A-Za-z]:)/.test(path)
   const checkPath = (path: string, after: { folders: string[]; lost: boolean }, argv?: readonly string[], written?: readonly string[]): string | null => {
+    const word = shellWord(path, cwd)
     if (anchored(path)) {
-      if (credentialStorePath(path, cwd) === null) return null
-      return argv !== undefined ? spelledTargetWord(path, argv, written, candidate => credentialStorePath(candidate, cwd) !== null) : path
+      if (credentialStorePath(path, cwd) !== null) return argv !== undefined ? spelledTargetWord(path, argv, written, candidate => credentialStorePath(candidate, cwd) !== null) : path
+      if (anchored(word) || word === '') return null
     }
     if (!after.lost) {
       for (const here of after.folders) {
-        const full = posix.join(here, path)
+        const full = posix.join(here, word)
         if (credentialStorePath(full, here) !== null) return full
       }
     }
@@ -198,7 +206,7 @@ export async function readCredentialWrite(command: string, powershell: boolean, 
   if (powershell) return credentialWritePowerShell(command, cwd)
   const named = await credentialWriteWalked(command, false, cwd)
   if (named !== null) return named
-  const read = await readForFloors(command, false, cwd)
+  const read = await readWrites(command, false, cwd)
   if (read === null) return null
   const hit = credentialWriteFromRead(read, cwd)
   if (hit !== null) return read.exact.kind === 'parse-unavailable' ? `${hit} (${UNREAD_ADVICE})` : hit
@@ -207,7 +215,7 @@ export async function readCredentialWrite(command: string, powershell: boolean, 
     for (const word of words) if (pathLike(word) && credentialStorePath(word, cwd) !== null) return `${word} (${UNREAD_ADVICE})`
   }
   for (const place of oldFolderPlaces(read, command, cwd, () => floorsWorld(cwd).home, mercuryHomes)) {
-    const again = await readForFloors(command, false, cwd, place)
+    const again = await readWrites(command, false, cwd, place)
     if (again === null) continue
     const found = credentialWriteFromRead(again, cwd)
     if (found !== null) return again.exact.kind === 'parse-unavailable' ? `${found} (${UNREAD_ADVICE})` : found
