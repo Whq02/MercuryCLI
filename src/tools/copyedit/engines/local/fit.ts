@@ -81,12 +81,6 @@ export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<C
   }
 }
 
-export function copyeditNeededBytes(row: CopyeditEngineRow, machine?: CopyeditMachine): number {
-  const target = machine !== undefined ? toLocalMachine(machine) : localMachineFrom({ ramBytes: Number.MAX_SAFE_INTEGER, gpu: unifiedGpuOf('Metal', Number.MAX_SAFE_INTEGER, 'Metal') })
-  const res = evaluateLocalFit(target, copyeditLoad(row, machine !== undefined ? PROMPT_CACHE_MAX_MIB : undefined))
-  return res.totalMemoryBytes
-}
-
 export function copyeditOnCpu(row: CopyeditEngineRow, machine: CopyeditMachine): boolean {
   const local = toLocalMachine(machine)
   if (local.gpuState === 'unreadable' && local.gpu === undefined) return false
