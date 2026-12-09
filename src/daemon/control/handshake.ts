@@ -596,8 +596,10 @@ export async function restartDaemon(opts: {
     }
     const rec = await readDaemonState().catch(passedOverAs(null))
     const dir = rec?.dir ?? opts.dir ?? process.cwd()
-    const bye = await daemonControlRpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: 3000 })
-    if (!bye.ok) return { state: 'refused', line: `daemon v${d.version} did not stop — ${bye.error}` }
+    const { stopEveryDaemon } = await import('./stopDaemons.js')
+    const bye = await stopEveryDaemon(3000)
+    if (!bye.reply.ok) return { state: 'refused', line: `daemon v${d.version} did not stop — ${bye.reply.error}` }
+    if (bye.stayed.length > 0) return { state: 'refused', line: `daemon v${d.version} stopped, but ${bye.stayed.join('; ')}` }
     await waitForHandshake(v => v.state === 'absent', opts)
     const pid = await (opts.spawn ?? spawnSuccessorHere)(dir, opts.posture)
     if (pid === undefined) {

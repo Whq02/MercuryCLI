@@ -26,11 +26,11 @@ export async function haltAll(ctx: HaltContext): Promise<HaltResult> {
   markDaemonHaltStanddown()
   let daemon: HaltResult['daemon']
   try {
-    const reply = await stopEveryDaemon(3000)
+    const { reply, stayed } = await stopEveryDaemon(3000)
     daemon =
       reply.ok && reply.op === 'shutdown'
-        ? { ok: true, reaped: reply.reaped, workers: reply.workers }
-        : { ok: false, reason: 'no daemon running' }
+        ? { ok: true, reaped: reply.reaped, workers: reply.workers, stayed }
+        : { ok: false, reason: !reply.ok && reply.code !== 'ENOCONN' ? reply.error : 'no daemon running', stayed }
   } catch (error) {
     daemon = { ok: false, reason: errorMessage(error) }
   }

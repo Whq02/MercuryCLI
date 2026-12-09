@@ -1,6 +1,7 @@
 import { recordedSessionStarts, recordedToolShells } from '../../sessions/transcripts/concurrentSessions.js'
 import { readFileSync } from 'node:fs'
 import { execFileNoThrow } from './execFileNoThrow.js'
+import { holdingRunner } from '../host-os/peerMembership.js'
 
 const ANCESTOR_DEPTH = 64
 const READ_TIMEOUT_MS = 5000
@@ -103,10 +104,8 @@ export async function judgePeer(peer: PeerProcess, judge: PeerJudge): Promise<Pe
   const row = table.get(peer.pid)
   if (row === undefined) return { inside: `process ${peer.pid} ended before it could be told apart from a Mercury session`, session: null }
   if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return { inside: `process ${peer.pid} is not the process that connected: its number now names another process`, session: null }
-  for (const forebear of forebears(table, peer.pid)) {
-    const session = judge.runnerSession(forebear)
-    if (session !== undefined) return { inside: `it runs under runner ${forebear} of this daemon`, session }
-  }
+  const held = holdingRunner()(peer.pid, forebears(table, peer.pid), judge.runnerSession)
+  if (held !== undefined) return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
   return { inside: await insideOf(table, peer.pid, async () => judge.helpers), session: null }
 }
 

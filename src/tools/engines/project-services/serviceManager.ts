@@ -134,8 +134,10 @@ function readFileSyncDirNames(dir: string): string[] {
 
 const liveChildren = new Map<string, ChildProcess>()
 
-export function serviceChildNamed(pid: number): string | undefined {
-  for (const [key, child] of liveChildren) if (child.pid === pid && child.exitCode === null && child.signalCode === null) return key
+const childSessions = new WeakMap<ChildProcess, string>()
+
+export function serviceChildNamed(pid: number): { readonly name: string; readonly session: string | undefined } | undefined {
+  for (const [key, child] of liveChildren) if (child.pid === pid && child.exitCode === null && child.signalCode === null) return { name: key, session: childSessions.get(child) }
   return undefined
 }
 const projectChildren = new Set<string>()
@@ -623,6 +625,7 @@ export async function startService(
   }
   writeRecord(project, record)
   liveChildren.set(childKey(project, spec.name), child)
+  childSessions.set(child, sessionId)
   if (spec.lifecycle === 'project') projectChildren.add(childKey(project, spec.name))
   if (owner !== undefined && spec.lifecycle === 'session') startedBy.set(childKey(project, spec.name), { cwd: project, name: spec.name, owner })
   captureStartTokenAsync(project, spec.name, child.pid)

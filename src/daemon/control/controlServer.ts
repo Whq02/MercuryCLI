@@ -38,7 +38,7 @@ import {
 import { SESSION_VERBS, type DaemonOpFor, type SessionControlAction, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { gateControlRequest, isServedOp, sessionOfProcess, stampedReport, type GateNeeds } from './controlGate.js'
-import { peerRoad, readPeerProcess, type PeerRead } from '../../platform/processes/peerProcess.js'
+import { readPeerProcess, type PeerRead } from '../../platform/processes/peerProcess.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
 import { validateSessionKit, validateSessionKitEdit, type SessionKitEditV1, type SessionKitV1 } from '../session-seat/sessionKit.js'
@@ -76,7 +76,6 @@ export interface ControlServerDeps {
   whenReady?: () => Promise<void>
   startingHoldMs?: number
   onShutdown: (reapWorkers: boolean) => ShutdownReceipt | Promise<ShutdownReceipt>
-  leaveIfIdle?: () => { left: boolean; live: number }
   hello?: () => DaemonHelloFacts
   restartWhenIdle?: (by: string) => { state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
   signIns?: (opts: { refresh: boolean; forwarded: boolean; readOnly: boolean }) => DaemonSignInViewV1
@@ -558,9 +557,6 @@ async function routeControlRequest(
   }
   if (op === SESSION_VERBS.hello.daemon.op) {
     const facts = deps.hello?.()
-    const presenceKind = clientPresenceKindOf(raw.clientKind)
-    const presencePid = 'unread' in peer ? (peerRoad() === 'key-only' && typeof raw.clientPid === 'number' ? raw.clientPid : undefined) : peer.pid
-    if (presenceKind !== undefined && presencePid !== undefined) noteClientPresence(presencePid, presenceKind)
     logForDebugging(
       `[daemon] hello from client v${typeof raw.clientVersion === 'string' ? raw.clientVersion : '?'} proto ${
         typeof raw.proto === 'number' ? raw.proto : '?'
@@ -597,6 +593,24 @@ async function routeControlRequest(
   if (op === 'leases') {
     return answer(sock, { ok: true, op: 'leases', clients: Array.from(leases.values()) })
   }
+  const proto = raw.proto
+  if (
+    typeof proto !== 'number' ||
+    !Number.isInteger(proto) ||
+    proto < MIN_PROTO ||
+    proto > MERCURY_DAEMON_PROTO
+  ) {
+    return answer(sock, {
+      ok: false,
+      code: 'EPROTO',
+      error: `proto mismatch (server=${MERCURY_DAEMON_PROTO}, client=${
+        typeof proto === 'number' ? proto : -1
+      }) — daemon and CLI versions differ; restart Mercury`,
+      serverProto: MERCURY_DAEMON_PROTO,
+      serverVersion: currentVersion(),
+    })
+  }
+
   const gateNeeds: GateNeeds = {
     controlKey: deps.controlKey,
     runnerOf: pid => {
@@ -631,24 +645,6 @@ async function routeControlRequest(
             : 'daemon starting (adoption / lock acquisition in progress)',
       })
     }
-  }
-
-  const proto = raw.proto
-  if (
-    typeof proto !== 'number' ||
-    !Number.isInteger(proto) ||
-    proto < MIN_PROTO ||
-    proto > MERCURY_DAEMON_PROTO
-  ) {
-    return answer(sock, {
-      ok: false,
-      code: 'EPROTO',
-      error: `proto mismatch (server=${MERCURY_DAEMON_PROTO}, client=${
-        typeof proto === 'number' ? proto : -1
-      }) — daemon and CLI versions differ; restart Mercury`,
-      serverProto: MERCURY_DAEMON_PROTO,
-      serverVersion: currentVersion(),
-    })
   }
 
   if (deps.handover !== undefined && deps.handover.roadOf(op, raw) === 'predecessor') {
@@ -803,14 +799,17 @@ async function routeControlRequest(
       return answer(sock, { ok: true, op: SESSION_VERBS.extensionsChanged.daemon.op, told: await deps.extensionsChanged(raw.forwarded === true) })
     }
 
+    case SESSION_VERBS.screenPresence.daemon.op: {
+      const kind = clientPresenceKindOf(raw.clientKind)
+      const pid = verdict.passage === 'unread' ? (typeof raw.clientPid === 'number' ? raw.clientPid : undefined) : verdict.passage?.pid
+      if (kind === undefined || pid === undefined) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'screen-presence needs clientKind screen or client' })
+      noteClientPresence(pid, kind)
+      return answer(sock, { ok: true, op: SESSION_VERBS.screenPresence.daemon.op })
+    }
+
     case SESSION_VERBS.processSession.daemon.op: {
       if (!Number.isInteger(raw.pid) || typeof raw.startedAtMs !== 'number') return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'process-session needs the pid and start time of the process to place' })
       return answer(sock, { ok: true, op: SESSION_VERBS.processSession.daemon.op, session: await sessionOfProcess(gateNeeds, { pid: raw.pid as number, startedAtMs: raw.startedAtMs }) })
-    }
-
-    case SESSION_VERBS.leaveIfIdle.daemon.op: {
-      if (!deps.leaveIfIdle) return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not leave on request' })
-      return answer(sock, { ok: true, op: SESSION_VERBS.leaveIfIdle.daemon.op, ...deps.leaveIfIdle() })
     }
 
     case SESSION_VERBS.processSweep.daemon.op: {

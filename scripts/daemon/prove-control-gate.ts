@@ -14,7 +14,7 @@ const NODE = nodeBinPath()
 const DIST = builtDist()
 const HINT = 'every daemon op and session-control action declares its caller (anyone, keyholder, operator, operator-or-own-runner) on its SESSION_VERBS row in src/daemon/runner-wire/sessionVerbs.ts, and src/daemon/control/controlGate.ts refuses an operator verb to a process the kernel names as running inside a Mercury session of this home; rebuild with bun run build.ts'
 
-const OPERATOR_OPS = ['shutdown', 'dispatch', 'reply', 'kill', 'reconfigure', 'sessionAdmit', 'concourseAdmit', 'concourseWithdraw', 'concourseWarm', 'sessionDispatch', 'concourseDispatch', 'sessionFileRestore', 'sessionRewind', 'sessionRelease', 'concourseRelease', 'restart-when-idle', 'processSweep']
+const OPERATOR_OPS = ['shutdown', 'dispatch', 'reply', 'kill', 'reconfigure', 'sessionAdmit', 'concourseAdmit', 'concourseWithdraw', 'concourseWarm', 'sessionDispatch', 'concourseDispatch', 'sessionFileRestore', 'sessionRewind', 'sessionRelease', 'concourseRelease', 'restart-when-idle', 'processSweep', 'screen-presence']
 const KEYHOLDER_OPS = ['list', 'has', 'status', 'sessionList', 'concourseList', 'signIns', 'extensionsChanged', 'process-session']
 const OPERATOR_ACTIONS = ['answer-permission', 'set-permission-mode', 'grant-workflows', 'revoke-workflows', 'set-spawn-switch', 'send-now', 'board-post', 'set-model', 'set-effort', 'set-kit', 'set-schedule', 'set-title', 'focus', 'blur', 'pause', 'resume', 'attach', 'detach', 'park', 'park-all', 'stop', 'interrupt', 'leave', 'stop-agent', 'resume-agent', 'withdraw-send', 'background-shell', 'pause-gate', 'mcp-action']
 const KEYHOLDER_ACTIONS = ['session-facts', 'mcp-tools']
@@ -76,11 +76,9 @@ async function startDaemon(name: string, extra: Record<string, string> = {}): Pr
   }
 }
 
-function stopDaemon(daemon: Daemon): Promise<void> {
-  return new Promise(done => spawn(NODE, [DIST, 'daemon', 'stop'], { cwd: daemon.cwd, env: daemon.env, stdio: 'ignore' }).on('close', () => {
-    reapDaemonFoldersSync([daemon.home])
-    done()
-  }))
+async function stopDaemon(daemon: Daemon): Promise<void> {
+  await ask(daemon.sock, { op: 'shutdown', proto: 21, auth: daemon.key })
+  reapDaemonFoldersSync([daemon.home])
 }
 
 const SESSION = '00000000-0000-4000-8000-000000000000'
@@ -94,7 +92,8 @@ const frameOf = (daemon: Daemon, op: string, action?: string): Record<string, un
   clientPid: process.pid,
   peerPid: process.pid,
   ...(action === undefined ? {} : { action }),
-  ...(op === 'processSweep' ? { action: 'facts' } : {}),
+  ...(op === 'processSweep' ? { action: 'end' } : {}),
+  ...(op === 'screen-presence' ? { clientKind: 'screen' } : {}),
   ...(op === 'process-session' ? { startedAtMs: Date.now() } : {}),
 })
 const refusedAsInside = (reply: Reply): boolean => reply.ok === false && reply.code === 'EOPERATOR' && /acts for the operator, so the daemon did not take it: process \d+ cannot be the operator — it runs under Mercury session \d+\. Do it at the session’s screen, or from a terminal of your own outside any Mercury session/.test(reply.error ?? '')
@@ -137,7 +136,7 @@ try {
   const insideActions = askFromChild(plain.sock, OPERATOR_ACTIONS.map(action => frameOf(plain, 'sessionControl', action)))
   const leakedActions = OPERATOR_ACTIONS.filter((_, at) => !refusedAsInside(insideActions[at]!))
   check(`a child of a recorded session is refused every one of the ${OPERATOR_ACTIONS.length} operator session-control actions`, leakedActions.length === 0, leakedActions.map(action => `${action}: ${JSON.stringify(insideActions[OPERATOR_ACTIONS.indexOf(action)])}`).join(' | '))
-  const insideReads = askFromChild(plain.sock, [...KEYHOLDER_OPS.map(op => frameOf(plain, op)), ...KEYHOLDER_ACTIONS.map(action => frameOf(plain, 'sessionControl', action))])
+  const insideReads = askFromChild(plain.sock, [...KEYHOLDER_OPS.map(op => frameOf(plain, op)), ...KEYHOLDER_ACTIONS.map(action => frameOf(plain, 'sessionControl', action)), { ...frameOf(plain, 'processSweep'), action: 'facts' }])
   check('the same child still reads: every keyholder op and action passes the gate', insideReads.every(passedTheGate), JSON.stringify(insideReads))
   const bornAt = Date.now()
   const underRecord = spawn(NODE, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' })
@@ -165,13 +164,6 @@ try {
   check('with no native pack the daemon refuses operator verbs, naming the pack and its remedy, and still answers keyholder reads', unreadOperator.code === 'EOPERATOR' && /native pack could not be loaded/.test(unreadOperator.error ?? '') && /cannot be told apart from a Mercury session/.test(unreadOperator.error ?? '') && passedTheGate(unreadRead) && unreadRead.ok === true, JSON.stringify({ unreadOperator, unreadRead }))
   const [healthy, unhealthy] = await health
   check('mercury health says who may act for the operator through the daemon: ok with the native pack, a failure naming its remedy without it', healthy?.status === 'ok' && unhealthy?.status === 'fail' && /build-native/.test(String(unhealthy?.fix ?? '')), JSON.stringify({ healthy, unhealthy }))
-
-  const left = askFromChild(reused.sock, [{ ...frameOf(reused, 'leave-if-idle') }])[0] as Reply & { left?: unknown }
-  const gone = await (async () => {
-    for (const until = Date.now() + 15_000; Date.now() < until; await Bun.sleep(100)) if ((await ask(reused.sock, { op: 'ping' })).code === 'ECONN') return true
-    return false
-  })()
-  check('a keyholder (the daemon that took the plane over) may ask an idle daemon to leave, and it leaves; no other frame stops a daemon', left.ok === true && left.left === true && gone, JSON.stringify({ left, gone }))
 
 } finally {
   await Promise.all(daemons.map(stopDaemon))

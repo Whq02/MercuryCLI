@@ -66,7 +66,7 @@ function decideDaemonReap(facts: {
 async function shutdownOwnedDaemonGracefully(
   pid: number,
   opts?: {
-    rpc?: (timeoutMs: number) => Promise<unknown>
+    rpc?: (timeoutMs: number) => Promise<{ reply: { ok?: unknown; op?: unknown }; stayed: readonly string[] }>
     alive?: (pid: number) => boolean
     waitMs?: number
   },
@@ -80,8 +80,9 @@ async function shutdownOwnedDaemonGracefully(
       return stopEveryDaemon(timeoutMs)
     })
   try {
-    const reply = (await rpc(Math.min(waitMs, 2000))) as { ok?: unknown; op?: unknown } | null | undefined
-    if (reply?.ok === true && reply.op === 'shutdown') return 'asked'
+    const { reply, stayed } = await rpc(Math.min(waitMs, 2000))
+    for (const line of stayed) console.error(`[daemon] ${line}`)
+    if (reply.ok === true && reply.op === 'shutdown') return 'asked'
   } catch (error) {
     passedOver(error)
   }

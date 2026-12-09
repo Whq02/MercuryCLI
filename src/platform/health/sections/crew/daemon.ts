@@ -64,7 +64,7 @@ export function daemonControlDoorCheck(): CheckSpec {
     run: async () => {
       const { peerReadingFault } = await import('../../../processes/peerProcess.js')
       const { status, words } = peerReadingFault()
-      return { status, evidence: words, ...(status === 'fail' ? { fix: 'rebuild Mercury’s native pack (bun run scripts/vendor/build-native.ts) or reinstall the complete archive for this platform; until then answer asks in a --chat session, where the screen answers them itself' } : {}), link: '/daemon' }
+      return { status, evidence: words, ...(status === 'fail' ? { fix: 'rebuild Mercury’s native pack (bun run scripts/vendor/build-native.ts) or reinstall the complete archive for this platform' } : {}), link: '/daemon' }
     },
   }
 }

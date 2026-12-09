@@ -7,7 +7,7 @@ import { verifyControlAuth } from './controlSocket.js'
 export type GateNeeds = {
   readonly controlKey: string
   readonly runnerOf: (pid: number) => { readonly short: string; readonly session: string | undefined } | undefined
-  readonly serviceOf: (pid: number) => string | undefined
+  readonly serviceOf: (pid: number) => { readonly name: string; readonly session: string | undefined } | undefined
   readonly daemonPids: () => readonly number[]
   readonly gatedHostOf: (raw: Record<string, unknown>) => number | null
 }
@@ -24,7 +24,7 @@ const CONTROL_OP = SESSION_VERBS.sessionControl.daemon.op
 const OP_CALLERS: ReadonlyMap<string, DaemonCaller> = new Map(
   DOOR_ROWS.filter(face => face.action === undefined).flatMap(face => [[face.op, face.caller] as const, ...(face.legacyOp === undefined ? [] : [[face.legacyOp, face.caller] as const])]),
 )
-const ACTION_CALLERS: ReadonlyMap<string, DaemonCaller> = new Map(DOOR_ROWS.filter(face => face.op === CONTROL_OP && face.action !== undefined).map(face => [face.action!, face.caller]))
+const ACTION_CALLERS: ReadonlyMap<string, DaemonCaller> = new Map(DOOR_ROWS.filter(face => face.action !== undefined).map(face => [`${face.op}/${face.action}`, face.caller]))
 
 export function isServedOp(op: string): op is DaemonOp {
   return OP_CALLERS.has(op)
@@ -32,8 +32,7 @@ export function isServedOp(op: string): op is DaemonOp {
 
 function callerOf(op: string, action: unknown): DaemonCaller | undefined {
   const opCaller = OP_CALLERS.get(op)
-  if (op !== CONTROL_OP || typeof action !== 'string') return opCaller
-  return ACTION_CALLERS.get(action) ?? opCaller
+  return typeof action === 'string' ? (ACTION_CALLERS.get(`${op}/${action}`) ?? opCaller) : opCaller
 }
 
 const OUTSIDE_KEPT = 256
@@ -74,7 +73,8 @@ export async function gateControlRequest(needs: GateNeeds, peer: PeerRead, op: s
   }
   const service = needs.serviceOf(peer.pid)
   if (service !== undefined) {
-    return caller === 'operator-or-own-runner' ? { admit: true, passage: { pid: peer.pid, session: null } } : refusal(verb, `it comes from ${service}, a service this daemon started, and a service may not send it`, remedy)
+    const own = caller === 'operator-or-own-runner' && service.session !== undefined && raw.sessionId === service.session
+    return own ? { admit: true, passage: { pid: peer.pid, session: service.session! } } : refusal(verb, `it comes from ${service.name}, a service this daemon started, and that service may not ${caller === 'operator-or-own-runner' ? 'act on a session other than the one that started it' : 'send it'}`, remedy)
   }
   const key = `${peer.pid}:${peer.startedAtMs}`
   if (outside.has(key)) return { admit: true, passage: { pid: peer.pid, session: null } }
@@ -97,12 +97,10 @@ export async function sessionOfProcess(needs: GateNeeds, peer: PeerProcess): Pro
   return (await judgePeer(peer, judgeOf(needs))).session
 }
 
-const SENDER_MAX = 200
-
 export async function stampedReport(origin: OutsideReportOrigin, passage: GatePassage): Promise<OutsideReportOrigin> {
-  if (passage === null) return origin
-  const clip = (words: string): string => words.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, SENDER_MAX)
-  if (passage === 'unread') return { ...origin, sender: clip(`${origin.sender} via a process the daemon could not read`) }
-  const command = (await processCommand(passage.pid)) ?? 'a process'
-  return { ...origin, sender: clip(passage.session === null ? `${origin.sender} via ${command}, process ${passage.pid}` : `${command}, process ${passage.pid} of this session`) }
+  const { sentBy: _written, ...claimed } = origin
+  if (passage === null) return claimed
+  if (passage === 'unread') return { ...claimed, sentBy: 'a process the daemon could not read' }
+  const command = ((await processCommand(passage.pid)) ?? 'a process').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 120)
+  return { ...claimed, sentBy: passage.session === null ? `${command}, process ${passage.pid}` : `${command}, process ${passage.pid} of this session` }
 }

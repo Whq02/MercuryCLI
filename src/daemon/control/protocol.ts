@@ -242,8 +242,13 @@ export type DaemonRequest =
       proto?: number
       clientVersion?: string
       clientBuildTree?: string | null
+    }
+  | {
+      op: DaemonOpFor<'screenPresence'>
+      proto?: number
+      auth?: string
       clientPid?: number
-      clientKind?: 'screen' | 'client'
+      clientKind: 'screen' | 'client'
     }
   | {
       op: DaemonOpFor<'restartWhenIdle'>
@@ -427,8 +432,8 @@ export type DaemonReply =
   | { ok: true; op: DaemonOpFor<'restartWhenIdle'>; state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
   | { ok: true; op: DaemonOpFor<'signIns'>; view: DaemonSignInViewV1 }
   | { ok: true; op: typeof SESSION_VERBS.extensionsChanged.daemon.op; told: number }
-  | { ok: true; op: typeof SESSION_VERBS.leaveIfIdle.daemon.op; left: boolean; live: number }
   | { ok: true; op: DaemonOpFor<'processSession'>; session: string | null }
+  | { ok: true; op: DaemonOpFor<'screenPresence'> }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'facts'; facts: ProcessSweepDaemonAnswer }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'end'; ended: boolean; road: 'daemon' | 'none'; reason: string }
   | {

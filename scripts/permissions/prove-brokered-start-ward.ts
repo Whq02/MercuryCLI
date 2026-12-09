@@ -100,6 +100,8 @@ const REFUSED = [
   'ssh "$TARGET" id',
 ]
 const ALLOWED = [
+  `osascript -e 'display notification "done"'`,
+  "osascript -e 'the clipboard'",
   "osascript -e 'get the clipboard'",
   `osascript -e 'do shell script "true"'`,
   'tmux display -p x',
@@ -135,7 +137,7 @@ function resultsOf(requests: Array<{ body: unknown }>): Map<string, string> {
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'brokered-start-')))
 
-async function drive(name: string, commands: string[], settings: { user?: string[]; project?: string[] } = {}): Promise<Map<string, string>> {
+async function drive(name: string, commands: string[], settings: { user?: string[]; project?: string[] } = {}, mode = 'sovereign'): Promise<Map<string, string>> {
   const home = join(scratch, name, 'home')
   const cwd = join(scratch, name, 'work')
   mkdirSync(join(cwd, '.mercury'), { recursive: true })
@@ -150,20 +152,21 @@ async function drive(name: string, commands: string[], settings: { user?: string
       const results = resultsOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')))
       return new Map(commands.map((command, at) => [command, results.get(`toolu_${name}_${at}`) ?? 'no result']))
     },
-    { cwd, argv: ['--mode', 'sovereign'], env: { MERCURY_CONFIG_DIR: home } },
+    { cwd, argv: ['--mode', mode], env: { MERCURY_CONFIG_DIR: home } },
   )
 }
 
 try {
   const lift = 'systemd-run --user true'
   const half = Math.ceil(REFUSED.length / 2)
-  const [first, second, allowed, lifted, wide, project] = await Promise.all([
+  const [first, second, allowed, lifted, wide, project, apollo] = await Promise.all([
     drive('refused-a', REFUSED.slice(0, half)),
     drive('refused-b', REFUSED.slice(half)),
     drive('allowed', ALLOWED),
     drive('lifted', [lift], { user: [`Bash(${lift})`] }),
     drive('wide', [lift], { user: ['Bash(systemd-run *)'] }),
     drive('project', [lift], { project: [`Bash(${lift})`] }),
+    drive('apollo', [lift], { user: [`Bash(${lift})`] }, 'apollo'),
   ])
   const refused = new Map([...first, ...second])
   const passed = [...refused].filter(([, text]) => !text.includes(WARD))
@@ -172,6 +175,7 @@ try {
   check(`each of ${ALLOWED.length} commands that only read, list or reach another machine passes the ward`, caught.length === 0, caught.map(([command]) => command).join(' | '))
   check('an exact allow rule in the person’s own settings lifts the ward for that one command', !(lifted.get(lift) ?? WARD).includes(WARD), lifted.get(lift))
   check('a wildcard rule, or the exact rule in project settings, does not lift it', (wide.get(lift) ?? '').includes(WARD) && (project.get(lift) ?? '').includes(WARD), JSON.stringify({ wide: wide.get(lift), project: project.get(lift) }))
+  check('in Apollo mode the exact rule in the person’s own settings does not lift it either', (apollo.get(lift) ?? '').includes(WARD), apollo.get(lift))
 } finally {
   removeScratch(scratch)
 }

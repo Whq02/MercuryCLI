@@ -19,7 +19,6 @@ import { restartWhenIdle } from './restart.js'
 import { stopVerb } from './shutdown.js'
 import type { DaemonRunState } from './state.js'
 import { processSweep } from './sweep.js'
-import { startImmediate } from '../../platform/async/timers.js'
 
 const PREDECESSOR_RELAY_MS = 3_000
 
@@ -101,12 +100,6 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
     },
     concourseControl: makeConcourseControl(state, { concourseDispatchHandler }),
     onShutdown: reapWorkers => stopVerb(state, { requestShutdown: signal => requestShutdown(signal) }, reapWorkers),
-    leaveIfIdle: () => {
-      const { live } = liveWorkers()
-      if (live > 0) return { left: false, live }
-      startImmediate(() => requestShutdown('control:leave-if-idle'))
-      return { left: true, live }
-    },
     hello: () => ({
       version: currentVersion(),
       buildTree: bootBuildTree,

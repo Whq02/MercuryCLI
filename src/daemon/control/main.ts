@@ -142,7 +142,9 @@ async function daemonStopCmd(): Promise<void> {
     process.exitCode = 1
     return
   }
-  const reply = await stopEveryDaemon(12_000)
+  const { reply, stayed } = await stopEveryDaemon(12_000)
+  for (const line of stayed) console.error(`[daemon] ${line}`)
+  if (stayed.length > 0) process.exitCode = 1
   if (reply.ok && reply.op === 'shutdown') {
     console.error(`[daemon] shutdown acknowledged — reaped ${reply.reaped} worker(s)`)
   } else if (!reply.ok && reply.code === 'ENOCONN') {
@@ -458,7 +460,7 @@ async function daemonRun(args: string[]): Promise<void> {
       })
       armPeriodic('the armed-restart beat', () => armedRestartBeat(state, restartNeeds))
       armPeriodic('the sessionless beat', makeSessionlessBeat(state, { liveWorkers, requestShutdown: signal => requestShutdown(signal) }))
-      armHandoverBeats(state, { handoverPredecessor, controlKey, armPeriodic })
+      armHandoverBeats(state, { handoverPredecessor, armPeriodic })
       const { startHostJobSweep } = await atBootStep(state, 'the host job sweep')(import('../../models/hosting/jobs.js'))
       state.stopHostJobs = startHostJobSweep()
       markDaemonReady(state)
