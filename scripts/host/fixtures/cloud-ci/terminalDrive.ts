@@ -27,6 +27,7 @@ export function exerciseCiTerminal(cwd: string, config: string, dist = builtDist
     assert.equal(p.status, 0, p.error?.message ?? p.stderr + p.stdout)
     const out = p.stdout
     assert.match(out, /SENDS · every file of this commit and your changes to tracked files, secrets in them included/)
+    assert.match(out, /SEEN BY · whoever runs box:proof can read what is sent and everything that runs there/)
     assert.ok(out.indexOf('BILLS · nothing new') < out.indexOf('connecting…'), 'the price and what leaves come before the connection')
     assert.match(out, /box:proof · connected · runner run-[a-f0-9-]+ · ends by \d\d:\d\d/)
     assert.match(out, /box:proof · commit [a-f0-9]{7} sent with your tracked changes · runs on the machine itself/)
