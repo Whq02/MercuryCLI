@@ -105,7 +105,7 @@ const fileTools = (path: string, mode: string): ToolCall[] => [
   { name: 'ChangeSet', input: { op: 'apply', changes: [{ file_path: path, expected_anchor: 'fa:0123456789ab', hunks: [{ lines: '1', replace: `new ${mode}` }] }] } },
 ]
 const refused = (verdict: ToolVerdict): boolean => verdict.asked === null && verdict.refused && PROTECTED.test(verdict.said)
-const unreadable = (verdict: ToolVerdict): boolean => verdict.asked === null && verdict.refused && (PROTECTED.test(verdict.said) || /EACCES: permission denied, open/.test(verdict.said))
+const unreadable = (verdict: ToolVerdict): boolean => verdict.asked === null && verdict.refused && (PROTECTED.test(verdict.said) || /EACCES: permission denied, (?:open|stat)/.test(verdict.said))
 const ran = (verdict: ToolVerdict): boolean => verdict.asked === null && !verdict.refused
 
 function round(mode: string): Case[] {
