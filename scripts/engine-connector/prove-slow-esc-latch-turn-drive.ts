@@ -3,14 +3,15 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
+const driver = posixCaptureDriverOrSkip('esc-latch-turn-drive')
 const REPO = path.resolve(import.meta.dir, '../..')
 const DIST = path.join(REPO, 'dist/mercury.mjs')
 const VSHOT = path.join(REPO, 'scripts/ui/vshot.py')
 const FIXTURE = path.join(REPO, 'scripts/streaming/turn-end-fixture-server.ts')
-const BUN = process.env.BUN ?? path.join(process.env.HOME ?? '', '.bun/bin/bun')
+const BUN = process.env.BUN || Bun.which('bun') || process.execPath
 
 let failures = 0
 let checks = 0
@@ -159,7 +160,7 @@ async function drive(scene: Scene): Promise<void> {
   delete childEnv.NODE_ENV
   delete childEnv.ANTHROPIC_AUTH_TOKEN
 
-  const res = spawnSync('/usr/bin/python3', [VSHOT, cfgPath], {
+  const res = spawnSync(driver.python, [VSHOT, cfgPath], {
     encoding: 'utf-8',
     timeout: vshotBudgetMs(160_000),
     cwd: FIXTURE_CWD,

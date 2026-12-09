@@ -4,9 +4,11 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runJobControlHost, journeyTail, mark, type HostReport } from './jobcontrolHost.ts'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { hostLauncher } from '../lib/hostLauncher.ts'
 
+const driver = posixPtyDriverOrSkip('launcher-job-control')
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist')
 if (!existsSync(join(DIST, 'mercury.mjs'))) { console.error('FAIL prove-slow-launcher-job-control: dist/mercury.mjs is missing — run bun run build.ts'); process.exit(1) }
@@ -29,7 +31,7 @@ mkdirSync(cwd)
 seedFirstRun(home, [cwd])
 
 try {
-  const pyteSite = spawnSync('/usr/bin/python3', ['-c', 'import pyte, os; print(os.path.dirname(os.path.dirname(pyte.__file__)))'], { encoding: 'utf8' }).stdout?.trim() ?? ''
+  const pyteSite = spawnSync(driver.python, ['-c', 'import pyte, os; print(os.path.dirname(os.path.dirname(pyte.__file__)))'], { encoding: 'utf8' }).stdout?.trim() ?? ''
   const run = runJobControlHost({
     tag: 'launcher-job-control',
     argv: [join(install, 'mercury')],

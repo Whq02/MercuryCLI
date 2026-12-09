@@ -5,8 +5,9 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 
+const driver = posixCaptureDriverOrSkip('delivery-mid-tool')
 const REPO = join(import.meta.dir, '..', '..')
 const BIN = join(REPO, 'dist', 'mercury.mjs')
 const VSHOT = join(REPO, 'scripts', 'ui', 'vshot.py')
@@ -54,7 +55,7 @@ writeFileSync(
   }),
 )
 
-const res = spawnSync('/usr/bin/python3', [VSHOT, cfgPath], {
+const res = spawnSync(driver.python, [VSHOT, cfgPath], {
   encoding: 'utf8',
   timeout: vshotBudgetMs(240_000),
   env: {
