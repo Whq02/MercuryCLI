@@ -2,10 +2,9 @@
 import { proofHome } from '../lib/hermetic.ts'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { zstdDecompressSync } from 'node:zlib'
+import { mkdirSync, readFileSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { builtDist } from '../lib/builtProduct.ts'
+import { shippedExtensionFiles } from '../lib/shippedExtension.ts'
 import { vendorDocumentLibraries } from '../vendor/documentLibraries.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -119,15 +118,9 @@ try {
   check('a changed licence byte is refused with the lock\'s message', fromTampered.error !== null && /Document licence differs from its lock/.test(fromTampered.error), fromTampered.error ?? 'resolved')
 
   section('§4 the bundled media payload: every text file its manifest hashes, and the shared .mts the craft payloads hash, check out as the bytes the build ships under core.autocrlf=true')
-  const packed = (prefix: string): Record<string, unknown> => {
-    const assets = join(dirname(builtDist()), 'vendor', 'bundled-assets', 'extensions')
-    const file = readdirSync(assets).find(name => name.startsWith(`${prefix}-`) && name.endsWith('.json.zst'))
-    if (file === undefined) throw new Error(`the build carries no packed ${prefix} extension under ${assets}`)
-    return JSON.parse(Buffer.from(zstdDecompressSync(readFileSync(join(assets, file)))).toString('utf8')) as Record<string, unknown>
-  }
-  const media = packed('mercury-media')
+  const media = shippedExtensionFiles('mercury-media')
   const mediaManifest = JSON.parse(String(media['server/manifest.json'])) as { files: Record<string, string> }
-  const typing = String(Object.entries(packed('filmcraft')).find(([path]) => path === 'shared/install.d.mts')?.[1] ?? '')
+  const typing = String(shippedExtensionFiles('filmcraft')['shared/install.d.mts'] ?? '')
   const ruledServer = attributes.split('\n').map(line => line.split(/\s+/)[0] ?? '').find(path => path.endsWith('mercury-media/server/LICENSE'))
   const serverDir = ruledServer === undefined ? '' : dirname(ruledServer)
   check('.gitattributes names the media payload\'s LICENSE by its path', serverDir !== '', 'no line ending in mercury-media/server/LICENSE')
