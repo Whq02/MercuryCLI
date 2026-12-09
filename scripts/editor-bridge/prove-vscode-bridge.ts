@@ -138,7 +138,7 @@ section('(3) deterministic .vsix build')
     const shipped = execFileSync('unzip', ['-p', 'dist/mercury-vscode.vsix', member!])
     check(`vsix ships ${member} verbatim`, shipped.equals(readFileSync(source!)))
   }
-  check('the extension NOTICE has a text content type', execFileSync('unzip', ['-p', 'dist/mercury-vscode.vsix', '\\[Content_Types\\].xml'], { encoding: 'utf8' }).includes('<Override PartName="/extension/NOTICE" ContentType="text/plain"/>'))
+  check('the extension NOTICE has a text content type', execFileSync('unzip', ['-p', 'dist/mercury-vscode.vsix', '[[]Content_Types].xml'], { encoding: 'utf8' }).includes('<Override PartName="/extension/NOTICE" ContentType="text/plain"/>'))
 }
 
 section('(4) mercury bridge status — honest E2E from the dist bundle')
