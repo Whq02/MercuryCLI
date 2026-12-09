@@ -73,7 +73,7 @@ export function llamaCardKeptBytes(totalBytes: number): number {
 
 export function llamaProjectionNeeds(projection: LlamaProjection): { needBytes: number; limitBytes: number } {
   if (projection.memory === 'shared') return { needBytes: projection.projectedBytes + projection.targetBytes, limitBytes: projection.freeBytes }
-  if (projection.memory === 'own') return { needBytes: projection.projectedBytes + Math.max(0, projection.targetBytes - FIT_TARGET_BYTES) + llamaCardKeptBytes(projection.totalBytes), limitBytes: projection.totalBytes }
+  if (projection.memory === 'own') return { needBytes: projection.projectedBytes + Math.max(0, projection.targetBytes - FIT_TARGET_BYTES) + llamaCardKeptBytes(projection.totalBytes), limitBytes: Math.min(projection.totalBytes, projection.freeBytes) }
   return { needBytes: projection.projectedBytes, limitBytes: projection.totalBytes }
 }
 

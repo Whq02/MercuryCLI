@@ -42,7 +42,7 @@ export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { m
 export const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
 
 export function cardRoomBytes(gpu: Pick<EngineGpu, 'totalBytes' | 'usableBytes' | 'freeBytes'>): number {
-  return gpu.freeBytes + (gpu.totalBytes - gpu.usableBytes)
+  return Math.max(0, gpu.freeBytes - (gpu.totalBytes - gpu.usableBytes))
 }
 
 const KV_SHARE: Readonly<Record<EngineKv, number>> = { f16: 1, q8_0: 17 / 32 }
