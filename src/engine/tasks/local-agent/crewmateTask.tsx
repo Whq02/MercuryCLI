@@ -1,3 +1,4 @@
+import { CREW_FRAMES, crewElement, proseForCaller } from '../../message-shapes/crewFrames.js'
 import {
   MESSAGE_TAG,
   OUTPUT_FILE_TAG,
@@ -469,7 +470,7 @@ export function enqueueCrewmateReceiptRow(args: { taskId: string; description: s
 <${TASK_ID_TAG}>${args.taskId}</${TASK_ID_TAG}>
 <${OUTPUT_FILE_TAG}>${getTaskOutputPath(args.taskId)}</${OUTPUT_FILE_TAG}>
 <${STATUS_TAG}>${status}</${STATUS_TAG}>
-<${SUMMARY_TAG}>${args.summary}</${SUMMARY_TAG}>
+<${SUMMARY_TAG}>${proseForCaller(args.summary)}</${SUMMARY_TAG}>
 </${TASK_NOTIFICATION_TAG}>`
   enqueuePendingNotification({
     value: message,
@@ -483,7 +484,7 @@ export function agentMessageNotice(args: { taskId: string; summary: string; text
 <${TASK_ID_TAG}>${args.taskId}</${TASK_ID_TAG}>
 <${OUTPUT_FILE_TAG}>${getTaskOutputPath(args.taskId)}</${OUTPUT_FILE_TAG}>
 <${STATUS_TAG}>${AGENT_MESSAGE_STATUS}</${STATUS_TAG}>
-<${SUMMARY_TAG}>${args.summary}</${SUMMARY_TAG}>
+<${SUMMARY_TAG}>${proseForCaller(args.summary)}</${SUMMARY_TAG}>
 <${MESSAGE_TAG}>${args.text}</${MESSAGE_TAG}>
 </${TASK_NOTIFICATION_TAG}>`
 }
@@ -1076,31 +1077,31 @@ export function enqueueCrewmateNotification(args: {
     ? `\n<${TOOL_USE_ID_TAG}>${args.toolUseId}</${TOOL_USE_ID_TAG}>`
     : ''
   const structuredSection = args.structuredBlock ? `\n${args.structuredBlock}` : ''
-  const resultSection = args.finalMessage
-    ? `\n<result>${boundNotificationResult(args.finalMessage)}</result>`
-    : ''
-  const usageSection = args.usage
-    ? `\n<usage><total_tokens>${args.usage.totalTokens}</total_tokens><tool_uses>${args.usage.toolUses}</tool_uses><duration_ms>${args.usage.durationMs}</duration_ms></usage>`
-    : ''
+  const result = args.finalMessage ? proseForCaller(boundNotificationResult(args.finalMessage)) : undefined
+  const resultSection = result === undefined ? '' : `\n${crewElement('result', result)}`
+  const usageSection = args.usage ? `\n${crewElement('usage', [
+    crewElement('total_tokens', args.usage.totalTokens), crewElement('tool_uses', args.usage.toolUses), crewElement('duration_ms', args.usage.durationMs),
+  ].join(''))}` : ''
   const leftover = args.worktreePath ? crewWorktreeLeftoverNoted(args.worktreePath) : null
-  const worktreeSection = args.worktreePath
-    ? `\n<worktree><worktreePath>${args.worktreePath}</worktreePath>${
-        args.worktreeBranch ? `<worktreeBranch>${args.worktreeBranch}</worktreeBranch>` : ''
-      }${leftover?.head ? `<worktreeHead>${leftover.head}</worktreeHead>` : ''}${leftover !== null ? `<worktreeState>${leftover.detail}</worktreeState>` : ''}</worktree>`
-    : ''
-  const lastCallsSection = args.lastCalls !== undefined && args.lastCalls.length > 0 ? `\n<last_tool_calls>\n${args.lastCalls.join('\n')}\n</last_tool_calls>` : ''
+  const worktreeSection = args.worktreePath ? `\n${crewElement('worktree', [
+    crewElement('worktreePath', proseForCaller(args.worktreePath)),
+    args.worktreeBranch ? crewElement('worktreeBranch', proseForCaller(args.worktreeBranch)) : '',
+    leftover?.head ? crewElement('worktreeHead', proseForCaller(leftover.head)) : '',
+    leftover !== null ? crewElement('worktreeState', proseForCaller(leftover.detail)) : '',
+  ].join(''))}` : ''
+  const lastCallsSection = args.lastCalls?.length ? `\n${crewElement('last_tool_calls', `\n${proseForCaller(args.lastCalls.join('\n'))}\n`)}` : ''
   const envelopeSection = args.envelopeBlock ? `\n${args.envelopeBlock}` : ''
 
   const prefix = `<${TASK_NOTIFICATION_TAG}>
 <${TASK_ID_TAG}>${args.taskId}</${TASK_ID_TAG}>${toolUseIdLine}
 <${OUTPUT_FILE_TAG}>${getTaskOutputPath(args.taskId)}</${OUTPUT_FILE_TAG}>
 <${STATUS_TAG}>${args.statusWord ?? args.status}</${STATUS_TAG}>
-<${SUMMARY_TAG}>${summary}</${SUMMARY_TAG}>${structuredSection}`
+<${SUMMARY_TAG}>${proseForCaller(summary)}</${SUMMARY_TAG}>${structuredSection}`
   const message = `${prefix}${resultSection}${usageSection}${worktreeSection}${lastCallsSection}${envelopeSection}
 </${TASK_NOTIFICATION_TAG}>`
 
   const outcome = successorHolds ? undefined : args.statusWord === 'paused' ? 'paused' : args.status === 'completed' ? 'completed' : args.status === 'failed' ? 'failed' : 'stopped'
-  const mirrored = mirrorSwarmNotice(args.taskId, message, summary, outcome, args.finalMessage ? boundNotificationResult(args.finalMessage) : undefined)
+  const mirrored = mirrorSwarmNotice(args.taskId, message, summary, outcome, result)
   if (mirrored.receipt && !mirrored.receipt.ok) logForDebugging(`crew board: ${mirrored.receipt.reason}`)
   if (replyTarget === 'operator') return
   enqueuePendingNotification({
@@ -1109,7 +1110,7 @@ export function enqueueCrewmateNotification(args: {
     priority: 'next',
     ...(mirrored.parked ? { isMeta: true as const } : {}),
     ...(completedAt !== undefined ? { sentAt: new Date(completedAt).toISOString() } : {}),
-    ...(resultSection !== '' ? { agentCompletion: { agentId: args.taskId, start: prefix.length + '\n<result>'.length, end: prefix.length + resultSection.length - '</result>'.length } } : {}),
+    ...(resultSection !== '' ? { agentCompletion: { agentId: args.taskId, start: prefix.length + `\n<${CREW_FRAMES.tags.result}>`.length, end: prefix.length + resultSection.length - `</${CREW_FRAMES.tags.result}>`.length } } : {}),
   })
 }
 

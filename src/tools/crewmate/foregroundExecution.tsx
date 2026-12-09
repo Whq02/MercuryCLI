@@ -26,7 +26,6 @@ import {
   usageWindowPauseOf,
 } from '../../engine/tasks/local-agent/crewmateTask.js'
 import { toolMatchesName, type ToolPermissionContext, type ToolUseContext } from '../kit/tool.js'
-import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import type {
   AssistantMessage,
@@ -682,7 +681,7 @@ async function runDetachedContinuation(
             }
           : {}),
         setAppState: rootSetAppState,
-        finalMessage: proseForCaller(finalText),
+        finalMessage: finalText,
         ...(structuredBlockShown(finalized.structured)
           ? { structuredBlock: structuredResultBlock(finalized.structured) }
           : {}),
@@ -730,7 +729,7 @@ async function runDetachedContinuation(
         status: 'killed',
         setAppState: rootSetAppState,
         toolUseId: toolUseContext.toolUseId,
-        finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
+        finalMessage: partialResult,
         usage,
         landedWrites: landedWritesOf(agentMessages),
         lastCalls: lastToolCallsOf(agentMessages),
@@ -778,7 +777,7 @@ async function runDetachedContinuation(
               summary: overloadNoticeWords(description, overload.who, undefined, overload.status),
             }
           : {}),
-        finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
+        finalMessage: partialResult,
         usage,
         landedWrites: landedWritesOf(agentMessages),
         lastCalls: lastToolCallsOf(agentMessages),

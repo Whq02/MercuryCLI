@@ -1,3 +1,4 @@
+import { CREW_FRAMES, proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { dirname, resolve } from 'node:path'
 import { receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { evidenceFor } from '../../engine/runtime-kernel/evidencePlane.js'
@@ -5,7 +6,7 @@ import { parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js
 import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
 import { findGitRoot } from '../../platform/git/gitRoot.js'
 import { evidenceRecordsFor, type EvidenceRecord } from '../../platform/verification/verificationState.js'
-import { renderCrewPayloads, withoutRecordHeads, type CrewPayload } from '../payloads/contracts.js'
+import { renderCrewPayloads, type CrewPayload } from '../payloads/contracts.js'
 import { repositoryPath } from '../payloads/observed.js'
 import { CREWMATE_ENVELOPE_VERSION, type CrewmateResultEnvelope, type DeclaredOutcome, type EnvelopeCheck } from './contracts.js'
 import { observedPayloadsOf } from './observe.js'
@@ -26,10 +27,6 @@ export interface NormalizeInput {
   declared?: DeclaredOutcome
   usage?: { totalTokens?: number; toolUseCount?: number; durationMs?: number }
   permission?: ToolPermissionContext
-}
-
-export function proseForCaller(prose: string): string {
-  return withoutRecordHeads(prose).replace(/<(\/?)envelope\b/gi, '<$1(prose) envelope')
 }
 
 const said = (text: string, clip: number): string => {
@@ -151,35 +148,35 @@ function checkWords(check: EnvelopeCheck): string {
 
 export function formatEnvelopeBlock(envelope: CrewmateResultEnvelope): string {
   const lines: string[] = [
-    `<envelope v="${envelope.version}" status="${envelope.status}">`,
-    `summary: ${envelope.summary}`,
+    `<${CREW_FRAMES.tags.envelope} v="${envelope.version}" status="${envelope.status}">`,
+    proseForCaller(`summary: ${envelope.summary}`),
   ]
   if (envelope.findings.length > 0) {
-    lines.push(`findings: ${envelope.findings.map(f => `· ${f}`).join(' ')}`)
+    lines.push(proseForCaller(`findings: ${envelope.findings.map(f => `· ${f}`).join(' ')}`))
   }
   lines.push(
     envelope.changedPaths.length > 0
-      ? `changed (observed): ${envelope.changedPaths.slice(0, 20).join(', ')}${envelope.changedPaths.length > 20 ? ` (+${envelope.changedPaths.length - 20} more)` : ''}`
+      ? proseForCaller(`changed (observed): ${envelope.changedPaths.slice(0, 20).join(', ')}${envelope.changedPaths.length > 20 ? ` (+${envelope.changedPaths.length - 20} more)` : ''}`)
       : 'changed (observed): none',
   )
   if (envelope.failedAttempts > 0) {
     lines.push(`failed/indeterminate attempts (observed): ${envelope.failedAttempts}`)
   }
   if (envelope.checks.length > 0) {
-    lines.push(`checks: ${envelope.checks.map(checkWords).join(' · ')}`)
+    lines.push(proseForCaller(`checks: ${envelope.checks.map(checkWords).join(' · ')}`))
   }
   if (envelope.unresolved.length > 0) {
-    lines.push(`unresolved: ${envelope.unresolved.map(u => `· ${u}`).join(' ')}`)
+    lines.push(proseForCaller(`unresolved: ${envelope.unresolved.map(u => `· ${u}`).join(' ')}`))
   }
   if (envelope.recommendedNextAction) {
-    lines.push(`next: ${envelope.recommendedNextAction}`)
+    lines.push(proseForCaller(`next: ${envelope.recommendedNextAction}`))
   }
   if (envelope.payloads.length > 0) {
     lines.push(renderCrewPayloads(envelope.payloads))
   }
   lines.push(
     `full output: ${envelope.fullOutputRef} · final report: Inspect ${envelope.fullOutputRef}?child=report`,
-    '</envelope>',
+    `</${CREW_FRAMES.tags.envelope}>`,
   )
   return lines.join('\n')
 }

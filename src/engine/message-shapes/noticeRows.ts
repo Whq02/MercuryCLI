@@ -1,3 +1,4 @@
+import { crewElement, crewFrameJson } from './crewFrames.js'
 import { TASK_NOTIFICATION_TAG } from './messageTags.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
 import { WORKLOAD_CRON, type Workload } from '../../models/roads/workloadContext.js'
@@ -231,7 +232,7 @@ export function wrappedNoticeBlocks(text: string): NoticeBlock[] | null {
 }
 
 export function crewBoardNotice(name: string, kind: string, text: string): string {
-  return `<crew-board>${JSON.stringify({ name, kind, text })}</crew-board>`
+  return crewElement('crew-board', crewFrameJson({ name, kind, text }))
 }
 
 export function noticeOfText(text: string, fromNotificationLane: boolean): NoticeBlock[] | null {

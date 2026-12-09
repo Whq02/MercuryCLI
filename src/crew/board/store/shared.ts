@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { boardNamesIn, type BoardEvent, type BoardPost } from '../contracts.js'
-import { withoutRecordHeads } from '../../payloads/contracts.js'
+import { withoutRecordHeads } from '../../../engine/message-shapes/crewFrames.js'
 
 export const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
 export const normalize = (input: BoardPost) => ({
