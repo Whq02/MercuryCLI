@@ -6,18 +6,15 @@ per-family credentials, model lists, usage meters and web tools.
 
 Each provider's own terms say how its account may be used: check them before you sign in.
 
-One pure law decides
-which family serves an id, one dispatch seam routes the call, and each family's runtime
-owns its own wire, credentials, and refusals. Nothing ever falls through from one
-provider to another.
+One table decides which family serves a model id, the call goes to that
+family's runtime, and each runtime handles its own requests, credentials and
+refusals. A call does not fall through from one provider to another.
 
-## The routing law
+## Model recognition
 
-One pure law owns model→provider recognition. Every family declares its id
-space in one data table: a reserved qualified namespace (checked first so
-reserved words can never be shadowed) and/or native bare spellings
-(prefixes + class aliases). A new family is one data row, never a bespoke
-arm.
+Every family declares its id space in one data table: a reserved qualified
+namespace (checked first, so a reserved word always names its family) and/or
+native bare spellings (prefixes and class aliases).
 
 | Family | Id space | Display name |
 | --- | --- | --- |
@@ -48,8 +45,8 @@ arm.
 | `devin` | `devin/<model>` (qualified; the model ids the signed-in account's own list names) | Devin |
 | `bedrock` | `bedrock/<model-id>` (qualified; stripped before the wire; Mercury serves `global.amazon.ergo-1.0` and `us.amazon.ergo-1.0`, and refuses any other id here unless `ANTHROPIC_BASE_URL` points at a gateway, where it rides the Anthropic lane) | Amazon Bedrock |
 
-Display names have the same one-owner rule: every surface that names a
-family derives its label from it, and an unknown id shows itself. Persisted
+Every surface that names a family takes its label from this table, and an
+unknown id shows as itself. Persisted
 ids stay provider-qualified; the namespace detaches for the wire.
 
 Across every provider, `/model`, `/logins` and `mercury://models` report the same selectable
@@ -70,19 +67,18 @@ window, effort levels, launch effort and prices. An id the table does not
 know paints as one row at the end of its family's block, under a name made
 from the id (`claude-opus-5-7` reads Claude Opus 5.7) with the id beside it,
 selectable, served with its family's newest defaults (the cost as an estimate
-at that row's rates, its effort ladder, its window, its launch effort, its wire
-laws) and with no knowledge cutoff. A new generation never folds onto an older
-one: `claude-opus-5-7` keeps its own identity while a dated snapshot or a gateway
+at that row's rates, its effort ladder, its window, its launch effort, its
+request rules) and with no knowledge cutoff. A new generation does not fold onto
+an older one: `claude-opus-5-7` keeps its own identity while a dated snapshot or a gateway
 spelling of a known generation still reads as that generation. A row the
-lists do not carry remains available (a list can be partial per door, and a
-door whose list the endpoint refuses is that door's own catalogue error,
-never a fault of the picker). The health check's Model lists row says what the
+lists do not carry remains available (a list can be partial per door; a door
+whose list the endpoint refuses shows its own catalogue error). The health check's Model lists row says what the
 doors this process read serve and what they lack.
 
 The family words follow each family's newest row (`opus` means Opus 5.5 and
 `sonnet` means Sonnet 5.5), so a saved `sonnet` runs Sonnet 5.5 while a saved
 `claude-sonnet-5` stays on Sonnet 5, which keeps its own row under the family
-in the picker; Sonnet 5.5 takes the two wire laws Opus 5.5 takes: neither
+in the picker; Sonnet 5.5 takes the two request rules Opus 5.5 takes: neither
 model accepts `disabled` (on Opus 5.5 a turn with thinking off carries no
 thinking parameter and adaptive thinking runs; on Sonnet 5.5 it carries the
 `between_tools` setting at `low`, `medium` and `high` effort, which turns
@@ -162,7 +158,7 @@ the chat) the moment the account holds an Anthropic credential, and the
 wire decides whether it serves the id; no door judges a Claude id by whether
 the picker lists it. A catalogue row adds what only a row can: the display
 name, the price tier (until then the spend views say the figure is a family
-estimate), the 1M twin and the alias, and the row's wire laws (thinking
+estimate), the 1M twin and the alias, and the row's request rules (thinking
 always on, forced tool choice folded to `auto`); until it lands the id is
 served under its raw name with the family's defaults.
 
@@ -211,12 +207,12 @@ makes it active without re-entering. A refused minted key (401/403) reports
 falls through silently to another source. `/accounts` manages both slots. The
 family word `muse` selects the newest served Standard Muse Spark row. A
 successful empty list stays empty; no unfetched row becomes selectable. A named
-id can be sent with an honest notice when the list is unreachable, but an id
+id can be sent with a notice when the list is unreachable, but an id
 missing from a fetched list is refused before chat.
 
-Contributor rows are labelled **training permitted** and must be selected
-explicitly: neither `muse` nor the computed default silently opts an account
-into training on its prompts and completions. Meta’s documented Spark 1.3,
+Contributor rows are labelled **training permitted**: Meta may train on their
+prompts and completions. They are selected only by name; neither `muse` nor the
+computed default picks them. Meta’s documented Spark 1.3,
 1.2 and 1.1 rows have a 1,048,576-token context. Standard pricing is $1.25
 input, $0.15 cached input and $4.25 output per million tokens; the 1.3 and 1.2
 Contributor rows are $0.10, $0.002 and $0.20 respectively, with no long-context
@@ -232,9 +228,8 @@ not supported; `max` is documented for Muse Wonder 1.0, Muse Ember 1.0 and
 Standard Muse Spark 1.3 and is undocumented for the Contributor variant. No
 reasoning-off flag is sent. Meta also provides Responses and Messages APIs;
 its Chat Completions API does **not** preserve private reasoning across
-turns. Mercury’s Meta road therefore replays the conversation and tool
-results without encrypted reasoning. Meta recommends Responses for reasoning
-continuity in agentic work; that is not claimed by this road.
+turns. Mercury’s Meta road replays the conversation and tool results without
+encrypted reasoning.
 
 Sources: [quickstart](https://dev.meta.ai/docs/quickstart),
 [models](https://dev.meta.ai/docs/models), [pricing](https://dev.meta.ai/docs/pricing-rate-limits),
@@ -323,7 +318,7 @@ recommended agentic rows first, then the catalogue's own order, with a door
 to the full list behind a filter; a typed `nous/<vendor>/<model>` id is
 refused before chat when a fetched list lacks it. Each row's context window,
 output ceiling, image input, tool support, reasoning dial and price are the
-facts the live row states (never a first-party table joined by name), and a
+facts the live row states, and a
 row whose supported parameters omit tools refuses a tool-bearing turn before
 the wire. Nous's own Hermes models are not on the Portal's list as of
 **2026-10-09**: the live catalogue carries no Hermes row and the inference API
@@ -593,8 +588,8 @@ key (`sk-sp-…`). Each key answers only the region and plan it was minted in. A
 key beginning `sk-sp-` probes the QwenCloud Token Plan endpoint
 (`token-plan.maas.qwencloudapi.com/compatible-mode/v1`) first by its model
 list, which authenticates the key, and then the two Model Studio Coding Plan
-endpoints (international, then China), whose model lists answer every caller
-and therefore authenticate the key with one chat call of one token on the first
+endpoints (international, then China), whose model lists answer every caller,
+so the key is authenticated with one chat call of one token on the first
 listed model. Any other key is probed on the endpoints whose model list
 authenticates it, in turn (International (Singapore), China (Beijing), China
 (Hong Kong), QwenCloud pay-as-you-go at
@@ -1091,17 +1086,16 @@ this machine still carries the request, a redirect from such a server to
 another host goes by the proxy, as any request to that host does, and is
 retried as a hosted provider's would be, ending in one sentence that names the
 server and the address if it still fails, and a custom endpoint follows the
-proxy settings as a whole, on this machine or not. A local model's
-context window is never a number Mercury decides: a model's served window is
-read from the server before a request is judged against it (Ollama loads the
+proxy settings as a whole, on this machine or not. A local model's served
+context window is read from the server before a request is judged against it (Ollama loads the
 model and `/api/ps` states the window; LM Studio's loaded instance, vLLM's
 `max_model_len` and llama.cpp's `/props` state theirs), a window the server
 has not stated yet refuses nothing, and the fit guard refuses only a request
 more than a third larger than a window the server, its Modelfile or the
 session's own hold states (counted at the wire's measured 3.9 bytes per
 token, the tools weighed as the request carries them, with the non-deferred
-schemas in full and the rest by name; anything closer is sent, and the server's
-own refusal is the truth). The window a local
+schemas in full and the rest by name; anything closer is sent, and the server
+decides). The window a local
 model is served with is a setting inside Mercury (`/config` → Local model
 window, per model): `auto` (unset) chooses the biggest of 32k · 64k · 128k · 256k or the model's
 exact trained maximum, never above the trained maximum, whose projected load (the weights plus
@@ -1196,18 +1190,16 @@ after the first), and when the estimate passes on a server that has sent its
 response headers and is still reading the prompt, the row keeps its words
 and the count and states no estimate (`waiting for the first byte from
 <model> · 3m so far`). After the first byte the idle
-watchdog follows the same law at the patience setting's silent number (15
+watchdog works the same way at the patience setting's silent number (15
 minutes, the OpenAI road's): the row warns at the warning point (`no bytes
 for 7m 30s — <model>'s server is asked at 15m`), the server is asked at the
 idle number, and the turn holds while it answers (`no bytes for 15m —
 <model>'s server still answers`; `Esc` interrupts). While the server is still
 loading the model the row says `loading <model> (<size> GB)`, and the
 ingestion clock starts once the server lists it. The hard cap on a local
-request is two hours. Ollama's native `/api/chat` road rides the same law as
-the `/v1` road, and hands its fetch a dispatcher whose HTTP headers and body
-budgets are raised to that cap, so nothing beneath the law cuts first (the
-shared API dispatcher's 600 s headers budget once ended a long ingest with
-`UND_ERR_HEADERS_TIMEOUT` and a re-ingest). On that road a turn whose every
+request is two hours. Ollama's native `/api/chat` road works as the `/v1` road
+does, and hands its fetch a dispatcher whose HTTP headers and body budgets are
+raised to that cap. On that road a turn whose every
 row was thinking (no reply and no tool call) settles with
 `reasoningOnly: true` on the message, and the debug log carries the stream's
 shape and its first 2,000 characters (`[compat:local] /api/chat stream from
@@ -1224,8 +1216,8 @@ ends the request. The blocker names the account when known and the sign-in
 command, or the environment variable or helper that supplied the rejected
 credential. A retry hint on an authentication refusal does not schedule a wait.
 
-Recognition is the law's fact; dispatch is the runtime's. A routed id can never
-silently fall through to another provider; each runtime returns typed refusals:
+A routed id does not fall through to another provider; each runtime returns
+typed refusals:
 
 - a lane whose credential does not resolve refuses with text that names the attach
   route (where to sign in or store a key), never a generic error;
@@ -1302,7 +1294,7 @@ Provider access remains subject to the provider's own terms and availability.
 
 Run `/accounts` to see every connected account and API key across all providers:
 
-- **anthropic**: the account scope ring plus the API-key ladder, source-honest;
+- **anthropic**: the account scope ring plus the API-key ladder, each with its source;
 - **openai**: the subscription store and the stored key, both shown when both exist;
 - **gemini**: Sign in with Google (Code Assist quota), an API key, your
   own OAuth client, or the separate Google AI Ultra plan sign-in when configured.
@@ -1341,8 +1333,7 @@ Run `/accounts` to see every connected account and API key across all providers:
   plans and is Antigravity's default on Free, Google AI Plus and standard
   Google AI Pro trials. Neon and Hydrogen have a fourth thinking level
   (Extra, the row `…-xhigh`). Claude Sonnet 5.5 and Opus 5.5 require
-  non-trial Pro, Ultra or Enterprise. The table no longer lists Sonnet 4.6,
-  Opus 4.6 or GPT-OSS-120b. A disabled row is listed with its
+  non-trial Pro, Ultra or Enterprise. A disabled row is listed with its
   state (`"withheld from Google AI Pro today — Google's roster names it …
   and answers 404 to the id; antigravity.google/docs/models says which plans
   include it; not offered as runnable"`) and is not selectable; a bare id
@@ -1487,7 +1478,7 @@ Run `/accounts` to see every connected account and API key across all providers:
   one line per refused read with the source, the status and Google's error
   body, every token, key and client secret masked;
 - **moonshot**: stored OAuth tokens or stored key;
-- **openrouter**: an OAuth-minted key or a stored key, env pin winning honestly;
+- **openrouter**: an OAuth-minted key or a stored key; an environment pin wins;
   `/config → OpenRouter routing policy` chooses strict, balanced or open routing. Balanced is on from the start: model requests deny data collection and require every parameter, with fallbacks on and zero data retention off. An absent or empty `routing.openrouter` setting selects these defaults; strict turns fallbacks off and zero data retention on. Choose open to allow collection and make parameters optional, leaving routing to OpenRouter; only an explicit all-off policy sends no request-level routing preference. A no-provider refusal points back to this row to widen the policy;
 - **xai**: a Grok subscription sign-in or an API key, with an optional management key for the API team's
   usage meter. The API-key leg of `/logins xai` prompts for the management key as its second step;
@@ -1644,8 +1635,8 @@ identity, context window and output ceilings, thinking
 (supported/adaptive/interleaved), sampling, effort (vocabulary and ceiling
 per family, from the same pins the wires send), tools (structured outputs,
 tool-search header), media (PDF and
-image support), and beta-header emission. It re-reads live state on every
-call by design.
+image support), and beta-header emission. It reads live state on every
+call.
 
 A context window can come from a dated pin while the account's live list has
 not answered yet (the GPT pin table and the Hugging Face pins). The rail's
@@ -1821,13 +1812,13 @@ or a name under `localhost`, `.local`, `.internal`, `.lan`, `.home`, `.corp`,
 Two facades separate two questions: "can this provider take work right now,
 and if not, why" (credential + catalogue + live limit state; when a provider's
 usage window is reached, crewmates dispatched to that capped provider are also
-refused instead of silently failing over to another provider, while crewmates
+refused and do not move to another provider, while crewmates
 explicitly targeting another signed-in provider family via `model` can still run)
 and "who am I on it, what did this session spend, where are its limits"
 (identity from the account store, limits from each lane's observed state, and
-session spend from the provider-neutral ledger partitioned by the routing law).
+session spend from the provider-neutral ledger partitioned by provider family).
 
-The usage warning has one owner and fires at 80% and again at 90% for
+The usage warning fires at 80% and again at 90% for
 whichever provider the session actually runs on, from that provider's own signals,
 in one grammar (`<provider>: XX% of the <window> used[ · resets <t>]`): the Anthropic
 subscription meters and header states, the OpenAI observed usage bands, the
@@ -1835,10 +1826,9 @@ OpenRouter per-key credit cap, the Kimi sign-in's managed windows. The window it
 names is the one that binds the session model hardest (on the first-party
 subscription, the shared session and weekly windows plus the per-model weekly
 pool of the model's own family, so a Fable week at 87% warns a Fable session and
-never a Sonnet one). A lane that serves no percent-shaped usage signal never
-warns (an absent signal produces no warning and never fabricates a meter). The engine
-feeders read the same window views the `/usage` popup and the rail meters read,
-so the strip and the meters never disagree about a percent. An OpenAI
+not a Sonnet one). A lane that serves no percent-shaped usage signal does not
+warn and shows no meter. The engine feeders read the same window views the
+`/usage` popup and the rail meters read. An OpenAI
 band past its reset, or older than its response freshness horizon, keeps its
 last-read words on the card and meters with its age instead of appearing as a fresh
 reading. That stale band does not trigger another warning.
@@ -1885,8 +1875,8 @@ fits, an ellipsis closing the cut, and keeps its `/model to return` tail.
 (1000 or more; the default is two minutes).
 
 Every meter surface (the rail's USAGE panel, the frame
-band, `/usage` and the health check's per-family usage rows) reads one owner and
-paints one grammar: a family's shared windows first, then every per-model
+band, `/usage` and the health check's per-family usage rows) reads the same
+source and paints one grammar: a family's shared windows first, then every per-model
 weekly pool it reports beside them (the first-party subscription's Fable,
 Opus and Sonnet weeks, folded into the same block; a family that reports
 no pools shows none), each with its percent and its reset in your
@@ -1933,7 +1923,7 @@ notice and the health check speak the one sign-in line (sign in again with
 `/logins anthropic`), and an authentication failure never sets the limit
 verdict.
 
-The OpenAI lane keeps the same law in its own shape. A reached OpenAI window
+The OpenAI lane works the same way. A reached OpenAI window
 is observed on a reply's own reset fact and belongs to the sign-in or key that
 observed it: it lapses at the reset the reply named, and it reads clear the
 moment the credential behind that source is another one (a sign-in again, a
@@ -1965,7 +1955,7 @@ a Meta Muse Code sign-in's tier and rolling/weekly windows (bounded re-read
 through `POST https://api.meta.ai/muse-code/key`), a MiniMax M Plan key's
 5-hour and weekly windows per model, an OpenCode Go key's plan windows, the
 observed rate limits of Groq and Fireworks AI and the observed retry waits of
-Cerebras, and an honest one-line absence for a lane whose provider publishes
+Cerebras, and a one-line note for a lane whose provider publishes
 no usage Mercury can read (a general Z.AI key, a Gemini API key or your own
 OAuth client, a Meta API key, a custom endpoint, an API key on a subscription
 lane, a local server).
