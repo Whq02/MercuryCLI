@@ -15,12 +15,8 @@ declare module 'vscode-jsonrpc/node.js' {
   export const Trace: any;
 }
 
-declare module 'image-processor-napi' { const m: any; export = m; }
-declare module 'url-handler-napi' { const m: any; export = m; }
 declare module 'cli-highlight' {
   export const highlight: any;
   export const supportsLanguage: any;
 }
-declare module 'plist' { const m: any; export = m; }
-declare module 'cacache' { const m: any; export = m; }
 declare module 'bun:ffi' { const m: any; export = m; }
