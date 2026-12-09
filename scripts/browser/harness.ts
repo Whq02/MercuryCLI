@@ -179,10 +179,10 @@ export async function userTab(endpoint: string, url: string, title: string): Pro
   }
 }
 
-const stealthSource = readFileSync(join(PROOF_ROOT, 'scripts/browser/prove-browser-stealth.ts'), 'utf8')
+const stealthSource = readFileSync(join(PROOF_ROOT, 'scripts/browser/prove-slow-browser-stealth.ts'), 'utf8')
 const from = stealthSource.indexOf('function detectionHtml(')
 const to = stealthSource.indexOf('\nfunction startServer()')
-if (from < 0 || to < from) throw new Error('prove-browser-stealth.ts no longer carries detectionHtml before startServer')
+if (from < 0 || to < from) throw new Error('prove-slow-browser-stealth.ts no longer carries detectionHtml before startServer')
 const detectionJs = new Bun.Transpiler({ loader: 'ts' }).transformSync(`${stealthSource.slice(from, to)}\nglobalThis.__detectionHtml = detectionHtml`)
 new Function(detectionJs)()
 export const detectionHtml = (globalThis as unknown as { __detectionHtml: (headers: http.IncomingHttpHeaders, expectedTz: string) => string }).__detectionHtml

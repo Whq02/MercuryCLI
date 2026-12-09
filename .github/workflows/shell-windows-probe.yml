@@ -314,11 +314,11 @@ jobs:
         env:
           MERCURY_SHELL_ENGINE: brush
         run: |
-          if (Test-Path scripts/bash/prove-shell-engine-session.ts) {
-            bun scripts/bash/prove-shell-engine-session.ts
+          if (Test-Path scripts/bash/prove-slow-shell-engine-session.ts) {
+            bun scripts/bash/prove-slow-shell-engine-session.ts
             if ($LASTEXITCODE -ne 0) { exit 1 }
           } else {
-            Write-Host 'no scripts/bash/prove-shell-engine-session.ts on this tree - skipped'
+            Write-Host 'no scripts/bash/prove-slow-shell-engine-session.ts on this tree - skipped'
           }
 
       - name: Probe verdict (every prover's outcome, one line each)

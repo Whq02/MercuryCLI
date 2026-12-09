@@ -103,7 +103,7 @@ export const HASH_KEEP_RULES: KeepRule[] = [
   },
   {
     name: 'sdk docstring',
-    reader: "an SDK user's editor and help(), and scripts/sdk/prove-sdk-build.ts",
+    reader: "an SDK user's editor and help(), and scripts/sdk/prove-slow-sdk-build.ts",
     kinds: ['python'],
     prose: true,
     test: (_c, at) => !at.embedded && at.path.startsWith('sdk-py/src/') && (at.form === 'docstring' || at.form === 'module docstring'),

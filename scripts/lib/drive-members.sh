@@ -7,10 +7,17 @@ drive_member_jobs() {
   printf '%s' "$jobs"
 }
 
+drive_member_tier() {
+  case "$1" in (prove-slow-*) printf slow ;; (*) printf fast ;; esac
+}
+
 drive_member_names() {
-  local dir="${1%/*}" f
+  local dir="${1%/*}" f name
   for f in "$dir"/prove-*; do
-    [ -e "$f" ] && printf '%s\n' "${f##*/}"
+    [ -e "$f" ] || continue
+    name="${f##*/}"
+    [ -n "${MERCURY_SUITE_MEMBER:-}" ] || [ "$(drive_member_tier "$name")" = "${MERCURY_TEST_TIER:-fast}" ] || continue
+    printf '%s\n' "$name"
   done
   return 0
 }
@@ -44,6 +51,9 @@ drive_member_run() {
   if [ -n "${MERCURY_GATE_FEATURE_TRACE_DIR:-}" ]; then
     start=(env "MERCURY_FEATURE_TRACE_PROOF=$trace_proof" "${start[@]}")
   fi
+  local limit=900
+  [ "$(drive_member_tier "$name")" = fast ] && limit="${MERCURY_TEST_SECONDS:-10}"
+  start=("$bun" "$root/scripts/lib/timeLimit.ts" "$limit" "${start[@]}")
   printf '── %s: %s\n' "$suite" "$name${rest:+ $rest}"
   "${start[@]}" ${words[@]+"${words[@]}"} || rc=$?
   if [ "$rc" = 0 ] && [ -n "${MERCURY_GATE_FEATURE_TRACE_DIR:-}" ]; then
@@ -85,8 +95,8 @@ drive_members() {
     case "$twice" in (*$'\n'"$f"$'\n'*) tells+=("${rests[${#tells[@]}]}") ;; (*) tells+=('') ;; esac
   done
   if [ -z "$only" ] && [ "${#names[@]}" -eq 0 ] && [ "$failed" -eq 0 ]; then
-    printf '❌ %s: no prove-* file beside %s\n' "$suite" "$template"
-    return 1
+    printf '── %s: no test in the %s tier\n' "$suite" "${MERCURY_TEST_TIER:-fast}"
+    return 0
   fi
   if [ -n "$only" ]; then
     if [ "${#names[@]}" -eq 0 ] && [ "$failed" -eq 0 ]; then
