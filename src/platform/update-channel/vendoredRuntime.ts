@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, win32 as pathWin32 } from 'node:path'
 
 export const RUNTIME_PACK_PATH = 'vendor/node'
+export const RUNNER_LICENCES_PATH = 'vendor/runner-licences'
 
 export const NODE_PACK_PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'win-x64', 'win-arm64'] as const
 export type NodePackPlatform = (typeof NODE_PACK_PLATFORMS)[number]

@@ -653,7 +653,7 @@ let jsDebugMeta: { version: string; tarball: string; sha512: string } | null = n
   }
 }
 
-const { RUNTIME_PACK_PATH: nodeRelPath, nodePackPlatform, runtimeBinaryFor } = await import('./src/platform/update-channel/vendoredRuntime.ts');
+const { RUNTIME_PACK_PATH: nodeRelPath, RUNNER_LICENCES_PATH, nodePackPlatform, runtimeBinaryFor } = await import('./src/platform/update-channel/vendoredRuntime.ts');
 let nodeVendored = false;
 let nodeMeta: { version: string; platform: string; license: string; archiveSha256: string; binary: string; binarySha256: string; libraries: Array<{ path: string; sha256: string }> } | null = null;
 {
@@ -1279,6 +1279,14 @@ let grammarPackMissing: string[] = [];
 }
 
 const [{ cliFiles, cliLoadedAtStart, documentLibraries, warnings }, buildTree] = await pending;
+{
+  const lock = JSON.parse(readFileSync(resolve(ROOT, 'vendor', 'node.lock.json'), 'utf8')) as { libraries: Record<string, { name: string; licenseDir: string; licenseFiles: Record<string, string> }> };
+  for (const library of Object.values(lock.libraries)) {
+    const dest = resolve(OUT, ...RUNNER_LICENCES_PATH.split('/'), library.name);
+    mkdirSync(dest, { recursive: true });
+    for (const file of Object.keys(library.licenseFiles)) copyFileSync(resolve(ROOT, ...library.licenseDir.split('/'), file), resolve(dest, file));
+  }
+}
 const bundledAssets = vendorBundledAssets(OUT, [BUNDLED_TEXTS.docPages, BUNDLED_TEXTS.changelog]);
 console.log(`VENDORED ${bundledAssets.files.length} bundled assets as zstd: ${(bundledAssets.rawBytes / 1048576).toFixed(2)} -> ${(bundledAssets.packedBytes / 1048576).toFixed(2)} MiB\n  -> ${bundledAssets.dir}`);
 
