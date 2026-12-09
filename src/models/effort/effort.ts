@@ -6,12 +6,10 @@ import { isEnterpriseSubscriber, isMaxSubscriber, isProSubscriber, isCrewSubscri
 import { getGlobalConfig, saveGlobalConfig } from '../../platform/settings/config.js'
 import {
   effortVocabularyFor,
-  getMaxSupportedEffortLevel,
   gptEffortVocabularyView,
   gptModelDefaultEffort,
   modelOffersEffortLevel,
   modelSupportsEffort,
-  modelSupportsMaxEffort,
   modelSupportsXHighEffort,
 } from '../facts/capabilities.js'
 import { familyDefaultsModel } from '../facts/builtInModelTable.js'
@@ -24,7 +22,7 @@ export type EffortValue = EffortLevel | number
 
 export { EFFORT_LEVELS }
 
-export { modelOffersEffortLevel, modelSupportsEffort, modelSupportsMaxEffort, modelSupportsXHighEffort, getMaxSupportedEffortLevel }
+export { modelSupportsEffort }
 
 const FIRST_PARTY_DEFAULT_LEVEL: EffortLevel = 'high'
 const EXTERNAL_DEFAULT_LABEL = 'default'
@@ -99,7 +97,7 @@ export function forgetCrewmateEffortWord(agentId: string): void {
   crewmateEffortWords.delete(agentId)
 }
 
-export function crewmateOwnEffortWordOf(agentId: string | undefined): EffortValue | undefined {
+function crewmateOwnEffortWordOf(agentId: string | undefined): EffortValue | undefined {
   return agentId === undefined ? undefined : crewmateEffortWords.get(agentId)
 }
 
@@ -124,7 +122,7 @@ export function describeEffortEnvOverride(env: NodeJS.ProcessEnv = hostEnv()): E
   }
 }
 
-export type EffortCatalogueState =
+type EffortCatalogueState =
   | 'static-tables'
   | 'gpt-live'
   | 'gpt-known-empty'
@@ -154,11 +152,6 @@ export type EffortTruthContext = {
   readonly thinkingEnabled?: boolean
   readonly agentId?: string
   readonly pinned?: boolean
-}
-
-export function selectableEffortLevelsForLadder(model: string): readonly EffortLevel[] {
-  const view = effortVocabularyFor(model)
-  return view.kind === 'ladder' ? view.vocabulary : []
 }
 
 function stepDown(model: string, value: EffortValue): EffortValue {
@@ -478,7 +471,7 @@ const FAMILY_PROBES: Array<{ display: string; probes: string[] }> = [
   { display: 'GPT', probes: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'] },
 ]
 
-export function effortFamiliesLabel(supports: (modelId: string) => boolean): string {
+function effortFamiliesLabel(supports: (modelId: string) => boolean): string {
   const names: string[] = []
   for (const row of FAMILY_PROBES) {
     if (row.probes.some(probe => supports(probe))) {
@@ -538,7 +531,7 @@ function readUnpins(): Partial<Record<LaunchFamily, boolean>> {
     .launchEffortUnpins ?? {}
 }
 
-export function allLaunchEffortUnpinned(): boolean {
+function allLaunchEffortUnpinned(): boolean {
   const unpins = readUnpins()
   return LAUNCH_FAMILIES.every(family => unpins[family.flag] === true)
 }
@@ -547,7 +540,7 @@ function launchFamilySpelling(model: string): string {
   return familyDefaultsModel(model).toLowerCase().replace(/-\d{8}(?!\d)/, '')
 }
 
-export function isLaunchEffortPinned(model: string): boolean {
+function isLaunchEffortPinned(model: string): boolean {
   const lowered = launchFamilySpelling(model)
   const unpins = readUnpins()
   for (const family of LAUNCH_FAMILIES) {
@@ -566,7 +559,7 @@ export function unpinAllLaunchEffort(): void {
   }))
 }
 
-export function getLaunchDefaultEffort(model: string): EffortLevel {
+function getLaunchDefaultEffort(model: string): EffortLevel {
   const lowered = launchFamilySpelling(model)
   for (const family of LAUNCH_FAMILIES) {
     if (lowered.includes(family.substring)) return family.launchDefault

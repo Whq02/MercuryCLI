@@ -35,8 +35,8 @@ import { getOwnerContext } from '../../engine/run-owner/ownerContext.js'
 import type { NonNullableUsage } from '../../engine/requests/apiCallLogging.js'
 import type { ApiUsage } from '../../engine/message-shapes/wire.js'
 import { usageCount } from '../../engine/request-parts/emptyUsage.js'
-import { formatCost, formatSessionCost, formatLaneSpend } from '../roads/spendSpelling.js'
-export { formatCost, formatSessionCost, formatLaneSpend }
+import { formatSessionCost, formatLaneSpend } from '../roads/spendSpelling.js'
+export { formatSessionCost, formatLaneSpend }
 import { getCurrentProjectConfig, saveCurrentProjectConfig } from '../../platform/settings/config.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { formatDuration, formatNumber } from '../../platform/text/format.js'
@@ -229,7 +229,7 @@ export function saveCurrentSessionCosts(fpsMetrics?: FpsMetrics): void {
   }))
 }
 
-export function getStoredSessionCosts(
+function getStoredSessionCosts(
   sessionId: string,
 ): StoredCostState | undefined {
   const config = getCurrentProjectConfig()
@@ -396,27 +396,9 @@ export function formatTotalCost(): string {
 }
 
 export {
-  addToTotalLinesChanged,
-  getModelUsage,
-  getTotalAPIDuration,
-  getTotalAPIDurationWithoutRetries,
-  getTotalCacheCreationInputTokens,
-  getTotalCacheReadInputTokens,
-  getTotalCostUSD as getTotalCost,
-  getTotalDuration,
-  getTotalInputTokens,
   getTotalLinesAdded,
   getTotalLinesRemoved,
-  getTotalOutputTokens,
-  getTotalUnpricedTurns,
-  getTotalWebSearchRequests,
-  getUnpricedTurns,
-  getUsageForModel,
   getWorkloadUnpricedTurns,
   getWorkloadUsage,
-  hasUnknownModelCost,
-  resetCostState,
-  resetStateForTests,
-  setHasUnknownModelCost,
 } from '../../boot/process-state/processState.js'
 export { readUsageHistory, type UsageHistoryReport, type UsageTotals } from './usageHistory.js'

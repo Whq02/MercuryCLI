@@ -58,7 +58,7 @@ export function jevSharedStatus(settings: JevSettings, key: JevKeyPresence): Jev
   return { kind: 'ready', words: `ready — ${jevRoadWords(settings.road)} road` }
 }
 
-export function resolveJevStatus(inputs: JevStatusInputs): JevStatus {
+function resolveJevStatus(inputs: JevStatusInputs): JevStatus {
   const { settings, key, ledger, now, agent } = inputs
   if (!settings.enabled) return jevSharedStatus(settings, key)
   if (agent?.subagent === true && !settings.subagents) return { kind: 'off', words: 'off — JEV is not offered to crewmates; the Crewmates row in /jev is off by choice' }

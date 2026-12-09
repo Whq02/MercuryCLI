@@ -14,9 +14,9 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { keysOf } from '../../platform/primitives/entriesOf.js'
 
 const HOUR_MS = 3_600_000
-export const USAGE_HISTORY_MAX_ROWS = 32_768
-export const USAGE_HISTORY_MAX_FILES = 4_096
-export const USAGE_OBSERVATION_MAX_ROWS = 4_096
+const USAGE_HISTORY_MAX_ROWS = 32_768
+const USAGE_HISTORY_MAX_FILES = 4_096
+const USAGE_OBSERVATION_MAX_ROWS = 4_096
 const MAX_CACHE_BYTES = 32 * 1024 * 1024
 const REVISION = 1
 
@@ -89,7 +89,7 @@ function readStore(): HistoryStore {
   }
 }
 
-export function boundUsageHistory(store: HistoryStore): HistoryStore {
+function boundUsageHistory(store: HistoryStore): HistoryStore {
   const files: Record<string, CachedFile> = {}
   let rows = 0
   let count = 0

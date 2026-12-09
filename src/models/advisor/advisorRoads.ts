@@ -8,15 +8,15 @@ import { advisorSeatRefusal, readAdvisorSettings } from './advisorSettings.js'
 const inFlight = new Set<string>()
 const pendingNotes = new Map<string, AdvisorNote[]>()
 
-export const ADVISOR_MAIN_TURN_MODES: ReadonlySet<string> = new Set(['prompt', 'task-notification'])
+const ADVISOR_MAIN_TURN_MODES: ReadonlySet<string> = new Set(['prompt', 'task-notification'])
 
-export function advisorMainTurnIsBoundary(command: Pick<QueuedCommand, 'mode'>): boolean {
+function advisorMainTurnIsBoundary(command: Pick<QueuedCommand, 'mode'>): boolean {
   return ADVISOR_MAIN_TURN_MODES.has(command.mode)
 }
 
 export type AdvisorRoundVerdict = 'off' | 'waiting' | 'busy' | 'silent' | 'quiet' | 'delivered'
 
-export async function advisorRound(
+async function advisorRound(
   agentId: string,
   rows: readonly Message[],
   deliver: (note: AdvisorNote) => void,
@@ -52,7 +52,7 @@ export async function advisorRound(
   }
 }
 
-export function stashAdvisorNote(agentId: string, note: AdvisorNote): void {
+function stashAdvisorNote(agentId: string, note: AdvisorNote): void {
   const list = pendingNotes.get(agentId) ?? []
   list.push(note)
   pendingNotes.set(agentId, list)
@@ -62,10 +62,6 @@ export function takeAdvisorNotes(agentId: string): AdvisorNote[] {
   const list = pendingNotes.get(agentId) ?? []
   pendingNotes.delete(agentId)
   return list
-}
-
-export function peekAdvisorNotes(agentId: string): readonly AdvisorNote[] {
-  return pendingNotes.get(agentId) ?? []
 }
 
 export function advisorMainRound(sessionId: string, rows: readonly Message[], road: AdvisorRoad = {}): Promise<AdvisorRoundVerdict> {
@@ -80,9 +76,4 @@ export function advisorMainTurnSettled(
 ): Promise<AdvisorRoundVerdict | 'skipped'> {
   if (!advisorMainTurnIsBoundary(command)) return Promise.resolve('skipped')
   return advisorMainRound(sessionId, rows, road)
-}
-
-export function resetAdvisorRoadsForTests(): void {
-  inFlight.clear()
-  pendingNotes.clear()
 }
