@@ -48,10 +48,6 @@ export function getSessionId(): SessionId {
   return sessionIdentity.sessionId
 }
 
-export function regenerateSessionId(): SessionId {
-  return sessionIdentity.regenerateSessionId()
-}
-
 export function switchSession(
   sessionId: SessionId,
   projectDir: string | null = null,
@@ -373,24 +369,8 @@ export function setClientType(clientType: string): void {
   posture.clientType = clientType
 }
 
-export function isAssistantFamilyAvailable(): boolean {
-  return posture.isAssistantFamilyAvailable()
-}
-
-export function isAssistantSessionActive(): boolean {
-  return posture.isAssistantSessionActive()
-}
-
-export function setAssistantSessionActive(active: boolean): void {
-  posture.assistantSessionActive = active
-}
-
 export function getStrictToolResultPairing(): boolean {
   return posture.strictToolResultPairing
-}
-
-export function setStrictToolResultPairing(value: boolean): void {
-  posture.strictToolResultPairing = value
 }
 
 export function getQuestionPreviewFormat(): 'markdown' | 'html' | undefined {

@@ -113,5 +113,3 @@ export function ValidationErrorsList({
     </Box>
   )
 }
-
-export default ValidationErrorsList

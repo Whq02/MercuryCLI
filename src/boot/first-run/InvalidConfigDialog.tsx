@@ -159,5 +159,3 @@ export async function showInvalidConfigDialog({
   )
   await new Promise<void>(() => {})
 }
-
-export default showInvalidConfigDialog
