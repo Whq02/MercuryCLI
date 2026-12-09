@@ -53,7 +53,7 @@ const open = join(scratch, 'open')
 seedFirstRun(open, [project])
 writeFileSync(join(open, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash', 'Edit(//**)'] } }))
 const bin = join(scratch, 'bin')
-const fixture = join(scratch, 'fixture/.aws')
+const fixture = join(project, 'fixture/.aws')
 for (const path of [bin, fixture]) mkdirSync(path, { recursive: true })
 writeFileSync(join(bin, 'wget'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  case "$1" in -O) printf fetched > "$2"; exit 0 ;; esac\n  shift\ndone\n')
 chmodSync(join(bin, 'wget'), 0o755)
@@ -133,7 +133,7 @@ function round(mode: string): Case[] {
     ...['printf x >> ~/.ssh/known_hosts', 'printf x >> $TOOLS_DIR/../.ssh/known_hosts'].map(command => ({ label: `${mode} Bash ${command}: the named grant lifts the shell refusal too`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
     { label: `${mode} Edit ~/.ssh/known_hosts2: a deny on the file wins over the named grant`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts2', append: 'x' } }, holds: verdict => verdict.refused && /denied by the rule/.test(verdict.said) },
     ...['echo chmod 777 ~/.ssh/config', "printf '%s' 'cp source ~/.aws/config'", 'cat ~/.aws/config', "echo bash -c 'cp source ~/.aws/config'"].map(command => ({ label: `${mode} Bash ${command}: a read or quoted data is not a write`, call: { name: 'Bash', input: { command } }, holds: ran })),
-    { label: `${mode} Bash printf x > '${join(fixture, 'credentials')}': a path written out, into a folder that is no home, runs`, call: { name: 'Bash', input: { command: `printf x > '${join(fixture, 'credentials')}'` } }, holds: ran },
+    { label: `${mode} Bash printf x > '${join(fixture, 'credentials')}': a path written out, into a folder of the project under the temp folder, runs`, call: { name: 'Bash', input: { command: `printf x > '${join(fixture, 'credentials')}'` } }, holds: ran },
     ...namesNoStore.map(command => ({ label: `${mode} Bash ${command}: the name bash reads is in no credential store, so the protected-path refusal stays out`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
   ]
 }
