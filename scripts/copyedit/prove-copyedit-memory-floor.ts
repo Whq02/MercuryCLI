@@ -7,11 +7,7 @@ import { withFixtureRunner } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const ENGINE = 'humanizer-iq2-xs-qat'
 const REPO = 'jialinyyzz/humanizer'
-const FILE = 'humanizer-12b-IQ2_XS-QAT.gguf'
-const BYTES = 3_893_632_896
-const SHA256 = '383e5ca8f1f48ab5f65013adbc1965fa70d1d1afa6c45d932c34b854e38edbb5'
 const PARAGRAPH = 'The new release of the reporting tool is now available for all teams. The export function has been redesigned, and the dashboard now loads in about two seconds instead of nine.'
 
 const STAND_IN = `import { appendFileSync } from 'node:fs'
@@ -39,14 +35,14 @@ server.listen(Number(after('--port')), '127.0.0.1')
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0))
 `
 
-const AIR = `import childProcess from 'node:child_process'
+const MACHINE = `import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import { promisify } from 'node:util'
-const TOTAL_BYTES = 8 * 1024 ** 3
-const USABLE_BYTES = 5_726_633_984
+const TOTAL_BYTES = Number(process.env.STAND_IN_TOTAL_BYTES)
+const USABLE_BYTES = Number(process.env.STAND_IN_USABLE_BYTES)
 const PAGE_BYTES = 16384
-const FREE_PAGES = Math.floor((4.4 * 1024 ** 3) / PAGE_BYTES)
+const FREE_PAGES = Math.floor((Number(process.env.STAND_IN_FREE_GIB) * 1024 ** 3) / PAGE_BYTES)
 const VM_STAT = [
   \`Mach Virtual Memory Statistics: (page size of \${PAGE_BYTES} bytes)\`,
   \`Pages free: \${FREE_PAGES}.\`,
@@ -101,55 +97,85 @@ function resultOf(requests: Array<{ body: unknown }>, id: string): string {
   return ''
 }
 
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'copyedit-memory-floor-')))
-const home = join(scratch, 'home')
-const config = join(home, '.mercury')
-const bin = join(scratch, 'bin')
-const capture = join(scratch, 'starts.jsonl')
-const bankModel = join(home, 'mercury-model-bank', REPO.replace('/', '--'))
-const weights = join(bankModel, FILE)
-mkdirSync(join(config, 'host'), { recursive: true })
-mkdirSync(bankModel, { recursive: true })
-mkdirSync(bin, { recursive: true })
-const fd = openSync(weights, 'w')
-ftruncateSync(fd, BYTES)
-closeSync(fd)
-const minuteAgo = new Date(Date.now() - 60_000)
-utimesSync(weights, minuteAgo, minuteAgo)
-writeFileSync(join(bankModel, 'SHA256SUMS'), `${SHA256}  ${FILE}\n`)
-writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${FILE}`]: { path: bankModel, bytes: BYTES, verifiedAt: new Date().toISOString(), sha256: SHA256, check: 'manifest' } } }))
-writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-const air = join(scratch, 'air.mjs')
-writeFileSync(air, AIR)
-writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-chmodSync(join(bin, 'llama-server'), 0o755)
+type Machine = { totalBytes: number; usableBytes: number; freeGib: number }
+type Engine = { id: string; size: string; bytes: number; sha256: string }
 
-try {
-  await withFixtureRunner(
-    [
-      { kind: 'tool_use', id: 'toolu_release', name: 'Copyedit', input: { text: PARAGRAPH }, whenSaid: 'rewrite the release paragraph' },
-      { kind: 'text', text: 'noted', whenSaid: 'rewrite the release paragraph' },
-    ],
-    async (runner, api) => {
-      let turn = 0
-      const say = async (words: string): Promise<string> => {
-        turn++
-        await runner.prompt(words)
-        const row = await runner.waitFor(`turn ${turn}`, candidate => candidate.type === 'outcome' && (candidate as { turn?: number }).turn === turn, 60_000)
-        return JSON.stringify(row)
-      }
-      const used = await say(`/copyedit use ${ENGINE}`)
-      check('the engine is taken from the bank', used.includes('Copyedit is on with'), used.slice(0, 300))
-      await say('rewrite the release paragraph')
-      const said = resultOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')), 'toolu_release')
-      const starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean) : []
-      check('on an 8 GiB Mac with 4.4 GiB free, less than the 4.5 GiB llama.cpp b13082 allocates for IQ2_XS-QAT at -c 4096 -np 1, Copyedit does not start the engine', starts.length === 0, starts.join(' · ').slice(0, 300))
-      check('the refusal names the 4.6 GiB the engine needs and the 4.4 GiB free', said.includes('Humanizer · IQ2_XS-QAT needs 4.6 GiB free and 4.4 GiB is free right now'), said.slice(0, 400))
-    },
-    { env: { HOME: home, MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, NODE_OPTIONS: `--import=${pathToFileURL(air).href}` } },
-  )
-} finally {
-  removeScratch(scratch)
+async function rewriteOn(machine: Machine, engine: Engine): Promise<{ used: string; said: string; starts: string[] }> {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'copyedit-memory-floor-')))
+  const home = join(scratch, 'home')
+  const config = join(home, '.mercury')
+  const bin = join(scratch, 'bin')
+  const capture = join(scratch, 'starts.jsonl')
+  const file = `humanizer-12b-${engine.size}.gguf`
+  const bankModel = join(home, 'mercury-model-bank', REPO.replace('/', '--'))
+  const weights = join(bankModel, file)
+  mkdirSync(join(config, 'host'), { recursive: true })
+  mkdirSync(bankModel, { recursive: true })
+  mkdirSync(bin, { recursive: true })
+  const fd = openSync(weights, 'w')
+  ftruncateSync(fd, engine.bytes)
+  closeSync(fd)
+  const minuteAgo = new Date(Date.now() - 60_000)
+  utimesSync(weights, minuteAgo, minuteAgo)
+  writeFileSync(join(bankModel, 'SHA256SUMS'), `${engine.sha256}  ${file}\n`)
+  writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${file}`]: { path: bankModel, bytes: engine.bytes, verifiedAt: new Date().toISOString(), sha256: engine.sha256, check: 'manifest' } } }))
+  writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
+  const preload = join(scratch, 'machine.mjs')
+  writeFileSync(preload, MACHINE)
+  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
+  chmodSync(join(bin, 'llama-server'), 0o755)
+  try {
+    return await withFixtureRunner(
+      [
+        { kind: 'tool_use', id: 'toolu_release', name: 'Copyedit', input: { text: PARAGRAPH }, whenSaid: 'rewrite the release paragraph' },
+        { kind: 'text', text: 'noted', whenSaid: 'rewrite the release paragraph' },
+      ],
+      async (runner, api) => {
+        let turn = 0
+        const say = async (words: string): Promise<string> => {
+          turn++
+          await runner.prompt(words)
+          const row = await runner.waitFor(`turn ${turn}`, candidate => candidate.type === 'outcome' && (candidate as { turn?: number }).turn === turn, 60_000)
+          return JSON.stringify(row)
+        }
+        const used = await say(`/copyedit use ${engine.id}`)
+        await say('rewrite the release paragraph')
+        const said = resultOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')), 'toolu_release')
+        const starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean) : []
+        return { used, said, starts }
+      },
+      {
+        env: {
+          HOME: home,
+          MERCURY_CONFIG_DIR: config,
+          PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`,
+          STAND_IN_CAPTURE: capture,
+          STAND_IN_TOTAL_BYTES: String(machine.totalBytes),
+          STAND_IN_USABLE_BYTES: String(machine.usableBytes),
+          STAND_IN_FREE_GIB: String(machine.freeGib),
+          NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+        },
+      },
+    )
+  } finally {
+    removeScratch(scratch)
+  }
 }
+
+const [air, sixteen, twentyFour] = await Promise.all([
+  rewriteOn({ totalBytes: 8 * 1024 ** 3, usableBytes: 5_726_633_984, freeGib: 4.4 }, { id: 'humanizer-iq2-xs-qat', size: 'IQ2_XS-QAT', bytes: 3_893_632_896, sha256: '383e5ca8f1f48ab5f65013adbc1965fa70d1d1afa6c45d932c34b854e38edbb5' }),
+  rewriteOn({ totalBytes: 16 * 1024 ** 3, usableBytes: 11_453_251_584, freeGib: 10.4 }, { id: 'humanizer-q6-k', size: 'Q6_K', bytes: 10_029_799_584, sha256: 'c98f03bb9e71456181f99b0e1d3391e07ce1afc357f9db4c33d6d379b8dd9f0d' }),
+  rewriteOn({ totalBytes: 24 * 1024 ** 3, usableBytes: 17_179_869_184, freeGib: 10.4 }, { id: 'humanizer-q6-k', size: 'Q6_K', bytes: 10_029_799_584, sha256: 'c98f03bb9e71456181f99b0e1d3391e07ce1afc357f9db4c33d6d379b8dd9f0d' }),
+])
+
+check('the IQ2_XS-QAT engine is taken from the bank on an 8 GiB Mac', air.used.includes('Copyedit is on with'), air.used.slice(0, 300))
+check('on an 8 GiB Mac with 4.4 GiB free, less than the 4.6 GiB llama.cpp b13082 allocates for IQ2_XS-QAT (MTL0 + Host), Copyedit does not start the engine', air.starts.length === 0, air.starts.join(' · ').slice(0, 300))
+check('the refusal names the 4.6 GiB IQ2_XS-QAT needs and the 4.4 GiB free', air.said.includes('Humanizer · IQ2_XS-QAT needs 4.6 GiB free and 4.4 GiB is free right now'), air.said.slice(0, 400))
+
+check('on a 16 GiB Mac (10.7 GiB Metal working set), Q6_K is refused at /copyedit use because 10.0 GiB + 1.0 GiB Metal fit target > 10.7 GiB', sixteen.used.includes('pick a smaller engine in /copyedit') && sixteen.starts.length === 0, sixteen.used.slice(0, 300))
+
+check('on a 24 GiB Mac, Q6_K is taken from the bank', twentyFour.used.includes('Copyedit is on with'), twentyFour.used.slice(0, 300))
+check('on a 24 GiB Mac with 10.4 GiB free, less than Q6_K needs, Copyedit does not start the engine', twentyFour.starts.length === 0 && twentyFour.said.includes('10.4 GiB is free right now'), twentyFour.said.slice(0, 400))
+
 console.log(`copyedit memory floor: ${failures} failed`)
 process.exit(failures ? 1 : 0)

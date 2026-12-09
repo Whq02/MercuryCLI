@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { searchPath } from '../lib/platformPath.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..', '..')
@@ -26,7 +27,7 @@ const world = (tag: string): { configDir: string; cwd: string; env: Record<strin
   mkdirSync(configDir, { recursive: true })
   mkdirSync(cwd, { recursive: true })
   writeFileSync(join(configDir, '.config.json'), JSON.stringify({ theme: 'dark', hasCompletedOnboarding: true, projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } } }))
-  return { configDir, cwd, env: { HOME: home, PATH: `/usr/bin:/bin:${process.env.PATH ?? ''}`, TERM: 'xterm-256color', MERCURY_CONFIG_DIR: configDir, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home, 'daemon') } }
+  return { configDir, cwd, env: { HOME: home, PATH: searchPath('/usr/bin', '/bin', process.env.PATH ?? ''), TERM: 'xterm-256color', MERCURY_CONFIG_DIR: configDir, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home, 'daemon') } }
 }
 const rows = (configDir: string): Row[] => {
   try {

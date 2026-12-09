@@ -2,7 +2,7 @@ import type { AccountSlotReads, AccountSlot } from './shapes.js'
 import { moonshotSignInExpired, moonshotSignInRow, moonshotLoginRegion } from '../moonshot/moonshotAccounts.js'
 import { readStoredMoonshotApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { label } from './keyLane.js'
-import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
+import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { signInWords, kimiHostWords } from '../../wallet/identityWords.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -19,6 +19,7 @@ export function moonshotSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'moonshot:env-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(envKey),
       kindLabel: 'API key · env',
       identity: label(['MOONSHOT_API_KEY (env)', maskedKeyTail(envKey)]),
       active: true,
@@ -53,6 +54,7 @@ export function moonshotSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'moonshot:stored-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(storedKey),
       kindLabel: 'API key',
       identity: label(['stored key (auth-scoped)', maskedKeyTail(storedKey)]),
       active: !envKey && (!oauth || expired),

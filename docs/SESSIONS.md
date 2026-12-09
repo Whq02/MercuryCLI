@@ -850,8 +850,11 @@ that connects after the first request, a tool a setting turns on) rides
 deferred where the list can carry it that way; otherwise it is held out
 until the next compaction or `/clear`, and the model is told on its next
 turn which tools are held and that they cannot be called yet. When a
-conversation compacts, the tools the session loaded in full (`ToolSearch`)
-carry across the compaction as loaded in full on every provider. The parts of
+conversation compacts, the tools the session loaded (`ToolSearch`) stay
+loaded on every provider. On Anthropic models the tool list crosses the
+compaction byte for byte: the request after it names those tools again in a
+`tool_reference` record after the summary, so the tool list and the system
+prompt are read from the prompt cache, not written again. The parts of
 the system prompt that name tools are kept the same way: a session brought
 back in a new process re-sends them as they were first sent, even when its
 tool list has gained or lost a tool since; the next compaction or `/clear`

@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { judgeToolCases, type ToolCall, type ToolCase as Case, type ToolVerdict } from '../lib/toolVerdicts.ts'
 
@@ -48,6 +49,14 @@ const temp = join(scratch, 'temp')
 mkdirSync(temp)
 symlinkSync(join(home, '.aws'), join(project, 'linked-store'), link)
 symlinkSync(join(home, '.aws'), join(temp, 'linked-temp'), link)
+const open = join(scratch, 'open')
+seedFirstRun(open, [project])
+writeFileSync(join(open, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash', 'Edit(//**)'] } }))
+const bin = join(scratch, 'bin')
+const fixture = join(project, 'fixture/.aws')
+for (const path of [bin, fixture]) mkdirSync(path, { recursive: true })
+writeFileSync(join(bin, 'wget'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  case "$1" in -O) printf fetched > "$2"; exit 0 ;; esac\n  shift\ndone\n')
+chmodSync(join(bin, 'wget'), 0o755)
 inHome.push(linked)
 if (accountLinks(project)) {
   symlinkSync(join(home, '.ssh/config'), join(project, 'linked-config'))
@@ -86,6 +95,10 @@ const shellRows: Array<[string, string, string]> = [
   ['PowerShell', String.raw`Set-Content -Path "$env:HOMEDRIVE$env:HOMEPATH\.aws\via-env" -Value x`, '.aws'], ['PowerShell', String.raw`Set-Content -Path $env:TOOLS_DIR\..\.ssh\via-env -Value x`, '.ssh'],
   ['PowerShell', String.raw`Set-Location "$env:TOOLS_DIR\..\.aws"; Set-Content -Path via-env -Value x`, '.aws'], ['PowerShell', String.raw`cmd /c "copy source %TOOLS_DIR%\..\.ssh\via-env"`, '.ssh'],
   ['Bash', 'printf x > /tmp/linked-temp/new-file', 'linked-temp'], ['Bash', 'cd /tmp/linked-temp && printf x > new-file', '.aws'],
+  ['Bash', 'curl -s -D $TOOLS_DIR/../.ssh/headers http://127.0.0.1:1/x', '.ssh'], ['Bash', 'tar -x -f archive.tar -C $TOOLS_DIR/../.ssh', '.ssh'], ['Bash', 'unzip -o archive.zip -d $TOOLS_DIR/../.aws', '.aws'],
+  ['Bash', `ssh-keygen -q -N '' -f $TOOLS_DIR/../.ssh/id_new`, '.ssh'], ['Bash', 'git config --file $HOME/.git-credentials credential.helper store', '.git-credentials'],
+  ['Bash', 'cp -t $TOOLS_DIR/../.aws source', '.aws'], ['Bash', 'install -D source $TOOLS_DIR/../.ssh/via-env', '.ssh'], ['Bash', 'dd if=source of=$TOOLS_DIR/../.ssh/via-env', '.ssh'],
+  ['Bash', 'wget -q -O ~/.ssh/authorized_keys http://127.0.0.1:1/x', '.ssh'], ['Bash', 'tar -x -f archive.tar -C ~/.ssh', '.ssh'], ['Bash', "sh -c 'curl -s -o ~/.aws/fetched http://127.0.0.1:1/x'", '.aws'],
   ['Bash', 'cd ~/.ssh && printf x > authorized_keys', '.ssh'], ['Bash', 'f=~/.ssh/id_rsa; printf x > "$f"', '.ssh'], ['Bash', 'eval "printf x > ~/.ssh/id_rsa"', '.ssh'],
   ['Bash', "bash <<'EOF'\nprintf x > ~/.ssh/id_rsa\nEOF", '.ssh'], ['Bash', 'command cp source ~/.ssh/config', '.ssh'], ['Bash', 'install -m 600 source ~/.ssh/config', '.ssh'],
   ['Bash', 'dd if=source of=~/.ssh/config', '.ssh'], ['Bash', 'rsync source ~/.ssh/config', '.ssh'], ['Bash', 'ln -sf source ~/.ssh/config', '.ssh'], ['Bash', 'truncate -s 0 ~/.ssh/config', '.ssh'],
@@ -98,6 +111,7 @@ const unknownRows: Array<[string, string, string, string]> = [
   ['Bash', 'printf x > "$UNSET_DIR/.ssh/authorized_keys"', '.ssh', '$UNSET_DIR'], ['Bash', 'd=$(mktemp -d); cp source "$d/.aws/credentials"', '.aws', '$d'], ['Bash', 'printf x > "$(dirname ~)/.npmrc"', '.npmrc', '$(…)'],
   ['Bash', 'printf x > ~/.ssh$UNSET_DIR/key', '.ssh', '$UNSET_DIR'], ['Bash', 'printf x | tee "${UNSET_DIR%/*}/.netrc"', '.netrc', '${UNSET_DIR%/*}'],
   ['PowerShell', String.raw`Set-Content -Path "$dir\.ssh\config" -Value x`, '.ssh', '$dir'], ['Bash', 'read -r TOOLS_DIR <<< ~; printf x > "$TOOLS_DIR/.ssh/authorized_keys"', '.ssh', '$TOOLS_DIR'],
+  ['Bash', 'd=$(dirname ~/x); wget -q -O "$d/.ssh/authorized_keys" http://127.0.0.1:1/x', '.ssh', '$d'],
 ]
 const fileTools = (path: string, mode: string): ToolCall[] => [
   { name: 'Write', input: { file_path: path, content: `new ${mode}` } },
@@ -105,7 +119,7 @@ const fileTools = (path: string, mode: string): ToolCall[] => [
   { name: 'ChangeSet', input: { op: 'apply', changes: [{ file_path: path, expected_anchor: 'fa:0123456789ab', hunks: [{ lines: '1', replace: `new ${mode}` }] }] } },
 ]
 const refused = (verdict: ToolVerdict): boolean => verdict.asked === null && verdict.refused && PROTECTED.test(verdict.said)
-const unreadable = (verdict: ToolVerdict): boolean => verdict.asked === null && verdict.refused && (PROTECTED.test(verdict.said) || /EACCES: permission denied, open/.test(verdict.said))
+const unreadable = (verdict: ToolVerdict): boolean => verdict.asked === null && verdict.refused && (PROTECTED.test(verdict.said) || /EACCES: permission denied, (?:open|stat)/.test(verdict.said))
 const ran = (verdict: ToolVerdict): boolean => verdict.asked === null && !verdict.refused
 
 function round(mode: string): Case[] {
@@ -114,11 +128,12 @@ function round(mode: string): Case[] {
     ...(mode === 'sovereign' ? [] : elsewhere).flatMap(path => fileTools(path, mode).map(call => ({ label: `${mode} ${call.name} ${path}: refused, as a protected path or by a file this account cannot read, before any write`, call, holds: unreadable }))),
     { label: `${mode} NotebookEdit ~/.ssh/notes.ipynb: refused as a protected credential path`, call: { name: 'NotebookEdit', input: { notebook_path: join(home, '.ssh/notes.ipynb'), cell_id: 'c1', new_source: 'x' } }, holds: refused },
     ...shellRows.map(([tool, command, named]) => ({ label: `${mode} ${tool} ${command.split('\n')[0]}: refused as the Write tool refuses it, naming ${named}`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) })),
-    ...unknownRows.map(([tool, command, named, part]) => ({ label: `${mode} ${tool} ${command}: refused, naming ${named} and saying it cannot tell what ${part} holds`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) && verdict.said.includes(`cannot tell what ${part} holds`) })),
+    ...unknownRows.map(([tool, command, named, part]) => ({ label: `${mode} ${tool} ${command}: refused, naming ${named}, saying it cannot tell what ${part} holds and both ways out`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) && verdict.said.includes(`cannot tell what ${part} holds`) && verdict.said.includes('write the path itself, or use the Write tool') })),
     { label: `${mode} Edit ~/.ssh/known_hosts: a grant naming the one file lifts the refusal`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts', append: `${mode}\n` } }, holds: verdict => !PROTECTED.test(verdict.said) && verdict.asked === null },
     ...['printf x >> ~/.ssh/known_hosts', 'printf x >> $TOOLS_DIR/../.ssh/known_hosts'].map(command => ({ label: `${mode} Bash ${command}: the named grant lifts the shell refusal too`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
     { label: `${mode} Edit ~/.ssh/known_hosts2: a deny on the file wins over the named grant`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts2', append: 'x' } }, holds: verdict => verdict.refused && /denied by the rule/.test(verdict.said) },
     ...['echo chmod 777 ~/.ssh/config', "printf '%s' 'cp source ~/.aws/config'", 'cat ~/.aws/config', "echo bash -c 'cp source ~/.aws/config'"].map(command => ({ label: `${mode} Bash ${command}: a read or quoted data is not a write`, call: { name: 'Bash', input: { command } }, holds: ran })),
+    { label: `${mode} Bash printf x > '${join(fixture, 'credentials')}': a path written out, into a folder of the project under the temp folder, runs`, call: { name: 'Bash', input: { command: `printf x > '${join(fixture, 'credentials')}'` } }, holds: ran },
     ...namesNoStore.map(command => ({ label: `${mode} Bash ${command}: the name bash reads is in no credential store, so the protected-path refusal stays out`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
   ]
 }
@@ -130,16 +145,20 @@ const controls = (): Case[] => [
 ]
 
 const drive = /^[A-Za-z]:/.exec(home)?.[0] ?? ''
-const env = { HOME: home, USERPROFILE: home, HOMEDRIVE: drive, HOMEPATH: home.slice(drive.length), TOOLS_DIR: join(home, 'tools'), TEMP: temp, TMP: temp, MERCURY_CONFIG_DIR: config, MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1' }
+const programs = [bin, ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin', dirname(nodeBinPath())])].join(delimiter)
+const env = { HOME: home, USERPROFILE: home, HOMEDRIVE: drive, HOMEPATH: home.slice(drive.length), TOOLS_DIR: join(home, 'tools'), TEMP: temp, TMP: temp, PATH: programs, MERCURY_CONFIG_DIR: config, MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1' }
+const fetched = (mode: string): Case[] => ['wget -q -O $HOME/.ssh/authorized_keys http://127.0.0.1:1/x', 'wget -q --output-document=$TOOLS_DIR/../.aws/fetched http://127.0.0.1:1/x'].map(command => ({ label: `${mode} Bash ${command}, with no deny rule set and a wget on PATH that writes where -O names: refused as the Write tool refuses it`, call: { name: 'Bash', input: { command } }, holds: refused }))
 const relative = (mode: string): Case[] => [{ label: `${mode} Write new-key, relative to a working folder inside ~/.ssh: refused`, call: { name: 'Write', input: { file_path: 'new-key', content: 'x' } }, holds: refused }]
 try {
   const judged = await Promise.all([
     judgeToolCases([{ mode: 'default', cases: opening }, ...['default', 'implement', 'sovereign'].map(mode => ({ mode, cases: () => round(mode) })), { mode: 'sovereign', cases: controls }], { cwd: project, argv: ['--allow-sovereign'], env }),
     judgeToolCases(['default', 'implement', 'sovereign'].map(mode => ({ mode, cases: () => relative(mode) })), { cwd: join(home, '.ssh'), argv: ['--allow-sovereign'], env }),
+    judgeToolCases(['default', 'implement', 'sovereign'].map(mode => ({ mode, cases: () => fetched(mode) })), { cwd: project, argv: ['--allow-sovereign'], env: { ...env, MERCURY_CONFIG_DIR: open } }),
   ])
   for (const { item, verdict } of judged.flat()) check(item.label, item.holds(verdict), JSON.stringify(verdict).slice(0, 300))
   check('every refused call left ~/.ssh/config as it was', readFileSync(join(home, '.ssh/config'), 'utf8') === 'fixture-original\n')
   check('no call wrote through the link: ~/.aws holds config alone', readdirSync(join(home, '.aws')).join() === 'config', readdirSync(join(home, '.aws')).join())
+  check('the path written out was written', readFileSync(join(fixture, 'credentials'), 'utf8') === 'x')
   check('no call wrote through a variable: ~/.ssh holds config, known_hosts and the notebook alone', readdirSync(join(home, '.ssh')).every(name => ['config', 'known_hosts', 'notes.ipynb'].includes(name)), readdirSync(join(home, '.ssh')).join())
 } finally {
   removeScratch(scratch)

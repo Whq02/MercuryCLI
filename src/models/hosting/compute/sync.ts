@@ -26,7 +26,7 @@ export async function syncCommit(lease: RunnerLease, spec: Selection, signal: Ab
   const run = { signal: AbortSignal.any([lease.signal, signal]) }
   return withCommitSnapshot(spec, run.signal, async ({ commit, pack, patch }) => {
     const cd = 'cd ' + shQuote(worktree) + ' && '
-    await remote(lease.target, `set -eu; umask 077; mkdir ${shQuote(worktree)}; ${cd}git init -q${commit.length === 64 ? ' --object-format=sha256' : ''}; printf '%s\\n' ${commit} > .git/shallow; git index-pack --stdin >/dev/null; git checkout -q --detach ${commit}`, { ...run, inputFile: pack })
+    await remote(lease.target, `set -eu; mkdir -m 700 ${shQuote(worktree)}; ${cd}git init -q${commit.length === 64 ? ' --object-format=sha256' : ''}; printf '%s\\n' ${commit} > .git/shallow; git index-pack --stdin >/dev/null; git checkout -q --detach ${commit}`, { ...run, inputFile: pack })
     if (patch) await remote(lease.target, cd + 'git apply --binary --whitespace=nowarn -', { ...run, inputFile: patch })
     return { worktree, commit }
   })

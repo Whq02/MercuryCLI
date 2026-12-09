@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { chmodSync, closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -12,29 +12,18 @@ const REPO = 'jialinyyzz/humanizer'
 const FILE = 'humanizer-12b-IQ2_XS-QAT.gguf'
 const BYTES = 3_893_632_896
 const SHA256 = '383e5ca8f1f48ab5f65013adbc1965fa70d1d1afa6c45d932c34b854e38edbb5'
-
-const VOICE = {
-  pairs: [
-    {
-      bland: 'The new version is out today. It looks simple, but it contains many fixes that reduce cost.',
-      words: 'So I shipped the new version today, and it may look plain on the surface, but it brings real savings.',
-    },
-  ],
-}
-const UNRELATED = 'A browser closes after five minutes without an operation. Running operations keep their browser alive, and the lease starts again when the last operation finishes.'
-const LEAKED = 'After five minutes with no operation, a browser closes. Running operations keep it alive, and the lease starts over once the last operation ends. Today\u2019s new version looks plain but brings real savings.'
-const HONEST = 'Closing or expiry clears origin approvals and secret approvals. Open another browser to start again, or close one to release it at once.'
-const REWRITTEN = 'When a browser closes or expires, its origin approvals and secret approvals are cleared. To start again, open another browser, or close one to release it at once.'
+const PARAGRAPH = 'The new release of the reporting tool is now available for all teams. The export function has been redesigned, and the dashboard now loads in about two seconds instead of nine.'
+const REWRITTEN = 'All teams can use the new release of the reporting tool now. Its export function is redesigned, and the dashboard loads in about two seconds instead of nine.'
 
 const STAND_IN = `import { appendFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 const args = process.argv.slice(2)
-const after = name => args[args.indexOf(name) + 1]
 if (args.includes('--version')) {
   console.error('version: 13082 (build 13082, commit 5c28615)')
   process.exit(0)
 }
-const replies = ${JSON.stringify({ 'A browser closes': LEAKED, 'Closing or expiry': REWRITTEN })}
+appendFileSync(process.env.STAND_IN_CAPTURE, JSON.stringify(args) + '\\n')
+const after = name => args[args.indexOf(name) + 1]
 const server = createServer((req, res) => {
   res.setHeader('content-type', 'application/json')
   if (req.url === '/health') return res.end('{"status":"ok"}')
@@ -44,34 +33,30 @@ const server = createServer((req, res) => {
   req.on('end', () => {
     const asked = JSON.parse(body)
     if (req.url === '/tokenize') return res.end(JSON.stringify({ tokens: String(asked.content).split(/\\s+/).filter(Boolean) }))
-    const prompt = String(asked.prompt)
-    const piece = prompt.slice(prompt.lastIndexOf('must survive unchanged.'))
-    const key = Object.keys(replies).find(start => piece.includes(start))
-    appendFileSync(process.env.STAND_IN_CAPTURE, JSON.stringify({ key, voiced: prompt.includes(${JSON.stringify(VOICE.pairs[0]!.words)}) }) + '\\n')
-    res.end(JSON.stringify({ content: replies[key] ?? '', stop_type: 'eos' }))
+    res.end(JSON.stringify({ content: ${JSON.stringify(REWRITTEN)}, stop_type: 'eos' }))
   })
 })
 server.listen(Number(after('--port')), '127.0.0.1')
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0))
 `
 
-const STAND_IN_MACHINE = `import childProcess from 'node:child_process'
+const AIR = `import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import { promisify } from 'node:util'
-const TOTAL_BYTES = 32 * 1024 ** 3
-const USABLE_BYTES = 24 * 1024 ** 3
-const FREE_BYTES = 16 * 1024 ** 3
+const TOTAL_BYTES = 8 * 1024 ** 3
+const USABLE_BYTES = 5_726_633_984
 const PAGE_BYTES = 16384
+const FREE_PAGES = Math.floor((6 * 1024 ** 3) / PAGE_BYTES)
 const VM_STAT = [
   \`Mach Virtual Memory Statistics: (page size of \${PAGE_BYTES} bytes)\`,
-  \`Pages free: \${Math.floor(FREE_BYTES / PAGE_BYTES)}.\`,
+  \`Pages free: \${FREE_PAGES}.\`,
   'Pages inactive: 0.',
   'Pages speculative: 0.',
   '',
 ].join('\\n')
 os.totalmem = () => TOTAL_BYTES
-os.freemem = () => FREE_BYTES
+os.freemem = () => FREE_PAGES * PAGE_BYTES
 const realExecFile = childProcess.execFile
 function standInExecFile(...call) {
   const [file, args, options, callback] = call
@@ -81,7 +66,7 @@ function standInExecFile(...call) {
     file === '/usr/bin/vm_stat' || file === 'vm_stat'
       ? VM_STAT
       : file === 'osascript' && argv.some(arg => String(arg).includes('recommendedMaxWorkingSetSize'))
-        ? \`\${USABLE_BYTES} Stand-in GPU\\n\`
+        ? \`\${USABLE_BYTES} Apple M1\\n\`
         : file === 'sysctl' && (argv.includes('iogpu.wired_limit_mb') || argv.includes('machdep.cpu.brand_string'))
           ? ''
           : file === 'nvidia-smi'
@@ -117,11 +102,11 @@ function resultOf(requests: Array<{ body: unknown }>, id: string): string {
   return ''
 }
 
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'copyedit-voice-echo-')))
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'copyedit-engine-start-')))
 const home = join(scratch, 'home')
 const config = join(home, '.mercury')
 const bin = join(scratch, 'bin')
-const capture = join(scratch, 'completions.jsonl')
+const capture = join(scratch, 'starts.jsonl')
 const bankModel = join(home, 'mercury-model-bank', REPO.replace('/', '--'))
 const weights = join(bankModel, FILE)
 mkdirSync(join(config, 'host'), { recursive: true })
@@ -134,21 +119,17 @@ const minuteAgo = new Date(Date.now() - 60_000)
 utimesSync(weights, minuteAgo, minuteAgo)
 writeFileSync(join(bankModel, 'SHA256SUMS'), `${SHA256}  ${FILE}\n`)
 writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${FILE}`]: { path: bankModel, bytes: BYTES, verifiedAt: new Date().toISOString(), sha256: SHA256, check: 'manifest' } } }))
-writeFileSync(join(scratch, 'voice.json'), JSON.stringify(VOICE))
 writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-const machine = join(scratch, 'stand-in-machine.mjs')
-writeFileSync(machine, STAND_IN_MACHINE)
+const air = join(scratch, 'air.mjs')
+writeFileSync(air, AIR)
 writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
 chmodSync(join(bin, 'llama-server'), 0o755)
-writeFileSync(capture, '')
 
 try {
   await withFixtureRunner(
     [
-      { kind: 'tool_use', id: 'toolu_unrelated', name: 'Copyedit', input: { text: UNRELATED }, whenSaid: 'rewrite the browser paragraph' },
-      { kind: 'text', text: 'noted', whenSaid: 'rewrite the browser paragraph' },
-      { kind: 'tool_use', id: 'toolu_honest', name: 'Copyedit', input: { text: HONEST }, whenSaid: 'rewrite the approvals paragraph' },
-      { kind: 'text', text: 'noted', whenSaid: 'rewrite the approvals paragraph' },
+      { kind: 'tool_use', id: 'toolu_release', name: 'Copyedit', input: { text: PARAGRAPH }, whenSaid: 'rewrite the release paragraph' },
+      { kind: 'text', text: 'noted', whenSaid: 'rewrite the release paragraph' },
     ],
     async (runner, api) => {
       let turn = 0
@@ -160,24 +141,19 @@ try {
       }
       const used = await say(`/copyedit use ${ENGINE}`)
       check('the engine is taken from the bank', used.includes('Copyedit is on with'), used.slice(0, 300))
-      const voiced = await say(`/copyedit voice ${join(scratch, 'voice.json')}`)
-      check('the voice is set', voiced.includes('writes in the voice of'), voiced.slice(0, 300))
-      await say('rewrite the browser paragraph')
-      await say('rewrite the approvals paragraph')
-      const requests = api.messageRequests().filter(request => !request.path.includes('count_tokens'))
-      const leaked = resultOf(requests, 'toolu_unrelated')
-      check('a rewrite that adds a paraphrase of the voice example comes back as written', leaked.includes(`<prose>\n${UNRELATED}\n</prose>`) && !leaked.includes('savings'), leaked.slice(0, 500))
-      check('the refusal names the example handed back on every try', leaked.includes('the instruction or an example handed back in 4'), leaked.slice(0, 500))
-      const honest = resultOf(requests, 'toolu_honest')
-      check('an honest rewrite in the same voice is kept', honest.includes(`<prose>\n${REWRITTEN}\n</prose>`), honest.slice(0, 500))
-      const asked = readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as { key?: string; voiced: boolean })
-      check('the engine was asked four times for the leaking paragraph and once for the honest one', asked.filter(row => row.key === 'A browser closes').length === 4 && asked.filter(row => row.key === 'Closing or expiry').length === 1, JSON.stringify(asked))
-      check('every request carried the voice example', asked.length > 0 && asked.every(row => row.voiced), JSON.stringify(asked))
+      await say('rewrite the release paragraph')
+      const said = resultOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')), 'toolu_release')
+      const starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as string[]) : []
+      const started = starts[0] ?? []
+      const flag = (name: string): string | undefined => (started.includes(name) ? started[started.indexOf(name) + 1] : undefined)
+      check('the rewrite comes back from the engine', said.includes(REWRITTEN), said.slice(0, 300))
+      check('Copyedit starts its engine once, at its window, with every layer on the GPU as Mercury\'s engine does (--n-gpu-layers all)', starts.length === 1 && flag('-c') === '4096' && flag('--n-gpu-layers') === 'all', JSON.stringify(started))
+      check("Copyedit's engine keeps the 1 GiB prompt cache Mercury's engine serves with (--cache-ram 1024), not llama-server's 8 GiB default", flag('--cache-ram') === '1024', JSON.stringify(started))
     },
-    { env: { HOME: home, MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, NODE_OPTIONS: `--import=${pathToFileURL(machine).href}` } },
+    { env: { HOME: home, MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, NODE_OPTIONS: `--import=${pathToFileURL(air).href}` } },
   )
 } finally {
   removeScratch(scratch)
 }
-console.log(`copyedit voice echo: ${failures} failed`)
+console.log(`copyedit engine start: ${failures} failed`)
 process.exit(failures ? 1 : 0)

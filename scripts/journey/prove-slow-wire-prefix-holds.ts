@@ -19,6 +19,7 @@ import {
   keptHeaders,
   printReport,
   readCapture,
+  referencedToolNames,
   transcriptNotices,
   withoutCacheControl,
   type CaptureRow,
@@ -36,7 +37,8 @@ const TOOL_SEARCH = 'ToolSearch'
 const FORBIDDEN_HEAD_WORDS = ['<available-deferred-tools>', '</available-deferred-tools>']
 const BASH = 'Bash'
 const SUMMARY_TEXT = 'Where Work Stands: Summary of the session so far: five fixture turns — two tool lookups, one shell command, one plain turn — nothing left open.'
-const PREFERRED_LOOKUPS = ['WebFetch', 'NotebookEdit', 'WebSearch', 'Monitor', 'StructureTool']
+const CARRIED = 'ContextLeft'
+const PREFERRED_LOOKUPS = [CARRIED, 'WebFetch', 'NotebookEdit', 'WebSearch', 'Monitor', 'StructureTool']
 
 
 type Block = Record<string, unknown>
@@ -58,6 +60,11 @@ function canonicalPrefix(body: WireBody, upToMessage?: number): string {
       messages: upToMessage === undefined ? messages : messages.slice(0, upToMessage),
     }),
   )
+}
+
+function cachedThroughSystem(body: WireBody): boolean {
+  const system = Array.isArray(body.system) ? (body.system as Block[]) : []
+  return system.at(-1)?.cache_control !== undefined
 }
 
 function rowText(row: Row | undefined): string {
@@ -124,6 +131,11 @@ function toolUseName(messages: Row[], toolUseId: string): string {
   return '?'
 }
 
+function loadedFor(body: WireBody, name: string): boolean {
+  const tool = ((body.tools ?? []) as Block[]).find(candidate => candidate.name === name)
+  return tool !== undefined && (tool.defer_loading !== true || referencedToolNames(body).has(name))
+}
+
 function route(body: WireBody): Reply {
   const messages = (body.messages ?? []) as Row[]
   const last = messages[messages.length - 1]
@@ -140,6 +152,11 @@ function route(body: WireBody): Reply {
   const warmup = /^wire-prefix warm-up (\d+)/.exec(lastText)
   if (warmup) return { kind: 'text', text: `WARMUP-${warmup[1]}-DONE`, thinking: `warm-up ${warmup[1]}` }
   if (/^continue\b/i.test(lastText)) return { kind: 'text', text: `${tag}CONTINUED`, thinking: 'carrying on' }
+  if (rowText(messages[0]).includes(SUMMARY_TEXT)) {
+    return loadedFor(body, CARRIED)
+      ? { kind: 'tool_use', name: CARRIED, input: {}, thinking: `turn ${turn}: ${CARRIED} stayed loaded across the fold, call it` }
+      : { kind: 'tool_use', name: TOOL_SEARCH, input: { query: `select:${CARRIED}` }, thinking: `turn ${turn}: ${CARRIED} is not loaded after the fold, search for it again` }
+  }
   const deferred = announcedDeferredNames(messages)
   switch (turn) {
     case 1:
@@ -388,7 +405,12 @@ function serve(captureFile: string, mainModel: string): void {
       const verdict = previous === null ? null : comparePrefix(previous, body)
       const prefixBytes = previous === null ? 0 : Buffer.byteLength(canonicalPrefix(previous))
       const bytes = Buffer.byteLength(canonicalPrefix(body))
-      const cacheRead = verdict !== null && verdict.held ? Math.ceil(prefixBytes / 4) : 0
+      const readBytes =
+        previous === null || verdict === null ? 0
+        : verdict.held ? prefixBytes
+        : verdict.term === 'messages' && cachedThroughSystem(previous) ? Buffer.byteLength(canonicalPrefix(previous, 0))
+        : 0
+      const cacheRead = Math.ceil(readBytes / 4)
       const usage = {
         input_tokens: 25,
         cache_read_input_tokens: cacheRead,
@@ -729,6 +751,17 @@ async function drive(): Promise<void> {
     check('leg 1: the operator never read the "Mercury defect" arm', !word1.notices.some(n => n.includes('Mercury defect')) && !(word1.ledger ?? '').includes('recurrent'), word1.notices.join(' | ').slice(0, 300))
     const cacheZero1 = pairs1.filter(p => p.lawful === null && p.cacheRead === 0)
     check('leg 1: the prompt cache read the prefix on every held pair (cache_read > 0 outside the compaction)', cacheZero1.length === 0, cacheZero1.map(p => `#${p.prevSeq}→#${p.curSeq}`).join(' | ') + '; the pairs listed held their prefix but read nothing from the cache, so check the cache_control placement on those requests in the capture named at the end of this run')
+    const fold1 = pairs1.find(p => stream1.some(r => r.seq === p.prevSeq && isSummariserRequest(r.body as WireBody)))
+    check('leg 1: the compaction keeps the tools and the system byte for byte, so the request after it reads them from the cache', fold1 !== undefined && fold1.verdict.term === 'messages' && (fold1.cacheRead ?? 0) > 0, `${fold1 === undefined ? 'no request followed the summariser' : `#${fold1.prevSeq}→#${fold1.curSeq} first moved at ${fold1.verdict.diff?.path}, cache_read=${fold1.cacheRead}`}; the request after the fold must send the tools and the system exactly as the summariser's request did, so find what rebuilt them at the fold in the capture named at the end of this run`)
+    const landed1 = stream1.find(r => r.seq === fold1?.curSeq)?.body as WireBody | undefined
+    const loaded1 = lookups1.map(r => /select:([^"]+)/.exec(r.response?.text ?? '')?.[1] ?? '?')
+    const crossed1 = loaded1.map(name => ({ name, deferred: ((landed1?.tools ?? []) as Block[]).some(tool => tool.name === name && tool.defer_loading === true), referenced: landed1 !== undefined && referencedToolNames(landed1).has(name) }))
+    check('leg 1: every tool the session loaded before the compaction stays loaded after it, still deferred and named by a tool_reference', crossed1.length === 2 && crossed1.every(tool => tool.deferred && tool.referenced), `${crossed1.map(tool => `${tool.name} deferred=${tool.deferred} tool_reference=${tool.referenced}`).join(' | ')}; a tool ToolSearch loaded must cross the fold as a tool_reference record beside an unchanged tool list (readmitAcrossFold in src/models/roads/toolEconomy.ts)`)
+    const afterFold1 = stream1.filter(r => fold1 !== undefined && (r.seq ?? 0) >= fold1.curSeq)
+    const searchedAgain1 = afterFold1.filter(r => (r.response?.text ?? '').startsWith(TOOL_SEARCH))
+    const carriedCall1 = afterFold1.find(r => (r.response?.text ?? '').startsWith(CARRIED))
+    const carriedResult1 = carriedCall1 === undefined ? null : toolResultIn(afterFold1, `toolu_msg_wt_${carriedCall1.seq}`)
+    check(`leg 1: the turn after the compaction calls ${CARRIED}, loaded before it, with no new ToolSearch, and the call runs`, searchedAgain1.length === 0 && carriedResult1 !== null && !carriedResult1.error && carriedResult1.text.includes('Window:'), `${searchedAgain1.length} new ToolSearch call(s) after the fold; the ${CARRIED} call ${carriedCall1 === undefined ? 'was never made' : `came back ${carriedResult1 === null ? 'with no result' : `${carriedResult1.error ? 'as an error: ' : ''}${carriedResult1.text.slice(0, 200)}`}`}; the stand-in calls ${CARRIED} only when the request after the fold still loads it (deferred and named by a tool_reference, or listed in full), as the API expands it`)
 
     check('leg 2: every pair outside the two model switches holds', t2.unlawful.length === 0, t2.unlawful.map(p => `#${p.prevSeq}→#${p.curSeq} ${p.verdict.diff?.path}`).join(' | ') + '; a request outside the two model switches rewrote history sent earlier at the path shown (replay the capture named at the end of this run)')
     check('leg 2: the model switches are the only prefix moves', t2.lawful.every(p => p.lawful === 'model-switch') && t2.lawful.length <= 2, t2.lawful.map(p => `#${p.prevSeq}→#${p.curSeq} ${p.lawful}`).join(' | '))
@@ -750,6 +783,21 @@ async function drive(): Promise<void> {
   }
   console.log(`\n ${checks} checks, ${failures} failures`)
   process.exit(failures === 0 ? 0 : 1)
+}
+
+function toolResultIn(rows: CaptureRow[], toolUseId: string): { text: string; error: boolean } | null {
+  for (const row of rows) {
+    for (const message of ((row.body as WireBody).messages ?? []) as Row[]) {
+      if (!Array.isArray(message.content)) continue
+      for (const block of message.content as Block[]) {
+        if (block.type !== 'tool_result' || block.tool_use_id !== toolUseId) continue
+        const content = block.content
+        const text = typeof content === 'string' ? content : Array.isArray(content) ? (content as Block[]).map(part => String(part.text ?? '')).join('\n') : ''
+        return { text, error: block.is_error === true }
+      }
+    }
+  }
+  return null
 }
 
 function walk(dir: string): string[] {

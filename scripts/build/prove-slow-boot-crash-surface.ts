@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { withLiveRunner } from '../lib/builtProduct.ts'
 import { readDistCliChunks } from '../lib/copyDistChunks.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 
@@ -32,7 +33,7 @@ const work = mkdtempSync(join(tmpdir(), 'boot-crash-surface-'))
 const isoHome = join(work, 'home')
 const cleanEnv = (extra: Record<string, string> = {}): Record<string, string> => ({
   HOME: isoHome,
-  PATH: `/usr/bin:/bin:${dirname(nodeBin)}`,
+  PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)),
   TERM: 'dumb',
   MERCURY_CONFIG_DIR: join(isoHome, '.mercury'),
   ...extra,

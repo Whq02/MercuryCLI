@@ -1161,7 +1161,7 @@ export function credentialStoreWriteRefusal(written: string, cwd: string, contex
   const store = credentialStoreBehind(written.replace(/ \(Mercury could not read this command[^)]*\)$/, ''), cwd, command)
   if (store !== null && store.unknown === undefined && context.mode !== 'apollo' && exactCredentialStoreGrant(expandPath(spelling(shellWord(written, cwd, command)), cwd), store.path, context) !== undefined) return null
   const refusal = 'Writing ' + written + ' is refused: ' + (store?.path ?? written) + ' is a protected system or credential path.'
-  return store?.unknown === undefined ? refusal : `${refusal} Mercury cannot tell what ${store.unknown} holds when this runs, and it may hold what leads there: write the path itself.`
+  return store?.unknown === undefined ? refusal : `${refusal} Mercury cannot tell what ${store.unknown} holds when this runs, and it may hold what leads there: write the path itself, or use the Write tool.`
 }
 
 export function leaseDenialForWrite(paths: readonly string[]): PermissionDenyDecision | null {

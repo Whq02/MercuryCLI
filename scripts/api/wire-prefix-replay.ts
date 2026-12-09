@@ -247,7 +247,7 @@ function thinkingBlockCount(body: WireBody): number {
   return n
 }
 
-function referencedToolNames(body: WireBody): Set<string> {
+export function referencedToolNames(body: WireBody): Set<string> {
   const names = new Set<string>()
   for (const m of (body.messages ?? []) as Array<{ content?: unknown }>) {
     if (!Array.isArray(m.content)) continue
@@ -259,18 +259,6 @@ function referencedToolNames(body: WireBody): Set<string> {
     }
   }
   return names
-}
-
-function foldListsAdmittedInFull(prev: WireBody, cur: WireBody): boolean {
-  const pt = withoutCacheControl(prev.tools ?? []) as Array<Record<string, unknown>>
-  const ct = withoutCacheControl(cur.tools ?? []) as Array<Record<string, unknown>>
-  if (j(toolNames(pt)) !== j(toolNames(ct))) return false
-  const admitted = referencedToolNames(prev)
-  return pt.every((tool, at) => {
-    if (j(tool) === j(ct[at])) return true
-    const { defer_loading: deferred, ...rest } = tool
-    return deferred === true && admitted.has(String(tool.name)) && j(rest) === j(ct[at])
-  })
 }
 
 export interface PairReport {
@@ -308,10 +296,7 @@ export function reportPairs(rows: CaptureRow[]): PairReport[] {
     const verdict = comparePrefix(pb, cb)
     const prevModel = String(pb.model ?? prev.model ?? '')
     const curModel = String(cb.model ?? cur.model ?? '')
-    const headMove =
-      !verdict.held &&
-      verdict.diff !== null &&
-      (verdict.diff.path.startsWith('messages[0]') || verdict.diff.path.startsWith('system[0]') || (verdict.term === 'tools' && foldListsAdmittedInFull(pb, cb)))
+    const headMove = !verdict.held && verdict.diff !== null && verdict.diff.path.startsWith('messages[0]')
     let lawful: PairReport['lawful'] = null
     if (prevModel !== curModel) lawful = 'model-switch'
     else if (headMove && ((isSummariserRequest(pb) && !isSummariserRequest(cb)) || (isPostCompactionRequest(cb) && !isPostCompactionRequest(pb)))) lawful = 'compaction'

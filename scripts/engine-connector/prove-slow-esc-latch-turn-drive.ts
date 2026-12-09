@@ -69,7 +69,11 @@ async function drive(scene: Scene): Promise<void> {
 
   const captureFile = path.join(RUN_HOME, 'wire.jsonl')
   writeFileSync(captureFile, '')
-  const fixture = spawn(BUN, ['run', FIXTURE, captureFile, FIXTURE_CWD], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const sleepSeconds = `40.${String(process.pid).padStart(5, '0')}${scene === 'fresh' ? '1' : '2'}`
+  const fixture = spawn(BUN, ['run', FIXTURE, captureFile, FIXTURE_CWD], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, MERCURY_FIXTURE_SLEEP_SECONDS: sleepSeconds },
+  })
   const port = await new Promise<number>((resolve, reject) => {
     const killer = setTimeout(() => reject(new Error('fixture never printed PORT')), 15_000)
     let buffer = ''
@@ -183,7 +187,7 @@ async function drive(scene: Scene): Promise<void> {
     .filter(l => l.trim() !== '')
     .map(l => JSON.parse(l) as Wire)
   const at = (label: string): string => marks.get(label) ?? ''
-  const sleepers = (): string => spawnSync('/usr/bin/pgrep', ['-f', '^sleep 40$'], { encoding: 'utf8' }).stdout.trim()
+  const sleepers = (): string => spawnSync('/usr/bin/pgrep', ['-f', `^sleep ${sleepSeconds.replace('.', '\\.')}$`], { encoding: 'utf8' }).stdout.trim()
   let ledger: LedgerRow[] = []
   try {
     const raw = JSON.parse(readFileSync(path.join(daemonDir, 'concourse-control-ops.json'), 'utf8')) as { ops?: Record<string, LedgerRow> }

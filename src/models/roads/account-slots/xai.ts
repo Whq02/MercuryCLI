@@ -1,4 +1,5 @@
 import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { readStoredXaiApiKey, readStoredXaiManagementApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { keyLaneSlots } from './keyLane.js'
 import { xaiStoredTokens, readPreferredXaiSource } from '../xai/xaiOauth.js'
@@ -21,7 +22,7 @@ export function xaiSlots(reads: AccountSlotReads): AccountSlot[] {
   for (const [source, key] of [['env', managementEnv], ['stored', managementStored]] as const) {
     if (!key) continue
     slots.push({
-      family: 'xai', id: `xai:management-${source}`, name: 'management', kind: 'api-key',
+      family: 'xai', id: `xai:management-${source}`, name: 'management', kind: 'api-key', keyFingerprint: credentialFingerprint(key),
       kindLabel: `Management key${source === 'env' ? ' · env' : ''}`,
       identity: source === 'env' ? 'XAI_MANAGEMENT_API_KEY (env)' : 'stored management key (auth-scoped)',
       active: false, envPinned: source === 'env', signedIn: true,

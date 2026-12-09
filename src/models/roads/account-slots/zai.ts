@@ -1,7 +1,7 @@
 import type { AccountSlotReads, AccountSlot } from './shapes.js'
 import { readStoredZaiApiKey, readStoredZaiKeyPlan } from '../../sign-in/account-ledger/providerSecrets.js'
 import { label } from './keyLane.js'
-import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
+import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 export function zaiSlots(reads: AccountSlotReads): AccountSlot[] {
@@ -15,6 +15,7 @@ export function zaiSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'zai:env-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(envKey),
       kindLabel: 'API key · env',
       identity: label(['ZAI_API_KEY (env)', maskedKeyTail(envKey)]),
       active: true,
@@ -29,6 +30,7 @@ export function zaiSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'zai:stored-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(storedKey),
       kindLabel: storedPlan === 'coding' ? 'Coding Plan key' : 'API key',
       identity: label([
         storedPlan === 'coding' ? 'GLM Coding Plan key (auth-scoped)' : 'stored key (auth-scoped)',

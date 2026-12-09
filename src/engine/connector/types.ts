@@ -155,6 +155,7 @@ export type UsageFactsV1 = {
 export type ModelSpendRowV1 = {
   model: string
   workload?: string
+  sentOn?: string
   inputTokens: number
   outputTokens: number
   cacheReadInputTokens: number

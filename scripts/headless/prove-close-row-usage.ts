@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { startFixtureApi, handoffTurn, isHandoffRequest, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
@@ -38,7 +39,7 @@ const world = (prefix: string): { home: string; cwd: string; env: (url: string) 
   seedFirstRun(home, [home])
   const cwd = join(home, 'project')
   mkdirSync(cwd, { recursive: true })
-  return { home, cwd, env: url => ({ HOME: home, PATH: `/usr/bin:/bin:${dirname(nodeBin)}`, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: home, MERCURY_HOME: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home, 'daemon'), ANTHROPIC_API_KEY: 'fixture-key', ANTHROPIC_BASE_URL: url }) }
+  return { home, cwd, env: url => ({ HOME: home, PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)), TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: home, MERCURY_HOME: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home, 'daemon'), ANTHROPIC_API_KEY: 'fixture-key', ANTHROPIC_BASE_URL: url }) }
 }
 const answer: ScriptedTurn = { kind: 'text', text: 'DONE', usage: { input_tokens: 100, output_tokens: 10 } }
 const close: ScriptedTurn = { ...handoffTurn(NOTE), usage: { input_tokens: 120, output_tokens: 12 } }

@@ -1,13 +1,12 @@
-import { getModelUsage, getUnpricedTurns, getWorkloadUnpricedTurns, getWorkloadUsage, type ModelUsage } from '../../boot/process-state/processState.js'
+import { EVERY_WORKLOAD, getCredentialUnpricedTurns, getCredentialUsage, getModelUsage, getUnpricedTurns, getWorkloadUnpricedTurns, getWorkloadUsage, type ModelUsage } from '../../boot/process-state/processState.js'
 import type { ModelSpendRowV1 } from './types.js'
 
 function modelSpendRowsOf(
   usage: { [modelName: string]: ModelUsage },
   unpriced: { [modelName: string]: number },
-  workload?: string,
+  tag: { workload?: string; sentOn?: string } = {},
 ): ModelSpendRowV1[] {
   const rows: ModelSpendRowV1[] = []
-  const tag = workload === undefined ? {} : { workload }
   for (const [model, record] of Object.entries(usage)) {
     rows.push({
       model,
@@ -34,7 +33,14 @@ export function sessionModelSpendRows(): ModelSpendRowV1[] {
   const usage = getWorkloadUsage()
   const unpriced = getWorkloadUnpricedTurns()
   for (const workload of new Set([...Object.keys(usage), ...Object.keys(unpriced)])) {
-    rows.push(...modelSpendRowsOf(usage[workload] ?? {}, unpriced[workload] ?? {}, workload))
+    rows.push(...modelSpendRowsOf(usage[workload] ?? {}, unpriced[workload] ?? {}, { workload }))
+  }
+  const sent = getCredentialUsage()
+  const sentUnpriced = getCredentialUnpricedTurns()
+  for (const sentOn of new Set([...Object.keys(sent), ...Object.keys(sentUnpriced)])) {
+    for (const workload of new Set([...Object.keys(sent[sentOn] ?? {}), ...Object.keys(sentUnpriced[sentOn] ?? {})])) {
+      rows.push(...modelSpendRowsOf(sent[sentOn]?.[workload] ?? {}, sentUnpriced[sentOn]?.[workload] ?? {}, workload === EVERY_WORKLOAD ? { sentOn } : { workload, sentOn }))
+    }
   }
   return rows
 }

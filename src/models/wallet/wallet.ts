@@ -1,5 +1,5 @@
 import { scanAccountScopes, type AccountScope } from '../sign-in/account-ledger/scopeScan.js'
-import { getAnthropicApiKeyWithSource, isClaudeAISubscriber } from '../sign-in/credentials/auth.js'
+import { getAnthropicApiKeyWithSource, isClaudeAISubscriber, readAnthropicPreferredSource } from '../sign-in/credentials/auth.js'
 import { credentialStoreUnread, getSecureStorage } from '../../platform/secure-storage/index.js'
 import type { OAuthTokens } from '../sign-in/oauth-shapes/types.js'
 import {
@@ -155,14 +155,30 @@ function storedAnthropicCredential(): AnthropicCredentialFacts | undefined {
 const ENTRIES_TTL_MS = 5_000
 let entriesMemo: { at: number; key: string; entries: WalletEntry[] } | null = null
 
+function anthropicPreference(): string {
+  try {
+    return readAnthropicPreferredSource() ?? ''
+  } catch (error) {
+    passedOver(error)
+    return ''
+  }
+}
+
 function entriesKey(): string {
   let env = ''
   for (const name of credentialEnvNames()) env += `${name}=${hostEnv()[name] ?? ''}\u0000`
   const unread = credentialStoreUnread()
-  return `${signInLedgerEpoch()}:${unread ? `${unread.code}:${unread.message ?? ''}` : ''}:${env}`
+  return `${signInLedgerEpoch()}:${anthropicPreference()}:${unread ? `${unread.code}:${unread.message ?? ''}` : ''}:${env}`
+}
+
+let generation = 0
+
+export function credentialGeneration(): string {
+  return `${generation}:${entriesKey()}`
 }
 
 export function resetWalletEntriesMemo(): void {
+  generation += 1
   entriesMemo = null
   activeMemo.clear()
 }
@@ -451,13 +467,13 @@ function composeActiveWalletEntry(provider: WalletProvider): WalletEntry | undef
         (active.source === 'oauth' ? e.kind === 'oauth' : e.id === `huggingface:api-key:${active.source}`),
     )
   }
+  const apiKeyEntry = entries.find(e => e.provider === 'anthropic' && e.kind === 'api-key')
+  if (apiKeyEntry) return apiKeyEntry
   const scopes = scanAccountScopes()
   const current = scopes.find(s => s.isCurrent && s.authed && !s.foreignHarness)
   if (current) {
     return entries.find(e => e.id === `anthropic:oauth:${current.name}`)
   }
-  const apiKeyEntry = entries.find(e => e.provider === 'anthropic' && e.kind === 'api-key')
-  if (apiKeyEntry) return apiKeyEntry
   const unreadCurrent = scopes.find(s => s.isCurrent && !s.foreignHarness && s.unreadError !== undefined)
   if (unreadCurrent) {
     return entries.find(e => e.id === `anthropic:oauth:${unreadCurrent.name}`)

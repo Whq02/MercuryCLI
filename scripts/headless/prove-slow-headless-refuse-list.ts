@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const distAt = process.argv.indexOf('--dist')
@@ -64,7 +65,7 @@ function makeWorld(tag: string, baseUrl: string): World {
     configDir,
     env: {
       HOME: home,
-      PATH: `/usr/bin:/bin:/usr/sbin:/sbin:${dirname(NODE)}`,
+      PATH: searchPath('/usr/bin', '/bin', '/usr/sbin', '/sbin', dirname(NODE)),
       TERM: 'dumb',
       MERCURY_CONFIG_DIR: configDir,
       MERCURY_CREDENTIAL_STORE: 'file',

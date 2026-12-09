@@ -396,11 +396,11 @@ try {
       { ...GATE, awaitText: 'Type a prompt', awaitSettleTicks: 4, data: '', mark: 'compact_off' },
       { ...GATE, awaitText: 'Type a prompt', data: '/critter on' },
       { ...GATE, awaitText: '/critter on', data: '\r' },
-      { ...GATE, awaitText: 'kept across relaunches', awaitSettleTicks: 6, data: '', mark: 'compact_on' },
+      { ...GATE, awaitText: 'critter on — shown in the working band', awaitSettleTicks: 6, data: '', mark: 'compact_on' },
     ],
     180,
     { cols: 80, rows: 24 },
-    'kept across relaunches',
+    'critter on — shown in the working band',
   )
 
   check('leg 3: compact drive exited 0 and captured marks', leg3.status === 0 && Boolean(leg3.marks.compact_off && leg3.marks.compact_on), `status=${leg3.status} marks=${Object.keys(leg3.marks).join(',')} ${leg3.stderr.slice(-300)}`)
