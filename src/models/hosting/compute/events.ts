@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { closeSync, existsSync, openSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { hostDirectory } from '../store.js'
@@ -11,7 +11,9 @@ function eventFile(id: string): string {
 const maxLineBytes = 64 * 1024
 const maxTailBytes = 1024 * 1024
 export function runnerEventWriter(id: string): { append(line: string): void; close(): void } {
-  const db = new DatabaseSync(eventFile(id))
+  const file = eventFile(id)
+  closeSync(openSync(file, 'a', 0o600))
+  const db = new DatabaseSync(file)
   try {
     db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL, bytes INTEGER NOT NULL)')
     const insert = db.prepare('INSERT INTO events(line, bytes) VALUES (?, ?)')
