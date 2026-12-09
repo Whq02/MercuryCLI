@@ -1,3 +1,7 @@
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 const TERM_ENV_NAMES = new Set([
   'TERM_PROGRAM',
   'TERM_PROGRAM_VERSION',
@@ -14,6 +18,52 @@ const TERM_FAST_RE = /TERM_PROGRAM|WT_SESSION|KITTY_WINDOW_ID|WEZTERM_EXECUTABLE
 const COMMENT_FAST_RE = /\/\/|\/\*/
 
 const KEEP_COMMENT = /^\s*(?:\/?\s*<reference\b|\/?\s*<amd-|#?\s*source(?:MappingURL|URL)=|@ts-(?:expect-error|ignore|nocheck|check)\b|@jsx|!|@license\b|@preserve\b|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|gate-(?:class|watch|env|inputs):|webpackChunkName\b|@flow\b)/
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const SOURCE_DIR = join(ROOT, 'src') + sep
+const TEST_DIR = join(ROOT, 'scripts') + sep
+const DRIVER_DIR = join(ROOT, 'scripts', 'lib') + sep
+const SOURCE_SEGMENT = /(?:^|[^A-Za-z0-9_-])src(?:$|[^A-Za-z0-9_-])/i
+const WRITTEN_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"]([^'"\n]+)['"]/gm
+const COMPUTED_IMPORT = /\bimport\s*\(\s*(?!['"])([^\n;]{0,400})/g
+const sourceReach = new Map()
+
+function localModule(from, specifier) {
+  if (typeof specifier !== 'string' || (!specifier.startsWith('.') && !specifier.startsWith('/'))) return null
+  const base = resolve(dirname(from), specifier)
+  if (base.startsWith(SOURCE_DIR)) return base
+  for (const path of [base, base.replace(/\.js$/, '.ts'), base.replace(/\.js$/, '.tsx'), `${base}.ts`, `${base}.tsx`, `${base}.mjs`, `${base}.js`]) {
+    if (existsSync(path) && statSync(path).isFile()) return path
+  }
+  return null
+}
+
+function sourceReachedIn(file, text) {
+  for (const match of text.matchAll(WRITTEN_SPECIFIER)) {
+    const target = localModule(file, match[1])
+    if (target === null || target.startsWith(DRIVER_DIR)) continue
+    const note = target.startsWith(SOURCE_DIR) ? `${relative(ROOT, file)} imports ${relative(ROOT, target)}` : sourceReachedFrom(target)
+    if (note !== null) return { index: match.index, note }
+  }
+  for (const match of text.matchAll(COMPUTED_IMPORT)) {
+    if (SOURCE_SEGMENT.test(match[1])) return { index: match.index, note: `${relative(ROOT, file)} imports a computed path into src/` }
+  }
+  return null
+}
+
+function sourceReachedFrom(file) {
+  if (sourceReach.has(file)) return sourceReach.get(file)
+  sourceReach.set(file, null)
+  let text
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+  const note = sourceReachedIn(file, text)?.note ?? null
+  sourceReach.set(file, note)
+  return note
+}
 
 function isBarePackage(spec) {
   if (typeof spec !== 'string' || spec.length === 0) return false
@@ -173,6 +223,27 @@ export default {
             for (const local of imported) {
               if (!used.has(local.name)) context.report({ node: local, message: `${local.name} is imported and never used: delete it from the import.` })
             }
+          },
+        }
+      },
+    },
+    'no-source-in-tests': {
+      createOnce(context) {
+        let file
+        return {
+          before() {
+            file = resolve(context.filename)
+            return file.startsWith(TEST_DIR) && basename(file).startsWith('prove-')
+          },
+          Program(node) {
+            const text = context.sourceCode.text
+            const reached = sourceReachedIn(file, text)
+            if (reached === null) return
+            const line = text.slice(0, reached.index).split('\n').length
+            context.report({
+              node,
+              message: `Line ${line}: this test loads the product's source (${reached.note}). A test drives the built product: run dist/mercury.mjs, or go through a driver in scripts/lib.`,
+            })
           },
         }
       },
