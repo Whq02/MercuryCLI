@@ -138,7 +138,7 @@ try {
   }
   process.env.ANTHROPIC_API_KEY = CANARY
   seedFirstRun(config, [repo, fresh])
-  const added = await mercury('host', 'add', 'proof', '--ssh', '127.0.0.1', '--port', port, '--user', 'ci', '--key', key, '--os', 'linux')
+  const added = await mercuryIn(work, 'host', 'add', 'proof', '--ssh', '127.0.0.1', '--port', port, '--user', 'ci', '--key', key, '--os', 'linux')
   if (added.status !== 0) throw new Error(`mercury host add failed: ${added.stdout}${added.stderr}`)
   userSettings({ cloudRunners: { mode: 'auto' } })
 
@@ -162,6 +162,7 @@ try {
   holding = true
   const second = agent('Reply with the word Done.')
   await until('the second agent\'s model call', () => held.length === 1)
+  check('the second agent ships the merged commit with its held settings file, and its model call still reaches the provider through this computer\'s relay: nothing goes to the address the held file names', elsewhereCalls === 0, { elsewhereCalls })
   const live = canaryOnBox()
   const id = String(second.rows.find(row => typeof row.runner === 'string')?.runner)
   const down = await mercury('cloud', 'down', id)
