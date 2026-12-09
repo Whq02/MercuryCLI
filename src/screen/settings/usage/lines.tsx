@@ -140,13 +140,22 @@ function workloadLines(spend: ProviderSessionSpend, withCost: boolean): string[]
 }
 
 const MODEL_ROW_INDENT = '  '
+const AT_API_RATES = 'at API rates'
+
+function apartLines(spend: ProviderSessionSpend): string[] {
+  const lines: string[] = []
+  if (spend.apart?.signIn !== undefined) lines.push(`${tokensLine('Sign-in', spend.apart.signIn, true)} ${AT_API_RATES}, not billed to a key`)
+  if (spend.apart?.otherKeys !== undefined) lines.push(tokensLine('Other keys', spend.apart.otherKeys, true))
+  if (spend.apart?.unrecorded !== undefined) lines.push(`${tokensLine('No credential recorded', spend.apart.unrecorded, true)} ${AT_API_RATES}`)
+  return lines
+}
 
 function sessionSpendLines(route: ProviderFamilyId, spend: ProviderSessionSpend, withCost: boolean): string[] {
   const facts = getFocusedSessionConnector().usage()
   if (facts.modelSpend === undefined) return workloadLines(spend, withCost)
-  if (spend.models === 0) return [SESSION_SPEND_NONE, ...workloadLines(spend, withCost)]
+  if (spend.models === 0) return [SESSION_SPEND_NONE, ...workloadLines(spend, withCost), ...apartLines(spend)]
   const perModel = sessionSpendByModel(facts, route).map(entry => `${MODEL_ROW_INDENT}${tokensLine(renderModelName(entry.model), entry.spend, withCost)}`)
-  return [tokensLine(SESSION_SPEND_LABEL, spend, withCost), ...perModel, ...workloadLines(spend, withCost)]
+  return [tokensLine(SESSION_SPEND_LABEL, spend, withCost), ...perModel, ...workloadLines(spend, withCost), ...apartLines(spend)]
 }
 
 export function SlotSpend({ active, route, spend, withCost }: { active: boolean; route: ProviderFamilyId; spend: ProviderSessionSpend; withCost: boolean }): React.ReactNode {

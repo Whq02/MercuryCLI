@@ -676,7 +676,9 @@ Available commands include:
 - **`mercury usage`**: print the compact figures line the `/usage` screen
   shows; `--json` prints the whole reading: each signed-in provider's windows
   with used and reset, the figures and credits it stated, each with its source
-  and age, and the session spend per model, read the way the screen reads it
+  and age, and the session spend per model on the credential the provider is
+  on now, with `signIn`, `otherKeys` and `unrecorded` beside it when the
+  session also spent there, read the way the screen reads it
   (each signed-in provider's reader sampled once, as on open).
 - **`mercury daemon run|status|stop|restart`**: run, inspect, stop or restart
   the background daemon. Its session seats are `mercury runner` children; the

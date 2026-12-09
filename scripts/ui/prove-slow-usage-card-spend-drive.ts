@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -29,13 +29,16 @@ const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') throw new Error(`capture unavailable: ${driver.kind}`)
 const ENGINE = [driver.python, captureEngineEntry(driver, REPO)] as const
 const ESC = '\x1b'
-const WIDE = 200
+const WIDE = 260
 const NARROWEST_CARD = 150
-const ROWS = 50
+const ROWS = 70
 const FIRST_KEY = 'proof-key-usage-card-drive-not-a-real-key-0001'
 const SECOND_KEY = 'proof-key-usage-card-drive-not-a-real-key-0002'
-const FIRST_REPLY = 'USAGE-CARD-FIRST-REPLY'
-const SECOND_REPLY = 'USAGE-CARD-SECOND-REPLY'
+const SIGN_IN_REPLY = 'USAGE-CARD-SIGN-IN-REPLY'
+const FIRST_REPLY = 'USAGE-CARD-FIRST-KEY-REPLY'
+const SECOND_REPLY = 'USAGE-CARD-SECOND-KEY-REPLY'
+const TURN = { input_tokens: 40_000, output_tokens: 9_000 }
+const TURN_TOKENS = '40,000 input · 9,000 output tokens'
 const KEY_ROW = 'Anthropic API key — usage-based billing'
 const USAGE_TITLE = 'Mercury · usage'
 const TALLY = 'This session: [\\d,]+ input'
@@ -106,7 +109,7 @@ function anthropicSection(text: string): string {
   const rows = text.split('\n')
   const title = rows.find(row => row.includes(USAGE_TITLE)) ?? ''
   const edge = title.indexOf('│', title.indexOf(USAGE_TITLE))
-  const top = rows.findIndex(row => row.includes('Anthropic usage'))
+  const top = rows.findIndex((row, at) => at > rows.indexOf(title) && row.includes('Anthropic usage'))
   const next = rows.findIndex(row => row.includes('OpenAI usage'))
   if (edge < 0 || top < 0 || next < 0) return ''
   const from = rows[top]!.indexOf('Anthropic usage')
@@ -116,13 +119,34 @@ function anthropicSection(text: string): string {
 function usageTally(text: string): string | null {
   return /This session: [\d,]+ input · [\d,]+ output tokens · (\S+)/.exec(anthropicSection(text))?.[1] ?? null
 }
+const cardKey = (key: string): string => `API key · …${key.slice(-4)}`
+const SIGN_OUT_ROW = 'Sign out — signed in'
+function loginsCard(): Send[] {
+  return [{ ...gate('? for shortcuts', '/logins anthropic\r'), awaitPattern: `(?s)\\A(?!.*${USAGE_TITLE})` }, gate('↵ sign in · tab to search', '\r')]
+}
+function keyPasted(key: string): Send[] {
+  return [gate(KEY_ROW, `${ESC}[6~`), { ...gate(KEY_ROW, '\r'), awaitPattern: `❯ \\d+\\. ${KEY_ROW}` }, gate('Paste your Anthropic API key', key), gate('Key: *', '\r')]
+}
+function signedOutThenKey(key: string): Send[] {
+  return [...loginsCard(), gate(SIGN_OUT_ROW, `${ESC}[B`), { ...gate(SIGN_OUT_ROW, '\r'), awaitPattern: `❯ \\d+\\. ${SIGN_OUT_ROW}` }, gate('Confirm again to remove', '\r'), gate('state: not signed in', '\r'), ...keyPasted(key)]
+}
+function keySwitch(key: string): Send[] {
+  return [...loginsCard(), gate('Sign in / re-login', '\r'), ...keyPasted(key)]
+}
+function usageOpened(reply: string, mark: string): Send[] {
+  return [{ ...gate(reply, '/usage\r'), awaitSettleTicks: 6 }, tallyShown(mark), gate(USAGE_TITLE, ESC)]
+}
+function transcriptsUnder(folder: string): string[] {
+  return readdirSync(folder, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? transcriptsUnder(join(folder, entry.name)) : entry.name.endsWith('.jsonl') ? [join(folder, entry.name)] : []))
+}
 const excerpt = (text: string): string => usageCard(text).split('\n').slice(0, 8).join(' / ')
 
 const fixture = await startFixtureApi(
   [
-    { kind: 'text', text: FIRST_REPLY, usage: { input_tokens: 40_000, output_tokens: 9_000 } },
-    { kind: 'text', text: SECOND_REPLY, usage: { input_tokens: 40_000, output_tokens: 9_000 } },
-    { kind: 'text', text: 'ok', whenBody: '{"role":"user","content":"test"}' },
+    { kind: 'text', text: SIGN_IN_REPLY, usage: TURN },
+    { kind: 'text', text: FIRST_REPLY, usage: TURN },
+    { kind: 'text', text: SECOND_REPLY, usage: TURN },
+    ...[FIRST_KEY, SECOND_KEY, FIRST_KEY].map(() => ({ kind: 'text' as const, text: 'ok', whenBody: '{"role":"user","content":"test"}' })),
     { kind: 'error', status: 400, errorType: 'invalid_request_error', message: REFUSAL, whenSaid: REFUSED_ASK },
   ],
   { jsonForNonStream: true, captureAllHeaders: true },
@@ -130,57 +154,61 @@ const fixture = await startFixtureApi(
 try {
   console.log(`bundle ${BIN}; scratch ${ROOT}; Anthropic is a stand-in at ${fixture.url}, and no request goes to Anthropic`)
   seedFirstRun(HOME, [CWD])
-  const config = JSON.parse(readFileSync(join(HOME, '.mercury.json'), 'utf8')) as { primaryApiKey?: string; customApiKeyResponses: { approved: string[] } }
-  config.primaryApiKey = FIRST_KEY
-  config.customApiKeyResponses.approved.push(FIRST_KEY.slice(-20))
-  writeFileSync(join(HOME, '.mercury.json'), JSON.stringify(config))
+  writeFileSync(join(HOME, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'proof-subscriber-not-a-real-token', refreshToken: null, expiresAt: Date.now() + 3_600_000, scopes: ['user:profile', 'user:inference'], subscriptionType: 'max', rateLimitTier: 'default_claude_max_5x' } }))
   writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
-  const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_BASE_URL: fixture.url, MERCURY_CONFIG_DIR: HOME, MERCURY_CREDENTIAL_STORE: 'file', BROWSER: '/usr/bin/true', MERCURY_DAEMON_DIR: join(HOME, 'daemon'), MERCURY_HOME: join(HOME, 'home'), MERCURY_HEALTH_STATE_DIR: join(HOME, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
+  const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_BASE_URL: fixture.url, MERCURY_ANTHROPIC_OAUTH_BASE: fixture.url, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_CONFIG_DIR: HOME, MERCURY_CREDENTIAL_STORE: 'file', BROWSER: '/usr/bin/true', MERCURY_DAEMON_DIR: join(HOME, 'daemon'), MERCURY_HOME: join(HOME, 'home'), MERCURY_HEALTH_STATE_DIR: join(HOME, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
   for (const name of WITHHELD) delete env[name]
 
   const session = await ptyLeg('session', env, WIDE, [
     faceGate('\r'),
     gate('? for shortcuts', 'hello\r'),
-    { ...gate(FIRST_REPLY, '/usage\r'), awaitSettleTicks: 6 },
-    tallyShown('first'),
-    gate(USAGE_TITLE, ESC),
-    { ...gate('? for shortcuts', '/logins anthropic\r'), awaitPattern: `(?s)\\A(?!.*${USAGE_TITLE})` },
-    gate('↵ sign in · tab to search', '\r'),
-    gate('Sign in / re-login', '\r'),
-    gate(KEY_ROW, `${ESC}[6~`),
-    { ...gate(KEY_ROW, '\r'), awaitPattern: `❯ \\d+\\. ${KEY_ROW}` },
-    gate('Paste your Anthropic API key', SECOND_KEY),
-    gate('Key: *', '\r'),
-    gate('Login successful', 'again\r', 'switched'),
-    { ...gate(SECOND_REPLY, '/usage\r'), awaitSettleTicks: 6 },
-    tallyShown('second'),
-    gate(USAGE_TITLE, ESC),
-    { ...gate('? for shortcuts', `${REFUSED_ASK}\r`), awaitPattern: `(?s)\\A(?!.*${USAGE_TITLE})` },
+    ...usageOpened(SIGN_IN_REPLY, 'sign-in'),
+    ...signedOutThenKey(FIRST_KEY),
+    gate(cardKey(FIRST_KEY), 'again\r', 'first-key'),
+    ...usageOpened(FIRST_REPLY, 'first-key-turn'),
+    ...keySwitch(SECOND_KEY),
+    gate(cardKey(SECOND_KEY), 'more\r', 'second-key'),
+    ...usageOpened(SECOND_REPLY, 'second-key-turn'),
+    ...keySwitch(FIRST_KEY),
+    gate(cardKey(FIRST_KEY), `${REFUSED_ASK}\r`, 'first-key-again'),
     { requireAwait: true, awaitText: 'credit balance is too low', awaitSettleTicks: 6, data: '', mark: 'refused' },
   ], 'credit balance is too low')
-  const first = session.marks.get('first') ?? ''
-  const switched = session.marks.get('switched') ?? ''
-  const second = session.marks.get('second') ?? ''
-  const refused = session.marks.get('refused') ?? ''
+  const mark = (name: string): string => session.marks.get(name) ?? ''
   const turns = fixture.messageRequests().filter(request => (request.body as { max_tokens?: number }).max_tokens !== 1)
+  const turnCost = usageTally(mark('first-key-turn'))
+  const usageOf = (name: string): string => anthropicSection(mark(name)).replace(/\s+/g, ' ')
   check('session: every send delivered', session.result.status === 0, `${session.result.stderr.slice(-800)} · a gate text never painted; rerun with --frames <dir> and read the marks`)
-  check('premise: the two replies were billed to the stored key and then to the key /logins pasted', turns[0]?.headers['x-api-key'] === FIRST_KEY && turns[1]?.headers['x-api-key'] === SECOND_KEY, JSON.stringify(turns.map(request => request.headers['x-api-key'])))
-  check(`after a reply with priced usage the usage card's spend row reads the session figure /usage shows (${usageTally(first)})`, usageTally(first) !== null && cardSpend(first) === `${usageTally(first)} session`, `card: ${excerpt(first)} · /usage: ${usageTally(first)} · the card's spend is spendForRoute in src/models/roads/provider-usage/spend.ts, read through activeSourceUsage by src/screen/fullscreen-layout/HelmVitalsRail.tsx`)
-  check('after /logins switches to a pasted key the card names that key and keeps the session figure', usageCard(switched).includes(`API key · …${SECOND_KEY.slice(-4)}`) && usageTally(first) !== null && cardSpend(switched) === `${usageTally(first)} session`, `card: ${excerpt(switched)} · before the switch /usage showed ${usageTally(first)}`)
-  check(`after a reply on the pasted key the spend row reads the larger figure /usage shows (${usageTally(second)})`, usageTally(second) !== null && usageTally(second) !== usageTally(first) && cardSpend(second) === `${usageTally(second)} session`, `card: ${excerpt(second)} · /usage: ${usageTally(second)}`)
-  check(`on an Anthropic key the card's credits row reads "${CREDITS_ROW}" and /usage names the Claude Console billing page`, usageCard(first).split('\n').includes(CREDITS_ROW) && anthropicSection(first).includes(CREDITS_LINE), `card: ${excerpt(first)} · /usage: ${anthropicSection(first).slice(0, 400)} · the row is ANTHROPIC_KEY_CREDITS in src/models/roads/providerUsage.ts`)
-  check('when Anthropic refuses a request on the key for a low credit balance, the row names the Claude Console billing page and the request is sent once', refused.includes(REFUSED_ROW) && turns.length === 3 && turns[2]!.headers['x-api-key'] === SECOND_KEY, `${refused.split('\n').filter(row => row.includes('credit balance')).map(row => row.trim()).join(' / ').slice(0, 400)} · ${turns.length} request(s) · the row is drawn for CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE in src/screen/messages/AssistantTextMessage.tsx, the page is ANTHROPIC_BILLING_PAGE in src/models/roads/anthropic/anthropicBilling.ts`)
+  check('premise: the first turn went out on the sign-in, the second on the first pasted key, the third on the second', turns[0]?.headers.authorization !== undefined && turns[0]?.headers['x-api-key'] === undefined && turns[1]?.headers['x-api-key'] === FIRST_KEY && turns[2]?.headers['x-api-key'] === SECOND_KEY, JSON.stringify(turns.map(request => [request.headers.authorization === undefined ? 'no bearer' : 'bearer', request.headers['x-api-key'] ?? 'no key'])))
+  check('on the sign-in /usage counts the turn under Subscription with no dollar figure', usageOf('sign-in').includes(`This session: ${TURN_TOKENS}`) && usageTally(mark('sign-in')) === null, usageOf('sign-in').slice(0, 400))
+  check('when /logins moves the session onto a key, the card names that key and its spend row reads $0.00: nothing of the sign-in turn', usageCard(mark('first-key')).includes(cardKey(FIRST_KEY)) && cardSpend(mark('first-key')) === '$0.00 session', `card: ${excerpt(mark('first-key'))} · the row is the key's own bucket of model_spend rows, chosen by familySpendCredential in src/models/roads/providerIdentityLine.ts and summed by spendForRoute in src/models/roads/provider-usage/spend.ts`)
+  check(`after one turn on that key the spend row reads that turn's cost, the figure /usage shows as This session (${turnCost})`, turnCost !== null && cardSpend(mark('first-key-turn')) === `${turnCost} session` && usageOf('first-key-turn').includes(`This session: ${TURN_TOKENS} · ${turnCost}`), `card: ${excerpt(mark('first-key-turn'))} · /usage: ${usageOf('first-key-turn').slice(0, 500)}`)
+  check('/usage keeps what ran on the sign-in beside the key, priced at API rates and labelled not billed to a key', usageOf('first-key-turn').includes(`Sign-in: ${TURN_TOKENS} · ${turnCost} at API rates, not billed to a key`), usageOf('first-key-turn').slice(0, 700))
+  check('a second key starts at $0.00 and after its own turn reads that turn alone, with the first key under Other keys in /usage', usageCard(mark('second-key')).includes(cardKey(SECOND_KEY)) && cardSpend(mark('second-key')) === '$0.00 session' && cardSpend(mark('second-key-turn')) === `${turnCost} session` && usageOf('second-key-turn').includes(`Other keys: ${TURN_TOKENS} · ${turnCost}`), `card at the switch: ${excerpt(mark('second-key'))} · after its turn: ${excerpt(mark('second-key-turn'))} · /usage: ${usageOf('second-key-turn').slice(0, 700)}`)
+  check("back on the first key the spend row reads the first key's own figure again", usageCard(mark('first-key-again')).includes(cardKey(FIRST_KEY)) && cardSpend(mark('first-key-again')) === `${turnCost} session`, `card: ${excerpt(mark('first-key-again'))}`)
+  check(`on an Anthropic key the card's credits row reads "${CREDITS_ROW}" and /usage names the Claude Console billing page`, usageCard(mark('first-key-turn')).split('\n').includes(CREDITS_ROW) && usageOf('first-key-turn').includes(CREDITS_LINE), `card: ${excerpt(mark('first-key-turn'))} · /usage: ${usageOf('first-key-turn').slice(0, 400)} · the row is ANTHROPIC_KEY_CREDITS in src/models/roads/providerUsage.ts`)
+  check('when Anthropic refuses a request on the key for a low credit balance, the row names the Claude Console billing page and the request is sent once', mark('refused').includes(REFUSED_ROW) && turns.length === 4 && turns[3]!.headers['x-api-key'] === FIRST_KEY, `${mark('refused').split('\n').filter(row => row.includes('credit balance')).map(row => row.trim()).join(' / ').slice(0, 400)} · ${turns.length} request(s) · the row is drawn for CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE in src/screen/messages/AssistantTextMessage.tsx, the page is ANTHROPIC_BILLING_PAGE in src/models/roads/anthropic/anthropicBilling.ts`)
 
-  const resumed = await ptyLeg('resumed', env, NARROWEST_CARD, [
-    faceGate(`${ESC}[B`),
-    gate('❯ Continue Last Session', '\r'),
-    { ...gate(SECOND_REPLY, '/usage\r'), awaitSettleTicks: 6 },
-    tallyShown('resumed'),
-  ], USAGE_TITLE)
+  const resumedLeg = (id: string, cols: number): ReturnType<typeof ptyLeg> => ptyLeg(id, env, cols, [faceGate(`${ESC}[B`), gate('❯ Continue Last Session', '\r'), { ...gate(SECOND_REPLY, '/usage\r'), awaitSettleTicks: 6 }, { requireAwait: true, awaitText: USAGE_TITLE, awaitPattern: 'This session: ', awaitSettleTicks: 6, data: '', mark: id }], USAGE_TITLE)
+  const resumed = await resumedLeg('resumed', WIDE)
   const after = resumed.marks.get('resumed') ?? ''
+  const afterUsage = anthropicSection(after).replace(/\s+/g, ' ')
   check('resumed: every send delivered', resumed.result.status === 0, `${resumed.result.stderr.slice(-800)} · a gate text never painted; rerun with --frames <dir> and read the marks`)
-  check(`in a new process, Continue Last Session paints the figure the session had reached, as /usage shows it (${usageTally(after)})`, usageTally(after) !== null && usageTally(after) === usageTally(second) && cardSpend(after) === `${usageTally(after)} session`, `card: ${excerpt(after)} · /usage: ${usageTally(after)} · before the resume: ${usageTally(second)}`)
-  check(`at ${NARROWEST_CARD} columns, where the card is narrowest, the credits row is still one row`, usageCard(after).split('\n').includes(CREDITS_ROW), `card: ${excerpt(after)}`)
+  check("in a new process, Continue Last Session keeps each figure: the key's own on the card, the sign-in's and the other key's in /usage", cardSpend(after) === `${turnCost} session` && afterUsage.includes(`This session: ${TURN_TOKENS} · ${turnCost}`) && afterUsage.includes(`Sign-in: ${TURN_TOKENS} · ${turnCost} at API rates, not billed to a key`) && afterUsage.includes(`Other keys: ${TURN_TOKENS} · ${turnCost}`), `card: ${excerpt(after)} · /usage: ${afterUsage.slice(0, 800)} · a resume rebuilds the figures from the sentOn stamp of each assistant row, in src/models/usage/usageRollup.ts`)
+
+  const transcripts = transcriptsUnder(join(HOME, 'projects'))
+  for (const path of transcripts) writeFileSync(path, readFileSync(path, 'utf8').split('\n').map(line => (line.includes('"sentOn"') ? JSON.stringify(JSON.parse(line), (key, value) => (key === 'sentOn' ? undefined : value)) : line)).join('\n'))
+  const saved = JSON.parse(readFileSync(join(HOME, '.mercury.json'), 'utf8')) as { projects?: Record<string, Record<string, unknown>> }
+  for (const project of Object.values(saved.projects ?? {})) {
+    delete project.lastCredentialUsage
+    delete project.lastCredentialUnpricedTurns
+  }
+  writeFileSync(join(HOME, '.mercury.json'), JSON.stringify(saved))
+  const before = await resumedLeg('saved-before', NARROWEST_CARD)
+  const old = before.marks.get('saved-before') ?? ''
+  const oldUsage = anthropicSection(old).replace(/\s+/g, ' ')
+  check('saved-before: every send delivered', before.result.status === 0 && transcripts.length > 0, `${before.result.stderr.slice(-800)} · ${transcripts.length} transcript(s) · a gate text never painted; rerun with --frames <dir> and read the marks`)
+  check(`at ${NARROWEST_CARD} columns, where the card is narrowest, the credits row is still one row`, usageCard(old).split('\n').includes(CREDITS_ROW), `card: ${excerpt(old)}`)
+  check('a session whose saved costs name no credential shows nothing of them under the key: the card reads $0.00 and /usage lists the three turns as No credential recorded', cardSpend(old) === '$0.00 session' && oldUsage.includes('This session: 0 tokens.') && oldUsage.includes('No credential recorded: 120,000 input · 27,000 output tokens') && !oldUsage.includes('Sign-in:') && !oldUsage.includes('Other keys:'), `card: ${excerpt(old)} · /usage: ${oldUsage.slice(0, 800)}`)
 } finally {
   await fixture.close()
   rmSync(ROOT, { recursive: true, force: true })

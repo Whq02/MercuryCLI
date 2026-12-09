@@ -2,7 +2,7 @@ import type { AccountSlotReads, AccountSlot } from './shapes.js'
 import { huggingfaceSignInExpired, huggingfaceSignInRow, huggingfaceStoredTokenIdentity, huggingfaceOauthIdentity } from '../huggingface/huggingfaceAccounts.js'
 import { readStoredHuggingfaceApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { label } from './keyLane.js'
-import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
+import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { signInWords } from '../../wallet/identityWords.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -21,6 +21,7 @@ export function huggingfaceSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'huggingface:env-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(envKey),
       kindLabel: 'token · env',
       identity: label(['HF_TOKEN (env)', identity?.username, maskedKeyTail(envKey)]),
       active: true,
@@ -56,6 +57,7 @@ export function huggingfaceSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'huggingface:stored-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(storedKey),
       kindLabel: 'token',
       identity: label(['stored token (auth-scoped)', identity?.username, maskedKeyTail(storedKey)]),
       active: !envKey && (!oauth || expired),

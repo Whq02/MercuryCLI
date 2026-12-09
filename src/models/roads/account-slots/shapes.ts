@@ -59,11 +59,10 @@ export type SlotRemoval =
   | { route: 'owner'; note: string }
   | { route: 'excluded'; note: string }
 
-export interface AccountSlot {
+interface AccountSlotCommon {
   family: string
   id: string
   name: string
-  kind: AccountSlotKind
   kindLabel: string
   identity: string
   signInEmail?: string
@@ -76,6 +75,8 @@ export interface AccountSlot {
   stateNote?: string
   removal: SlotRemoval
 }
+
+export type AccountSlot = AccountSlotCommon & ({ kind: 'api-key'; keyFingerprint: string } | { kind: Exclude<AccountSlotKind, 'api-key'>; keyFingerprint?: string })
 
 export interface FamilySlotGroup {
   family: ProviderFamilyPresence

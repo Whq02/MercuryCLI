@@ -14,6 +14,7 @@ import { CHOOSE_A_MODEL_DOOR, isChooseAModel } from '../catalogue/computedDefaul
 import { rosterRefusal } from '../catalogue/modelAllowlist.js'
 import { isAgyModel } from '../catalogue/agyModel.js'
 import { armedRelay, type RelayLink } from '../agent-host/remote/relayArm.js'
+import { stampSentCredential } from '../usage/spendCredential.js'
 
 const ROUTE_CALLS: Record<Exclude<CallModelRoute, 'anthropic'>, () => Promise<CallModel>> = {
   zai: async () => (await import('./zai/zaiCallModel.js')).zaiCallModel,
@@ -117,7 +118,9 @@ export async function modelRefusalBeforeAnyRequest(model: string): Promise<strin
 
 export async function* routedCallModel(params: CallModelParams): CallModelStream {
   const relay = armedRelay()
-  yield* withBackupVote(relay === undefined ? dispatchRoute(params, readStoredImageRefsForRequest) : relayedRoute(params, relay), params.options)
+  for await (const row of withBackupVote(relay === undefined ? dispatchRoute(params, readStoredImageRefsForRequest) : relayedRoute(params, relay), params.options)) {
+    yield stampSentCredential(row)
+  }
 }
 
 export async function* callModelForRunner(params: CallModelParams): CallModelStream {

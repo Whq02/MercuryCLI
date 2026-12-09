@@ -1,8 +1,11 @@
 import chalk from 'chalk'
 import { mapValues } from 'lodash-es'
 import {
+  addToCredentialUsageState,
   addToTotalCostState,
   addToWorkloadUsageState,
+  getCredentialUnpricedTurns,
+  getCredentialUsage,
   getModelUsage,
   getSdkBetas,
   getSessionId,
@@ -24,11 +27,13 @@ import {
   getWorkloadUnpricedTurns,
   getWorkloadUsage,
   hasUnknownModelCost,
+  recordCredentialUnpricedTurn,
   recordUnpricedTurn,
   recordWorkloadUnpricedTurn,
   setCostStateForRestore,
 } from '../../boot/process-state/processState.js'
-import type { ModelUsage, WorkloadUnpricedTurns, WorkloadUsage } from '../../boot/process-state/processState.js'
+import type { CredentialUnpricedTurns, CredentialUsage, ModelUsage, WorkloadUnpricedTurns, WorkloadUsage } from '../../boot/process-state/processState.js'
+import { sentCredential } from './spendCredential.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { getWorkload } from '../roads/workloadContext.js'
 import { getOwnerContext } from '../../engine/run-owner/ownerContext.js'
@@ -67,6 +72,8 @@ type StoredCostState = {
   unpricedTurns?: { [modelName: string]: number } | undefined
   workloadUsage?: WorkloadUsage | undefined
   workloadUnpricedTurns?: WorkloadUnpricedTurns | undefined
+  credentialUsage: CredentialUsage
+  credentialUnpricedTurns: CredentialUnpricedTurns
 }
 
 export type LedgerCostBasis = {
@@ -125,6 +132,7 @@ export function addToTotalSessionCost(
   })
 
   const workload = getWorkload()
+  const credential = sentCredential(model)
   if (
     costInvalid ||
     (pricing === undefined && modelPricingBasis(model) === 'unpriced')
@@ -133,22 +141,12 @@ export function addToTotalSessionCost(
     if (workload !== undefined) {
       recordWorkloadUnpricedTurn(workload, model)
     }
+    if (credential !== undefined) recordCredentialUnpricedTurn(credential, workload, model)
   }
 
-  if (workload !== undefined) {
-    addToWorkloadUsageState(
-      workload,
-      {
-        inputTokens,
-        outputTokens,
-        cacheReadInputTokens,
-        cacheCreationInputTokens,
-        webSearchRequests,
-        costUSD: recordedCost,
-      },
-      model,
-    )
-  }
+  const spent = { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, webSearchRequests, costUSD: recordedCost }
+  if (workload !== undefined) addToWorkloadUsageState(workload, spent, model)
+  if (credential !== undefined) addToCredentialUsageState(credential, workload, spent, model)
 
   recordUsagePulse(recordedCost)
   return recordedCost
@@ -226,6 +224,8 @@ export function saveCurrentSessionCosts(fpsMetrics?: FpsMetrics): void {
       getWorkloadUnpricedTurns(),
       bucket => ({ ...bucket }),
     ),
+    lastCredentialUsage: mapValues(getCredentialUsage(), byWorkload => mapValues(byWorkload, bucket => mapValues(bucket, stripUsageFields))),
+    lastCredentialUnpricedTurns: mapValues(getCredentialUnpricedTurns(), byWorkload => mapValues(byWorkload, bucket => ({ ...bucket }))),
   }))
 }
 
@@ -254,6 +254,8 @@ function getStoredSessionCosts(
     workloadUnpricedTurns: config.lastWorkloadUnpricedTurns
       ? mapValues(config.lastWorkloadUnpricedTurns, bucket => ({ ...bucket }))
       : undefined,
+    credentialUsage: mapValues(config.lastCredentialUsage ?? {}, byWorkload => mapValues(byWorkload, bucket => mapValues(bucket, usage => ({ ...usage })))),
+    credentialUnpricedTurns: mapValues(config.lastCredentialUnpricedTurns ?? {}, byWorkload => mapValues(byWorkload, bucket => ({ ...bucket }))),
   }
 }
 
@@ -303,6 +305,8 @@ export async function restoreCostStateForSession(
     unpricedTurns: rebuilt ? { ...rebuilt.unpricedTurns } : stored?.unpricedTurns,
     workloadUsage: rebuilt ? mapValues(rebuilt.workloadUsage, bucket => mapValues(bucket, usage => ({ ...usage }))) : stored?.workloadUsage,
     workloadUnpricedTurns: rebuilt ? mapValues(rebuilt.workloadUnpricedTurns, bucket => ({ ...bucket })) : stored?.workloadUnpricedTurns,
+    credentialUsage: rebuilt?.credentialUsage ?? stored?.credentialUsage ?? {},
+    credentialUnpricedTurns: rebuilt?.credentialUnpricedTurns ?? stored?.credentialUnpricedTurns ?? {},
   })
   return true
 }

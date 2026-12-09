@@ -123,6 +123,7 @@ export interface ProviderSessionSpend {
   pricing?: { estimatedModels: number; unpricedModels: number; unpricedTurns: number }
   scheduled?: ProviderSessionSpend
   advisor?: ProviderSessionSpend
+  apart?: { signIn?: ProviderSessionSpend; otherKeys?: ProviderSessionSpend; unrecorded?: ProviderSessionSpend }
 }
 
 export interface ProviderUsageView {

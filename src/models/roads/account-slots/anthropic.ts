@@ -3,7 +3,7 @@ import type { AccountSlotReads, AccountSlot } from './shapes.js'
 import { scanAccountScopes, type AccountScope } from '../../sign-in/account-ledger/scopeScan.js'
 import { anthropicSignInEmail } from '../providerUsage.js'
 import { label } from './keyLane.js'
-import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
+import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 
 function readAnthropicApiKey(): { key: string | null; source: ApiKeySource } {
   try {
@@ -74,6 +74,7 @@ export function anthropicSlots(reads: AccountSlotReads): AccountSlot[] {
       id: 'anthropic:api-key',
       name: 'api-key',
       kind: 'api-key',
+      keyFingerprint: credentialFingerprint(apiKey.key),
       kindLabel: env ? 'API key · env' : helper ? 'API key · helper' : 'API key',
       identity: label([
         env ? 'ANTHROPIC_API_KEY (env)' : helper ? 'credentials.keyCommand (settings)' : apiKey.source,

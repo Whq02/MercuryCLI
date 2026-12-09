@@ -137,7 +137,7 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
   const spendRow: VitalsRowSpec = {
     kind: 'spend',
     key: 'usage:spend',
-    value: usage.spend.models > 0 ? `${formatLaneSpend(usage.spend)} session` : 'none yet',
+    value: usage.spend.models > 0 ? `${formatLaneSpend(usage.spend)} session` : usage.spend.apart !== undefined ? '$0.00 session' : 'none yet',
     row: { kind: 'command', command: '/usage', label: 'usage:spend' },
   }
   muted('usage:source', usage.label)

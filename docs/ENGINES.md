@@ -1815,7 +1815,9 @@ refused and do not move to another provider, while crewmates
 explicitly targeting another signed-in provider family via `model` can still run)
 and "who am I on it, what did this session spend, where are its limits"
 (identity from the account store, limits from each lane's observed state, and
-session spend from the provider-neutral ledger partitioned by provider family).
+session spend from the provider-neutral ledger partitioned by provider family
+and by the credential each request went out on: a sign-in, or a key named by a
+fingerprint that is not the key).
 
 The usage warning fires at 80% and again at 90% for
 whichever provider the session actually runs on, from that provider's own signals,
