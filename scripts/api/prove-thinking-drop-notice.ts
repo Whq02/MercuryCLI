@@ -446,7 +446,7 @@ if (!existsSync(DIST)) {
 } else {
   const nodeBin = Bun.which('node')
   if (!nodeBin) {
-    check('a node binary on PATH', false, 'install Node 24 and put it on PATH')
+    check('a node binary on PATH', false, 'install Node 26 and put it on PATH')
   } else {
     const findRow = (value: unknown): Record<string, unknown> | null => {
       if (Array.isArray(value)) {

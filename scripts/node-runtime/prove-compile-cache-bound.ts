@@ -1,3 +1,4 @@
+import nodeLock from '../../vendor/node.lock.json' with { type: 'json' }
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
@@ -11,7 +12,7 @@ import { COMPILE_CACHE_MAX_BYTES, COMPILE_CACHE_MAX_FILES, COMPILE_CACHE_PRUNE_I
 assert.ok(process.env.MERCURY_CONFIG_DIR, 'the proof needs a scratch config home')
 const scratch = mkdtempSync(join(process.env.MERCURY_CONFIG_DIR, 'compile-bound-'))
 process.env.MERCURY_CONFIG_DIR = scratch
-const bucketName = 'v24.22.1-arm64-1234abcd-501'
+const bucketName = `v${nodeLock.version}-arm64-1234abcd-501`
 const makeHome = (name: string): string => { const home = join(scratch, name); mkdirSync(join(home, 'compile-cache'), { recursive: true }); return home }
 const bucketOf = (home: string, name = bucketName): string => { const path = join(home, 'compile-cache', name); mkdirSync(path, { recursive: true }); return path }
 const sparse = (path: string, bytes: number): void => { writeFileSync(path, ''); truncateSync(path, bytes) }

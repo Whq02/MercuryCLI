@@ -23,7 +23,7 @@ if (!existsSync(dist)) {
 }
 const node = Bun.which('node')
 if (node === null) {
-  console.error('FAIL a node binary is on PATH (install Node 24 or put it on PATH; the proof runs dist/mercury.mjs with it)')
+  console.error('FAIL a node binary is on PATH (install Node 26 or put it on PATH; the proof runs dist/mercury.mjs with it)')
   process.exit(1)
 }
 

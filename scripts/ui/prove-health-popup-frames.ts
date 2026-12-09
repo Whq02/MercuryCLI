@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 // gate-watch: src/commands/health/HealthCertificate.tsx src/commands/health/health.tsx src/screen/overlays/CommandPopupSlot.tsx src/screen/cockpit/commandPopup.ts src/screen/fullscreen-layout/FullscreenLayout.tsx src/screen/overlays/PopupGutter.tsx
+import nodeLock from '../../vendor/node.lock.json' with { type: 'json' }
 import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -435,7 +436,7 @@ section('§5 the fix card inside the popup: a destructive consent card never pus
 section('§7 progressive arrival: cursor and open row follow the check id when a late check lands above the cursor')
 {
   const buildCheck = { id: 'build', label: 'Build', status: 'ok' as const, evidence: 'v1.0.12 · clean' }
-  const nodeCheck = { id: 'node', label: 'Node', status: 'ok' as const, evidence: 'v24.22.1' }
+  const nodeCheck = { id: 'node', label: 'Node', status: 'ok' as const, evidence: `v${nodeLock.version}` }
   const mcpCheck = { id: 'mcp', label: 'MCP policy', status: 'info' as const, evidence: '1 server(s): fixture-echo (configured)' }
   const extCheck = { id: 'extensions', label: 'Extensions', status: 'ok' as const, evidence: '3 on · 0 partial · 0 broken · 1 off' }
   const finalCert = () => ({

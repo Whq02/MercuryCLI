@@ -47,10 +47,10 @@ check('no competing version-manager pin (.nvmrc/.tool-versions)', !existsSync(jo
 
 section('(3) development types on the supported major')
 const typesSpec = pkg.devDependencies?.['@types/node'] ?? ''
-check('@types/node spec is an intentional major-24 range', /^\^24\./.test(typesSpec), typesSpec)
+check('@types/node spec follows the supported major', typesSpec.startsWith(`^${NODE_SUPPORT.major}.`), typesSpec)
 const lock = readFileSync(join(REPO, 'bun.lock'), 'utf8')
 const lockMatch = /"@types\/node": \["@types\/node@(\d+)\.(\d+)\.(\d+)"/.exec(lock)
-check('bun.lock resolves @types/node to major 24', lockMatch !== null && lockMatch[1] === '24', lockMatch?.[0] ?? 'no resolution row')
+check('bun.lock resolves @types/node on the supported major', Number(lockMatch?.[1]) === NODE_SUPPORT.major, lockMatch?.[0] ?? 'no resolution row')
 
 section('(4) the pure decision matrix')
 const calibration = nodeVersionFile
@@ -65,21 +65,17 @@ const MATRIX: Array<[string | null | undefined, string]> = [
   ['20.19.0', 'too-old'],
   ['22.21.0', 'too-old'],
   ['23.11.1', 'too-old'],
-  ['24.0.0', 'too-old'],
-  ['24.10.9', 'too-old'],
-  ['24.11.0', 'too-old'],
-  ['v24.11.0', 'too-old'],
-  ['24.18.0', 'too-old'],
-  ['24.19.0', 'too-old'],
-  ['24.20.0', 'supported'],
-  ['v24.20.0', 'supported'],
+  ['24.22.0', 'too-old'],
+  ['25.1.0', 'too-old'],
+  ['26.13.9', 'too-old'],
+  [NODE_SUPPORT.minimum, 'supported'],
+  [`v${NODE_SUPPORT.minimum}`, 'supported'],
   [calibration, 'supported'],
-  ['24.99.5', 'supported'],
-  ['24.11.0-rc.1', 'prerelease'],
-  ['24.12.0-nightly20260601abcdef', 'prerelease'],
-  ['25.0.0', 'unqualified-major'],
-  ['25.0.0-nightly20260601abcdef', 'unqualified-major'],
-  ['26.1.0', 'unqualified-major'],
+  ['26.99.5', 'supported'],
+  ['26.14.0-rc.1', 'prerelease'],
+  ['26.14.0-nightly20261201abcdef', 'prerelease'],
+  ['27.0.0', 'unqualified-major'],
+  ['27.0.0-nightly20261201abcdef', 'unqualified-major'],
 ]
 for (const [v, expected] of MATRIX) {
   const got = evaluateNodeRuntime(v).verdict
@@ -90,12 +86,9 @@ check('decision is deterministic', evaluateNodeRuntime('24.11.0').verdict === ev
 const refusal = nodeRefusalMessage(evaluateNodeRuntime('22.21.0'))
 check('refusal names the observed version', refusal.includes('22.21.0'))
 check('refusal names the label + FULL range', refusal.includes(NODE_SUPPORT.label) && refusal.includes(NODE_SUPPORT.range))
-check('refusal gives one action', refusal.includes('install a current Node 24.x'))
-check('refusal never claims "Node 24+"', !refusal.includes('24+'))
-check('an older major is NOT told the 24-line floor reason (it needs the line, not the patch)', !refusal.includes('nodejs/node#56645'))
-const belowFloor = nodeRefusalMessage(evaluateNodeRuntime('24.19.0'))
-check('a Node 24 below the floor is told WHY (nodejs/node#56645 + the minimum)', belowFloor.includes('nodejs/node#56645') && belowFloor.includes(NODE_SUPPORT.minimum) && belowFloor.includes('0xC0000409'))
-check('…and still gets the one action', belowFloor.includes('install a current Node 24.x'))
+check('refusal gives one action', refusal.includes(`install a current Node ${NODE_SUPPORT.major}.x`))
+const belowFloor = nodeRefusalMessage(evaluateNodeRuntime('26.13.9'))
+check('a runtime below the floor is told the supported minimum', belowFloor.includes(`below the supported minimum ${NODE_SUPPORT.minimum}`))
 const proj = nodeRuntimeProjection(NODE_SUPPORT.minimum)
 check('projection carries observed/label/range/verdict', proj.observed === NODE_SUPPORT.minimum && proj.label === NODE_SUPPORT.label && proj.range === NODE_SUPPORT.range && proj.verdict === 'supported')
 

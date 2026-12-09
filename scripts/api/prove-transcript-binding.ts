@@ -281,7 +281,7 @@ if (!existsSync(DIST)) {
 } else {
   const nodeBin = Bun.which('node')
   if (!nodeBin) {
-    check('a node binary on PATH', false, 'install Node 24 and put it on PATH')
+    check('a node binary on PATH', false, 'install Node 26 and put it on PATH')
   } else {
     interface RunResult { exit: number | null; stdout: string; stderr: string }
     interface Arena { home: string; cwd: string; env: Record<string, string> }

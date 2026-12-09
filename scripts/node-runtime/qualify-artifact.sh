@@ -28,8 +28,9 @@ case "$mode" in
   expect-refusal)
     run_leg --version
     [ "$rc" -ne 0 ] || fail "--version exited 0 — an unsupported runtime must refuse (node $nodev)"
-    printf '%s' "$out" | grep -q "Node 24 LTS" || fail "refusal must name the supported label; got: $out"
-    printf '%s' "$out" | grep -q "24.20.0" || fail "refusal must name the full range incl. the bound; got: $out"
+    range=$(node -p 'require("./package.json").engines.node')
+    printf '%s' "$out" | grep -q "Node 26 LTS" || fail "refusal must name the supported label; got: $out"
+    printf '%s' "$out" | grep -Fq -- "$range" || fail "refusal must name the full range incl. the bound; got: $out"
     printf '%s' "$out" | grep -qE '^[[:space:]]+at ' && fail "refusal contains a stack trace: $out"
     ok "--version refused non-zero with the concise message"
     run_leg --help

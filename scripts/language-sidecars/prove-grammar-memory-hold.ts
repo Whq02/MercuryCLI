@@ -282,11 +282,11 @@ out.nestedThrow = withOptimisingTierHeld(() => {
 })
 out.afterNestedThrow = tiersUp()
 out.value = withOptimisingTierHeld(() => 42)
-const plain = { versions: { v8: '13.6', node: '24.22.1' }, execArgv: [], nodeOptions: undefined, released: false }
+const plain = { versions: { v8: process.versions.v8, node: process.versions.node }, execArgv: [], nodeOptions: undefined, released: false }
 out.holdable = {
   plain: optimisingTierCanBeHeld(plain),
   bun: optimisingTierCanBeHeld({ ...plain, versions: { ...plain.versions, bun: '1.3.11' } }),
-  noV8: optimisingTierCanBeHeld({ ...plain, versions: { node: '24.22.1' } }),
+  noV8: optimisingTierCanBeHeld({ ...plain, versions: { node: process.versions.node } }),
   userLiftoff: optimisingTierCanBeHeld({ ...plain, execArgv: ['--liftoff-only'] }),
   userTierUp: optimisingTierCanBeHeld({ ...plain, execArgv: ['--no-wasm-tier-up'] }),
   userDynamic: optimisingTierCanBeHeld({ ...plain, nodeOptions: '--max-old-space-size=4096 --wasm_dynamic_tiering' }),

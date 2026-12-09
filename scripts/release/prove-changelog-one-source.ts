@@ -75,7 +75,7 @@ try {
   const queuedParsed = typeof buildChangelog === 'function' ? getAllReleaseNotes(buildChangelog(fixture)) : [['queued-untested', []]]
   check('a queued release doc is omitted from the in-app changelog while still readable by notesFromChangelog.mjs', queuedParsed.length === 0 && releaseNotesFor('9.9.9', fixture) === '# Mercury 9.9.9\n\n- Still queued\n')
 
-  writeFileSync(join(fixture, 'package.json'), JSON.stringify({ name: 'mercury', version: '9.9.8', engines: { node: '>=24.20.0 <25' } }))
+  writeFileSync(join(fixture, 'package.json'), JSON.stringify({ name: 'mercury', version: '9.9.8', engines: { node: '>=26.14.0 <27' } }))
   mkdirSync(join(fixture, 'dist', 'vendor', 'ripgrep', 'x64-win32'), { recursive: true })
   writeFileSync(join(fixture, 'dist', 'verify-artifact.mjs'), 'export const archiveBaseNameFor = (v, t) => `mercury-v${v}-${t}`\n')
   for (const name of ['mercury.mjs', 'crew-board.mjs', 'shell-parent-guard.mjs', 'local-engine.mjs']) {

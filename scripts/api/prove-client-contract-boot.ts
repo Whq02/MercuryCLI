@@ -57,7 +57,7 @@ if (!existsSync(DIST)) {
 }
 const nodeBin = Bun.which('node')
 if (!nodeBin) {
-  check('a node binary on PATH', false, '', 'put node (24.20.0 or newer) on PATH before running this proof')
+  check('a node binary on PATH', false, '', 'put the Node pinned in .node-version on PATH before running this proof')
   finish()
 }
 

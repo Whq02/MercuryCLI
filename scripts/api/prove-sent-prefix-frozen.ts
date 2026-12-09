@@ -462,7 +462,7 @@ if (!existsSync(DIST)) {
 } else {
   const nodeBin = Bun.which('node')
   if (!nodeBin) {
-    check('a node binary on PATH', false, 'install Node (24.20.0 or newer, below 25) or put it on PATH so Bun.which(node) finds it')
+    check('a node binary on PATH', false, 'install the Node pinned in .node-version or put it on PATH so Bun.which(node) finds it')
   } else {
     interface RunResult { exit: number | null; stdout: string; stderr: string }
     interface Arena { home: string; cwd: string; env: Record<string, string> }

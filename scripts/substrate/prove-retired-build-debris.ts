@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 // gate-watch: src/platform/substrate/stateLifecycle.ts src/daemon/roster/spawnLedger.ts src/integrations/extensions/paths.ts src/boot/entrypoints/cli.tsx src/integrations/extensions/bundled/index.ts
+import nodeLock from '../../vendor/node.lock.json' with { type: 'json' }
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,13 +38,13 @@ const manifest = (dir: string, version: string, node: string): void => plantDir(
 
 section('§0 the installed builds the pruners read: this process, versions/*, runtime/builds/*')
 manifest(join(HOME, 'versions', '1.0.0-beta.41'), '1.0.0-beta.41', '24.20.0')
-manifest(join(HOME, 'runtime', 'builds', '94b0c74b14c1-e9df8521'), '1.0.1', '24.22.1')
+manifest(join(HOME, 'runtime', 'builds', '94b0c74b14c1-e9df8521'), '1.0.1', nodeLock.version)
 mkdirSync(join(HOME, 'runtime', 'builds', '.staging-0df1181a'), { recursive: true })
 writeFileSync(join(HOME, 'versions', 'current.txt'), '1.0.0-beta.41\n')
 {
   const facts = await lifecycle.installedBuildFacts()
   check('the versions this home carries: this build, the versions/ install, the runtime build', [...facts.versions].sort().join(',') === '1.0.0,1.0.0-beta.41,1.0.1', [...facts.versions].join(','))
-  check('the Node versions: this process plus each installed build\'s vendored node', facts.nodeVersions.has(process.version) && facts.nodeVersions.has('v24.20.0') && facts.nodeVersions.has('v24.22.1') && facts.nodeVersions.size === new Set([process.version, 'v24.20.0', 'v24.22.1']).size, [...facts.nodeVersions].join(','))
+  check('the Node versions: this process plus each installed build\'s vendored node', facts.nodeVersions.has(process.version) && facts.nodeVersions.has('v24.20.0') && facts.nodeVersions.has(`v${nodeLock.version}`) && facts.nodeVersions.size === new Set([process.version, 'v24.20.0', `v${nodeLock.version}`]).size, [...facts.nodeVersions].join(','))
 }
 
 section('§1 the compile cache: a Node version no installed build carries goes, in the POSIX spelling (v<node>-<arch>-<hash>-<uid>) and the Windows one (no -<uid>); the rest, and anything that is not a Node cache folder, stays')
@@ -51,8 +52,8 @@ const cache = join(HOME, 'compile-cache')
 const retired = join(cache, 'v24.21.0-arm64-964aae3f-501')
 const retiredToo = join(cache, 'v24.17.0-arm64-7d232dbd-501')
 const retiredWindows = join(cache, 'v24.21.0-x64-964aae3f')
-const vendored = join(cache, 'v24.22.1-arm64-964aae3f-501')
-const vendoredWindows = join(cache, 'v24.22.1-x64-964aae3f')
+const vendored = join(cache, `v${nodeLock.version}-arm64-310b2ce3-501`)
+const vendoredWindows = join(cache, `v${nodeLock.version}-x64-310b2ce3`)
 const olderInstall = join(cache, 'v24.20.0-arm64-964aae3f-501')
 const own = join(cache, `${process.version}-arm64-964aae3f-501`)
 const stranger = join(cache, 'my-notes')

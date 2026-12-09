@@ -45,7 +45,7 @@ check('setup-node v7 (SHA-pinned) in verify + core-suites + update-journey + pac
 check('every third-party action is pinned to an immutable SHA', floatingRefs(rel).length === 0, floatingRefs(rel).join(', '))
 check('all five select the calibration pin via node-version-file', count(rel, 'node-version-file: .node-version') === 5)
 check('verify + package print the selected node', count(rel, 'run: node --version') === 2)
-check('release notes say the archive carries its own Node 24 LTS runtime, the range read from package.json engines (no literal)', rel.includes('carries its own Node 24 LTS runtime') && rel.includes('["engines"]["node"]') && !/>=24\.\d+\.\d+ <25/.test(rel))
+check('release notes say the archive carries its own Node 26 LTS runtime, the range read from package.json engines (no literal)', rel.includes('carries its own Node 26 LTS runtime') && rel.includes('["engines"]["node"]') && !/>=26\.\d+\.\d+ <27/.test(rel))
 check('the publish job selects no Node (sha256sum + gh only)', selectsNoNode(jobBlock(rel, 'release')) && jobBlock(rel, 'release').includes('sha256sum mercury-') && jobBlock(rel, 'release').includes('gh release create'))
 check('no stale Node 20 claim anywhere in the workflow', !rel.includes('Node.js 20'))
 

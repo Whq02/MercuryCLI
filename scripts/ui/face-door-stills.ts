@@ -60,7 +60,7 @@ export const FIXED_CERT: HealthCertificate = {
       id: 'runtime',
       title: 'RUNTIME',
       checks: [
-        { id: 'node', label: 'Node runtime', status: 'ok', evidence: 'node 24.20.1 inside >=24.20.0 <25' },
+        { id: 'node', label: 'Node runtime', status: 'ok', evidence: 'node 26.14.0 inside >=26.14.0 <27' },
         { id: 'bundle', label: 'Bundle integrity', status: 'ok', evidence: 'manifest sha matches dist/mercury.mjs' },
         {
           id: 'keybindings',

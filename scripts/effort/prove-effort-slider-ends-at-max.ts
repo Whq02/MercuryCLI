@@ -80,7 +80,7 @@ if (!existsSync(DIST)) {
 } else {
   const nodeBin = Bun.which('node')
   if (!nodeBin) {
-    t('a node binary on PATH', false, 'install Node 24 and put node on PATH; this proof runs the built bundle with it')
+    t('a node binary on PATH', false, 'install Node 26 and put node on PATH; this proof runs the built bundle with it')
   } else {
     const cwd = mkdtempSync(join(tmpdir(), 'effort-rail-cwd-'))
     const env: Record<string, string> = {

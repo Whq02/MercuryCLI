@@ -1,3 +1,4 @@
+import nodeLock from '../../vendor/node.lock.json' with { type: 'json' }
 import { writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { check, finish, scratchDir, section } from './computerProofKit.ts'
@@ -99,7 +100,7 @@ section('§3 a native reader failure is one sentence without the command line or
     `  code: '${code}'`,
     '}',
     '',
-    'Node.js v24.22.1',
+    `Node.js v${nodeLock.version}`,
   ].join('\n')
   const raw = stack('readElement failed', 'Failed to convert JavaScript value `Null` into rust type `String` on TreeElement.title', 'StringExpected')
   driver.readElement = async () => ({ ok: false, error: { kind: 'defect', note: raw } })

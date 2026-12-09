@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import nodeLock from '../../vendor/node.lock.json' with { type: 'json' }
 import { createHash, generateKeyPairSync } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -46,7 +47,7 @@ try {
       path: 'vendor/node',
       binary: 'bin/node',
       name: 'node',
-      version: '24.22.1',
+      version: nodeLock.version,
       platform: 'darwin-arm64',
       license: 'MIT',
       archiveSha256: 'a'.repeat(64),

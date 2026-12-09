@@ -10,7 +10,7 @@ import { compareBaselines, markdownOf, type Baseline, type RunRow } from './repo
 import { judgeSelfCheck } from './self-check.ts'
 import { GOLDEN_TASKS, type GoldenTask } from './tasks.ts'
 
-if ('bun' in process.versions) throw new Error('Run this drive with Node 24.20+; Bun builds the artifact but does not host the drive.')
+if ('bun' in process.versions) throw new Error('Run this drive with the Node pinned in .node-version; Bun builds the artifact but does not host the drive.')
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const MW = '/private/tmp/mw'

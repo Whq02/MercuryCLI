@@ -176,7 +176,7 @@ section('(6) the words: the Windows page and the install note name the two roads
 {
   // @ts-ignore -- untyped .mjs module
   const templates = await import('../release/launcherTemplates.mjs')
-  const installing: string = templates.installingDoc(templates.parseEnginesNode('>=24.20.0 <25'), '9.9.9')
+  const installing: string = templates.installingDoc(templates.parseEnginesNode('>=26.14.0 <27'), '9.9.9')
   check('INSTALLING.md names the PowerShell entry beside the stable command', installing.includes('mercury.ps1') && installing.includes('mercury run "<prompt>"'))
   check('INSTALLING.md names the standard-input road', installing.includes('mercury run - < prompt.txt'))
 }

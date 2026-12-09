@@ -13,7 +13,7 @@ const root = sourceArg < 0 ? resolve(import.meta.dir, '../..') : resolve(process
 const DIST = join(root, 'dist', 'mercury.mjs')
 const nodeBin = Bun.which('node')
 if (!existsSync(DIST) || !nodeBin) {
-  console.log(!existsSync(DIST) ? 'FAIL dist/mercury.mjs absent — build first (the pooled gate prebuilds it): run bun run build.ts at the repository root, or pass --source-root to a tree that has dist/mercury.mjs' : 'FAIL no node binary on PATH — put a Node 24 binary on PATH before running this proof')
+  console.log(!existsSync(DIST) ? 'FAIL dist/mercury.mjs absent — build first (the pooled gate prebuilds it): run bun run build.ts at the repository root, or pass --source-root to a tree that has dist/mercury.mjs' : 'FAIL no node binary on PATH — put a Node 26 binary on PATH before running this proof')
   process.exit(1)
 }
 const scratch = mkdtempSync(join(tmpdir(), 'mention-waits-'))

@@ -13,7 +13,7 @@ root="$PWD"
 here="scripts/node-runtime"
 fail=0
 
-echo "── Node 24 LTS runtime-contract proofs ──"
+echo "── Node 26 LTS runtime-contract proofs ──"
 drive_members node-runtime 'scripts/node-runtime/$name' "$here/members.txt" || fail=1
 
 if [[ -f "$root/dist/mercury.mjs" ]]; then
