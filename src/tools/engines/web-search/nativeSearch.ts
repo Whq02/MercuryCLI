@@ -6,7 +6,7 @@ import { logError } from '../../../platform/logs/errorLog.js'
 import { createUserMessage } from '../../../engine/messages/messages.js'
 import { getEngineModel } from '../../../models/catalogue/engineModel.js'
 import { asSystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
-import type { NativeSearchFamily } from './nativeSearchRequest.js'
+import { MAX_SEARCH_USES, type NativeSearchFamily } from './nativeSearchRequest.js'
 import {
   filterHitsByDomain,
   normaliseHits,
@@ -17,8 +17,6 @@ import {
   type SearchRequest,
 } from './searchContract.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-
-const MAX_SEARCH_USES = 8
 
 export type SearchProgressSink = (progress: { toolUseID: string; data: WebSearchProgress }) => void
 

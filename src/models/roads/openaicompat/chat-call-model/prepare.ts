@@ -261,6 +261,14 @@ export async function prepareCompatTurn(
   return { credential, plan, apiTools, callableTools, toolDeclarations, systemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages }
 }
 
+const OUTPUT_LIMIT_FIELDS = ['max_tokens', 'max_completion_tokens', 'max_output_tokens'] as const
+
+function withinAllowance(extra: Record<string, unknown>, allowance: number): Record<string, unknown> {
+  const carried = OUTPUT_LIMIT_FIELDS.filter(field => typeof extra[field] === 'number')
+  if (carried.length === 0) return { ...extra, max_completion_tokens: allowance }
+  return { ...extra, ...Object.fromEntries(carried.map(field => [field, Math.min(extra[field] as number, allowance)])) }
+}
+
 export function openCompatTurn(
   profile: CompatLaneProfile,
   turnParams: Omit<CompatCallModelParams, 'signal'>,
@@ -276,9 +284,11 @@ export function openCompatTurn(
       : stripThinkingFromIndex(fittedImages.messages, fittedImages.firstEdited)
   let preparedMessages = healWalkableForWire(wireMessagesForBridge)
   const statedMaxOut = operatorModelFacts(modelId)?.maxOutputTokens !== undefined ? getModelMaxOutputTokens(modelId).default : undefined
-  const askedOut = options.maxOutputTokensOverride !== undefined
+  const laneOut = options.maxOutputTokensOverride !== undefined
     ? (statedMaxOut !== undefined && localReplyEffort(profile, messages) === undefined ? Math.max(options.maxOutputTokensOverride, statedMaxOut) : options.maxOutputTokensOverride)
     : statedMaxOut ?? profile.outputCeiling?.(modelId)
+  const allowance = options.outputAllowance
+  const askedOut = allowance === undefined ? laneOut : Math.min(laneOut ?? allowance, allowance)
   const outputFit = askedOut === undefined
     ? undefined
     : fitOutputTokensForRequest({ asked: askedOut, messages, model: modelId, fixed: [systemText, ...latestTurnSystem, apiTools] })
@@ -316,7 +326,8 @@ export function openCompatTurn(
       ...(profile.lane === 'openai-compat' || profile.lane === 'openrouter' ? { prompt_cache_key: cacheDomainKey } : {}),
     }
     const withheld = profile.neverSends
-    return withheld === undefined ? extra : Object.fromEntries(Object.entries(extra).filter(([name]) => !withheld.includes(name)))
+    const sent = withheld === undefined ? extra : Object.fromEntries(Object.entries(extra).filter(([name]) => !withheld.includes(name)))
+    return allowance === undefined ? sent : withinAllowance(sent, Math.min(fittedOutputOverride ?? allowance, allowance))
   }
   const toolChoice = settleToolChoice<CompatChatRequest['tool_choice']>({
     route: profile.lane,

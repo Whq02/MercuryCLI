@@ -39,6 +39,7 @@ export type OwnerSpend = {
   webSearchRequests: number
   costUSD: number
   basis?: 'wire-stated' | 'same-attempt'
+  estimated?: true
 }
 
 type OwnerContext = {

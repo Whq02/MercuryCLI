@@ -236,7 +236,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
       : undefined
   const systemText = renderGenericInstructions(resolveBehaviourContract([...systemPrompt]))
   const zaiOutputFit = fitOutputTokensForRequest({
-    asked: Math.min(options.maxOutputTokensOverride ?? ZAI_MAX_OUTPUT_TOKENS, ZAI_MAX_OUTPUT_TOKENS),
+    asked: Math.min(options.maxOutputTokensOverride ?? ZAI_MAX_OUTPUT_TOKENS, ZAI_MAX_OUTPUT_TOKENS, options.outputAllowance ?? Infinity),
     messages,
     model: modelId,
     fixed: [systemText, apiTools],
@@ -289,6 +289,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     agent: options.agentId !== undefined,
     singleShot: options.querySource === 'overload_probe',
     ...(options.onWait !== undefined ? { onWait: options.onWait } : {}),
+    ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
   })
   while (retries.next()) {
     attemptStartedAtMs = Date.now()
@@ -328,7 +329,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
       return kind === 'authentication_failed' || kind === 'billing_error'
     }
     const otherBaseDiffers = zaiChatCompletionsUrl(hostEnv(), otherZaiKeyPlan(dispatch.plan)) !== zaiChatCompletionsUrl(hostEnv(), dispatch.plan)
-    if (outcome.retryEligible && refusedClass(outcome.fault) && (dispatch.planSource === 'assumed' || dispatch.planSource === 'learned') && planTrial === undefined && otherBaseDiffers) {
+    if (outcome.retryEligible && refusedClass(outcome.fault) && (dispatch.planSource === 'assumed' || dispatch.planSource === 'learned') && planTrial === undefined && otherBaseDiffers && await retries.again(outcome.fault)) {
       planTrial = { from: dispatch.plan, fault: outcome.fault }
       dispatch = { ...dispatch, plan: otherZaiKeyPlan(dispatch.plan), planSource: 'assumed' }
       logForDebugging(`[zai] the ${planTrial.from} base refused the ${dispatch.source} key (${outcome.fault.code}) — asking the ${dispatch.plan} base once before the fault is reported`)
@@ -350,11 +351,12 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     ) {
       const fresh = recoverProviderKeyCommand('zai', apiKey)
       if (fresh) {
-        recovery = 'retried'
-        apiKey = fresh
-        continue
-      }
-      recovery = 'no-new-credential'
+        if (await retries.again(outcome.fault)) {
+          recovery = 'retried'
+          apiKey = fresh
+          continue
+        }
+      } else recovery = 'no-new-credential'
     }
     const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, invisibleOnly: outcome.invisibleOnly === true })
     if (verdict.kind === 'again') continue

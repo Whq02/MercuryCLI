@@ -202,6 +202,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     ...cacheProfileOf(options),
   })
   const statedMaxOut = auth.account.kind === 'api-key' && operatorModelFacts(modelId)?.maxOutputTokens !== undefined ? getModelMaxOutputTokens(modelId).default : undefined
+  const wireMaxOut = options.outputAllowance === undefined ? statedMaxOut : Math.min(statedMaxOut ?? options.outputAllowance, options.outputAllowance)
   const cacheSourceKind = auth.account.kind
   const toolChoice = settleToolChoice<OpenaiResponsesRequest['tool_choice']>({
     route: 'openai',
@@ -217,7 +218,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     messages: bridge.rows,
     tools: apiTools,
     ...(wireEffort ? { reasoningEffort: wireEffort } : {}),
-    ...(statedMaxOut !== undefined ? { maxOutputTokens: statedMaxOut } : {}),
+    ...(wireMaxOut !== undefined ? { maxOutputTokens: wireMaxOut } : {}),
     promptCacheKey,
     imagesSupported: imagesRide,
     pdfSupported: imagesRide && modelSupportsPDF(modelId),
@@ -276,6 +277,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
       agent: options.agentId !== undefined,
       singleShot: options.querySource === 'overload_probe',
       ...(options.onWait !== undefined ? { onWait: options.onWait } : {}),
+      ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
     }),
   }
 }

@@ -87,6 +87,7 @@ export async function* compatChatCallModel(
     singleShot: options.querySource === 'overload_probe',
     streamReconnect: true,
     ...(options.onWait !== undefined ? { onWait: options.onWait } : {}),
+    ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
   })
   while (retries.next()) {
     if (retries.attempt > 1) {
@@ -159,11 +160,12 @@ export async function* compatChatCallModel(
       const fresh = await profile.recoverCredential().catch(passedOverAs(undefined))
       if (signal.aborted) return
       if (fresh?.apiKey !== undefined && fresh.apiKey !== credential.apiKey) {
-        recovery = 'retried'
-        credential = fresh
-        continue
-      }
-      if (fresh !== null) recovery = 'no-new-credential'
+        if (await retries.again(outcome.fault)) {
+          recovery = 'retried'
+          credential = fresh
+          continue
+        }
+      } else if (fresh !== null) recovery = 'no-new-credential'
     }
     if (outcome.fault.outage !== undefined && profile.takesOverOnOutage !== undefined && (await profile.takesOverOnOutage(outcome.fault.outage))) return
     const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, invisibleOnly: outcome.invisibleOnly === true })
