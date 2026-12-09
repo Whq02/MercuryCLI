@@ -1290,7 +1290,7 @@ function watchReadiness() {
   let channel = null
   try {
     const kind = fs.fstatSync(3)
-    if (kind.isFIFO() || kind.isSocket()) channel = new Socket({ fd: 3, readable: true, writable: false })
+    if (kind.isFIFO() || kind.isSocket() || (kind.mode & fs.constants.S_IFMT) === fs.constants.S_IFIFO) channel = new Socket({ fd: 3, readable: true, writable: false })
   } catch { }
   if (channel === null) {
     mercuryReady = true
