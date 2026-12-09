@@ -17,6 +17,7 @@ const MAX_SHARDS = 64
 const MAX_SUMMARY_LINES = 40
 const MAX_SUMMARY_CHARS = 4000
 const MAX_SHARD_BUFFER_LINES = 24
+const MAX_TAIL_LINES_PER_FAILED_SHARD = 8
 const IMAGE_NAME_RE = /^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/
 const SHARD_KEY_RE = /^(?:shard(?:_?index)?|chunk|part(?:ition)?|node_?index|index|split)$/i
 const TOTAL_KEY_RE = /^(?:shard_?total|total_?shards|shards|total|chunks|parts|partitions)$/i
@@ -1218,8 +1219,8 @@ export function renderCloudCiSkill(profile: CloudCiProfile): string {
   const shardText = profile.shards ? `${profile.shards.total} shards` : '1 shard'
   return [
     'Action: run `mercury cloud ci` with no arguments via Bash (`run_in_background: true`) from the repo root.',
-    `Profile: ${profile.command} (${shardText}, ${runtimeLabel(profile.runtime, true)}, ${limitLabel(profile.limits)}).`,
-    'Output: one line per shard (verdict, wall time, cost), failing test names with short tails, and the full log path to read on demand.',
+    `CI: ${profile.command} (${shardText}, ${runtimeLabel(profile.runtime, true)}, ${limitLabel(profile.limits)}).`,
+    'Output: per-shard verdict/wall/cost, failing test names with last lines, and full log path.',
   ].join('\n')
 }
 
@@ -1528,7 +1529,10 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
 
   const fixedLines = 1 + orderedIndices.length
   const detailBudget = Math.max(0, MAX_SUMMARY_LINES - fixedLines)
-  const perFailedBudget = failedIndices.length > 0 ? Math.max(2, Math.floor(detailBudget / failedIndices.length)) : 0
+  const perFailedBudget =
+    failedIndices.length > 0
+      ? Math.min(MAX_TAIL_LINES_PER_FAILED_SHARD + 1, Math.max(2, Math.floor(detailBudget / failedIndices.length)))
+      : 0
 
   for (const idx of orderedIndices) {
     const acc = shards.get(idx)!
