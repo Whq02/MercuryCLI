@@ -115,7 +115,7 @@ function quoteWords(words: string): string {
   const folded = words.replace(/\s+/g, ' ').trim()
   return `"${folded.length > QUOTED_WORDS_MAX ? `${folded.slice(0, QUOTED_WORDS_MAX - 1).trimEnd()}…` : folded}"`
 }
-export function lostLine(words: string): string {
+function lostLine(words: string): string {
   return `the session did not take ${quoteWords(words)}; type it again`
 }
 function lostWithRunnerLine(lines: readonly string[]): string {

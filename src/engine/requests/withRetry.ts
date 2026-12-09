@@ -22,7 +22,6 @@ import { isNonCustomOpusModel } from '../../models/catalogue/engineModel.js'
 import { disableKeepAlive } from '../../platform/network/proxy.js'
 import { sleep } from '../../platform/async/sleep.js'
 import type { ThinkingConfig } from '../../models/effort/thinking.js'
-import { isMockRateLimitError } from '../../models/roads/anthropic/rateLimitMocking.js'
 import { heldBusyRetryWait, nextBusyRetry, openBusyRetryLadder, takesBusyLadder, type BusyRetryLadder, type HeldBusyRetryWait } from '../../models/roads/busyRetry.js'
 import { EMPTY_STREAM_TRIES, emptyStreamRetryNotice, emptyStreamRetryWaitMs, emptyStreamSpentWords, isEmptyStreamFault } from '../../models/roads/emptyStreamRetry.js'
 import { requestWaitLine, retryNoticeWait, retryReasonWords, streamReconnectWait, type RequestWaitV1 } from '../../models/roads/streamIdleBudget.js'
@@ -133,7 +132,6 @@ function isRevokedTokenError(error: unknown): boolean {
 }
 
 export function isRetryableError(error: unknown): boolean {
-  if (isMockRateLimitError(error)) return false
   const status = statusOf(error)
   if (status === 401) {
     clearApiKeyHelperCache()

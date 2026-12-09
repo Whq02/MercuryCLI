@@ -1,4 +1,3 @@
-import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import type { SaturnFactsRowV1, ScheduleOpRequestV1 } from './saturn.js'
@@ -118,14 +117,7 @@ export function armLocalWake(delaySeconds: number, prompt: string, facts?: Local
 }
 
 
-export const WAKE_REASON_ENV_FLAG = 'MERCURY_WAKE_REASON'
-
-export function wakeReasonEnabled(): boolean {
-  return flagEnabled(WAKE_REASON_ENV_FLAG)
-}
-
 export function applyWakeReason(prompt: string, reason: string | undefined): string {
-  if (!wakeReasonEnabled()) return prompt
   const collapsed = reason?.replace(/[\r\n]+/g, ' ').trim()
   if (!collapsed) return prompt
   return `[self-paced wake — why you woke: ${collapsed}]\n\n${prompt}`

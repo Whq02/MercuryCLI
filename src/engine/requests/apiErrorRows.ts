@@ -21,7 +21,6 @@ import { classifyOverflowFault, type OverflowFamily } from './overflowSignal.js'
 import type { AnthropicLimits, OverageDisabledReason, QuotaStatus } from '../../models/roads/anthropic/anthropicLimits.js'
 import { getRateLimitErrorMessage, rateLimitTypeOfClaim } from '../../models/roads/anthropic/anthropicLimits.js'
 import { composeAnthropicWallRemedies } from '../../models/roads/anthropic/rateLimitMessages.js'
-import { shouldProcessRateLimits } from '../../models/roads/anthropic/rateLimitMocking.js'
 import {
   formatAPIError as formatConnectionFallback,
 } from './apiErrorDetails.js'
@@ -506,7 +505,7 @@ function composeAssistantMessageFromError(
       )
     }
   }
-  if ((anthropicRefusal === 'window' || anthropicRefusal === 'rate-limit') && shouldProcessRateLimits(isClaudeAISubscriber())) {
+  if ((anthropicRefusal === 'window' || anthropicRefusal === 'rate-limit') && isClaudeAISubscriber()) {
     return composeRateLimitErrorMessage(error, model, message, nonInteractive, anthropicRefusal === 'window')
   }
 

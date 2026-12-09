@@ -53,7 +53,7 @@ type ListingPlace = Partial<{
   worktreeSession: PersistedWorktreeSession | null
 }>
 export type TurnEnded = { turnId: string; status: string; trailing: UUID[] }
-type ListingRun = { endedOnError?: boolean; isAuthFailureHusk?: boolean; mode?: 'coordinator' | 'normal'; advisor?: boolean; swarm?: boolean; model?: string; modelSignOuts?: number; turnEnd?: TurnEnded; turnOpen?: boolean; displacedNotices?: UUID[] }
+type ListingRun = { endedOnError?: boolean; isAuthFailureHusk?: boolean; mode?: string; advisor?: boolean; swarm?: boolean; model?: string; modelSignOuts?: number; turnEnd?: TurnEnded; turnOpen?: boolean; displacedNotices?: UUID[] }
 type ListingRecords = Partial<{
   fileHistorySnapshots: FileHistorySnapshot[]
   attributionSnapshots: AttributionSnapshotEntry[]

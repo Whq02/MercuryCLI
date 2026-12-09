@@ -293,7 +293,7 @@ function candidatesOf(row: Message): BudgetCandidate[] {
   }
   return candidates
 }
-export async function enforceToolResultBudget(
+async function enforceToolResultBudget(
   messages: Message[],
   state: ContentReplacementState,
   skipToolNames?: ReadonlySet<string>,

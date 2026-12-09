@@ -1,7 +1,6 @@
 import { colorDepth } from '../renderer/colorize.js'
 import type { RecessTransform } from '../renderer/cell-grid.js'
 import type { MercuryThemeTokens } from '../theme/mercuryTokens.js'
-import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 
 function parseHex(c: string | undefined): [number, number, number] | null {
   if (!c) return null
@@ -10,8 +9,7 @@ function parseHex(c: string | undefined): [number, number, number] | null {
   return [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)]
 }
 
-export function recessBackdropEnabled(): boolean {
-  if (!flagEnabled('MERCURY_RECESS')) return false
+function recessBackdropEnabled(): boolean {
   const depth = colorDepth()
   return depth === 'truecolor' || depth === '256'
 }

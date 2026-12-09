@@ -91,7 +91,7 @@ export async function sessionFactsOf(config: Pick<ConversationConfig, 'cwd' | 't
   }
 }
 
-export class Conversation {
+class Conversation {
   private readonly state: ConversationState
 
   constructor(config: ConversationConfig) {

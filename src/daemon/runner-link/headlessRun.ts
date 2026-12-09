@@ -50,19 +50,7 @@ export function getRunTimeoutMs(): number {
 
 const RUN_KILL_GRACE_MS = 5_000
 
-export function getRunKillGraceMs(): number {
-  const raw = flagEnv('MERCURY_DAEMON_KILL_GRACE_MS')
-  const parsed = raw ? parseInt(raw, 10) : NaN
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : RUN_KILL_GRACE_MS
-}
-
 const RUN_MAXBUF_BYTES = 1024 * 1024
-
-export function getRunMaxBufBytes(): number {
-  const raw = flagEnv('MERCURY_DAEMON_RUN_MAXBUF')
-  const parsed = raw ? parseInt(raw, 10) : NaN
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : RUN_MAXBUF_BYTES
-}
 
 
 const HEADLESS_PERMISSION_MODE_DEFAULT = 'default'
@@ -372,7 +360,7 @@ export function runTaskHeadless(
     onChild?.(child)
 
     let stdout = ''
-    const maxBuf = getRunMaxBufBytes()
+    const maxBuf = RUN_MAXBUF_BYTES
     let settled = false
     let wasTimedOut = false
     let killTimer: ReturnType<typeof setTimeout> | undefined
@@ -408,7 +396,7 @@ export function runTaskHeadless(
 
     const timer = startTimeout(() => {
       wasTimedOut = true
-      const graceMs = getRunKillGraceMs()
+      const graceMs = RUN_KILL_GRACE_MS
       logForDebugging(
         `[daemon] run ${spec.id} timed out — SIGTERM (SIGKILL in ${graceMs}ms if still alive)`,
       )

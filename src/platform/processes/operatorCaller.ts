@@ -10,7 +10,7 @@ type ProcessRow = { ppid: number; group: number | null; session: number | null; 
 const UNREADABLE = 'the processes that started it could not be read, so it cannot be told apart from a Mercury session'
 const WINDOWS_TABLE = 'Get-CimInstance Win32_Process | ForEach-Object { "{0} {1} {2}" -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { "-" }) }'
 
-export function toolShellStamped(env: NodeJS.ProcessEnv = process.env): boolean {
+function toolShellStamped(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.MERCURY === '1' || env.AGENT === '1' || env.AI_AGENT === 'mercury' || env.MERCURY_HOOK_EVENT !== undefined
 }
 

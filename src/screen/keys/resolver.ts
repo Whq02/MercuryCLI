@@ -1,5 +1,5 @@
 import type { Key } from '../renderer/events/input-event.js'
-import { getKeyName, matchesBinding } from './match.js'
+import { getKeyName } from './match.js'
 import { chordToDisplayString, chordToString, type DisplayPlatform } from './parser.js'
 import type { KeybindingContextName, ParsedBinding, ParsedKeystroke } from './types.js'
 
@@ -22,16 +22,6 @@ function startsWithChord(chord: ParsedKeystroke[], prefix: ParsedKeystroke[]): b
 
 function decision(binding: ParsedBinding): ResolveResult {
   return binding.action === null ? { type: 'unbound' } : { type: 'match', action: binding.action }
-}
-
-export function resolveKey(
-  input: string,
-  key: Key,
-  activeContexts: KeybindingContextName[],
-  bindings: ParsedBinding[],
-): ResolveResult {
-  const binding = bindings.findLast(b => activeContexts.includes(b.context) && matchesBinding(input, key, b))
-  return binding ? decision(binding) : { type: 'none' }
 }
 
 export function resolveKeyWithChordState(

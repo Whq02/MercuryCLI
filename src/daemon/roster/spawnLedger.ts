@@ -1,17 +1,9 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const SPAWNED_BY_ENV = 'MERCURY_SPAWNED_BY'
-
-export function isSpawnLedgerEnabled(): boolean {
-  return flagEnabled('MERCURY_SPAWN_LEDGER')
-}
-
-export function isSpawnAuditEnabled(): boolean {
-  return flagEnabled('MERCURY_SPAWN_AUDIT')
-}
 
 export function spawnedByStamp(kind: string, id: string): string {
   return `${kind}:${id}#${process.pid}`
@@ -52,7 +44,6 @@ function appendTrail(path: string, row: unknown): void {
 }
 
 export function recordSpawn(entry: SpawnLedgerEntry): void {
-  if (!isSpawnLedgerEnabled()) return
   try {
     const row = {
       ts: new Date().toISOString(),
@@ -78,7 +69,6 @@ export interface SpawnExitEntry {
 }
 
 export function recordSpawnExit(entry: SpawnExitEntry): void {
-  if (!isSpawnLedgerEnabled()) return
   try {
     const row = {
       ts: new Date().toISOString(),
@@ -99,7 +89,6 @@ export function assertSpawnCwd(cwd: string | undefined): { ok: true } | { ok: fa
 }
 
 export function recordBashAudit(command: string, exitCode: number | null, interrupted: boolean): void {
-  if (!isSpawnAuditEnabled()) return
   const spawnedBy = flagEnv(SPAWNED_BY_ENV)
   if (!spawnedBy) return
   try {

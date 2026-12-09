@@ -208,8 +208,6 @@ interface ConcourseDraftFileV1 {
   heldDeliveries?: Record<string, { clientMessageId: string; text: string }>
   queuedStacks?: Record<string, Array<{ clientMessageId: string; text: string; mintedAtMs: number }>>
   pendingHandback?: { kind: 'detach' | 'valve-resume' | 'grant-workflows'; sessionId: string; mintedAtMs: number }
-  coordinatorDraft?: string
-  coordinatorDraftCaret?: number
   parkedCleared?: Record<string, number>
   sessionSeenAt?: Record<string, number>
 }
@@ -287,10 +285,6 @@ const draftStore = defineStore<ConcourseDraftFileV1, [dir?: string]>({
       }
       if (Object.keys(out).length > 0) sessionDraftCarets = out
     }
-    const coordinatorDraft =
-      typeof r.coordinatorDraft === 'string' && r.coordinatorDraft.length > 0
-        ? r.coordinatorDraft.slice(0, 4000)
-        : undefined
     const heldDispatch =
       r.heldDispatch &&
       typeof r.heldDispatch === 'object' &&
@@ -357,12 +351,6 @@ const draftStore = defineStore<ConcourseDraftFileV1, [dir?: string]>({
       ...(overrides !== undefined ? { seedOverrides: overrides } : {}),
       ...(sessionDrafts !== undefined ? { sessionDrafts } : {}),
       ...(sessionDraftCarets !== undefined ? { sessionDraftCarets } : {}),
-      ...(coordinatorDraft !== undefined ? { coordinatorDraft } : {}),
-      ...(coordinatorDraft !== undefined &&
-      typeof r.coordinatorDraftCaret === 'number' &&
-      Number.isFinite(r.coordinatorDraftCaret)
-        ? { coordinatorDraftCaret: Math.max(0, Math.min(coordinatorDraft.length, Math.floor(r.coordinatorDraftCaret))) }
-        : {}),
       ...(heldDispatch !== undefined ? { heldDispatch } : {}),
       ...(heldDeliveries !== undefined ? { heldDeliveries } : {}),
       ...(queuedStacks !== undefined ? { queuedStacks } : {}),

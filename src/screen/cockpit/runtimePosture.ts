@@ -1,15 +1,10 @@
 
 import { listCapabilityKills } from '../../permissions/rules/capabilityGate.js'
 import { isMcpPolicyActive, describeMcpPolicy } from '../../integrations/mcp-shapes/toolPolicy.js'
-import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { canAnswerAsks, getSessionKind } from '../../boot/process-state/processState.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 import type { PermissionResult } from '../../permissions/rules/permissionResult.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-
-export function runtimePostureEnabled(): boolean {
-  return flagEnabled('MERCURY_RUNTIME_POSTURE')
-}
 
 let nonInteractive = false
 let bootPermissionMode: string | undefined
@@ -26,7 +21,7 @@ export function markSessionBootRules(context: ToolPermissionContext): void {
 
 const MODE_LINE = 'Permission mode for this run: '
 
-export function permissionModeChangedReminder(permissionMode: string, bootMode: string | undefined): string {
+function permissionModeChangedReminder(permissionMode: string, bootMode: string | undefined): string {
   return `${MODE_LINE}${permissionMode} (changed by the operator${bootMode ? ` from ${bootMode}` : ''} after boot; the Runtime posture section states the mode at boot).`
 }
 
@@ -125,10 +120,6 @@ let memo: string | null | undefined
 
 export function getRuntimePostureSection(): string | null {
   if (memo !== undefined) return memo
-  if (!runtimePostureEnabled()) {
-    memo = null
-    return memo
-  }
 
   const lines: string[] = []
 
@@ -169,14 +160,7 @@ export function getRuntimePostureSection(): string | null {
 }
 
 export function getRuntimePostureDoctrineLine(): string | null {
-  if (!runtimePostureEnabled() || !nonInteractive) return null
+  if (!nonInteractive) return null
   if (canAnswerAsks() && getSessionKind() === 'oculus') return OCULUS_DOCTRINE_LINE
   return 'Runtime posture: this process is headless: an unanswerable permission ask is denied automatically, and a denial is policy, not tool failure; a file-lease denial means another agent holds those paths (coordinate, do not force).'
-}
-
-export function resetRuntimePostureForTest(): void {
-  memo = undefined
-  nonInteractive = false
-  bootPermissionMode = undefined
-  bootRules = undefined
 }

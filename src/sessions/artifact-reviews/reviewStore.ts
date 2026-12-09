@@ -1,6 +1,5 @@
 
 import { randomBytes } from 'node:crypto'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
   appendFileSync,
   existsSync,
@@ -41,9 +40,7 @@ import { sleepSync } from '../../platform/async/timers.js'
 
 const BODY_MAX_BYTES = 512 * 1024
 
-export function reviewArtifactsRoot(): string {
-  const override = flagEnv('MERCURY_REVIEW_ARTIFACTS_DIR')
-  if (override && override.trim() !== '') return override
+function reviewArtifactsRoot(): string {
   return path.join(getMercuryHome(), 'review-artifacts')
 }
 

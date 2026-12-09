@@ -25,7 +25,7 @@ export type ResumedConversationListing = {
   agentSetting?: string
   customTitle?: string
   tag?: string
-  mode?: 'coordinator' | 'normal'
+  mode?: string
   advisor?: boolean
   swarm?: boolean
   model?: string
