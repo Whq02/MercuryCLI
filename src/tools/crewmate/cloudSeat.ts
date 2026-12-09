@@ -37,6 +37,7 @@ import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/
 import { sealProjectSettings } from '../../platform/settings/projectConsent.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { formatDuration } from '../../platform/text/format.js'
+import { stripTerminalControls } from '../../platform/text/strings.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
 import type { ToolUseContext } from '../kit/tool.js'
 import type { CrewmateToolInput, CrewmateToolOutput } from './call/schema.js'
@@ -45,7 +46,11 @@ const CLOUD_SEAT_CALLS_IN_FLIGHT = 4
 const DEFAULT_ASK_MODEL_BUDGET_USD = 5
 const DEFAULT_ASK_MAX_CALLS = 1000
 const DEFAULT_ASK_MAX_SECONDS = 3600
-
+const MAX_ADVISORY_PATHS = 4
+const MAX_ADVISORY_PATH_CHARS = 60
+const MAX_COMMIT_LINES = 10
+const MAX_COMMIT_SUBJECT_CHARS = 80
+const CLOUD_RESULT_CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Bidi_Control}]/gu
 export type CloudPlacementInput = {
   readonly target: string
   readonly model_budget_usd?: number
@@ -227,14 +232,32 @@ async function admitCloudLaunch(args: {
   }
 }
 
+function clipAdvisoryText(text: string, maxChars: number): string {
+  const flat = stripTerminalControls(text).replace(/\s+/g, ' ').trim()
+  const chars = Array.from(flat)
+  return chars.length <= maxChars ? flat : `${chars.slice(0, maxChars - 1).join('')}…`
+}
+
+function capAdvisoryList(items: readonly string[], limit: number): string {
+  const shown = items.slice(0, limit).join(', ')
+  return items.length > limit ? `${shown} (+${items.length - limit} more)` : shown
+}
+
 function advisoryLines(source: PulledAdvisories): string[] {
   const out: string[] = []
-  if (source.steers?.length) out.push(`Steers (settings/hooks/instructions): ${source.steers.join(', ')}`)
-  if (source.links?.length) out.push(`Symlinks: ${source.links.join(', ')}`)
-  if (source.collides?.length) out.push(`Case-colliding paths: ${source.collides.join(', ')}`)
-  if (source.controlChars?.length) out.push(`Control chars in names: ${source.controlChars.join(', ')}`)
-  if (source.uninspected) out.push(`Uninspected: ${source.uninspected}`)
+  if (source.steers?.length) out.push(`Steers (settings/hooks/instructions): ${capAdvisoryList(source.steers.map(p => clipAdvisoryText(p, MAX_ADVISORY_PATH_CHARS)), MAX_ADVISORY_PATHS)}`)
+  if (source.links?.length) out.push(`Symlinks/gitlinks: ${capAdvisoryList(source.links.map(l => `${clipAdvisoryText(l.path, MAX_ADVISORY_PATH_CHARS)} -> ${clipAdvisoryText(l.target, MAX_ADVISORY_PATH_CHARS)} (${l.kind})`), MAX_ADVISORY_PATHS)}`)
+  if (source.collides?.length) out.push(`Case-colliding paths: ${capAdvisoryList(source.collides.map(([a, b]) => `${clipAdvisoryText(a, MAX_ADVISORY_PATH_CHARS)} / ${clipAdvisoryText(b, MAX_ADVISORY_PATH_CHARS)}`), MAX_ADVISORY_PATHS)}`)
+  if (source.controlChars?.length) out.push(`Control chars in names: ${capAdvisoryList(source.controlChars.map(p => clipAdvisoryText(p, MAX_ADVISORY_PATH_CHARS)), MAX_ADVISORY_PATHS)}`)
+  if (source.uninspected) out.push(`Uninspected: ${clipAdvisoryText(source.uninspected, MAX_ADVISORY_PATH_CHARS)}`)
   return out
+}
+
+function formatCommitSummary(log: readonly PulledCommit[] | undefined): string {
+  if (!log?.length) return ''
+  const shown = log.slice(0, MAX_COMMIT_LINES).map(c => `- ${c.id.slice(0, 10)} ${clipAdvisoryText(proseForCaller(c.subject), MAX_COMMIT_SUBJECT_CHARS)}`)
+  if (log.length > MAX_COMMIT_LINES) shown.push(`… and ${log.length - MAX_COMMIT_LINES} more commit(s)`)
+  return shown.join('\n')
 }
 
 function extractOutcomeText(row: Record<string, unknown>): string | undefined {
@@ -518,7 +541,7 @@ async function startCloudSeatRun(args: {
         ? `${pulledCommits} commit(s) at ${pulledRef}${pulledHead ? ` (${pulledHead.slice(0, 10)})` : ''} — read before merging.`
         : 'No commits were produced on the runner.'
       const advisories = advisoryLines(pulledAdvisories)
-      const commitSummary = pulledLog?.length ? pulledLog.map(c => `- ${c.id.slice(0, 10)} ${c.subject}`).join('\n') : ''
+      const commitSummary = formatCommitSummary(pulledLog)
 
       if (seatController.signal.aborted) {
         const report = [
@@ -566,7 +589,7 @@ async function startCloudSeatRun(args: {
         return { status: 'failed', report: lostMsg, error: lostError.message }
       }
 
-      const safeBody = lastAssistantText ? proseForCaller(lastAssistantText) : ''
+      const safeBody = lastAssistantText ? proseForCaller(lastAssistantText.replace(CLOUD_RESULT_CONTROLS, '')) : ''
       const report = [
         ...(safeBody ? [safeBody] : []),
         costLine,
