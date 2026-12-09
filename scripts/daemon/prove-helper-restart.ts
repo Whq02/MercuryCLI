@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startScriptedFixture } from '../lib/scriptedTurn.ts'
-import { copyDistChunks } from '../lib/copyDistChunks.ts'
+import { copyInstalledBuild } from '../lib/copyInstalledBuild.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const dist = resolve(process.env.HELPERS_DIST ?? join(root, 'dist'))
@@ -66,14 +66,8 @@ const boot = async (label: string, from: string = dist, predecessor?: number): P
   if (!ready) throw new Error(`helper ${pid} did not start`)
   return pid
 }
-const payload = (name: string): string => {
-  const dir = join(world, name)
-  mkdirSync(dir)
-  copyDistChunks(dist, dir)
-  const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'))
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, buildTree: name.repeat(12) }))
-  return dir
-}
+const payload = (name: string): string =>
+  copyInstalledBuild(dist, join(world, name), name.repeat(12))
 const deploy = (dir: string): void => {
   rmSync(join(home, 'runtime/current'), { force: true })
   symlinkSync(dir, join(home, 'runtime/current'))

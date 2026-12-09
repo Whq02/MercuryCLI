@@ -3,12 +3,12 @@
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { nodeBinPath, requireLiveDaemon } from '../lib/nodeBin.ts'
 import { requirePositivePid } from '../lib/processGroup.ts'
-import { copyDistChunks } from '../lib/copyDistChunks.ts'
+import { copyInstalledBuild } from '../lib/copyInstalledBuild.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
@@ -68,23 +68,8 @@ seedFirstRun(home, [work])
 
 const TREE_X = 'x'.repeat(40)
 const TREE_Y = 'y'.repeat(40)
-const mkBuild = (name: string, tree: string): string => {
-  const dir = join(builds, name)
-  mkdirSync(dirname(vendoredNodeIn(dir)), { recursive: true })
-  copyDistChunks(dirname(DIST), dir)
-  const manifest = JSON.parse(readFileSync(join(REPO, 'dist', 'manifest.json'), 'utf8')) as Record<string, unknown>
-  manifest.buildTree = tree
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2))
-  if (STANDALONE) {
-    const nodeAt = vendoredNodeIn(dir)
-    try {
-      linkSync(PACK_NODE, nodeAt)
-    } catch {
-      copyFileSync(PACK_NODE, nodeAt)
-    }
-  }
-  return dir
-}
+const mkBuild = (name: string, tree: string): string =>
+  copyInstalledBuild(dirname(DIST), join(builds, name), tree)
 const X = mkBuild('X', TREE_X)
 const Y = mkBuild('Y', TREE_Y)
 const pointAt = (name: string, target: string): void => {

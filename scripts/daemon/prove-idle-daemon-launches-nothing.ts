@@ -3,10 +3,10 @@
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { copyDistChunks } from '../lib/copyDistChunks.ts'
+import { copyInstalledBuild } from '../lib/copyInstalledBuild.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = join(REPO, 'dist', 'mercury.mjs')
@@ -218,15 +218,8 @@ try {
   const TREE_X = 'x'.repeat(40)
   const TREE_Y = 'y'.repeat(40)
   const runtime = join(handover.home, 'runtime')
-  const mkBuild = (name: string, tree: string): string => {
-    const dir = join(runtime, 'builds', name)
-    mkdirSync(dir, { recursive: true })
-    copyDistChunks(dirname(DIST), dir)
-    const manifest = JSON.parse(readFileSync(join(REPO, 'dist', 'manifest.json'), 'utf8')) as Record<string, unknown>
-    manifest.buildTree = tree
-    writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2))
-    return dir
-  }
+  const mkBuild = (name: string, tree: string): string =>
+    copyInstalledBuild(dirname(DIST), join(runtime, 'builds', name), tree)
   const X = mkBuild('X', TREE_X)
   const Y = mkBuild('Y', TREE_Y)
   const pointAt = (name: string, target: string): void => {

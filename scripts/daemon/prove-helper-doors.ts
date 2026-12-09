@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { copyDistChunks } from '../lib/copyDistChunks.ts'
+import { copyInstalledBuild } from '../lib/copyInstalledBuild.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 
 const root = resolve(import.meta.dir, '../..')
@@ -57,14 +57,8 @@ const deploy = (dir: string): void => {
   rmSync(join(home, 'runtime/current'), { force: true })
   symlinkSync(dir, join(home, 'runtime/current'))
 }
-const payload = (name: string): string => {
-  const dir = join(world, name)
-  mkdirSync(dir)
-  copyDistChunks(dist, dir)
-  const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'))
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, buildTree: name.repeat(12).slice(0, 40) }))
-  return dir
-}
+const payload = (name: string): string =>
+  copyInstalledBuild(dist, join(world, name), name.repeat(12).slice(0, 40))
 const spawnHelper = (dir: string, extraEnv: Record<string, string | undefined> = {}): number => {
   const child = spawn('node', [join(dir, 'mercury.mjs'), 'daemon', 'run', work], { cwd: work, env: { ...process.env, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] })
   children.push(child)
@@ -311,10 +305,8 @@ try {
       note(`[SKIP] the ${OLD_RELEASE} release is unavailable because commit ${OLD_SHA} is not in this clone`)
     } else {
       const oldDir = join(world, 'r26')
-      mkdirSync(oldDir)
-      copyDistChunks(oldDist, oldDir)
       const manifest = JSON.parse(readFileSync(join(oldDist, 'manifest.json'), 'utf8')) as { buildTree?: string | null }
-      writeFileSync(join(oldDir, 'manifest.json'), JSON.stringify({ ...manifest, buildTree: typeof manifest.buildTree === 'string' && manifest.buildTree !== '' ? manifest.buildTree : 'r26'.repeat(14).slice(0, 40) }))
+      copyInstalledBuild(oldDist, oldDir, manifest.buildTree || 'r26'.repeat(14).slice(0, 40))
       deploy(oldDir)
       const old = spawnHelper(oldDir)
       const oldReady = await until(async () => { const h = await hello(); return h.ok && h.op === 'hello' && h.pid === old && h.ready && h.version === OLD_RELEASE })
