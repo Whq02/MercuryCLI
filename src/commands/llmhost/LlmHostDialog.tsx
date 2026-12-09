@@ -42,8 +42,8 @@ function hostListRows(list: LlmHostList, searching: boolean): { models: ModelCho
   return { models, headings, groups: list.groups.map(group => group.id), folded: list.groups.filter(group => group.folded).map(group => group.id) }
 }
 
-export type HostDialogFace = { reading: string; ended: string; search: string; searching: string; refresh: string }
-const LLM_HOST_FACE: HostDialogFace = { reading: 'Reading models and prices…', ended: words.ended, search: words.listSearch, searching: words.listSearching, refresh: words.listRefresh }
+export type HostDialogFace = { reading: string; ended: string; searching: string; refresh: string }
+const LLM_HOST_FACE: HostDialogFace = { reading: 'Reading models and prices…', ended: words.ended, searching: words.listSearching, refresh: words.listRefresh }
 
 export function LlmHostDialog({ width, rowBudget, road = runLlmHost, face = LLM_HOST_FACE, onLine, onHint, onOwnsEscape, onClose }: {
   width: number
@@ -254,7 +254,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, face = LLM_
       folded: listRows.folded,
       ...(question.list.landing ? { landing: question.list.landing } : {}),
       ...(listNote ? { note: listNote } : {}),
-      words: { search: question.search?.placeholder ?? face.search, searching: face.searching, open: words.listOpen, exit },
+      words: { search: question.search?.placeholder ?? words.listSearch, searching: face.searching, open: words.listOpen, exit },
       chords: { [HOST_REFRESH_CHORD]: { value: 'refresh', words: face.refresh } },
       onLegend: setListLegend,
       onLine: setListLine,
