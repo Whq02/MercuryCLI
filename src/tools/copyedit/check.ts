@@ -23,10 +23,13 @@ const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/gu
 const LENGTH_FLOOR = 0.6
 const LENGTH_CEILING = 1.4
 const SHARED_RUN = 5
+const BORROWED_WORDS = 2
+const BORROWED_SHARE = 1 / 3
 const UNCHANGED = 0.9
 const OPENERS = new Set('a an the this that these those it its we you they he she i my our your their his her in on at by for from with without to of as and but or so if when while whether because every each all no not there here what why how who where which then now yes please thanks hi hello dear'.split(' '))
 const HONORIFICS = new Set('dr mr mrs ms prof'.split(' '))
 const SUBJECT_VERBS = new Set('is are was were has have had does did can will would lets helps makes gives keeps runs ships works turns takes ensures offers brings'.split(' '))
+const FUNCTION_WORDS = new Set('a about above after again against all also am an and any are as at be because been before being below between both but by can could did do does doing done down during each either else even ever every few for from further get gets got had has have having he her here hers him his how however if in into is it its itself just let like may me might more most much must my no nor not now of off on once one only or other our out over own per quite rather really same she should since so some still such than that the their them then there these they this those though through thus to too under until up upon us very via was we were what when where whether which while who whom whose why will with within without would yet you your yours doesn didn isn wasn aren won couldn wouldn shouldn hasn haven hadn weren don etc'.split(' '))
 
 type Token = { word: string; start: boolean; broken: boolean; capital: boolean; marked: boolean }
 type Name = { words: string; opener: boolean }
@@ -121,6 +124,13 @@ const runsOf = (text: string): Set<string> => {
   for (let at = 0; at + SHARED_RUN <= words.length; at++) runs.add(words.slice(at, at + SHARED_RUN).join(' '))
   return runs
 }
+const contentWords = (text: string): Set<string> =>
+  new Set(
+    plainWords(text)
+      .map(word => word.split("'")[0]!)
+      .filter(word => word.length > 2 && !FUNCTION_WORDS.has(word))
+      .map(word => word.replace(/(?<=\p{L}{2})ies$/u, 'y').replace(/(?<=\p{L}{2}[^s])s$/u, '').replace(/(?<=\p{L}{2})e$/u, '')),
+  )
 const otherScriptCount = (text: string): number => text.match(OTHER_SCRIPT)?.length ?? 0
 const sentenceStarts = (text: string): string[] => text.split(SENTENCES).map(sentence => sentence.replace(LEADING, '')).filter(Boolean).map(sentence => sentence.split(/\s/)[0]!)
 
@@ -135,6 +145,16 @@ function echoed(draft: string, answer: string, asked: readonly string[]): boolea
   const own = runsOf(draft)
   const shown = new Set(asked.flatMap(text => [...runsOf(text)]))
   return [...runsOf(answer)].some(run => shown.has(run) && !own.has(run))
+}
+
+function borrowed(draft: string, answer: string, examples: readonly string[]): boolean {
+  const said = contentWords(draft)
+  const lent = new Set(examples.flatMap(text => [...contentWords(text)]))
+  return answer.split(SENTENCES).some(sentence => {
+    const words = contentWords(sentence)
+    const taken = [...words].filter(word => lent.has(word) && !said.has(word)).length
+    return taken >= BORROWED_WORDS && taken >= words.size * BORROWED_SHARE
+  })
 }
 
 function exactTokens(draft: string): string[] {
@@ -172,7 +192,7 @@ export function copyeditFaults(draft: string, answer: string, more: { examples?:
   if (otherScriptCount(draft) <= 3 && otherScriptCount(answer) > 3) faults.add('script')
   if (runsKept(answer, draft) >= UNCHANGED && runsKept(draft, answer) >= UNCHANGED) faults.add('unchanged')
   const asked = [...(more.instruction !== undefined ? [more.instruction] : []), ...(more.examples ?? [])]
-  if (echoed(draft, answer, asked)) faults.add('echo')
+  if (echoed(draft, answer, asked) || borrowed(draft, answer, more.examples ?? [])) faults.add('echo')
   if (more.placeholders !== undefined && placeholdersIn(more.placeholders.sent) !== placeholdersIn(more.placeholders.answer)) faults.add('placeholder')
   if (['{', '}'].some(brace => bracesIn(answer, brace) > bracesIn(draft, brace))) faults.add('brace')
   return [...faults]

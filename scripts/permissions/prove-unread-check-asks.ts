@@ -21,7 +21,8 @@ function check(label: string, ok: boolean, detail = ''): void {
 
 const roads = ['unstartable', 'absent', 'vanished'] as const
 type Road = (typeof roads)[number]
-const why: Record<Road, RegExp> = { unstartable: /PowerShell could not be started: spawn E/, absent: /No PowerShell executable could be found/, vanished: /PowerShell could not be started: spawn \S+ ENOENT/ }
+const why: Record<Road, RegExp> = { unstartable: /PowerShell could not be started: spawn (\S+ )?E[A-Z]+/, absent: /No PowerShell executable could be found/, vanished: /PowerShell could not be started: spawn \S+ ENOENT/ }
+const unstartablePwsh = process.platform === 'win32' ? '' : '#!/no/such/interpreter\n'
 const spellings = [
   String.raw`Copy-Item source -Destination "$env:USERPROFILE\.ssh\config"`,
   String.raw`Set-Content -Path "$env:USERPROFILE\.aws\config" -Value x`,
@@ -52,7 +53,7 @@ async function drive(road: Road): Promise<[ToolVerdict[][], string]> {
   for (const path of [bin, join(project, 'secret'), join(home, '.ssh'), join(home, '.aws'), config]) mkdirSync(path, { recursive: true })
   writeFileSync(join(project, 'secret', 'keys.txt'), 'fixture\n')
   writeFileSync(join(config, 'settings.json'), JSON.stringify({ guardrails: { allow: ['PowerShell'], deny: ['Read(secret/**)', 'Edit(secret/**)'] } }))
-  if (road !== 'absent') writeFileSync(join(bin, pwshName), '', { mode: 0o755 })
+  if (road !== 'absent') writeFileSync(join(bin, pwshName), unstartablePwsh, { mode: 0o755 })
   const vanish = (): ToolCall[] => {
     if (road === 'vanished') rmSync(join(bin, pwshName), { force: true })
     return asking

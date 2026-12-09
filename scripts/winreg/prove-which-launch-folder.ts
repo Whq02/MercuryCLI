@@ -42,15 +42,15 @@ async function session(name: string, path: (listed: string) => string): Promise<
 
 const node = dirname(nodeBinPath())
 try {
-  const [onlyLaunch, withListed, trailing] = await Promise.all([
+  const [onlyLaunch, withListed, emptyEntry] = await Promise.all([
     session('only-launch', () => [system, node].join(delimiter)),
     session('with-listed', listed => [listed, system, node].join(delimiter)),
-    session('trailing-empty', () => [system, node, ''].join(delimiter)),
+    session('empty-entry', () => ['', system, node].join(delimiter)),
   ])
   check('a git that exists only in the launch folder is never run', !onlyLaunch.includes('planted'), JSON.stringify(onlyLaunch))
   check('a PATH entry inside the launch folder is still searched: its git is the one run', withListed.includes('listed') && !withListed.includes('planted'), JSON.stringify(withListed))
-  if (windows) check('an empty PATH entry does not bring the launch folder back on Windows', !trailing.includes('planted'), JSON.stringify(trailing))
-  else check('an empty PATH entry still means the current directory on POSIX, so the git there runs', trailing.includes('planted'), JSON.stringify(trailing))
+  if (windows) check('an empty PATH entry does not bring the launch folder back on Windows', !emptyEntry.includes('planted'), JSON.stringify(emptyEntry))
+  else check('an empty PATH entry still means the current directory on POSIX, so the git there runs', emptyEntry.includes('planted'), JSON.stringify(emptyEntry))
 } finally {
   removeScratch(scratch)
 }
