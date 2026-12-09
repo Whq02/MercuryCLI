@@ -22,6 +22,7 @@ import { pullCommandLine } from './pull.js'
 import { readEngineRefusal, type EngineRefusal } from './refusal.js'
 import { forgetEnginePort, rememberEnginePort, rememberEngineWindow } from './remembered.js'
 import { cardRoomBytes, engineCheckpointOf, engineDeviceBytes, engineMemoryBytes, onCard, placeEngine, type EngineCheckpoint } from './server/models.js'
+import { ENGINE_LOAD_WAIT_MS } from './server/identity.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const ENGINE_SERVICES: Readonly<Record<EngineServeRole, string>> = { session: 'mercury-engine', helper: 'mercury-engine-helper' }
@@ -29,7 +30,6 @@ const ENGINE_RECORD_FILES: Readonly<Record<EngineServeRole, string>> = { session
 export const ENGINE_DEFAULT_PORT = 8080
 export const ENGINE_HOST = '127.0.0.1'
 const ENGINE_DRAIN_SECONDS = 4
-const ENGINE_START_WAIT_MS = 15 * 60_000
 
 type EngineServedRecord = EngineServed & { project: string; busy?: { port: number } }
 
@@ -320,7 +320,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const preferred = request.port ?? rememberedEnginePort(scoped) ?? ENGINE_DEFAULT_PORT
   const held = [...(alone.fits && alone.backend !== 'cpu' && !(placed.fits && placed.backend !== 'cpu') ? ['--backend', 'cpu'] : []), ...(placed.fits && placed.kv !== alone.kv ? ['--kv-cache', placed.kv] : [])]
   const begun = Date.now()
-  const deadline = begun + (io.startWaitMs ?? ENGINE_START_WAIT_MS)
+  const deadline = begun + (io.startWaitMs ?? ENGINE_LOAD_WAIT_MS)
   const lost: number[] = []
   let pick: EnginePortPick
   let record: EngineServedRecord

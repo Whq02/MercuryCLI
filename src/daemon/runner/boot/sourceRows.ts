@@ -5,10 +5,10 @@ import { hookTaskRow } from '../../../integrations/event-hooks/rows.js'
 import type { FoldStatusV1 } from '../../../engine/compaction/foldStatus.js'
 import { type OutboundLine, isRowLine } from '../structuredIO.js'
 import type { CompactionRow } from '../../../engine/rows/vocabulary.js'
-import type { RequestWaitV1 } from '../../../models/roads/streamIdleBudget.js'
+import { loadingDeadlineLine, type RequestWaitV1 } from '../../../models/roads/streamIdleBudget.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 
-function run(ports: RunnerPorts): BootMade<'liveScope' | 'enqueueRow' | 'releaseHookRows' | 'foldLanded' | 'statusRowOf' | 'statusIsProgress' | 'promisedWaitOf'> {
+function run(ports: RunnerPorts): BootMade<'liveScope' | 'enqueueRow' | 'releaseHookRows' | 'foldLanded' | 'statusRowOf' | 'statusIsProgress' | 'promisedWaitOf' | 'loadingLineOf'> {
   const { io, live, options, peer } = ports
   const liveScope = (): RowScope => ({ session_id: getSessionId(), ...(live.currentTurn !== null ? { turn: live.currentTurn } : {}) })
   const enqueueRow = (row: RowDraft): void => io.outbound.enqueue(row)
@@ -69,7 +69,16 @@ function run(ports: RunnerPorts): BootMade<'liveScope' | 'enqueueRow' | 'release
     const wait = (status as { wait?: RequestWaitV1 | null }).wait
     return wait?.kind === 'first-byte' && wait.promise === true && wait.phase !== 'tokens' ? wait : null
   }
-  return { liveScope, enqueueRow, releaseHookRows, foldLanded, statusRowOf, statusIsProgress, promisedWaitOf }
+  let toldLoadingSince: number | undefined
+  const loadingLineOf = (status: unknown): string | null => {
+    if (typeof status !== 'object' || status === null || !('wait' in status)) return null
+    const wait = (status as { wait?: RequestWaitV1 | null }).wait ?? null
+    const line = loadingDeadlineLine(wait)
+    if (line === null || wait?.sinceMs === toldLoadingSince) return null
+    toldLoadingSince = wait?.sinceMs
+    return line
+  }
+  return { liveScope, enqueueRow, releaseHookRows, foldLanded, statusRowOf, statusIsProgress, promisedWaitOf, loadingLineOf }
 }
 
-export const sourceRows: BootStep<'liveScope' | 'enqueueRow' | 'releaseHookRows' | 'foldLanded' | 'statusRowOf' | 'statusIsProgress' | 'promisedWaitOf'> = { name: 'sourceRows', makes: ['liveScope', 'enqueueRow', 'releaseHookRows', 'foldLanded', 'statusRowOf', 'statusIsProgress', 'promisedWaitOf'], run }
+export const sourceRows: BootStep<'liveScope' | 'enqueueRow' | 'releaseHookRows' | 'foldLanded' | 'statusRowOf' | 'statusIsProgress' | 'promisedWaitOf' | 'loadingLineOf'> = { name: 'sourceRows', makes: ['liveScope', 'enqueueRow', 'releaseHookRows', 'foldLanded', 'statusRowOf', 'statusIsProgress', 'promisedWaitOf', 'loadingLineOf'], run }

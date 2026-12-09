@@ -230,6 +230,7 @@ export type RunnerPorts = {
   setReadFileCache: (cache: FileStateCache) => void
   statusIsProgress: (status: unknown) => boolean
   promisedWaitOf: (status: unknown) => Extract<RequestWaitV1, { kind: 'first-byte' }> | null | undefined
+  loadingLineOf: (status: unknown) => string | null
   statusRowOf: (status: unknown) => RowDraft | null
   tellFailedMcpServers: () => void
   tellSkippedProjectMcpServers: () => void

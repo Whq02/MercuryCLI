@@ -439,18 +439,12 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   if (point === undefined) throw refusal(`no backend for ${args.repo} on Mercury's engine; it serves ${ENGINE_CHECKPOINTS.map(row => row.repo).join(', ')}`)
   const root = hfCacheRoot(env, io.home)
   if (!ggufOnDisk(root, point.gguf).complete) throw refusal(`${point.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${point.repo} first`)
-  const resolved = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, ...(io.home !== undefined ? { home: io.home } : {}) })
-  if (!resolved.found) throw refusal(resolved.refused ?? `llama.cpp is not installed on this machine; ${await noLlamaHint(platform, io)}`)
-  const llamaBinary = resolved.binary
-  const gpu = args.backend === 'cpu' ? undefined : resolved.gpu
-  const build = Number(resolved.build)
   const drafter = args.drafter === undefined ? undefined : engineDrafterOf(point, args.drafter)
   if (args.drafter !== undefined && drafter === undefined) throw refusal(`${args.drafter} is no drafter of ${point.repo} on Mercury's engine${point.drafters !== undefined ? `; it drafts with ${point.drafters.map(row => row.repo).join(', ')}` : ''}`)
   if (drafter !== undefined && !ggufOnDisk(root, drafter.gguf).complete) throw refusal(`${drafter.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${drafter.repo} first`)
   if (args.kv !== undefined && !point.kvCache.includes(args.kv)) throw refusal(`--kv-cache ${args.kv}: ${point.repo} is served with ${point.kvCache.join(' or ')}`)
   const name = args.name ?? point.shortName
-  const line: EngineLine = { name, window: args.window, promptCacheGib: args.promptCacheGib }
-  const verdicts = engineVerdicts({ root, configHome: getMercuryHome(), llama: { binary: llamaBinary, ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }, deviceBytes: gpu?.usableBytes ?? 0 })
+  const keys = args.apiKeyFile !== undefined ? readKeyFile(args.apiKeyFile) : undefined
   const cannotListen = (error: NodeJS.ErrnoException): ServeRefusal => new ServeRefusal(`${ENGINE_SPEAKER}: cannot listen on ${args.host}:${args.port} (${error.code === 'EADDRINUSE' ? 'AddressInUse' : (error.code ?? 'BindFailed')})`)
   let state: FrontState = 'loading'
   let inFlight = 0
@@ -510,21 +504,12 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
       forgetChildren(args.port, record => record.pid === pid)
     })
   }
-  let refusedOnGpu: LlamaProjection | undefined
-  const projected = (seat: EngineSeat): LlamaProjection | undefined => {
-    const said = verdicts.said(point, line, seat)
-    if (said !== undefined && llamaProjectionRefuses(said)) refusedOnGpu = said
-    return said
-  }
-  const gpuWithRoom = gpu !== undefined && onCard(gpu.backend) ? { ...gpu, usableBytes: Math.min(gpu.usableBytes, cardRoomBytes(gpu)) } : gpu
-  const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpuWithRoom, Number.isInteger(build) ? build : undefined, projected)
-  const keys = args.apiKeyFile !== undefined ? readKeyFile(args.apiKeyFile) : undefined
   const listening: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', `http://${args.host}:${args.port}`)
     const path = url.pathname
     response.setHeader('server', `Mercury-engine/${ENGINE_VERSION}`)
     if (request.method === 'GET' && (path === '/health' || path === '/')) {
-      if (state === 'loading') return json(response, 503, { status: 'loading', served_by: ENGINE_SERVED_BY })
+      if (state === 'loading') return json(response, 503, { status: 'loading', ...(keys === undefined ? { model: name } : {}), served_by: ENGINE_SERVED_BY })
       if (state === 'draining') return json(response, 503, { status: 'draining', requests_in_progress: inFlight, served_by: ENGINE_SERVED_BY })
       if (keys !== undefined) return json(response, 200, { status: 'ok', served_by: ENGINE_SERVED_BY })
       if (child?.pid !== undefined && Date.now() - lastRss.at > 2_000) lastRss = { at: Date.now(), bytes: await rssBytes(child.pid, platform) }
@@ -635,7 +620,30 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     listening.listen(args.port, '127.0.0.1', () => resolve())
   })
   holdsPort = true
+  const unlisten = (error: unknown): never => {
+    listening.close()
+    holdsPort = false
+    throw error
+  }
   await reapStaleChild(args.port, platform, say)
+  const resolved = await (async () => {
+    const said = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, ...(io.home !== undefined ? { home: io.home } : {}) })
+    if (!said.found) throw refusal(said.refused ?? `llama.cpp is not installed on this machine; ${await noLlamaHint(platform, io)}`)
+    return said
+  })().catch(unlisten)
+  const llamaBinary = resolved.binary
+  const gpu = args.backend === 'cpu' ? undefined : resolved.gpu
+  const build = Number(resolved.build)
+  const line: EngineLine = { name, window: args.window, promptCacheGib: args.promptCacheGib }
+  const verdicts = engineVerdicts({ root, configHome: getMercuryHome(), llama: { binary: llamaBinary, ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }, deviceBytes: gpu?.usableBytes ?? 0 })
+  let refusedOnGpu: LlamaProjection | undefined
+  const projected = (seat: EngineSeat): LlamaProjection | undefined => {
+    const said = verdicts.said(point, line, seat)
+    if (said !== undefined && llamaProjectionRefuses(said)) refusedOnGpu = said
+    return said
+  }
+  const gpuWithRoom = gpu !== undefined && onCard(gpu.backend) ? { ...gpu, usableBytes: Math.min(gpu.usableBytes, cardRoomBytes(gpu)) } : gpu
+  const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpuWithRoom, Number.isInteger(build) ? build : undefined, projected)
   const seated = async (): Promise<ReturnType<typeof admit>> => {
     let seat = admit()
     while (seat.line === undefined && seat.backend !== 'cpu' && projected(seat) === undefined) {
@@ -659,11 +667,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     if (drafter !== undefined && seat.draft === undefined) throw refusal(`--drafter drafts on a GPU with llama.cpp b${drafter.sinceBuild} or newer; this start is ${llamaCppWords(resolved)} on ${seat.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[seat.backend]}`)
     return seat
   }
-  const fit = await seated().catch(error => {
-    listening.close()
-    holdsPort = false
-    throw error
-  })
+  const fit = await seated().catch(unlisten)
   const llama: LlamaServerVersion = { ...(resolved.version !== undefined ? { version: resolved.version } : {}), ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }
   const device = fit.backend === 'cpu' ? cpuModelWords() : gpu?.name
   const innerPort = await freePort()
