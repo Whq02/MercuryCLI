@@ -25,5 +25,12 @@ elif op == 'end':
     box=modal.Sandbox.from_id(key) if key.startswith('sb-') else modal.Sandbox.from_name('mercury-cloud-runners',key,include_terminated=True)
     if box.poll() is None: box.terminate(wait=True)
     if box.poll() is None: raise RuntimeError('Modal did not confirm sandbox termination')
+elif op == 'ensure-image':
+    app=modal.App.lookup('mercury-cloud-runners',create_if_missing=True)
+    image=modal.Image.debian_slim(python_version='3.12').apt_install('git','openssh-server','ca-certificates','procps','libatomic1')
+    built=image.build(app)
+    image_id=getattr(built,'object_id',None) or getattr(image,'object_id',None)
+    if not image_id: raise RuntimeError('Modal did not return an image id')
+    print(json.dumps(dict(id=image_id)))
 else:
     raise ValueError('Unknown sandbox operation')
