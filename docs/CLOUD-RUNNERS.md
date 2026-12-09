@@ -41,10 +41,10 @@ always look at and stop what is running.
 `mercury cloud` applies the settings `mercury run` applies: your user settings
 and managed policy, the project's as you approved them, and a file or inline
 JSON given with `--config` anywhere before `--` (`--config-layers` works the
-same way). It reads them once, when the command starts, a custom endpoint
-kept in the older `.mercury.json` included: a file changed while a runner is
-followed applies to the next start, and moves none of that runner's model
-calls.
+same way). A start reads them once when it begins, whether from the command
+line or from `/cloud`, a custom endpoint kept in the older `.mercury.json`
+included: a file changed while a runner is followed applies to the next start,
+and moves none of that runner's model calls.
 
 ## Targets
 

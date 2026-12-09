@@ -1,11 +1,15 @@
-import { holdGlobalConfigEndpoints } from './compatEndpoints.js'
+import { hostEnv, withFrozenEnv } from '../environment/hostEnv.js'
+import { withFrozenGlobalConfigEndpoints } from './compatEndpoints.js'
 import { getInitialSettings, getSettingsForSource } from './settings.js'
-import { holdSettingsCache } from './settingsCache.js'
+import { withFrozenSettingsCache } from './settingsCache.js'
 import { SETTING_SOURCES } from './settingSources.js'
 
-export function readSettingsOnceForThisProcess(): void {
+export function withFrozenSettings<T>(fn: () => T): T {
   getInitialSettings()
   for (const source of SETTING_SOURCES) getSettingsForSource(source)
-  holdSettingsCache()
-  holdGlobalConfigEndpoints()
+  return withFrozenEnv({ ...hostEnv() }, () =>
+    withFrozenSettingsCache(() =>
+      withFrozenGlobalConfigEndpoints(fn),
+    ),
+  )
 }
