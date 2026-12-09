@@ -4,6 +4,7 @@ import type { ApiUsage } from '../message-shapes/wire.js'
 import type { Attachment } from '../attachment-shapes/attachmentTypes.js'
 import { createAttachmentMessage } from '../attachments/turnAttachments.js'
 import { conversationRosterKey } from '../../models/roads/toolEconomy.js'
+import { deferralWireFormFor } from '../../models/roads/deferralWire.js'
 import { carriesRecordedWhole, staticCompositionChanged } from '../system-prompt/recordedComposition.js'
 
 export type FoldCacheUsage = { input: number; output: number; read: number; write: number; write5m: number | null; write1h: number | null }
@@ -70,8 +71,9 @@ export function carryFoldPrefix(source: readonly Message[], landing: readonly Me
   const before = previous.attachment
   const flipped: string[] = []
   const deferredNow: string[] = []
+  const readmitted = deferralWireFormFor(model).form === 'block'
   const roster = before.roster.map(mark => {
-    if (mark.deferred && admitted.has(mark.name)) {
+    if (mark.deferred && admitted.has(mark.name) && !readmitted) {
       flipped.push(mark.name)
       const definition = loadedInFull(mark.definition)
       return { ...mark, deferred: false, ...(definition !== undefined ? { definition } : {}) }

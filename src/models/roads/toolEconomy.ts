@@ -3,6 +3,7 @@ import { expandLspFamily } from '../../integrations/lsp-family/toolFamily.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import { defersOnCloudFor, defersOnLocalFor, isDeferredTool, loadsInFullFor, TOOL_SEARCH_TOOL_NAME } from '../../tools/tool-search/prompt.js'
 import type { AssistantMessage, Message, UserMessage } from '../../engine/message-shapes/message.js'
+import { createAssistantMessage, createUserMessage } from '../../engine/message-shapes/factories.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { declareLawfulPrefixChange } from './lawfulPrefixChange.js'
 import { clearConversationToolSchemas, resetConversationToolSchemas, restoreConversationToolSchema } from './toolSchemaCache.js'
@@ -239,7 +240,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
   if (latched !== undefined) {
     for (const name of latched.deferred) deferredNames.add(name)
   } else if (enabled) {
-    const carried = boundaryAdmittedNames(messages)
+    const carried = wire.form === 'block' ? new Set<string>() : boundaryAdmittedNames(messages)
     for (const t of tools) {
       if (defers(t) && !carried.has(t.name)) deferredNames.add(t.name)
     }
@@ -349,6 +350,24 @@ function boundaryAdmittedNames(messages: readonly Message[]): Set<string> {
     }
   }
   return names
+}
+
+export function readmitAcrossFold(messages: Message[], deferred: ReadonlySet<string>): Message[] {
+  const at = messages.findLastIndex(row => row.type === 'system' && row.subtype === 'compact_boundary')
+  const boundary = messages[at]
+  if (boundary?.type !== 'system' || boundary.subtype !== 'compact_boundary') return messages
+  const kept = new Set<string>(boundary.compactMetadata.preservedSegment?.keptUuids ?? [])
+  const loaded = extractDiscoveredToolNames(messages.filter(row => kept.has(row.uuid)))
+  const names = (boundary.compactMetadata.preCompactDiscoveredTools ?? []).filter(name => deferred.has(name) && !loaded.has(name))
+  const summary = messages.findIndex((row, index) => index > at && row.type === 'user' && row.isCompactSummary === true)
+  if (names.length === 0 || summary === -1) return messages
+  const id = `toolu_fold_${boundary.uuid}`
+  return [
+    ...messages.slice(0, summary + 1),
+    createAssistantMessage({ content: [{ type: 'tool_use', id, name: TOOL_SEARCH_TOOL_NAME, input: { query: `select:${names.join(',')}` } }] }),
+    createUserMessage({ content: [{ type: 'tool_result', tool_use_id: id, content: names.map(tool_name => ({ type: 'tool_reference' as const, tool_name })) }] }),
+    ...messages.slice(summary + 1),
+  ]
 }
 
 function admissionDeclarationsOf(
