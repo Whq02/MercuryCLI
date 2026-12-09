@@ -97,7 +97,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -105,6 +105,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | --- | --- |
 | `/imagesetup` | إعداد نماذج الصور والفيديو المحلية. |
 | `/llmhost` | اختر نموذجًا لاستئجاره من Runpod أو Vast.ai أو Lambda أو Hugging Face Inference Endpoints أو Hyperstack أو Verda أو DigitalOcean. أو شغّله على حاسوبك الخاص. أو اتصل بخادم موجود. |
+| `/cloud` | شغّل CI الخاص بهذا المشروع أو وكيل Mercury على جهاز Linux تستأجره أو تملكه، واحصل على النتيجة. تبقى مفاتيح النماذج وتسجيلات الدخول على هذا الحاسوب. |
 | `/restart` | حوّل هذه المحادثة إلى بناء Mercury المثبَّت (يُوقف عمليات المراقبة وجلسات shell الخلفية الجارية). |
 | `/mcp` | افحص الخوادم، وسجّل الدخول، واطّلع على أدوات كل خادم ومعاملاته. أعد الاتصال، أو فعّل خادمًا أو عطّله لهذه المحادثة. |
 

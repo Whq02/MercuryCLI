@@ -91,7 +91,7 @@ Adrese za instalaciju čuvaju približan broj zahtjeva za skriptama po izvoru i 
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ Adrese za instalaciju čuvaju približan broj zahtjeva za skriptama po izvoru i 
 | --- | --- |
 | `/imagesetup` | Podesite lokalne modele za slike i video. |
 | `/llmhost` | Odaberite model za iznajmljivanje od dobavljača Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda ili DigitalOcean. Ili ga pokrenite na vlastitom računaru. Ili povežite postojeći server. |
+| `/cloud` | Pokrenite CI ovog projekta ili Mercury agenta na Linux mašini koju iznajmljujete ili posjedujete i dobijte rezultat nazad. Ključevi modela i prijave ostaju na ovom računaru. |
 | `/restart` | Prebacite ovaj razgovor na instaliranu verziju Mercury-ja (zaustavlja aktivne procese praćenja (watch) i pozadinske shell procese). |
 | `/mcp` | Pregledajte servere, prijavite se, pogledajte alate i parametre svakog servera. Ponovo se povežite ili uključite/isključite server za ovaj razgovor. |
 

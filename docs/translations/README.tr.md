@@ -91,7 +91,7 @@ Kurulum adresleri, kaynağa ve UTC gününe göre yaklaşık betik istek sayıs�
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ Kurulum adresleri, kaynağa ve UTC gününe göre yaklaşık betik istek sayıs�
 | --- | --- |
 | `/imagesetup` | Yerel görüntü ve video modellerini kurun. |
 | `/llmhost` | Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda veya DigitalOcean üzerinden kiralamak için bir model seçin. Ya da kendi bilgisayarınızda çalıştırın. Ya da mevcut bir sunucuya bağlanın. |
+| `/cloud` | Kiraladığınız ya da sahibi olduğunuz bir Linux makinesinde bu projenin CI'sini veya bir Mercury ajanını çalıştırın ve sonucu geri alın. Model anahtarları ve oturum açma bilgileri bu bilgisayarda kalır. |
 | `/restart` | Bu sohbeti kurulu Mercury derlemesine geçirin (çalışan takip işlemlerini (watch) ve arka plan shell'lerini durdurur). |
 | `/mcp` | Sunucuları inceleyin, oturum açın, her sunucunun araçlarını ve parametrelerini görün. Yeniden bağlanın veya bu sohbet için bir sunucuyu açın/kapatın. |
 

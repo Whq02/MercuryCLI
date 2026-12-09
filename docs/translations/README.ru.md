@@ -91,7 +91,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | --- | --- |
 | `/imagesetup` | Настроить локальные модели для изображений и видео. |
 | `/llmhost` | Выбрать модель для аренды на Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda или DigitalOcean. Или запустить её на своём компьютере. Или подключить существующий сервер. |
+| `/cloud` | Запустить CI этого проекта или агента Mercury на арендованной или собственной Linux-машине и получить результат обратно. Ключи моделей и данные входа остаются на этом компьютере. |
 | `/restart` | Переключить этот чат на установленную сборку Mercury (останавливает активные процессы отслеживания (watch) и фоновые shell-процессы). |
 | `/mcp` | Проверить серверы, авторизоваться, посмотреть инструменты и параметры каждого сервера. Переподключиться либо включить или отключить сервер для этого чата. |
 

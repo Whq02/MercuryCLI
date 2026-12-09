@@ -91,7 +91,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | --- | --- |
 | `/imagesetup` | Ρυθμίστε τοπικά μοντέλα εικόνας και βίντεο. |
 | `/llmhost` | Επιλέξτε ένα μοντέλο για ενοικίαση από τα Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda ή DigitalOcean. Ή εκτελέστε το στον δικό σας υπολογιστή. Ή συνδέστε έναν υπάρχοντα διακομιστή. |
+| `/cloud` | Εκτελέστε το CI αυτού του έργου ή έναν πράκτορα Mercury σε ένα μηχάνημα Linux που νοικιάζετε ή σας ανήκει και λάβετε πίσω το αποτέλεσμα. Τα κλειδιά μοντέλων και οι συνδέσεις παραμένουν σε αυτόν τον υπολογιστή. |
 | `/restart` | Μεταφέρετε αυτή τη συνομιλία στην εγκατεστημένη έκδοση του Mercury (σταματά τις ενεργές διεργασίες παρακολούθησης (watches) και τα shell παρασκηνίου). |
 | `/mcp` | Ελέγξτε διακομιστές, συνδεθείτε, δείτε τα εργαλεία και τις παραμέτρους κάθε διακομιστή. Επανασυνδεθείτε ή ενεργοποιήστε/απενεργοποιήστε έναν διακομιστή για αυτή τη συνομιλία. |
 

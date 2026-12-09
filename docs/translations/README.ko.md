@@ -91,7 +91,7 @@ Windows 아카이브를 설치하지 않고 실행하려면 압축을 푼 뒤 Po
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ Windows 아카이브를 설치하지 않고 실행하려면 압축을 푼 뒤 Po
 | --- | --- |
 | `/imagesetup` | 로컬 이미지 및 동영상 모델을 설정합니다. |
 | `/llmhost` | Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda 또는 DigitalOcean에서 임대할 모델을 고릅니다. 또는 사용자의 컴퓨터에서 실행하거나 기존 서버를 연결합니다. |
+| `/cloud` | 임대하거나 직접 보유한 Linux 머신에서 이 프로젝트의 CI나 Mercury 에이전트를 실행하고 결과를 받아옵니다. 모델 키와 로그인 정보는 이 컴퓨터에 남습니다. |
 | `/restart` | 이 채팅을 설치된 Mercury 빌드로 전환합니다(실행 중인 watch와 백그라운드 셸은 중지됩니다). |
 | `/mcp` | 서버를 점검하고 로그인하며 각 서버의 도구와 매개변수를 확인합니다. 다시 연결하거나 이 채팅에서 서버를 켜고 끕니다. |
 

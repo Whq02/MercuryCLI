@@ -91,7 +91,7 @@ Installasjonsadressene fører en omtrentlig telling av skriptforespørsler etter
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ Installasjonsadressene fører en omtrentlig telling av skriptforespørsler etter
 | --- | --- |
 | `/imagesetup` | Sett opp lokale bilde- og videomodeller. |
 | `/llmhost` | Velg en modell å leie fra Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda eller DigitalOcean. Eller kjør den på din egen datamaskin. Eller koble til en eksisterende server. |
+| `/cloud` | Kjør dette prosjektets CI eller en Mercury-agent på en Linux-maskin du leier eller eier, og få resultatet tilbake. Modellnøkler og innlogginger forblir på denne datamaskinen. |
 | `/restart` | Bytt denne chatten til den installerte Mercury-versjonen (stopper kjørende watch-prosesser og bakgrunnsshell). |
 | `/mcp` | Undersøk servere, logg inn, se verktøyene og parameterne til hver server. Koble til på nytt, eller slå en server av/på for denne chatten. |
 

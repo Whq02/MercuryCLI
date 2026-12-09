@@ -91,7 +91,7 @@ Windows アーカイブをインストールせずに実行するには、展開
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ Windows アーカイブをインストールせずに実行するには、展開
 | --- | --- |
 | `/imagesetup` | ローカルの画像・動画モデルを設定します。 |
 | `/llmhost` | Runpod、Vast.ai、Lambda、Hugging Face Inference Endpoints、Hyperstack、Verda、DigitalOcean からレンタルするモデルを選びます。あるいは自分のコンピューターで実行するか、既存のサーバーに接続します。 |
+| `/cloud` | レンタルまたは所有する Linux マシン上でこのプロジェクトの CI または Mercury エージェントを実行し、結果を受け取ります。モデルのキーとサインイン情報はこのコンピューターにとどまります。 |
 | `/restart` | 現在のチャットをインストール済みの Mercury ビルドに切り替えます（実行中の監視プロセスやバックグラウンドシェルは停止します）。 |
 | `/mcp` | サーバーを確認し、サインインして、各サーバーのツールとパラメーターを参照します。再接続や、このチャットでのサーバーのオン／オフも行えます。 |
 

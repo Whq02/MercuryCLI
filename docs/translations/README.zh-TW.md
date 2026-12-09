@@ -91,7 +91,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | --- | --- |
 | `/imagesetup` | 設定本機影像與影片模型。 |
 | `/llmhost` | 選擇要從 Runpod、Vast.ai、Lambda、Hugging Face Inference Endpoints、Hyperstack、Verda 或 DigitalOcean 租用的模型；或在自己的電腦上執行；或連接既有的伺服器。 |
+| `/cloud` | 在你租用或自有的 Linux 機器上執行此專案的 CI 或 Mercury 代理人，並取回結果。模型金鑰與登入資訊留在這台電腦上。 |
 | `/restart` | 將此對話切換至已安裝的 Mercury 建置版本（會停止執行中的監看任務與背景 shell）。 |
 | `/mcp` | 檢視伺服器、登入，並查看每個伺服器的工具與參數；也可重新連線，或為此對話開啟／關閉伺服器。 |
 
