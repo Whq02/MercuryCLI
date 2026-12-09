@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { z } from 'zod/v4'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { errorMessage, isENOENT } from '../errors/errors.js'
@@ -105,10 +105,9 @@ function install(first: string): Install | null {
   if (bundle === undefined) return null
   const bin = join(first, 'bin')
   const launcher = join(bin, 'mercury')
-  const pointers = ['current', 'dist'].map(name => resolve(first, 'runtime', name, 'mercury.mjs'))
-  const program = pointers.find(pointer => existsSync(pointer))
-  if (program !== undefined && pointers.includes(resolve(bundle)) && existsSync(launcher)) {
-    return { bin, command: launcher, program: { MERCURY_DIST: program }, isWindows: false, userHome: homedir() }
+  const builds = join(first, 'runtime', 'builds')
+  if (existsSync(launcher) && existsSync(builds) && dirname(dirname(realpathSafe(bundle))) === realpathSafe(builds)) {
+    return { bin, command: launcher, program: {}, isWindows: false, userHome: homedir() }
   }
   const roots = resolveLayoutRoots()
   return resolveInstallProvenance().kind === 'managed' && shimStatus(roots) === 'managed' ? released(roots) : null

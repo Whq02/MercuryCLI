@@ -7,17 +7,12 @@ export type ModelConfig = {
 }
 
 export const ALL_MODEL_CONFIGS = {
-  haiku35: { firstParty: 'claude-3-5-haiku-20241022', canonical: 'claude-3-5-haiku' },
   haiku45: { firstParty: 'claude-haiku-4-5-20251001', canonical: 'claude-haiku-4-5' },
   haiku55: { firstParty: 'claude-haiku-5-5' },
-  sonnet35: { firstParty: 'claude-3-5-sonnet-20241022', canonical: 'claude-3-5-sonnet' },
-  sonnet37: { firstParty: 'claude-3-7-sonnet-20250219', canonical: 'claude-3-7-sonnet' },
-  sonnet40: { firstParty: 'claude-sonnet-4-20250514', canonical: 'claude-sonnet-4' },
   sonnet45: { firstParty: 'claude-sonnet-4-5-20250929', canonical: 'claude-sonnet-4-5' },
   sonnet46: { firstParty: 'claude-sonnet-4-6' },
   sonnet5: { firstParty: 'claude-sonnet-5' },
   sonnet55: { firstParty: 'claude-sonnet-5-5' },
-  opus40: { firstParty: 'claude-opus-4-20250514', canonical: 'claude-opus-4', released: '2025-05-22' },
   opus41: { firstParty: 'claude-opus-4-1-20250805', canonical: 'claude-opus-4-1', released: '2025-08-05' },
   opus45: { firstParty: 'claude-opus-4-5-20251101', canonical: 'claude-opus-4-5', released: '2025-11-24' },
   opus46: { firstParty: 'claude-opus-4-6', released: '2026-02-05' },

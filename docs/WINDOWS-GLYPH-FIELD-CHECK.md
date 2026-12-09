@@ -3,7 +3,7 @@
 What to look at on Windows after updating, and what to report if a mark
 looks wrong. Ten minutes, no setup beyond a working install.
 
-## Why this check exists
+## Emoji fonts on Windows
 
 Windows Terminal draws any character that Unicode lists as emoji-eligible
 with its colour emoji font, including the ones that are plain text symbols

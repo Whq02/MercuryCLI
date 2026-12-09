@@ -391,8 +391,7 @@ ready pauses the record with the machine up and its weights on disk:
   `the engine ran out of GPU memory at <N>k tokens of context · the recipe’s budget was <M> · Resume restarts it; a shorter conversation or the Tune screen’s smaller context fits`
   (the tokens held and the budget are read from the engine's own startup plan
   and last batch line when it printed them). A request sent to that rental from
-  the chat is answered at once with one line instead of a network-outage
-  reconnect countdown, because the engine is down while the network is fine:
+  the chat is answered at once with one line:
   `<Vendor> pod <id> · the engine ran out of GPU memory at <N>k tokens of context (the recipe’s budget was <M>): <engine line> · the machine stays up and bills $<rate>/hr · Resume in /llmhost restarts the engine; a shorter conversation or the Tune screen’s smaller context fits`.
   **Resume setup** starts the engine from the folder it loaded its weights
   from (checked on the machine first); nothing is uploaded or downloaded again.

@@ -34,7 +34,7 @@ writeFileSync(join(next, 'manifest.json'), JSON.stringify({ ...manifest, buildTr
 type Home = { name: string; dir: string; log: string; env: NodeJS.ProcessEnv }
 const homes: Home[] = [
   { name: 'Profile 1', dir: staged.home, log: join(SCRATCH, 'first.log'), env: staged.env },
-  { name: 'profile 2', dir: second, log: join(SCRATCH, 'second.log'), env: { ...staged.env, MERCURY_CONFIG_DIR: second, MERCURY_DIST: staged.bundle } },
+  { name: 'profile 2', dir: second, log: join(SCRATCH, 'second.log'), env: { ...staged.env, MERCURY_CONFIG_DIR: second } },
 ]
 const verb = (home: Home, word: string): string => spawnSync(staged.command, ['daemon', word], { cwd: project, env: home.env, encoding: 'utf8', timeout: 60_000 }).stdout
 const said = (home: Home): string => verb(home, 'status').trimEnd().split('\n').at(-1)?.trim() ?? ''

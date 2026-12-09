@@ -1,220 +1,49 @@
-# Mercury Design System
+# Mercury design system
 
-**The Mercury visual language** — terminal-native, for **Mercury**, a
-private, source-built, multi-purpose software-development harness. This is
-**not** a web dashboard: every token, component, and screen here translates
-directly into an **Ink** terminal UI — panels, rows, dividers, gauges, status
-glyphs, and compact tables.
+This is the design system Mercury uses. Mercury draws its interface in a terminal with Ink, so the design is made of text cells: panels, rows, dividers, gauges, status glyphs and compact tables.
 
-> The core product question every surface answers:
-> *When the operator looks at the terminal, can they instantly tell what the
-> harness is doing, which agents are active, which model is running, how full
-> the context window is, what the session costs, what gates are active, what
-> failed, and what command to run next?*
+## Where it lives
 
----
+- `src/screen/theme/mercuryPalette.ts`: the named colours and the two ground families.
+- `src/screen/theme/mercuryTokens.ts`: the roles chrome reads (`resolveMercuryTokens`, `useMercuryTokens`), the soft accent (`deriveAccentSoft`) and the spectral ramps (`spectralRamp`).
+- `src/screen/theme/theme.ts` and `systemTheme.ts`: the themes and the default one.
+- `src/screen/theme/glyphs.ts`: the glyph set (`GLYPH`) and the width helpers (`displayWidth`, `truncateToWidth`, `padTo`).
+- `src/screen/widgets/`: the kit, including `assets.tsx` (the crab, the wordmark, the session mark), `InteractiveRow`, `NavigablePanes`, `InteractiveDisclosure`, `RailPanel` and `sessionAccent.ts`.
+- `src/screen/frame-chips/MercuryFrame.tsx`: the status bar.
+- `src/screen/fullscreen-layout/helmGeometry.ts` and `FullscreenLayout.tsx`: the cockpit layout.
+- `src/screen/cockpit/critterData.ts`: the critters.
+- `src/screen/cockpit/liveGlyphs.ts`: the motion clock and the animated glyphs.
 
-## The visual source of truth is the built binary
+## Colour
 
-The live visual target is **`live/manifest.json`**
-— semantic cell grids (exact glyphs + fg/bg + bold/reverse) painted by the real
-`dist/mercury.mjs` in a PTY, SHA-bound to the source commit and build tree that
-painted them.
+The palette has one identity accent, TERRA (red), with CLAW for its shadow and BELLY for its highlight. Text uses an ink ramp of IVORY, SECOND and FAINT. Status uses TEAL for ok and active, AMBER for warnings and CRIMSON for blocked or denied. OASIS (blue) is the `info` role.
 
-- Generate / refresh: `bun run scripts/ui/generate-visual-baseline.ts` — a
-  stored grid the fresh capture matches under the masks is kept as it is, so
-  a refresh rewrites only what a change moved; a capture the emulator refuses
-  as never-ready is retried once with a doubled budget, and the retry is named
-- Compare a change: `… --check` (reports the FIRST divergent cell, never a
-  loose threshold)
+There are three themes: `true-black` (the default), `dark` and `mono`. `true-black` and `dark` share the palette and differ in their ground family: near-black for `true-black`, a teal-navy called the oasis ground for `dark`. On the dark themes Mercury also sets the terminal's background to the ground with OSC 11 (`src/screen/cockpit/oasisBg.ts`).
 
-When any design reference and the manifest disagree, **the manifest wins**.
+Chrome reads roles from `mercuryTokens.ts`. The soft accent is derived from the live accent. Spectral ramps step from a ground towards a role colour in five stops, each meeting a contrast floor against its ground; they are computed once and drawn without animation.
 
-## Sources
+## Type and layout
 
-- **Palette (single source of truth):** `src/screen/theme/mercuryPalette.ts` — every
-  runtime hue is a named token.
-- **Semantic layer:** `src/screen/theme/mercuryTokens.ts` (`resolveMercuryTokens` /
-  `useMercuryTokens`) — contrast-sensitive chrome consumes THESE roles; raw
-  brand hues stay for logo/art.
-- **Transcript restyle:** `src/screen/theme/theme.ts` `mercuryWarmInkOverlay()`
-  re-tints the base semantic theme.
-- **Kit:** `src/screen/widgets/` (theme/glyphs/assets/components/
-  sessionAccent) · statusbar `src/screen/frame-chips/MercuryFrame.tsx` · cockpit
-  `src/screen/fullscreen-layout/helmGeometry.ts` + `FullscreenLayout.tsx`.
+Everything is one monospace face on the terminal's cell grid. Hierarchy comes from weight, colour and case. Column widths are measured with `displayWidth`, which counts wide and CJK characters correctly.
 
----
+## Surfaces
 
-## Content fundamentals
+Panels are round single-line frames. The focused or identity surface takes the accent; resting panels take DUNE, and inner hairlines DUNE_FAINT. Structural shells use the `borderStrong` and `borderSubtle` roles. The composer border is `promptBorderResting` while it is empty and `promptBorder` once it holds text.
 
-How Mercury writes — match this voice in every label, hint, and panel.
+The cockpit opens at 100 columns or more (`HELM_HOME_MIN_COLS`). It is built from `RailPanel` cards laid out by `railPlan()`, with a centre of at least 78 columns and a second rail from 150 columns. Narrower terminals use the deck strip and inline layouts.
 
-- **Terminal-terse, lowercase keys.** Labels are compact, lowercased nouns:
-  `model`, `ctx`, `cost`, `git`, `mcp`, `daemon`, `saturn`, `leases`, `gates`,
-  `tasks`, `agents`. Never sentence-case a key, never add a colon unless it's a
-  `key value` pair.
-- **No prose inside the UI.** A surface is glyphs, numbers, and short fragments
-  — never an explanatory paragraph. The longest acceptable strings are honest
-  status lines ("no missions — no tasks grouped under a missionId") and enable
-  hints ("enable with MERCURY_TRACE=1").
-- **Honest state language.** Distinguish, explicitly and always: `on` · `off` ·
-  `disabled` · `gated` · `unavailable` · `empty` · `blocked`. A dormant feature
-  says exactly how to wake it — never pretends to be live. `configured` is
-  never painted `ready`.
-- **Roll-ups lead.** A panel opens with a one-line summary before detail:
-  *"14 of 19 capabilities active"*, *"24 calls · 2 high-risk · 1 denied"*.
-- **Imperatively name the next move.** Command hints are bare slash-commands
-  with a short gloss: `❯ /crew   background agents`.
-- **Env flags are UPPER_SNAKE, verbatim.** `MERCURY_SUBSTRATE`,
-  `MERCURY_FULLSCREEN` — exactly as the operator would type them.
-- **Voice.** Operational, calm, second-person-implicit. No marketing, no
-  exclamation, **no emoji** (glyphs come from `mercury-ui/glyphs.ts`).
-- **Numbers, not adjectives.** `$0.12`, `62%`, `+318/-77`, `118ms`.
+## Motion
 
----
+One clock drives the animated glyphs, with ticks of 80, 160 and 320 ms. A rotating ◐ means work is running. A row that waits on you breathes from FAINT to AMBER. A ✶ settles when a change lands. The ready caret breathes, the sigil glints and the cursor nudges when it lands. Frame 0 of every animation is the static glyph. The Motion choice in `/appearance` sets the level, reduced motion is honoured, and `MERCURY_LIVE_GLYPHS=0` keeps every glyph static.
 
-## Visual foundations
+## Interaction
 
-**Mood:** calm, tactical, terminal-native — a desert oasis at night. Deliberate
-and dense without clutter. Not neon, not cyberpunk, not generic SaaS, not raw
-debug output.
+Rows are `InteractiveRow`: select, then activate with Enter or a click; `directActivate` acts on the first press. `NavigablePanes` pairs a list with a detail pane (`sideInfo`) and per-row actions (`rowActions`). `InteractiveDisclosure` folds transcript sections. Esc closes one layer per press. Home and End jump to the first and last rows, and the mouse wheel moves the highlight of the list on top.
 
-### Color
+## Icons
 
-One brand palette (`mercuryPalette.ts`), on the
-deep teal-navy **OASIS ground**:
+Icons are the Unicode characters in `GLYPH`, for example ● active, ◌ idle, ○ pending, ◐ running, ▲ warning, ✕ denied, ✓ done, ◆ mission, ❯ prompt and ✶ spark. Gauges use block characters (`█` and `░`) and frames use box-drawing characters.
 
-- **Ground ladder:** Night `#0D181B` → Night-soft `#101D21` → Ash `#142327` →
-  Ash-raised `#1A2C31`; hairlines Dune-faint `#233A40`; borders/selection Dune
-  `#2F4B52`. The terminal ground itself is painted via OSC 11 (window padding
-  included) and **follows the theme**.
-- **Default appearance: True Black** — the same palette on the pure-black
-  ground family: `#000000` → `#080F11` → `#0B1315` → `#0E181B`; hairlines
-  `#132023`; borders/selection `#1A292D`. The oasis ladder above is the
-  selectable `dark` appearance (`/appearance`, the first-run walk); ink, the
-  identity accent and the status spine are byte-equal across the two, and a
-  saved choice always wins over the default.
-- **Identity accent:** **TERRA** `#DD4444` (Cute-Crab red — the Mercury
-  identity; operator retint) with **CLAW** `#7B3232` in shadow and
-  **BELLY** `#E58484` as the highlight. Never use terracotta
-  `#E07A50` or lobster `#DE4A35` (the latter exists only as `FABLE_RED`).
-- **Ink ramp:** IVORY `#EDE8DD` → SECOND (cool sage) `#A9B4AC` → FAINT
-  `#71807B`.
-- **Status spine (sacred, never re-tinted):** TEAL `#3FBFA0` (ok/active) ·
-  AMBER `#DBA13D` (warn/≥80%) · CRIMSON `#E8556A` (blocked/denied/≥95%).
-**OASIS blue** `#3F7E96` — the cool counter-accent. It carries the
-  **informational/navigation channel** in the dark
-  families (the `info` theme role — panel headers, labels, lane names, plan
-  mode, the spinner's requesting phase); in art it stays the crab pupil and
-  sigil center.
-- **Zero new hex outside `mercuryPalette`/`sessionAccent`.** Import the token,
-  never a literal. Contrast-sensitive chrome consumes `useMercuryTokens` roles
-  (both appearances ARE the brand mapping).
-  `accentSoft` — the bloom tone for sparkles, glints, typed composer text and
-  user nameplates — is DERIVED from the live accent (`deriveAccentSoft`; crab
-  dark = the authored BELLY byte-equal;) — never re-derive
-  it component-locally.
+## Critters and session identity
 
-### Type & layout
-
-One monospace family at terminal cell metrics. Hierarchy comes from weight,
-color, and case — never a second typeface. Everything snaps to the character
-cell; column alignment uses the shared display-width oracle
-(`displayWidth`/`truncateToWidth`/`padTo` — `.length` is wrong for CJK/wide).
-
-### Surfaces & chrome
-
-Panels are round 1px frames — accent for the focused/identity surface, DUNE for
-resting panels, DUNE_FAINT for inner hairlines. Structural shells (the
-CommandCenter frame, inspector/detail panes, WorkCapsule) ride the
-`borderStrong`/`borderSubtle` tokens rather than the full accent, and the
-resting EMPTY composer border is the calm `promptBorderResting` role —
-composing regains the accent. Terminals are flat: **no
-shadows, no browser background washes — but bounded SPECTRAL DEPTH is
-allowed** (visual depth sits between restrained bands and a smooth
-gradient). What is permitted is narrow and named: a
-ramp of **five discrete stops** from a family's own ground toward a role hue —
-richer than three token bands, never a browser background wash. The ramps live
-in `src/screen/theme/mercuryTokens.ts` (`spectralRamp` / the `spectral` token group);
-a local literal gradient is still forbidden. Every stop is contrast-floored
-against its own ground (≥3.0, the graphical-object floor) and every ramp
-collapses to a SINGLE stop on families that cannot host depth (16-color,
-no-color), where the consuming surface falls back to its flat rendering —
-which costs nothing, because colour is never the sole carrier of state.
-Spectral depth is STATIC: computed once, painted once, no timers and no
-continued writes. Use it selectively (progress and evidence traces, the
-selected-row landing, an active phase, the mascot plinth) — never to fill a
-panel, and at most one region carries ambient motion at a time. The
-identity/focus ramp IS the session critter's ramp: Mercury's accent is your
-companion's hue, so the cockpit's depth carries it by construction. The
-cockpit (≥100 cols) speaks ONE bordered-panel
-grammar (`RailPanel` cards, `railPlan()` geometry, center ≥78); below it the
-deck-strip and inline tiers shed chrome by width AND height. The **SINGLE-BRAND
-rule** (critter identity is continuous): the
-product word "Mercury" appears exactly once on screen (the transcript
-banner-header). **Session-identity slots** — the statusline anchor and the
-exit farewell — render the SELECTED critter's authored one-line mark
-(`<SessionMark/>`; every registered critter authors a 5-cell silhouette in
-the crab lockup's deep/main/deep grammar, `critterData.ts mark`; a crab
-session renders byte-identically to the old `<Crab/>`). **Product lockups**
-(`<Crab/>` beside the wordmark or the word "Mercury" — CommandCenter shells,
-setup/welcome frames, detail-pane headers, CLI output) stay the true crab:
-the crab names the product, the session mark names your companion, and the
-two are never interchangeable.
-
-### Motion
-
-One nested absolute-bucket clock family — 80 ⊂ 160 ⊂ 320 (FOCAL/TRUTH/DECOR
-tiers, `use-animation-frame.ts` + `liveGlyphs.ts` §motion
-hierarchy). The alive-glyph grammar (`MERCURY_LIVE_GLYPHS`): motion = work running (◐ rotation), pulse =
-waiting-on-you, flash = value changed, spark ✶ = a mutation landed, breath =
-ready-and-idle. Frame 0 IS the static glyph — reduced-motion and disabled
-states render the exact static cell. No slides, no bounces, no decorative
-loops.
-
-### Interaction grammar (one, everywhere)
-
-`InteractiveRow` select-then-activate on every row (pointer/↵ share one body;
-`directActivate` for true single-purpose controls; unavailable rows expose no
-affordance) · `NavigablePanes` master-detail boards (standing `sideInfo`
-inspectors + list-level `rowActions`) · `InteractiveDisclosure` transcript
-folds · hierarchical Esc (one layer per press) · Home and End reach a
-list's first and last rows, and the mouse wheel moves the highlighted row of
-the list on top (the pickers, every select list) while the transcript
-beneath stays put · hover rides the single global owner and paints
-background only. The estate-wide inventory is closed by
-`scripts/interaction/prove-interaction-coverage.ts`.
-
----
-
-## Iconography
-
-The icon system **is the glyph system** — Unicode terminal characters from
-`mercury-ui/glyphs.ts` (`GLYPH`), never SVG, never an icon font, never emoji.
-One glyph per operational state (● active · ◌ idle · ○ pending · ◐ running ·
-▲ warn · ✕ denied · ✓ done · ◆ mission · ❯ prompt · ✶ sigil/spark). Gauges are
-block elements `████░░`; frames are box-drawing. The brand mark is the Mercury
-crab, one-line lockup via `CRAB_GLYPHS` (single-sourced in
-`mercury-ui/assets`).
-
-## Critters & session identity
-
-The mascot is one of an authored **critter family** — cell-art sea creatures
-that double as session identities. Each owns a hue; the session accent re-tints
-**only identity chrome** (frame border, caret, accent panels) via
-`useSessionAccent()` — the status spine never moves. `/critter` picks,
-`/accent` overrides (explicit beats derived). The hero's pupils track the
-pointer (`MERCURY_CRITTER_GAZE`) — one creature representation per layout
-region.
-
----
-
-## Index — what's in this directory
-
-- `live/` — **the live baseline**: `manifest.json` + `grids/` (generated; see
-  the header above). The only render target.
-- `.render/` — design-reference goldens (PNG + palette/geometry notes) diffed
-  against the Ink render by eye.
-
-The implementable spec is the real Ink kit in `src/screen/widgets/` —
-and the live baseline above is the proof of what actually renders.
+The mascot is one of four critters drawn in cell art: crab, octopus, jellyfish and clam. The selected critter's hue is the session accent, which colours identity chrome such as the frame border, the caret and accent panels; status colours stay the same. `/critter` chooses the critter and `/appearance accent` sets the accent directly. The statusline and the exit farewell show the critter's one-line mark (`SessionMark`); the crab beside the wordmark (`Crab`) is the product mark. The hero critter's pupils follow the pointer, controlled by `MERCURY_CRITTER_GAZE`.

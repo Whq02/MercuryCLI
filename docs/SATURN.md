@@ -2,11 +2,9 @@
 
 <!-- answers: Saturn is Mercury's scheduler. Open the board with `/schedule` or schedule with `/schedule <what and when>`; inside a session the model uses `CronCreate` and the `/loop` skill. -->
 
-Saturn is Mercury's scheduler. A schedule is a **session fact**: it rides the
-durable session record, is fired by the background daemon, and every fire
-decision lands as a receipt row on the session it belongs to. There is no
-project task file and no schedule store apart from the sessions themselves. A
-second kind, the box schedule, belongs to the machine: it starts a new
+Saturn is Mercury's scheduler. A schedule is stored on the durable session
+record and fired by the background daemon, and every fire decision is recorded
+as a receipt row on that session. A second kind, the box schedule, belongs to the machine: it starts a new
 scheduled session on the clock, and its record is one file in the daemon's
 home.
 
@@ -99,7 +97,7 @@ in full on the first delivery and as a short reminder afterwards.
 ## How a fire arrives in the chat
 
 When a schedule triggers inside a chat, it appears as a muted `[Saturn]` row,
-never as a line typed by you: the clock, the dim `[Saturn]` badge, and the
+not as a line typed by you: the clock, the dim `[Saturn]` badge, and the
 schedule's own words on the first line. A self-paced wake names its cadence and
 the reason it gave (`self-paced wake · fifteen-minute cadence · reason: …`); a
 cron schedule names its title and the spelling it was scheduled with (`morning
@@ -129,14 +127,13 @@ is gone), or rate-limited (a standing limit window the
 ticker observed for that family; a session's own usage-window note stays out of
 dispatch admission).
 
-A fire whose account is not ready is **held**, typed and receipted, never
-silently dropped and never run on another family: `"held: sign-in expired —
+A fire whose account is not ready is **held** with a typed receipt; it is not
+dropped and not run on another family: `"held: sign-in expired —
 /logins releases N held fires"`, `"held: signed out — …"`, `"held: no local
 server answering — start it (or set MERCURY_LOCAL_BASE_URL) …"`, or `"held:
 rate-limited — the window's end releases N held fires"`. Signing back in
 (or the local server returning) releases the held
-fires in order, each receipted as fired late with its origin. A fire
-also never jumps accounts silently: the same family under a different
+fires in order, each receipted as fired late with its origin. The same family under a different
 identity holds as `account-mismatch` (`"/logins or run-now releases on the
 current one"`) and releases when the identity matches again or a fresh
 sign-in re-arms the schedule on the current one. When the session's model
@@ -145,15 +142,15 @@ fire follows the session and the receipt names the move.
 
 Resuming a session whose schedules are stranded paints one warning row beside
 the away recap with the worst verdict across its unpaused schedules and
-`/logins` named; it is display-only and never enters the model's conversation.
+`/logins` named; it is shown only to you and does not enter the model's conversation.
 
 ## Late fires
 
 A fire that comes due while the daemon is down (when the machine is asleep or Mercury
 is closed) runs when it can: inside the catch-up window (6 hours by
 default) it fires late and the receipt records how late; beyond the window it
-is recorded as `missed-expired` (a one-shot is spent, and a recurrence re-arms). Nothing is
-silently dropped. `MERCURY_DAEMON_CATCHUP=0` turns late fires off entirely
+is recorded as `missed-expired` (a one-shot is spent, and a recurrence re-arms).
+`MERCURY_DAEMON_CATCHUP=0` turns late fires off entirely
 (every late fire is recorded as `missed-expired`) and `MERCURY_DAEMON_CATCHUP_MINUTES`
 resizes the window.
 

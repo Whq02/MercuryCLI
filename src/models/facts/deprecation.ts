@@ -43,6 +43,21 @@ const DEPRECATION_TABLE: DeprecationEntry[] = [
     name: 'Claude Sonnet 4.5',
     date: 'November 30, 2026',
   },
+  {
+    match: 'claude-3-5-sonnet',
+    name: 'Claude 3.5 Sonnet',
+    date: 'October 28, 2025',
+  },
+  {
+    match: 'claude-3-haiku',
+    name: 'Claude 3 Haiku',
+    date: 'April 20, 2026',
+  },
+  {
+    match: 'claude-opus-4-5',
+    name: 'Claude Opus 4.5',
+    date: 'January 22, 2027',
+  },
 ]
 
 function findDeprecation(id: string): { entry: DeprecationEntry; date: string | null } | null {

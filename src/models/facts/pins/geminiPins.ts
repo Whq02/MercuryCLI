@@ -114,7 +114,6 @@ const GEMINI_REQUEST_PINS: readonly GeminiRequestPin[] = [
   { id: 'gemini-4-hydrogen-sonar', observedAt: '2026-12-02', source: 'https://github.com/router-for-me/CLIProxyAPI/issues/7669', thinkingLevels: ['low'], segmentOutputTokens: 65_536 },
   { id: 'gemini-4-carbon', released: '2026-11-10', observedAt: '2026-11-15', source: `${GEMINI_MODEL_GUIDES}/gemini-4-carbon`, thinkingLevels: ['low', 'medium', 'high'], segmentOutputTokens: 65_536 },
   { id: 'gemini-4-argon', observedAt: '2026-11-15', source: `${GEMINI_MODEL_GUIDES}/gemini-4-argon`, thinkingLevels: ['low', 'medium', 'high'], segmentOutputTokens: 65_536 },
-  { id: 'gemini-3-pro-preview', observedAt: '2026-12-02', source: 'https://aistudio.google.com/docs/thinking', thinkingLevels: ['low', 'high'] },
   { id: 'tab_flash_lite_preview', observedAt: '2026-12-02', source: 'https://github.com/nimbalyst/nimbalyst', thinkingLevels: [] },
   { id: 'tab_jump_flash_lite_preview', observedAt: '2026-12-02', source: 'https://github.com/nimbalyst/nimbalyst', thinkingLevels: [] },
 ]

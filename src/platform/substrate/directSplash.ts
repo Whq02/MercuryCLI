@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { constants as osConstants } from 'node:os'
 import { join } from 'node:path'
+import type { Writable } from 'node:stream'
 import { runningBundlePayloadDir } from '../update-channel/vendoredRuntime.js'
 import { flagEnv, flagPair, setFlagEnv, stampFlagOnEnv } from './flagRegistry.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -52,7 +53,7 @@ export function decideDirectSplash(f: DirectSplashFacts): DirectSplashDecision {
   return { run: true }
 }
 
-type SplashAssetRung = 'payload' | 'home' | 'source'
+type SplashAssetRung = 'payload' | 'source'
 
 export interface SplashAssetHit {
   driver: string
@@ -61,7 +62,6 @@ export interface SplashAssetHit {
 
 export function resolveSplashAsset(f: {
   bundleDir: string | null
-  home: string | null
   exists?: (path: string) => boolean
 }): SplashAssetHit | null {
   const exists = f.exists ?? existsSync
@@ -69,7 +69,6 @@ export function resolveSplashAsset(f: {
     f.bundleDir
       ? { rung: 'payload', driver: join(f.bundleDir, SPLASH_DRIVER), core: join(f.bundleDir, SPLASH_CORE) }
       : null,
-    f.home ? { rung: 'home', driver: join(f.home, SPLASH_DRIVER), core: join(f.home, SPLASH_CORE) } : null,
     f.bundleDir
       ? {
           rung: 'source',
@@ -120,7 +119,7 @@ type SplashSettled = { verdict: 'boot' } | { verdict: 'cancel'; code: number }
 
 export type DirectSplashStart =
   | { verdict: 'skipped'; reason: DirectSplashSkip }
-  | { verdict: 'started'; asset: SplashAssetHit; settled: Promise<SplashSettled> }
+  | { verdict: 'started'; asset: SplashAssetHit; settled: Promise<SplashSettled>; ready: () => void }
 
 function writeToTerminal(bytes: string): void {
   try {
@@ -135,7 +134,7 @@ function skipped(reason: DirectSplashSkip): DirectSplashStart {
   return { verdict: 'skipped', reason }
 }
 
-export function startDirectSplash(opts: { home: string | null; delegated: boolean }): DirectSplashStart {
+export function startDirectSplash(opts: { delegated: boolean }): DirectSplashStart {
   const decision = decideDirectSplash({
     args: process.argv.slice(2),
     delegated: opts.delegated,
@@ -144,20 +143,20 @@ export function startDirectSplash(opts: { home: string | null; delegated: boolea
     env: hostEnv(),
   })
   if (!decision.run) return skipped(decision.reason)
-  const asset = resolveSplashAsset({ bundleDir: runningBundlePayloadDir(), home: opts.home })
+  const asset = resolveSplashAsset({ bundleDir: runningBundlePayloadDir() })
   if (asset === null) return skipped('asset-absent')
   if (!flagEnv('MERCURY_LAUNCH_ID')) {
     setFlagEnv('MERCURY_LAUNCH_ID', `direct-${process.pid}-${Date.now()}`)
   }
-  return { verdict: 'started', asset, settled: runSplashBeside(asset.driver, opts.delegated) }
+  return { verdict: 'started', asset, ...runSplashBeside(asset.driver, opts.delegated) }
 }
 
 const PASSED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
-export function runSplashBeside(driver: string, delegated: boolean): Promise<SplashSettled> {
+export function runSplashBeside(driver: string, delegated: boolean): { settled: Promise<SplashSettled>; ready: () => void } {
   const frame = adoptLauncherFrame()
   const child = spawn(process.execPath, [driver], {
-    stdio: 'inherit',
+    stdio: ['inherit', 'inherit', 'inherit', 'pipe'],
     env: {
       ...hostEnv(),
       ...(delegated ? flagPair('MERCURY_SPLASH_DELEGATED', '1') : {}),
@@ -176,7 +175,12 @@ export function runSplashBeside(driver: string, delegated: boolean): Promise<Spl
   }
   for (const signal of PASSED_SIGNALS) process.on(signal, pass)
   process.on('exit', leave)
-  return new Promise(resolve => {
+  const readiness = child.stdio[3] as Writable | null | undefined
+  readiness?.on('error', passedOver)
+  const ready = (): void => {
+    if (readiness !== null && readiness !== undefined && !readiness.destroyed) readiness.end()
+  }
+  const settled = new Promise<SplashSettled>(resolve => {
     let settled = false
     const settle = (r: { status: number | null; signal: NodeJS.Signals | null; error?: Error }): void => {
       if (settled) return
@@ -193,4 +197,5 @@ export function runSplashBeside(driver: string, delegated: boolean): Promise<Spl
     child.once('error', error => settle({ status: null, signal: null, error }))
     child.once('exit', (status, signal) => settle({ status, signal }))
   })
+  return { settled, ready }
 }

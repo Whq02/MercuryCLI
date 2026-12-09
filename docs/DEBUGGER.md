@@ -18,7 +18,7 @@ variable, `instructionBreakpoints`, `disassemble`, `readMemory`,
 `writeMemory`, `restart`) are
 capability-gated against what the adapter actually announced, with precise
 refusals. `customRequest` is the escape hatch: any DAP request verbatim,
-permission-gated because an arbitrary request can mutate the debuggee.
+permission-gated.
 
 ## Stop waits and cancellation
 
@@ -116,7 +116,7 @@ starts one session per Node process, a test runner may start one per
 file. When an adapter asks to start a child session, the child joins the
 same debug tree, and every operation addresses root and children
 uniformly; the tree is bounded (at most 16 children, 4 deep, by
-default), so a runaway adapter cannot fork forever.
+default).
 
 ## One-gesture test-debug
 
@@ -154,8 +154,7 @@ for the two toolchain probes, `xcrun -f lldb-dap` on macOS and
 `gdb --version`, which run once per process in the background; a catalog
 built before they answer withholds the tool with words saying the probe
 has not answered yet, and the next build reads the answer. The health check
-waits for the probes before it writes its row, so a boot never stalls on
-a spawn and the certificate never names a probe still in flight.
+waits for the probes before it writes its row.
 `MERCURY_DAP_ADAPTERS`, `MERCURY_DAP_ADAPTERS_FILE`,
 `MERCURY_JS_DEBUG_DAP`, `MERCURY_DEBUGPY_VENDOR_DIR` and `MERCURY_PYTHON_VENDOR_DIR` tune the
 adapter table and the vendored payload roots, all registered rows of the in-code

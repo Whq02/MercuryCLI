@@ -691,7 +691,7 @@ export function pruneSupersededVersions(roots: LayoutRoots, live: string | reado
 
 
 const SHIM_MARKER_FAMILY = 'mercury-managed-shim'
-const SHIM_MARKER = `${SHIM_MARKER_FAMILY} v3`
+const SHIM_MARKER = `${SHIM_MARKER_FAMILY} v4`
 
 export function shimContent(isWindows: boolean): string {
   if (isWindows) {
@@ -900,6 +900,7 @@ if [ -f "$root/$ver/mercury.cmd" ] && [ -f "$root/$ver/mercury.mjs" ]; then
   fi
 fi
 if [ -f "$root/$ver/mercury.cmd" ]; then exec "$root/$ver/mercury.cmd" "$@"; fi
+if [ -x "$root/$ver/mercury-native" ]; then exec "$root/$ver/mercury-native" "$@"; fi
 exec "$root/$ver/mercury" "$@"
 `
 }

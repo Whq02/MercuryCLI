@@ -257,8 +257,7 @@ on Linux and Windows the maths runs a
 vectorised kernel, so a Recall by meaning takes about a tenth of a second (a
 few hundredths on macOS, which uses Accelerate). If a native build
 lacks its tools, setup skips it and the health check reports the missing
-addon. The Windows shell engine is compiled on your machine too because
-upstream has no Windows binary.
+addon. The Windows shell engine is compiled on your machine too.
 
 See [Windows shells](#windows-shells) and
 [TERMINAL-RUNTIME.md](TERMINAL-RUNTIME.md) for the `brush` shell
@@ -271,17 +270,18 @@ first run. On Windows, run `node dist\mercury.mjs` directly.
 ### Installing a source build as a command
 
 `scripts/ops/deploy-runtime.sh` publishes a clean-tree build to a fresh
-`<config home>/runtime/builds/<build>` folder and points `runtime/current` at it
-(`runtime/dist` is the older name for the same link). `scripts/ops/deploy-launcher.sh`
-installs the launcher at `<config home>/bin/mercury`. Add that directory to PATH; for zsh:
+`<config home>/runtime/builds/<build>` folder, with the native launcher built
+for this machine beside it (this needs a Rust toolchain, `cargo`), and points
+`runtime/current` at it (`runtime/dist` is the older name for the same link).
+`scripts/ops/deploy-launcher.sh` links `<config home>/bin/mercury` to the
+launcher in `runtime/current`. Add that directory to PATH; for zsh:
 
 ```sh
 echo 'export PATH="$HOME/.mercury/bin:$PATH"' >> ~/.zshrc
 ```
 
-The launcher stops with an error if the runtime is missing. It does not
-switch to another build. Node selection follows the order in
-[Requirements](#requirements). For a release installation, run `mercury
+The command starts the build `runtime/current` names and no other. Node
+selection follows the order in [Requirements](#requirements). For a release installation, run `mercury
 install` or `mercury update`, which leave source checkouts unchanged; see
 [Updates](#updates).
 

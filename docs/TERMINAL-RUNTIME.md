@@ -15,11 +15,11 @@ refuses anything else on every route). Every launcher picks that Node in one
 order, first hit wins: `MERCURY_NODE` (an explicit binary), the vendored
 runtime beside the bundle (`vendor/node/bin/node`; `vendor\node\node.exe` on
 Windows, included in every release archive and in a source build once `bun run
-setup` fetched the pack), then a PATH `node`. No rung is
-silent: a `MERCURY_NODE` naming a missing file refuses, an unsupported Node
+setup` fetched the pack), then a PATH `node`. A
+`MERCURY_NODE` naming a missing file refuses, an unsupported Node
 is refused by name and range, and no rung at all prints all three. The
-runtime spawns its own children through the Node it runs on, so the rung
-the launcher picks is the runtime the whole session runs on. The same bundle serves every route:
+runtime spawns its own children through the Node it runs on, and the whole
+session runs on the Node the launcher picks. The same bundle serves every route:
 `--version`; the language-service sidecars and the TCP bridge; `daemon`
 (background workers); `runner` (a hosted session over JSON-RPC 2.0 on
 stdio); `acp` (the editor protocol, with a runner child per session); and
@@ -29,9 +29,8 @@ crash handlers are armed before any route does async work.
 
 ## The deployed runtime
 
-A source copy is installed by deploying its build; the launcher never boots
-the repository's `dist/` directly, because a mid-build bundle must not
-hot-swap a running product:
+A source copy is installed by deploying its build; the launcher does not boot
+the repository's `dist/` directly:
 
 - `bash scripts/ops/deploy-runtime.sh` publishes the build under
   `<config-home>/runtime`. It takes only a committed tree's own build:
@@ -41,9 +40,8 @@ hot-swap a running product:
   `runtime/current` (what the launcher and the daemon read) and
   `runtime/dist` (the older name, kept as the same link). A pointer is
   switched by one atomic rename. A folder that a running daemon or session
-  lives in is never moved or renamed (macOS treats a moved program as new
-  and rescans it on every helper it launches), and it is removed only by a
-  later deploy that finds nothing running from it. A daemon keeps serving
+  lives in is not moved or renamed, and it is removed only by a later deploy
+  that finds nothing running from it. A daemon keeps serving
   the build it was started from until its last session has exited; a
   session started after the deploy runs on the new build's daemon. Manual
   rollback: point `runtime/current` (and `runtime/dist`) at an older
@@ -52,23 +50,18 @@ hot-swap a running product:
   its own. A `runtime/dist` that is still a real folder from the earlier
   layout is left exactly where it is while a daemon runs from it and
   becomes the link once that daemon is gone; `runtime/current` names the
-  new build from the first deploy on. The deploy also publishes the
-  launcher and the enter screen, so the three never drift apart.
-- `bash scripts/ops/deploy-launcher.sh` installs the `mercury` launcher at
-  `<config-home>/bin/mercury` on its own; put that directory on your `PATH`.
+  new build from the first deploy on. Each build folder carries the native
+  launcher built for this machine as `mercury`, so a build and its launcher
+  never drift apart; building it needs a Rust toolchain (`cargo`).
+- `bash scripts/ops/deploy-launcher.sh` links `<config-home>/bin/mercury` to
+  `runtime/current/mercury`; put that directory on your `PATH`.
 
-The launcher resolves the config home without creating one
-(`MERCURY_CONFIG_DIR`, then `MERCURY_HOME`, else `~/.mercury`) and boots
-`<config-home>/runtime/current/mercury.mjs` (falling back to
-`runtime/dist/mercury.mjs` where no `current` pointer exists yet) on the
-Node it resolves the same way the release launchers do (`MERCURY_NODE`,
-the vendored `vendor/node` beside the deployed bundle, then a PATH node;
-when no rung answers, a refusal card names all three and exits 127);
-`MERCURY_DIST` points a development boot at another bundle. A missing
-deployed runtime prints a refusal card naming the deploy command and exits 66,
-without falling back onto stale files. When the deployed runtime is
-older than the repository HEAD, the launcher prints a one-line drift
-note and continues.
+The launcher is the one the release archives carry. It boots the
+`mercury.mjs` beside it, so `<config-home>/bin/mercury` starts the build
+`runtime/current` names, on the Node it resolves the same way a release
+install does (`MERCURY_NODE`, the vendored `vendor/node` beside the deployed
+bundle, then a PATH node; when no rung answers, a refusal card names all
+three and exits 127).
 
 A config home that belongs to another tool (`~/.codex`, `~/.gemini`,
 `~/.copilot`, `~/.cursor`, `~/.kiro`, `~/.cline`, `~/.continue`, `~/.qwen`,
@@ -102,8 +95,8 @@ the terminal back if the runtime stops before it answers. The splash then
 paints its own first frame over the launcher's rows, and replaces or removes
 a saved frame that does not match it. A direct `node dist/mercury.mjs` start takes the POSIX
 road: the runtime runs the same asset itself (found beside the bundle first,
-where the build copies the pair, then in the config home, then in the source
-tree), so the boot that follows is the same on every road. A direct start with
+where the build copies the pair, then in the source tree), so the boot that
+follows is the same on every road. A direct start with
 any argument boots straight, and a boot whose launcher ran the splash is never
 splashed twice.
 
@@ -183,7 +176,7 @@ version through the `mercury` on `PATH` and prints `updated: <from> →
 <to>`, or reports that the version is unchanged when Homebrew's formula has not
 updated yet. Entering `n` (or pressing Enter) leaves the installation untouched (exit 1); `--yes`
 skips the prompt; `--json` requires `--yes` and writes the command's output to
-stderr. `--rollback` declines in a Homebrew install because Homebrew manages its own versions. A
+stderr. `--rollback` declines in a Homebrew install. A
 bundle running directly from `node_modules/mercury-tech-cli` follows the same prompt
 with `npm update -g mercury-tech-cli`. Because `mercury-tech-cli` downloads the Mercury release into
 `~/.mercury/versions/` on its first run and launches it from there, `mercury
@@ -213,8 +206,7 @@ Mercury prints the conflicting path and how to fix it; the health check's
 Command on PATH row reports the same check.
 
 After switching the active version pointer, `mercury update` and `--rollback`
-update the background daemon. Because a daemon runs the build it started from,
-the update command asks the daemon to switch to the newly installed version and
+update the background daemon: the update command asks the daemon to switch to the newly installed version and
 prints the result on the `background daemon:` line: `moved to v… — new sessions
 run on it`; `v… takes new sessions; daemon v… keeps its N live sessions until
 they finish` (a new background daemon starts on the new version for new
@@ -251,7 +243,7 @@ unchanged and refuses a source run with no runtime manifest. A runner found dead
 after the installed build changed is recorded as ended around an update.
 Its cause remains unknown.
 
-The activation law:
+Activation runs in this order:
 
 1. single-update lock;
 2. download + checksum verify (same-release `SHA256SUMS.txt`) + archive signature verify (`.sig`);

@@ -43,8 +43,7 @@ against the live roster into the session's **kit**: a closed membership,
 validated and stamped on the session's durable record, and passed
 into the session process. Two paths feed a new session from the same record:
 the menu screen passes the freshly resolved kit to the very
-next session you start from the home screen (so an edit one keystroke before New Session is never lost to a
-stale cache), and every other session launch (from another
+next session you start from the home screen, and every other session launch (from another
 terminal) derives the kit from the saved record at launch.
 
 The kit stays with the session: the pre-warmed runner behind
@@ -75,7 +74,7 @@ A preset's deltas resolve against the repository where the session starts: a nam
 skill or extension the preset turns off stays off **by name** (including one
 installed later), while an MCP server the preset excludes is
 left out of the session's server list, and deltas naming items the
-repository does not have are counted in the receipt instead of being dropped silently.
+repository does not have are counted in the receipt.
 
 ## In-session toggles
 

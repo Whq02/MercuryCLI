@@ -25,8 +25,7 @@ on 2026-10-23: peak hours are Monday–Friday 01:00–04:00 and 06:00–10:00 UT
 excluding Chinese public holidays; other hours cost half as much. Requests
 use their start time; older records without that timestamp use the recorded
 message time. The [2026 holiday calendar](https://en.bjhd.gov.cn/workinginhaidian/supportingservices/publicholidays/202512/t20251211_4797062.shtml)
-is included. Peak-window estimates for other years use the full rate because
-the holiday dates are not recorded.
+is included. Peak-window estimates for other years use the full rate.
 
 Without `--history`, `mercury usage` samples the current provider meters,
 like `/usage`; `--json` includes their windows, resets and observation times.
@@ -220,8 +219,8 @@ not approved; the run continued with other tools."`). A refusal you did answer
 (through a deny rule, a hook, or a host that said no) leaves a completed turn
 completed. An unanswered `AskUserQuestion` call also ends the run `blocked`,
 with the question quoted in `error`; Mercury reads the outcome from the run's
-recorded asks, never from the reply text, so a question written only in the
-reply finishes `completed`. An unknown slash command is `refused` with the same
+recorded asks, not from the reply text; a question written only in the reply
+finishes `completed`. An unknown slash command is `refused` with the same
 sentence the interactive screen gives (`Unknown command: /name · /help lists
 commands`) and exits 1.
 
@@ -680,8 +679,8 @@ Available commands include:
   its size, `live` when the daemon hosts it now, and its title or first
   prompt; `--all` reads every project, `--limit <n>` bounds the list. The id
   is what `mercury --resume <id>` reopens and `sessions delete` removes.
-- **`mercury sessions delete <id>`**: delete one saved session on purpose —
-  its transcript and the records kept beside it (receipts, resume snapshot) —
+- **`mercury sessions delete <id>`**: delete one saved session (its
+  transcript and the records kept beside it (receipts, resume snapshot)
   after a question; `--yes` skips the question for scripts. A session the
   daemon hosts now is refused, and an unknown id is refused with a hint to the
   roster (`/sessions` inside Mercury). Saved sessions are otherwise never

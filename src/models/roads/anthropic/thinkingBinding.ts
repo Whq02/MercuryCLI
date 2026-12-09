@@ -583,9 +583,9 @@ function isSameModel(a: string, b: string): boolean {
 }
 
 const THINKING_READ_BY_ALL: readonly string[] = [
-  'claude-opus-4-6', 'claude-opus-4-5', 'claude-opus-4-1', 'claude-opus-4',
-  'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-5', 'claude-sonnet-4', 'claude-3-7-sonnet', 'claude-3-5-sonnet',
-  'claude-haiku-4-5', 'claude-3-5-haiku',
+  'claude-opus-4-6', 'claude-opus-4-5', 'claude-opus-4-1',
+  'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-5',
+  'claude-haiku-4-5',
 ]
 
 const THINKING_READ_BY: Readonly<Record<string, readonly string[]>> = {
