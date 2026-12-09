@@ -19,10 +19,8 @@ import { getActiveMission } from './mission.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import { getIsInteractive } from '../../boot/process-state/processState.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { isEnvDefinedFalsy, isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
   verificationSummary,
   workspaceVerifiable,
@@ -176,15 +174,9 @@ export async function evaluateStopAttempt(
 
 const deliveredRuns = new Set<string>()
 
-function headlessMintAllowed(flag: string | undefined): boolean {
-  return getIsInteractive() || isEnvTruthy(flag)
-}
-
 export function mintDeliveryArtifact(owner: OwnerKey, runId: string, hasChanges: boolean): void {
   if (!hasChanges) return
-  const flag = flagEnv('MERCURY_DELIVERY_ARTIFACT')
-  if (isEnvDefinedFalsy(flag)) return
-  if (!headlessMintAllowed(flag)) return
+  if (!getIsInteractive()) return
   if (deliveredRuns.has(runId)) return
   deliveredRuns.add(runId)
   void (async () => {

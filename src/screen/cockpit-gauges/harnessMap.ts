@@ -12,9 +12,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 
 export function harnessMapEnabled(): boolean {
-  if (!flagEnabled('MERCURY_HARNESS_MAP')) return false
-  if (isSessionMarkedNonInteractive() && !(canAnswerAsks() && getSessionKind() === 'oculus')) return false
-  return true
+  return !isSessionMarkedNonInteractive() || (canAnswerAsks() && getSessionKind() === 'oculus')
 }
 
 let memo: string | null | undefined

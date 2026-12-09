@@ -1,5 +1,4 @@
 import { join } from 'node:path'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 
 export const MANIFEST_FILE = 'mercury-extension.json'
@@ -9,8 +8,6 @@ const SOURCES_FILE = 'sources.json'
 const INSTALLED_FILE = 'installed.json'
 
 export function getExtensionsRoot(): string {
-  const override = flagEnv('MERCURY_EXTENSIONS_DIR')
-  if (override && override.trim() !== '') return override.trim()
   return join(getMercuryHome(), 'extensions')
 }
 

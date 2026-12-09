@@ -3,7 +3,6 @@ import type { FlagSpec } from './spec.js'
 export const HEALTH_FLAGS: readonly FlagSpec[] = [
   { env: 'MERCURY_BOOT_PREFLIGHT', kind: 'default-on', summary: 'boot health preflight — cheap /health subset post-mount; FAULT-only notification + last-preflight.json the cert chip folds in (trust-cockpit)', off: '=0 no run, no artifact, no notification (byte-identical)' },
   { env: 'MERCURY_BUG_COMMAND', kind: 'default-on', summary: 'the /bug command; =0 removes it', off: '=0 no /bug' },
-  { env: 'MERCURY_COMPACTION_TRACE', kind: 'value', summary: 'compaction shape-trace opt-out (numeric-only rows; rides the invocation-trace gate — bespoke const read)', off: '=0 ⇒ no compaction rows (trace itself unaffected)' },
   { env: 'MERCURY_ERROR_REPORTING', kind: 'default-on', summary: 'error reports; =0 sends none', off: '=0 no error reports' },
   { env: 'MERCURY_FEEDBACK_COMMAND', kind: 'default-on', summary: 'the /feedback command; =0 removes it', off: '=0 no /feedback' },
   { env: 'MERCURY_FLUX_PROBE', kind: 'opt-in', summary: 'the FLUX terminal-fluidity probe ring (docs/programmes/FLUX.md): bounded monotonic-clock counters + frame-duration percentiles over the event→state→frame→write pipeline, read by the /health FLUX row and the scripts/streaming benches; session-latched like the Cache Clock (aggregates must not span a mid-session flip)', off: 'byte-identical — every probe entry point is a latched-boolean no-op; zero allocation, zero writes' },
