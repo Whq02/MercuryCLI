@@ -338,7 +338,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
       project: cwd,
       ...(pick.busy !== undefined ? { busy: pick.busy } : {}),
       promptCacheGib: point.promptCacheGib,
-      ...(placed.fits ? { backend: placed.backend, kv: placed.kv } : {}),
+      ...(placed.fits ? { backend: placed.backend, placement: placed.placement, kv: placed.kv } : {}),
     }
     writeServedRecord(record, scoped)
     let outbid = false
@@ -390,8 +390,9 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
     }
   }
   const settled = llama !== undefined ? placedAt(request.window, engineMachineOf(io, llama)) : placed
-  if (settled.fits && (settled.backend !== record.backend || settled.kv !== record.kv)) {
+  if (settled.fits && (settled.backend !== record.backend || settled.placement !== record.placement || settled.kv !== record.kv)) {
     record.backend = settled.backend
+    record.placement = settled.placement
     record.kv = settled.kv
     writeServedRecord(record, scoped)
   }

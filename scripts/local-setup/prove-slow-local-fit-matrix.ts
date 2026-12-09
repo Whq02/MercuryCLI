@@ -221,8 +221,8 @@ const win6Row4b = win6Picker.lines.find(l => l.includes('Qwen3.5 4B')) ?? ''
 const win6AfterRight = win6Picker.afterKeys.find(l => l.includes('Qwen3.5 4B')) ?? ''
 const win6Gib4b = extractGib(win6Row4b)
 const expectedWin64b = RECORDED_PROJECTIONS_B13082.engine['qwen3.5-4b'][65536] / 1024
-check('Windows 6 GB discrete GPU /model: Qwen3.5 4B defaults to 64k on GPU within 0.2 GiB of b13082', win6Row4b.includes('64k ctx') && !win6Row4b.includes('CPU · slow') && win6Gib4b !== undefined && Math.abs(win6Gib4b - expectedWin64b) <= 0.2, `row=${JSON.stringify(win6Row4b)} expected=${expectedWin64b.toFixed(1)}`)
-check('Windows 6 GB discrete GPU /model: stepping Qwen3.5 4B to 128k (overflows 6 GB VRAM) labels it CPU · slow', win6AfterRight.includes('128k ctx') && win6AfterRight.includes('CPU · slow'), `afterRight=${JSON.stringify(win6AfterRight)}`)
+check('Windows 6 GB discrete GPU /model: Qwen3.5 4B defaults to 64k whole on GPU within 0.2 GiB of b13082', win6Row4b.includes('64k ctx') && !win6Row4b.includes('GPU + CPU') && !win6Row4b.includes('CPU · slow') && win6Gib4b !== undefined && Math.abs(win6Gib4b - expectedWin64b) <= 0.2, `row=${JSON.stringify(win6Row4b)} expected=${expectedWin64b.toFixed(1)}`)
+check('Windows 6 GB discrete GPU /model: stepping Qwen3.5 4B to 128k (79% fits 6 GB VRAM) labels it GPU + CPU', win6AfterRight.includes('128k ctx') && win6AfterRight.includes('GPU + CPU'), `afterRight=${JSON.stringify(win6AfterRight)}`)
 
 const linux24Picker = capturePicker('linux24', LINUX24, 'qwen3.8', 'Qwen3.8 27B')
 const linux24Row27b = linux24Picker.lines.find(l => l.includes('Qwen3.8 27B')) ?? ''

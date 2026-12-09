@@ -1,3 +1,4 @@
+import type { LocalPlacement } from '../local-fit/index.js'
 import type { EngineBackend, EngineKv } from './server/models.js'
 
 type EngineModelState = 'serving' | 'loading' | 'on-disk' | 'not-pulled'
@@ -17,6 +18,9 @@ export type EngineFit = {
   availableGib: number
   memoryGib: number
   backend: EngineBackend
+  placement: LocalPlacement
+  fitTargetMib?: number
+  gpuAllocatedGib?: number
   kv: EngineKv
   parts: EngineFitParts
   tight?: true
@@ -65,6 +69,7 @@ export type EngineServed = {
   startedAt: string
   promptCacheGib: number
   backend?: EngineBackend
+  placement?: LocalPlacement
   kv?: EngineKv
 }
 

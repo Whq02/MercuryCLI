@@ -1,5 +1,5 @@
 import type { GgufSource } from '../hfCache.js'
-import { discreteGpuOf, discreteGpuRoomBytes, evaluateLocalFit, LOCAL_FIT_CPU_SHARE, localMachineFrom, unifiedGpuOf, type LocalFitLoad } from '../../local-fit/index.js'
+import { discreteGpuOf, discreteGpuRoomBytes, evaluateLocalFit, LOCAL_FIT_CPU_SHARE, localMachineFrom, unifiedGpuOf, type LocalFitLoad, type LocalPlacement } from '../../local-fit/index.js'
 import { llamaProjectionRefuses, type LlamaProjection } from './projection.js'
 
 export const GIB = 1024 ** 3
@@ -35,7 +35,7 @@ export type EngineCheckpoint = {
 export type EngineBackend = 'metal' | 'cuda' | 'vulkan' | 'cpu'
 export type EngineGpu = { backend: Exclude<EngineBackend, 'cpu'>; name: string; totalBytes: number; usableBytes: number; freeBytes: number; estimated?: boolean; contextAllowanceBytes?: number }
 type EngineParts = { weights: number; cache: number; promptCache: number; runtime: number }
-export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; memoryBytes: number; parts: EngineParts; fits: boolean; refused?: true; cpuFallback?: true; estimatedGpu?: boolean; contextAllowanceBytes?: number }
+export type EnginePlacement = { backend: EngineBackend; placement: LocalPlacement; fitTargetMib?: number; gpuAllocatedBytes?: number; hostMemoryBytes?: number; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; memoryBytes: number; parts: EngineParts; fits: boolean; refused?: true; cpuFallback?: true; estimatedGpu?: boolean; contextAllowanceBytes?: number }
 export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
 
 export const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
@@ -45,7 +45,7 @@ export function cardRoomBytes(gpu: Pick<EngineGpu, 'totalBytes' | 'freeBytes' | 
 }
 
 type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'onGpu' | 'kvCache' | 'promptCacheGib' | 'draft'>
-export type EngineSeat = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft }
+export type EngineSeat = { backend: EngineBackend; placement?: LocalPlacement; fitTargetMib?: number; kv: EngineKv; draft?: EngineDraft }
 type EngineLimits = { cpuBytes: number; gpu?: Pick<EngineGpu, 'backend' | 'usableBytes'> & Partial<Pick<EngineGpu, 'name' | 'totalBytes' | 'freeBytes' | 'estimated' | 'contextAllowanceBytes'>>; llamaBuild?: number; projected?: (seat: EngineSeat) => LlamaProjection | undefined }
 
 function engineFitLoad(load: EngineLoad, window: number, draft: EngineDraft | undefined, cacheTypes: readonly EngineKv[], projected?: (seat: EngineSeat) => LlamaProjection | undefined): LocalFitLoad {
@@ -73,8 +73,16 @@ function engineFitLoad(load: EngineLoad, window: number, draft: EngineDraft | un
     promptCacheMib: Math.round(load.promptCacheGib * 1024),
     ...(projected !== undefined
       ? {
-          projected: ({ backend, cacheType }) =>
-            backend === 'cpu' ? undefined : projected({ backend, kv: cacheType as EngineKv, ...(draft !== undefined ? { draft } : {}) }),
+          projected: ({ backend, cacheType, placement, fitTargetMib }) =>
+            backend === 'cpu'
+              ? undefined
+              : projected({
+                  backend,
+                  ...(placement !== undefined ? { placement } : {}),
+                  ...(fitTargetMib !== undefined ? { fitTargetMib } : {}),
+                  kv: cacheType as EngineKv,
+                  ...(draft !== undefined && placement !== 'gpu-cpu' ? { draft } : {}),
+                }),
         }
       : {}),
   }
@@ -120,13 +128,26 @@ export function placeEngine(load: EngineLoad, window: number, limits: EngineLimi
   const machine = seatMachine(limits.gpu, limits.cpuBytes)
   const res = evaluateLocalFit(machine, engineFitLoad(load, window, draft, load.kvCache, limits.projected))
   const kv = res.cacheType as EngineKv
-  const seatDraft = res.backend === 'cpu' ? undefined : draft
-  const said = res.backend === 'cpu' ? undefined : limits.projected?.({ backend: res.backend, kv, ...(seatDraft !== undefined ? { draft: seatDraft } : {}) })
+  const seatDraft = res.placement === 'gpu' ? draft : undefined
+  const said =
+    res.backend === 'cpu'
+      ? undefined
+      : limits.projected?.({
+          backend: res.backend,
+          placement: res.placement,
+          ...(res.fitTargetMib !== undefined ? { fitTargetMib: res.fitTargetMib } : {}),
+          kv,
+          ...(seatDraft !== undefined ? { draft: seatDraft } : {}),
+        })
   const refused = said !== undefined && llamaProjectionRefuses(said)
   const fits = res.verdict === 'fits' && !refused
   const limitBytes = res.limitBytes
   return {
     backend: res.backend,
+    placement: res.placement,
+    ...(res.fitTargetMib !== undefined ? { fitTargetMib: res.fitTargetMib } : {}),
+    ...(res.gpuAllocatedBytes !== undefined ? { gpuAllocatedBytes: res.gpuAllocatedBytes } : {}),
+    ...(res.placement === 'gpu-cpu' ? { hostMemoryBytes: res.hostBytes } : {}),
     kv,
     ...(seatDraft !== undefined ? { draft: seatDraft } : {}),
     needBytes: res.deviceNeedBytes,

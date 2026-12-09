@@ -20,6 +20,10 @@ const KV_SHARE: Readonly<Record<string, number>> = {
 export type LocalFitVerdict = 'fits' | 'close-apps' | 'does-not-fit' | 'unknown'
 export type LocalFitSource = 'projection' | 'measured' | 'estimate'
 export type LocalFitBackendPolicy = 'gpu-preferred' | 'gpu-only' | 'cpu-only'
+export type LocalPlacement = 'gpu' | 'gpu-cpu' | 'cpu'
+
+export const LOCAL_FIT_PARTIAL_MIN_SHARE = 0.5
+const LOCAL_FIT_PARTIAL_MIN_VRAM_BYTES = 256 * MIB
 
 export type LocalFitKv = { geometry: KvGeometry } | { bytesPerToken: number }
 
@@ -56,7 +60,7 @@ export type LocalFitLoad = {
   promptCacheMaxMib?: number
   externalMargin?: boolean
   measured?: LocalFitMeasured
-  projected?: (seat: { backend: LocalBackend; cacheType: string }) => LlamaProjection | undefined
+  projected?: (seat: { backend: LocalBackend; cacheType: string; placement?: LocalPlacement; fitTargetMib?: number }) => LlamaProjection | undefined
   reserved?: { gpuBytes?: number; ramBytes?: number }
   backendPolicy?: LocalFitBackendPolicy
   requireGpuRead?: boolean
@@ -75,7 +79,10 @@ export type LocalFitResult = {
   verdict: LocalFitVerdict
   reason?: string
   backend: LocalBackend
+  placement: LocalPlacement
   cpuFallback: boolean
+  fitTargetMib?: number
+  gpuAllocatedBytes?: number
   cacheType: string
   window: number
   deviceNeedBytes: number
@@ -107,7 +114,16 @@ function computeKvBytes(kv: LocalFitKv, window: number, slots: number, cacheType
 function formatFitWords(result: Omit<LocalFitResult, 'figure' | 'words'>, name?: string): { figure: string; words: string } {
   const figure = gibWords(result.totalMemoryBytes)
   const prefix = name ? `${name} ` : ''
-  const cpuSuffix = result.cpuFallback ? ' (on the CPU, slow)' : result.backend === 'cpu' ? ' (on the CPU)' : ''
+  const cpuSuffix =
+    result.placement === 'gpu-cpu'
+      ? result.gpuAllocatedBytes !== undefined
+        ? ` (GPU + CPU · ${gibWords(result.gpuAllocatedBytes)} on the card)`
+        : ' (GPU + CPU)'
+      : result.cpuFallback
+        ? ' (on the CPU, slow)'
+        : result.backend === 'cpu'
+          ? ' (on the CPU)'
+          : ''
   const estimateSuffix = result.source === 'estimate' && result.headroomBytes === 0 && result.parts.computeBytes === LOCAL_FIT_EXTERNAL_MARGIN_BYTES ? ' · estimate' : ''
   if (result.verdict === 'unknown') {
     return { figure: '', words: `${prefix}cannot be sized: ${result.reason ?? 'machine or model facts missing'}` }
@@ -132,10 +148,12 @@ function measuredResidentOf(load: LocalFitLoad, kv: LocalFitKv, slots: number, c
 }
 
 function seatRank(candidate: Omit<LocalFitResult, 'figure' | 'words'>): number {
-  if (candidate.verdict === 'fits' && !candidate.cpuFallback) return 4
-  if (candidate.verdict === 'close-apps' && !candidate.cpuFallback) return 3
-  if (candidate.verdict === 'fits' && candidate.cpuFallback) return 2
-  if (candidate.verdict === 'close-apps' && candidate.cpuFallback) return 1
+  if (candidate.verdict === 'fits' && candidate.placement === 'gpu') return 6
+  if (candidate.verdict === 'close-apps' && candidate.placement === 'gpu') return 5
+  if (candidate.verdict === 'fits' && candidate.placement === 'gpu-cpu') return 4
+  if (candidate.verdict === 'close-apps' && candidate.placement === 'gpu-cpu') return 3
+  if (candidate.verdict === 'fits' && candidate.placement === 'cpu') return 2
+  if (candidate.verdict === 'close-apps' && candidate.placement === 'cpu') return 1
   return 0
 }
 
@@ -150,6 +168,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
       verdict: 'unknown',
       reason: 'no KV cache geometry read',
       backend: machine.gpu?.backend ?? 'cpu',
+      placement: machine.gpu !== undefined ? 'gpu' : 'cpu',
       cpuFallback: false,
       cacheType: cacheTypes[0]!,
       window: load.window,
@@ -172,6 +191,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
       verdict: 'unknown',
       reason: 'GPU memory could not be read',
       backend: 'cpu',
+      placement: 'cpu',
       cpuFallback: false,
       cacheType: cacheTypes[0]!,
       window: load.window,
@@ -294,6 +314,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
         candidates.push({
           verdict,
           backend,
+          placement: 'gpu',
           cpuFallback: false,
           cacheType,
           window: load.window,
@@ -317,6 +338,66 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
             draftBytes: draftWeightsBytes,
           },
         })
+
+        if (gpu.kind === 'discrete' && !hardwareFits && policy !== 'gpu-only' && policy !== 'cpu-only') {
+          const partialLimit = Math.max(0, gpu.usableBytes - reservedGpu)
+          const partialFitTargetMib = Math.max(1, Math.round(gpu.reserveBytes / MIB))
+          const eligible = partialLimit >= LOCAL_FIT_PARTIAL_MIN_VRAM_BYTES && deviceAllocatedBytes > 0 && partialLimit >= deviceAllocatedBytes * LOCAL_FIT_PARTIAL_MIN_SHARE
+          if (eligible) {
+            const partialProj = load.projected?.({ backend, cacheType, placement: 'gpu-cpu', fitTargetMib: partialFitTargetMib })
+            const partialRefused =
+              partialProj !== undefined &&
+              (!partialProj.meetsTarget || partialProj.projectedBytes <= 0 || partialProj.projectedBytes + llamaCardKeptBytes(partialProj.totalBytes) > Math.min(partialProj.totalBytes, partialProj.freeBytes) - reservedGpu)
+            if (!partialRefused) {
+              const gpuPartBytes = partialProj !== undefined ? partialProj.projectedBytes : partialLimit
+              const fullCpuNeed = (load.weightsBytes + draftWeightsBytes + projectorBytes) + cacheBytes
+              const spilloverBytes = Math.max(0, fullCpuNeed - gpuPartBytes)
+              const partialComputeBytes = load.externalMargin === true ? LOCAL_FIT_EXTERNAL_MARGIN_BYTES : LOCAL_FIT_CPU_RUNTIME_BYTES
+              const ramLimit = Math.max(0, machine.ramUsableBytes - reservedRam)
+              const partialBaseRam = spilloverBytes + hostBytes + partialComputeBytes
+              const partialPromptCacheMib =
+                load.promptCacheMib !== undefined
+                  ? load.promptCacheMib
+                  : load.promptCacheMaxMib !== undefined && load.promptCacheMaxMib > 0
+                    ? sizedPromptCacheMib(ramLimit - partialBaseRam, load.promptCacheMaxMib)
+                    : 0
+              const partialPromptCacheBytes = partialPromptCacheMib * MIB
+              const partialHostRam = partialBaseRam + partialPromptCacheBytes
+              const partialRamFits = partialHostRam <= ramLimit
+              const partialFreeRamFits = availableRam === undefined || availableRam >= partialHostRam
+              const partialVerdict: LocalFitVerdict = !partialRamFits ? 'does-not-fit' : !partialFreeRamFits ? 'close-apps' : 'fits'
+              candidates.push({
+                verdict: partialVerdict,
+                backend,
+                placement: 'gpu-cpu',
+                cpuFallback: false,
+                fitTargetMib: partialFitTargetMib,
+                ...(partialProj !== undefined ? { gpuAllocatedBytes: partialProj.projectedBytes } : {}),
+                cacheType,
+                window: load.window,
+                deviceNeedBytes: gpuPartBytes,
+                deviceAllocatedBytes: gpuPartBytes,
+                hostBytes: partialHostRam,
+                promptCacheMib: partialPromptCacheMib,
+                promptCacheBytes: partialPromptCacheBytes,
+                totalMemoryBytes: gpuPartBytes + partialHostRam,
+                limitBytes: ramLimit,
+                ...(availableRam !== undefined ? { freeBytes: availableRam } : {}),
+                headroomBytes: gpu.reserveBytes,
+                source: partialProj !== undefined ? 'projection' : 'estimate',
+                ...(gpu.estimated === true ? { estimatedGpu: true, ...(gpu.contextAllowanceBytes !== undefined ? { contextAllowanceBytes: gpu.contextAllowanceBytes } : {}) } : {}),
+                parts: {
+                  weightsBytes: load.weightsBytes,
+                  cacheBytes,
+                  promptCacheBytes: partialPromptCacheBytes,
+                  computeBytes: partialComputeBytes,
+                  projectorBytes,
+                  draftBytes: draftWeightsBytes,
+                },
+              })
+            }
+          }
+        }
       } else {
         const resident = measuredResidentOf(load, kv, slots, cacheType)
         const source: LocalFitSource = resident !== undefined ? 'measured' : 'estimate'
@@ -340,6 +421,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
         candidates.push({
           verdict,
           backend: 'cpu',
+          placement: 'cpu',
           cpuFallback,
           cacheType,
           window: load.window,

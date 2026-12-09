@@ -10,6 +10,7 @@ import {
   type LocalGpuState,
   type LocalMachine,
   type LocalMachineIo,
+  type LocalPlacement,
 } from '../../../../models/local-fit/index.js'
 import { readLlamaFacts } from '../../../../models/local-engine/server/main.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
@@ -34,6 +35,8 @@ export interface CopyeditMachine {
 export interface CopyeditFit {
   fits: boolean
   onCpu: boolean
+  placement: LocalPlacement
+  fitTargetMib?: number
   neededBytes: number
   promptCacheMib: number
   sentence: string
@@ -104,13 +107,14 @@ export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): C
   const local = toLocalMachine(machine)
   const res = evaluateLocalFit(local, copyeditLoad(row, PROMPT_CACHE_MAX_MIB))
   const fits = res.verdict === 'fits' || res.verdict === 'close-apps'
-  const onCpu = res.backend === 'cpu' && !(local.gpuState === 'unreadable' && local.gpu === undefined)
-  const neededBytes = res.totalMemoryBytes
-  const where = onCpu ? ' (on the CPU, slow)' : ''
+  const onCpu = res.placement === 'cpu' && !(local.gpuState === 'unreadable' && local.gpu === undefined)
+  const placement: LocalPlacement = local.gpuState === 'unreadable' && local.gpu === undefined ? 'gpu' : res.placement
+  const neededBytes = placement === 'gpu-cpu' ? res.hostBytes : res.totalMemoryBytes
+  const where = placement === 'gpu-cpu' ? ' (GPU + CPU)' : onCpu ? ' (on the CPU, slow)' : ''
   const sentence = fits
     ? `${row.label} needs ${gibWords(neededBytes)} of the ${gibWords(res.limitBytes)} this machine can give a model${where}.`
     : `${row.label} needs ${gibWords(res.deviceNeedBytes)} and this machine can give a model ${gibWords(res.limitBytes)} (${gibWords(machine.ramBytes)} memory): pick a smaller engine in /copyedit.`
-  return { fits, onCpu, neededBytes, promptCacheMib: res.promptCacheMib, sentence }
+  return { fits, onCpu, placement, ...(res.fitTargetMib !== undefined ? { fitTargetMib: res.fitTargetMib } : {}), neededBytes, promptCacheMib: res.promptCacheMib, sentence }
 }
 
 export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: CopyeditMachine): string | undefined {
@@ -119,7 +123,7 @@ export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: Cop
   const fitting = rows.filter(row => {
     const res = evaluateLocalFit(local, copyeditLoad(row, PROMPT_CACHE_MAX_MIB))
     if (res.verdict !== 'fits' && res.verdict !== 'close-apps') return false
-    if (res.backend === 'cpu') return false
+    if (res.placement !== 'gpu') return false
     return local.gpu!.kind === 'discrete' || res.totalMemoryBytes <= machine.ramBytes * COPYEDIT_ROOM_SHARE
   })
   return fitting.sort((a, b) => b.bytes - a.bytes)[0]?.id

@@ -34,6 +34,7 @@ export {
 } from './machine.js'
 export {
   evaluateLocalFit,
+  LOCAL_FIT_PARTIAL_MIN_SHARE,
   type LocalFitBackendPolicy,
   type LocalFitKv,
   type LocalFitLoad,
@@ -42,4 +43,5 @@ export {
   type LocalFitResult,
   type LocalFitSource,
   type LocalFitVerdict,
+  type LocalPlacement,
 } from './evaluate.js'
