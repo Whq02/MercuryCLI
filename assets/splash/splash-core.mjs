@@ -88,17 +88,12 @@ const MENU = [
 ]
 
 const MODEL_NAMES = {
-  "claude-3-5-haiku-20241022": "Claude 3.5 Haiku",
   "claude-haiku-4-5-20251001": "Haiku 4.5",
   "claude-haiku-5-5": "Haiku 5.5",
-  "claude-3-5-sonnet-20241022": "Claude 3.5 Sonnet",
-  "claude-3-7-sonnet-20250219": "Claude 3.7 Sonnet",
-  "claude-sonnet-4-20250514": "Sonnet 4",
   "claude-sonnet-4-5-20250929": "Sonnet 4.5",
   "claude-sonnet-4-6": "Sonnet 4.6",
   "claude-sonnet-5": "Sonnet 5",
   "claude-sonnet-5-5": "Sonnet 5.5",
-  "claude-opus-4-20250514": "Opus 4",
   "claude-opus-4-1-20250805": "Opus 4.1",
   "claude-opus-4-5-20251101": "Opus 4.5",
   "claude-opus-4-6": "Opus 4.6",
