@@ -22,6 +22,7 @@ export function deckPaneView({
   TERRA,
   cols,
   compact,
+  critterShown,
   rawModel,
   model,
   costFigure,
@@ -51,6 +52,7 @@ export function deckPaneView({
   TERRA: string
   cols: number
   compact: boolean
+  critterShown: boolean
   rawModel: string
   model: string
   costFigure: string
@@ -115,9 +117,11 @@ export function deckPaneView({
           )
           return (
             <Box flexDirection="row">
-              <Box flexShrink={0} marginRight={1}>
-                <MiniCritter bare />
-              </Box>
+              {critterShown ? (
+                <Box flexShrink={0} marginRight={1}>
+                  <MiniCritter bare />
+                </Box>
+              ) : null}
               <Box flexDirection="column" flexGrow={1}>
                 {denseRow}
                 {opsRow}

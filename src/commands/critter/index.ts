@@ -3,8 +3,9 @@ import type { Command } from '../catalogue/commands.js'
 const critter = {
   type: 'local-jsx',
   name: 'critter',
+  argumentHint: '[on|off]',
   isEnabled: () => true,
-  description: 'Choose the session critter',
+  description: 'Choose the session critter or hide it from the working band',
   load: () => import('./critter.js'),
 } satisfies Command
 
