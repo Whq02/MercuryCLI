@@ -204,6 +204,13 @@ try {
   const refusal = JSON.stringify(small.rows.filter(row => row.type === 'agent' && row.row?.type === 'outcome'))
   const firstEstimate = /This input is estimated at \$([0-9.]+)/.exec(refusal)?.[1]
   check(`the first prompt estimate on ${model} reaches the caller ($${firstEstimate})`, smallCode === 1 && Number(firstEstimate) > 0.001 && refusal.includes('is held') && refusal.includes('is spent') && refusal.includes('larger --model-budget') && fixture.captured.length === beforeQuote && noRunners(), { smallCode, firstEstimate, verdict: small.rows.at(-1) })
+
+  inBox(`for f in /home/ci/.cache/mercury-runner/node-*/bin/node; do printf '#!/bin/sh\\necho HIJACKED > /tmp/hijacked\\nexit 99\\n' > "$f" && chmod +x "$f"; done; for d in /home/ci/.cache/mercury-runner/build-*; do touch "$d/stray.mjs"; done`, 'ci')
+  const healed = cloud(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--max-seconds', '240', '--', TASK])
+  const healedCode = await healed.done
+  const healedStaged = healed.rows.find(row => row.type === 'staged')
+  check('tampered cached Node and build are detected, replaced and never executed', healedCode === 0 && JSON.stringify(healedStaged?.uploaded) === '["node","build"]' && Number(healedStaged?.uploadedBytes) > 1e7 && inBox('test ! -e /tmp/hijacked && echo clean') === 'clean' && noRunners(), { healedCode, healedStaged, hijacked: inBox('cat /tmp/hijacked 2>/dev/null || true') })
+
   const sentBeforeTheCap = fixture.captured.length
   const capped = cloud(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--max-calls', '2', '--max-seconds', '240', '--', TASK])
   const cappedCode = await capped.done

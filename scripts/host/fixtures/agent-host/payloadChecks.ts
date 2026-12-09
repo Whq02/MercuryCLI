@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,7 +8,7 @@ import nodeLock from '../../../../vendor/node.lock.json' with { type: 'json' }
 
 const root = mkdtempSync(join(tmpdir(), 'agent-host-payload-'))
 process.env.MERCURY_CONFIG_DIR = join(root, 'config')
-const { declaredRunnerFiles, runnerNodeArchive, stageRunnerPayload } = await import('../../../../src/models/agent-host/local/payload.ts')
+const { declaredRunnerFiles, runnerNodeArchive, stageRunnerPayload, tarMemberSha256 } = await import('../../../../src/models/agent-host/local/payload.ts')
 
 let failures = 0
 let checks = 0
@@ -54,6 +55,10 @@ try {
     check('the pinned archive is taken from the lock’s address and kept', asked.length === before + 1 && asked.at(-1) === pin.url && createHash('sha256').update(readFileSync(path)).digest('hex') === pin.sha256 && JSON.stringify(readdirSync(held)) === JSON.stringify([pin.archive]), { path, held: readdirSync(held) })
     const again = await runnerNodeArchive('linux-arm64', signal, serving(Buffer.from('must not be asked')))
     check('a kept archive that still matches is not downloaded again', again === path && asked.length === before + 1, { asked: asked.length - before })
+    const member = `${pin.archive.replace(/\.tar\.gz$/, '')}/bin/node`
+    const extractedSha = createHash('sha256').update(execFileSync('tar', ['-xzOf', path, member], { maxBuffer: 256 * 1024 * 1024 })).digest('hex')
+    const streamedSha = await tarMemberSha256(path, member, pin.sha256)
+    check('tarMemberSha256 matches tar -xzOf for the pinned Linux node binary', streamedSha === extractedSha, { streamedSha, extractedSha })
   } else {
     console.log(`[SKIP] the accept and reuse legs: ${pin.archive} is not in vendor/node/archive (bun run setup fetches it)`)
   }
