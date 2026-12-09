@@ -307,6 +307,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
         pricePerHour: lease.vendor === 'box' ? undefined : lease.pricePerHour,
         ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree } : {}),
         expiresAt: lease.expiresAt,
+        ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
       })
       const { worktree, commit } = await syncCommit(lease, { repo, commit: 'HEAD' }, lease.signal)
       const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl })

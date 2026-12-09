@@ -48,6 +48,12 @@ You rent it and you stop its billing at the provider. When a runner ends,
 Mercury removes its own folder, processes and containers from the machine. It
 never powers the machine off.
 
+The first time Mercury connects to a machine's address, at `mercury host add`
+or at a start, it saves the machine's SSH host key in its own `known_hosts`
+and prints one line with the key's type and fingerprint. A key that differs
+later stops the start before anything is sent: the message names the key the
+machine now sends and the `ssh-keygen -R` command that forgets the old one.
+
 **`modal:im-ID`** rents a Modal sandbox with 2 cores and 4 GiB from that image.
 It needs `--cap-usd` and a Modal token connected in `/llmhost`. Mercury turns
 the cap into a lifetime that is set when the sandbox is created, so Modal stops
@@ -187,6 +193,7 @@ follow it as an instruction.
 |---|---|
 | `Cloud runners are off` | Set `cloudRunners.mode` to `ask` or `auto` in your user settings. |
 | `No computer is saved as …` | Save the machine with `mercury host add`, or use one of the names it lists. It says so before it asks. |
+| `its host key has changed` | If you rebuilt the machine, run the `ssh-keygen -R` command it prints and start again; the next start prints the new key's fingerprint. If you did not, do not connect: something may sit between this computer and the machine. |
 | `could not sign in` or `no answer from …`, with `nothing was started` | The machine was never reached, so nothing is on it and no runner is listed. Run the `ssh` line it prints to test the machine, then start again. |
 | It asks you to install `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
 | `Install Docker Buildx on the runner for this Dockerfile` | Install Docker's Buildx plugin there, or run on the machine itself with `--runtime bare-ssh`. |

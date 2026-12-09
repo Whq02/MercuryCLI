@@ -104,7 +104,7 @@ function vastStep(event: CloudRentalProgress): string | undefined {
 }
 
 type CiRow =
-  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number }
+  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number; hostKeySaved?: { host: string; port: number; key: string } }
   | { type: 'runtime'; mode: string; commit: string; shards: number; parallel: number }
   | { type: 'build' | 'log'; text: string; shard?: number }
   | { type: 'start'; shard: number }
@@ -113,7 +113,7 @@ type CiRow =
   | CloudRentalProgress
 
 type AgentRow =
-  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number }
+  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number; hostKeySaved?: { host: string; port: number; key: string } }
   | { type: 'attached'; offset: number; calls: number; spentUsd: number }
   | { type: 'staged'; commit: string; uploaded: readonly string[]; uploadedBytes: number }
   | { type: 'started'; models: readonly string[]; modelBudgetUsd: number; maxCalls: number; ref: string }
@@ -564,6 +564,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
       case 'lease':
         this.buildingImage = false; this.buildNote = ''
         this.id = r.runner; if (r.vendor) this.vendor = r.vendor; this.rate = r.pricePerHour ?? this.rate; this.expires = r.expiresAt
+        if (r.hostKeySaved) say(`first connection to ${inline(r.hostKeySaved.host)} port ${r.hostKeySaved.port} · its host key is saved · ${inline(r.hostKeySaved.key)}`)
         if (this.vendor === 'vast' && this.rate !== undefined) say(`machine rented · ${money(this.rate)}/hr with its disk, ${this.vastNet} · runner ${this.id} · Mercury destroys it by ${clock(this.expires)}`)
         else if (this.vendor === 'modal' && this.rate !== undefined) say(`sandbox rented · ${money(this.rate)}/hr · Modal stops it by ${clock(this.expires)} · runner ${this.id}`)
         else say(`connected · runner ${this.id} · ends by ${clock(this.expires)}`)
@@ -930,6 +931,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
       case 'lease':
         this.buildingImage = false; this.buildNote = ''
         this.id = r.runner; if (r.vendor) this.vendor = r.vendor; this.rate = r.pricePerHour ?? this.rate; this.expires = r.expiresAt
+        if (r.hostKeySaved) say(`first connection to ${inline(r.hostKeySaved.host)} port ${r.hostKeySaved.port} · its host key is saved · ${inline(r.hostKeySaved.key)}`)
         if (this.vendor === 'vast' && this.rate !== undefined) say(`machine rented · ${money(this.rate)}/hr with its disk, ${this.vastNet} · runner ${this.id} · Mercury destroys it by ${clock(this.expires)}`)
         else if (this.vendor === 'modal' && this.rate !== undefined) say(`sandbox rented · ${money(this.rate)}/hr · Modal stops it by ${clock(this.expires)} · runner ${this.id}`)
         else say(`connected · runner ${this.id} · ends by ${clock(this.expires)}`)

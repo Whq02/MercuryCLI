@@ -107,6 +107,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       pricePerHour: lease.vendor === 'box' ? undefined : lease.pricePerHour,
       ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree } : {}),
       expiresAt: lease.expiresAt,
+      ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
     })
     const { worktree, commit } = await syncCommit(lease, { repo: cwd, commit: 'HEAD', trackedPatch: true }, lease.signal)
     const mode = requested === 'bare-ssh' ? requested : await remote(lease.target, detectRuntime(worktree, image), { signal: lease.signal })

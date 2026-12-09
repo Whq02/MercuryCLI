@@ -6,7 +6,7 @@ import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { runnerComputeSeconds } from '../costs.js'
 import { listBoxes, readBox } from '../boxes.js'
-import { reachBox } from './firstContact.js'
+import { reachBox, type HostKeySaved } from './firstContact.js'
 import { closeWorkspace, openWorkspace, workspaceFor } from './workspace.js'
 import type { RunnerSpec } from './admission.js'
 export { runnerSpec } from './admission.js'
@@ -26,7 +26,7 @@ export type RunnerRecord = Times & (
   | { vendor: 'modal'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }
   | { vendor: 'vast'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }
 ) & { status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string; targetLabel?: string; endedAt?: string }
-export type RunnerLease = Times & Resource & { signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; detach(): void; release(reason: Reason): Promise<void> }
+export type RunnerLease = Times & Resource & { hostKeySaved?: HostKeySaved; signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; detach(): void; release(reason: Reason): Promise<void> }
 export interface OpenLeaseOptions {
   readonly onProgress?: (event: CloudRentalProgress) => void
   readonly prepared?: VastRentOptions['prepared']
@@ -81,10 +81,10 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
   const { idleMs, maxMs } = spec
   const { targetLabel } = options
   const startedAt = new Date().toISOString(), id = 'run-' + randomUUID(), workdir = workspaceFor(id)
-  let resource: Resource, seconds: number, expires = Date.parse(startedAt)
+  let resource: Resource, seconds: number, expires = Date.parse(startedAt), hostKeySaved: HostKeySaved | undefined
   if (spec.vendor === 'box') {
     const target = savedRunnerBox(spec.name)
-    await reachBox(targetLabel, target, signal)
+    hostKeySaved = await reachBox(targetLabel, target, signal)
     resource = { target, vendor: 'box' }; seconds = runnerComputeSeconds(0, 0, maxMs); expires = Date.parse(startedAt) + 1000 * seconds
   } else if (spec.vendor === 'modal') {
     const { rent } = await import('./rental.js')
@@ -150,6 +150,6 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     deadline = startTimeout(() => stop('deadline'), Math.max(0, expires - Date.now()))
     await remote(resource.target, openWorkspace(id, Math.max(1, Math.ceil((expires - Date.now()) / 1000))), { signal: controller.signal })
     controller.signal.throwIfAborted(); record.status = 'running'; save(record)
-    armIdle(); return { ...lease, signal: controller.signal, active, detach, release }
+    armIdle(); return { ...lease, ...(hostKeySaved === undefined ? {} : { hostKeySaved }), signal: controller.signal, active, detach, release }
   } catch (error) { await release('failed'); throw error }
 }

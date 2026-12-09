@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:f
 import { join } from 'node:path'
 import { z } from 'zod/v4'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
+import { hostKeyChangedWords, watchHostKey, type HostKeySaved } from './compute/firstContact.js'
 import { hostDirectory } from './store.js'
 import { hostRunner, inspectBoxMachine, inspectSsh, type HostRunner, type SshTarget } from './ssh.js'
 
@@ -70,7 +71,7 @@ export function boxTargetSummary(box: Pick<HostBox, 'target'>): string {
   const port = box.target.port ? `:${box.target.port}` : ''
   return `${user}${box.target.host}${port}`
 }
-export async function discoverBox(input: BoxInput, runner: HostRunner = hostRunner, signal: AbortSignal = new AbortController().signal, options: { replace?: boolean } = {}): Promise<HostBox> {
+export async function discoverBox(input: BoxInput, runner: HostRunner = hostRunner, signal: AbortSignal = new AbortController().signal, options: { replace?: boolean } = {}): Promise<HostBox & { hostKeySaved?: HostKeySaved }> {
   boxNameSchema.parse(input.name)
   if (input.kind === 'ssh' && input.name === 'this-computer') throw new Error('The name this-computer is reserved for the computer running Mercury.')
   if (input.kind === 'ssh' && !input.target || input.kind === 'this-computer' && input.target) throw new Error('Choose this computer or an SSH target, not both.')
@@ -79,18 +80,19 @@ export async function discoverBox(input: BoxInput, runner: HostRunner = hostRunn
   if (changed && (!options.replace || previous.kind !== input.kind)) {
     throw new Error(`That name is already saved for ${boxTargetSummary(previous)}, so nothing was changed. Pass --replace to update it, or run mercury host remove ${input.name} first.`)
   }
+  const hostKey = input.target ? await watchHostKey(input.target, signal) : undefined
   let text: string
   try {
     text = input.target ? (await inspectSsh(input.target, runner, signal, input.os ?? 'linux')).facts! : await inspectBoxMachine(undefined, input.os, runner, signal)
   } catch (error) {
-    if (changed && previous) {
-      const msg = error instanceof Error ? error.message : String(error)
-      throw new Error(`${msg.trimEnd()}\n${input.name} was not changed: it is still ${boxTargetSummary(previous)}.`)
-    }
-    throw error
+    const said = error instanceof Error ? error.message : String(error)
+    const keyChanged = hostKeyChangedWords(input.name, said, 'nothing was saved')
+    if (keyChanged === undefined && !(changed && previous)) throw error
+    throw new Error(`${keyChanged ?? said.trimEnd()}${changed && previous ? `\n${input.name} was not changed: it is still ${boxTargetSummary(previous)}.` : ''}`)
   }
   const box = boxFacts(input, text)
   writeBox(box)
-  return box
+  const hostKeySaved = await hostKey?.()
+  return hostKeySaved === undefined ? box : { ...box, hostKeySaved }
 }
 export const boxHardwareWords = (box: HostBox): string => `${box.os} · ${Math.round(box.memoryGb)} GB ${box.unifiedMemory ? 'unified memory' : 'RAM'} · ${box.engines.map(engine => engine.kind + ' ' + engine.version).join(' · ') || 'no engine found'}`
