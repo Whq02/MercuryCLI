@@ -6,25 +6,30 @@ package="${MERCURY_SDK_PYTHON_PACKAGE:-$root/sdk-py}"
 push=false
 case "${1:-}" in '') ;; --push) push=true ;; *) echo 'usage: publish-pypi.sh [--push]' >&2; exit 2;; esac
 [ "$#" -le 1 ] || exit 2
+floor="$(sed -n 's/^requires-python = ">=\([0-9][0-9.]*\)"$/\1/p' "$package/pyproject.toml")"
+[ -n "$floor" ] || { echo "publish-pypi.sh: $package/pyproject.toml declares no requires-python floor" >&2; exit 1; }
+at_floor() {
+  command -v "$1" >/dev/null 2>&1 && "$1" -c "import sys; sys.exit(sys.version_info[:2] < tuple(map(int, '$floor'.split('.'))))" >/dev/null 2>&1
+}
 resolve_python() {
-  if [ -n "${PYTHON:-}" ] && command -v "$PYTHON" >/dev/null 2>&1 && "$PYTHON" -c 'import sys' >/dev/null 2>&1; then
+  if [ -n "${PYTHON:-}" ] && at_floor "$PYTHON"; then
     printf '%s' "$PYTHON"
     return 0
   fi
   local candidates cand
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) candidates="python python3" ;;
-    *) candidates="python3 python" ;;
+    *) candidates="python3 $(compgen -c python3. | grep -xE 'python3\.[0-9]+' | sort -t. -k2,2nr | uniq) python" ;;
   esac
   for cand in $candidates; do
-    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys' >/dev/null 2>&1; then
+    if at_floor "$cand"; then
       printf '%s' "$cand"
       return 0
     fi
   done
   return 1
 }
-py="$(resolve_python)" || { echo 'publish-pypi.sh: no working Python 3 found on PATH' >&2; exit 1; }
+py="$(resolve_python)" || { echo "publish-pypi.sh: no Python $floor or newer on PATH, the floor $package/pyproject.toml declares" >&2; exit 1; }
 "$py" -m twine --version >/dev/null 2>&1 || { echo "publish-pypi.sh: $py has no twine module, so the upload cannot start; install twine for it, or run: uv run --no-project --with twine --python $(command -v "$py" || echo "$py") bash scripts/sdk/publish-pypi.sh${1:+ $1}" >&2; exit 1; }
 rm -rf "$package/dist"
 "$py" "$package/build_backend.py" "$package/dist"

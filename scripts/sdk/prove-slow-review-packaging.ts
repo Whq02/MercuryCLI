@@ -4,10 +4,19 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, sym
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BUN, PYTHON } from './runtime.ts'
+import { python3Candidates } from '../lib/python3.ts'
+import { BUN, PYTHON, SDK_PYTHON_FLOOR } from './runtime.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'sdk-package-review-')))
+const PIP_PROBE = `import sys
+version = '.'.join(map(str, sys.version_info[:3]))
+if sys.version_info[:2] < tuple(int(n) for n in sys.argv[1].split('.')):
+    sys.exit(f'{version}: below {sys.argv[1]}')
+try:
+    import pip._internal.commands.install
+except ImportError as error:
+    sys.exit(f'{version}: no pip' if error.name == 'pip' else f"{version}: pip's install command fails to import {error.name or error}")`
 function run(command: string, args: string[], env = process.env, cwd = scratch) {
   const result = spawnSync(command, args, { cwd, env: { ...env, PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8', timeout: 120000 })
   assert.equal(result.status, 0, `${command}: ${result.stdout}${result.stderr}`)
@@ -24,7 +33,7 @@ try {
   for (const dir of ['sdk', 'sdk-py']) cpSync(join(root, dir), join(scratch, dir), { recursive: true, filter: p => !excluded(p) })
   const pkg = JSON.parse(readFileSync(join(scratch, 'sdk/package.json'), 'utf8'))
   assert.equal(pkg.homepage, 'https://mercury-cli.ai'); assert.equal(pkg.repository.directory, 'sdk')
-  const venvPython = (name: string) => { run(PYTHON, ['-m', 'venv', '--without-pip', join(scratch, name)]); return join(scratch, name, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python') }
+  const venvPython = (name: string, base = PYTHON) => { run(base, ['-m', 'venv', '--without-pip', join(scratch, name)]); return join(scratch, name, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python') }
   const sourceImport = (python: string) => run(python, ['-c', `import mercury_cli_sdk as s;from pathlib import Path;assert Path(s.__file__).resolve()==Path(${JSON.stringify(join(scratch, 'sdk-py/src/mercury_cli_sdk/__init__.py'))}),s.__file__`])
   const python = venvPython('venv')
   const purelib = run(python, ['-c', 'import sysconfig;print(sysconfig.get_paths()["purelib"])']).trim()
@@ -33,17 +42,23 @@ try {
   sourceImport(python)
   console.log('PASS PEP 660 editable wheel from the build backend, installed into a clean venv made without pip (the venv needs no ensurepip), imports the source tree')
   const pipEnv = { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: '1', PIP_NO_INPUT: '1', PYTHONDONTWRITEBYTECODE: '1' }
-  const pip = spawnSync(PYTHON, ['-m', 'pip', '--version'], { encoding: 'utf8', timeout: 60000, env: pipEnv })
-  if (pip.status === 0) {
-    const target = venvPython('venv-pip')
-    const installed = spawnSync(PYTHON, ['-m', 'pip', '--python', target, 'install', '--no-index', '--no-deps', '--no-build-isolation', '-e', join(scratch, 'sdk-py')], { cwd: scratch, env: pipEnv, encoding: 'utf8', timeout: 120000 })
+  const passedOver: string[] = []
+  const pipPython = python3Candidates(root).find(candidate => {
+    const probe = spawnSync(candidate, ['-c', PIP_PROBE, SDK_PYTHON_FLOOR], { encoding: 'utf8', timeout: 60000, env: pipEnv })
+    if (probe.status !== 0) passedOver.push(`${candidate} ${probe.stderr.trim().split('\n').pop() || `exits ${probe.status ?? probe.signal}`}`)
+    return probe.status === 0
+  })
+  if (pipPython !== undefined) {
+    const pip = spawnSync(pipPython, ['-m', 'pip', '--version'], { encoding: 'utf8', timeout: 60000, env: pipEnv })
+    const target = venvPython('venv-pip', pipPython)
+    const installed = spawnSync(pipPython, ['-m', 'pip', '--python', target, 'install', '--no-index', '--no-deps', '--no-build-isolation', '-e', join(scratch, 'sdk-py')], { cwd: scratch, env: pipEnv, encoding: 'utf8', timeout: 120000 })
     if (installed.signal !== null) console.log(`SKIP pip editable install: pip did not finish within 120 s on this host (ended by ${installed.signal}); the backend road above stands`)
     else {
       assert.equal(installed.status, 0, `pip: ${installed.stdout}${installed.stderr}`)
       sourceImport(target)
-      console.log(`PASS pip editable install (${pip.stdout.trim().split(' from ')[0]} of the running interpreter, driving the pip-less venv) and source import`)
+      console.log(`PASS pip editable install (${pip.stdout.trim().split(' from ')[0]} of ${pipPython}, driving the pip-less venv) and source import`)
     }
-  } else console.log('SKIP pip editable install: the running python3 carries no pip (the backend road above stands)')
+  } else console.log(`SKIP pip editable install: no interpreter at the SDK's ${SDK_PYTHON_FLOOR} floor can import pip's install command (the backend road above stands): ${passedOver.join('; ')}`)
   mkdirSync(join(scratch, 'scripts/sdk'), { recursive: true })
   for (const name of ['publish-npm.sh', 'publish-pypi.sh']) cpSync(join(root, 'scripts/sdk', name), join(scratch, 'scripts/sdk', name))
   symlinkSync(join(root, 'node_modules'), join(scratch, 'node_modules'), 'junction')

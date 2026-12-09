@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import ts from 'typescript'
 import { execSync, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BUN, PYTHON, resolvePython } from './runtime.ts'
+import { BUN, PYTHON } from './runtime.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const scratch = mkdtempSync(join(tmpdir(), 'sdk-build-'))
@@ -140,12 +140,6 @@ try {
   assert(negative.stdout.includes('7 errors'), negative.stdout)
   command(PYTHON, [join(scratch, 'negative.py')], scratch, { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(scratch, 'sdk-py/src') })
   assert.equal(BUN, process.execPath)
-  if (process.platform !== 'win32') {
-    const fakeBin = join(scratch, 'fake-bin'); mkdirSync(fakeBin, { recursive: true })
-    writeFileSync(join(fakeBin, 'python3'), '#!/bin/sh\nexit 9009\n'); chmodSync(join(fakeBin, 'python3'), 0o755)
-    writeFileSync(join(fakeBin, 'python'), '#!/bin/sh\nexit 0\n'); chmodSync(join(fakeBin, 'python'), 0o755)
-    assert.equal(resolvePython({ ...process.env, PATH: fakeBin }), 'python')
-  }
   console.log('PASS pyright strict refuses seven wrong keyword options on run, run_sync, connect, connect_sync and prewarm')
   mkdirSync(join(scratch, 'consumer/node_modules'), { recursive: true })
   cpSync(join(scratch, 'sdk'), join(scratch, 'consumer/node_modules/mercury-cli-sdk'), { recursive: true, filter: p => !/[\\/]src[\\/]/.test(p) })

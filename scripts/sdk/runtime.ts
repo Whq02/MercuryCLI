@@ -1,13 +1,10 @@
-import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { PYTHON3, python3AtFloor } from '../lib/python3.ts'
+
+const ROOT = join(import.meta.dir, '..', '..')
+export const SDK_PYTHON_FLOOR = /^requires-python = ">=([\d.]+)"$/m.exec(readFileSync(join(ROOT, 'sdk-py', 'pyproject.toml'), 'utf8'))![1]!
 
 export const BUN = process.execPath
 
-export function resolvePython(env: NodeJS.ProcessEnv = process.env): string {
-  for (const [cmd, ...lead] of [['python3'], ['python'], ['py', '-3']] as const) {
-    const probe = spawnSync(cmd, [...lead, '-c', 'import sys; print(sys.executable)'], { env, encoding: 'utf8', timeout: 10000, windowsHide: true })
-    if (probe.status === 0) return lead.length ? probe.stdout.trim() || cmd : cmd
-  }
-  return 'python3'
-}
-
-export const PYTHON = resolvePython()
+export const PYTHON = python3AtFloor(ROOT, SDK_PYTHON_FLOOR) ?? PYTHON3
