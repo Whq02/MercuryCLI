@@ -87,7 +87,7 @@ export function registerDebugSkill(): void {
         `- project: ${projectSettings}`,
         `- local: ${localSettings}`,
         '',
-        'Live diagnostic resources (readable with `Read`): `mercury://health/cert`, `mercury://health/gate`, `mercury://health/box`, `mercury://run/current`, `mercury://execution`, `mercury://seat`.',
+        'Live diagnostic resources (readable with `Read`): `mercury://health/cert`, `mercury://health/box`, `mercury://run/current`, `mercury://execution`, `mercury://seat`.',
         '',
         'Steps:',
         `1. Inspect the ${TAIL_LINES}-line tail above, then Grep the full log for \`[ERROR]\` and \`[WARN]\`.`,
