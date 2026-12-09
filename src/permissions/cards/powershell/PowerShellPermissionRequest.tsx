@@ -76,7 +76,7 @@ export function PowerShellPermissionRequest({
 
   useLoad(signal => {
     if (!isSingleLine) return
-    getCompoundCommandPrefixesStatic(command, element => isAllowlistedCommand(element, command))
+    return getCompoundCommandPrefixesStatic(command, element => isAllowlistedCommand(element, command))
       .then(prefixes => {
         if (signal.aborted || userEditedRef.current) return
         const prefix = prefixes.length === 1 ? prefixes[0] : undefined

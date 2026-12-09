@@ -109,7 +109,7 @@ export function PermissionExplainerContent({
   useLoad(signal => {
     if (!promise) return
     setResolved('pending')
-    void promise.then(value => {
+    return promise.then(value => {
       if (signal.aborted) return
       setResolved(value)
     })

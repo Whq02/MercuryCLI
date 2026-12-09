@@ -159,7 +159,7 @@ function ShellPermissionRequest(
       const parsed = BashTool.inputSchema.safeParse({ command: subcommand })
       return parsed.success ? BashTool.isReadOnly(parsed.data) : false
     }
-    getCompoundCommandPrefixesStatic(command, isReadOnly)
+    return getCompoundCommandPrefixesStatic(command, isReadOnly)
       .then(prefixes => {
         if (signal.aborted || userEditedRef.current) return
         if (prefixes.length === 1) {

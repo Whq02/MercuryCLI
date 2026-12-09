@@ -50,7 +50,13 @@ export async function runToolCardDump(options: {
     const toolListMod = await import('../../src/tools/kit/toolList.js')
     const { parseForSecurity } = await import('../../src/permissions/rules/decision/commandAnalysis.js')
     const { isSedInPlaceEdit } = await import('../../src/tools/shell/sedEditParser.js')
-    const { renderToAnsiString } = await import('../../src/screen/renderer/staticRender.js')
+    const staticRenderMod = await import('../../src/screen/renderer/staticRender.js')
+    const renderStatic =
+      typeof (staticRenderMod as Record<string, unknown>).renderToAnsiStringSettled === 'function'
+        ? (staticRenderMod as { renderToAnsiStringSettled: (node: React.ReactNode, cols?: number) => Promise<string> }).renderToAnsiStringSettled
+        : staticRenderMod.renderToAnsiString
+    const { getCliHighlightPromise } = await import('../../src/screen/highlighted-code/cliHighlight.js')
+    await getCliHighlightPromise()
     const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.js')
     const { AppStateProvider } = await import('../../src/screen/app-state/AppState.js')
     const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.js')
@@ -99,7 +105,7 @@ export async function runToolCardDump(options: {
         AppStateProvider,
         { initialState: getDefaultAppState(), children: React.createElement(ThemeProvider, { initialState: 'dark', children: node as React.ReactElement }) },
       )
-      return await renderToAnsiString(wrapped, cols)
+      return await renderStatic(wrapped, cols)
     }
 
     function resolveMember(tool: Record<string, unknown>, key: string): unknown {
