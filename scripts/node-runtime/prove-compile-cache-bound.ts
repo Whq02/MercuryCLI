@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { join } from 'node:path'
 import { prewarmInstalledBundle } from '../../src/platform/update-channel/installedCompileCache.ts'
 import { pruneSupersededVersions, uninstallLayout, type LayoutRoots } from '../../src/platform/update-channel/installLayout.ts'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { COMPILE_CACHE_MAX_BYTES, COMPILE_CACHE_MAX_FILES, COMPILE_CACHE_PRUNE_INTERVAL_MS, pruneCompileCache } from '../../src/platform/node-runtime/compileCachePrune.ts'
 
@@ -75,6 +76,33 @@ try {
   const remainingAfterTomb = readdirSync(join(huge, 'compile-cache'))
   assert.ok(!remainingAfterTomb.includes(tomb.split(/[\\/]/).pop()!), `pruneCompileCache left interrupted retired dir behind (entries=${remainingAfterTomb.join(',')}); check compileCachePrune.ts`)
   console.log('PASS the next pass finishes an interrupted retired-directory removal')
+
+  const legacy = makeHome('activation')
+  const dist = join(import.meta.dir, '../../dist')
+  const built = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')) as { version: string }
+  const installs = join(legacy, 'versions')
+  const installed = join(installs, built.version)
+  const lock = join(installs, '.update.lock')
+  mkdirSync(installed, { recursive: true })
+  mkdirSync(lock)
+  copyDistCli(dist, installed)
+  const activationCache = join(legacy, 'compile-cache')
+  const query = (): string => {
+    const vars = { ...process.env, MERCURY_CONFIG_DIR: legacy, MERCURY_VERSIONS_DIR: installs, NODE_COMPILE_CACHE: activationCache }
+    delete vars.NODE_DISABLE_COMPILE_CACHE
+    const r = spawnSync(nodeBinPath(), [join(installed, 'mercury.mjs'), '--version'], { env: vars, encoding: 'utf8', timeout: 25_000 })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout.trim(), `Mercury ${built.version}`)
+    return readdirSync(activationCache).filter(b => b.startsWith('v')).flatMap(b => readdirSync(join(activationCache, b))).filter(f => f.startsWith('.mercury-')).join(' ')
+  }
+  writeFileSync(join(lock, 'pid'), String(process.pid))
+  assert.equal(query(), '', 'a pre-switch smoke warmed a noncurrent payload')
+  writeFileSync(join(installs, 'current.txt'), built.version)
+  writeFileSync(join(lock, 'pid'), String(process.ppid))
+  assert.equal(query(), '', 'a version query outside the installing parent started a warm')
+  writeFileSync(join(lock, 'pid'), String(process.pid))
+  assert.match(query(), /^\.mercury-[0-9a-f]{64}\.json$/, 'the final version smoke from the installing parent did not leave one receipt')
+  console.log('PASS only the final version smoke from the installing parent warms an unprepared install')
 
   const live = makeHome('node')
   const cache = join(live, 'compile-cache')
