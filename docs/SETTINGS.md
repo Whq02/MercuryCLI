@@ -247,6 +247,17 @@ host. A path pattern takes alternatives in braces: `Read(~/{work,notes}/**)`
 covers both folders. A bare tool name covers every use of that tool.
 `/permissions` shows where each rule came from.
 
+In a path pattern, `//` starts at the root of the file system
+(`Read(//etc/hosts)`), `~/` at your home folder, and `/` at the folder the
+settings file belongs to: the project folder for a project's
+`.mercury/settings.json` and `.mercury/settings.local.json`, and the folder
+that holds the file for any other settings file, so the config home for your
+own `settings.json`. A pattern without these, such as `secret.txt`,
+`./secret.txt` or `**/*.env`, is read from the folder Mercury started in. When
+a rule's single `/` names a folder that is not there but is a folder at the
+root of the file system, Mercury names the rule at start and gives its `//`
+spelling.
+
 ## Instructions, files and memory
 
 | Key | What it sets |

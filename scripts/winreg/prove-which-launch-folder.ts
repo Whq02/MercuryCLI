@@ -1,85 +1,58 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
+import { withFixtureRunner } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
+const FIX = 'change whichSync in src/platform/processes/which.ts (what it searches: PATH entries only, never the launch folder on Windows, the current directory for an empty PATH entry on POSIX)'
+const windows = process.platform === 'win32'
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'mercury-which-')))
+const system = windows ? (process.env.SystemRoot ? join(process.env.SystemRoot, 'System32') : 'C:\\Windows\\System32') : '/bin'
 let failures = 0
-const whichFixHint = 'change whichSync in src/platform/processes/which.ts (what it searches: PATH entries only, never the launch folder on Windows, the current directory for an empty PATH entry on POSIX), or its imports if the build check failed'
-function check(label: string, cond: boolean, detail = ''): void {
-  if (cond) {
-    console.log(`  [PASS] ${label}`)
-  } else {
-    failures++
-    console.log(`  [FAIL] ${label}${detail ? ` — ${detail}; ` : ' — '}${whichFixHint}`)
-  }
+function check(label: string, ok: boolean, detail = ''): void {
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail}; ${FIX}`}`)
 }
 
-const windows = process.platform === 'win32'
-const node = nodeBinPath()
-
-const root = mkdtempSync(join(tmpdir(), 'mercury-which-'))
-const launch = join(root, 'launch')
-const listed = join(launch, 'bin')
-mkdirSync(listed, { recursive: true })
-
-function plant(dir: string, name: string): void {
-  const file = join(dir, windows ? `${name}.exe` : name)
-  writeFileSync(file, windows ? '' : '#!/bin/sh\nexit 0\n')
+function plant(dir: string, label: string, marker: string): void {
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, windows ? 'git.cmd' : 'git')
+  writeFileSync(file, windows ? `@echo ${label}>> "${marker}"\r\n@exit /b 1\r\n` : `#!/bin/sh\necho ${label} >> '${marker}'\nexit 1\n`)
   if (!windows) chmodSync(file, 0o755)
 }
-plant(launch, 'zzplanted')
-plant(launch, 'where')
-plant(listed, 'zzlisted')
 
-const probe = join(root, 'probe.mjs')
-writeFileSync(
-  probe,
-  [
-    "import { pathToFileURL } from 'node:url'",
-    'const m = await import(pathToFileURL(process.argv[2]).href)',
-    "console.log(JSON.stringify({ zzplanted: m.whichSync('zzplanted'), where: m.whichSync('where'), zzlisted: m.whichSync('zzlisted') }))",
-  ].join('\n'),
-)
-
-const basePath = Object.entries(process.env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? ''
-
-function lookupFrom(pathValue: string): Record<string, string | null> {
-  const env: Record<string, string | undefined> = {}
-  for (const [key, value] of Object.entries(process.env)) if (key.toUpperCase() !== 'PATH') env[key] = value
-  env.PATH = pathValue
-  const run = spawnSync(node, [probe, whichForNode], { cwd: launch, env, encoding: 'utf8' })
-  try {
-    return JSON.parse(run.stdout.trim())
-  } catch {
-    return { error: `${run.status} ${run.stderr.trim().split('\n').slice(-1)[0] ?? ''}` }
-  }
+async function session(name: string, path: (listed: string) => string): Promise<string[]> {
+  const launch = join(scratch, name)
+  const listed = join(launch, 'bin')
+  const marker = join(scratch, `${name}.marker`)
+  plant(launch, 'planted', marker)
+  plant(listed, 'listed', marker)
+  await withFixtureRunner(
+    [{ kind: 'text', text: 'Done.' }],
+    async runner => {
+      await runner.prompt('Say done.')
+      await runner.waitFor(`the ${name} turn ends`, row => row.type === 'outcome', 60_000)
+    },
+    { cwd: launch, env: { PATH: path(listed) } },
+  )
+  return existsSync(marker) ? readFileSync(marker, 'utf8').split(/\r?\n/).map(line => line.trim()).filter(Boolean) : []
 }
 
-const inLaunchFolder = (found: string | null): boolean =>
-  found !== null && resolve(found).toLowerCase().startsWith(`${launch.toLowerCase()}${windows ? '\\' : '/'}`) && !resolve(found).toLowerCase().startsWith(listed.toLowerCase())
-
-console.log('============================================================')
-console.log(' which() and the launch folder')
-console.log('============================================================')
-
-const built = await Bun.build({ entrypoints: [resolve(import.meta.dir, '../../src/platform/processes/which.ts')], target: 'node', format: 'esm', outdir: join(root, 'built') })
-check('which.ts and the modules it imports build for Node', built.success && built.outputs.length === 1, built.logs.map(String).join(' | '))
-const whichForNode = built.outputs[0]?.path ?? ''
-
-const plain = lookupFrom(`${listed}${delimiter}${basePath}`)
-check('a command that exists only in the launch folder is not found', plain.zzplanted === null, JSON.stringify(plain))
-if (windows) check('a PATH command is not shadowed by a same-named file in the launch folder', !inLaunchFolder(plain.where) && plain.where !== null, JSON.stringify(plain))
-check('a PATH entry inside the launch folder is still searched', plain.zzlisted !== null && resolve(plain.zzlisted).toLowerCase().startsWith(listed.toLowerCase()), JSON.stringify(plain))
-
-const trailing = lookupFrom(`${listed}${delimiter}${basePath}${delimiter}`)
-if (windows) {
-  check('an empty PATH entry does not bring the launch folder back on Windows', trailing.zzplanted === null, JSON.stringify(trailing))
-} else {
-  check('an empty PATH entry still means the current directory on POSIX', trailing.zzplanted !== null, JSON.stringify(trailing))
+const node = dirname(nodeBinPath())
+try {
+  const [onlyLaunch, withListed, trailing] = await Promise.all([
+    session('only-launch', () => [system, node].join(delimiter)),
+    session('with-listed', listed => [listed, system, node].join(delimiter)),
+    session('trailing-empty', () => [system, node, ''].join(delimiter)),
+  ])
+  check('a git that exists only in the launch folder is never run', !onlyLaunch.includes('planted'), JSON.stringify(onlyLaunch))
+  check('a PATH entry inside the launch folder is still searched: its git is the one run', withListed.includes('listed') && !withListed.includes('planted'), JSON.stringify(withListed))
+  if (windows) check('an empty PATH entry does not bring the launch folder back on Windows', !trailing.includes('planted'), JSON.stringify(trailing))
+  else check('an empty PATH entry still means the current directory on POSIX, so the git there runs', trailing.includes('planted'), JSON.stringify(trailing))
+} finally {
+  removeScratch(scratch)
 }
-
-rmSync(root, { recursive: true, force: true })
 console.log(failures === 0 ? '\nALL WHICH LAUNCH-FOLDER CHECKS PASS' : `\n${failures} CHECK(S) FAILED`)
 process.exit(failures === 0 ? 0 : 1)

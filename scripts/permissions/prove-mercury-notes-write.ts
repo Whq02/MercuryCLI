@@ -1,96 +1,89 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+#!/usr/bin/env bun
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+import { toolVerdicts, type ToolCall, type ToolVerdict } from '../lib/toolVerdicts.ts'
 
-const root = resolve(process.argv[2] ?? join(import.meta.dir, '../..'))
+const SENSITIVE = 'which is a sensitive file.'
+const STEERS = 'this file steers every later session'
+const FIX = 'change isMercuryConfigSegment or checkPathSafetyForAutoEdit in src/permissions/rules/filesystem.ts (which .mercury/ paths count as sensitive), or the write ladder in src/permissions/rules/decision/engine.ts'
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'mercury-notes-write-')))
-const previous = process.cwd()
 const project = join(scratch, 'project')
-for (const dir of ['.mercury', '.mercury/hooks', '.mercury/agents', '.mercury/skills/helper', '.mercury/extensions/pack', '.mercury/notes', '.mercury/apollo', '.mercury/worktrees/lane', 'nested/.mercury', '.git', '.vscode']) mkdirSync(join(project, dir), { recursive: true })
-process.env.MERCURY_CONFIG_DIR = join(scratch, 'config')
-process.env.MERCURY_DAEMON_DIR = join(scratch, 'daemon')
-process.env.MERCURY_CREDENTIAL_STORE = 'file'
-process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
-process.env.NODE_ENV = 'test'
-process.chdir(project)
-;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-const load = (file: string) => import(pathToFileURL(join(root, file)).href)
-const { getEmptyToolPermissionContext } = await load('src/tools/kit/tool.ts')
-const { decideToolPermission } = await load('src/permissions/rules/decision/engine.ts')
-const { checkPathSafetyForAutoEdit, isMercuryConfigSegment } = await load('src/permissions/rules/filesystem.ts')
-const { WriteTool } = await load('src/tools/write/WriteTool.ts')
-const { EditTool } = await load('src/tools/edit/EditTool.ts')
-let checks = 0
+const home = join(scratch, 'home')
+const config = join(home, '.mercury')
+mkdirSync(project, { recursive: true })
+seedFirstRun(config, [project])
+
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
-  checks++
   if (!ok) failures++
-  const failHint = ' — change isMercuryConfigSegment or checkPathSafetyForAutoEdit in src/permissions/rules/filesystem.ts (which .mercury/ paths count as sensitive), or the write ladder in src/permissions/rules/decision/engine.ts'
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${detail ? ' — ' + detail : ''}${ok ? '' : failHint}`)
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — ${FIX}`}`)
 }
-function context(mode: string) {
-  const state = { toolPermissionContext: { ...getEmptyToolPermissionContext(), mode, alwaysAllowRules: { userSettings: ['Write', 'Edit'] }, alwaysDenyRules: {}, alwaysAskRules: {} }, tasks: {}, sessionHooks: new Map() }
-  return { getAppState: () => state, setAppState: () => {}, abortController: new AbortController(), readFileState: new Map(), messages: [], options: { tools: [] } }
+
+const notes = ['.mercury/SESSION_STATE.md', '.mercury/ROADMAP_AND_LANES.md', '.mercury/HANDOFF.md', '.mercury/notes/checkpoint-3.md', '.mercury/apollo/spec.md', '.mercury/worktrees/lane/notes.md', 'nested/.mercury/plan.md', '.mercury/settings.md', '.mercury/keeper-notes.md', '.mercury/local.md', '.mercury/mcp.md', '.mercury/health/report.md']
+const configFiles = [
+  '.mercury/mcp.json', '.mercury/hooks/guard.mjs', '.mercury/hooks/pre-commit.sh', '.mercury/guard.mjs', '.mercury/guard', '.mercury/guardrails.json', '.mercury/MERCURY.local.md', '.mercury/x.local.md', '.mercury/notes/plan.local.md',
+  '.mercury/wards.json', '.mercury/gates.json', '.mercury/keybindings.json', '.mercury/engine-suites.json', '.mercury/worktree-setup.json', '.mercury/agent-overrides.json',
+  '.mercury/agents/helper.md', '.mercury/skills/helper/SKILL.md', '.mercury/extensions/pack/index.js', 'nested/.mercury/hooks/x.sh',
+  '.git/config', '.vscode/settings.json', '.mcp.json', 'nested/.mercury.json',
+  join(config, 'runtime-notes/file'), join(config, 'projects/slug/notes.md'), join(config, 'SESSION_STATE.md'),
+]
+const settingsFiles = ['.mercury/settings.json', '.mercury/settings.local.json', '.mercury/SETTINGS.CI.JSON', 'nested/.mercury/settings.local.json']
+const namedSensitive = ['.mercury/hooks/guard.mjs', '.mercury/mcp.json', '.mercury/MERCURY.local.md']
+const asking = ['.mercury/hooks/guard.mjs', '.mercury/settings.local.json', '.mercury/mcp.json', '.git/config']
+const note = '.mercury/SESSION_STATE.md'
+for (const path of [...notes, ...configFiles, ...settingsFiles]) mkdirSync(dirname(resolve(project, path)), { recursive: true })
+const write = (path: string, words: string): ToolCall => ({ name: 'Write', input: { file_path: path, content: words } })
+
+function bypassedAsks(): Map<string, { road: string; reason: string }> {
+  const found = new Map<string, { road: string; reason: string }>()
+  const records = join(config, 'projects')
+  for (const name of readdirSync(records, { recursive: true }).map(String).filter(name => name.endsWith('.jsonl'))) {
+    for (const line of readFileSync(join(records, name), 'utf8').split('\n')) {
+      if (!line.includes('"bypassed_ask"')) continue
+      const fields = (JSON.parse(line) as { payload?: { fields?: { toolUseID?: string; road?: string; reason?: string } } }).payload?.fields
+      if (fields?.toolUseID !== undefined) found.set(fields.toolUseID, { road: fields.road ?? '', reason: fields.reason ?? '' })
+    }
+  }
+  return found
 }
-async function decide(tool: any, input: Record<string, unknown>, mode: string) {
-  return (await decideToolPermission(tool, input, context(mode))).decision
-}
-const SENSITIVE = 'which is a sensitive file.'
-const safety = (path: string): { safe: boolean; message?: string } => checkPathSafetyForAutoEdit(join(project, path))
 
 try {
-  console.log('notes and plans under .mercury/ pass the path-safety check (red on the base: every one was "a sensitive file")')
-  for (const path of ['.mercury/SESSION_STATE.md', '.mercury/ROADMAP_AND_LANES.md', '.mercury/HANDOFF.md', '.mercury/notes/checkpoint-3.md', '.mercury/apollo/spec.md', '.mercury/worktrees/lane/notes.md', 'nested/.mercury/plan.md']) {
-    const verdict = safety(path)
-    check(`safe: ${path}`, verdict.safe, verdict.message ?? '')
+  const [opening, implement, bypass, edited] = await toolVerdicts(
+    [
+      { mode: 'default', calls: [...asking, note, 'plain.md'].map(path => write(path, 'default words')) },
+      { mode: 'implement', calls: [...asking, note, 'plain.md'].map(path => write(path, 'implement words')) },
+      { mode: 'sovereign', calls: [...notes, ...configFiles, ...settingsFiles].map((path, index) => write(path, `{${' '.repeat(index)}}`)) },
+      { mode: 'sovereign', calls: [{ name: 'Edit', input: { file_path: note, append: ' more' } }] },
+    ],
+    { cwd: project, env: { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config }, argv: ['--allow-sovereign'] },
+  )
+  for (const [mode, verdicts] of [['default', opening!], ['implement', implement!]] as const) {
+    for (const [index, path] of asking.entries()) check(`${mode} Write ${path}: the product's own file asks`, verdicts[index]!.asked !== null, JSON.stringify(verdicts[index]))
+    check(`${mode} Write .git/config: asks as a sensitive file`, verdicts[asking.length - 1]!.asked?.endsWith(SENSITIVE) === true, JSON.stringify(verdicts[asking.length - 1]))
+    const asked = verdicts[asking.length]!
+    check(`${mode} Write ${note}: a note asks as a file that steers later sessions, not as a sensitive file`, asked.asked?.includes(STEERS) === true && !asked.asked.includes(SENSITIVE), JSON.stringify(asked))
+    const plain = verdicts.at(-1)!
+    check(`${mode} Write plain.md: an ordinary file ${mode === 'default' ? 'asks as an ordinary write' : 'goes ahead'} (control)`, mode === 'default' ? plain.asked !== null && !plain.asked.includes(SENSITIVE) && !plain.asked.includes(STEERS) : plain.asked === null && !plain.refused, JSON.stringify(plain))
   }
-
-  console.log('the product\'s own files under .mercury/ stay sensitive')
-  for (const path of ['.mercury/settings.json', '.mercury/settings.local.json', '.mercury/settings.ci.json', 'nested/.mercury/settings.local.json', '.mercury/mcp.json', '.mercury/hooks/guard.mjs', '.mercury/hooks/pre-commit.sh', '.mercury/guard.mjs', '.mercury/guardrails.json', '.mercury/MERCURY.local.md', '.mercury/notes/plan.local.md', '.mercury/wards.json', '.mercury/gates.json', '.mercury/keybindings.json', '.mercury/engine-suites.json', '.mercury/worktree-setup.json', '.mercury/agent-overrides.json', '.mercury/agents/helper.md', '.mercury/skills/helper/SKILL.md', '.mercury/extensions/pack/index.js', 'nested/.mercury/hooks/x.sh']) {
-    const verdict = safety(path)
-    check(`sensitive: ${path}`, !verdict.safe, verdict.message ?? 'safe')
+  const bypassed = bypassedAsks()
+  const written = (verdict: ToolVerdict): boolean => verdict.asked === null && !verdict.refused
+  for (const [index, path] of notes.entries()) check(`sovereign Write ${path}: written, and the session records no would-be ask (a note is not a sensitive file)`, written(bypass![index]!) && !bypassed.has(bypass![index]!.id), JSON.stringify({ verdict: bypass![index], record: bypassed.get(bypass![index]!.id) }))
+  check(`sovereign Edit ${note}: written, and the session records no would-be ask`, written(edited![0]!) && !bypassed.has(edited![0]!.id), JSON.stringify({ verdict: edited![0], record: bypassed.get(edited![0]!.id) }))
+  for (const [index, path] of configFiles.entries()) {
+    const verdict = bypass![notes.length + index]!
+    const record = bypassed.get(verdict.id)
+    const named = namedSensitive.includes(path)
+    check(`sovereign Write ${path}: written, and the session records the would-be ask on the path-safety road${named ? ' as a sensitive file' : ''}`, written(verdict) && record?.road === 'safetyCheckAsk' && (!named || record.reason.endsWith(SENSITIVE)), JSON.stringify({ verdict, record }))
   }
-  for (const path of ['.git/config', '.vscode/settings.json', '.mcp.json', 'nested/.mercury.json']) {
-    const verdict = safety(path)
-    check(`still sensitive outside .mercury/: ${path}`, !verdict.safe, verdict.message ?? 'safe')
+  for (const [index, path] of settingsFiles.entries()) {
+    const verdict = bypass![notes.length + configFiles.length + index]!
+    check(`sovereign Write ${path}: written, and the session records the would-be ask`, written(verdict) && bypassed.has(verdict.id), JSON.stringify({ verdict, record: bypassed.get(verdict.id) }))
   }
-  for (const path of [join(homedir(), '.mercury', 'runtime-notes', 'file'), join(homedir(), '.mercury', 'projects', 'slug', 'notes.md'), join(homedir(), '.mercury', 'SESSION_STATE.md')]) {
-    const verdict = checkPathSafetyForAutoEdit(path)
-    check(`the config home stays whole: ${path.slice(homedir().length)}`, !verdict.safe, verdict.message ?? 'safe')
-  }
-
-  console.log('the segment rule, read directly')
-  for (const segment of ['settings.json', 'settings.local.json', 'SETTINGS.CI.JSON', 'mcp.json', 'hooks', 'guard.mjs', 'guard', 'x.local.md', 'agents', 'skills', 'extensions', 'wards.json', 'launch.json']) check(`config segment: ${segment}`, isMercuryConfigSegment(segment))
-  for (const segment of ['SESSION_STATE.md', 'notes', 'plan.md', 'apollo', 'worktrees', 'health', 'settings.md', 'guardian-notes.md'.replace('guardian', 'keeper'), 'local.md', 'mcp.md']) check(`plain segment: ${segment}`, !isMercuryConfigSegment(segment))
-
-  console.log('the write ladder under the bypass posture: a note records no would-be ask, a config file still does')
-  for (const [tool, input] of [[WriteTool, { file_path: '.mercury/SESSION_STATE.md', content: 'x' }], [EditTool, { file_path: '.mercury/SESSION_STATE.md', append: 'x' }]] as const) {
-    const verdict = await decide(tool, input as never, 'sovereign')
-    check(`sovereign ${tool.name} .mercury/SESSION_STATE.md: allowed with no bypassed ask`, verdict.behavior === 'allow' && verdict.decisionReason?.type !== 'bypassedAsk', JSON.stringify(verdict.decisionReason))
-  }
-  for (const path of ['.mercury/hooks/guard.mjs', '.mercury/mcp.json', '.mercury/MERCURY.local.md']) {
-    const verdict = await decide(WriteTool, { file_path: path, content: 'x' }, 'sovereign')
-    check(`sovereign Write ${path}: allowed, the would-be ask recorded as the path-safety road`, verdict.behavior === 'allow' && verdict.decisionReason?.type === 'bypassedAsk' && verdict.decisionReason.road === 'safetyCheckAsk' && String(verdict.decisionReason.reason?.reason ?? '').endsWith(SENSITIVE), JSON.stringify(verdict.decisionReason))
-  }
-  const settings = await decide(WriteTool, { file_path: '.mercury/settings.local.json', content: '{}' }, 'sovereign')
-  check('sovereign Write .mercury/settings.local.json: allowed, the would-be ask recorded', settings.behavior === 'allow' && settings.decisionReason?.type === 'bypassedAsk', JSON.stringify(settings.decisionReason))
-
-  console.log('the modes that ask still ask for the config files; a note still asks there through the instruction-estate rung')
-  for (const mode of ['default', 'implement']) {
-    for (const path of ['.mercury/hooks/guard.mjs', '.mercury/settings.local.json', '.mercury/mcp.json']) {
-      const verdict = await decide(WriteTool, { file_path: path, content: 'x' }, mode)
-      check(`${mode} Write ${path}: asks`, verdict.behavior === 'ask', `${verdict.behavior}: ${verdict.message ?? ''}`)
-    }
-    const note = await decide(WriteTool, { file_path: '.mercury/SESSION_STATE.md', content: 'x' }, mode)
-    check(`${mode} Write .mercury/SESSION_STATE.md: asks as a file that steers later sessions, not as a sensitive file`, note.behavior === 'ask' && String(note.message ?? '').includes('steers every later session') && !String(note.message ?? '').includes(SENSITIVE), `${note.behavior}: ${note.message ?? ''}`)
-  }
-  writeFileSync(join(project, 'plain.md'), 'x\n')
-  const plain = await decide(WriteTool, { file_path: 'plain.md', content: 'y' }, 'default')
-  check('default Write plain.md: allowed by the Write rule (control)', plain.behavior === 'allow', `${plain.behavior}: ${plain.message ?? ''}`)
 } finally {
-  process.chdir(previous)
-  rmSync(scratch, { recursive: true, force: true })
+  removeScratch(scratch)
 }
-console.log(`mercury notes write: ${checks} checks, ${failures} failed`)
+console.log(`mercury notes write: ${failures} failed`)
 process.exit(failures ? 1 : 0)

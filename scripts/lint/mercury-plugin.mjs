@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -20,13 +20,23 @@ const COMMENT_FAST_RE = /\/\/|\/\*/
 const KEEP_COMMENT = /^\s*(?:\/?\s*<reference\b|\/?\s*<amd-|#?\s*source(?:MappingURL|URL)=|@ts-(?:expect-error|ignore|nocheck|check)\b|@jsx|!|@license\b|@preserve\b|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|gate-(?:class|watch|env|inputs):|webpackChunkName\b|@flow\b)/
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const SOURCE_DIR = join(ROOT, 'src') + sep
+const SOURCE_ROOT = join(ROOT, 'src')
+const SOURCE_DIR = SOURCE_ROOT + sep
 const TEST_DIR = join(ROOT, 'scripts') + sep
 const DRIVER_DIR = join(ROOT, 'scripts', 'lib') + sep
-const SOURCE_SEGMENT = /(?:^|[^A-Za-z0-9_-])src(?:$|[^A-Za-z0-9_-])/i
 const WRITTEN_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"]([^'"\n]+)['"]/gm
-const COMPUTED_IMPORT = /\bimport\s*\(\s*(?!['"])([^\n;]{0,400})/g
+const SCRIPT_LITERAL = /['"`]([\w@.\/-]+\.(?:ts|tsx|mts|mjs|js|cjs))['"`]/g
+const SOURCE_WORD = /(?<![\w@.-])src(?![\w@.-])/g
+const PATH_CHAR = /[\w@.\/-]/
+const UP_ONLY = /^(?:\.\/)?(?:\.\.\/)+$/
+const OPENS_PATH = new Set(["'", '"', '`', '}'])
+const ROOT_ALIAS = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*([^\n]+)/g
+const DOTS_LITERAL = /['"`]((?:\.\.?\/?)+)['"`]/g
+const LOAD_CALL = /\b(?:import|require)\s*\(/g
+const SEARCHED_WORD = /\.(?:includes|startsWith|endsWith|indexOf)\(\s*$/
+const JOINED_SEGMENT = /^\s*,\s*['"`]([\w@.-]+)['"`]/
 const sourceReach = new Map()
+let sourceEntries
 
 function localModule(from, specifier) {
   if (typeof specifier !== 'string' || (!specifier.startsWith('.') && !specifier.startsWith('/'))) return null
@@ -38,15 +48,134 @@ function localModule(from, specifier) {
   return null
 }
 
-function sourceReachedIn(file, text) {
+function localScript(from, literal) {
+  for (const path of [resolve(dirname(from), literal), resolve(ROOT, literal)]) {
+    if (path !== from && path.startsWith(TEST_DIR) && !path.startsWith(DRIVER_DIR) && existsSync(path) && statSync(path).isFile()) return path
+  }
+  return null
+}
+
+function baseOf(file, expression, aliases) {
+  const head = expression.trim()
+  if (aliases.has(head) || head === 'process.cwd()') return ROOT
+  if (!/import\.meta|__dirname/.test(head)) return null
+  return resolve(dirname(file), ...[...head.matchAll(DOTS_LITERAL)].map(m => m[1]))
+}
+
+function rootAliases(file, text) {
+  const aliases = new Set()
+  for (const match of text.matchAll(ROOT_ALIAS)) {
+    if (baseOf(file, match[2], aliases) === ROOT) aliases.add(match[1])
+  }
+  return aliases
+}
+
+function topLevelArguments(text) {
+  const parts = []
+  let depth = 0
+  let from = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') depth--
+    else if (c === ',' && depth === 0) {
+      parts.push(text.slice(from, i))
+      from = i + 1
+    }
+  }
+  parts.push(text.slice(from))
+  return parts
+}
+
+function joinsSourceRoot(file, text, quote, aliases) {
+  let depth = 0
+  let open = quote - 1
+  for (; open >= 0 && open > quote - 400; open--) {
+    const c = text[open]
+    if (c === ')' || c === ']') depth++
+    else if (c === '(' || c === '[') {
+      if (depth === 0) break
+      depth--
+    }
+  }
+  if (open < 0 || text[open] !== '(' || !/\b(?:join|resolve)\s*$/.test(text.slice(Math.max(0, open - 12), open))) return false
+  const [head, ...segments] = topLevelArguments(text.slice(open + 1, quote)).slice(0, -1)
+  const base = baseOf(file, head, aliases)
+  if (base === null) return false
+  const literals = segments.map(part => /^\s*['"`]([^'"`]*)['"`]\s*$/.exec(part)?.[1])
+  if (literals.some(part => part === undefined)) return false
+  return resolve(base, ...literals.filter(part => part !== ''), 'src') === SOURCE_ROOT
+}
+
+function interpolatesSourceRoot(text, brace, aliases) {
+  const open = text.lastIndexOf('${', brace)
+  return open !== -1 && (aliases.has(text.slice(open + 2, brace).trim()) || text.slice(open + 2, brace).trim() === 'process.cwd()')
+}
+
+function isSourceEntry(name) {
+  sourceEntries ??= new Set(readdirSync(SOURCE_ROOT))
+  return sourceEntries.has(name)
+}
+
+function namesSource(file, text, at, aliases) {
+  let start = at
+  while (start > 0 && PATH_CHAR.test(text[start - 1])) start--
+  let end = at + 3
+  while (end < text.length && PATH_CHAR.test(text[end])) end++
+  const prefix = text.slice(start, at)
+  const rest = text.slice(at + 3, end)
+  if (UP_ONLY.test(prefix)) {
+    const path = resolve(dirname(file), prefix + 'src' + rest)
+    return path === SOURCE_ROOT || path.startsWith(SOURCE_DIR)
+  }
+  const before = text[start - 1]
+  const after = text[end]
+  if ((prefix !== '' && prefix !== './' && prefix !== '/') || !OPENS_PATH.has(before)) return false
+  if (before !== '}' && after !== before && !(before === '`' && after === '$')) return false
+  if (before !== '}' && SEARCHED_WORD.test(text.slice(Math.max(0, start - 20), start - 1))) return false
+  if (rest !== '' && rest !== '/') return isSourceEntry(rest.split('/')[1])
+  if (before === '}') return prefix === '/' && interpolatesSourceRoot(text, start - 1, aliases)
+  if (prefix !== '') return false
+  const next = JOINED_SEGMENT.exec(text.slice(end + 1, end + 200))
+  return (next !== null && isSourceEntry(next[1])) || joinsSourceRoot(file, text, start - 1, aliases)
+}
+
+function callSpans(text) {
+  const spans = []
+  for (const match of text.matchAll(LOAD_CALL)) {
+    const from = match.index + match[0].length
+    let depth = 0
+    let to = from
+    for (; to < text.length && to < from + 400; to++) {
+      if (text[to] === '(') depth++
+      else if (text[to] === ')' && depth-- === 0) break
+    }
+    spans.push([from, to])
+  }
+  return spans
+}
+
+function sourceReachedIn(file, text, test) {
+  const name = relative(ROOT, file)
   for (const match of text.matchAll(WRITTEN_SPECIFIER)) {
     const target = localModule(file, match[1])
     if (target === null || target.startsWith(DRIVER_DIR)) continue
-    const note = target.startsWith(SOURCE_DIR) ? `${relative(ROOT, file)} imports ${relative(ROOT, target)}` : sourceReachedFrom(target)
+    const note = target.startsWith(SOURCE_DIR) ? `${name} imports ${relative(ROOT, target)}` : sourceReachedFrom(target)
     if (note !== null) return { index: match.index, note }
   }
-  for (const match of text.matchAll(COMPUTED_IMPORT)) {
-    if (SOURCE_SEGMENT.test(match[1])) return { index: match.index, note: `${relative(ROOT, file)} imports a computed path into src/` }
+  if (text.includes('src')) {
+    const aliases = rootAliases(file, text)
+    const spans = test ? null : callSpans(text)
+    for (const match of text.matchAll(SOURCE_WORD)) {
+      const at = match.index
+      if (spans !== null && !spans.some(([from, to]) => at >= from && at < to)) continue
+      if (namesSource(file, text, at, aliases)) return { index: at, note: test ? `${name} names a path under src/` : `${name} imports a path under src/` }
+    }
+  }
+  for (const match of text.matchAll(SCRIPT_LITERAL)) {
+    const target = localScript(file, match[1])
+    const note = target === null ? null : sourceReachedFrom(target)
+    if (note !== null) return { index: match.index, note }
   }
   return null
 }
@@ -60,7 +189,7 @@ function sourceReachedFrom(file) {
   } catch {
     return null
   }
-  const note = sourceReachedIn(file, text)?.note ?? null
+  const note = sourceReachedIn(file, text, false)?.note ?? null
   sourceReach.set(file, note)
   return note
 }
@@ -237,12 +366,12 @@ export default {
           },
           Program(node) {
             const text = context.sourceCode.text
-            const reached = sourceReachedIn(file, text)
+            const reached = sourceReachedIn(file, text, true)
             if (reached === null) return
             const line = text.slice(0, reached.index).split('\n').length
             context.report({
               node,
-              message: `Line ${line}: this test loads the product's source (${reached.note}). A test drives the built product: run dist/mercury.mjs, or go through a driver in scripts/lib.`,
+              message: `Line ${line}: this test reaches the product's source (${reached.note}). A test never imports, runs, builds, reads or copies a file under src/: it drives the built product, dist/mercury.mjs (a headless run, one of its commands, a stand-in model on loopback), or goes through a driver in scripts/lib.`,
             })
           },
         }

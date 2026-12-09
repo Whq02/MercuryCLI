@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 import assert from 'node:assert/strict'
 import { existsSync, rmSync } from 'node:fs'
-import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { shippedExtension } from '../lib/shippedExtension.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const option = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
@@ -23,9 +24,7 @@ const fetcher: typeof fetch = async (input, init) => {
 const evidence = { host: `${process.platform}-${process.arch}`, archives: archives ?? 'downloaded from the pinned release URLs', rows: [] as Array<Record<string, unknown>> }
 console.log('Craft foreign-platform installs: the Windows x64 and Linux x64 archives each app lock pins, installed through shared/install.mjs on this host. The binaries are not run here; the Windows field run is the proof that the .exe runs.')
 for (const app of apps) {
-  const delivered = join(scratch, app, 'extension')
-  await cp(join(root, 'src/integrations/extensions/bundled', app), delivered, { recursive: true })
-  await cp(join(root, 'src/integrations/extensions/bundled/shared'), join(delivered, 'shared'), { recursive: true })
+  const delivered = shippedExtension(app, join(scratch, app, 'extension'))
   const { adapter } = await import(pathToFileURL(join(delivered, 'server/install.mjs')).href)
   const { checkInstall, installPinned, planInstall } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
   const foreign = { ...adapter, guiBasename: adapter.id }

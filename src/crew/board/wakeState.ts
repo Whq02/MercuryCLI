@@ -12,14 +12,31 @@ export type BoardWakeProblem = { kind: 'worktree-missing'; path: string }
 export type BoardWake = { agent: string; eventId: string; seq: number; version: number }
 export type BoardWakeClaim = BoardWake & { id: string }
 
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
 export function createWakeState(db: Database, readOnly: boolean) {
   if (!readOnly) db.exec(`
     CREATE TABLE IF NOT EXISTS wake_seats (agent TEXT PRIMARY KEY, execution TEXT NOT NULL, state TEXT NOT NULL, outcome TEXT NOT NULL, parked_seq INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS wake_waits (agent TEXT PRIMARY KEY, event TEXT NOT NULL, seq INTEGER NOT NULL, version INTEGER NOT NULL, predicate TEXT NOT NULL, standing INTEGER NOT NULL, armed INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS wake_events (agent TEXT NOT NULL, event TEXT NOT NULL, seq INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(agent, event));
     CREATE TABLE IF NOT EXISTS wake_claims (agent TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, event TEXT NOT NULL, seq INTEGER NOT NULL, version INTEGER NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS wake_claim_owners (id TEXT PRIMARY KEY, pid INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS wake_problems (agent TEXT PRIMARY KEY, record TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS wake_dispatches (id TEXT PRIMARY KEY, agent TEXT NOT NULL, event TEXT NOT NULL);`)
+  if (!readOnly) {
+    for (const row of db.prepare("SELECT c.id, o.pid FROM wake_claims c LEFT JOIN wake_claim_owners o USING (id) WHERE c.state = 'reserved'").all()) {
+      if (row.pid === null || row.pid === undefined || processAlive(Number(row.pid))) continue
+      db.prepare("DELETE FROM wake_claims WHERE id = ? AND state = 'reserved'").run(String(row.id))
+    }
+    db.prepare('DELETE FROM wake_claim_owners WHERE id NOT IN (SELECT id FROM wake_claims)').run()
+  }
   const hasProblems = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'wake_problems'").get() != null
   const exists = (): boolean => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'wake_seats'").get() != null
   const wait = (agent: string): BoardWait | undefined => {
@@ -132,6 +149,7 @@ export function createWakeState(db: Database, readOnly: boolean) {
       if (!current || current.eventId !== wake.eventId || current.version !== wake.version) return null
       const id = randomUUID()
       db.prepare("INSERT INTO wake_claims VALUES (?, ?, ?, ?, ?, 'reserved', '')").run(wake.agent, id, wake.eventId, wake.seq, wake.version)
+      db.prepare('INSERT INTO wake_claim_owners VALUES (?, ?)').run(id, process.pid)
       return { ...wake, id }
     },
     hold(claim: BoardWakeClaim, error: string, problem?: BoardWakeProblem): void {

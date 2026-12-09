@@ -24,6 +24,7 @@ import { shortProjectHash } from '../../sessions/transcripts/sessionStoragePorta
 import { MERCURY_PROJECT_DIR, PROJECT_CONFIG_DIR_NAMES, apolloSpecDirectory } from '../../platform/settings/projectConfig.js'
 import { APOLLO_REVIEW_TOOL_NAME } from '../../tools/kit/names/apolloReview.js'
 import { getSettingsFilePathForSource } from '../../platform/settings/settings.js'
+import { permissionRuleRoot } from '../../platform/settings/permissionValidation.js'
 import { getEnabledSettingSources } from '../../platform/settings/settingSources.js'
 import type { PermissionRule, PermissionUpdate } from './permissions.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
@@ -335,6 +336,10 @@ function isMercuryWorkingFile(expandedPath: string): boolean {
   return MERCURY_WORKING_FOLDERS.some(folder => forms.some(form => expandedPath === `${form}/${folder}` || expandedPath.startsWith(`${form}/${folder}/`)))
 }
 
+export function isGuardedWritePath(expandedPath: string): boolean {
+  return isProductConfigPath(expandedPath) || isDangerousFileOrDirectory(expandedPath)
+}
+
 function isProductConfigPath(expandedPath: string, instructionEstate = false, worktreesApart = false): boolean {
   const normalized = expandedPath.replace(/\\/g, '/')
   if (instructionEstate && INSTRUCTION_FILES.has(posixPath.basename(normalized).toLowerCase())) return true
@@ -517,11 +522,6 @@ function ownGround(path: string): string | null {
 }
 
 function editableInternalCategory(path: string): string | null {
-  const folded = normalizeCaseForComparison(path)
-  const cwd = getOriginalCwd()
-  if (folded === normalizeCaseForComparison(joinWithSep(joinWithSep(cwd, MERCURY_PROJECT_DIR), 'launch.json'))) {
-    return 'preview launch config'
-  }
   if (isAgentMemory(path)) return 'agent-memory directory'
   return ownGround(path)
 }
@@ -639,7 +639,7 @@ function rootForSource(source: PermissionRule['source'], behavior?: 'allow' | 'd
       try {
         const settingsPath = getSettingsFilePathForSource(source)
         if (!settingsPath) return null
-        const root = getDirectoryForPath(settingsPath)
+        const root = permissionRuleRoot(settingsPath)
         rememberedSourceRoots.set(source, root)
         return root
       } catch (error) {
