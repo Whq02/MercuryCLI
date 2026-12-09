@@ -335,6 +335,10 @@ function isMercuryWorkingFile(expandedPath: string): boolean {
   return MERCURY_WORKING_FOLDERS.some(folder => forms.some(form => expandedPath === `${form}/${folder}` || expandedPath.startsWith(`${form}/${folder}/`)))
 }
 
+export function isGuardedWritePath(expandedPath: string): boolean {
+  return isProductConfigPath(expandedPath) || isDangerousFileOrDirectory(expandedPath)
+}
+
 function isProductConfigPath(expandedPath: string, instructionEstate = false, worktreesApart = false): boolean {
   const normalized = expandedPath.replace(/\\/g, '/')
   if (instructionEstate && INSTRUCTION_FILES.has(posixPath.basename(normalized).toLowerCase())) return true
@@ -517,11 +521,6 @@ function ownGround(path: string): string | null {
 }
 
 function editableInternalCategory(path: string): string | null {
-  const folded = normalizeCaseForComparison(path)
-  const cwd = getOriginalCwd()
-  if (folded === normalizeCaseForComparison(joinWithSep(joinWithSep(cwd, MERCURY_PROJECT_DIR), 'launch.json'))) {
-    return 'preview launch config'
-  }
   if (isAgentMemory(path)) return 'agent-memory directory'
   return ownGround(path)
 }
