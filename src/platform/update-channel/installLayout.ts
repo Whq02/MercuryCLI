@@ -959,6 +959,7 @@ export function powershellEntryContent(): string {
     '}',
     '$dir = Join-Path $root $ver',
     "$entry = Join-Path $dir 'mercury.ps1'",
+    '$mercuryShimReadOnce = $MyInvocation.ExpectingInput -and $input -isnot [ICloneable]',
     'if (Test-Path -LiteralPath $entry -PathType Leaf) { if ($MyInvocation.ExpectingInput) { $input | & $entry @args } else { & $entry @args }; exit $LASTEXITCODE }',
     "$cmdEntry = Join-Path $dir 'mercury.cmd'",
     'if (Test-Path -LiteralPath $cmdEntry -PathType Leaf) { if ($MyInvocation.ExpectingInput) { $input | & $cmdEntry @args } else { & $cmdEntry @args }; exit $LASTEXITCODE }',
