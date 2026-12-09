@@ -1,7 +1,0 @@
-prove-auth-routed-verdict.ts
-prove-daemon-snapshot-slow.ts
-prove-preflight-estate-gate.ts
-prove-redirected-run-boot-kind.ts
-prove-windows-longpath-health.ts
-prove-health-json-tty.ts
-prove-orphan-sweep.sh

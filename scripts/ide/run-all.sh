@@ -13,7 +13,7 @@ fail=0
 echo "############################################################"
 echo "# ide — proof harness"
 echo "############################################################"
-drive_members ide 'scripts/ide/$name' "$here/members.txt" || fail=1
+drive_members ide 'scripts/ide/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL IDE PROOFS PASS"; else echo "# ❌ SOME IDE PROOFS FAILED"; fi
 echo "############################################################"

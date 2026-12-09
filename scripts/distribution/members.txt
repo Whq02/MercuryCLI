@@ -1,6 +1,0 @@
-prove-dependency-census.ts
-prove-distribution-links.ts
-prove-json-query-pack.ts
-prove-release-documents.ts
-prove-winget-manifest.ts
-prove-headless-image-drive.ts

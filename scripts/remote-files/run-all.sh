@@ -16,5 +16,5 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/remote-files"
 fail=0
-drive_members remote-files 'scripts/remote-files/$name' "$here/members.txt" || fail=1
+drive_members remote-files 'scripts/remote-files/$name' - || fail=1
 exit $fail

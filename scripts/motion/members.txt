@@ -1,2 +1,0 @@
-prove-recall-cursor.ts
-prove-splash-choreography.ts

@@ -11,7 +11,7 @@ fail=0
 echo "############################################################"
 echo "# wards — proof harness"
 echo "############################################################"
-drive_members wards 'scripts/wards/$name' "$here/members.txt" || fail=1
+drive_members wards 'scripts/wards/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL WARDS PROOFS PASS"; else echo "# ❌ SOME WARDS PROOFS FAILED"; fi
 echo "############################################################"

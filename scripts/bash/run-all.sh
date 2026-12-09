@@ -13,7 +13,7 @@ fail=0
 echo "############################################################"
 echo "# Bash permission & security — proof harness"
 echo "############################################################"
-drive_members bash 'scripts/bash/$name' "$here/members.txt" || fail=1
+drive_members bash 'scripts/bash/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL BASH PERMISSION PROOFS PASS"; else echo "# ❌ SOME BASH PERMISSION PROOFS FAILED"; fi
 echo "############################################################"

@@ -16,5 +16,5 @@ fail=0
 echo "############################################################"
 echo "# MERCURY structure-tools — developer-tooling bridge suite"
 echo "############################################################"
-drive_members structure-tools 'scripts/structure-tools/$name' "$here/members.txt" || fail=1
+drive_members structure-tools 'scripts/structure-tools/$name' - || fail=1
 exit "$fail"

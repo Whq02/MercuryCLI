@@ -14,7 +14,7 @@ echo "############################################################"
 echo "# Project intelligence — proof suite"
 echo "############################################################"
 [ -f "$here/prove-path-tokens-linear.ts" ] || { printf '%s\n' 'Missing required proof: prove-path-tokens-linear.ts' >&2; exit 1; }
-drive_members project-intel 'scripts/project-intel/$name' "$here/members.txt" || fail=1
+drive_members project-intel 'scripts/project-intel/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL PROJECT-INTEL PROOFS PASS"; else echo "# ❌ SOME PROJECT-INTEL PROOFS FAILED"; fi
 echo "############################################################"

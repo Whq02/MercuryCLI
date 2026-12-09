@@ -1,2 +1,0 @@
-prove-b3-cards.ts
-prove-c3-resize-stream.ts

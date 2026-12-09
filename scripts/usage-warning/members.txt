@@ -1,2 +1,0 @@
-prove-usage-pools-captures.ts
-prove-warning-strip-captures.ts

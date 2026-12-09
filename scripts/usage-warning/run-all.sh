@@ -8,5 +8,5 @@ set -u
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/usage-warning"
 overall=0
-drive_members usage-warning 'scripts/usage-warning/$name' "$here/members.txt" || overall=1
+drive_members usage-warning 'scripts/usage-warning/$name' - || overall=1
 exit "$overall"

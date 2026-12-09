@@ -15,7 +15,7 @@ fail=0
 echo "############################################################"
 echo "# Mercury /rewind — proof harness"
 echo "############################################################"
-drive_members rewind 'scripts/rewind/$name' "$here/members.txt" || fail=1
+drive_members rewind 'scripts/rewind/$name' - || fail=1
 
 echo
 if [ "$fail" -eq 0 ]; then

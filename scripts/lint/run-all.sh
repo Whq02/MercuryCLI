@@ -13,5 +13,5 @@ fail=0
 if [ -z "${MERCURY_SUITE_MEMBER:-}" ]; then
   "$OXLINT" -c scripts/lint/oxlint.json --disable-nested-config --ignore-pattern 'src/integrations/extensions/bundled/**' src || fail=1
 fi
-drive_members lint 'scripts/lint/$name' "scripts/lint/members.txt" || fail=1
+drive_members lint 'scripts/lint/$name' - || fail=1
 exit "$fail"

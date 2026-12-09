@@ -11,7 +11,7 @@ fail=0
 echo "############################################################"
 echo "# ink-runtime — native terminal-runtime ownership proofs"
 echo "############################################################"
-drive_members ink-runtime 'scripts/ink-runtime/$name' "$here/members.txt" || fail=1
+drive_members ink-runtime 'scripts/ink-runtime/$name' - || fail=1
 if [ "$fail" -ne 0 ]; then
   echo "ink-runtime suite: RED"
   exit 1

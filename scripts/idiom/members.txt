@@ -1,2 +1,0 @@
-prove-identity-and-headless.ts
-prove-persisted-body-shape.ts

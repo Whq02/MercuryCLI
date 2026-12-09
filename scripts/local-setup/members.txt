@@ -1,2 +1,0 @@
-prove-local-model-proxy-drive.ts --dist $dist
-prove-local-setup-drive.ts

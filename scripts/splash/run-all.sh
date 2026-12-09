@@ -14,7 +14,7 @@ echo "############################################################"
 echo "# enter-screen splash — proof harness"
 echo "############################################################"
 __t=$SECONDS; __rc=0; node --check "$here/../../assets/splash/mercury-splash.mjs" || { __rc=$?; fail=1; }; prover_mark "assets/splash/mercury-splash.mjs" "$__t" "$__rc"
-drive_members splash 'scripts/splash/$name' "$here/members.txt" || fail=1
+drive_members splash 'scripts/splash/$name' - || fail=1
 if [ "$fail" -ne 0 ]; then
   echo "❌ splash suite: FAILURES"
   exit 1

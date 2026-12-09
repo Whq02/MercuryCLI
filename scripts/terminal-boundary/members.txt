@@ -1,3 +1,0 @@
-prove-product-chrome.ts
-prove-crash-surface.ts
-prove-terminal-restoration.ts

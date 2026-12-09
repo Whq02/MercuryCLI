@@ -1,2 +1,0 @@
-prove-project-services-artifact-circuit.ts
-gen-completions.ts --check

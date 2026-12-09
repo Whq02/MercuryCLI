@@ -1,7 +1,0 @@
-prove-durable-matrix.ts
-prove-journal-live-sibling.ts
-prove-artifact-faults.ts
-prove-sync-spawn-bounds.ts
-prove-crash-shutdown.ts
-prove-quit-files-no-crash.ts
-prove-deleted-folder-boot.ts

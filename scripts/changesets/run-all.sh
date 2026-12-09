@@ -14,5 +14,5 @@ fail=0
 echo "############################################################"
 echo "# MERCURY changesets — atomic multi-file text change sets"
 echo "############################################################"
-drive_members changesets 'scripts/changesets/$name' "$here/members.txt" || fail=1
+drive_members changesets 'scripts/changesets/$name' - || fail=1
 exit "$fail"

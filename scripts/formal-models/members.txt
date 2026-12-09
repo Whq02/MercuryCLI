@@ -1,1 +1,0 @@
-prove-a2-class-ratchet.ts

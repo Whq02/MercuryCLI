@@ -25,7 +25,7 @@ if [[ -f "$dist" ]]; then ok "dist/mercury.mjs present"; else
   echo "❌ build-integrity proofs FAILED"; exit 1
 fi
 
-drive_members build 'scripts/build/$name' "$here/members.txt" || fail=1
+drive_members build 'scripts/build/$name' - || fail=1
 
 cli=("$dist" "$root"/dist/chunk-*.mjs)
 if [[ -f "${cli[1]}" ]]; then ok "dist/mercury.mjs stands with $((${#cli[@]} - 1)) chunk file(s)"; else

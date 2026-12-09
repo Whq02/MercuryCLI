@@ -1,4 +1,0 @@
-prove-host-words-truth.ts
-prove-host-bank-identity.ts
-prove-vast-next-offer.ts
-prove-modal-wake-turn.ts

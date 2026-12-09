@@ -8,5 +8,5 @@ set -u
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/harness-compare"
 fail=0
-drive_members harness-compare 'scripts/harness-compare/$name' "$here/members.txt" || fail=1
+drive_members harness-compare 'scripts/harness-compare/$name' - || fail=1
 exit "$fail"

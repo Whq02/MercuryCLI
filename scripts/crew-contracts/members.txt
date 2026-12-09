@@ -1,4 +1,0 @@
-prove-agent-output-schema.ts
-prove-crew-payloads.ts
-prove-yield-settles-run.ts
-prove-loop-inert-without-a-contract.ts

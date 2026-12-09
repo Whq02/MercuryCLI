@@ -22,7 +22,7 @@ if [ -f "$here/regen-bridge.mjs" ]; then
   __t=$SECONDS; __rc=0; node "$here/regen-bridge.mjs" --check || { __rc=$?; fail=1; }; prover_mark "$here/regen-bridge.mjs" "$__t" "$__rc"
 fi
 
-drive_members blender-bridge 'scripts/blender-bridge/$name' "$here/members.txt" || fail=1
+drive_members blender-bridge 'scripts/blender-bridge/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL BLENDER-BRIDGE PROOFS PASS"; else echo "# ❌ SOME BLENDER-BRIDGE PROOFS FAILED"; fi
 echo "############################################################"

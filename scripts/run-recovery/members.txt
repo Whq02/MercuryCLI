@@ -1,4 +1,0 @@
-prove-continued-run-finds-its-scratchpad.ts
-prove-restart-completed-turn.ts
-prove-restart-interrupted-turn.ts
-prove-sigkill-resume-fallback.ts

@@ -1,4 +1,0 @@
-prove-intrusion-benchmark.ts
-prove-memory-pinned-at-once.ts
-prove-postcompact-memory-exclude.ts
-prove-memory-rule-card-drive.ts

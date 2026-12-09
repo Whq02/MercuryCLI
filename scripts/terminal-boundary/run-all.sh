@@ -13,6 +13,6 @@ fail=0
 echo "############################################################"
 echo "# terminal-boundary — presentation boundary + machine-output contracts"
 echo "############################################################"
-drive_members terminal-boundary 'scripts/terminal-boundary/$name' "$here/members.txt" || fail=1
+drive_members terminal-boundary 'scripts/terminal-boundary/$name' - || fail=1
 if [[ "$fail" == "0" ]]; then echo "✅ terminal-boundary suite GREEN"; exit 0; else
   echo "❌ terminal-boundary suite RED"; exit 1; fi

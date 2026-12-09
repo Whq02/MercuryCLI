@@ -35,5 +35,5 @@ echo "############################################################"
 echo "# settings — configuration pipeline proof harness"
 echo "############################################################"
 export TZ=UTC LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
-drive_members settings 'scripts/settings/$name' "$here/members.txt" || fail=1
+drive_members settings 'scripts/settings/$name' - || fail=1
 exit $fail

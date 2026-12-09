@@ -7,11 +7,10 @@ drive_member_jobs() {
   printf '%s' "$jobs"
 }
 
-members_cat() {
-  local list
-  for list in "$@"; do
-    [ -f "$list" ] || continue
-    grep -v -e '^#' -e '^$' "$list" || true
+drive_member_names() {
+  local dir="${1%/*}" f
+  for f in "$dir"/prove-*; do
+    [ -e "$f" ] && printf '%s\n' "${f##*/}"
   done
   return 0
 }
@@ -76,7 +75,7 @@ drive_members() {
       continue
     fi
     names+=("$name"); files+=("$f"); rests+=("$rest")
-  done < "$members"
+  done < <(drive_member_names "$template")
   local once=$'\n' twice=$'\n'
   local -a tells=()
   for f in ${files[@]+"${files[@]}"}; do
@@ -86,12 +85,12 @@ drive_members() {
     case "$twice" in (*$'\n'"$f"$'\n'*) tells+=("${rests[${#tells[@]}]}") ;; (*) tells+=('') ;; esac
   done
   if [ -z "$only" ] && [ "${#names[@]}" -eq 0 ] && [ "$failed" -eq 0 ]; then
-    printf '❌ %s: %s names no test — an empty list is a red, never a vacuous green\n' "$suite" "$members"
+    printf '❌ %s: no prove-* file beside %s\n' "$suite" "$template"
     return 1
   fi
   if [ -n "$only" ]; then
     if [ "${#names[@]}" -eq 0 ] && [ "$failed" -eq 0 ]; then
-      printf '❌ %s: MERCURY_SUITE_MEMBER names %s, which is no member in %s — one member runs alone only by the name its list holds\n' "$suite" "$only" "$members"
+      printf '❌ %s: MERCURY_SUITE_MEMBER names %s, which is no prove-* file beside %s\n' "$suite" "$only" "$template"
       return 1
     fi
     printf '── %s: one member alone by MERCURY_SUITE_MEMBER (%s); the rest of the suite is not run\n' "$suite" "$only"

@@ -12,6 +12,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/mission-runner"
 fail=0
 export MERCURY_EVOLUTION_LEDGER=0
-drive_members mission-runner 'scripts/mission-runner/$name' "$here/members.txt" || fail=1
+drive_members mission-runner 'scripts/mission-runner/$name' - || fail=1
 
 exit "$fail"

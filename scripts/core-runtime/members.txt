@@ -1,7 +1,0 @@
-prove-compose-clip-memo.ts
-prove-signal-primitive.ts
-prove-style-overlays.ts
-prove-alt-entry-restore-point.ts
-prove-warning-handler-behaviour.ts
-prove-warm-ask-at-new-session-doors.ts
-prove-boot-mcp-independence.ts

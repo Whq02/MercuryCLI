@@ -1,1 +1,0 @@
-prove-blender-denied-read.ts

@@ -1,1 +1,0 @@
-prove-aseprite-denied-read.ts

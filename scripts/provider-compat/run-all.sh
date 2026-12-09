@@ -16,5 +16,5 @@ echo "############################################################"
 echo "# provider-compat — multi-provider proof harness"
 echo "############################################################"
 echo "# Engine request contracts: prove-engine-shapes.ts and prove-tool-schemas-no-refs.ts"
-drive_members provider-compat 'scripts/provider-compat/$name' "$here/members.txt" || fail=1
+drive_members provider-compat 'scripts/provider-compat/$name' - || fail=1
 exit "$fail"

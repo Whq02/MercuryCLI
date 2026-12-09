@@ -51,7 +51,7 @@ else
   echo "  ✗ dist not built — run: bun run build.ts"; fail=1
 fi
 
-drive_members agents 'scripts/agents/$name' "$here/members.txt" || fail=1
+drive_members agents 'scripts/agents/$name' - || fail=1
 
 echo "############################################################"
 if [ "$fail" = 0 ]; then echo "# ✅ AGENTS SUITE OK"; else echo "# ❌ AGENTS SUITE FAILED"; fi

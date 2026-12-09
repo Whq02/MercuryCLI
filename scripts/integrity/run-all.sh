@@ -10,7 +10,7 @@ fail=0
 echo "############################################################"
 echo "# Source integrity — no stray control chars + skill-copy sync"
 echo "############################################################"
-drive_members integrity 'scripts/integrity/$name' "$here/members.txt" || fail=1
+drive_members integrity 'scripts/integrity/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL INTEGRITY PROOFS PASS"; else echo "# ❌ SOME INTEGRITY PROOFS FAILED"; fi
 echo "############################################################"

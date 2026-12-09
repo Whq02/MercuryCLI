@@ -17,6 +17,6 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/host"
 fail=0
-drive_members host 'scripts/host/$name' "$here/members.txt" || fail=1
+drive_members host 'scripts/host/$name' - || fail=1
 if [ "$fail" = "0" ]; then echo "✅ host suite GREEN"; else echo "❌ host suite RED"; fi
 exit "$fail"

@@ -1,6 +1,0 @@
-prove-face-fit-floor.ts
-prove-splash-units.ts
-prove-ripple-drain.ts
-prove-splash-tiers.ts
-prove-splash-16-tier.ts
-prove-splash.py

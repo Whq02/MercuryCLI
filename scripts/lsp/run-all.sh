@@ -8,5 +8,5 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/lsp"
 fail=0
-drive_members lsp 'scripts/lsp/$name' "$here/members.txt" || fail=1
+drive_members lsp 'scripts/lsp/$name' - || fail=1
 exit $fail

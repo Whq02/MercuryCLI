@@ -1,6 +1,0 @@
-prove-env-names.ts
-prove-snapshot-contract.ts
-prove-lean-is-the-sessions-stamp.ts
-prove-deadline-door.ts
-prove-deadlines-d05.ts
-prove-flag-registry-split.ts

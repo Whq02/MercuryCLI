@@ -1,2 +1,0 @@
-prove-proof-home-write-refusal.ts
-prove-signin-roads-pinned.ts

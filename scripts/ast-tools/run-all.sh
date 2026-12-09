@@ -11,5 +11,5 @@ fail=0
 echo "############################################################"
 echo "# ast-tools — structural search and edit"
 echo "############################################################"
-drive_members ast-tools 'scripts/ast-tools/$name' "$here/members.txt" || fail=1
+drive_members ast-tools 'scripts/ast-tools/$name' - || fail=1
 exit "$fail"

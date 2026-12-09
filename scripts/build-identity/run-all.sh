@@ -13,7 +13,7 @@ fail=0
 echo "############################################################"
 echo "# build-identity — proof harness"
 echo "############################################################"
-drive_members build-identity 'scripts/build-identity/$name' "$here/members.txt" || fail=1
+drive_members build-identity 'scripts/build-identity/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL BUILD-IDENTITY PROOFS PASS"; else echo "# ❌ SOME BUILD-IDENTITY PROOFS FAILED"; fi
 echo "############################################################"

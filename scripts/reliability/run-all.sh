@@ -12,7 +12,7 @@ fail=0
 echo "############################################################"
 echo "# Reliability — durable-state crash-consistency harness"
 echo "############################################################"
-drive_members reliability 'scripts/reliability/$name' "$here/members.txt" || fail=1
+drive_members reliability 'scripts/reliability/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL RELIABILITY PROOFS PASS"; else echo "# ❌ SOME RELIABILITY PROOFS FAILED"; fi
 exit "$fail"

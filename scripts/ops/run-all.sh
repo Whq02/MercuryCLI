@@ -113,7 +113,7 @@ lib_chain="$(sed -n '/^mercury_resolve_home()/,/^}/p' "$here/lib/mercury-home.sh
 launcher_chain="$(sed -n '/^mercury_resolve_home()/,/^}/p' "$here/launcher-mercury.sh")"
 [ -n "$lib_chain" ] && [ "$lib_chain" = "$launcher_chain" ]; check 'launcher inline resolver is byte-identical to lib/mercury-home.sh' $?
 
-drive_members ops 'scripts/ops/$name' "$here/members.txt" || fails=$((fails + 1))
+drive_members ops 'scripts/ops/$name' - || fails=$((fails + 1))
 
 say '— workspace backup round-trip (hermetic fixture) —'
 fixrepo="$(mktemp -d /tmp/ops-proof-repo-XXXXXX)"

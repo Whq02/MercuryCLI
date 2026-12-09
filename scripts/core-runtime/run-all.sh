@@ -7,6 +7,6 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/core-runtime"
 fail=0
-drive_members core-runtime 'scripts/core-runtime/$name' "$here/members.txt" '' run || fail=1
+drive_members core-runtime 'scripts/core-runtime/$name' - '' run || fail=1
 if [ "$fail" = "0" ]; then echo "core-runtime suite: green"; else echo "core-runtime suite: RED"; fi
 exit "$fail"

@@ -14,7 +14,7 @@ fail=0
 echo "############################################################"
 echo "# primitives-kernel — proof harness"
 echo "############################################################"
-drive_members primitives-kernel 'scripts/primitives-kernel/$name' "$here/members.txt" || fail=1
+drive_members primitives-kernel 'scripts/primitives-kernel/$name' - || fail=1
 echo
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL primitives-kernel PROOFS PASS"; else echo "# ❌ SOME primitives-kernel PROOFS FAILED"; fi

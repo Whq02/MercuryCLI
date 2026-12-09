@@ -13,7 +13,7 @@ fail=0
 echo "############################################################"
 echo "# builtin-tools — proof harness"
 echo "############################################################"
-drive_members builtin-tools 'scripts/builtin-tools/$name' "$here/members.txt" || fail=1
+drive_members builtin-tools 'scripts/builtin-tools/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL builtin-tools PROOFS PASS"; else echo "# ❌ SOME builtin-tools PROOFS FAILED"; fi
 echo "############################################################"

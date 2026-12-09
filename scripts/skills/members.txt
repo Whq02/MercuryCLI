@@ -1,8 +1,0 @@
-prove-dynamic-skill-liveness.ts
-prove-idle-doc-pages.ts
-prove-provider-road-skill.ts
-prove-refused-skill-surfaced.ts
-prove-skill-birth-watch.ts
-prove-skill-safe-properties.ts
-prove-skill-tool-failure-reason.ts
-prove-skill-watch-open-files.ts

@@ -16,7 +16,7 @@ fail=0
 echo "############################################################"
 echo "# project-services — proof harness"
 echo "############################################################"
-drive_members project-services 'scripts/project-services/$name' "$here/members.txt" || fail=1
+drive_members project-services 'scripts/project-services/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL project-services PROOFS PASS"; else echo "# ❌ SOME project-services PROOFS FAILED"; fi
 echo "############################################################"

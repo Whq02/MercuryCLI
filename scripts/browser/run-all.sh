@@ -13,5 +13,5 @@ fail=0
 echo "############################################################"
 echo "# browser — the driving surface suite"
 echo "############################################################"
-drive_members browser 'scripts/browser/$name' "$here/members.txt" || fail=1
+drive_members browser 'scripts/browser/$name' - || fail=1
 exit "$fail"

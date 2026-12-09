@@ -12,7 +12,7 @@ export MERCURY_EVOLUTION_LEDGER=0
 echo "############################################################"
 echo "# PROVAUTH — provider auth proof harness"
 echo "############################################################"
-drive_members provauth 'scripts/provauth/$name' "$here/members.txt" || fail=1
+drive_members provauth 'scripts/provauth/$name' - || fail=1
 echo ""
 if [ "$fail" -gt 0 ]; then
   echo "❌ provauth suite: $fail prover(s) red"

@@ -1,7 +1,0 @@
-prove-cross-lane-write-refused.ts
-prove-lease-paths.ts
-prove-lease-shell.ts
-prove-lease-concurrent-identity.ts
-prove-lease-registry-walk.ts
-prove-lease-rows-git.ts
-prove-lease-rows-fence.ts

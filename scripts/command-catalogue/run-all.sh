@@ -13,5 +13,5 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/command-catalogue"
 fail=0
-drive_members command-catalogue 'scripts/command-catalogue/$name' "$here/members.txt" || fail=1
+drive_members command-catalogue 'scripts/command-catalogue/$name' - || fail=1
 exit $fail

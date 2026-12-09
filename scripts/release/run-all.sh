@@ -12,7 +12,7 @@ fail=0
 echo "############################################################"
 echo "# release — the release job on a machine of our own"
 echo "############################################################"
-drive_members release 'scripts/release/$name' "$here/members.txt" || fail=1
+drive_members release 'scripts/release/$name' - || fail=1
 if [ "$fail" -ne 0 ]; then
   echo "release suite: RED"
   exit 1

@@ -1,2 +1,0 @@
-prove-estimate-pdf-pages-and-wide-text.ts
-prove-local-window-reference-labels.ts

@@ -1,3 +1,0 @@
-prove-advisor-service.ts
-prove-advisor-note-lands.ts
-prove-advise-switch-drive.ts

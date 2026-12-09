@@ -22,7 +22,7 @@ fail=0
 echo "############################################################"
 echo "# Memory — proof harness"
 echo "############################################################"
-drive_members memory 'scripts/memory/$name' "$here/members.txt" || fail=1
+drive_members memory 'scripts/memory/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL MEMORY PROOFS PASS"; else echo "# ❌ SOME MEMORY PROOFS FAILED"; fi
 echo "############################################################"

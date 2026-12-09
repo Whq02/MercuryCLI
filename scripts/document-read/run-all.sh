@@ -12,5 +12,5 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/document-read"
 fail=0
-drive_members document-read 'scripts/document-read/$name' "$here/members.txt" || fail=1
+drive_members document-read 'scripts/document-read/$name' - || fail=1
 exit "$fail"

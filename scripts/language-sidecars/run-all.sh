@@ -16,5 +16,5 @@ fail=0
 echo "############################################################"
 echo "# language-sidecars — native IDE payload suite"
 echo "############################################################"
-drive_members language-sidecars 'scripts/language-sidecars/$name' "$here/members.txt" || fail=1
+drive_members language-sidecars 'scripts/language-sidecars/$name' - || fail=1
 exit "$fail"

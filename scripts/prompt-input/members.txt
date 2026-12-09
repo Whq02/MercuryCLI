@@ -1,3 +1,0 @@
-prove-suggestion-platform-and-project.ts
-prove-newline-hint-apple-terminal-drive.ts
-prove-typed-word-plain-ink.ts

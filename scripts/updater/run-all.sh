@@ -18,7 +18,7 @@ BUN="${BUN:-$HOME/.bun/bin/bun}"
 fail=0
 
 echo "── RELEASE CHANNEL — updater/installer proofs ──"
-drive_members updater 'scripts/updater/$name' "$here/members.txt" || fail=1
+drive_members updater 'scripts/updater/$name' - || fail=1
 
 if [[ "${MERCURY_UPDATER_NETWORK:-}" == "1" ]]; then
   echo ""

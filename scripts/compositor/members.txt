@@ -1,3 +1,0 @@
-prove-ground-owner.ts
-prove-surface-census.ts
-prove-resize-ghost.ts

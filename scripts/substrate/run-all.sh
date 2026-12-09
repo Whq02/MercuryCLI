@@ -11,7 +11,7 @@ fail=0
 echo "############################################################"
 echo "# Mercury substrate — wire-live proof harness"
 echo "############################################################"
-drive_members substrate 'scripts/substrate/$name' "$here/members.txt" || fail=1
+drive_members substrate 'scripts/substrate/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL SUBSTRATE PROOFS PASS"; else echo "# ❌ SOME SUBSTRATE PROOFS FAILED"; fi
 echo "############################################################"

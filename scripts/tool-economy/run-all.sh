@@ -14,5 +14,5 @@ fail=0
 echo "############################################################"
 echo "# tool-economy — prefix instrument · route-independent deferral laws"
 echo "############################################################"
-drive_members tool-economy 'scripts/tool-economy/$name' "$here/members.txt" || fail=1
+drive_members tool-economy 'scripts/tool-economy/$name' - || fail=1
 exit "$fail"

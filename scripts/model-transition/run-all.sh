@@ -9,6 +9,6 @@ set -u
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/model-transition"
 failed=0
-drive_members model-transition 'scripts/model-transition/$name' "$here/members.txt" || failed=1
+drive_members model-transition 'scripts/model-transition/$name' - || failed=1
 
 exit "$failed"

@@ -1,2 +1,0 @@
-prove-crewmate-start-waits-for-copy.ts
-prove-worktree-prepare-waits-for-trust.ts

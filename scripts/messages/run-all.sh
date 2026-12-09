@@ -9,6 +9,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/messages"
 fail=0
 echo "── message-pipeline proofs ──"
-drive_members messages 'scripts/messages/$name' "$here/members.txt" || fail=1
+drive_members messages 'scripts/messages/$name' - || fail=1
 if [[ "$fail" == "0" ]]; then echo "✅ MESSAGES SUITE GREEN"; exit 0; else
   echo "❌ MESSAGES SUITE RED"; exit 1; fi

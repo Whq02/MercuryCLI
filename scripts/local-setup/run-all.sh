@@ -12,7 +12,7 @@ here="scripts/local-setup"
 dist="${MERCURY_DIST:-dist/mercury.mjs}"
 fail=0
 export MERCURY_CREDENTIAL_STORE="${MERCURY_CREDENTIAL_STORE:-file}"
-drive_members local-setup 'scripts/local-setup/$name' "$here/members.txt" || fail=1
+drive_members local-setup 'scripts/local-setup/$name' - || fail=1
 echo
 if [ "$fail" -eq 0 ]; then echo "LOCAL-SETUP SUITE GREEN"; else echo "LOCAL-SETUP SUITE RED"; fi
 exit "$fail"

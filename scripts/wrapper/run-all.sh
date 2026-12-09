@@ -12,6 +12,6 @@ echo "############################################################"
 echo "# Mercury behavioural contract — floor presence + antisyc arm"
 echo "############################################################"
 
-drive_members wrapper 'scripts/wrapper/$name' "$here/members.txt" || fail=1
+drive_members wrapper 'scripts/wrapper/$name' - || fail=1
 
 exit "$fail"

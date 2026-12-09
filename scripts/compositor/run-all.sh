@@ -13,6 +13,6 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/compositor"
 fail=0
-drive_members compositor 'scripts/compositor/$name' "$here/members.txt" '' run || fail=1
+drive_members compositor 'scripts/compositor/$name' - '' run || fail=1
 
 exit "$fail"

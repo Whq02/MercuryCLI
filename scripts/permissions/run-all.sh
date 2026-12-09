@@ -26,7 +26,7 @@ fail=0
 echo "############################################################"
 echo "# Permission ladder / flow — proof suite"
 echo "############################################################"
-drive_members permissions 'scripts/permissions/$name' "$here/members.txt" || fail=1
+drive_members permissions 'scripts/permissions/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL PERMISSION PROOFS PASS"; else echo "# ❌ SOME PERMISSION PROOFS FAILED"; fi
 echo "############################################################"

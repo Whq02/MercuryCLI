@@ -12,5 +12,5 @@ trap suite_home_cleanup EXIT
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/document"
 fail=0
-drive_members document 'scripts/document/$name' "$here/members.txt" || fail=1
+drive_members document 'scripts/document/$name' - || fail=1
 exit "$fail"

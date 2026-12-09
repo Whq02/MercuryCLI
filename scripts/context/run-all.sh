@@ -11,5 +11,5 @@ fail=0
 echo "############################################################"
 echo "# context — context-lifecycle proof harness"
 echo "############################################################"
-drive_members context 'scripts/context/$name' "$here/members.txt" || fail=1
+drive_members context 'scripts/context/$name' - || fail=1
 exit $fail

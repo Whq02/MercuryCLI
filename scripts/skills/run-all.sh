@@ -9,6 +9,6 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/skills"
 fail=0
-drive_members skills 'scripts/skills/$name' "$here/members.txt" '' run || fail=1
+drive_members skills 'scripts/skills/$name' - '' run || fail=1
 if [ "$fail" -eq 0 ]; then echo "✅ SKILLS SUITE GREEN"; else echo "❌ SKILLS SUITE RED"; fi
 exit "$fail"

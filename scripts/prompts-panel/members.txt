@@ -1,1 +1,0 @@
-prove-draft-survives-narrow-first.ts

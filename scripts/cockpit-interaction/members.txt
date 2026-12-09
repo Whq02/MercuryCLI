@@ -1,5 +1,0 @@
-prove-shipped-keys-pins.ts
-prove-input-fidelity.ts
-prove-keybinding-ga.ts
-prove-profile-card.ts
-prove-scroll-anchor.ts

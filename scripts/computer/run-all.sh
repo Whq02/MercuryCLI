@@ -12,7 +12,7 @@ export MERCURY_CREDENTIAL_STORE="${MERCURY_CREDENTIAL_STORE:-file}"
 echo "############################################################"
 echo "# computer — the Computer tool's proofs"
 echo "############################################################"
-drive_members computer 'scripts/computer/$name' "$here/members.txt" || fail=1
+drive_members computer 'scripts/computer/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL COMPUTER PROOFS PASS"; else echo "# ❌ SOME COMPUTER PROOFS FAILED"; fi
 echo "############################################################"

@@ -18,7 +18,7 @@ fail=0
 echo "############################################################"
 echo "# prompt-composer floors — proof harness"
 echo "############################################################"
-drive_members prompt 'scripts/prompt/$name' "$here/members.txt" || fail=1
+drive_members prompt 'scripts/prompt/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL PROMPT PROOFS PASS"; else echo "# ❌ SOME PROMPT PROOFS FAILED"; fi
 echo "############################################################"

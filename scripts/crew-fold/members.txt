@@ -1,4 +1,0 @@
-prove-red-lane-rolls-back.ts
-prove-fold-blocked-lane-resolves.ts
-prove-strict-lanes-carry-and-fold.ts
-prove-fold-door-rows.ts

@@ -1,3 +1,0 @@
-prove-no-node-pty.ts
-prove-tree-end-self-guard.ts
-prove-which-launch-folder.ts

@@ -15,7 +15,7 @@ echo "############################################################"
 echo "# formal-models — production reachability + state-integrity closure"
 echo "############################################################"
 
-drive_members formal-models 'scripts/formal-models/$name' "$here/members.txt" || fail=1
+drive_members formal-models 'scripts/formal-models/$name' - || fail=1
 
 echo
 echo "############################################################"

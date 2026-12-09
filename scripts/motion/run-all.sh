@@ -10,6 +10,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/motion"
 fail=0
 echo "── motion proofs ──"
-drive_members motion 'scripts/motion/$name' "$here/members.txt" || fail=1
+drive_members motion 'scripts/motion/$name' - || fail=1
 if [[ "$fail" == "0" ]]; then echo "✅ MOTION SUITE GREEN"; exit 0; else
   echo "❌ MOTION SUITE RED"; exit 1; fi

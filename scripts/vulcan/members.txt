@@ -1,2 +1,0 @@
-prove-godot-capsule.ts
-prove-portability-health.ts

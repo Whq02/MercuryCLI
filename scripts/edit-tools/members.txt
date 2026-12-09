@@ -1,5 +1,0 @@
-prove-edit-evidence-counts.ts
-prove-edit-tools-artifact.ts
-prove-test-node-not-a-path.ts
-prove-test-path-selects-the-file.ts
-prove-write-structured-targets.ts

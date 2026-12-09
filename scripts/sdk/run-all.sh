@@ -12,5 +12,5 @@ echo "############################################################"
 echo "# sdk — TypeScript and Python: build, drift, run, runner and testing"
 echo "############################################################"
 [ -d "$here/../../sdk/src" ] || { echo "the SDK is parked and not on this tree (the published lineage carries no sdk/): nothing to prove here"; exit 0; }
-drive_members sdk 'scripts/sdk/$name' "$here/members.txt" || fail=1
+drive_members sdk 'scripts/sdk/$name' - || fail=1
 exit $fail

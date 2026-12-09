@@ -10,6 +10,6 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/interaction"
 fail=0
-drive_members interaction 'scripts/interaction/$name' "$here/members.txt" '' run || fail=1
+drive_members interaction 'scripts/interaction/$name' - '' run || fail=1
 if [ "$fail" -eq 0 ]; then echo "✅ INTERACTION SUITE GREEN"; else echo "❌ INTERACTION SUITE RED"; fi
 exit "$fail"

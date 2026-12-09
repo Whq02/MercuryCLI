@@ -47,7 +47,7 @@ trap 'rm -rf "$scratch_home"; suite_home_cleanup' EXIT
 echo "############################################################"
 echo "# Crewmates — proof harness"
 echo "############################################################"
-drive_members crew 'scripts/crew/$name' "$here/members.txt" || fail=1
+drive_members crew 'scripts/crew/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL CREW PROOFS PASS"; else echo "# ❌ SOME CREW PROOFS FAILED"; fi
 echo "############################################################"

@@ -18,7 +18,7 @@ fail=0
 echo "############################################################"
 echo "# PROMPTS PANEL — records · saved prompts"
 echo "############################################################"
-drive_members prompts-panel 'scripts/prompts-panel/$name' "$here/members.txt" || fail=1
+drive_members prompts-panel 'scripts/prompts-panel/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ PROMPTS PANEL PASS"; else echo "# ❌ PROMPTS PANEL FAILED"; fi
 echo "############################################################"

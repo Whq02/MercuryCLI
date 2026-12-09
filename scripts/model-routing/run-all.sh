@@ -12,7 +12,7 @@ export MERCURY_EVOLUTION_LEDGER=0
 echo "############################################################"
 echo "# model-routing — native GPT primary-agency proof harness"
 echo "############################################################"
-drive_members model-routing 'scripts/model-routing/$name' "$here/members.txt" || fail=1
+drive_members model-routing 'scripts/model-routing/$name' - || fail=1
 echo
 if [ "$fail" -eq 0 ]; then
   echo "MODEL-ROUTING SUITE GREEN"

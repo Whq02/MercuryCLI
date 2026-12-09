@@ -1,5 +1,0 @@
-prove-cli-verbs-exit.ts
-prove-craft-windows-acl.ts
-prove-craft-foreign-platform-drive.ts
-prove-lightcraft-drive.ts
-prove-photocraft-drive.ts

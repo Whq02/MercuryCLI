@@ -1,7 +1,0 @@
-prove-hook-endings.ts
-prove-hook-tool-road.ts
-prove-hooks-survive-broken-settings.ts
-prove-hooks-untrusted-said.ts
-prove-hook-cut.ts
-prove-crewmate-start-road.ts
-prove-turn-start-notices.ts

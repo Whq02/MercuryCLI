@@ -16,6 +16,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/switchboard"
 
 failed=0
-drive_members switchboard 'scripts/switchboard/$name' "$here/members.txt" || failed=1
+drive_members switchboard 'scripts/switchboard/$name' - || failed=1
 
 exit "$failed"

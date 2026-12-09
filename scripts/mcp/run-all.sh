@@ -18,7 +18,7 @@ fail=0
 echo "############################################################"
 echo "# MCP hardening — proof harness"
 echo "############################################################"
-drive_members mcp 'scripts/mcp/$name' "$here/members.txt" || fail=1
+drive_members mcp 'scripts/mcp/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL MCP PROOFS PASS"; else echo "# ❌ SOME MCP PROOFS FAILED"; fi
 echo "############################################################"

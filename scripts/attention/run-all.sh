@@ -19,7 +19,7 @@ echo "############################################################"
 echo "# attention — the operator command surface"
 echo "############################################################"
 
-drive_members attention 'scripts/attention/$name' "$here/members.txt" || fail=1
+drive_members attention 'scripts/attention/$name' - || fail=1
 
 echo
 echo "############################################################"

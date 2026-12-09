@@ -1,3 +1,0 @@
-prove-briefing-replay.ts
-prove-first-call-ceiling.ts
-prove-redeploy-tool-schema.ts

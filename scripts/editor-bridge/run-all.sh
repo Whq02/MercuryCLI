@@ -12,6 +12,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/editor-bridge"
 
 red=0
-drive_members editor-bridge 'scripts/editor-bridge/$name' "$here/members.txt" '' run || red=1
+drive_members editor-bridge 'scripts/editor-bridge/$name' - '' run || red=1
 
 exit "$red"

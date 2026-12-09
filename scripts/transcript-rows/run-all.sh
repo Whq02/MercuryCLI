@@ -9,6 +9,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/transcript-rows"
 fail=0
 echo "── transcript-rows proofs ──"
-drive_members transcript-rows 'scripts/transcript-rows/$name' "$here/members.txt" || fail=1
+drive_members transcript-rows 'scripts/transcript-rows/$name' - || fail=1
 if [[ "$fail" == "0" ]]; then echo "✅ TRANSCRIPT-ROWS SUITE GREEN"; exit 0; else
   echo "❌ TRANSCRIPT-ROWS SUITE RED"; exit 1; fi

@@ -9,6 +9,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/accounts"
 fail=0
 export MERCURY_CREDENTIAL_STORE="${MERCURY_CREDENTIAL_STORE:-file}"
-drive_members accounts 'scripts/accounts/$name' "$here/members.txt" '' run || fail=1
+drive_members accounts 'scripts/accounts/$name' - '' run || fail=1
 if [ "$fail" -eq 0 ]; then echo "✅ ACCOUNTS SUITE GREEN"; else echo "❌ ACCOUNTS SUITE RED"; fi
 exit "$fail"

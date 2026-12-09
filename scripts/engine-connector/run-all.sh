@@ -10,6 +10,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/engine-connector"
 
 failed=0
-drive_members engine-connector 'scripts/engine-connector/$name' "$here/members.txt" || failed=1
+drive_members engine-connector 'scripts/engine-connector/$name' - || failed=1
 
 exit "$failed"

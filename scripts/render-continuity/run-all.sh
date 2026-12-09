@@ -13,6 +13,6 @@ set -u
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/render-continuity"
 failed=0
-drive_members render-continuity 'scripts/render-continuity/$name' "$here/members.txt" || failed=1
+drive_members render-continuity 'scripts/render-continuity/$name' - || failed=1
 
 exit "$failed"

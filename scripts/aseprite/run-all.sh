@@ -13,7 +13,7 @@ echo "############################################################"
 echo "# aseprite — proof harness"
 echo "############################################################"
 
-drive_members aseprite 'scripts/aseprite/$name' "$here/members.txt" || fail=1
+drive_members aseprite 'scripts/aseprite/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL ASEPRITE PROOFS PASS"; else echo "# ❌ SOME ASEPRITE PROOFS FAILED"; fi
 echo "############################################################"

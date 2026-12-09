@@ -11,7 +11,7 @@ here="scripts/self-hosting"
 BUN="${BUN:-$HOME/.bun/bin/bun}"
 [ -x "$BUN" ] || BUN="bun"
 fail=0
-drive_members self-hosting 'scripts/self-hosting/$name' "$here/members.txt" '' run || fail=1
+drive_members self-hosting 'scripts/self-hosting/$name' - '' run || fail=1
 BOM_HOME="$(mktemp -d "${TMPDIR:-/tmp}/native-bom-home.XXXXXX")"
 for model in claude-fable-5 claude-opus-5 claude-sonnet-5; do
   MERCURY_CONFIG_DIR="$BOM_HOME" "$BUN" run scripts/self-hosting/bom.ts --model "$model" --mode interactive >/dev/null 2>&1 || { echo "BOM smoke FAILED for $model"; fail=1; }

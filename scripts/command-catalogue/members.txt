@@ -1,3 +1,0 @@
-prove-no-literal-disabled-branches.ts
-prove-review-command.ts
-prove-audit-command.ts

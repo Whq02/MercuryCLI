@@ -9,6 +9,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/task-durability"
 
 failed=0
-drive_members task-durability 'scripts/task-durability/$name' "$here/members.txt" || failed=1
+drive_members task-durability 'scripts/task-durability/$name' - || failed=1
 
 exit "$failed"

@@ -15,7 +15,7 @@ echo "############################################################"
 echo "# INTERVIEW — the evidence-first design-conversation lane"
 echo "############################################################"
 
-drive_members interview 'scripts/interview/$name' "$here/members.txt" || fail=1
+drive_members interview 'scripts/interview/$name' - || fail=1
 
 echo
 echo "############################################################"

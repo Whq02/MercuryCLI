@@ -10,6 +10,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/consistency-census"
 
 failed=0
-drive_members consistency-census 'scripts/consistency-census/$name' "$here/members.txt" || failed=1
+drive_members consistency-census 'scripts/consistency-census/$name' - || failed=1
 
 exit "$failed"

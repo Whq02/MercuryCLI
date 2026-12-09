@@ -19,7 +19,7 @@ cd "$(dirname "$0")/../.." || exit 1
 BUN="${BUN:-$HOME/.bun/bin/bun}"
 here="scripts/ui"
 fail=0
-drive_members ui 'scripts/ui/$name' "$here/members.txt" '' run || fail=1
+drive_members ui 'scripts/ui/$name' - '' run || fail=1
 if [ "${UI_RENDER:-0}" = "1" ]; then
   for f in scripts/ui/render-*.ts scripts/ui/render-*.tsx; do
     [ -e "$f" ] || continue

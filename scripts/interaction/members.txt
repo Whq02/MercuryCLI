@@ -1,2 +1,0 @@
-prove-keyless-ci-boot.ts
-prove-interaction-coverage.ts

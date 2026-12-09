@@ -1,2 +1,0 @@
-prove-completion-replan.ts
-prove-corpus-schema.ts

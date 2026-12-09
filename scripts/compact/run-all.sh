@@ -12,5 +12,5 @@ fail=0
 echo "############################################################"
 echo "# compact — context maintenance proofs"
 echo "############################################################"
-drive_members compact 'scripts/compact/$name' "$here/members.txt" || fail=1
+drive_members compact 'scripts/compact/$name' - || fail=1
 exit "$fail"

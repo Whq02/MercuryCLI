@@ -12,5 +12,5 @@ fail=0
 echo "############################################################"
 echo "# edit-tools — utility workbench suite"
 echo "############################################################"
-drive_members edit-tools 'scripts/edit-tools/$name' "$here/members.txt" || fail=1
+drive_members edit-tools 'scripts/edit-tools/$name' - || fail=1
 exit "$fail"

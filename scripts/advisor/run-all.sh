@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/advisor"
 fail=0
 export MERCURY_CREDENTIAL_STORE="${MERCURY_CREDENTIAL_STORE:-file}"
-drive_members advisor 'scripts/advisor/$name' "$here/members.txt" || fail=1
+drive_members advisor 'scripts/advisor/$name' - || fail=1
 echo
 if [ "$fail" -eq 0 ]; then echo "ADVISOR SUITE GREEN"; else echo "ADVISOR SUITE RED"; fi
 exit "$fail"

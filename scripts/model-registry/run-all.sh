@@ -10,5 +10,5 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/model-registry"
 fail=0
-drive_members model-registry 'scripts/model-registry/$name' "$here/members.txt" '' run || fail=1
+drive_members model-registry 'scripts/model-registry/$name' - '' run || fail=1
 exit "$fail"

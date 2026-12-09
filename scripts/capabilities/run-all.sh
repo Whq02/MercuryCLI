@@ -10,7 +10,7 @@ fail=0
 echo "############################################################"
 echo "# Capability Graduation Matrix — proof harness"
 echo "############################################################"
-drive_members capabilities 'scripts/capabilities/$name' "$here/members.txt" || fail=1
+drive_members capabilities 'scripts/capabilities/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL CAPABILITY PROOFS PASS"; else echo "# ❌ SOME CAPABILITY PROOFS FAILED"; fi
 echo "############################################################"

@@ -16,7 +16,7 @@ echo "############################################################"
 echo "# visual-contract — the frontier presentation & interaction lane"
 echo "############################################################"
 
-drive_members visual-contract 'scripts/visual-contract/$name' "$here/members.txt" || fail=1
+drive_members visual-contract 'scripts/visual-contract/$name' - || fail=1
 
 echo
 echo "############################################################"

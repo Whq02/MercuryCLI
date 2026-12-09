@@ -13,5 +13,5 @@ fail=0
 echo "############################################################"
 echo "# headless — control protocol + batching laws"
 echo "############################################################"
-drive_members headless 'scripts/headless/$name' "$here/members.txt" || fail=1
+drive_members headless 'scripts/headless/$name' - || fail=1
 exit $fail

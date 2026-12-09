@@ -1,3 +1,0 @@
-prove-artifact.ts
-prove-licence-checkout.ts
-prove-research.ts

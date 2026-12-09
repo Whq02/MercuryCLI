@@ -1,9 +1,0 @@
-prove-diagnostics-per-writer.ts
-prove-local-runner-lsp.ts
-prove-lsp-cold-start-join.ts
-prove-lsp-failure-words.ts
-prove-lsp-first-call.ts
-prove-lsp-handler-replay.ts
-prove-lsp-restart-reaps.ts
-prove-lsp-shutdown-starting.ts
-prove-lsp-tool-mounted.ts

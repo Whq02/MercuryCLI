@@ -14,7 +14,7 @@ trap 'rm -rf "$scratch_state"; suite_home_cleanup' EXIT
 echo "############################################################"
 echo "# dual project-config — proof harness"
 echo "############################################################"
-drive_members projectdirs 'scripts/projectdirs/$name' "$here/members.txt" || fail=1
+drive_members projectdirs 'scripts/projectdirs/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL PROJECTDIRS PROOFS PASS"; else echo "# ❌ SOME PROJECTDIRS PROOFS FAILED"; fi
 echo "############################################################"

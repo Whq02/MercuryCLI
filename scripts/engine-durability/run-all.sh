@@ -14,7 +14,7 @@ echo "############################################################"
 echo "# engine-durability — state integrity"
 echo "############################################################"
 
-drive_members engine-durability 'scripts/engine-durability/$name' "$here/members.txt" || fail=1
+drive_members engine-durability 'scripts/engine-durability/$name' - || fail=1
 
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ENGINE-DURABILITY PASS"; else echo "# ❌ ENGINE-DURABILITY FAILED"; fi

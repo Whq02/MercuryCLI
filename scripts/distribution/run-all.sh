@@ -14,7 +14,7 @@ fail=0
 echo "############################################################"
 echo "# distribution — ownership record + distribution readiness"
 echo "############################################################"
-drive_members distribution 'scripts/distribution/$name' "$here/members.txt" || fail=1
+drive_members distribution 'scripts/distribution/$name' - || fail=1
 if [ "$fail" -ne 0 ]; then
   echo "distribution suite: RED"
   exit 1

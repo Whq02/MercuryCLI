@@ -1,5 +1,0 @@
-prove-mcp-verbs-truthful.ts
-prove-headless-resume-honest.ts
-prove-config-write-contention.ts
-prove-field-w6-concourse-persist.ts
-prove-one-prompt-one-card-drive.ts

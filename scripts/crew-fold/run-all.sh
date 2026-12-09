@@ -6,5 +6,5 @@ set -u
 
 cd "$(dirname "$0")/../.." || exit 1
 fail=0
-drive_members crew-fold 'scripts/crew-fold/$name' "scripts/crew-fold/members.txt" || fail=1
+drive_members crew-fold 'scripts/crew-fold/$name' - || fail=1
 exit "$fail"

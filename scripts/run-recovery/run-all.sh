@@ -13,7 +13,7 @@ echo "############################################################"
 echo "# MERCURY run-recovery — cross-domain integration lane"
 echo "############################################################"
 
-drive_members run-recovery 'scripts/run-recovery/$name' "$here/members.txt" || fail=1
+drive_members run-recovery 'scripts/run-recovery/$name' - || fail=1
 
 echo "############################################################"
 if [ "$fail" = 0 ]; then echo "# ✅ run-recovery SUITE OK"; else echo "# ❌ run-recovery SUITE FAILED"; fi

@@ -14,7 +14,7 @@ echo "############################################################"
 if [ ! -f "$here/../../dist/mercury.mjs" ]; then
   echo "# ⚠ dist/mercury.mjs absent — skipping (build first to exercise this gate)"
 else
-  drive_members smoke 'scripts/smoke/$name' "$here/members.txt" || fail=1
+  drive_members smoke 'scripts/smoke/$name' - || fail=1
 fi
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ MOUNT SMOKE PASS"; else echo "# ❌ MOUNT SMOKE FAILED"; fi

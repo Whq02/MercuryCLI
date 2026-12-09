@@ -12,5 +12,5 @@ fail=0
 echo "############################################################"
 echo "# providers — readiness · usage truth · slot health"
 echo "############################################################"
-drive_members providers 'scripts/providers/$name' "$here/members.txt" || fail=1
+drive_members providers 'scripts/providers/$name' - || fail=1
 exit "$fail"

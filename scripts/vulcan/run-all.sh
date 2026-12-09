@@ -21,7 +21,7 @@ echo
 echo ">>> regen-addon --check"
 __t=$SECONDS; __rc=0; node "$here/regen-addon.mjs" --check || { __rc=$?; fail=1; }; prover_mark "$here/regen-addon.mjs" "$__t" "$__rc"
 
-drive_members vulcan 'scripts/vulcan/$name' "$here/members.txt" || fail=1
+drive_members vulcan 'scripts/vulcan/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL VULCAN PROOFS PASS"; else echo "# ❌ SOME VULCAN PROOFS FAILED"; fi
 echo "############################################################"

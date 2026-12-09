@@ -1,2 +1,0 @@
-prove-matrix-complete.ts
-prove-readiness.ts

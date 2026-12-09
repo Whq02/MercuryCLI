@@ -16,7 +16,7 @@ echo "############################################################"
 echo "# visual-finish — the visual-finish lane"
 echo "############################################################"
 
-drive_members visual-finish 'scripts/visual-finish/$name' "$here/members.txt" || fail=1
+drive_members visual-finish 'scripts/visual-finish/$name' - || fail=1
 
 echo
 echo "############################################################"

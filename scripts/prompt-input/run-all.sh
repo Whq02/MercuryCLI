@@ -17,5 +17,5 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/prompt-input"
 overall=0
-drive_members prompt-input 'scripts/prompt-input/$name' "$here/members.txt" '' run || overall=1
+drive_members prompt-input 'scripts/prompt-input/$name' - '' run || overall=1
 exit $overall

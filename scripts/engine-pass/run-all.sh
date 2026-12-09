@@ -10,5 +10,5 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/engine-pass"
 fail=0
-drive_members engine-pass 'scripts/engine-pass/$name' "$here/members.txt" || fail=1
+drive_members engine-pass 'scripts/engine-pass/$name' - || fail=1
 exit "$fail"

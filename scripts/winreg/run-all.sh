@@ -15,6 +15,6 @@ echo "############################################################"
 echo "# WINREG — Windows capture plane (local provable half)"
 echo "############################################################"
 
-drive_members winreg 'scripts/winreg/$name' "$here/members.txt" || fail=1
+drive_members winreg 'scripts/winreg/$name' - || fail=1
 
 exit "$fail"

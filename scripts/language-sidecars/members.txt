@@ -1,2 +1,0 @@
-prove-grammar-fetch-sources.ts
-prove-language-sidecars-artifact.ts

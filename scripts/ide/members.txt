@@ -1,4 +1,0 @@
-prove-debugpy-vendor.ts
-prove-jsdebug-vendor.ts
-prove-launch-routes.ts
-prove-pyright-vendor.ts

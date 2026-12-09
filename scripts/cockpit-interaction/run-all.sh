@@ -18,6 +18,6 @@ echo "############################################################"
 echo "# cockpit-interaction — UI fluency, adaptive cockpit, platform parity"
 echo "############################################################"
 
-drive_members cockpit-interaction 'scripts/cockpit-interaction/$name' "$here/members.txt" || fail=1
+drive_members cockpit-interaction 'scripts/cockpit-interaction/$name' - || fail=1
 
 exit "$fail"

@@ -9,6 +9,6 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/hooks"
 fail=0
 echo "── hooks proofs ──"
-drive_members hooks 'scripts/hooks/$name' "$here/members.txt" || fail=1
+drive_members hooks 'scripts/hooks/$name' - || fail=1
 if [[ "$fail" == "0" ]]; then echo "✅ HOOKS SUITE GREEN"; exit 0; else
   echo "❌ HOOKS SUITE RED"; exit 1; fi

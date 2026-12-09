@@ -23,7 +23,7 @@ fail=0
 echo "############################################################"
 echo "# Mercury daemon — proof harness"
 echo "############################################################"
-drive_members daemon 'scripts/daemon/$name' "$here/members.txt" || fail=1
+drive_members daemon 'scripts/daemon/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL DAEMON PROOFS PASS"; else echo "# ❌ SOME DAEMON PROOFS FAILED"; fi
 echo "############################################################"

@@ -12,7 +12,7 @@ fail=0
 echo "############################################################"
 echo "# dap — proof harness"
 echo "############################################################"
-drive_members dap 'scripts/dap/$name' "$here/members.txt" || fail=1
+drive_members dap 'scripts/dap/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL DAP PROOFS PASS"; else echo "# ❌ SOME DAP PROOFS FAILED"; fi
 echo "############################################################"

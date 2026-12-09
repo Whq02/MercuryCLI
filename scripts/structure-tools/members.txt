@@ -1,3 +1,0 @@
-prove-polyglot-parity.ts
-prove-structure-fold.ts
-prove-structure-tools-artifact.ts

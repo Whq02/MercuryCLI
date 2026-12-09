@@ -1,7 +1,0 @@
-prove-deep-import-policy.ts
-prove-focus-history.ts
-prove-frame-commit-idempotent.ts
-prove-keycode-names.ts
-prove-tab-width-owner.ts
-prove-truncate-per-line.ts
-prove-ink-warn-behaviour.ts

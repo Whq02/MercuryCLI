@@ -1,2 +1,0 @@
-prove-raw-owner-ratchet.ts
-prove-splash-budget.ts

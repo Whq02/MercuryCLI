@@ -1,3 +1,0 @@
-prove-anchor-words.ts
-prove-compensation-isolation.ts
-prove-drift-before-rename.ts

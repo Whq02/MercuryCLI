@@ -21,6 +21,6 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 here="scripts/journey"
 fail=0
-drive_members journey 'scripts/journey/$name' "$here/members.txt" '' run || fail=1
+drive_members journey 'scripts/journey/$name' - '' run || fail=1
 if [ "$fail" -eq 0 ]; then echo "✅ JOURNEY SUITE GREEN"; else echo "❌ JOURNEY SUITE RED"; fi
 exit "$fail"

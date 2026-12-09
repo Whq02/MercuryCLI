@@ -25,7 +25,7 @@ echo "############################################################"
 echo "# session-graph — the living-crew lane"
 echo "############################################################"
 
-drive_members session-graph 'scripts/session-graph/$name' "$here/members.txt" || fail=1
+drive_members session-graph 'scripts/session-graph/$name' - || fail=1
 
 echo
 echo "############################################################"
