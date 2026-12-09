@@ -48,14 +48,16 @@ pinned to one revision). Larger files keep more of the model's quality.
 
 | Engine | File | On disk | Memory needed |
 | --- | --- | --- | --- |
-| `humanizer-q8-0` | `humanizer-12b-Q8_0.gguf` | 13 GB | 12.5 GiB |
-| `humanizer-q6-k` | `humanizer-12b-Q6_K.gguf` | 10 GB | 10.1 GiB |
-| `humanizer-q4-k-m` | `humanizer-12b-Q4_K_M.gguf` | 7.6 GB | 7.8 GiB |
-| `humanizer-q3-qat` | `humanizer-12b-Q3-QAT.gguf` | 5.6 GB | 5.9 GiB |
-| `humanizer-iq2-xs-qat` | `humanizer-12b-IQ2_XS-QAT.gguf` | 3.9 GB | 4.3 GiB |
+| `humanizer-q8-0` | `humanizer-12b-Q8_0.gguf` | 13 GB | 12.9 GiB |
+| `humanizer-q6-k` | `humanizer-12b-Q6_K.gguf` | 10 GB | 10.5 GiB |
+| `humanizer-q4-k-m` | `humanizer-12b-Q4_K_M.gguf` | 7.6 GB | 8.2 GiB |
+| `humanizer-q3-qat` | `humanizer-12b-Q3-QAT.gguf` | 5.6 GB | 6.1 GiB |
+| `humanizer-iq2-xs-qat` | `humanizer-12b-IQ2_XS-QAT.gguf` | 3.9 GB | 4.5 GiB |
 
-The memory needed is the file, the engine's 4,096-token context and half a
-gibibyte for the engine itself.
+The memory needed is what llama.cpp projects for the engine with every layer
+on the graphics processor: the file, 544 MiB of cache for the 4,096-token
+context, and the working buffers llama.cpp reserves for it, 360 MiB for the
+QAT files and 618 MiB for the others.
 
 ## Which engine is the best fit
 
@@ -65,8 +67,9 @@ with an NVIDIA card, and 70% of memory elsewhere.
 
 The best fit is the largest engine that fits, that a graphics processor here
 can hold, and that takes no more than half of the machine's memory, so the
-rest stays free for your other work. In practice that is the Q3-QAT file on
-12 GB, Q4_K_M on 16 GB, Q6_K on 24 GB and Q8_0 from 32 GB.
+rest stays free for your other work. In practice that is the IQ2_XS-QAT file
+on 12 GB, Q3-QAT on 16 GB, Q4_K_M on 18 GB, Q6_K on 24 GB and Q8_0 from
+32 GB.
 
 Three kinds of machine get no best fit, and for the second and third the panel
 says why:
