@@ -536,7 +536,7 @@ export async function rentVast(
   const challenge = randomBytes(32).toString('hex')
   const expectedDigest = createHash('sha256').update(`${rentalSecret}:${challenge}`).digest()
   const quotedKnownHosts = /[\s"']/.test(pinnedHostsFile) ? '"' + pinnedHostsFile.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : pinnedHostsFile
-  const challengeScript = `set -eu; s="\${MERCURY_RENTAL_PROOF:-}"; [ -n "$s" ] || [ ! -r /run/mercury-rental-proof ] || s=$(cat /run/mercury-rental-proof); [ -n "$s" ] || exit 2; [ -f /run/mercury-onstart-ready ] || exit 3; printf '%s:%s' "$s" ${challenge} | sha256sum | cut -d' ' -f1`
+  const challengeScript = `set -eu; s="\${MERCURY_RENTAL_PROOF:-}"; [ -n "$s" ] || [ ! -r /run/mercury-rental-proof ] || s=$(cat /run/mercury-rental-proof); [ -n "$s" ] || exit 2; [ -f /run/mercury-onstart-ready ] || exit 3; printf 'mercury-rental-proof %s\\n' "$(printf '%s:%s' "$s" ${challenge} | sha256sum | cut -d' ' -f1)"`
   const waitWords = readyTimeoutMs % 60_000 === 0 ? `${readyTimeoutMs / 60_000} min` : formatDuration(readyTimeoutMs)
   const challengeBudgetMs = Math.max(1000, readyTimeoutMs - Math.max(0, now() - startedMs))
   let notifiedChecking = false
@@ -549,13 +549,14 @@ export async function rentVast(
             notifiedChecking = true
             options.onProgress?.({ type: 'vast-checking-identity', ratePerHourUsd: offer.dphTotal })
           }
-          const out = (await runner.run(
+          const out = await runner.run(
             'ssh',
             ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=' + quotedKnownHosts, '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'GSSAPIDelegateCredentials=no', '-o', 'ClearAllForwardings=yes', '-o', 'Tunnel=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'IdentitiesOnly=yes', '-i', key.path, '-p', String(direct.port), '-l', direct.username, direct.host, challengeScript],
             signal,
             Math.min(30_000, challengeBudgetMs),
-          )).trim().toLowerCase()
-          if (/^[0-9a-f]{64}$/.test(out) && timingSafeEqual(Buffer.from(out, 'hex'), expectedDigest)) return true
+          )
+          const answered = /^mercury-rental-proof ([0-9a-f]{64})\r?$/m.exec(out)?.[1]
+          if (answered !== undefined && timingSafeEqual(Buffer.from(answered, 'hex'), expectedDigest)) return true
           throw Object.assign(new Error('identity-mismatch'), { vastIdentityMismatch: true })
         } catch (error) {
           if (signal.aborted || (error instanceof Error && (error.name === 'AbortError' || 'vastIdentityMismatch' in error))) throw error
