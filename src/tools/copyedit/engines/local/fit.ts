@@ -3,12 +3,15 @@ import {
   evaluateLocalFit,
   localMachineFrom,
   readLocalMachine,
+  readStandInLocalMachine,
   unifiedGpuOf,
   type LocalFitLoad,
   type LocalGpuState,
   type LocalMachine,
   type LocalMachineIo,
+  type LocalPlacement,
 } from '../../../../models/local-fit/index.js'
+import { readLlamaFacts } from '../../../../models/local-engine/server/main.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
 import type { CopyeditEngineRow } from '../../engine.js'
 
@@ -23,6 +26,8 @@ export interface CopyeditMachine {
   usableBytes: number
   gpuBytes?: number
   gpuUsableBytes?: number
+  gpuEstimated?: boolean
+  gpuContextAllowanceBytes?: number
   gpuState?: CopyeditGpuState
   local?: LocalMachine
 }
@@ -30,6 +35,8 @@ export interface CopyeditMachine {
 export interface CopyeditFit {
   fits: boolean
   onCpu: boolean
+  placement: LocalPlacement
+  fitTargetMib?: number
   neededBytes: number
   promptCacheMib: number
   sentence: string
@@ -65,7 +72,10 @@ function copyeditLoad(row: CopyeditEngineRow): LocalFitLoad {
 }
 
 export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<CopyeditMachine> {
-  const local = await readLocalMachine({ ...io, readAvailableRam: false })
+  const platform = io.platform ?? process.platform
+  const hasStub = io.run !== undefined || io.adapters !== undefined
+  const llama = !hasStub && readStandInLocalMachine() === undefined && platform !== 'darwin' ? await readLlamaFacts({ platform }) : undefined
+  const local = await readLocalMachine({ ...io, ...(llama?.gpu !== undefined ? { llamaGpu: llama.gpu } : {}), readAvailableRam: false })
   const usableBytes =
     local.gpu === undefined
       ? local.ramUsableBytes
@@ -75,7 +85,13 @@ export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<C
   return {
     ramBytes: local.ramBytes,
     usableBytes,
-    ...(local.gpu !== undefined ? { gpuBytes: local.gpu.totalBytes, gpuUsableBytes: local.gpu.usableBytes } : {}),
+    ...(local.gpu !== undefined
+      ? {
+          gpuBytes: local.gpu.totalBytes,
+          gpuUsableBytes: local.gpu.usableBytes,
+          ...(local.gpu.estimated === true ? { gpuEstimated: true, ...(local.gpu.contextAllowanceBytes !== undefined ? { gpuContextAllowanceBytes: local.gpu.contextAllowanceBytes } : {}) } : {}),
+        }
+      : {}),
     gpuState: local.gpuState,
     local,
   }
@@ -91,13 +107,14 @@ export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): C
   const local = toLocalMachine(machine)
   const res = evaluateLocalFit(local, copyeditLoad(row))
   const fits = res.verdict === 'fits' || res.verdict === 'close-apps'
-  const onCpu = res.backend === 'cpu' && !(local.gpuState === 'unreadable' && local.gpu === undefined)
-  const neededBytes = res.totalMemoryBytes
-  const where = onCpu ? ' (on the CPU, slow)' : ''
+  const onCpu = res.placement === 'cpu' && !(local.gpuState === 'unreadable' && local.gpu === undefined)
+  const placement: LocalPlacement = local.gpuState === 'unreadable' && local.gpu === undefined ? 'gpu' : res.placement
+  const neededBytes = placement === 'gpu-cpu' ? res.hostBytes : res.totalMemoryBytes
+  const where = placement === 'gpu-cpu' ? ' (GPU + CPU)' : onCpu ? ' (on the CPU, slow)' : ''
   const sentence = fits
     ? `${row.label} needs ${gibWords(neededBytes)} of the ${gibWords(res.limitBytes)} this machine can give a model${where}.`
     : `${row.label} needs ${gibWords(res.deviceNeedBytes)} and this machine can give a model ${gibWords(res.limitBytes)} (${gibWords(machine.ramBytes)} memory): pick a smaller engine in /copyedit.`
-  return { fits, onCpu, neededBytes, promptCacheMib: res.promptCacheMib, sentence }
+  return { fits, onCpu, placement, ...(res.fitTargetMib !== undefined ? { fitTargetMib: res.fitTargetMib } : {}), neededBytes, promptCacheMib: res.promptCacheMib, sentence }
 }
 
 export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: CopyeditMachine): string | undefined {
@@ -106,7 +123,7 @@ export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: Cop
   const fitting = rows.filter(row => {
     const res = evaluateLocalFit(local, copyeditLoad(row))
     if (res.verdict !== 'fits' && res.verdict !== 'close-apps') return false
-    if (res.backend === 'cpu') return false
+    if (res.placement !== 'gpu') return false
     return local.gpu!.kind === 'discrete' || res.totalMemoryBytes <= machine.ramBytes * COPYEDIT_ROOM_SHARE
   })
   return fitting.sort((a, b) => b.bytes - a.bytes)[0]?.id

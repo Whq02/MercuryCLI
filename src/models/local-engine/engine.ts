@@ -59,6 +59,7 @@ async function systemEngineGpu(io: Pick<EngineIo, 'platform' | 'ramBytes'>): Pro
     totalBytes: machine.gpu.totalBytes,
     usableBytes: machine.gpu.usableBytes,
     freeBytes: machine.gpu.freeBytes,
+    ...(machine.gpu.estimated === true ? { estimated: true, ...(machine.gpu.contextAllowanceBytes !== undefined ? { contextAllowanceBytes: machine.gpu.contextAllowanceBytes } : {}) } : {}),
   }
 }
 

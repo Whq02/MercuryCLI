@@ -55,7 +55,13 @@ export function readEngineInventory(io: InventoryIo = {}): EngineModelRow[] {
 }
 
 export function bestEngineFit(rows: readonly EngineModelRow[]): EngineModelRow | null {
-  const onGpu = rows.filter(row => row.qualified && reachesAgentFloor(row.ladder.filter(rung => rung.fit.backend !== 'cpu')))
-  const largest = onGpu.reduce<EngineModelRow | undefined>((held, row) => (held === undefined || row.fit.parts.weightsGib > held.fit.parts.weightsGib ? row : held), undefined)
-  return largest ?? rows.find(row => row.qualified && reachesAgentFloor(row.ladder)) ?? rows.find(row => row.repo === QWEN_2B_GGUF.repo) ?? rows[0] ?? null
+  const onGpuWhole = rows.filter(row => row.qualified && reachesAgentFloor(row.ladder.filter(rung => rung.fit.placement === 'gpu')))
+  const largestWhole = onGpuWhole.reduce<EngineModelRow | undefined>((held, row) => (held === undefined || row.fit.parts.weightsGib > held.fit.parts.weightsGib ? row : held), undefined)
+  if (largestWhole !== undefined) return largestWhole
+  const anyWhole = rows.filter(row => row.qualified && row.ladder.some(rung => rung.fit.verdict === 'fits' && rung.fit.placement === 'gpu'))
+  const largestAnyWhole = anyWhole.reduce<EngineModelRow | undefined>((held, row) => (held === undefined || row.fit.parts.weightsGib > held.fit.parts.weightsGib ? row : held), undefined)
+  if (largestAnyWhole !== undefined) return largestAnyWhole
+  const onGpuPartial = rows.filter(row => row.qualified && row.ladder.some(rung => rung.fit.verdict === 'fits' && rung.fit.placement === 'gpu-cpu'))
+  const largestPartial = onGpuPartial.reduce<EngineModelRow | undefined>((held, row) => (held === undefined || row.fit.parts.weightsGib > held.fit.parts.weightsGib ? row : held), undefined)
+  return largestPartial ?? rows.find(row => row.qualified && reachesAgentFloor(row.ladder)) ?? rows.find(row => row.repo === QWEN_2B_GGUF.repo) ?? rows[0] ?? null
 }
