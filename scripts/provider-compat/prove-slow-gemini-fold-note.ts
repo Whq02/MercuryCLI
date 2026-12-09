@@ -287,8 +287,9 @@ console.log('\n3. Anthropic key (block) fold WITH loaded deferred tool ContextLe
   if (post) {
     const postWire = JSON.stringify(post)
     const tools = (post.tools as Array<{ name?: string; defer_loading?: boolean }>) ?? []
-    const carriedEager = tools.some(t => t.name === CARRIED && t.defer_loading !== true)
-    check('anthropic: ContextLeft flips eager as before and no Gemini re-search line appears', carriedEager && !NOTE_RE.test(postWire), JSON.stringify({ carriedEager }))
+    const carriedDeferred = tools.some(t => t.name === CARRIED && t.defer_loading === true)
+    const hasToolReference = postWire.includes('"type":"tool_reference"') && postWire.includes(`"tool_name":"${CARRIED}"`)
+    check('anthropic: ContextLeft stays deferred with tool_reference (#161) and no Gemini re-search line appears', carriedDeferred && hasToolReference && !NOTE_RE.test(postWire), JSON.stringify({ carriedDeferred, hasToolReference }))
   }
 }
 

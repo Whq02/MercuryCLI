@@ -30,10 +30,17 @@ export function deriveFamilySlotGroups(
   providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers,
   reads: AccountSlotReads = {},
 ): FamilySlotGroup[] {
-  const presences = providerFamilyPresences(providers, reads.familyReads)
-  return presences
-    .map(family => {
-      const slots =
+  return providerFamilyPresences(providers, reads.familyReads).map(family => ({ family, slots: slotsOfFamily(family, providers, reads) }))
+}
+
+export function deriveOneFamilySlotGroup(familyId: string): FamilySlotGroup | undefined {
+  const providers = buildProviderSnapshot().providers
+  const family = providerFamilyPresences(providers).find(candidate => candidate.id === familyId)
+  return family === undefined ? undefined : { family, slots: slotsOfFamily(family, providers, {}) }
+}
+
+function slotsOfFamily(family: FamilySlotGroup['family'], providers: ProviderSnapshot['providers'], reads: AccountSlotReads): FamilySlotGroup['slots'] {
+  return (
         family.id === 'anthropic'
           ? anthropicSlots(reads)
           : family.id === 'openai'
@@ -90,7 +97,6 @@ export function deriveFamilySlotGroups(
                                     family,
                                     providers.find(provider => provider.id === family.id),
                                   )
-      return { family, slots }
-    })
+  )
 }
 

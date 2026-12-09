@@ -11,6 +11,7 @@ import { recordPty, sharedClockMs } from '../lib/ptyRecorder.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 import { repeatOf, roads, serveRoad, writeProject, type Road, type Step } from './turnCostFixture.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 type Ask = { label: string; words: string; steps: Step[]; closing: string }
 
@@ -80,7 +81,7 @@ async function driveRoad(road: Road, table: string[]): Promise<void> {
     env: {
       HOME: root,
       TMPDIR: tmpdir(),
-      PATH: `/usr/bin:/bin:${dirname(node)}`,
+      PATH: searchPath('/usr/bin', '/bin', dirname(node)),
       TERM: 'xterm-256color',
       MERCURY_CONFIG_DIR: home,
       MERCURY_DAEMON_DIR: daemon,

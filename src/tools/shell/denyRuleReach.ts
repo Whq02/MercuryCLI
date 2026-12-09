@@ -14,6 +14,7 @@ import {
   shellCommandText,
 } from '../../permissions/rules/decision/commandAnalysis.js'
 import { getDenyRules } from '../../permissions/rules/decision/rules.js'
+import { optionNamedWrites, optionValuesOf } from '../../permissions/rules/shell-protected-paths/words.js'
 import { matchingRulesForInput } from '../../permissions/rules/filesystem.js'
 import { expandTilde, validatePath } from '../../permissions/rules/pathValidation.js'
 import { refusalWithReason, ruleSentence, ruleWords, withRuleReason } from '../../permissions/rules/ruleReason.js'
@@ -37,7 +38,6 @@ export type ReachBudget = { left: number; unsettled?: boolean }
 type DenyRuleReachPorts = {
   judge(command: string, cwd: string, budget: ReachBudget): Promise<DenyRuleReach>
   bashDenyRule(candidate: string): PermissionRule | null
-  optionNamedWrites(argv: string[]): string[]
   estate?(path: string): boolean
   readOnly?(command: string, cwd: string): Promise<boolean>
 }
@@ -252,25 +252,6 @@ function braceExpanded(command: string): string | null {
   }
   if (!flush()) return null
   return changed ? out : null
-}
-
-export function optionValuesOf(args: readonly string[], short: string, longs: readonly string[]): string[] {
-  const values: string[] = []
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i] as string
-    const long = longs.find(name => arg === name || arg.startsWith(`${name}=`))
-    if (long !== undefined) {
-      const value = arg === long ? args[++i] : arg.slice(long.length + 1)
-      if (value !== undefined) values.push(value)
-      continue
-    }
-    if (!arg.startsWith('-') || arg.startsWith('--')) continue
-    const at = [...arg].findIndex((letter, index) => index > 0 && short.includes(letter))
-    if (at === -1) continue
-    const value = at === arg.length - 1 ? args[++i] : arg.slice(at + 1)
-    if (value !== undefined) values.push(value)
-  }
-  return values
 }
 
 type Peeled = { rest: Word[] } | { scripts: Word[] } | 'stands'
@@ -699,7 +680,7 @@ function msysWriteDenial(root: Parameters<typeof commandViews>[0], cwd: string, 
     const argv = peelWrappers(v.argv)
     if (!Array.isArray(argv)) continue
     const base = posixPath.basename(argv[0] ?? '')
-    const written = ports.optionNamedWrites(argv)
+    const written = optionNamedWrites(argv)
     if (pathCommand(base) && Object.hasOwn(PATH_EXTRACTORS, base) && COMMAND_OPERATION_TYPE[base] !== 'read') {
       const { kind, operands, reads } = operandGroups(base, argv.slice(1))
       if (kind === 'edit') written.push(...(base === 'cp' ? operands.slice(reads.length) : operands))
@@ -781,7 +762,7 @@ function viewChecksOf(reach: Reach, denials: Denials, ports: DenyRuleReachPorts)
     return null
   }
   const curlDenial = (view: View, base: string, words: string[]): PermissionResult | null => {
-    for (const [paths, kind] of [[curlReads(words), 'read'], [ports.optionNamedWrites([base, ...words]), 'edit']] as const) {
+    for (const [paths, kind] of [[curlReads(words), 'read'], [optionNamedWrites([base, ...words]), 'edit']] as const) {
       for (const path of paths) {
         const found = pathDenial(path, view, [kind])
         if (found !== null && found !== 'unread') return refusal(`The curl ${kind === 'read' ? 'upload of' : 'download to'} ${found.path}`, found.path, found.rule, kind)
@@ -790,7 +771,7 @@ function viewChecksOf(reach: Reach, denials: Denials, ports: DenyRuleReachPorts)
     return null
   }
   const writeDenial = (view: View, base: string, words: string[]): PermissionResult | null => {
-    for (const path of ports.optionNamedWrites([base, ...words])) {
+    for (const path of optionNamedWrites([base, ...words])) {
       const found = pathDenial(path, view, ['edit'])
       if (found !== null && found !== 'unread') return refusal(`The ${base} write to ${found.path}`, found.path, found.rule, 'edit')
     }

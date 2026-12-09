@@ -191,7 +191,7 @@ try {
       gate('↵ returns to the picker', '\r'),
       witness(`GEMINI · Google sign-in · ${EMAIL}`, 'returned'),
       gate('Gemini 4 Argon', '\r', 'picked'),
-      witness('gemini-4-argon', 'model', gone('Mercury · model')),
+      witness('Gemini 4 Argon', 'model', gone('Mercury · model')),
       gate('+ new · n', ESC),
       witness('↑↓', 'end', BOOT_FACE_READY),
     ]

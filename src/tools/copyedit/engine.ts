@@ -26,6 +26,7 @@ export interface CopyeditEngineRow {
   bytes: number
   sha256: string
   kvBytesPerToken: number
+  runtimeBytes: number
   needsBuild?: number
   recipe: CopyeditRecipe
 }

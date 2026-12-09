@@ -7,7 +7,8 @@ import { isClaudeAISubscriber } from '../../../models/sign-in/credentials/auth.j
 import { anthropicPoolWindowViews, anthropicWindowViews, providerUsageView, refreshProviderUsage, usageForProvider } from '../../../models/roads/providerUsage.js'
 import { ConfigurableShortcutHint } from '../../keys/ConfigurableShortcutHint.js'
 import { useMercuryTokens } from '../../widgets/useMercuryTokens.js'
-import { useUsageLayout, humanizeUsageError, SlotHeading, IdentityLine, SlotSpend, absentSlotLine, ApiKeySlot, FullWindowLine, ObservedWindowMeter } from './lines.js'
+import { slotSeatView } from '../../../models/roads/slotSwitch.js'
+import { useUsageLayout, humanizeUsageError, SlotHeading, IdentityLine, SlotSpend, absentSlotLine, ApiKeySlot, FullWindowLine, INACTIVE_SLOT_LINE, ObservedWindowMeter } from './lines.js'
 
 const askedOpens = new Set<number>()
 export function markOpenAsked(token: number): boolean {
@@ -63,9 +64,10 @@ export function AnthropicUsageSection({ width, openToken }: { width?: number; op
     { context: 'Settings', isActive: showingError },
   )
 
+  const stored = slotSeatView('anthropic').other
   const anthropicSection = ((): React.ReactNode => {
     if (!subscriber) {
-      return <Text dimColor>{absentSlotLine('/logins anthropic connects a subscription account')}</Text>
+      return <Text dimColor>{stored?.kind === 'subscription' ? `${stored.label}\n${INACTIVE_SLOT_LINE}` : absentSlotLine('/logins anthropic connects a subscription account')}</Text>
     }
     if (state.loading) {
       return <Text dimColor>loading usage…</Text>
@@ -139,7 +141,7 @@ export function AnthropicUsageSection({ width, openToken }: { width?: number; op
         {subscriber ? <SlotSpend active={view.activeEntry?.kind === 'subscription-oauth'} route="anthropic" spend={view.sessionSpend} withCost={false} /> : null}
       </Box>
       <ApiKeySlot
-        presentLabel={keyEntry?.label}
+        presentLabel={keyEntry?.label ?? (stored?.kind === 'api-key' ? stored.label : undefined)}
         isActive={view.activeEntry?.kind === 'api-key'}
         route="anthropic"
         spend={view.sessionSpend}

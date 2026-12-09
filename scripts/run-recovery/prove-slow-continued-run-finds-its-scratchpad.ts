@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isHandoffRequest, startFixtureApi } from '../lib/fixtureApi.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const DIST = join(import.meta.dir, '..', '..', 'dist', 'mercury.mjs')
 const nodeBin = Bun.which('node')
@@ -29,7 +30,7 @@ const api = await startFixtureApi([
 ])
 const env = {
   HOME: home,
-  PATH: `/usr/bin:/bin:${dirname(nodeBin)}`,
+  PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)),
   TERM: 'dumb',
   MERCURY_CONFIG_DIR: join(home, '.mercury'),
   MERCURY_TMPDIR: join(scratch, 'tmp'),

@@ -18,7 +18,8 @@ mkdirSync(home)
 mkdirSync(project)
 execFileSync('git', ['init', '-q'], { cwd: project })
 seedFirstRun(home, [project])
-const write = (path: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Write', input: { file_path: join(project, path), content: '{}\n' } })
+const callOf = (path: string): string => `toolu_${path.replace(/\W/g, '_')}`
+const write = (path: string): ScriptedTurn => ({ kind: 'tool_use', id: callOf(path), name: 'Write', input: { file_path: join(project, path), content: '{}\n' } })
 const guarded = ['.mercury/mcp.json', '.mercury/hooks/guard.mjs', '.mercury/launch.json', 'tools/.git/config']
 const api = await startFixtureApi([write('.mercury/SESSION_STATE.md'), write('tools/notes.md'), ...guarded.map(write), { kind: 'text', text: 'written' }])
 const transcripts = (dir: string): string[] => existsSync(dir) ? readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? transcripts(join(dir, name)) : name.endsWith('.jsonl') ? [readFileSync(join(dir, name), 'utf8')] : []) : []
@@ -28,12 +29,13 @@ try {
     const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
     child.on('close', status => { clearTimeout(timer); done(status) })
   })
-  const bypassed = transcripts(join(home, 'projects')).join('\n').split('\n').filter(line => line.includes('"bypassed_ask"'))
+  type SessionRow = { payload?: { attachmentType?: string; fields?: { toolUseID?: string } } }
+  const bypassed = transcripts(join(home, 'projects')).join('\n').split('\n').filter(line => line.includes('"bypassed_ask"')).map(line => JSON.parse(line) as SessionRow).filter(row => row.payload?.attachmentType === 'bypassed_ask').map(row => row.payload?.fields?.toolUseID)
   check('the sovereign run writes every file', code === 0 && guarded.every(path => existsSync(join(project, path))), String(code))
   for (const path of guarded) {
-    check(`writing ${path} into a folder the session made is recorded as an ask sovereign mode passed over`, bypassed.some(line => line.includes(path)), `${bypassed.length} rows`)
+    check(`writing ${path} into a folder the session made is recorded as an ask sovereign mode passed over`, bypassed.includes(callOf(path)), `${bypassed.length} rows`)
   }
-  check('an ordinary file in that folder is not', !bypassed.some(line => line.includes('tools/notes.md')), '')
+  check('an ordinary file in that folder is not', !bypassed.includes(callOf('tools/notes.md')), '')
 } finally {
   await api.close()
   rmSync(root, { recursive: true, force: true })

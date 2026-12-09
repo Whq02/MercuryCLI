@@ -610,6 +610,7 @@ SessionFactsResultModel = TypedDict("SessionFactsResultModel", {
 SessionFactsResultUsageModel_spendItem = TypedDict("SessionFactsResultUsageModel_spendItem", {
     "model": "str",
     "workload": "NotRequired[str]",
+    "sentOn": "NotRequired[str]",
     "input_tokens": "float",
     "output_tokens": "float",
     "cache_read_input_tokens": "float",

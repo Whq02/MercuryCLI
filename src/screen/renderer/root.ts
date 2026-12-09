@@ -3,7 +3,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { FrameEvent } from './frame.js'
 import ScreenInstance, { type Options as ScreenInstanceOptions } from './screenInstance.js'
 import instances from './instances.js'
-import { nextMicrotask } from '../../platform/async/timers.js'
+import { terminalIsOurs } from './launcherAltHold.js'
 
 export type RenderOptions = {
   stdout?: NodeJS.WriteStream
@@ -65,13 +65,13 @@ export default async function render(
   node: ReactNode,
   options?: NodeJS.WriteStream | RenderOptions,
 ): Promise<Instance> {
-  await nextMicrotask()
+  await terminalIsOurs()
   const instance = renderSync(node, options)
   logForDebugging(`ink render mounted ${sinceProcessStartMs()}ms after process start`)
   return instance
 }
 
 export async function createRoot(options?: RenderOptions): Promise<Root> {
-  await nextMicrotask()
+  await terminalIsOurs()
   return rootDoors(mount(options, 'fresh').engine)
 }

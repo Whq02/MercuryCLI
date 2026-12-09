@@ -6,6 +6,7 @@ import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { searchPath } from '../lib/platformPath.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..', '..')
@@ -77,7 +78,7 @@ const mkHome = (tag: string, posture: 'first-party' | 'gateway'): World => {
     home, cwd, configDir,
     env: {
       HOME: home,
-      PATH: `/usr/bin:/bin:${nodeDir}:${process.env.PATH ?? ''}`,
+      PATH: searchPath('/usr/bin', '/bin', nodeDir, process.env.PATH ?? ''),
       ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
       TERM: 'xterm-256color',
       MERCURY_CONFIG_DIR: configDir,

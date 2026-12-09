@@ -358,16 +358,17 @@ function stageB(world: World, label: string, argvTail: string[]): void {
         { atTick: 90, minTick: 20, awaitText: '? for shortcuts', data: `${TURNS[0]}\r` },
         { atTick: 180, minTick: 30, awaitText: 'reply to [[continuity turn one', data: `${TURNS[1]}\r` },
         { atTick: 270, minTick: 40, awaitText: 'reply to [[continuity turn two', data: `${TURNS[2]}\r` },
-        { atTick: 360, minTick: 50, awaitText: 'reply to [[continuity turn three', data: '/exit\r' },
+        { atTick: 360, minTick: 50, awaitText: 'reply to [[continuity turn three', data: '/exit\r', mark: 'before-exit' },
       ],
       [],
       420,
       { base: fastBase, rows: 44 },
     )
+    const beforeExitA = markText(world, 'turns', 'before-exit') || gridA
     check(
       'three turns settled (the third reply painted)',
-      gridA.includes('reply to [[continuity turn three'),
-      gridA.slice(-400),
+      beforeExitA.includes('reply to [[continuity turn three'),
+      beforeExitA.slice(-400),
       'the three typed turns must each get the fixture server reply (scripts/journey/mission-fixture-server.ts) before /exit; read the grid tail to see which turn stalled',
     )
     reapDaemonFoldersSync([path.join(world.home, 'daemon')])

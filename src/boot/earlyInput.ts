@@ -1,12 +1,16 @@
 import { lastGrapheme } from '../platform/text/textSegments.js'
 import { passedOver } from '../platform/errors/passedOver.js'
+import type { SplashLeft } from '../platform/substrate/directSplash.js'
+import type { SplashTruecolorAnswer } from '../platform/substrate/splashHandover.js'
 import { startImmediate, startTimeout, stopTimeout } from '../platform/async/timers.js'
 import { TRUECOLOR_QUERY, takeTruecolorAnswer, truecolorAskable, truecolorEcho } from '../screen/renderer/colorize.js'
+import { holdTerminalUntil } from '../screen/renderer/launcherAltHold.js'
 import { interpretResponse } from '../screen/renderer/input/interpreter.js'
 import { isSessionRunArgv } from './sessionArgs.js'
 
 let capturing = false
 let capturedBuffer = ''
+let heldIncomplete = ''
 let readableHandler: (() => void) | null = null
 
 const DEPTH_ANSWER_MS = 100
@@ -37,6 +41,7 @@ function readEarlyChunk(chunk: string, onReply?: (reply: string) => void): strin
       const rest = chunk.slice(at)
       if (/^\x1bP[01]\$(?:r[^\x07\x1b]*\x1b?)?$/.test(rest)) return rest
       if (onReply !== undefined && /^\x1b(?:P[01]?)?$/.test(rest)) return rest
+      if (/^\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*|O)?$/.test(rest)) return rest
       const introducer = chunk[at + 1]
       const replyEnd = introducer === 'P' ? stringReplyEnd(rest) : 0
       if (replyEnd > 0) {
@@ -95,23 +100,27 @@ function openDepthAnswer(): { onReply: () => ((reply: string) => void) | undefin
   }
 }
 
-export function startCapturingEarlyInput(askDepth = false, splashAnswered?: boolean | 'pending'): () => Promise<void> {
+export function startCapturingEarlyInput(askDepth = false, splashAnswered?: SplashTruecolorAnswer, typedAtTheSplash = ''): () => Promise<void> {
   const settled = (): Promise<void> => Promise.resolve()
   if (askDepth && typeof splashAnswered === 'boolean') takeTruecolorAnswer(splashAnswered)
   if (!process.stdin.isTTY || capturing || isSessionRunArgv()) return settled
   capturing = true
   capturedBuffer = ''
+  heldIncomplete = ''
   try {
     process.stdin.setEncoding('utf8')
     process.stdin.setRawMode?.(true)
     if (process.stdout.isTTY) process.stdout.write('\x1b[0m')
+    heldIncomplete = readEarlyChunk(typedAtTheSplash)
+    if (!capturing) return settled
     process.stdin.ref()
     const depth = askDepth && (splashAnswered === undefined || splashAnswered === 'pending') && process.stdout.isTTY && truecolorAskable() ? openDepthAnswer() : null
-    let held = ''
     const drain = (): void => {
       let chunk: string | Buffer | null = process.stdin.read()
       while (chunk !== null) {
-        held = readEarlyChunk(held + (typeof chunk === 'string' ? chunk : chunk.toString('utf8')), depth?.onReply())
+        const prefix = heldIncomplete
+        heldIncomplete = ''
+        heldIncomplete = readEarlyChunk(prefix + (typeof chunk === 'string' ? chunk : chunk.toString('utf8')), depth?.onReply())
         chunk = process.stdin.read()
       }
     }
@@ -127,12 +136,26 @@ export function startCapturingEarlyInput(askDepth = false, splashAnswered?: bool
   }
 }
 
+export function takeTerminalAfter(splashLeft: Promise<SplashLeft>): void {
+  holdTerminalUntil(splashLeft.then(({ typed, truecolor }) => startCapturingEarlyInput(true, truecolor, typed)()))
+}
+
 export function stopCapturingEarlyInput(): void {
   if (!capturing) return
   capturing = false
-  if (readableHandler === null) return
-  process.stdin.removeListener('readable', readableHandler)
-  readableHandler = null
+  const held = heldIncomplete
+  heldIncomplete = ''
+  if (readableHandler !== null) {
+    process.stdin.removeListener('readable', readableHandler)
+    readableHandler = null
+  }
+  if (held !== '') {
+    try {
+      process.stdin.unshift(held)
+    } catch (error) {
+      passedOver(error)
+    }
+  }
 }
 
 export function consumeEarlyInput(): string {

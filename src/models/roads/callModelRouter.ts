@@ -14,6 +14,7 @@ import { CHOOSE_A_MODEL_DOOR, isChooseAModel } from '../catalogue/computedDefaul
 import { rosterRefusal } from '../catalogue/modelAllowlist.js'
 import { isAgyModel } from '../catalogue/agyModel.js'
 import { armedRelay, type RelayLink } from '../agent-host/remote/relayArm.js'
+import { sentOnOneCredential } from '../usage/spendCredential.js'
 
 const ROUTE_CALLS: Record<Exclude<CallModelRoute, 'anthropic'>, () => Promise<CallModel>> = {
   zai: async () => (await import('./zai/zaiCallModel.js')).zaiCallModel,
@@ -117,18 +118,18 @@ export async function modelRefusalBeforeAnyRequest(model: string): Promise<strin
 
 export async function* routedCallModel(params: CallModelParams): CallModelStream {
   const relay = armedRelay()
-  yield* withBackupVote(relay === undefined ? dispatchRoute(params, readStoredImageRefsForRequest) : relayedRoute(params, relay), params.options)
+  yield* withBackupVote(relay === undefined ? dispatchRoute(params, readStoredImageRefsForRequest, true) : relayedRoute(params, relay), params.options)
 }
 
 export async function* callModelForRunner(params: CallModelParams): CallModelStream {
-  yield* dispatchRoute(params, async messages => [...messages])
+  yield* dispatchRoute(params, async messages => [...messages], false)
 }
 
 async function* relayedRoute(params: CallModelParams, relay: RelayLink): CallModelStream {
   yield* (await import('../agent-host/remote/relayClient.js')).relayCallModel(params, relay)
 }
 
-async function* dispatchRoute(params: CallModelParams, withImages: (messages: readonly Message[]) => Promise<Message[]>): CallModelStream {
+async function* dispatchRoute(params: CallModelParams, withImages: (messages: readonly Message[]) => Promise<Message[]>, stampRows: boolean): CallModelStream {
   if (isChooseAModel(params.options.model)) {
     yield createAssistantAPIErrorMessage({ content: CHOOSE_A_MODEL_DOOR, error: 'authentication_failed' })
     return
@@ -151,9 +152,6 @@ async function* dispatchRoute(params: CallModelParams, withImages: (messages: re
     return
   }
   const request = { ...params, messages: await withImages(params.messages) }
-  if (verdict.kind === 'unrecognised' || verdict.route === 'anthropic') {
-    yield* homeLaneCall(request)
-    return
-  }
-  yield* (await ROUTE_CALLS[verdict.route]())(request)
+  const road = verdict.kind === 'unrecognised' || verdict.route === 'anthropic' ? homeLaneCall : await ROUTE_CALLS[verdict.route]()
+  yield* sentOnOneCredential(request.options.model, stampRows, road(request))
 }

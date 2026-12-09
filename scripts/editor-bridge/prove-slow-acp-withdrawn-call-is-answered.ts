@@ -9,6 +9,7 @@ import { client, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const distArg = process.argv.indexOf('--dist')
 const DIST = resolve(distArg < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[distArg + 1]!)
@@ -127,7 +128,7 @@ function makeArena(name: string, apiUrl: string): Arena {
     cwd,
     env: {
       HOME: home,
-      PATH: `/usr/bin:/bin:${dirname(nodeBin!)}`,
+      PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin!)),
       TERM: 'dumb',
       TMPDIR: join(root, 'tmp'),
       MERCURY_CONFIG_DIR: home,

@@ -3,7 +3,7 @@ import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import { createGunzip, zstdDecompressSync } from 'node:zlib'
+import { createGunzip, gzipSync, zstdDecompressSync } from 'node:zlib'
 import nodeLock from '../../../../vendor/node.lock.json' with { type: 'json' }
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { RUNNER_LICENCES_PATH, runningBundlePayloadDir } from '../../../platform/update-channel/vendoredRuntime.js'
@@ -330,12 +330,12 @@ mv -T "$t/node" "$root/${node}" 2>/dev/null || (${verifyNode})`, { signal, input
   if (buildState !== 'build-ok') {
     const scratch = mkdtempSync(join(tmpdir(), 'runner-payload-'))
     try {
-      const tar = join(scratch, 'build.tar')
-      const bytes = tarOf(files)
+      const tar = join(scratch, 'build.tar.gz')
+      const bytes = gzipSync(tarOf(files))
       writeFileSync(tar, bytes, { mode: 0o600 })
       uploadedBytes += bytes.length
       await remote(target, `${stage}
-mkdir "$t/build"; tar -xf - -C "$t/build"; cd "$t/build"
+mkdir "$t/build"; tar -xzf - -C "$t/build"; cd "$t/build"
 sha256sum -c - >/dev/null <<'SUMS'
 ${sums}
 SUMS

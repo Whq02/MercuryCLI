@@ -76,9 +76,15 @@ version runs and non-TTY invocations skip it, and `MERCURY_SPLASH=off` skips
 it always. The POSIX launcher leaves it to the runtime with the one-shot
 marker `MERCURY_SPLASH_DELEGATED`: the runtime starts the splash as its own
 child, loads its session code while the splash holds the terminal, and
-touches the terminal only once the splash has exited. A signal the runtime
-receives meanwhile goes to the splash first, and a runtime that exits early
-takes the splash down with it. On Windows `mercury.cmd` and `mercury.ps1`
+touches the terminal only once the splash has exited. A splash that plays by
+itself, with no card to choose from, says so to the runtime as it starts, and
+the runtime then starts the session while it plays, up to the first draw,
+which waits for the splash to exit. What is typed while such a splash plays
+is handed to the runtime as the splash exits and stands in the composer; Enter
+ends the sweep early and Ctrl+C cancels the launch. A signal the runtime
+receives meanwhile goes to the splash first, and a runtime that exits early,
+or that has an error to print, ends the splash and puts the terminal back
+first. On Windows `mercury.cmd` and `mercury.ps1`
 hand the launch to `mercury.exe` beside them, which leaves the splash to the
 runtime in the same way; a script whose `mercury.exe` cannot start runs the
 splash itself before the runtime.

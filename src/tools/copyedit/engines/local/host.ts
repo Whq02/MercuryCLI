@@ -1,6 +1,7 @@
 import { Agent, request } from 'node:http'
 import { createServer } from 'node:net'
 import { getSessionId } from '../../../../boot/process-state/processState.js'
+import { ENGINE_PROMPT_CACHE_GIB } from '../../../../models/local-engine/server/identity.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
 import { availableGgufMemory, findLlamaServer, type GgufServerIo } from '../../../../models/local-setup/ggufServer.js'
 import { resolveSetupIo } from '../../../../models/local-setup/setupIo.js'
@@ -191,7 +192,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     const spec: ServiceSpec = {
       name: SERVICE_PREFIX + String(getSessionId()).slice(0, 8).toLowerCase(),
       command: process.execPath,
-      args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, ...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : []), '--host', '127.0.0.1', '--port', String(port)],
+      args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, ...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(copyeditOnCpu(row, machine) ? ['-ngl', '0', '--no-repack'] : ['--n-gpu-layers', 'all']), '--cache-ram', String(Math.round(ENGINE_PROMPT_CACHE_GIB * 1024)), '--host', '127.0.0.1', '--port', String(port)],
       cwd,
       lifecycle: 'session',
       readiness: [{ kind: 'tcp', port }],

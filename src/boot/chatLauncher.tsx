@@ -32,10 +32,10 @@ function askForWarmRunner(): void {
 }
 
 export async function launchChat(
-  root: Root,
+  root: Promise<Root>,
   appProps: AppWrapperProps,
   chatProps: ChatProps,
-  renderAndRun: (root: Root, element: React.ReactNode) => Promise<void>,
+  renderAndRun: (root: Promise<Root>, element: React.ReactNode) => Promise<void>,
   mcpSeed?: McpSeed,
 ): Promise<void> {
   profileCheckpoint('launch_chat_start');

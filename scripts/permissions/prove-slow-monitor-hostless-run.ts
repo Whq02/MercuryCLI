@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_PROOF_BUNDLE ?? join(ROOT, 'dist', 'mercury.mjs')
@@ -50,7 +51,7 @@ const fixture = await startFixtureApi([
 ])
 const env: Record<string, string> = {
   HOME: join(world, 'home'),
-  PATH: `/usr/bin:/bin:/usr/sbin:/sbin:${dirname(nodeBin)}`,
+  PATH: searchPath('/usr/bin', '/bin', '/usr/sbin', '/sbin', dirname(nodeBin)),
   TERM: 'dumb',
   MERCURY_CONFIG_DIR: configDir,
   MERCURY_TMPDIR: join(world, 'tmp'),

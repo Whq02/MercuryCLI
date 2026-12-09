@@ -1,7 +1,8 @@
-import type { ModelUsage, WorkloadUnpricedTurns, WorkloadUsage } from './runtime/usage-ledger.js'
+import type { CredentialUnpricedTurns, CredentialUsage, ModelUsage, WorkloadUnpricedTurns, WorkloadUsage } from './runtime/usage-ledger.js'
 import type { HookEvent } from '../../integrations/event-hooks/contract.js'
 
-export type { ModelUsage, WorkloadUnpricedTurns, WorkloadUsage } from './runtime/usage-ledger.js'
+export type { CredentialUnpricedTurns, CredentialUsage, ModelUsage, WorkloadUnpricedTurns, WorkloadUsage } from './runtime/usage-ledger.js'
+export { EVERY_WORKLOAD } from './runtime/usage-ledger.js'
 import type { SessionId } from '../../sessions/transcripts/ids.js'
 import type { ApiRequestParams } from '../../engine/message-shapes/wire.js'
 import type { ModelSetting } from '../../models/catalogue/engineModel.js'
@@ -211,6 +212,22 @@ export function getWorkloadUnpricedTurns(): WorkloadUnpricedTurns {
   return usageLedger.workloadUnpricedTurns
 }
 
+export function addToCredentialUsageState(credential: string, workload: string | undefined, delta: ModelUsage, modelName: string): void {
+  usageLedger.addToCredentialUsageState(credential, workload, delta, modelName)
+}
+
+export function recordCredentialUnpricedTurn(credential: string, workload: string | undefined, modelName: string): void {
+  usageLedger.recordCredentialUnpricedTurn(credential, workload, modelName)
+}
+
+export function getCredentialUsage(): CredentialUsage {
+  return usageLedger.credentialUsage
+}
+
+export function getCredentialUnpricedTurns(): CredentialUnpricedTurns {
+  return usageLedger.credentialUnpricedTurns
+}
+
 export function resetCostState(): void {
   usageLedger.resetCostState()
   resetJevLedger()
@@ -229,6 +246,8 @@ export function setCostStateForRestore(restore: {
   unpricedTurns?: { [modelName: string]: number } | undefined
   workloadUsage?: WorkloadUsage | undefined
   workloadUnpricedTurns?: WorkloadUnpricedTurns | undefined
+  credentialUsage: CredentialUsage
+  credentialUnpricedTurns: CredentialUnpricedTurns
 }): void {
   usageLedger.setCostStateForRestore(restore)
 }

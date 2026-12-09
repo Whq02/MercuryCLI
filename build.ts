@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { promisify } from 'node:util';
 import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS } from './scripts/build/bundleEntries.ts';
-import { ENTRY_URL_BINDING, entryUrlBanner, inFileLazyImports, nameChunksByContent, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
+import { ENTRY_URL_BINDING, beyondAscii, entryUrlBanner, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
 
 const ROOT = import.meta.dir;
@@ -255,19 +255,28 @@ async function buildBundles() {
     }
     return neutral;
   };
+  const assertAscii = (name: string, text: string): void => {
+    const wide = beyondAscii(text);
+    if (wide !== null) {
+      console.error(`BUILD FAILED: dist/${name} holds ${wide}. Node keeps a file's whole text at two bytes a character once one character in it is not ASCII, in every Mercury process that loads the file. settledCliSource in scripts/build/cliChunks.ts writes such a character as an escape wherever an escape means the same; this one stands where none does: in a template a tag reads raw (String.raw), where you write the escape the text's reader takes (\\u2026 in a regular expression's source or in script text), or between tokens.`);
+      process.exit(1);
+    }
+  };
   mkdirSync(OUT, { recursive: true });
   for (const [name, builtOne] of [
     [BUNDLE_FILES.board, boardResult],
     [BUNDLE_FILES.guard, guardResult],
     [BUNDLE_FILES.engine, engineResult],
   ] as const) {
-    writeFileSync(resolve(OUT, name), neutralOf(name, await builtOne.outputs[0]!.text()));
+    const settledOne = settledCliSource(name, neutralOf(name, await builtOne.outputs[0]!.text()));
+    assertAscii(name, settledOne);
+    writeFileSync(resolve(OUT, name), settledOne);
   }
   {
     const built: CliFile[] = [];
     for (const output of result.outputs) {
       const name = output.path.replace(/^.*[\\/]/, '');
-      built.push({ name, text: neutralOf(name, await output.text()) });
+      built.push({ name, text: settledCliSource(name, neutralOf(name, await output.text())) });
     }
     const { builtinModules } = await import('node:module');
     const builtin = new Set(builtinModules);
@@ -313,6 +322,7 @@ async function buildBundles() {
         console.error(`BUILD FAILED: ${name} does not carry the current NOTICE stamp after stamping`);
         process.exit(1);
       }
+      assertAscii(name, stamped);
       const bytes = Buffer.from(stamped, 'utf8');
       writeFileSync(resolve(OUT, name), bytes);
       cliFiles.push({ name, bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') });
@@ -327,7 +337,7 @@ async function buildBundles() {
     for (const log of verifier.logs) console.error(log);
     process.exit(1);
   }
-  const verifierText = neutralOf(BUNDLE_FILES.verifier, await verifier.outputs[0]!.text());
+  const verifierText = settledCliSource(BUNDLE_FILES.verifier, neutralOf(BUNDLE_FILES.verifier, await verifier.outputs[0]!.text()));
   const { builtinModules } = await import('node:module');
   const builtin = new Set(builtinModules);
   const bare = [
@@ -348,6 +358,7 @@ async function buildBundles() {
     console.error(`BUILD FAILED: ${BUNDLE_FILES.verifier} does not carry the current NOTICE stamp after stamping`);
     process.exit(1);
   }
+  assertAscii(BUNDLE_FILES.verifier, stamped);
   writeFileSync(path, stamped);
   return { cliFiles, cliLoadedAtStart, documentLibraries, warnings: result.logs.map(log => String(log).split('\n')[0]) };
 }

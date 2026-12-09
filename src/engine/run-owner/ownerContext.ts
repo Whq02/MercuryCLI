@@ -47,6 +47,7 @@ type OwnerContext = {
   directory?: OwnerDirectoryContext
   workload?: string | undefined
   spendSink?: (spend: OwnerSpend) => void
+  sent?: { requestHeaders(headers: Headers): void }
   relay?: { requestHeaders(headers: Headers): void }
   authHome?: string
   fetchSession?: OwnerKey
@@ -59,6 +60,12 @@ const ownerContextStorage = new AsyncLocalStorage<OwnerContext>()
 
 export function getOwnerContext(): OwnerContext | undefined {
   return ownerContextStorage.getStore()
+}
+
+export function noteRequestHeaders(headers: Headers): void {
+  const owner = ownerContextStorage.getStore()
+  owner?.relay?.requestHeaders(headers)
+  owner?.sent?.requestHeaders(headers)
 }
 
 export function withOwnerContext<T>(patch: OwnerContext, work: () => T): T {

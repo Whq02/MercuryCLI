@@ -7,7 +7,6 @@ import { hostOsFamily } from '../../../../platform/host-os/programs.js'
 import type { CopyeditEngineRow } from '../../engine.js'
 
 export const COPYEDIT_WINDOW = 4096
-const COPYEDIT_RUNTIME_BYTES = 512 * 1024 ** 2
 const COPYEDIT_ROOM_SHARE = 0.5
 const ADAPTERS_WAIT_MS = 20_000
 const ADAPTER_RAM_CEILING = 4095 * 1024 ** 2
@@ -46,7 +45,7 @@ export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<C
 }
 
 export function copyeditNeededBytes(row: CopyeditEngineRow): number {
-  return row.bytes + row.kvBytesPerToken * COPYEDIT_WINDOW + COPYEDIT_RUNTIME_BYTES
+  return row.bytes + row.kvBytesPerToken * COPYEDIT_WINDOW + row.runtimeBytes
 }
 
 export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): CopyeditFit {

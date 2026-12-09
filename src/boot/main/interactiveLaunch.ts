@@ -99,8 +99,8 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
   profileCheckpoint('action_before_create_root')
   const { renderOptions, getFpsMetrics, stats } = getRenderContext(false)
   const { createRoot } = await import('../../screen/themedRenderer.js')
-  const root = await createRoot(renderOptions)
-  profileCheckpoint('action_after_create_root')
+  const root = createRoot(renderOptions)
+  root.then(() => profileCheckpoint('action_after_create_root'), passedOver)
 
   const onboardingShown = await showSetupScreens(
     root,
@@ -171,7 +171,7 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
   }
 
   saveGlobalConfigDeferred(current => ({ ...current, numStartups: (current.numStartups ?? 0) + 1 }))
-  clearBootAttempts()
+  void root.then(() => clearBootAttempts(), passedOver)
   armProvisionalSessionReconcile()
   registerBackgroundNode('startup-records', async () => {
     await flushDeferredGlobalConfigSaves()
@@ -314,7 +314,7 @@ function registerBootBackgroundNodes(args: { sessionTitle: string | undefined })
 async function routeBootJourney({ args, opts, root, appProps, chatProps, inputPrompt, effectiveContext }: {
   args: InteractiveLaunchArgs
   opts: RootOptions
-  root: Root
+  root: Promise<Root>
   appProps: Parameters<typeof launchResumeChooser>[1]
   chatProps: ChatProps
   inputPrompt: string | undefined

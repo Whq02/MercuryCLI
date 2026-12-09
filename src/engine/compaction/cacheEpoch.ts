@@ -69,7 +69,8 @@ export function carryFoldPrefix(source: readonly Message[], landing: readonly Me
     return { receipt: { version: 1, state: 'unavailable', beforeKey: null, afterKey, beforeHash: null, afterHash: null, messagePrefixPreserved: false, summary: foldCacheUsage(usage) } }
   }
   const before = previous.attachment
-  const keepDeferredOnFold = deferralWireFormFor(model).form === 'gemini-native'
+  const form = deferralWireFormFor(model).form
+  const keepDeferredOnFold = form === 'block' || form === 'gemini-native'
   const flipped: string[] = []
   const deferredNow: string[] = []
   const roster = before.roster.map(mark => {
