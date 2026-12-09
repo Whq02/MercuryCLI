@@ -22,11 +22,14 @@ try {
   mkdirSync(home)
   writeFileSync(join(home, '.bashrc'), 'printf "%s\\n" "$$" >> "$HOME/bashrc-reads"\n')
   const turns = Array.from({ length: COMMANDS }, (_, index) => ({ kind: 'tool_use' as const, id: `toolu_${index}`, name: 'Bash', input: { command: 'echo "shell $$"' } }))
-  const turn = await fixtureCli([...turns, { kind: 'text', text: 'All ran.' }], ['run', '--sovereign', 'run the commands'], { env: { HOME: home, USERPROFILE: home }, timeoutMs: 120_000 })
+  const stdinCall = { kind: 'tool_use' as const, id: 'toolu_stdin', name: 'Bash', input: { command: '{ [ -S /dev/stdin ] && echo "stdin is a socket" || echo "stdin is not a socket"; } <&0' } }
+  const turn = await fixtureCli([...turns, stdinCall, { kind: 'text', text: 'All ran.' }], ['run', '--sovereign', 'run the commands'], { env: { HOME: home, USERPROFILE: home }, timeoutMs: 120_000 })
   const parts = turn.api.messageRequests().flatMap(request => ((request.body as { messages?: Array<{ content?: unknown }> }).messages ?? []).flatMap(message => (Array.isArray(message.content) ? (message.content as Part[]) : [])))
   const shells = turns.map(call => /shell (\d+)/.exec(textOf(parts.find(part => part.type === 'tool_result' && part.tool_use_id === call.id)?.content))?.[1]).filter((pid): pid is string => pid !== undefined)
   const reads = existsSync(join(home, 'bashrc-reads')) ? readFileSync(join(home, 'bashrc-reads'), 'utf8').split('\n').filter(line => line !== '') : []
   check(`the turn ran ${COMMANDS} Bash commands, each in its own shell`, turn.status === 0 && new Set(shells).size === COMMANDS, `status ${String(turn.status)}, shells ${JSON.stringify(shells)}: ${turn.stderr.trim().slice(-300)}`)
+  const stdin = textOf(parts.find(part => part.type === 'tool_result' && part.tool_use_id === 'toolu_stdin')?.content)
+  check("a command's shell starts with no socket for stdin, the one stdin that makes bash read ~/.bashrc unasked", stdin.includes('stdin is not a socket'), JSON.stringify(stdin))
   const readByACommand = reads.filter(pid => shells.includes(pid))
   check("with SHLVL unset, no command's shell reads ~/.bashrc: the login run read it once for the snapshot", readByACommand.length === 0 && reads.length === 1, `reads by pid ${JSON.stringify(reads)}, command shells ${JSON.stringify(shells)}`)
 } finally {
