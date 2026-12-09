@@ -86,9 +86,9 @@ type ModalRentalProgress =
   | { readonly type: 'image-build-done'; readonly imageId: string; readonly elapsedMs: number }
 
 type VastRentalProgress =
-  | { readonly type: 'vast-waiting-ssh'; readonly ratePerHourUsd: number }
-  | { readonly type: 'vast-checking-identity'; readonly ratePerHourUsd: number }
-  | { readonly type: 'vast-installing-tools'; readonly ratePerHourUsd: number }
+  | { readonly type: 'vast-waiting-ssh'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number }
+  | { readonly type: 'vast-checking-identity'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number }
+  | { readonly type: 'vast-installing-tools'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number }
 
 export type CloudRentalProgress = ModalRentalProgress | VastRentalProgress
 
@@ -560,7 +560,7 @@ export async function rentVast(
       lead,
     )
   }
-  options.onProgress?.({ type: 'vast-waiting-ssh', ratePerHourUsd: offer.dphTotal })
+  options.onProgress?.({ type: 'vast-waiting-ssh', runner: id, instanceId: created.id, ratePerHourUsd: offer.dphTotal })
   const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 600_000, Math.max(1000, deadlineMs - now()))
   let ready: Awaited<ReturnType<VastClient['get']>>
   try {
@@ -613,7 +613,7 @@ export async function rentVast(
         try {
           if (!notifiedChecking) {
             notifiedChecking = true
-            options.onProgress?.({ type: 'vast-checking-identity', ratePerHourUsd: offer.dphTotal })
+            options.onProgress?.({ type: 'vast-checking-identity', runner: id, instanceId: created.id, ratePerHourUsd: offer.dphTotal })
           }
           const out = await runner.run(
             'ssh',
@@ -632,7 +632,7 @@ export async function rentVast(
           }
           if (/\bexited 3\b/.test(msg) && !notifiedInstalling) {
             notifiedInstalling = true
-            options.onProgress?.({ type: 'vast-installing-tools', ratePerHourUsd: offer.dphTotal })
+            options.onProgress?.({ type: 'vast-installing-tools', runner: id, instanceId: created.id, ratePerHourUsd: offer.dphTotal })
           }
           return undefined
         }

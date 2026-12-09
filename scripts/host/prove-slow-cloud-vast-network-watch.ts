@@ -195,8 +195,12 @@ try {
   setMode('auto')
   chargeMode = 'bound'; chargeCalls = 0
   const hit = await run('cloud', 'ci', '--json', '--target', 'vast', '--max-network-usd', '0.01', '--', 'sh', '-c', 'sleep 60')
-  const hitRows = rowsOf(hit.stdout)
-  const hitRunner = String(hitRows[0]?.runner ?? '')
+  const hitRows = rowsOf(hit.stdout) as (Row & { instanceId?: string; ratePerHourUsd?: number })[]
+  const hitLeaseIdx = hitRows.findIndex(row => row.type === 'lease')
+  const waitSshIdx = hitRows.findIndex(row => row.type === 'vast-waiting-ssh')
+  const checkIdIdx = hitRows.findIndex(row => row.type === 'vast-checking-identity')
+  const hitRunner = String(hitRows[hitLeaseIdx]?.runner ?? '')
+  check('in --json / piped mode, rental progress rows (vast-waiting-ssh with runner, instanceId and ratePerHourUsd, then vast-checking-identity) are written before lease so callers see liveness during boot wait', waitSshIdx >= 0 && checkIdIdx > waitSshIdx && hitLeaseIdx > checkIdIdx && hitRows[waitSshIdx]?.runner === hitRunner && hitRows[waitSshIdx]?.instanceId === '80001' && hitRows[waitSshIdx]?.ratePerHourUsd === 0.05 && hitRows[checkIdIdx]?.runner === hitRunner && hitRows[checkIdIdx]?.instanceId === '80001', { waitSshIdx, checkIdIdx, hitLeaseIdx, head: hitRows.slice(0, 4) })
   const hitFailedIdx = hitRows.findIndex(row => row.type === 'failed')
   const hitFinishedIdx = hitRows.findIndex(row => row.type === 'finished')
   const hitRecord = hitRunner ? recordOf(hitRunner) : undefined
