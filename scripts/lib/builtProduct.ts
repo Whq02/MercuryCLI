@@ -313,10 +313,10 @@ export async function refusalOf(answer: Promise<unknown>): Promise<RunnerRefusal
   }
 }
 
-export async function withLiveRunner<T>(use: (runner: HostedRunner) => Promise<T>, opts: Drive & { argv?: string[]; initialize?: boolean } = {}): Promise<T> {
+export async function withLiveRunner<T>(use: (runner: HostedRunner) => Promise<T>, opts: Drive & { argv?: string[]; initialize?: boolean; cwd?: string } = {}): Promise<T> {
   const dist = builtDist(opts.tree)
   const made = scratch('run')
-  const runner = hostRunner({ dist, node: nodeBinPath(), cwd: made.cwd, home: made.home, env: scratchEnv(made, opts.env), argv: opts.argv ?? [], report: () => {} })
+  const runner = hostRunner({ dist, node: nodeBinPath(), cwd: opts.cwd ?? made.cwd, home: made.home, env: scratchEnv(made, opts.env), argv: opts.argv ?? [], report: () => {} })
   track(runner.child, made.cwd)
   try {
     if (opts.initialize !== false) await runner.initialize()
@@ -334,10 +334,10 @@ export async function liveFactsOf(runner: HostedRunner): Promise<SessionFactsAns
   return facts
 }
 
-export async function withFixtureRunner<T>(turns: ScriptedTurn[], use: (runner: HostedRunner, api: FixtureApi) => Promise<T>, opts: Drive & { model?: string | null; argv?: string[] } = {}): Promise<T> {
+export async function withFixtureRunner<T>(turns: ScriptedTurn[], use: (runner: HostedRunner, api: FixtureApi) => Promise<T>, opts: Drive & { model?: string | null; argv?: string[]; cwd?: string } = {}): Promise<T> {
   const api = await startFixtureApi(turns)
   try {
-    return await withLiveRunner(runner => use(runner, api), { argv: [...(opts.model === null ? [] : ['--model', opts.model ?? FIXTURE_MODEL]), ...(opts.argv ?? [])], env: fixtureEnv(api, opts.env), tree: opts.tree })
+    return await withLiveRunner(runner => use(runner, api), { argv: [...(opts.model === null ? [] : ['--model', opts.model ?? FIXTURE_MODEL]), ...(opts.argv ?? [])], env: fixtureEnv(api, opts.env), tree: opts.tree, cwd: opts.cwd })
   } finally {
     await api.close()
   }
