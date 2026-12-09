@@ -103,7 +103,9 @@ a command that ignores them runs everything N times.
 
 It runs inside the repository's devcontainer or Dockerfile when the machine has
 the tool, inside `--image IMAGE` when you name one, and on the machine itself
-with `--runtime bare-ssh`. A Dockerfile is built by a Buildx builder Mercury
+with `--runtime bare-ssh`. On a `vast` target it always runs on the machine
+itself: a Vast.ai machine is a container with no Docker, so a Dockerfile or
+devcontainer is not used and `--image` is refused before anything is rented. A Dockerfile is built by a Buildx builder Mercury
 makes for the runner and removes with it, so when the runner ends, or after
 `mercury cloud down`, the machine's Docker keeps no image, build step or copy
 of the files that build read. A devcontainer is built by the devcontainer

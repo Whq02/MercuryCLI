@@ -39,6 +39,7 @@ function parse(args: string[]) {
   if (requested && flags.has('--image')) throw new Error('Choose an image or bare SSH, not both.')
   const image = flags.get('--image')
   if (image && !/^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/.test(image)) throw new Error('Give a container image name, not Docker arguments.')
+  if (image && /^vast(?::|$)/.test(target)) throw new Error('A Vast.ai machine is itself a container and runs no Docker, so --image cannot be used with --target vast: the command runs on the machine itself. Leave --image off. Nothing was rented.')
   return { target, command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
 }
 function repositoryCacheId(commonDir: string): string {
@@ -117,7 +118,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
     })
     const { worktree, commit } = await syncCommit(lease, { repo: cwd, commit: 'HEAD', trackedPatch: true }, lease.signal)
-    const mode = requested === 'bare-ssh' ? requested : await remote(lease.target, detectRuntime(worktree, image), { signal: lease.signal })
+    const mode = requested === 'bare-ssh' || lease.vendor === 'vast' ? 'bare-ssh' : await remote(lease.target, detectRuntime(worktree, image), { signal: lease.signal })
     if (mode !== 'bare-ssh' && mode !== 'dockerfile' && mode !== 'devcontainer' && mode !== 'image') throw new Error('Unknown runner runtime: ' + mode)
     event({ type: 'runtime', mode, commit, shards, parallel })
     let selected = image ?? 'debian:bookworm-slim'
