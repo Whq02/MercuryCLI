@@ -9,15 +9,28 @@ import { readBox } from '../boxes.js'
 import { closeWorkspace, openWorkspace, workspaceFor } from './workspace.js'
 import type { RunnerSpec } from './admission.js'
 export { runnerSpec } from './admission.js'
+import type { CloudRentalProgress, VastRentOptions } from './rental.js'
 import { hostDirectory } from '../store.js'
 import { hostRunner, type HostRunner, type SshTarget } from '../ssh.js'
 import { remote } from './transport.js'
 
 type Reason = 'completed' | 'failed' | 'cancelled' | 'idle' | 'deadline' | 'operator'
 interface Times { id: string; workdir: string; startedAt: string; expiresAt: string }
-type Resource = { vendor: 'box'; target: SshTarget } | { vendor: 'modal'; target: SshTarget; pricePerHour: number; resourceId: string; providerSeconds: number }
-export type RunnerRecord = Times & ({ vendor: 'box'; target: SshTarget } | { vendor: 'modal'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }) & { status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string }
+type Resource =
+  | { vendor: 'box'; target: SshTarget }
+  | { vendor: 'modal'; target: SshTarget; pricePerHour: number; resourceId: string; providerSeconds: number }
+  | { vendor: 'vast'; target: SshTarget; pricePerHour: number; resourceId: string; providerSeconds: number; inetUpCostPerGb?: number; inetDownCostPerGb?: number; networkFree?: boolean }
+export type RunnerRecord = Times & (
+  | { vendor: 'box'; target: SshTarget }
+  | { vendor: 'modal'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }
+  | { vendor: 'vast'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number; targetLabel?: string }
+) & { status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string }
 export type RunnerLease = Times & Resource & { signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; detach(): void; release(reason: Reason): Promise<void> }
+export interface OpenLeaseOptions {
+  readonly onProgress?: (event: CloudRentalProgress) => void
+  readonly prepared?: VastRentOptions['prepared']
+  readonly targetLabel?: string
+}
 const directory = () => { const dir = join(hostDirectory(), 'runners'); mkdirSync(dir, { mode: 0o700, recursive: true }); return dir }
 const pathOf = (id: string) => {
   if (!/^run-[0-9a-f-]{36}$/.test(id)) throw new Error('Give the runner id from cloud ls.')
@@ -41,36 +54,56 @@ export async function releaseRunnerRecord(id: string, reason: Reason, runner: Ho
     } else {
       const { endRental } = await import('./rental.js')
       await endRental(record, runner)
-      if (record.target?.pinnedHostsFile) rmSync(join(hostDirectory(), 'runner-keys', record.id), { force: true })
+      if (record.target?.pinnedHostsFile) {
+        rmSync(join(hostDirectory(), 'runner-keys', record.id), { force: true })
+        rmSync(join(hostDirectory(), 'runner-keys', record.id + '.known_hosts'), { force: true })
+      }
     }
     save({ ...record, status: 'released', reason: effectiveReason })
-  } catch (error) { save({ ...record, status: 'unconfirmed', reason: String(error) }); throw new Error(`Runner ${id} teardown is unconfirmed. Check ${record.vendor} ${record.vendor === 'modal' ? record.resourceId ?? record.id : record.target.host} before renting again: ${error}`) }
+  } catch (error) {
+    save({ ...record, status: 'unconfirmed', reason: String(error) })
+    if (record.vendor === 'vast' && error instanceof Error) throw error
+    throw new Error(`Runner ${id} teardown is unconfirmed. Check ${record.vendor} ${record.vendor === 'box' ? record.target.host : record.resourceId ?? record.id} before renting again: ${error}`)
+  }
 }
-export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, signal: AbortSignal): Promise<RunnerLease> {
+export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, signal: AbortSignal, options: OpenLeaseOptions = {}): Promise<RunnerLease> {
   signal.throwIfAborted()
   const { idleMs, maxMs } = spec
   const startedAt = new Date().toISOString(), id = 'run-' + randomUUID(), workdir = workspaceFor(id)
-  let resource: Resource, seconds: number
+  let resource: Resource, seconds: number, expires = Date.parse(startedAt)
   if (spec.vendor === 'box') {
     const box = readBox(spec.name)
     if (!box?.target || box.os !== 'linux') throw new Error('Choose a registered Linux SSH computer with box:NAME.')
-    resource = { target: box.target, vendor: 'box' }; seconds = runnerComputeSeconds(0, 0, maxMs)
-  } else {
+    resource = { target: box.target, vendor: 'box' }; seconds = runnerComputeSeconds(0, 0, maxMs); expires = Date.parse(startedAt) + 1000 * seconds
+  } else if (spec.vendor === 'modal') {
     const { rent } = await import('./rental.js')
     let requested = false
     try {
       const rental = await rent(spec, id, runner, signal, (pricePerHour, providerSeconds) => {
         save({ id, vendor: 'modal', workdir, startedAt, pricePerHour, providerSeconds, expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
-      })
-      seconds = rental.seconds; resource = { ...rental, providerSeconds: seconds }
+      }, { onProgress: options.onProgress })
+      seconds = rental.totalSeconds; expires = Date.parse(rental.expiresAt); resource = { vendor: 'modal', target: rental.target, pricePerHour: rental.pricePerHour, resourceId: rental.resourceId, providerSeconds: seconds }
+    } catch (error) {
+      if (requested) try { await releaseRunnerRecord(id, 'failed', runner) } catch (cleanup) { throw new AggregateError([error, cleanup], `${error}; ${cleanup}`) }
+      throw error
+    }
+  } else {
+    const { rent } = await import('./rental.js')
+    const targetLabel = options.targetLabel ?? (spec.askId !== undefined ? `vast:${spec.askId}` : 'vast')
+    let requested = false
+    try {
+      const rental = await rent(spec, id, runner, signal, (pricePerHour, providerSeconds) => {
+        save({ id, vendor: 'vast', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
+      }, { onProgress: options.onProgress, prepared: options.prepared })
+      seconds = rental.totalSeconds; expires = Date.parse(rental.expiresAt)
+      resource = { vendor: 'vast', target: rental.target, pricePerHour: rental.pricePerHour, resourceId: rental.resourceId, providerSeconds: seconds, inetUpCostPerGb: rental.inetUpCostPerGb, inetDownCostPerGb: rental.inetDownCostPerGb, networkFree: rental.networkFree }
     } catch (error) {
       if (requested) try { await releaseRunnerRecord(id, 'failed', runner) } catch (cleanup) { throw new AggregateError([error, cleanup], `${error}; ${cleanup}`) }
       throw error
     }
   }
-  const expires = Date.parse(startedAt) + 1000 * seconds
   const lease = { id, ...resource, workdir, startedAt, expiresAt: new Date(expires).toISOString() }
-  const record: RunnerRecord = { ...lease, status: 'opening' }
+  const record: RunnerRecord = { ...lease, status: 'opening', ...(resource.vendor === 'vast' ? { targetLabel: options.targetLabel ?? (spec.vendor === 'vast' && spec.askId !== undefined ? `vast:${spec.askId}` : 'vast') } : {}) }
   const controller = new AbortController()
   let ending: Promise<void> | undefined, idleTimer: NodeJS.Timeout | undefined, deadline: NodeJS.Timeout | undefined
   let attached = true

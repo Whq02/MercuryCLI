@@ -3,14 +3,19 @@ import { realpathSync } from 'node:fs'
 import { shQuote as q } from '../boxExecution.js'
 import { hostRunner } from '../ssh.js'
 import { openRunnerLease, readRunnerRecord, runnerSpec } from './lease.js'
+import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from './rental.js'
 import { publishRunnerPid } from './workspace.js'
 import { runnerEventWriter } from './events.js'
 import { syncCommit } from './sync.js'
 import { detectRuntime, buildImage, launchCommand } from './runtime.js'
 import { checked, execute, remote, runnerSshArgs } from './transport.js'
 
-type CiConsent = { target: string; shards: number; command: string[] } & ({ vendor: 'box'; capUsd?: never } | { vendor: 'modal'; capUsd: number })
-interface CiIo { cwd: string; signal: AbortSignal; write(line: string): void; confirm?(plan: CiConsent): Promise<boolean> }
+type CiConsent = { target: string; shards: number; command: string[] } & (
+  | { vendor: 'box'; capUsd?: never }
+  | { vendor: 'modal'; capUsd: number; buildsDefaultImage?: boolean; defaultImageBuildEstimateSeconds?: number; defaultImageCountsAgainstLimit?: boolean; cachedImageId?: string }
+  | { vendor: 'vast'; capUsd?: never; vast: VastRentalCardFacts; ratePerHourUsd: number; limitSeconds: number; estimatedComputeUsd: number; inetUpCostPerGb: number; inetDownCostPerGb: number; unconfirmedNotices: readonly string[] }
+)
+interface CiIo { cwd: string; signal: AbortSignal; write(line: string): void; confirm?(plan: CiConsent): Promise<boolean>; onProgress?(event: CloudRentalProgress): void }
 function parse(args: string[]) {
   const split = args.indexOf('--'), command = args.slice(split + 1)
   if (split < 0 || command.length === 0 || !command[0]) throw new Error('Use cloud ci --target TARGET [--cap-usd USD] [--shards N] -- COMMAND [ARG …].')
@@ -23,7 +28,7 @@ function parse(args: string[]) {
   }
   const shards = Number(flags.get('--shards') ?? 1), target = flags.get('--target'), cap = flags.get('--cap-usd')
   if (!Number.isInteger(shards) || shards < 1 || shards > 64) throw new Error('Choose 1–64 parallel shards.')
-  if (!target) throw new Error('Choose a target with --target box:NAME or --target modal:im-ID.')
+  if (!target) throw new Error('Choose a target with --target box:NAME, --target modal[:im-ID], or --target vast.')
   const parallel = Number(flags.get('--parallel') ?? Math.min(4, shards))
   if (!Number.isInteger(parallel) || parallel < 1 || parallel > shards) throw new Error('Choose --parallel between one and the shard count.')
   const requested = flags.get('--runtime')
@@ -36,19 +41,40 @@ function parse(args: string[]) {
 export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
   const { target, command, shards, parallel, requested, image, spec } = parse(args)
   io.signal.throwIfAborted()
+  let preparedVast: VastRentOptions['prepared']
+  if (spec.vendor === 'vast') preparedVast = await prepareVastRental(spec, io.signal)
   if (io.confirm) {
-    const charge = spec.vendor === 'box' ? { vendor: spec.vendor } : { vendor: spec.vendor, capUsd: spec.capUsd }
+    const charge = spec.vendor === 'box'
+      ? { vendor: spec.vendor }
+      : spec.vendor === 'modal'
+        ? { vendor: spec.vendor, capUsd: spec.capUsd, ...(spec.image ? {} : modalDefaultImageFacts()) }
+        : {
+          vendor: spec.vendor,
+          vast: preparedVast!.facts,
+          ratePerHourUsd: preparedVast!.facts.ratePerHourUsd,
+          limitSeconds: preparedVast!.facts.limitSeconds,
+          estimatedComputeUsd: preparedVast!.facts.estimatedComputeUsd,
+          inetUpCostPerGb: preparedVast!.facts.inetUpCostPerGb,
+          inetDownCostPerGb: preparedVast!.facts.inetDownCostPerGb,
+          unconfirmedNotices: preparedVast!.facts.unconfirmedNotices,
+        }
     if (!await io.confirm({ target, shards, command: [...command], ...charge })) return 0
   }
   const cwd = await checked('git', ['rev-parse', '--show-toplevel'], { cwd: io.cwd, signal: io.signal })
   const key = createHash('sha256').update(realpathSync(cwd)).digest('hex').slice(0, 24)
-  const lease = await openRunnerLease(spec, hostRunner, io.signal)
+  const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: target })
   let writer: ReturnType<typeof runnerEventWriter> | undefined
   const event = (row: object) => { const line = JSON.stringify({ runner: lease.id, ...row }); writer?.append(line); io.write(line + '\n') }
   let reason: 'completed' | 'failed' = 'failed'
   try { return await lease.active(async () => {
     writer = runnerEventWriter(lease.id)
-    event({ type: 'lease', vendor: lease.vendor, pricePerHour: lease.vendor === 'modal' ? lease.pricePerHour : undefined, expiresAt: lease.expiresAt })
+    event({
+      type: 'lease',
+      vendor: lease.vendor,
+      pricePerHour: lease.vendor === 'box' ? undefined : lease.pricePerHour,
+      ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree } : {}),
+      expiresAt: lease.expiresAt,
+    })
     const { worktree, commit } = await syncCommit(lease, { repo: cwd, commit: 'HEAD', trackedPatch: true }, lease.signal)
     const mode = requested === 'bare-ssh' ? requested : await remote(lease.target, detectRuntime(worktree, image), { signal: lease.signal })
     if (mode !== 'bare-ssh' && mode !== 'dockerfile' && mode !== 'devcontainer' && mode !== 'image') throw new Error('Unknown runner runtime: ' + mode)

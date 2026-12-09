@@ -1,40 +1,26 @@
+import { CLOUD_HELP_TEXT, cloudOutputArgs, createCloudSession } from './presentation.js'
 import { attachCloudAgent, forgetCloudAgent, runCloudAgent, stopCloudAgentFollower, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { runCloudCi } from '../../models/hosting/compute/ci.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { listRunnerRecords, markRunnerStopping, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
+import { unconfirmedVastRentalNotices } from '../../models/hosting/compute/rental.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
 import { askYesNo } from '../../platform/update-channel/installerUpgrade.js'
 
-const CLOUD_HELP = `Usage: mercury cloud ci --target <box:NAME|modal:im-ID> [--cap-usd USD] [--shards N] [--parallel N] [--image IMAGE | --runtime bare-ssh] [--cache-volume NAME] [--max-seconds N] [--idle-seconds N] -- COMMAND [ARG …]
-       mercury cloud agent --target <box:NAME|modal:im-ID> --model-budget USD [--model MODEL] [--also-model MODEL,…] [--max-calls N] [--cap-usd USD] [--cache-volume NAME] [--max-seconds N] [--idle-seconds N] -- TASK
-       mercury cloud mode [off|ask|auto]
-       mercury cloud ls
-       mercury cloud logs <runner> [--from N]
-       mercury cloud attach <runner>
-       mercury cloud down <runner>
-
-Run a command or an agent on a Linux computer you rent or own, and bring the result back.
-  ci       Sends your commit and tracked changes and runs COMMAND. --shards N starts it N times in parallel; COMMAND takes its part from CI_SHARD_INDEX and CI_SHARD_TOTAL. Prints each start's log and result.
-  agent    Sends your committed work and a task. The agent's model calls are made by this computer, so no key or sign-in reaches the other machine; once they have cost --model-budget this computer takes no new one. Its commits come back as refs/mercury/cloud/<runner>/head; nothing is merged or checked out.
-  mode     Shows your mode, or changes it. Turning runners on needs your yes at this terminal.
-  ls       Lists the runners this computer started.
-  logs     Prints a runner's saved log from an event number on.
-  attach   Follows an agent again after this computer lost it or gave up reaching it; Ctrl-C leaves it running.
-  down     Stops a runner and removes its folder; a rented machine is ended.
-
-box:NAME is a Linux computer saved with mercury host add. modal:im-ID rents a Modal sandbox from that image and needs --cap-usd.
-Starting ci or agent follows the setting cloudRunners.mode in your user settings: off (the default) refuses, ask needs your yes at this terminal, auto starts.`
-
 type CloudOptions = { cwd?: string; signal?: AbortSignal; print?: (text: string) => void; write?: (line: string) => void; mode?: CloudRunnerMode; confirm?: (question: string) => Promise<boolean> }
 
-type CiPlan = { target: string; vendor: 'box' | 'modal'; capUsd?: number; shards: number; command: string[] }
+type CiPlan = { target: string; vendor: 'box' | 'modal' | 'vast'; capUsd?: number; ratePerHourUsd?: number; shards: number; command: string[] }
 
-const rented = (plan: { vendor: 'box' | 'modal'; capUsd?: number }): string => plan.vendor === 'modal' ? ` Modal bills your account for the sandbox, up to the compute cap of $${plan.capUsd}.` : ''
-
+const rented = (plan: { vendor: 'box' | 'modal' | 'vast'; capUsd?: number; ratePerHourUsd?: number }): string =>
+  plan.vendor === 'modal'
+    ? ` Modal bills your account for the sandbox, up to the compute cap of $${plan.capUsd}.`
+    : plan.vendor === 'vast'
+      ? ` Vast.ai bills your account at $${(plan.ratePerHourUsd ?? 0).toFixed(2)}/hr with its disk; an estimate, not a cap.`
+      : ''
 const ciQuestion = (plan: CiPlan): string => `${plan.shards === 1 ? `Run ${plan.command[0]}` : `Start ${plan.command[0]} ${plan.shards} times`} on ${plan.target} now? It gets your commit and your tracked changes.${rented(plan)}`
 
 const agentQuestion = (plan: AgentPlan): string => {
@@ -64,8 +50,12 @@ function mayStart(action: 'ci' | 'agent', options: CloudOptions): { refused: str
 }
 
 export async function cloudCommand(args: string[], options: CloudOptions = {}): Promise<number> {
-  const print = options.print ?? console.log
-  const write = options.write ?? ((line: string) => { process.stdout.write(line) })
+  const output = cloudOutputArgs(args, !options.write && !options.print && process.stdout.isTTY === true)
+  args = output.args
+  const ui = output.readable ? createCloudSession(args[0], args.slice(1)) : undefined
+  const print = ui?.print ?? options.print ?? console.log
+  const write = ui?.write ?? options.write ?? ((line: string) => { process.stdout.write(line) })
+  if (ui === undefined && !options.print) for (const notice of unconfirmedVastRentalNotices()) process.stderr.write(notice + '\n')
   const cwd = options.cwd ?? process.cwd()
   const stop = new AbortController()
   const signal = options.signal === undefined ? stop.signal : AbortSignal.any([options.signal, stop.signal])
@@ -88,17 +78,21 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     }
     if (action === 'ci') {
       const io: Parameters<typeof runCloudCi>[1] = { cwd, signal, write }
-      if (asked !== undefined) io.confirm = plan => asked(ciQuestion(plan))
+      if (ui?.onProgress) io.onProgress = ui.onProgress
+      if (ui?.confirmCi) io.confirm = plan => ui.confirmCi!(plan, asked)
+      else if (asked !== undefined) io.confirm = plan => asked(ciQuestion(plan))
       settled = runCloudCi(rest, io)
     } else {
       const io: AgentIo = { cwd, signal, write }
-      if (asked !== undefined) io.confirm = plan => asked(agentQuestion(plan))
+      if (ui?.onProgress) io.onProgress = ui.onProgress
+      if (ui?.confirmAgent) io.confirm = plan => ui.confirmAgent!(plan, asked)
+      else if (asked !== undefined) io.confirm = plan => asked(agentQuestion(plan))
       settled = runCloudAgent(rest, io)
     }
     return settled
   }
   const one = (rest: string[], extra = 0): string => {
-    if (rest[0] === undefined || rest.length > 1 + extra) throw new Error(CLOUD_HELP)
+    if (rest[0] === undefined || rest.length > 1 + extra) throw new Error(CLOUD_HELP_TEXT)
     return rest[0]
   }
   const actions: Record<string, (rest: string[]) => Promise<number>> = {
@@ -123,9 +117,11 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
       return 0
     },
     ls: async rest => {
-      if (rest.length > 0) throw new Error(CLOUD_HELP)
+      if (rest.length > 0) throw new Error(CLOUD_HELP_TEXT)
+      const records = listRunnerRecords().sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+      if (ui?.renderLs) { ui.renderLs(records); return 0 }
       const now = Date.now()
-      for (const record of listRunnerRecords().sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+      for (const record of records) {
         const state = record.status === 'running' && Date.parse(record.expiresAt) <= now ? 'past its time limit' : record.status
         print(`${record.id} · ${record.vendor} · ${state}${record.reason ? ` (${record.reason})` : ''} · started ${record.startedAt} · ends ${record.expiresAt}`)
       }
@@ -133,8 +129,9 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     },
     logs: async rest => {
       const id = one(rest, 2)
-      if (rest.length === 2 || (rest.length === 3 && rest[1] !== '--from')) throw new Error(CLOUD_HELP)
+      if (rest.length === 2 || (rest.length === 3 && rest[1] !== '--from')) throw new Error(CLOUD_HELP_TEXT)
       const tail = readRunnerEvents(id, rest.length === 3 ? Number(rest[2]) : 0)
+      ui?.beginLogs?.(id)
       for (const line of tail.lines) write(line + '\n')
       write(JSON.stringify({ runner: id, type: 'cursor', next: tail.next }) + '\n')
       return 0
@@ -145,6 +142,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     },
     down: async rest => {
       const id = one(rest)
+      if (ui?.runDown) return ui.runDown(id, async () => { markRunnerStopping(id, 'operator'); await stopCloudAgentFollower(id); await releaseRunnerRecord(id, 'operator') }, () => forgetCloudAgent(id))
       markRunnerStopping(id, 'operator')
       await stopCloudAgentFollower(id)
       await releaseRunnerRecord(id, 'operator')
@@ -156,16 +154,17 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
   try {
     const [action, ...rest] = args
     if (action === undefined || action === '--help' || action === '-h') {
-      print(CLOUD_HELP)
+      print(CLOUD_HELP_TEXT)
       return 0
     }
     const run = Object.hasOwn(actions, action) ? actions[action] : undefined
-    if (run === undefined) throw new Error(CLOUD_HELP)
+    if (run === undefined) throw new Error(CLOUD_HELP_TEXT)
     return await run(rest)
   } catch (error) {
     print(error instanceof Error ? error.message : String(error))
     return 1
   } finally {
+    ui?.close()
     unregister()
   }
 }

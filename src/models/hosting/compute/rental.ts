@@ -83,7 +83,6 @@ export type ModalRentalProgress =
   | { readonly type: 'image-build-done'; readonly imageId: string; readonly elapsedMs: number }
 
 export type VastRentalProgress =
-  | { readonly type: 'unconfirmed-vast-notice'; readonly notice: string; readonly rental: UnconfirmedVastRental }
   | { readonly type: 'vast-waiting-ssh'; readonly ratePerHourUsd: number }
   | { readonly type: 'vast-checking-identity'; readonly ratePerHourUsd: number }
   | { readonly type: 'vast-installing-tools'; readonly ratePerHourUsd: number }
@@ -455,9 +454,6 @@ export async function rentVast(
   options: VastRentOptions = {},
 ) {
   signal.throwIfAborted()
-  for (const rental of listUnconfirmedVastRentals()) {
-    options.onProgress?.({ type: 'unconfirmed-vast-notice', notice: formatUnconfirmedVastNotice(rental), rental })
-  }
   const seconds = runnerComputeSeconds(0, 0, spec.maxMs)
   const now = options.now ?? Date.now
   const startedMs = now()

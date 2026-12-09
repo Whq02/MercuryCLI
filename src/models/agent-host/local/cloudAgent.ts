@@ -11,6 +11,7 @@ import { getEngineModel, parseUserSpecifiedModel } from '../../catalogue/engineM
 import { isChooseAModel } from '../../facts/chooseAModel.js'
 import { runnerEventWriter } from '../../hosting/compute/events.js'
 import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec } from '../../hosting/compute/lease.js'
+import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from '../../hosting/compute/rental.js'
 import { syncCommit } from '../../hosting/compute/sync.js'
 import { checked } from '../../hosting/compute/transport.js'
 import { hostRunner } from '../../hosting/ssh.js'
@@ -22,10 +23,28 @@ import { pullBack, pullBackRef, type PulledAdvisories, type PulledCommit } from 
 import { startModelRelay } from './relayServer.js'
 import { followRunner, launchRunner, RunnerLost, type RunnerPlace } from './runnerSession.js'
 
-export type AgentPlan = { target: string; vendor: 'box' | 'modal'; capUsd?: number; models: readonly string[]; modelBudgetUsd: number; maxCalls: number; callsInFlight: number }
+export type AgentPlan = {
+  target: string
+  vendor: 'box' | 'modal' | 'vast'
+  capUsd?: number
+  buildsDefaultImage?: boolean
+  defaultImageBuildEstimateSeconds?: number
+  defaultImageCountsAgainstLimit?: boolean
+  cachedImageId?: string
+  vast?: VastRentalCardFacts
+  ratePerHourUsd?: number
+  limitSeconds?: number
+  estimatedComputeUsd?: number
+  inetUpCostPerGb?: number
+  inetDownCostPerGb?: number
+  unconfirmedNotices?: readonly string[]
+  models: readonly string[]
+  modelBudgetUsd: number
+  maxCalls: number
+  callsInFlight: number
+}
 
-export interface AgentIo { cwd: string; signal: AbortSignal; write(line: string): void; fetchImpl?: typeof fetch; confirm?: (plan: AgentPlan) => Promise<boolean> }
-
+export interface AgentIo { cwd: string; signal: AbortSignal; write(line: string): void; fetchImpl?: typeof fetch; confirm?: (plan: AgentPlan) => Promise<boolean>; onProgress?: (event: CloudRentalProgress) => void }
 type AgentRecord = {
   capability: string
   models: [string, ...string[]]
@@ -109,7 +128,7 @@ function parse(args: string[]) {
     flags.set(name, value)
   }
   const target = flags.get('--target')
-  if (!target) throw new Error('Choose a target with --target box:NAME or --target modal:im-ID.')
+  if (!target) throw new Error('Choose a target with --target box:NAME, --target modal[:im-ID], or --target vast.')
   const maxUsd = Number(flags.get('--model-budget'))
   if (!Number.isFinite(maxUsd) || maxUsd <= 0) throw new Error('Give --model-budget USD: once this runner’s model calls have cost that much on your accounts, this computer takes no new one.')
   const maxCalls = Number(flags.get('--max-calls') ?? DEFAULT_MAX_CALLS)
@@ -142,11 +161,11 @@ function returnAdvisories(source: PulledAdvisories): PulledAdvisories & { warnin
   if (found.uninspected) return { ...found, warning: found.uninspected }
   return Object.keys(found).length > 0 ? { ...found, warning: 'these run or steer on this computer once merged; read them first' } : {}
 }
-function lostWords(vendor: 'box' | 'modal', id: string, lost: RunnerLost): string {
+function lostWords(vendor: 'box' | 'modal' | 'vast', id: string, lost: RunnerLost): string {
   const kept = `Commits fetched so far are at ${pullBackRef(id)}.`
-  return vendor === 'modal'
-    ? `${lost.message}. If the sandbox still runs, mercury cloud attach ${id} follows it again; Modal stops a sandbox nobody is connected to after --idle-seconds, so it may already be gone. ${kept}`
-    : `${lost.message}. The runner goes on until its time limit; mercury cloud attach ${id} follows it again. ${kept}`
+  if (vendor === 'modal') return `${lost.message}. If the sandbox still runs, mercury cloud attach ${id} follows it again; Modal stops a sandbox nobody is connected to after --idle-seconds, so it may already be gone. ${kept}`
+  if (vendor === 'vast') return `${lost.message}. If the Vast.ai instance still runs, it keeps billing until Mercury destroys it (mercury cloud down ${id}) or your balance runs out; mercury cloud attach ${id} follows it again. ${kept}`
+  return `${lost.message}. The runner goes on until its time limit; mercury cloud attach ${id} follows it again. ${kept}`
 }
 
 async function follow(place: RunnerPlace, record: AgentRecord, event: (row: object) => void, signal: AbortSignal): Promise<Followed> {
@@ -238,8 +257,23 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
     if (refusal) throw new Error(refusal)
   }
   const repo = await checked('git', ['rev-parse', '--show-toplevel'], { cwd: io.cwd, signal: io.signal })
-  if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT })) return 0
-  const lease = await openRunnerLease(plan.spec, hostRunner, io.signal)
+  let preparedVast: VastRentOptions['prepared']
+  if (plan.spec.vendor === 'vast') preparedVast = await prepareVastRental(plan.spec, io.signal)
+  const rentalPlanExtras = plan.spec.vendor === 'modal'
+    ? (plan.spec.image ? {} : modalDefaultImageFacts())
+    : plan.spec.vendor === 'vast'
+      ? {
+        vast: preparedVast!.facts,
+        ratePerHourUsd: preparedVast!.facts.ratePerHourUsd,
+        limitSeconds: preparedVast!.facts.limitSeconds,
+        estimatedComputeUsd: preparedVast!.facts.estimatedComputeUsd,
+        inetUpCostPerGb: preparedVast!.facts.inetUpCostPerGb,
+        inetDownCostPerGb: preparedVast!.facts.inetDownCostPerGb,
+        unconfirmedNotices: preparedVast!.facts.unconfirmedNotices,
+      }
+      : {}
+  if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, ...rentalPlanExtras, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT })) return 0
+  const lease = await openRunnerLease(plan.spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: plan.target })
   const writer = runnerEventWriter(lease.id)
   const event = (row: object): void => {
     const line = JSON.stringify({ runner: lease.id, ...row })
@@ -253,7 +287,13 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
   try {
     releaseFollower = await acquireFollower(lease.id, 'agent')
     return await lease.active(async () => {
-      event({ type: 'lease', vendor: lease.vendor, pricePerHour: lease.vendor === 'modal' ? lease.pricePerHour : undefined, expiresAt: lease.expiresAt })
+      event({
+        type: 'lease',
+        vendor: lease.vendor,
+        pricePerHour: lease.vendor === 'box' ? undefined : lease.pricePerHour,
+        ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree } : {}),
+        expiresAt: lease.expiresAt,
+      })
       const { worktree, commit } = await syncCommit(lease, { repo, commit: 'HEAD' }, lease.signal)
       const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl })
       event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes })

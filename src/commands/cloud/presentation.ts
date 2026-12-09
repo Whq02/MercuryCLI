@@ -5,6 +5,7 @@ import { shQuote } from '../../models/hosting/boxExecution.js'
 import { listBoxes, readBox, type HostBox } from '../../models/hosting/boxes.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
+import type { CloudRentalProgress } from '../../models/hosting/compute/rental.js'
 import { modalComputeRate, runnerComputeSeconds } from '../../models/hosting/costs.js'
 import { hostDirectory } from '../../models/hosting/store.js'
 import { vendorKeyNotice } from '../../models/hosting/vendors/client.js'
@@ -88,10 +89,15 @@ type RentalPlanExtras = {
 }
 type CiPlan = { target: string; vendor: CloudVendor; capUsd?: number; shards: number; command: string[] } & RentalPlanExtras
 type ExtendedAgentPlan = (Omit<AgentPlan, 'vendor'> & { vendor: CloudVendor }) & RentalPlanExtras
-export type CloudRentalProgressEvent =
-  | { readonly type: 'image-build-start'; readonly estimatedSeconds: number }
-  | { readonly type: 'image-build-done'; readonly imageId: string; readonly elapsedMs: number }
-  | { readonly type: 'unconfirmed-vast-notice'; readonly notice: string }
+
+function vastStep(event: CloudRentalProgress): string | undefined {
+  switch (event.type) {
+    case 'vast-waiting-ssh': return 'waiting for the machine to answer…'
+    case 'vast-checking-identity': return 'checking it is the machine Vast.ai rented…'
+    case 'vast-installing-tools': return 'installing the tools a runner needs…'
+    default: return undefined
+  }
+}
 
 type CiRow =
   | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number }
@@ -100,7 +106,7 @@ type CiRow =
   | { type: 'start'; shard: number }
   | { type: 'verdict'; shard: number; wallMs: number; code: number }
   | { type: 'finished'; reason: string; elapsedMs: number; estimatedComputeUsd: number }
-  | CloudRentalProgressEvent
+  | CloudRentalProgress
 
 type AgentRow =
   | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number }
@@ -116,7 +122,7 @@ type AgentRow =
   | { type: 'returned'; code: number; ref?: string; head?: string; commits: number }
   | { type: 'detached'; words: string; expiresAt: string }
   | { type: 'finished'; reason: string; elapsedMs?: number; estimatedComputeUsd?: number }
-  | CloudRentalProgressEvent
+  | CloudRentalProgress
 
 type ReplaySeed = { target: string; vendor: CloudVendor; id: string; expires: string; rate?: number }
 type AnyRunnerRecord = RunnerRecord | { id: string; vendor: 'vast'; workdir: string; startedAt: string; expiresAt: string; pricePerHour: number; resourceId?: string; providerSeconds: number; status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string; targetLabel?: string; endedAt?: string }
@@ -126,7 +132,7 @@ export interface CloudSessionPresentation {
   readonly print: (text: string) => void
   confirmCi?(plan: CiPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean>
   confirmAgent?(plan: ExtendedAgentPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean>
-  onProgress?(event: CloudRentalProgressEvent): void
+  onProgress?(event: CloudRentalProgress): void
   renderLs?(records: readonly AnyRunnerRecord[]): void
   beginLogs?(id: string): void
   runDown?(id: string, release: () => Promise<void>, forget: () => void): Promise<number>
@@ -446,8 +452,9 @@ export class CloudCiPresentation implements CloudSessionPresentation {
     this.terminal.wait(this.status)
   }
 
-  readonly onProgress = (event: CloudRentalProgressEvent): void => {
-    if (event.type === 'unconfirmed-vast-notice') { this.tell(event.notice); return }
+  readonly onProgress = (event: CloudRentalProgress): void => {
+    const step = vastStep(event)
+    if (step !== undefined) { this.phase(step, 'Ctrl+C destroys it'); return }
     if (event.type === 'image-build-start') {
       this.buildingImage = true
       this.buildNote = `about ${durationLimit(event.estimatedSeconds)}, once`
@@ -550,7 +557,7 @@ export class CloudCiPresentation implements CloudSessionPresentation {
   }
   readonly write = (line: string): void => {
     const r = JSON.parse(line) as CiRow
-    if (r.type === 'image-build-start' || r.type === 'image-build-done' || r.type === 'unconfirmed-vast-notice') {
+    if (r.type === 'image-build-start' || r.type === 'image-build-done') {
       this.onProgress(r); return
     }
     const say = (words: string): void => this.terminal.line(this.target + ' · ' + words)
@@ -760,8 +767,9 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
     this.terminal.wait(this.status)
   }
 
-  readonly onProgress = (event: CloudRentalProgressEvent): void => {
-    if (event.type === 'unconfirmed-vast-notice') { this.tell(event.notice); return }
+  readonly onProgress = (event: CloudRentalProgress): void => {
+    const step = vastStep(event)
+    if (step !== undefined) { this.phase(step, 'Ctrl+C destroys it'); return }
     if (event.type === 'image-build-start') {
       this.buildingImage = true
       this.buildNote = `about ${durationLimit(event.estimatedSeconds)}, once`
@@ -916,7 +924,7 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
 
   readonly write = (line: string): void => {
     const r = JSON.parse(line) as AgentRow
-    if (r.type === 'image-build-start' || r.type === 'image-build-done' || r.type === 'unconfirmed-vast-notice') {
+    if (r.type === 'image-build-start' || r.type === 'image-build-done') {
       this.onProgress(r); return
     }
     const say = (words: string): void => this.terminal.line(this.target + ' · ' + words)
