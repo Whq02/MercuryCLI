@@ -3,6 +3,7 @@ import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { createGunzip } from 'node:zlib'
 import nodeLock from '../../../../vendor/node.lock.json' with { type: 'json' }
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { runningBundlePayloadDir } from '../../../platform/update-channel/vendoredRuntime.js'
@@ -55,6 +56,74 @@ export async function runnerNodeArchive(platform: LinuxNode, signal: AbortSignal
   } finally {
     rmSync(part, { force: true })
   }
+}
+
+const nodeBinaryCache = new Map<string, string>()
+
+export async function tarMemberSha256(archivePath: string, member: string, cacheKey?: string): Promise<string> {
+  if (cacheKey !== undefined) {
+    const cached = nodeBinaryCache.get(cacheKey)
+    if (cached !== undefined) return cached
+  }
+  const src = createReadStream(archivePath)
+  const gunzip = createGunzip()
+  src.pipe(gunzip)
+  let buf: Buffer = Buffer.alloc(0)
+  let remaining = 0
+  let padding = 0
+  let matching = false
+  let hash: ReturnType<typeof createHash> | null = null
+  let found: string | undefined
+  for await (const chunk of gunzip) {
+    buf = buf.length === 0 ? (chunk as Buffer) : Buffer.concat([buf, chunk as Buffer])
+    while (buf.length > 0 && found === undefined) {
+      if (remaining > 0) {
+        const take = Math.min(remaining, buf.length)
+        if (matching && hash) hash.update(buf.subarray(0, take))
+        buf = buf.subarray(take)
+        remaining -= take
+        if (remaining === 0 && matching && hash) {
+          found = hash.digest('hex')
+          break
+        }
+        continue
+      }
+      if (padding > 0) {
+        const skip = Math.min(padding, buf.length)
+        buf = buf.subarray(skip)
+        padding -= skip
+        continue
+      }
+      if (buf.length < TAR_BLOCK) break
+      const header = buf.subarray(0, TAR_BLOCK)
+      buf = buf.subarray(TAR_BLOCK)
+      if (header.every(b => b === 0)) break
+      const rawName = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '')
+      const prefix = header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '')
+      const fullName = prefix ? `${prefix}/${rawName}` : rawName
+      const sizeText = header.subarray(124, 136).toString('ascii').replace(/\0.*$/, '').trim()
+      const size = sizeText ? parseInt(sizeText, 8) : 0
+      remaining = size
+      padding = (TAR_BLOCK - (size % TAR_BLOCK)) % TAR_BLOCK
+      if (fullName === member) {
+        matching = true
+        hash = createHash('sha256')
+        if (size === 0) found = hash.digest('hex')
+      } else {
+        matching = false
+      }
+    }
+    if (found !== undefined) {
+      src.on('error', () => {})
+      gunzip.on('error', () => {})
+      src.destroy()
+      gunzip.destroy()
+      break
+    }
+  }
+  if (found === undefined) throw new Error(`${member} was not found inside ${archivePath}.`)
+  if (cacheKey !== undefined) nodeBinaryCache.set(cacheKey, found)
+  return found
 }
 
 function tarHeader(name: string, size: number): Buffer {
@@ -120,25 +189,33 @@ export async function stageRunnerPayload(target: SshTarget, signal: AbortSignal,
   const sums = files.map(file => `${createHash('sha256').update(file.bytes).digest('hex')}  ${file.name}`).join('\n')
   const build = `build-${createHash('sha256').update(sums).digest('hex').slice(0, 24)}`
   const rootOf = options.cacheRoot === undefined ? 'root="$HOME/.cache/mercury-runner"' : `root=${q(options.cacheRoot)}`
-  const [machine, root, ...held] = (await remote(target, `set -eu; umask 077; ${rootOf}; mkdir -p "$root"; uname -m; echo "$root"; ls -A "$root"`, { signal })).split('\n')
+  const [machine, root] = (await remote(target, `set -eu; umask 077; ${rootOf}; mkdir -p "$root"; uname -m; echo "$root"`, { signal })).split('\n')
   const platform = linuxNodeOf(machine ?? '')
   if (root === undefined || !root.startsWith('/')) throw new Error('The runner did not name its cache folder.')
   const pin = nodeLock.platforms[platform]
   const node = pin.archive.replace(/\.tar\.gz$/, '')
+  const archive = await runnerNodeArchive(platform, signal, options.fetchImpl)
+  const nodeBinSha = await tarMemberSha256(archive, `${node}/bin/node`, pin.sha256)
+  const verifyNode = `[ -d "$root/${node}" ] && [ ! -L "$root/${node}" ] && [ -f "$root/${node}/bin/node" ] && [ ! -L "$root/${node}/bin/node" ] && printf '%s  %s\\n' ${nodeBinSha} "$root/${node}/bin/node" | sha256sum -c - >/dev/null 2>&1`
+  const verifyBuild = `[ -d "$root/${build}" ] && [ ! -L "$root/${build}" ] && [ -z "$(find "$root/${build}" -type l 2>/dev/null)" ] && [ "$(find "$root/${build}" -type f 2>/dev/null | wc -l)" -eq ${files.length} ] && (cd "$root/${build}" && sha256sum -c - >/dev/null 2>&1 <<'SUMS'\n${sums}\nSUMS\n)`
+  const [nodeState, buildState] = (await remote(target, `set -eu; umask 077; root=${q(root)}
+if ${verifyNode}; then echo node-ok; else echo node-bad; fi
+if ${verifyBuild}; then echo build-ok; else echo build-bad; fi`, { signal })).split('\n')
   const stage = `set -eu; umask 077; root=${q(root)}; t=$(mktemp -d "$root/.stage.XXXXXX"); trap 'rm -rf "$t"' EXIT`
   const uploaded: ('node' | 'build')[] = []
   let uploadedBytes = 0
-  if (!held.includes(node)) {
-    const archive = await runnerNodeArchive(platform, signal, options.fetchImpl)
+  if (nodeState !== 'node-ok') {
     await remote(target, `${stage}
 cat > "$t/node.tar.gz"
 printf '%s  %s\\n' ${pin.sha256} "$t/node.tar.gz" | sha256sum -c - >/dev/null
 mkdir "$t/node"; tar -xzf "$t/node.tar.gz" -C "$t/node" --strip-components=1 ${q(node + '/bin/node')} ${q(node + '/LICENSE')}
-mv -T "$t/node" "$root/${node}" 2>/dev/null || test -x "$root/${node}/bin/node"`, { signal, inputFile: archive })
+printf '%s  %s\\n' ${nodeBinSha} "$t/node/bin/node" | sha256sum -c - >/dev/null
+rm -rf -- "$root/${node}"
+mv -T "$t/node" "$root/${node}" 2>/dev/null || (${verifyNode})`, { signal, inputFile: archive })
     uploaded.push('node')
     uploadedBytes += statSync(archive).size
   }
-  if (!held.includes(build)) {
+  if (buildState !== 'build-ok') {
     const scratch = mkdtempSync(join(tmpdir(), 'runner-payload-'))
     try {
       const tar = join(scratch, 'build.tar')
@@ -151,7 +228,9 @@ sha256sum -c - >/dev/null <<'SUMS'
 ${sums}
 SUMS
 test "$(find . -type f | wc -l)" -eq ${files.length}
-mv -T "$t/build" "$root/${build}" 2>/dev/null || test -f "$root/${build}/mercury.mjs"`, { signal, inputFile: tar })
+test -z "$(find . -type l)"
+rm -rf -- "$root/${build}"
+mv -T "$t/build" "$root/${build}" 2>/dev/null || (${verifyBuild})`, { signal, inputFile: tar })
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }

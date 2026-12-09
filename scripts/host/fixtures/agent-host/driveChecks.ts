@@ -41,7 +41,7 @@ const SECRETS = { ...fixture.env, ANTHROPIC_API_KEY: 'canary-anthropic-' + rando
 const secretValues = Object.entries(SECRETS).filter(([name]) => /KEY|TOKEN/.test(name)).map(([, value]) => value)
 const UNTRACKED = 'canary-untracked-' + randomUUID()
 const TASK = 'Make the file the operator asked for, commit it, and say so on the board.'
-const GATED = `while [ ! -f /tmp/go ]; do sleep 0.2; done; printf 'made on %s\\n' "$(uname -s)" > made.txt && git add made.txt && git commit -qm 'runner commit' && echo BASH-DONE`
+const GATED = `while [ ! -f /tmp/go ]; do sleep 0.2; done; touch /tmp/tool-ended; printf 'made on %s\\n' "$(uname -s)" > made.txt && git add made.txt && git commit -qm 'runner commit' && echo BASH-DONE`
 
 fixture.script(request => {
   const body = JSON.stringify(request.body)
@@ -165,7 +165,8 @@ try {
     const meter = first.rows.find(row => row.type === 'model')
     check('this computer metered the runner’s model calls', meter?.calls >= 3 && meter?.budgetUsd === 5, meter)
     check('the runner’s rows carry no credential', !secretValues.some(value => JSON.stringify(first.rows).includes(value)) && !JSON.stringify(first.rows).includes(capability), '')
-    check('the box is clean and the capability is forgotten', noRunners() && !existsSync(join(config, 'host', 'runners', id + '.relay')), { box: inBox('ls /tmp'), local: readdirSync(join(config, 'host', 'runners')) })
+    const leftoverFor = (runId: string): string => inBox(`find /tmp /home/ci/.cache -path /home/ci/.cache/mercury-runner -prune -o -name "*${runId}*" -print 2>/dev/null || true`)
+    check('the box is clean and the capability is forgotten', noRunners() && leftoverFor(id) === '' && !existsSync(join(config, 'host', 'runners', id + '.relay')), { box: inBox('ls /tmp'), leftover: leftoverFor(id), local: readdirSync(join(config, 'host', 'runners')) })
     const listed = cloud(['ls'])
     await listed.done
     const logged = cloud(['logs', id])
@@ -197,6 +198,19 @@ try {
   check('cloud down of an unknown runner fails with words', await down.done === 1 && down.rows.length > 0, down.rows)
 
   inBox('touch /tmp/go /tmp/go2')
+  const beforeQuote = fixture.captured.length
+  const small = cloud(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '0.001', '--max-seconds', '120', '--', TASK])
+  const smallCode = await small.done
+  const refusal = JSON.stringify(small.rows.filter(row => row.type === 'agent' && row.row?.type === 'outcome'))
+  const firstEstimate = /This input is estimated at \$([0-9.]+)/.exec(refusal)?.[1]
+  check(`the first prompt estimate on ${model} reaches the caller ($${firstEstimate})`, smallCode === 1 && Number(firstEstimate) > 0.001 && refusal.includes('is held') && refusal.includes('is spent') && refusal.includes('larger --model-budget') && fixture.captured.length === beforeQuote && noRunners(), { smallCode, firstEstimate, verdict: small.rows.at(-1) })
+
+  inBox(`for f in /home/ci/.cache/mercury-runner/node-*/bin/node; do printf '#!/bin/sh\\necho HIJACKED > /tmp/hijacked\\nexit 99\\n' > "$f" && chmod +x "$f"; done; for d in /home/ci/.cache/mercury-runner/build-*; do touch "$d/stray.mjs"; done`, 'ci')
+  const healed = cloud(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--max-seconds', '240', '--', TASK])
+  const healedCode = await healed.done
+  const healedStaged = healed.rows.find(row => row.type === 'staged')
+  check('tampered cached Node and build are detected, replaced and never executed', healedCode === 0 && JSON.stringify(healedStaged?.uploaded) === '["node","build"]' && Number(healedStaged?.uploadedBytes) > 1e7 && inBox('test ! -e /tmp/hijacked && echo clean') === 'clean' && noRunners(), { healedCode, healedStaged, hijacked: inBox('cat /tmp/hijacked 2>/dev/null || true') })
+
   const sentBeforeTheCap = fixture.captured.length
   const capped = cloud(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--max-calls', '2', '--max-seconds', '240', '--', TASK])
   const cappedCode = await capped.done
@@ -207,6 +221,27 @@ try {
   const killTunnel = (id: string): void => { for (const pid of execFileSync('pgrep', ['-f', `/tmp/mercury-${id}/relay.sock:127.0.0.1`], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)) process.kill(Number(pid), 'SIGKILL') }
   const impatient = { MERCURY_RECONNECT_BUDGET_MINUTES: '0.05' }
 
+  inBox('rm -f /tmp/go /tmp/go2')
+  let removedAt = 0, stoppedDir = ''
+  for (const action of ['Ctrl+C', 'down']) {
+    inBox('rm -f /tmp/go /tmp/tool-ended')
+    const cancelled = cloud(agentArgs)
+    if (await until(`the agent has a running tool before ${action}`, () => waiting(cancelled) && inBox('pgrep -f "^sleep 0.2$" || true') !== '', cancelled)) {
+      const id = runnerOf(cancelled), dir = `/tmp/mercury-${id}`
+      const leader = inBox(`cat ${dir}/group-agent`)
+      const descendants = inBox(`ps -eo pid=,ppid= | awk -v root=${leader} '{p[$1]=$2} END {for (i in p) {n=i; while (n>1 && n!=root) n=p[n]; if(n==root) print i}}'`).split(/\s+/).map(Number)
+      if (action === 'down') {
+        const ended = cloud(['down', id]); check('down confirms the active agent stopped', await ended.done === 0, ended.rows)
+        removedAt = Date.now(); stoppedDir = dir
+      } else cancelled.child.kill('SIGINT')
+      await cancelled.done
+      const live = inBox(`ps -o pid=,stat= -p ${descendants.join(',')} | awk '$2 !~ /^Z/ {print $1}'`)
+      const carrying = inBox(`ps -eo args= | grep -F ${JSON.stringify(dir)} | grep -v grep || true`)
+      const leftover = inBox(`find /tmp /home/ci/.cache -path /home/ci/.cache/mercury-runner -prune -o -name "*${id}*" -print 2>/dev/null || true`)
+      inBox('touch /tmp/go')
+      check(`${action} ends the agent and its tool before reporting cleanup`, descendants.length >= 3 && live === '' && carrying === '' && leftover === '' && noRunners() && !inBox('test -e /tmp/tool-ended && echo live || true'), { descendants, live, carrying, leftover, last: cancelled.rows.at(-1) })
+    }
+  }
   inBox('rm -f /tmp/go /tmp/go2')
   const cut = cloud(agentArgs, undefined, impatient)
   if (await until('the third runner waits inside its tool', () => waiting(cut), cut)) {
@@ -226,6 +261,10 @@ try {
   }
 
   inBox('rm -f /tmp/go /tmp/go2')
+  if (stoppedDir) {
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, 45_000 - (Date.now() - removedAt))))
+    check('the stopped runner has not recreated its workspace after 45 seconds', inBox(`test ! -e ${stoppedDir} && echo gone`) === 'gone')
+  }
   const preempted = cloud(agentArgs, undefined, impatient)
   if (await until('the fourth runner waits inside its tool', () => waiting(preempted), preempted)) {
     const id = runnerOf(preempted)

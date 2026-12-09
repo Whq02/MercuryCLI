@@ -15,7 +15,7 @@ import { hostDirectory } from '../../hosting/store.js'
 import { callModelForRunner, modelRefusalBeforeAnyRequest } from '../../roads/callModelRouter.js'
 import { modelPricingBasis } from '../../usage/modelCost.js'
 import { stageRunnerPayload } from './payload.js'
-import { pullBack, pullBackRef } from './pullBack.js'
+import { pullBack, pullBackRef, type PulledAdvisories, type PulledCommit } from './pullBack.js'
 import { startModelRelay } from './relayServer.js'
 import { followRunner, launchRunner, RunnerLost, type RunnerPlace } from './runnerSession.js'
 
@@ -76,7 +76,21 @@ function parse(args: string[]) {
   return { target, task, maxUsd, maxCalls, models, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: seconds('--idle-seconds'), maxMs: seconds('--max-seconds'), cacheVolume: flags.get('--cache-volume') }) }
 }
 
-type Followed = { code: number; ref?: string; head?: string; commits: number }
+type Followed = PulledAdvisories & { code: number; ref?: string; head?: string; commits: number; log?: readonly PulledCommit[] }
+
+function advisoriesOf(source: PulledAdvisories): PulledAdvisories {
+  return {
+    ...(source.steers?.length ? { steers: source.steers } : {}),
+    ...(source.links?.length ? { links: source.links } : {}),
+    ...(source.collides?.length ? { collides: source.collides } : {}),
+    ...(source.controlChars?.length ? { controlChars: source.controlChars } : {}),
+  }
+}
+
+function returnAdvisories(source: PulledAdvisories): PulledAdvisories & { warning?: string } {
+  const found = advisoriesOf(source)
+  return Object.keys(found).length > 0 ? { ...found, warning: 'these run or steer on this computer once merged; read them first' } : {}
+}
 
 function lostWords(vendor: 'box' | 'modal', id: string, lost: RunnerLost): string {
   const kept = `Commits fetched so far are at ${pullBackRef(id)}.`
@@ -106,7 +120,7 @@ async function follow(place: RunnerPlace, record: AgentRecord, event: (row: obje
     record.pulled = got.head
     save(place.id, record)
     Object.assign(pulled, got)
-    event({ type: 'commits', ref: got.ref, head: got.head, commits: got.commits })
+    event({ type: 'commits', ref: got.ref, head: got.head, commits: got.commits, log: got.log, ...advisoriesOf(got) })
   }
   let pulling: Promise<void> | undefined
   let again = false
@@ -126,6 +140,7 @@ async function follow(place: RunnerPlace, record: AgentRecord, event: (row: obje
   try {
     pulled.code = await followRunner(place, relay.port, {
       offset: () => record.offset,
+      active: () => { try { return readRunnerRecord(place.id).status === 'running' } catch { return false } },
       waiting: (words, waitMs) => event({ type: 'reconnecting', words, waitMs }),
       rows: (lines, bytes) => {
         for (const line of lines) {
@@ -198,7 +213,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       event({ type: 'started', models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, ref: pullBackRef(lease.id) })
       const followed = await follow(place, record, event, lease.signal)
       reason = followed.code === 0 ? 'completed' : 'failed'
-      event({ type: 'returned', code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits })
+      event({ type: 'returned', code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits, ...returnAdvisories(followed) })
       return followed.code
     })
   } catch (error) {
@@ -239,7 +254,7 @@ export async function attachCloudAgent(id: string, io: AgentIo): Promise<number>
     const followed = await follow({ id, target: lease.target, workdir: lease.workdir, worktree: record.worktree }, record, event, io.signal).catch((error: unknown) => {
       throw error instanceof RunnerLost ? new Error(lostWords(lease.vendor, id, error)) : error
     })
-    event({ type: 'returned', code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits })
+    event({ type: 'returned', code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits, ...returnAdvisories(followed) })
     await releaseRunnerRecord(id, followed.code === 0 ? 'completed' : 'failed')
     forgetCloudAgent(id)
     event({ type: 'finished', reason: followed.code === 0 ? 'completed' : 'failed' })

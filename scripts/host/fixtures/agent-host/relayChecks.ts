@@ -316,7 +316,7 @@ try {
     finish.resolve(); clearTimeout(deadline)
     await first
     const after = await send()
-    check('a pending input reservation blocks a second prompt and is released on metered completion', busy.status === 402 && after.status === 200 && held.calls() === 2 && held.spentUsd() === 0, { busy: busy.status, after: after.status, calls: held.calls(), spend: held.spentUsd() })
+    check('a pending input reservation blocks a second prompt and is released on metered completion', busy.status === 402 && busy.body.includes(`input is estimated at $${quote.toFixed(4)}`) && busy.body.includes(`$${quote.toFixed(4)} is held`) && busy.body.includes('larger --model-budget') && after.status === 200 && held.calls() === 2 && held.spentUsd() === 0, { busy: busy.status, after: after.status, calls: held.calls(), spend: held.spentUsd() })
   } finally {
     finish.resolve(); await heldTunnel.close(); await held.close()
   }
