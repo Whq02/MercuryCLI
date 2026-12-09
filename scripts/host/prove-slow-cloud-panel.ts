@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
@@ -28,9 +28,9 @@ const KNOCK = `
 const { readdirSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
 const home = process.env.MERCURY_CONFIG_DIR
-const found = (dir, own) => { try { return readdirSync(dir).filter(own).map(name => join(dir, name)) } catch { return [] } }
-const socks = [...found(join(home, 'host', 'grants'), name => name.endsWith('.sock')), ...found(require('node:os').tmpdir(), name => /^mercury-cloud-[0-9a-f]{24}[.]sock$/.test(name))]
-const holders = found(join(home, 'sessions'), name => name.endsWith('.json')).map(file => JSON.parse(readFileSync(file, 'utf8')).pid)
+const files = dir => readdirSync(join(home, dir)).map(name => join(home, dir, name))
+const socks = files(join('host', 'grants')).map(file => readFileSync(file, 'utf8').trim())
+const holders = files('sessions').filter(file => file.endsWith('.json')).map(file => JSON.parse(readFileSync(file, 'utf8')).pid)
 const knock = (label, sock, pid) => new Promise(done => {
   let heard = ''
   const socket = require('node:net').connect(sock, () => socket.write(JSON.stringify({ pid }) + String.fromCharCode(10)))
@@ -105,6 +105,7 @@ try {
   writeFileSync(join(repo, '.github', 'workflows', 'ci.yml'), WORKFLOW)
   writeFileSync(join(repo, 'ci.sh'), CI_SCRIPT)
   git('add', '.'); git('commit', '-qm', 'ci')
+  rmSync(join(config, 'host', 'known_hosts'))
   const seeded = JSON.parse(readFileSync(join(config, '.mercury.json'), 'utf8')) as { primaryApiKey?: string; customApiKeyResponses: { approved: string[] } }
   seeded.primaryApiKey = KEY
   seeded.customApiKeyResponses.approved.push(KEY.slice(-20))
@@ -220,7 +221,7 @@ try {
   check('the grant card says what is sent, who sees it, what it bills and what the session may do, before he confirms', ['Run sh ci.sh $((CI_SHARD_INDEX + 1)) 2 on box:proof · 2 parts', 'SENDS · every file of this commit', 'SEEN BY · whoever runs box:proof', 'BILLS · nothing new', 'GRANTS · this session may start it 2 times', 'Nothing is rented now'].every(words => frame('grant').replace(/\s+/g, ' ').includes(words)), frame('grant'))
   const note = fixture.messageRequests().map(request => JSON.stringify(request.body)).find(body => body.includes(READY_ASK)) ?? ''
   const noteText = /Action: run [^"]*?start nothing now\./.exec(note.replaceAll('\\n', '\n'))?.[0] ?? ''
-  check(`the machine is checked over SSH before the grant, then the session is told once, in ${tokens(noteText)} tokens: the one action, what it runs and what comes back; and the model answers that CI is ready`, noteText.includes('mercury cloud ci') && noteText.includes('box:proof, 2 runs') && tokens(noteText) < 200 && frame('set-up').includes('box:proof answers · it is Linux and has what a runner needs') && frame('set-up').includes('CI is set up for this session on box:proof'), noteText || note.slice(0, 600))
+  check(`the machine is checked over SSH before the grant and its first connection names the host key saved, then the session is told once, in ${tokens(noteText)} tokens: the one action, what it runs and what comes back; and the model answers that CI is ready`, noteText.includes('mercury cloud ci') && noteText.includes('box:proof, 2 runs') && tokens(noteText) < 200 && /First connection to 127\.0\.0\.1 port \d+ · its host key is saved · ED25519/.test(frame('set-up')) && frame('set-up').includes('box:proof answers · it is Linux and has') && frame('set-up').includes('CI is set up for this session on box:proof'), { note: noteText || note.slice(0, 600), frame: frame('set-up') })
   const report = resultHolding('· log: ')
   if (FRAMES) writeFileSync(join(FRAMES, 'report.txt'), `${noteText}\n----\n${report}\n`)
   const logPath = /· log: (\S+\.log)/.exec(report)?.[1] ?? ''

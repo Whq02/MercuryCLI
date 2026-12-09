@@ -1,7 +1,7 @@
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { CLOUD_CI_PROFILE_REL, composeCloudCiArgs, loadSavedCiProfile, prepareProjectCiSkill, renderCloudCiSkill, type CloudCiProfile } from '../../integrations/skills/cloudCiSkill.js'
 import { boxTargetSummary, discoverBox, listBoxes, readBox, removeBox, type HostBox } from '../../models/hosting/boxes.js'
-import { reachBox } from '../../models/hosting/compute/firstContact.js'
+import { hostKeySavedWords, reachBox } from '../../models/hosting/compute/firstContact.js'
 import { listRunnerRecords, readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
 import { prepareVastRental } from '../../models/hosting/compute/rental.js'
 import { checked, remote } from '../../models/hosting/compute/transport.js'
@@ -174,7 +174,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     const key = await typed('ssh-key', 'Private key path (blank uses SSH config or agent)', host, ''); if (key === null) return ''
     try {
       const box = await discoverBox({ name: name.trim(), kind: 'ssh', os: 'linux', target: { host: host.trim(), ...(user.trim() ? { user: user.trim() } : {}), ...(port.trim() ? { port: Number(port) } : {}), key: localKeyPath(key.trim()) } }, hostRunner, signal)
-      return `box:${box.name} is saved · ${boxTargetSummary(box)} · /llmhost lists it under MY COMPUTERS too`
+      return [...(box.hostKeySaved ? [hostKeySavedWords(box.hostKeySaved)] : []), `box:${box.name} is saved · ${boxTargetSummary(box)} · /llmhost lists it under MY COMPUTERS too`].join(' · ')
     } catch (error) { return errorMessage(error) }
   }
 
@@ -184,9 +184,9 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       if (machine.target.startsWith('box:')) {
         const box = readBox(machine.target.slice(4))
         if (!box?.target) return { ok: false, words: `${machine.target} is no longer saved. Add it again under MY COMPUTERS.` }
-        await reachBox(machine.target, box.target, bounded)
+        const firstKey = await reachBox(machine.target, box.target, bounded)
         await remote(box.target, `set -eu; ${runnerNeeds()}`, { signal: bounded })
-        return { ok: true, words: `${machine.target} answers · it is Linux and has what a runner needs` }
+        return { ok: true, words: [...(firstKey ? [hostKeySavedWords(firstKey)] : []), `${machine.target} answers · it is Linux and has what a runner needs`].join(' · ') }
       }
       if (machine.target === 'modal') {
         const checkedKey = await checkVendorKey('modal', vendorKey('modal') ?? '', undefined, bounded)
