@@ -55,8 +55,8 @@ function compactBandIdle(inFlight: boolean, landing: boolean): boolean {
 export function CompactIdentityBand(): React.ReactNode {
   const tok = useMercuryTokens()
   const { columns, rows } = useTerminalSize()
-  useCritterShown()
-  const form = compactBandForm(columns, rows)
+  const critterShown = useCritterShown()
+  const form = compactBandForm(columns, rows, critterShown)
   const sa = useSessionAccent()
   const rawDef = critterDefForKey(sa.key)
   const def = React.useMemo(

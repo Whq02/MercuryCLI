@@ -57,7 +57,7 @@ export function CritterSelect({ onClose }: { onClose: () => void }): React.React
           if (picked?.kind === 'critter') {
             setSessionCritter(picked.critter.key)
             persistSessionCritter(picked.critter.key)
-            return `switched to ${picked.critter.name} — kept across relaunches (MERCURY_CRITTER overrides)`
+            return `switched to ${picked.critter.name} — yours across relaunches (MERCURY_CRITTER overrides)`
           }
           return null
         },

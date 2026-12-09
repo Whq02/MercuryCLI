@@ -205,12 +205,10 @@ export function SpinnerWithVerb({
         ? `${GLYPH.spark} ${truncateKeepingTail(message, Math.max(1, columns - 2))}`
         : truncateKeepingTail(message, Math.max(1, columns))
       return (
-        <Box height={1} width="100%">
-          <Box onClick={verbClick}>
-            <Text color={color} wrap="truncate-end">
-              {text}
-            </Text>
-          </Box>
+        <Box height={1} width="100%" onClick={verbClick}>
+          <Text color={color} wrap="truncate-end">
+            {text}
+          </Text>
         </Box>
       )
     }
@@ -227,6 +225,21 @@ export function SpinnerWithVerb({
       columns - 2 - (detail !== '' ? stringWidth(detail) + 3 : 0),
     )
     const head = headBudget > 0 ? truncateToWidth(foldedHead, headBudget) : ''
+    if (verbClick === undefined) {
+      return (
+        <Box height={1} width="100%">
+          <Text wrap="truncate-end">
+            <Text color={messageColor}>
+              {GLYPH.spark}
+              {head !== '' ? ` ${head}` : detail !== '' ? ' ' : ''}
+            </Text>
+            {detail !== '' ? (
+              <Text dimColor>{head !== '' ? ` · ${detail}` : detail}</Text>
+            ) : null}
+          </Text>
+        </Box>
+      )
+    }
     return (
       <Box flexDirection="row" height={1} width="100%">
         <Box flexShrink={0} onClick={verbClick}>

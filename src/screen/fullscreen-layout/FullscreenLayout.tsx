@@ -287,7 +287,7 @@ export function FullscreenLayout({
   const compactBudget = isCompact
     ? compactFrameBudget(
         columns,
-        Math.max(0, rows - compactBandRows(columns, rows)),
+        Math.max(0, rows - compactBandRows(columns, rows, critterShown)),
         statusBandActive,
         compactFooterNotice,
       )
