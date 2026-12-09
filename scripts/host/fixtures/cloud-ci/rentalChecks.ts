@@ -15,7 +15,7 @@ import { VastClient, vastHonestHostWatchdogOnstart } from '../../../../src/model
 import { vastFixture } from '../../vastFixture.mjs'
 import type { HostRunner } from '../../../../src/models/hosting/ssh.js'
 import { venvPythonPath } from '../../../../src/platform/host-os/programs.js'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { modalComputeRate, runnerComputeSeconds } from '../../../../src/models/hosting/costs.js'
@@ -143,6 +143,8 @@ class Sandbox:
 
     let clockMs = 1_700_000_000_000
     let buildAdvanceMs = 17_000
+    let vastSshImpostor = false
+    let getLatestVastProof = () => ''
     const standinRunner: HostRunner = {
       async run(command, args, _signal, _timeoutMs, env) {
         if (command === 'ssh-keygen') {
@@ -150,6 +152,18 @@ class Sandbox:
           const fileAt = args.indexOf('-f')
           writeFileSync(args[fileAt + 1]!, 'fixture-private-key', { mode: 0o600 })
           return ''
+        }
+        if (command === 'ssh') {
+          assert.ok(args.includes('StrictHostKeyChecking=accept-new'))
+          const khArg = args.find(value => value.startsWith('UserKnownHostsFile='))
+          assert.ok(khArg && khArg.includes('runner-keys') && khArg.endsWith('.known_hosts'))
+          const scriptArg = args.at(-1) ?? ''
+          const match = /([0-9a-f]{64}) \| sha256sum/.exec(scriptArg)
+          assert.ok(match)
+          if (vastSshImpostor) return '0'.repeat(64) + '\n'
+          const khPath = khArg.slice('UserKnownHostsFile='.length).replace(/^"|"$/g, '')
+          writeFileSync(khPath, `[127.0.0.1]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhost${randomUUID().slice(0, 8)}\n`, { mode: 0o600 })
+          return createHash('sha256').update(`${getLatestVastProof()}:${match[1]}`).digest('hex') + '\n'
         }
         const opArgs = args.slice(3)
         if (opArgs[0] === 'ensure-image') clockMs += buildAdvanceMs
@@ -290,6 +304,7 @@ class Sandbox:
     const vastTiming = { pollMs: 20, readyTimeoutMs: 120, requestTimeoutMs: 5000 }
     try {
       writeStoredVastApiKey(fixture.key)
+      getLatestVastProof = () => fixture.state.createBodies.at(-1)?.env?.MERCURY_RENTAL_PROOF ?? ''
 
       await assert.rejects(
         prepareVastRental({ vendor: 'vast', maxMs: 60_000, idleMs: 30_000 }, AbortSignal.timeout(5000), { vastBaseUrl: 'https://evil.example/api/v0' }),
@@ -297,6 +312,17 @@ class Sandbox:
       )
       assert.throws(() => vastHonestHostWatchdogOnstart(1_700_000_000, 'https://evil.example'), /official API URL only/)
       assert.equal(fixture.requests.length, 0)
+
+      fixture.state.noStock = true
+      await assert.rejects(
+        prepareVastRental({ vendor: 'vast', maxMs: 60_000, idleMs: 30_000 }, AbortSignal.timeout(5000), { vastBaseUrl: fixture.baseUrl, timing: vastTiming }),
+        /Vast\.ai lists no machine Mercury will rent right now: verified, on demand, reachable by SSH, its network free or at most \$0\.05 a GB\. Nothing was rented\./,
+      )
+      await assert.rejects(
+        prepareVastRental({ vendor: 'vast', askId: 999, maxMs: 60_000, idleMs: 30_000 }, AbortSignal.timeout(5000), { vastBaseUrl: fixture.baseUrl, timing: vastTiming }),
+        /Vast\.ai offer 999 is gone, or is not one Mercury will rent/,
+      )
+      fixture.state.noStock = false
 
       const prepared = await prepareVastRental({ vendor: 'vast', maxMs: 3_600_000, idleMs: 300_000 }, AbortSignal.timeout(5000), { vastBaseUrl: fixture.baseUrl, timing: vastTiming })
       const searchReq = fixture.requests.find(row => row.path === '/api/v0/bundles/' && row.method === 'POST')
@@ -311,6 +337,8 @@ class Sandbox:
       assert.equal(prepared.facts.ratePerHourUsd, prepared.offer.dphTotal)
       assert.equal(prepared.facts.rateIncludesDisk, true)
       assert.equal(prepared.facts.diskGb, 30)
+      assert.equal(prepared.facts.networkFree, false)
+      assert.equal(prepared.facts.fellBackToPricedNetwork, true)
       assert.equal(prepared.facts.networkExtra, true)
       assert.equal(prepared.facts.inetUpCostPerGb, 0.005)
       assert.equal(prepared.facts.inetDownCostPerGb, 0.005)
@@ -331,10 +359,16 @@ class Sandbox:
         { ...badCommon, id: 207, direct_port_count: 0 },
         { ...badCommon, id: 208, disk_space: 10 },
         { ...badCommon, id: 209, dph_base: 99, dph_total: 0.5 },
-        { ...badCommon, id: 210, dph_total: 0.75, dph_base: 0.70 },
+        { ...badCommon, id: 210, dph_total: 0.45, dph_base: 0.40, inet_up_cost: 0.01, inet_down_cost: 0.01 },
+        { ...badCommon, id: 211, dph_total: 0.75, dph_base: 0.70, inet_up_cost: 0, inet_down_cost: 0 },
       ]
       const filtered = await prepared.client.computeOffers({}, AbortSignal.timeout(5000))
-      assert.deepEqual(filtered.map(row => row.id), [210])
+      assert.deepEqual(filtered.map(row => row.id), [211, 210])
+      const freePrepared = await prepareVastRental({ vendor: 'vast', maxMs: 60_000, idleMs: 30_000 }, AbortSignal.timeout(5000), { vastBaseUrl: fixture.baseUrl, timing: vastTiming })
+      assert.equal(freePrepared.offer.id, 211)
+      assert.equal(freePrepared.facts.networkFree, true)
+      assert.equal(freePrepared.facts.fellBackToPricedNetwork, false)
+      assert.equal(freePrepared.facts.networkExtra, false)
       fixture.state.customOffers = null
 
       const endReasons = ['completed', 'failed', 'cancelled', 'deadline'] as const
@@ -352,21 +386,62 @@ class Sandbox:
         assert.equal(fixture.state.creates, beforeCount + 1)
         const createReq = fixture.requests.filter(row => row.method === 'PUT' && row.path.startsWith('/api/v0/asks/')).at(-1)
         assert.equal(createReq.connection, 'close')
+        assert.equal(createReq.body.image, 'vastai/base-image:@vastai-automatic-tag')
         assert.equal(createReq.body.runtype, 'ssh_direct')
         assert.equal(createReq.body.disk, 30)
         assert.equal(createReq.body.label, runId)
+        assert.ok(createReq.body.onstart.length < 4048)
         assert.ok(createReq.body.onstart.includes(`DEADLINE=${opened.watchdogDeadlineEpoch}`))
-        assert.ok(!createReq.body.onstart.includes(fixture.key) && !JSON.stringify(createReq.body.env).includes(fixture.key))
+        assert.ok(createReq.body.onstart.includes('git setsid timeout nohup kill sha256sum tar find sed cut tr grep curl'))
+        assert.ok(typeof createReq.body.env.MERCURY_RENTAL_PROOF === 'string' && createReq.body.env.MERCURY_RENTAL_PROOF.length === 64)
+        assert.ok(!JSON.stringify(createReq.body).includes(fixture.key))
+        assert.ok(opened.target.pinnedHostsFile && existsSync(opened.target.pinnedHostsFile))
+        if (process.platform !== 'win32') assert.equal(statSync(opened.target.pinnedHostsFile).mode & 0o777, 0o600)
         await endRental(
           { id: runId, vendor: 'vast', resourceId: opened.resourceId, pricePerHour: opened.pricePerHour, startedAt: new Date().toISOString(), expiresAt: opened.expiresAt, targetLabel: 'vast' },
           standinRunner,
           { vastBaseUrl: fixture.baseUrl, timing: vastTiming },
         )
+        assert.ok(!existsSync(opened.target.pinnedHostsFile), `per-rental known_hosts removed after ${endReason}`)
         const delReq = fixture.requests.filter(row => row.method === 'DELETE' && row.path === `/api/v0/instances/${opened.resourceId}/`).at(-1)
         assert.equal(delReq.connection, 'close', `destroy for ${endReason} uses fresh connection`)
         assert.equal(fixture.state.stops, 0, `never stop on ${endReason}`)
         assert.equal(fixture.state.pods.size, 0, `instance gone after ${endReason}`)
       }
+
+      fixture.state.createdPrice = 5.0
+      await assert.rejects(
+        rent(
+          { vendor: 'vast', maxMs: 60_000, idleMs: 30_000 },
+          'run-' + randomUUID(),
+          standinRunner,
+          AbortSignal.timeout(5000),
+          () => {},
+          { vastBaseUrl: fixture.baseUrl, timing: vastTiming, readyPollMs: 10, readyTimeoutMs: 2000 },
+        ),
+        /Vast\.ai rented it at \$5\.00\/hr, above the \$1\.20\/hr you agreed to · Mercury destroyed it before sending anything, and Vast\.ai no longer lists it/,
+      )
+      fixture.state.createdPrice = undefined
+      assert.equal(fixture.state.stops, 0)
+      assert.equal(fixture.state.pods.size, 0)
+
+      vastSshImpostor = true
+      const impostorRunId = 'run-' + randomUUID()
+      await assert.rejects(
+        rent(
+          { vendor: 'vast', maxMs: 60_000, idleMs: 30_000 },
+          impostorRunId,
+          standinRunner,
+          AbortSignal.timeout(5000),
+          () => {},
+          { vastBaseUrl: fixture.baseUrl, timing: vastTiming, readyPollMs: 10, readyTimeoutMs: 2000 },
+        ),
+        /the machine that answered could not prove it is the one Vast\.ai rented to you, so nothing was sent to it · Mercury destroyed the rental, and Vast\.ai no longer lists it/,
+      )
+      vastSshImpostor = false
+      assert.equal(fixture.state.stops, 0)
+      assert.equal(fixture.state.pods.size, 0)
+      assert.ok(!existsSync(join(hostDirectory(), 'runner-keys', impostorRunId + '.known_hosts')))
 
       fixture.state.noDirect = true
       const abortBoot = new AbortController()
@@ -380,7 +455,7 @@ class Sandbox:
           () => {},
           { vastBaseUrl: fixture.baseUrl, timing: vastTiming, readyPollMs: 20, readyTimeoutMs: 2000 },
         ),
-        { name: 'AbortError' },
+        /stopped by Ctrl\+C before the machine answered · Mercury destroyed it, and Vast\.ai no longer lists it/,
       )
       fixture.state.noDirect = false
       assert.equal(fixture.state.stops, 0)
@@ -421,7 +496,7 @@ class Sandbox:
       const livePods = await nextStartPrepared.client.pods(AbortSignal.timeout(5000))
       const liveCloudPod = livePods.find(pod => pod.id === unconfirmedRent.resourceId)!
       const paidLine = nextStartPrepared.client.paidRow(liveCloudPod)
-      assert.ok(paidLine.includes(`Vast.ai instance ${unconfirmedRent.resourceId}`) && paidLine.includes(`mercury cloud down ${unconfirmedId}`))
+      assert.ok(paidLine.includes(`Vast.ai instance ${unconfirmedRent.resourceId} · cloud run · running · $1.20/hr`) && paidLine.includes(`so far · end it: mercury cloud down ${unconfirmedId}`))
 
       fixture.state.holdTerminate = false
       await endRental(
@@ -431,6 +506,7 @@ class Sandbox:
       )
       assert.equal(fixture.state.pods.size, 0)
       assert.ok(!existsSync(unconfirmedFile))
+      assert.ok(!existsSync(unconfirmedRent.target.pinnedHostsFile))
       assert.deepEqual(unconfirmedVastRentalNotices(), [])
       await endRental(
         { id: unconfirmedId, vendor: 'vast', resourceId: unconfirmedRent.resourceId, pricePerHour: unconfirmedRent.pricePerHour, startedAt: new Date().toISOString(), expiresAt: unconfirmedRent.expiresAt, targetLabel: 'vast' },

@@ -4,7 +4,16 @@ export async function vastFixture() {
   const key = 'fixture-vast-key'
   const containerKey = 'fixture-container-key'
   const requests = []
-  const state = { failNext: null, retryAfter: undefined, noStock: false, stockLoss: false, ambiguousCreate: false, rateLimited: false, creates: 0, deletes: 0, stops: 0, pods: new Map(), customOffers: null, createStatus: 0, holdTerminate: false, badRead: false, logUrl: null, keys: [], keyCreates: 0, ambiguousKey: false, mismatchKey: false, noDirect: false, plainTextError: false, messageOnlyError: false, provisioningRead: false, listResponse: null, volumes: new Map(), volumeCreates: 0, volumeDeletes: 0, volumeOffers: null, volumeCreateStatus: 0, ambiguousVolumeCreate: false, holdVolumeDelete: false, volumeListShape: 'volumes', volumeNameOnly: true, createBodies: [], volumeSearches: [] }
+  const state = { failNext: null, retryAfter: undefined, noStock: false, stockLoss: false, ambiguousCreate: false, rateLimited: false, creates: 0, deletes: 0, stops: 0, pods: new Map(), customOffers: null, createdPrice: undefined, createStatus: 0, holdTerminate: false, badRead: false, logUrl: null, keys: [], keyCreates: 0, ambiguousKey: false, mismatchKey: false, noDirect: false, plainTextError: false, messageOnlyError: false, provisioningRead: false, listResponse: null, volumes: new Map(), volumeCreates: 0, volumeDeletes: 0, volumeOffers: null, volumeCreateStatus: 0, ambiguousVolumeCreate: false, holdVolumeDelete: false, volumeListShape: 'volumes', volumeNameOnly: true, createBodies: [], volumeSearches: [] }
+  const defaultCommon = { datacenter: true, verification: 'verified', reliability2: 0.999, reliability: 0.999, direct_port_count: 1, rentable: true, rented: false, cuda_max_good: 13, disk_space: 2000, inet_up_cost: 0.005, inet_down_cost: 0.005, storage_cost: 0.15 }
+  const defaultOffers = [
+    { ...defaultCommon, id: 101, gpu_name: 'H200', gpu_ram: 141 * 1024, num_gpus: 1, dph_total: 2.1, datacenter: true, machine_id: 9101 },
+    { ...defaultCommon, id: 102, gpu_name: 'RTX_PRO_6000', gpu_ram: 96 * 1024, num_gpus: 1, dph_total: 1.2, datacenter: false, machine_id: 9102 },
+    { ...defaultCommon, id: 103, gpu_name: 'B200', gpu_ram: 192 * 1024, num_gpus: 4, dph_total: 9.25, machine_id: 9103 },
+    { ...defaultCommon, id: 104, gpu_name: 'B300', gpu_ram: 288 * 1024, num_gpus: 1, dph_total: 5.5, machine_id: 9104 },
+    { ...defaultCommon, id: 105, gpu_name: 'GB300', gpu_ram: 288 * 1024, num_gpus: 4, dph_total: 20, machine_id: 9105 },
+    { ...defaultCommon, id: 106, gpu_name: 'RTX_PRO_6000', gpu_ram: 96 * 1024, num_gpus: 1, dph_total: 1.35, machine_id: 9103 },
+  ]
   const defaultVolumeOffers = [
     { id: 701, machine_id: 9103, host_id: 31, disk_space: 2000, storage_cost: 0.2, verification: 'verified', reliability2: 0.999, reliability: 0.999, geolocation: 'NL', datacenter: true, cuda_max_good: 13, disk_bw: 2800, inet_down: 9000, inet_up: 4000 },
     { id: 702, machine_id: 9102, host_id: 32, disk_space: 1000, storage_cost: 0.1, verification: 'verified', reliability2: 0.998, reliability: 0.998, geolocation: 'US', datacenter: false, cuda_max_good: 13, disk_bw: 1500, inet_down: 2000, inet_up: 900 },
@@ -39,15 +48,7 @@ export async function vastFixture() {
     if (create) state.creates++
     if (state.rateLimited) { if (state.rateLimited === 'once') state.rateLimited = false; fail(429, 'API requests too frequent endpoint threshold=4.5'); return }
     if (url.pathname === '/api/v0/bundles/' && req.method === 'POST') {
-      const common = { datacenter: true, verification: 'verified', reliability2: 0.999, reliability: 0.999, direct_port_count: 1, rentable: true, rented: false, cuda_max_good: 13, disk_space: 2000, inet_up_cost: 0.005, inet_down_cost: 0.005, storage_cost: 0.15 }
-      const offers = state.customOffers ?? [
-        { ...common, id: 101, gpu_name: 'H200', gpu_ram: 141 * 1024, num_gpus: 1, dph_total: 2.1, datacenter: true, machine_id: 9101 },
-        { ...common, id: 102, gpu_name: 'RTX_PRO_6000', gpu_ram: 96 * 1024, num_gpus: 1, dph_total: 1.2, datacenter: false, machine_id: 9102 },
-        { ...common, id: 103, gpu_name: 'B200', gpu_ram: 192 * 1024, num_gpus: 4, dph_total: 9.25, machine_id: 9103 },
-        { ...common, id: 104, gpu_name: 'B300', gpu_ram: 288 * 1024, num_gpus: 1, dph_total: 5.5, machine_id: 9104 },
-        { ...common, id: 105, gpu_name: 'GB300', gpu_ram: 288 * 1024, num_gpus: 4, dph_total: 20, machine_id: 9105 },
-        { ...common, id: 106, gpu_name: 'RTX_PRO_6000', gpu_ram: 96 * 1024, num_gpus: 1, dph_total: 1.35, machine_id: 9103 },
-      ]
+      const offers = state.customOffers ?? defaultOffers
       const wanted = row => (body.id === undefined || row.id === body.id.eq) && (body.num_gpus === undefined || row.num_gpus === body.num_gpus.eq) && (body.machine_id === undefined || row.machine_id === body.machine_id.eq) && (state.customOffers !== null || body.gpu_ram === undefined || row.gpu_ram >= (body.gpu_ram?.gte ?? 0)) && (state.customOffers !== null || body.disk_space === undefined || row.disk_space >= body.disk_space.gte)
       json({ offers: state.noStock ? [] : offers.filter(wanted).map(row => ({ ...row, ...(row.dph_base === undefined ? { dph_base: row.dph_total } : {}), dph_total: row.dph_total + (body.allocated_storage ?? 0) / 10000 })) }); return
     }
@@ -111,8 +112,11 @@ export async function vastFixture() {
         if (state.customOffers === null && askMachine !== volume.machine_id) { fail(400, 'Volume ' + volume.id + ' is on machine ' + volume.machine_id + ', not this offer’s machine'); return }
         volumeId = volume.id
       }
+      const askId = Number(url.pathname.split('/')[4])
+      const askOffer = (state.customOffers ?? defaultOffers).find(row => row.id === askId)
+      const podPrice = state.createdPrice ?? (askOffer && typeof body.label === 'string' && body.label.startsWith('run-') ? askOffer.dph_total + body.disk / 10000 : 9.315)
       const id = 7000 + state.creates
-      state.pods.set(id, { id, label: body.label, actual_status: 'running', start_date: 1792490400, dph_total: 9.315, ssh_host: 'ssh5.fixture.invalid', ssh_port: 10000 + id, public_ipaddr: '127.0.0.1', volume_id: volumeId, mount_path: body.volume_info?.mount_path })
+      state.pods.set(id, { id, label: body.label, actual_status: 'running', start_date: 1792490400, dph_total: podPrice, ssh_host: 'ssh5.fixture.invalid', ssh_port: 10000 + id, public_ipaddr: '127.0.0.1', volume_id: volumeId, mount_path: body.volume_info?.mount_path })
       if (state.ambiguousCreate === 'disconnect') { req.socket.destroy(); return }
       if (state.ambiguousCreate === 'timeout') return
       if (state.ambiguousCreate === 'malformed') { res.writeHead(200); res.end('{'); return }

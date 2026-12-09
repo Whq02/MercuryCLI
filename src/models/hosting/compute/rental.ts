@@ -1,17 +1,18 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
+import { formatDuration } from '../../../platform/text/format.js'
 import { readStoredModalToken, readStoredVastApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { modalComputeRate, runnerComputeSeconds } from '../costs.js'
 import { ensureHostKey, type HostRunner } from '../ssh.js'
 import { hostDirectory } from '../store.js'
 import { HostVendorHttpError, type VendorTiming } from '../vendors/http.js'
 import { ModalClient, modalToken } from '../vendors/modal.js'
-import { VastClient, VAST_RUNNER_DISK_GB, type VastComputeOffer } from '../vendors/vast.js'
+import { VastClient, VAST_KEY_NOTICE, VAST_RUNNER_DISK_GB, type VastComputeOffer } from '../vendors/vast.js'
 import modalSandboxAction from './modalSandbox.py' with { type: 'text' }
 import type { RunnerRecord } from './lease.js'
 
@@ -53,13 +54,16 @@ export interface VastRentalCardFacts {
   readonly ratePerHourUsd: number
   readonly rateIncludesDisk: true
   readonly diskGb: number
-  readonly networkExtra: true
+  readonly networkFree: boolean
+  readonly fellBackToPricedNetwork: boolean
+  readonly networkExtra: boolean
   readonly inetUpCostPerGb: number
   readonly inetDownCostPerGb: number
   readonly limitSeconds: number
   readonly estimatedComputeUsd: number
   readonly isEstimateNotCap: true
   readonly destroyOnEnd: true
+  readonly keyNotice: string
   readonly unconfirmedNotices: readonly string[]
 }
 
@@ -312,7 +316,10 @@ export async function prepareVastRental(
   const offers = await client.computeOffers({ diskGb, askId: spec.askId, maxHourlyUsd: spec.maxHourlyUsd }, signal)
   const offer = offers[0]
   if (!offer) {
-    throw new Error('No verified on-demand Vast.ai offer with direct SSH and bounded network pricing is available right now. Nothing was rented.')
+    if (spec.askId !== undefined) {
+      throw new Error(`Vast.ai offer ${spec.askId} is gone, or is not one Mercury will rent (verified, on demand, reachable by SSH, its network free or at most $0.05 a GB). Nothing was rented. Leave the id off and Mercury picks one: --target vast`)
+    }
+    throw new Error('Vast.ai lists no machine Mercury will rent right now: verified, on demand, reachable by SSH, its network free or at most $0.05 a GB. Nothing was rented. Try again in a few minutes.')
   }
   const target = spec.askId !== undefined ? `vast:${spec.askId}` : 'vast'
   const facts: VastRentalCardFacts = {
@@ -322,13 +329,16 @@ export async function prepareVastRental(
     ratePerHourUsd: offer.dphTotal,
     rateIncludesDisk: true,
     diskGb: offer.diskGb,
-    networkExtra: true,
+    networkFree: offer.networkFree,
+    fellBackToPricedNetwork: !offer.networkFree,
+    networkExtra: !offer.networkFree,
     inetUpCostPerGb: offer.inetUpCostPerGb,
     inetDownCostPerGb: offer.inetDownCostPerGb,
     limitSeconds,
     estimatedComputeUsd: offer.dphTotal * limitSeconds / 3600,
     isEstimateNotCap: true,
     destroyOnEnd: true,
+    keyNotice: VAST_KEY_NOTICE,
     unconfirmedNotices: unconfirmedVastRentalNotices(),
   }
   return { client, offer, facts }
@@ -453,53 +463,115 @@ export async function rentVast(
   const { client, offer, facts } = prepared
   const key = await ensureHostKey(runner, signal)
   signal.throwIfAborted()
+  const rentalSecret = randomBytes(32).toString('hex')
   const created = await client.createComputeInstance(offer, key.publicKey, id, deadlineEpochSec, {
     image: spec.image,
+    rentalProof: rentalSecret,
     beforeCreate: () => beforeCreate(offer.dphTotal, seconds),
   })
   const startedIso = new Date(startedMs).toISOString()
   const deadlineIso = new Date(deadlineMs).toISOString()
-  const destroyOnAbortOrFailure = async (cause: unknown): Promise<never> => {
+  const existedDuration = () => {
+    const elapsedMs = Math.max(0, now() - startedMs)
+    return elapsedMs < 1000 ? 'under 1s' : formatDuration(elapsedMs)
+  }
+  const rateText = `$${offer.dphTotal.toFixed(2)}/hr`
+  const knownHostsDir = join(hostDirectory(), 'runner-keys')
+  const pinnedHostsFile = join(knownHostsDir, id + '.known_hosts')
+  const destroyWithWords = async (confirmedWords: string, unconfirmedLead: string): Promise<never> => {
+    rmSync(pinnedHostsFile, { force: true })
     try {
       await endVastRental({ id, vendor: 'vast', resourceId: created.id, pricePerHour: offer.dphTotal, startedAt: startedIso, expiresAt: deadlineIso, targetLabel: facts.target }, options)
     } catch (cleanup) {
-      throw new AggregateError([cause, cleanup], `${errorMessage(cause)}; ${errorMessage(cleanup)}`)
+      throw new Error(`${unconfirmedLead}\n${errorMessage(cleanup)}`)
     }
-    throw cause
+    throw new Error(confirmedWords)
   }
+  if (Number.isFinite(created.cost) && created.cost > offer.dphTotal + 0.001) {
+    const lead = `${facts.target} · Vast.ai rented it at $${created.cost.toFixed(2)}/hr, above the ${rateText} you agreed to`
+    return destroyWithWords(
+      `${lead} · Mercury destroyed it before sending anything, and Vast.ai no longer lists it · it bills the ${existedDuration()} it existed · nothing was run`,
+      lead,
+    )
+  }
+  const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 180_000, Math.max(1000, deadlineMs - now()))
+  let ready: Awaited<ReturnType<VastClient['get']>>
   try {
-    const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 180_000, Math.max(1000, deadlineMs - now()))
-    const ready = await pollUntil(
+    ready = await pollUntil(
       async () => {
         const pod = await client.get(created.id, signal)
         if (pod.status === 'RUNNING' && pod.ssh?.direct) return pod
         if (pod.status === 'ERROR' || pod.status === 'EXITED') {
-          throw new Error(`Vast.ai instance ${created.id} entered state ${pod.status.toLowerCase()} before SSH became reachable.`)
+          throw Object.assign(new Error(`Vast.ai instance ${created.id} stopped (${pod.status.toLowerCase()}) before Mercury could reach it, so nothing was run.`), { vastStopState: pod.status.toLowerCase() })
         }
         return undefined
       },
       options.readyPollMs ?? 2000,
       readyTimeoutMs,
-      () => { throw new Error(`Vast.ai instance ${created.id} did not open direct SSH within ${Math.round(readyTimeoutMs / 1000)}s.`) },
+      () => {
+        const waitWords = readyTimeoutMs % 60_000 === 0 ? `${readyTimeoutMs / 60_000} min` : formatDuration(readyTimeoutMs)
+        throw Object.assign(new Error(`Vast.ai instance ${created.id} did not answer by SSH in ${waitWords}, so nothing was run.`), { vastTimeout: true })
+      },
       { signal },
     )
-    const direct = ready.ssh!.direct!
-    return {
-      vendor: 'vast' as const,
-      resourceId: ready.id,
-      target: { host: direct.host, user: direct.username, key: key.path, port: direct.port },
-      pricePerHour: offer.dphTotal,
-      seconds,
-      totalSeconds: seconds,
-      expiresAt: deadlineIso,
-      diskGb: offer.diskGb,
-      inetUpCostPerGb: offer.inetUpCostPerGb,
-      inetDownCostPerGb: offer.inetDownCostPerGb,
-      watchdogDeadlineEpoch: deadlineEpochSec,
-      cardFacts: facts,
-    }
   } catch (error) {
-    return destroyOnAbortOrFailure(error)
+    const existed = existedDuration()
+    if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      const lead = `${facts.target} · stopped by Ctrl+C before the machine answered`
+      return destroyWithWords(
+        `${lead} · Mercury destroyed it, and Vast.ai no longer lists it · it bills the ${existed} it existed at ${rateText}`,
+        lead,
+      )
+    }
+    const lead = errorMessage(error)
+    return destroyWithWords(
+      `${lead} Mercury destroyed it and Vast.ai no longer lists it; it bills the ${existed} it existed at ${rateText}.`,
+      lead,
+    )
+  }
+  const direct = ready.ssh!.direct!
+  mkdirSync(knownHostsDir, { recursive: true, mode: 0o700 })
+  writeFileSync(pinnedHostsFile, '', { flag: 'wx', mode: 0o600 })
+  const challenge = randomBytes(32).toString('hex')
+  const expectedDigest = createHash('sha256').update(`${rentalSecret}:${challenge}`).digest()
+  const quotedKnownHosts = /[\s"']/.test(pinnedHostsFile) ? '"' + pinnedHostsFile.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : pinnedHostsFile
+  const challengeScript = `set -eu; s="\${MERCURY_RENTAL_PROOF:-}"; [ -n "$s" ] || [ ! -r /run/mercury-rental-proof ] || s=$(cat /run/mercury-rental-proof); rm -f /run/mercury-rental-proof; [ -n "$s" ] || exit 2; printf '%s:%s' "$s" ${challenge} | sha256sum | cut -d' ' -f1`
+  let identityOk = false
+  try {
+    const out = (await runner.run(
+      'ssh',
+      ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=' + quotedKnownHosts, '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'IdentitiesOnly=yes', '-i', key.path, '-p', String(direct.port), '-l', direct.username, direct.host, challengeScript],
+      signal,
+      30_000,
+    )).trim().toLowerCase()
+    if (/^[0-9a-f]{64}$/.test(out)) {
+      identityOk = timingSafeEqual(Buffer.from(out, 'hex'), expectedDigest)
+    }
+  } catch {
+    identityOk = false
+  }
+  if (!identityOk) {
+    const existed = existedDuration()
+    const lead = `${facts.target} · the machine that answered could not prove it is the one Vast.ai rented to you, so nothing was sent to it`
+    return destroyWithWords(
+      `${lead} · Mercury destroyed the rental, and Vast.ai no longer lists it · it bills the ${existed} it existed at ${rateText}`,
+      lead,
+    )
+  }
+  return {
+    vendor: 'vast' as const,
+    resourceId: ready.id,
+    target: { host: direct.host, user: direct.username, key: key.path, port: direct.port, pinnedHostsFile },
+    pricePerHour: offer.dphTotal,
+    seconds,
+    totalSeconds: seconds,
+    expiresAt: deadlineIso,
+    diskGb: offer.diskGb,
+    inetUpCostPerGb: offer.inetUpCostPerGb,
+    inetDownCostPerGb: offer.inetDownCostPerGb,
+    networkFree: offer.networkFree,
+    watchdogDeadlineEpoch: deadlineEpochSec,
+    cardFacts: facts,
   }
 }
 
@@ -513,12 +585,14 @@ export async function endVastRental(record: VastEndRecord, options: VastClientOp
       const found = pods.find(pod => pod.name === record.id)
       if (!found) {
         clearUnconfirmedVastRental(record.id)
+        rmSync(join(hostDirectory(), 'runner-keys', record.id + '.known_hosts'), { force: true })
         return
       }
       instanceId = found.id
     }
     await api.terminate(instanceId)
     clearUnconfirmedVastRental(record.id)
+    rmSync(join(hostDirectory(), 'runner-keys', record.id + '.known_hosts'), { force: true })
   } catch (error) {
     const cause = errorMessage(error).replace(/[\r\n]+/g, ' ').trim()
     recordUnconfirmedVastRental({

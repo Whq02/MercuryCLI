@@ -42,7 +42,7 @@ export const VAST_GPU_NAMES: Readonly<Record<string, string>> = {
 }
 const ONSTART = 'mkdir -p /workspace && touch /root/.no_auto_tmux'
 export const VAST_RUNNER_DISK_GB = 30
-export const VAST_RUNNER_IMAGE = 'vastai/base-image:ubuntu-22.04'
+export const VAST_RUNNER_IMAGE = 'vastai/base-image:@vastai-automatic-tag'
 export const VAST_MAX_NETWORK_USD_PER_GB = 0.05
 export interface VastComputeOffer {
   readonly id: number
@@ -54,6 +54,7 @@ export interface VastComputeOffer {
   readonly diskGb: number
   readonly inetUpCostPerGb: number
   readonly inetDownCostPerGb: number
+  readonly networkFree: boolean
   readonly reliability: number
   readonly hostingType: NonNullable<HostOffer['hostingType']>
   readonly geolocation?: string
@@ -65,8 +66,10 @@ export function vastHonestHostWatchdogOnstart(deadlineEpochSec: number, apiOrigi
   if (url.username || url.password || url.pathname !== '/' || url.search || url.hash || !(url.origin === 'https://console.vast.ai' || url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname))) {
     throw new Error('Vast.ai uses its official API URL only.')
   }
+  const proof = `umask 077; if [ -n "\${MERCURY_RENTAL_PROOF:-}" ]; then printf '%s' "$MERCURY_RENTAL_PROOF" > /run/mercury-rental-proof && chmod 600 /run/mercury-rental-proof; fi`
   const body = `DEADLINE=${deadlineEpochSec}; API_BASE=${url.origin}; while :; do NOW=$(date -u +%s); REM=$((DEADLINE - NOW)); [ "$REM" -le 0 ] && break; STEP=$REM; [ "$STEP" -gt 15 ] && STEP=15; sleep "$STEP"; done; KEY="\${CONTAINER_API_KEY:-}"; CID="\${CONTAINER_ID:-}"; if [ -n "$KEY" ] && [ -n "$CID" ]; then while :; do if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 15 -X DELETE -H "Authorization: Bearer $KEY" "$API_BASE/api/v0/instances/$CID/" >/dev/null 2>&1 && break; elif command -v python3 >/dev/null 2>&1; then U="$API_BASE/api/v0/instances/$CID/" K="$KEY" python3 -c 'import os,urllib.request; urllib.request.urlopen(urllib.request.Request(os.environ["U"],method="DELETE",headers={"Authorization":"Bearer "+os.environ["K"]}),timeout=15).read()' >/dev/null 2>&1 && break; fi; sleep 15; done; fi`
-  return `(mkdir -p /workspace && touch /root/.no_auto_tmux) 2>/dev/null || true; nohup sh -c ${shQuote(body)} </dev/null >/dev/null 2>&1 &`
+  const tools = `need=""; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep curl; do command -v "$t" >/dev/null 2>&1 || need=1; done; if [ -n "$need" ] && command -v apt-get >/dev/null 2>&1; then (export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates curl procps coreutils util-linux findutils sed grep tar) >/dev/null 2>&1 || true; fi`
+  return `(${proof}) 2>/dev/null || true; (mkdir -p /workspace && touch /root/.no_auto_tmux) 2>/dev/null || true; nohup sh -c ${shQuote(body)} </dev/null >/dev/null 2>&1 & ${tools}`
 }
 const gpuName = (name: string): string | undefined => VAST_GPU_NAMES[name.toUpperCase().replace(/^NVIDIA\s+/, '').replaceAll('_', ' ').replace(/\s+/g, ' ').trim()]
 const gigabytes = (mebibytes: number): number => mebibytes * 1048576 / 1e9
@@ -226,6 +229,7 @@ export class VastClient implements HostVendor {
         diskGb,
         inetUpCostPerGb: hardware.inet_up_cost,
         inetDownCostPerGb: hardware.inet_down_cost,
+        networkFree: hardware.inet_up_cost === 0 && hardware.inet_down_cost === 0,
         reliability,
         hostingType: hostingType(hardware.datacenter),
         ...(hardware.geolocation ? { geolocation: hardware.geolocation } : {}),
@@ -233,9 +237,9 @@ export class VastClient implements HostVendor {
       this.computePlacements.set(offer, { id: hardware.id, fingerprint: JSON.stringify(offer) })
       offers.push(offer)
     }
-    return offers.sort((a, b) => a.dphTotal - b.dphTotal || a.id - b.id)
+    return offers.sort((a, b) => Number(!a.networkFree) - Number(!b.networkFree) || a.dphTotal - b.dphTotal || a.id - b.id)
   }
-  async createComputeInstance(offer: VastComputeOffer, publicKey: string, name: string, deadlineEpochSec: number, options: { image?: string; beforeCreate?: () => void } = {}): Promise<HostPod> {
+  async createComputeInstance(offer: VastComputeOffer, publicKey: string, name: string, deadlineEpochSec: number, options: { image?: string; rentalProof?: string; beforeCreate?: () => void } = {}): Promise<HostPod> {
     const placement = this.computePlacements.get(offer)
     if (!placement || placement.fingerprint !== JSON.stringify(offer)) throw new Error('Choose an unchanged offer returned by this Vast.ai client before renting.')
     if (!isOpenSshKey(publicKey)) throw new Error('Vast.ai needs one OpenSSH public key.')
@@ -247,7 +251,7 @@ export class VastClient implements HostVendor {
     try {
       contract = (await this.api.request('/api/v0/asks/' + placement.id + '/', z.object({ success: z.literal(true), new_contract: idSchema }), 'PUT', {
         image: options.image ?? VAST_RUNNER_IMAGE, disk: offer.diskGb, label: name, runtype: 'ssh_direct', cancel_unavail: true, onstart,
-        env: { MERCURY_WATCHDOG_DEADLINE_EPOCH: String(deadlineEpochSec) },
+        env: { MERCURY_WATCHDOG_DEADLINE_EPOCH: String(deadlineEpochSec), ...(options.rentalProof ? { MERCURY_RENTAL_PROOF: options.rentalProof } : {}) },
       }, undefined, true)).new_contract
     } catch (error) {
       if (error instanceof HostCreateError && error.outcome === 'ambiguous') this.api.remember(name)
@@ -260,7 +264,10 @@ export class VastClient implements HostVendor {
   }
   paidRow(pod: Pick<HostPod, 'id' | 'name' | 'status' | 'cost' | 'createdAt'>): string {
     if (/^run-[0-9a-f-]{36}$/.test(pod.name)) {
-      return `Vast.ai instance ${pod.id} · cloud run ${pod.name} · ${pod.status.toLowerCase()} · $${pod.cost.toFixed(2)}/hr · end: mercury cloud down ${pod.name}`
+      const started = Date.parse(pod.createdAt)
+      const hours = Number.isFinite(started) ? Math.max(0, Date.now() - started) / 3600_000 : undefined
+      const elapsed = hours === undefined ? '' : ` · ${Math.floor(hours * 60)} min · ~$${(pod.cost * hours).toFixed(2)} so far`
+      return `Vast.ai instance ${pod.id} · cloud run · ${pod.status.toLowerCase()} · $${pod.cost.toFixed(2)}/hr${elapsed} · end it: mercury cloud down ${pod.name}`
     }
     return hostPaidPodWords({ ...pod, vendor: 'vast' }, readHostRecord(pod.id))
   }
