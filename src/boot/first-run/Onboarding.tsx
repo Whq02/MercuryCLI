@@ -17,7 +17,7 @@ import { DEFAULT_THEME_SETTING } from '../../screen/theme/systemTheme.js'
 import type { ThemeSetting } from '../../screen/theme/theme.js'
 import { bootNotes } from '../../platform/substrate/bootNotes.js'
 import { ApproveApiKey } from '../../models/sign-in/flow-cards/ApproveApiKey.js'
-import { ConsoleOAuthFlow } from '../../models/sign-in/flow-cards/SignInFlow.js'
+import { SignInFlow } from '../../models/sign-in/flow-cards/SignInFlow.js'
 import { AMBER, FAINT, IVORY, SECOND } from '../../screen/theme/mercuryPalette.js'
 import { MercurySetupFrame, useFirstRunCardsCentred, type SetupRailStep } from './MercurySetupFrame.js'
 import { getSyntaxTheme } from '../../screen/structured-diff/colorDiff.js'
@@ -203,7 +203,7 @@ function ProviderStation({
   const [note, setNote] = useState<string | null>(null)
   return (
     <Box flexDirection="column">
-      <ConsoleOAuthFlow
+      <SignInFlow
         key={epoch}
         startingMessage={SIGN_IN_WORDS.intro}
         onDone={onSignedIn}

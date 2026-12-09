@@ -1259,7 +1259,7 @@ Use `/logins` to connect a provider. It opens the same sign-in catalogue used
 during setup:
 
 - **OpenAI:** ChatGPT subscription or API key.
-- **Anthropic:** Claude subscription, Console sign-in or API key.
+- **Anthropic:** Claude subscription or API key.
 - **OpenRouter:** catalogue access through OAuth or an API key; model requests deny data collection and require every parameter from the start.
 - **Google Gemini:** Sign in with Google, an API key, or your own OAuth client.
   The separate Google AI Ultra plan sign-in is offered only when its OAuth client is configured.
@@ -1542,15 +1542,13 @@ not reach it. The page loads nothing from the network and carries no script.
 
 A claude.ai sign-in stores the account it landed, taken from the profile the
 token exchange returned, beside the credential the moment the credential
-lands. `/logins` → Anthropic has three choices (`Claude subscription — browser
-sign-in`, `Anthropic Console — browser sign-in`, and `Anthropic API key —
-usage-based billing`). Pasting an Anthropic API key masks the input, verifies
-the key against `GET /v1/models?limit=1` before saving, prompts for the
-workspace ID from Console → Settings → Workspaces when the key is
-organisation-scoped so every Messages, token-counting and catalogue request
-carries `anthropic-workspace-id`, and reports a refused key in the field
-without storing it. The Console sign-in awaits its save, never reuses a closed
-flow, and leaves the stored subscription identity untouched. Switching between
+lands. `/logins` → Anthropic has two choices (`Claude subscription — browser
+sign-in`, and `Anthropic API key — usage-based billing`). Pasting an Anthropic
+API key masks the input, verifies the key against `GET /v1/models?limit=1`
+before saving, prompts for the workspace ID from Console → Settings →
+Workspaces when the key is organisation-scoped so every Messages,
+token-counting and catalogue request carries `anthropic-workspace-id`, and
+reports a refused key in the field without storing it. Switching between
 a saved subscription and a saved API key (`[s]`) applies to new requests only:
 a turn or crewmate in flight keeps the credential it started with and recovers
 by re-resolving without failing on a 401. The sign-in's own receipt names that account, and every surface that
@@ -1971,9 +1969,10 @@ with its extra-usage figure as Anthropic states it (`"credits: extra usage USD
 12.40 of 50.00 this month"`, read from the usage endpoint together with the
 windows and stamped with them), `"extra usage off"` while the account has it
 turned off, and `"not stated by the endpoint"` when the answer carries no such
-figure; an Anthropic API key (including one minted by Console sign-in) still reads
-`"not reported by the provider"`, because Anthropic publishes no balance for a
-key (the Console's billing page is the view, and the admin usage and cost
+figure; an Anthropic API key reads
+`"credits: Anthropic publishes no balance for an API key — the Claude Console
+billing page shows it: platform.claude.com/settings/billing"`, and `credits
+console only` on the side panel's usage card (the admin usage and cost
 reports state spend only). Every figure is a reader's last
 observation with its stamp, sampled in the popup through one door and dropped
 the moment the credential it belongs to changes (never remembered or

@@ -103,7 +103,6 @@ function registerAuthVerbs(program: CommanderCommand): void {
     .description('Sign in to Anthropic or a named provider family')
     .option('--email <email>', 'Account email')
     .option('--sso', 'Use SSO')
-    .option('--console', 'Sign in with an Anthropic Console (API) account; the default is the subscription sign-in')
     .option('--key <key>', 'API key or token')
     .option('--device', 'Use device-code sign-in where offered')
     .option('--coding', 'Store as a GLM Coding Plan key')

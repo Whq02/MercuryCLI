@@ -3,7 +3,9 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
-import { vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
+
+const driver = posixCaptureDriverOrSkip('rail-click-after-resize')
 
 const ROOT = join(import.meta.dir, '../..')
 const SCRATCH = `/tmp/mercury-rail-click-${process.pid}`
@@ -112,7 +114,7 @@ for (const shape of SHAPES) {
   }
   const cfgPath = join(SCRATCH, `${shape.tag}.cfg.json`)
   writeFileSync(cfgPath, JSON.stringify(cfg))
-  const res = spawnSync('/usr/bin/python3', [join(ROOT, 'scripts/ui/vshot.py'), cfgPath], {
+  const res = spawnSync(driver.python, [join(ROOT, 'scripts/ui/vshot.py'), cfgPath], {
     encoding: 'utf-8', timeout: vshotBudgetMs(420000), cwd: ROOT,
     env: { ...process.env, MERCURY_FULLSCREEN: '1', MERCURY_CONFIG_DIR: home, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ...shape.env },
   })

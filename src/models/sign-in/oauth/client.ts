@@ -2,12 +2,12 @@ import axios, { AxiosError } from 'axios'
 
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import {
-  ALL_OAUTH_SCOPES,
   INFERENCE_SCOPE,
   PROFILE_SCOPE,
+  SUBSCRIPTION_OAUTH_SCOPES,
   getOauthConfig,
 } from './oauth.js'
-import { isClaudeAISubscriber, saveApiKey } from '../credentials/auth.js'
+import { isClaudeAISubscriber } from '../credentials/auth.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../lifecycle/oauthLifecycle.js'
 import { getGlobalConfig, saveGlobalConfig, type AccountInfo } from '../../../platform/settings/config.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
@@ -31,7 +31,6 @@ const PROFILE_TIMEOUT_MS = 10_000
 
 
 export function buildAuthUrl({
-  loginWithClaudeAi,
   isManual,
   port,
   codeChallenge,
@@ -41,7 +40,6 @@ export function buildAuthUrl({
   loginHint,
   loginMethod,
 }: {
-  loginWithClaudeAi: boolean
   isManual: boolean
   port: number
   codeChallenge: string
@@ -52,8 +50,7 @@ export function buildAuthUrl({
   loginMethod?: string
 }): string {
   const config = getOauthConfig()
-  const base = loginWithClaudeAi ? config.SUBSCRIPTION_AUTHORIZE_URL : config.CONSOLE_AUTHORIZE_URL
-  const url = new URL(base)
+  const url = new URL(config.SUBSCRIPTION_AUTHORIZE_URL)
   url.searchParams.append('code', 'true')
   url.searchParams.append('client_id', config.CLIENT_ID)
   url.searchParams.append('response_type', 'code')
@@ -63,7 +60,7 @@ export function buildAuthUrl({
   )
   url.searchParams.append(
     'scope',
-    inferenceOnly === true ? INFERENCE_SCOPE : ALL_OAUTH_SCOPES.join(' '),
+    inferenceOnly === true ? INFERENCE_SCOPE : SUBSCRIPTION_OAUTH_SCOPES.join(' '),
   )
   url.searchParams.append('code_challenge', codeChallenge)
   url.searchParams.append('code_challenge_method', 'S256')
@@ -192,41 +189,6 @@ export async function fetchAndStoreUserRoles(
     }
   })
 }
-
-export async function createAndStoreApiKey(accessToken: string): Promise<string | null> {
-  const config = getOauthConfig()
-  let response: { data?: { raw_key?: string; workspace_id?: string } }
-  try {
-    response = await axios.post<{ raw_key?: string; workspace_id?: string }>(
-      config.API_KEY_URL,
-      {},
-      { timeout: EXCHANGE_TIMEOUT_MS, headers: { Authorization: `Bearer ${accessToken}`, 'User-Agent': getMercuryUserAgent() } },
-    )
-  } catch (error) {
-    const said = serverErrorSentence(error)
-    if (said !== undefined) throw new Error(said)
-    throw honestDeadlineBreach(error, EXCHANGE_TIMEOUT_MS)
-  }
-  const rawKey = response.data?.raw_key
-  if (!rawKey) return null
-  await saveApiKey(rawKey, { workspaceId: response.data?.workspace_id })
-  return rawKey
-}
-
-function serverErrorSentence(error: unknown): string | undefined {
-  if (!(error instanceof AxiosError) || error.response === undefined) return undefined
-  const body = error.response.data as { error?: unknown; message?: unknown; error_description?: unknown } | undefined
-  if (body === undefined || body === null || typeof body !== 'object') return undefined
-  const nested = body.error
-  const candidates = [
-    nested !== null && typeof nested === 'object' ? (nested as { message?: unknown }).message : undefined,
-    body.message,
-    body.error_description,
-  ]
-  const said = candidates.find(value => typeof value === 'string' && value.trim() !== '') as string | undefined
-  return said?.trim()
-}
-
 
 export async function revokeOAuthToken(token: string, clientId?: string): Promise<void> {
   const config = getOauthConfig()

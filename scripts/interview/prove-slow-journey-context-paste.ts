@@ -13,8 +13,9 @@ import {
 } from '../streaming/artifactArena.ts'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
 import { checker } from '../engine-durability/harness.ts'
-import { vshotBudgetMs as S } from '../lib/captureDriver.ts'
+import { posixPtyDriverOrSkip, vshotBudgetMs as S } from '../lib/captureDriver.ts'
 
+posixPtyDriverOrSkip('journey-context-paste')
 const t = checker()
 requireDist()
 

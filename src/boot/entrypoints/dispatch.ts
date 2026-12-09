@@ -92,17 +92,24 @@ export async function dispatch(
     const { runTcpBridgeEntry } = await import('../../daemon/tcp-bridge/entry.js')
     return runTcpBridgeEntry(process.argv.slice(3))
   }
-  if (args[0] === 'host' || args[0] === 'cloud') {
+  if (args[0] === 'host') {
     await configsOn()
     await tellTheBuiltInCommands()
-    featureReached('verb', args[0] === 'host' ? 'host' : 'cloud')
-    if (args[0] === 'host') {
-      const { hostCommand } = await import('../../commands/host/index.js')
-      process.exitCode = await hostCommand(args.slice(1))
-    } else {
-      const { cloudCommand } = await import('../../commands/cloud/index.js')
-      process.exitCode = await cloudCommand(args.slice(1))
-    }
+    featureReached('verb', 'host')
+    const { hostCommand } = await import('../../commands/host/index.js')
+    process.exitCode = await hostCommand(args.slice(1))
+    return
+  }
+  if (args[0] === 'cloud') {
+    const { takeSettingsFlags } = await import('../settingsFlags.js')
+    const cloudArgs = takeSettingsFlags(args.slice(1))
+    await configsOn()
+    await tellTheBuiltInCommands()
+    featureReached('verb', 'cloud')
+    const { readSettingsOnceForThisProcess } = await import('../../platform/settings/readOnce.js')
+    readSettingsOnceForThisProcess()
+    const { cloudCommand } = await import('../../commands/cloud/index.js')
+    process.exitCode = await cloudCommand(cloudArgs)
     return
   }
   if (args[0] === 'daemon') {

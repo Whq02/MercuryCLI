@@ -182,6 +182,13 @@ model again inside the turn, one entry an ask, each with its `kind`:
 tool call, `empty_reply` when a reply came back with no words and no tool
 call.
 
+A turn that ends while a background crewmate is running holds its `outcome`
+row, and so does each later turn that ends while one still runs. The held rows
+are written in the order the turns ran, once a turn ends with no background
+crewmate running, nothing is left to wait for, or an interrupt ends the wait.
+A held row can follow a later turn's `turn` row; its `turn_id` names the turn
+it ends.
+
 The status is `completed`, `blocked`, `refused`, `failed`, `interrupted`,
 `turn_limit`, `budget_limit`, `time_limit`, `schema_unmet` or `loop_stopped`.
 A run under `--max-time` (seconds, or `10m`, `1h`) ends `time_limit` when the

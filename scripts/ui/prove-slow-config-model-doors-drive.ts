@@ -3,10 +3,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+
+const driver = posixCaptureDriverOrSkip('config-model-doors-drive')
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -104,11 +106,9 @@ type Send = Record<string, unknown>
 type Grid = Array<Array<{ c: string }>>
 type Capture = { status: number | null; stderr: string; lines: string[]; marks: Map<string, string[]> }
 
-const driver = resolveCaptureDriver()
 const textOf = (grid: Grid): string[] => grid.map(row => row.map(cell => cell.c).join(''))
 
 function capture(id: string, home: string, cols: number, rows: number, sends: Send[], opts: { total: number; ready: string[]; env?: NodeJS.ProcessEnv }): Capture {
-  if (driver.kind !== 'posix-pty') throw new Error(`no POSIX pty capture driver on this host (${driver.kind})`)
   const out = join(ROOT, `${id}.json`)
   const cfgPath = join(ROOT, `${id}.cfg.json`)
   writeFileSync(

@@ -9,7 +9,7 @@ import { execFileNoThrow } from '../../platform/processes/execFileNoThrow.js'
 import { getAncestorPidsAsync } from '../../platform/processes/processLiveness.js'
 import { readDaemonState } from '../../daemon/control/daemonState.js'
 import { getProcessStartTokenAsync, isProcessAlive } from '../../daemon/control/ownerWatch.js'
-import { protectedPathForms } from './protectedPaths.js'
+import { protectedPathForms, spelling } from './protectedPaths.js'
 import { matchWildcardPattern } from './shellRuleMatching.js'
 import { directoryTheShellStandsIn } from '../../platform/files/cwd.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -27,7 +27,7 @@ function runtimeRoots(): string[] {
 
 export function placedUnder(path: string, cwd: string | undefined): string {
   if (cwd === undefined || !/^[A-Za-z]:[\\/]/.test(cwd)) return path
-  const word = path.trim().replace(/\\/g, '/')
+  const word = spelling(path)
   if (word === '' || /^(?:[/~$%]|[A-Za-z]:)/.test(word) || word.includes('://')) return path
   return posix.join(cwd.replace(/\\/g, '/'), word)
 }

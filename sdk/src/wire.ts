@@ -187,8 +187,6 @@ export type SessionFactsResult = {
     } | {
       kind: 'build-behind'
     } | {
-      kind: 'coordinator'
-    } | {
       kind: 'channel'
       server: string
     } | {

@@ -14,11 +14,24 @@ export interface CompatEndpoint extends CompatEndpointSettings {
   builtIn?: true
 }
 
-function configBlock(): unknown {
-  let block: unknown
+let heldGlobalBlock: { block: unknown } | undefined
+
+function globalConfigBlock(): unknown {
+  if (heldGlobalBlock !== undefined) return heldGlobalBlock.block
   try {
-    block = getGlobalConfig().compatProvider
-  } catch (error) { passedOver(error) }
+    return getGlobalConfig().compatProvider
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
+export function holdGlobalConfigEndpoints(): void {
+  heldGlobalBlock = { block: globalConfigBlock() }
+}
+
+function configBlock(): unknown {
+  let block = globalConfigBlock()
   for (const source of ['userSettings', 'flagSettings', 'policySettings'] as const) {
     const value = getSettingsForSource(source)?.compatProvider
     if (value !== undefined) block = value

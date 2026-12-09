@@ -3,7 +3,9 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
+
+const driver = posixCaptureDriverOrSkip('surface-crash-capture')
 
 const REPO = join(import.meta.dir, '..', '..')
 const BIN = join(REPO, 'dist', 'mercury.mjs')
@@ -64,7 +66,7 @@ const env: Record<string, string> = {
   ANTHROPIC_API_KEY: 'fixture-key-000',
   ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
 }
-const res = spawnSync('/usr/bin/python3', [VSHOT, cfgPath], { encoding: 'utf8', timeout: vshotBudgetMs(180_000), env })
+const res = spawnSync(driver.python, [VSHOT, cfgPath], { encoding: 'utf8', timeout: vshotBudgetMs(180_000), env })
 check('the drive ran (vshot exit 0)', res.status === 0, (res.stderr ?? '').slice(-400), 'run scripts/ui/vshot.py with the config this test wrote (capture-cfg.json in its scratch folder) and read its stderr; dist/mercury.mjs may be stale, rebuild with bun run build.ts')
 
 const payload = JSON.parse(readFileSync(out, 'utf8')) as Grid

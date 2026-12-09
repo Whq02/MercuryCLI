@@ -5,13 +5,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checker } from '../engine-durability/harness.ts'
 import { builtDist, builtRun } from '../lib/builtProduct.ts'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureOrNoteSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 
 const t = checker()
 const scratch = mkdtempSync(join(tmpdir(), 'mercury-kb-ga-'))
+const captureDriver = posixCaptureOrNoteSkip('keybinding-ga (interactive PTY legs)')
 
+if (captureDriver !== null) {
 t.section('§2 + §3 — REAL BINARY: the user layer binds a key, the project layer in .mercury overrides it')
 {
   const pressCtrlY = (name: string, projectLayer: boolean): string => {
@@ -35,7 +37,7 @@ t.section('§2 + §3 — REAL BINARY: the user layer binds a key, the project la
         readyText: projectLayer ? 'detailed transcript' : 'command palette', readySettleTicks: 3,
       }),
     )
-    spawnSync('/usr/bin/python3', ['scripts/ui/vshot.py', cfgPath], {
+    spawnSync(captureDriver.python, ['scripts/ui/vshot.py', cfgPath], {
       env: {
         ...process.env,
         TERM: 'xterm-256color',
@@ -92,7 +94,7 @@ t.section('§4 — REAL BINARY: null-unbound Space TYPES (the HZ-02 journey)')
     }
     const cfgPath = join(scratch, 'c.json')
     writeFileSync(cfgPath, JSON.stringify(cfg))
-    const r = spawnSync('/usr/bin/python3', ['scripts/ui/vshot.py', cfgPath], {
+    const r = spawnSync(captureDriver.python, ['scripts/ui/vshot.py', cfgPath], {
       env: {
         ...process.env,
         TERM: 'xterm-256color',
@@ -120,6 +122,7 @@ t.section('§4 — REAL BINARY: null-unbound Space TYPES (the HZ-02 journey)')
     t.check('no dead-key artifact "ab" row without the space', !text.includes('❯ ab'), 'ok')
   }
 }
+}
 
 t.section('§5 — a syntactically broken keybindings.json cannot kill the product')
 {
@@ -143,6 +146,7 @@ t.section('§5 — a syntactically broken keybindings.json cannot kill the produ
   t.check('and says WHY as a parse_error warning on /health', found[0]?.status === 'warn' && /Invalid JSON in the user keybindings file/.test(found[0]?.evidence ?? ''), JSON.stringify(found[0] ?? null))
 
   const BIN = 'dist/mercury.mjs'
+  if (captureDriver !== null) {
   if (!existsSync(BIN)) {
     t.check('dist exists (build first)', false, BIN)
   } else {
@@ -167,7 +171,7 @@ t.section('§5 — a syntactically broken keybindings.json cannot kill the produ
         readyText: 'detailed transcript', readySettleTicks: 3,
       }),
     )
-    const r2 = spawnSync('/usr/bin/python3', ['scripts/ui/vshot.py', cfgPath2], {
+    const r2 = spawnSync(captureDriver.python, ['scripts/ui/vshot.py', cfgPath2], {
       env: {
         ...process.env,
         TERM: 'xterm-256color',
@@ -186,6 +190,7 @@ t.section('§5 — a syntactically broken keybindings.json cannot kill the produ
       r2.status === 0,
       `exit=${r2.status} (pre-fix: SyntaxError at first render, NEVER-READY)`,
     )
+  }
   }
 }
 

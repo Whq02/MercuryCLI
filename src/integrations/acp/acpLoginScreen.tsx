@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { writeSync } from 'node:fs'
-import { ConsoleOAuthFlow } from '../../models/sign-in/flow-cards/SignInFlow.js'
+import { SignInFlow } from '../../models/sign-in/flow-cards/SignInFlow.js'
 import { AMBER, SECOND } from '../../screen/theme/mercuryPalette.js'
 import { GLYPH } from '../../screen/theme/glyphs.js'
 import { MercurySetupFrame } from '../../boot/first-run/MercurySetupFrame.js'
@@ -23,7 +23,7 @@ function AcpLoginScreen({ onSettled }: { onSettled: (outcome: AcpLoginOutcome) =
   return (
     <MercurySetupFrame title="editor sign-in" steps={[{ key: 'sign-in', label: 'sign in', state: 'current' }]} firstRunCard footer={ACP_LOGIN_FOOTER}>
       <Box flexDirection="column">
-        <ConsoleOAuthFlow
+        <SignInFlow
           key={epoch}
           startingMessage={ACP_LOGIN_INTRO}
           onDone={() => onSettled({ ok: true })}

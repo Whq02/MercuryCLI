@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
@@ -21,11 +21,7 @@ function check(label: string, cond: boolean, detail = ''): void {
 const gateHint = 'gate the caller in src/models/roads/catalogueGate.ts (catalogueTrafficVerdict) | '
 const driveHint = 'drive failed: rebuild dist/mercury.mjs (bun run build.ts), rerun scripts/ui/vshot.py | '
 const tripHint = 'the tripwire preload in this file (tripwire.cjs) did not trip or log | '
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.error(`no POSIX pty capture driver on this host (${driver.kind}) — the tripwire drives cannot run here`)
-  process.exit(1)
-}
+const driver = posixCaptureDriverOrSkip('catalogue-gating-tripwire')
 if (!existsSync(DIST)) {
   console.error('dist/mercury.mjs missing — bun run build.ts first')
   process.exit(1)

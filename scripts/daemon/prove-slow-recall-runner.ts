@@ -8,7 +8,7 @@ import { hostRunner } from '../lib/runnerHost.ts'
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = join(REPO, 'dist', 'mercury.mjs')
 const FIXTURE = join(REPO, 'scripts', 'streaming', 'turn-end-fixture-server.ts')
-const BUN = process.env.BUN ?? join(process.env.HOME ?? '', '.bun/bin/bun')
+const BUN = process.env.BUN || Bun.which('bun') || process.execPath
 if (!existsSync(DIST)) {
   console.log('FAIL dist/mercury.mjs missing — run `bun run build.ts` first (the pin drives the BUILT runner)')
   process.exit(1)
@@ -65,7 +65,8 @@ const port = await new Promise<number>((resolve, reject) => {
       resolve(Number(m[1]))
     }
   })
-  fixture.on('exit', code => reject(new Error(`fixture exited early (${code})`)))
+  fixture.on('error', err => { clearTimeout(killer); reject(err) })
+  fixture.on('exit', code => { clearTimeout(killer); reject(new Error(`fixture exited early (${code})`)) })
 }).catch(err => {
   console.log(`FAIL ${String(err)}`)
   process.exit(1)

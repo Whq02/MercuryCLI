@@ -3,13 +3,14 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
+const driver = posixCaptureDriverOrSkip('concourse-roundtrip-transcript')
 const REPO = path.resolve(import.meta.dir, '../..')
 const DIST = path.join(REPO, 'dist/mercury.mjs')
 const VSHOT = path.join(REPO, 'scripts/ui/vshot.py')
-const BUN = process.env.BUN ?? path.join(process.env.HOME ?? '', '.bun/bin/bun')
+const BUN = process.env.BUN || Bun.which('bun') || process.execPath
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -130,7 +131,7 @@ const childEnv: NodeJS.ProcessEnv = {
 delete childEnv.NODE_ENV
 delete childEnv.ANTHROPIC_AUTH_TOKEN
 
-const res = spawnSync('/usr/bin/python3', [VSHOT, cfgPath], {
+const res = spawnSync(driver.python, [VSHOT, cfgPath], {
   encoding: 'utf-8',
   timeout: vshotBudgetMs(240_000),
   cwd: WORK,
@@ -172,7 +173,7 @@ with open(${JSON.stringify(tee)}, 'rb') as f:
     census()
 print(f'BOARD {board_frames} WITHREPLY {board_with_reply}')
 `
-const census = spawnSync('/usr/bin/python3', ['-c', CENSUS], { encoding: 'utf-8', timeout: vshotBudgetMs(120_000) })
+const census = spawnSync(driver.python, ['-c', CENSUS], { encoding: 'utf-8', timeout: vshotBudgetMs(120_000) })
 const m = /BOARD (\d+) WITHREPLY (\d+)/.exec(census.stdout ?? '')
 const boardFrames = m ? Number(m[1]) : -1
 const boardWithReply = m ? Number(m[2]) : -1

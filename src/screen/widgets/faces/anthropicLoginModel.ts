@@ -3,7 +3,6 @@ import { useClaim } from '../../effects/effects.js'
 import { OAuthService } from '../../../models/sign-in/oauth/index.js'
 import {
   accountInfoFromTokens,
-  createAndStoreApiKey,
   fetchAndStoreUserRoles,
   shouldUseClaudeAIAuth,
   storeOAuthAccountInfo,
@@ -39,9 +38,8 @@ const NO_CODE_ARRIVED_WORDS = 'No code arrived from the browser yet. If no windo
 
 export type AnthropicFlowState =
   | { name: 'idle' }
-  | { name: 'ready'; loginWithClaudeAi: boolean }
-  | { name: 'waiting'; url: string; loginWithClaudeAi: boolean; forcedMethod: string | null }
-  | { name: 'creating-key' }
+  | { name: 'ready' }
+  | { name: 'waiting'; url: string }
   | { name: 'success'; token?: string; warning?: string }
   | { name: 'error'; message: string; retry?: AnthropicFlowState }
   | { name: 'about-to-retry'; target: AnthropicFlowState }
@@ -65,8 +63,6 @@ export function waitingHeadline(snap: Pick<AnthropicLoginSnapshot, 'noCodeYet' |
 
 const MANUAL_CODE_ERROR =
   'That is not the full code — copy the complete authorization code (it contains a # separator).'
-
-const MINT_NO_KEY_ERROR = 'the server accepted the API key request but returned no key'
 
 const EXCHANGE_RETRY_ERROR = 'The token exchange failed — try again.'
 
@@ -107,11 +103,9 @@ interface AnthropicOAuthServiceLike {
   startOAuthFlow(
     urlCallback: (url: string, manualUrl?: string) => void,
     options: {
-      loginWithClaudeAi: boolean
       inferenceOnly?: boolean
       expiresIn?: number
       orgUUID?: string
-      loginMethod?: string
       onBrowserOpen?: (opened: boolean) => void
       settle?: (tokens: OAuthTokens) => Promise<{ stored: boolean }>
     },
@@ -124,14 +118,13 @@ export interface AnthropicLoginDeps {
   createService: () => AnthropicOAuthServiceLike
   saveTokens: (tokens: OAuthTokens) => { success: boolean; stored: boolean; warning?: string }
   usesClaudeAiAuth: (scopes: string[]) => boolean
-  mintApiKey: (accessToken: string) => Promise<unknown>
   validateOrg: () => Promise<unknown>
   storeAccount: (account: AccountInfo) => void
   awaitDaemonRestart?: () => Promise<string | null>
   fetchRoles?: typeof fetchAndStoreUserRoles
   shadowWarning: () => string | null
   recordSignIn: (kind: SignInKind) => void
-  settings: () => { credentials?: { signInRoute?: 'claudeai' | 'console' | null; organisation?: string | null } }
+  settings: () => { credentials?: { organisation?: string | null } }
   notify?: (notice: typeof LOGIN_SUCCESS_NOTICE) => void
   clipboard: (text: string) => Promise<SignInCopy>
   writeStdout: (sequence: string) => void
@@ -145,7 +138,6 @@ function liveDeps(): AnthropicLoginDeps {
     createService: () => new OAuthService(),
     saveTokens: tokens => saveOAuthTokensIfNeeded(tokens),
     usesClaudeAiAuth: scopes => shouldUseClaudeAIAuth(scopes),
-    mintApiKey: accessToken => createAndStoreApiKey(accessToken),
     validateOrg: () => validateForceLoginOrg(),
     storeAccount: account => storeOAuthAccountInfo(account),
     awaitDaemonRestart: () => awaitStoredOAuthDaemonRestart(),
@@ -164,20 +156,18 @@ function liveDeps(): AnthropicLoginDeps {
 interface Saved {
   saveWarning: string | undefined
   landed: AccountInfo | undefined
-  subscription: boolean
   stored: boolean
 }
 
 export interface AnthropicLoginMachineOptions {
   mode?: 'login' | 'setup-token'
-  forceLoginMethod?: 'claudeai' | 'console'
   onDone: () => void
 }
 
 interface AnthropicLoginMachine {
   snapshot(): AnthropicLoginSnapshot
   wake(): void
-  start(loginWithClaudeAi: boolean): void
+  start(): void
   submitCode(raw: string): boolean
   retry(): void
   copyUrl(): void
@@ -192,15 +182,9 @@ function createAnthropicLoginMachine(
 ): AnthropicLoginMachine {
   const deps: AnthropicLoginDeps = { ...liveDeps(), ...injected }
   const setupToken = options.mode === 'setup-token'
-  const settingsForced = deps.settings().credentials?.signInRoute ?? null
-  const forcedMethod = options.forceLoginMethod ?? settingsForced ?? null
   const forcedOrg = deps.settings().credentials?.organisation ?? null
 
-  let flow: AnthropicFlowState = setupToken
-    ? { name: 'ready', loginWithClaudeAi: true }
-    : forcedMethod !== null
-      ? { name: 'ready', loginWithClaudeAi: forcedMethod === 'claudeai' }
-      : { name: 'idle' }
+  let flow: AnthropicFlowState = setupToken ? { name: 'ready' } : { name: 'idle' }
   let pastePromptUp = false
   let noCodeYet = false
   let browserOpened: boolean | null = null
@@ -235,8 +219,7 @@ function createAnthropicLoginMachine(
     publish()
     if (next.name === 'ready' && !started) {
       started = true
-      const loginWithClaudeAi = next.loginWithClaudeAi
-      arm(() => startFlow(loginWithClaudeAi), 0)
+      arm(() => startFlow(), 0)
     }
     if (next.name === 'about-to-retry') {
       const target = next.target
@@ -248,14 +231,18 @@ function createAnthropicLoginMachine(
   }
 
   const save = async (tokens: OAuthTokens, gen: number): Promise<Saved> => {
+    if (!deps.usesClaudeAiAuth(tokens.scopes)) {
+      throw new Error(
+        'This token does not include the Claude subscription scope (user:inference). Sign in with a Claude subscription, or store an Anthropic API key in /logins.',
+      )
+    }
     const saved = deps.saveTokens(tokens)
     if (!saved.success) {
       throw new Error(saved.warning ?? 'the credential could not be saved to secure storage')
     }
     const landed = accountInfoFromTokens(tokens)
-    const subscription = deps.usesClaudeAiAuth(tokens.scopes)
     let accountWarning: string | undefined
-    if (subscription && landed !== undefined) {
+    if (landed !== undefined) {
       try {
         deps.storeAccount(landed)
       } catch (error) {
@@ -263,7 +250,7 @@ function createAnthropicLoginMachine(
       }
     }
     const fetchRoles = deps.fetchRoles
-    if (subscription && landed !== undefined && fetchRoles !== undefined && tokens.scopes.includes(PROFILE_SCOPE)) {
+    if (landed !== undefined && fetchRoles !== undefined && tokens.scopes.includes(PROFILE_SCOPE)) {
       rolesRequest?.abort()
       const request = new AbortController()
       rolesRequest = request
@@ -272,13 +259,8 @@ function createAnthropicLoginMachine(
         .catch(error => deps.log(error))
         .finally(() => { if (rolesRequest === request) rolesRequest = null })
     }
-    if (!subscription) {
-      setFlow({ name: 'creating-key' })
-      const minted = await deps.mintApiKey(tokens.accessToken)
-      if (!minted) throw new Error(MINT_NO_KEY_ERROR)
-    }
     const saveWarning = [saved.warning, accountWarning].filter((item): item is string => item !== undefined).join('\n') || undefined
-    return { saveWarning, landed, subscription, stored: saved.stored || !subscription }
+    return { saveWarning, landed, stored: saved.stored }
   }
 
   const succeed = async (tokens: OAuthTokens, gen: number, saving: Promise<Saved> | undefined): Promise<void> => {
@@ -290,7 +272,7 @@ function createAnthropicLoginMachine(
       return
     }
     try {
-      const { saveWarning, landed, subscription } = await (saving ?? save(tokens, gen))
+      const { saveWarning, landed } = await (saving ?? save(tokens, gen))
       if (forcedOrg) {
         const validation = await deps.validateOrg()
         if (validation && (validation as { valid?: boolean }).valid === false) {
@@ -302,7 +284,7 @@ function createAnthropicLoginMachine(
       }
       if (disposed || gen !== generation) return
       const daemonRestartError =
-        subscription && landed !== undefined && deps.awaitDaemonRestart !== undefined
+        landed !== undefined && deps.awaitDaemonRestart !== undefined
           ? await deps.awaitDaemonRestart()
           : null
       if (disposed || gen !== generation) return
@@ -310,18 +292,18 @@ function createAnthropicLoginMachine(
         daemonRestartError !== null ? daemonRestartFailedNotice(daemonRestartError) : undefined
       const warning =
         [saveWarning, daemonWarning].filter((item): item is string => item !== undefined).join('\n') || undefined
-      deps.recordSignIn(deps.usesClaudeAiAuth(tokens.scopes) ? 'oauth' : 'api-key')
+      deps.recordSignIn('oauth')
       deps.notify?.(LOGIN_SUCCESS_NOTICE)
       shadowWarning = deps.shadowWarning()
       accountLabel = landed?.emailAddress ?? null
       setFlow({ name: 'success', ...(warning !== undefined ? { warning } : {}) })
     } catch (error) {
       if (disposed || gen !== generation) return
-      setFlow({ name: 'error', message: String((error as Error).message ?? error), retry: { name: 'ready', loginWithClaudeAi: deps.usesClaudeAiAuth(tokens.scopes) } })
+      setFlow({ name: 'error', message: String((error as Error).message ?? error), retry: { name: 'ready' } })
     }
   }
 
-  const startFlow = (loginWithClaudeAi: boolean): void => {
+  const startFlow = (): void => {
     const gen = generation
     const created = deps.createService()
     service = created
@@ -332,7 +314,7 @@ function createAnthropicLoginMachine(
       .startOAuthFlow(
         (autoUrl, manualUrl) => {
           if (gen !== generation) return
-          setFlow({ name: 'waiting', url: manualUrl || autoUrl, loginWithClaudeAi, forcedMethod })
+          setFlow({ name: 'waiting', url: manualUrl || autoUrl })
           pastePromptUp = false
           publish()
           arm(() => {
@@ -346,7 +328,6 @@ function createAnthropicLoginMachine(
           }, NO_CODE_DELAY_MS)
         },
         {
-          loginWithClaudeAi,
           ...(setupToken
             ? { inferenceOnly: true, expiresIn: ONE_YEAR_SECONDS }
             : {
@@ -356,7 +337,6 @@ function createAnthropicLoginMachine(
                 },
               }),
           ...(forcedOrg ? { orgUUID: forcedOrg } : {}),
-          ...(forcedMethod ? { loginMethod: forcedMethod } : {}),
           onBrowserOpen: opened => {
             if (gen !== generation) return
             browserOpened = opened
@@ -371,14 +351,14 @@ function createAnthropicLoginMachine(
       .catch(error => {
         if (gen !== generation) return
         if (saving !== undefined) {
-          setFlow({ name: 'error', message: String((error as Error).message ?? error), retry: { name: 'ready', loginWithClaudeAi: deps.usesClaudeAiAuth(saving.tokens.scopes) } })
+          setFlow({ name: 'error', message: String((error as Error).message ?? error), retry: { name: 'ready' } })
           return
         }
         deps.log(error)
         setFlow({
           name: 'error',
           message: exchangeFailureMessage(error),
-          retry: { name: 'ready', loginWithClaudeAi },
+          retry: { name: 'ready' },
         })
       })
   }
@@ -388,13 +368,12 @@ function createAnthropicLoginMachine(
     wake(): void {
       if (flow.name === 'ready' && !started) {
         started = true
-        const loginWithClaudeAi = flow.loginWithClaudeAi
-        arm(() => startFlow(loginWithClaudeAi), 0)
+        arm(() => startFlow(), 0)
       }
     },
-    start(loginWithClaudeAi: boolean): void {
+    start(): void {
       started = false
-      setFlow({ name: 'ready', loginWithClaudeAi })
+      setFlow({ name: 'ready' })
     },
     submitCode(raw: string): boolean {
       if (flow.name !== 'waiting') return false
@@ -458,7 +437,7 @@ export function useAnthropicLoginModel(
   options: AnthropicLoginMachineOptions,
   deps?: Partial<AnthropicLoginDeps>,
 ): AnthropicLoginSnapshot & {
-  start: (loginWithClaudeAi: boolean) => void
+  start: () => void
   submitCode: (raw: string) => boolean
   retry: () => void
   copyUrl: () => void
@@ -472,7 +451,6 @@ export function useAnthropicLoginModel(
     machineRef.current = createAnthropicLoginMachine(
       {
         ...(options.mode !== undefined ? { mode: options.mode } : {}),
-        ...(options.forceLoginMethod !== undefined ? { forceLoginMethod: options.forceLoginMethod } : {}),
         onDone: () => optionsRef.current.onDone(),
       },
       next => setSnap(next),
@@ -488,7 +466,7 @@ export function useAnthropicLoginModel(
   const machine = machineRef.current
   return {
     ...(snap ?? machine.snapshot()),
-    start: loginWithClaudeAi => machine.start(loginWithClaudeAi),
+    start: () => machine.start(),
     submitCode: raw => machine.submitCode(raw),
     retry: () => machine.retry(),
     copyUrl: () => machine.copyUrl(),

@@ -127,7 +127,7 @@ export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value:
       }
       setFlow({ kind: 'anthropic' });
       model.reset();
-      model.start(value === 'claudeai');
+      model.start();
       return;
     case 'xai':
       if (value === 'key') showKeyLeg(ctx, 'xai');

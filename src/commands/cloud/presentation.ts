@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join as pathJoin } from 'node:path'
 import type { AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { shQuote } from '../../models/hosting/boxExecution.js'
-import { listBoxes, readBox, type HostBox } from '../../models/hosting/boxes.js'
+import { listBoxes, type HostBox } from '../../models/hosting/boxes.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
 import type { CloudRentalProgress } from '../../models/hosting/compute/rental.js'
@@ -31,6 +31,10 @@ result back. Off until you turn it on: mercury cloud mode ask
                             computer makes its model calls, so no key goes
                             there. Its commits come back as a ref; nothing is
                             merged. Read them before you merge.
+  profile [--save] [--regenerate]
+                            Show this project's CI as Mercury reads it from
+                            the repository. --save writes it to
+                            .mercury/cloud-ci.json, where you can edit it.
   ls                        List the runners this computer started.
   logs <runner> [--from N]  Print a runner's saved log.
   attach <runner>           Follow an agent again. Ctrl-C leaves it running.
@@ -100,7 +104,7 @@ function vastStep(event: CloudRentalProgress): string | undefined {
 }
 
 type CiRow =
-  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number }
+  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number; hostKeySaved?: { host: string; port: number; key: string } }
   | { type: 'runtime'; mode: string; commit: string; shards: number; parallel: number }
   | { type: 'build' | 'log'; text: string; shard?: number }
   | { type: 'start'; shard: number }
@@ -109,7 +113,7 @@ type CiRow =
   | CloudRentalProgress
 
 type AgentRow =
-  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number }
+  | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number; hostKeySaved?: { host: string; port: number; key: string } }
   | { type: 'attached'; offset: number; calls: number; spentUsd: number }
   | { type: 'staged'; commit: string; uploaded: readonly string[]; uploadedBytes: number }
   | { type: 'started'; models: readonly string[]; modelBudgetUsd: number; maxCalls: number; ref: string }
@@ -186,15 +190,6 @@ function flagOf(flags: string[], name: string): string | undefined {
   return undefined
 }
 
-function checkLocalBox(target: string): void {
-  const name = target.slice(4), box = readBox(name)
-  if (!box) {
-    const names = listBoxes().filter(b => b.kind === 'ssh' && b.os === 'linux').map(b => b.name)
-    throw new Error(`No computer is saved as ${name}. Save one: mercury host add ${name} --ssh HOST --os linux [--user USER] [--port PORT] [--key PATH]` + (names.length ? '\nSaved: ' + names.join(', ') : ''))
-  }
-  if (!box.target || box.os !== 'linux') throw new Error('Choose a registered Linux SSH computer with box:NAME.')
-}
-
 function modalCapInfo(capUsd: number, maxSeconds: number): { life: number; most: string } {
   const life = runnerComputeSeconds(capUsd, modalComputeRate, maxSeconds * 1000)
   const amount = Math.min(capUsd, Math.ceil(modalComputeRate * life / 36) / 100)
@@ -223,12 +218,12 @@ function ownYesReason(text: string): string | undefined {
 }
 
 function presentSharedError(action: 'ci' | 'agent', target: string, id: string, vendor: CloudVendor, rate: number | undefined, expires: string, text: string): string[] | undefined {
-  const need = text.match(/^ssh exited \d+: (Install Docker on the runner for --image|Install Docker on the runner for this Dockerfile|Install devcontainer CLI on the runner for this repo)/)
+  const need = text.match(/^ssh exited \d+: (Install Docker on the runner for --image|Install Docker on the runner for this Dockerfile|Install Docker Buildx on the runner for this Dockerfile|Install devcontainer CLI on the runner for this repo)/)
   if (need) {
-    const dev = need[1]!.startsWith('Install devcontainer')
+    const dev = need[1]!.startsWith('Install devcontainer'), buildx = need[1]!.startsWith('Install Docker Buildx')
     return [
-      join([target, dev ? 'this repository has a devcontainer, and the machine has no devcontainer tool' : need[1]!.endsWith('--image') ? '--image needs Docker, and the machine has none' : 'this repository has a Dockerfile, and the machine has no Docker', 'nothing ran']),
-      dev ? 'Install it there (npm install -g @devcontainers/cli), or run on the machine itself: --runtime bare-ssh' : 'Install Docker there, or run on the machine itself: --runtime bare-ssh',
+      join([target, dev ? 'this repository has a devcontainer, and the machine has no devcontainer tool' : buildx ? 'this repository has a Dockerfile, and the machine’s Docker has no Buildx to build it with' : need[1]!.endsWith('--image') ? '--image needs Docker, and the machine has none' : 'this repository has a Dockerfile, and the machine has no Docker', 'nothing ran']),
+      dev ? 'Install it there (npm install -g @devcontainers/cli), or run on the machine itself: --runtime bare-ssh' : buildx ? 'Install Docker’s Buildx plugin there, or run on the machine itself: --runtime bare-ssh' : 'Install Docker there, or run on the machine itself: --runtime bare-ssh',
     ]
   }
   const sourceSentence = text.match(/^(?:ssh exited \d+: )?((?:Install [^\n]+|That machine is not Linux[^\n]+|Runner requires Linux[^\n]*))/)
@@ -268,6 +263,7 @@ const USAGE_LINES: Record<string, string> = {
   ci: 'Usage: mercury cloud ci --target <box:NAME|modal|vast> [--cap-usd USD] -- COMMAND [ARG …]',
   agent: 'Usage: mercury cloud agent --target <box:NAME|modal|vast> --model-budget USD -- TASK',
   mode: 'Usage: mercury cloud mode [off|ask|auto]',
+  profile: 'Usage: mercury cloud profile [--save] [--regenerate] [--json]',
   ls: 'Usage: mercury cloud ls',
   logs: 'Usage: mercury cloud logs <runner> [--from N]',
   attach: 'Usage: mercury cloud attach <runner>',
@@ -477,7 +473,6 @@ class CloudCiPresentation implements CloudSessionPresentation {
     this.vendor = plan.vendor
     this.command = truncateToWidth(plan.command.map(arg).join(' '), 60)
     this.parts = plan.shards
-    if (this.vendor === 'box') checkLocalBox(this.target)
     const parallel = Number(flagOf(this.flags, '--parallel') ?? Math.min(4, this.parts))
     const maxSeconds = Number(flagOf(this.flags, '--max-seconds') ?? 3600)
     const vast = plan.vast ?? plan.facts
@@ -569,6 +564,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
       case 'lease':
         this.buildingImage = false; this.buildNote = ''
         this.id = r.runner; if (r.vendor) this.vendor = r.vendor; this.rate = r.pricePerHour ?? this.rate; this.expires = r.expiresAt
+        if (r.hostKeySaved) say(`first connection to ${inline(r.hostKeySaved.host)} port ${r.hostKeySaved.port} · its host key is saved · ${inline(r.hostKeySaved.key)}`)
         if (this.vendor === 'vast' && this.rate !== undefined) say(`machine rented · ${money(this.rate)}/hr with its disk, ${this.vastNet} · runner ${this.id} · Mercury destroys it by ${clock(this.expires)}`)
         else if (this.vendor === 'modal' && this.rate !== undefined) say(`sandbox rented · ${money(this.rate)}/hr · Modal stops it by ${clock(this.expires)} · runner ${this.id}`)
         else say(`connected · runner ${this.id} · ends by ${clock(this.expires)}`)
@@ -791,7 +787,6 @@ class CloudAgentPresentation implements CloudSessionPresentation {
     this.target = plan.target
     this.vendor = plan.vendor
     this.budgetUsd = plan.modelBudgetUsd
-    if (this.vendor === 'box') checkLocalBox(this.target)
     const maxSeconds = Number(flagOf(this.flags, '--max-seconds') ?? 3600)
     const budget = exactMoney(plan.modelBudgetUsd)
     const unpriced = plan.models.filter(name => modelPricingBasis(name) === 'unpriced')
@@ -936,6 +931,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
       case 'lease':
         this.buildingImage = false; this.buildNote = ''
         this.id = r.runner; if (r.vendor) this.vendor = r.vendor; this.rate = r.pricePerHour ?? this.rate; this.expires = r.expiresAt
+        if (r.hostKeySaved) say(`first connection to ${inline(r.hostKeySaved.host)} port ${r.hostKeySaved.port} · its host key is saved · ${inline(r.hostKeySaved.key)}`)
         if (this.vendor === 'vast' && this.rate !== undefined) say(`machine rented · ${money(this.rate)}/hr with its disk, ${this.vastNet} · runner ${this.id} · Mercury destroys it by ${clock(this.expires)}`)
         else if (this.vendor === 'modal' && this.rate !== undefined) say(`sandbox rented · ${money(this.rate)}/hr · Modal stops it by ${clock(this.expires)} · runner ${this.id}`)
         else say(`connected · runner ${this.id} · ends by ${clock(this.expires)}`)
@@ -1487,6 +1483,7 @@ export function createCloudSession(action: string | undefined, rest: string[], o
   if (action === 'logs') return new CloudLogPresentation(out, now)
   if (action === 'down') return new CloudDownPresentation(out, now)
   if (action === 'mode') return new CloudModePresentation(rest, out)
+  if (action === 'profile') return undefined
   if (action && action !== '--help' && action !== '-h') return new CloudUnknownPresentation(action, out)
   return undefined
 }

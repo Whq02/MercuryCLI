@@ -60,7 +60,6 @@ export type MessageOrigin =
   | { kind: 'human' }
   | { kind: 'task-notification' }
   | { kind: 'build-behind' }
-  | { kind: 'coordinator' }
   | { kind: 'channel'; server: string }
   | SaturnOrigin
   | AdvisorOrigin

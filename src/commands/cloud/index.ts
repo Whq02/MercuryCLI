@@ -1,4 +1,5 @@
 import { CLOUD_HELP_TEXT, cloudOutputArgs, createCloudSession } from './presentation.js'
+import { cloudProfileCommand } from '../../integrations/skills/cloudCiSkill.js'
 import { attachCloudAgent, forgetCloudAgent, runCloudAgent, stopCloudAgentFollower, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { runCloudCi } from '../../models/hosting/compute/ci.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
@@ -49,6 +50,7 @@ async function mayStart(action: 'ci' | 'agent', options: CloudOptions): Promise<
 
 export async function cloudCommand(args: string[], options: CloudOptions = {}): Promise<number> {
   const output = cloudOutputArgs(args, !options.write && !options.print && process.stdout.isTTY === true)
+  const json = output.args !== args
   args = output.args
   const ui = output.readable ? createCloudSession(args[0], args.slice(1)) : undefined
   const print = ui?.print ?? options.print ?? console.log
@@ -96,6 +98,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
   const actions: Record<string, (rest: string[]) => Promise<number>> = {
     ci: rest => start('ci', rest),
     agent: rest => start('agent', rest),
+    profile: rest => cloudProfileCommand(rest, { cwd, print, json }),
     mode: async rest => {
       if (!rest.length) { print(userMode()); return 0 }
       const [mode] = rest

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-import os, sys, pty, time, select, signal, subprocess, tempfile, shutil, re, fcntl, termios, struct, threading
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from platform_skip import skip_on_windows
+skip_on_windows("proof-boot-reaches-nothing", "requires POSIX pty/termios and lsof socket census")
+import pty, time, select, signal, subprocess, tempfile, shutil, re, fcntl, termios, struct, threading
 
 try:
     import pyte
@@ -26,9 +30,6 @@ def check(name, ok, detail=""):
 if not os.path.exists(BIN):
     print("FAIL  the built bundle is missing at " + BIN + " — run `bun run build.ts`")
     sys.exit(1)
-if sys.platform == "win32":
-    print("SKIP  proof-boot-reaches-nothing: POSIX process and socket census only")
-    sys.exit(0)
 if shutil.which("lsof") is None:
     print("SKIP  proof-boot-reaches-nothing: lsof is needed for the socket census")
     sys.exit(0)
@@ -39,7 +40,7 @@ work = os.path.join(scratch, "work")
 os.makedirs(home); os.makedirs(work)
 seed_env = dict(os.environ)
 seed_env["ANTHROPIC_API_KEY"] = PROOF_KEY
-seed = subprocess.run([os.environ.get("BUN", os.path.expanduser("~/.bun/bin/bun")), "run", os.path.join(REPO, "scripts", "lib", "firstRunSeed.ts"), home, work], cwd=REPO, capture_output=True, text=True, env=seed_env)
+seed = subprocess.run([os.environ.get("BUN") or shutil.which("bun") or "bun", "run", os.path.join(REPO, "scripts", "lib", "firstRunSeed.ts"), home, work], cwd=REPO, capture_output=True, text=True, env=seed_env)
 if seed.returncode != 0:
     print("FAIL  seeding the onboarded home failed — " + (seed.stderr or seed.stdout)[-400:])
     shutil.rmtree(scratch, ignore_errors=True)

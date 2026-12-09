@@ -297,7 +297,8 @@ export async function stageRunnerPayload(target: SshTarget, signal: AbortSignal,
   const nodeBinSha = await tarMemberSha256(archive, `${node}/bin/node`, pin.sha256)
   const libraries = await carriedLibraries(platform, signal, options.fetchImpl ?? fetch)
   const heldFile = (path: string, digest: string): string => `[ -f "$root/${node}/${path}" ] && [ ! -L "$root/${node}/${path}" ] && printf '%s  %s\\n' ${digest} "$root/${node}/${path}" | sha256sum -c - >/dev/null 2>&1`
-  const verifyNode = [`[ -d "$root/${node}" ] && [ ! -L "$root/${node}" ]`, heldFile('bin/node', nodeBinSha), ...libraries.map(library => heldFile(library.path, library.sha256))].join(' && ')
+  const nodeFiles = 2 + libraries.reduce((count, library) => count + library.files.length, 0)
+  const verifyNode = [`[ -d "$root/${node}" ] && [ ! -L "$root/${node}" ] && [ -z "$(find "$root/${node}" -type l 2>/dev/null)" ] && [ "$(find "$root/${node}" -type f 2>/dev/null | wc -l)" -eq ${nodeFiles} ]`, heldFile('bin/node', nodeBinSha), ...libraries.map(library => heldFile(library.path, library.sha256))].join(' && ')
   const verifyBuild = `[ -d "$root/${build}" ] && [ ! -L "$root/${build}" ] && [ -z "$(find "$root/${build}" -type l 2>/dev/null)" ] && [ "$(find "$root/${build}" -type f 2>/dev/null | wc -l)" -eq ${files.length} ] && (cd "$root/${build}" && sha256sum -c - >/dev/null 2>&1 <<'SUMS'\n${sums}\nSUMS\n)`
   const [nodeState, buildState] = (await remote(target, `set -eu; umask 077; root=${q(root)}
 if ${verifyNode}; then echo node-ok; else echo node-bad; fi

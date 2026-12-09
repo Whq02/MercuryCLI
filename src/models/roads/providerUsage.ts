@@ -30,6 +30,7 @@ import {
   type RateLimitType,
   type WeeklyPoolClaim,
 } from './anthropic/anthropicLimits.js'
+import { ANTHROPIC_BILLING_PAGE } from './anthropic/anthropicBilling.js'
 import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
 import { defaultPickCount, readSignInRecord, recordDefaultPick, signOutCount, subscribeSignInEpoch, withdrawnSwitchAt } from '../sign-in/account-ledger/signInLedger.js'
 import { recordUsageObservations } from '../usage/usageHistory.js'
@@ -77,8 +78,8 @@ import {
 } from './huggingface/huggingfaceUsageState.js'
 import type { LocalAccountRef } from './local/localAccounts.js'
 import { refreshLocalDiscovery } from './local/localDiscovery.js'
-import { spendForRoute } from './provider-usage/spend.js'
-export { ADVISOR_WORK_WORD, advisorSessionSpend, advisorUsageLine, providerSessionSpend, SCHEDULED_WORK_WORD, scheduledSessionSpend, scheduledUsageLine, sessionSpendByModel, sessionSpendOfFacts } from './provider-usage/spend.js'
+import { focusedSessionRows, spendForRoute } from './provider-usage/spend.js'
+export { ADVISOR_WORK_WORD, advisorSessionSpend, advisorUsageLine, providerSessionSpend, SCHEDULED_WORK_WORD, scheduledSessionSpend, scheduledUsageLine, sessionSpendByModel } from './provider-usage/spend.js'
 import { refreshXaiSubscriptionCredits, refreshXaiUsage, xaiObservedSubscriptionCredits, xaiObservedUsage } from './xai/xaiUsageState.js'
 import { deepseekUsageView } from './provider-usage/deepseek.js'
 import { geminiUsageView } from './provider-usage/gemini.js'
@@ -1109,7 +1110,7 @@ function openaiWindowViews(reads?: ActiveUsageReads): UsageWindowView[] {
 }
 
 const ACTIVE_USAGE_CACHE_MS = 2_000
-let activeUsageCache: { model: string; atMs: number; epoch: number; record: number; value: ActiveSourceUsage } | null = null
+let activeUsageCache: { model: string; atMs: number; epoch: number; record: number; sessionRows: ReturnType<typeof focusedSessionRows>; value: ActiveSourceUsage } | null = null
 
 export function activeSourceUsage(opts?: {
   model?: string
@@ -1120,18 +1121,20 @@ export function activeSourceUsage(opts?: {
     const now = Date.now()
     const epoch = getUsageCredentialEpoch()
     const record = getUsageRecordVersion()
+    const sessionRows = focusedSessionRows()
     if (
       activeUsageCache !== null &&
       activeUsageCache.model === model &&
       activeUsageCache.epoch === epoch &&
       activeUsageCache.record === record &&
+      activeUsageCache.sessionRows === sessionRows &&
       now - activeUsageCache.atMs < ACTIVE_USAGE_CACHE_MS &&
       (activeUsageCache.value.limited === undefined || activeUsageCache.value.limited.resetsAtMs > now)
     ) {
       return activeUsageCache.value
     }
     const value = deriveActiveSourceUsage({ model })
-    activeUsageCache = { model, atMs: now, epoch, record, value }
+    activeUsageCache = { model, atMs: now, epoch, record, sessionRows, value }
     return value
   }
   return deriveActiveSourceUsage(opts)
@@ -1188,6 +1191,12 @@ function deriveOtherWindowUsages(
 
 const API_KEY_USAGE_ABSENCE_NOTE =
   'no usage endpoint is read for an API key on this lane — the provider console is the view'
+
+const ANTHROPIC_KEY_CREDITS: UsageCreditsView = {
+  state: 'unreported',
+  reason: `Anthropic publishes no balance for an API key — the Claude Console billing page shows it: ${ANTHROPIC_BILLING_PAGE}`,
+  compact: 'console only',
+}
 
 function deriveActiveSourceUsage(opts?: {
   model?: string
@@ -1297,7 +1306,7 @@ function deriveUsageForProvider(
       shape: 'api-spend',
       windows: [],
       pools: [],
-      credits: CREDITS_UNREPORTED,
+      credits: provider === 'anthropic' ? ANTHROPIC_KEY_CREDITS : CREDITS_UNREPORTED,
       spend,
       tier: API_BILLING_TIER,
       absence: API_KEY_USAGE_ABSENCE_NOTE,

@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { runnerComputeSeconds } from '../costs.js'
-import { readBox } from '../boxes.js'
+import { listBoxes, readBox } from '../boxes.js'
+import { reachBox, type HostKeySaved } from './firstContact.js'
 import { closeWorkspace, openWorkspace, workspaceFor } from './workspace.js'
 import type { RunnerSpec } from './admission.js'
 export { runnerSpec } from './admission.js'
@@ -23,13 +24,13 @@ type Resource =
 export type RunnerRecord = Times & (
   | { vendor: 'box'; target: SshTarget }
   | { vendor: 'modal'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }
-  | { vendor: 'vast'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number; targetLabel?: string }
-) & { status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string }
-export type RunnerLease = Times & Resource & { signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; detach(): void; release(reason: Reason): Promise<void> }
+  | { vendor: 'vast'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }
+) & { status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string; targetLabel?: string; endedAt?: string }
+export type RunnerLease = Times & Resource & { hostKeySaved?: HostKeySaved; signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; detach(): void; release(reason: Reason): Promise<void> }
 export interface OpenLeaseOptions {
   readonly onProgress?: (event: CloudRentalProgress) => void
   readonly prepared?: VastRentOptions['prepared']
-  readonly targetLabel?: string
+  readonly targetLabel: string
 }
 const directory = () => { const dir = join(hostDirectory(), 'runners'); mkdirSync(dir, { mode: 0o700, recursive: true }); return dir }
 const pathOf = (id: string) => {
@@ -59,28 +60,38 @@ export async function releaseRunnerRecord(id: string, reason: Reason, runner: Ho
         rmSync(join(hostDirectory(), 'runner-keys', record.id + '.known_hosts'), { force: true })
       }
     }
-    save({ ...record, status: 'released', reason: effectiveReason })
+    save({ ...record, status: 'released', reason: effectiveReason, endedAt: new Date().toISOString() })
   } catch (error) {
     save({ ...record, status: 'unconfirmed', reason: String(error) })
     if (record.vendor === 'vast' && error instanceof Error) throw error
     throw new Error(`Runner ${id} teardown is unconfirmed. Check ${record.vendor} ${record.vendor === 'box' ? record.target.host : record.resourceId ?? record.id} before renting again: ${error}`)
   }
 }
-export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, signal: AbortSignal, options: OpenLeaseOptions = {}): Promise<RunnerLease> {
+export function savedRunnerBox(name: string): SshTarget {
+  const box = readBox(name)
+  if (!box) {
+    const saved = listBoxes().filter(other => other.kind === 'ssh' && other.os === 'linux').map(other => other.name)
+    throw new Error(`No computer is saved as ${name}. Save one: mercury host add ${name} --ssh HOST --os linux [--user USER] [--port PORT] [--key PATH]${saved.length ? `\nSaved: ${saved.join(', ')}` : ''}`)
+  }
+  if (!box.target || box.os !== 'linux') throw new Error('Choose a registered Linux SSH computer with box:NAME.')
+  return box.target
+}
+export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, signal: AbortSignal, options: OpenLeaseOptions): Promise<RunnerLease> {
   signal.throwIfAborted()
   const { idleMs, maxMs } = spec
+  const { targetLabel } = options
   const startedAt = new Date().toISOString(), id = 'run-' + randomUUID(), workdir = workspaceFor(id)
-  let resource: Resource, seconds: number, expires = Date.parse(startedAt)
+  let resource: Resource, seconds: number, expires = Date.parse(startedAt), hostKeySaved: HostKeySaved | undefined
   if (spec.vendor === 'box') {
-    const box = readBox(spec.name)
-    if (!box?.target || box.os !== 'linux') throw new Error('Choose a registered Linux SSH computer with box:NAME.')
-    resource = { target: box.target, vendor: 'box' }; seconds = runnerComputeSeconds(0, 0, maxMs); expires = Date.parse(startedAt) + 1000 * seconds
+    const target = savedRunnerBox(spec.name)
+    hostKeySaved = await reachBox(targetLabel, target, signal)
+    resource = { target, vendor: 'box' }; seconds = runnerComputeSeconds(0, 0, maxMs); expires = Date.parse(startedAt) + 1000 * seconds
   } else if (spec.vendor === 'modal') {
     const { rent } = await import('./rental.js')
     let requested = false
     try {
       const rental = await rent(spec, id, runner, signal, (pricePerHour, providerSeconds) => {
-        save({ id, vendor: 'modal', workdir, startedAt, pricePerHour, providerSeconds, expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
+        save({ id, vendor: 'modal', workdir, startedAt, pricePerHour, providerSeconds, targetLabel, expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
       }, { onProgress: options.onProgress })
       seconds = rental.totalSeconds; expires = Date.parse(rental.expiresAt); resource = { vendor: 'modal', target: rental.target, pricePerHour: rental.pricePerHour, resourceId: rental.resourceId, providerSeconds: seconds }
     } catch (error) {
@@ -89,7 +100,6 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     }
   } else {
     const { rent } = await import('./rental.js')
-    const targetLabel = options.targetLabel ?? (spec.askId !== undefined ? `vast:${spec.askId}` : 'vast')
     let requested = false
     try {
       const rental = await rent(spec, id, runner, signal, (pricePerHour, providerSeconds) => {
@@ -103,7 +113,7 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     }
   }
   const lease = { id, ...resource, workdir, startedAt, expiresAt: new Date(expires).toISOString() }
-  const record: RunnerRecord = { ...lease, status: 'opening', ...(resource.vendor === 'vast' ? { targetLabel: options.targetLabel ?? (spec.vendor === 'vast' && spec.askId !== undefined ? `vast:${spec.askId}` : 'vast') } : {}) }
+  const record: RunnerRecord = { ...lease, status: 'opening', targetLabel }
   const controller = new AbortController()
   let ending: Promise<void> | undefined, idleTimer: NodeJS.Timeout | undefined, deadline: NodeJS.Timeout | undefined
   let attached = true
@@ -140,6 +150,6 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     deadline = startTimeout(() => stop('deadline'), Math.max(0, expires - Date.now()))
     await remote(resource.target, openWorkspace(id, Math.max(1, Math.ceil((expires - Date.now()) / 1000))), { signal: controller.signal })
     controller.signal.throwIfAborted(); record.status = 'running'; save(record)
-    armIdle(); return { ...lease, signal: controller.signal, active, detach, release }
+    armIdle(); return { ...lease, ...(hostKeySaved === undefined ? {} : { hostKeySaved }), signal: controller.signal, active, detach, release }
   } catch (error) { await release('failed'); throw error }
 }

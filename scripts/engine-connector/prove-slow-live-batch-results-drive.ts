@@ -2,9 +2,12 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { grabScreens, runArtifactArena, type ArenaRun } from '../streaming/artifactArena.ts'
+
+posixPtyDriverOrSkip('live-batch-results-drive')
 
 const MODEL = 'claude-fable-5-1'
 const PROMPT = 'run the live batch'

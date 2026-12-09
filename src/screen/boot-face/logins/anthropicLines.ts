@@ -39,7 +39,6 @@ export function anthropicFlowPaneLines(snap: AnthropicLoginSnapshot, draftLen: n
     case 'waiting': {
       const headline = waitingHeadline(snap);
       const lines: string[] = headline.warns ? wrapPlain(headline.words, width) : ['A browser window has been opened —', 'finish signing in there.'];
-      if (flow.forcedMethod) lines.push(`(login method pre-selected: ${flow.forcedMethod})`);
       if (snap.pastePromptUp) {
         lines.push('Browser did not open? Use this URL:');
         lines.push(...wrapHard(flow.url, width));
@@ -53,8 +52,6 @@ export function anthropicFlowPaneLines(snap: AnthropicLoginSnapshot, draftLen: n
       }
       return lines;
     }
-    case 'creating-key':
-      return ['Minting the key…', '', 'esc cancels — nothing else is stored'];
     case 'success': {
       const lines: string[] = [`Signed in${snap.accountLabel !== null ? ` as ${snap.accountLabel}` : ''}.`];
       if (flow.warning !== undefined) {
@@ -91,7 +88,6 @@ export function anthropicFlowLegendOf(snap: AnthropicLoginSnapshot, draftLen: nu
 export function anthropicFlowStatusOf(snap: AnthropicLoginSnapshot, backToPicker = false): string {
   const flow = snap.flow;
   if (flow.name === 'waiting') return 'waiting on the browser sign-in';
-  if (flow.name === 'creating-key') return 'minting the usage-based key';
   if (flow.name === 'success') return `signed in — ${signedInStatusWayOut(backToPicker)}`;
   if (flow.name === 'error') return 'the sign-in did not settle';
   return 'starting the sign-in';

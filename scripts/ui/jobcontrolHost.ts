@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
+import { ptyDriverPython, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
 
 type HostStep = Record<string, unknown>
 
@@ -74,7 +74,7 @@ export function runJobControlHost(opts: {
       ...(opts.bundleTitle ? { bundleTitle: opts.bundleTitle } : {}),
     }),
   )
-  const res = spawnSync('/usr/bin/python3', [join(import.meta.dir, 'jobcontrol-host.py'), cfgPath, reportPath], {
+  const res = spawnSync(ptyDriverPython('jobcontrol-host'), [join(import.meta.dir, 'jobcontrol-host.py'), cfgPath, reportPath], {
     encoding: 'utf8',
     timeout: opts.hostTimeoutSeconds !== undefined ? opts.hostTimeoutSeconds * 1000 : vshotBudgetMs(((opts.budgetSeconds ?? 150) + 30) * 1000),
     env: opts.env,

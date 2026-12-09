@@ -38,7 +38,7 @@ export interface LoginFamilyRow {
 }
 
 export const META_LOGIN_FAMILY_LABEL = `Meta — ${META_SIGN_IN_ROADS}`
-const ANTHROPIC_FAMILY_ROW_LABEL = 'Anthropic — Claude subscription or Console sign-in / API key'
+const ANTHROPIC_FAMILY_ROW_LABEL = 'Anthropic — Claude subscription or API key'
 
 export function hostRowLabel(host: KeyHost): string {
   return `${host.label} — ${host.addressIsYours ? 'a gateway you run, key optional' : 'API key'}`
@@ -137,7 +137,6 @@ export const openaiArmPickRows = [
 
 export const anthropicArmPickRows = [
   { label: 'Claude subscription — browser sign-in', value: 'claudeai' },
-  { label: 'Anthropic Console — browser sign-in', value: 'console' },
   { label: 'Anthropic API key — usage-based billing', value: 'key' },
 ] as const
 

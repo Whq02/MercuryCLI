@@ -90,7 +90,7 @@ export function legCard({
               if (value === 'key') { setLeg('anthropic-key'); return }
               if (value.startsWith('sign-in/')) { setLeg(value as `sign-in/${string}`); return }
               setLeg(null)
-              model.start(value === 'claudeai')
+              model.start()
             }}
             onCancel={() => setLeg(null)}
           />

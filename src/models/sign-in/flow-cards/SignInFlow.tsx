@@ -7,7 +7,6 @@ import { useLoad } from '../../../screen/effects/effects.js'
 import { Box, Text } from '../../../screen/themedRenderer.js'
 import { SetupFrameBody } from '../../../boot/first-run/MercurySetupFrame.js'
 import { useSettingsPopupFrameIfAny } from '../../../screen/settings/Settings.js'
-import { Spinner } from '../../../screen/spinner/Spinner.js'
 import { useMercuryTokens } from '../../../screen/widgets/useMercuryTokens.js'
 import { useTerminalSize } from '../../../screen/fullscreen-layout/useTerminalSize.js'
 import { PopupFormContext, usePopupCompact, usePopupMarker } from '../../../screen/overlays/popupFormContext.js'
@@ -48,14 +47,13 @@ function toEngineLeg(value: string): EngineLeg | null {
   return KNOWN_ENGINE_LEGS.has(value) ? (value as EngineLeg) : null
 }
 
-export function ConsoleOAuthFlow({
+export function SignInFlow({
   onAccountChange,
   onDone,
   onCancel,
   onOpenaiDone,
   startingMessage,
   mode,
-  forceLoginMethod,
   initialFocus,
   onSkip,
   onAbandonLeg,
@@ -67,7 +65,6 @@ export function ConsoleOAuthFlow({
   onOpenaiDone?: (result: { ok: boolean; receipt: string }) => void
   startingMessage?: string
   mode?: 'login' | 'setup-token'
-  forceLoginMethod?: 'claudeai' | 'console'
   initialFocus?: LoginFamilyFocus
   onSkip?: () => void
   onAbandonLeg?: () => void
@@ -101,7 +98,6 @@ export function ConsoleOAuthFlow({
   const model = useAnthropicLoginModel(
     {
       ...(mode !== undefined ? { mode } : {}),
-      ...(forceLoginMethod !== undefined ? { forceLoginMethod } : {}),
       onDone,
     },
     { notify: addNotification },
@@ -312,8 +308,6 @@ export function ConsoleOAuthFlow({
         pastePromptUp: model.pastePromptUp, copied: model.copied, copyNote: model.copyNote ?? null,
         code, setCode, submitCode, codeCursor, setCodeCursor,
       })
-    case 'creating-key':
-      return frame(<Box><Spinner /><Text> Minting the key…</Text></Box>)
     case 'success':
       return successCard({
         state: model.flow, frame, compact, onDone, tokens, setupToken,

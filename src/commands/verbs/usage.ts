@@ -7,7 +7,6 @@ import {
   presenceIdentityWords,
   refreshProviderUsage,
   sessionSpendByModel,
-  sessionSpendOfFacts,
   usageForProvider,
   usageResetWords,
   limitBindsWords,
@@ -83,9 +82,7 @@ function spendReading(spend: ProviderSessionSpend): Record<string, unknown> {
 }
 
 function sourceReading(usage: ActiveSourceUsage, now: number): Record<string, unknown> {
-  const facts = getFocusedSessionConnector().usage()
-  const sessionSpend = sessionSpendOfFacts(facts, usage.provider)
-  const byModel = sessionSpendByModel(facts, usage.provider).map(entry => ({ model: entry.model, spend: spendReading(entry.spend) }))
+  const byModel = sessionSpendByModel(getFocusedSessionConnector().usage(), usage.provider).map(entry => ({ model: entry.model, spend: spendReading(entry.spend) }))
   return {
     provider: usage.provider,
     sourceKind: usage.sourceKind,
@@ -105,7 +102,7 @@ function sourceReading(usage: ActiveSourceUsage, now: number): Record<string, un
     ...(usage.readerRecord === undefined ? {} : { readerRecord: usage.readerRecord }),
     ...(usage.absence === undefined ? {} : { absence: usage.absence }),
     ...(usage.whyNot === undefined ? {} : { whyNot: usage.whyNot }),
-    spend: { ...spendReading(sessionSpend ?? usage.spend), byModel },
+    spend: { ...spendReading(usage.spend), byModel },
   }
 }
 

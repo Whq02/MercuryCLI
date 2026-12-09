@@ -5,8 +5,10 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+
+const driver = posixCaptureDriverOrSkip('cap-offer-list-live')
 
 const REPO = path.resolve(import.meta.dir, '../..')
 const arg = (name: string): string | undefined => {
@@ -216,7 +218,7 @@ function drive(name: string, world: { home: string; cwd: string }, env: NodeJS.P
   const cfg = { argv: [NODE, DIST, '--model', model], cwd: world.cwd, sends, stableTicks: 4, total, cols: size[0], rows: size[1], out }
   const cfgPath = path.join(world.home, `cfg-${name}.json`)
   writeFileSync(cfgPath, JSON.stringify(cfg))
-  const res = spawnSync('/usr/bin/python3', [VSHOT, cfgPath], { encoding: 'utf-8', timeout: vshotBudgetMs(total * 200 + 30_000), cwd: world.cwd, env })
+  const res = spawnSync(driver.python, [VSHOT, cfgPath], { encoding: 'utf-8', timeout: vshotBudgetMs(total * 200 + 30_000), cwd: world.cwd, env })
   const payload = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as Payload) : null
   return { payload, wire: readCaptures().slice(before), status: res.status }
 }

@@ -46,10 +46,6 @@ export function acpClientAuthFacts(clientCapabilities: unknown): AcpClientAuthFa
   return { terminalAuth, urlElicitation }
 }
 
-function claudeMethodName(): string {
-  return getInitialSettings().credentials?.signInRoute === 'console' ? 'Anthropic Console' : 'Claude subscription'
-}
-
 export function acpAuthMethods(facts: AcpClientAuthFacts): AuthMethod[] {
   const out: AuthMethod[] = []
   if (facts.terminalAuth) {
@@ -61,7 +57,7 @@ export function acpAuthMethods(facts: AcpClientAuthFacts): AuthMethod[] {
       args: [ACP_LOGIN_FLAG],
     })
   }
-  out.push({ id: ACP_CLAUDE_METHOD_ID, name: claudeMethodName(), description: 'Opens the sign-in page in your browser.' })
+  out.push({ id: ACP_CLAUDE_METHOD_ID, name: 'Claude subscription', description: 'Opens the sign-in page in your browser.' })
   if (facts.urlElicitation) {
     for (const family of ACP_DEVICE_FAMILIES) {
       out.push({ id: family, name: `${providerDisplayName(family)} device code`, description: 'Shows a sign-in link and a code to enter there.' })
@@ -87,7 +83,6 @@ export function acpAuthRequiredError(facts: AcpClientAuthFacts): RequestError {
 
 async function claudeRoad(io: { showUrl: (url: string) => boolean; signal: AbortSignal }): Promise<void> {
   const credentials = getInitialSettings().credentials
-  const forced = credentials?.signInRoute
   const service = new OAuthService()
   let shown = false
   let fail: (reason: Error) => void = () => {}
@@ -106,7 +101,6 @@ async function claudeRoad(io: { showUrl: (url: string) => boolean; signal: Abort
           shown = io.showUrl(autoUrl)
         },
         {
-          loginWithClaudeAi: forced ? forced === 'claudeai' : true,
           ...(credentials?.organisation ? { orgUUID: credentials.organisation } : {}),
           onBrowserOpen: opened => {
             if (!opened && !shown) {

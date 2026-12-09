@@ -10,7 +10,7 @@ const KNOWN_PROVIDERS: ReadonlySet<CallModelRoute> = new Set([
 function normalizeDisabledProviderId(raw: string): CallModelRoute | undefined {
   const lowered = raw.trim().toLowerCase()
   if (!lowered) return undefined
-  if (lowered === 'claude' || lowered === 'claudeai' || lowered === 'console') return 'anthropic'
+  if (lowered === 'claude' || lowered === 'claudeai') return 'anthropic'
   if (lowered === 'gpt') return 'openai'
   if (lowered === 'kimi') return 'moonshot'
   if (lowered === 'glm') return 'zai'

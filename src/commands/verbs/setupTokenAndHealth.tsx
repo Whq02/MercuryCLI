@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { ConsoleOAuthFlow } from '../../models/sign-in/flow-cards/SignInFlow.js'
+import { SignInFlow } from '../../models/sign-in/flow-cards/SignInFlow.js'
 import { Crab, Wordmark } from '../../screen/widgets/assets.js'
 import { MercuryHealthCertificate } from '../health/HealthCertificate.js'
 import { MERCURY_VERSION } from '../../platform/product/product.js'
@@ -27,7 +27,7 @@ export async function setupTokenHandler(root: Root): Promise<void> {
                 can use in their place.
               </Text>
             )}
-            <ConsoleOAuthFlow
+            <SignInFlow
               mode="setup-token"
               startingMessage="This creates a long-lived authentication token for your Claude account. The token is valid for one year and requires an active subscription."
               onDone={() => resolve()}

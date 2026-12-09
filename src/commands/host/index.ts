@@ -29,7 +29,9 @@ export async function hostCommand(args: string[], options: { runner?: HostRunner
       const previous = readBox(name)
       const box = await discoverBox({ name, kind: 'ssh', os: value.os as HostBox['os'], target: { host: value.ssh, user: value.user, key: value.key ? localKeyPath(value.key) : undefined, port: value.port ? Number(value.port) : undefined } }, runner, signal, { replace: value.replace === true })
       const changed = previous !== undefined && JSON.stringify(previous.target) !== JSON.stringify(box.target)
-      print(changed ? `Updated computer ${box.name} · now ${boxTargetSummary(box)}, was ${boxTargetSummary(previous)}` : 'Saved computer ' + box.name); return 0
+      print(changed ? `Updated computer ${box.name} · now ${boxTargetSummary(box)}, was ${boxTargetSummary(previous)}` : 'Saved computer ' + box.name)
+      if (box.hostKeySaved) print(`First connection to ${box.hostKeySaved.host} port ${box.hostKeySaved.port} · its host key is saved · ${box.hostKeySaved.key}`)
+      return 0
     }
     if (action === 'remove') {
       if (!name) throw new Error('Name a saved computer to remove.')

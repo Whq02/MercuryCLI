@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { BUN, PYTHON } from './runtime.ts'
 
 const root = resolve(import.meta.dir, '../..')
@@ -72,7 +73,7 @@ urllib.request.urlopen = local
   mkdirSync(join(scratch, 'twine'))
   writeFileSync(join(scratch, 'twine/__init__.py'), '')
   writeFileSync(join(scratch, 'twine/__main__.py'), "print('twine fixture')\n")
-  const env = { ...process.env, NODE_OPTIONS: `--import=${join(scratch, 'registry.mjs')}`, PYTHONPATH: scratch, npm_config_cache: join(scratch, 'npm-cache'), npm_config_update_notifier: 'false', npm_config_offline: 'true' }
+  const env = { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(join(scratch, 'registry.mjs')).href}`, PYTHONPATH: scratch, npm_config_cache: join(scratch, 'npm-cache'), npm_config_update_notifier: 'false', npm_config_offline: 'true' }
   for (const name of ['pypi', 'npm']) run('bash', [join(scratch, `scripts/sdk/publish-${name}.sh`)], env)
   for (const dir of ['sdk', 'sdk-py']) assert(!existsSync(join(scratch, dir, 'dist/stale.file')), `publish script left stale.file inside ${dir}/dist in scripts/sdk/publish-*.sh`)
   console.log('PASS generator output isolation, banners, package links and publish dist cleanup with mocked registry checks; nothing uploaded')

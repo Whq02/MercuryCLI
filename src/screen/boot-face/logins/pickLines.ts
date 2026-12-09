@@ -133,7 +133,7 @@ export function loginsPickPaneLines(pick: LoginsPickId, pickSel = 0): string[] {
       case 'meta':
         return 'Sign in with Meta for a Muse Code subscription (device code in your browser), or paste a pay-as-you-go Model API key.';
       case 'anthropic':
-        return 'One Anthropic family, two credentials: the Claude subscription signs in with the browser; usage-based billing signs in to the Anthropic Console, which mints an API key.';
+        return 'One Anthropic family, two credentials: the Claude subscription signs in with the browser; an API key bills usage-based.';
       case 'openai':
         return 'One OpenAI family, two credentials: the ChatGPT subscription signs in with the browser (d on the wait switches to a device code); an API key bills usage-based.';
       case 'zai':

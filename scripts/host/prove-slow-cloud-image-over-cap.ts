@@ -48,7 +48,7 @@ const provider = createServer((request, response) => {
     folder ||= /PWD=(\/[A-Za-z0-9/_.-]+)/.exec(sent)?.[1] ?? ''
     const usage = { input_tokens: 1200, output_tokens: 30 }
     if (/PROOF:in-the-cap/.test(sent)) return anthropicReply(response, asked.stream === true, { model: asked.model, usage, text: 'Seen.' })
-    const reply = [{ shell: `printf '%s' '${large.toString('base64')}' | base64 -d > shot.png; echo PWD=$PWD` }, { reads: `${folder}/shot.png` }, { shell: holdOpen(GO) }][step++] ?? {}
+    const reply = [{ shell: `printf '%s' '${large.toString('base64')}' | base64 -d > shot.png; echo PWD=$PWD` }, { tool: { name: 'Read', input: { file_path: `${folder}/shot.png` } } }, { shell: holdOpen(GO) }][step++] ?? {}
     anthropicReply(response, asked.stream === true, { model: asked.model, usage, ...reply })
   })
 })

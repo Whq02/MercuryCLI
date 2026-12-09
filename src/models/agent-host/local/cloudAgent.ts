@@ -10,7 +10,7 @@ import { acquirePidLock, holderAlive, releasePidLock, type PidLockHolder } from 
 import { getEngineModel, parseUserSpecifiedModel } from '../../catalogue/engineModel.js'
 import { isChooseAModel } from '../../facts/chooseAModel.js'
 import { runnerEventWriter } from '../../hosting/compute/events.js'
-import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec } from '../../hosting/compute/lease.js'
+import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox } from '../../hosting/compute/lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from '../../hosting/compute/rental.js'
 import { syncCommit } from '../../hosting/compute/sync.js'
 import { checked } from '../../hosting/compute/transport.js'
@@ -269,6 +269,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
     if (refusal) throw new Error(refusal)
   }
   const repo = await checked('git', ['rev-parse', '--show-toplevel'], { cwd: io.cwd, signal: io.signal })
+  if (plan.spec.vendor === 'box') savedRunnerBox(plan.spec.name)
   let preparedVast: VastRentOptions['prepared']
   if (plan.spec.vendor === 'vast') preparedVast = await prepareVastRental(plan.spec, io.signal)
   const rentalPlanExtras = plan.spec.vendor === 'modal'
@@ -306,6 +307,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
         pricePerHour: lease.vendor === 'box' ? undefined : lease.pricePerHour,
         ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree } : {}),
         expiresAt: lease.expiresAt,
+        ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
       })
       const { worktree, commit } = await syncCommit(lease, { repo, commit: 'HEAD' }, lease.signal)
       const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl })

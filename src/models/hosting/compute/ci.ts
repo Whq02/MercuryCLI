@@ -1,9 +1,11 @@
-import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { shQuote as q } from '../boxExecution.js'
 import { hostRunner } from '../ssh.js'
+import { hostDirectory } from '../store.js'
 import { sealProjectSettings } from '../../../platform/settings/projectConsent.js'
-import { openRunnerLease, readRunnerRecord, runnerSpec } from './lease.js'
+import { openRunnerLease, readRunnerRecord, runnerSpec, savedRunnerBox } from './lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from './rental.js'
 import { publishRunnerPid } from './workspace.js'
 import { runnerEventWriter } from './events.js'
@@ -39,6 +41,25 @@ function parse(args: string[]) {
   if (image && !/^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/.test(image)) throw new Error('Give a container image name, not Docker arguments.')
   return { target, command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
 }
+function repositoryCacheId(commonDir: string): string {
+  const dir = join(hostDirectory(), 'ci-caches')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const held = join(dir, createHash('sha256').update(realpathSync(commonDir)).digest('hex'))
+  if (!existsSync(held)) {
+    const fresh = `${held}.${process.pid}.${randomBytes(6).toString('hex')}.part`
+    writeFileSync(fresh, randomBytes(12).toString('hex'), { mode: 0o600 })
+    try {
+      linkSync(fresh, held)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    } finally {
+      rmSync(fresh, { force: true })
+    }
+  }
+  const id = readFileSync(held, 'utf8')
+  if (!/^[0-9a-f]{24}$/.test(id)) throw new Error(`${held} does not hold a cache id. Remove it and start again; the next run names a new cache folder on the machine.`)
+  return id
+}
 function stoppedByDown(id: string): boolean {
   try {
     return readRunnerRecord(id).reason === 'operator'
@@ -50,6 +71,9 @@ function stoppedByDown(id: string): boolean {
 export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
   const { target, command, shards, parallel, requested, image, spec } = parse(args)
   io.signal.throwIfAborted()
+  const [cwd, commonDir] = (await checked('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { cwd: io.cwd, signal: io.signal })).split('\n')
+  if (cwd === undefined || commonDir === undefined) throw new Error('Git did not name this repository’s folders. Nothing was started.')
+  if (spec.vendor === 'box') savedRunnerBox(spec.name)
   let preparedVast: VastRentOptions['prepared']
   if (spec.vendor === 'vast') preparedVast = await prepareVastRental(spec, io.signal)
   if (io.confirm) {
@@ -69,8 +93,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
         }
     if (!await io.confirm({ target, shards, command: [...command], ...charge })) return 0
   }
-  const cwd = await checked('git', ['rev-parse', '--show-toplevel'], { cwd: io.cwd, signal: io.signal })
-  const key = createHash('sha256').update(realpathSync(cwd)).digest('hex').slice(0, 24)
+  const key = repositoryCacheId(commonDir)
   sealProjectSettings(cwd)
   const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: target })
   let writer: ReturnType<typeof runnerEventWriter> | undefined
@@ -84,6 +107,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       pricePerHour: lease.vendor === 'box' ? undefined : lease.pricePerHour,
       ...(lease.vendor === 'vast' ? { inetUpCostPerGb: lease.inetUpCostPerGb, inetDownCostPerGb: lease.inetDownCostPerGb, networkFree: lease.networkFree } : {}),
       expiresAt: lease.expiresAt,
+      ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
     })
     const { worktree, commit } = await syncCommit(lease, { repo: cwd, commit: 'HEAD', trackedPatch: true }, lease.signal)
     const mode = requested === 'bare-ssh' ? requested : await remote(lease.target, detectRuntime(worktree, image), { signal: lease.signal })
