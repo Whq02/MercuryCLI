@@ -183,7 +183,8 @@ try {
     check('a box that holds Node and this build is sent neither again', JSON.stringify(lost.rows.find(row => row.type === 'staged')?.uploaded) === '[]' && lost.rows.find(row => row.type === 'staged')?.uploadedBytes === 0, lost.rows.find(row => row.type === 'staged'), 'stageRunnerPayload() must reuse the cache folder it filled')
     const duplicate = cloud(['attach', id])
     const dupCode = await duplicate.done
-    check('attach refuses while the original follower is alive and names its PID', dupCode === 1 && /already following runner/.test(JSON.stringify(duplicate.rows)) && new RegExp(`PID ${lost.child.pid}`).test(JSON.stringify(duplicate.rows)), { dupCode, rows: duplicate.rows, pid: lost.child.pid })
+    const dupText = JSON.stringify(duplicate.rows)
+    check('attach refuses while the original follower is alive with the agent-follower sentence and PID', dupCode === 1 && dupText.includes(`The terminal that started runner ${id} is still following it (PID ${lost.child.pid}), and a runner has one follower, so this one did not attach.`) && dupText.includes('Ctrl+C in that terminal ends the agent.') && !dupText.includes('Ctrl+C there to detach'), { dupCode, rows: duplicate.rows, pid: lost.child.pid })
     for (const pid of execFileSync('pgrep', ['-f', `/tmp/mercury-${id}/relay.sock:127.0.0.1`], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)) process.kill(Number(pid), 'SIGKILL')
     lost.child.kill('SIGKILL')
     await lost.done
@@ -193,7 +194,8 @@ try {
     while (Date.now() < raceDeadline && !kinds(raceA).includes('attached') && !kinds(raceB).includes('attached') && (raceA.child.exitCode === null || raceB.child.exitCode === null)) await new Promise(resolve => setTimeout(resolve, 100))
     const [back, loser] = kinds(raceA).includes('attached') ? [raceA, raceB] : [raceB, raceA]
     const loserCode = await loser.done
-    check('concurrent attach admits exactly one follower and refuses the other with words', loserCode === 1 && /already following runner/.test(JSON.stringify(loser.rows)), { loserCode, rows: loser.rows })
+    const loserText = JSON.stringify(loser.rows)
+    check('concurrent attach admits exactly one follower and refuses the other with the attach-follower sentence', loserCode === 1 && loserText.includes(`Another mercury cloud attach is following runner ${id}`) && loserText.includes('To follow here, press Ctrl+C there first; the agent goes on.'), { loserCode, rows: loser.rows })
     inBox('touch /tmp/go /tmp/go2')
     const code = await back.done
     const returned = back.rows.find(row => row.type === 'returned')
@@ -246,7 +248,9 @@ try {
       const carrying = inBox(`ps -eo args= | grep -F ${JSON.stringify(dir)} | grep -v grep || true`)
       const leftover = inBox(`find /tmp /home/ci/.cache -path /home/ci/.cache/mercury-runner -prune -o -name "*${id}*" -print 2>/dev/null || true`)
       inBox('touch /tmp/go')
-      check(`${action} ends the agent and its tool before reporting cleanup`, descendants.length >= 3 && live === '' && carrying === '' && leftover === '' && noRunners() && !inBox('test -e /tmp/tool-ended && echo live || true'), { descendants, live, carrying, leftover, last: cancelled.rows.at(-1) })
+      const expectedReason = action === 'down' ? 'operator' : 'cancelled'
+      const finished = cancelled.rows.find(row => row.type === 'finished')
+      check(`${action} ends the agent and its tool before reporting cleanup (reason=${expectedReason})`, descendants.length >= 3 && live === '' && carrying === '' && leftover === '' && noRunners() && !inBox('test -e /tmp/tool-ended && echo live || true') && finished?.reason === expectedReason, { descendants, live, carrying, leftover, finished, last: cancelled.rows.at(-1), expectedReason })
     }
   }
   inBox('rm -f /tmp/go /tmp/go2')

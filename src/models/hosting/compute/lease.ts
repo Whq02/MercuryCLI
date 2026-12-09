@@ -26,9 +26,15 @@ const pathOf = (id: string) => {
 const save = (record: RunnerRecord) => publishAtomicSync(pathOf(record.id), JSON.stringify(record) + '\n', { mode: 0o600 })
 export const readRunnerRecord = (id: string): RunnerRecord => JSON.parse(readFileSync(pathOf(id), 'utf8'))
 export const listRunnerRecords = (): RunnerRecord[] => readdirSync(directory()).filter(file => file.endsWith('.json')).map(file => readRunnerRecord(file.slice(0, -5)))
+export function markRunnerStopping(id: string, reason: Reason): void {
+  const record = readRunnerRecord(id)
+  if (record.status === 'released' || record.reason === reason) return
+  save({ ...record, reason })
+}
 export async function releaseRunnerRecord(id: string, reason: Reason, runner: HostRunner = hostRunner): Promise<void> {
   const record = readRunnerRecord(id)
   if (record.status === 'released') return
+  const effectiveReason = record.reason === 'operator' ? 'operator' : reason
   try {
     if (record.vendor === 'box') {
       await remote(record.target, closeWorkspace(id), { signal: AbortSignal.timeout(30_000) })
@@ -37,7 +43,7 @@ export async function releaseRunnerRecord(id: string, reason: Reason, runner: Ho
       await endRental(record, runner)
       if (record.target?.pinnedHostsFile) rmSync(join(hostDirectory(), 'runner-keys', record.id), { force: true })
     }
-    save({ ...record, status: 'released', reason })
+    save({ ...record, status: 'released', reason: effectiveReason })
   } catch (error) { save({ ...record, status: 'unconfirmed', reason: String(error) }); throw new Error(`Runner ${id} teardown is unconfirmed. Check ${record.vendor} ${record.vendor === 'modal' ? record.resourceId ?? record.id : record.target.host} before renting again: ${error}`) }
 }
 export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, signal: AbortSignal): Promise<RunnerLease> {
@@ -82,7 +88,11 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     return ending
   }
   const stop = (reason: Reason) => { void release(reason).catch(passedOver) }
-  const cancel = () => stop('cancelled')
+  const cancel = () => {
+    let reason: Reason = 'cancelled'
+    try { if (readRunnerRecord(id).reason === 'operator') reason = 'operator' } catch {}
+    stop(reason)
+  }
   let scopes = 0
   const armIdle = () => { if (attached && scopes === 0) idleTimer = startTimeout(() => stop('idle'), idleMs) }
   async function active<T>(run: () => Promise<T>): Promise<T> {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { shQuote as q } from '../boxExecution.js'
 import { hostRunner } from '../ssh.js'
-import { openRunnerLease, runnerSpec } from './lease.js'
+import { openRunnerLease, readRunnerRecord, runnerSpec } from './lease.js'
 import { publishRunnerPid } from './workspace.js'
 import { runnerEventWriter } from './events.js'
 import { syncCommit } from './sync.js'
@@ -65,10 +65,11 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       const cachedir = spec.vendor === 'modal' && spec.cacheVolume ? q('/mercury-cache/' + key) : '"$HOME"/.cache/mercury-ci/' + key
       const launch = launchCommand(mode, lease.id, shard, shards, selected, command)
       const expires = Math.max(1, Math.ceil((Date.parse(lease.expiresAt) - Date.now()) / 1000))
-      const child = `${publishRunnerPid(lease.workdir, 'group-' + shard)}; exec timeout -k 2 ${expires} sh -ec ${q('unset MERCURY_RUNNER_ID; ' + launch)}`
-      const script = `set -eu; umask 077; cp -a ${q(worktree)} ${q(dir)}; cd ${q(dir)}; cache=${cachedir}; home=${q(lease.workdir)}/home-${shard}; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; rc=0; (setsid sh -ec ${q(child)}) || rc=$?; exit "$rc"`
+      const child = `exec 2>&3 3>&-; ${publishRunnerPid(lease.workdir, 'group-' + shard)}; exec timeout -k 2 ${expires} sh -ec ${q('unset MERCURY_RUNNER_ID; ' + launch)}`
+      const script = `set -eu; umask 077; cp -a ${q(worktree)} ${q(dir)}; cd ${q(dir)}; cache=${cachedir}; home=${q(lease.workdir)}/home-${shard}; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; rc=0; (exec 3>&2; setsid sh -ec ${q(child)} 2>/dev/null) || rc=$?; exit "$rc"`
       event({ type: 'start', shard })
       const { code } = await execute('ssh', [...runnerSshArgs(lease.target), script], { signal: lease.signal, log: (stream, text) => { event({ type: 'log', shard, stream, text }) } })
+      try { if (readRunnerRecord(lease.id).reason === 'operator') throw new Error('operator') } catch (error) { if (error instanceof Error && error.message === 'operator') throw error }
       event({ type: 'verdict', shard, code, wallMs: Math.round(performance.now() - start) }); return code
     }
     let next = 0
@@ -83,9 +84,13 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
     reason = ok ? 'completed' : 'failed'; return ok ? 0 : 1
   }) } finally {
     try {
-      await lease.release(reason)
+      let storedReason: string | undefined
+      try { storedReason = readRunnerRecord(lease.id).reason } catch {}
+      const releaseReason = storedReason === 'operator' ? 'operator' : reason
+      await lease.release(releaseReason)
       const elapsedMs = Date.now() - Date.parse(lease.startedAt)
-      event({ type: 'finished', reason: lease.signal.reason instanceof Error ? lease.signal.reason.message : reason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
+      const finishedReason = storedReason === 'operator' ? 'operator' : lease.signal.reason instanceof Error ? lease.signal.reason.message : reason
+      event({ type: 'finished', reason: finishedReason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
     } finally { writer?.close() }
   }
 }

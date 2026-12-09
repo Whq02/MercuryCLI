@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { writeBox } from '../../../../src/models/hosting/boxes.js'
-import { openRunnerLease, runnerSpec, readRunnerRecord, listRunnerRecords, releaseRunnerRecord } from '../../../../src/models/hosting/compute/lease.js'
+import { openRunnerLease, runnerSpec, readRunnerRecord, listRunnerRecords, markRunnerStopping, releaseRunnerRecord } from '../../../../src/models/hosting/compute/lease.js'
 import { appendRunnerEvent, readRunnerEvents } from '../../../../src/models/hosting/compute/events.js'
 import { hostRunner } from '../../../../src/models/hosting/ssh.js'
 import { exerciseContainers } from './containers.js'
@@ -112,6 +112,22 @@ try {
       try { process.kill(agentPid, 'SIGTERM') } catch {}
     }
   }
+  const downRows: Record<string, unknown>[] = []
+  const downCi = runCloudCi(['--target', 'box:proof', '--shards', '1', '--runtime', 'bare-ssh', '--', 'sh', '-c', 'echo ci-started; sleep 30'], { cwd: root, signal: AbortSignal.timeout(30_000), write: line => { downRows.push(JSON.parse(line)) } })
+  const downWait = Date.now() + 15_000
+  while (Date.now() < downWait && !downRows.some(r => r.type === 'log' && String(r.text).includes('ci-started'))) await new Promise(r => setTimeout(r, 100))
+  const downId = String(downRows[0]?.runner ?? '')
+  assert.ok(downId.startsWith('run-'), 'CI run emitted lease id before down')
+  markRunnerStopping(downId, 'operator')
+  await releaseRunnerRecord(downId, 'operator')
+  await downCi.catch(() => 1)
+  assert.equal(downRows.filter(r => r.type === 'verdict').length, 0, 'down must not emit command failed verdict')
+  assert.ok(!downRows.some(r => r.type === 'log' && /setsid: child/.test(String(r.text))), 'setsid teardown line must not leak as command output')
+  assert.equal(downRows.at(-1)?.type, 'finished')
+  assert.equal(downRows.at(-1)?.reason, 'operator')
+  assert.equal(readRunnerRecord(downId).status, 'released')
+  assert.equal(readRunnerRecord(downId).reason, 'operator')
+  console.log('#2592: cloud down during ci suppresses setsid noise and verdict and records operator: PASS')
   console.log('Git tip + tracked patch only, isolated Linux shards, cache reuse, nonzero verdict, idle teardown: PASS')
 } finally {
   try { if (started) docker('rm', '-f', box) } finally { try { if (built) docker('image', 'rm', image) } finally { rmSync(root, { recursive: true, force: true }) } }

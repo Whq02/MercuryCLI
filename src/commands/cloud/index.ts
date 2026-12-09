@@ -2,7 +2,7 @@ import { attachCloudAgent, forgetCloudAgent, runCloudAgent, stopCloudAgentFollow
 import { runCloudCi } from '../../models/hosting/compute/ci.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
-import { listRunnerRecords, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
+import { listRunnerRecords, markRunnerStopping, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
@@ -145,6 +145,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     },
     down: async rest => {
       const id = one(rest)
+      markRunnerStopping(id, 'operator')
       await stopCloudAgentFollower(id)
       await releaseRunnerRecord(id, 'operator')
       forgetCloudAgent(id)

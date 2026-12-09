@@ -1,7 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import {
   acquirePidLock,
   releasePidLock,
@@ -9,6 +11,19 @@ import {
   holderAlive,
 } from '../../src/platform/substrate/pidLock.ts'
 
+if (process.argv[2] === '--race-worker') {
+  const lockPath = process.argv[3]!
+  const owner = process.argv[4]!
+  const startAt = Number(process.argv[5] ?? '0')
+  while (Date.now() < startAt) await new Promise(r => setTimeout(r, 2))
+  const got = await acquirePidLock(lockPath, owner, { liveness: 'assume-alive' })
+  process.stdout.write(JSON.stringify({ held: got.held, owner, pid: process.pid }) + '\n')
+  if (got.held) {
+    await new Promise(r => setTimeout(r, 80))
+    await releasePidLock(lockPath, owner)
+  }
+  process.exit(0)
+}
 let failures = 0
 const ok = (cond: boolean, label: string, detail = '') => {
   console.log(`${cond ? '  ✅' : '  ❌'} ${label}${cond || detail === '' ? '' : ` — ${detail}`}`)
@@ -96,6 +111,163 @@ const L = (name: string) => join(tmp, name)
     ok(digits.held === false, '§7 no /proc here: a /proc-vocabulary record cannot be compared with a ps token ⇒ alive ⇒ blocked (never a death verdict across vocabularies)', `got ${JSON.stringify(digits)}; holderAlive in src/platform/substrate/pidLock.ts must answer alive when the record and the live token use different vocabularies`)
   }
 }
+
+{
+  const deadChild = spawn('sleep', ['0.01'], { stdio: 'ignore' })
+  const deadPid = deadChild.pid!
+  await new Promise<void>(r => deadChild.on('exit', () => r()))
+  const staleJson = JSON.stringify({ owner: 'dead-holder', pid: deadPid, acquiredAt: Date.now() - 60_000 })
+
+  const TRIALS = 200
+  const CONTENDERS = 4
+  const BATCH = 20
+  let bothHeld = 0
+  let noneHeld = 0
+  let exactOne = 0
+  for (let batchStart = 0; batchStart < TRIALS; batchStart += BATCH) {
+    const batchCount = Math.min(BATCH, TRIALS - batchStart)
+    const outcomes = await Promise.all(
+      Array.from({ length: batchCount }, async (_, j) => {
+        const idx = batchStart + j
+        const p = L(`race-${idx}.lock`)
+        writeFileSync(p, staleJson)
+        const results = await Promise.all(
+          Array.from({ length: CONTENDERS }, (_, k) =>
+            acquirePidLock(p, `contender-${idx}-${k}-${randomUUID().slice(0, 6)}`, { liveness: 'assume-alive' }),
+          ),
+        )
+        const winners = results.filter(r => r.held).length
+        const leftovers = readdirSync(tmp).filter(f => f.startsWith(`race-${idx}.lock.`))
+        return { winners, leftovers }
+      }),
+    )
+    for (const o of outcomes) {
+      if (o.winners === 1) exactOne++
+      else if (o.winners > 1) bothHeld++
+      else noneHeld++
+    }
+  }
+  ok(
+    bothHeld === 0 && noneHeld === 0 && exactOne === TRIALS,
+    `§8 ${TRIALS} trials × ${CONTENDERS} concurrent reclaimers on a stale lock: exactly one holds each time`,
+    `exactOne=${exactOne} bothHeld=${bothHeld} noneHeld=${noneHeld}; stale reclaim in src/platform/substrate/pidLock.ts must be atomic and never overwrite a winner with rename`,
+  )
+
+  const PROC_TRIALS = 12
+  let procBoth = 0
+  let procNone = 0
+  let procOne = 0
+  const selfScript = fileURLToPath(import.meta.url)
+  for (let t = 0; t < PROC_TRIALS; t++) {
+    const p = L(`proc-race-${t}.lock`)
+    writeFileSync(p, staleJson)
+    const startAt = Date.now() + 60
+    const workers = await Promise.all(
+      Array.from({ length: 3 }, (_, k) =>
+        new Promise<{ held: boolean }>((resolve, reject) => {
+          const child = spawn(process.execPath, [selfScript, '--race-worker', p, `proc-${t}-${k}`, String(startAt)], {
+            stdio: ['ignore', 'pipe', 'pipe'],
+          })
+          let out = ''
+          let err = ''
+          child.stdout.on('data', d => { out += String(d) })
+          child.stderr.on('data', d => { err += String(d) })
+          child.on('error', reject)
+          child.on('close', code => {
+            if (code !== 0) reject(new Error(`worker exited ${code}: ${err}`))
+            else resolve(JSON.parse(out.trim()) as { held: boolean })
+          })
+        }),
+      ),
+    )
+    const winners = workers.filter(w => w.held).length
+    if (winners === 1) procOne++
+    else if (winners > 1) procBoth++
+    else procNone++
+  }
+  ok(
+    procBoth === 0 && procNone === 0 && procOne === PROC_TRIALS,
+    `§8 ${PROC_TRIALS} multi-process trials × 3 concurrent reclaimers: exactly one process holds each time`,
+    `procOne=${procOne} procBoth=${procBoth} procNone=${procNone}`,
+  )
+
+  const liveChild = spawn('sleep', ['30'], { stdio: 'ignore' })
+  try {
+    const livePath = L('live-race.lock')
+    const livePayload = JSON.stringify({ owner: 'live-owner', pid: liveChild.pid, acquiredAt: Date.now() })
+    writeFileSync(livePath, livePayload)
+    const liveRace = await Promise.all(
+      Array.from({ length: 8 }, (_, k) => acquirePidLock(livePath, `intruder-${k}`, { liveness: 'assume-alive' })),
+    )
+    ok(
+      liveRace.every(r => !r.held && r.by?.pid === liveChild.pid) && readFileSync(livePath, 'utf8') === livePayload,
+      '§8 live holder is never taken from under 8 concurrent claimants',
+      JSON.stringify(liveRace),
+    )
+  } finally {
+    liveChild.kill('SIGKILL')
+    await new Promise<void>(r => liveChild.on('exit', () => r()))
+  }
+
+  const crashStep = async (label: string, setup: (lockPath: string) => void, expectReclaimGone = true): Promise<void> => {
+    const p = L(`crash-${randomUUID().slice(0, 8)}.lock`)
+    setup(p)
+    const t0 = Date.now()
+    const got = await acquirePidLock(p, `recover-${label}`, { liveness: 'assume-alive' })
+    const elapsedMs = Date.now() - t0
+    const heldByMe = got.held && JSON.parse(readFileSync(p, 'utf8')).owner === `recover-${label}`
+    const rel = await releasePidLock(p, `recover-${label}`)
+    const reapDebris = readdirSync(tmp).filter(f => f.startsWith(`${p.split('/').pop()!}.reap-`))
+    const reclaimGone = !expectReclaimGone || !existsSync(`${p}.reclaim`)
+    ok(
+      heldByMe && elapsedMs < 3000 && rel.outcome === 'removed' && reclaimGone && reapDebris.length === 0,
+      `§9 crashed reclaimer recovery (${label}) completes within seconds with no debris`,
+      `held=${got.held} elapsedMs=${elapsedMs} rel=${rel.outcome} reclaimExists=${existsSync(`${p}.reclaim`)} reapDebris=${JSON.stringify(reapDebris)}`,
+    )
+  }
+
+  await crashStep('orphan-claim-temp', p => {
+    writeFileSync(p, staleJson)
+    writeFileSync(`${p}.claim-999999-deadbeef`, staleJson)
+  })
+  await crashStep('dead-reclaim-token-before-unlink', p => {
+    writeFileSync(p, staleJson)
+    writeFileSync(`${p}.reclaim`, JSON.stringify({ owner: 'crashed-reclaimer', pid: deadPid, acquiredAt: Date.now() }))
+  })
+  await crashStep('corrupt-reclaim-token', p => {
+    writeFileSync(p, staleJson)
+    writeFileSync(`${p}.reclaim`, '{truncated')
+  })
+  await crashStep('expired-reclaim-token', p => {
+    writeFileSync(p, staleJson)
+    writeFileSync(`${p}.reclaim`, JSON.stringify({ owner: 'stuck-reclaimer', pid: process.pid, acquiredAt: Date.now() - 60_000 }))
+  })
+  await crashStep('killed-after-unlinking-stale-lock', p => {
+    writeFileSync(`${p}.reclaim`, JSON.stringify({ owner: 'crashed-mid-swap', pid: deadPid, acquiredAt: Date.now() }))
+  }, false)
+  await crashStep('killed-after-creating-new-lock-before-releasing-reclaim', p => {
+    writeFileSync(p, JSON.stringify({ owner: 'crashed-winner', pid: deadPid, acquiredAt: Date.now() }))
+    writeFileSync(`${p}.reclaim`, JSON.stringify({ owner: 'crashed-winner', pid: deadPid, acquiredAt: Date.now() }))
+  })
+  {
+    const p = L('crash-real-killed-reclaimer.lock')
+    const victim = spawn('sleep', ['30'], { stdio: 'ignore' })
+    writeFileSync(p, staleJson)
+    writeFileSync(`${p}.reclaim`, JSON.stringify({ owner: 'victim-reclaimer', pid: victim.pid, acquiredAt: Date.now() }))
+    victim.kill('SIGKILL')
+    await new Promise<void>(r => victim.on('exit', () => r()))
+    const t0 = Date.now()
+    const got = await acquirePidLock(p, 'recover-real-victim', { liveness: 'assume-alive' })
+    const elapsedMs = Date.now() - t0
+    const rel = await releasePidLock(p, 'recover-real-victim')
+    ok(
+      got.held && elapsedMs < 3000 && rel.outcome === 'removed' && !existsSync(`${p}.reclaim`),
+      '§9 real SIGKILLed reclaimer holding .reclaim recovers within seconds',
+      `held=${got.held} elapsedMs=${elapsedMs} rel=${rel.outcome}`,
+    )
+  }
+}
+
 rmSync(tmp, { recursive: true, force: true })
 if (failures > 0) {
   console.error(`prove-pidlock: ${failures} FAILURE(S)`)
