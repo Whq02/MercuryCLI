@@ -94,7 +94,7 @@ try {
     quitBySignal ? quitWith(quitFaultHome, atQuit('quit-fault', ORDINARY)) : null,
     withLiveRunner(
       async runner => {
-        fireCue(SCRATCH, runner.child.pid!)
+        await fireCue(SCRATCH, runner.child.pid!)
         for (const deadline = Date.now() + 10_000; crashRecords(liveHome).length === 0 && Date.now() < deadline; ) await new Promise(resume => setTimeout(resume, 50))
         return runner.child.exitCode
       },

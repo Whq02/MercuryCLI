@@ -56,7 +56,7 @@ try {
     withFixtureRunner(
       [{ kind: 'text', text: 'Still here after the fault.' }],
       async runner => {
-        fireCue(SCRATCH, runner.child.pid!)
+        await fireCue(SCRATCH, runner.child.pid!)
         await until(() => crashes(uncaughtHome, 'uncaught-exception').length > 0, 10_000)
         await runner.prompt('are you there')
         const outcome = await runner.waitFor('the turn after the fault ends', row => row.type === 'outcome', 60_000)
@@ -69,7 +69,7 @@ try {
         const ready = await until(() => snapshots(loopHome).length > 0, 30_000)
         const before = snapshots(loopHome)
         const signalled = Date.now()
-        fireCue(SCRATCH, runner.child.pid!)
+        await fireCue(SCRATCH, runner.child.pid!)
         const status = await Promise.race([runner.exited, new Promise<'still running'>(resume => setTimeout(() => resume('still running'), 15_000))])
         return { ready, before, status, ms: Date.now() - signalled, stderr: runner.stderr(), after: snapshots(loopHome) }
       },

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { appendFile, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import memoize from 'lodash-es/memoize.js'
@@ -629,6 +629,8 @@ export async function createAndSaveSnapshot(
   const hostBash = isHostPosixBash(shell.origin)
   const isEngine = shell.origin === 'engine'
   let scratchDir: string | null = null
+  let stagingFilePath: string | null = null
+  let published = false
   let zshWork: Promise<string[]> | null = null
 
   try {
@@ -664,6 +666,7 @@ export async function createAndSaveSnapshot(
       snapshotDir,
       `snapshot-${profile.kind}-${Date.now()}-${randomSnapshotSuffix()}.sh`,
     )
+    stagingFilePath = scratch ? snapshotFilePath : `${snapshotFilePath}.tmp`
 
     const baseEnv = withRoadPrograms(subprocessEnv(), shell.origin, shell.path)
     const enginePath = isEngine
@@ -672,7 +675,7 @@ export async function createAndSaveSnapshot(
     const pathValue = enginePath !== undefined ? enginePath : await resolveSnapshotPathValue(shell.path)
 
     const captureScript = buildCaptureScript({
-      snapshotFilePath,
+      snapshotFilePath: stagingFilePath,
       configFile: hasConfigFile ? configFile : null,
       collectDefinitions: hostBash || hasConfigFile || (!isEngine && (await hasLoginFile())),
       readBack: isEngine,
@@ -730,7 +733,7 @@ export async function createAndSaveSnapshot(
 
     let snapshotSize: number | undefined
     try {
-      snapshotSize = (await stat(snapshotFilePath)).size
+      snapshotSize = (await stat(stagingFilePath)).size
     } catch (error) {
       passedOver(error)
     }
@@ -757,10 +760,10 @@ export async function createAndSaveSnapshot(
 
     const mergedPath = pathWithLoginEntries(pathValue, loginExports(shell.path))
     if (mergedPath !== pathValue) {
-      await appendFile(snapshotFilePath, `export PATH=${quote([mergedPath])}\n`, 'utf8')
+      await appendFile(stagingFilePath, `export PATH=${quote([mergedPath])}\n`, 'utf8')
     }
     if (zshAliases.length > 0) {
-      await appendFile(snapshotFilePath, `${zshAliases.join('\n')}\n`, 'utf8')
+      await appendFile(stagingFilePath, `${zshAliases.join('\n')}\n`, 'utf8')
     }
 
     registerCleanup(async () => {
@@ -771,6 +774,8 @@ export async function createAndSaveSnapshot(
         logForDebugging(`failed to remove shell snapshot ${snapshotFilePath}: ${errorMessage(error)}`)
       }
     })
+    await rename(stagingFilePath, snapshotFilePath)
+    published = true
 
     return snapshotFilePath
   } catch (error) {
@@ -786,6 +791,9 @@ export async function createAndSaveSnapshot(
     return undefined
   } finally {
     if (zshWork !== null) await zshWork
+    if (!scratch && stagingFilePath !== null && !published) {
+      await rm(stagingFilePath, { force: true }).catch(passedOver)
+    }
     if (scratchDir !== null) {
       await rm(scratchDir, { recursive: true, force: true }).catch(error => {
         logForDebugging(`the login run's folder ${scratchDir} was not removed: ${errorMessage(error)}`)
