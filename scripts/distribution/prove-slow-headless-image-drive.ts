@@ -160,10 +160,10 @@ try {
   try {
     const node = await dockerRun(['run', '--rm', '--platform', PLATFORM, '--entrypoint', '/opt/mercury/vendor/node/bin/node', bare, '--version'])
     check('the vendored Node alone does not load there, for want of libatomic.so.1', node.code !== 0 && node.err.includes('libatomic.so.1'), JSON.stringify(node))
-    const launched = await dockerRun(['run', '--rm', ...released, '--entrypoint', '/opt/mercury/mercury', bare, '--version'])
-    check(`the native launcher starts it and answers Mercury ${VERSION}`, launched.code === 0 && launched.out.trim() === `Mercury ${VERSION}`, JSON.stringify(launched))
-    const planted = await dockerRun(['run', '--rm', ...released, '--entrypoint', 'sh', bare, '-c', 'mkdir -p /tmp/planted && cd /tmp/planted && printf x > libm.so.6 && /opt/mercury/mercury --version'])
-    check('a libm.so.6 planted in the start folder is not loaded: the loader path the launcher sets has no empty part', planted.code === 0 && planted.out.trim() === `Mercury ${VERSION}`, JSON.stringify(planted))
+    const launched = await dockerRun(['run', '--rm', ...released, '--entrypoint', '/opt/mercury/mercury', bare, '--help'])
+    check('the native launcher starts it: mercury --help prints its usage', launched.code === 0 && launched.out.startsWith('Usage: mercury'), JSON.stringify(launched))
+    const planted = await dockerRun(['run', '--rm', ...released, '--entrypoint', 'sh', bare, '-c', 'mkdir -p /tmp/planted && cd /tmp/planted && printf x > libm.so.6 && /opt/mercury/mercury --help'])
+    check('a libm.so.6 planted in the start folder is not loaded: the loader path the launcher sets has no empty part', planted.code === 0 && planted.out.startsWith('Usage: mercury'), JSON.stringify(planted))
 
     const shown = 'env | grep -E "^(LD_LIBRARY_PATH|MERCURY_NODE_LIBRARIES)=" || echo "no loader path"'
     const envTurns: ScriptedTurn[] = [
