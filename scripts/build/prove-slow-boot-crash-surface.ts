@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { withLiveRunner } from '../lib/builtProduct.ts'
 import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -44,76 +45,41 @@ const run = (args: string[], env: Record<string, string>, timeoutMs: number, cwd
 }
 const CARD = 'MERCURY COULD NOT START'
 
-section('§2 — the loud exit under node (a bundle of the real shutdown owner)')
+section('§2 — faults in a live session of the built product: a module the runtime cannot load fails LOUD, anything else is logged')
 {
-  const entry = join(work, 'entry.ts')
+  const faults = join(work, 'session-faults.cjs')
   writeFileSync(
-    entry,
+    faults,
     [
-      `import { failLoud, setupGracefulShutdown } from ${JSON.stringify(join(ROOT, 'src/platform/processes/gracefulShutdown.ts'))}`,
-      `const mode = process.env.PROOF_MODE`,
-      `const moduleErr = Object.assign(new Error("Cannot find module 'undici'\\nRequire stack:\\n- /x/runtime/dist/mercury.mjs"), { code: 'MODULE_NOT_FOUND' })`,
-      `setupGracefulShutdown()`,
-      `const keepAlive = setInterval(() => {}, 1000)`,
-      `if (mode === 'reject-module') {`,
-      `  void Promise.reject(moduleErr)`,
-      `} else if (mode === 'reject-plain') {`,
-      `  setTimeout(() => { clearInterval(keepAlive); process.exit(7) }, 1500)`,
-      `  void Promise.reject(new Error('background warm-up hiccup'))`,
-      `} else if (mode === 'boot-catch') {`,
-      `  Promise.reject(new Error('boot seam threw')).catch((error: unknown) => failLoud(error, 'boot'))`,
-      `} else if (mode === 'throw-module') {`,
-      `  setTimeout(() => { throw moduleErr }, 10)`,
-      `}`,
+      `const moduleErr = () => Object.assign(new Error("Cannot find module 'undici'\\nRequire stack:\\n- /x/runtime/dist/mercury.mjs"), { code: 'MODULE_NOT_FOUND' })`,
+      "process.on('SIGUSR2', () => {",
+      '  const mode = process.env.PROOF_MODE',
+      "  if (mode === 'reject-module') void Promise.reject(moduleErr())",
+      "  else if (mode === 'reject-plain') void Promise.reject(new Error('background warm-up hiccup'))",
+      "  else if (mode === 'throw-module') setImmediate(() => { throw moduleErr() })",
+      '})',
       '',
     ].join('\n'),
   )
-  const stub = join(work, 'shutdownRestoration.stub.ts')
-  writeFileSync(
-    stub,
-    'export function cleanupTerminalModes(): void {}\nexport function printResumeHint(): void {}\nexport function drainStdinForExit(): void {}\n',
-  )
-  const built = await Bun.build({
-    entrypoints: [entry],
-    target: 'node',
-    format: 'esm',
-    outdir: work,
-    naming: 'harness.mjs',
-    define: { MACRO: JSON.stringify({ VERSION: '0.0.0-proof' }), 'process.env.NODE_ENV': '"production"' },
-    plugins: [
-      {
-        name: 'stub-shutdown-restoration',
-        setup(b) {
-          b.onResolve({ filter: /shutdownRestoration\.js$/ }, () => ({ path: stub }))
-          b.onResolve({ filter: /^jsonc-parser$/ }, () => ({ path: join(ROOT, 'node_modules', 'jsonc-parser', 'lib', 'esm', 'main.js') }))
-        },
+  const fault = (mode: string, waitMs: number) =>
+    withLiveRunner(
+      async runner => {
+        const signalled = Date.now()
+        process.kill(runner.child.pid!, 'SIGUSR2')
+        const status = await Promise.race([runner.exited, new Promise<'alive'>(resume => setTimeout(() => resume('alive'), waitMs))])
+        return { status, ms: Date.now() - signalled, stderr: runner.stderr() }
       },
-    ],
-  })
-  if (!built.success) {
-    for (const log of built.logs) console.log(`    ${String(log)}`)
-  }
-  check('the shutdown owner bundles for node on its own', built.success)
-  const harness = join(work, 'harness.mjs')
-  if (built.success && existsSync(harness)) {
-    const a = run([harness], cleanEnv({ PROOF_MODE: 'reject-module' }), 8000)
-    check('a MODULE_NOT_FOUND rejection exits 1', a.status === 1, `status ${a.status} signal ${a.signal}`)
-    check('…inside the bound (never an idle)', a.ms < 6000, `${a.ms}ms`)
-    check('…with the card: cause names the module, consequence, next, report', a.stderr.includes(CARD) && /cause:\s+Cannot find module 'undici'/.test(a.stderr) && /consequence:/.test(a.stderr) && /next:\s+redeploy the runtime/.test(a.stderr) && /report:\s+\S+crash-\d+-boot\.json/.test(a.stderr), a.stderr.slice(0, 400))
-
-    const b = run([harness], cleanEnv({ PROOF_MODE: 'reject-plain' }), 8000)
-    check('a plain background rejection keeps the log-only posture (the session lives on; exit 7 is the harness)', b.status === 7 && !b.stderr.includes(CARD), `status ${b.status} stderr ${b.stderr.slice(0, 120)}`)
-
-    const c = run([harness], cleanEnv({ PROOF_MODE: 'boot-catch' }), 8000)
-    check('the boot catch exits 1 with the card for a non-module error', c.status === 1 && c.stderr.includes(CARD) && /cause:\s+Error: boot seam threw/.test(c.stderr) && /next:\s+run again with --debug/.test(c.stderr), `status ${c.status} ${c.stderr.slice(0, 300)}`)
-    check('…inside the bound', c.ms < 6000, `${c.ms}ms`)
-
-    const d = run([harness], cleanEnv({ PROOF_MODE: 'throw-module' }), 8000)
-    check('a MODULE_NOT_FOUND uncaught exception exits 1 with the card', d.status === 1 && d.stderr.includes(CARD) && /Cannot find module 'undici'/.test(d.stderr), `status ${d.status} ${d.stderr.slice(0, 300)}`)
-  }
+      { env: { NODE_OPTIONS: `--require ${faults}`, PROOF_MODE: mode } },
+    )
+  const [a, b, d] = await Promise.all([fault('reject-module', 8000), fault('reject-plain', 1500), fault('throw-module', 8000)])
+  check('a MODULE_NOT_FOUND rejection in a live session exits 1', a.status === 1, `status ${a.status}`)
+  check('…inside the bound (never an idle)', a.ms < 6000, `${a.ms}ms`)
+  check('…with the card: cause names the module, consequence, next, report', a.stderr.includes(CARD) && /cause:\s+Cannot find module 'undici'/.test(a.stderr) && /consequence:\s+the session was stopped/.test(a.stderr) && /next:\s+redeploy the runtime/.test(a.stderr) && /report:\s+\S+crash-\d+-boot\.json/.test(a.stderr), a.stderr.slice(-400))
+  check('a plain background rejection keeps the log-only posture: the session lives on, no card', b.status === 'alive' && !b.stderr.includes(CARD), `status ${b.status} stderr ${b.stderr.slice(-200)}`)
+  check('a MODULE_NOT_FOUND uncaught exception in a live session exits 1 with the card', d.status === 1 && d.stderr.includes(CARD) && /Cannot find module 'undici'/.test(d.stderr), `status ${d.status} ${d.stderr.slice(-300)}`)
 }
 
-section('§3 — the shipped artifact out of tree: the real boot path, unshimmed and with an injected module-load failure')
+section('§3 — the shipped artifact out of tree: the real boot path, unshimmed and with an injected boot failure')
 {
   const dist = join(ROOT, 'dist', 'mercury.mjs')
   if (!existsSync(dist)) {
@@ -130,18 +96,19 @@ section('§3 — the shipped artifact out of tree: the real boot path, unshimmed
     check('health --json out of tree exits 0|3 (init() ran through the bundled transport owners; 3 = the signed-out verdict fault)', plain.status === 0 || plain.status === 3, `status ${plain.status} signal ${plain.signal} ${plain.stderr.slice(0, 300)}`)
     check('…with no module-load failure and no card on stderr', !/Cannot find module|MERCURY COULD NOT START/.test(plain.stderr), plain.stderr.slice(0, 300))
 
-    const shim = join(work, 'missing-module.cjs')
+    const shim = join(work, 'boot-fault.cjs')
     writeFileSync(
       shim,
       [
         "const Module = require('node:module')",
         'const original = Module.prototype.require',
         'Module.prototype.require = function patched(id) {',
-        "  if (id === 'node:tls') {",
+        "  if (id === 'node:tls' && process.env.PROOF_BOOT_FAULT === 'module') {",
         "    const err = new Error(\"Cannot find module 'node:tls' (proof injection: a module the artifact cannot load)\")",
         "    err.code = 'MODULE_NOT_FOUND'",
         '    throw err',
         '  }',
+        "  if (id === 'node:tls' && process.env.PROOF_BOOT_FAULT === 'plain') throw new Error('boot seam threw')",
         '  return original.apply(this, arguments)',
         '}',
         '',
@@ -149,10 +116,13 @@ section('§3 — the shipped artifact out of tree: the real boot path, unshimmed
     )
     const pem = join(work, 'extra-ca.pem')
     writeFileSync(pem, '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n')
-    const injected = run(['--require', shim, bundle, 'health', '--json'], cleanEnv({ CI: 'true', NODE_EXTRA_CA_CERTS: pem }), 30_000, iso)
+    const injected = run(['--require', shim, bundle, 'health', '--json'], cleanEnv({ CI: 'true', NODE_EXTRA_CA_CERTS: pem, PROOF_BOOT_FAULT: 'module' }), 30_000, iso)
     check('an injected module-load failure on the real boot path exits 1 (never idles)', injected.status === 1, `status ${injected.status} signal ${injected.signal}`)
     check('…inside the bound', injected.ms < 20_000, `${injected.ms}ms`)
     check('…with the card naming the module and the next action', injected.stderr.includes(CARD) && /Cannot find module 'node:tls'/.test(injected.stderr) && /next:\s+redeploy the runtime/.test(injected.stderr), injected.stderr.slice(0, 400))
+    const seam = run(['--require', shim, bundle, 'health', '--json'], cleanEnv({ CI: 'true', NODE_EXTRA_CA_CERTS: pem, PROOF_BOOT_FAULT: 'plain' }), 30_000, iso)
+    check('the boot catch exits 1 with the card for a non-module error', seam.status === 1 && seam.stderr.includes(CARD) && /cause:\s+Error: boot seam threw/.test(seam.stderr) && /next:\s+run again with --debug/.test(seam.stderr), `status ${seam.status} ${seam.stderr.slice(0, 300)}`)
+    check('…inside the bound', seam.ms < 6000, `${seam.ms}ms`)
   }
 }
 
