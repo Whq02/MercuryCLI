@@ -121,6 +121,7 @@ export function addToTotalSessionCost(
     webSearchRequests,
     costUSD: recordedCost,
     ...(pricing === undefined ? {} : { basis: pricing.basis }),
+    ...((usage as { usage_source?: unknown }).usage_source === 'estimated' ? { estimated: true as const } : {}),
   })
 
   const workload = getWorkload()

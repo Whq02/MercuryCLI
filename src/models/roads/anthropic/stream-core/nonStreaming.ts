@@ -21,6 +21,7 @@ import {
 import type { HeldBusyRetryWait } from '../../busyRetry.js'
 import { nonstreamingFallbackCeilingMs, patienceSeconds } from '../../patience.js'
 import type { Options } from '../streamCore.js'
+import type { RequestGate } from '../../requestGate.js'
 export function getNonstreamingFallbackTimeoutMs(): number {
   return nonstreamingFallbackCeilingMs()
 }
@@ -39,6 +40,7 @@ export async function* executeNonStreamingRequest(
     initialConsecutive529Errors?: number
     querySource?: QuerySource
     onHeldWait?: (wait: HeldBusyRetryWait) => void
+    gate?: RequestGate
   },
   paramsFromContext: (context: RetryContext) => BetaMessageStreamParams,
   onAttempt: (attempt: number, start: number, maxOutputTokens: number) => void,
@@ -96,6 +98,7 @@ export async function* executeNonStreamingRequest(
       initialConsecutive529Errors: retryOptions.initialConsecutive529Errors,
       querySource: retryOptions.querySource,
       ...(retryOptions.onHeldWait !== undefined ? { onHeldWait: retryOptions.onHeldWait } : {}),
+      ...(retryOptions.gate !== undefined ? { gate: retryOptions.gate } : {}),
       healClientContract: true,
     },
   )

@@ -39,10 +39,12 @@ const { relayCallModel } = await import('../../../../src/models/agent-host/remot
 const { relayToolRow } = await import('../../../../src/models/agent-host/remote/relayToolRows.ts')
 const { RELAY_CALL_PATH } = await import('../../../../src/models/agent-host/relayWire.ts')
 const { MAX_SEARCH_USES } = await import('../../../../src/tools/engines/web-search/nativeSearchRequest.ts')
+const { holdWithin, quoteCall } = await import('../../../../src/models/agent-host/local/relayMoney.ts')
 type CallModelParams = import('../../../../src/models/roads/callModelContract.ts').CallModelParams
 type CallModel = import('../../../../src/models/roads/callModelContract.ts').CallModel
 type Tool = import('../../../../src/tools/kit/tool.ts').Tool
 type RelayPolicy = import('../../../../src/models/agent-host/local/relayServer.ts').RelayPolicy
+type Captured = import('../../../compact/overflowFixture.ts').Captured
 
 let failures = 0
 let checks = 0
@@ -63,6 +65,23 @@ const mcpTool = {
   prompt: async () => 'Looks a relay fixture row up.',
   description: async () => 'Looks a relay fixture row up.',
 } as unknown as Tool
+
+const OUTPUT_LIMITS = ['max_tokens', 'max_completion_tokens', 'max_output_tokens']
+const apartFromLimit = (text: string): { rest: string; limit: number | undefined } => {
+  const body = JSON.parse(text) as Record<string, any>
+  let limit: number | undefined
+  for (const field of OUTPUT_LIMITS) {
+    if (typeof body[field] !== 'number') continue
+    limit = body[field]
+    delete body[field]
+  }
+  if (typeof body.generationConfig?.maxOutputTokens === 'number') {
+    limit = body.generationConfig.maxOutputTokens
+    delete body.generationConfig.maxOutputTokens
+    if (Object.keys(body.generationConfig).length === 0) delete body.generationConfig
+  }
+  return { rest: JSON.stringify(body), limit }
+}
 
 const firstDifference = (a: string, b: string): string => {
   let at = 0
@@ -214,8 +233,10 @@ try {
       const shape = (turns: any[][]): string => JSON.stringify(turns.map(turn => turn.filter(row => row.type === 'assistant').map(row => ({ content: row.message.content.map((block: any) => block.type === 'tool_use' ? { type: block.type, name: block.name, input: block.input } : { type: block.type, text: block.text }), stop: row.message.stop_reason, usage: [row.message.usage?.input_tokens, row.message.usage?.output_tokens], error: row.isApiErrorMessage === true }))))
       check(`${lane}: two turns reach the provider through the relay`, relayedBodies.length === directBodies.length && directBodies.length >= 2, { direct: directBodies.length, relayed: relayedBodies.length }, 'the relay must make exactly the provider requests the direct call makes')
       for (let turn = 0; turn < Math.min(directBodies.length, relayedBodies.length); turn++) {
-        const same = directBodies[turn] === relayedBodies[turn]
-        check(`${lane}: request ${turn + 1} through the relay is byte-identical to the direct request`, same, same ? '' : firstDifference(directBodies[turn]!, relayedBodies[turn]!), 'a field of CallModelParams was lost or changed between relayCallOf (remote/relayClient.ts) and serve (local/relayServer.ts)')
+        const direct = apartFromLimit(directBodies[turn]!)
+        const relayed = apartFromLimit(relayedBodies[turn]!)
+        const same = direct.rest === relayed.rest
+        check(`${lane}: request ${turn + 1} through the relay is the direct request byte for byte but for an output limit no larger than the direct one`, same && relayed.limit !== undefined && (direct.limit === undefined || relayed.limit <= direct.limit), same ? { direct: direct.limit, relayed: relayed.limit } : firstDifference(direct.rest, relayed.rest), 'a field of CallModelParams was lost or changed between relayCallOf (remote/relayClient.ts) and serve (local/relayServer.ts), or the road did not cap its output limit by options.outputAllowance')
       }
       check(`${lane}: the runner receives the reply the direct call receives`, shape(direct.rows) === shape(relayed.rows), firstDifference(shape(direct.rows), shape(relayed.rows)), 'relay frames must carry every row routedCallModel yields')
       check(`${lane}: the relay host metered the calls`, relay.calls() === relayedBodies.length || relay.calls() === 2, relay.calls())
@@ -287,59 +308,71 @@ try {
     await toolsTunnel.close(); await toolsRelay.close()
   }
 
-  const unmetered: CallModel = async function* () { yield createAssistantMessage({ content: 'synthetic reply without usage' }) }
+  const unmetered: CallModel = async function* (params) {
+    params.options.requestGate?.sent()
+    yield createAssistantMessage({ content: 'synthetic reply without usage' })
+  }
   const estimated = await startModelRelay(policyOf('estimate', [model]), unmetered)
   const estimateTunnel = await tunnelTo(estimated.port, 'estimate')
   try {
     const result = await post(estimateTunnel.socketPath, 'capability-estimate', JSON.stringify(good))
     const frame = result.body.trim().split('\n').map(line => JSON.parse(line)).find(row => row.end)
-    check('a normal provider reply without usage is settled once from its request and reply', result.status === 200 && estimated.spentUsd() > 0 && frame?.spend.length === 1 && frame.spend[0].costUSD === estimated.spentUsd() && frame.spend[0].outputTokens > 0, { spent: estimated.spentUsd(), frame })
+    const whole = holdWithin(quoteCall(model, Buffer.byteLength(JSON.stringify(good)), undefined, false), 5)!.usd
+    check('a reply that reports no usage, on a road whose vendor publishes no top speed, is charged its whole hold, once', result.status === 200 && frame?.spend.length === 1 && frame.spend[0].costUSD === estimated.spentUsd() && Math.abs(estimated.spentUsd() - whole) < 1e-9, { spent: estimated.spentUsd(), whole, frame }, 'serve() in local/relayServer.ts settles a call with no usage report at unreportedUsd() (local/relayMoney.ts)')
   } finally {
     await estimateTunnel.close(); await estimated.close()
   }
 
   let attempts = 0
-  const interrupted: CallModel = async function* () {
+  const interrupted: CallModel = async function* (params) {
     attempts++
+    params.options.requestGate?.sent()
     yield createAssistantMessage({ content: 'Partial fixture reply.' })
     throw new DOMException('Fixture stream cancelled', 'AbortError')
   }
   const pricedModel = 'gpt-5.6-sol'
   const body = JSON.stringify({ ...good, options: { ...good.options, model: pricedModel } })
-  const quote = calculateUSDCost(pricedModel, { ...EMPTY_USAGE, input_tokens: Math.ceil(Buffer.byteLength(body) / 3) })
-  const opening = { calls: 0, spentUsd: 1 - quote - 0.000001 }
-  let saved = opening
-  const cancelled = await startModelRelay(policyOf('cancelled', [pricedModel], { maxUsd: 1 }), interrupted, opening, ledger => { saved = ledger })
+  const pricedQuote = quoteCall(pricedModel, Buffer.byteLength(body), undefined, false)
+  let saved = { calls: 0, spentUsd: 0 }
+  const cancelled = await startModelRelay(policyOf('cancelled', [pricedModel], { maxUsd: 1 }), interrupted, saved, { settled: ledger => { saved = ledger } })
   const cancelledTunnel = await tunnelTo(cancelled.port, 'cancelled')
   try {
     const cut = await post(cancelledTunnel.socketPath, 'capability-cancelled', body)
     const next = await post(cancelledTunnel.socketPath, 'capability-cancelled', body)
-    check('an interrupted priced stream persists its estimate before another dispatch', cut.body.includes('Fixture stream cancelled') && saved.spentUsd >= 1 && saved.spentUsd === cancelled.spentUsd() && saved.calls === 1 && attempts === 1 && next.status === 402, { saved, attempts, next: next.status })
+    const whole = holdWithin(pricedQuote, 1)!.usd
+    check('a stream cut before any usage report is charged its whole hold, saved before another dispatch, and what is left refuses the next', cut.body.includes('Fixture stream cancelled') && Math.abs(saved.spentUsd - whole) < 1e-9 && saved.spentUsd === cancelled.spentUsd() && saved.calls === 1 && attempts === 1 && next.status === 402 && next.body.includes('larger --model-budget'), { saved, whole, attempts, next: next.status })
   } finally {
     await cancelledTunnel.close(); await cancelled.close()
   }
 
-  const entered = Promise.withResolvers<void>()
+  let running = 0
+  let most = 0
+  let entries = 0
   const finish = Promise.withResolvers<void>()
   const metered: CallModel = async function* (params) {
-    entered.resolve()
+    entries++
+    running++
+    most = Math.max(most, running)
+    params.options.requestGate?.sent()
     await finish.promise
-    addToTotalSessionCost(0, EMPTY_USAGE, params.options.model)
+    addToTotalSessionCost(0.01, { ...EMPTY_USAGE, input_tokens: 10, output_tokens: 10 }, params.options.model)
+    running--
     yield createAssistantMessage({ content: 'fixture reply' })
   }
-  const held = await startModelRelay(policyOf('hold', [pricedModel], { maxUsd: quote * 1.5 }), metered)
+  const waits: number[] = []
+  const held = await startModelRelay(policyOf('hold', [pricedModel], { maxUsd: 1 }), metered, undefined, { waiting: state => { waits.push(state.calls) } })
   const heldTunnel = await tunnelTo(held.port, 'hold')
   try {
     const send = () => post(heldTunnel.socketPath, 'capability-hold', body)
-    const first = send()
-    await entered.promise
-    const second = send()
-    const deadline = setTimeout(() => finish.resolve(), 2000)
-    const busy = await second
-    finish.resolve(); clearTimeout(deadline)
-    await first
-    const after = await send()
-    check('a pending input reservation blocks a second prompt and is released on metered completion', busy.status === 402 && busy.body.includes(`input is estimated at $${quote.toFixed(4)}`) && busy.body.includes(`$${quote.toFixed(4)} is held`) && busy.body.includes('larger --model-budget') && after.status === 200 && held.calls() === 2 && held.spentUsd() === 0, { busy: busy.status, after: after.status, calls: held.calls(), spend: held.spentUsd() })
+    const answers = [send(), send(), send()]
+    for (let tries = 0; entries < 1 || waits.at(-1) !== 2; tries++) {
+      if (tries > 400) break
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+    const whileHeld = { entries, waiting: waits.at(-1) }
+    finish.resolve()
+    const statuses = (await Promise.all(answers)).map(answer => answer.status)
+    check('calls that find the budget held by another wait, say so, and each runs once room returns: never two at once on a budget one fills', whileHeld.entries === 1 && whileHeld.waiting === 2 && statuses.every(status => status === 200) && most === 1 && entries === 3 && waits.at(-1) === 0 && held.calls() === 3, { whileHeld, statuses, most, entries, waits, calls: held.calls() }, 'place() in local/relayServer.ts waits on roomFrees() while another call holds the money and reports watch.waiting')
   } finally {
     finish.resolve(); await heldTunnel.close(); await held.close()
   }
@@ -382,27 +415,6 @@ try {
     ranLate++
     yield createAssistantMessage({ content: 'ran' })
   }
-  let release = (): void => {}
-  const gate = new Promise<void>(resolve => { release = resolve })
-  let started = 0
-  const slow: CallModel = async function* (params) {
-    started++
-    await gate
-    addToTotalSessionCost(0.75, { ...EMPTY_USAGE, input_tokens: 1200, output_tokens: 300 }, params.options.model)
-    yield createAssistantMessage({ content: 'charged' })
-  }
-  const edge = await startModelRelay(policyOf('edge', [model], { maxUsd: 1, maxInFlight: 2 }), slow)
-  const edgeTunnel = await tunnelTo(edge.port, 'edge')
-  const parallel = Array.from({ length: 6 }, () => post(edgeTunnel.socketPath, 'capability-edge', JSON.stringify(good)))
-  while (started < 2) await new Promise(resolve => setTimeout(resolve, 5))
-  await new Promise(resolve => setTimeout(resolve, 50))
-  const startedAtTheEdge = started
-  release()
-  const answers = await Promise.all(parallel)
-  check('hostile box: parallel calls at the budget edge overshoot by at most the calls in flight', startedAtTheEdge === 2 && started === 2 && answers.filter(answer => answer.status === 200).length === 2 && answers.filter(answer => answer.status === 402).length === 4 && edge.spentUsd() === 1.5, { startedAtTheEdge, started, statuses: answers.map(answer => answer.status), spent: edge.spentUsd() }, 'answer() in local/relayServer.ts must take a slot before admitted() checks the budget, so at most maxInFlight calls run past it')
-  await edgeTunnel.close()
-  await edge.close()
-
   const late = await startModelRelay(policyOf('late', [model], { maxCalls: 1, maxInFlight: 4 }), slowless)
   const lateTunnel = await tunnelTo(late.port, 'late')
   const lateAnswers = await Promise.all(Array.from({ length: 4 }, () => postInHalves(lateTunnel.socketPath, 'capability-late', JSON.stringify(good), 100)))
@@ -411,6 +423,63 @@ try {
   check('hostile box: a refused body gives its place in the call budget back', refunded.status === 402 && late.calls() === 1, { status: refunded.status, calls: late.calls() })
   await lateTunnel.close()
   await late.close()
+
+  const relayed = async (name: string, maxUsd: number, models: readonly [string, ...string[]], send: (socketPath: string) => Promise<void>): Promise<{ calls: number; spent: number; requests: Captured[] }> => {
+    const relay = await startModelRelay(policyOf(name, models, { maxUsd }), callModelForRunner)
+    const tunnel = await tunnelTo(relay.port, name)
+    const from = fixture.captured.length
+    try {
+      await send(tunnel.socketPath)
+      return { calls: relay.calls(), spent: relay.spentUsd(), requests: fixture.captured.slice(from) }
+    } finally {
+      await tunnel.close(); await relay.close()
+    }
+  }
+  const bodyFor = (asked: string): string => JSON.stringify({ ...good, options: { ...good.options, model: asked } })
+  const usd = (asked: string, input: number, output: number): number => calculateUSDCost(asked, { ...EMPTY_USAGE, input_tokens: input, output_tokens: output })
+
+  const opusQuote = quoteCall(model, 3000, undefined, false)
+  check('a prompt is held at the dearest rate the road can bill it, a one-hour cache write', opusQuote.inputUsd === calculateUSDCost(model, { ...EMPTY_USAGE, cache_creation_input_tokens: 1000, cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 } }) && opusQuote.inputUsd > usd(model, 1000, 0), opusQuote, 'quoteCall() in local/relayMoney.ts holds the prompt at dearestInputUsd()')
+
+  for (const asked of [model, pricedModel]) {
+    fixture.script(request => ({ text: 'long', usage: { input: 10, output: Number(request.body.max_tokens ?? request.body.max_output_tokens) } }))
+    const statuses: number[] = []
+    const out = await relayed(`out-${asked}`, 1, [asked], async socketPath => {
+      statuses.push(...(await Promise.all(Array.from({ length: 8 }, () => post(socketPath, `capability-out-${asked}`, bodyFor(asked))))).map(answer => answer.status))
+    })
+    const limits = out.requests.map(row => Number(row.body.max_tokens ?? row.body.max_output_tokens))
+    check(`${asked}: eight parallel calls asking for the longest reply stay inside a $1 budget, each held to the reply the budget had room for`, out.spent <= 1 + 1e-9 && statuses.includes(200) && statuses.includes(402) && statuses.every(status => status === 200 || status === 402) && limits.every(limit => Number.isFinite(limit) && limit < quoteCall(asked, 1, undefined, false).askedTokens), { spent: out.spent, statuses, limits }, 'admitted() holds input plus the allowance and serve() carries it as options.outputAllowance, which every road caps its output limit by')
+  }
+
+  const refusalTurn = (status: number, type: string) => ({ error: { status, body: { type: 'error', error: { type, message: `fixture ${status}` } } } })
+  fixture.script([refusalTurn(429, 'rate_limit_error'), refusalTurn(429, 'rate_limit_error'), refusalTurn(429, 'rate_limit_error'), { text: 'ok', usage: { input: 10, output: 2 } }])
+  const limited = await relayed('limited', 5, [model], async socketPath => { await post(socketPath, 'capability-limited', bodyFor(model)) })
+  check('three 429s then an answer are one call, charged the answer’s usage alone and at the asked model’s price though the reply names another model', limited.calls === 1 && limited.requests.length === 4 && Math.abs(limited.spent - usd(model, 10, 2)) < 1e-12, { calls: limited.calls, requests: limited.requests.length, spent: limited.spent, owed: usd(model, 10, 2) }, 'withRetry reports an unread refusal to the gate and the relay charges it nothing; atAskedPrice() in local/relayServer.ts prices a spend row at the asked model')
+
+  fixture.script([refusalTurn(503, 'api_error'), { text: 'ok', usage: { input: 10, output: 2 } }])
+  const unavailable = await relayed('unavailable', 5, [model], async socketPath => { await post(socketPath, 'capability-unavailable', bodyFor(model)) })
+  const promptRead = quoteCall(model, Buffer.byteLength(bodyFor(model)), undefined, false).unreportedInputUsd
+  check('a 503 then an answer are two calls: the first charged its prompt at a token a byte, the second its usage', unavailable.calls === 2 && unavailable.requests.length === 2 && Math.abs(unavailable.spent - promptRead - usd(model, 10, 2)) < 1e-12, { calls: unavailable.calls, requests: unavailable.requests.length, spent: unavailable.spent, owed: promptRead + usd(model, 10, 2) }, 'withRetry asks the gate before a request after a read failure; another() charges promptReadUsd() and admits the retry as a new call')
+
+  for (const asked of [model, pricedModel, 'glm-5.2', 'grok-4.7']) {
+    fixture.script([{ drop: true }, { text: 'ok', usage: { input: 10, output: 2 } }])
+    const dropped = await relayed(`dropped-${asked}`, 5, [asked], async socketPath => { await post(socketPath, `capability-dropped-${asked}`, bodyFor(asked)) })
+    const quote = quoteCall(asked, Buffer.byteLength(bodyFor(asked)), undefined, false)
+    const owed = Math.min(holdWithin(quote, 5)!.usd, quote.unreportedInputUsd) + usd(asked, 10, 2)
+    check(`${asked}: a connection dropped before the reply's headers, then an answer, are two calls: the first charged its prompt at a token a byte, the second its usage`, dropped.calls === 2 && dropped.requests.length === 2 && Math.abs(dropped.spent - owed) < 1e-12, { calls: dropped.calls, requests: dropped.requests.length, spent: dropped.spent, owed }, 'fateOfFault() in roads/requestGate.ts reads a fetch that failed before headers as read, and the road asks gate.another() before it sends again')
+  }
+
+  process.env.MERCURY_BUSY_RETRY_SCALE = '0.001'
+  fixture.script(() => refusalTurn(529, 'overloaded_error'))
+  const busy = await relayed('busy', 5, [model], async socketPath => { await post(socketPath, 'capability-busy', bodyFor(model)) })
+  delete process.env.MERCURY_BUSY_RETRY_SCALE
+  check('a call the provider refused with 529 to the end costs nothing and counts once', busy.calls === 1 && busy.requests.length > 1 && busy.spent === 0, { calls: busy.calls, requests: busy.requests.length, spent: busy.spent })
+
+  fixture.script([{ cut: { text: 'partial reply' } }, { text: 'never asked', usage: { input: 10, output: 2 } }])
+  const cutBody = bodyFor(pricedModel)
+  const cutStream = await relayed('cut', 1, [pricedModel], async socketPath => { await post(socketPath, 'capability-cut', cutBody) })
+  const cutHold = holdWithin(quoteCall(pricedModel, Buffer.byteLength(cutBody), undefined, false), 1)!.usd
+  check('a request that began to stream is never followed by another in the same call, and its cut reply is charged its whole hold', cutStream.requests.length === 1 && cutStream.calls === 1 && Math.abs(cutStream.spent - cutHold) < 1e-9, { requests: cutStream.requests.length, calls: cutStream.calls, spent: cutStream.spent, cutHold }, 'openTurnRetries ends a gated call at a fault that followed a stream byte (engine/requests/withRetry.ts)')
 
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
   const pasted = { id: 1, type: 'image' as const, content: png, mediaType: 'image/png' }

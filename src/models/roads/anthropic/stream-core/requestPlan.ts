@@ -122,7 +122,7 @@ export function toolRosterOf(
     )
   }
 
-  if (plan.wireWhy === 'gateway-unprobed' && gatewayProbePolicyAllows() && modelSupportsToolReference(options.model) && isToolSearchToolAvailable(tools) && isToolSearchEnabledOptimistic()) {
+  if (plan.wireWhy === 'gateway-unprobed' && options.requestGate === undefined && gatewayProbePolicyAllows() && modelSupportsToolReference(options.model) && isToolSearchToolAvailable(tools) && isToolSearchEnabledOptimistic()) {
     const host = gatewayHost()
     if (host !== null) {
       void ensureGatewayProbe(

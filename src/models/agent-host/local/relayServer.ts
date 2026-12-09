@@ -17,7 +17,9 @@ import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { getEmptyToolPermissionContext } from '../../../tools/kit/tool.js'
 import { MAX_SEARCH_USES, type NativeWebSearchRequest } from '../../../tools/engines/web-search/nativeSearchRequest.js'
 import type { CallModel } from '../../roads/callModelContract.js'
+import type { RequestFate, RequestGate } from '../../roads/requestGate.js'
 import { RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal } from '../relayWire.js'
+import { holdWithin, leastUsd, promptReadUsd, quoteCall, unreportedUsd, type CallQuote, type Hold } from './relayMoney.js'
 import { relayedTool } from './relayedTools.js'
 
 export type RelayPolicy = {
@@ -30,6 +32,13 @@ export type RelayPolicy = {
 }
 
 type RelayLedger = { readonly calls: number; readonly spentUsd: number }
+
+type RelayWaiting = { readonly calls: number; readonly spentUsd: number; readonly heldUsd: number }
+
+export type RelayWatch = {
+  settled?(ledger: RelayLedger): void
+  waiting?(state: RelayWaiting): void
+}
 
 type ModelRelay = {
   readonly port: number
@@ -149,17 +158,25 @@ function carriedOptions(options: RelayCallOptions): RelayCarriedOptions {
   return Object.fromEntries(Object.entries(named).filter(([, value]) => value !== undefined)) as RelayCarriedOptions
 }
 
-export async function startModelRelay(policy: RelayPolicy, callModel: CallModel, opening: RelayLedger = { calls: 0, spentUsd: 0 }, settled: (ledger: RelayLedger) => void = () => {}): Promise<ModelRelay> {
+export async function startModelRelay(policy: RelayPolicy, callModel: CallModel, opening: RelayLedger = { calls: 0, spentUsd: 0 }, watch: RelayWatch = {}): Promise<ModelRelay> {
   if (!Number.isInteger(policy.maxInFlight) || policy.maxInFlight < 1) throw new Error('A model relay needs room for one call in flight.')
   const wanted = digestOf(`Bearer ${policy.capability}`)
   const bodyLimitBytes = Math.max(...policy.models.map(model => imageLimitsForModel(model).maxRequestBytes))
   const waiting: (() => void)[] = []
+  const roomWaiters: (() => void)[] = []
   let inFlight = 0
   let calls = opening.calls
   let spentUsd = opening.spentUsd
-  const heldInput = new Map<RelayCall, number>()
-  const committedUsd = (): number => [...heldInput.values()].reduce((total, cost) => total + cost, spentUsd)
-  const checkpoint = (): void => settled({ calls, spentUsd: committedUsd() })
+  let callsWaiting = 0
+  const holds = new Map<RelayCall, number>()
+  const heldUsd = (): number => [...holds.values()].reduce((total, usd) => total + usd, 0)
+  const committedUsd = (): number => spentUsd + heldUsd()
+  const checkpoint = (): void => watch.settled?.({ calls, spentUsd: committedUsd() })
+  const release = (call: RelayCall): void => {
+    if (!holds.delete(call)) return
+    checkpoint()
+    for (const wake of roomWaiters.splice(0)) wake()
+  }
 
   const slot = async (signal: AbortSignal): Promise<void> => {
     if (signal.aborted) throw new Refusal(499, 'The runner left before its call was admitted.')
@@ -187,7 +204,48 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     else next()
   }
 
-  const admitted = async (request: IncomingMessage) => {
+  const roomFrees = (signal: AbortSignal): Promise<void> => new Promise((resolve, reject) => {
+    const woken = (): void => {
+      signal.removeEventListener('abort', left)
+      resolve()
+    }
+    const left = (): void => {
+      const at = roomWaiters.indexOf(woken)
+      if (at >= 0) roomWaiters.splice(at, 1)
+      reject(new Refusal(499, 'The runner left while its call waited for room in the model budget.'))
+    }
+    if (signal.aborted) return left()
+    roomWaiters.push(woken)
+    signal.addEventListener('abort', left, { once: true })
+  })
+  const toldWaiting = (): void => watch.waiting?.({ calls: callsWaiting, spentUsd, heldUsd: heldUsd() })
+  const place = async (call: RelayCall, quote: CallQuote, signal: AbortSignal): Promise<Hold> => {
+    let waited = false
+    try {
+      for (;;) {
+        const hold = holdWithin(quote, policy.maxUsd - committedUsd())
+        if (hold !== undefined) {
+          holds.set(call, hold.usd)
+          return hold
+        }
+        const least = leastUsd(quote)
+        if (least > policy.maxUsd - spentUsd || holds.size === 0) throw new Refusal(402, `This input${quote.searches > 0 ? ` with its ${quote.searches} web searches` : ''} and at least ${quote.floorTokens} tokens of reply are estimated at $${least.toFixed(4)}; $${spentUsd.toFixed(4)} is spent and $${heldUsd().toFixed(4)} is held for other calls, against a $${policy.maxUsd.toFixed(2)} model budget. No model call was started. Start it again with a larger --model-budget.`)
+        if (!waited) {
+          waited = true
+          callsWaiting += 1
+          toldWaiting()
+        }
+        await roomFrees(signal)
+      }
+    } finally {
+      if (waited) {
+        callsWaiting -= 1
+        toldWaiting()
+      }
+    }
+  }
+
+  const admitted = async (request: IncomingMessage, signal: AbortSignal) => {
     if (calls >= policy.maxCalls) throw new Refusal(402, `This cloud runner has made its ${policy.maxCalls} model calls; start it again with a larger --max-calls to go on.`)
     if (spentUsd >= policy.maxUsd) throw new Refusal(402, `This cloud runner has spent $${spentUsd.toFixed(2)} of its $${policy.maxUsd.toFixed(2)} model budget; start it again with a larger --model-budget to go on.`)
     calls += 1
@@ -197,20 +255,15 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
       const build = runningBuildTree()
       if (call.build !== build) throw new Refusal(409, `The cloud runner runs Mercury build ${call.build ?? 'from source'} and this computer runs ${build ?? 'from source'}; mercury cloud agent installs this computer’s build on the runner.`)
       if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
-      const inputTokens = Math.ceil(Buffer.byteLength(body) / 3)
-      const searches = searchOf(call.options.nativeWebSearch) === undefined ? 0 : MAX_SEARCH_USES
-      const cost = calculateUSDCost(call.options.model, { ...EMPTY_USAGE, input_tokens: inputTokens, server_tool_use: { ...EMPTY_USAGE.server_tool_use, web_search_requests: searches } })
-      const committed = committedUsd()
-      if (committed + cost > policy.maxUsd) throw new Refusal(402, `This input${searches > 0 ? ` and its ${searches} web searches are` : ' is'} estimated at $${cost.toFixed(4)}; $${spentUsd.toFixed(4)} is spent and $${(committed - spentUsd).toFixed(4)} is held for other calls, against a $${policy.maxUsd.toFixed(2)} model budget. No model call was started. Start it again with a larger --model-budget.`)
-      heldInput.set(call, cost)
-      return { call, inputTokens }
+      const quote = quoteCall(call.options.model, Buffer.byteLength(body), call.options.maxOutputTokensOverride, searchOf(call.options.nativeWebSearch) !== undefined)
+      return { call, quote, hold: await place(call, quote, signal), inputTokens: Math.ceil(Buffer.byteLength(body) / 3) }
     } catch (error) {
       calls -= 1
       throw error
     }
   }
 
-  const serve = async (call: RelayCall, inputTokens: number, response: ServerResponse, signal: AbortSignal): Promise<void> => {
+  const serve = async (call: RelayCall, quote: CallQuote, first: Hold, inputTokens: number, response: ServerResponse, signal: AbortSignal): Promise<void> => {
     let written: Promise<void> = Promise.resolve()
     const send = (line: string): Promise<void> => {
       written = written.then(async () => {
@@ -226,6 +279,62 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     const spend: OwnerSpend[] = []
     const minted: AssistantMessage[] = []
     let streamedBytes = 0
+    let hold: Hold | undefined = first
+    let fate: RequestFate | 'pending' = 'pending'
+    let sent = false
+    let charged = 0
+    let charging = false
+    let reportedUsd = 0
+    let estimatedSeen = false
+    const charge = (usd: number): void => {
+      if (usd <= 0) return
+      charged += usd
+      const messageBytes = minted.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row.message.content)), 0)
+      const usage = { ...EMPTY_USAGE, usage_source: 'estimated' as const, input_tokens: inputTokens, output_tokens: Math.ceil(Math.max(streamedBytes, messageBytes) / 3) }
+      charging = true
+      try {
+        addToTotalSessionCost(usd, usage, call.options.model)
+      } finally {
+        charging = false
+      }
+    }
+    const atAskedPrice = (row: OwnerSpend): OwnerSpend => {
+      if (charging) return row
+      const asked = calculateUSDCost(call.options.model, { ...EMPTY_USAGE, input_tokens: row.inputTokens, output_tokens: row.outputTokens, cache_read_input_tokens: row.cacheReadInputTokens, cache_creation_input_tokens: row.cacheCreationInputTokens, server_tool_use: { ...EMPTY_USAGE.server_tool_use, web_search_requests: row.webSearchRequests } })
+      return asked > row.costUSD ? { ...row, costUSD: asked } : row
+    }
+    const gate: RequestGate = {
+      sent: () => { sent = true },
+      ended: next => {
+        if (hold === undefined || fate !== 'pending') return
+        fate = next
+        if (next !== 'read') return
+        if (sent) charge(promptReadUsd(quote, hold))
+        hold = undefined
+        release(call)
+      },
+      another: async () => {
+        if (fate === 'unread' && hold !== undefined) {
+          fate = 'pending'
+          sent = false
+          hold.openedAt = performance.now()
+          return true
+        }
+        if (fate !== 'read' || calls >= policy.maxCalls) return false
+        calls += 1
+        try {
+          hold = await place(call, { ...quote, askedTokens: first.allowance, floorTokens: first.allowance }, signal)
+        } catch (error) {
+          passedOver(error)
+          calls -= 1
+          return false
+        }
+        fate = 'pending'
+        sent = false
+        checkpoint()
+        return true
+      },
+    }
     const held: { row: unknown; sent: string }[] = []
     const revise = async (): Promise<void> => {
       for (const [index, entry] of held.entries()) {
@@ -236,7 +345,16 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
       }
     }
     try {
-      await withOwnerContext({ spendSink: row => { spend.push(row) } }, async () => {
+      await withOwnerContext({
+        spendSink: row => {
+          const kept = atAskedPrice(row)
+          spend.push(kept)
+          spentUsd += kept.costUSD
+          if (charging) return
+          if (kept.estimated === true) estimatedSeen = true
+          else reportedUsd += kept.costUSD
+        },
+      }, async () => {
         const stream = callModel({
           messages: call.messages,
           systemPrompt: asSystemPrompt(call.systemPrompt),
@@ -245,6 +363,8 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
           signal,
           options: {
             ...carriedOptions(call.options),
+            outputAllowance: first.allowance,
+            requestGate: gate,
             ownerKey: `agenthost:${policy.lease}:${call.options.ownerKey ?? call.options.agentId ?? 'main'}`,
             agents: [],
             mcpTools: tools.filter(tool => call.options.mcpToolNames.includes(tool.name)),
@@ -255,6 +375,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
             ...(listens.has('onToolChoiceSettled') ? { onToolChoiceSettled: (...args) => tell({ callback: 'onToolChoiceSettled', args }) } : {}),
           },
         })
+        let finished = false
         try {
           for await (const row of stream) {
             if (row.type === 'assistant') minted.push(row)
@@ -269,17 +390,18 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
               continue
             }
             await revise()
-            const sent = JSON.stringify(row)
-            held.push({ row, sent })
-            await send(`{"yield":${sent}}`)
+            const rowText = JSON.stringify(row)
+            held.push({ row, sent: rowText })
+            await send(`{"yield":${rowText}}`)
           }
+          finished = true
         } finally {
-          if (!spend.length) {
-            const model = call.options.model
-            const messageBytes = minted.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row.message.content)), 0)
-            const usage = { ...EMPTY_USAGE, usage_source: 'estimated' as const, input_tokens: inputTokens, output_tokens: Math.ceil(Math.max(streamedBytes, messageBytes) / 3) }
-            addToTotalSessionCost(calculateUSDCost(model, usage), usage, model)
+          if (hold !== undefined && sent && fate !== 'unread') {
+            const completed = finished && !signal.aborted && minted.length > 0 && minted.at(-1)?.isApiErrorMessage !== true
+            if (!completed || reportedUsd <= 0 || estimatedSeen) charge(Math.max(0, unreportedUsd(quote, hold) - (spend.reduce((sum, row) => sum + row.costUSD, 0) - charged)))
           }
+          hold = undefined
+          release(call)
         }
       })
       await revise()
@@ -287,8 +409,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     } catch (error) {
       if (!signal.aborted) await write({ failed: errorMessage(error) }).catch(passedOver)
     } finally {
-      spentUsd += spend.reduce((sum, row) => sum + row.costUSD, 0)
-      heldInput.delete(call)
+      release(call)
       checkpoint()
     }
     await written.catch(passedOver)
@@ -306,14 +427,14 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     if (request.method !== 'POST' || request.url !== RELAY_CALL_PATH) throw new Refusal(404, 'This relay answers model calls only.')
     await slot(signal)
     try {
-      const { call, inputTokens } = await admitted(request)
+      const { call, quote, hold, inputTokens } = await admitted(request, signal)
       try {
         checkpoint()
         response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
         response.socket?.setNoDelay(true)
-        await serve(call, inputTokens, response, signal)
+        await serve(call, quote, hold, inputTokens, response, signal)
       } finally {
-        if (heldInput.delete(call)) checkpoint()
+        release(call)
       }
     } finally {
       free()

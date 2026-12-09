@@ -8,6 +8,7 @@ import type { ThinkingConfig } from 'src/models/effort/thinking.js'
 import { getEmptyToolPermissionContext, type ToolCallChain, type ToolPermissionContext, type Tools } from '../../../tools/kit/tool.js'
 import type { QuerySource } from 'src/engine/requests/querySource.js'
 import type { Notification } from '../../../screen/notifications/notifications.js'
+import type { RequestGate } from '../requestGate.js'
 import type { ModelCallReference } from '../../../engine/loop/call-reference.js'
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
@@ -90,6 +91,8 @@ export type Options = {
   effortPinned?: boolean
   ridesSessionEffort?: boolean
   maxOutputTokensOverride?: number
+  outputAllowance?: number
+  requestGate?: RequestGate
   temperatureOverride?: number
   fetchOverride?: ClientOptions['fetch']
   enablePromptCaching?: boolean
@@ -532,6 +535,10 @@ async function* runStreamPass(
       if (streamingError instanceof APIUserAbortError) {
         throw sdkAbortError(ctx.signal, streamingError)
       }
+      if (ctx.options.requestGate !== undefined) {
+        ctx.options.requestGate.ended('streamed')
+        throw streamingError
+      }
       const cut = transportCutOf(streamingError)
 
       if (
@@ -684,7 +691,8 @@ async function* callCore(
       error instanceof CannotRetryError &&
       error.originalError instanceof APIError &&
       error.originalError.status === 404 &&
-      !call.didFallBackToNonStreaming
+      !call.didFallBackToNonStreaming &&
+      (options.requestGate === undefined || (await options.requestGate.another()))
     ) {
       const originalError = error.originalError
       yield streamCreation404Row(call, options, originalError)
@@ -701,6 +709,7 @@ async function* callCore(
             thinkingConfig,
             signal,
             ...(ctx.heldWaitDoor !== undefined ? { onHeldWait: ctx.heldWaitDoor } : {}),
+            ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
           },
           ctx.paramsFromContext,
           (_attempt, start, maxOutputTokens) => {

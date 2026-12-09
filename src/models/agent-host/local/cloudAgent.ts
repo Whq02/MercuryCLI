@@ -90,10 +90,13 @@ async function follow(place: RunnerPlace, record: AgentRecord, event: (row: obje
     { lease: place.id, capability: record.capability, models: record.models, maxUsd: record.maxUsd, maxCalls: record.maxCalls, maxInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT },
     callModelForRunner,
     { calls: record.calls, spentUsd: record.spentUsd },
-    ledger => {
-      record.calls = ledger.calls
-      record.spentUsd = ledger.spentUsd
-      save(place.id, record)
+    {
+      settled: ledger => {
+        record.calls = ledger.calls
+        record.spentUsd = ledger.spentUsd
+        save(place.id, record)
+      },
+      waiting: state => event({ type: 'model-wait', waiting: state.calls, spentUsd: state.spentUsd, heldUsd: state.heldUsd, budgetUsd: record.maxUsd }),
     },
   )
   const source = { target: place.target, worktree: place.worktree, base: record.base }

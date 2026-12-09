@@ -101,7 +101,7 @@ async function* openaiTurn(
       return
     }
     if (outcome.kind === 'cancelled') return
-    if (turn.request.prompt_cache_retention !== undefined && rejectOpenaiCacheRetention(modelId, outcome.fault)) {
+    if (turn.request.prompt_cache_retention !== undefined && rejectOpenaiCacheRetention(modelId, outcome.fault) && await retries.again(outcome.fault)) {
       delete turn.request.prompt_cache_retention
       retries.uncounted()
       continue
@@ -122,25 +122,27 @@ async function* openaiTurn(
         }).catch(passedOverAs(undefined))
         if (signal.aborted) return
         if (fresh && fresh.headers.authorization !== turn.auth.headers.authorization) {
-          turn.recovery = 'retried'
-          turn.auth = fresh
-          continue
-        }
-        turn.recovery = 'no-new-credential'
+          if (await retries.again(outcome.fault)) {
+            turn.recovery = 'retried'
+            turn.auth = fresh
+            continue
+          }
+        } else turn.recovery = 'no-new-credential'
       } else if (configuredProviderKeyCommand('openai')) {
         const freshKey = recoverProviderKeyCommand('openai', turn.auth.headers.authorization?.replace(/^Bearer /i, ''))
         const fresh = freshKey ? await resolveOpenaiRequestAuth({ sourceKind: 'api-key' }).catch(passedOverAs(undefined)) : undefined
         if (signal.aborted) return
         if (fresh && fresh.headers.authorization !== turn.auth.headers.authorization) {
-          turn.recovery = 'retried'
-          turn.auth = fresh
-          continue
-        }
-        turn.recovery = 'no-new-credential'
+          if (await retries.again(outcome.fault)) {
+            turn.recovery = 'retried'
+            turn.auth = fresh
+            continue
+          }
+        } else turn.recovery = 'no-new-credential'
       }
     }
     const note = reissueTextForm(turn, outcome)
-    if (note !== undefined) {
+    if (note !== undefined && await retries.again(outcome.fault)) {
       yield* openaiTurn(params, note, resumeTrimReissued)
       return
     }
@@ -151,7 +153,7 @@ async function* openaiTurn(
     )
     const overflow = overflowOf(outcome.fault)
     const trimmed = trimResumedTranscript(turn, outcome, typed, reissueAtServedWord, refusedMedia, overflow)
-    if (trimmed !== null) {
+    if (trimmed !== null && await retries.again(outcome.fault)) {
       yield* openaiTurn({ ...params, messages: trimmed.messages }, deferralFormReissued, trimmed.note)
       return
     }

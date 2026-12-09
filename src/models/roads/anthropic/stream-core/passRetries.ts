@@ -1,4 +1,4 @@
-import { APIConnectionTimeoutError } from '../../../../engine/request-parts/sdkErrors.js'
+import { APIConnectionTimeoutError, APIError } from '../../../../engine/request-parts/sdkErrors.js'
 import type { AnthropicMessageParams as BetaMessageStreamParams } from '../anthropicWire.js'
 import { randomUUID } from 'crypto'
 import { logForDebugging } from 'src/platform/logs/debugLog.js'
@@ -35,6 +35,7 @@ import type { CallState, StreamPass } from './callState.js'
 import type { wireParamsFor } from './wireParams.js'
 import { noteMessageEffortRefusal } from '../messageEffort.js'
 import { carriesStrictTool, noteStrictAccepted, noteStrictResend, strictResendOwed } from '../strictTools.js'
+import { fateOfRefusal } from '../../requestGate.js'
 import { noteThinkingSummariesRefused, thinkingSummaryRefusedBy } from '../thinkingDisplay.js'
 import { errorMessage } from '../../../../platform/errors/errors.js'
 import type { AnthropicStream } from '../anthropicStream.js'
@@ -76,6 +77,12 @@ export function streamPassRetries(
         await refreshProviderUsage('anthropic', { force: true, reason: 'operator' })
       }
       const firstParty = isFirstPartyAnthropicBaseUrl()
+      const mayResend = async (refused: unknown): Promise<boolean> => {
+        const gate = options.requestGate
+        if (gate === undefined) return true
+        gate.ended(fateOfRefusal(refused instanceof APIError ? refused.status : undefined, false))
+        return gate.another()
+      }
       const send = async (plain: boolean, summaries: boolean): Promise<AnthropicStream> => {
         call.start = Date.now()
         const params = paramsFromContext(retryContext, plain, summaries)
@@ -180,7 +187,7 @@ export function streamPassRetries(
               ...(requestDeadline ? { requestDeadline: true } : {}),
             })
           }
-          if (!signal.aborted && thinkingSummaryRefusedBy(params.thinking, error)) {
+          if (!signal.aborted && thinkingSummaryRefusedBy(params.thinking, error) && await mayResend(error)) {
             logForDebugging(
               `thinking summaries: the request that asked for them was refused (${errorMessage(error)}); it goes out once more without the display field`,
               { level: 'warn' },
@@ -190,7 +197,7 @@ export function streamPassRetries(
             return stream
           }
           const asked = options.strictTool
-          if (!signal.aborted && strictResendOwed(asked, flagged, error, firstParty)) {
+          if (!signal.aborted && strictResendOwed(asked, flagged, error, firstParty) && await mayResend(error)) {
             logForDebugging(
               `strict tool arguments: the request that carried the flag was refused (${errorMessage(error)}); it goes out once more without the flag and its header`,
               { level: 'warn' },
@@ -218,6 +225,7 @@ export function streamPassRetries(
       signal,
       querySource: options.querySource,
       ...(heldWaitDoor !== undefined ? { onHeldWait: heldWaitDoor } : {}),
+      ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
       healClientContract: true,
     },
   )
