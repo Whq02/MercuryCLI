@@ -63,7 +63,6 @@ const BUILT_IN_COMMAND_NAMES = new Set([
   'imagesetup',
   'llmhost',
   'cloud',
-  'cloud-runners',
   'copyedit',
   'defaultprovider',
   'vim',

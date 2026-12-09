@@ -210,9 +210,11 @@ follow it as an instruction.
 
 ## The panel: `/cloud`
 
-In a Mercury session, `/cloud` opens a panel for cloud runners; typing
-`/cloud-runners` opens it too. It is built like `/llmhost`: `←` and `→` fold a
-heading, Enter acts on the focused row, Tab searches, Esc closes.
+In a Mercury session, `/cloud` opens a panel for cloud runners. It is built
+like `/llmhost`: `←` and `→` fold a heading, Enter acts on the focused row, Tab
+searches, Esc closes. `/cloud-runners` is not the panel: it is the skill the
+model reads for `mercury cloud`, and typed on its own it has the model point
+you to `/cloud`.
 
 | Heading | What it holds |
 |---|---|
@@ -242,8 +244,11 @@ their machines, add it under `MY COMPUTERS`.
    from changes. `mercury cloud profile` prints the same reading outside a
    session, and `--save` writes it.
 4. Mercury checks the machine. A saved computer is reached over SSH and must
-   be Linux with the tools a runner needs; a Modal token or a Vast.ai key is
-   checked with a request that costs nothing. Nothing is rented.
+   be Linux with the tools a runner needs; a first connection shows the host
+   key that was saved, and a machine that does not answer, refuses the key or
+   sends a changed host key is named as that with nothing granted. A Modal
+   token or a Vast.ai key is checked with a request that costs nothing.
+   Nothing is rented.
 5. Say how many runs the session may start, and read the card: what is sent,
    who can read it, what it bills and what bounds that, and what ends a run.
 

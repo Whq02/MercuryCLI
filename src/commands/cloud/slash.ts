@@ -4,7 +4,6 @@ import { CLOUD_WORDS } from './words.js'
 export default {
   type: 'local',
   name: 'cloud',
-  aliases: ['cloud-runners'],
   seat: 'screen',
   userPrivate: true,
   supportsNonInteractive: false,

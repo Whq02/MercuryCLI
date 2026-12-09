@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
-import { appendFileSync, chmodSync, mkdirSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,6 +9,7 @@ import { hostDirectory } from '../../models/hosting/store.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
+import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { sessionRuns } from '../../platform/processes/operatorCaller.js'
 import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
@@ -30,21 +31,18 @@ export type CiGrant = {
 }
 
 type StartCi = (args: string[], io: { cwd: string; signal: AbortSignal; write(line: string): void; print(text: string): void }) => Promise<number>
-type Held = { grant: CiGrant; server: Server }
+type Held = { grant: CiGrant; server: Server; folder?: string }
 type Frame = { say: string } | { exit: number }
 
-const SOCKET_PATH_MAX = 100
 const ASKER_WAIT_MS = 5000
+const SAID_MAX = 1500
 const BARE_CI = /(?:^|\s)cloud\s+ci\s*$/
 const held = new Map<string, Held>()
 let swept = false
 
-export function grantSocketPath(session: string): string {
+function addressFile(session: string): string {
   if (!/^[0-9a-f-]{36}$/.test(session)) throw new Error('A cloud grant is named by a session id.')
-  const key = createHash('sha256').update(hostDirectory() + '\n' + session).digest('hex').slice(0, 24)
-  if (process.platform === 'win32') return `\\\\.\\pipe\\mercury-cloud-${key}`
-  const home = join(hostDirectory(), 'grants', session + '.sock')
-  return Buffer.byteLength(home) <= SOCKET_PATH_MAX ? home : join(tmpdir(), `mercury-cloud-${key}.sock`)
+  return join(hostDirectory(), 'grants', session)
 }
 
 export const ciGrantOf = (session: string): CiGrant | undefined => held.get(session)?.grant
@@ -54,20 +52,25 @@ export function withdrawCiGrant(session: string): void {
   if (entry === undefined) return
   held.delete(session)
   entry.server.close()
-  if (process.platform !== 'win32') rmSync(grantSocketPath(session), { force: true })
+  rmSync(addressFile(session), { force: true })
+  if (entry.folder !== undefined) rmSync(entry.folder, { recursive: true, force: true })
 }
 
 export async function grantCi(grant: CiGrant, start: StartCi): Promise<void> {
   withdrawCiGrant(grant.session)
-  const path = grantSocketPath(grant.session)
-  if (process.platform !== 'win32') {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-    rmSync(path, { force: true })
-  }
+  const folder = process.platform === 'win32' ? undefined : mkdtempSync(join(tmpdir(), 'mercury-cloud-'))
+  const address = folder === undefined ? `\\\\.\\pipe\\mercury-cloud-${randomUUID()}` : join(folder, 'grant.sock')
   const server = createServer(socket => { void answer(grant, start, socket) })
-  await new Promise<void>((listening, failed) => { server.once('error', failed); server.listen(path, listening) })
-  if (process.platform !== 'win32') chmodSync(path, 0o600)
-  held.set(grant.session, { grant, server })
+  try {
+    await new Promise<void>((listening, failed) => { server.once('error', failed); server.listen(address, listening) })
+    mkdirSync(dirname(addressFile(grant.session)), { recursive: true, mode: 0o700 })
+    publishAtomicSync(addressFile(grant.session), address + '\n', { mode: 0o600 })
+  } catch (error) {
+    server.close()
+    if (folder !== undefined) rmSync(folder, { recursive: true, force: true })
+    throw error
+  }
+  held.set(grant.session, { grant, server, ...(folder === undefined ? {} : { folder }) })
   if (swept) return
   swept = true
   registerCleanup(async () => { for (const session of [...held.keys()]) withdrawCiGrant(session) })
@@ -148,7 +151,8 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
       if (row.type === 'verdict') appendFileSync(log, `[shard ${String(row.shard)}] exit ${String(row.code)} after ${String(row.wallMs)} ms\n`, { mode: 0o600 })
     }
     code = await start(['ci', ...args], { cwd: grant.repo, signal: stop.signal, write: line => keep(JSON.parse(line) as Record<string, unknown>), print: text => { said.push(text) } })
-    send({ say: [...(rows.some(row => row.type === 'verdict') ? [summarizeCloudCiRun(rows, log)] : []), ...said].join('\n') })
+    const told = said.join('\n')
+    send({ say: [...(rows.some(row => row.type === 'verdict') ? [summarizeCloudCiRun(rows, log)] : []), told.length > SAID_MAX ? told.slice(0, SAID_MAX) + '…' : told].filter(Boolean).join('\n') })
   } catch (error) {
     send({ say: errorMessage(error) })
   } finally {
@@ -161,7 +165,9 @@ export function askGrantedCi(session: string, print: (text: string) => void): Pr
   return new Promise(done => {
     let code: number | undefined
     let pending = ''
-    const socket = connect(grantSocketPath(session), () => { socket.write(JSON.stringify({ pid: process.pid }) + '\n') })
+    let address: string
+    try { address = readFileSync(addressFile(session), 'utf8').trim() } catch { print(words.noGrant); done(1); return }
+    const socket = connect(address, () => { socket.write(JSON.stringify({ pid: process.pid }) + '\n') })
     socket.setEncoding('utf8')
     socket.on('data', (text: string) => {
       const lines = (pending + text).split('\n')

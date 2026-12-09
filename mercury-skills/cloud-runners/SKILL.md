@@ -7,6 +7,8 @@ argument-hint: "[ci|agent|ls|logs|attach|down]"
 
 `mercury cloud` runs work on a Linux machine the operator rents or owns, and brings the result back. `docs/CLOUD-RUNNERS.md` is the full page; `mercury cloud --help` is the exact syntax.
 
+The operator's own screen for this is `/cloud`: the mode, the keys and machines, a CI row, an Agent row and the runners. When this skill is loaded with nothing asked of it, say that in one line and stop.
+
 ## Before starting one
 
 - The setting `cloudRunners.mode` in the operator's user settings decides. `off` (the default) refuses. `ask` needs the operator's yes at a terminal, so a command you run yourself is refused: give the operator the exact command to run. `auto` starts.
