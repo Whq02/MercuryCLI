@@ -1,14 +1,14 @@
-import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { parse as parseJsonc, type ParseError as JsoncParseError } from 'jsonc-parser'
 import { roughTokenCountEstimation } from '../../engine/context-window/roughTokenEstimation.js'
 import { toPosixSeparators } from '../../platform/host-os/paths.js'
+import { sha256Hex } from '../../platform/primitives/hash.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { projectLocalPath } from '../../platform/settings/projectConfig.js'
 import { parseYaml } from '../../platform/storage/yaml.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
-import { stripTerminalControls } from '../../platform/text/strings.js'
+import { escapeRegExp, stripTerminalControls } from '../../platform/text/strings.js'
 
 export const CLOUD_CI_PROFILE_REL = '.mercury/cloud-ci.json'
 
@@ -29,7 +29,7 @@ const CI_WORKFLOW_RE = /(?:^|[-_.])(ci|test|tests|check|checks|verify|build|pr|p
 const SETUP_NAME_RE = /\b(?:install|setup|deps|dependencies|bootstrap|prepare|fetch|vendor|restore|download)\b/i
 const BUILD_NAME_RE = /\b(?:build|compile|bundle|package|dist|codegen)\b/i
 const TEST_NAME_RE = /\b(?:test|tests|spec|specs|check|checks|verify|e2e|integration|unit|suite|ci|lint|typecheck)\b/i
-const TEST_CMD_RE = /(?:^|\s|\/)(?:test\.sh|vitest|jest|pytest|playwright|rspec|phpunit|mocha|ava|tap)\b|\b(?:bun|npm|pnpm|yarn|cargo|go|deno|dotnet|mvn|gradle|mix|zig)\s+(?:run\s+)?(?:test|ci|check|verify|typecheck|lint)\b/
+const TEST_CMD_RE = /(?:^|\s|\/)(?:test\.sh|vitest|jest|pytest|playwright|rspec|phpunit|mocha|ava|tap)\b|\b(?:bun|npm|pnpm|yarn|cargo|go|deno|dotnet|mvn|gradle|mix|zig)\s+(?:(?:run\s+)?(?:test|check|verify|typecheck|lint)|run\s+ci)\b/
 const INSTALL_CMD_RE = /\b(?:npm\s+(?:ci|install)|(?:bun|pnpm|yarn)\s+install|pip3?\s+install|uv\s+(?:sync|pip)|cargo\s+fetch|go\s+mod\s+download|apt-get|apk\s+add|rustup\s+target)\b/
 const BUILD_CMD_RE = /\b(?:(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?build|cargo\s+build|go\s+build|make\s+build|tsc(?:\s|$)(?!.*--noEmit))\b/
 const PLACEHOLDER_TEST_RE = /no test specified/i
@@ -38,7 +38,6 @@ export type CloudCiShardSpec = {
   total: number
   parallel?: number
   indexBase: 0 | 1
-  commandTemplate: string
 }
 
 export type CloudCiRuntimeSpec =
@@ -137,20 +136,12 @@ type WorkflowParseResult = {
   score: number
 }
 
-function sha256Text(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex')
-}
-
 function sha256File(absPath: string): string {
-  return createHash('sha256').update(readFileSync(absPath)).digest('hex')
+  return sha256Hex(readFileSync(absPath))
 }
 
 function serializeProfile(profile: CloudCiProfile): string {
   return JSON.stringify(profile, null, 2) + '\n'
-}
-
-function escapeRegExpLiteral(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function resolveRepoRoot(cwd: string): string {
@@ -402,11 +393,11 @@ function mapShardExpressions(text: string, axis: ShardAxis | null): { mapped: st
   let usedShard = false
 
   if (axis) {
-    const keyPat = escapeRegExpLiteral(axis.shardKey)
+    const keyPat = escapeRegExp(axis.shardKey)
     const indexExpr = axis.indexBase === 1 ? '$((CI_SHARD_INDEX + 1))' : '$CI_SHARD_INDEX'
     const totalAlternatives = [String(axis.total), '\\$\\{\\{\\s*strategy\\.job-total\\s*\\}\\}']
     if (axis.totalKey) {
-      totalAlternatives.push(`\\$\\{\\{\\s*matrix\\.${escapeRegExpLiteral(axis.totalKey)}\\s*\\}\\}`)
+      totalAlternatives.push(`\\$\\{\\{\\s*matrix\\.${escapeRegExp(axis.totalKey)}\\s*\\}\\}`)
     }
     const pairRe = new RegExp(
       `\\$\\{\\{\\s*matrix\\.${keyPat}\\s*\\}\\}\\s*/\\s*(?:${totalAlternatives.join('|')})`,
@@ -424,7 +415,7 @@ function mapShardExpressions(text: string, axis: ShardAxis | null): { mapped: st
     })
 
     if (axis.totalKey) {
-      const totalRe = new RegExp(`\\$\\{\\{\\s*matrix\\.${escapeRegExpLiteral(axis.totalKey)}\\s*\\}\\}`, 'g')
+      const totalRe = new RegExp(`\\$\\{\\{\\s*matrix\\.${escapeRegExp(axis.totalKey)}\\s*\\}\\}`, 'g')
       out = out.replace(totalRe, () => {
         usedShard = true
         return '$CI_SHARD_TOTAL'
@@ -470,7 +461,12 @@ function extractEnvMap(
   return usedShard
 }
 
-function classifyStep(name: string, lines: string[], hasSeenTest: boolean, stepUsedShard: boolean): 'setup' | 'build' | 'test' {
+function classifyStep(
+  name: string,
+  lines: string[],
+  hasSeenTest: boolean,
+  stepUsedShard: boolean,
+): 'setup' | 'build' | 'test' | 'fallback' {
   if (stepUsedShard) return 'test'
   if (name !== '') {
     if (SETUP_NAME_RE.test(name) && !TEST_NAME_RE.test(name)) return 'setup'
@@ -481,7 +477,26 @@ function classifyStep(name: string, lines: string[], hasSeenTest: boolean, stepU
   if (TEST_CMD_RE.test(joined)) return 'test'
   if (lines.every(line => INSTALL_CMD_RE.test(line) || MACHINE_PREP_LINE_RE.test(line))) return 'setup'
   if (BUILD_CMD_RE.test(joined)) return 'build'
-  return hasSeenTest ? 'test' : 'setup'
+  if (hasSeenTest) return 'test'
+  return name === '' ? 'fallback' : 'setup'
+}
+
+function readRunDefaults(holder: Record<string, unknown>): { workingDirectory?: string; shell?: string } {
+  const defaults = holder['defaults']
+  if (!isRecord(defaults)) return {}
+  const run = defaults['run']
+  if (!isRecord(run)) return {}
+  const workingDirectory =
+    typeof run['working-directory'] === 'string' && run['working-directory'].trim() !== ''
+      ? run['working-directory'].trim()
+      : undefined
+  const shell = typeof run['shell'] === 'string' && run['shell'].trim() !== '' ? run['shell'].trim() : undefined
+  return { ...(workingDirectory ? { workingDirectory } : {}), ...(shell ? { shell } : {}) }
+}
+
+function wrapWorkingDirectory(lines: string[], dir: string): string[] {
+  const body = lines.length === 1 ? lines[0]! : lines.join(' && ')
+  return [`(cd ${shSingleQuote(dir)} && ${body})`]
 }
 
 function workflowTriggersCi(doc: Record<string, unknown>): boolean {
@@ -522,6 +537,7 @@ function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult |
   const workflowUnknown: string[] = []
   const workflowEnv: Record<string, string> = {}
   extractEnvMap(parsed['env'], null, workflowUnknown, workflowEnv)
+  const workflowDefaults = readRunDefaults(parsed)
 
   const jobs: ParsedJob[] = []
   for (const [jobId, rawJob] of Object.entries(parsed['jobs'])) {
@@ -535,6 +551,7 @@ function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult |
     const jobUnknown: string[] = [...workflowUnknown]
     const extraSources: Record<string, string> = {}
     let jobUsedShard = extractEnvMap(rawJob['env'], axis, jobUnknown, jobEnv)
+    const jobDefaults = { ...workflowDefaults, ...readRunDefaults(rawJob) }
 
     const requirements: string[] = []
     const runsOn = rawJob['runs-on']
@@ -543,6 +560,7 @@ function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult |
     const setup: string[] = []
     const build: string[] = []
     const testCommands: string[] = []
+    const unnamedFallbacks: Array<{ startIdx: number; lines: string[] }> = []
 
     for (const rawStep of rawSteps) {
       if (!isRecord(rawStep)) continue
@@ -591,6 +609,19 @@ function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult |
       const rawLines = parseRunLines(rawStep['run'])
       if (rawLines.length === 0) continue
 
+      const stepShell =
+        typeof rawStep['shell'] === 'string' && rawStep['shell'].trim() !== ''
+          ? rawStep['shell'].trim()
+          : jobDefaults.shell
+      if (stepShell && !/^(?:sh|bash)$/i.test(stepShell)) {
+        jobUnknown.push(`Step "${stepName || rawLines[0]!.slice(0, 40)}" uses shell "${stepShell}"; cloud runners execute via sh.`)
+      }
+
+      const stepWorkDir =
+        typeof rawStep['working-directory'] === 'string' && rawStep['working-directory'].trim() !== ''
+          ? rawStep['working-directory'].trim()
+          : jobDefaults.workingDirectory
+
       let stepUsedShard = false
       const mappedLines: string[] = []
       for (const line of rawLines) {
@@ -606,26 +637,36 @@ function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult |
       }
 
       const kind = classifyStep(stepName, mappedLines, testCommands.length > 0, stepUsedShard)
+      const effectiveLines =
+        stepWorkDir && !/\$\{\{/.test(stepWorkDir)
+          ? wrapWorkingDirectory(mappedLines, stepWorkDir)
+          : mappedLines
+      if (stepWorkDir && /\$\{\{/.test(stepWorkDir)) {
+        jobUnknown.push(`Step "${stepName || rawLines[0]!.slice(0, 40)}" uses an untranslated working-directory "${stepWorkDir}".`)
+      }
+
       if (kind === 'setup') {
-        setup.push(...mappedLines)
+        setup.push(...effectiveLines)
+      } else if (kind === 'fallback') {
+        unnamedFallbacks.push({ startIdx: setup.length, lines: effectiveLines })
+        setup.push(...effectiveLines)
       } else if (kind === 'build') {
-        build.push(...mappedLines)
+        build.push(...effectiveLines)
       } else {
         let splitAt = 0
-        while (splitAt < mappedLines.length - 1 && MACHINE_PREP_LINE_RE.test(mappedLines[splitAt]!)) {
-          setup.push(mappedLines[splitAt]!)
+        while (splitAt < effectiveLines.length - 1 && MACHINE_PREP_LINE_RE.test(effectiveLines[splitAt]!)) {
+          setup.push(effectiveLines[splitAt]!)
           splitAt++
         }
-        const remaining = mappedLines.slice(splitAt)
+        const remaining = effectiveLines.slice(splitAt)
         testCommands.push(remaining.length === 1 ? remaining[0]! : remaining.join(' && '))
       }
     }
 
-    if (testCommands.length === 0 && setup.length > 0) {
-      const last = setup.at(-1)!
-      if (!INSTALL_CMD_RE.test(last) && !MACHINE_PREP_LINE_RE.test(last)) {
-        testCommands.push(setup.pop()!)
-      }
+    if (testCommands.length === 0 && unnamedFallbacks.length > 0) {
+      const lastFallback = unnamedFallbacks.at(-1)!
+      setup.splice(lastFallback.startIdx, lastFallback.lines.length)
+      testCommands.push(lastFallback.lines.length === 1 ? lastFallback.lines[0]! : lastFallback.lines.join(' && '))
     }
 
     const command = testCommands.length === 0 ? null : testCommands.join(' && ')
@@ -637,7 +678,6 @@ function parseWorkflowFile(root: string, relPath: string): WorkflowParseResult |
               ? { parallel: Math.min(axis.maxParallel, axis.total) }
               : { parallel: Math.min(4, axis.total) }),
             indexBase: axis.indexBase,
-            commandTemplate: command,
           }
         : null
 
@@ -864,8 +904,8 @@ function detectRepoRuntime(
         if (isRecord(build) && typeof build['dockerfile'] === 'string' && build['dockerfile'].trim() !== '') {
           const refAbs = resolve(dirname(abs), build['dockerfile'].trim())
           if (existsSync(refAbs)) {
-            const rel = toPosixSeparators(refAbs.startsWith(root + '/') ? refAbs.slice(root.length + 1) : build['dockerfile'].trim())
-            if (!rel.startsWith('..')) sources[rel] = sha256File(refAbs)
+            const rel = toPosixSeparators(relative(root, refAbs))
+            if (rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)) sources[rel] = sha256File(refAbs)
           }
         }
       } else {
@@ -1029,15 +1069,10 @@ function validateCloudCiProfile(raw: unknown, filePath: string): CloudCiProfile 
     }
     const indexBase = rawShards['indexBase']
     if (indexBase !== 0 && indexBase !== 1) throw invalid('shards.indexBase must be 0 or 1.')
-    const commandTemplate = rawShards['commandTemplate']
-    if (typeof commandTemplate !== 'string' || commandTemplate.trim() === '') {
-      throw invalid('shards.commandTemplate must be a non-empty string.')
-    }
     shards = {
       total,
       ...(parallel !== undefined ? { parallel } : {}),
       indexBase,
-      commandTemplate,
     }
   }
 
@@ -1134,7 +1169,7 @@ export function loadSavedCiProfile(repoRoot: string): SavedCiProfile | undefined
     )
   }
   const profile = validateCloudCiProfile(parsed, filePath)
-  return { profile, digest: sha256Text(rawText), path: filePath }
+  return { profile, digest: sha256Hex(rawText), path: filePath }
 }
 
 function detectChangedSources(root: string, saved: CloudCiProfile): string[] {
@@ -1237,35 +1272,39 @@ export async function prepareProjectCiSkill(
 ): Promise<ProjectCiSkillResult> {
   const root = resolveRepoRoot(cwd)
   const filePath = projectLocalPath(root, 'cloud-ci.json')
-  const existing = loadSavedCiProfile(root)
+  const hadExistingFile = existsSync(filePath)
+  const existing = options.regenerate ? undefined : loadSavedCiProfile(root)
 
   let status: 'loaded' | 'generated' | 'stale'
   let profile: CloudCiProfile
-  let rawText: string
+  let rawText: string | null = null
+  let digest: string
   let changedSources: string[] = []
 
-  if (existing && !options.regenerate) {
+  if (existing) {
     changedSources = detectChangedSources(root, existing.profile)
     if (changedSources.length === 0) {
       status = 'loaded'
       profile = existing.profile
-      rawText = readFileSync(filePath, 'utf8')
+      digest = existing.digest
     } else {
       status = 'stale'
       profile = deriveCloudCiProfile(root)
       rawText = serializeProfile(profile)
+      digest = sha256Hex(rawText)
     }
   } else {
-    status = existing ? 'stale' : 'generated'
+    status = hadExistingFile ? 'stale' : 'generated'
     profile = deriveCloudCiProfile(root)
     rawText = serializeProfile(profile)
+    digest = sha256Hex(rawText)
   }
 
-  const digest = sha256Text(rawText)
   const summary = formatSummary(profile, status, changedSources)
   const skillText = renderCloudCiSkill(profile)
   const skillTokens = roughTokenCountEstimation(skillText)
   const save = async (): Promise<void> => {
+    if (rawText === null) return
     mkdirSync(dirname(filePath), { recursive: true })
     publishAtomicSync(filePath, rawText, { mode: 0o644 })
   }
@@ -1384,14 +1423,33 @@ export function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant)
 
   const scriptLines: string[] = []
   for (const [key, value] of Object.entries(profile.env)) {
+    if (/\$\{\{/.test(value)) {
+      throw new Error(
+        `Untranslated GitHub Actions expression in env.${key} ("${value}"). Edit ${CLOUD_CI_PROFILE_REL} before starting cloud CI.`,
+      )
+    }
     scriptLines.push(formatEnvExport(key, value))
   }
+  const checkUntranslated = (field: string, line: string): void => {
+    if (/\$\{\{/.test(line)) {
+      throw new Error(
+        `Untranslated GitHub Actions expression in ${field} ("${line}"). Edit ${CLOUD_CI_PROFILE_REL} before starting cloud CI.`,
+      )
+    }
+  }
   for (const line of profile.setup) {
-    if (line.trim() !== '') scriptLines.push(line)
+    if (line.trim() !== '') {
+      checkUntranslated('setup', line)
+      scriptLines.push(line)
+    }
   }
   for (const line of profile.build) {
-    if (line.trim() !== '') scriptLines.push(line)
+    if (line.trim() !== '') {
+      checkUntranslated('build', line)
+      scriptLines.push(line)
+    }
   }
+  checkUntranslated('command', profile.command)
   scriptLines.push(profile.command)
 
   args.push('--', 'sh', '-ec', scriptLines.join('\n'))
@@ -1591,8 +1649,7 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
   return text
 }
 
-const PROFILE_USAGE =
-  'Usage: mercury cloud profile [--save] [--regenerate] [--json] [--compose --target T [--cap-usd USD] [--max-seconds N] [--max-shards N]] [--summarize EVENTS_FILE [--log-path PATH]]'
+const PROFILE_USAGE = 'Usage: mercury cloud profile [--save] [--regenerate] [--json]'
 
 export async function cloudProfileCommand(
   args: string[],
@@ -1601,80 +1658,23 @@ export async function cloudProfileCommand(
   let save = false
   let regenerate = false
   let json = io.json === true
-  let compose = false
-  let target: string | undefined
-  let capUsd: number | undefined
-  let maxSeconds = DEFAULT_MAX_SECONDS
-  let maxShards = MAX_SHARDS
-  let summarizeFile: string | undefined
-  let logPath: string | undefined
 
   for (let i = 0; i < args.length; i++) {
     const token = args[i]!
     if (token === '--save') save = true
     else if (token === '--regenerate') regenerate = true
     else if (token === '--json') json = true
-    else if (token === '--compose') compose = true
-    else if (token === '--target' && i + 1 < args.length) target = args[++i]!
-    else if (token === '--cap-usd' && i + 1 < args.length) capUsd = Number(args[++i]!)
-    else if (token === '--max-seconds' && i + 1 < args.length) maxSeconds = Number(args[++i]!)
-    else if (token === '--max-shards' && i + 1 < args.length) maxShards = Number(args[++i]!)
-    else if (token === '--summarize' && i + 1 < args.length) summarizeFile = args[++i]!
-    else if (token === '--log-path' && i + 1 < args.length) logPath = args[++i]!
     else if (token === '--help' || token === '-h') {
       io.print(PROFILE_USAGE)
       return 0
     } else {
-      io.print(`Unknown or incomplete option "${token}".\n${PROFILE_USAGE}`)
+      io.print(`Unknown option "${token}".\n${PROFILE_USAGE}`)
       return 1
     }
   }
 
   try {
-    if (summarizeFile !== undefined) {
-      const abs = resolve(io.cwd, summarizeFile)
-      const raw = readFileSync(abs, 'utf8')
-      const rows: Record<string, unknown>[] = []
-      for (const line of raw.split('\n')) {
-        const trimmed = line.trim()
-        if (trimmed === '') continue
-        const parsed: unknown = JSON.parse(trimmed)
-        if (isRecord(parsed)) rows.push(parsed)
-      }
-      const text = summarizeCloudCiRun(rows, logPath ?? abs)
-      if (json) {
-        io.print(
-          JSON.stringify({
-            text,
-            tokens: roughTokenCountEstimation(text),
-            lines: text.split('\n').length,
-            chars: text.length,
-          }),
-        )
-      } else {
-        io.print(text)
-      }
-      return 0
-    }
-
     const result = await prepareProjectCiSkill(io.cwd, { save, regenerate })
-    if (compose) {
-      if (!target) throw new Error('Pass --target with --compose.')
-      const grant: CloudCiGrant = {
-        target,
-        ...(capUsd !== undefined ? { capUsd } : {}),
-        maxSeconds,
-        maxShards,
-      }
-      const composed = composeCloudCiArgs(result.profile, grant)
-      if (json) {
-        io.print(JSON.stringify({ ...composed, digest: result.digest, path: result.path }))
-      } else {
-        io.print(composed.args.join(' '))
-      }
-      return 0
-    }
-
     if (json) {
       io.print(
         JSON.stringify({
