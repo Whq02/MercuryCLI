@@ -233,12 +233,16 @@ present, then `llama-server` on `PATH`, then Homebrew's. The humanizer needs
 llama.cpp build 11335 or newer.
 
 The server is started at the first `Copyedit` call of a session, so that call
-waits for the file to load. It listens on the loopback address only, on a free
-port that is never your local model's, and Mercury reaches it directly: a
-proxy you have configured never sees the request. When it starts the server,
-Mercury checks that the server answering on that port is its own and serves
-the engine's file; before each later draft it checks that this server is still
-running, and starts a fresh one if it is not.
+waits for the file to load. It loads every layer onto the graphics processor,
+as Mercury's engine does, unless the file is larger than that processor can
+hold, and keeps up to 1 GiB of earlier parts in memory, the prompt cache
+Mercury's engine serves with, so a part sent again is read back rather than
+processed anew. It listens on the loopback address only, on a free port that is
+never your local model's, and Mercury reaches it directly: a proxy you have
+configured never sees the request. When it starts the server, Mercury checks
+that the server answering on that port is its own and serves the engine's
+file; before each later draft it checks that this server is still running, and
+starts a fresh one if it is not.
 
 Each part goes with the prompt and sampling the humanizer's own guide gives,
 with one change: an answer may run to twice the part's length in the engine's
