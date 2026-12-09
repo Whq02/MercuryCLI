@@ -15,6 +15,7 @@ import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, ty
 import { syncCommit } from '../../hosting/compute/sync.js'
 import { checked } from '../../hosting/compute/transport.js'
 import { hostRunner } from '../../hosting/ssh.js'
+import { sealProjectSettings } from '../../../platform/settings/projectConsent.js'
 import { hostDirectory } from '../../hosting/store.js'
 import { callModelForRunner, modelRefusalBeforeAnyRequest } from '../../roads/callModelRouter.js'
 import { modelPricingBasis } from '../../usage/modelCost.js'
@@ -284,6 +285,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       }
       : {}
   if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, ...rentalPlanExtras, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT })) return 0
+  sealProjectSettings(repo)
   const lease = await openRunnerLease(plan.spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: plan.target })
   const writer = runnerEventWriter(lease.id)
   const event = (row: object): void => {
