@@ -53,13 +53,16 @@ function devToolsSecurityStatus(): string | null {
   return darwinDebuggerAuthMemo
 }
 
-async function devToolsSecurityStatusAsync(): Promise<string | null> {
+async function devToolsSecurityStatusAsync(signal?: AbortSignal): Promise<string | null> {
   if (process.platform !== 'darwin') return null
   if (darwinDebuggerAuthMemo !== undefined) return darwinDebuggerAuthMemo
+  if (signal?.aborted) return null
   const r = await execFileNoThrow('DevToolsSecurity', ['-status'], {
     timeout: 3_000,
     env: subprocessEnv(),
+    ...(signal !== undefined ? { abortSignal: signal, killSignal: 'SIGKILL' as const } : {}),
   })
+  if (signal?.aborted) return null
   darwinDebuggerAuthMemo = r.code === 0 || r.stdout !== '' || r.stderr !== '' ? `${r.stdout}${r.stderr}` : null
   return darwinDebuggerAuthMemo
 }
@@ -74,8 +77,8 @@ export function darwinDebuggerAuthorisationHint(status: () => string | null = de
   return authorisationHintFromText(status())
 }
 
-export async function darwinDebuggerAuthorisationHintAsync(status?: () => string | null): Promise<string | null> {
-  return authorisationHintFromText(status ? status() : await devToolsSecurityStatusAsync())
+export async function darwinDebuggerAuthorisationHintAsync(status?: () => string | null, signal?: AbortSignal): Promise<string | null> {
+  return authorisationHintFromText(status ? status() : await devToolsSecurityStatusAsync(signal))
 }
 
 export function adapterSilenceMessage(base: string, adapterKey: string): string {
@@ -130,23 +133,26 @@ export function resolveLldbDap(): LldbDapResolution | null {
   return lldbDapMemo
 }
 
-export function probeLldbDapAsync(): Promise<LldbDapResolution | null> {
+export function probeLldbDapAsync(signal?: AbortSignal): Promise<LldbDapResolution | null> {
   if (lldbDapMemo !== undefined) return Promise.resolve(lldbDapMemo)
-  lldbDapProbeRun ??= (async (): Promise<LldbDapResolution | null> => {
+  if (signal?.aborted) return Promise.resolve(null)
+  if (lldbDapProbeRun !== null && signal === undefined) return lldbDapProbeRun
+  const work = (async (): Promise<LldbDapResolution | null> => {
     const onPath = lldbDapOnPathLocal()
     if (onPath) return onPath
     if (process.platform !== 'darwin') return null
-    const r = await execFileNoThrow('xcrun', ['-f', 'lldb-dap'], { timeout: 5_000, useCwd: false })
+    const r = await execFileNoThrow('xcrun', ['-f', 'lldb-dap'], { timeout: 5_000, useCwd: false, ...(signal !== undefined ? { abortSignal: signal, killSignal: 'SIGKILL' as const } : {}) })
     return lldbDapOfXcrun(r.code, r.stdout)
   })()
     .then(found => {
-      if (lldbDapMemo === undefined) lldbDapMemo = found
-      return lldbDapMemo
+      if (!signal?.aborted && lldbDapMemo === undefined) lldbDapMemo = found
+      return lldbDapMemo ?? null
     })
     .finally(() => {
-      lldbDapProbeRun = null
+      if (lldbDapProbeRun === work) lldbDapProbeRun = null
     })
-  return lldbDapProbeRun
+  if (signal === undefined) lldbDapProbeRun = work
+  return work
 }
 
 export function lldbDapFromMemo(): LldbDapResolution | null {
@@ -210,24 +216,27 @@ export function probeGdbDap(): GdbProbe {
   return result
 }
 
-export function probeGdbDapAsync(): Promise<GdbProbe> {
+export function probeGdbDapAsync(signal?: AbortSignal): Promise<GdbProbe> {
   const key = hostEnv().PATH ?? ''
   const fresh = gdbProbeFresh(key)
   if (fresh !== null) return Promise.resolve(fresh)
-  gdbProbeRun ??= (async (): Promise<GdbProbe> => {
+  if (signal?.aborted) return Promise.resolve({ viable: false, reason: 'aborted' })
+  if (gdbProbeRun !== null && signal === undefined) return gdbProbeRun
+  const work = (async (): Promise<GdbProbe> => {
     const bin = findOnPathLocal('gdb')
     if (!bin) return { viable: false, reason: 'no gdb on PATH' }
-    const r = await execFileNoThrow(bin, ['--version'], { timeout: 5_000, useCwd: false })
+    const r = await execFileNoThrow(bin, ['--version'], { timeout: 5_000, useCwd: false, ...(signal !== undefined ? { abortSignal: signal, killSignal: 'SIGKILL' as const } : {}) })
     return gdbProbeOf(r.stdout, r.code, /timed out/i.test(r.error ?? ''))
   })()
     .then(result => {
-      gdbProbeCache = { at: Date.now(), key, result }
+      if (!signal?.aborted) gdbProbeCache = { at: Date.now(), key, result }
       return result
     })
     .finally(() => {
-      gdbProbeRun = null
+      if (gdbProbeRun === work) gdbProbeRun = null
     })
-  return gdbProbeRun
+  if (signal === undefined) gdbProbeRun = work
+  return work
 }
 
 export function gdbProbeFromMemo(): GdbProbe {

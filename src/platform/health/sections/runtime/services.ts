@@ -12,14 +12,14 @@ export function evalKernelsCheck(): CheckSpec {
   return {
     id: 'eval-kernels',
     label: 'Eval languages',
-    run: async () => {
+    run: async probeCtx => {
       const { evalEnabled } = await import('../../../../tools/engines/eval-kernels/contracts.js')
       const { primeEvalAvailability } = await import('../../../../tools/engines/eval-kernels/interpreters.js')
       const { getCwd } = await import('../../../files/cwd.js')
       if (!evalEnabled()) {
         return { status: 'off', evidence: `${flagAsSet('MERCURY_EVAL')} — the Eval tool is out of the catalogue` }
       }
-      const rows = await primeEvalAvailability(getCwd())
+      const rows = await primeEvalAvailability(getCwd(), probeCtx?.signal)
       const evidence = rows
         .map(row =>
           row.available
@@ -150,6 +150,9 @@ export function extensionsCheck(): CheckSpec {
         }
       }
       if (row.status === 'warn') {
+        if (row.onlyPlatformUnavailable) {
+          return { status: 'info', evidence: `${row.evidence} (bundled extensions with no release for this platform)` }
+        }
         return { status: 'warn', evidence: row.evidence, fix: '/extensions shows each partial extension\'s reasons (a missing binary, an unset env var or option, a dead contribution).' }
       }
       return { status: 'ok', evidence: row.evidence }
@@ -203,7 +206,7 @@ export function vulcanCheck(): CheckSpec {
       ]
       if (!s.installed || !s.enabled || !presence.reachable) {
         return {
-          status: 'warn' as const,
+          status: s.installed && s.enabled ? ('info' as const) : ('warn' as const),
           evidence: parts.join(' · ') + lite,
           fix: presenceNudge(presence, s),
         }

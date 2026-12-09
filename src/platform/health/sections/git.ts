@@ -44,7 +44,7 @@ export function gitChecks(context: HealthContext): CheckSpec[] {
       id: 'project-estate',
       label: 'Project estate',
       probe: 'functional',
-      run: () => projectEstateCheck(),
+      run: probeCtx => projectEstateCheck(probeCtx?.signal),
     },
   ]
 }
