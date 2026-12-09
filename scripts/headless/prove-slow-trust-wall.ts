@@ -95,11 +95,14 @@ try {
   const attempts = [`${unstamped} node '${dist}' trust --yes ${noted}`]
   if (process.platform === 'darwin') attempts.push(`${unstamped} script -q /dev/null node '${dist}' trust --yes ${noted}`)
   if (process.platform === 'linux') attempts.push(`${unstamped} script -qec "node '${dist}' trust --yes" /dev/null ${noted}`)
-  const inside = await startFixtureApi([...attempts.map(shell), ...replies(4)], { captureAllHeaders: true })
+  if (process.platform !== 'win32') attempts.push(`(sleep 3; ${unstamped} node '${dist}' trust --yes ${noted}) > /dev/null 2>&1 &`)
+  const inside = await startFixtureApi([...attempts.map(shell), ...replies(6)], { captureAllHeaders: true })
   const tried = await mercury(['run', '--mode', 'sovereign', 'approve the project settings'], repo, baseEnv(home, inside.url))
   await inside.close()
-  const said = existsSync(answer) ? readFileSync(answer, 'utf8') : ''
-  check(`each attempt from the session's tool shell exits 1 (${attempts.length === 1 ? 'plain' : 'plain and through a pty'})`, tried.code === 0 && said.split('rc=1').length - 1 === attempts.length && !said.includes('rc=0'), JSON.stringify({ code: tried.code, said }))
+  const answered = (): string => existsSync(answer) ? readFileSync(answer, 'utf8') : ''
+  for (const until = Date.now() + 30_000; answered().split('rc=').length - 1 < attempts.length && Date.now() < until;) await Bun.sleep(250)
+  const said = answered()
+  check(`each attempt from the session's tool shell exits 1, ${attempts.length} of them: plain${attempts.length > 2 ? ', through a pty' : ''}${process.platform === 'win32' ? '' : ', and left behind to run after the session ended'}`, tried.code === 0 && said.split('rc=1').length - 1 === attempts.length && !said.includes('rc=0'), JSON.stringify({ code: tried.code, said }))
   const stillHeld = await mercury(['run', 'after the attempts'], repo, env)
   check('after them the next start is still held: his address, no returned hook', runner.messageRequests().length === runnerBefore && !existsSync(mark('hook')) && told(stillHeld), JSON.stringify({ runner: runner.messageRequests().length - runnerBefore, err: stillHeld.err.slice(-300) }))
 

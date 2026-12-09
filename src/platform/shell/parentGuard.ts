@@ -21,6 +21,11 @@ function statusAnMsysShellLeaves(status: number, underMsys: boolean, platform: s
 }
 
 let saysWhatTheGuardRead: ((line: string) => void) | undefined
+let recordsToolShells: ((pids: readonly number[]) => void) | undefined
+
+export function recordToolShellsWith(record: (pids: readonly number[]) => void): void {
+  recordsToolShells = record
+}
 
 export function tellWhatTheShellGuardReads(say: (line: string) => void): void {
   saysWhatTheGuardRead = say
@@ -72,6 +77,7 @@ export async function spawnOwnedShell(file: string, args: string[], options: Spa
     const exited = (): void => failed(new Error('The shell parent guard ended before starting the command'))
     const message = (value: GuardMessage): void => {
       if (value.kind === 'spawned') {
+        recordsToolShells?.(guard.pid === undefined ? [value.pid] : [guard.pid, value.pid])
         Object.defineProperties(guard, { pid: { value: value.pid }, spawnfile: { value: file }, spawnargs: { value: [file, ...args] } })
         guard.kill = signal => {
           if (ended) return false
