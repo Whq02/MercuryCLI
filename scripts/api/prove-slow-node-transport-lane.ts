@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage } from 'node:http'
 import { createSecureServer, type Http2ServerRequest, type Http2ServerResponse } from 'node:http2'
 import { connect, type AddressInfo, type Socket } from 'node:net'
@@ -96,17 +96,36 @@ async function run(leg: string, env: Record<string, string>): Promise<{ status: 
   return { status: ran.status, answered: ran.status === 0 && ran.stdout.includes(ANSWER), rows: edgeRows.filter(row => row.leg === leg), detail: `exit ${ran.status} · ${ran.stderr.trim().slice(-300)}` }
 }
 
+const bareFetch = join(tlsDir, 'bare-fetch.cjs')
+writeFileSync(bareFetch, `let ran = false
+process.on('beforeExit', () => {
+  if (ran) return
+  ran = true
+  ;(async () => {
+    for (const method of ['PUT', 'DELETE']) await (await fetch(process.env.BARE_FETCH_URL, { method, headers: { connection: 'close' } })).text()
+  })().catch(error => {
+    console.error(error)
+    process.exitCode = 1
+  })
+})
+`)
+async function hostJob(): Promise<{ status: number | null; rows: EdgeRow[]; detail: string }> {
+  const ran = await builtRun(['--mercury-host-job', 'no-such-job', '0'], { env: { NODE_OPTIONS: `--require ${bareFetch}`, NODE_EXTRA_CA_CERTS: join(tlsDir, 'cert.pem'), BARE_FETCH_URL: `https://127.0.0.1:${EDGE}/host-job/fresh` }, timeoutMs: 60_000 })
+  return { status: ran.status, rows: edgeRows.filter(row => row.leg === 'host-job'), detail: `exit ${ran.status} · ${ran.stderr.trim().slice(-300)}` }
+}
+
 const throughProxy = await startProxy()
 const bypassed = await startProxy()
 const upperWins = await startProxy()
 const resolving = await startProxy()
 try {
-  const [direct, proxied, noProxy, upper, verbatim] = await Promise.all([
+  const [direct, proxied, noProxy, upper, verbatim, job] = await Promise.all([
     run('direct', {}),
     run('proxied', { HTTPS_PROXY: throughProxy.url }),
     run('no-proxy', { HTTPS_PROXY: bypassed.url, NO_PROXY: '127.0.0.1' }),
     run('upper', { HTTPS_PROXY: upperWins.url, NO_PROXY: '127.0.0.1', no_proxy: 'elsewhere.invalid' }),
     run('verbatim', { HTTPS_PROXY: resolving.url, MERCURY_PROXY_RESOLVES_HOSTS: '1', ANTHROPIC_BASE_URL: `https://edge.invalid:${EDGE}/verbatim` }),
+    hostJob(),
   ])
   const messages = (rows: EdgeRow[]): EdgeRow[] => rows.filter(row => row.path.includes('/v1/messages'))
   const onlyHttp1 = (rows: EdgeRow[]): boolean => rows.length > 0 && rows.every(row => row.protocol === 'http/1.1')
@@ -127,6 +146,10 @@ try {
   section('§4 MERCURY_PROXY_RESOLVES_HOSTS: a hostname this machine cannot resolve reaches the proxy verbatim')
   check('the proxy saw CONNECT edge.invalid, not an address resolved here', resolving.tunnels.includes(`edge.invalid:${EDGE}`), JSON.stringify(resolving.tunnels))
   check('and the turn is answered through it', verbatim.answered && messages(verbatim.rows).length > 0, verbatim.detail)
+
+  section('§5 the hosting job, which starts on the short path: a bare fetch in it speaks HTTP/1.1 to an edge that offers h2')
+  check('the job process ends cleanly after both requests reached the edge', job.status === 0 && job.rows.length === 2, `${job.detail} · ${JSON.stringify(job.rows)}`)
+  check('both negotiated HTTP/1.1, each on its own connection', onlyHttp1(job.rows) && job.rows[0]?.connection !== job.rows[1]?.connection, JSON.stringify(job.rows))
 } finally {
   for (const proxy of [throughProxy, bypassed, upperWins, resolving]) proxy.close()
   edge.close()
