@@ -63,7 +63,7 @@ export async function preflight(): Promise<void> {
       ensureWin32ConsoleUtf8()
     }
     const { startDirectSplash } = await import('../../platform/substrate/directSplash.js')
-    const splash = startDirectSplash({ home, delegated: splashDelegated })
+    const splash = startDirectSplash({ delegated: splashDelegated })
     if (splash.verdict === 'started') {
       void import('./app.js').then(({ loadDispatch, loadSession }) => Promise.all([loadDispatch(), loadSession()])).catch(passedOver)
       const settled = await splash.settled

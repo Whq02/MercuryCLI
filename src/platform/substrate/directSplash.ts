@@ -52,7 +52,7 @@ export function decideDirectSplash(f: DirectSplashFacts): DirectSplashDecision {
   return { run: true }
 }
 
-type SplashAssetRung = 'payload' | 'home' | 'source'
+type SplashAssetRung = 'payload' | 'source'
 
 export interface SplashAssetHit {
   driver: string
@@ -61,7 +61,6 @@ export interface SplashAssetHit {
 
 export function resolveSplashAsset(f: {
   bundleDir: string | null
-  home: string | null
   exists?: (path: string) => boolean
 }): SplashAssetHit | null {
   const exists = f.exists ?? existsSync
@@ -69,7 +68,6 @@ export function resolveSplashAsset(f: {
     f.bundleDir
       ? { rung: 'payload', driver: join(f.bundleDir, SPLASH_DRIVER), core: join(f.bundleDir, SPLASH_CORE) }
       : null,
-    f.home ? { rung: 'home', driver: join(f.home, SPLASH_DRIVER), core: join(f.home, SPLASH_CORE) } : null,
     f.bundleDir
       ? {
           rung: 'source',
@@ -135,7 +133,7 @@ function skipped(reason: DirectSplashSkip): DirectSplashStart {
   return { verdict: 'skipped', reason }
 }
 
-export function startDirectSplash(opts: { home: string | null; delegated: boolean }): DirectSplashStart {
+export function startDirectSplash(opts: { delegated: boolean }): DirectSplashStart {
   const decision = decideDirectSplash({
     args: process.argv.slice(2),
     delegated: opts.delegated,
@@ -144,7 +142,7 @@ export function startDirectSplash(opts: { home: string | null; delegated: boolea
     env: hostEnv(),
   })
   if (!decision.run) return skipped(decision.reason)
-  const asset = resolveSplashAsset({ bundleDir: runningBundlePayloadDir(), home: opts.home })
+  const asset = resolveSplashAsset({ bundleDir: runningBundlePayloadDir() })
   if (asset === null) return skipped('asset-absent')
   if (!flagEnv('MERCURY_LAUNCH_ID')) {
     setFlagEnv('MERCURY_LAUNCH_ID', `direct-${process.pid}-${Date.now()}`)

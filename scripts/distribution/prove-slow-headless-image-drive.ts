@@ -4,11 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isHandoffRequest, startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
-
-const { parseEnginesNode, posixLauncher } = (await import('../release/launcherTemplates.mjs')) as {
-  parseEnginesNode: (range: string | undefined) => unknown
-  posixLauncher: (policy: unknown) => string
-}
+import { hostLauncher } from '../lib/hostLauncher.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const PLATFORM = 'linux/amd64'
@@ -154,20 +150,20 @@ try {
     await api.close()
   }
 
-  console.log('\non a machine without libatomic.so.1, the release launcher starts the vendored Node with the library its pack carries')
+  console.log('\non a machine without libatomic.so.1, the native launcher the Linux archives ship starts the vendored Node with the library its pack carries')
   const bare = `${TAG}-no-libatomic`
   const stripped = spawnSync('docker', ['build', '--platform', PLATFORM, '-t', bare, '-'], { input: `FROM ${TAG}\nUSER 0\nRUN rm -f /usr/lib/x86_64-linux-gnu/libatomic.so.1* && ldconfig\nUSER mercury\n`, encoding: 'utf8', timeout: 10 * 60_000 })
   check('an image of the same payload without the system libatomic.so.1 builds', stripped.status === 0, (stripped.stderr ?? '').split('\n').slice(-6).join(' | '))
-  const launcher = join(scratch, 'mercury')
-  writeFileSync(launcher, posixLauncher(parseEnginesNode(PACKAGE.engines.node)), { mode: 0o755 })
-  const released = ['--platform', PLATFORM, '-v', `${launcher}:/opt/mercury/mercury:ro`]
+  const launcher = hostLauncher('linux-x64')
+  if (launcher.state !== 'built') throw new Error(launcher.skip)
+  const released = ['--platform', PLATFORM, '-v', `${launcher.path}:/opt/mercury/mercury:ro`]
   try {
     const node = await dockerRun(['run', '--rm', '--platform', PLATFORM, '--entrypoint', '/opt/mercury/vendor/node/bin/node', bare, '--version'])
     check('the vendored Node alone does not load there, for want of libatomic.so.1', node.code !== 0 && node.err.includes('libatomic.so.1'), JSON.stringify(node))
-    const launched = await dockerRun(['run', '--rm', ...released, '--entrypoint', '/opt/mercury/mercury', bare, '--version'])
-    check(`the release launcher starts it and answers Mercury ${VERSION}`, launched.code === 0 && launched.out.trim() === `Mercury ${VERSION}`, JSON.stringify(launched))
-    const planted = await dockerRun(['run', '--rm', ...released, '--entrypoint', 'sh', bare, '-c', 'mkdir -p /tmp/planted && cd /tmp/planted && printf x > libm.so.6 && /opt/mercury/mercury --version'])
-    check('a libm.so.6 planted in the start folder is not loaded: the loader path the launcher sets has no empty part', planted.code === 0 && planted.out.trim() === `Mercury ${VERSION}`, JSON.stringify(planted))
+    const launched = await dockerRun(['run', '--rm', ...released, '--entrypoint', '/opt/mercury/mercury', bare, '--help'])
+    check('the native launcher starts it: mercury --help prints its usage', launched.code === 0 && launched.out.startsWith('Usage: mercury'), JSON.stringify(launched))
+    const planted = await dockerRun(['run', '--rm', ...released, '--entrypoint', 'sh', bare, '-c', 'mkdir -p /tmp/planted && cd /tmp/planted && printf x > libm.so.6 && /opt/mercury/mercury --help'])
+    check('a libm.so.6 planted in the start folder is not loaded: the loader path the launcher sets has no empty part', planted.code === 0 && planted.out.startsWith('Usage: mercury'), JSON.stringify(planted))
 
     const shown = 'env | grep -E "^(LD_LIBRARY_PATH|MERCURY_NODE_LIBRARIES)=" || echo "no loader path"'
     const envTurns: ScriptedTurn[] = [
