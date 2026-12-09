@@ -563,10 +563,6 @@ export function getRegisteredHooks(): Partial<
   return hookRegistry.registeredHooks
 }
 
-export function clearRegisteredHooks(): void {
-  hookRegistry.registeredHooks = null
-}
-
 export function clearRegisteredExtensionHooks(): void {
   hookRegistry.clearRegisteredExtensionHooks()
 }

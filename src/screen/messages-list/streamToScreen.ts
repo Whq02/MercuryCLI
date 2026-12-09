@@ -66,11 +66,6 @@ function publishSettled(message: Message, append: (message: Message) => void, te
   append(message)
 }
 
-export function isDroppedLateStreamFrame(message: { type: string }, aborted: boolean): boolean {
-  if (!aborted) return false
-  return message.type === 'stream_event' || message.type === 'stream_request_start'
-}
-
 export function handleMessageFromStream(
   message: Message | TombstoneMessage | StreamEvent | RequestStartEvent,
   onMessage: (message: Message) => void,

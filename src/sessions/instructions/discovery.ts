@@ -90,7 +90,7 @@ async function readInstructionText(
   }
 }
 
-export async function safelyReadInstructionFileAsync(
+async function safelyReadInstructionFileAsync(
   filePath: string,
   type: InstructionFileType,
   includeBasePath?: string,
@@ -492,7 +492,7 @@ export function importedRuleGoverns(entry: InstructionSourceEntry, targetPath: s
   return spelling !== null && vendorGlobMatches(entry.globs, spelling)
 }
 
-export async function processRuleFile(
+async function processRuleFile(
   convention: InstructionConvention,
   filePath: string,
   type: InstructionFileType,

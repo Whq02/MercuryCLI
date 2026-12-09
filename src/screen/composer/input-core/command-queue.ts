@@ -410,7 +410,7 @@ export function isSlashCommand(cmd: QueuedCommand): boolean {
 export const RESTART_CARRY_ROW_PREFIX = 'runner restarted '
 const RESTART_CARRY_TEXT = /^\s*(?:<system-reminder>\s*)?runner restarted /
 
-export function isRestartCarryText(text: string): boolean {
+function isRestartCarryText(text: string): boolean {
   return RESTART_CARRY_TEXT.test(text)
 }
 
