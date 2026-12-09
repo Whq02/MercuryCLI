@@ -118,6 +118,12 @@ try {
     return { status: ran.status, stdout: ran.stdout + ran.stderr }
   })()
 
+  const stopped = (async (): Promise<void> => {
+    const end = Date.now() + 300_000
+    while (Date.now() < end && !fixture.messageRequests().some(request => JSON.stringify(request.body).includes('the operator started from /cloud has ended'))) await new Promise(tick => setTimeout(tick, 200))
+    spawnSync('docker', ['stop', '-t', '1', box.container], { stdio: 'ignore' })
+  })()
+
   const out = join(box.work, 'panel.json'), cfg = join(box.work, 'panel.cfg.json')
   const sends: Send[] = [
     { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: '\r' },
@@ -165,9 +171,13 @@ try {
     gate('› Start the agent', '\r'),
     gate('The agent is running on box:proof', ESC, 'agent-started'),
     gate('AGENT-ENDED-LINE', '/cloud\r'),
-    { ...gate('RUNNERS', '', 'agent-after'), awaitPattern: 'agent run-[0-9a-f]{8}\\s+completed' },
+    { ...gate('RUNNERS', '\r', 'agent-after'), awaitPattern: 'agent run-[0-9a-f]{8}\\s+completed' },
+    gate('CI for this session', DOWN),
+    gate('› Set it up again', '\r'),
+    gate('Which machine?', '\r'),
+    gate('nothing was granted', '', 'unreachable'),
   ]
-  writeFileSync(cfg, JSON.stringify({ argv: [node, dist], cwd: repo, cols: 150, rows: 50, total: 1500, sends, readyText: 'RUNNERS', readySettleTicks: 3, stableTicks: 3, out }))
+  writeFileSync(cfg, JSON.stringify({ argv: [node, dist], cwd: repo, cols: 150, rows: 50, total: 1500, sends, readyText: 'nothing was granted', readySettleTicks: 3, stableTicks: 3, out }))
   const engine = spawn(driver.python, [captureEngineEntry(driver, REPO), cfg], { env, stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
   engine.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
@@ -182,6 +192,7 @@ try {
     if (captured?.grid) writeFileSync(join(FRAMES, 'last.txt'), textOf(captured.grid) + '\n')
   }
   const other = await granted
+  await stopped
   const frame = (name: string): string => marks.get(name) ?? ''
 
   check('every key was delivered on the product’s own words', status === 0, `${stderr.slice(-900)} · a gate text never painted; rerun with --frames <dir> and read last.txt`)
@@ -197,7 +208,7 @@ try {
   check('the grant card says what is sent, who sees it, what it bills and what the session may do, before he confirms', ['Run sh ci.sh $((CI_SHARD_INDEX + 1)) 2 on box:proof · 2 parts', 'SENDS · every file of this commit', 'SEEN BY · whoever runs box:proof', 'BILLS · nothing new', 'GRANTS · this session may start it 2 times', 'Nothing is rented now'].every(words => frame('grant').replace(/\s+/g, ' ').includes(words)), frame('grant'))
   const note = fixture.messageRequests().map(request => JSON.stringify(request.body)).find(body => body.includes(READY_ASK)) ?? ''
   const noteText = /Action: run [^"]*?start nothing now\./.exec(note.replaceAll('\\n', '\n'))?.[0] ?? ''
-  check(`the session is told once, in ${tokens(noteText)} tokens: the one action, what it runs and what comes back; and the model answers that CI is ready`, noteText.includes('mercury cloud ci') && noteText.includes('box:proof, 2 runs') && tokens(noteText) < 200 && frame('set-up').includes('CI is set up for this session on box:proof'), noteText || note.slice(0, 600))
+  check(`the machine is checked over SSH before the grant, then the session is told once, in ${tokens(noteText)} tokens: the one action, what it runs and what comes back; and the model answers that CI is ready`, noteText.includes('mercury cloud ci') && noteText.includes('box:proof, 2 runs') && tokens(noteText) < 200 && frame('set-up').includes('box:proof answers · it is Linux and has what a runner needs') && frame('set-up').includes('CI is set up for this session on box:proof'), noteText || note.slice(0, 600))
   const report = resultHolding('· log: ')
   if (FRAMES) writeFileSync(join(FRAMES, 'report.txt'), `${noteText}\n----\n${report}\n`)
   const logPath = /· log: (\S+\.log)/.exec(report)?.[1] ?? ''
@@ -218,6 +229,8 @@ try {
   const returned = runner ? spawnSync('git', ['log', '--format=%s', '-1', `refs/mercury/cloud/${runner}/head`], { cwd: repo, encoding: 'utf8' }).stdout.trim() : ''
   check('his Enter starts the agent from the panel: it runs on the box with its model calls made here, its commit comes back as a ref, and the session is told when it starts and ends', runner !== '' && returned === 'agent' && frame('agent-started').includes('The agent is running on box:proof') && fixture.messageRequests().some(request => JSON.stringify(request.body).includes(`The cloud agent ${runner} the operator started from /cloud has ended`)), { runner, returned, frame: frame('agent-started') })
   check('RUNNERS lists the ended agent beside the two CI runs, and these three are every runner this home started', /agent run-[0-9a-f]{8}\s+completed/.test(frame('agent-after')) && (frame('agent-after').match(/ci run-[0-9a-f]{8}\s+failed/g) ?? []).length === 2 && runnerRecords().length === 3, { frame: frame('agent-after'), runners: runnerRecords() })
+  const unreachable = frame('unreachable').replace(/\s+/g, ' ')
+  check('with the box stopped, choosing CI again grants nothing and says the machine does not answer; the earlier grant stands as it was', unreachable.includes('box:proof · no answer from 127.0.0.1 port') && unreachable.includes('nothing was granted · fix it and choose CI again') && unreachable.includes('0 of 2 runs left'), frame('unreachable'))
 } finally {
   await fixture.close()
   box.close()

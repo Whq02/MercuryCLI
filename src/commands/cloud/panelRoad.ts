@@ -1,6 +1,7 @@
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { CLOUD_CI_PROFILE_REL, composeCloudCiArgs, loadSavedCiProfile, prepareProjectCiSkill, renderCloudCiSkill, type CloudCiProfile } from '../../integrations/skills/cloudCiSkill.js'
 import { boxTargetSummary, discoverBox, listBoxes, readBox, removeBox, type HostBox } from '../../models/hosting/boxes.js'
+import { reachBox } from '../../models/hosting/compute/firstContact.js'
 import { listRunnerRecords, readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
 import { prepareVastRental } from '../../models/hosting/compute/rental.js'
 import { checked, remote } from '../../models/hosting/compute/transport.js'
@@ -51,7 +52,7 @@ function runnersGroup(now: number): { group: LlmHostListGroup; live: boolean } {
   let records: RunnerRecord[] = []
   let unread = ''
   try { records = listRunnerRecords().sort((a, b) => b.startedAt.localeCompare(a.startedAt)) } catch (error) { unread = 'could not be read: ' + errorMessage(error) }
-  const shown = records.map(record => ({ record, standing: standingOf(record, now) })).filter(entry => entry.standing !== 'ended' || now - Date.parse(entry.record.startedAt) < DAY_MS)
+  const shown = records.map(record => ({ record, standing: standingOf(record, now) })).filter(entry => entry.standing !== 'ended' || now - Date.parse(entry.record.endedAt ?? entry.record.startedAt) < DAY_MS)
   let rate = 0
   const rows = shown.map(({ record, standing }) => {
     const relay = readRelayLedger(record.id)
@@ -167,7 +168,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     try {
       const box = await discoverBox({ name: name.trim(), kind: 'ssh', os: 'linux', target: { host: host.trim(), ...(user.trim() ? { user: user.trim() } : {}), ...(port.trim() ? { port: Number(port) } : {}), key: localKeyPath(key.trim()) } }, hostRunner, signal)
       return `box:${box.name} is saved · ${boxTargetSummary(box)} · /llmhost lists it under MY COMPUTERS too`
-    } catch (error) { return errorMessage(error) + ' · nothing was saved' }
+    } catch (error) { return errorMessage(error) }
   }
 
   const ready = async (machine: Machine, maxSeconds: number): Promise<{ ok: true; words: string; hourly?: number } | { ok: false; words: string }> => {
@@ -176,6 +177,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       if (machine.target.startsWith('box:')) {
         const box = readBox(machine.target.slice(4))
         if (!box?.target) return { ok: false, words: `${machine.target} is no longer saved. Add it again under MY COMPUTERS.` }
+        await reachBox(machine.target, box.target, bounded)
         await remote(box.target, `set -eu; ${runnerNeeds()}`, { signal: bounded })
         return { ok: true, words: `${machine.target} answers · it is Linux and has what a runner needs` }
       }
