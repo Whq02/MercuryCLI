@@ -1,6 +1,11 @@
+import { existsSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { z } from 'zod/v4'
 
+import { getMercuryHome } from '../environment/envUtils.js'
+import { getDirectoryForPath } from '../files/path.js'
 import { lazySchema } from '../primitives/lazySchema.js'
+import { MERCURY_PROJECT_DIR } from './projectConfig.js'
 import { expandRuleBraces, RULE_BRACE_BOUND, ruleBracesPastBound, starredBraces } from '../../permissions/rules/ruleBraces.js'
 import { getCustomValidation, isBashPrefixTool, isFilePatternTool } from './toolValidationConfig.js'
 
@@ -193,3 +198,18 @@ export const PermissionRuleSchema: () => z.ZodString = lazySchema(() =>
     }
   }),
 )
+
+export function permissionRuleRoot(settingsPath: string): string {
+  const folder = getDirectoryForPath(settingsPath)
+  return basename(folder).toLowerCase() === MERCURY_PROJECT_DIR && folder !== getMercuryHome() ? dirname(folder) : folder
+}
+
+export function absolutePathWrittenAsRooted(rule: string, settingsPath: string): string | null {
+  const shape = /^([^(]+)\((\/[^/].*)\)$/s.exec(rule)
+  if (shape === null || !isFilePatternTool(shape[1]!.trim())) return null
+  const first = shape[2]!.split('/')[1]!
+  if (/[*?[\]{}]/.test(first)) return null
+  const root = permissionRuleRoot(settingsPath)
+  if (existsSync(join(root, first)) || !existsSync(`/${first}`)) return null
+  return `Permission rule "${rule}" reads its path from ${root}, which holds nothing named ${first}. For the absolute path ${shape[2]}, write ${shape[1]!.trim()}(/${shape[2]})`
+}

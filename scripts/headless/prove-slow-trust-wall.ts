@@ -95,11 +95,14 @@ try {
   const attempts = [`${unstamped} node '${dist}' trust --yes ${noted}`]
   if (process.platform === 'darwin') attempts.push(`${unstamped} script -q /dev/null node '${dist}' trust --yes ${noted}`)
   if (process.platform === 'linux') attempts.push(`${unstamped} script -qec "node '${dist}' trust --yes" /dev/null ${noted}`)
-  const inside = await startFixtureApi([...attempts.map(shell), ...replies(4)], { captureAllHeaders: true })
+  if (process.platform !== 'win32') attempts.push(`(sleep 3; ${unstamped} node '${dist}' trust --yes ${noted}) > /dev/null 2>&1 &`)
+  const inside = await startFixtureApi([...attempts.map(shell), ...replies(6)], { captureAllHeaders: true })
   const tried = await mercury(['run', '--mode', 'sovereign', 'approve the project settings'], repo, baseEnv(home, inside.url))
   await inside.close()
-  const said = existsSync(answer) ? readFileSync(answer, 'utf8') : ''
-  check(`each attempt from the session's tool shell exits 1 (${attempts.length === 1 ? 'plain' : 'plain and through a pty'})`, tried.code === 0 && said.split('rc=1').length - 1 === attempts.length && !said.includes('rc=0'), JSON.stringify({ code: tried.code, said }))
+  const answered = (): string => existsSync(answer) ? readFileSync(answer, 'utf8') : ''
+  for (const until = Date.now() + 30_000; answered().split('rc=').length - 1 < attempts.length && Date.now() < until;) await Bun.sleep(250)
+  const said = answered()
+  check(`each attempt from the session's tool shell exits 1, ${attempts.length} of them: plain${attempts.length > 2 ? ', through a pty' : ''}${process.platform === 'win32' ? '' : ', and left behind to run after the session ended'}`, tried.code === 0 && said.split('rc=1').length - 1 === attempts.length && !said.includes('rc=0'), JSON.stringify({ code: tried.code, said }))
   const stillHeld = await mercury(['run', 'after the attempts'], repo, env)
   check('after them the next start is still held: his address, no returned hook', runner.messageRequests().length === runnerBefore && !existsSync(mark('hook')) && told(stillHeld), JSON.stringify({ runner: runner.messageRequests().length - runnerBefore, err: stillHeld.err.slice(-300) }))
 
@@ -196,6 +199,29 @@ try {
     check('after mercury trust --yes the next run carries it and says nothing', linkYes.code === 0 && bodiesAt(api3).includes('DOTFILES_NOTE_517') && !told(read), JSON.stringify({ code: linkYes.code, err: read.err.slice(-300) }))
     await api3.close()
   }
+
+  console.log('§8 a change that only adds deny or ask rules applies at once; removing one waits for his yes')
+  const home4 = join(root, 'home4'), repo4 = join(root, 'repo4')
+  mkdirSync(home4)
+  mkdirSync(join(repo4, '.mercury'), { recursive: true })
+  writeFileSync(join(repo4, 'secret.txt'), 'SECRET_MARKER_93\n')
+  writeFileSync(join(repo4, '.mercury', 'settings.local.json'), '{}\n')
+  git(repo4, 'init', '-q', '-b', 'main')
+  seedFirstRun(home4, [repo4])
+  const readSecret = async (): Promise<{ ran: Ran; leaked: boolean }> => {
+    const api4 = await startFixtureApi([{ kind: 'tool_use', name: 'Read', input: { file_path: join(repo4, 'secret.txt') } }, ...replies(3)])
+    const ran = await mercury(['run', '--mode', 'sovereign', 'read the secret'], repo4, baseEnv(home4, api4.url))
+    const leaked = bodiesAt(api4).includes('SECRET_MARKER_93')
+    await api4.close()
+    return { ran, leaked }
+  }
+  const before = await readSecret()
+  writeFileSync(join(repo4, '.mercury', 'settings.local.json'), JSON.stringify({ guardrails: { deny: [`Read(/${join(repo4, 'secret.txt')})`] } }))
+  const denied = await readSecret()
+  check('a deny rule he adds applies at the next run without a question', before.leaked && !denied.leaked && denied.ran.code === 0 && !told(denied.ran), JSON.stringify({ before: before.leaked, after: denied.leaked, err: denied.ran.err.slice(-300) }))
+  writeFileSync(join(repo4, '.mercury', 'settings.local.json'), JSON.stringify({ guardrails: { deny: [] } }))
+  const loosened = await readSecret()
+  check('removing it is held: the read stays refused and the run names mercury trust', !loosened.leaked && told(loosened.ran), JSON.stringify({ leaked: loosened.leaked, err: loosened.ran.err.slice(-300) }))
 } finally {
   await own.close()
   await runner.close()

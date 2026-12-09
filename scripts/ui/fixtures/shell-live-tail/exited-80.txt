@@ -1,3 +1,0 @@
-  └ CODE-1234
-    open https://example.invalid
-  └ exit 0 · <TIME>

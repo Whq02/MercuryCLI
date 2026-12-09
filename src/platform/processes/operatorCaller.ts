@@ -1,12 +1,14 @@
-import { recordedSessionStarts } from '../../sessions/transcripts/concurrentSessions.js'
+import { recordedSessionStarts, recordedToolShells } from '../../sessions/transcripts/concurrentSessions.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
-import { getAncestorPidsAsync } from './processLiveness.js'
 
 const ANCESTOR_DEPTH = 64
-const READ_TIMEOUT_MS = 3000
+const READ_TIMEOUT_MS = 5000
 const START_CLOCK_SLACK_MS = 2000
 
-type Forebear = { pid: number; startedAt: number | null }
+type ProcessRow = { ppid: number; group: number | null; session: number | null; startedAt: number | null }
+
+const UNREADABLE = 'the processes that started it could not be read, so it cannot be told apart from a Mercury session'
+const WINDOWS_TABLE = 'Get-CimInstance Win32_Process | ForEach-Object { "{0} {1} {2}" -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { "-" }) }'
 
 export function toolShellStamped(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.MERCURY === '1' || env.AGENT === '1' || env.AI_AGENT === 'mercury' || env.MERCURY_HOOK_EVENT !== undefined
@@ -19,38 +21,68 @@ function secondsOf(elapsed: string): number | null {
   return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds)
 }
 
-async function forebears(): Promise<Forebear[] | null> {
-  if (process.platform === 'win32') return (await getAncestorPidsAsync(process.pid, ANCESTOR_DEPTH)).map(pid => ({ pid, startedAt: null }))
-  const listed = await execFileNoThrow('ps', ['-A', '-o', 'pid=,ppid=,etime='], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+const idOf = (value: string | undefined): number | null => {
+  const id = Number(value)
+  return Number.isInteger(id) && id > 1 ? id : null
+}
+
+async function processTable(): Promise<Map<number, ProcessRow> | null> {
+  const windows = process.platform === 'win32'
+  const listed = windows
+    ? await execFileNoThrow('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_TABLE], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+    : await execFileNoThrow('ps', ['-A', '-o', 'pid=,ppid=,pgid=,sess=,etime='], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
   if (listed.code !== 0) return null
   const now = Date.now()
-  const table = new Map<number, { ppid: number; startedAt: number | null }>()
-  for (const line of listed.stdout.split('\n')) {
-    const [pid, ppid, elapsed] = line.trim().split(/\s+/)
-    const seconds = secondsOf(elapsed ?? '')
-    table.set(Number(pid), { ppid: Number(ppid), startedAt: seconds === null ? null : now - seconds * 1000 })
+  const table = new Map<number, ProcessRow>()
+  for (const line of listed.stdout.split(/\r?\n/)) {
+    const fields = line.trim().split(/\s+/)
+    const pid = Number(fields[0])
+    if (!Number.isInteger(pid) || fields.length < (windows ? 3 : 5)) continue
+    if (windows) {
+      const created = Number(fields[2])
+      table.set(pid, { ppid: Number(fields[1]), group: null, session: null, startedAt: Number.isFinite(created) ? created : null })
+      continue
+    }
+    const seconds = secondsOf(fields[4]!)
+    table.set(pid, { ppid: Number(fields[1]), group: idOf(fields[2]), session: idOf(fields[3]), startedAt: seconds === null ? null : now - seconds * 1000 })
   }
-  const chain: Forebear[] = []
-  for (let pid = table.get(process.pid)?.ppid; pid !== undefined && pid > 1 && chain.length < ANCESTOR_DEPTH && !chain.some(seen => seen.pid === pid); pid = table.get(pid)?.ppid) {
-    chain.push({ pid, startedAt: table.get(pid)?.startedAt ?? null })
-  }
+  return table.has(process.pid) ? table : null
+}
+
+function forebears(table: Map<number, ProcessRow>): number[] {
+  const chain: number[] = []
+  for (let pid = table.get(process.pid)?.ppid; pid !== undefined && pid > 1 && chain.length < ANCESTOR_DEPTH && !chain.includes(pid); pid = table.get(pid)?.ppid) chain.push(pid)
   return chain
 }
 
+const startedBy = (row: ProcessRow | undefined, recordedAt: number): boolean => row !== undefined && row.startedAt !== null && row.startedAt <= recordedAt + START_CLOCK_SLACK_MS
+
 async function insideMercury(): Promise<string | null> {
   if (toolShellStamped()) return 'it runs in a Mercury tool shell or hook'
-  const chain = await forebears()
-  if (chain === null) return 'the processes that started it could not be read, so it cannot be told apart from a Mercury session'
+  const table = await processTable()
+  if (table === null) return UNREADABLE
+  const chain = forebears(table)
   const sessions = recordedSessionStarts()
-  const session = chain.find(({ pid, startedAt }) => {
+  for (const pid of chain) {
     const recorded = sessions.get(pid)
-    return recorded !== undefined && (startedAt === null || startedAt <= recorded + START_CLOCK_SLACK_MS)
-  })
-  if (session !== undefined) return `it runs under Mercury session ${session.pid}`
+    if (recorded === undefined) continue
+    const row = table.get(pid)
+    if (row?.startedAt === null) return `it runs under process ${pid}, which this home records as a Mercury session and whose start time could not be read`
+    if (startedBy(row, recorded)) return `it runs under Mercury session ${pid}`
+  }
+  const own = table.get(process.pid)!
+  const shells = recordedToolShells()
+  for (const leader of new Set([own.group, own.session])) {
+    if (leader === null) continue
+    const recorded = shells.get(leader)
+    if (recorded === undefined) continue
+    const row = table.get(leader)
+    if (row === undefined || row.startedAt === null || startedBy(row, recorded)) return `it was started from Mercury tool shell ${leader}`
+  }
   const { helperPidsOfHome } = await import('../../daemon/control/status.js')
   const helpers = new Set(await helperPidsOfHome())
-  const helper = chain.find(({ pid }) => helpers.has(pid))
-  return helper === undefined ? null : `it runs under Mercury's background service ${helper.pid}`
+  const helper = chain.find(pid => helpers.has(pid))
+  return helper === undefined ? null : `it runs under Mercury's background service ${helper}`
 }
 
 let verdict: Promise<string | null> | undefined

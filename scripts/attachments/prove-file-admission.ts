@@ -1,102 +1,51 @@
-import assert from 'node:assert/strict'
-import { spyOn } from 'bun:test'
+#!/usr/bin/env bun
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
-const root = process.env.PROVE_SRC ?? join(import.meta.dir, '../../src')
-;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-const files = await import(join(root, 'engine/attachments/fileAttachments.ts'))
-const helpers = await import(join(root, 'platform/files/file.ts'))
-const shared = await import(join(root, 'engine/attachment-shapes/fileReadDenied.ts'))
-const pdf = await import(join(root, 'tools/kit/pdf.ts'))
-const fsops = await import(join(root, 'platform/files/fsOperations.ts'))
-const read = await import(join(root, 'tools/read/ReadTool.ts'))
-const { PDF_AT_MENTION_INLINE_THRESHOLD: threshold } = await import(join(root, 'models/roads/mediaLimits.ts'))
-const { MAX_LINES_TO_READ } = await import(join(root, 'tools/kit/names/read.ts'))
-const context = { readFileState: new Map(), getAppState: () => ({ toolPermissionContext: {} }), abortController: new AbortController() }
-const path = join(process.env.MERCURY_CONFIG_DIR!, 'tracked.txt')
-let denied = false
-let stamp = 10
-let count: number | null = threshold
-let size = 102400 * (threshold + 1)
-let ioFailure: string | null = null
-const spies = [
-  spyOn(shared, 'isFileReadDenied').mockImplementation(() => denied),
-  spyOn(helpers, 'isFileWithinReadSizeLimit').mockReturnValue(true),
-  spyOn(helpers, 'getFileModificationTimeAsync').mockImplementation(async () => { if (ioFailure) throw Object.assign(new Error(ioFailure), { code: ioFailure }); return stamp }),
-  spyOn(pdf, 'getPDFPageCount').mockImplementation(async () => count),
-  spyOn(fsops.getFsImplementation(), 'stat').mockImplementation(async () => ({ size, isFile: () => true }) as never),
-  spyOn(read.ReadTool, 'validateInput').mockResolvedValue({ result: true } as never),
-]
-const result = { type: 'text', file: { filePath: path, content: 'new\n', numLines: 2, totalLines: 2, startLine: 1 } }
-const calls: any[] = []
-let overflow = false
-let fitting: Record<string, { offset: number; limit: number }> | null = null
-spies.push(spyOn(read.ReadTool, 'call').mockImplementation(async input => {
-  calls.push(input)
-  const window = fitting?.[String(input.limit)]
-  if (window) throw new read.MaxFileReadTokenExceededError(2, 1, 'fixture overflow', window)
-  if (overflow && input.limit !== MAX_LINES_TO_READ) throw new read.MaxFileReadTokenExceededError(2, 1, 'fixture overflow')
-  return { data: result } as never
-}))
+const WHERE = 'a mentioned file is admitted by generateFileAttachment and a changed one is found by getChangedFiles, both in src/engine/attachments/fileAttachments.ts'
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  if (!ok) failures++
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 500)} — ${WHERE}`}`)
+}
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'file-admission-')))
+const project = join(scratch, 'project')
+mkdirSync(join(project, 'secret'), { recursive: true })
+writeFileSync(join(project, 'notes.txt'), 'alpha line\nbeta line\n')
+writeFileSync(join(project, 'secret', 'keys.txt'), 'SECRET-WORD\n')
+writeFileSync(join(project, 'huge.txt'), Array.from({ length: 5000 }, (_, line) => `huge ${line} ${'x'.repeat(80)}`).join('\n'))
+writeFileSync(join(project, 'long.txt'), Array.from({ length: 2500 }, (_, line) => `long line ${line} ${'y'.repeat(80)}`).join('\n'))
+const count = (text: string, needle: string): number => text.split(needle).length - 1
+
 try {
-  assert.equal(await files.tryGetPDFReference(path), null)
-  assert.equal(await files.tryGetPDFReference(path + '.pdf'), null)
-  count = threshold + 1
-  assert.equal((await files.tryGetPDFReference(path + '.PDF'))?.pageCount, threshold + 1)
-  count = null
-  assert.equal((await files.tryGetPDFReference(path + '.pdf'))?.pageCount, threshold + 1)
-  denied = true
-  assert.equal(await files.generateFileAttachment(path, context as never, 'at-mention'), null)
-  assert.equal(calls.length, 0)
-  denied = false
-  context.readFileState.set(path, { content: 'held\n', timestamp: 10 })
-  assert.equal((await files.generateFileAttachment(path, context as never, 'at-mention', { offset: 4 }))?.type, 'already_read_file')
-  assert.equal(calls.length, 0)
-  stamp = 9
-  assert.equal((await files.generateFileAttachment(path, context as never, 'at-mention'))?.type, 'file')
-  assert.equal(calls.length, 1)
-  context.readFileState.clear()
-  overflow = true
-  assert.equal((await files.generateFileAttachment(path, context as never, 'compact'))?.type, 'compact_file_reference')
-  const clipped = await files.generateFileAttachment(path, context as never, 'at-mention', { offset: 3 })
-  assert.equal(clipped?.type, 'file')
-  assert.equal((clipped as any).truncated, true)
-  assert.deepEqual(calls.at(-1), { file_path: path, offset: 3, limit: MAX_LINES_TO_READ })
-  overflow = false
-  fitting = { undefined: { offset: 3, limit: 700 }, 700: { offset: 3, limit: 300 } }
-  const asked = calls.length
-  const fitted = await files.generateFileAttachment(path, context as never, 'at-mention', { offset: 3 })
-  assert.equal(fitted?.type, 'file')
-  assert.equal((fitted as any).truncated, true)
-  assert.deepEqual(calls.slice(asked), [{ file_path: path, offset: 3, limit: undefined }, { file_path: path, offset: 3, limit: 700 }, { file_path: path, offset: 3, limit: 300 }])
-  fitting = { undefined: { offset: 3, limit: 700 }, 700: { offset: 3, limit: 700 } }
-  const stuck = calls.length
-  const unread = await files.generateFileAttachment(path, context as never, 'at-mention', { offset: 3 })
-  assert.equal(calls.length - stuck, 2)
-  assert.equal(unread?.type, 'dropped_image_file')
-  assert.equal((unread as any).unread, 'refused')
-  assert.equal((unread as any).reason, 'Reading it failed: File content (2 tokens) exceeds maximum allowed tokens (1): fixture overflow.')
-  assert.equal((await files.generateFileAttachment(path, context as never, 'compact', { offset: 3 }))?.type, 'compact_file_reference')
-  fitting = null
-  context.readFileState.set(path, { content: 'old\n', timestamp: 1, offset: 2, limit: 3, isPartialView: true })
-  const before = calls.length
-  assert.deepEqual(await files.getChangedFiles(context as never), [])
-  assert.equal(calls.length, before)
-  assert(context.readFileState.has(path), 'getChangedFiles evicted partial-view file entry from readFileState in src/engine/attachments/fileAttachments.ts')
-  context.readFileState.set(path, { content: 'old\n', timestamp: 1, offset: 2 })
-  const windowed = await files.getChangedFiles(context as never)
-  assert.equal(calls.length, before + 1)
-  assert.deepEqual(calls.at(-1), { file_path: path, offset: 2 })
-  assert.equal(windowed.length, 1)
-  assert.equal(windowed[0].type, 'edited_text_file')
-  assert.match(windowed[0].snippet, /^\s*2\tnew$/)
-  assert(!context.readFileState.has(path), 'getChangedFiles retained stale readFileState entry after emitting edited_text_file in src/engine/attachments/fileAttachments.ts')
-  context.readFileState.set(path, { content: 'old\n', timestamp: 1 })
-  ioFailure = 'EACCES'
-  assert.deepEqual(await files.getChangedFiles(context as never), [])
-  assert(context.readFileState.has(path), 'getChangedFiles evicted readFileState entry on non-ENOENT EACCES error in src/engine/attachments/fileAttachments.ts')
-  ioFailure = 'ENOENT'
-  assert.deepEqual(await files.getChangedFiles(context as never), [])
-  assert(!context.readFileState.has(path), 'getChangedFiles did not evict readFileState entry on ENOENT in src/engine/attachments/fileAttachments.ts')
-  console.log('PASS PDF threshold/fallback, denied and cached reads, exact mtime, overflow policy, the window an overflow names, the row of a mention no window fits, the windowed refresh and ENOENT-only eviction')
-} finally { for (const spy of spies) spy.mockRestore() }
+  await withFixtureRunner(
+    [1, 2, 3, 4].map(turn => ({ kind: 'text' as const, text: `Turn ${turn} done.`, whenSaid: `Turn ${turn}` })),
+    async (runner, api) => {
+      const sent: string[] = []
+      const turn = async (n: number, words: string): Promise<void> => {
+        await runner.prompt(`Turn ${n}: ${words}`)
+        await runner.waitFor(`turn ${n} ends`, row => row.type === 'outcome' && row.turn === n, 60_000)
+        sent.push(api.messageRequests().filter(request => !request.path.includes('count_tokens')).map(request => request.raw ?? JSON.stringify(request.body)).at(-1) ?? '')
+      }
+      await turn(1, 'read @notes.txt and @secret/keys.txt')
+      check('a mentioned file reaches the model', count(sent[0]!, 'alpha line') === 1, `${count(sent[0]!, 'alpha line')} copies`)
+      check('a mentioned file a deny rule covers is not attached', !sent[0]!.includes('SECRET-WORD'))
+      await turn(2, 'again @notes.txt')
+      check('mentioning a file again while it is unchanged attaches no second copy', count(sent[1]!, 'alpha line') === 1, `${count(sent[1]!, 'alpha line')} copies`)
+      writeFileSync(join(project, 'notes.txt'), 'alpha line\nbeta changed\n')
+      await turn(3, 'carry on')
+      check('a file that changed on disk after it was read comes back as its changed lines', count(sent[2]!, 'beta changed') === 1, sent[2]!.slice(-600))
+      await turn(4, 'look at @huge.txt and @long.txt')
+      check('a mentioned file over the size limit is dropped with words that say why and point to Read', /huge\.txt was mentioned, but it could not be read and was dropped from this turn: The file is [\d.]+KB, over the 256KB limit for a mentioned file/.test(sent[3]!) && !sent[3]!.includes('huge 1 '), sent[3]!.slice(-800))
+      check('a mentioned file longer than one read is attached from its start, cut where the window fits, and says so', sent[3]!.includes('long line 0 ') && !sent[3]!.includes('long line 2499 ') && /long\.txt was too large — only its first \d+ lines are shown above/.test(sent[3]!), sent[3]!.slice(sent[3]!.lastIndexOf('long line') - 50, sent[3]!.lastIndexOf('long line') + 400))
+    },
+    { cwd: project, argv: ['--block-tools', 'Read(secret/**)'] },
+  )
+} finally {
+  removeScratch(scratch)
+}
+console.log(`file admission: ${failures} failed`)
+process.exit(failures ? 1 : 0)

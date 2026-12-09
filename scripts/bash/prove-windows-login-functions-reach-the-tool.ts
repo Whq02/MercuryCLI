@@ -1,80 +1,59 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fixtureCli } from '../lib/builtProduct.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const ROOT = join(import.meta.dir, '..', '..')
-const ON_WINDOWS = process.platform === 'win32'
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'login-fn-')))
 const SAID = 'the login function ran'
-const DEFINES = `fixture_login_fn() { printf '${SAID}\\n'; }\n`
-const fromSrc = (...parts: string[]): string => JSON.stringify(join(ROOT, 'src', ...parts))
+const DEFINES = `fixture_login_fn() { printf '${SAID}\\n'; }\nprintf 'read\\n' >> "$HOME/login-reads"\n`
+const COUNT = 'fixture_login_fn; wc -l < "$HOME/login-reads" 2>/dev/null || echo 0'
 
-const standIn = join(SCRATCH, 'through-the-tool.ts')
-writeFileSync(
-  standIn,
-  [
-    `if (process.platform !== 'win32') Object.defineProperty(process, 'platform', { value: 'win32' })`,
-    `;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }`,
-    `const { spawnSync } = await import('node:child_process')`,
-    `const { existsSync, readdirSync, readFileSync, writeFileSync } = await import('node:fs')`,
-    `const { join } = await import('node:path')`,
-    `const { createBashShellProvider } = await import(${fromSrc('platform', 'shell', 'bashProvider.ts')})`,
-    `const { systemShellAt, systemShellRecord } = await import(${fromSrc('platform', 'shell', 'shellRecord.ts')})`,
-    `const record = process.argv[2] === 'the-road' ? await systemShellRecord() : systemShellAt(process.argv[2] as string)`,
-    `const provider = await createBashShellProvider(record)`,
-    `const kept = join(process.env.MERCURY_CONFIG_DIR as string, 'shell-snapshots')`,
-    `const snapshots = existsSync(kept) ? readdirSync(kept).filter(name => name.endsWith('.sh')).map(name => readFileSync(join(kept, name), 'utf8')) : []`,
-    `const frame = await provider.buildExecCommand('fixture_login_fn', { id: 'login-fn' })`,
-    `const handed = frame.handOver?.({ ...process.env })`,
-    `if (handed?.file !== undefined) writeFileSync(handed.file.path, handed.file.text)`,
-    `const ran = handed === undefined ? null : spawnSync(record.path, handed.args, { encoding: 'utf8', timeout: 60_000, ...(handed.startIn === undefined ? {} : { cwd: handed.startIn }) })`,
-    `console.log('RAN ' + JSON.stringify({ origin: record.origin, shell: record.path, login: handed?.args.includes('-l') ?? null, snapshots: snapshots.length, collects: snapshots.some(text => text.includes('# Functions')), status: ran?.status ?? null, stdout: ran?.stdout ?? '', stderr: (ran?.stderr ?? '').slice(-300) }))`,
-    `process.exit(0)`,
-  ].join('\n'),
-)
+type Part = { type?: string; tool_use_id?: string; content?: unknown; is_error?: boolean }
+const textOf = (content: unknown): string => (typeof content === 'string' ? content : Array.isArray(content) ? content.map(part => String((part as { text?: unknown }).text ?? '')).join('') : '')
 
-type Ran = { origin: string; shell: string; login: boolean | null; snapshots: number; collects: boolean; status: number | null; stdout: string; stderr: string }
-function throughTheTool(name: string, files: string[]): { ran: Ran | null; detail: string } {
+async function throughTheTool(name: string, files: string[]): Promise<{ first: string; second: string; detail: string }> {
   const home = join(SCRATCH, name)
   mkdirSync(home)
   for (const file of files) writeFileSync(join(home, file), DEFINES)
-  const child = spawnSync(process.execPath, ['run', standIn, ON_WINDOWS ? 'the-road' : '/bin/bash'], {
-    cwd: home,
-    encoding: 'utf8',
-    timeout: 180_000,
-    env: { ...process.env, HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: ON_WINDOWS ? join(home, '.mercury') : '.mercury', MERCURY_CREDENTIAL_STORE: 'file' },
-  })
-  const line = (child.stdout ?? '').split('\n').find(l => l.startsWith('RAN '))
-  return { ran: line === undefined ? null : (JSON.parse(line.slice(4)) as Ran), detail: `the child ended ${String(child.status)}: ${String(child.stderr ?? '').trim().slice(-400)}` }
+  const turn = await fixtureCli(
+    [
+      { kind: 'tool_use', id: 'toolu_first', name: 'Bash', input: { command: COUNT } },
+      { kind: 'tool_use', id: 'toolu_second', name: 'Bash', input: { command: COUNT } },
+      { kind: 'text', text: 'Both ran.' },
+    ],
+    ['run', '--sovereign', 'call the login function twice'],
+    { env: { HOME: home, USERPROFILE: home }, timeoutMs: 120_000 },
+  )
+  const parts = turn.api.messageRequests().flatMap(request => ((request.body as { messages?: Array<{ content?: unknown }> }).messages ?? []).flatMap(message => (Array.isArray(message.content) ? (message.content as Part[]) : [])))
+  const result = (id: string): string => textOf(parts.find(part => part.type === 'tool_result' && part.tool_use_id === id)?.content)
+  return { first: result('toolu_first'), second: result('toolu_second'), detail: `the run ended ${String(turn.status)}: ${turn.stderr.trim().slice(-300)}` }
 }
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: string): void => {
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — the snapshot a bash of Windows runs under is written by createAndSaveSnapshot in src/platform/shell/bash/shellSnapshot.ts: it must carry the functions its login run defined whether or not a ~/.bashrc stands`}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — the snapshot the Bash tool runs under is written by createAndSaveSnapshot in src/platform/shell/bash/shellSnapshot.ts: it must carry the functions its login run defined whether or not a ~/.bashrc stands`}`)
 }
-const carried = (ran: Ran | null): boolean => ran !== null && ran.status === 0 && ran.stdout.includes(SAID)
-const told = (ran: Ran | null, detail: string): string => (ran === null ? detail : `exit ${ran.status}: ${JSON.stringify(ran.stdout)} ${ran.stderr.trim()}`)
+const carried = (said: string): boolean => said.split('\n')[0] === SAID
+const reads = (said: string): number => Number(said.split('\n')[1]?.trim())
 
 console.log('============================================================')
-console.log(` a function of the login files reaches the bash the Bash tool runs on Windows${ON_WINDOWS ? '' : ' (a child that stands in for win32 builds the snapshot and the frame; this machine\'s /bin/bash runs them)'}`)
+console.log(` a function of the login files reaches the bash the Bash tool runs${process.platform === 'win32' ? ' on Windows' : ` (on ${process.platform}, the bash of this platform's own road; on Windows the same proof walks the Windows road)`}`)
 console.log('============================================================')
 try {
-  const control = throughTheTool('with-bashrc', ['.bashrc'])
-  if (control.ran !== null && control.ran.origin === 'engine') {
-    console.log('  [SKIP — LOUD] no bash serves on this machine (the bundled engine answers), and the engine reads no login file')
-  } else {
-    check('the control: a function of ~/.bashrc is carried, and the command starts without the login files (the snapshot stands in for them)', carried(control.ran) && control.ran?.login === false, told(control.ran, control.detail))
-    for (const file of ['.bash_profile', '.profile']) {
-      const alone = throughTheTool(`only-${file.slice(1)}`, [file])
-      check(`a function defined only in ~/${file}, with no ~/.bashrc, is known to that shell`, carried(alone.ran), told(alone.ran, alone.detail))
-    }
-    const bare = throughTheTool('no-login-file', [])
-    check('a home with none of those files is as it was: its snapshot stands and collects nothing from the login run (what the system\'s own login files define stays out, as before)', bare.ran !== null && bare.ran.snapshots === 1 && bare.ran.login === false && !bare.ran.collects, bare.ran === null ? bare.detail : JSON.stringify({ snapshots: bare.ran.snapshots, login: bare.ran.login, collects: bare.ran.collects }))
+  const [control, profileOnly, dotProfileOnly, bare] = await Promise.all([
+    throughTheTool('with-bashrc', ['.bashrc']),
+    throughTheTool('only-bash_profile', ['.bash_profile']),
+    throughTheTool('only-profile', ['.profile']),
+    throughTheTool('no-login-file', []),
+  ])
+  check('the control: a function of ~/.bashrc is carried, and a second command does not read the login files again (the snapshot stands in for them)', carried(control.first) && carried(control.second) && reads(control.first) >= 1 && reads(control.second) === reads(control.first), `${JSON.stringify([control.first, control.second])} ${control.detail}`)
+  for (const [file, alone] of [['.bash_profile', profileOnly], ['.profile', dotProfileOnly]] as const) {
+    check(`a function defined only in ~/${file}, with no ~/.bashrc, is known to that shell, command after command`, carried(alone.first) && carried(alone.second), `${JSON.stringify([alone.first, alone.second])} ${alone.detail}`)
   }
+  check('a home with none of those files is as it was: the function is unknown to the shell, and the command still runs', bare.first.includes('fixture_login_fn') && /command not found|not found/.test(bare.first) && !bare.first.includes(SAID), `${JSON.stringify(bare.first)} ${bare.detail}`)
 } finally {
   removeScratch(SCRATCH)
 }

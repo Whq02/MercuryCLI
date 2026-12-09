@@ -2,7 +2,7 @@
 // gate-watch: src/integrations/acp/* src/daemon/runner/runHeadless.ts src/daemon/runner/runnerAsks.ts src/daemon/runner-wire/*
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -158,6 +158,10 @@ section('§2 a PermissionRequest hook decides first: the editor saw the ask and 
       },
     }),
   )
+  const operatorEnv: NodeJS.ProcessEnv = { ...process.env, MERCURY_CONFIG_DIR: configHome, MERCURY_DAEMON_DIR: daemonDir, MERCURY_LOCAL_PROBE_TARGETS: 'none' }
+  for (const stamp of ['MERCURY', 'AGENT', 'AI_AGENT', 'MERCURY_HOOK_EVENT']) delete operatorEnv[stamp]
+  const approval = spawnSync(node, [DIST, 'trust', '--yes'], { cwd: projDir, env: operatorEnv, encoding: 'utf8', timeout: 60_000 })
+  check('the hook added to an approved project waits for his yes, and mercury trust --yes gives it', approval.status === 0, `${approval.status} ${approval.stdout} ${approval.stderr}`)
   const api = await startFixtureApi([
     { kind: 'tool_use', name: 'Write', input: { file_path: join(projDir, 'hooked.txt'), content: 'never\n' }, preText: 'writing' },
     { kind: 'text', text: 'the hook answered' },

@@ -218,6 +218,10 @@ function fitStatus(prefix: string, flex: string, suffix: string, optional: strin
   return truncateToWidth(kept.length ? body + ' · ' + kept.join(' · ') : body, width)
 }
 
+function ownYesReason(text: string): string | undefined {
+  return /^This needs your own yes: (.+)\. Run it in a terminal of your own, outside a Mercury session\.$/.exec(text)?.[1]
+}
+
 function presentSharedError(action: 'ci' | 'agent', target: string, id: string, vendor: CloudVendor, rate: number | undefined, expires: string, text: string): string[] | undefined {
   const need = text.match(/^ssh exited \d+: (Install Docker on the runner for --image|Install Docker on the runner for this Dockerfile|Install devcontainer CLI on the runner for this repo)/)
   if (need) {
@@ -255,7 +259,8 @@ function presentSharedError(action: 'ci' | 'agent', target: string, id: string, 
   if (text === 'Give --cap-usd for the Modal compute rental.') return ['Give --cap-usd USD: the most Modal may bill for this sandbox’s compute. Nothing was rented.']
   if (text.startsWith('Choose box:NAME')) return ['Give --target box:NAME (a Linux machine saved with mercury host add), modal (a Modal sandbox) or vast (a Vast.ai machine). Nothing was started.']
   if (text.startsWith('cloudRunners.mode is ask,')) return [`Cloud runners are set to ask, and there is no terminal here to ask at, so mercury cloud ${action} started nothing. Run it in a terminal of your own.`]
-  if (text.startsWith('This needs your own yes.')) return [`Starting a cloud runner needs your own yes, so mercury cloud ${action} started nothing. Run it in a terminal of your own, outside a Mercury session.`]
+  const inside = ownYesReason(text)
+  if (inside !== undefined) return [`Starting a cloud runner needs your own yes, and ${inside}, so mercury cloud ${action} started nothing. Run it in a terminal of your own, outside a Mercury session.`]
   return undefined
 }
 
@@ -394,12 +399,11 @@ class CloudTerminal {
   }
 }
 
-export class CloudCiPresentation implements CloudSessionPresentation {
+class CloudCiPresentation implements CloudSessionPresentation {
   private readonly terminal: CloudTerminal
   private readonly flags: string[]
   private target = ''
   private command = ''
-  private modal = false
   private started = 0
   private phaseStarted = 0
   private lastOutput = 0
@@ -658,7 +662,7 @@ function formatOutcomeError(message: string, id: string): string {
   return clean
 }
 
-export class CloudAgentPresentation implements CloudSessionPresentation {
+class CloudAgentPresentation implements CloudSessionPresentation {
   private readonly terminal: CloudTerminal
   private readonly flags: string[]
   private readonly task: string
@@ -1147,7 +1151,7 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
   }
 }
 
-export class CloudAttachPresentation implements CloudSessionPresentation {
+class CloudAttachPresentation implements CloudSessionPresentation {
   private readonly inner: CloudAgentPresentation
 
   constructor(rest: string[], out: CloudStream = process.stdout, tell?: (words: string) => void, now?: () => number) {
@@ -1174,7 +1178,7 @@ export class CloudAttachPresentation implements CloudSessionPresentation {
   close(): void { this.inner.close() }
 }
 
-export class CloudLsPresentation implements CloudSessionPresentation {
+class CloudLsPresentation implements CloudSessionPresentation {
   private readonly terminal: CloudTerminal
 
   constructor(out: CloudStream = process.stdout, private readonly now: () => number = Date.now) {
@@ -1295,7 +1299,7 @@ export class CloudLsPresentation implements CloudSessionPresentation {
   close(): void {}
 }
 
-export class CloudLogPresentation implements CloudSessionPresentation {
+class CloudLogPresentation implements CloudSessionPresentation {
   private readonly terminal: CloudTerminal
   private id = ''
   private running = false
@@ -1360,7 +1364,7 @@ export class CloudLogPresentation implements CloudSessionPresentation {
   }
 }
 
-export class CloudDownPresentation implements CloudSessionPresentation {
+class CloudDownPresentation implements CloudSessionPresentation {
   private readonly terminal: CloudTerminal
 
   constructor(out: CloudStream = process.stdout, private readonly now: () => number = Date.now) {
@@ -1414,7 +1418,7 @@ export class CloudDownPresentation implements CloudSessionPresentation {
   }
 }
 
-export class CloudModePresentation implements CloudSessionPresentation {
+class CloudModePresentation implements CloudSessionPresentation {
   private readonly terminal: CloudTerminal
   private readonly requested?: string
 
@@ -1444,8 +1448,9 @@ export class CloudModePresentation implements CloudSessionPresentation {
       this.terminal.line(`Cloud runners stay ${this.currentMode()}.`)
       return
     }
-    if (text.startsWith('This needs your own yes.') && this.requested) {
-      this.terminal.line(`Turning cloud runners on needs your own yes, so the mode is unchanged. Run mercury cloud mode ${this.requested} in a terminal of your own, outside a Mercury session.`)
+    const inside = ownYesReason(text)
+    if (inside !== undefined && this.requested) {
+      this.terminal.line(`Turning cloud runners on needs your own yes, and ${inside}, so the mode is unchanged. Run mercury cloud mode ${this.requested} in a terminal of your own, outside a Mercury session.`)
       return
     }
     const lines = presentCommandUsage('mode', text)

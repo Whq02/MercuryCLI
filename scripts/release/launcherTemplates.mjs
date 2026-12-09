@@ -134,18 +134,6 @@ ${[3, 2, 1].map(depth => `    ${depth}) _mercury_banner_red='\\033[${STATIC_BANN
   printf '\\n  %b\\342\\234\\246 MERCURY%b %b\\302\\267 %s%b\\n\\n' "$_mercury_banner_red" "$_mercury_banner_reset" "$_mercury_banner_muted" "$PWD" "$_mercury_banner_reset"`
 }
 
-function carriedLibraries(pack) {
-  return `if [ -z "$nodev" ] && [ "$node_bin" = "${pack}/bin/node" ] && [ -f "${pack}/lib/libatomic.so.1" ]; then
-  carried="\${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${pack}/lib"
-  nodev=$(LD_LIBRARY_PATH="$carried" "$node_bin" -p 'process.versions.node' 2>/dev/null)
-  if [ -n "$nodev" ]; then
-    LD_LIBRARY_PATH="$carried"
-    MERCURY_NODE_LIBRARIES="${pack}/lib"
-    export LD_LIBRARY_PATH MERCURY_NODE_LIBRARIES
-  fi
-fi`
-}
-
 export function posixLauncher(p) {
   const words = posixRefusals(p)
   return `#!/bin/sh
@@ -176,7 +164,6 @@ ${shEcho(words.nodeUnsupported, '  ', { found: '$("$node_bin" -v 2>/dev/null || 
   exit 1
 }
 nodev=$("$node_bin" -p 'process.versions.node' 2>/dev/null)
-${carriedLibraries('$dir/vendor/node')}
 case "$nodev" in ${p.major}.*) ;; *) node_unsupported ;; esac
 case "$nodev" in *-*) node_unsupported ;; esac
 nodemin=\${nodev#*.}; nodemin=\${nodemin%%.*}
@@ -661,9 +648,13 @@ exit $rtExit
 `
 }
 
-export function readmeFirst(p, version) {
+export function readmeFirst(p, version, target) {
   return `# Mercury ${version} — start here
-
+${target.startsWith('macos-') ? `
+An archive downloaded in a browser and run from its folder starts through the
+\`mercury\` script; the installed command and the curl install start through
+the faster native launcher.
+` : ''}
 ## Quick start (three steps)
 
 1. **Nothing to install first.** The archive carries its own Node runtime

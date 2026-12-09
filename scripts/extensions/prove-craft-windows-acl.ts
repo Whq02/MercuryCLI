@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, join } from 'node:path'
+import { shippedExtension } from '../lib/shippedExtension.ts'
 
-const root = resolve(import.meta.dir, '../..')
 const cases = ['repeat-private', 'clean-environment', 'original-error']
 const selected = process.argv.includes('--case') ? [process.argv[process.argv.indexOf('--case') + 1]!] : cases
 assert(selected.every(name => cases.includes(name)), 'Unknown ACL fixture')
@@ -102,10 +102,7 @@ try {
   for (const name of selected) {
     const folder = join(scratch, name)
     mkdirSync(folder)
-    for (const extension of ['lightcraft', 'photocraft']) {
-      cpSync(join(root, 'src/integrations/extensions/bundled', extension), join(folder, extension), { recursive: true })
-      cpSync(join(root, 'src/integrations/extensions/bundled/shared'), join(folder, extension, 'shared'), { recursive: true })
-    }
+    for (const extension of ['lightcraft', 'photocraft']) shippedExtension(extension, join(folder, extension))
     const file = join(folder, 'runner.mjs')
     writeFileSync(file, runner)
     const result = spawnSync('node', [file, name], {

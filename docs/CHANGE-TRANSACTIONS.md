@@ -179,13 +179,11 @@ Changing a file's line endings is a shell command's job.
 
 ## Change receipts
 
-Every mutation-shaped tool call lands exactly one receipt: the intent (what
-the mutation set out to do, e.g. `tool:Edit`) plus the observed effect,
-recorded once at a single chokepoint so a cancelled or refused call can
-never mint a partial receipt. Consumers read "what changed, in order, with
-intent" without replaying transcripts; the record is bounded,
-conversation-lifetime state. Repeated no-change outcomes feed the
-repetition policy, which reports truthfully instead of looping.
+Every mutation-shaped tool call records exactly one receipt: the intent (what
+the mutation set out to do, e.g. `tool:Edit`) plus the observed effect. A
+cancelled or refused call records no partial receipt. The receipts list what
+changed, in order, with intent; the record is bounded and lasts for the
+conversation. Repeated no-change outcomes feed the repetition policy.
 
 ## The ChangeSet tool
 
@@ -214,10 +212,10 @@ Bounds: 16 files per set, 32 hunks per file, 128 hunks per set, 4 MB staged
 bytes, 240 rendered diff lines (per-file cuts are named, never silent), 16
 retained plans per owner, 30-minute plan lifetime.
 
-## The commit guarantee
+## How a change set is committed
 
-The write mechanics live once, shared by ChangeSet, the Structure tool's
-AST planner, and LSP workspace edits. The guarantee:
+ChangeSet, the Structure tool's AST planner and LSP workspace edits share one
+write path:
 
 1. any revalidation, scope, or cancellation failure before the first rename
    writes nothing;

@@ -12,7 +12,7 @@ WebFetch honours `robots.txt`. HTTP 404 or 410 means no rules are present. Unrea
 
 ## Shell requests
 
-Use WebFetch first for public web requests and identify Mercury honestly in the User-Agent. Shell `curl` and `wget` remain available, including requests with a browser-shaped User-Agent. Their returned text, error output and saved result copies carry the same unverified-web-content notice as WebFetch.
+WebFetch sends a User-Agent that names Mercury. Shell `curl` and `wget` remain available, including requests with a browser-shaped User-Agent. Their returned text, error output and saved result copies carry the same unverified-web-content notice as WebFetch.
 
 ## Several pages
 

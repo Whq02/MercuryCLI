@@ -294,8 +294,15 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
       if (zipped !== undefined) {
         const { unzipFile } = await import('../../../platform/archive/zip.js')
         placed ??= 0
-        for (const [name, data] of Object.entries(await unzipFile(zipped, { maxEntryBytes: 2048 * MIB, maxTotalBytes: 4096 * MIB }))) {
-          if (name.endsWith('/') || basename(name) === '') continue
+        const members = Object.entries(await unzipFile(zipped, { maxEntryBytes: 2048 * MIB, maxTotalBytes: 4096 * MIB })).filter(([name]) => !name.endsWith('/') && basename(name) !== '')
+        const owners = new Map<string, string>()
+        for (const [name] of members) {
+          const landing = platform === 'linux' ? basename(name) : basename(name).toLowerCase()
+          const earlier = owners.get(landing)
+          if (earlier !== undefined) throw new LlamaInstallError(`${file.name} holds ${earlier} and ${name}, which would both land as ${basename(name)} in ${bin}; nothing from it was unpacked`)
+          owners.set(landing, name)
+        }
+        for (const [name, data] of members) {
           writeFileSync(join(bin, basename(name)), data)
           placed += 1
         }

@@ -54,7 +54,7 @@ const work = join(SCRATCH, 'work')
 const runtime = join(home, 'runtime')
 const oldDist = join(runtime, 'dist')
 for (const d of [home, daemonDir, work, join(oldDist, 'vendor', 'node', 'bin'), join(runtime, 'dist.prev')]) mkdirSync(d, { recursive: true })
-for (const k of ['MERCURY_HOME', 'MERCURY_DAEMON_OWNER_PID', 'MERCURY_DAEMON_OWNER_FD', 'MERCURY_DAEMON_PERSIST', 'MERCURY_DAEMON_SUCCESSOR_OF', 'MERCURY_DAEMON_HANDOVER_FROM', 'MERCURY_LAUNCHER', 'MERCURY_DIST', 'MERCURY_NODE']) delete process.env[k]
+for (const k of ['MERCURY_HOME', 'MERCURY_DAEMON_OWNER_PID', 'MERCURY_DAEMON_OWNER_FD', 'MERCURY_DAEMON_PERSIST', 'MERCURY_DAEMON_SUCCESSOR_OF', 'MERCURY_DAEMON_HANDOVER_FROM', 'MERCURY_LAUNCHER', 'MERCURY_NODE']) delete process.env[k]
 spawnSync('git', ['-C', work, 'init', '-q'])
 copyDistCli(dirname(DIST), oldDist)
 const repoManifest = JSON.parse(readFileSync(join(REPO, 'dist', 'manifest.json'), 'utf8')) as Record<string, unknown>
@@ -115,16 +115,16 @@ const deploy = (extraEnv: Record<string, string> = {}): { rc: number; out: strin
 }
 const buildsDir = join(runtime, 'builds')
 const buildFolders = (): string[] => (existsSync(buildsDir) ? readdirSync(buildsDir).filter(n => !n.startsWith('.')) : [])
-const launcherVersion = (): { rc: number; out: string; dist: string } => {
-  const r = spawnSync('bash', ['-x', join(home, 'bin', 'mercury'), '--version'], {
+const launcherVersion = (): { rc: number; out: string; from: string } => {
+  const launcher = join(home, 'bin', 'mercury')
+  const r = spawnSync(launcher, ['--version'], {
     cwd: SCRATCH,
     encoding: 'utf8',
     env: { ...process.env, MERCURY_CONFIG_DIR: home, MERCURY_NO_BANNER: '1', MERCURY_SPLASH: 'off', MERCURY_CREDENTIAL_STORE: 'file' },
   })
-  const trace = r.stderr ?? ''
-  const dist = /MERCURY_DIST=([^\n]*mercury\.mjs)/.exec(trace)?.[1]?.replace(/^['"]|['"]$/g, '') ?? ''
-  return { rc: r.status ?? -1, out: (r.stdout ?? '').trim(), dist }
+  return { rc: r.status ?? -1, out: (r.stdout ?? '').trim(), from: existsSync(launcher) ? realpathSync(launcher) : '(no launcher)' }
 }
+const currentLauncher = (): string => join(realpathSync(join(runtime, 'current')), 'mercury')
 
 const logPath = join(SCRATCH, 'daemon.log')
 const daemonScript = join(oldDist, 'mercury.mjs')
@@ -215,7 +215,7 @@ try {
   const lv = launcherVersion()
   check('the deploy published the launcher beside the runtime', existsSync(join(home, 'bin', 'mercury')))
   check('the launcher boots and answers Mercury <version>', lv.rc === 0 && /^Mercury \d/.test(lv.out), `rc=${lv.rc} out=${lv.out.slice(0, 80)}`)
-  check('…from runtime/current — the new build — while runtime/dist still holds the old folder', lv.dist.includes(`${join(runtime, 'current')}/`), lv.dist || '(no MERCURY_DIST in the trace)')
+  check('…through the launcher of runtime/current — the new build — while runtime/dist still holds the old folder', lv.from === currentLauncher(), lv.from)
 
   section('§3 once nothing runs from the old folder, the next install replaces it with the link')
   daemon.kill('SIGTERM')
@@ -226,7 +226,7 @@ try {
   check('runtime/current and runtime/dist name the same build', isLink(join(runtime, 'current')) && isLink(oldDist) && realpathSync(join(runtime, 'current')) === realpathSync(oldDist))
   check('exactly one build folder remains (the deployed bytes; nothing runs from any other)', buildFolders().length === 1, buildFolders().join(', '))
   const lv2 = launcherVersion()
-  check('the launcher still boots the deployed build', lv2.rc === 0 && /^Mercury \d/.test(lv2.out) && lv2.dist.includes(`${join(runtime, 'current')}/`), `rc=${lv2.rc} ${lv2.dist}`)
+  check('the launcher still boots the deployed build', lv2.rc === 0 && /^Mercury \d/.test(lv2.out) && lv2.from === currentLauncher(), `rc=${lv2.rc} ${lv2.from}`)
 
   section('§4 swarm ps road: 40 live processes carrying a build path keep that folder under pipefail (no SIGPIPE false-free)')
   {

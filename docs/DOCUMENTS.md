@@ -115,7 +115,7 @@ edit of an office file or PDF.
 the first page, limited to 4,000 characters. Continue with `Read` on that path
 using line windows or `pages`. The preview uses OCR for a scanned first page
 when an engine is installed. A failed extraction leaves the saved file intact
-and names the problem instead of claiming there was text.
+and names the problem.
 
 An arXiv abstract result includes the paper's PDF link. Fetch that link for
 the saved PDF and first-page preview; the abstract is not the whole paper. Other binary downloads remain saved files without previews.
@@ -174,7 +174,7 @@ The reader streams report tokens and lines; sample arrays are not retained in
 memory. Memory follows the recorded call graph and largest field. Cancellation
 interrupts parsing and graph traversal. Quality notes disclose
 missing references, unequal sample/delta counts, cycles and estimated timing.
-Continuation detects a changed report instead of mixing its pages silently.
+Continuation detects a changed report.
 
 ## SQLite query views
 

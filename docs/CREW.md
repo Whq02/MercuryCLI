@@ -15,8 +15,8 @@ crew at the next safe point. While the list is open, the mouse wheel and
 still; a click selects a row, and a second click on the selected row or a
 double click opens it as `↵` does. Esc or a
 click on the chat outside the Crew view closes it; from an opened row, either
-returns to the list first. The same rule closes the `/runs` board. Closing a
-view never stops its work.
+returns to the list first. The same keys close the `/runs` board. Closing a
+view does not stop its work.
 
 With a crewmate opened in its view, the slash commands that are about one
 agent act on that crewmate (when none is opened but one is pinned as the
@@ -33,7 +33,7 @@ there: a crewmate's thinking stays as it was spawned, `/effort` sets its effort,
 and the key is Mercury Lead's. The main chat's model, effort and
 transcript do not move; a `/model` typed in the instant a crewmate's resume
 starts applies after that run. Every other command (`/help`, `/crewmates`,
-`/config`, `/exit` and the rest) runs for the whole session as before and its
+`/config`, `/exit` and the rest) runs for the whole session and its
 receipt says so. Mercury Lead in the rail (Tab from an empty prompt, then `↵`,
 or a click on the row) returns the commands to the main chat; Esc interrupts a
 running crewmate and returns from an idle one.
@@ -58,8 +58,7 @@ next turn, and a spawn already running finishes. Flipped while no turn runs,
 the switch moves at once. Flipped while a turn runs, the receipt says the
 switch applies when this turn ends, and the session's runner moves it at that
 turn's end, before any line waiting for the next turn, so the next turn's
-launches already read it; the session's record follows the runner's own word
-that the switch moved, never a clock. A line sent after the flip, while the
+launches already read it. A line sent after the flip, while the
 same turn still runs, waits for the turn's end too and runs with the switched
 roster. `/crewmates` alone opens the crew view; the health
 check's "Crewmates" row reads the switch with its source.
@@ -74,8 +73,8 @@ refusal names this row as the third road. On, it launches as a focused session
 does, under its own Crewmates switch, which still rules first,
 and its own permission mode, and a session started while the setting is on
 carries the Crewmate tool from its first request. The
-crewmates-allowed grant is untouched. [SESSIONS.md](SESSIONS.md) has the
-focus law the setting sits beside.
+crewmates-allowed grant is unaffected. [SESSIONS.md](SESSIONS.md) describes
+focus and backgrounded sessions.
 
 ## Starting a crewmate
 
@@ -84,8 +83,7 @@ crewmate takes more work through ResumeCrewmate addressed to its name, running
 or finished, and notes through a CrewBoard post that names it while it runs; an unnamed one works
 its prompt once and returns its report, and is reached afterwards by the id
 its launch receipt names. The model is the one the launch names, or the
-configured crewmate default from `/config`; no crewmate's model is chosen for
-it. A resume keeps the crewmate's recorded model and effort unless the
+configured crewmate default from `/config`. A resume keeps the crewmate's recorded model and effort unless the
 `ResumeCrewmate` call names `model` or `effort` for a finished crewmate. When a
 Crewmate call names the parent's own model family, its crewmate keeps the
 parent's exact model. A different family keeps
@@ -103,13 +101,12 @@ tables, marked as known instead of live. A family word (`grok`, `glm`,
 when the provider is signed in but its model list cannot be read, the word
 runs the family's pinned default (xAI: Grok 4.7) and the launch receipt says
 so. An exact id of a signed-in family runs when the live list names it, or,
-when the list cannot be read, when this build knows it; when an id is on
-neither page, the agent may use `WebSearch` on the provider's published models
-page (listed in `mercury://models`) to inform its question and then
-ask the operator for the model id with `AskUserQuestion` (web text never
-launches a model). Only a
-provider with no sign-in refuses a launch outright, naming `/logins`; no
-launch ever moves to another provider on its own.
+when the list cannot be read, when this build knows it. When an id is on
+neither page, the Crewmate tool tells the model to look at the provider's
+published models page (listed in `mercury://models`) with `WebSearch` and to
+ask you for the model id with `AskUserQuestion`; web text does not launch a
+model. Only a provider with no sign-in refuses a launch outright, naming
+`/logins`. A launch does not move to another provider on its own.
 
 A Crewmate call may name the directory its crewmate works in with `cwd`: an
 absolute directory that exists. Starting outside the session's starting
@@ -119,7 +116,7 @@ file tools and environment section start there, and that directory is its
 own single starting folder. A missing directory is
 refused before anything is launched. With `isolation: "worktree"` the
 temporary worktree is cut from that directory's repository at the commit that
-directory's checkout is on (the branch the lead works in, never a remote's
+directory's checkout is on (the branch the lead works in, not a remote's
 copy of it, with nothing fetched) or, with `worktree_at`, frozen at the named
 commit; and the crewmate runs in the worktree. Several crewmates launched
 together each get their own worktree, cut one after another. A crewmate's
@@ -133,12 +130,10 @@ and for a directory named in `workspace.worktree.symlinkDirectories`, each is
 a link to the checkout's copy, hidden from git through the clone's exclude
 file. On such a filesystem the worktree also starts with everything else the
 checkout holds that git ignores (build output, caches, generated files,
-`.env` files), each its own copy. Build output comes from the checkout as it stood while the worktree
-holds the commit, so a tool that only checks that an artifact exists reads
-the checkout's build. Four things stay behind: Mercury's own folders and
-instruction files, a folder that holds a `pyvenv.cfg` or a `CMakeCache.txt`
-(a Python environment or a CMake build folder carries the address of the
-place it was made), a folder that is another git worktree, and whatever a
+`.env` files), each its own copy. Build output comes from the checkout as it
+stood while the worktree holds the commit. Four things stay behind: Mercury's
+own folders and instruction files, a folder that holds a `pyvenv.cfg` or a
+`CMakeCache.txt`, a folder that is another git worktree, and whatever a
 Read deny rule matches where it lies in the checkout; inside a dependency
 folder the last two stand as links to the checkout's, so a rule answers there
 as it did. An ignored link that points out of the checkout comes as the link
@@ -160,7 +155,7 @@ about a third of a second a thousand on a Mac and about half a second on
 Linux. It takes about 300 bytes of disk a file on APFS and under a kilobyte
 on XFS; on btrfs about a kilobyte, and a file of two kilobytes or less is
 copied whole. A crewmate starts at once and its first tool call waits for its
-copy, so a copy quicker than the model's first answer costs no time. On a Mac
+copy. On a Mac
 one copy is made at a time, in calls of a few thousand entries, so crewmates
 launched together have their copies ready one after another and nothing else
 on the disk waits on a copy, unless one folder holds tens of thousands of
@@ -170,8 +165,8 @@ keep the links instead, name a folder in
 in the environment to keep them all.
 
 A crewmate's worktree and folder stay where they are after it ends, and the
-session gets a reminder naming each leftover worktree by its path; what to
-remove is your decision. One cleanup runs by itself: a crewmate's leftover
+session gets a reminder naming each leftover worktree by its path. One
+cleanup runs by itself: a crewmate's leftover
 worktree that is at least seven days old and in which nothing would be lost
 (no uncommitted change, and every commit already on a remote) is removed.
 
@@ -207,7 +202,7 @@ The queue lives under the repository's `.git` common directory at
 checkout. Every fold returns a verdict in one of three states:
 
 - `landed`: the target branch advanced by fast-forward or a single merge commit
-  with parents `(target, lane)` (never a squash). A landed crewmate worktree
+  with parents `(target, lane)` (not a squash). A landed crewmate worktree
   stays on its branch at the landed commit.
 - `set_aside`: the target branch did not move (verification failed or timed out,
   diagnostics reported errors, conflicts remained, reconciliation failed, a
@@ -269,7 +264,7 @@ server is queried and no root is opened. Observed diagnostics apply only when
 the candidate tree is the lane's own files (fast-forward or disjoint merge); a
 line-merged or reconciled candidate, or a batch tip, reports diagnostics as not
 taken. With no `fold.verifyCmd`, clean diagnostics read `diagnostics_clean`
-(never `verified`), an error in a changed file sets the lane aside with reason
+(not `verified`), an error in a changed file sets the lane aside with reason
 `diagnostics` and lists the files in `paths`, nothing checked reads
 `unverified`, and lanes are judged alone without batching. With
 `fold.verifyCmd`, the command decides (pass, fail or timeout), and the
@@ -341,7 +336,7 @@ built-in outcome (`outcome` as `done`, `partial` or `blocked`; `summary`;
 definition file, replaces the built-in outcome; the call's schema takes
 precedence. A schema passed on the call takes the call's `schema_mode`, or
 `strict` when the call names none; an agent file's `schemaMode` applies to that
-file's own `outputSchema` and to the built-in outcome, never to a schema the
+file's own `outputSchema` and to the built-in outcome, not to a schema the
 caller passes. `strict` fails the launch when no conforming call arrives after
 two repair turns; `permissive` returns the prose with status `missing` or
 `invalid`.
@@ -357,7 +352,7 @@ and model allow it (after a stream fault, empty reply, schema-refused call,
 nudge or context overflow), until an outcome call is accepted, a new message
 sends the crewmate on, or the schema has refused three outcome calls in that
 turn: the request after the third names no tool and the ask is given up. A
-repair turn changes the outcome and never the report.
+repair turn changes the outcome, not the report.
 
 The report is the crewmate's own words in its last response, with any words it
 wrote beside an earlier attempt at the `StructuredOutput` call carried ahead of
@@ -400,7 +395,7 @@ refused three outcome calls in the last repair turn.
 On a Claude model that supports structured outputs on the Anthropic road, the
 call's arguments are constrained by the provider; elsewhere Mercury checks them
 itself. A provider that refuses the strict-arguments flag or a forced tool
-choice costs one extra request and never fails a crewmate.
+choice costs one extra request and does not fail a crewmate.
 
 On screen, a default crewmate's built-in outcome is drawn as its close note
 (`close note — …`, with no `StructuredOutput` tool row); a `mercury-scout`
@@ -456,8 +451,7 @@ notice is delivered to the parent turn a minute or more after completion, the
 row appends `· delivered HH:MM:SS` as a second clock; deliveries within a
 minute show the finish clock alone.
 
-The crew own their stop. Esc in the chat interrupts the chat's own turn and
-nothing else: the crewmates the turn launched keep running on
+Esc in the chat interrupts the chat's own turn and nothing else: the crewmates the turn launched keep running on
 their own controllers, and the interrupted turn's receipt says how many. To
 stop one, open the Crew view (or the `/runs` board), select it and press `x`
 twice within two seconds (the first press names the crewmate the second
@@ -478,9 +472,9 @@ continues it from where it was, the work
 before the stop in its context, and the row may be pressed after it has left
 the list. ResumeCrewmate to a stopped or finished crewmate takes the same road:
 addressed by its name or id, it resumes from its transcript with the message
-as its next turn, and the answer names the new row and how it had ended. Every stop, resume and failure reaches the main agent as a
-notification of its own kind, never silently, a stop or resume from the crew
-view included. The main agent's own door is the TaskStop tool, which takes a
+as its next turn, and the answer names the new row and how it had ended.
+Every stop, resume and failure reaches the main agent as a notification of
+its own kind, a stop or resume from the crew view included. The main agent's own door is the TaskStop tool, which takes a
 task id, a crewmate's agent id (the id its launch receipt gave) or a launch
 name.
 
@@ -612,7 +606,7 @@ Limits of typed payloads and observed records:
 
 Every crewmate is on the crew board, with the CrewBoard tool. The Swarm row in `/config` (`swarm.enabled` in your user `settings.json`, on by default) and `/swarm` only show or hide Crew chat messages, the board's messages in the chat: `/swarm off` hides them for this session and says the board stays on, `/swarm on` shows them again, and `/swarm status` says which it is. Resumed sessions keep their choice. Headless and SDK sessions follow the same default.
 
-The board costs context in every session: a lead on a hosted model carries the CrewBoard definition in full, a lead on a local model finds it through `ToolSearch`, and every crewmate carries it in full.
+The CrewBoard definition takes context in every session: a lead on a hosted model carries it in full, a lead on a local model finds it through `ToolSearch`, and every crewmate carries it in full.
 
 A crewmate launched or resumed is told, in its system prompt, its name, its team, the seats already on the board, how to address a post and how to park on a wait; on a model that takes the full prompt it is also told when to post and read. The lead's brief adds the task's own habits. A ResumeCrewmate message stays direct and whole; the board keeps only its first 400 characters plus `… (sent directly)` for the timeline, and that mirror is not delivered to the model.
 
@@ -626,7 +620,7 @@ CrewBoard posts questions, answers, blockers and results. A result or blocker ma
 
 The lead can give a Crewmate launch a `team` label or assign one later with CrewBoard's `swarm_team` operation (`seat` and `team`), and name a team's captain with `captain: true` on the launch or with `swarm_captain` (`team` and `seat`). Teams are labels for delivery and channels. There are no private messages: everyone can read every post. A read without a team selects the general timeline.
 
-The lead names a captain for a team of five or more crewmates. A smaller team has one when you ask, or when a crewmate asks and the lead agrees. Captains gather their team's work and report it to the lead.
+A team of five or more seats needs a captain: the fifth seat is refused until one is named. A smaller team can have one too. Captains gather their team's work and report it to the lead.
 
 The board holds one seat under a name. A launch that names its seat takes that name from a parked crewmate that carries it: the parked crewmate leaves the board with its own wait, and the waits other crewmates declared on it and its captaincy pass to the new seat. While the crewmate that carries the name is running, the launch is refused. A crewmate that left the board this way and is resumed by its id takes the name back by the same rule. A launch that names no seat takes no name. `main` and `all` are the board's own addresses: no seat is launched under either.
 
@@ -638,7 +632,7 @@ A read without `since` continues from the seat's cursor, starting at its enrollm
 
 A `correction` names an earlier event id in `corrects` and appends the replacement words beside the original in its thread. The earlier post stays readable and links to its correction.
 
-A post's `payloads` records are stored with the post and every reader receives them under its text; Crew chat on screen renders the post as before. A board notice carrying more than 8 records or 24 KB of them (such as a large lease transfer) arrives as several posts, each marked `(n of m)`. Only a completed run turns unread posts that name a seat while it wrote its last reply into a wake once the seat parks; after a failed or stopped run, those posts wait for the next resume or for a new post that names the seat. A post that names nobody waits for the seat's next boundary and starts nothing.
+A post's `payloads` records are stored with the post and every reader receives them under its text; Crew chat on screen shows the post's text. A board notice carrying more than 8 records or 24 KB of them (such as a large lease transfer) arrives as several posts, each marked `(n of m)`. Only a completed run turns unread posts that name a seat while it wrote its last reply into a wake once the seat parks; after a failed or stopped run, those posts wait for the next resume or for a new post that names the seat. A post that names nobody waits for the seat's next boundary and starts nothing.
 
 ## File leases
 
@@ -646,7 +640,7 @@ File and directory leases are enforced across Mercury's write tools and shell
 commands. One lease store per git repository lives under the canonical root at
 `.mercury/project-leases.sqlite`, shared by every worktree with
 repository-relative paths; outside git, each project folder keeps its own
-store. `.git/**` cannot be leased and is never gated.
+store. `.git/**` cannot be leased and is not gated.
 
 The in-process `mercury` MCP server every session carries exposes four lease
 verbs (and `render_tui`, the TUI capture):
@@ -658,7 +652,7 @@ verbs (and `render_tui`, the TUI capture):
 - `mcp__mercury__lease_release`: releases the named paths, or every lease the
   caller holds when `paths` is omitted or `null`. The session director can pass
   `agentId` to release that agent's leases, or `all: true` for every holder in
-  its own session, never another session's.
+  its own session, not another session's.
 - `mcp__mercury__lease_transfer`: atomically hands leases you hold to another
   agent (`paths`, `toAgentId` as an agent id or crew board name, optional
   `toSessionId`, optional `fromAgentId` for the session director only, optional
@@ -680,15 +674,15 @@ apply, `Document`, `RecordConvention`, `Git` resolve, `Video`, `Aseprite`,
 verbs (`import_set`, `refactor_rename_signal`, `refactor_rename_export`), the
 bundled media server's named files, and an `Eval` cell, Blender `python_run`
 source or Aseprite `run-script` Lua that names the file. A lease refusal is a
-deny with its own reason, never a permission ask; tools that encounter it
+deny with its own reason, not a permission ask; tools that encounter it
 during execution return the lease refusal directly (Godot and Unity do not wrap
 it in a bridge hint, and an LSP apply stopped only by leases advises applying
 again once the paths are free).
 
 A refusal names the path, the live holder, its session and pid, and how to
 proceed (ask on the crew board to release or hand over via `lease_transfer`,
-wait for the lease to end, or inspect with `lease_list`). A dead holder never
-blocks. The main agent is bound like any crewmate. `/rewind` is never refused
+wait for the lease to end, or inspect with `lease_list`). A dead holder does
+not block. The main agent is bound like any crewmate. `/rewind` is not refused
 and reports which leases it wrote through. A crewmate's leases are released
 when it finishes, fails, is stopped or settles a fold; switching away from a
 session releases its leases and forgets its holders, so returning requires
@@ -706,9 +700,8 @@ ordinary permission rules.
 
 A worktree fence prevents any crewmate running in a linked worktree from
 writing into another checkout of the same repository; the main agent is not
-fenced. The fence holds whether or not any lease exists, because a fenced
-crewmate's shell commands are always read exactly: it is refused `rm`,
-`find -delete`, `find -exec rm`, `xargs rm`, a script of its own run by `sh`,
+fenced. The fence holds whether or not any lease exists: a fenced crewmate is
+refused `rm`, `find -delete`, `find -exec rm`, `xargs rm`, a script of its own run by `sh`,
 `unzip -d`, `tar -x -C`, `curl` (`-o`, `-O`, output-directory flags) and
 `patch` (`-d` or after `cd`) targeting another checkout, while the same
 commands run inside its own worktree.
@@ -835,7 +828,7 @@ Tools:
   store.
 - Outside MCP servers other than the bundled media engine: another process
   writes and Mercury cannot know which paths it touches.
-- The IDE write road: tested immediately before asking the editor, never held
+- The IDE write road: tested immediately before asking the editor, not held
   while the asynchronous editor write runs.
 - `Video` new-file saves: tested before creating a file under a random name; a
   lease taken on the folder in that instant does not stop it, though it cannot
@@ -846,11 +839,11 @@ Tools:
   written.
 - Bundled media engine renders that complete after the call returns, and
   `media_result` saving a fetched file from a remote host: the output folder is
-  checked when the job is submitted, never when the file lands.
+  checked when the job is submitted, not when the file lands.
 - Program text (`Eval`, Blender `python_run`, Aseprite `run-script`,
   `python -c`, `node -e`): paths built at run time, unquoted names, or bare
   names leased in another folder are not seen; at most 256 leased names per
-  folder are matched; strict mode applies to recognised writes, never bare
+  folder are matched; strict mode applies to recognised writes, not to bare
   mentions.
 
 Store and scope:
@@ -884,17 +877,15 @@ says. `mercury-scout` is the read-only
 reconnaissance agent: it locates files, searches code and answers
 how-does-this-work questions with paths, line numbers and excerpts. It
 carries only the tools that read (its shell runs read-only commands, and a
-call that would write or change state is refused), so it cannot write.
-Everything else is your own: an
+call that would write or change state is refused), so it cannot write. An
 agent definition file adds a kind of agent with its own prompt, tools and
 model, and `/agents` opens the Agent Studio for building and tuning those
 definitions. The Crewmate tool's roster and `mercury roster` list the two
 built-ins first, then your own agents.
 
 A crewmate's kind is an agent definition (built-in, custom, or from an
-extension) resolved by the Crewmate tool's `crewmate_type`, so a given kind is
-the same crewmate however it was launched. A saved crewmate record whose type
-Mercury does not know resumes as `mercury-crew`.
+extension) resolved by the Crewmate tool's `crewmate_type`. A saved crewmate
+record whose type Mercury does not know resumes as `mercury-crew`.
 
 Three briefs run as commands, skills and launch options instead of separate agent kinds:
 `/verify` hands the session's work and an adversarial brief directly to a
@@ -906,11 +897,9 @@ one permitted write is the receipt's `## Review` section, ending with
 answers how to use Mercury from the documentation that ships with the
 install, with `https://mercury-cli.ai/llms.txt` as its map.
 
-The living-crew directory (`/crew`) is the canonical agent-identity registry:
-it binds agent principals, seat and crew forms, provider identities, and
-external adapter seats into stable crew agent ids with role links. Identity
-derives from the founding binding, so a rename, reconnect, or restart never
-mints a duplicate.
+The crew directory (`/crew`) binds agent principals, seat and crew forms,
+provider identities and external adapter seats into stable crew agent ids
+with role links. A rename, reconnect or restart keeps the same id.
 
 ## Boards
 
@@ -926,7 +915,7 @@ agent's next turn. A crewmate with nothing to do until then waits with the
 Sleep tool, which every crewmate's roster carries, in a foreground and a
 background run alike: the wait names a ceiling (at most an hour, the same as
 the session's own) and ends the moment the shells that crewmate launched
-settle, so the notice is read at that boundary and never after a full timer.
+settle, so the notice is read at that boundary.
 `/crew` shows the directory with presence and external seat attach/detach.
 To use an installed ACP v1 agent, run `/crew attach opencode`, `/crew attach goose` or
 `/crew attach antigravity [model] [thinking level]`. The last command starts Google's agy

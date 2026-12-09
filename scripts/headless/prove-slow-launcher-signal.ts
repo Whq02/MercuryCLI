@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { hostLauncher } from '../lib/hostLauncher.ts'
 
 const at = process.argv.indexOf('--dist')
 const distArg = resolve(at < 0 ? join(import.meta.dir, '../../dist') : process.argv[at + 1]!)
@@ -14,18 +15,14 @@ const dist = distArg.endsWith('/mercury.mjs') ? resolve(distArg, '..') : distArg
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : `: ${detail}`}`); if (!ok) failures++ }
 
-const { posixLauncher, parseEnginesNode } = await import('../release/launcherTemplates.mjs') as {
-  posixLauncher: (p: unknown) => string
-  parseEnginesNode: (engines: string) => unknown
-}
-const engines = JSON.parse(readFileSync(join(import.meta.dir, '../../package.json'), 'utf8')).engines.node
-const policy = parseEnginesNode(engines)
 
 type Leg = 'TERM' | 'KILL'
 const legOf = process.argv.find(a => a === '--leg=TERM' || a === '--leg=KILL') as `--leg=${Leg}` | undefined
 const legs: Leg[] = legOf === undefined ? ['TERM', 'KILL'] : [legOf.slice('--leg='.length) as Leg]
-if (process.platform === 'win32') {
-  for (const leg of legs) console.log(`SKIP ${leg}: the launcher under proof is posixLauncher's sh script, which Windows cannot start; a Windows install runs mercury.cmd`)
+const launcher = hostLauncher()
+if (process.platform === 'win32' || launcher.state !== 'built') {
+  const why = launcher.state === 'built' ? 'the signals under proof are POSIX signals; a Windows install starts through mercury.cmd' : launcher.skip
+  for (const leg of legs) console.log(`SKIP ${leg}: ${why}`)
   console.log(`${legs.length} skipped`)
   process.exit(0)
 }
@@ -37,8 +34,7 @@ cpSync(dist, install, { recursive: true })
 rmSync(join(install, 'mercury'), { force: true })
 rmSync(join(install, 'mercury.cmd'), { force: true })
 rmSync(join(install, 'mercury.ps1'), { force: true })
-writeFileSync(join(install, 'mercury'), posixLauncher(policy))
-chmodSync(join(install, 'mercury'), 0o755)
+copyFileSync(launcher.path, join(install, 'mercury'))
 const nodeBin = process.execPath
 
 try {
@@ -70,7 +66,7 @@ try {
     child.stderr.on('data', d => { out += String(d) })
     const startFailure = await Promise.race([api.messageRequestStarted(1).then(() => null), new Promise<Error>(resolve => child.once('error', resolve))])
     if (startFailure !== null) {
-      check(`${leg}: the launcher starts`, false, `${startFailure.message}; posixLauncher in scripts/release/launcherTemplates.mjs must write a launcher this host can start`)
+      check(`${leg}: the launcher starts`, false, `${startFailure.message}; node scripts/release/windowsLauncher.mjs must build a launcher this host can start`)
       await api.close()
       rmSync(home, { recursive: true, force: true })
       continue
@@ -118,13 +114,13 @@ try {
     const outcomeRows = rows.filter(r => r.type === 'outcome')
     const lastOutcome = outcomeRows.at(-1)
     if (leg === 'TERM') {
-      check('TERM: the launcher run exits 143 (the runtime ended the run, wrote its row, exited with the signal code)', outcome.kind === 'exit' && outcome.code === 143, `${JSON.stringify(outcome)}; the TERM handler in src/daemon/runner/boot/ownSignals.ts must settle the run with 143, and posixLauncher in scripts/release/launcherTemplates.mjs must exec the runtime so the signal reaches it`)
+      check('TERM: the launcher run exits 143 (the runtime ended the run, wrote its row, exited with the signal code)', outcome.kind === 'exit' && outcome.code === 143, `${JSON.stringify(outcome)}; the TERM handler in src/daemon/runner/boot/ownSignals.ts must settle the run with 143, and boot in native/windows-launcher/src/unix.rs must exec the runtime so the signal reaches it`)
       check('TERM: the exit is prompt (the turn is ended, not waited out)', outcome.kind === 'exit' && elapsed < 30_000, `${elapsed}ms; the SIGTERM handler in src/daemon/runner/boot/ownSignals.ts must abort the open turn instead of waiting for it`)
       check('TERM: the final row says the run was interrupted, not completed', typeof lastOutcome?.status === 'string' && lastOutcome.status === 'interrupted', `${JSON.stringify(lastOutcome)}; the SIGTERM handler in src/daemon/runner/boot/ownSignals.ts must write an interrupted outcome row before exit`)
-      check(`TERM: no orphaned run survives the signal (${runPids.length} pid(s) at signal time)`, aliveAfter.length === 0, `still alive: ${aliveAfter.join(' ')}; posixLauncher in scripts/release/launcherTemplates.mjs must exec the runtime (not run it as a child) so a signal to the launcher pid reaches the run`)
+      check(`TERM: no orphaned run survives the signal (${runPids.length} pid(s) at signal time)`, aliveAfter.length === 0, `still alive: ${aliveAfter.join(' ')}; boot in native/windows-launcher/src/unix.rs must exec the runtime (not run it as a child) so a signal to the launcher pid reaches the run`)
     } else {
-      check('KILL: the launcher run dies (no exit code, killed)', outcome.kind === 'exit' && outcome.signal === 'SIGKILL', `${JSON.stringify(outcome)}; posixLauncher in scripts/release/launcherTemplates.mjs must exec the runtime so the launcher pid is the runtime pid`)
-      check(`KILL: no orphaned run finishes the work behind the caller (${runPids.length} pid(s) at signal time)`, aliveAfter.length === 0, `still alive: ${aliveAfter.join(' ')}; posixLauncher in scripts/release/launcherTemplates.mjs must exec the runtime (not run it as a child) so a signal to the launcher pid reaches the run`)
+      check('KILL: the launcher run dies (no exit code, killed)', outcome.kind === 'exit' && outcome.signal === 'SIGKILL', `${JSON.stringify(outcome)}; boot in native/windows-launcher/src/unix.rs must exec the runtime so the launcher pid is the runtime pid`)
+      check(`KILL: no orphaned run finishes the work behind the caller (${runPids.length} pid(s) at signal time)`, aliveAfter.length === 0, `still alive: ${aliveAfter.join(' ')}; boot in native/windows-launcher/src/unix.rs must exec the runtime (not run it as a child) so a signal to the launcher pid reaches the run`)
     }
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
     for (const pid of runPids) { try { process.kill(pid, 'SIGKILL') } catch { } }

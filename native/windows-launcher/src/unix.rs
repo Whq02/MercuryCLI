@@ -173,6 +173,12 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
     if !supported_version(&version) {
         return Err(node_unsupported(&version, node));
     }
+    #[cfg(target_os = "linux")]
+    if let Rung::Vendored(node) = rung {
+        if let Some(pack) = node.parent().and_then(Path::parent) {
+            super::carried::adopt(pack);
+        }
+    }
     let bundle = dir.join("mercury.mjs");
     if !bundle.is_file() {
         return Err(BUNDLE_MISSING.replace("{dir}", &dir.to_string_lossy()));

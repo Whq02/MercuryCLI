@@ -25,7 +25,6 @@ const ACTIVITY_INPUT_SUMMARY_CHARS = 120
 const ACTIVITY_RESULT_PREVIEW_CHARS = 200
 const REASONING_LAST_N = 8
 const REASONING_EACH_CAP_CHARS = 2_000
-const OUTCOME_CAP_CHARS = 4_000
 
 const MAX_FULL_READ_BYTES = 16 * 1024 * 1024
 const HEAD_READ_BYTES = 64 * 1024
@@ -57,7 +56,6 @@ export type CrewmateTranscriptView = {
   reasoningTotal: number
   unreadableReasoningTotal: number
   finalText?: string
-  finalTextTruncated?: boolean
   model?: string
   usage?: CrewmateUsageRollup
   entryCount: number
@@ -361,7 +359,6 @@ export async function readCrewmateTranscript(
   const launched = contractBeside(file)
   const turnRows: Message[] = entries.filter(turnRow).filter(entry => !(entry.type === 'assistant' && failedEntry(entry)))
   const report = reportOf(turnRows, { source: launched.source }, launched.model, helperEnd.kind === 'completed').blocks.join('\n')
-  const finalText = report === '' ? undefined : report
 
   return {
     end: entries.length === 0 ? NO_ROWS_END : end,
@@ -372,11 +369,7 @@ export async function readCrewmateTranscript(
     reasoning: reasoningAll.slice(-REASONING_LAST_N),
     reasoningTotal: reasoningAll.length,
     unreadableReasoningTotal,
-    finalText: finalText === undefined ? undefined : clip(finalText, OUTCOME_CAP_CHARS),
-    finalTextTruncated:
-      finalText !== undefined && finalText.length > OUTCOME_CAP_CHARS
-        ? true
-        : undefined,
+    finalText: report === '' ? undefined : report,
     model,
     usage: usage.apiTurns > 0 ? usage : undefined,
     entryCount: entries.length,

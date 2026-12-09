@@ -144,8 +144,6 @@ try {
 }
 cpSync(verifierSrc, join(pkgDir, 'verify-artifact.mjs'))
 
-const POSIX_LAUNCHER = posixLauncher(NODE_POLICY)
-
 const CMD_LAUNCHER = cmdLauncher(NODE_POLICY)
 
 const PS1_LAUNCHER = ps1Launcher(NODE_POLICY)
@@ -162,7 +160,7 @@ $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 exit $LASTEXITCODE
 `
 
-const README_FIRST = readmeFirst(NODE_POLICY, VERSION)
+const README_FIRST = readmeFirst(NODE_POLICY, VERSION, TARGET)
 const INSTALLING_MD = installingDoc(NODE_POLICY, VERSION)
 const UPDATING_MD = updatingDoc(NODE_POLICY, VERSION)
 
@@ -171,14 +169,13 @@ const RELEASE_NOTES = releaseNotesFor(VERSION, ROOT)
 if (!RELEASE_NOTES) fail(`docs/releases/${VERSION}.md carries no ## What changed section — author the release notes there before packaging`)
 
 const NOTICES = stageNotices(pkgDir)
-const NATIVE_LAUNCHER = nativeLauncherFor(TARGET)
-if (NATIVE_LAUNCHER !== null) cpSync(preparedLauncher(ROOT, TARGET), join(pkgDir, NATIVE_LAUNCHER))
+cpSync(preparedLauncher(ROOT, TARGET), join(pkgDir, nativeLauncherFor(TARGET)))
+if (TARGET.startsWith('macos-')) writeFileSync(join(pkgDir, 'mercury'), posixLauncher(NODE_POLICY))
 if (IS_WIN) {
   writeFileSync(join(pkgDir, 'mercury.cmd'), CMD_LAUNCHER)
   writeFileSync(join(pkgDir, 'mercury.ps1'), PS1_LAUNCHER)
   writeFileSync(join(pkgDir, 'install.ps1'), INSTALL_PS1)
 } else {
-  if (NATIVE_LAUNCHER === null) writeFileSync(join(pkgDir, 'mercury'), POSIX_LAUNCHER)
   chmodSync(join(pkgDir, 'mercury'), 0o755)
   writeFileSync(join(pkgDir, 'install.sh'), INSTALL_SH)
   chmodSync(join(pkgDir, 'install.sh'), 0o755)
@@ -366,7 +363,7 @@ if (IS_WIN) {
 } else {
   execFileSync('tar', ['-xzf', archive, '-C', smoke], { stdio: 'inherit' })
 }
-const launched = join(smoke, 'mercury', IS_WIN ? 'mercury.exe' : 'mercury')
+const launched = join(smoke, 'mercury', nativeLauncherFor(TARGET))
 if (existsSync(join(smoke, 'mercury', 'node_modules'))) fail('smoke: node_modules leaked into the archive')
 if (!existsSync(join(smoke, 'mercury', 'splash.mjs'))) fail('smoke: splash.mjs (the enter screen) missing from the archive')
 if (!existsSync(join(smoke, 'mercury', 'splash-core.mjs'))) fail('smoke: splash-core.mjs (the enter-screen compose core) missing from the archive')
@@ -397,6 +394,11 @@ const runtimeAnswered = () => {
 const versionOut = run(['--version']).trim()
 if (!versionOut.includes(VERSION)) fail(`smoke: --version printed "${versionOut}" (expected to include ${VERSION})`)
 ok(`--version → ${versionOut} (from a spaced path, clean home, no repo)`)
+if (TARGET.startsWith('macos-')) {
+  const scripted = execFileSync(join(smoke, 'mercury', 'mercury'), ['--version'], { encoding: 'utf8', env: smokeEnv, timeout: 120_000 }).trim()
+  if (!scripted.includes(VERSION)) fail(`smoke: the mercury script printed "${scripted}" for --version (expected to include ${VERSION})`)
+  ok(`the mercury script beside the native launcher → ${scripted}`)
+}
 const bootedOut = execFileSync(launched, ['--version'], { encoding: 'utf8', env: throughRuntime(smokeEnv), timeout: 120_000 }).trim()
 if (!bootedOut.includes(VERSION) || !runtimeAnswered()) fail(`smoke: the runtime did not boot and answer --version itself (printed "${bootedOut}")`)
 ok(`the runtime boots and answers --version → ${bootedOut}`)

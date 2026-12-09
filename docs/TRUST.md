@@ -46,9 +46,7 @@ with its descendants everywhere else); declining exits Mercury.
 Until trust is granted in an interactive session:
 
 - **No hook runs.** Every hook execution (tool events, session events, extension
-  hooks) asks the trust gate first. The gate is blanket by design: the hooks
-  config is captured before the trust dialog resolves, so every execution asks the
-  one question.
+  hooks) asks the trust gate first.
 - **The file-suggestion command does not run.** A configured `files.suggester`
   command is still a command from workspace config; pre-trust it is skipped and
   the suggestion list stays empty.
@@ -61,16 +59,18 @@ Until trust is granted in an interactive session:
 
 ## What a trusted folder runs, after a change
 
-A grant trusts the folder; your approval covers what its settings say.
-Mercury records the content of `.mercury/settings.json`,
-`.mercury/settings.local.json` and `.mercury/mcp.json` you approved, per
-repository and per path in it, in `project-consent/` under the config home
-(folder mode 700, files 600). A worktree and a subfolder belong to their
-repository, so their own settings files are held like any other. The first
-start that finds no record for a repository seals what is there then without
-asking: a folder trusted before, a fresh home in CI, the moment you accept the
-trust card. A `settings.local.json` that git tracks came with a commit, and is
-held like `settings.json`.
+A grant trusts the folder; your approval covers what its settings say. Mercury
+records the content of `.mercury/settings.json`, `.mercury/settings.local.json`
+and `.mercury/mcp.json` you approved, per repository and per path in it, in
+`project-consent/` under the config home (folder mode 700, files 600). A
+worktree and a subfolder belong to their repository, so their own settings
+files are held like any other. The first start that finds no record for a
+repository seals the settings files from the folder it starts in up to the top
+of the repository without asking: a folder trusted before, a fresh home in CI,
+the moment you accept the trust card. Settings files elsewhere in the
+repository wait for your approval the first time a start reads them. A
+`settings.local.json` that git tracks came with a commit, and is held like
+`settings.json`.
 
 When a file changes in what it can run or where it sends a request (hooks,
 environment values such as a provider's address or `MERCURY_PROVIDER_HEADERS`,
@@ -83,7 +83,9 @@ applies as before: none of these can run a command, send a request somewhere
 new, read a file from outside the project into a request, or loosen a
 permission. From a project's settings, `memory.embeddingModel` takes only a
 model name Mercury carries, `crew.leases.requireOwned` can only turn leases on,
-and a project's tips are not shown while its settings wait for you.
+and a project's tips are not shown while its settings wait for you. A change
+that only adds `guardrails.deny` or `guardrails.ask` rules applies at once;
+removing one waits for you like any other change.
 
 - **At the screen,** a card names each change: the address a key would go to,
   the command that would run, `· a file in this repository` when the command
@@ -374,8 +376,7 @@ Managed policy settings tighten the hook surface beyond the trust gate:
 Adjacent to workspace trust sits the Sovereign-mode consent:
 `guardrails.sovereignConsentSeen` is honoured from the user, flag, and policy
 settings sources. The two files that live in the folder, the project settings
-and the local settings, are deliberately excluded, so a hostile repository
-cannot pre-accept the Sovereign-mode consent dialog.
+and the local settings, are not read for it.
 
 ## The permission-posture record
 

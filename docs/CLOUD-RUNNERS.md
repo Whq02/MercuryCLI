@@ -119,8 +119,7 @@ git diff HEAD...refs/mercury/cloud/<runner>/head | cat -v
 A `commits` row names what among them runs or steers a tool on this computer
 once merged (`steers`: settings, hooks, instruction files), symlinks
 (`links`), names that differ only in case (`collides`) and files holding
-characters a terminal hides (`controlChars`). Read those first. An agent never
-merges a runner's ref; the person does, after reading it.
+characters a terminal hides (`controlChars`). Read those first.
 
 If the machine is lost, as a preempted rental can be, the ref holds the
 commits fetched before the loss. Work after the last fetch is gone with the

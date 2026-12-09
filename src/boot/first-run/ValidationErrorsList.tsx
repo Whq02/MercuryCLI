@@ -44,7 +44,7 @@ function buildTree(errors: ValidationError[]): TreeNode {
       }
       node = node[segment] as TreeNode
     }
-    node[segments[segments.length - 1]!] = error.message
+    node[segments[segments.length - 1]!] = error.kept === true ? `${error.message} · stays in force` : error.message
   }
   return root
 }
