@@ -45,8 +45,9 @@ const WORKSPACE = join(ROOT, NATIVE_WORKSPACE_PATH)
 const SELF = 'bun run scripts/vendor/build-native.ts'
 const OWN_LICENSE = 'Mercury (see LICENSE.md at the repository root)'
 const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING|NOTICE)([-._].*)?$/i
-const FLAGS = new Set(['--check', '--check-bindings', '--force', '--plan', '--verbose', '--write-bindings'])
+const FLAGS = new Set(['--check', '--check-bindings', '--force', '--plan', '--verbose', '--vulkan', '--write-bindings'])
 const WHISPER_BUILD_CRATE = 'mercury_whisper'
+const SILERO_VAD = { name: 'Silero VAD', version: '6.2.0', sha256: '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987', license: 'MIT', repository: 'https://github.com/snakers4/silero-vad', licenseFiles: ['LICENSE'] }
 
 type Key = 'voice' | 'whisper' | 'desktop' | 'embed'
 type Engine = { name: string; version: string; licensePath: string | null; license: string; repository: string | null }
@@ -90,7 +91,7 @@ for (let i = 0; i < argv.length; i++) {
     else if (value === 'voice' || value === 'whisper' || value === 'desktop' || value === 'embed') keys.push(value)
     else fail(`--pack wants voice, whisper, desktop or embed (got ${value || 'nothing'}); name it once for each pack whose failure fails this run, or leave it out for all four`)
   } else if (!FLAGS.has(arg)) {
-    fail(`unknown argument ${arg}: ${SELF} [--pack voice|whisper|desktop|embed]… [--target ${RELEASE_TARGETS.join('|')}] [--check] [--check-bindings] [--force] [--plan] [--verbose] [--write-bindings]`)
+    fail(`unknown argument ${arg}: ${SELF} [--pack voice|whisper|desktop|embed]… [--target ${RELEASE_TARGETS.join('|')}] [--check] [--check-bindings] [--force] [--plan] [--verbose] [--vulkan] [--write-bindings]`)
   }
 }
 if (TARGET_ARG !== null && !isReleaseTarget(TARGET_ARG)) fail(`--target wants one of ${RELEASE_TARGETS.join(', ')} (got ${TARGET_ARG || 'nothing'})`)
@@ -98,6 +99,8 @@ const force = argv.includes('--force')
 const verbose = argv.includes('--verbose')
 const SHIP = TARGET_ARG === null ? { platform: process.platform, arch: process.arch } : buildPlatformOf(TARGET_ARG)
 const PLATFORM = nativePlatform(SHIP.platform, SHIP.arch)
+const vulkan = argv.includes('--vulkan')
+if (vulkan && PLATFORM !== 'win32-x64') fail('--vulkan is the Windows x64 Whisper backend; use --target windows-x64')
 const CROSS = PLATFORM !== nativePlatform()
 const TRIPLE = nativeCargoTriple(PLATFORM)
 const OUT = nativePackDirFor(ROOT, PLATFORM)
@@ -107,9 +110,9 @@ const chosen: NativeFileSpec[] = keys.length === 0 ? [...NATIVE_FILES] : NATIVE_
 const labelOf = (spec: NativeFileSpec): string => spec.packs.join('+')
 const commandOf = (spec: NativeFileSpec): string => `${SELF}${spec.packs.filter(pack => pack !== 'tty').map(pack => ` --pack ${pack}`).join('')}${targetWords}`
 const cratesOf = (spec: NativeFileSpec): string[] => [...new Set([NATIVE_FACADE_CRATE, ...spec.packs.map(pack => NATIVE_PACK_CRATES[pack])])]
-const requestOf = (spec: NativeFileSpec): { features: string[]; platform: string; triple: string | null; verbose: boolean } => ({ features: [...spec.packs], platform: SHIP.platform, triple: CROSS ? TRIPLE : null, verbose })
+const requestOf = (spec: NativeFileSpec): { features: string[]; platform: string; triple: string | null; verbose: boolean } => ({ features: [...spec.packs, ...(vulkan && spec.packs.includes('whisper') ? ['vulkan'] : [])], platform: SHIP.platform, triple: CROSS ? TRIPLE : null, verbose })
 const whatOf = (spec: NativeFileSpec): string => `${spec.packs.map(pack => WORDS[pack].what).join(' and ')} ${spec.packs.length > 1 ? 'are' : 'is'}`
-const planEnv = (spec: NativeFileSpec): Record<string, string> => (spec.packs.includes('whisper') ? transcriberPlanEnv(SHIP.platform, SHIP.arch) : {})
+const planEnv = (spec: NativeFileSpec): Record<string, string> => (spec.packs.includes('whisper') ? { ...transcriberPlanEnv(SHIP.platform, SHIP.arch), ...(vulkan ? { GGML_VULKAN: 'ON' } : {}) } : {})
 
 function hindranceOf(spec: NativeFileSpec, tools: Tools): Hindrance | null {
   return nativeHindrance({
@@ -136,6 +139,7 @@ function packInvalidReason(): string | null {
   const check = checkNativePackDir(OUT, { digest: true, platform: PLATFORM })
   if (check.state !== 'ok') return check.note
   const manifest = check.manifest
+  if (vulkan && manifest.packs.whisper?.gpu !== 'vulkan') return 'the requested Vulkan Whisper pack has not been built'
   if (!existsSync(WORKSPACE)) return `${NATIVE_WORKSPACE_PATH} is absent — nothing to compare the pack against`
   const sourceDigest = nativeSourceTreeDigest(WORKSPACE)
   if (manifest.sourceTreeDigest !== sourceDigest) return `the pack was built from another source tree (${manifest.sourceTreeDigest.slice(0, 12)}…, sources now ${sourceDigest.slice(0, 12)}…)`
@@ -145,6 +149,7 @@ function packInvalidReason(): string | null {
   if (!existsSync(join(OUT, 'NOTICES.json'))) return 'NOTICES.json missing'
   const engine = manifest.packs.whisper?.engine
   if (engine && !existsSync(join(OUT, 'licenses', `${engine.name}-${engine.version}`, 'LICENSE'))) return `licence record missing for ${engine.name} ${engine.version}`
+  if (engine && !existsSync(join(OUT, 'licenses', `${SILERO_VAD.name}-${SILERO_VAD.version}`, 'LICENSE'))) return `licence record missing for ${SILERO_VAD.name} ${SILERO_VAD.version}`
   for (const crate of manifest.crates) {
     if (crate.license === OWN_LICENSE) continue
     const stem = join(OUT, 'licenses', `${crate.name}-${crate.version}`)
@@ -189,7 +194,7 @@ function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, st
   const maps = spec.packs.includes('whisper') ? sourcePathMaps(SHIP.platform, targetDirectory) : []
   const env = spec.packs.includes('whisper') ? transcriberBuildEnv(SHIP.platform, SHIP.arch, maps) : {}
   const floor = Object.entries(planEnv(spec)).filter(([name]) => name.startsWith('GGML_')).map(([name, value]) => `${name}=${value}`).join(' ')
-  console.log(`build-native ${label}: ${cargo}${cmake ? ` · ${cmake}` : ''} — cargo build --release -p ${NATIVE_FACADE_CRATE} --features ${spec.packs.join(',')} (${PLATFORM}${CROSS ? `, --target ${TRIPLE}` : ''}${floor ? `; ${floor}` : ''})`)
+  console.log(`build-native ${label}: ${cargo}${cmake ? ` · ${cmake}` : ''} — cargo build --release -p ${NATIVE_FACADE_CRATE} --features ${requestOf(spec).features.join(',')} (${PLATFORM}${CROSS ? `, --target ${TRIPLE}` : ''}${floor ? `; ${floor}` : ''})`)
   const request = { ...requestOf(spec), env, typedefDir: typedefs }
   const unwritten = (): string[] => cratesOf(spec).filter(crate => !existsSync(join(typedefs, crate)))
   const clean = (crates: string[]): void => {
@@ -264,9 +269,8 @@ function packRecords(packs: ReadonlySet<NativePack>, versionOf: (crate: string) 
     if (pack === 'whisper' && engine !== null) {
       record.engine = { name: engine.name, version: engine.version }
       engines.push({ pack, ...record.engine, modifications: ['mercury-engine.patch'], license: engine.license, ...(engine.repository ? { repository: engine.repository, licenseFiles: ['LICENSE'] } : {}) })
-      const vad = { pack, name: 'Silero VAD', version: '6.2.0', sha256: '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987', license: 'MIT', repository: 'https://github.com/snakers4/silero-vad', licenseFiles: ['LICENSE'] }
-      engines.push(vad)
-      const vadLicenses = join(licenses, `${vad.name}-${vad.version}`)
+      engines.push({ pack, ...SILERO_VAD })
+      const vadLicenses = join(licenses, `${SILERO_VAD.name}-${SILERO_VAD.version}`)
       mkdirSync(vadLicenses, { recursive: true })
       copyFileSync(join(WORKSPACE, 'whisper', 'engine', 'silero', 'LICENSE'), join(vadLicenses, 'LICENSE'))
       if (engine.licensePath) {
@@ -277,7 +281,7 @@ function packRecords(packs: ReadonlySet<NativePack>, versionOf: (crate: string) 
     }
     if (pack === 'embed' || pack === 'whisper') {
       record.cpuFloor = cpuFloorWords(SHIP.arch)
-      record.gpu = nativeGpuFor(pack, SHIP.platform, SHIP.arch)
+      record.gpu = pack === 'whisper' && vulkan ? 'vulkan' : nativeGpuFor(pack, SHIP.platform, SHIP.arch)
     }
     records[pack] = record
   }

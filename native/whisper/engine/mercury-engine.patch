@@ -31,3 +31,18 @@
 +    const auto device = ggml_backend_get_device(state->backends.front());
 +    return ggml_backend_reg_name(ggml_backend_dev_backend_reg(device));
 +}
+--- a/ggml/src/ggml-backend-reg.cpp
++++ b/ggml/src/ggml-backend-reg.cpp
+@@ -128,7 +128,11 @@
+ #endif
+ #ifdef GGML_USE_VULKAN
+     // Add runtime disable check
+-    if (getenv("GGML_DISABLE_VULKAN") == nullptr) {
++    if (getenv("GGML_DISABLE_VULKAN") == nullptr
++#ifdef _WIN32
++        && LoadLibraryExW(L"vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32) != nullptr
++#endif
++    ) {
+         register_backend(ggml_backend_vk_reg());
+     } else {
+         GGML_LOG_DEBUG("Vulkan backend disabled by GGML_DISABLE_VULKAN environment variable\n");

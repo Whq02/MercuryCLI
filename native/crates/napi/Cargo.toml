@@ -18,6 +18,7 @@ desktop = ["dep:mercury_desktop"]
 embed = ["dep:mercury_embed"]
 voice = ["dep:mercury_voice"]
 whisper = ["dep:mercury_whisper"]
+vulkan = ["whisper", "mercury_whisper/vulkan"]
 probe = []
 
 [dependencies]
