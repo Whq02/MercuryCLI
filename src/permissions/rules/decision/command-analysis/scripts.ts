@@ -19,6 +19,17 @@ function scriptWordAfter(argv: string[], option: RegExp, valued: ReadonlySet<str
 }
 
 const SHELL_VALUED = new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file'])
+const SCRIPT_VALUED = new Set(['-c', '--command', '-t', '-T', '-E', '--echo', '-I', '--log-in', '-O', '--log-out', '-B', '--log-io', '-m', '--logging-format', '-o', '--output-limit'])
+
+function operandsAfter(argv: string[], valued: ReadonlySet<string>): string[] {
+  for (let i = 1; i < argv.length; i++) {
+    const word = argv[i]!
+    if (word === '--') return argv.slice(i + 1)
+    if (!word.startsWith('-')) return argv.slice(i)
+    if (valued.has(word)) i++
+  }
+  return []
+}
 
 export function readsStdin(argv: string[]): boolean {
   for (let i = 1; i < argv.length; i++) {
@@ -79,6 +90,14 @@ export function nestedScripts(command: ReadCommand, from: number, commands: read
         if ((word === '-c' || word === '--command' || word === '--session-command') && argv[i + 1] !== undefined) out.push({ text: argv[i + 1]!, dialect: 'posix', from })
         else if (word.startsWith('--command=')) out.push({ text: word.slice(10), dialect: 'posix', from })
       }
+    } else if (program === 'expect') {
+      const script = scriptWordAfter(argv, /^-c$/, new Set(['-f', '-D']))
+      if (script !== undefined) for (const started of script.matchAll(/(?:^|[\n;{[])\s*(?:spawn|exec)\s+([^\n;\]}]+)/g)) out.push({ text: started[1]!, dialect: 'posix', from })
+    } else if (program === 'script') {
+      const command = scriptWordAfter(argv, /^(?:-c|--command)$/, SCRIPT_VALUED)
+      const operands = operandsAfter(argv, SCRIPT_VALUED)
+      if (command !== undefined) out.push({ text: command, dialect: 'posix', from })
+      else if (operands.length > 1) out.push({ text: shellCommandText(operands.slice(1)), dialect: 'posix', from })
     } else if (program === 'trap') {
       if (argv.length > 2 && !argv[1]!.startsWith('-')) out.push({ text: argv[1]!, dialect: 'posix', from })
     } else if (POWERSHELLS.has(program)) {
