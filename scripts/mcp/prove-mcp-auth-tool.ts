@@ -198,9 +198,10 @@ try {
       const firstOffered = (((afterFirstTurn[0]?.body as { tools?: Array<{ name?: string }> } | undefined)?.tools) ?? []).map(
         tool => tool.name,
       )
+      const firstRoster = JSON.stringify((afterFirstTurn[0]?.body as { messages?: unknown } | undefined)?.messages ?? [])
       check(
-        'mcp__oauthsrv__authenticate is offered before sign-in and real tool is absent',
-        firstOffered.includes('mcp__oauthsrv__authenticate') && !firstOffered.includes('mcp__oauthsrv__vault_ping'),
+        'mcp__oauthsrv__authenticate is offered before sign-in, listed or named among the deferred tools, and the real tool is absent',
+        (firstOffered.includes('mcp__oauthsrv__authenticate') || firstRoster.includes('mcp__oauthsrv__authenticate')) && !firstOffered.includes('mcp__oauthsrv__vault_ping') && !firstRoster.includes('mcp__oauthsrv__vault_ping'),
         JSON.stringify(firstOffered.filter(n => n?.includes('oauthsrv'))),
       )
 

@@ -139,7 +139,8 @@ try {
       const offeredNames = (((requests[0]?.body as { tools?: Array<{ name?: string }> } | undefined)?.tools) ?? []).map(
         tool => tool.name,
       )
-      check('ListMcpResources is offered to the model when resource-capable servers connect', offeredNames.includes('ListMcpResources'), JSON.stringify(offeredNames.filter(n => n?.includes('Mcp'))))
+      const deferredRoster = JSON.stringify((requests[0]?.body as { messages?: unknown } | undefined)?.messages ?? [])
+      check('ListMcpResources is offered to the model when resource-capable servers connect: listed, or named among the deferred tools', offeredNames.includes('ListMcpResources') || deferredRoster.includes('ListMcpResources'), JSON.stringify(offeredNames.filter(n => n?.includes('Mcp'))))
 
       const allResult = findToolResult(requests[1]?.body, 'toolu_list_all')
       const allText = toolResultText(allResult)

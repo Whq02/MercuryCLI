@@ -162,7 +162,8 @@ try {
       const offeredNames = (((requests[0]?.body as { tools?: Array<{ name?: string }> } | undefined)?.tools) ?? []).map(
         tool => tool.name,
       )
-      check('ReadMcpResource is offered to the model when a resource-capable server connects', offeredNames.includes('ReadMcpResource'), JSON.stringify(offeredNames.filter(n => n?.includes('Mcp'))))
+      const deferredRoster = JSON.stringify((requests[0]?.body as { messages?: unknown } | undefined)?.messages ?? [])
+      check('ReadMcpResource is offered to the model when a resource-capable server connects: listed, or named among the deferred tools', offeredNames.includes('ReadMcpResource') || deferredRoster.includes('ReadMcpResource'), JSON.stringify(offeredNames.filter(n => n?.includes('Mcp'))))
 
       const textResult = findToolResult(requests[1]?.body, 'toolu_read_text')
       const textRaw = toolResultText(textResult)
