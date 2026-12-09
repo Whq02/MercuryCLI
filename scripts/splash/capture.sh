@@ -2,7 +2,7 @@
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-bun="${BUN:-$HOME/.bun/bin/bun}"
+bun="${BUN:-bun}"
 cols="${1:-120}"; rows="${2:-44}"; out="${3:-/tmp/splash-$cols.png}"
 cfg="/tmp/splash-vshot-$cols.json"
 grid="/tmp/splash-grid-$cols.json"

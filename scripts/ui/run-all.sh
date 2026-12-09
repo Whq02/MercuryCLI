@@ -5,7 +5,7 @@ set -uo pipefail
 prover_mark() { local p="$1"; case "$p" in */scripts/*) p="scripts/${p##*/scripts/}";; ./*) p="${p#./}";; esac; printf '── %s  %ss rc=%s\n' "$p" "$(( SECONDS - $2 ))" "${3:?proof exit code required}"; }
 
 cd "$(dirname "$0")/../.." || exit 1
-BUN="${BUN:-$HOME/.bun/bin/bun}"
+BUN="${BUN:-bun}"
 here="scripts/ui"
 fail=0
 drive_members ui 'scripts/ui/$name' - '' run || fail=1

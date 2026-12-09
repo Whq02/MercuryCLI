@@ -33,8 +33,7 @@ drive_member_names() {
 }
 
 drive_member_run() {
-  local suite="$1" f="$2" name="$3" skip="${4:-}" rest="${5:-}" form="${6:-}" tell="${7:-}" bun="${BUN:-$HOME/.bun/bin/bun}" t0=$SECONDS rc=0
-  [ -x "$bun" ] || bun="$(command -v bun 2>/dev/null || printf '%s' "$bun")"
+  local suite="$1" f="$2" name="$3" skip="${4:-}" rest="${5:-}" form="${6:-}" tell="${7:-}" bun="${BUN:-bun}" t0=$SECONDS rc=0
   local root="$PWD" i var
   local -a words=()
   read -r -a words <<<"$rest"

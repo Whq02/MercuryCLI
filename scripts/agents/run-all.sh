@@ -9,7 +9,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 dist="$root/dist/mercury.mjs"
 cli=("$dist" "$root"/dist/chunk-*.mjs)
-bun="${BUN:-$HOME/.bun/bin/bun}"
+bun="${BUN:-bun}"
 fail=0
 
 echo "############################################################"
