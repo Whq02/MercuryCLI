@@ -9,6 +9,7 @@ import { openRunnerLease, runnerSpec, readRunnerRecord, listRunnerRecords, relea
 import { appendRunnerEvent, readRunnerEvents } from '../../../../src/models/hosting/compute/events.js'
 import { hostRunner } from '../../../../src/models/hosting/ssh.js'
 import { exerciseContainers } from './containers.js'
+import { exerciseCiTerminal } from './terminalDrive.js'
 import { closeWorkspace, publishRunnerPid, workspaceFor } from '../../../../src/models/hosting/compute/workspace.js'
 import { runCloudCi } from '../../../../src/models/hosting/compute/ci.js'
 
@@ -62,6 +63,8 @@ try {
   const id = String(first.rows[0]!.runner), tail = readRunnerEvents(id)
   assert.deepEqual(tail.lines.map(line => JSON.parse(line)), first.rows)
   assert.equal(first.rows.at(-1)?.estimatedComputeUsd, 0)
+  writeFileSync(join(root, 'config', 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'auto' } }))
+  exerciseCiTerminal(root, join(root, 'config'))
   appendRunnerEvent(id, 'board receipt'); assert.deepEqual(readRunnerEvents(id, tail.next).lines, ['board receipt'])
   appendRunnerEvent(id, 'x'.repeat(80 * 1024)); assert.equal(JSON.parse(readRunnerEvents(id, tail.next + 1).lines[0]!).type, 'omitted')
   for (let i = 0; i < 24; i++) appendRunnerEvent(id, String(i) + 'x'.repeat(57 * 1024))

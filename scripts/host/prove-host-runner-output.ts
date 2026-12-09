@@ -70,3 +70,4 @@ try {
 }
 
 assert.ok(childChecks('cloud-ci/rentalChecks.ts'), 'cloud CI rental and Git synchronization checks failed')
+assert.ok(childChecks('cloud-ci/presentationChecks.ts'), 'change the cloud presenter, not the piped rows')
