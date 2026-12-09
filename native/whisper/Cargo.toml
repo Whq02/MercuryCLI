@@ -12,3 +12,6 @@ num_cpus = "1.17"
 
 [build-dependencies]
 cmake = "0.1.58"
+
+[features]
+vulkan = []

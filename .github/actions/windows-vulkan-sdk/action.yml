@@ -1,0 +1,15 @@
+name: Windows x64 Vulkan SDK
+description: Installs the pinned LunarG Vulkan SDK that the Windows x64 Whisper pack links against, and names it in VULKAN_SDK.
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: |
+        $sdk = Join-Path $env:RUNNER_TEMP 'vulkan-sdk'
+        $installer = Join-Path $env:RUNNER_TEMP 'VulkanSDK.exe'
+        Invoke-WebRequest -Uri 'https://sdk.lunarg.com/sdk/download/1.4.363.1/windows/vulkansdk-windows-X64-1.4.363.1.exe' -OutFile $installer
+        if ((Get-FileHash -Algorithm SHA256 $installer).Hash -ne 'c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a') { throw 'Vulkan SDK digest mismatch' }
+        $process = Start-Process $installer -ArgumentList @('--root', $sdk, '--accept-licenses', '--default-answer', '--confirm-command', 'install') -Wait -PassThru
+        if ($process.ExitCode -ne 0 -or !(Test-Path "$sdk/Lib/vulkan-1.lib")) { throw 'The Windows Vulkan SDK failed to install' }
+        "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+        "$sdk/Bin" >> $env:GITHUB_PATH
