@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { promptOutcome } from '../lib/rows.ts'
+import { outcomesInTurnOrder, promptOutcome } from '../lib/rows.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -492,7 +492,7 @@ async function runLeg(leg: Leg): Promise<void> {
 
   const blocked = !leg.channel && !leg.free
   const settled = promptsSettled(run.frames, run.prompts)
-  check(`${leg.name}: ${turns.length === 1 ? "the prompt's turn" : `each of the ${turns.length} prompts' turns`} ended with its own outcome and the run exited ${blocked ? '1 (the one call nobody could answer leaves the turn blocked)' : '0'}`, settled === turns.length && run.exit === (blocked ? 1 : 0), `the run did not settle as expected, read the stderr tail below · ${settled} of ${turns.length} prompt(s) got their turn's outcome · ${texts.length} outcome row(s) · exit ${run.exit} · stderr ${j(run.stderr.slice(-300))}`)
+  check(`${leg.name}: ${turns.length === 1 ? "the prompt's turn" : `each of the ${turns.length} prompts' turns`} ended with its own outcome, no turn has two, and the run exited ${blocked ? '1 (the one call nobody could answer leaves the turn blocked)' : '0'}`, settled === turns.length && outcomesInTurnOrder(run.frames) && run.exit === (blocked ? 1 : 0), `the run did not settle as expected, read the stderr tail below · ${settled} of ${turns.length} prompt(s) got their turn's outcome · ${texts.length} outcome row(s) · exit ${run.exit} · stderr ${j(run.stderr.slice(-300))}`)
   check(`${leg.name}: every request on the wire is the main loop's own (streaming, the session's tools) — no request left for the decision`, others.length === 0 && mainLoop.length === fixture.hits.length && fixture.hits.length >= 2, `${leftoverWireHint}${fixture.hits.length} hit(s): ${fixture.hits.map(h => `${h.route}${h.streaming ? '' : '/json'}`).join(' ')}`)
   check(`${leg.name}: no verdict words anywhere on the wire`, VERDICT_WORDS.every(w => !wireJson.includes(w)), leftoverWireHint + wireJson.slice(0, 400))
 

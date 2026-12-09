@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { findOnPath, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { inputLine, parseFrame, promptOutcome, promptRow } from '../lib/rows.ts'
+import { inputLine, outcomesInTurnOrder, parseFrame, promptOutcome, promptRow } from '../lib/rows.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { listedTools, reachesTool } from '../lib/toolReach.ts'
@@ -748,7 +748,7 @@ async function runHeadlessStdio(): Promise<void> {
   console.log(`  evidence · control requests: ${asks.map(a => `${String(a.tool_name)}${a.agent_id ? ` agent_id=${String(a.agent_id).slice(0, 18)}…` : ' (no agent_id)'} ${JSON.stringify((a.input as { command?: string })?.command ?? '')}`).join(' · ') || 'none'}`)
   checkWire('headless-stdio', fixture, world)
   check("headless-stdio: the background agent's writing command asked through the door — one permission/request, Bash, carrying the agent's id", asks.length === 1 && asks[0]?.tool_name === 'Bash' && typeof asks[0]?.agent_id === 'string' && String((asks[0]?.input as { command?: string })?.command).includes(PROBE_COMMIT), `${asks.length} request(s)`)
-  check("headless-stdio: each prompt's turn ended with its own outcome and the follow-up's reported the probe commit's sha", promptOutcome(run.frames, asked) !== undefined && String(promptOutcome(run.frames, followedUp)?.answer).includes(`agent-bash: reported sha=${headSha(world.cwd)}`), JSON.stringify(resultTexts(run)))
+  check("headless-stdio: each prompt's turn ended with its own outcome, the follow-up's reported the probe commit's sha, and no turn has two outcomes or one out of turn order", promptOutcome(run.frames, asked) !== undefined && String(promptOutcome(run.frames, followedUp)?.answer).includes(`agent-bash: reported sha=${headSha(world.cwd)}`) && outcomesInTurnOrder(run.frames), JSON.stringify(resultTexts(run)))
   if (failures > before || KEEP) console.log(`  stderr tail: ${run.stderr.slice(-600)}`)
   keepOrDrop(world, 'headless-stdio')
 }

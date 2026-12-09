@@ -70,6 +70,11 @@ export const promptOutcome = (frames: readonly Frame[], promptId: string): Frame
   return turn === undefined ? undefined : frames.find(f => isOutcome(f) && f.turn_id === turn.turn_id)
 }
 
+export const outcomesInTurnOrder = (frames: readonly Frame[]): boolean => {
+  const opened = frames.filter(f => isTurnOpen(f) && isMainThread(f)).map(f => f.turn_id)
+  return frames.filter(f => isOutcome(f) && isMainThread(f)).every((f, at) => f.turn_id === opened[at])
+}
+
 export const outcomeCount = (stdout: string): number => frameLines(stdout).filter(isOutcome).length
 export const lastOutcome = (frames: readonly Frame[]): Frame | undefined => frames.filter(isOutcome).at(-1)
 const completedAnswer = (stdout: string): string | undefined => {

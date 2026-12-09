@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
 import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
-import { promptOutcome, type Frame } from '../lib/rows.ts'
+import { outcomesInTurnOrder, promptOutcome, type Frame } from '../lib/rows.ts'
 
 const WHERE = 'a turn that ends while a background crewmate runs holds its outcome, and the held outcomes are written in turn order when the hold ends, in deliver and releaseHeldResults of src/daemon/runner/turnDriver.ts'
 const LAUNCH = 'HELD-OUTCOME: launch the helper in the background.'
@@ -75,8 +75,7 @@ async function drive(order: 'the follow-up ends first' | 'the helper ends first'
   const said = `rows: ${spine(rows).join(', ')} · answers: ${JSON.stringify(rows.filter(ended).map(row => row.answer))}`
   check(`${order}: the launching prompt's own turn ends with its outcome, though that outcome waited for the helper`, promptOutcome(rows, launch)?.answer === LAUNCHED, said)
   check(`${order}: the follow-up prompt's own turn ends with its outcome`, promptOutcome(rows, followUp)?.answer === MEANWHILE, said)
-  const ran = rows.filter(opened).map(row => row.turn_id)
-  check(`${order}: three turns ran and each has one outcome, written in the order the turns ran`, ran.length === 3 && rows.filter(ended).map(row => row.turn_id).join() === ran.join(), said)
+  check(`${order}: three turns ran and each has one outcome, written in the order the turns ran`, rows.filter(opened).length === 3 && rows.filter(ended).length === 3 && outcomesInTurnOrder(rows), said)
   check(`${order}: no outcome is written while the helper runs`, rows.some(helperEnded) && rows.findIndex(helperEnded) < rows.findIndex(ended), said)
   check(`${order}: the runner leaves with 0 when the host closes its end`, exit === 0, `exit ${String(exit)}`)
 }
