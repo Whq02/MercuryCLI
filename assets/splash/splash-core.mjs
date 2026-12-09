@@ -221,6 +221,8 @@ const MODEL_NAMES = {
   "k3.1-pro-highspeed": "K3.1 Pro Highspeed",
   "k3": "K3",
   "k3-256k": "K3 256K",
+  "kimi-for-coding": "K2.8 Preview",
+  "kimi-for-coding-highspeed": "K2.7 Code Highspeed",
   "glm-5.4": "GLM-5.4",
   "glm-5.3": "GLM-5.3",
   "glm-5.3-flash": "GLM-5.3-Flash",
