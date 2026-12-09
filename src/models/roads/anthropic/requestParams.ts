@@ -7,6 +7,7 @@ import {
   getModelBetas,
   modelSupportsTemperature,
 } from '../betas.js'
+import { CODING_20250219_BETA_HEADER } from '../betaHeaders.js'
 import { modelThinkingAlwaysOn } from '../../facts/capabilities.js'
 import { cacheClockTtlDecision } from 'src/platform/cache-clock/cacheClock.js'
 import { logForDebugging } from 'src/platform/logs/debugLog.js'
@@ -156,7 +157,7 @@ export async function verifyApiKey(apiKey: string, isNonInteractiveSession: bool
       withRetry(
         () => getAnthropicClient({ apiKey, maxRetries: 3, source: 'verify_api_key' }),
         async client => {
-          const betas = getModelBetas(model)
+          const betas = getModelBetas(model).filter(beta => beta !== CODING_20250219_BETA_HEADER)
           const messages: MessageParam[] = [{ role: 'user', content: 'test' }]
           const extraBody = getExtraBodyParams()
           const rawExtraOutputConfig = extraBody.output_config

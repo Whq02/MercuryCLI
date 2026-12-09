@@ -138,10 +138,10 @@ function mercuryRun(at: Gateway, env: Record<string, string>, flags: string[] = 
 
 const ARMED = { MERCURY_TOOL_DEFER_PROBE: '1' }
 const completed = (ran: Ran): boolean => ran.code === 0 && ran.status === 'completed' && ran.turns.length === 3
-const whole = (ran: Ran, sha: string): boolean => ran.turns.every(turn => turn.sha === sha && turn.deferred === 0 && !turn.toolSearch && !turn.blockHeader)
+const whole = (ran: Ran, sha: string): boolean => ran.turns.every(turn => turn.sha === sha && turn.deferred === 0 && turn.toolSearch && !turn.blockHeader)
 const hostOf = (at: Gateway): string => new URL(at.api.url).host
 
-section('§1 UNARMED — a gateway nobody probed: every definition whole, no request beside the conversation, nothing kept')
+section('§1 UNARMED — a gateway nobody probed: the text form, the everyday tools and ToolSearch in full, no request beside the conversation, nothing kept')
 const plain = await gateway('unarmed', 1, null)
 const unarmed = await mercuryRun(plain, {})
 await plain.api.close()
@@ -149,7 +149,7 @@ const wholeSha = unarmed.turns[0]?.sha ?? ''
 check('the run completed in three model calls', completed(unarmed), j({ code: unarmed.code, status: unarmed.status, turns: unarmed.turns.length, err: unarmed.err.slice(-300) }))
 check('no probe request went out', unarmed.probes.length === 0, j(unarmed.probes.length))
 check('no verdict file was written', unarmed.store === null, j(unarmed.store))
-check('the three calls carry one tools array, nothing deferred, no ToolSearch, no block-form header', wholeSha !== '' && whole(unarmed, wholeSha), j(unarmed.turns))
+check('the three calls carry one tools array, ToolSearch in it, nothing marked deferred, no block-form header', wholeSha !== '' && whole(unarmed, wholeSha), j(unarmed.turns))
 
 section('§2 ARMED, the gateway honours the block form — one probe, its verdict kept, the next conversation defers')
 {

@@ -151,7 +151,7 @@ const noticeRows = (run: Run, kind: string): Array<Record<string, unknown>> =>
 const seenWords = (seen: Seen[]): string => seen.map(s => `${s.step}${s.stream ? '' : '(collected)'}@${s.protocol}#${s.connection}`).join(',')
 const CUT_CODES = new Set(['ERR_HTTP2_STREAM_ERROR', 'UND_ERR_SOCKET'])
 
-section('D1 · the reply is cut mid-stream, the reissue is cut, the collected fallback is cut: the turn still answers')
+section('D1 · the reply is cut mid-stream, its continuation is cut, the continuation\'s reissue is cut: the turn still answers')
 {
   const fixture = await startFixture('triple-cut', 'rst,rst,rst,full')
   const run = runProduct(fixture, 'say hi')
@@ -161,11 +161,10 @@ section('D1 · the reply is cut mid-stream, the reissue is cut, the collected fa
   const seen = requests.filter(s => s.step !== 'handoff')
   console.log(`  wire seen by the fixture: ${seenWords(seen)}`)
   check('the run exits 0 with the collected reply, never "Execution error: API Error: terminated"', run.status === 0 && run.stdout.includes('recovered without streaming') && !run.stderr.includes('API Error: terminated'), `rc=${run.status} stdout=${run.stdout.trim().slice(0, 120)} stderr=${run.stderr.trim().slice(0, 200)}`)
-  check('four requests reached the fixture: the stream, its reissue, the collected fallback, the fallback retried', seen.map(s => `${s.step}${s.stream ? '' : '(collected)'}`).join(',') === 'rst,rst,rst(collected),full(collected)', seenWords(seen))
-  check('the reissue rode a different connection than the cut one', seen.length >= 2 && seen[0]!.connection !== seen[1]!.connection, seenWords(seen))
+  check('four requests reached the fixture: the stream whose words are kept, its continuation, the continuation\'s reissue, the collected fallback', seen.map(s => `${s.step}${s.stream ? '' : '(collected)'}`).join(',') === 'rst,rst,rst,full(collected)', seenWords(seen))
+  check('the continuation rode a different connection than the cut one', seen.length >= 2 && seen[0]!.connection !== seen[1]!.connection, seenWords(seen))
   const cuts = noticeRows(run, 'stream_cut')
-  const fields = (cuts[0]?.fields ?? {}) as { road?: string; code?: string }
-  check('the record carries the stream-cut notice naming Anthropic and the transport code', cuts.length === 1 && fields.road === 'Anthropic' && typeof fields.code === 'string' && CUT_CODES.has(fields.code), j(cuts.map(c => c.fields)))
+  check('the record carries a stream-cut notice for each streamed cut it recovered, naming Anthropic and the transport code', cuts.length === 2 && cuts.every(cut => { const fields = (cut.fields ?? {}) as { road?: string; code?: string }; return fields.road === 'Anthropic' && typeof fields.code === 'string' && CUT_CODES.has(fields.code) }), j(cuts.map(c => c.fields)))
   check('the debug log names the cut and the fresh connection', /cut the connection mid-response — .* — reissuing the stream on a fresh connection/.test(run.debug), run.debug.split('\n').filter(l => /ERROR|WARN/.test(l)).join(' | ').slice(0, 600))
 }
 

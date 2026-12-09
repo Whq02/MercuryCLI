@@ -16,6 +16,7 @@ import { getPublicModelDisplayName } from '../../../catalogue/engineModel.js'
 import { anthropicLimitVerdict } from '../anthropicLimits.js'
 import { refreshProviderUsage } from '../../providerUsage.js'
 import { CLIENT_REQUEST_ID_HEADER, getAnthropicClient } from '../anthropicClientFactory.js'
+import { isAnthropicSignInRoad } from '../signInRoad.js'
 import { recordPromptState } from '../../../../engine/requests/promptCacheBreakDetection.js'
 import { withRetry } from '../../../../engine/requests/withRetry.js'
 import type { HeldBusyRetryWait } from '../../busyRetry.js'
@@ -218,7 +219,7 @@ export function streamPassRetries(
       signal,
       querySource: options.querySource,
       ...(heldWaitDoor !== undefined ? { onHeldWait: heldWaitDoor } : {}),
-      healClientContract: true,
+      healClientContract: isAnthropicSignInRoad(),
     },
   )
 }

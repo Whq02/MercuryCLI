@@ -65,6 +65,7 @@ import { executeNonStreamingRequest } from './stream-core/nonStreaming.js'
 import { streamPassRetries, retryWaitOf } from './stream-core/passRetries.js'
 import { preEventReissueRow, streamCutReissueRow, oneShotNoticeRow, oneShotAnswerOf, streamCreation404Row } from './stream-core/reissueRows.js'
 import { failedRequestRows } from './stream-core/requestFailed.js'
+import { keepsTheReply, keptReplyRow } from './stream-core/keptReply.js'
 import { messagesBeforeImages, requestBetas, toolRosterOf, wireRequestOf } from './stream-core/requestPlan.js'
 import { closeSucceededRequest, settleAttemptLedger } from './stream-core/settleCall.js'
 import { openStreamPass, resetStreamAttempt, noteStreamEvent, startMessage, openContentBlock, applyBlockDelta, settleMessageDelta, noteWatchdogCleanExit, observeStreamEnd, noteWatchdogErrorExit, sdkAbortError } from './stream-core/streamEvents.js'
@@ -563,6 +564,12 @@ async function* runStreamPass(
         const spent = emptyStreamSpentWords('Anthropic', Date.now() - ctx.startIncludingRetries)
         logForDebugging(`${spent} (${detail})`, { level: 'error' })
         throw new Error(`${spent} — ${detail}; try again shortly`)
+      }
+
+      if (!ctx.signal.aborted && keepsTheReply(ctx.messages, ctx.newMessages, ctx.contentBlocks, ctx.stoppedBlockIndices)) {
+        yield* ctx.yieldAbortedPartialText()
+        yield keptReplyRow(call, pass, cut, watch.streamIdleWatchdog.fired()?.silentMs ?? watch.STREAM_IDLE_TIMEOUT_MS)
+        return 'done'
       }
 
       if (

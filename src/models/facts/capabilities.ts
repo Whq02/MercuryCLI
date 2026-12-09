@@ -9,6 +9,7 @@ import {
 } from '../roads/betaHeaders.js'
 import { OAUTH_BETA_HEADER } from '../sign-in/oauth/oauth.js'
 import { isClaudeAISubscriber } from '../sign-in/credentials/auth.js'
+import { isAnthropicSignInRoad } from '../roads/anthropic/signInRoad.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 import { getCanonicalName } from './modelNames.js'
@@ -1114,10 +1115,10 @@ const betasMemoKey = (model: string): string =>
 
 export const getAllModelBetas = memoize((model: string): string[] => {
   const betas: string[] = []
-  if (!getCanonicalName(model).includes('haiku')) {
+  const subscriber = isAnthropicSignInRoad()
+  if (subscriber && !getCanonicalName(model).includes('haiku')) {
     betas.push(CODING_20250219_BETA_HEADER)
   }
-  const subscriber = isClaudeAISubscriber()
   if (subscriber) {
     betas.push(OAUTH_BETA_HEADER)
   }
@@ -1151,7 +1152,7 @@ export function getMergedBetas(model: string, options?: { isAgenticQuery?: boole
     const present = new Set(merged)
     headers.forEach(header => { if (!present.has(header)) merged.push(header) })
   }
-  if (options?.isAgenticQuery) appendNew([CODING_20250219_BETA_HEADER])
+  if (options?.isAgenticQuery && isAnthropicSignInRoad()) appendNew([CODING_20250219_BETA_HEADER])
   appendNew(getSdkBetas() ?? [])
   return merged
 }

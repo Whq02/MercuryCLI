@@ -7,7 +7,6 @@ import {
   getAnthropicApiKeyWorkspaceId,
   getApiKeyFromApiKeyHelper,
   getClaudeAIOAuthTokens,
-  isClaudeAISubscriber,
 } from '../../sign-in/credentials/auth.js'
 import { isDebugToStdErr, logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isEnvTruthy } from '../../../platform/environment/envUtils.js'
@@ -27,6 +26,7 @@ import {
   streamActivityNoteOf,
 } from '../streamIdleBudget.js'
 import { wrapFetchWithWireDump } from '../../../engine/requests/dumpPrompts.js'
+import { isAnthropicSignInRoad } from './signInRoad.js'
 
 export const CLIENT_REQUEST_ID_HEADER = 'x-client-request-id'
 
@@ -139,7 +139,10 @@ export async function getAnthropicClient(options: GetClientOptions): Promise<Ant
   await checkAndRefreshOAuthTokenIfNeeded()
 
   const hasExplicitKey = options.apiKey !== undefined
-  const isSubscriber = !hasExplicitKey && isClaudeAISubscriber()
+  const isSubscriber = isAnthropicSignInRoad(options.apiKey)
+  if (!isSubscriber && !Object.hasOwn(providerHeaders, 'X-Claude-Code-Session-Id')) {
+    delete defaultHeaders['X-Claude-Code-Session-Id']
+  }
   const subscriberToken = isSubscriber ? (getClaudeAIOAuthTokens()?.accessToken ?? null) : null
   const envAuthToken = hostEnv().ANTHROPIC_AUTH_TOKEN
 
