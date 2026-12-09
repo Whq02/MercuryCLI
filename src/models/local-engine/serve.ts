@@ -10,6 +10,7 @@ import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { readAvailableRamBytes } from '../local-fit/availableMemory.js'
+import { freeMemoryGapWords } from '../local-fit/evaluate.js'
 import { gibWords } from '../local-server/localServerMemory.js'
 import type { ServiceRecord, ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
@@ -313,7 +314,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
         const seat = placedAt(window)
         return seat.fits && !engineStartTight(seat, freeBytes)
       })
-    throw new EngineStartError(`${gibWords(needBytes)} needed · ${gibWords(freeBytes)} free${live !== null ? ` once ${live.name} stops` : ''}`, null, { needBytes, freeBytes, offers, ...(holds !== undefined ? { window: holds } : {}) })
+    throw new EngineStartError(`${gibWords(needBytes)} needed · ${gibWords(freeBytes)} free${live !== null ? ` once ${live.name} stops` : ''} · ${freeMemoryGapWords(needBytes, freeBytes)}`, null, { needBytes, freeBytes, offers, ...(holds !== undefined ? { window: holds } : {}) })
   }
   const servedPoint = { ...point, promptCacheGib: request.promptCacheGib ?? placed.promptCacheGib }
   if (live !== null) warnings.push(...(await stopEngine(live.name, scoped)).warnings)

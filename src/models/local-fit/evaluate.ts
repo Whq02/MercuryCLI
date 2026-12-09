@@ -112,6 +112,10 @@ function computeKvBytes(kv: LocalFitKv, window: number, slots: number, cacheType
   return Math.round(kv.bytesPerToken * window * kvShareOf(cacheType) * Math.max(1, slots))
 }
 
+export function freeMemoryGapWords(needBytes: number, freeBytes: number): string {
+  return `free ${gibWords(Math.max(0, needBytes - freeBytes))} more`
+}
+
 function formatFitWords(result: Omit<LocalFitResult, 'figure' | 'words'>, name?: string): { figure: string; words: string } {
   const figure = gibWords(result.totalMemoryBytes)
   const prefix = name ? `${name} ` : ''
@@ -133,8 +137,8 @@ function formatFitWords(result: Omit<LocalFitResult, 'figure' | 'words'>, name?:
     return { figure, words: `${prefix}needs ${gibWords(result.deviceNeedBytes)} of ${gibWords(result.limitBytes)} usable — does not fit` }
   }
   if (result.verdict === 'close-apps') {
-    const freeWords = result.freeBytes !== undefined ? `${gibWords(result.freeBytes)} free now` : 'not enough free memory now'
-    return { figure, words: `${prefix}needs ${gibWords(result.totalMemoryBytes)} · ${freeWords} — fits with other apps closed${cpuSuffix}` }
+    const freeWords = result.freeBytes !== undefined ? `${gibWords(result.freeBytes)} free now (${freeMemoryGapWords(result.baseMemoryBytes, result.freeBytes)})` : 'not enough free memory now'
+    return { figure, words: `${prefix}needs ${gibWords(result.baseMemoryBytes)} · ${freeWords} — fits with other apps closed${cpuSuffix}` }
   }
   return { figure, words: `${prefix}needs ${figure} of ${gibWords(result.limitBytes)} usable${cpuSuffix}${estimateSuffix}` }
 }

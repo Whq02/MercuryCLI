@@ -2,6 +2,7 @@ import { Agent, request } from 'node:http'
 import { createServer } from 'node:net'
 import { getSessionId } from '../../../../boot/process-state/processState.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
+import { freeMemoryGapWords } from '../../../../models/local-fit/index.js'
 import { availableGgufMemory, findLlamaServer, type GgufServerIo } from '../../../../models/local-setup/ggufServer.js'
 import { resolveSetupIo } from '../../../../models/local-setup/setupIo.js'
 import { sleep } from '../../../../platform/async/sleep.js'
@@ -184,7 +185,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       passedOver(error)
     }
     const needed = fit.neededBytes
-    if (available !== undefined && available < needed) return { sentence: `${row.label} needs ${gibWords(needed)} free and ${gibWords(available)} is free right now: close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
+    if (available !== undefined && available < needed) return { sentence: `${row.label} needs ${gibWords(needed)} free and ${gibWords(available)} is free right now (${freeMemoryGapWords(needed, available)}): close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
     signal.throwIfAborted()
     const port = io.port ?? (await freePort())
     const file = copyeditFilePath(row, place.folder)

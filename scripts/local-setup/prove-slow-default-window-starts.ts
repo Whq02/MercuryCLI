@@ -117,7 +117,8 @@ const airTight = captureRowAndCard(
   'Qwen3.5 2B',
 )
 const airTightRow = airTight.find(l => l.includes('Qwen3.5 2B')) ?? ''
-check('8 GB Air at 1.0 GiB free defaults Qwen3.5 2B to 32k (smallest window, not 128k)', airTightRow.includes('32k ctx'), `row=${JSON.stringify(airTightRow)}`)
+const airTightScreen = airTight.join('\n')
+check('8 GB Air at 1.0 GiB free defaults Qwen3.5 2B to 32k (smallest window, not 128k) and names the shortfall (free 0.7 GiB more)', airTightRow.includes('32k ctx') && airTightScreen.includes('free 0.7 GiB more'), `row=${JSON.stringify(airTightRow)}`)
 
 const air18 = captureRowAndCard(
   'air-18gb-free',

@@ -6,6 +6,7 @@ import { engineWillRun } from '../../models/local-engine/serve.js'
 import { bytesWords } from '../../models/hosting/bank.js'
 import { LOCAL_MODEL_GROUP } from '../../models/roads/local/localCatalogue.js'
 import { gibWords, tokensWords } from '../../models/local-server/localServerMemory.js'
+import { freeMemoryGapWords } from '../../models/local-fit/index.js'
 import { displayWidth } from '../theme/glyphs.js'
 import { liveCount, providerNameOfGroup, type ProviderHeading } from '../../models/facts/modelPickerGroups.js'
 import { helperHeadingWords } from '../../models/roads/local/helperModel.js'
@@ -298,7 +299,9 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
   const pullLines = (width: number): CardLine[] =>
     pulled || facts.disk === undefined ? [] : kv('pull', `into ${facts.disk.into}${facts.disk.freeBytes !== undefined ? ` · ${bytesWords(facts.disk.freeBytes)} free on this disk` : ''}`, width)
   const tightLines = (width: number): CardLine[] =>
-    fit?.tight === true && facts.free !== undefined ? kv('now', `${gib(fit.baseMemoryGib)} needed · ${gibWords(facts.free.bytes)} free on ${facts.free.on} · the start is refused until that much is free`, width, 'amber') : []
+    fit?.tight === true && facts.free !== undefined
+      ? kv('now', `${gib(fit.baseMemoryGib)} needed · ${gibWords(facts.free.bytes)} free on ${facts.free.on} · ${freeMemoryGapWords(fit.baseMemoryGib * GIB, facts.free.bytes)} · the start is refused until that much is free`, width, 'amber')
+      : []
   const deviceLines = (width: number): CardLine[] =>
     fit?.placement === 'gpu-cpu'
       ? kv(
