@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { distBuildInputs } from '../lib/distProvenance.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -19,11 +20,9 @@ function builtCli(): string {
   const pinned = process.env.MERCURY_PROOF_DIST
   if (pinned !== undefined) return pinned
   const dist = join(ROOT, 'dist', 'mercury.mjs')
-  const tree = spawnSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim()
-  const dirty = spawnSync('git', ['status', '--porcelain', '--', 'src', 'build.ts'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim()
-  const stamped = existsSync(join(ROOT, 'dist', '.build-tree')) ? readFileSync(join(ROOT, 'dist', '.build-tree'), 'utf8').trim() : ''
-  if (!existsSync(dist) || stamped !== tree || dirty !== '') {
-    console.log(`❌ key-road marks: ${dist} is not a build of this tree: run \`bun run build.ts\` in ${ROOT}, then run this proof again`)
+  const inputs = distBuildInputs(ROOT)
+  if (!existsSync(dist) || inputs.stale) {
+    console.log(`❌ key-road marks: ${existsSync(dist) ? inputs.line : `${dist} is absent`}: run \`bun run build.ts\` in ${ROOT}, then run this proof again`)
     process.exit(1)
   }
   return dist
