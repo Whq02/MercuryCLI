@@ -1008,7 +1008,7 @@ function cardRows(menuRows = menuAvailable) {
           ? { base: recentLast.base, ageMs: recentLast.ageMs, cross: true }
           : null,
     menuAvailable: menuRows,
-    concourse: ENV.MERCURY_SPLASH_CHAT === '1' ? null : { ctx: 'the multi-session board, once' },
+    concourse: { ctx: 'the multi-session board, once' },
   })
 }
 
