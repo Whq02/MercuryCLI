@@ -241,10 +241,6 @@ export function faultPoint(phase: PublishFailurePhase | string, path: string): v
   }
 }
 
-export function _resetFaultInjectionCountersForTests(): void {
-  faultHitCounts.clear()
-}
-
 const sweptDirs = new Set<string>()
 
 export async function cleanupOrphanDurableTemps(

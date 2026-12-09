@@ -700,7 +700,7 @@ async function runWorktreePrepareCommand(worktreePath: string, waitsForTrust: bo
 }
 
 
-export { getCurrentWorktreeSession, restoreWorktreeSession, type WorktreeSession }
+export { getCurrentWorktreeSession, type WorktreeSession }
 
 function spawnedBy(setupRan: boolean, links: readonly string[] = []): { prepared: boolean; placed: string[] } {
   const command = getInitialSettings().workspace?.worktree?.prepare
@@ -828,10 +828,6 @@ type WorktreeCapability = {
 
 const refusalCountsByDirectory = new Map<string, number>()
 
-export function _resetWorktreeRefusalCountsForTesting(): void {
-  refusalCountsByDirectory.clear()
-}
-
 export function preflightWorktreeCapability(cwd: string = getCwd()): WorktreeCapability {
   const gitRoot = findCanonicalGitRoot(cwd)
   if (gitRoot) {
@@ -924,7 +920,7 @@ async function removeCrewmateWorktree(worktreePath: string, worktreeBranch?: str
 }
 
 
-export { classifyPorcelainRecords, readWorktreeDelta, worktreeRemovalSafe } from './delta.js'
+export { worktreeRemovalSafe } from './delta.js'
 
 
 const CREWMATE_LANE_HEX_SLUG = /^agent-a[0-9a-f]{7,32}$/
@@ -942,7 +938,7 @@ async function markCrewmateLane(worktreePath: string, slug: string): Promise<voi
   }
 }
 
-export async function isCrewmateLane(slug: string, worktreePath: string): Promise<boolean> {
+async function isCrewmateLane(slug: string, worktreePath: string): Promise<boolean> {
   if (CREWMATE_LANE_HEX_SLUG.test(slug)) return true
   if (!CREWMATE_LANE_SLUG.test(slug)) return false
   const adminDir = await resolveWorktreeAdminDir(worktreePath)

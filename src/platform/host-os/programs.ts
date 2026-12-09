@@ -15,7 +15,7 @@ function isSpawnableSpelling(line: string): boolean {
   return WIN32_SPAWNABLE_EXTENSIONS.some(ext => lower.endsWith(ext))
 }
 
-export function pickWin32ExecutableLine(lines: readonly string[]): string | null {
+function pickWin32ExecutableLine(lines: readonly string[]): string | null {
   const listed = lines.map(line => line.trim()).filter(line => line !== '')
   const spawnable = listed.find(isSpawnableSpelling)
   return spawnable ?? listed[0] ?? null

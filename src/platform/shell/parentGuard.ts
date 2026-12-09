@@ -15,7 +15,7 @@ type GuardMessage = { kind: 'spawned'; pid: number } | { kind: 'spawn-error'; me
 
 const MSYS_COUNTS_A_SIGNAL_BY = 256
 
-export function statusAnMsysShellLeaves(status: number, underMsys: boolean, platform: string = process.platform): number {
+function statusAnMsysShellLeaves(status: number, underMsys: boolean, platform: string = process.platform): number {
   return msysSignalExitCode(status, underMsys, platform)
 }
 
@@ -25,7 +25,7 @@ export function tellWhatTheShellGuardReads(say: (line: string) => void): void {
   saysWhatTheGuardRead = say
 }
 
-export function shellParentGuardEntry(self: string): string {
+function shellParentGuardEntry(self: string): string {
   if (!self.endsWith('.mjs')) return fileURLToPath(new URL('../../boot/entrypoints/cli.tsx', import.meta.url))
   const beside = join(dirname(self), SHELL_PARENT_GUARD_BUNDLE)
   return existsSync(beside) ? beside : self

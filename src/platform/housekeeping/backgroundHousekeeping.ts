@@ -27,9 +27,6 @@ let seams: HousekeepingSeams = {
   now: Date.now,
   schedule: (fn, ms) => startTimeout(fn, ms),
 }
-export function _setHousekeepingSeamsForTesting(next: HousekeepingSeams | null): void {
-  seams = next ?? { now: Date.now, schedule: (fn, ms) => startTimeout(fn, ms) }
-}
 
 function sentinelPath(): string {
   return join(getMercuryHome(), '.last-cleanup')
@@ -54,7 +51,7 @@ let cycle: CycleState = { legacyDone: false, legacyErrors: 0 }
 
 type CycleStepOutcome = 'continue' | 'cycle-complete' | 'cycle-failed'
 
-export async function runCleanupCycleStep(opts?: {
+async function runCleanupCycleStep(opts?: {
   budgetMs?: number
   now?: () => number
 }): Promise<CycleStepOutcome> {
@@ -82,10 +79,6 @@ async function stampSentinel(): Promise<void> {
 
 function resetCycle(): void {
   cycle = { legacyDone: false, legacyErrors: 0 }
-}
-
-export function _resetHousekeepingCycleForTesting(): void {
-  resetCycle()
 }
 
 export async function runLifecycleVerbOpportunity(
@@ -116,7 +109,7 @@ export function startBackgroundHousekeeping(): void {
   startCleanupCycleLoop()
 }
 
-export function startCleanupCycleLoop(): void {
+function startCleanupCycleLoop(): void {
   let sentinelChecked = false
   let cycleSettled = false
 

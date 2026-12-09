@@ -47,7 +47,7 @@ import { forgetHiddenCharacters, recordHiddenCharacters } from '../text/hiddenCh
 import { sleepSync } from '../async/timers.js'
 
 
-export function settingsMergeCustomizer(objValue: unknown, srcValue: unknown): unknown {
+function settingsMergeCustomizer(objValue: unknown, srcValue: unknown): unknown {
   if (Array.isArray(objValue) && Array.isArray(srcValue)) {
     return [...new Set([...objValue, ...srcValue])]
   }
@@ -346,12 +346,6 @@ function selectPolicySettings(): PolicySelection {
   gather(hkcu.errors)
   if (Object.keys(hkcu.settings).length > 0) return { origin: 'hkcu', settings: hkcu.settings, errors }
   return { origin: null, settings: null, errors }
-}
-
-export function getPolicySettingsOrigin(): 'plist' | 'hklm' | 'file' | 'hkcu' | null {
-  const { origin } = selectPolicySettings()
-  if (origin === 'device') return process.platform === 'win32' ? 'hklm' : 'plist'
-  return origin
 }
 
 function validInlineFlagSettings(): SettingsJson | null {

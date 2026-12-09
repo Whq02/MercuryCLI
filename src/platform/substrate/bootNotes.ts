@@ -24,7 +24,7 @@ export function bootNotes(): readonly BootNote[] {
   return notes
 }
 
-export function launcherNotesPath(configHome: string = getMercuryHome()): string {
+function launcherNotesPath(configHome: string = getMercuryHome()): string {
   return join(configHome, 'boot-notes.json')
 }
 
@@ -49,8 +49,4 @@ export function collectLauncherNotes(configHome: string = getMercuryHome()): voi
       passedOver(error)
     }
   }
-}
-
-export function _resetBootNotesForTesting(): void {
-  notes.length = 0
 }

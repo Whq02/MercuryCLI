@@ -22,7 +22,7 @@ type ExitCliffDrainReport = {
   elapsedMs: number
 }
 
-export const EXIT_CLIFF_DRAIN_MS = 1_500
+const EXIT_CLIFF_DRAIN_MS = 1_500
 
 const seams = new Set<ExitCliffSeam>()
 
@@ -33,7 +33,7 @@ export function registerExitCliffSeam(seam: ExitCliffSeam): () => void {
   }
 }
 
-export function listExitCliffSeams(): readonly ExitCliffSeam[] {
+function listExitCliffSeams(): readonly ExitCliffSeam[] {
   return [...seams]
 }
 
@@ -95,17 +95,6 @@ async function drainSeamsUnder(
     report.abandoned.push(...pending)
     pending.clear()
   }
-}
-
-export async function drainNamedSeams(
-  list: readonly ExitCliffSeam[],
-  graceMs: number = EXIT_CLIFF_DRAIN_MS,
-): Promise<ExitCliffDrainReport> {
-  const grace = armGrace(graceMs)
-  const report = emptyReport(false)
-  await drainSeamsUnder(list, grace, report)
-  report.elapsedMs = grace.elapsedMs()
-  return report
 }
 
 const EXIT_CLIFF_LOOP_TURNS = 2

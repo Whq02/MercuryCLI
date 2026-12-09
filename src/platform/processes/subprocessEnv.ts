@@ -50,13 +50,13 @@ const CI_SCRUB_VARS: readonly string[] = [
 
 const BROWSER_SECRET_PREFIX = 'MERCURY_BROWSER_SECRET_'
 
-export const HEADLESS_CHILD_DEFAULTS: Readonly<Record<string, string>> = {
+const HEADLESS_CHILD_DEFAULTS: Readonly<Record<string, string>> = {
   GIT_TERMINAL_PROMPT: '0',
   PAGER: 'cat',
   GIT_PAGER: 'cat',
 }
 
-export const TOOL_SHELL_DEFAULTS: Readonly<Record<string, string>> = {
+const TOOL_SHELL_DEFAULTS: Readonly<Record<string, string>> = {
   ...HEADLESS_CHILD_DEFAULTS,
   MERCURY: '1',
   AGENT: '1',
@@ -135,7 +135,7 @@ function windowsHeadlessGitDefaultsOwed(env: NodeJS.ProcessEnv, platform: string
   return extraKeys.filter(name => !present.has(envVarKey(name, platform)))
 }
 
-export function headlessChildDefaultsOwed(env: NodeJS.ProcessEnv, platform: string = process.platform): string[] {
+function headlessChildDefaultsOwed(env: NodeJS.ProcessEnv, platform: string = process.platform): string[] {
   if (!getIsNonInteractiveSession()) return []
   const present = new Set(Object.keys(env).map(name => envVarKey(name, platform)))
   return Object.keys(HEADLESS_CHILD_DEFAULTS).filter(name => !present.has(envVarKey(name, platform)))

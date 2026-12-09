@@ -49,22 +49,3 @@ export const PLATFORM_PACKAGES_PATH = 'vendor/platform-packages'
 export function ripgrepPackageFor(platform: string, arch: string): string {
   return `@vscode/ripgrep-${platform}-${arch}`
 }
-
-interface BuildTargetRecord {
-  platform: string
-  arch: string
-  release: ReleaseTarget | null
-  host: string
-}
-
-export function readBuildTargetRecord(manifest: unknown): BuildTargetRecord | null {
-  if (typeof manifest !== 'object' || manifest === null) return null
-  const raw = (manifest as { target?: unknown }).target
-  if (typeof raw !== 'object' || raw === null) return null
-  const r = raw as Record<string, unknown>
-  if (typeof r.platform !== 'string' || typeof r.arch !== 'string' || typeof r.host !== 'string') return null
-  if (r.release !== null && !(typeof r.release === 'string' && isReleaseTarget(r.release))) return null
-  const release = r.release as ReleaseTarget | null
-  if (release !== releaseTargetFor(r.platform, r.arch)) return null
-  return { platform: r.platform, arch: r.arch, release, host: r.host }
-}

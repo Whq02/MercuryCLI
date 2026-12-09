@@ -4,7 +4,7 @@ import type { SecureStorage, SecureStorageData } from './types.js'
 
 type Stored = Record<string, unknown>
 
-export const REMOVED_FIELD = 'mercurySealedRemoved'
+const REMOVED_FIELD = 'mercurySealedRemoved'
 
 const ENTRY_MAPS: ReadonlySet<string> = new Set(['mcpOAuth', 'mcpOAuthClientConfig', 'gatewayTrust'])
 const MAPS_OF_ENTRY_MAPS: ReadonlySet<string> = new Set(['extensionSecrets'])

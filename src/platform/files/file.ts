@@ -256,7 +256,7 @@ export class AtomicWriteRefusal extends Error {
 }
 
 export type AtomicWritePhase = 'temp-write' | 'rename' | 'direct-write'
-export type AtomicWriteFallback = 'retry-atomic' | 'direct-write' | 'refuse'
+type AtomicWriteFallback = 'retry-atomic' | 'direct-write' | 'refuse'
 
 const STRUCTURAL_WRITE_CODES = new Set(['ENOSPC', 'EROFS', 'EIO', 'EDQUOT', 'ENOENT', 'EISDIR', 'ENOTDIR', 'EXDEV', 'ENAMETOOLONG', 'ELOOP'])
 
@@ -283,7 +283,7 @@ function atomicWriteRemedy(code: string | undefined): string {
   }
 }
 
-export function classifyAtomicWriteFailure(
+function classifyAtomicWriteFailure(
   code: string | undefined,
   facts: { platform?: NodeJS.Platform; isNewFile: boolean; phase: AtomicWritePhase; attempt: number },
 ): AtomicWriteFallback {
@@ -445,7 +445,7 @@ export function convertLeadingTabsToSpaces(content: string): string {
   return content.replace(/^\t+/gm, tabs => '  '.repeat(tabs.length))
 }
 
-export function getAbsoluteAndRelativePaths(path: string | undefined): {
+function getAbsoluteAndRelativePaths(path: string | undefined): {
   absolutePath?: string
   relativePath?: string
 } {
@@ -456,7 +456,7 @@ export function getAbsoluteAndRelativePaths(path: string | undefined): {
 
 const ADDRESS_START = /#read\?|(?<=\.(?:tar\.gz|zip|tar|tgz|sqlite3|sqlite|db))(?:::|!\/|!|:)(?=[\s\S])/i
 
-export function splitAddressedTarget(target: string): { container: string; address: string } {
+function splitAddressedTarget(target: string): { container: string; address: string } {
   const found = ADDRESS_START.exec(target)
   return found === null || found.index === 0 ? { container: target, address: '' } : { container: target.slice(0, found.index), address: target.slice(found.index) }
 }

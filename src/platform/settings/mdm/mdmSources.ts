@@ -2,7 +2,7 @@ import { userInfo } from 'node:os'
 
 import { passedOver } from '../../errors/passedOver.js'
 
-export const MACOS_PREFERENCE_DOMAIN = 'com.mercury.harness'
+const MACOS_PREFERENCE_DOMAIN = 'com.mercury.harness'
 
 export const WINDOWS_REGISTRY_KEY_PATH_HKLM = 'HKLM\\SOFTWARE\\Policies\\Mercury'
 export const WINDOWS_REGISTRY_KEY_PATH_HKCU = 'HKCU\\SOFTWARE\\Policies\\Mercury'

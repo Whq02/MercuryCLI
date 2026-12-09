@@ -58,7 +58,7 @@ function reportedCpuFlags(platform: string): Set<string> | null {
 const FLOOR_MARK = 'MERCURY_NATIVE_FLOOR '
 const FLOOR_ERROR_MARK = 'MERCURY_NATIVE_FLOOR_ERROR '
 const ILLEGAL_INSTRUCTION_STATUS = 0xc000001d
-export const CPU_FLOOR_HELPER_TIMEOUT_MS = 10_000
+const CPU_FLOOR_HELPER_TIMEOUT_MS = 10_000
 
 interface CpuFloorHelperOptions {
   exe?: string
@@ -71,14 +71,14 @@ interface HelperEnd {
   stderr: string
 }
 
-export function helperFaulted(end: HelperEnd, parent: { platform: string; bun: boolean } = { platform: process.platform, bun: process.versions.bun !== undefined }): boolean {
+function helperFaulted(end: HelperEnd, parent: { platform: string; bun: boolean } = { platform: process.platform, bun: process.versions.bun !== undefined }): boolean {
   if (end.signal === 'SIGILL') return true
   if (end.status === ILLEGAL_INSTRUCTION_STATUS || end.status === ILLEGAL_INSTRUCTION_STATUS - 2 ** 32) return true
   if (parent.bun && parent.platform === 'win32' && end.status === ILLEGAL_INSTRUCTION_STATUS % 256) return true
   return end.signal !== null && /illegal instruction/i.test(end.stderr)
 }
 
-export function probeCpuFloorByLoad(file: string, pack: NativePack, opts: CpuFloorHelperOptions = {}): CpuFloorProbe {
+function probeCpuFloorByLoad(file: string, pack: NativePack, opts: CpuFloorHelperOptions = {}): CpuFloorProbe {
   const exe = opts.exe ?? process.execPath
   const timeout = opts.timeoutMs ?? CPU_FLOOR_HELPER_TIMEOUT_MS
   const say = (mark: string, expr: string): string => `process.stdout.write(${JSON.stringify(mark)} + ${expr} + "\\n")`
@@ -172,8 +172,4 @@ export function probeCpuFloor(opts: CpuFloorQuestion = {}): CpuFloorProbe {
   }
   if (live) probes.set(key, probe)
   return probe
-}
-
-export function seedCpuFloorProbeForTest(probe: CpuFloorProbe | null): void {
-  seededProbe = probe
 }

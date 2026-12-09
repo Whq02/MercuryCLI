@@ -15,8 +15,6 @@ import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { startImmediate } from '../async/timers.js'
 
-export { windowsBatchTail }
-
 const BATCH_EXTENSIONS = /\.(cmd|bat)$/i
 
 export type WindowsBatchWorld = LookupWorld & { comSpec?: string }

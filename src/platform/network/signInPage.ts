@@ -1,6 +1,6 @@
 import { SIGN_IN_PAGE_DARK, SIGN_IN_PAGE_HERMES, SIGN_IN_PAGE_ICONS, SIGN_IN_PAGE_LIGHT_SWITCH, SIGN_IN_PAGE_STYLE_REST, SIGN_IN_PAGE_WORDMARK } from './signInPageArt.js'
 
-export type SignInOutcome = 'connected' | 'refused' | 'mismatch' | 'exchange-failed' | 'unsaved' | 'late' | 'in-progress'
+type SignInOutcome = 'connected' | 'refused' | 'mismatch' | 'exchange-failed' | 'unsaved' | 'late' | 'in-progress'
 
 export type SignInRoadKind = 'sign-in' | 'mcp-oauth'
 

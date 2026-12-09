@@ -102,7 +102,7 @@ const DOCKER_MARKER = '/.dockerenv'
 const HYPERVISOR_UUID_FILE = '/sys/hypervisor/uuid'
 const DIGITALOCEAN_APP_DOMAIN = 'ondigitalocean.app'
 
-export const detectDeploymentEnvironment = memoize((): string => {
+const detectDeploymentEnvironment = memoize((): string => {
   if (isEnvTruthy(hostEnv().CODESPACES)) return 'codespaces'
   if (hostEnv().GITPOD_WORKSPACE_ID) return 'gitpod'
   if (hostEnv().REPL_ID || hostEnv().REPL_SLUG) return 'replit'

@@ -220,7 +220,7 @@ export function decodePng(buffer: Buffer): RgbaImage {
   return { width, height, data }
 }
 
-export function decodeBmp(buffer: Buffer): RgbaImage {
+function decodeBmp(buffer: Buffer): RgbaImage {
   if (!(buffer.length >= 54 && buffer[0] === 0x42 && buffer[1] === 0x4d)) throw new JavascriptImageRoadError('not a BMP')
   const pixelOffset = buffer.readUInt32LE(10)
   const width = buffer.readInt32LE(18)

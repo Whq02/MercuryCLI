@@ -125,10 +125,3 @@ export function getSettingsSnapshot(): SettingsSnapshot {
 export function settingsRevision(): number {
   return getSettingsSnapshot().revision
 }
-
-export function _resetSettingsSnapshotForTesting(): void {
-  lastSnapshot = null
-  lastSessionCache = null
-  lastSettingsFingerprint = null
-  revisionCounter = 0
-}

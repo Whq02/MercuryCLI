@@ -30,7 +30,7 @@ export function getRawSpellingKeychainStorageServiceName(serviceSuffix: string =
   return `Mercury${serviceSuffix}${dirHash}`
 }
 
-export const KEYCHAIN_FALLBACK_USERNAME = 'mercury-user'
+const KEYCHAIN_FALLBACK_USERNAME = 'mercury-user'
 
 export function getUsername(): string {
   const fromEnv = hostEnv().USER

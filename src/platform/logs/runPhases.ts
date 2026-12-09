@@ -2,7 +2,7 @@
 import { getIsNonInteractiveSession } from '../../boot/process-state/processState.js'
 import { getPerformance } from './profiling.js'
 
-export const RUN_PHASES = [
+const RUN_PHASES = [
   'process_start',
   'graph_load',
   'cli_parse',
@@ -58,8 +58,4 @@ export function runPhaseReport(providerApiMs: number): RunPhaseReport {
     providerApiMs: provider,
     localOverheadMs: Math.max(0, Math.round((wallMs - provider) * 1000) / 1000),
   }
-}
-
-export function _resetRunPhasesForTesting(): void {
-  stamps.clear()
 }

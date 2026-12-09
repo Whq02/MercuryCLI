@@ -28,7 +28,7 @@ function posixSingleQuote(text: string): string {
 const STDIN_REDIRECT_RE = /(?:^|[\s;&|])<(?![<(])\s*\S/
 const HERE_STRING_RE = /(?:^|[\s;&|])<<<\s*\S/
 
-export function hasStdinRedirect(command: string): boolean {
+function hasStdinRedirect(command: string): boolean {
   return STDIN_REDIRECT_RE.test(command)
 }
 

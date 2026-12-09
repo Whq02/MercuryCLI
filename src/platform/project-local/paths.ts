@@ -7,11 +7,11 @@ import { isOneOf } from '../primitives/isOneOf.js'
 
 export { projectLocalPath } from '../settings/projectConfig.js'
 
-export function projectLocalDir(root: string): string {
+function projectLocalDir(root: string): string {
   return join(root, MERCURY_PROJECT_DIR)
 }
 
-export function projectLocalEstateExists(root: string): boolean {
+function projectLocalEstateExists(root: string): boolean {
   return projectConfigDirs(root).some(home => existsSync(home))
 }
 

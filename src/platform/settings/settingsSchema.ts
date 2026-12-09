@@ -14,7 +14,7 @@ export type { HookEntry, HooksSettings } from '../../integrations/event-hook-sch
 
 export const CUSTOMIZATION_SURFACES = ['skills', 'agents', 'hooks', 'mcp'] as const
 
-export const EnvironmentVariablesSchema = lazySchema(() =>
+const EnvironmentVariablesSchema = lazySchema(() =>
   z.record(
     z.string(),
     z.union([z.string(), z.number(), z.boolean()]).transform(value => String(value)),
@@ -43,15 +43,15 @@ function requireExactlyOneField(
   }
 }
 
-export const AllowedMcpServerEntrySchema = lazySchema(() => z.object(mcpEntryShape).superRefine(requireExactlyOneField))
-export const DeniedMcpServerEntrySchema = lazySchema(() => z.object(mcpEntryShape).superRefine(requireExactlyOneField))
+const AllowedMcpServerEntrySchema = lazySchema(() => z.object(mcpEntryShape).superRefine(requireExactlyOneField))
+const DeniedMcpServerEntrySchema = lazySchema(() => z.object(mcpEntryShape).superRefine(requireExactlyOneField))
 
 const modeLockSchema = () => z.preprocess(
   value => value === undefined || typeof value === 'boolean' ? value : true,
   z.boolean(),
 ).optional()
 
-export const PermissionsSchema = lazySchema(() =>
+const PermissionsSchema = lazySchema(() =>
   z.object({
     allow: z.array(PermissionRuleSchema()).optional(),
     deny: z.array(PermissionRuleSchema()).optional(),
@@ -92,7 +92,7 @@ function preprocessExclusive(value: unknown): unknown {
   return true
 }
 
-export const ExtensionsSettingsSchema = lazySchema(() =>
+const ExtensionsSettingsSchema = lazySchema(() =>
   z.object({
     enabled: z.record(z.string(), z.boolean()).optional(),
     wanted: z.array(

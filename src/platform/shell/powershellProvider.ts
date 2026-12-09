@@ -13,7 +13,7 @@ export function buildPowerShellArgs(command: string): string[] {
 const PLAIN_RENDER_PRELUDE =
   "if ($null -ne (Get-Variable -Name PSStyle -ErrorAction SilentlyContinue)) { $PSStyle.OutputRendering = 'PlainText' }\n"
 
-export const UTF8_OUTPUT_PRELUDE =
+const UTF8_OUTPUT_PRELUDE =
   "try { $PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'; $PSDefaultParameterValues['Set-Content:Encoding'] = 'utf8'; $PSDefaultParameterValues['Add-Content:Encoding'] = 'utf8'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}\n"
 
 const CLEAR_LOCATION_HISTORY_PRELUDE =

@@ -21,7 +21,7 @@ function defaultBaseDir(): string {
 }
 
 export const NUL_PATH_MESSAGE = 'Path contains null bytes'
-export const CONTROL_PATH_MESSAGE = 'Path contains control characters'
+const CONTROL_PATH_MESSAGE = 'Path contains control characters'
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/
 
 export function hasNulByte(path: string): boolean {

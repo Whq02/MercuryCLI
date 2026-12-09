@@ -84,7 +84,3 @@ export function startMdmRawRead(): void {
 export function getMdmRawReadPromise(): Promise<RawReadResult> | null {
   return startupRawRead
 }
-
-export function _setMdmRawReadForProofs(result: RawReadResult | Promise<RawReadResult>): void {
-  startupRawRead = Promise.resolve(result)
-}

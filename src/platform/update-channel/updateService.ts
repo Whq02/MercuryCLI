@@ -149,7 +149,7 @@ export async function channelStatus(roots: LayoutRoots): Promise<ChannelStatus> 
 
 export const statusRuntimeLine = (status: Pick<ChannelStatus, 'runtime'>): string => runtimeLine(status.runtime)
 
-export async function livePayloadDirs(roots: LayoutRoots): Promise<string[]> {
+async function livePayloadDirs(roots: LayoutRoots): Promise<string[]> {
   const live = [runningPayloadDir()]
   const daemon = await readDaemonState()
   if (daemon !== null && isProcessAlive(daemon.pid)) {
@@ -288,7 +288,7 @@ type UpdateOutcome =
 
 const SIGNATURE_REMEDY = `${NOTHING_ACTIVATED_WORDS}; require the Mercury release key in this build's compiled-in trusted roster (src/platform/update-channel/signingTrust.ts); download the official release again, and report an unexpected verdict through the repository's Security tab`
 
-export function signatureRefusal(verdict: SignatureVerdict, allowUnsigned: boolean): Extract<UpdateOutcome, { state: 'refused' }> | null {
+function signatureRefusal(verdict: SignatureVerdict, allowUnsigned: boolean): Extract<UpdateOutcome, { state: 'refused' }> | null {
   if (verdict.state === 'signed' || (verdict.state === 'unsigned' && allowUnsigned)) return null
   return {
     state: 'refused',
@@ -354,7 +354,7 @@ function resolveWindowsShell(): string | null {
   return null
 }
 
-export function extractorEnv(shell: string, archivePath: string, destDir: string): NodeJS.ProcessEnv {
+function extractorEnv(shell: string, archivePath: string, destDir: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...subprocessEnv(), MERCURY_UPDATE_ARCHIVE: archivePath, MERCURY_UPDATE_DEST: destDir }
   if (shell === 'powershell') {
     for (const key of Object.keys(env)) {

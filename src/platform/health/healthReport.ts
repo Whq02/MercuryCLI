@@ -154,7 +154,7 @@ function gitLogSubjects(dir: string, limit: number): Promise<string[] | null> {
   })
 }
 
-export function homeRepositoryRemovalWords(dir: string, platform: NodeJS.Platform = process.platform): { inspect: string; remove: string } {
+function homeRepositoryRemovalWords(dir: string, platform: NodeJS.Platform = process.platform): { inspect: string; remove: string } {
   const inside = isHomeDirectory(dir) ? [] : [basename(dir)]
   return homeRepoRemovalCommands(inside, platform)
 }
@@ -362,7 +362,7 @@ export type {
   HealthSection,
   HealthStatus,
 } from './healthCertCore.js'
-export { countByStatus, flattenChecks, nextActions } from './healthCertCore.js'
+export { countByStatus, nextActions } from './healthCertCore.js'
 
 export const HEALTH_STATUS_META: Record<
   HealthStatus,
@@ -604,7 +604,7 @@ export interface HealthContext {
   head: CertHead
 }
 
-export async function healthContext(): Promise<HealthContext> {
+async function healthContext(): Promise<HealthContext> {
   const cwd = getCwd()
 
   const git = await gitSnapshot({ fresh: true })

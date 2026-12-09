@@ -98,7 +98,7 @@ export function setPathTrusted(dir: string): void {
   })
 }
 
-export type PermissionPostureRecord = NonNullable<
+type PermissionPostureRecord = NonNullable<
   import('./schema.js').ProjectConfig['permissionPosture']
 >
 
