@@ -28,7 +28,7 @@ export async function* modelReply(run: RunCtx, iter: IterationState): AsyncGener
 
   const outcome = yield* streamModel(run, iter, emit)
   if (outcome.kind === 'terminal') return { kind: 'end', terminal: outcome.terminal }
-  if (iter.thinkingRecords.length > 0) iter.messagesForRequest = [...iter.messagesForRequest, ...iter.thinkingRecords]
+  if (iter.turnRecords.length > 0) iter.messagesForRequest = [...iter.messagesForRequest, ...iter.turnRecords]
   if (iter.streamChant !== undefined && !signal.aborted) yield* trimChantedIteration(iter, iter.streamChant, emit)
 
   if (signal.aborted) {
