@@ -94,10 +94,10 @@ export async function readAcceleratorTruth(io: AcceleratorIo = {}): Promise<Acce
     if (wired !== undefined && wired > 0) return { ...base, usableBytes: Math.round(wired * 1024 * 1024), usableSource: 'wired-limit' }
     return { ...base, ...seventy }
   }
-  if (platform === 'linux') {
+  if (platform === 'linux' || platform === 'win32') {
     const card = parseNvidiaSmiLine(await run('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits']))
     if (card !== undefined) return { platform, ramBytes, chip: card.name, gpu: card, usableBytes: card.memoryBytes - llamaCardKeptBytes(card.memoryBytes), usableSource: 'cuda' }
-    return { platform, ramBytes, chip: 'no NVIDIA GPU found', ...seventy }
+    return { platform, ramBytes, chip: platform === 'win32' ? (cpuModelWords() ?? 'Windows') : 'no NVIDIA GPU found', ...seventy }
   }
-  return { platform, ramBytes, chip: platform === 'win32' ? (cpuModelWords() ?? 'Windows') : platform, ...seventy }
+  return { platform, ramBytes, chip: platform, ...seventy }
 }
