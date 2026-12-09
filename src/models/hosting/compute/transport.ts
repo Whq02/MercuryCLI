@@ -1,6 +1,7 @@
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { spawn } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
+import { sleep } from '../../../platform/async/sleep.js'
 import { sshArguments, type SshTarget } from '../ssh.js'
 
 export const stripTerminalControls = (text: string): string =>
@@ -12,7 +13,8 @@ export const stripTerminalControls = (text: string): string =>
 export const runnerSshArgs = (target: SshTarget): string[] => ['-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'GSSAPIDelegateCredentials=no', '-o', 'ClearAllForwardings=yes', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', ...sshArguments(target)]
 type RunInput = { cwd?: string; signal: AbortSignal; inputFile?: string; outputFile?: string; log?: (stream: 'stdout' | 'stderr', text: string) => void }
 const HELD_BY_A_PIPE = '"$@" <&0 3<&- & child=$!; (cat <&3; kill -9 "$child") >/dev/null 2>&1 & watch=$!; wait "$child"; code=$?; kill "$watch" 2>/dev/null; exit "$code"'
-export async function execute(bin: string, args: string[], options: RunInput): Promise<{ code: number; stdout: string; stderr: string }> {
+type Ran = { code: number; stdout: string; stderr: string }
+export async function execute(bin: string, args: string[], options: RunInput): Promise<Ran> {
   options.signal.throwIfAborted()
   const fds: number[] = []
   const file = (path: string, flags: string) => { const fd = openSync(path, flags, 0o600); fds.push(fd); return fd }
@@ -31,9 +33,25 @@ export async function execute(bin: string, args: string[], options: RunInput): P
     return await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', (code, signal) => deliveryError ? reject(deliveryError.error) : code === null ? reject(new Error(bin + ' ended by ' + signal)) : resolve({ code, stdout, stderr })) })
   } finally { for (const fd of fds) closeSync(fd) }
 }
+function answerOf(bin: string, ran: Ran): string {
+  if (ran.code !== 0) throw new Error(`${bin} exited ${ran.code}: ${stripTerminalControls(ran.stderr || ran.stdout)}`)
+  return ran.stdout.trim()
+}
 export async function checked(bin: string, args: string[], options: RunInput): Promise<string> {
-  const result = await execute(bin, args, options)
-  if (result.code !== 0) throw new Error(`${bin} exited ${result.code}: ${stripTerminalControls(result.stderr || result.stdout)}`)
-  return result.stdout.trim()
+  return answerOf(bin, await execute(bin, args, options))
 }
 export const remote = (target: SshTarget, script: string, options: RunInput) => checked('ssh', [...runnerSshArgs(target), script], options)
+
+const NEVER_CONNECTED = /^(?:ssh: connect to host \S+ port \d+: |kex_exchange_identification: |Connection (?:closed|reset) by \S+ port \d+|Connection timed out during banner exchange)/m
+const CONNECT_AGAIN_FOR_MS = 20_000
+const CONNECT_AGAIN_EVERY_MS = 2_000
+
+export async function reach(target: SshTarget, script: string, signal: AbortSignal): Promise<Ran> {
+  const giveUpAt = Date.now() + CONNECT_AGAIN_FOR_MS
+  for (;;) {
+    const ran = await execute('ssh', [...runnerSshArgs(target), script], { signal })
+    if (ran.code !== 255 || ran.stdout !== '' || !NEVER_CONNECTED.test(ran.stderr) || Date.now() >= giveUpAt) return ran
+    await sleep(CONNECT_AGAIN_EVERY_MS, signal)
+  }
+}
+export const remoteOnceReached = async (target: SshTarget, script: string, signal: AbortSignal): Promise<string> => answerOf('ssh', await reach(target, script, signal))
