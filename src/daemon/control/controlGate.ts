@@ -2,7 +2,8 @@ import net from 'node:net'
 import { loadNativePack } from '../../platform/native/loader.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { nativeBuildCommandFor } from '../../platform/native/pack.js'
-import { peerInsideMercury } from '../../platform/processes/operatorCaller.js'
+import { judgePeer, processCommand } from '../../platform/processes/operatorCaller.js'
+import { isOutsideReportOrigin, type OutsideReportOrigin } from '../../engine/message-shapes/outsideReport.js'
 import { SESSION_VERBS, type DaemonCaller, type DaemonOp, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { readSessionWorkers } from '../concourse-workers/concourseWorkers.js'
 import { controlSockPath, verifyControlAuth } from './controlSocket.js'
@@ -18,7 +19,8 @@ export type GateNeeds = {
   readonly daemonPids: () => readonly number[]
 }
 
-export type GateVerdict = { readonly admit: true } | { readonly admit: false; readonly code: 'EAUTH' | 'EOPERATOR'; readonly error: string }
+export type GatePassage = { readonly pid: number; readonly session: string | null } | 'unread' | 'plane' | null
+export type GateVerdict = { readonly admit: true; readonly passage: GatePassage } | { readonly admit: false; readonly code: 'EAUTH' | 'EOPERATOR'; readonly error: string }
 
 const DOOR_ROWS = (Object.values(SESSION_VERBS) as readonly SessionVerbRow[]).flatMap(row => (row.daemon === undefined ? [] : [row.daemon]))
 const CONTROL_OP = SESSION_VERBS.sessionControl.daemon.op
@@ -111,27 +113,41 @@ const FROM_A_SESSION = `${AT_THE_SCREEN}; from inside a session, talk to the oth
 
 export async function gateControlRequest(needs: GateNeeds, peer: ControlPeer, op: string, raw: Record<string, unknown>): Promise<GateVerdict> {
   const caller = callerOf(op, raw.action)
-  if (caller === undefined || caller === 'anyone') return { admit: true }
+  const unjudged: GateVerdict = { admit: true, passage: null }
+  if (caller === undefined || caller === 'anyone') return unjudged
   if (!verifyControlAuth(typeof raw.auth === 'string' ? raw.auth : undefined, needs.controlKey)) {
     return { admit: false, code: 'EAUTH', error: `${op} rejected: this client didn't present the daemon control key` }
   }
-  if (caller === 'keyholder') return { admit: true }
-  if (peerRoad() === 'key-only') return { admit: true }
+  if (caller === 'keyholder') return unjudged
+  if (peerRoad() === 'key-only') return { admit: true, passage: 'unread' }
   const verb = op === CONTROL_OP && typeof raw.action === 'string' ? `\`${raw.action}\`` : `\`${op}\``
-  const remedy = op === SESSION_VERBS.sendWords.daemon.op || op === SESSION_VERBS.sendWords.daemon.legacyOp ? FROM_A_SESSION : AT_THE_SCREEN
+  const remedy = caller === 'operator-or-own-session-report' ? FROM_A_SESSION : AT_THE_SCREEN
   if ('unread' in peer) return refusal(verb, `${peer.unread}, so it cannot be told apart from a Mercury session`, remedy)
   const runner = needs.runnerOf(peer.pid)
   if (runner !== undefined) {
     const own = caller === 'operator-or-own-runner' && typeof raw.sessionId === 'string' && readSessionWorkers()[runner]?.sessionId === raw.sessionId
-    return own ? { admit: true } : refusal(verb, `it comes from runner ${runner} of this daemon, and that runner may not ${caller === 'operator-or-own-runner' ? 'act on another session' : 'send it'}`, remedy)
+    return own ? { admit: true, passage: { pid: peer.pid, session: raw.sessionId as string } } : refusal(verb, `it comes from runner ${runner} of this daemon, and that runner may not ${caller === 'operator-or-own-runner' ? 'act on another session' : 'send it'}`, remedy)
   }
   const key = `${peer.pid}:${peer.startedAtMs}`
-  if (outside.has(key)) return { admit: true }
-  const inside = await peerInsideMercury(peer, new Set([process.pid, ...needs.daemonPids()]))
-  if (inside === null) {
+  if (outside.has(key)) return { admit: true, passage: { pid: peer.pid, session: null } }
+  const judged = await judgePeer(peer, new Set([process.pid, ...needs.daemonPids()]))
+  if (judged.inside === null) {
     rememberOutside(key)
-    return { admit: true }
+    return { admit: true, passage: { pid: peer.pid, session: null } }
   }
-  if ((await planeServerPid()) === peer.pid && peer.pid !== process.pid) return { admit: true }
-  return refusal(verb, `process ${peer.pid} cannot be the operator — ${inside}`, remedy)
+  if (caller === 'operator-or-own-session-report' && judged.session !== null && isOutsideReportOrigin(raw.origin) && raw.targetSessionId === judged.session) {
+    return { admit: true, passage: { pid: peer.pid, session: judged.session } }
+  }
+  if ((await planeServerPid()) === peer.pid && peer.pid !== process.pid) return { admit: true, passage: 'plane' }
+  return refusal(verb, `process ${peer.pid} cannot be the operator — ${judged.inside}`, remedy)
+}
+
+const SENDER_MAX = 200
+
+export async function stampedReport(origin: OutsideReportOrigin, passage: GatePassage): Promise<OutsideReportOrigin> {
+  if (passage === 'plane' || passage === null) return origin
+  const clip = (words: string): string => words.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, SENDER_MAX)
+  if (passage === 'unread') return { ...origin, sender: clip(`${origin.sender} via a process the daemon could not read`) }
+  const command = (await processCommand(passage.pid)) ?? 'a process'
+  return { ...origin, sender: clip(passage.session === null ? `${origin.sender} via ${command}, process ${passage.pid}` : `${command}, process ${passage.pid} of this session`) }
 }

@@ -92,20 +92,19 @@ async function insideMercury(): Promise<string | null> {
 }
 
 export type PeerProcess = { readonly pid: number; readonly startedAtMs: number }
+export type PeerVerdict = { readonly inside: string | null; readonly session: string | null }
 
-export async function peerInsideMercury(peer: PeerProcess, helpers: ReadonlySet<number>): Promise<string | null> {
+export async function judgePeer(peer: PeerProcess, helpers: ReadonlySet<number>): Promise<PeerVerdict> {
   const table = await processTable()
-  if (table === null) return UNREADABLE
+  if (table === null) return { inside: UNREADABLE, session: null }
   const row = table.get(peer.pid)
-  if (row === undefined) return `process ${peer.pid} ended before it could be told apart from a Mercury session`
-  if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return `process ${peer.pid} is not the process that connected: its number now names another process`
-  return insideOf(table, peer.pid, async () => helpers)
+  if (row === undefined) return { inside: `process ${peer.pid} ended before it could be told apart from a Mercury session`, session: null }
+  if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return { inside: `process ${peer.pid} is not the process that connected: its number now names another process`, session: null }
+  return { inside: await insideOf(table, peer.pid, async () => helpers), session: sessionIn(table, peer.pid) }
 }
 
-async function sessionOfProcess(pid: number): Promise<string | null> {
-  const table = await processTable()
-  const own = table?.get(pid)
-  if (table === null || own === undefined) return null
+function sessionIn(table: Map<number, ProcessRow>, pid: number): string | null {
+  const own = table.get(pid)!
   const sessions = recordedSessionStarts()
   const held = (holder: number): string | undefined => {
     const recorded = sessions.get(holder)
@@ -118,11 +117,25 @@ async function sessionOfProcess(pid: number): Promise<string | null> {
   const shells = recordedToolShells()
   for (const leader of new Set([own.group, own.session])) {
     const recorded = leader === null ? undefined : shells.get(leader)
-    if (recorded === undefined || !startedBy(table.get(leader!), recorded.at)) continue
+    const row = leader === null ? undefined : table.get(leader)
+    if (recorded === undefined || (row !== undefined && row.startedAt !== null && !startedBy(row, recorded.at))) continue
     const sessionId = held(recorded.owner)
     if (sessionId !== undefined) return sessionId
   }
   return null
+}
+
+async function sessionOfProcess(pid: number): Promise<string | null> {
+  const table = await processTable()
+  return table === null || !table.has(pid) ? null : sessionIn(table, pid)
+}
+
+export async function processCommand(pid: number): Promise<string | null> {
+  const read = process.platform === 'win32'
+    ? await execFileNoThrow('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").Name`], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+    : await execFileNoThrow('ps', ['-o', 'args=', '-p', String(pid)], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+  const name = read.code === 0 ? read.stdout.trim().split(/\s+/)[0]!.split(/[\\/]/).pop() ?? '' : ''
+  return name === '' ? null : name
 }
 
 export const callerSessionId = (): Promise<string | null> => sessionOfProcess(process.pid)

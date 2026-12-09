@@ -35,7 +35,7 @@ import {
   daemonStatePath,
 } from './controlSocket.js'
 import { SESSION_VERBS, type DaemonOpFor, type SessionControlAction, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
-import { gateControlRequest, isServedOp, readControlPeer, type ControlPeer } from './controlGate.js'
+import { gateControlRequest, isServedOp, readControlPeer, stampedReport, type ControlPeer } from './controlGate.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { predecessorSockPidOf } from './handover.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
@@ -599,6 +599,10 @@ async function routeControlRequest(
     raw,
   )
   if (!verdict.admit) return answer(sock, { ok: false, code: verdict.code, error: verdict.error })
+  if (op === SESSION_VERBS.sendWords.daemon.op && isOutsideReportOrigin(raw.origin)) {
+    raw.origin = await stampedReport(raw.origin, verdict.passage)
+    line = JSON.stringify(raw)
+  }
   if (op === 'shutdown') {
     const reapWorkers = raw.reapWorkers !== false
     const { reaped, workers } = await deps.onShutdown(reapWorkers, raw.forwarded === true)

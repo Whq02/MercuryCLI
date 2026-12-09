@@ -48,7 +48,7 @@ export interface RunnerSchemaKit {
   readonly row: typeof RowSchema
 }
 
-export const DAEMON_CALLERS = ['anyone', 'keyholder', 'operator', 'operator-or-own-runner'] as const
+export const DAEMON_CALLERS = ['anyone', 'keyholder', 'operator', 'operator-or-own-runner', 'operator-or-own-session-report'] as const
 export type DaemonCaller = (typeof DAEMON_CALLERS)[number]
 
 interface DaemonFaceSpec {
@@ -317,7 +317,7 @@ export const SESSION_VERBS = {
   },
   sendWords: {
     connector: 'sendWords',
-    daemon: { op: 'sessionDispatch', legacyOp: 'concourseDispatch', bornAt: 3, bornOrder: 2, caller: 'operator' },
+    daemon: { op: 'sessionDispatch', legacyOp: 'concourseDispatch', bornAt: 3, bornOrder: 2, caller: 'operator-or-own-session-report' },
     runner: { name: 'queue/add', from: 'host', kind: 'request', scope: 'queue', deadlineMs: 5_000, params: k => k.inputRow(), result: k => k.z.discriminatedUnion('accepted', [k.z.object({ accepted: k.z.literal(true) }), k.z.object({ accepted: k.z.literal(false), reason: k.z.literal('duplicate') })]) },
   },
   withdrawSend: {

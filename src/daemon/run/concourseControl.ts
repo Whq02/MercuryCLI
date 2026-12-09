@@ -94,7 +94,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
             return proceeding
           },
         },
-        answer as Parameters<typeof answerPermissionAsk>[4],
+        answer as Parameters<typeof answerPermissionAsk>[5],
       )
       const rules = (answer as { permissionUpdates?: unknown } | undefined)?.permissionUpdates
       if (answered.outcome === 'applied' && Array.isArray(rules) && rules.length > 0 && roster !== null && sessionId) {
