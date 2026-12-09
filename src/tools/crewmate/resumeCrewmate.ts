@@ -280,7 +280,7 @@ export async function resumeCrewmateBackground(args: {
         type: 'queued_command',
         prompt,
         boardEventIds: args.boardEventIds,
-        origin: { kind: 'coordinator' },
+        origin: { kind: 'task-notification' },
         isMeta: true,
       })
     : createUserMessage({ content: `${prompt}${directoryNote}` })

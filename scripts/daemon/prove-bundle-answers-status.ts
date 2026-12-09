@@ -85,6 +85,10 @@ check('the daemon process started', daemonPid !== undefined && alive(daemonPid),
 
 section(`§3 \`daemon status\` reads the running row within ${STATUS_BOUND_MS / 1000}s — the deploy road's check greps exactly this row (\`daemon:\` + \`running\`); whoever renames it renames the check in the same change`)
 const t0 = Date.now()
+while (Date.now() - t0 < STATUS_BOUND_MS && exitCode === null) {
+  if (readFileSync(logPath, 'utf8').includes('control socket up')) break
+  await sleep(100)
+}
 let statusText = ''
 let statusRc = -1
 let answeredMs: number | null = null

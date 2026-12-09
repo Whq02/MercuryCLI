@@ -57,7 +57,7 @@ proxy.on('connect', (_req, client, head) => {
 })
 const proxyPort = await new Promise<number>(resolve => proxy.listen(0, '127.0.0.1', () => resolve((proxy.address() as net.AddressInfo).port)))
 
-type World = { home: string; cwd: string; configDir: string; env: Record<string, string> }
+type World = { home: string; cwd: string; configDir: string; env: NodeJS.ProcessEnv }
 const mkHome = (tag: string, posture: 'first-party' | 'gateway'): World => {
   const home = mkdtempSync(join(tmpdir(), `badmodel-${tag}-home-`))
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), `badmodel-${tag}-cwd-`)))
@@ -78,6 +78,7 @@ const mkHome = (tag: string, posture: 'first-party' | 'gateway'): World => {
     env: {
       HOME: home,
       PATH: `/usr/bin:/bin:${nodeDir}:${process.env.PATH ?? ''}`,
+      ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
       TERM: 'xterm-256color',
       MERCURY_CONFIG_DIR: configDir,
       MERCURY_LOCAL_PROBE_TARGETS: 'none',

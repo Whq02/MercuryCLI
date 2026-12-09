@@ -13,7 +13,7 @@ const check = (label: string, ok: boolean, detail: unknown): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${JSON.stringify(detail).slice(0, 1500)}`}`)
 }
 
-const box = openCloudBox('cloud ci builder', {}, WITH_DOCKER)
+const box = openCloudBox('cloud ci builder', {}, {}, WITH_DOCKER)
 try {
   const repo = join(box.work, 'repo')
   await box.sh('timeout 60 sh -c "until docker info >/dev/null 2>&1; do sleep 0.5; done"')

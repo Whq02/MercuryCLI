@@ -19,6 +19,7 @@ import { walletEntries } from '../../models/wallet/wallet.js'
 import { providerDisplayName } from '../../models/roads/routeLaw.js'
 import { familyRouteWords } from '../../models/roads/accountSlots.js'
 import { CHOOSE_A_MODEL_DOOR, computedDefault } from '../../models/catalogue/computedDefault.js'
+import { ANTHROPIC_BILLING_PAGE } from '../../models/roads/anthropic/anthropicBilling.js'
 import { isRateLimitErrorMessage } from '../../models/roads/anthropic/rateLimitMessages.js'
 import { getUpgradeMessage } from '../../models/facts/contextWindowUpgradeCheck.js'
 import {
@@ -46,7 +47,6 @@ const getFocusedRowModel = (): string => getFocusedSessionConnector().modelFacts
 
 const ERROR_CARD_TRUNCATE = 1_000
 const DEFAULT_API_TIMEOUT_MS = 600_000
-const BILLING_SETTINGS_URL = 'https://console.anthropic.com/settings/billing'
 
 function splitErrorBody(body: string): { head: string; rest: string } {
   const candidates: number[] = []
@@ -175,7 +175,7 @@ export function AssistantTextMessage({
   if (text === CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE) {
     return (
       <Text color="error">
-        Anthropic says this account's credit balance is too low · Add funds at {BILLING_SETTINGS_URL}
+        Anthropic says this account's credit balance is too low · Add funds at https://{ANTHROPIC_BILLING_PAGE}
       </Text>
     )
   }

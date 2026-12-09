@@ -4,8 +4,10 @@
 // gate-watch: src/permissions/cards/bash/ShellPermissionRequest.tsx src/permissions/cards/file-edit/FileEditPermissionRequest.tsx src/permissions/cards/PermissionRequest.tsx
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { grabScreens, requireDist, runArtifactArena } from '../streaming/artifactArena.ts'
 
+posixPtyDriverOrSkip('shell-cd-keeps-project-drive')
 requireDist()
 
 const CAPTURE_DIR = process.env.MERCURY_SHELL_CD_CAPTURE_DIR ?? null

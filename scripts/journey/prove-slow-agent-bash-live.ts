@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { findOnPath, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { inputLine, parseFrame, promptRow } from '../lib/rows.ts'
+import { inputLine, outcomesInTurnOrder, parseFrame, promptOutcome, promptRow } from '../lib/rows.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { listedTools, reachesTool } from '../lib/toolReach.ts'
@@ -654,7 +655,7 @@ function headlessEnv(world: World, fixtureBase: string): NodeJS.ProcessEnv {
   }
 }
 
-async function runHosted(world: World, fixture: Fixture, args: string[], turns: Array<{ prompt: string; awaitRoute?: string }>): Promise<HeadlessRun> {
+async function runHosted(world: World, fixture: Fixture, args: string[], turns: Array<{ prompt: string; id: string; awaitRoute?: string }>): Promise<HeadlessRun> {
   const asks: Array<Record<string, unknown>> = []
   const host = hostRunner({ node: nodeBin!, dist: DIST, argv: args, cwd: world.cwd, home: world.cwd, env: headlessEnv(world, fixture.base) })
   host.onAsk(params => {
@@ -667,9 +668,8 @@ async function runHosted(world: World, fixture: Fixture, args: string[], turns: 
     await host.initialize()
     for (const turn of turns) {
       if (turn.awaitRoute) await fixture.routeSeen(turn.awaitRoute, deadline - Date.now())
-      const before = host.rows.length
-      await host.prompt(turn.prompt)
-      await host.waitFor('the turn settles', row => row.type === 'outcome' && host.rows.indexOf(row) >= before, Math.max(1_000, deadline - Date.now()))
+      await host.prompt(turn.prompt, { id: turn.id })
+      await host.waitFor("the prompt's turn settles", () => promptOutcome(host.rows, turn.id) !== undefined, Math.max(1_000, deadline - Date.now()))
     }
   } catch {
   } finally {
@@ -727,6 +727,8 @@ async function runHeadlessStdio(): Promise<void> {
   const before = failures
   const fixture = await startFixture(Number(process.env.AB_PORT_HEADLESS_STDIO ?? '0'), { background: true })
   const world = seedWorld({ guardrails: { mode: 'default' } })
+  const asked = randomUUID()
+  const followedUp = randomUUID()
   let run: HeadlessRun
   try {
     run = await runHosted(
@@ -734,8 +736,8 @@ async function runHeadlessStdio(): Promise<void> {
       fixture,
       ['--model', 'claude-opus-5'],
       [
-        { prompt: ASK },
-        { prompt: FOLLOW_UP, awaitRoute: 'seat-done' },
+        { prompt: ASK, id: asked },
+        { prompt: FOLLOW_UP, id: followedUp, awaitRoute: 'seat-done' },
       ],
     )
   } finally {
@@ -746,8 +748,7 @@ async function runHeadlessStdio(): Promise<void> {
   console.log(`  evidence · control requests: ${asks.map(a => `${String(a.tool_name)}${a.agent_id ? ` agent_id=${String(a.agent_id).slice(0, 18)}…` : ' (no agent_id)'} ${JSON.stringify((a.input as { command?: string })?.command ?? '')}`).join(' · ') || 'none'}`)
   checkWire('headless-stdio', fixture, world)
   check("headless-stdio: the background agent's writing command asked through the door — one permission/request, Bash, carrying the agent's id", asks.length === 1 && asks[0]?.tool_name === 'Bash' && typeof asks[0]?.agent_id === 'string' && String((asks[0]?.input as { command?: string })?.command).includes(PROBE_COMMIT), `${asks.length} request(s)`)
-  const texts = resultTexts(run)
-  check('headless-stdio: two turns settled and the second reported the probe commit\'s sha', texts.length === 2 && texts[1]!.includes(`agent-bash: reported sha=${headSha(world.cwd)}`), JSON.stringify(texts))
+  check("headless-stdio: each prompt's turn ended with its own outcome, the follow-up's reported the probe commit's sha, and no turn has two outcomes or one out of turn order", promptOutcome(run.frames, asked) !== undefined && String(promptOutcome(run.frames, followedUp)?.answer).includes(`agent-bash: reported sha=${headSha(world.cwd)}`) && outcomesInTurnOrder(run.frames), JSON.stringify(resultTexts(run)))
   if (failures > before || KEEP) console.log(`  stderr tail: ${run.stderr.slice(-600)}`)
   keepOrDrop(world, 'headless-stdio')
 }

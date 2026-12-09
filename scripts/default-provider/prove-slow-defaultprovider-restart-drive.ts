@@ -3,8 +3,10 @@ import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+
+const driver = posixCaptureDriverOrSkip('defaultprovider-restart-drive')
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -34,7 +36,7 @@ async function capture(
   writeFileSync(cfgPath, JSON.stringify({ ...cfg, out: outPath }))
   await new Promise<void>((resolveRun, rejectRun) => {
     execFile(
-      '/usr/bin/python3',
+      driver.python,
       [VSHOT, cfgPath],
       { env: { ...process.env, ...env }, timeout: vshotBudgetMs(240_000) },
       (error, _stdout, stderr) => {

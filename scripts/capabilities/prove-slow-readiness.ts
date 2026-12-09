@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { builtDist, builtRun } from '../lib/builtProduct.ts'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureOrNoteSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -48,7 +48,7 @@ async function healthOf(home: string): Promise<{ status: number | null; records:
 type Grid = Array<Array<{ c: string }>>
 const textOf = (grid: Grid | undefined): string => (grid ?? []).map(row => row.map(cell => cell.c).join('').trimEnd()).join('\n')
 
-function capabilityCenter(): { marks: Map<string, string>; log: string } {
+function capabilityCenter(python: string): { marks: Map<string, string>; log: string } {
   const root = join(scratch, 'center')
   const home = join(root, 'home')
   const work = join(root, 'work')
@@ -86,7 +86,7 @@ function capabilityCenter(): { marks: Map<string, string>; log: string } {
       readySettleTicks: 3,
     }),
   )
-  const ran = spawnSync('/usr/bin/python3', ['scripts/ui/vshot.py', join(root, 'capture.json')], {
+  const ran = spawnSync(python, ['scripts/ui/vshot.py', join(root, 'capture.json')], {
     env: {
       PATH: process.env.PATH,
       HOME: root,
@@ -137,17 +137,20 @@ try {
   check(!!ext && (ext.state === 'unavailable' || ext.state === 'disabled'), `extensions degrade alone (got ${ext?.state ?? 'no row'})`)
   check(corrupt.records.some(r => r.id === 'tool:search'), 'other sections stay collected (search row unaffected)')
 
-  const center = capabilityCenter()
-  const rowsOf = (text: string): number => Number(/capability center · (\d+) row\(s\)/.exec(text)?.[1] ?? 0)
-  const rowOf = (text: string, label: string): string => text.split('\n').find(line => new RegExp(`[●○◌◐◑✕—↻] ${label}\\s`).test(line)) ?? ''
-  const registry = center.marks.get('registry') ?? ''
-  check(rowsOf(registry) >= 150, `the capability center's environment section carries the registry (${rowsOf(registry)} rows ≥ 150 — no caps)`, center.log)
-  const refs = rowOf(center.marks.get('refs') ?? '', 'MERCURY_REFS')
-  check(/○ MERCURY_REFS\s+off — /.test(refs), `a default-on gate set to 0 reads disabled, with the off contract (${refs.trim()})`, center.log)
-  const web = rowOf(center.marks.get('default-on') ?? '', 'MERCURY_LSP_WEB')
-  check(/● MERCURY_LSP_WEB\s+on \(default\)/.test(web), `an unset default-on gate reads ready (${web.trim()})`, center.log)
-  const mcp = rowOf(center.marks.get('mcp') ?? '', 'probe-server')
-  check(/◌ probe-server\s+configured — no connection in this proce/.test(mcp), `the capability center of the cockpit calls a configured MCP server configured, never ready (${mcp.trim()})`, center.log)
+  const captureDriver = posixCaptureOrNoteSkip('readiness (capability center)')
+  if (captureDriver !== null) {
+    const center = capabilityCenter(captureDriver.python)
+    const rowsOf = (text: string): number => Number(/capability center · (\d+) row\(s\)/.exec(text)?.[1] ?? 0)
+    const rowOf = (text: string, label: string): string => text.split('\n').find(line => new RegExp(`[●○◌◐◑✕—↻] ${label}\\s`).test(line)) ?? ''
+    const registry = center.marks.get('registry') ?? ''
+    check(rowsOf(registry) >= 150, `the capability center's environment section carries the registry (${rowsOf(registry)} rows ≥ 150 — no caps)`, center.log)
+    const refs = rowOf(center.marks.get('refs') ?? '', 'MERCURY_REFS')
+    check(/○ MERCURY_REFS\s+off — /.test(refs), `a default-on gate set to 0 reads disabled, with the off contract (${refs.trim()})`, center.log)
+    const web = rowOf(center.marks.get('default-on') ?? '', 'MERCURY_LSP_WEB')
+    check(/● MERCURY_LSP_WEB\s+on \(default\)/.test(web), `an unset default-on gate reads ready (${web.trim()})`, center.log)
+    const mcp = rowOf(center.marks.get('mcp') ?? '', 'probe-server')
+    check(/◌ probe-server\s+configured — no connection in this proce/.test(mcp), `the capability center of the cockpit calls a configured MCP server configured, never ready (${mcp.trim()})`, center.log)
+  }
 } finally {
   removeScratch(scratch)
 }

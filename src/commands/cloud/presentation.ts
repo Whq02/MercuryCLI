@@ -31,6 +31,10 @@ result back. Off until you turn it on: mercury cloud mode ask
                             computer makes its model calls, so no key goes
                             there. Its commits come back as a ref; nothing is
                             merged. Read them before you merge.
+  profile [--save] [--regenerate]
+                            Show this project's CI as Mercury reads it from
+                            the repository. --save writes it to
+                            .mercury/cloud-ci.json, where you can edit it.
   ls                        List the runners this computer started.
   logs <runner> [--from N]  Print a runner's saved log.
   attach <runner>           Follow an agent again. Ctrl-C leaves it running.
@@ -259,6 +263,7 @@ const USAGE_LINES: Record<string, string> = {
   ci: 'Usage: mercury cloud ci --target <box:NAME|modal|vast> [--cap-usd USD] -- COMMAND [ARG …]',
   agent: 'Usage: mercury cloud agent --target <box:NAME|modal|vast> --model-budget USD -- TASK',
   mode: 'Usage: mercury cloud mode [off|ask|auto]',
+  profile: 'Usage: mercury cloud profile [--save] [--regenerate] [--json]',
   ls: 'Usage: mercury cloud ls',
   logs: 'Usage: mercury cloud logs <runner> [--from N]',
   attach: 'Usage: mercury cloud attach <runner>',
@@ -1476,6 +1481,7 @@ export function createCloudSession(action: string | undefined, rest: string[], o
   if (action === 'logs') return new CloudLogPresentation(out, now)
   if (action === 'down') return new CloudDownPresentation(out, now)
   if (action === 'mode') return new CloudModePresentation(rest, out)
+  if (action === 'profile') return undefined
   if (action && action !== '--help' && action !== '-h') return new CloudUnknownPresentation(action, out)
   return undefined
 }

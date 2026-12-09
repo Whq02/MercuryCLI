@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-import os, sys, pty, time, select, signal, subprocess, tempfile, shutil, json
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from platform_skip import skip_on_windows
+skip_on_windows("orphan-terminal-close", "requires POSIX pty/SIGHUP terminal close semantics")
+import pty, time, select, signal, subprocess, tempfile, shutil, json
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BIN = os.environ.get("MERCURY_ORPHAN_BIN", os.path.join(REPO, "dist", "mercury.mjs"))

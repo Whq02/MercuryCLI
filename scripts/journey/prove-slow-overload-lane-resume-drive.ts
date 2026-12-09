@@ -25,13 +25,9 @@ if (!existsSync(BIN)) {
 const vendoredNode = vendoredNodeIn(dirname(BIN))
 const NODE = existsSync(vendoredNode) ? vendoredNode : 'node'
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
-const { vshotBudgetMs, resolveCaptureDriver } = await import('../lib/captureDriver.ts')
+const { vshotBudgetMs, posixCaptureDriverOrSkip } = await import('../lib/captureDriver.ts')
 const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.error(`prove-slow-overload-lane-resume-drive: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
-  process.exit(1)
-}
+const driver = posixCaptureDriverOrSkip('overload-lane-resume-drive')
 
 let failures = 0
 const FAIL_HINTS: Record<string, string> = {

@@ -4,6 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+const { posixCaptureDriverOrSkip, captureEngineEntry, vshotBudgetMs } = await import('../lib/captureDriver.ts')
+const driver = posixCaptureDriverOrSkip('store-poll-budget')
+
 const REPO = join(import.meta.dir, '..', '..')
 process.chdir(REPO)
 const BIN = join(REPO, 'dist', 'mercury.mjs')
@@ -40,7 +43,6 @@ delete process.env.MERCURY_CONCOURSE
 
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 const { startFixtureApi } = await import('../lib/fixtureApi.ts')
-const { resolveCaptureDriver, captureEngineEntry, vshotBudgetMs } = await import('../lib/captureDriver.ts')
 const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
 
 let failures = 0
@@ -49,11 +51,6 @@ function check(label: string, cond: boolean, detail = '', fixHint = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${detail ? ` — ${detail}` : ''}${!cond && fixHint ? ` — ${fixHint}` : ''}`)
 }
 
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.error(`prove-slow-store-poll-budget: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
-  process.exit(1)
-}
 seedFirstRun(CFG, [FOLDER])
 const api = await startFixtureApi(Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'Spare.' })))
 

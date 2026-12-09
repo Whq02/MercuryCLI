@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
+import { WebSocketServer } from 'ws'
 import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
 
 const CLAUDE = 'claude-opus-4-8'
@@ -16,19 +17,21 @@ const check = (label: string, ok: boolean, detail: unknown): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${JSON.stringify(detail).slice(0, 1500)}`}`)
 }
 
-const carried: Record<string, (string | undefined)[]> = { messages: [], responses: [] }
+const carried: Record<string, (string | undefined)[]> = { messages: [], responses: [], socket: [] }
 let agentCalls = 0
+let keyOverHttp = 0
 const provider = createServer((request, response) => {
   const chunks: Buffer[] = []
   request.on('data', chunk => chunks.push(chunk))
   request.on('end', () => {
     const path = request.url ?? ''
     const echoed = `authorization: ${request.headers.authorization}`
+    if (request.headers.authorization === `Bearer ${KEY}`) keyOverHttp++
     if (path.startsWith('/v1/responses')) {
       carried.responses!.push(request.headers.authorization)
       return void response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { type: 'invalid_request_error', code: 'proof_refusal', message: `The request was refused; it carried ${echoed}` } }))
     }
-    if (!path.startsWith('/v1/messages')) return void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: GPT, object: 'model' }] }))
+    if (!path.startsWith('/v1/messages')) return void response.writeHead(404).end()
     carried.messages!.push(request.headers.authorization)
     const asked = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string; stream?: boolean; messages: unknown[] }
     const proof = /PROOF:(echo-in-an-error|echo-in-a-row)/.exec(JSON.stringify(asked.messages))?.[1]
@@ -38,16 +41,32 @@ const provider = createServer((request, response) => {
     anthropicReply(response, asked.stream === true, { model: asked.model, usage, text: `You sent ${echoed}`, ...(agentCalls++ === 0 ? { shell: holdOpen(GO) } : {}) })
   })
 })
+new WebSocketServer({ server: provider }).on('connection', (socket, request) => {
+  carried.socket!.push(request.headers.authorization)
+  socket.on('message', asked => {
+    if (!String(asked).includes('PROOF:echo-over-the-socket')) return socket.close(1011)
+    const said = `You sent authorization: ${request.headers.authorization}`
+    for (const event of [
+      { type: 'response.created', response: { id: 'resp_proof' } },
+      { type: 'response.output_text.delta', delta: said },
+      { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: said }] } },
+      { type: 'response.completed', response: { id: 'resp_proof', usage: { input_tokens: 1200, output_tokens: 30, input_tokens_details: { cached_tokens: 0 } } } },
+    ]) socket.send(JSON.stringify(event))
+  })
+})
 await new Promise<void>(listening => provider.listen(0, '127.0.0.1', listening))
 const address = `http://127.0.0.1:${(provider.address() as { port: number }).port}`
 
-const box = openCloudBox('cloud relay door', { ANTHROPIC_AUTH_TOKEN: TOKEN, ANTHROPIC_BASE_URL: address, OPENAI_API_KEY: KEY, MERCURY_OPENAI_API_BASE: `${address}/v1` })
+const box = openCloudBox('cloud relay door', { ANTHROPIC_AUTH_TOKEN: TOKEN, ANTHROPIC_BASE_URL: address, OPENAI_API_KEY: KEY, MERCURY_OPENAI_API_BASE: `${address}/v1`, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, { routing: { openai: { transport: 'websocket' } } })
 try {
   const run = box.agent(['--model-budget', '20', '--model', CLAUDE, '--also-model', GPT], 'Wait for the proof.')
   const runner = await run.runner()
   await until('the agent to wait in its shell', () => rowsOf(run, 'agent').some(row => (row.row as { type?: string } | undefined)?.type === 'tool_call'))
   const asks = (model: string, proof: string): string => box.call(model, [{ type: 'text', text: `PROOF:${proof}` }])
   const clean = (text: string): boolean => !text.includes(TOKEN) && !text.includes(KEY)
+
+  const [socketed] = await box.asRunner(runner, [asks(GPT, 'echo-over-the-socket')])
+  check('the first OpenAI call of this relay rides a WebSocket whole, with no model listing asked for, so no HTTP request has carried the API key: the reply that echoes the handshake\'s Authorization reaches the runner with the key struck', socketed?.status === 200 && clean(socketed.text) && socketed.text.includes('authorization: [redacted]') && carried.socket!.includes(`Bearer ${KEY}`) && keyOverHttp === 0, { status: socketed?.status, keyOverHttp, carried, text: socketed?.text.slice(-700) })
 
   const [refused, streamed, responses] = await box.asRunner(runner, [asks(CLAUDE, 'echo-in-an-error'), asks(CLAUDE, 'echo-in-a-row'), asks(GPT, 'echo-in-an-error')])
   check('a provider that puts the Authorization header it was sent into a 400 error body: the frames the runner reads carry the refusal with the bearer token struck', refused?.status === 200 && clean(refused.text) && refused.text.includes('authorization: [redacted]') && carried.messages!.includes(`Bearer ${TOKEN}`), { status: refused?.status, text: refused?.text.slice(0, 900), carried })

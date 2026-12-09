@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { outcomesInTurnOrder, promptOutcome } from '../lib/rows.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -335,14 +337,20 @@ interface HeadlessRun {
   asks: Array<Record<string, unknown>>
   stderr: string
   exit: number | null
+  prompts: string[]
 }
 
 type LegTurn = { prompt: string; waitFor?: () => boolean }
+
+function promptsSettled(frames: Array<Record<string, unknown>>, prompts: string[]): number {
+  return prompts.filter(id => promptOutcome(frames, id) !== undefined).length
+}
 
 function runSeat(world: World, fixture: Fixture, args: string[], turns: LegTurn[]): Promise<HeadlessRun> {
   return new Promise(resolvePromise => {
     const host = hostRunner({ dist: DIST, node: nodeBin!, cwd: world.cwd, home: world.home, env: worldEnv(world, fixture.base) as Record<string, string>, argv: args })
     const asks: Array<Record<string, unknown>> = []
+    const prompts = turns.map(() => randomUUID())
     let sent = 0
     let ended = false
     let exit: number | null = null
@@ -351,7 +359,7 @@ function runSeat(world: World, fixture: Fixture, args: string[], turns: LegTurn[
       ended = true
       clearTimeout(killer)
       clearInterval(pump)
-      resolvePromise({ frames: host.rows as Array<Record<string, unknown>>, asks, stderr: host.stderr(), exit })
+      resolvePromise({ frames: host.rows as Array<Record<string, unknown>>, asks, stderr: host.stderr(), exit, prompts })
     }
     const killer = setTimeout(() => host.child.kill('SIGKILL'), 120_000)
     host.onAsk(params => {
@@ -360,14 +368,13 @@ function runSeat(world: World, fixture: Fixture, args: string[], turns: LegTurn[
     })
     const sendNext = (): void => {
       if (sent >= turns.length) {
-        const outcomes = host.rows.filter(row => row.type === 'outcome').length
-        if (outcomes >= turns.length) host.end()
+        if (promptsSettled(host.rows as Array<Record<string, unknown>>, prompts) === turns.length) host.end()
         return
       }
       const turn = turns[sent]!
       if (turn.waitFor && !turn.waitFor()) return
+      void host.prompt(turn.prompt, { id: prompts[sent] })
       sent++
-      void host.prompt(turn.prompt)
     }
     const pump = setInterval(sendNext, 200)
     void host.exited.then(code => {
@@ -382,6 +389,7 @@ function runPlain(world: World, fixture: Fixture, args: string[], turns: LegTurn
   return new Promise(resolvePromise => {
     const child = spawn(nodeBin!, [DIST, ...args], { cwd: world.cwd, env: worldEnv(world, fixture.base) })
     const frames: Array<Record<string, unknown>> = []
+    const prompts = turns.map(() => randomUUID())
     let stdout = ''
     let stderr = ''
     let consumed = 0
@@ -392,15 +400,15 @@ function runPlain(world: World, fixture: Fixture, args: string[], turns: LegTurn
       ended = true
       clearTimeout(killer)
       clearInterval(pump)
-      resolvePromise({ frames, asks: [], stderr, exit })
+      resolvePromise({ frames, asks: [], stderr, exit, prompts })
     }
     const killer = setTimeout(() => child.kill('SIGKILL'), 120_000)
     const sendNext = (): void => {
       if (sent >= turns.length) return
       const turn = turns[sent]!
       if (turn.waitFor && !turn.waitFor()) return
+      child.stdin.write(JSON.stringify({ type: 'prompt', content: turn.prompt, id: prompts[sent] }) + '\n')
       sent++
-      child.stdin.write(JSON.stringify({ type: 'prompt', content: turn.prompt }) + '\n')
     }
     const pump = setInterval(sendNext, 200)
     child.stdout.on('data', d => {
@@ -416,7 +424,7 @@ function runPlain(world: World, fixture: Fixture, args: string[], turns: LegTurn
           continue
         }
         frames.push(frame)
-        if (frame.type === 'outcome' && sent >= turns.length) child.stdin.end()
+        if (sent >= turns.length && promptsSettled(frames, prompts) === turns.length) child.stdin.end()
       }
     })
     child.stderr.on('data', d => (stderr += String(d)))
@@ -483,7 +491,8 @@ async function runLeg(leg: Leg): Promise<void> {
   const shellResult = doneHit?.results[doneHit.results.length - 1]
 
   const blocked = !leg.channel && !leg.free
-  check(`${leg.name}: the run settled (${turns.length} turn${turns.length === 1 ? '' : 's'}) and exited ${blocked ? '1 (the one call nobody could answer leaves the turn blocked)' : '0'}`, texts.length === turns.length && run.exit === (blocked ? 1 : 0), `the run did not settle as expected, read the stderr tail below · ${texts.length} result(s) · exit ${run.exit} · stderr ${j(run.stderr.slice(-300))}`)
+  const settled = promptsSettled(run.frames, run.prompts)
+  check(`${leg.name}: ${turns.length === 1 ? "the prompt's turn" : `each of the ${turns.length} prompts' turns`} ended with its own outcome, no turn has two, and the run exited ${blocked ? '1 (the one call nobody could answer leaves the turn blocked)' : '0'}`, settled === turns.length && outcomesInTurnOrder(run.frames) && run.exit === (blocked ? 1 : 0), `the run did not settle as expected, read the stderr tail below · ${settled} of ${turns.length} prompt(s) got their turn's outcome · ${texts.length} outcome row(s) · exit ${run.exit} · stderr ${j(run.stderr.slice(-300))}`)
   check(`${leg.name}: every request on the wire is the main loop's own (streaming, the session's tools) — no request left for the decision`, others.length === 0 && mainLoop.length === fixture.hits.length && fixture.hits.length >= 2, `${leftoverWireHint}${fixture.hits.length} hit(s): ${fixture.hits.map(h => `${h.route}${h.streaming ? '' : '/json'}`).join(' ')}`)
   check(`${leg.name}: no verdict words anywhere on the wire`, VERDICT_WORDS.every(w => !wireJson.includes(w)), leftoverWireHint + wireJson.slice(0, 400))
 

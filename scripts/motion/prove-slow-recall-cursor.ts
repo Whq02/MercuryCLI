@@ -1,6 +1,9 @@
 #!/usr/bin/env bun
 
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { grabScreens, runArtifactArena } from '../streaming/artifactArena.ts'
+
+posixPtyDriverOrSkip('recall-cursor')
 
 let failures = 0
 const recallApplyHint = 'fix applyEntry (where it calls setCursorOffset) in src/screen/composer/useArrowKeyHistory.tsx'

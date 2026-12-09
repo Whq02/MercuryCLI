@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 
@@ -12,7 +13,13 @@ if (!existsSync(dist)) { console.error(`FAIL run bundle exists: ${dist}`); proce
 let failures = 0
 const RUN_EXITS_FAIL_HINT = 'for the SIGINT and SIGTERM roads (exit 130 and 143) change settleOnSignal in src/daemon/runner/boot/ownSignals.ts; for the other roads change the run verb in src/daemon/runner/runHeadless.ts and its headless driver under src/daemon/runner/'
 const check = (label: string, ok: boolean, detail = ''): void => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : `: ${detail} | ${RUN_EXITS_FAIL_HINT}`}`); if (!ok) failures++ }
-for (const road of ['success', 'failure', 'startup', 'usage', 'SIGINT', 'SIGTERM', 'stdin-SIGINT', 'stdin-SIGTERM'] as const) {
+const roads = process.platform === 'win32'
+  ? (['success', 'failure', 'startup', 'usage'] as const)
+  : (['success', 'failure', 'startup', 'usage', 'SIGINT', 'SIGTERM', 'stdin-SIGINT', 'stdin-SIGTERM'] as const)
+if (process.platform === 'win32') {
+  noteProofSkip('run-exits (SIGINT/SIGTERM roads)', 'POSIX signal delivery (SIGINT 130, SIGTERM 143) does not exist for child.kill on Windows')
+}
+for (const road of roads) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'run-exit-')))
   seedFirstRun(home, [home])
   const turn: ScriptedTurn = road === 'failure' ? { kind: 'error', status: 400, errorType: 'invalid_request_error', message: 'The fixture refuses this request.' } : road.startsWith('SIG') ? { kind: 'hang', deltas: ['The turn is open.'] } : { kind: 'text', text: 'The turn ended.' }

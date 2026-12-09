@@ -3,8 +3,10 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+
+const driver = posixCaptureDriverOrSkip('agent-dispatch-engines-journey')
 
 let failures = 0
 const enginesJourneyFailHint = 'to fix, change the /logins zai save in storeZaiApiKeyLogin (receipt text, models-list proof, key file) in src/models/roads/zai/zaiLogin.ts or the key prompt in src/models/sign-in/flow-cards/ZaiConnect.tsx; rebuild with bun run build.ts if dist/mercury.mjs is stale'
@@ -45,13 +47,17 @@ interface CaptureResult {
 
 function runVshot(cfgPath: string, env: Record<string, string>): Promise<string> {
   return new Promise(resolve => {
-    const child = spawn('/usr/bin/python3', [join(ROOT, 'scripts', 'ui', 'vshot.py'), cfgPath], {
+    const child = spawn(driver.python, [join(ROOT, 'scripts', 'ui', 'vshot.py'), cfgPath], {
       env: { ...process.env, ...env },
       stdio: ['ignore', 'ignore', 'pipe'],
     })
     let stderr = ''
     child.stderr.on('data', chunk => { stderr += String(chunk) })
     const wall = setTimeout(() => { stderr += '\ncapture deadline exceeded'; child.kill('SIGKILL') }, vshotBudgetMs(180_000))
+    child.on('error', err => {
+      clearTimeout(wall)
+      resolve(String(err))
+    })
     child.on('close', code => {
       clearTimeout(wall)
       resolve(code === 0 ? '' : (stderr.trim() || `vshot exited ${code}`))

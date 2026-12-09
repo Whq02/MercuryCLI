@@ -80,5 +80,5 @@ export function getSwarmAttachments(toolUseContext: ToolUseContext, messages: re
   const packets = swarmBoundary(agentId, swarmEventIds(messages), turnEnd)
   if (agentId !== undefined && packets.some(packet => packet.lead)) replyGoesToParent(agentId, toolUseContext.getAppState, toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState)
   speakBoardMessageFrames(agentId, packets.flatMap(packet => packet.from), toolUseContext.getAppState().tasks ?? {})
-  return packets.map(packet => ({ type: 'queued_command', prompt: packet.text, boardEventIds: packet.eventIds, origin: { kind: 'coordinator' }, isMeta: true }))
+  return packets.map(packet => ({ type: 'queued_command', prompt: packet.text, boardEventIds: packet.eventIds, origin: { kind: 'task-notification' }, isMeta: true }))
 }

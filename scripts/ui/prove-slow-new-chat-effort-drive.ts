@@ -3,7 +3,9 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
+
+const driver = posixCaptureDriverOrSkip('new-chat-effort-drive')
 
 const ROOT = join(import.meta.dir, '../..')
 const argument = (name: string): string | undefined => {
@@ -106,7 +108,7 @@ for (const world of worlds) {
   }, 300)
   let engineLog = ''
   const status = await new Promise<number | null>(resolvePromise => {
-    const engine = spawn('/usr/bin/python3', [join(ROOT, 'scripts/ui/vshot.py'), cfgPath], {
+    const engine = spawn(driver.python, [join(ROOT, 'scripts/ui/vshot.py'), cfgPath], {
       cwd,
       env: {
         ...process.env,
@@ -125,6 +127,7 @@ for (const world of worlds) {
     const timer = setTimeout(() => engine.kill('SIGKILL'), vshotBudgetMs(180_000))
     engine.stdout.on('data', chunk => { engineLog += String(chunk) })
     engine.stderr.on('data', chunk => { engineLog += String(chunk) })
+    engine.on('error', err => { clearTimeout(timer); engineLog += String(err); resolvePromise(null) })
     engine.on('close', code => { clearTimeout(timer); resolvePromise(code) })
   })
   clearInterval(sampler)

@@ -4,10 +4,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { reachesTool } from '../lib/toolReach.ts'
+
+const driver = posixCaptureDriverOrSkip('switch-agents-live')
 
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -257,7 +259,7 @@ async function capture(cfg: Record<string, unknown>, env: Record<string, string>
   writeFileSync(cfgPath, JSON.stringify({ ...cfg, out: outPath }))
   const stderr: string[] = []
   await new Promise<void>((resolve, reject) => {
-    const child = spawn('/usr/bin/python3', [VSHOT, cfgPath], {
+    const child = spawn(driver.python, [VSHOT, cfgPath], {
       env: { ...process.env, ...env },
       stdio: ['ignore', 'ignore', 'pipe'],
     })

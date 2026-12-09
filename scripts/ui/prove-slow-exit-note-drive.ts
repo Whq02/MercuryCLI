@@ -7,9 +7,11 @@
 // gate-watch: scripts/streaming/artifactArena.ts scripts/lib/fixtureApi.ts
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { HANDOFF_ASK_MARK, handoffTurn, isHandoffRequest, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { firstOutputTs, firstPtyVisibility, grabScreens, requireDist, runArtifactArena, type ArenaRun } from '../streaming/artifactArena.ts'
 
+posixPtyDriverOrSkip('exit-note-drive')
 requireDist()
 
 const REPLY = 'Settled and quiet.'
