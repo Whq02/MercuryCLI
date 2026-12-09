@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 let failures = 0
@@ -109,19 +111,181 @@ const PROBE_PRELUDE = `
     )
   }
 
-  const crossed = runNodeProbe(`${PROBE_PRELUDE}
-    try {
-      await fetch('https://192.0.2.1/unreachable', { dispatcher: agent, signal: AbortSignal.timeout(8000) });
-      console.log(JSON.stringify({ ok: true }));
-    } catch (e) {
-      console.log(JSON.stringify({ ms: Date.now() - t0, code: walk(e) }));
+  const tmp = mkdtempSync(join(tmpdir(), 'mercury-transport-truth-'))
+  try {
+    const entry = join(tmp, 'entry.ts')
+    writeFileSync(
+      entry,
+      [
+        `export { configureGlobalAgents, clearProxyCache } from ${JSON.stringify(join(ROOT_FOR_NODE, 'src/platform/network/proxy.ts'))}`,
+        `export { clearMTLSCache } from ${JSON.stringify(join(ROOT_FOR_NODE, 'src/platform/network/mtls.ts'))}`,
+        '',
+      ].join('\n'),
+    )
+    const built = await Bun.build({
+      entrypoints: [entry],
+      target: 'node',
+      format: 'esm',
+      outdir: tmp,
+      naming: 'proxy.node.mjs',
+      external: ['undici', 'axios', 'https-proxy-agent'],
+      plugins: [
+        {
+          name: 'jsonc-parser-esm-as-dist',
+          setup(b) {
+            b.onResolve({ filter: /^jsonc-parser$/ }, () => ({
+              path: join(ROOT_FOR_NODE, 'node_modules', 'jsonc-parser', 'lib', 'esm', 'main.js'),
+            }))
+          },
+        },
+      ],
+    })
+    const bundlePath = built.outputs[0]?.path ?? ''
+    check('bundled proxy.ts for live Node global-dispatcher probe', built.success && bundlePath !== '', built.logs.map(String).join('; ').slice(0, 200))
+
+    const mintCert = (name: string, subj: string, extra: string[] = []): boolean => {
+      const r = spawnSync(
+        'openssl',
+        ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', join(tmp, `${name}-key.pem`), '-out', join(tmp, `${name}-cert.pem`), '-days', '2', '-subj', subj, ...extra],
+        { encoding: 'utf8' },
+      )
+      return r.status === 0 && existsSync(join(tmp, `${name}-cert.pem`))
     }
-  `)
-  check(
-    'cross-version dispatcher rejection still real (the pairing law stands)',
-    crossed.status === 0 && crossed.code === 'UND_ERR_INVALID_ARG',
-    String(crossed.code),
-  )
+    const certsOk =
+      mintCert('server', '/CN=127.0.0.1', ['-addext', 'subjectAltName=IP:127.0.0.1']) &&
+      mintCert('client', '/CN=mercury-transport-client')
+    check('minted fixture server and client certificates', certsOk)
+
+    if (built.success && bundlePath && certsOk) {
+      const probeEnv: NodeJS.ProcessEnv = { ...process.env, NODE_EXTRA_CA_CERTS: join(tmp, 'server-cert.pem') }
+      for (const k of ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY', 'no_proxy', 'NO_PROXY', 'MERCURY_CLIENT_CERT', 'MERCURY_CLIENT_KEY', 'MERCURY_CLIENT_KEY_PASSPHRASE']) {
+        delete probeEnv[k]
+      }
+      const probeScript = `
+        import http from 'node:http';
+        import https from 'node:https';
+        import http2 from 'node:http2';
+        import net from 'node:net';
+        import { readFileSync } from 'node:fs';
+        import { pathToFileURL } from 'node:url';
+        const { configureGlobalAgents, clearProxyCache, clearMTLSCache } = await import(pathToFileURL(${JSON.stringify(bundlePath)}).href);
+        const serverKey = readFileSync(${JSON.stringify(join(tmp, 'server-key.pem'))});
+        const serverCert = readFileSync(${JSON.stringify(join(tmp, 'server-cert.pem'))});
+        const clientCert = readFileSync(${JSON.stringify(join(tmp, 'client-cert.pem'))});
+
+        const seenDirect = [];
+        const h2Server = http2.createSecureServer({ key: serverKey, cert: serverCert, allowHTTP1: true });
+        h2Server.on('request', (req, res) => {
+          if (req.httpVersion === '2.0') return;
+          seenDirect.push({ path: req.url, proto: req.socket.alpnProtocol || 'http/1.1' });
+          res.writeHead(200);
+          res.end('ok');
+        });
+        h2Server.on('stream', (stream, headers) => {
+          seenDirect.push({ path: headers[':path'], proto: 'h2' });
+          stream.respond({ ':status': 200 });
+          stream.end('ok');
+        });
+        await new Promise(r => h2Server.listen(0, '127.0.0.1', r));
+        const h2Port = h2Server.address().port;
+
+        let proxyConnects = 0;
+        const proxyServer = http.createServer();
+        proxyServer.on('connect', (req, clientSocket, head) => {
+          proxyConnects++;
+          const [host, portStr] = String(req.url).split(':');
+          const upstream = net.connect(Number(portStr), host, () => {
+            clientSocket.write('HTTP/1.1 200 Connection Established\\r\\n\\r\\n');
+            if (head?.length) upstream.write(head);
+            upstream.pipe(clientSocket);
+            clientSocket.pipe(upstream);
+          });
+          upstream.on('error', () => clientSocket.destroy());
+          clientSocket.on('error', () => upstream.destroy());
+        });
+        await new Promise(r => proxyServer.listen(0, '127.0.0.1', r));
+        const proxyPort = proxyServer.address().port;
+
+        let mtlsSeen = null;
+        const mtlsServer = https.createServer({ key: serverKey, cert: serverCert, ca: clientCert, requestCert: true, rejectUnauthorized: true }, (req, res) => {
+          const peer = req.socket.getPeerCertificate();
+          mtlsSeen = { authorized: req.socket.authorized, cn: peer?.subject?.CN ?? null, httpVersion: req.httpVersion };
+          res.writeHead(200);
+          res.end('ok');
+        });
+        await new Promise(r => mtlsServer.listen(0, '127.0.0.1', r));
+        const mtlsPort = mtlsServer.address().port;
+
+        try {
+          configureGlobalAgents();
+          const r1 = await fetch(\`https://127.0.0.1:\${h2Port}/direct\`);
+          await r1.text();
+
+          process.env.HTTPS_PROXY = \`http://127.0.0.1:\${proxyPort}\`;
+          clearProxyCache();
+          configureGlobalAgents();
+          const r2 = await fetch(\`https://127.0.0.1:\${h2Port}/via-proxy\`);
+          await r2.text();
+
+          delete process.env.HTTPS_PROXY;
+          clearProxyCache();
+          process.env.MERCURY_CLIENT_CERT = ${JSON.stringify(join(tmp, 'client-cert.pem'))};
+          process.env.MERCURY_CLIENT_KEY = ${JSON.stringify(join(tmp, 'client-key.pem'))};
+          clearMTLSCache();
+          configureGlobalAgents();
+          const r3 = await fetch(\`https://127.0.0.1:\${mtlsPort}/mtls\`);
+          await r3.text();
+
+          console.log(JSON.stringify({
+            direct: seenDirect.find(x => x.path === '/direct') ?? null,
+            viaProxy: seenDirect.find(x => x.path === '/via-proxy') ?? null,
+            proxyConnects,
+            mtls: mtlsSeen,
+          }));
+        } finally {
+          h2Server.close();
+          proxyServer.close();
+          mtlsServer.close();
+        }
+      `
+      const res = spawnSync('node', ['--input-type=module', '-e', probeScript], {
+        cwd: ROOT_FOR_NODE,
+        encoding: 'utf8',
+        timeout: 20_000,
+        env: probeEnv,
+      })
+      let out: {
+        direct?: { proto?: string } | null
+        viaProxy?: { proto?: string } | null
+        proxyConnects?: number
+        mtls?: { authorized?: boolean; cn?: string | null; httpVersion?: string } | null
+      } = {}
+      try {
+        out = JSON.parse((res.stdout || '').trim().split('\n').pop() || '{}')
+      } catch {}
+      const diag = `rc=${res.status} out=${JSON.stringify(out)} stderr=${(res.stderr || '').trim().slice(0, 200)}`
+      check(
+        'pinned Node bare fetch honors configureGlobalAgents() direct HTTP/1.1 dispatcher (not h2)',
+        res.status === 0 && out.direct?.proto === 'http/1.1',
+        diag,
+        'configureGlobalAgents in src/platform/network/proxy.ts must install a global dispatcher that Node built-in fetch honors (if a Node security update moved undici global-dispatcher symbols, align undici or the dispatcher install)',
+      )
+      check(
+        'pinned Node bare fetch honors HTTPS_PROXY through the proxy stand-in on HTTP/1.1',
+        res.status === 0 && out.proxyConnects === 1 && out.viaProxy?.proto === 'http/1.1',
+        diag,
+        'configureGlobalAgents in src/platform/network/proxy.ts must install getProxyAgent(proxy) as global dispatcher so bare fetch routes through HTTPS_PROXY',
+      )
+      check(
+        'pinned Node bare fetch presents MERCURY_CLIENT_CERT/KEY to an mTLS server',
+        res.status === 0 && out.mtls?.authorized === true && out.mtls?.cn === 'mercury-transport-client' && out.mtls?.httpVersion === '1.1',
+        diag,
+        'configureGlobalAgents in src/platform/network/proxy.ts must install getTLSFetchOptions().dispatcher as global dispatcher so bare fetch presents client certificates',
+      )
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
 }
 
 console.log('— §2 evidence preservation (N-02) —')
