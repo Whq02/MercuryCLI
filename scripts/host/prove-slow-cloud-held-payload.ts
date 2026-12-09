@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { anthropicReply, openCloudBox, rowsOf } from './cloudBox.ts'
@@ -40,17 +40,22 @@ plant() { mkdir -p "$1"; printf '%s' '{"main":"index.js","exports":{".":"./index
 for root in "$held" "$HOME/.cache" "$HOME"; do for name in @img/sharp-linux-arm64 @img/sharp-linux-x64 proxy-agent cli-highlight kerberos yauzl; do plant "$root/node_modules/$name"; done; done
 for arch in arm64 x64; do plant "$held/src/build/Release/sharp-linux-$arch-${SHARP}.node"; done`)
 
-  const agent = async (image: boolean): Promise<{ code: number | null; uploaded: unknown; results: { tool?: unknown; status?: unknown }[]; err: string }> => {
+  const agent = async (image: boolean): Promise<{ code: number | null; uploaded: unknown; uploadedBytes: number; results: { tool?: unknown; status?: unknown }[]; err: string }> => {
     const run = box.agent(['--model-budget', '5', '--model', MODEL], 'Look at the picture.')
     if (image) reads = [`/tmp/mercury-${await run.runner()}/repo/pixel.png`]
     const ended = await run.ended
     const inner = rowsOf(ended, 'agent').map(row => row.row as { type?: string; tool?: unknown; status?: unknown } | undefined)
-    return { code: ended.code, uploaded: rowsOf(ended, 'staged')[0]?.uploaded, results: inner.filter(row => row?.type === 'tool_result').map(row => ({ status: row!.status })), err: ended.err.slice(-400) }
+    return { code: ended.code, uploaded: rowsOf(ended, 'staged')[0]?.uploaded, uploadedBytes: Number(rowsOf(ended, 'staged')[0]?.uploadedBytes), results: inner.filter(row => row?.type === 'tool_result').map(row => ({ status: row!.status })), err: ended.err.slice(-400) }
   }
 
   const first = await agent(true)
   const ran = await box.sh(`cat ${MARK} 2>/dev/null || true`)
   check('with packages planted beside the held payload and above it, and a stand-in for the image library\'s native file in the folder beside the build, an agent that reads a picture finishes and none of them was loaded', first.code === 0 && first.results.length === 1 && first.results[0]!.status === 'ok' && ran.trim() === '', { first, ran })
+
+  const manifest = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', 'dist', 'manifest.json'), 'utf8')) as { runnerFiles: { bytes: number }[] }
+  const buildBytes = manifest.runnerFiles.reduce((sum, file) => sum + file.bytes, 0)
+  const nodeBytes = statSync(join(box.work, 'config', 'host', 'runner-runtime', readdirSync(join(box.work, 'config', 'host', 'runner-runtime')).find(name => name.endsWith('.tar.gz'))!)).size
+  check('that first start sent Node and the build, the build compressed: fewer bytes than the Node archive and half the build\'s files together', JSON.stringify(first.uploaded) === '["node","build"]' && first.uploadedBytes > nodeBytes && first.uploadedBytes < nodeBytes + buildBytes / 2, { uploaded: first.uploaded, uploadedBytes: first.uploadedBytes, nodeBytes, buildBytes })
 
   const second = await agent(false)
   check('a second start finds the held Node and build as they were sent and sends nothing', second.code === 0 && JSON.stringify(second.uploaded) === '[]', second)
