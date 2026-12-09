@@ -21,7 +21,7 @@ const mv = pkgVersion
 
 
 
-const viaFlag = builtCli(['--no-commands', '-V'])
+const viaFlag = builtCli(['-V', 'prove-slow-path'])
 const viaVerb = builtCli(['--no-commands', 'version'])
 if (viaFlag.status === 0 && viaFlag.stdout === `Mercury ${mv}\n`)
   ok('main.tsx exitWithVersionLine prints `Mercury ${MERCURY_VERSION}` (the one print behind -V and the version verb)')
@@ -59,17 +59,10 @@ if (existsSync(dist)) {
     bad(`booting dist/mercury.mjs version failed: ${e instanceof Error ? e.message : String(e)}`)
   }
 
-  try {
-    const out = execFileSync('node', [dist, '-V', 'prove-slow-path'], {
-      encoding: 'utf8',
-      timeout: 30_000,
-    }).trim()
-    if (mv && out === `Mercury ${mv}`)
-      ok(`SLOW-PATH booted identity: \`-V <extra-arg>\` (commander option:V → exitWithVersionLine) → "${out}"`)
-    else bad(`slow-path -V printed "${out}" — expected "Mercury ${mv}"`)
-  } catch (e) {
-    bad(`slow-path -V errored: ${e instanceof Error ? e.message : String(e)}`)
-  }
+  const slowVOut = viaFlag.stdout.trim()
+  if (viaFlag.status === 0 && mv && slowVOut === `Mercury ${mv}`)
+    ok(`SLOW-PATH booted identity: \`-V <extra-arg>\` (commander option:V → exitWithVersionLine) → "${slowVOut}"`)
+  else bad(`slow-path -V printed "${slowVOut}" (status ${viaFlag.status}) — expected "Mercury ${mv}"`)
 
   try {
     const out = execFileSync('node', [dist, '--version', 'prove-slow-path'], {

@@ -44,8 +44,8 @@ function resultOf(requests: Array<{ body: unknown }>, id: string): string {
   return ''
 }
 
-async function drive(road: Road): Promise<[ToolVerdict[][], string]> {
-  const dir = join(scratch, road)
+function setupWorld(tag: string, withPwsh: boolean) {
+  const dir = join(scratch, tag)
   const bin = join(dir, 'bin')
   const project = join(dir, 'project')
   const home = join(dir, 'home')
@@ -53,22 +53,41 @@ async function drive(road: Road): Promise<[ToolVerdict[][], string]> {
   for (const path of [bin, join(project, 'secret'), join(home, '.ssh'), join(home, '.aws'), config]) mkdirSync(path, { recursive: true })
   writeFileSync(join(project, 'secret', 'keys.txt'), 'fixture\n')
   writeFileSync(join(config, 'settings.json'), JSON.stringify({ guardrails: { allow: ['PowerShell'], deny: ['Read(secret/**)', 'Edit(secret/**)'] } }))
-  if (road !== 'absent') writeFileSync(join(bin, pwshName), unstartablePwsh, { mode: 0o755 })
-  const vanish = (): ToolCall[] => {
-    if (road === 'vanished') rmSync(join(bin, pwshName), { force: true })
-    return asking
-  }
-  const env = { MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1', PATH: road === 'absent' ? [bin, nodeDir].join(delimiter) : [bin, nodeDir, '/usr/bin', '/bin'].join(delimiter) }
-  const promptless = road === 'vanished' ? Promise.resolve(null) : fixtureCli([{ kind: 'tool_use', id: 'toolu_promptless', name: 'PowerShell', input: { command: 'Get-ChildItem' } }, { kind: 'text', text: 'Done.' }, handoffTurn()], ['run', '--model', FIXTURE_MODEL, '--sovereign', '--allowed-tools', 'PowerShell', '--', 'List the folder.'], { env })
-  const session = toolVerdicts([{ mode: 'sovereign', calls: [shell('Get-ChildItem')] }, ...modes.map(mode => ({ mode, calls: vanish }))], { cwd: project, argv: ['--allow-sovereign'], env: { ...env, HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config } })
-  const [verdicts, run] = await Promise.all([session, promptless])
-  return [verdicts, run === null ? '' : resultOf(run.api.messageRequests(), 'toolu_promptless')]
+  if (withPwsh) writeFileSync(join(bin, pwshName), unstartablePwsh, { mode: 0o755 })
+  const env = { MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1', PATH: withPwsh ? [bin, nodeDir, '/usr/bin', '/bin'].join(delimiter) : [bin, nodeDir].join(delimiter) }
+  return { bin, project, home, config, env }
+}
+
+async function runPromptless(env: Record<string, string>): Promise<string> {
+  const run = await fixtureCli([{ kind: 'tool_use', id: 'toolu_promptless', name: 'PowerShell', input: { command: 'Get-ChildItem' } }, { kind: 'text', text: 'Done.' }, handoffTurn()], ['run', '--model', FIXTURE_MODEL, '--sovereign', '--allowed-tools', 'PowerShell', '--', 'List the folder.'], { env })
+  return resultOf(run.api.messageRequests(), 'toolu_promptless')
 }
 
 try {
-  const driven = await Promise.all(roads.map(drive))
-  for (const [index, road] of roads.entries()) {
-    const [[first, ...prompted], promptless] = driven[index]!
+  const present = setupWorld('present', true)
+  const unstartablePromptless = await runPromptless(present.env)
+  const presentVerdicts = await toolVerdicts(
+    [
+      { mode: 'sovereign', calls: [shell('Get-ChildItem')] },
+      ...modes.map(mode => ({ mode, calls: asking })),
+      { mode: modes[0], calls: () => { rmSync(join(present.bin, pwshName), { force: true }); return asking } },
+      ...modes.slice(1).map(mode => ({ mode, calls: asking })),
+    ],
+    { cwd: present.project, argv: ['--allow-sovereign'], env: { ...present.env, HOME: present.home, USERPROFILE: present.home, MERCURY_CONFIG_DIR: present.config } },
+  )
+  const absent = setupWorld('absent', false)
+  const absentPromptless = await runPromptless(absent.env)
+  const absentVerdicts = await toolVerdicts(
+    [{ mode: 'sovereign', calls: [shell('Get-ChildItem')] }, ...modes.map(mode => ({ mode, calls: asking }))],
+    { cwd: absent.project, argv: ['--allow-sovereign'], env: { ...absent.env, HOME: absent.home, USERPROFILE: absent.home, MERCURY_CONFIG_DIR: absent.config } },
+  )
+  const driven: Record<Road, [ToolVerdict[][], string]> = {
+    unstartable: [presentVerdicts.slice(0, 1 + modes.length), unstartablePromptless],
+    absent: [absentVerdicts, absentPromptless],
+    vanished: [[presentVerdicts[0]!, ...presentVerdicts.slice(1 + modes.length)], ''],
+  }
+  for (const road of roads) {
+    const [[first, ...prompted], promptless] = driven[road]
     check(`${road}: the first PowerShell call meets ${road === 'absent' ? 'a PATH with no PowerShell' : 'a pwsh on PATH that cannot start'}, and asks because it could not be checked`, UNCHECKED.test(first![0]!.asked ?? '') && why[road === 'absent' ? 'absent' : 'unstartable'].test(first![0]!.asked ?? ''), JSON.stringify(first![0]))
     for (const [m, mode] of modes.entries()) {
       for (const [c, command] of spellings.entries()) {
