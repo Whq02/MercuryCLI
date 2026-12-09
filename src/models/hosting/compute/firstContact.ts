@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { shQuote } from '../boxExecution.js'
 import type { SshTarget } from '../ssh.js'
 import { hostDirectory } from '../store.js'
-import { checked, execute, runnerSshArgs, stripTerminalControls } from './transport.js'
+import { checked, execute, reach, runnerSshArgs, stripTerminalControls } from './transport.js'
 
 export type HostKeySaved = { readonly host: string; readonly port: number; readonly key: string }
 
@@ -41,7 +41,7 @@ export function hostKeyChangedWords(label: string, said: string, nothing: string
 
 export async function reachBox(label: string, target: SshTarget, signal: AbortSignal): Promise<HostKeySaved | undefined> {
   const saved = await watchHostKey(target, signal)
-  const probe = await execute('ssh', [...runnerSshArgs(target), 'true'], { signal })
+  const probe = await reach(target, 'true', signal)
   if (probe.code === 0) return saved()
   const changed = hostKeyChangedWords(label, probe.stderr, 'nothing was started')
   if (changed !== undefined) throw new Error(changed)

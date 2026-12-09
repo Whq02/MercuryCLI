@@ -13,7 +13,7 @@ export { runnerSpec } from './admission.js'
 import type { CloudRentalProgress, VastRentOptions } from './rental.js'
 import { hostDirectory } from '../store.js'
 import { hostRunner, type HostRunner, type SshTarget } from '../ssh.js'
-import { remote } from './transport.js'
+import { remote, remoteOnceReached } from './transport.js'
 
 type Reason = 'completed' | 'failed' | 'cancelled' | 'idle' | 'deadline' | 'operator'
 interface Times { id: string; workdir: string; startedAt: string; expiresAt: string }
@@ -148,7 +148,7 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     save(record)
     signal.addEventListener('abort', cancel, { once: true }); signal.throwIfAborted()
     deadline = startTimeout(() => stop('deadline'), Math.max(0, expires - Date.now()))
-    await remote(resource.target, openWorkspace(id, Math.max(1, Math.ceil((expires - Date.now()) / 1000))), { signal: controller.signal })
+    await remoteOnceReached(resource.target, openWorkspace(id, Math.max(1, Math.ceil((expires - Date.now()) / 1000))), controller.signal)
     controller.signal.throwIfAborted(); record.status = 'running'; save(record)
     armIdle(); return { ...lease, ...(hostKeySaved === undefined ? {} : { hostKeySaved }), signal: controller.signal, active, detach, release }
   } catch (error) { await release('failed'); throw error }

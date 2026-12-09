@@ -288,6 +288,10 @@ A session that never opens `/cloud` carries nothing for it.
   reached its machine started nothing there and is not listed.
 - `mercury cloud logs <runner> --from N` prints the saved log from event `N`.
   Its last row, `cursor`, gives the next `N`.
+- While a runner is opened, a connection the machine refuses or closes before
+  the SSH session begins is tried again every two seconds for twenty seconds;
+  a rented machine can drop one in its first seconds. A session that had
+  begun is never sent twice.
 - A dropped connection reconnects by itself and continues where it stopped.
   After about ten minutes without the machine the command exits 1 and tears
   nothing down. A runner on a box goes on until its time limit. A Modal
