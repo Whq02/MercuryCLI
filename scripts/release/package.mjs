@@ -8,7 +8,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cmdLauncher, installingDoc, parseEnginesNode, posixLauncher, ps1Launcher, readmeFirst, updatingDoc } from './launcherTemplates.mjs'
 import { bundledVendorPacks, checkBundledVendorPacks, checkJsonQueryPack, cliChunksOf, nativeLauncherFor, readCompatFloor, releaseLayoutSection, topAllowlist, unsignedArchiveName } from './payloadContract.mjs'
 import { checkReleaseDocuments, LICENCE_DOCUMENTS } from './releaseDocuments.mjs'
-import { collectVerifyReceiptFacts, decideVerifyReceiptBind, readLedgerRows } from './verifyReceiptBind.mjs'
 import { preparedLauncher } from './windowsLauncher.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -93,25 +92,6 @@ if (pythonRuntime) {
   if (!existsSync(pythonBinary)) fail(`dist manifest declares the vendored python at ${pythonRuntime.path}/${pythonRuntime.binary} but the file is missing — rebuild`)
 }
 ok(`packaging ${NAME} (rg: ${rgDirs.join(', ')}; runtime: ${runtime ? `node ${runtime.version} ${runtime.platform}` : 'NONE (degraded — the launchers fall back to MERCURY_NODE or a PATH node)'}; python: ${pythonRuntime ? `${pythonRuntime.version} ${pythonRuntime.platform}` : 'NONE (degraded — the Python debugger runs on a PATH python3)'})`)
-
-const LEDGER_FILE = 'scripts/gate/gate-ledger.jsonl'
-const verifyReceipts = {}
-{
-  const ledgerPath = join(ROOT, LEDGER_FILE)
-  const rows = existsSync(ledgerPath) ? readLedgerRows(readFileSync(ledgerPath, 'utf8')) : []
-  const decision = decideVerifyReceiptBind(collectVerifyReceiptFacts(ROOT, manifest.buildTree, rows))
-  if (decision.ok) {
-    const b = decision.bound
-    verifyReceipts[LEDGER_FILE] = { commit: b.commit, codeTree: b.codeTree, kind: b.kind, runId: b.runId ?? null, recordedAt: b.recordedAt, suites: Array.isArray(b.shardResults) ? b.shardResults.length : undefined }
-    ok(`gate-ledger bind: ${b.kind} verdict at ${b.commit.slice(0, 12)} covers the staged tree (${decision.arm})`)
-  } else if (decision.reason === 'stale-dist') {
-    fail(`the staged dist is STALE: ${decision.detail} — run bun run build.ts first (no escape covers a bundle that is not this checkout's content)`)
-  } else if (process.argv.includes('--allow-stale-verify-receipts')) {
-    ok(`gate-ledger bind MISSING (allowed): ${decision.detail}`)
-  } else {
-    fail(`${decision.detail} — run the full pool at this tree and record it (bun scripts/gate/ledger.ts record --kind local --verdict <verdict.json>), or pass --allow-stale-verify-receipts deliberately`)
-  }
-}
 
 const stage = mkdtempSync(join(tmpdir(), 'mercury-pkg-'))
 const pkgDir = join(stage, 'mercury')
@@ -325,7 +305,6 @@ const dryRunRecord = {
   target: TARGET,
   buildTree: manifest.buildTree,
   bundleSha256: createHash('sha256').update(readFileSync(join(pkgDir, 'mercury.mjs'))).digest('hex'),
-  verifyReceipts,
   signing: { state: shippedSignatureState, licenseId: LICENSE_ID, unsignedByDecision: UNSIGNED_BY_DECISION },
   archive: ARCHIVE_NAME,
   fileCount: files.length,

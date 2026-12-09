@@ -119,7 +119,7 @@ export function healthChipNode({
   const healthChip = healthSnap && healthSnap.state === 'live' ? healthSnap.data : null
   const healthAlarm =
     healthChip !== null &&
-    (healthChip.verdict === 'fault' || healthChip.alert?.tone === 'fault')
+    (healthChip.verdict === 'fault' || healthChip.alert !== undefined)
   const healthWarn =
     healthChip !== null &&
     !healthAlarm &&

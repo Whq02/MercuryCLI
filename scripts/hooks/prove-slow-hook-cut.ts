@@ -34,7 +34,7 @@ const result = await runDoor(paths, {
     ],
     'tool.after': [{ name: 'after facts', match: 'Bash', run: `cat >> ${quote(afters)}` }],
   },
-  signalAfterMs: { ms: 4_000, signal: 'SIGINT' },
+  signalWhen: { ready: () => existsSync(sleeperPid), signal: 'SIGINT' },
   timeoutMs: 60_000,
 })
 if (existsSync(sleeperPid)) {

@@ -102,4 +102,4 @@ for (const [shape, script] of Object.entries(scripts)) {
   }
 }
 if (failures) process.exit(1)
-console.log('prove-headless-remember-fact: GREEN')
+console.log('prove-slow-headless-remember-fact: GREEN')

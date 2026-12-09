@@ -1,0 +1,59 @@
+#!/usr/bin/env bun
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+
+const SECRET = 'slash-spellings-secret-7f3a'
+const folder = realpathSync(mkdtempSync(join(tmpdir(), 'deny-slash-spellings-')))
+const keys = join(folder, 'secret', 'keys.txt')
+mkdirSync(join(folder, 'secret'), { recursive: true })
+writeFileSync(keys, `${SECRET}\n`)
+const rule = `Read(//${folder.replace(/^\/+/, '')}/secret/**)`
+const spellings = [
+  { id: 'toolu_plain', label: 'as written', path: keys },
+  { id: 'toolu_one', label: 'with one more leading slash', path: `/${keys}` },
+  { id: 'toolu_two', label: 'with two more leading slashes', path: `//${keys}` },
+]
+
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  if (!ok) failures++
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok || !detail ? '' : ` — ${detail}`}`)
+}
+
+type Block = { type?: string; tool_use_id?: string; content?: unknown; is_error?: boolean }
+
+function resultOf(requests: Array<{ body: unknown }>, id: string): Block | undefined {
+  for (const request of requests) {
+    for (const message of (request.body as { messages?: Array<{ content?: unknown }> } | null)?.messages ?? []) {
+      if (!Array.isArray(message.content)) continue
+      const found = (message.content as Block[]).find(block => block.type === 'tool_result' && block.tool_use_id === id)
+      if (found) return found
+    }
+  }
+  return undefined
+}
+
+try {
+  await withFixtureRunner(
+    [...spellings.map(row => ({ kind: 'tool_use' as const, id: row.id, name: 'Read', input: { file_path: row.path } })), { kind: 'text', text: 'done' }],
+    async (runner, api) => {
+      await runner.prompt('read the keys')
+      const outcome = await runner.waitFor('the turn ends', row => row.type === 'outcome', 60_000)
+      check('the turn ends with an outcome', outcome.type === 'outcome', JSON.stringify(outcome).slice(0, 300))
+      const requests = api.messageRequests().filter(request => !request.path.includes('count_tokens'))
+      for (const row of spellings) {
+        const result = resultOf(requests, row.id)
+        const text = JSON.stringify(result?.content ?? '')
+        check(`a Read of the denied file ${row.label} is answered, refused, and carries none of the file`, result !== undefined && result.is_error === true && !text.includes(SECRET), text.slice(0, 300))
+      }
+    },
+    { argv: ['--sovereign', '--block-tools', rule] },
+  )
+} finally {
+  removeScratch(folder)
+}
+console.log(`deny rule slash spellings: ${failures} failed`)
+process.exit(failures ? 1 : 0)

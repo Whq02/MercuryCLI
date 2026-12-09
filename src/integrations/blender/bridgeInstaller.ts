@@ -52,7 +52,7 @@ export function blenderBridgeInstallStatus(addonHome: string): BlenderBridgeInst
   return { installed, digestMatch, bundledFiles: BLENDER_BRIDGE_FILES.length }
 }
 
-export function readAddonBridgePort(addonHome: string): number | undefined {
+function readAddonBridgePort(addonHome: string): number | undefined {
   try {
     const raw = JSON.parse(readFileSync(configPath(addonHome), 'utf8')) as { port?: unknown }
     return typeof raw.port === 'number' && Number.isInteger(raw.port) && raw.port >= 1 && raw.port <= 65535

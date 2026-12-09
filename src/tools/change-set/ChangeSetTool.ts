@@ -1132,7 +1132,6 @@ export const ChangeSetTool = buildTool({
     cancellation: 'cooperative',
     latency: 'fast',
     gate: 'MERCURY_CHANGESET',
-    proof: 'scripts/changesets/run-all.sh',
   },
   async description() {
     return 'Prepare, review, and apply one anchored text change across several existing files'

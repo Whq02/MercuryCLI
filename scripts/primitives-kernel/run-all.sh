@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: cpu
-# gate-watch: src/engine/run/**
-# gate-watch: src/engine/runtime-kernel/**
-# gate-watch: src/integrations/resources/adapters/*
-# gate-watch: src/screen/renderer/**
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

@@ -38,7 +38,7 @@ export function unityBridgeInstallStatus(projectRoot: string): UnityBridgeInstal
   return { installed, digestMatch, bundledFiles: UNITY_BRIDGE_FILES.length }
 }
 
-export function readProjectBridgePort(projectRoot: string): number | undefined {
+function readProjectBridgePort(projectRoot: string): number | undefined {
   try {
     const raw = JSON.parse(readFileSync(path.join(projectRoot, SETTINGS_REL), 'utf8')) as {
       port?: unknown

@@ -6,7 +6,7 @@ if [ "${RUN_LIVE:-0}" != "1" ]; then
 fi
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-bun="${BUN:-$HOME/.bun/bin/bun}"
+bun="${BUN:-bun}"
 scratch="$(mktemp -d /tmp/dap-smoke.XXXXXX)"
 
 LLDB_DAP="$(xcrun -f lldb-dap 2>/dev/null || command -v lldb-dap || true)"

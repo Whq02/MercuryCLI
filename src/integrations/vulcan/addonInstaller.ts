@@ -25,7 +25,7 @@ const ADDON_DIR = path.join('addons', 'mercury_vulcan')
 const PLUGIN_CFG_RES = 'res://addons/mercury_vulcan/plugin.cfg'
 const RUNTIME_AUTOLOAD = 'MercuryVulcanRuntimeBridge'
 const RUNTIME_AUTOLOAD_SCRIPT = 'res://addons/mercury_vulcan/core/runtime_bridge.gd'
-export const RUNTIME_AUTOLOAD_ROW_VALUE = `"*${RUNTIME_AUTOLOAD_SCRIPT}"`
+const RUNTIME_AUTOLOAD_ROW_VALUE = `"*${RUNTIME_AUTOLOAD_SCRIPT}"`
 const RECEIPT_VALUE_CAP = 160
 
 export interface VulcanInstallStatus {
@@ -81,10 +81,6 @@ function readEnabledPluginsOutcome(projectRoot: string): { plugins: string[]; er
   return { plugins: enabledPluginsFromText(text) }
 }
 
-export function readEnabledPlugins(projectRoot: string): string[] {
-  return readEnabledPluginsOutcome(projectRoot).plugins
-}
-
 function enabledPluginsFromText(text: string): string[] {
   const m = text.match(/\[editor_plugins\][^[]*?enabled=PackedStringArray\(([^)]*)\)/s)
   if (!m) return []
@@ -92,7 +88,7 @@ function enabledPluginsFromText(text: string): string[] {
 }
 
 
-export interface ProjectGodotEdit {
+interface ProjectGodotEdit {
   section: string
   key: string
   previous?: string
@@ -104,7 +100,7 @@ function clip(v: string): string {
   return v.length > RECEIPT_VALUE_CAP ? v.slice(0, RECEIPT_VALUE_CAP - 1) + '…' : v
 }
 
-export function formatProjectGodotReceipt(edit: ProjectGodotEdit): string {
+function formatProjectGodotReceipt(edit: ProjectGodotEdit): string {
   const previous = edit.previous === undefined ? '(absent)' : clip(edit.previous)
   const next = edit.next === undefined ? '(removed)' : clip(edit.next)
   return `project.godot [${edit.section}] ${edit.key}: ${previous} → ${next} — ${edit.why}`
@@ -117,7 +113,7 @@ export interface ChangeRecordRoad {
 
 const GODOT_MUTATION_ATTEMPTS = 3
 
-export type ProjectGodotMutation =
+type ProjectGodotMutation =
   | { ok: true; edits: ProjectGodotEdit[]; receipts: string[] }
   | { ok: false; conflict: string }
 
@@ -125,7 +121,7 @@ function publishUnderLease(tmp: string, file: string): void {
   writeUnderLease([file], () => renameWithWin32RetrySync(tmp, file))
 }
 
-export async function mutateProjectGodot(
+async function mutateProjectGodot(
   projectRoot: string,
   mutate: (text: string) => { text: string; edits: ProjectGodotEdit[] },
   road: ChangeRecordRoad = {},
@@ -194,7 +190,7 @@ export function sectionSpan(text: string, section: string): [number, number] | n
   return [start, rest === -1 ? text.length : start + rest]
 }
 
-export function readRuntimeAutoloadEntry(projectRoot: string): string | undefined {
+function readRuntimeAutoloadEntry(projectRoot: string): string | undefined {
   let text: string
   try {
     text = readFileSync(projectGodotPath(projectRoot), 'utf8')
@@ -212,7 +208,7 @@ function runtimeAutoloadFromText(text: string): string | undefined {
   return m ? m[1] : undefined
 }
 
-export function explainRuntimeAutoloadRow(value: string | undefined, installed: boolean): string {
+function explainRuntimeAutoloadRow(value: string | undefined, installed: boolean): string {
   if (value === undefined) {
     return installed
       ? `absent — the play-mode bridge cannot attach to play sessions; op:"vulcan_install" writes it`
@@ -266,7 +262,7 @@ function withEnabledPlugins(text: string, plugins: string[]): string {
 }
 
 
-export const PLUGIN_RELOAD_SCRIPT =
+const PLUGIN_RELOAD_SCRIPT =
   'func run():\n' +
   '\tEditorInterface.call_deferred("set_plugin_enabled", "mercury_vulcan", false)\n' +
   '\tEditorInterface.call_deferred("set_plugin_enabled", "mercury_vulcan", true)\n' +
@@ -281,7 +277,7 @@ function serverStartedMs(r: VulcanResult): number | undefined {
   return typeof v === 'number' ? v : undefined
 }
 
-export async function reloadPluginOverBridge(projectRoot?: string, selector?: unknown): Promise<string> {
+async function reloadPluginOverBridge(projectRoot?: string, selector?: unknown): Promise<string> {
   let client = getVulcanClient(projectRoot, selector)
   const selected = projectRoot ? selectVulcanInstance(projectRoot, selector) : null
   if (!client) return 'plugin reload skipped: no VULCAN client (flag off, or not a project)'

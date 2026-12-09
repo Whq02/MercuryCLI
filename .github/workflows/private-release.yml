@@ -24,11 +24,9 @@ concurrency:
 
 jobs:
   verify:
-    name: verify (linux floor)
+    name: verify (typecheck · lint · build · both test tiers)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    outputs:
-      build_time: ${{ steps.stamp.outputs.build_time }}
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -62,112 +60,39 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
-      - name: hosted verdict covers this exact tree
+      - name: bun at the path the test runner reads
         run: |
-          bun run scripts/gate/ledger.ts check \
-            --rev "$(git rev-parse HEAD)" --kind hosted --require-toolchain
+          mkdir -p ~/.bun/bin
+          if [ ! -x ~/.bun/bin/bun ]; then ln -sf "$(command -v bun)" ~/.bun/bin/bun; fi
       - name: install (lockfile held)
         run: bun install --frozen-lockfile
-      - name: Fetch the pinned PDF reader pack (hash-verified; the build refuses without it)
-        run: bun run scripts/vendor/fetch-pdfjs.ts
-      - name: Fetch the pinned Python runtime pack (hash-verified)
-        run: bun run scripts/vendor/fetch-python.ts
-      - name: typecheck ratchet
+      - name: the tools the tests drive beside the product
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ripgrep gdb
+          /usr/bin/python3 -m pip install --break-system-packages -q pyte pillow ruff==0.15.22 pytest
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Fetch pinned vendor artifacts (hash-verified)
+        run: |
+          bun run scripts/vendor/fetch-pyright.ts
+          bun run scripts/vendor/fetch-debugpy.ts
+          bun run scripts/vendor/fetch-grammars.ts
+          bun run scripts/vendor/fetch-js-debug.ts
+          bun run scripts/vendor/fetch-brush.ts
+          bun run scripts/vendor/build-bash.ts
+          bun run scripts/vendor/fetch-python.ts
+          bun run scripts/vendor/fetch-pdfjs.ts
+          bun run scripts/vendor/fetch-json-query.ts
+          bun run scripts/vendor/fetch-node.ts
+      - name: typecheck
         run: bun run typecheck
+      - name: lint
+        run: bun run lint
       - name: build
         run: bun run build.ts
-      - name: isolated-artifact smoke
-        run: bun run artifact:smoke
-      - name: the build time every leg stamps into its bundle, so the update journey reads the bytes its package leg ships
-        id: stamp
-        run: echo "build_time=$(node -e 'process.stdout.write(new Date().toISOString())')" >> "$GITHUB_OUTPUT"
-
-  core-suites:
-    name: core suites beside packaging (the publish job needs them)
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref_name }}
-          fetch-depth: 0
-      - name: Set up Node (calibration pin)
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - name: install (lockfile held)
-        run: bun install --frozen-lockfile
-      - name: Fetch the pinned PDF reader pack (hash-verified; the build refuses without it)
-        run: bun run scripts/vendor/fetch-pdfjs.ts
-      - name: Fetch the pinned Python runtime pack (hash-verified)
-        run: bun run scripts/vendor/fetch-python.ts
-      - name: build
-        run: bun run build.ts
-      - name: core suites (build · build-identity · identity · prompt · substrate)
-        run: |
-          MERCURY_GATE_PREBUILT=1 bash scripts/build/run-all.sh
-          MERCURY_GATE_PREBUILT=1 bash scripts/build-identity/run-all.sh
-          MERCURY_GATE_PREBUILT=1 bash scripts/identity/run-all.sh
-          MERCURY_GATE_PREBUILT=1 bash scripts/prompt/run-all.sh
-          MERCURY_GATE_PREBUILT=1 bash scripts/substrate/run-all.sh
-
-  update-journey:
-    name: update journey (${{ matrix.target }}) beside packaging, on the bundle its package leg ships
-    needs: verify
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: linux-x64
-          - os: macos-15
-            target: macos-arm64
-          - os: macos-15
-            target: macos-x64
-          - os: windows-latest
-            target: windows-x64
-          - os: ubuntu-24.04-arm
-            target: linux-arm64
-          - os: windows-11-arm
-            target: windows-arm64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref_name }}
-          fetch-depth: 0
-      - name: Set up Node (calibration pin)
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - name: install (lockfile held)
-        run: bun install --frozen-lockfile
-      - name: Fetch the pinned PDF reader pack (hash-verified; the build refuses without it)
-        run: bun run scripts/vendor/fetch-pdfjs.ts
-      - name: Fetch the platform packages the build vendors (hash-verified)
-        run: bun run scripts/vendor/fetch-platform-packages.ts --target ${{ matrix.target }}
-      - name: the candidate bundle, stamped with its package leg's build time
-        env:
-          MERCURY_BUILD_TIME: ${{ needs.verify.outputs.build_time }}
-        run: bun run build.ts --target ${{ matrix.target }}
-      - name: update journey against the candidate bundle
-        run: bun run scripts/updater/prove-update-journey.ts
-      - name: the bundle the journey read
-        shell: bash
-        run: node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' dist/mercury.mjs > "update-journey-${{ matrix.target }}.sha256"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: update-journey-${{ matrix.target }}
-          path: update-journey-${{ matrix.target }}.sha256
-          if-no-files-found: error
+      - name: fast tier
+        run: bash scripts/test.sh
+      - name: slow tier
+        run: bash scripts/test.sh --slow
 
   package:
     name: package (${{ matrix.target }})
@@ -318,8 +243,6 @@ jobs:
         continue-on-error: true
         run: bun run scripts/vendor/fetch-embed-models.ts --default
       - name: native build
-        env:
-          MERCURY_BUILD_TIME: ${{ needs.verify.outputs.build_time }}
         run: bun run build.ts --target ${{ matrix.target }}
       - name: signing key (the secret, or the unsigned decision)
         id: signing
@@ -448,9 +371,9 @@ jobs:
           Get-ChildItem -LiteralPath $dest -ErrorAction SilentlyContinue | Select-Object -First 12 | ForEach-Object { $_.FullName }
           exit 0
 
-  bridge-gate:
-    name: bridge-gate (${{ matrix.target }})
-    needs: [package, update-journey]
+  bridge:
+    name: the previous release updates into the new archive (${{ matrix.target }})
+    needs: package
     strategy:
       fail-fast: false
       matrix:
@@ -482,50 +405,25 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
-      - name: Install the lockfile (the bridge provers import the product)
+      - name: install (lockfile held)
         run: bun install --frozen-lockfile
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: mercury-${{ matrix.target }}
           path: release-out
-      - name: Rosetta 2 for the cross-packaged archive
+      - name: Rosetta 2 for the Intel release
         if: matrix.cross
         run: |
           arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
           arch -x86_64 /usr/bin/true
-      - name: the Intel archive under Rosetta
-        if: matrix.cross
-        run: bun run scripts/updater/prove-cross-archive-rosetta.ts --target ${{ matrix.target }} --require
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: update-journey-${{ matrix.target }}
-          path: update-journey
-      - name: update journey against the candidate bundle (read beside packaging; read again here when the archive carries other bytes)
-        shell: bash
-        run: |
-          mkdir -p bridge-extract
-          case "${{ matrix.target }}" in
-            windows-*)
-              pwsh -NoProfile -Command 'Expand-Archive -LiteralPath (Get-Item release-out/*.zip).FullName -DestinationPath bridge-extract -Force';;
-            *)
-              tar -xzf release-out/*.tar.gz -C bridge-extract;;
-          esac
-          SHIPPED="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' bridge-extract/mercury/mercury.mjs)"
-          READ="$(tr -d '\r\n' < "update-journey/update-journey-${{ matrix.target }}.sha256")"
-          if [ "$SHIPPED" = "$READ" ]; then
-            echo "the update journey read this archive's bundle (sha256 $SHIPPED) in update-journey (${{ matrix.target }})"
-          else
-            echo "::warning::the update journey read bundle $READ and this archive carries $SHIPPED: the journey runs again on the archive's bundle"
-            MERCURY_JOURNEY_DIST="$PWD/bridge-extract/mercury/mercury.mjs" bun run scripts/updater/prove-update-journey.ts
-          fi
-      - name: previous shipped reader consumes the candidate archive
+      - name: the previous release, installed, runs mercury update into this archive
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun run scripts/updater/prove-release-bridge.ts --target ${{ matrix.target }}
+        run: bun run scripts/release/bridge.ts --target ${{ matrix.target }}
 
   release:
     name: publish to Releases
-    needs: [core-suites, package, bridge-gate]
+    needs: [package, bridge]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -589,7 +487,7 @@ jobs:
               assets/mercury-*.tar.gz assets/mercury-*.zip assets/SHA256SUMS.txt "${SIGNATURES[@]}"
           else
             RANGE="$(python3 -c 'import json;print(json.load(open("package.json"))["engines"]["node"])')"
-            NOTES=$(printf '%s\n\nPrivate collaborator build of commit %s.\n\nVerification: full local gate green at tag time; CI re-ran the typecheck ratchet, native builds, the isolated-artifact smoke, the core suites, and the per-OS friend-path smoke (spaced-path unpack, --version with no node on PATH, --help, no dev residue) before this release was created.\n\nInstall: download your OS archive, extract, run mercury/mercury (mercury\\mercury.exe on Windows). The archive carries its own Node 26 LTS runtime, so no Node install is needed; MERCURY_NODE or a PATH Node inside %s may stand in for it. See README-FIRST.md inside the archive.' "$PROVENANCE_NOTE" "$GITHUB_SHA" "$RANGE")
+            NOTES=$(printf '%s\n\nPrivate collaborator build of commit %s.\n\nVerification: before this release was created, CI ran the typecheck, the lint, the build and both test tiers, the per-OS package and friend-path smoke (spaced-path unpack, --version with no node on PATH, --help, no dev residue), and the update from the previous release into each archive.\n\nInstall: download your OS archive, extract, run mercury/mercury (mercury\\mercury.exe on Windows). The archive carries its own Node 26 LTS runtime, so no Node install is needed; MERCURY_NODE or a PATH Node inside %s may stand in for it. See README-FIRST.md inside the archive.' "$PROVENANCE_NOTE" "$GITHUB_SHA" "$RANGE")
             gh release create "$TAG" $PRERELEASE \
               --title "Mercury $TAG" \
               --notes "$NOTES" \

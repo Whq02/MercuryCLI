@@ -65,7 +65,7 @@ export const STARTUP_MENU: readonly MenuRow[] = [
     detail: {
       controls: 'Deterministic rules over pending tool calls: a violating edit or command is denied with a short teaching note (which rule, what to do instead). Project rules extend via .mercury/wards.json; rules cost nothing until violated. Pairs with the self-check gate + Debug tool — the trust combo.',
       on: ['new hex outside the theme tokens, emoji in TUI sources, and force-pushes to main are denied at the moment of the call', 'denials name the rule and the compliant alternative'],
-      off: ['no content rules — the gate-time ratchets remain the only backstop'],
+      off: ['no content rules'],
     },
   },
   {

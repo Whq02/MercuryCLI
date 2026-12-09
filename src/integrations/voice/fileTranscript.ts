@@ -78,7 +78,7 @@ async function directWavRange(path: string, signal: AbortSignal): Promise<{ star
   } finally { await file.close() }
 }
 
-export function mediaDecoderMissing(format: string, platform: string = process.platform): string {
+function mediaDecoderMissing(format: string, platform: string = process.platform): string {
   return `This ${format.toUpperCase()} file needs the ffmpeg audio decoder; install it with \`${ffmpegInstallCommand(platform)}\`.`
 }
 

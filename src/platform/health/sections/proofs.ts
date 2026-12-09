@@ -1,79 +1,11 @@
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isENOENT } from '../../errors/errors.js'
 import { whichSync } from '../../processes/which.js'
-import { decodeGateVerdict, interpretGateVerdict } from '../healthCertCore.js'
-import { healthFixEnabled } from '../healthFix.js'
-import { gateVerdictPath, computeWorkingTreeSha, runRemedyCmd, type CheckSpec, type HealthContext } from '../healthReport.js'
+import type { CheckSpec, HealthContext } from '../healthReport.js'
 
 export function proofsChecks(context: HealthContext): CheckSpec[] {
-  const { cwd, head } = context
+  const { cwd } = context
   return [
-    {
-      id: 'gate',
-      label: 'Green gate',
-      run: async probeCtx => {
-        const signal = probeCtx?.signal
-        let verdictRaw: unknown = null
-        try {
-          verdictRaw = JSON.parse(await readFile(gateVerdictPath(), 'utf8'))
-        } catch (error) {
-          if (!isENOENT(error)) throw error
-          verdictRaw = null
-        }
-        const verdict = decodeGateVerdict(verdictRaw)
-        if (!existsSync(join(cwd, 'scripts', 'run-all-suites.sh'))) {
-          return {
-            status: 'info',
-            evidence:
-              verdict === null
-                ? 'no proof-suite gate in this project (scripts/run-all-suites.sh absent)'
-                : 'a gate verdict artifact exists but this project has NO gate (scripts/run-all-suites.sh absent) — project-authored data is not certified as Mercury evidence',
-          }
-        }
-        const currentTree = await computeWorkingTreeSha(cwd, { signal })
-        const interpreted = interpretGateVerdict(
-          verdict,
-          { sha: head.sha, dirty: head.dirty, treeSha: currentTree },
-          Date.now(),
-        )
-        const fixable =
-          interpreted.status === 'stale' || interpreted.status === 'fail' || interpreted.status === 'warn'
-        return {
-          ...interpreted,
-          ...(fixable && healthFixEnabled() && existsSync(join(cwd, 'scripts', 'run-all-suites.sh'))
-            ? {
-                remedy: {
-                  plan: 'run the full proof-suite gate (bash scripts/run-all-suites.sh, ~7 min) and re-read the verdict artifact',
-                  class: 'safe' as const,
-                  apply: async () => {
-                    const res = await runRemedyCmd('bash', ['scripts/run-all-suites.sh'], cwd, 20 * 60_000)
-                    return res.status === 0
-                      ? { ok: true, note: 'gate exited 0 (all suites green)' }
-                      : { ok: false, note: `gate exited ${res.status}: ${res.tail.slice(-200)}` }
-                  },
-                  verify: async () => {
-                    try {
-                      const raw = JSON.parse(await readFile(gateVerdictPath(), 'utf8'))
-                      const v = interpretGateVerdict(
-                        decodeGateVerdict(raw),
-                        { sha: head.sha, dirty: head.dirty, treeSha: await computeWorkingTreeSha(cwd) },
-                        Date.now(),
-                      )
-                      return v.status === 'ok'
-                        ? { ok: true, note: v.evidence }
-                        : { ok: false, note: `verdict still ${v.status}: ${v.evidence.slice(0, 140)}` }
-                    } catch {
-                      return { ok: false, note: 'verdict artifact unreadable after the run' }
-                    }
-                  },
-                },
-              }
-            : {}),
-        }
-      },
-    },
     {
       id: 'verification',
       label: 'Mutation evidence',
@@ -88,9 +20,9 @@ export function proofsChecks(context: HealthContext): CheckSpec[] {
             case 'verified':
               return { status: 'ok', evidence: evidenceLine }
             case 'failed':
-              return { status: 'fail', evidence: evidenceLine, fix: 'Fix the failure, then re-run the failing check or `bash scripts/run-all-suites.sh`.' }
+              return { status: 'fail', evidence: evidenceLine, fix: 'Fix the failure, then re-run the failing check.' }
             case 'stale':
-              return { status: 'stale', evidence: evidenceLine, fix: 'Re-run `bun run verify:fast`, or `bash scripts/run-all-suites.sh` for the release-level verdict.' }
+              return { status: 'stale', evidence: evidenceLine, fix: 'Re-run the check on the current tree.' }
             default:
               return { status: 'info', evidence: evidenceLine }
           }

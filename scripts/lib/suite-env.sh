@@ -141,10 +141,8 @@ suite_home_guard() {
   trap suite_home_cleanup EXIT
   export MERCURY_CONFIG_DIR="$__suite_home_scratch"
   export MERCURY_CREDENTIAL_STORE="${MERCURY_CREDENTIAL_STORE:-file}"
-  bun="${BUN:-${HOME:-}/.bun/bin/bun}"
-  [ -x "$bun" ] || bun="$(command -v bun 2>/dev/null || true)"
   seeded=""
-  if [ -n "$bun" ] && [ -n "$root" ] && [ -r "$root/scripts/lib/firstRunSeed.ts" ] && "$bun" run "$root/scripts/lib/firstRunSeed.ts" "$MERCURY_CONFIG_DIR" "$root"; then
+  if [ -n "$root" ] && [ -r "$root/scripts/lib/firstRunSeed.ts" ] && "${BUN:-bun}" run "$root/scripts/lib/firstRunSeed.ts" "$MERCURY_CONFIG_DIR" "$root"; then
     seeded=", seeded for $root"
   fi
   echo "suite $suite: MERCURY_CONFIG_DIR $was; this run's config home is $MERCURY_CONFIG_DIR$seeded; removed at exit" >&2

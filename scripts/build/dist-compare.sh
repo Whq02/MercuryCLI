@@ -3,7 +3,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-BUN="${BUN:-$HOME/.bun/bin/bun}"
+BUN="${BUN:-bun}"
 STAMP='2026-01-01T00:00:00.000Z'
 
 case "${1:-hash}" in

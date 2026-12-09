@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export const DEPLOYED_ASSET_PAIRS = [
+const DEPLOYED_ASSET_PAIRS = [
   {
     label: 'launcher',
     repoRel: 'scripts/ops/launcher-mercury.sh',
@@ -22,7 +22,7 @@ export const DEPLOYED_ASSET_PAIRS = [
   },
 ] as const
 
-export const RETIRED_HOME_ARTIFACTS = [
+const RETIRED_HOME_ARTIFACTS = [
   'patches.json',
   'patches.d',
 ] as const

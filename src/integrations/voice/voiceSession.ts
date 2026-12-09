@@ -247,7 +247,7 @@ function downloadDoorWords(transcriber: TranscriberResolution): string | null {
 function onDeviceCostWords(transcriber: TranscriberResolution): string | null {
   if (transcriber.state !== 'ok') return null
   const local = transcriber.local
-  const road = local.pack.gpu === 'metal' ? 'Metal on the GPU' : 'the CPU'
+  const road = local.pack.gpu === 'metal' ? 'Metal on the GPU' : local.pack.gpu === 'vulkan' ? 'Vulkan on the GPU, or the CPU when no Vulkan driver is installed' : 'the CPU'
   return `on-device: ${local.pack.engine}, ${local.model} (${local.language === 'en' ? 'English' : 'multilingual'}), ${road}; ${onDeviceMemoryWords(local.model)}`
 }
 

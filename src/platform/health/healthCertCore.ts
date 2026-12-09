@@ -1,24 +1,24 @@
 
 export type HealthStatus = 'ok' | 'warn' | 'fail' | 'stale' | 'unknown' | 'off' | 'info'
 
-export type CertVerdict = 'certified' | 'caution' | 'fault'
+type CertVerdict = 'certified' | 'caution' | 'fault'
 
-export type RemedyClass = 'safe' | 'destructive'
+type RemedyClass = 'safe' | 'destructive'
 
 export interface RemedyOutcome {
   ok: boolean
   note: string
 }
 
-export interface HealthRemedy {
+interface HealthRemedy {
   plan: string
   class: RemedyClass
   apply: () => Promise<RemedyOutcome>
   verify: () => Promise<RemedyOutcome>
 }
 
-export type HealthProbeKind = 'functional' | 'configuration'
-export type HealthDepth = 'fast' | 'deep'
+type HealthProbeKind = 'functional' | 'configuration'
+type HealthDepth = 'fast' | 'deep'
 
 export interface HealthCheck {
   id: string
@@ -47,7 +47,7 @@ export interface CertHead {
   dirty: boolean | null
 }
 
-export interface NodeRuntimeFacts {
+interface NodeRuntimeFacts {
   observed: string | null
   label: string
   range: string
@@ -145,101 +145,6 @@ export function sha7(sha: string | null | undefined): string {
 }
 
 
-export interface GateVerdict {
-  ok: boolean
-  pass: string[]
-  fail: string[]
-  ranAt: string
-  headSha: string | null
-  dirty: boolean
-  durationS: number
-  treeSha: string | null
-}
-
-export function decodeGateVerdict(raw: unknown): GateVerdict | null {
-  if (!raw || typeof raw !== 'object') return null
-  const o = raw as Record<string, unknown>
-  if (typeof o.ok !== 'boolean') return null
-  if (typeof o.ranAt !== 'string' || Number.isNaN(Date.parse(o.ranAt))) return null
-  const strArr = (v: unknown): v is string[] =>
-    Array.isArray(v) && v.every(x => typeof x === 'string')
-  if (!strArr(o.pass) || !strArr(o.fail)) return null
-  return {
-    ok: o.ok,
-    pass: o.pass,
-    fail: o.fail,
-    ranAt: o.ranAt,
-    headSha: typeof o.headSha === 'string' && o.headSha.length > 0 ? o.headSha : null,
-    dirty: o.dirty === true,
-    durationS: typeof o.durationS === 'number' && Number.isFinite(o.durationS) ? o.durationS : 0,
-    treeSha: typeof o.treeSha === 'string' && o.treeSha.length > 0 ? o.treeSha : null,
-  }
-}
-
-export function interpretGateVerdict(
-  v: GateVerdict | null,
-  head: Pick<CertHead, 'sha' | 'dirty'> & { treeSha?: string | null },
-  nowMs: number,
-): Pick<HealthCheck, 'status' | 'evidence' | 'fix'> {
-  if (v === null) {
-    return {
-      status: 'info',
-      evidence: 'no gate verdict recorded — the proof suite (a developer instrument) has not been run here',
-      fix: 'Optional: `bash scripts/run-all-suites.sh` records a gate verdict for this checkout.',
-    }
-  }
-  const total = v.pass.length + v.fail.length
-  const age = formatAge(nowMs - Date.parse(v.ranAt))
-  const at = `@ ${sha7(v.headSha)} · ${age}`
-  if (!v.ok) {
-    const redHeadMoved = v.headSha !== null && head.sha !== null && v.headSha !== head.sha
-    const redTreeMoved =
-      v.treeSha !== null && head.treeSha != null && v.treeSha !== head.treeSha
-    if (redHeadMoved || redTreeMoved) {
-      return {
-        status: 'stale',
-        evidence: `verdict.json: ${v.fail.length}/${total} suites were RED (${v.fail.join(', ')}) ${at} — recorded against a superseded ${redHeadMoved ? `commit (now ${sha7(head.sha)})` : 'working tree'}`,
-        fix: 'Re-run `bash scripts/run-all-suites.sh` against the current state.',
-      }
-    }
-    return {
-      status: 'fail',
-      evidence: `verdict.json: ${v.fail.length}/${total} suites RED (${v.fail.join(', ')}) ${at}`,
-      fix: 'Fix the red suites, then re-run `bash scripts/run-all-suites.sh`.',
-    }
-  }
-  if (v.treeSha !== null && head.treeSha != null && v.treeSha === head.treeSha) {
-    return {
-      status: 'ok',
-      evidence: `verdict.json: ${total} suites green ${at} · content-bound — the gated tree is exactly this working tree (${sha7(v.treeSha)})`,
-    }
-  }
-  const headMoved = v.headSha !== null && head.sha !== null && v.headSha !== head.sha
-  if (headMoved) {
-    return {
-      status: 'stale',
-      evidence: `verdict.json: ${total} suites green ${at} — but HEAD has moved to ${sha7(head.sha)}`,
-      fix: 'Re-run `bash scripts/run-all-suites.sh` to certify the current commit.',
-    }
-  }
-  const dirtiness = v.dirty || head.dirty === true
-  if (dirtiness) {
-    const which =
-      v.dirty && head.dirty ? 'the tree was and is dirty' : v.dirty ? 'the tree was dirty at run time' : 'the tree has changed since'
-    return {
-      status: 'stale',
-      evidence: `verdict.json: ${total} suites green ${at} — ${which}: uncommitted edits are not covered`,
-      fix: 'Re-run `bash scripts/run-all-suites.sh` to cover the working-tree edits.',
-    }
-  }
-  const shaNote = v.headSha === null || head.sha === null ? ' (no commit recorded — sha comparison skipped)' : ''
-  return {
-    status: 'ok',
-    evidence: `verdict.json: ${total} suites green ${at} · tree clean${shaNote}`,
-  }
-}
-
-
 export interface LastCertSummary {
   verdict: CertVerdict
   ranAt: string
@@ -250,7 +155,7 @@ export interface LastCertSummary {
   depth?: HealthDepth
 }
 
-export const ATTENTION_ROWS_MAX = 12
+const ATTENTION_ROWS_MAX = 12
 const ATTENTION_SEVERITY: readonly HealthStatus[] = ['fail', 'stale', 'warn']
 
 export function attentionRows(
@@ -280,7 +185,7 @@ export function summarizeCert(cert: HealthCertificate): LastCertSummary {
 
 const VERDICT_RANK: Record<CertVerdict, number> = { certified: 0, caution: 1, fault: 2 }
 
-export function worseVerdict(a: CertVerdict, b: CertVerdict): CertVerdict {
+function worseVerdict(a: CertVerdict, b: CertVerdict): CertVerdict {
   return VERDICT_RANK[a] >= VERDICT_RANK[b] ? a : b
 }
 
@@ -364,16 +269,16 @@ export function decodeLastCertSummary(raw: unknown): LastCertSummary | null {
   }
 }
 
-export const CERT_CHIP_STALE_MS = 24 * 60 * 60 * 1000
+const CERT_CHIP_STALE_MS = 24 * 60 * 60 * 1000
 
-export interface CertChip {
+interface CertChip {
   verdict: CertVerdict | null
   ageMs: number | null
   ageLabel: string
   stale: boolean
 }
 
-export function chipFromLastCert(summary: LastCertSummary | null, nowMs: number): CertChip {
+function chipFromLastCert(summary: LastCertSummary | null, nowMs: number): CertChip {
   if (summary === null) {
     return { verdict: null, ageMs: null, ageLabel: 'never', stale: false }
   }
@@ -437,62 +342,19 @@ export function decodePreflightSummary(raw: unknown): PreflightSummary | null {
   }
 }
 
-export interface CertChipAlert {
-  source: 'preflight' | 'gate'
-  tone: 'fault' | 'ok'
-  text: string
-}
-
 export interface ComposedCertChip extends CertChip {
-  alert?: CertChipAlert
+  alert?: string
 }
 
 export function composeChip(
   summary: LastCertSummary | null,
   preflight: PreflightSummary | null,
-  gate: GateVerdict | null,
   nowMs: number,
 ): ComposedCertChip {
   const base = chipFromLastCert(summary, nowMs)
   const certAt = summary ? Date.parse(summary.ranAt) : Number.NEGATIVE_INFINITY
-  const stampOf = (iso: string): number | null => {
-    const t = Date.parse(iso)
-    return Number.isFinite(t) && t > certAt && t <= nowMs + 60_000 ? t : null
-  }
-  const pfAt =
-    preflight && preflight.verdict === 'fault' ? stampOf(preflight.ranAt) : null
-  const gateAt = gate ? stampOf(gate.ranAt) : null
-  const pfAlert = (): ComposedCertChip => {
-    const first = preflight!.failing[0]
-    return {
-      ...base,
-      alert: {
-        source: 'preflight',
-        tone: 'fault',
-        text: `preflight: ${first ? first.id : 'fault'} — /health`,
-      },
-    }
-  }
-  const gateAlert = (): ComposedCertChip =>
-    !gate!.ok
-      ? {
-          ...base,
-          alert: {
-            source: 'gate',
-            tone: 'fault',
-            text: `gate RED (${gate!.fail.length} suite${gate!.fail.length === 1 ? '' : 's'}) — /health`,
-          },
-        }
-      : {
-          ...base,
-          alert: {
-            source: 'gate',
-            tone: 'ok',
-            text: `gate ✓ ${formatAge(nowMs - gateAt!)} — /health re-certifies`,
-          },
-        }
-  if (pfAt !== null && gateAt !== null) return pfAt >= gateAt ? pfAlert() : gateAlert()
-  if (pfAt !== null) return pfAlert()
-  if (gateAt !== null) return gateAlert()
-  return base
+  if (preflight === null || preflight.verdict !== 'fault') return base
+  const ranAt = Date.parse(preflight.ranAt)
+  if (!Number.isFinite(ranAt) || ranAt <= certAt || ranAt > nowMs + 60_000) return base
+  return { ...base, alert: `preflight: ${preflight.failing[0]?.id ?? 'fault'} — /health` }
 }

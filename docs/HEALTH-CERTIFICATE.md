@@ -11,9 +11,9 @@ The certificate holds three properties:
 1. **Evidence-backed:** every check carries a mandatory `evidence` string
    naming the artifact, probe, or value consulted. No evidence means the check
    reads `unknown`, never a silent pass.
-2. **Freshness-honest:** evidence that predates what it certifies (a gate
-   verdict from an older HEAD, a certificate from before a resume) reads
-   `stale`.
+2. **Freshness-honest:** evidence that predates what it certifies (a
+   verification run from before the latest edit, a certificate from before a
+   resume) reads `stale`.
 3. **A verdict:** `certified`, `caution`, or `fault`, with fixes ranked
    worst-first.
 
@@ -327,9 +327,6 @@ store; it is not a direct certificate-directory override:
   (`MERCURY_BOOT_PREFLIGHT`) runs a cheap subset of `/health` after the UI
   mounts and notifies only on a fault; it is not a certificate and never
   writes `last-cert.json`.
-- `gate/verdict.json`: written by the local verification pool (`bun run
-  verify`); the PROOFS section reads it as evidence and
-  reports it `stale` when it predates the current HEAD.
 
 ## Gates
 

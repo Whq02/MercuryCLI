@@ -703,10 +703,10 @@ export function shimContent(isWindows: boolean): string {
       'rem Written by `mercury install`; updates switch versions\\current.txt,',
       'rem never this file. Manual recovery: edit current.txt (one line).',
       'setlocal',
-      'rem the root mirrors the runtime resolution exactly (prove-install-layout',
-      'rem asserts the chain): MERCURY_VERSIONS_DIR pins the versions root; else',
-      'rem the config home resolves MERCURY_CONFIG_DIR > MERCURY_HOME >',
-      'rem ~/.mercury, and the root is <home>\\versions.',
+      'rem the root mirrors the runtime resolution exactly: MERCURY_VERSIONS_DIR',
+      'rem pins the versions root; else the config home resolves',
+      'rem MERCURY_CONFIG_DIR > MERCURY_HOME > ~/.mercury, and the root is',
+      'rem <home>\\versions.',
       'set "MROOT="',
       'if defined MERCURY_VERSIONS_DIR set "MROOT=%MERCURY_VERSIONS_DIR%"',
       'if defined MROOT goto haveroot',
@@ -786,10 +786,9 @@ export function shimContent(isWindows: boolean): string {
 # Written by \`mercury install\`; updates and rollbacks switch
 # <versions>/current.txt, never this file. Manual recovery: edit
 # current.txt (one line: the active version directory name).
-# The root mirrors the runtime resolution exactly (prove-install-layout
-# asserts the chain): MERCURY_VERSIONS_DIR pins the versions root; else the
-# config home resolves MERCURY_CONFIG_DIR > MERCURY_HOME > ~/.mercury, and
-# the root is <home>/versions.
+# The root mirrors the runtime resolution exactly: MERCURY_VERSIONS_DIR pins
+# the versions root; else the config home resolves MERCURY_CONFIG_DIR >
+# MERCURY_HOME > ~/.mercury, and the root is <home>/versions.
 if [ -n "\${MERCURY_VERSIONS_DIR:-}" ]; then root="$MERCURY_VERSIONS_DIR"
 else
   if [ -n "\${MERCURY_CONFIG_DIR:-}" ]; then home="$MERCURY_CONFIG_DIR"

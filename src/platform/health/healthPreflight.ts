@@ -1,6 +1,5 @@
 
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { flagEnabled } from '../substrate/flagRegistry.js'
 import {
@@ -8,19 +7,15 @@ import {
   MERCURY_CREWMATE_CONTRACT,
 } from '../../engine/system-prompt/mercuryContract.js'
 import { publishAtomic } from '../substrate/fileStore.js'
-import { getCwd } from '../files/cwd.js'
 import {
-  decodeGateVerdict,
-  interpretGateVerdict,
   verdictFromStatuses,
   type HealthStatus,
   type PreflightSummary,
 } from './healthCertCore.js'
-import { computeWorkingTreeSha, gateVerdictPath, healthStateRoot } from './healthReport.js'
+import { healthStateRoot } from './healthReport.js'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { sanitizePath } from '../../sessions/transcripts/sessionStoragePortable.js'
 import { getRipgrepStatus, warmRipgrepStatus } from '../shell/ripgrep.js'
-import { gitSnapshot } from '../../screen/cockpit/gitSnapshot.js'
 import { logError } from '../logs/errorLog.js'
 
 export function lastPreflightPath(): string {
@@ -53,24 +48,6 @@ async function runPreflight(): Promise<PreflightSummary> {
       status: 'ok' as const,
       evidence: `the constitution ${MERCURY_CONSTITUTION.length} chars — repo-owned source; crewmate contract ${MERCURY_CREWMATE_CONTRACT.length} chars`,
     })),
-    wrapped('gate', async () => {
-      let raw: unknown = null
-      try {
-        raw = JSON.parse(await readFile(gateVerdictPath(), 'utf8'))
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code
-        if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
-        raw = null
-      }
-      const git = await gitSnapshot()
-      const repo = git.state === 'live' ? git.data.git : null
-      const treeSha = await computeWorkingTreeSha(getCwd())
-      const head = repo
-        ? { sha: repo.commitHash, dirty: !repo.isClean, treeSha }
-        : { sha: null, dirty: null, treeSha }
-      const res = interpretGateVerdict(decodeGateVerdict(raw), head, Date.now())
-      return { id: 'gate', status: res.status, evidence: res.evidence }
-    }),
     wrapped('ripgrep', async () => {
       await warmRipgrepStatus()
       const rg = getRipgrepStatus()

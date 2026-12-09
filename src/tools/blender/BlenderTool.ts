@@ -381,7 +381,6 @@ export const BlenderTool = buildTool({
       'a .blend file under the project, or a located Blender (MERCURY_BLENDER_BIN, a blender on PATH, the app bundle, Program Files)',
       'either a running Blender with the mercury_blender_bridge add-on installed and enabled, or a located Blender binary for the headless -b road (one process per call)',
     ],
-    proof: 'scripts/blender-bridge/run-all.sh',
   },
   get inputSchema(): SchemaType {
     return inputSchema()

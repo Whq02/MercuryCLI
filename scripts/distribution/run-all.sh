@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: pure
-# gate-watch: .node-version
-# gate-watch: vendor/*.lock.json
-# gate-watch: LICENSE.md TRADEMARKS.md
-# gate-watch: scripts/lib/fixtureApi.ts
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

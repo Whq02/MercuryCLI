@@ -70,7 +70,7 @@ jobs:
         run: bun run build.ts
 
       - name: Package the windows-x64 archive
-        run: node scripts/release/package.mjs --target windows-x64 --allow-stale-verify-receipts
+        run: node scripts/release/package.mjs --target windows-x64
 
       - name: Extract the shipped archive
         shell: pwsh

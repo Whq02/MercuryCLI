@@ -37,7 +37,7 @@ export type VitalsRowSpec =
   | { kind: 'ctx'; key: string; pct: number | null; pctLabel: string; color: string; tail: string; tailColor: string; row: HelmRow }
   | { kind: 'spark'; key: string; label: string; values: number[] }
   | { kind: 'health'; key: string; verdict: 'certified' | 'caution' | 'fault' | null; age: string; stale: boolean; row: HelmRow }
-  | { kind: 'healthAlert'; key: string; text: string; fault: boolean }
+  | { kind: 'healthAlert'; key: string; text: string }
 
 export type VitalsSectionSpec = {
   key: 'usage' | 'health'
@@ -232,7 +232,7 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
       stale: certChip.state === 'live' ? certChip.data.stale : false,
       row: { kind: 'command', command: '/health', label: 'health' },
     },
-    ...(certAlert ? [{ kind: 'healthAlert' as const, key: 'health:alert', text: certAlert.text, fault: certAlert.tone === 'fault' }] : []),
+    ...(certAlert ? [{ kind: 'healthAlert' as const, key: 'health:alert', text: certAlert }] : []),
   ]
 
   const RAIL_PANEL_CHROME = 3

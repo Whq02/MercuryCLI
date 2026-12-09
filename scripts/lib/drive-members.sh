@@ -11,20 +11,29 @@ drive_member_tier() {
   case "$1" in (prove-slow-*) printf slow ;; (*) printf fast ;; esac
 }
 
+drive_member_in_shard() {
+  local shard="${MERCURY_SUITE_SHARD:-}" sum
+  [ -n "$shard" ] || return 0
+  sum=$(printf '%s' "$1" | cksum)
+  [ $(( ${sum%% *} % ${shard#*/} )) -eq $(( ${shard%/*} - 1 )) ]
+}
+
 drive_member_names() {
   local dir="${1%/*}" f name
   for f in "$dir"/prove-*; do
     [ -e "$f" ] || continue
     name="${f##*/}"
-    [ -n "${MERCURY_SUITE_MEMBER:-}" ] || [ "$(drive_member_tier "$name")" = "${MERCURY_SUITE_TIER:-fast}" ] || continue
+    if [ -z "${MERCURY_SUITE_MEMBER:-}" ]; then
+      [ "$(drive_member_tier "$name")" = "${MERCURY_SUITE_TIER:-fast}" ] || continue
+      drive_member_in_shard "${dir##*/}/$name" || continue
+    fi
     printf '%s\n' "$name"
   done
   return 0
 }
 
 drive_member_run() {
-  local suite="$1" f="$2" name="$3" skip="${4:-}" rest="${5:-}" form="${6:-}" tell="${7:-}" bun="${BUN:-$HOME/.bun/bin/bun}" t0=$SECONDS rc=0
-  [ -x "$bun" ] || bun="$(command -v bun 2>/dev/null || printf '%s' "$bun")"
+  local suite="$1" f="$2" name="$3" skip="${4:-}" rest="${5:-}" form="${6:-}" tell="${7:-}" bun="${BUN:-bun}" t0=$SECONDS rc=0
   local root="$PWD" i var
   local -a words=()
   read -r -a words <<<"$rest"

@@ -643,7 +643,6 @@ export const GitTool = buildTool({
     latency: 'fast',
     gate: 'MERCURY_GIT_GRAPH',
     conditions: ['a git repository at, above, or directly below the working directory (or the given cwd)'],
-    proof: 'scripts/builtin-tools/prove-git-plans.ts',
   },
   maxResultSizeChars: 60_000,
   async description() {

@@ -154,10 +154,6 @@ export function probeBuiltinPyright(): PyrightProbe {
   return result
 }
 
-export function _resetPyrightProbeCacheForTesting(): void {
-  probeCache = undefined
-}
-
 export function pyrightWorkspaceConfiguration(section: string | undefined): unknown {
   if (section === 'python') {
     const selection = selectPythonInterpreter()

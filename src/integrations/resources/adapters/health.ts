@@ -1,7 +1,7 @@
 
 import { readFileSync } from 'node:fs'
-import { decodeGateVerdict, decodeLastCertSummary } from '../../../platform/health/healthCertCore.js'
-import { gateVerdictPath, lastCertPath } from '../../../platform/health/healthReport.js'
+import { decodeLastCertSummary } from '../../../platform/health/healthCertCore.js'
+import { lastCertPath } from '../../../platform/health/healthReport.js'
 import type {
   ParsedRef,
   ResourceAdapter,
@@ -10,12 +10,12 @@ import type {
 
 export const healthAdapter: ResourceAdapter = {
   kind: 'health',
-  describe: 'the last health certificate + gate verdict (mercury://health/cert)',
+  describe: 'the last health certificate (mercury://health/cert)',
   async resolve(ref: ParsedRef): Promise<ResourceResult> {
-    if (ref.id !== '' && ref.id !== 'cert' && ref.id !== 'gate' && ref.id !== 'box') {
+    if (ref.id !== '' && ref.id !== 'cert' && ref.id !== 'box') {
       return {
         state: 'absent',
-        note: 'health refs: mercury://health/cert (last certificate) · mercury://health/gate (last gate verdict) · mercury://health/box (this box now: load, memory, the box lock)',
+        note: 'health refs: mercury://health/cert (last certificate) · mercury://health/box (this box now: load, memory, the box lock)',
       }
     }
     if (ref.id === 'box') {
@@ -38,33 +38,6 @@ export const healthAdapter: ResourceAdapter = {
             '',
             'A live reading of this machine; the session facts carry the same box row. Nothing here schedules or throttles.',
           ].join('\n'),
-        },
-      }
-    }
-    if (ref.id === 'gate') {
-      let raw: unknown
-      try {
-        raw = JSON.parse(readFileSync(gateVerdictPath(), 'utf8'))
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
-          return { state: 'absent', note: 'no gate verdict has been written (run scripts/run-all-suites.sh)' }
-        }
-        throw error
-      }
-      const v = decodeGateVerdict(raw)
-      if (!v) {
-        return { state: 'absent', note: 'gate verdict artifact unreadable (not the recorded shape)' }
-      }
-      return {
-        state: 'ok',
-        resource: {
-          ref: 'mercury://health/gate',
-          kind: 'health',
-          title: 'gate verdict',
-          summary: `recorded ${v.ok ? 'GREEN' : 'RED'} · ${v.pass.length} pass / ${v.fail.length} fail${v.fail.length > 0 ? ` (${v.fail.join(', ')})` : ''} · ${v.ranAt} @ ${v.headSha?.slice(0, 8) ?? '?'}${v.dirty ? ' (dirty)' : ''} — /health interprets freshness`,
-          version: `${v.headSha ?? '?'}`,
-          mutable: false,
-          structured: raw,
         },
       }
     }
