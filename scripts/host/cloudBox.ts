@@ -58,14 +58,15 @@ export const rowsOf = (run: { rows: Row[] }, type: string): Row[] => run.rows.fi
 
 export const holdOpen = (flag: string): string => `while [ ! -e ${flag} ]; do sleep 0.2; done`
 
-type AnthropicReply = { model: string; usage: { input_tokens: number; output_tokens: number }; text?: string; shell?: string; stop?: string; cut?: true }
+type AnthropicReply = { model: string; usage: { input_tokens: number; output_tokens: number }; text?: string; shell?: string; tool?: { name: string; input: Row }; stop?: string; cut?: true }
 
 export function anthropicReply(response: ServerResponse, streamed: boolean, reply: AnthropicReply): void {
   const usage = { ...reply.usage, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
   const id = randomUUID().slice(0, 12)
   const message = { id: `msg_${id}`, type: 'message', role: 'assistant', model: reply.model, content: [], stop_reason: null, stop_sequence: null, usage }
-  const block = reply.shell === undefined ? { type: 'text', text: reply.text ?? 'Done.' } : { type: 'tool_use', id: `toolu_${id}`, name: 'Bash', input: { command: reply.shell, description: reply.text ?? 'proof step' } }
-  const stop = reply.stop ?? (reply.shell === undefined ? 'end_turn' : 'tool_use')
+  const tool = reply.tool ?? (reply.shell === undefined ? undefined : { name: 'Bash', input: { command: reply.shell, description: reply.text ?? 'proof step' } })
+  const block = tool === undefined ? { type: 'text', text: reply.text ?? 'Done.' } : { type: 'tool_use', id: `toolu_${id}`, ...tool }
+  const stop = reply.stop ?? (tool === undefined ? 'end_turn' : 'tool_use')
   if (!streamed) return void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...message, content: [block], stop_reason: stop }))
   const opening: [string, unknown][] = [
     ['message_start', { type: 'message_start', message }],

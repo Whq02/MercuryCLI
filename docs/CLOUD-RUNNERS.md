@@ -90,9 +90,11 @@ part did.
 and untracked files stay here. This build's JavaScript and the pinned Linux
 Node, on the first start and nothing after; they are kept in
 `~/.cache/mercury-runner`, or on `--cache-volume`, and the `staged` row says
-how many bytes were sent. This is not a release
-install: the bundled search, shell, language and media packs are not sent, so
-the agent has Grep and Glob there only when the machine has `rg`.
+how many bytes were sent. The agent loads only those files as Mercury: a
+package folder beside them on the machine or on a shared cache volume is never
+read, and a kept copy that is not exactly what was sent is sent again. This is
+not a release install: the bundled search, shell, language and media packs are
+not sent, so the agent has Grep and Glob there only when the machine has `rg`.
 
 **What the machine never gets.** A model key, a sign-in or your settings. The
 agent's model calls travel through an SSH socket back to this computer, which
