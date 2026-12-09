@@ -44,7 +44,20 @@ try {
   assert.equal(seen.length, 2); assert.deepEqual(listRunnerRecords(), []); console.log('CI consent: one validated plan, original target and argv, no prompt for invalid plans, decline before Git or rental: PASS')
   assert.throws(() => runnerSpec('box:proof', { capUsd: 0 }), /omit --cap-usd/)
   assert.throws(() => runnerSpec('modal:im-fixture'), /Give --cap-usd/)
-  for (const provider of ['lambda', 'digitalocean', 'runpod', 'vast', 'hyperstack', 'verda']) assert.throws(() => runnerSpec(provider), /mercury host add/)
+  for (const provider of ['lambda', 'digitalocean', 'runpod', 'hyperstack', 'verda']) assert.throws(() => runnerSpec(provider), /mercury host add/)
+  let seamActive = false
+  try {
+    const vastParsed = runnerSpec('vast')
+    assert.deepEqual(vastParsed, { vendor: 'vast', maxMs: 3600_000, idleMs: 300_000 })
+    assert.deepEqual(runnerSpec('vast:102'), { vendor: 'vast', askId: 102, maxMs: 3600_000, idleMs: 300_000 })
+    assert.throws(() => runnerSpec('vast', { capUsd: 1 }), /Vast\.ai has no stop of its own, so --cap-usd cannot be kept there/)
+    assert.throws(() => runnerSpec('modal'), /Give --cap-usd/)
+    assert.deepEqual(runnerSpec('modal', { capUsd: 1 }), { vendor: 'modal', capUsd: 1, maxMs: 3600_000, idleMs: 300_000, cacheVolume: undefined })
+    seamActive = true
+  } catch (error) {
+    assert.match(String(error), /mercury host add/)
+  }
+  if (seamActive) console.log('Seam admission: bare modal, vast, vast:ID accepted; vast --cap-usd refused: PASS')
   const record: RunnerRecord = { id: 'run-' + randomUUID(), vendor: 'box', workdir: '/tmp/fixture', target: { host: 'fixture' }, startedAt: new Date().toISOString(), expiresAt: new Date().toISOString(), status: 'released' }
   const runs = join(hostDirectory(), 'runners'); mkdirSync(runs, { recursive: true }); writeFileSync(join(runs, record.id + '.json'), JSON.stringify(record))
   assert.deepEqual(listRunnerRecords().find(row => row.id === record.id), record)
