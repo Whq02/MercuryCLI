@@ -1969,9 +1969,10 @@ with its extra-usage figure as Anthropic states it (`"credits: extra usage USD
 12.40 of 50.00 this month"`, read from the usage endpoint together with the
 windows and stamped with them), `"extra usage off"` while the account has it
 turned off, and `"not stated by the endpoint"` when the answer carries no such
-figure; an Anthropic API key still reads
-`"not reported by the provider"`, because Anthropic publishes no balance for a
-key (the Console's billing page is the view, and the admin usage and cost
+figure; an Anthropic API key reads
+`"credits: Anthropic publishes no balance for an API key — the Claude Console
+billing page shows it: platform.claude.com/settings/billing"`, and `credits
+console only` on the side panel's usage card (the admin usage and cost
 reports state spend only). Every figure is a reader's last
 observation with its stamp, sampled in the popup through one door and dropped
 the moment the credential it belongs to changes (never remembered or
