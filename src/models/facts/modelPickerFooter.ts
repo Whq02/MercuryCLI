@@ -29,7 +29,7 @@ export function framedPickerLegend(opts: {
   ].join(' · ')
 }
 
-export const MODEL_PICKER_EXIT_WORDS = 'esc or click outside closes'
+const MODEL_PICKER_EXIT_WORDS = 'esc or click outside closes'
 const MODEL_PICKER_SHORT_EXIT_WORDS = 'esc closes'
 const MODEL_PICKER_WINDOW_WORDS = '←→ window'
 

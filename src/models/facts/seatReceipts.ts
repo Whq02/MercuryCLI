@@ -65,9 +65,3 @@ export function recentWarningReceipt(withinMs = 10_000): SeatReceipt | null {
 export function mintImmediateReceipt(text: string, level: SeatReceipt['level'] = 'info', copyText?: string): void {
   emit({ text, level, ...(copyText !== undefined ? { copyText } : {}) })
 }
-
-export function __resetSeatReceiptsForTests(): void {
-  queue.length = 0
-  listeners.clear()
-  latestWarning = null
-}

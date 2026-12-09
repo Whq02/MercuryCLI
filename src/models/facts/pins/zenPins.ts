@@ -1,7 +1,7 @@
 import { deriveLiveModelName } from '../liveModelName.js'
 
 const ZEN_OBSERVED_AT = '2026-10-09'
-export const ZEN_MODEL_PREFIX = 'zen/'
+const ZEN_MODEL_PREFIX = 'zen/'
 
 export type ZenWireShape = 'chat' | 'responses'
 export type ZenServedShape = ZenWireShape | 'anthropic' | 'google' | 'systemone'
@@ -147,12 +147,4 @@ export function zenServedShapeOf(id: string): ZenServedShape {
 export function zenWireShapeOf(id: string): ZenWireShape | undefined {
   const shape = zenServedShapeOf(id)
   return shape === 'chat' || shape === 'responses' ? shape : undefined
-}
-
-export function zenAcceptsEffort(model: string, effort: string): boolean {
-  return zenDisplayPin(model)?.efforts?.includes(effort) === true
-}
-
-export function zenIsFreeModel(id: string): boolean {
-  return zenDisplayPin(id)?.free === true || /-free$/i.test(zenWireId(id)) || zenWireId(id).toLowerCase() === 'big-pickle'
 }

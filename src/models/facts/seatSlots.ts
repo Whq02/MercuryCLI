@@ -1,7 +1,7 @@
 import { EFFORT_LEVELS } from '../effort/effortLadder.js'
 import type { EffortValue } from '../effort/effort.js'
 
-export const SEAT_EFFORTS: readonly string[] = EFFORT_LEVELS
+const SEAT_EFFORTS: readonly string[] = EFFORT_LEVELS
 
 export function validateSeatEffort(
   raw: string | undefined,
