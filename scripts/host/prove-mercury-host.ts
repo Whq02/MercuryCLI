@@ -51,20 +51,36 @@ await assert.rejects(() => discoverBox({ name: 'bad', kind: 'ssh', target: { hos
 const { hostCommand: hostCli } = await import('../../src/commands/host/index.js')
 const hostOut: string[] = []
 assert.equal(await hostCli(['add', 'fixture', '--ssh', 'fixture.invalid', '--port', '2222', '--os', 'darwin', '--user', 'tester'], { runner, signal, print: t => hostOut.push(t) }), 1)
-assert.match(hostOut.at(-1)!, /That name is already saved for tester@fixture\.invalid\. Pass --replace to update it, or run mercury host remove fixture first\./)
+assert.match(hostOut.at(-1)!, /That name is already saved for tester@fixture\.invalid, so nothing was changed\. Pass --replace to update it, or run mercury host remove fixture first\./)
 assert.equal(await hostCli(['add', 'fixture', '--ssh', 'fixture.invalid', '--port', '2222', '--os', 'darwin', '--user', 'tester', '--replace'], { runner: { ...runner, async run() { throw new Error('ssh refused') } }, signal, print: t => hostOut.push(t) }), 1)
+assert.match(hostOut.at(-1)!, /fixture was not changed: it is still tester@fixture\.invalid\./)
 assert.equal(readBox('fixture')!.target!.port, undefined)
 assert.equal(await hostCli(['add', 'fixture', '--ssh', 'fixture.invalid', '--port', '2222', '--os', 'darwin', '--user', 'tester', '--replace'], { runner, signal, print: t => hostOut.push(t) }), 0)
-assert.equal(hostOut.at(-1), 'Updated computer fixture')
+assert.equal(hostOut.at(-1), 'Updated computer fixture · now tester@fixture.invalid:2222, was tester@fixture.invalid')
 assert.equal(readBox('fixture')!.target!.port, 2222)
+assert.equal(await hostCli(['add', 'fixture', '--ssh', 'fixture.invalid', '--port', '2222', '--os', 'darwin', '--user', 'tester', '--replace'], { runner, signal, print: t => hostOut.push(t) }), 0)
+assert.equal(hostOut.at(-1), 'Saved computer fixture')
+assert.equal(await hostCli(['add', 'UX', '--ssh', 'h', '--os', 'linux'], { runner, signal, print: t => hostOut.push(t) }), 1)
+assert.equal(hostOut.at(-1), 'UX cannot be a computer’s name: use a-z, 0-9 and -, at most 28 characters. Nothing was saved.')
+for (const verb of [['remove', 'UX'], ['status', 'UX'], ['stop', 'UX']]) {
+  assert.equal(await hostCli(verb, { runner, signal, print: t => hostOut.push(t) }), 1)
+  assert.equal(hostOut.at(-1), 'Unknown computer: UX · a saved name uses a-z, 0-9 and - · mercury host status lists saved computers')
+}
 assert.equal(await hostCli(['remove', 'this-computer'], { runner, signal, print: t => hostOut.push(t) }), 1)
 assert.equal(hostOut.at(-1), 'this-computer cannot be removed.')
 assert.equal(await hostCli(['remove', 'fixture'], { runner, signal, print: t => hostOut.push(t) }), 0)
-assert.equal(hostOut.at(-1), 'Removed fixture from this computer. The machine itself was not touched.')
+assert.equal(hostOut.at(-1), 'Removed fixture from this computer. The machine itself was not touched: any model service started there still runs, and stopping it needs the machine saved again.')
 assert.equal(readBox('fixture'), undefined)
 assert.equal(await hostCli(['remove', 'fixture'], { runner, signal, print: t => hostOut.push(t) }), 1)
 assert.match(hostOut.at(-1)!, /Unknown computer: fixture · mercury host status lists saved computers/)
 await discoverBox({ name: 'fixture', kind: 'ssh', target: { host: 'fixture.invalid', user: 'tester' }, os: 'darwin' }, runner, signal)
+const prevDir = process.env.MERCURY_CONFIG_DIR
+const emptyHostDir = join(prevDir!, 'empty-host-status')
+process.env.MERCURY_CONFIG_DIR = emptyHostDir
+try {
+  assert.equal(await hostCli(['status'], { runner, signal, print: t => hostOut.push(t) }), 0)
+  assert.equal(hostOut.at(-1), 'No computers saved yet. Save one: mercury host add <name> --ssh <host> --os linux')
+} finally { process.env.MERCURY_CONFIG_DIR = prevDir }
 console.log('MERCURY HOST GREEN · discovery, persistence, replace, remove, memory, engines and banks; fixtures only')
 assert.ok(existsSync(join(root, 'src/models/hosting/boxRecipes.ts')), 'own computers have memory-based recipes')
 const { BOX_RECIPES, fitsBox, boxFitWords, boxWeightsWords } = await import('../../src/models/hosting/boxRecipes.js')

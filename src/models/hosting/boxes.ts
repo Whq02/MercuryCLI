@@ -64,7 +64,7 @@ export function boxFacts(input: BoxInput, text: string): HostBox {
   })
   return boxSchema.parse({ ...input, os, arch, home: value('HOME'), ...(value('UID') ? { uid: Number(value('UID')) } : {}), memoryGb, unifiedMemory, gpus, engines, bankPaths: lines.filter(line => line.startsWith('BANK ')).map(line => line.slice(5)), discoveredAt: new Date().toISOString() })
 }
-function targetSummary(box: HostBox): string {
+export function boxTargetSummary(box: Pick<HostBox, 'target'>): string {
   if (!box.target) return 'this computer'
   const user = box.target.user ? `${box.target.user}@` : ''
   const port = box.target.port ? `:${box.target.port}` : ''
@@ -75,12 +75,20 @@ export async function discoverBox(input: BoxInput, runner: HostRunner = hostRunn
   if (input.kind === 'ssh' && input.name === 'this-computer') throw new Error('The name this-computer is reserved for the computer running Mercury.')
   if (input.kind === 'ssh' && !input.target || input.kind === 'this-computer' && input.target) throw new Error('Choose this computer or an SSH target, not both.')
   const previous = readBox(input.name)
-  if (previous && (previous.kind !== input.kind || JSON.stringify(previous.target) !== JSON.stringify(input.target))) {
-    if (!options.replace || previous.kind !== input.kind) {
-      throw new Error(`That name is already saved for ${targetSummary(previous)}. Pass --replace to update it, or run mercury host remove ${input.name} first.`)
-    }
+  const changed = previous !== undefined && (previous.kind !== input.kind || JSON.stringify(previous.target) !== JSON.stringify(input.target))
+  if (changed && (!options.replace || previous.kind !== input.kind)) {
+    throw new Error(`That name is already saved for ${boxTargetSummary(previous)}, so nothing was changed. Pass --replace to update it, or run mercury host remove ${input.name} first.`)
   }
-  const text = input.target ? (await inspectSsh(input.target, runner, signal, input.os ?? 'linux')).facts! : await inspectBoxMachine(undefined, input.os, runner, signal)
+  let text: string
+  try {
+    text = input.target ? (await inspectSsh(input.target, runner, signal, input.os ?? 'linux')).facts! : await inspectBoxMachine(undefined, input.os, runner, signal)
+  } catch (error) {
+    if (changed && previous) {
+      const msg = error instanceof Error ? error.message : String(error)
+      throw new Error(`${msg.trimEnd()}\n${input.name} was not changed: it is still ${boxTargetSummary(previous)}.`)
+    }
+    throw error
+  }
   const box = boxFacts(input, text)
   writeBox(box)
   return box

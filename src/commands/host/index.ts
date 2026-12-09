@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 import { registerBoxServer, stopBoxTunnel } from '../../models/hosting/boxRegistration.js'
-import { discoverBox, listBoxes, readBox, removeBox, type HostBox } from '../../models/hosting/boxes.js'
+import { boxNameSchema, boxTargetSummary, discoverBox, listBoxes, readBox, removeBox, type HostBox } from '../../models/hosting/boxes.js'
 import { BOX_RECIPES, boxFitWords, boxWeightsWords, fitsBox } from '../../models/hosting/boxRecipes.js'
 import { boxEngineLogs, boxEngineStatus, restartBoxEngine, startBoxEngine, stopBoxEngine } from '../../models/hosting/boxEngine.js'
 import { boxServiceLifetimeWords } from '../../models/hosting/boxService.js'
@@ -18,26 +18,44 @@ export async function hostCommand(args: string[], options: { runner?: HostRunner
     if (!action || value.help) { print(HOST_HELP); return 0 }
     if (extra.length || !['start', 'add', 'remove', 'status', 'stop', 'restart', 'logs', 'uninstall', 'recipes'].includes(action)) throw new Error(HOST_HELP)
     if (action !== 'start' && recipeId) throw new Error('Unexpected argument: ' + recipeId)
+    const checkName = (candidate: string): void => {
+      if (!boxNameSchema.safeParse(candidate).success) {
+        throw new Error(`Unknown computer: ${candidate} · a saved name uses a-z, 0-9 and - · mercury host status lists saved computers`)
+      }
+    }
     if (action === 'add') {
       if (!name || !value.ssh || !['darwin', 'linux', 'windows'].includes(value.os ?? '')) throw new Error('host add needs a name, --ssh host and --os darwin|linux|windows.')
-      const existed = readBox(name) !== undefined
+      if (!boxNameSchema.safeParse(name).success) throw new Error(`${name} cannot be a computer’s name: use a-z, 0-9 and -, at most 28 characters. Nothing was saved.`)
+      const previous = readBox(name)
       const box = await discoverBox({ name, kind: 'ssh', os: value.os as HostBox['os'], target: { host: value.ssh, user: value.user, key: value.key ? localKeyPath(value.key) : undefined, port: value.port ? Number(value.port) : undefined } }, runner, signal, { replace: value.replace === true })
-      print((existed && value.replace ? 'Updated computer ' : 'Saved computer ') + box.name); return 0
+      const changed = previous !== undefined && JSON.stringify(previous.target) !== JSON.stringify(box.target)
+      print(changed ? `Updated computer ${box.name} · now ${boxTargetSummary(box)}, was ${boxTargetSummary(previous)}` : 'Saved computer ' + box.name); return 0
     }
     if (action === 'remove') {
       if (!name) throw new Error('Name a saved computer to remove.')
       if (name === 'this-computer') throw new Error('this-computer cannot be removed.')
+      checkName(name)
       if (!removeBox(name)) throw new Error('Unknown computer: ' + name + ' · mercury host status lists saved computers')
-      print(`Removed ${name} from this computer. The machine itself was not touched.`); return 0
+      print(`Removed ${name} from this computer. The machine itself was not touched: any model service started there still runs, and stopping it needs the machine saved again.`); return 0
     }
     if (action === 'recipes') {
+      if (name) checkName(name)
       const box = name ? readBox(name) : undefined
       if (name && !box) throw new Error('Unknown computer: ' + name)
       for (const recipe of BOX_RECIPES) print(recipe.id + ' · ' + recipe.label + ' · ' + recipe.verified.by + (box ? ' · ' + boxFitWords(recipe, box) : ' · needs ' + recipe.memoryGb + ' GB'))
       return 0
     }
-    if (action === 'status' && !name) { for (const box of listBoxes()) { try { print((await boxEngineStatus(box, runner, signal)).words) } catch (error) { print(box.name + ' · status unavailable · ' + String(error)) } } return 0 }
+    if (action === 'status' && !name) {
+      const boxes = listBoxes()
+      if (boxes.length === 0) {
+        print('No computers saved yet. Save one: mercury host add <name> --ssh <host> --os linux')
+        return 0
+      }
+      for (const box of boxes) { try { print((await boxEngineStatus(box, runner, signal)).words) } catch (error) { print(box.name + ' · status unavailable · ' + String(error)) } }
+      return 0
+    }
     if (!name) throw new Error('Name a saved computer or this-computer.')
+    checkName(name)
     const box = readBox(name) ?? (name === 'this-computer' ? await discoverBox({ name, kind: 'this-computer' }, runner, signal) : undefined)
     if (!box) throw new Error('Unknown computer: ' + name + ' · mercury host add or /llmhost → One of my computers')
     if (action === 'start') {
