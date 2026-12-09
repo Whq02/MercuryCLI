@@ -9,14 +9,13 @@ export type Turn =
   | { calls: ScriptedCall[]; text?: string; usage?: { input: number; output: number; cost?: number }; reasoning?: ScriptedReasoning; finishReason?: string }
   | { error: { status: number; body: unknown; headers?: Record<string, string> } }
   | { cut: { reasoning?: ScriptedReasoning; text?: string; calls?: ScriptedCall[] } }
-  | { drop: true }
   | { refusal: true; text?: string; usage?: { input: number; output: number } }
 export type Captured = { dialect: Dialect; path: string; body: Record<string, unknown> }
 
 const sse = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`
 const evt = (name: string, obj: unknown): string => `event: ${name}\n${sse(obj)}`
 
-function anthropicSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown } | { drop: unknown }>, ordinal: number): string {
+function anthropicSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>, ordinal: number): string {
   const usage = {
     input_tokens: 'usage' in turn && turn.usage ? turn.usage.input : 8,
     cache_creation_input_tokens: 0,
@@ -93,7 +92,7 @@ function responsesCutSse(turn: Extract<Turn, { cut: unknown }>, ordinal: number)
   return out.join('')
 }
 
-function responsesSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown } | { drop: unknown }>, ordinal: number): string {
+function responsesSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>, ordinal: number): string {
   const out: string[] = [sse({ type: 'response.created', response: { id: `resp_${ordinal}` } })]
   if (turn.reasoning !== undefined) {
     const itemId = `rs_${ordinal}`
@@ -123,7 +122,7 @@ function responsesSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown } 
   return out.join('')
 }
 
-function chatSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown } | { drop: unknown }>): string {
+function chatSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>): string {
   const out: string[] = []
   const input = 'usage' in turn && turn.usage ? turn.usage.input : 8
   const output = 'usage' in turn && turn.usage ? turn.usage.output : 3
@@ -143,7 +142,7 @@ function chatSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown } | { d
   return out.join('')
 }
 
-function geminiSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown } | { drop: unknown }>): string {
+function geminiSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>): string {
   const input = 'usage' in turn && turn.usage ? turn.usage.input : 8
   const output = 'usage' in turn && turn.usage ? turn.usage.output : 3
   const usageMetadata = { promptTokenCount: input, candidatesTokenCount: output, totalTokenCount: input + output }
@@ -244,10 +243,6 @@ export async function startOverflowFixture(options: { stream?: (request: Capture
         }
         const turn = typeof turns === 'function' ? turns({ dialect, path, body }) : turns[ordinal] ?? { text: 'script exhausted' }
         const n = ordinal++
-        if ('drop' in turn) {
-          req.socket.destroy()
-          return
-        }
         if ('error' in turn) {
           res.writeHead(turn.error.status, { 'content-type': 'application/json', ...(turn.error.headers ?? {}) })
           res.end(JSON.stringify(turn.error.body))
