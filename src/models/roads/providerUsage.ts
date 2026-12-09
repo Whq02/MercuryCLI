@@ -9,7 +9,7 @@ import {
 import { invalidateOnDiskChange } from '../sign-in/lifecycle/oauthLifecycle.js'
 import { getEngineModel } from '../catalogue/engineModel.js'
 import type { ProviderSnapshot } from './modelRegistry.js'
-import type { ProviderFamilyId } from './providerAdapter.js'
+import type { ProviderFamilyId, ProviderPresenceFacts } from './providerAdapter.js'
 import { formatClock, formatCountdown, quotaWindows, type QuotaWindow } from '../../screen/cockpit-gauges/quota.js'
 import {
   anthropicWindowClosedUntil,
@@ -144,6 +144,7 @@ export interface ProviderFamilyPresence {
   credentialed: boolean
   credentialLabel?: string
   identity?: string
+  presence?: ProviderPresenceFacts
 }
 
 export interface ProviderFamilyReads {
@@ -272,6 +273,7 @@ export function providerFamilyPresences(
       credentialed: account.kind !== 'none',
       ...(account.kind !== 'none' ? { credentialLabel: account.label } : {}),
       ...(identity !== undefined && identity !== '' ? { identity } : {}),
+      ...(provider.description.presence !== undefined ? { presence: provider.description.presence } : {}),
     }
   })
 }

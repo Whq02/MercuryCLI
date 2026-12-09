@@ -153,6 +153,20 @@ export const UnityTool = buildTool({
   },
   userFacingName: () => 'Unity',
   shouldDefer: true,
+  capability: {
+    intents: [
+      'drive the running unity editor',
+      'inspect unity scenes hierarchy and console',
+      'control unity play mode and run unity test runner',
+    ],
+    units: ['game-engine'],
+    class: 'mutation',
+    operations: [...unityBridgeVerbNames(), 'unity_status', 'unity_bridge_install', 'unity_bridge_uninstall'],
+    cancellation: 'cooperative',
+    latency: 'interactive',
+    gate: 'MERCURY_UNITY',
+    conditions: ['a Unity project root (Assets/ and ProjectSettings/)', 'the mercury_unity_bridge package listening on loopback'],
+  },
   get inputSchema(): SchemaType {
     return inputSchema()
   },

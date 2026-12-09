@@ -15,29 +15,50 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const SCRATCHPAD_WALK_ENTRIES = 20_000
 
-async function recordedOwners(): Promise<{ owners: ScratchpadOwner[]; stale: string[] }> {
+const OWNER_READ_BATCH = 64
+
+async function recordedOwners(includeStale = true): Promise<{ owners: ScratchpadOwner[]; stale: string[] }> {
   const home = getMercuryHome()
+  const ownersDir = scratchpadOwnersDir()
   const owners: ScratchpadOwner[] = []
   const stale: string[] = []
   let names: string[]
   try {
-    names = await readdir(scratchpadOwnersDir())
+    names = await readdir(ownersDir)
   } catch {
     return { owners, stale }
   }
-  for (const name of names) {
-    const path = join(scratchpadOwnersDir(), name)
-    let record: Partial<ScratchpadOwner> | null
-    try {
-      record = JSON.parse(await readFile(path, 'utf8')) as Partial<ScratchpadOwner> | null
-    } catch (error) {
-      passedOver(error)
-      continue
+  for (let at = 0; at < names.length; at += OWNER_READ_BATCH) {
+    const batch = names.slice(at, at + OWNER_READ_BATCH)
+    const texts = await Promise.all(
+      batch.map(async name => {
+        const path = join(ownersDir, name)
+        try {
+          return { path, text: await readFile(path, 'utf8') }
+        } catch (error) {
+          passedOver(error)
+          return null
+        }
+      }),
+    )
+    for (const entry of texts) {
+      if (entry === null) continue
+      let record: Partial<ScratchpadOwner> | null
+      try {
+        record = JSON.parse(entry.text) as Partial<ScratchpadOwner> | null
+      } catch (error) {
+        passedOver(error)
+        continue
+      }
+      if (record === null || typeof record !== 'object') continue
+      if (!includeStale && record.home !== home) continue
+      if (typeof record.dir !== 'string' || typeof record.pid !== 'number' || !hasSessionScratchpadPath(record.dir) || scratchpadOwnerRecord(record.dir) !== entry.path) continue
+      if (!existsSync(record.dir)) {
+        if (includeStale) stale.push(entry.path)
+      } else if (record.home === home && isSessionScratchpad(record.dir)) {
+        owners.push({ home, dir: record.dir, pid: record.pid, ...(typeof record.procStart === 'string' ? { procStart: record.procStart } : {}) })
+      }
     }
-    if (record === null || typeof record !== 'object') continue
-    if (typeof record.dir !== 'string' || typeof record.pid !== 'number' || !hasSessionScratchpadPath(record.dir) || scratchpadOwnerRecord(record.dir) !== path) continue
-    if (!existsSync(record.dir)) stale.push(path)
-    else if (record.home === home && isSessionScratchpad(record.dir)) owners.push({ home, dir: record.dir, pid: record.pid, ...(typeof record.procStart === 'string' ? { procStart: record.procStart } : {}) })
   }
   return { owners, stale }
 }
@@ -63,8 +84,8 @@ async function workerOwners(): Promise<ScratchpadOwner[]> {
   }
 }
 
-export async function readScratchpadCensus(): Promise<{ idle: string[]; staleOwnerRecords: string[] }> {
-  const recorded = await recordedOwners()
+export async function readScratchpadCensus(opts?: { includeStale?: boolean }): Promise<{ idle: string[]; staleOwnerRecords: string[] }> {
+  const recorded = await recordedOwners(opts?.includeStale !== false)
   const owners = [...recorded.owners, ...(await workerOwners())]
   if (owners.length === 0) return { idle: [], staleOwnerRecords: recorded.stale }
   const { getProcessStartTokensAsync } = await import('./ownerWatch.js')
@@ -81,7 +102,7 @@ export async function readScratchpadCensus(): Promise<{ idle: string[]; staleOwn
 }
 
 export async function idleScratchpads(): Promise<string[]> {
-  return (await readScratchpadCensus()).idle
+  return (await readScratchpadCensus({ includeStale: false })).idle
 }
 
 export async function forgetStaleOwnerRecords(paths: readonly string[]): Promise<void> {

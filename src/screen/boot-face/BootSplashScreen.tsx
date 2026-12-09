@@ -26,7 +26,7 @@ import { takeFaceUpdateNotice, UPDATE_NOTICE_STAY_MS } from '../../platform/upda
 import { deriveFamilySlotGroups } from '../../models/roads/accountSlots.js';
 import { useSignInEpoch } from '../../models/sign-in/account-ledger/useSignInEpoch.js';
 import { useCatalogueEpoch } from '../model-picker/useCatalogueEpoch.js';
-import { projectDisplayName, scanBootCardFacts, type BootProjectFact } from './bootCardFacts.js';
+import { projectDisplayName, scanBootFaceFacts, workedInProjects, type BootProjectFact } from './bootCardFacts.js';
 import { plainWorldWhy, stripFacts, type PlainWorldWhy } from '../routes/surfaceRoute.js';
 import { consumeFaceDoorDeepLink, consumeKitManagerDeepLink, peekFaceDoorOpener } from '../../platform/substrate/splashHandover.js';
 import { enterBootSettings, settleAbsentChat } from '../routes/surfaceRoute.js';
@@ -139,7 +139,18 @@ export function BootSplashScreen(): React.ReactNode {
   };
   const signInEpoch = useSignInEpoch();
 
-  const [facts] = useState(() => scanBootCardFacts(getCwd(), getSessionId()));
+  const [facts, setFacts] = useState(() => scanBootFaceFacts(getCwd(), getSessionId()));
+  useLoad(signal => {
+    const cwd = getCwd();
+    const sessionId = getSessionId();
+    const timer = startTimeout(() => {
+      if (signal.aborted) return;
+      const seen = workedInProjects(sessionId);
+      if (signal.aborted) return;
+      setFacts(prev => ({ ...prev, pickerProjects: seen.filter(s => s.dir !== cwd) }));
+    }, 0);
+    return () => stopTimeout(timer);
+  }, []);
   const [updateLine, setUpdateLine] = useState(() => takeFaceUpdateNotice());
   useTimer(() => {
     if (updateLine === null) return;

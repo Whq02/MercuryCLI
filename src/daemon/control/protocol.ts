@@ -286,6 +286,8 @@ export interface SignInFamilyViewV1 {
   row?: string
   why?: string
   unfetched?: boolean
+  unprobed?: boolean
+  processPresence?: { keyed: boolean }
   catalogueReadAt?: number
   signedInAt?: number | null
   refused?: { status: 401 | 403; at: number }

@@ -71,6 +71,7 @@ const memorySpellingRules: StoreSpellingRules = {
     const plain = sanitizePathComponent(spelling)
     return name === plain || name === capSanitizedName(plain, spelling)
   },
+  foldCanMergeDistinctDirs: canonical => findCanonicalGitRoot(canonical) === canonical,
 }
 
 export function mnemeProjectKeyFor(root: string): string {
