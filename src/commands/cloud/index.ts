@@ -4,7 +4,7 @@ import { CLOUD_CI_PROFILE_REL, cloudProfileCommand, composeCloudCiArgs, loadSave
 import { attachCloudAgent, forgetCloudAgent, runCloudAgent, stopCloudAgentFollower, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { runCloudCi } from '../../models/hosting/compute/ci.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
-import { readRunnerEvents } from '../../models/hosting/compute/events.js'
+import { readRunnerEvents, failedRow } from '../../models/hosting/compute/events.js'
 import { listRunnerRecords, markRunnerStopping, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
 import { unconfirmedVastRentalNotices } from '../../models/hosting/compute/rental.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -49,7 +49,7 @@ async function mayStart(action: 'ci' | 'agent', options: CloudOptions): Promise<
   return { ask }
 }
 
-const CLI_PROFILE_FLAGS = ['--target', '--cap-usd', '--shards', '--parallel', '--max-seconds', '--idle-seconds', '--cache-volume', '--runtime', '--image'] as const
+const CLI_PROFILE_FLAGS = ['--target', '--cap-usd', '--shards', '--parallel', '--max-seconds', '--idle-seconds', '--cache-volume', '--runtime', '--image', '--max-network-usd', '--setup'] as const
 
 function composeCliProfileArgs(rest: string[], cwd: string): string[] {
   const flags = new Map<string, string>()
@@ -60,6 +60,9 @@ function composeCliProfileArgs(rest: string[], cwd: string): string[] {
       throw new Error('Unknown, repeated or incomplete cloud ci option: ' + name)
     }
     flags.set(name, value)
+  }
+  if (flags.has('--runtime') && flags.has('--image')) {
+    throw new Error('Choose an image or bare SSH, not both.')
   }
   const target = flags.get('--target')
   if (!target) throw new Error('Choose a target with --target box:NAME, --target modal[:im-ID], or --target vast[:ID], and either save .mercury/cloud-ci.json or pass -- COMMAND [ARG …].')
@@ -98,8 +101,10 @@ function composeCliProfileArgs(rest: string[], cwd: string): string[] {
   let merged = head
   if (flags.has('--runtime')) merged = [...stripFlag(stripFlag(merged, '--runtime'), '--image'), '--runtime', flags.get('--runtime')!]
   if (flags.has('--image')) merged = [...stripFlag(stripFlag(merged, '--runtime'), '--image'), '--image', flags.get('--image')!]
-  if (flags.has('--idle-seconds')) merged = [...merged, '--idle-seconds', flags.get('--idle-seconds')!]
-  if (flags.has('--cache-volume')) merged = [...merged, '--cache-volume', flags.get('--cache-volume')!]
+  if (flags.has('--idle-seconds')) merged = [...stripFlag(merged, '--idle-seconds'), '--idle-seconds', flags.get('--idle-seconds')!]
+  if (flags.has('--cache-volume')) merged = [...stripFlag(merged, '--cache-volume'), '--cache-volume', flags.get('--cache-volume')!]
+  if (flags.has('--max-network-usd')) merged = [...stripFlag(merged, '--max-network-usd'), '--max-network-usd', flags.get('--max-network-usd')!]
+  if (flags.has('--setup')) merged = [...stripFlag(merged, '--setup'), '--setup', flags.get('--setup')!]
   return [...merged, ...tail]
 }
 
@@ -132,11 +137,20 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
       return yes
     }
     if (action === 'ci') {
+      let ciArgs = rest
+      if (!rest.includes('--')) {
+        try {
+          ciArgs = composeCliProfileArgs(rest, cwd)
+        } catch (error) {
+          write(JSON.stringify(failedRow(error)) + '\n')
+          throw error
+        }
+      }
       const io: Parameters<typeof runCloudCi>[1] = { cwd, signal, write }
       if (ui?.onProgress) io.onProgress = ui.onProgress
       if (ui?.confirmCi) io.confirm = plan => ui.confirmCi!(plan, asked)
       else if (asked !== undefined) io.confirm = plan => asked(ciQuestion(plan))
-      settled = runCloudCi(rest, io)
+      settled = runCloudCi(ciArgs, io)
     } else {
       const io: AgentIo = { cwd, signal, write }
       if (ui?.onProgress) io.onProgress = ui.onProgress
@@ -153,9 +167,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
   const actions: Record<string, (rest: string[]) => Promise<number>> = {
     ci: async rest => {
       const session = rest.length === 0 ? await callerSessionId() : null
-      if (session !== null) return askGrantedCi(session, print)
-      if (!rest.includes('--')) return start('ci', composeCliProfileArgs(rest, cwd))
-      return start('ci', rest)
+      return session === null ? start('ci', rest) : askGrantedCi(session, print)
     },
     agent: rest => start('agent', rest),
     profile: rest => cloudProfileCommand(rest, { cwd, print, json: output.json }),
