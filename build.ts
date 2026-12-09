@@ -1,5 +1,6 @@
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -126,7 +127,6 @@ async function buildBundles() {
   const [boardResult, guardResult, engineResult, result, verifier, documentLibraries] = await Promise.all([
     Bun.build({
       entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.board)],
-      outdir: OUT,
       naming: BUNDLE_FILES.board,
       target: 'node',
       format: 'esm',
@@ -134,7 +134,6 @@ async function buildBundles() {
     }),
     Bun.build({
       entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.guard)],
-      outdir: OUT,
       naming: BUNDLE_FILES.guard,
       target: 'node',
       format: 'esm',
@@ -142,7 +141,6 @@ async function buildBundles() {
     }),
     Bun.build({
       entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.engine)],
-      outdir: OUT,
       naming: BUNDLE_FILES.engine,
       target: 'node',
       format: 'esm',
@@ -225,42 +223,55 @@ async function buildBundles() {
   const { stampNoticeOnSource, hasCurrentNoticeStamp } = await import('./src/platform/product/legalNotice.ts');
   const cliFiles: { name: string; bytes: number; sha256: string }[] = [];
   let cliLoadedAtStart: string[] = [];
+  const NEUTRAL_VENDOR = '/mercury/vendor/';
+  const modulesDir = resolve(ROOT, 'node_modules');
+  const realModulesDir = existsSync(modulesDir) ? realpathSync(modulesDir) : modulesDir;
+  const rootsToErase = [ROOT, realpathSync(ROOT), dirname(realModulesDir)].filter((r, i, a) => a.indexOf(r) === i);
+  const homeDir = homedir();
+  const forbiddenHomeDirs = homeDir.length > 1 && homeDir !== '/root' ? [`${homeDir}/`] : [];
+  const vendorDirsToErase = [...rootsToErase.map((root) => `${root}/node_modules`), realModulesDir]
+    .filter((dir, i, a) => a.indexOf(dir) === i);
+  const spellingsOf = (prefix: string): string[] => {
+    if (process.platform !== 'win32') return [prefix];
+    const forward = prefix.replace(/\\/g, '/');
+    const backward = prefix.replace(/\//g, '\\');
+    const escaped = backward.replace(/\\/g, '\\\\');
+    const driveCases = (p: string): string[] => (/^[A-Za-z]:/.test(p) ? [p[0]!.toUpperCase() + p.slice(1), p[0]!.toLowerCase() + p.slice(1)] : [p]);
+    return [forward, backward, escaped].flatMap(driveCases).filter((p, i, a) => a.indexOf(p) === i);
+  };
+  const neutralOf = (name: string, raw: string): string => {
+    let neutral = raw;
+    for (const dir of vendorDirsToErase) {
+      for (const spelling of spellingsOf(`${dir}/`)) neutral = neutral.split(spelling).join(NEUTRAL_VENDOR);
+    }
+    for (const forbidden of [...rootsToErase, ...forbiddenHomeDirs]) {
+      for (const spelling of spellingsOf(forbidden)) {
+        if (neutral.includes(spelling)) {
+          const at = neutral.indexOf(spelling);
+          throw new Error(
+            `build host path leaked into dist/${name} beyond the vendored-module __filename seam: …${neutral.slice(Math.max(0, at - 80), at + spelling.length + 40)}…`,
+          );
+        }
+      }
+    }
+    for (const seam of neutral.matchAll(/__(filename|dirname)\s*=\s*"((?:[^"\\]|\\.)*)"/g)) {
+      if (!seam[2]!.startsWith(NEUTRAL_VENDOR)) {
+        throw new Error(
+          `a bundled CommonJS module keeps its build-host path in dist/${name}: __${seam[1]}="${seam[2]}" — the vendored-module seam erases ${vendorDirsToErase.map((dir) => `${dir}/`).join(', ')}; add the prefix this literal carries to the erased set`,
+        );
+      }
+    }
+    return neutral;
+  };
+  mkdirSync(OUT, { recursive: true });
+  for (const [name, builtOne] of [
+    [BUNDLE_FILES.board, boardResult],
+    [BUNDLE_FILES.guard, guardResult],
+    [BUNDLE_FILES.engine, engineResult],
+  ] as const) {
+    writeFileSync(resolve(OUT, name), neutralOf(name, await builtOne.outputs[0]!.text()));
+  }
   {
-    const NEUTRAL_VENDOR = '/mercury/vendor/';
-    const rootsToErase = [ROOT, realpathSync(ROOT)].filter((r, i, a) => a.indexOf(r) === i);
-    const modulesDir = resolve(ROOT, 'node_modules');
-    const vendorDirsToErase = [...rootsToErase.map((root) => `${root}/node_modules`), existsSync(modulesDir) ? realpathSync(modulesDir) : modulesDir]
-      .filter((dir, i, a) => a.indexOf(dir) === i);
-    const spellingsOf = (prefix: string): string[] => {
-      if (process.platform !== 'win32') return [prefix];
-      const forward = prefix.replace(/\\/g, '/');
-      const backward = prefix.replace(/\//g, '\\');
-      const escaped = backward.replace(/\\/g, '\\\\');
-      const driveCases = (p: string): string[] => (/^[A-Za-z]:/.test(p) ? [p[0]!.toUpperCase() + p.slice(1), p[0]!.toLowerCase() + p.slice(1)] : [p]);
-      return [forward, backward, escaped].flatMap(driveCases).filter((p, i, a) => a.indexOf(p) === i);
-    };
-    const neutralOf = (name: string, raw: string): string => {
-      let neutral = raw;
-      for (const dir of vendorDirsToErase) {
-        for (const spelling of spellingsOf(`${dir}/`)) neutral = neutral.split(spelling).join(NEUTRAL_VENDOR);
-      }
-      for (const root of rootsToErase) {
-        if (neutral.includes(root)) {
-          const at = neutral.indexOf(root);
-          throw new Error(
-            `build root leaked into dist/${name} beyond the vendored-module __filename seam: …${neutral.slice(Math.max(0, at - 80), at + root.length + 40)}…`,
-          );
-        }
-      }
-      for (const seam of neutral.matchAll(/__(filename|dirname)\s*=\s*"((?:[^"\\]|\\.)*)"/g)) {
-        if (!seam[2]!.startsWith(NEUTRAL_VENDOR)) {
-          throw new Error(
-            `a bundled CommonJS module keeps its build-host path in dist/${name}: __${seam[1]}="${seam[2]}" — the vendored-module seam erases ${vendorDirsToErase.map((dir) => `${dir}/`).join(', ')}; add the prefix this literal carries to the erased set`,
-          );
-        }
-      }
-      return neutral;
-    };
     const built: CliFile[] = [];
     for (const output of result.outputs) {
       const name = output.path.replace(/^.*[\\/]/, '');
@@ -324,7 +335,7 @@ async function buildBundles() {
     for (const log of verifier.logs) console.error(log);
     process.exit(1);
   }
-  const verifierText = await verifier.outputs[0]!.text();
+  const verifierText = neutralOf(BUNDLE_FILES.verifier, await verifier.outputs[0]!.text());
   const { builtinModules } = await import('node:module');
   const builtin = new Set(builtinModules);
   const bare = [
