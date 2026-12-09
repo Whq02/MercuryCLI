@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, watch } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -450,8 +450,8 @@ try {
   const resumedRead = resumedDoor.read({})
   check('Resume keeps unacknowledged deliveries and door count', resumedRead.ok && resumedRead.count === 4 && resumedRead.events.length === 2 && resumedRead.events[0]!.eventId === replyToCloud.eventId, resumedRead)
 
-  let noopNotifies = 0
-  const watcher = watch(work, (_e, file) => { if (file === 'board.sqlite.notify') noopNotifies++ })
+  const notifyPath = join(work, 'board.sqlite.notify')
+  rmSync(notifyPath, { force: true })
   advanceTo(nowMs + 2_000)
   let noopOk = 0
   let rateLimited = 0
@@ -461,9 +461,8 @@ try {
     if (r.ok) noopOk++
     else { rateLimited++; rateLimitReason = r.reason }
   }
-  await new Promise(resolve => setTimeout(resolve, 150))
-  watcher.close()
-  check('S5: re-acknowledging an already-acknowledged event publishes zero notify signals and per-second rate limit bounds ops/s across reads and posts', noopNotifies === 0 && noopOk === 10 && rateLimited === 10 && rateLimitReason.includes('Too many board operations per second'), { noopNotifies, noopOk, rateLimited, rateLimitReason })
+  const notifyCreated = existsSync(notifyPath)
+  check('S5: re-acknowledging an already-acknowledged event publishes zero notify signals and per-second rate limit bounds ops/s across reads and posts', !notifyCreated && noopOk === 10 && rateLimited === 10 && rateLimitReason.includes('Too many board operations per second'), { notifyCreated, noopOk, rateLimited, rateLimitReason })
 
   advanceTo(nowMs + 2_000)
   const alreadySent = 6
