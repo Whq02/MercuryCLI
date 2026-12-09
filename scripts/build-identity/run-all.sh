@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: cpu
-# gate-watch: src/daemon/runner/*
-# gate-watch: src/platform/config/**
-# gate-watch: src/platform/health/healthReport.ts
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

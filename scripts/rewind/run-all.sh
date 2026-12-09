@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: cpu
-# gate-watch: src/engine/connector/**
-# gate-watch: src/engine/message-shapes/message.ts
-# gate-watch: src/engine/message-shapes/noticeRows.ts
-# gate-watch: src/engine/rows/*
-# gate-watch: src/platform/health/sections/crew.ts
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

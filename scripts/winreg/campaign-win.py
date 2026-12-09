@@ -41,7 +41,7 @@ _tmp_root = os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()
 
 pkg = subprocess.run(
     [NODE, os.path.join(REPO, "scripts", "release", "package.mjs"), "--target", "windows-x64",
-     "--allow-stale-verify-receipts", "--unsigned"],
+     "--unsigned"],
     capture_output=True, encoding="utf-8", errors="replace", cwd=REPO,
 )
 if pkg.returncode != 0:

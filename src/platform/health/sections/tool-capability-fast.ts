@@ -77,7 +77,7 @@ export function toolCapabilityFastChecks(): CheckSpec[] {
           status: 'ok' as const,
           evidence:
             `${s.withTransactionIntegration} declare transactions · ${s.withExecutionIntegration} declare executions · ` +
-            `${s.withResourceOutputs} declare mercury:// outputs · ${s.withProof} name a focused proof · ` +
+            `${s.withResourceOutputs} declare mercury:// outputs · ` +
             `units covered: ${s.unitsCovered.length}`,
         }
       },

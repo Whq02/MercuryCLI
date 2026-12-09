@@ -8,7 +8,7 @@ import { stageInstall } from '../lib/stagedInstall.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-profile-daemon-follows-deploy: [SKIP] the source deploy is a POSIX install')
+  console.log('prove-slow-profile-daemon-follows-deploy: [SKIP] the source deploy is a POSIX install')
   process.exit(0)
 }
 

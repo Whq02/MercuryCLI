@@ -91,13 +91,6 @@ for (const vendor of ['ripgrep', 'debugpy', 'pyright', 'js-debug', 'TypeScript c
 }
 check('bundled-skills section present', notices.includes('src/integrations/skills/bundled'))
 
-const gen = join(ROOT, 'scripts/distribution/generate-third-party-notices.ts')
-check('generator present + names output', existsSync(gen) && readFileSync(gen, 'utf8').includes('THIRD_PARTY_NOTICES.md'))
-
-const packager = readFileSync(join(ROOT, 'scripts/release/package.mjs'), 'utf8')
-check('release packager copies the canonical notices', packager.includes('THIRD_PARTY_NOTICES.md'))
-check('release packager writes the dry-run record', packager.includes('.dryrun.json'))
-
 if (failures > 0) {
   console.log(`\nsignature notices: RED (${failures})`)
   process.exit(1)

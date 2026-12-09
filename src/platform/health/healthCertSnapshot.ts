@@ -1,13 +1,12 @@
 import { readFileSync } from 'node:fs'
 import {
   composeChip,
-  decodeGateVerdict,
   decodeLastCertSummary,
   decodePreflightSummary,
   type ComposedCertChip,
 } from './healthCertCore.js'
 import { lastPreflightPath } from './healthPreflight.js'
-import { healthCertEnabled, gateVerdictPath, lastCertPath } from './healthReport.js'
+import { healthCertEnabled, lastCertPath } from './healthReport.js'
 import { type Snapshot } from '../../screen/cockpit/types.js'
 import { isENOENT } from '../errors/errors.js'
 
@@ -33,8 +32,7 @@ export function healthCertSnapshot(): Snapshot<{ data: ComposedCertChip }> {
     }
     const summary = decodeLastCertSummary(readJson(lastCertPath()))
     const preflight = decodePreflightSummary(readJson(lastPreflightPath()))
-    const gate = decodeGateVerdict(readJson(gateVerdictPath()))
-    const chip = composeChip(summary, preflight, gate, Date.now())
+    const chip = composeChip(summary, preflight, Date.now())
     if (chip.verdict === null && !chip.alert) {
       return {
         state: 'unavailable',

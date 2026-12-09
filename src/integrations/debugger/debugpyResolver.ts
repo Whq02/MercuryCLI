@@ -40,7 +40,7 @@ export type PythonAdapterResolution =
 
 const PROBE_TIMEOUT_MS = 8_000
 const CACHE_TTL_MS = 30_000
-export const PYCACHE_KEYS_KEPT = 4
+const PYCACHE_KEYS_KEPT = 4
 
 const UNAVAILABLE_REMEDY =
   'rebuild the artifact with the pinned adapter (bun run scripts/vendor/fetch-debugpy.ts && bun run build.ts), ' +
@@ -111,7 +111,7 @@ export function bundledPythonInterpreter(): string | null {
   return existsSync(binary) ? binary : null
 }
 
-export function debugpyVendorDiagnosis(): {
+function debugpyVendorDiagnosis(): {
   pin: string | null
   pinBroken: boolean
   bundledPresent: boolean
@@ -145,7 +145,7 @@ export function defaultInterpreterCandidates(): string[] {
   return out
 }
 
-export interface ResolveOptions {
+interface ResolveOptions {
   candidates?: string[]
   exclusive?: boolean
 }
@@ -190,10 +190,6 @@ function probeInterpreter(interpreter: string, vendorRoot: string | null): Probe
 }
 
 let cache: { at: number; key: string; result: PythonAdapterResolution } | null = null
-
-export function _resetDebugpyResolverForTesting(): void {
-  cache = null
-}
 
 function resolveDebuggee(candidates: string[], vendorRoot: string, bundled: string, exclusive: boolean): { interpreter: string } | { refused: true } {
   for (const interpreter of candidates) {

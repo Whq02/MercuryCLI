@@ -23,7 +23,6 @@ export interface ToolCapability {
   latency: ToolLatency
   gate?: string
   conditions?: string[]
-  proof?: string
 }
 
 interface CapabilityValidation {

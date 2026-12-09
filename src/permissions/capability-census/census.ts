@@ -13,34 +13,6 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const CENSUS_VERSION = 1
 
-export const CAPABILITY_UNITS = [
-  'source-reading',
-  'text-mutation',
-  'structural-mutation',
-  'code-intelligence',
-  'debugging',
-  'process-execution',
-  'persistent-evaluation',
-  'service-management',
-  'resource-inspection',
-  'task-coordination',
-  'git-inspection',
-  'git-transactions',
-  'application-verification',
-  'capability-discovery',
-  'web-access',
-  'memory',
-  'operator-io',
-  'scheduling',
-  'game-engine',
-  'browser-drive',
-  'pixel-art',
-  '3d-scene',
-  'desktop-drive',
-  'video-generation',
-  'prose-rewriting',
-] as const
-
 type SupportState = 'available' | 'conditional' | 'degraded' | 'unavailable'
 
 interface ToolCensusRow {
@@ -55,7 +27,6 @@ interface ToolCensusRow {
   operations: string[] | null
   declared: ToolCapability | null
   units: string[]
-  proof: string | null
   enabledNow: boolean
   support: SupportState
 }
@@ -74,36 +45,7 @@ interface ToolCensus {
     withTransactionIntegration: number
     withExecutionIntegration: number
     withResourceOutputs: number
-    withProof: number
   }
-}
-
-const PROOF_MAP: Record<string, string> = {
-  Bash: 'scripts/tools/prove-stream-watchdog.ts',
-  Read: 'scripts/project-services/prove-change-anchors.ts',
-  Edit: 'scripts/project-services/prove-change-receipts.ts',
-  Write: 'scripts/project-services/prove-change-receipts.ts',
-  LspRead: 'scripts/lsp/run-all.sh',
-  LspRename: 'scripts/lsp/run-all.sh',
-  LspMoveSymbol: 'scripts/lsp/run-all.sh',
-  LspMoveFile: 'scripts/lsp/run-all.sh',
-  LspCodeAction: 'scripts/lsp/run-all.sh',
-  LspFormat: 'scripts/lsp/run-all.sh',
-  LspRequest: 'scripts/lsp/run-all.sh',
-  Inspect: 'scripts/project-services/prove-resource-plane.ts',
-  Service: 'scripts/project-services/prove-services.ts',
-  Debug: 'scripts/ide/prove-native-debug.ts',
-  Test: 'scripts/ide/prove-python-tests.ts',
-  Launch: 'scripts/ide/prove-launch-profiles.ts',
-  Transaction: 'scripts/ide/prove-closed-loop.ts',
-  Structure: 'scripts/builtin-tools/prove-structure-query.ts',
-  Git: 'scripts/builtin-tools/prove-git-graph.ts',
-  Journey: 'scripts/builtin-tools/prove-journeys.ts',
-  ToolSearch: 'scripts/tools/prove-toolsearch-cooccur.ts',
-  Crewmate: 'scripts/tools/prove-tool-contracts.ts',
-  ResumeCrewmate: 'scripts/crew/run-all.sh',
-  Sleep: 'scripts/tools/prove-sleep-tool.ts',
-  Godot: 'scripts/vulcan/run-all.sh',
 }
 
 function extractOperations(tool: Tool): string[] | null {
@@ -173,7 +115,6 @@ function buildToolCensusRow(tool: Tool, inCatalogNow: boolean): ToolCensusRow {
     operations: declared?.operations ? [...declared.operations] : extractOperations(tool),
     declared,
     units: unitsFor(declared),
-    proof: declared?.proof ?? PROOF_MAP[tool.name] ?? null,
     enabledNow,
     support: inCatalogNow ? liveSupport(declared, enabledNow) : 'unavailable',
   }
@@ -238,7 +179,6 @@ export function buildToolCensus(): ToolCensus {
   let withTransactionIntegration = 0
   let withExecutionIntegration = 0
   let withResourceOutputs = 0
-  let withProof = 0
 
   for (const row of rows) {
     bySupport[row.support]++
@@ -254,7 +194,6 @@ export function buildToolCensus(): ToolCensus {
     if (row.declared?.transaction) withTransactionIntegration++
     if (row.declared?.execution) withExecutionIntegration++
     if (row.declared?.resources?.length) withResourceOutputs++
-    if (row.proof) withProof++
   }
 
   return {
@@ -271,7 +210,6 @@ export function buildToolCensus(): ToolCensus {
       withTransactionIntegration,
       withExecutionIntegration,
       withResourceOutputs,
-      withProof,
     },
   }
 }
@@ -309,30 +247,4 @@ export function censusGapLines(
     groups.set(key, line)
   }
   return [...groups.values()]
-}
-
-interface StableCensusRow {
-  name: string
-  category: CapabilityCategory
-  risk: CapabilityRisk
-  cancellation: 'cancel' | 'block'
-  deferred: boolean
-  operations: string[] | null
-  units: string[]
-  proof: string | null
-  declared: ToolCapability | null
-}
-
-export function stableCensus(census: ToolCensus): StableCensusRow[] {
-  return census.rows.map(r => ({
-    name: r.name,
-    category: r.category,
-    risk: r.risk,
-    cancellation: r.cancellation,
-    deferred: r.deferred,
-    operations: r.operations,
-    units: r.units,
-    proof: r.proof,
-    declared: r.declared,
-  }))
 }

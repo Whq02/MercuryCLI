@@ -192,7 +192,6 @@ export const JourneyTool = buildTool({
     cancellation: 'cooperative',
     latency: 'long-running',
     gate: 'MERCURY_JOURNEYS',
-    proof: 'scripts/builtin-tools/prove-journeys.ts',
   },
   maxResultSizeChars: 40_000,
   async description() {

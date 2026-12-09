@@ -161,9 +161,7 @@ export function allWorkingDirectories(_context: ToolPermissionContext): Set<stri
 export function pathInWorkingPath(path: string, workingPath: string): boolean {
   const rel = relativePath(normalizeForWorkingDirCompare(workingPath), normalizeForWorkingDirCompare(path))
   if (rel === '') return true
-  if (relativePathEscapes(rel)) return false
-  if (rel.startsWith('/')) return false
-  return true
+  return !relativePathEscapes(rel)
 }
 
 let workingDirResolutionCache = new Map<string, string[]>()

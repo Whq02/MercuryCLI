@@ -50,7 +50,6 @@ export const VideoTool = buildTool({
     conditions: ['a configured videoProvider and its MiniMax sign-in'],
     cancellation: 'cooperative',
     latency: 'long-running',
-    proof: 'scripts/tools/prove-video-tool.ts',
   },
   async description() { return 'Generate a billable video through the configured provider and save the MP4 and optional preview frame inside the project' },
   async prompt() { return VIDEO_PROMPT },

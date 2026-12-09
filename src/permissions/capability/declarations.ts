@@ -43,7 +43,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     operations: ['supersede', 'amend', 'retract'],
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/memory/prove-verbs-lifecycle.ts',
   },
   Checkpoint: {
     intents: ['mark a named checkpoint in the session', 'snapshot the working state for a later rewind'],
@@ -51,7 +50,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'mutation',
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/run-recovery/run-all.sh',
   },
   Rewind: {
     intents: ['rewind the session to a checkpoint', 'restore the checkpointed working state'],
@@ -59,7 +57,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'mutation',
     cancellation: 'not-applicable',
     latency: 'interactive',
-    proof: 'scripts/run-recovery/run-all.sh',
   },
   CronCreate: {
     intents: ['schedule a recurring run', 'create a cron job'],
@@ -67,7 +64,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'mutation',
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/daemon/prove-cron-create-answer.ts',
   },
   CronDelete: {
     intents: ['delete a scheduled run'],
@@ -92,7 +88,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     latency: 'long-running',
     gate: 'MERCURY_DAP',
     conditions: ['a resolvable debug adapter for the language (debugpy · lldb-dap · gdb · godot)'],
-    proof: 'scripts/ide/prove-native-debug.ts',
   },
   Edit: {
     intents: ['edit a file by exact string replacement', 'apply a small code change'],
@@ -103,7 +98,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     resources: ['file', 'receipt'],
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/project-services/prove-change-receipts.ts',
   },
   EnterWorktree: {
     intents: ['work in an isolated git worktree'],
@@ -128,7 +122,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     latency: 'long-running',
     gate: 'MERCURY_EVAL',
     conditions: ['a Python 3.10+ interpreter or a node binary reachable for kernels'],
-    proof: 'scripts/eval/prove-kernel-persistence.ts',
   },
   ExitWorktree: {
     intents: ['leave the isolated worktree'],
@@ -143,7 +136,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/memory/prove-verbs-lifecycle.ts',
   },
   Reflect: {
     intents: ['synthesize an answer over project memory with citations'],
@@ -151,7 +143,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'cooperative',
     latency: 'interactive',
-    proof: 'scripts/memory/prove-reflect-grounding.ts',
   },
   Retain: {
     intents: ['store durable facts into project memory'],
@@ -159,7 +150,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'mutation',
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/memory/prove-retain-honesty.ts',
   },
   Glob: {
     intents: ['find files by name pattern', 'list files matching a glob'],
@@ -177,7 +167,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     latency: 'interactive',
     gate: 'MERCURY_GODOT_TOOLS',
     conditions: ['a Godot executable (PATH, a well-known install root, or MERCURY_GODOT_EXECUTABLE)', 'a project.godot root', 'the mercury_vulcan addon listening on loopback'],
-    proof: 'scripts/vulcan/run-all.sh',
   },
   Grep: {
     intents: ['search file contents by regex', 'find symbol references as text'],
@@ -195,7 +184,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     cancellation: 'not-applicable',
     latency: 'fast',
     gate: 'MERCURY_REFS',
-    proof: 'scripts/project-services/prove-resource-plane.ts',
   },
   Launch: {
     intents: ['run a launch profile', 'debug run test or build from unified profiles'],
@@ -205,7 +193,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     cancellation: 'cooperative',
     latency: 'long-running',
     gate: 'MERCURY_LAUNCH',
-    proof: 'scripts/ide/prove-launch-profiles.ts',
   },
   ListMcpResources: {
     intents: ['list resources exposed by mcp servers'],
@@ -218,48 +205,48 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     intents: ['go to definition or references', 'get diagnostics for files', 'ask for symbols and server status'],
     units: ['code-intelligence'], class: 'observation', resources: ['file'],
     cancellation: 'cooperative', latency: 'interactive', gate: 'MERCURY_LSP',
-    conditions: ['a configured language server'], proof: 'scripts/lsp/run-all.sh',
+    conditions: ['a configured language server'],
   },
   LspRename: {
     intents: ['rename a symbol across the project'],
     units: ['code-intelligence'], class: 'mutation', transaction: { kind: 'lsp.rename', receipts: true },
     evidence: ['change'], resources: ['file', 'receipt'], preview: true,
     cancellation: 'cooperative', latency: 'interactive', gate: 'MERCURY_LSP',
-    conditions: ['a configured language server'], proof: 'scripts/lsp/run-all.sh',
+    conditions: ['a configured language server'],
   },
   LspMoveSymbol: {
     intents: ['move a declaration with import updates'],
     units: ['code-intelligence'], class: 'mutation', transaction: { kind: 'lsp.moveSymbol', receipts: true },
     evidence: ['change'], resources: ['file', 'receipt'], preview: true,
     cancellation: 'cooperative', latency: 'interactive', gate: 'MERCURY_LSP',
-    conditions: ['a configured language server'], proof: 'scripts/lsp/run-all.sh',
+    conditions: ['a configured language server'],
   },
   LspMoveFile: {
     intents: ['move a source file or directory with import updates'],
     units: ['code-intelligence'], class: 'mutation', transaction: { kind: 'lsp.pathRename', receipts: true },
     evidence: ['change'], resources: ['file', 'receipt'], preview: true,
     cancellation: 'cooperative', latency: 'interactive', gate: 'MERCURY_LSP',
-    conditions: ['a configured language server'], proof: 'scripts/lsp/run-all.sh',
+    conditions: ['a configured language server'],
   },
   LspCodeAction: {
     intents: ['apply a server code action or quick fix'],
     units: ['code-intelligence'], class: 'mutation', transaction: { kind: 'lsp.codeActions', receipts: true },
     evidence: ['change'], resources: ['file', 'receipt'], preview: true,
     cancellation: 'cooperative', latency: 'interactive', gate: 'MERCURY_LSP',
-    conditions: ['a configured language server'], proof: 'scripts/lsp/run-all.sh',
+    conditions: ['a configured language server'],
   },
   LspFormat: {
     intents: ['format a document or range', 'organize imports'],
     units: ['code-intelligence'], class: 'mutation', transaction: { kind: 'lsp.formatDocument', receipts: true },
     evidence: ['change'], resources: ['file', 'receipt'], preview: true,
     cancellation: 'cooperative', latency: 'interactive', gate: 'MERCURY_LSP',
-    conditions: ['a configured language server'], proof: 'scripts/lsp/run-all.sh',
+    conditions: ['a configured language server'],
   },
   LspRequest: {
     intents: ['send a raw language-server protocol request'],
     units: ['code-intelligence'], class: 'mutation', resources: ['file'],
     cancellation: 'cooperative', latency: 'interactive', gate: 'MERCURY_LSP',
-    conditions: ['a configured language server'], proof: 'scripts/lsp/run-all.sh',
+    conditions: ['a configured language server'],
   },
   Monitor: {
     intents: ['wait on a background task until a condition', 'watch task output'],
@@ -296,7 +283,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     resources: ['file'],
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/project-services/prove-change-anchors.ts',
   },
   ReadMcpResource: {
     intents: ['read a resource from an mcp server'],
@@ -318,7 +304,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'coordination',
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/crew/prove-swarm-board.ts',
   },
   ResumeCrewmate: {
     intents: ['give a crewmate a new turn by its id or name', 'resume a finished crewmate from its transcript'],
@@ -327,7 +312,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     resources: ['agent'],
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/crew/run-all.sh',
   },
   Service: {
     intents: [
@@ -344,7 +328,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     cancellation: 'cooperative',
     latency: 'long-running',
     gate: 'MERCURY_SERVICES',
-    proof: 'scripts/project-services/prove-services.ts',
   },
   Skill: {
     intents: ['invoke a packaged skill or slash command'],
@@ -359,7 +342,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'cooperative',
     latency: 'long-running',
-    proof: 'scripts/tools/prove-sleep-tool.ts',
   },
   TaskCreate: {
     intents: ['create a tracked task'],
@@ -427,7 +409,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     latency: 'long-running',
     gate: 'MERCURY_TESTS',
     conditions: ['a discoverable test framework (pytest · unittest · node-test · vitest · jest · cargo · go)'],
-    proof: 'scripts/ide/prove-python-tests.ts',
   },
   ToolSearch: {
     intents: ['find the right tool for a job', 'load a deferred tool schema', 'discover capability by intent'],
@@ -435,7 +416,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/builtin-tools/prove-toolsearch-capability.ts',
   },
   Transaction: {
     intents: ['see what changed and was checked', 'finish the work after a passing check'],
@@ -445,7 +425,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     cancellation: 'not-applicable',
     latency: 'fast',
     gate: 'MERCURY_IDE_LOOP',
-    proof: 'scripts/ide/prove-closed-loop.ts',
   },
   WebFetch: {
     intents: ['fetch and read a web page'],
@@ -461,7 +440,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'cooperative',
     latency: 'interactive',
-    proof: 'scripts/search/run-all.sh',
   },
   WebSearch: {
     intents: ['search the web'],
@@ -469,7 +447,6 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     class: 'observation',
     cancellation: 'cooperative',
     latency: 'interactive',
-    proof: 'scripts/search/run-all.sh',
   },
   Write: {
     intents: ['create a file', 'overwrite a file wholesale'],
@@ -480,6 +457,5 @@ export const TOOL_CAPABILITY_DECLARATIONS: Record<string, ToolCapability> = {
     resources: ['file', 'receipt'],
     cancellation: 'not-applicable',
     latency: 'fast',
-    proof: 'scripts/project-services/prove-change-receipts.ts',
   },
 }

@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: pure
-# gate-env: MERCURY_PROOF_RUNNER_MODULES MERCURY_PROOF_PYTEST_PYTHON
-# gate-watch: src/**
-# gate-watch: scripts/vendor/*
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

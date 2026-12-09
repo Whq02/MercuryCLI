@@ -35,7 +35,7 @@ jobs:
           }')[inputs.target || 'windows-arm64'] }}
     name: Whisper build and load (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Set up Node (calibration pin)
@@ -69,6 +69,9 @@ jobs:
             macOS) brew install cmake ;;
             Windows) choco install cmake --no-progress -y ;;
           esac
+      - name: Install pinned Windows x64 Vulkan build SDK
+        if: matrix.target == 'windows-x64'
+        uses: ./.github/actions/windows-vulkan-sdk
       - name: LLVM toolchain for the on-device transcriber (Windows ARM64)
         if: matrix.target == 'windows-arm64'
         shell: pwsh
@@ -93,11 +96,13 @@ jobs:
         env:
           PACK_TARGET: ${{ matrix.target }}
         run: |
+          flags=()
+          if [ "$PACK_TARGET" = windows-x64 ]; then flags+=(--vulkan); fi
           mkdir -p "$RUNNER_TEMP/whisper-probe"
-          bun run scripts/vendor/build-native.ts --pack whisper --plan --verbose --target "$PACK_TARGET" | tee "$RUNNER_TEMP/whisper-probe/plan.json"
+          bun run scripts/vendor/build-native.ts "${flags[@]}" --pack whisper --plan --verbose --target "$PACK_TARGET" | tee "$RUNNER_TEMP/whisper-probe/plan.json"
           rustc -vV | tee "$RUNNER_TEMP/whisper-probe/rust.txt"
-          bun run scripts/vendor/build-native.ts --pack whisper --target "$PACK_TARGET" --force --verbose 2>&1 | tee "$RUNNER_TEMP/whisper-probe/build.log"
-          bun run scripts/vendor/build-native.ts --pack whisper --check --target "$PACK_TARGET" 2>&1 | tee "$RUNNER_TEMP/whisper-probe/check.log"
+          bun run scripts/vendor/build-native.ts "${flags[@]}" --pack whisper --target "$PACK_TARGET" --force --verbose 2>&1 | tee "$RUNNER_TEMP/whisper-probe/build.log"
+          bun run scripts/vendor/build-native.ts "${flags[@]}" --pack whisper --check --target "$PACK_TARGET" 2>&1 | tee "$RUNNER_TEMP/whisper-probe/check.log"
       - name: Load the pack with host and vendored Node
         shell: bash
         env:
@@ -142,6 +147,13 @@ jobs:
           else
             "$runtime" "$RUNNER_TEMP/whisper-probe/load.cjs" 2>&1 | tee "$RUNNER_TEMP/whisper-probe/load-vendored.log"
           fi
+      - name: Export static Vulkan pack for a clean Windows host
+        if: matrix.target == 'windows-x64'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: vulkan-addon-${{ github.run_attempt }}
+          path: vendor/native/win32-x64/mercury_native_whisper.win32-x64.node
+          if-no-files-found: error
       - name: Pack and build evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -154,3 +166,28 @@ jobs:
             native/target/**/build/mercury_whisper*/**/out/build/CMakeCache.txt
             native/target/**/build/mercury_whisper*/**/out/build/CMakeFiles/CMakeConfigureLog.yaml
           if-no-files-found: error
+
+  cpu-without-vulkan:
+    needs: probe
+    if: inputs.target == 'windows-x64'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: vulkan-addon-${{ github.run_attempt }}
+          path: probe
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/vendor/fetch-whisper-models.ts --model tiny.en-q5_1
+      - name: Transcribe using the GPU-enabled binary with no Vulkan loader
+        shell: pwsh
+        run: |
+          if (Test-Path "$env:SystemRoot/System32/vulkan-1.dll") { throw 'The no-runtime proof needs a clean runner without the Vulkan loader' }
+          node native/whisper/tests/backend.cjs probe/mercury_native_whisper.win32-x64.node vendor/whisper-models/ggml-tiny.en-q5_1.bin cpu

@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: pure
-# gate-watch: scripts/ui/vshot.py package.json
-# gate-watch: scripts/lib/captureDriver.ts scripts/lib/capture_refusal.py scripts/switchboard/prove-session-unification.ts
-# gate-watch: scripts/lib/capturePreflight.ts scripts/ui/render-tui.ts
-# gate-watch: src/**
 set -uo pipefail
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

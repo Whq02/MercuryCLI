@@ -18,7 +18,7 @@ const script: ScriptedTurn[] = [
   peer({ kind: 'paced', deltas: ['STILL-WORKING', '.', '.', '.', '.', '.'], gapMs: 5000 }),
   peer({ kind: 'text', text: 'CONTINUED-FROM-HISTORY' }),
 ]
-const tally = makeTally('prove-crewmate-transcript-resume')
+const tally = makeTally('prove-slow-crewmate-transcript-resume')
 const world = await makeWorld('crewmate-transcript-resume', script)
 const frames: Frame[] = []
 let rowsOut = ''

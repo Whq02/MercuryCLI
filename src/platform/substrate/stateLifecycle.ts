@@ -46,7 +46,6 @@ interface LifecycleClassDecl {
   retention: string
   debrisPatterns?: string[]
   action: LifecycleAction
-  prover: string
   collect?: (budget: LifecycleBudget) => Promise<LifecycleClassReceipt>
 }
 
@@ -383,12 +382,12 @@ async function collectBundledExtensionFolders(budget: LifecycleBudget): Promise<
   return receipt
 }
 
-export const BASH_AUDIT_ROTATE_BYTES = 16 * 1024 * 1024
+const BASH_AUDIT_ROTATE_BYTES = 16 * 1024 * 1024
 const BASH_AUDIT_KEEP_ROTATED = 4
 const BASH_AUDIT_ROTATED_BYTES = 256 * 1024 * 1024
 const BASH_AUDIT_ROTATED = /^bash-audit\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.jsonl$/
 
-export function bashAuditRotatedName(atMs: number): string {
+function bashAuditRotatedName(atMs: number): string {
   return `bash-audit.${new Date(atMs).toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/:/g, '-')}.jsonl`
 }
 
@@ -502,7 +501,7 @@ async function collectPrivateCopies(budget: LifecycleBudget): Promise<LifecycleC
 }
 
 
-export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
+const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
   {
     id: 'crew-obligations',
     lane: 'semantic-state',
@@ -516,7 +515,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     retention:
       'open rows are never dropped; settled rows retain bounded (200, oldest-settled-first) as the answer/receipt history; one bounded JSON per project',
     action: 'retain',
-    prover: 'scripts/notifications/prove-durable-obligations.ts',
   },
   {
     id: 'concourse-draft',
@@ -530,7 +528,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
       'the draft clears on the positive concourseDispatch receipt (one bounded string, 4000 chars); a parkedCleared mark stands until the bound sheds it (a chat that runs again paints live regardless)',
     retention: 'ONE bounded JSON (write-through): the draft string, ≤24 session drafts, ≤256 parkedCleared marks — oldest shed at write',
     action: 'retain',
-    prover: 'scripts/notifications/prove-concourse-surface-live.ts',
   },
   {
     id: 'concourse-worker-records',
@@ -544,7 +541,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     retention:
       'terminal records stay as the resumable-session index (re-admission rides --resume); the file is one bounded JSON keyed by the five worker slots',
     action: 'retain',
-    prover: 'scripts/notifications/prove-concourse-daemon.ts',
   },
   {
     id: 'concourse-dispatch-ledger',
@@ -558,7 +554,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     retention:
       'rows are digest-only receipts (never prompt content) keyed by clientMessageId; bounded by dispatch volume, compaction joins the cleanup lifecycle',
     action: 'retain',
-    prover: 'scripts/notifications/prove-concourse-dispatch.ts',
   },
   {
     id: 'launch-milestones',
@@ -570,7 +565,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'evicted past the 48-row FIFO (≈8 boots retained)',
     retention: 'bounded FIFO inside one JSON — self-compacting; a local record only, never a boot dependency',
     action: 'retain',
-    prover: 'scripts/notifications/prove-launch-instrumentation.ts',
   },
   {
     id: 'invocation-capability-record',
@@ -582,7 +576,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'evicted past the 10-row ring',
     retention: 'bounded ring inside one JSON — self-compacting; a local record only',
     action: 'retain',
-    prover: 'scripts/notifications/prove-launch-instrumentation.ts',
   },
   {
     id: 'concourse-collision-evidence',
@@ -595,7 +588,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'evicted past the 100-row FIFO cap (newest retained)',
     retention: 'bounded FIFO (cap 100) inside one JSON file — self-compacting by construction',
     action: 'retain',
-    prover: 'scripts/notifications/prove-concourse-worktrees.ts',
   },
   {
     id: 'concourse-worker-worktrees',
@@ -610,7 +602,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     retention:
       'authored-dirt worktrees persist deliberately for the operator; the retention is itself the recorded evidence',
     action: 'retain',
-    prover: 'scripts/notifications/prove-concourse-worktrees.ts',
   },
   {
     id: 'lock-sidecar-temps',
@@ -623,7 +614,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     retention: 'immediate once dead-owned',
     debrisPatterns: ['*.claim-<pid>-*', '*.restamp-<pid>-*', '*.reap-<pid>-*'],
     action: 'remove',
-    prover: 'scripts/substrate/prove-lifecycle-collector.ts',
     collect: collectLockSidecars,
   },
   {
@@ -636,7 +626,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'mtime past 30 days',
     retention: '30 days (no collector existed before — the class accumulated forever)',
     action: 'remove',
-    prover: 'scripts/substrate/prove-lifecycle-collector.ts',
     collect: collectShellSnapshots,
   },
   {
@@ -649,7 +638,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'a Node version no installed build carries',
     retention: 'removed whole once no installed build carries the version; folders that do not spell a Node version are left alone',
     action: 'remove',
-    prover: 'scripts/substrate/prove-retired-build-debris.ts',
     collect: collectRetiredCompileCaches,
   },
   {
@@ -662,7 +650,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'a version no installed build carries; a stage folder a day old',
     retention: 'removed whole; the current build re-materialises its own folder on demand',
     action: 'remove',
-    prover: 'scripts/substrate/prove-retired-build-debris.ts',
     collect: collectBundledExtensionFolders,
   },
   {
@@ -675,7 +662,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'the live file at 16 MB is renamed whole to its stamped sibling; rotated files past the four or the 256 MB',
     retention: 'size-rotated, same JSONL rows; the live file is never truncated',
     action: 'rotate',
-    prover: 'scripts/substrate/prove-retired-build-debris.ts',
     collect: collectBashAuditLedger,
   },
   {
@@ -688,7 +674,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'quiet past retention',
     retention: '30 days quiet, then collected whole',
     action: 'remove',
-    prover: 'scripts/substrate/prove-lifecycle-collector.ts',
     collect: collectTaskLists,
   },
   {
@@ -701,7 +686,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'empty past the skeleton window (rmdir refuses non-empty by construction)',
     retention: '7 days for empty skeletons; records untouched',
     action: 'remove',
-    prover: 'scripts/substrate/prove-lifecycle-collector.ts',
     collect: collectCrewSkeletons,
   },
   {
@@ -717,7 +701,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     retention:
       "swept at the session's own exit and at the worker record's settle; the scratchpad of a closed, stopped or killed session goes at the retention cutoff (default 30 days after its last write), or on `mercury health --fix`",
     action: 'remove',
-    prover: 'scripts/health/prove-session-scratch-retention.ts',
     collect: collectIdleScratchpads,
   },
   {
@@ -730,7 +713,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'that process is gone; a folder whose name does not carry a process id in that form, and anything else in the two folders, is never collected here',
     retention: 'removed by the call that made it when the call ends, on success, failure and cancel; the folder a killed process left goes at the next cleanup cycle',
     action: 'remove',
-    prover: 'scripts/substrate/prove-lifecycle-collector.ts',
     collect: collectPrivateCopies,
   },
   {
@@ -744,7 +726,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     retention:
       'pinned; creation policy is the gate — ordinary headless completion mints none, interactive/explicit review mints exactly one',
     action: 'retain',
-    prover: 'scripts/golden-journeys/prove-delivery-artifact.ts',
   },
   {
     id: 'session-transcripts-and-blobs',
@@ -756,7 +737,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'a blob past the cutoff and unreferenced; a transcript only by the operator\'s own act',
     retention: 'transcripts kept for good; blobs and recordings by records.retentionDays (operator-set), swept by the legacy cleanup families',
     action: 'reference',
-    prover: 'scripts/substrate/prove-lifecycle-collector.ts',
   },
   {
     id: 'append-ledgers',
@@ -768,7 +748,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'owner-compacted',
     retention: 'owner-declared (rotation/compaction lanes)',
     action: 'reference',
-    prover: 'scripts/substrate/prove-ledger-flush-death.ts',
   },
   {
     id: 'durable-publish-temps',
@@ -780,7 +759,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'orphaned past the age gate',
     retention: 'swept by recoveryOrchestrator (DR-09/10: the .head.json.*.tmp trace lives HERE, not with the lock fix)',
     action: 'reference',
-    prover: 'scripts/substrate/prove-recovery-orchestrator.ts',
   },
   {
     id: 'daemon-records',
@@ -792,7 +770,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'confirmed-dead daemon',
     retention: 'reconciled at boot with one receipt; logs rotate bounded',
     action: 'reference',
-    prover: 'scripts/substrate/prove-daemon-reconcile.ts',
   },
   {
     id: 'crash-reports',
@@ -804,7 +781,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'older than the newest 20',
     retention: 'bounded history (KEEP=20, writer-side; prune failures logged — H-17)',
     action: 'rotate',
-    prover: 'scripts/substrate/prove-lifecycle-collector.ts',
   },
   {
     id: 'installed-bundles',
@@ -816,7 +792,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     terminal: 'unreferenced by both pointers',
     retention: 'update-verb owned (H-12: version dirs are semantic state with a DECLARED keep policy, never ambient debris)',
     action: 'reference',
-    prover: 'scripts/node-runtime/prove-launchers.ts',
   },
   {
     id: 'operator-identity-key',
@@ -830,7 +805,6 @@ export const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
       'never while the home lives — deleting it mints a NEW identity that owns none of the old one\'s records',
     retention: 'one 0600 file, born once (exclusive create), never rotated, never collected',
     action: 'retain',
-    prover: 'scripts/operator-identity/prove-operator-identity.ts',
   },
 ] as const
 
@@ -946,7 +920,3 @@ export async function runLifecyclePass(opts?: {
   return pass
 }
 
-export async function _resetLifecycleForProofs(): Promise<void> {
-  lastPass = null
-  await unlink(cursorPath()).catch(passedOver)
-}

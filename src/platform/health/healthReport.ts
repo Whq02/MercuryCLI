@@ -9,7 +9,6 @@ import { settleChildRun } from '../../integrations/ide/childSettle.js'
 import { gitArgs, gitArgsAsync } from '../git/spawnArgs.js'
 import { endProcessTree, strikeProcessGroupNow } from '../processes/processGroup.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
-import { projectLocalPath } from '../project-local/paths.js'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { nodeRuntimeProjection } from '../node-runtime/nodePolicy.js'
 import { readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
@@ -398,10 +397,6 @@ function getProjectRootSafe(): string {
 
 export function lastCertPath(): string {
   return join(projectHomeStore(healthStateRoot(), 'health'), 'last-cert.json')
-}
-
-export function gateVerdictPath(): string {
-  return join(projectLocalPath(healthStateRoot(), 'gate'), 'verdict.json')
 }
 
 

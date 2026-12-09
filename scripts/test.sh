@@ -8,7 +8,8 @@ while [ $# -gt 0 ]; do
     (-j) jobs=${2:?-j wants a number}; shift 2 ;;
     (--slow) tier=slow; shift ;;
     (--limit) export MERCURY_SUITE_SECONDS=${2:?--limit wants seconds}; shift 2 ;;
-    (-*) echo 'usage: bash scripts/test.sh [-j N] [--slow] [--limit seconds] [suite ...]' >&2; exit 2 ;;
+    (--shard) export MERCURY_SUITE_SHARD=${2:?--shard wants K/N}; shift 2 ;;
+    (-*) echo 'usage: bash scripts/test.sh [-j N] [--slow] [--limit seconds] [--shard K/N] [suite ...]' >&2; exit 2 ;;
     (*) break ;;
   esac
 done
@@ -19,7 +20,7 @@ in_tier() {
     [ -e "$f" ] || continue
     case "${f##*/}" in (prove-slow-*) slow=1 ;; (*) fast=1 ;; esac
   done
-  if [ "$tier" = slow ]; then [ "$slow" = 1 ]; else [ "$fast" = 1 ] || [ "$slow" = 0 ]; fi
+  if [ "$tier" = slow ]; then [ "$slow" = 1 ]; else [ "$fast" = 1 ]; fi
 }
 suites=("$@")
 if [ "${#suites[@]}" = 0 ]; then
@@ -43,5 +44,9 @@ for suite in ${suites[@]+"${suites[@]}"}; do
 done
 wait
 failed=$(awk -F'\t' '$2 != 0' "$logs/results.tsv" | wc -l | tr -d ' ')
+for suite in $(awk -F'\t' '$2 != 0 { print $1 }' "$logs/results.tsv"); do
+  echo "── $suite: the tests that failed, with the lines before each"
+  grep -B 8 -E '^── scripts/.* rc=[1-9]' "$logs/$suite.log" || tail -n 20 "$logs/$suite.log"
+done
 echo "$tier tier · ${#suites[@]} suites · $failed failed · $((SECONDS / 60)) min $((SECONDS % 60)) s · logs in $logs"
 [ "$failed" = 0 ]

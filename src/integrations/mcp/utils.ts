@@ -5,6 +5,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { getGlobalMercuryFile } from '../../platform/environment/env.js'
 import { errorMessage, errorMessageWithCause, getErrnoCode } from '../../platform/errors/errors.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
+import { escapeControlCharacters } from '../../platform/text/hiddenCodePoints.js'
 import { getEnabledSettingsForSource, getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
 import { getMcpPrefix } from '../mcp-shapes/mcpToolNames.js'
 import { normalizeNameForMCP } from '../mcp-shapes/normalization.js'
@@ -185,8 +186,8 @@ export function clipToWord(text: string, max: number): string {
 }
 
 export function mcpServerFailedWords(name: string, reason: string | undefined): string {
-  const why = (reason ?? '').trim()
-  return `MCP server \`${name}\` did not start${why !== '' ? `: ${why}` : ''}; its tools are not available this session`
+  const why = escapeControlCharacters((reason ?? '').trim(), { multiline: true })
+  return `MCP server \`${escapeControlCharacters(name)}\` did not start${why !== '' ? `: ${why}` : ''}; its tools are not available this session`
 }
 
 export function mcpServersFailed(clients: ReadonlyArray<{ name: string; type: string; error?: string }>): Array<{ name: string; reason: string }> {

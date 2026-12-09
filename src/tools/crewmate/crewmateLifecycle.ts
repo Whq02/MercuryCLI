@@ -83,7 +83,6 @@ import { emitTaskProgress as emitSdkTaskProgress } from '../../engine/task-frame
 import { emitBackgroundCrewmateRows } from '../../engine/task-framework/sdkCrewmateFrames.js'
 import { permissionRuleValueFromString } from '../../permissions/rules/permissionRuleParser.js'
 import type { CanUseToolFn, ToolPermissionContext } from '../kit/tool.js'
-import { proseForCaller } from '../../crew/agent-results/normalize.js'
 import { CREWMATE_TOOL_NAME, MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
 import type { AgentDefinition, SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource } from '../structured-output/contract.js'
@@ -1239,7 +1238,7 @@ function completionNoticeOf(
     setAppState: rootSetAppState,
     controller: args.abortController,
     replyTarget: args.replyTarget,
-    finalMessage: proseForCaller(finalMessage),
+    finalMessage,
     ...(structuredBlockShown(result.structured) ? { structuredBlock: structuredResultBlock(result.structured) } : {}),
     usage: {
       totalTokens: getTokenCountFromTracker(tracker),
@@ -1262,7 +1261,7 @@ function stoppedNoticeOf(args: AsyncCrewmateLifecycleArgs, { partialResult, usag
     controller: args.abortController,
     replyTarget: args.replyTarget,
     toolUseId: toolUseContext.toolUseId,
-    finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
+    finalMessage: partialResult,
     usage,
     landedWrites: landedWritesOf(accumulated),
     lastCalls: lastToolCallsOf(accumulated),
@@ -1281,7 +1280,7 @@ function failedNoticeOf(args: AsyncCrewmateLifecycleArgs, { errMsg, overload, pa
     status: 'failed',
     error: errMsg,
     ...(overload !== null ? { statusWord: 'paused', summary: overloadNoticeWords(description, overload.who, undefined, overload.status) } : {}),
-    finalMessage: partialResult === undefined ? undefined : proseForCaller(partialResult),
+    finalMessage: partialResult,
     usage,
     landedWrites: landedWritesOf(accumulated),
     lastCalls: lastToolCallsOf(accumulated),

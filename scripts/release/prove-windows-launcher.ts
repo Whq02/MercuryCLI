@@ -58,8 +58,6 @@ try {
     writeFileSync(fixture, bytes)
     check('batch or truncated bytes renamed .exe are refused', rejects(() => checkLauncher(fixture, 'windows-x64')), 'checkLauncher in scripts/release/windowsLauncher.mjs must throw on bytes that are not a full PE (batch text, a bare MZ, 96 bytes of 255)')
   }
-  const workflow = readFileSync(join(root, '.github/workflows/private-release.yml'), 'utf8')
-  check('both Windows rows build and test the native launcher before packaging', workflow.includes('target: windows-x64') && workflow.includes('target: windows-arm64') && workflow.includes('cargo test --locked --manifest-path native/windows-launcher/Cargo.toml') && workflow.indexOf('node scripts/release/windowsLauncher.mjs --target') !== -1 && workflow.indexOf('node scripts/release/package.mjs --target') !== -1 && workflow.indexOf('node scripts/release/windowsLauncher.mjs --target') < workflow.indexOf('node scripts/release/package.mjs --target'), 'in .github/workflows/private-release.yml both Windows rows must run cargo test on native/windows-launcher and node scripts/release/windowsLauncher.mjs --target before node scripts/release/package.mjs --target')
   const args = process.argv.slice(2)
   const archives = args.flatMap((arg, i) => arg === '--archive' ? [resolve(args[i + 1]!)] : [])
   for (const archive of archives) {

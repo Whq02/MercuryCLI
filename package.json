@@ -19,8 +19,7 @@
     "lint": "bash scripts/lint/run-all.sh",
     "verify": "bash scripts/test.sh",
     "artifact:smoke": "bun run scripts/build/prove-isolated-artifact.ts",
-    "version:check": "bun run scripts/updater/prove-version-contract.ts",
-    "version:sync": "bun run scripts/distribution/generate-third-party-notices.ts && bun run scripts/updater/prove-version-contract.ts"
+    "version:sync": "bun run scripts/distribution/generate-third-party-notices.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.4.0",

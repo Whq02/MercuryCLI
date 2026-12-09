@@ -5,7 +5,7 @@ import type { ScriptedTurn } from '../lib/fixtureApi.ts'
 import { bootLead, closeWorld, findFiles, LEAD_MODEL, makeTally, makeWorld, record, toolResultOf, userTextsOf } from './crew-world.ts'
 
 const CHILD_MODEL = 'claude-opus-4-6'
-const tally = makeTally('prove-board-joins-on-resume')
+const tally = makeTally('prove-slow-board-joins-on-resume')
 const WHERE = 'resumeCrewmateBackground in src/tools/crewmate/resumeCrewmate.ts must decide the roster afresh for a crewmate whose record holds no board paragraph, and not restore the one its first exchange recorded'
 const TOOLS = ['Crewmate', 'CrewBoard', 'Bash', 'ResumeCrewmate']
 

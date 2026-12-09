@@ -85,7 +85,7 @@ export function SpinnerAnimationRow(props: SpinnerAnimationRowProps): React.Reac
     columns, message, mode, still, verbose, effectiveElapsedMs, liveWords, otps, suffixText, wasStacked: wasStacked.current,
   }, wanted => turnStripLines(start, wanted))
   wasStacked.current = plan.stacked
-  const [messageRef, shimmerIndex] = useShimmerAnimation(mode, message, stillWaiting)
+  const [messageRef, shimmerIndex] = useShimmerAnimation(mode, message, stillWaiting, reducedMotion, start)
   const { textSecondary } = useMercuryTokens()
 
   const color = overrideColor ?? messageColor

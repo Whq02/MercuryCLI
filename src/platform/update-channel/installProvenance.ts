@@ -20,7 +20,7 @@ export type InstallProvenanceKind =
   | 'unknown'
 
 export const HOMEBREW_UPGRADE_COMMAND = 'brew upgrade Whq02/mercury/mercury'
-export const NPM_UPDATE_COMMAND = 'npm update -g mercury-tech-cli'
+const NPM_UPDATE_COMMAND = 'npm update -g mercury-tech-cli'
 export const NIX_UPDATE_WORDS = 'update the flake input or the profile that provides it'
 export const NPM_WRAPPER_ROAD_WORDS = "installed through npm's wrapper, updated through Mercury's own channel"
 const DEPLOYED_SOURCE_EVIDENCE = 'runtime-manifest.json beside the entry — a deployed source build'
@@ -37,7 +37,7 @@ export interface InstallProvenanceV1 {
   managedCoResident?: { root: string; current: string | null }
 }
 
-export interface InstallProbeFacts {
+interface InstallProbeFacts {
   invokedPath: string
   isWindows: boolean
   entryVersionDir: string | null
@@ -58,7 +58,7 @@ export interface InstallProbeFacts {
   buildSha?: string
 }
 
-export function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 {
+function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 {
   const dirOf = f.isWindows ? pathWin32.dirname : dirname
   const base = {
     v: 1 as const,
@@ -200,7 +200,7 @@ function containedIn(root: string, p: string, isWindows: boolean): boolean {
 const pathSegments = (p: string, isWindows = false): string[] =>
   (isWindows && winDriveOrUnc(p) ? pathWin32.resolve(p) : resolve(p)).split(/[/\\]/)
 
-export function homebrewKegOf(invokedPath: string, env: NodeJS.ProcessEnv = hostEnv(), isWindows = false): string | null {
+function homebrewKegOf(invokedPath: string, env: NodeJS.ProcessEnv = hostEnv(), isWindows = false): string | null {
   if (!invokedPath) return null
   const clean = isWindows ? stripExtendedLengthPrefix(invokedPath) : invokedPath
   const parts = pathSegments(clean, isWindows)
@@ -223,7 +223,7 @@ export function homebrewKegOf(invokedPath: string, env: NodeJS.ProcessEnv = host
   return null
 }
 
-export function npmPackageDirOf(invokedPath: string, isWindows = false): string | null {
+function npmPackageDirOf(invokedPath: string, isWindows = false): string | null {
   if (!invokedPath) return null
   const clean = isWindows ? stripExtendedLengthPrefix(invokedPath) : invokedPath
   const parts = pathSegments(clean, isWindows)
@@ -244,7 +244,7 @@ function readPointer(path: string): { value: string | null; state: 'ok' | 'missi
   }
 }
 
-export function gatherInstallProbeFacts(overrides?: {
+function gatherInstallProbeFacts(overrides?: {
   invokedPath?: string
   platform?: NodeJS.Platform
   versionsDir?: string

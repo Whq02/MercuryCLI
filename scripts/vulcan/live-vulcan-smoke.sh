@@ -12,7 +12,7 @@ if ! command -v "$GODOT" >/dev/null 2>&1; then
 fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
-bun="${BUN:-$HOME/.bun/bin/bun}"
+bun="${BUN:-bun}"
 
 echo ">>> stage 1: the GDScript compilation floor"
 bash "$here/prove-addon-compiles.sh"

@@ -28,6 +28,7 @@ execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}" "${GIT_EXECUTABLE}" apply --no-index "${patch_lf}"
     WORKING_DIRECTORY "${source}"
     COMMAND_ERROR_IS_FATAL ANY)
+set_directory_properties(PROPERTIES EP_BASE "${CMAKE_CURRENT_BINARY_DIR}/ep")
 add_subdirectory("${source}" upstream)
 add_library(mercury_asr STATIC asr.cpp)
 target_link_libraries(mercury_asr PRIVATE whisper parakeet)

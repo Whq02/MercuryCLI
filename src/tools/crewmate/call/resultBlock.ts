@@ -1,3 +1,4 @@
+import { crewElement, proseForCaller } from '../../../engine/message-shapes/crewFrames.js'
 import { foregroundNotKeptLine } from '../../../engine/tasks/local-agent/launchReceipts.js'
 import { crewWorktreeResultLine } from '../../../crew/crewmates/crewWorktreeReminder.js'
 import { RESUME_CREWMATE_TOOL_NAME } from '../../kit/names/resumeCrewmate.js'
@@ -5,7 +6,7 @@ import { PROMOTED_NARRATION_NOTE } from '../crewmateLifecycle.js'
 import { structuredBlockShown, structuredResultBlock } from '../structuredResult.js'
 import { ONE_SHOT_BUILTIN_AGENT_TYPES } from '../../kit/names/crewmate.js'
 import { envelopeFor } from '../../../crew/agent-results/ingest.js'
-import { formatEnvelopeBlock, proseForCaller } from '../../../crew/agent-results/normalize.js'
+import { formatEnvelopeBlock } from '../../../crew/agent-results/normalize.js'
 import { renderCrewPayloads } from '../../../crew/payloads/contracts.js'
 import type { CrewmateToolOutput } from './schema.js'
 
@@ -19,7 +20,7 @@ function usageBlock(data: {
     ...(data.totalToolUseCount !== undefined ? [`tool_uses: ${data.totalToolUseCount}`] : []),
     ...(data.totalDurationMs !== undefined ? [`duration_ms: ${data.totalDurationMs}`] : []),
   ]
-  return rows.length > 0 ? `<usage>${rows.join('\n')}</usage>` : '<usage>unreported</usage>'
+  return crewElement('usage', rows.length ? rows.join('\n') : 'unreported')
 }
 
 function continuationHint(agentId: string, name?: string): string {
@@ -76,11 +77,11 @@ export function crewmateToolResultBlock(
     ]
     const kept = crewWorktreeResultLine(output, Date.now())
     const failedTrailer = [
-      `Crewmate execution failed: ${output.error ?? 'unknown error'}`,
+      proseForCaller(`Crewmate execution failed: ${output.error ?? 'unknown error'}`),
       'Output above was captured before the failure as partial work and must not be read as a conclusion; its work is kept on the crewmate\'s transcript.',
       continuationHint(String(output.agentId ?? '')),
-      ...(kept !== null ? [kept] : []),
-      ...(output.lastCalls !== undefined && output.lastCalls.length > 0 ? [`Last tool calls:\n${output.lastCalls.map(call => `  ${call}`).join('\n')}`] : []),
+      ...(kept !== null ? [proseForCaller(kept)] : []),
+      ...(output.lastCalls !== undefined && output.lastCalls.length > 0 ? [proseForCaller(`Last tool calls:\n${output.lastCalls.map(call => `  ${call}`).join('\n')}`)] : []),
       usageBlock(output),
     ]
     const failedEnvelope = envelopeFor(output)
@@ -133,7 +134,7 @@ export function crewmateToolResultBlock(
     }
     const trailerParts = [continuationHint(String(output.agentId ?? ''))]
     const kept = crewWorktreeResultLine(output, Date.now())
-    if (kept !== null) trailerParts.push(kept)
+    if (kept !== null) trailerParts.push(proseForCaller(kept))
     trailerParts.push(usageBlock(output))
     const envelope = envelopeFor(output)
     if (envelope) trailerParts.push(formatEnvelopeBlock(envelope))

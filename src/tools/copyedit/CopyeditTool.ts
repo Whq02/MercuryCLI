@@ -40,7 +40,6 @@ export const CopyeditTool = buildTool({
     cancellation: 'cooperative',
     latency: 'interactive',
     conditions: ['/copyedit has picked an engine for this session'],
-    proof: 'scripts/copyedit/run-all.sh',
   },
   maxResultSizeChars: 100_000,
   async description() {

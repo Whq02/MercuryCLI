@@ -1,3 +1,4 @@
+import { CREW_FRAMES, crewFrameJson, proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { basename, dirname, resolve, toNamespacedPath } from 'node:path'
@@ -139,9 +140,10 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
   const latest = (): number => Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM events').get()!.seq)
   const packetText = (e: BoardEvent): string => {
     const owner = e.authorRole === 'owner'
-    const envelope = JSON.stringify({ eventId: e.eventId, seq: e.seq, who: e.author.agentId, when: e.createdAt, kind: e.kind, authorRole: e.authorRole ?? 'peer', ...(owner && e.channel ? { channel: e.channel } : {}), thread: e.threadId, ...(e.taskId === undefined ? {} : { task: e.taskId }), about: e.about, refs: e.refs })
-    if (owner) return `${envelope}\n[owner]: ${e.text}`
-    return `${envelope}\n[${boardSeatName({ name: e.authorName ?? e.author.agentId, captain: e.captain })}]${e.team ? ` [${e.team}]` : ''} [${e.kind}]: ${e.text}${e.payloads?.length ? `\n${renderCrewPayloads(e.payloads)}` : ''}`
+    const envelope = crewFrameJson({ eventId: e.eventId, seq: e.seq, who: e.author.agentId, when: e.createdAt, kind: e.kind, authorRole: e.authorRole ?? 'peer', ...(owner && e.channel ? { channel: e.channel } : {}), thread: e.threadId, ...(e.taskId === undefined ? {} : { task: e.taskId }), about: e.about, refs: e.refs })
+    if (owner) return `${envelope}\n${CREW_FRAMES.heads.owner}: ${proseForCaller(e.text)}`
+    const body = proseForCaller(`[${boardSeatName({ name: e.authorName ?? e.author.agentId, captain: e.captain })}]${e.team ? ` [${e.team}]` : ''} [${e.kind}]: ${e.text}`)
+    return `${envelope}\n${body}${e.payloads?.length ? `\n${renderCrewPayloads(e.payloads)}` : ''}`
   }
   const canonicalTeam = (team: string): string => {
     const labels = [...db.prepare("SELECT value FROM interests WHERE kind = 'membership' ORDER BY rowid").all(), ...(hasEnrollments ? db.prepare("SELECT team AS value FROM enrollments WHERE team != '' ORDER BY rowid").all() : [])]

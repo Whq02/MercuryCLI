@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: cpu
-# gate-env: MERCURY_PROVE_WEB_BUNDLE
-# gate-watch: src/commands/browser/** src/integrations/browser/**
-# gate-watch: src/integrations/lsp/web-sidecar/**
-# gate-watch: src/platform/health/healthReport.ts src/tools/browser/** src/tools/engines/structure/**
-# gate-watch: src/tools/structure/**
-# gate-watch: vendor/grammar-licences/**
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78

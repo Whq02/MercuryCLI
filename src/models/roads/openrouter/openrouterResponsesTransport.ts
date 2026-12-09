@@ -32,7 +32,7 @@ import {
   type CompatTool,
 } from '../openaicompat/compatChatClient.js'
 import { openrouterResponsesCache } from './openrouterCache.js'
-import { responsesToolChoiceField } from '../toolRules.js'
+import { responsesNamedToolChoice } from '../toolRules.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
@@ -121,7 +121,7 @@ function buildOpenrouterResponsesBody(options: CompatStreamOptions, facts: Compa
     ...(instructions !== undefined ? { instructions } : {}),
     input: openrouterResponsesInput(messages, request.model, facts.imagesSupported),
     tools: openrouterNativeTools(request.tools ?? [], facts.deferredNames),
-    ...responsesToolChoiceField(request.tool_choice),
+    ...(typeof request.tool_choice === 'object' ? { tool_choice: responsesNamedToolChoice(request.tool_choice.named, true) } : {}),
     ...(reasoning !== undefined ? { reasoning: { ...reasoning, ...(reasoning.summary === undefined ? { summary: 'auto' } : {}) } } : {}),
     ...(typeof extra.max_tokens === 'number' ? { max_output_tokens: extra.max_tokens } : {}),
     stream: true,

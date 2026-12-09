@@ -1,3 +1,4 @@
+import { CREW_FRAMES } from './crewFrames.js'
 import type { ContentBlockParam } from './wire.js'
 import {
   COMMAND_ARGS_TAG,
@@ -141,7 +142,7 @@ export function textForResubmit(msg: UserMessage): Resubmit | null {
   return bashInputOf(content) ?? slashCommandOf(content) ?? plainPromptOf(content)
 }
 
-const REMINDER_TAG = 'system-reminder'
+const REMINDER_TAG = CREW_FRAMES.tags.reminder
 
 const EMBEDDED_REMINDER_TAG = new RegExp(`<(\\/?)${REMINDER_TAG}`, 'g')
 
