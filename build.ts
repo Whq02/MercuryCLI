@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { promisify } from 'node:util';
 import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS } from './scripts/build/bundleEntries.ts';
-import { ENTRY_URL_BINDING, entryUrlBanner, inFileLazyImports, nameChunksByContent, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
+import { ENTRY_URL_BINDING, beyondAscii, entryUrlBanner, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
 
 const ROOT = import.meta.dir;
@@ -267,7 +267,7 @@ async function buildBundles() {
     const built: CliFile[] = [];
     for (const output of result.outputs) {
       const name = output.path.replace(/^.*[\\/]/, '');
-      built.push({ name, text: neutralOf(name, await output.text()) });
+      built.push({ name, text: settledCliSource(name, neutralOf(name, await output.text())) });
     }
     const { builtinModules } = await import('node:module');
     const builtin = new Set(builtinModules);
@@ -311,6 +311,11 @@ async function buildBundles() {
       const stamped = stampNoticeOnSource(text, MACRO_VERSION);
       if (!hasCurrentNoticeStamp(stamped, MACRO_VERSION)) {
         console.error(`BUILD FAILED: ${name} does not carry the current NOTICE stamp after stamping`);
+        process.exit(1);
+      }
+      const wide = beyondAscii(stamped);
+      if (wide !== null) {
+        console.error(`BUILD FAILED: dist/${name} holds ${wide}. Node keeps a file's whole text at two bytes a character once one character in it is not ASCII, in every Mercury process that loads the file. settledCliSource in scripts/build/cliChunks.ts writes such a character as an escape wherever an escape means the same; this one stands where none does: in a template a tag reads raw (String.raw), where you write the escape the text's reader takes (\\u2026 in a regular expression's source or in script text), or between tokens.`);
         process.exit(1);
       }
       const bytes = Buffer.from(stamped, 'utf8');

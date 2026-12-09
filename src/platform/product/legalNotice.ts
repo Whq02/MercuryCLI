@@ -13,19 +13,19 @@ export const CURRENT_NOTICE_SLOTS: NoticeSlots = {
   licensePointer: MERCURY_LICENSE_POINTER,
 }
 
-const RULE = '// ' + '═'.repeat(75)
+const RULE = '// ' + '='.repeat(75)
 
 function composeNoticeStamp(version: string, slots: NoticeSlots = CURRENT_NOTICE_SLOTS): string {
   const lines = [
     RULE,
-    `// Mercury ${version} — NOTICE`,
+    `// Mercury ${version} - NOTICE`,
     ...(slots.copyrightLine ? [`// ${slots.copyrightLine}`] : []),
     ...(slots.licensePointer ? [`// ${slots.licensePointer}`] : []),
     '// Third-party components and licence attributions: NOTICES.md ships in every',
     '// release archive; THIRD_PARTY_NOTICES.md is the source-tree inventory.',
     RULE,
   ]
-  return lines.join('\n') + '\n'
+  return lines.join('\n').replaceAll(' — ', ' - ') + '\n'
 }
 
 export function stampNoticeOnSource(source: string, version: string, slots: NoticeSlots = CURRENT_NOTICE_SLOTS): string {
