@@ -98,6 +98,8 @@ type RentalPlanExtras = {
 type CiPlan = { target: string; vendor: CloudVendor; capUsd?: number; shards: number; command: string[] } & RentalPlanExtras
 type ExtendedAgentPlan = (Omit<AgentPlan, 'vendor'> & { vendor: CloudVendor }) & RentalPlanExtras
 
+const VAST_START_WAIT = ' · a rented machine can take several minutes to start, and the wait is billed'
+
 function vastNetworkLine(up: number, down: number, free: VastFactsLike['freeNetworkOffer']): string {
   const bills = `bills ${perGb(up)}/GB out and ${perGb(down)}/GB in, with no limit · whoever runs that machine can move data, and it bills here`
   if (free === undefined) return `NETWORK · this machine ${bills}`
@@ -514,7 +516,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
         'SENDS · every file of this commit and your changes to tracked files, secrets in them included · not its history, no untracked file, nothing from outside this repository',
         'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there',
         'RUNS · on the machine itself · a Vast.ai machine is a container with no Docker, so a Dockerfile or devcontainer in this repository is not used',
-        billsLine,
+        billsLine + VAST_START_WAIT,
         ...netLine,
         `ENDS · when the command ends, on Ctrl+C, or after ${durationLimit(this.life)}: Mercury destroys the machine and checks that it is gone`,
         'IF THIS COMPUTER IS GONE · billing goes on until you next run Mercury, or until your Vast.ai balance runs out · a saved card removes that last limit',
@@ -835,7 +837,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         'SENDS · every file of this commit, secrets in them included, the task, and this build of Mercury · not its history, nothing uncommitted, nothing from outside this repository',
         'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there',
         'RUNS · without permission prompts, as the SSH user on that machine · this computer makes its model calls, so no key or sign-in goes there',
-        billsLine,
+        billsLine + VAST_START_WAIT,
         ...netLine,
         `BILLS · model calls on your accounts · ${plan.models.join(', ')} · no new call once they have cost ${budget} or after ${plan.maxCalls} calls · calls already running can pass it${unpricedClause}`,
         `ENDS · when the agent finishes, on Ctrl+C, or after ${durationLimit(this.life)}: Mercury destroys the machine and checks that it is gone`,

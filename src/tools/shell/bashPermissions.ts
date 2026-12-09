@@ -52,7 +52,7 @@ import {
   type CommandIdentityCheckers,
 } from './compoundCommandPermissions.js'
 import { checkPermissionMode } from './modeValidation.js'
-import { denyRuleReach, hiddenDenyRuleAsk, hiddenDenyRuleRefusal, optionValuesOf, type HiddenDenyRule, type ReachBudget } from './denyRuleReach.js'
+import { denyRuleReach, hiddenDenyRuleAsk, hiddenDenyRuleRefusal, type HiddenDenyRule, type ReachBudget } from './denyRuleReach.js'
 import { modeBypassesPermissions, permissionModeTitle } from '../../permissions/rules/permissionMode.js'
 import { checkPathConstraints, checkShellCwd } from './pathValidation.js'
 import { checkPreparedReadOnlyConstraints, checkReadOnlyConstraints, cutPart, notReadOnlyClause } from './readOnlyValidation.js'
@@ -60,7 +60,6 @@ import { checkSedConstraints } from '../../permissions/rules/shell-commands/sedV
 import { shellCredentialWritePath, shellMercurySecretPath, shellSelfProtectionReason } from '../../permissions/rules/shellProtectedPaths.js'
 import { credentialStoreWriteRefusal, isInstructionEstatePath } from '../../permissions/rules/filesystem.js'
 import { shellLeaseDenial } from './leaseTargets.js'
-import { credentialStorePath } from '../../permissions/rules/protectedPaths.js'
 import { gitArgs, gitSubcommandIndex } from '../../platform/git/spawnArgs.js'
 import { isCurrentDirectoryBareGitRepo } from '../../platform/git/git.js'
 import { posix as posixPath } from 'node:path'
@@ -369,7 +368,6 @@ async function namesMercuryConfiguration(input: BashInput, context: ToolPermissi
       return { denied: named === null ? null : ({ behavior: 'deny', message: named, decisionReason: { type: 'other', reason: named } } as PermissionResult), hidden: null }
     },
     bashDenyRule: () => null,
-    optionNamedWrites,
     estate: path => isInstructionEstatePath(path, true),
   }, depth, budget)
   if (reach.denied !== null) {
@@ -396,7 +394,6 @@ async function decideWithDenyRuleReach(
       const deny = matchRules(candidate, context, 'deny', 'exact', true) ?? matchRules(candidate, context, 'deny', 'prefix', true)
       return deny === null ? null : ruleFor(context, deny, 'deny')
     },
-    optionNamedWrites,
     readOnly: async (command, cwd) => {
       try {
         return (await checkReadOnlyConstraints({ command, cwd }, false)).behavior === 'allow'
@@ -580,11 +577,6 @@ async function decideBashPermission(
     if (parsed.kind === 'simple') {
       const early = semanticsDenyCheck(input, context, parsed.commands)
       if (early) return early
-      for (const written of shellCCommands(parsed.commands).flatMap(simple => optionNamedWrites(simple.argv))) {
-        if (credentialStorePath(written, cwd) === null) continue
-        const refusal = credentialStoreWriteRefusal(written, cwd, context, command)
-        if (refusal !== null) return { behavior: 'deny', message: refusal, decisionReason: { type: 'other', reason: refusal } }
-      }
       if (uploadAsk !== null) return uploadAsk
       const semantic = pinnedCommandAnalysis.checkSemantics(parsed.commands)
       if (!semantic.ok) return unprovenAsk(semantic.reason)
@@ -1045,29 +1037,6 @@ function restrictedCommandCandidates(command: SimpleCommand, depth = 0): string[
   }
 
   return [...candidates]
-}
-
-function optionNamedWrites(words: string[]): string[] {
-  const peeled = peelWrappers(words)
-  const argv = Array.isArray(peeled) ? peeled : words
-  const name = posixPath.basename(argv[0] ?? '')
-  const args = argv.slice(1)
-  if (name === 'curl') return optionValuesOf(args, 'oDc', ['--output', '--output-dir', '--dump-header', '--cookie-jar', '--trace', '--trace-ascii', '--stderr'])
-  if (name === 'wget') return optionValuesOf(args, 'OPo', ['--output-document', '--directory-prefix', '--output-file'])
-  if (name === 'unzip') return optionValuesOf(args, 'd', [])
-  if (name === 'tar' || name === 'bsdtar' || name === 'gtar') {
-    const extracts = args.some(arg => arg === '--extract' || arg === '--get' || (/^-?[A-Za-z]+$/.test(arg) && !arg.startsWith('--') && arg.includes('x')))
-    return extracts ? optionValuesOf(args, 'C', ['--directory', '--cd']) : []
-  }
-  if (name === 'ssh-keygen') return args.some(arg => /^-[A-Za-z]*[lLyBFH]/.test(arg)) ? [] : optionValuesOf(args, 'f', [])
-  if (name === 'git') {
-    const at = gitSubcommandIndex(args)
-    if (args[at] !== 'config') return []
-    const rest = args.slice(at + 1)
-    const reads = rest.some(arg => ['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l', '--show-origin', '--show-scope'].includes(arg))
-    return reads ? [] : optionValuesOf(rest, 'f', ['--file'])
-  }
-  return []
 }
 
 function semanticsDenyCheck(input: BashInput, context: ToolPermissionContext, commands: SimpleCommand[]): PermissionResult | null {
