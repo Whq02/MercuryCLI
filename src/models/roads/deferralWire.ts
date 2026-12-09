@@ -19,9 +19,9 @@ export type DeferralWireForm =
   | 'openrouter-native'
   | 'gemini-native'
 
-export type DeferralWireCapability = DeferralWireForm | 'gateway-evidence'
+type DeferralWireCapability = DeferralWireForm | 'gateway-evidence'
 
-export const DEFERRAL_WIRE_CAPABILITY: Readonly<Record<CallModelRoute, DeferralWireCapability>> = {
+const DEFERRAL_WIRE_CAPABILITY: Readonly<Record<CallModelRoute, DeferralWireCapability>> = {
   anthropic: 'gateway-evidence',
   openai: 'openai-native',
   zai: 'text',
@@ -141,13 +141,13 @@ export function compatEndpointIsSelfHosted(model: string, env?: Record<string, s
   return endpoint !== undefined && (endpoint.hostPodId !== undefined || (endpoint.dialect !== undefined && SELF_HOSTED_DIALECTS.has(endpoint.dialect)))
 }
 
-export const OPENAI_NATIVE_DEFERRAL_FLOOR = { major: 5, minor: 4 } as const
+const OPENAI_NATIVE_DEFERRAL_FLOOR = { major: 5, minor: 4 } as const
 
-export const OPENAI_FIRST_PARTY_HOSTS: ReadonlySet<string> = new Set(['api.openai.com', 'chatgpt.com'])
+const OPENAI_FIRST_PARTY_HOSTS: ReadonlySet<string> = new Set(['api.openai.com', 'chatgpt.com'])
 
 const OPENAI_BASE_ENV_KEYS = ['MERCURY_OPENAI_API_BASE', 'MERCURY_OPENAI_CHATGPT_BASE'] as const
 
-export function gptModelCarriesNativeDeferral(model: string): boolean {
+function gptModelCarriesNativeDeferral(model: string): boolean {
   const identity = parseGptModelId(model)
   if (identity === undefined) return false
   if (identity.major !== OPENAI_NATIVE_DEFERRAL_FLOOR.major) return identity.major > OPENAI_NATIVE_DEFERRAL_FLOOR.major
@@ -168,7 +168,7 @@ export function openaiGatewayHost(env: Record<string, string | undefined> = host
   return { firstParty: true }
 }
 
-export function openaiLaneWireForm(model: string, reads: DeferralWireReads = {}): DeferralWireVerdict {
+function openaiLaneWireForm(model: string, reads: DeferralWireReads = {}): DeferralWireVerdict {
   const env = reads.env ?? hostEnv()
   if (!gptModelCarriesNativeDeferral(model)) return { form: 'text', why: 'model-below-native-floor' }
   const endpoint = openaiGatewayHost(env)

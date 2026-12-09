@@ -68,15 +68,15 @@ const GEMINI_FILTER_FINISH: ReadonlySet<string> = new Set([
   'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT', 'IMAGE_RECITATION',
 ])
 
-export const GEMINI_MALFORMED_FUNCTION_CALL = 'MALFORMED_FUNCTION_CALL'
+const GEMINI_MALFORMED_FUNCTION_CALL = 'MALFORMED_FUNCTION_CALL'
 
-export function geminiMalformedCallName(finishMessage: string | undefined): string {
+function geminiMalformedCallName(finishMessage: string | undefined): string {
   const text = finishMessage ?? ''
   const named = /default_api[.:]([A-Za-z_][\w.-]*)\s*[({]/.exec(text) ?? /\bcall:([A-Za-z_][\w.-]*)\s*[({]/.exec(text) ?? /Malformed function call:\s*([A-Za-z_][\w.-]*)\s*[({]/.exec(text)
   return named?.[1] ?? ''
 }
 
-export function geminiFinishReason(finish: string, hasCalls: boolean): CompatFinishReason {
+function geminiFinishReason(finish: string, hasCalls: boolean): CompatFinishReason {
   if (finish === 'STOP' || finish === GEMINI_MALFORMED_FUNCTION_CALL) return hasCalls ? 'tool_calls' : 'stop'
   if (GEMINI_LENGTH_FINISH.has(finish)) return 'length'
   if (GEMINI_FILTER_FINISH.has(finish)) return 'content_filter'

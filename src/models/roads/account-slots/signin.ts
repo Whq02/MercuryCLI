@@ -20,7 +20,7 @@ export type SlotIdentityRead = ScopeIdentityState | { state: 'checking' }
 
 export type SlotIdentities = Readonly<Record<string, SlotIdentityRead | undefined>>
 
-export type SlotSigninBasis =
+type SlotSigninBasis =
   | 'verified-live'
   | 'credential-present'
   | 'checking'
@@ -133,34 +133,4 @@ export function familySigninSummary(
     }
   }
   return summary
-}
-
-export function familySigninCount(
-  slots: readonly AccountSlot[],
-  identities: SlotIdentities,
-): number {
-  return familySigninSummary(slots, identities).held
-}
-
-export interface SigninCeilingRefusal {
-  refused: true
-  family: string
-  ceiling: number
-  current: number
-  message: string
-}
-
-export function signinCeilingRefusal(
-  family: string,
-  currentSignins: number,
-): SigninCeilingRefusal | undefined {
-  const ceiling = familySigninCeiling(family)
-  if (ceiling === undefined || currentSignins < ceiling) return undefined
-  return {
-    refused: true,
-    family,
-    ceiling,
-    current: currentSignins,
-    message: `${familyDisplayName(family)} is at its sign-in ceiling (${currentSignins}/${ceiling} concurrent) — sign out of one slot first (⌫ on /accounts); re-login of an existing slot is always allowed`,
-  }
 }

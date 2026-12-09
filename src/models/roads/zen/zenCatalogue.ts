@@ -66,7 +66,6 @@ const road = compatRoadCatalogue({
 export const getCachedZenCatalogue = road.getCached
 export const refreshZenCatalogue = road.refresh
 export const cachedLiveIds = road.liveIds
-export const __resetZenCatalogueForTest = road.reset
 
 function dispatchableZenModels(snapshot: ZenCatalogueSnapshot | null): ZenLiveModel[] {
   return (snapshot?.models ?? []).filter(model => model.shape === 'chat' || model.shape === 'responses')

@@ -19,7 +19,7 @@ import { SPECIALIST_ROLES } from '../providerAdapter.js'
 
 const ALL_ROLES: readonly SpecialistRole[] = SPECIALIST_ROLES
 
-export const DEEPSEEK_STATIC_CATALOGUE: readonly ProviderCatalogueEntry[] =
+const DEEPSEEK_STATIC_CATALOGUE: readonly ProviderCatalogueEntry[] =
   DEEPSEEK_DISPLAY_PINS.map(pin => ({
     id: pin.id,
     displayLabel: pin.displayName,
@@ -54,7 +54,7 @@ export function deepseekCatalogueEntry(id: string): ProviderCatalogueEntry | und
   return deepseekCatalogueEntries().find(entry => entry.id === current)
 }
 
-export function describeDeepseekProvider(): ProviderDescription {
+function describeDeepseekProvider(): ProviderDescription {
   const discovery = getCachedProviderDiscovery('deepseek')
   const record = discovery?.provider === 'deepseek' ? discovery : undefined
   const live = deepseekLiveCatalogue()
@@ -92,7 +92,7 @@ function deepseekStatus(): ProviderStatus {
     : { available: false, reason: 'no-api-key:deepseek' }
 }
 
-export function listDeepseekModels(): ProviderModel[] {
+function listDeepseekModels(): ProviderModel[] {
   if (!deepseekStatus().available) return []
   return deepseekCatalogueEntries().map(entry => ({
     ref: {

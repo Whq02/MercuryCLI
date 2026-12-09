@@ -79,10 +79,6 @@ export const IMAGE_LIMITS_BY_FAMILY: Readonly<Record<ImageLimitFamily, ImageLimi
   generic: GENERIC_IMAGE_LIMITS,
 }
 
-export const STRICTEST_IMAGE_MAX_BASE64_BYTES = Math.min(
-  ...Object.values(IMAGE_LIMITS_BY_FAMILY).flatMap(limits => (limits.maxBase64Bytes === null ? [] : [limits.maxBase64Bytes])),
-)
-
 export const PDF_TARGET_RAW_SIZE = 20 * MiB
 
 export const API_PDF_MAX_PAGES = 100
@@ -90,5 +86,3 @@ export const API_PDF_MAX_PAGES = 100
 export const PDF_MAX_EXTRACT_SIZE = 100 * MiB
 
 export const PDF_AT_MENTION_INLINE_THRESHOLD = 10
-
-export const API_MAX_MEDIA_PER_REQUEST = 100

@@ -48,7 +48,7 @@ export function groqRecordHeaders(headers: Headers, key: string, base: string, n
   if (windows.length > 0) readings.set(identity(key, base), { observedAtMs: now, windows })
 }
 
-export function groqObservedLimits(): GroqRateObservation | null {
+function groqObservedLimits(): GroqRateObservation | null {
   const key = resolveGroqApiKey()
   return key ? readings.get(identity(key.key, groqApiBase())) ?? null : null
 }

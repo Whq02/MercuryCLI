@@ -32,7 +32,7 @@ function usageFetch(io?: MoonshotUsageIo): { fetchImpl: typeof fetch; proxyOptio
 }
 
 
-export function moonshotBalanceUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
+function moonshotBalanceUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${moonshotApiBase(env)}/users/me/balance`
 }
 
@@ -62,7 +62,7 @@ export function moonshotObservedBalance(env: NodeJS.ProcessEnv = hostEnv()): Moo
   return observed
 }
 
-export function decodeMoonshotBalance(
+function decodeMoonshotBalance(
   body: unknown,
   nowMs: number,
 ): MoonshotObservedBalance | undefined {
@@ -141,7 +141,7 @@ export function refreshMoonshotBalance(io?: MoonshotUsageIo): Promise<MoonshotOb
 }
 
 
-export interface KimiUsageWindow {
+interface KimiUsageWindow {
   name?: string
   windowMinutes?: number
   used?: number
@@ -304,7 +304,7 @@ function decodeExtraUsage(raw: unknown): KimiManagedUsage['extraUsage'] {
   return { balance: (cents / 100).toFixed(2), currency }
 }
 
-export function decodeKimiManagedUsage(body: unknown, nowMs: number): KimiManagedUsage | undefined {
+function decodeKimiManagedUsage(body: unknown, nowMs: number): KimiManagedUsage | undefined {
   const o = record(body)
   if (o === undefined) return undefined
   const quota = decodeWindow(o.usage)
@@ -418,14 +418,4 @@ export function refreshKimiManagedUsage(io?: MoonshotUsageIo & MoonshotOauthIo):
   })()
   managedInFlight = work
   return work
-}
-
-export function __resetMoonshotUsageForTest(): void {
-  observed = null
-  observedIdentity = 'none'
-  observedManaged = null
-  observedManagedIdentity = 'none'
-  lastManagedError = undefined
-  inFlight = null
-  managedInFlight = null
 }

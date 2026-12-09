@@ -6,8 +6,6 @@ import {
 } from './mockRateLimits.js'
 
 
-export { shouldProcessMockLimits }
-
 export function processRateLimitHeaders(headers: Headers): Headers {
   if (!shouldProcessMockLimits()) return headers
   return applyMockHeaders(headers)

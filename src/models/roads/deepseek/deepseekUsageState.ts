@@ -40,12 +40,7 @@ export function deepseekObservedBalance(env: NodeJS.ProcessEnv = hostEnv()): Dee
   return observed
 }
 
-export function __resetDeepseekUsageForTest(): void {
-  observed = null
-  observedIdentity = 'none'
-}
-
-export function decodeDeepseekBalance(
+function decodeDeepseekBalance(
   body: unknown,
   nowMs: number,
 ): DeepseekObservedBalance | undefined {

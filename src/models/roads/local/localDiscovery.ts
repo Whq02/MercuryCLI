@@ -24,7 +24,7 @@ export const DEFAULT_LOCAL_PROBE_TARGETS: readonly { kind: LocalServerKind; root
 ]
 
 export const LOCAL_PROBE_TIMEOUT_MS = 900
-export const LOCAL_LOAD_TIMEOUT_MS = 180_000
+const LOCAL_LOAD_TIMEOUT_MS = 180_000
 const OLLAMA_SHOW_BOUND = 32
 
 export type LocalContextSource = 'served' | 'modelfile' | 'model-max'
@@ -90,7 +90,7 @@ function helperPort(): number | undefined {
   return readHelperPort()
 }
 
-export function rememberedEngineTargets(): { kind: 'mercury'; root: string }[] {
+function rememberedEngineTargets(): { kind: 'mercury'; root: string }[] {
   const targets: { kind: 'mercury'; root: string }[] = []
   const add = (root: string): void => {
     if (!targets.some(target => target.root === root)) targets.push({ kind: 'mercury', root })
@@ -179,7 +179,7 @@ function parameterSizeWords(params: number): string {
 }
 
 
-export interface OllamaServed {
+interface OllamaServed {
   tokens: number
   bytes?: number
 }
@@ -196,7 +196,7 @@ function ollamaServedMap(psBody: unknown): Map<string, OllamaServed> {
   return served
 }
 
-export async function probeOllama(root: string, io: LocalDiscoveryIo, prefetched?: { tags: unknown }): Promise<LocalServerRecord | undefined> {
+async function probeOllama(root: string, io: LocalDiscoveryIo, prefetched?: { tags: unknown }): Promise<LocalServerRecord | undefined> {
   const listed = ollamaTagRows(prefetched ? prefetched.tags : await probeJson(`${root}/api/tags`, io))
   if (!listed) return undefined
   const [versionBody, psBody] = await Promise.all([
@@ -272,7 +272,7 @@ export async function probeOllama(root: string, io: LocalDiscoveryIo, prefetched
 }
 
 
-export async function probeLmStudio(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
+async function probeLmStudio(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
   const baseUrl = `${root}/v1`
   const v1 = rec(await probeJson(`${root}/api/v1/models`, io))
   if (v1 && Array.isArray(v1.models)) {
@@ -346,7 +346,7 @@ function engineModelList(body: unknown): Record<string, unknown>[] | undefined {
   return list !== undefined && list.length > 0 && list.every(m => str(m.owned_by) === ENGINE_OWNER) ? list : undefined
 }
 
-export async function probeMercuryEngine(root: string, io: LocalDiscoveryIo, prefetched?: { models?: unknown }): Promise<LocalServerRecord | undefined> {
+async function probeMercuryEngine(root: string, io: LocalDiscoveryIo, prefetched?: { models?: unknown }): Promise<LocalServerRecord | undefined> {
   const list = engineModelList(prefetched?.models !== undefined ? prefetched.models : await probeJson(`${root}/v1/models`, io))
   if (!list) return undefined
   const baseUrl = `${root}/v1`
@@ -375,7 +375,7 @@ export async function probeMercuryEngine(root: string, io: LocalDiscoveryIo, pre
   return { kind: 'mercury', root, baseUrl, label: version ? `${ENGINE_WORDS} ${version}` : ENGINE_WORDS, ...(version ? { version } : {}), models }
 }
 
-export async function probeVllm(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
+async function probeVllm(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
   const body = await probeJson(`${root}/v1/models`, io)
   if (engineModelList(body)) return probeMercuryEngine(root, io, { models: body })
   const list = openaiModelList(body)
@@ -469,7 +469,7 @@ export async function probeLlamaCpp(root: string, io: LocalDiscoveryIo): Promise
 }
 
 
-export async function probeOpenaiCompatible(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
+async function probeOpenaiCompatible(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
   const v1Body = await probeJson(`${root}/v1/models`, io)
   if (engineModelList(v1Body)) return probeMercuryEngine(root, io, { models: v1Body })
   const ollama = await probeOllama(root, io)
@@ -533,7 +533,7 @@ export async function discoverLocalServers(io: LocalDiscoveryIo = {}): Promise<L
 }
 
 
-export const LOCAL_DISCOVERY_TTL_MS = 60_000
+const LOCAL_DISCOVERY_TTL_MS = 60_000
 
 let cached: LocalDiscoverySnapshot | null = null
 let inFlight: Promise<LocalDiscoverySnapshot> | null = null
@@ -612,7 +612,7 @@ function servedFrom(server: LocalServerRecord | undefined, id: string): OllamaSe
   return model?.contextWindow?.source === 'served' ? { tokens: model.contextWindow.tokens, ...(model.servedBytes !== undefined ? { bytes: model.servedBytes } : {}) } : undefined
 }
 
-export function ollamaLoadBody(id: string, load?: Pick<ServedWindowLoad, 'numCtx' | 'numBatch'>): Record<string, unknown> {
+function ollamaLoadBody(id: string, load?: Pick<ServedWindowLoad, 'numCtx' | 'numBatch'>): Record<string, unknown> {
   const options: Record<string, number> = {
     ...(load?.numCtx !== undefined ? { num_ctx: load.numCtx } : {}),
     ...(load?.numBatch !== undefined ? { num_batch: load.numBatch } : {}),
@@ -644,7 +644,7 @@ async function loadLmStudio(root: string, id: string, io: LocalDiscoveryIo, load
   return servedFrom(await probeLmStudio(root, io), id)
 }
 
-export async function readServed(record: LocalModelRecord, io: LocalDiscoveryIo = {}, load?: ServedWindowLoad): Promise<OllamaServed | undefined> {
+async function readServed(record: LocalModelRecord, io: LocalDiscoveryIo = {}, load?: ServedWindowLoad): Promise<OllamaServed | undefined> {
   const root = record.baseUrl.replace(/\/v1$/, '')
   try {
     switch (record.server) {
@@ -667,11 +667,7 @@ export async function readServed(record: LocalModelRecord, io: LocalDiscoveryIo 
   }
 }
 
-export async function readServedWindow(record: LocalModelRecord, io: LocalDiscoveryIo = {}, load?: ServedWindowLoad): Promise<number | undefined> {
-  return (await readServed(record, io, load))?.tokens
-}
-
-export function servedWindowIsCurrent(record: LocalModelRecord, now: number = Date.now()): boolean {
+function servedWindowIsCurrent(record: LocalModelRecord, now: number = Date.now()): boolean {
   if (record.contextWindow?.source !== 'served') return false
   const readAt = Math.max(cached?.probedAtMs ?? 0, record.servedReadAtMs ?? 0)
   return now - readAt < LOCAL_DISCOVERY_TTL_MS
@@ -710,9 +706,4 @@ export async function confirmServedWindow(record: LocalModelRecord, io: LocalDis
 
 export function residentServedWindow(record: LocalModelRecord): number | undefined {
   return record.loaded === true && record.contextWindow?.source === 'served' ? record.contextWindow.tokens : undefined
-}
-
-export function __resetLocalDiscoveryForTest(): void {
-  cached = null
-  inFlight = null
 }

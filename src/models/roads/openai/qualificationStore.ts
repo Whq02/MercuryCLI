@@ -32,7 +32,7 @@ const ROLE_CAPABILITIES: Record<ApexGptRole, readonly string[]> = {
   specialist: ['bounded-job-execution', 'structured-result-return', 'worktree-law', 'role-tool-denials'],
 }
 
-export function roleCapabilityDigest(role: ApexGptRole): string {
+function roleCapabilityDigest(role: ApexGptRole): string {
   const capabilities = (ROLE_CAPABILITIES as Partial<Record<string, readonly string[]>>)[role]
   if (capabilities === undefined) return 'rc1-retired-role'
   const hash = createHash('sha256')
@@ -132,34 +132,7 @@ export function recordLiveQualification(i: {
   }
 }
 
-type ReceiptCurrency =
-  | { current: true; receipt: StoredQualificationReceipt }
-  | { current: false; receipt: StoredQualificationReceipt; expiredBy: string }
-
-export function receiptCurrency(receipt: StoredQualificationReceipt): ReceiptCurrency {
-  if (receipt.architectureEpoch !== APEX_ARCHITECTURE_EPOCH) {
-    return { current: false, receipt, expiredBy: `architecture epoch ${receipt.architectureEpoch} ≠ ${APEX_ARCHITECTURE_EPOCH}` }
-  }
-  if (receipt.adapterDigest !== OPENAI_ADAPTER_DIGEST) {
-    return { current: false, receipt, expiredBy: 'adapter/schema digest changed' }
-  }
-  if (receipt.roleCapabilityDigest !== roleCapabilityDigest(receipt.role)) {
-    return { current: false, receipt, expiredBy: `role-capability contract for '${receipt.role}' changed` }
-  }
-  return { current: true, receipt }
-}
-
-export function readQualificationReceipts(): ReceiptCurrency[] {
-  try {
-    return readFile().receipts.map(receiptCurrency)
-  } catch (error) {
-    passedOver(error)
-    return []
-  }
-}
-
-
-export const WIRE_EFFORT_MEMORY_PROBE_MS = 24 * 60 * 60 * 1000
+const WIRE_EFFORT_MEMORY_PROBE_MS = 24 * 60 * 60 * 1000
 
 export function describeWireEffortProbeWindow(ms: number = WIRE_EFFORT_MEMORY_PROBE_MS): string {
   const hours = Math.round(ms / 3_600_000)
@@ -270,13 +243,4 @@ export function noteWireEffortAccepted(i: { modelId: string; sourceKind: OpenaiA
     if (stale === undefined) return undefined
     return entries.filter(e => e !== stale)
   })
-}
-
-export function readWireEffortVocabularies(): StoredWireEffortVocabulary[] {
-  wireMemoryCache = null
-  return readWireMemories(Date.now)
-}
-
-export function __qualificationFilePathForTest(): string {
-  return filePath()
 }

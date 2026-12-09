@@ -17,24 +17,24 @@ import {
 import { ResponsesStreamFold, type OpenaiInputItem, type OpenaiResponsesRequest, type OpenaiStreamEvent } from './openaiWire.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
-export const SOCKET_CONNECT_TIMEOUT_MS = 15_000
-export const SOCKET_ROTATION_MS = 55 * 60_000
-export const SOCKET_IDLE_CLOSE_MS = 30 * 60_000
-export const SOCKET_FAULTS_BEFORE_REST = 3
-export const SOCKET_REST_MS = 10 * 60_000
-export const SOCKET_MESSAGE_TOO_LARGE_CLOSE = 1009
+const SOCKET_CONNECT_TIMEOUT_MS = 15_000
+const SOCKET_ROTATION_MS = 55 * 60_000
+const SOCKET_IDLE_CLOSE_MS = 30 * 60_000
+const SOCKET_FAULTS_BEFORE_REST = 3
+const SOCKET_REST_MS = 10 * 60_000
+const SOCKET_MESSAGE_TOO_LARGE_CLOSE = 1009
 
 export function openaiSocketRoadChosen(settings: SettingsJson = getInitialSettings()): boolean {
   return settings.routing?.openai?.transport === 'websocket'
 }
 
-export function responsesSocketUrl(baseUrl: string): string {
+function responsesSocketUrl(baseUrl: string): string {
   return `${baseUrl.replace(/\/$/, '').replace(/^http/i, 'ws')}/responses`
 }
 
 type SocketEventName = 'open' | 'error' | 'close' | 'message'
 
-export interface SocketLike {
+interface SocketLike {
   send(data: string): void
   close(code?: number, reason?: string): void
   readyState?: number
@@ -73,28 +73,13 @@ function ledgerOf(key: string): RoadLedger {
   return ledger
 }
 
-export function openaiSocketRoadLedger(key: string): Readonly<RoadLedger> {
-  return { ...ledgerOf(key) }
-}
-
-export function socketRoadKey(baseUrl: string, headers: Record<string, string>, owner: string): string {
+function socketRoadKey(baseUrl: string, headers: Record<string, string>, owner: string): string {
   const auth = headers.authorization ?? headers.Authorization ?? ''
   const digest = createHash('sha256').update(auth).digest('hex').slice(0, 16)
   return `${baseUrl}|${digest}|${owner}`
 }
 
 let openerOverride: SocketOpener | undefined
-
-export function _ageOpenaiSocketsForTest(ms: number): void {
-  for (const entry of held.values()) entry.openedAtMs -= ms
-}
-
-export function _resetOpenaiSocketRoadForTest(opener?: SocketOpener): void {
-  for (const entry of held.values()) dropHeld(entry)
-  held.clear()
-  ledgers.clear()
-  openerOverride = opener
-}
 
 function dropHeld(entry: HeldSocket): void {
   if (entry.idleTimer !== null) stopTimeout(entry.idleTimer)
@@ -121,7 +106,7 @@ function canonical(value: unknown): string {
   })
 }
 
-export function incrementalInput(heldInput: readonly OpenaiInputItem[] | null, nextInput: readonly OpenaiInputItem[]): OpenaiInputItem[] | null {
+function incrementalInput(heldInput: readonly OpenaiInputItem[] | null, nextInput: readonly OpenaiInputItem[]): OpenaiInputItem[] | null {
   if (heldInput === null || heldInput.length === 0 || nextInput.length <= heldInput.length) return null
   for (let index = 0; index < heldInput.length; index++) {
     if (canonical(heldInput[index]) !== canonical(nextInput[index])) return null
@@ -238,7 +223,7 @@ export interface OpenaiSocketOptions {
 
 export type SocketRoadOutcome = { kind: 'served' } | { kind: 'fell-back'; why: string }
 
-export function socketCreateFrame(request: OpenaiResponsesRequest, previousResponseId: string | undefined, input: readonly OpenaiInputItem[]): Record<string, unknown> {
+function socketCreateFrame(request: OpenaiResponsesRequest, previousResponseId: string | undefined, input: readonly OpenaiInputItem[]): Record<string, unknown> {
   const { stream: _stream, ...body } = request as OpenaiResponsesRequest & { stream?: boolean }
   return {
     type: 'response.create',

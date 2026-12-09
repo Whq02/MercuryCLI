@@ -4,10 +4,10 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export const KEYED_CATALOGUE_FAMILIES = ['openai', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'xai', 'meta', 'zai', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin', 'openai-compat'] as const
+const KEYED_CATALOGUE_FAMILIES = ['openai', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'xai', 'meta', 'zai', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin', 'openai-compat'] as const
 export type KeyedCatalogueFamily = (typeof KEYED_CATALOGUE_FAMILIES)[number]
 
-export const CATALOGUE_READ_BOUND_MS = 5_000
+const CATALOGUE_READ_BOUND_MS = 5_000
 
 export function isKeyedCatalogueFamily(family: string): family is KeyedCatalogueFamily {
   return isOneOf(KEYED_CATALOGUE_FAMILIES, family)

@@ -13,7 +13,7 @@ import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { nextMicrotask } from '../../platform/async/timers.js'
 
-export const PROVIDER_DISCOVERY_TTL_MS = 5 * 60_000
+const PROVIDER_DISCOVERY_TTL_MS = 5 * 60_000
 
 export interface OpenaiDiscovery {
   provider: 'openai'
@@ -106,12 +106,6 @@ export function resolveZaiApiKey(
   env: Record<string, string | undefined> = hostEnv(),
 ): string | undefined {
   return resolveZaiDispatch(env)?.key
-}
-
-export function zaiKeySource(
-  env: Record<string, string | undefined> = hostEnv(),
-): 'env' | 'stored' | undefined {
-  return resolveZaiDispatch(env)?.source
 }
 
 export function resolveZaiDispatch(
@@ -351,9 +345,4 @@ export function refreshProviderDiscovery(
   })()
   inFlight.set(id, work)
   return work
-}
-
-export function __resetProviderDiscoveryForTest(): void {
-  cache.clear()
-  inFlight.clear()
 }

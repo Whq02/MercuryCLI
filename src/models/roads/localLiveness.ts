@@ -14,26 +14,26 @@ import type { TimerHandle } from '../../platform/async/timers.js'
 
 export const LOCAL_FIRST_BYTE_CAP_MS = 2 * 60 * 60_000
 export const LOCAL_REQUEST_CAP_MS = LOCAL_FIRST_BYTE_CAP_MS
-export const LOCAL_PROMISE_MARGIN = 1.25
-export const LOCAL_PROMISE_FLOOR_MS = 60_000
-export const LOCAL_LIVENESS_PROBE_TIMEOUT_MS = 5_000
-export const LOCAL_LIVENESS_RETRY_GAP_MS = 10_000
+const LOCAL_PROMISE_MARGIN = 1.25
+const LOCAL_PROMISE_FLOOR_MS = 60_000
+const LOCAL_LIVENESS_PROBE_TIMEOUT_MS = 5_000
+const LOCAL_LIVENESS_RETRY_GAP_MS = 10_000
 export const LOCAL_LIVENESS_RECHECK_MS = 60_000
 export const LOCAL_LOADING_POLL_MS = 5_000
-export const LOCAL_PACE_SMALL_TOKENS_PER_S = 300
-export const LOCAL_PACE_MEDIUM_TOKENS_PER_S = 100
-export const LOCAL_PACE_LARGE_TOKENS_PER_S = 40
-export const LOCAL_PACE_UNSTATED_TOKENS_PER_S = 100
-export const LOCAL_PACE_SMALL_MAX_BILLIONS = 10
-export const LOCAL_PACE_MEDIUM_MAX_BILLIONS = 35
-export const LOCAL_PACE_MIN_TOKENS = 1_000
-export const LOCAL_PACE_MIN_INGEST_MS = 5_000
-export const LOCAL_PACE_BLEND_SAMPLES = 3
-export const LOCAL_PACE_STORE_FILE = 'local-ingest-pace.json'
+const LOCAL_PACE_SMALL_TOKENS_PER_S = 300
+const LOCAL_PACE_MEDIUM_TOKENS_PER_S = 100
+const LOCAL_PACE_LARGE_TOKENS_PER_S = 40
+const LOCAL_PACE_UNSTATED_TOKENS_PER_S = 100
+const LOCAL_PACE_SMALL_MAX_BILLIONS = 10
+const LOCAL_PACE_MEDIUM_MAX_BILLIONS = 35
+const LOCAL_PACE_MIN_TOKENS = 1_000
+const LOCAL_PACE_MIN_INGEST_MS = 5_000
+const LOCAL_PACE_BLEND_SAMPLES = 3
+const LOCAL_PACE_STORE_FILE = 'local-ingest-pace.json'
 export const LOCAL_DEAD_SERVER_CODE = 'local-server-dead'
 export const LOCAL_CAP_CODE = 'local-cap'
 
-export function parameterBillionsOf(size: string | undefined): number | null {
+function parameterBillionsOf(size: string | undefined): number | null {
   if (size === undefined) return null
   const match = /(\d+(?:\.\d+)?)\s*([bmt])\b/i.exec(size)
   if (match === null) return null
@@ -45,7 +45,7 @@ export function parameterBillionsOf(size: string | undefined): number | null {
   return value
 }
 
-export function localPaceDefaultFor(parameterSize: string | undefined): number {
+function localPaceDefaultFor(parameterSize: string | undefined): number {
   const billions = parameterBillionsOf(parameterSize)
   if (billions === null) return LOCAL_PACE_UNSTATED_TOKENS_PER_S
   if (billions <= LOCAL_PACE_SMALL_MAX_BILLIONS) return LOCAL_PACE_SMALL_TOKENS_PER_S
@@ -53,7 +53,7 @@ export function localPaceDefaultFor(parameterSize: string | undefined): number {
   return LOCAL_PACE_LARGE_TOKENS_PER_S
 }
 
-export function localFirstBytePromiseMs(uncachedTokens: number, paceTokensPerSec: number): number {
+function localFirstBytePromiseMs(uncachedTokens: number, paceTokensPerSec: number): number {
   const tokens = Number.isFinite(uncachedTokens) && uncachedTokens > 0 ? uncachedTokens : 0
   const pace = Number.isFinite(paceTokensPerSec) && paceTokensPerSec > 0 ? paceTokensPerSec : LOCAL_PACE_UNSTATED_TOKENS_PER_S
   return Math.max(LOCAL_PROMISE_FLOOR_MS, Math.round((tokens / pace) * LOCAL_PROMISE_MARGIN * 1000))
@@ -63,7 +63,7 @@ export function localPromiseExtensionMs(promiseMs: number): number {
   return Math.max(LOCAL_PROMISE_FLOOR_MS, Math.round(promiseMs / 2))
 }
 
-export interface LocalPaceRecord {
+interface LocalPaceRecord {
   paceTokensPerSec: number
   samples: number
   lastPromptTokens?: number
@@ -77,7 +77,7 @@ interface LocalPaceStore {
 
 let loaded: LocalPaceStore | null = null
 
-export function localPaceStorePath(): string {
+function localPaceStorePath(): string {
   return join(getMercuryHome(), LOCAL_PACE_STORE_FILE)
 }
 
@@ -132,12 +132,12 @@ function writeStore(store: LocalPaceStore): void {
   }
 }
 
-export function rememberedLocalPace(wireModel: string): LocalPaceRecord | null {
+function rememberedLocalPace(wireModel: string): LocalPaceRecord | null {
   const record = readStore().models[wireModel]
   return record === undefined ? null : { ...record }
 }
 
-export function recordLocalIngestPace(args: { wireModel: string; promptTokens: number; cachedTokens?: number; ingestMs: number; nowMs?: number }): LocalPaceRecord | null {
+function recordLocalIngestPace(args: { wireModel: string; promptTokens: number; cachedTokens?: number; ingestMs: number; nowMs?: number }): LocalPaceRecord | null {
   const uncached = Math.max(0, (Number.isFinite(args.promptTokens) ? args.promptTokens : 0) - (args.cachedTokens ?? 0))
   if (uncached < LOCAL_PACE_MIN_TOKENS || !Number.isFinite(args.ingestMs) || args.ingestMs < LOCAL_PACE_MIN_INGEST_MS) return null
   const measured = uncached / (args.ingestMs / 1000)
@@ -155,7 +155,7 @@ export function recordLocalIngestPace(args: { wireModel: string; promptTokens: n
   return { ...next }
 }
 
-export function noteLocalPromptSize(wireModel: string, promptTokens: number, nowMs: number = Date.now()): void {
+function noteLocalPromptSize(wireModel: string, promptTokens: number, nowMs: number = Date.now()): void {
   if (!Number.isFinite(promptTokens) || promptTokens <= 0) return
   const store = readStore()
   const previous = store.models[wireModel]
@@ -163,11 +163,7 @@ export function noteLocalPromptSize(wireModel: string, promptTokens: number, now
   writeStore({ version: 2, models: { ...store.models, [wireModel]: { ...previous, lastPromptTokens: Math.round(promptTokens), updatedAtMs: nowMs } } })
 }
 
-export function __resetLocalPaceForTest(): void {
-  loaded = null
-}
-
-export function localUncachedEstimate(args: { cold: boolean; promptTokens: number; remembered: LocalPaceRecord | null }): number {
+function localUncachedEstimate(args: { cold: boolean; promptTokens: number; remembered: LocalPaceRecord | null }): number {
   const total = Math.max(0, Number.isFinite(args.promptTokens) ? args.promptTokens : 0)
   if (args.cold) return total
   const last = args.remembered?.lastPromptTokens
@@ -179,7 +175,7 @@ export function localServerRoot(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')
 }
 
-export function localServerWords(kind: LocalServerKind, baseUrl: string): string {
+function localServerWords(kind: LocalServerKind, baseUrl: string): string {
   let host = localServerRoot(baseUrl)
   try {
     host = new URL(localServerRoot(baseUrl)).host
@@ -189,7 +185,7 @@ export function localServerWords(kind: LocalServerKind, baseUrl: string): string
   return `${localServerName({ server: kind })} at ${host}`
 }
 
-export function localLivenessProbeUrl(kind: LocalServerKind, baseUrl: string): string {
+function localLivenessProbeUrl(kind: LocalServerKind, baseUrl: string): string {
   const root = localServerRoot(baseUrl)
   switch (kind) {
     case 'ollama':
@@ -205,7 +201,7 @@ export function localLivenessProbeUrl(kind: LocalServerKind, baseUrl: string): s
   }
 }
 
-export function localLoadedProbeUrl(kind: LocalServerKind, baseUrl: string): string | null {
+function localLoadedProbeUrl(kind: LocalServerKind, baseUrl: string): string | null {
   const root = localServerRoot(baseUrl)
   switch (kind) {
     case 'ollama':
@@ -226,7 +222,7 @@ function asRecord(v: unknown): Record<string, unknown> | undefined {
   return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : undefined
 }
 
-export function localLoadedFromAnswer(kind: LocalServerKind, wireModel: string, status: number, body: unknown): boolean | null {
+function localLoadedFromAnswer(kind: LocalServerKind, wireModel: string, status: number, body: unknown): boolean | null {
   if (kind === 'ollama') {
     const models = asRecord(body)?.models
     if (!Array.isArray(models)) return null
@@ -253,7 +249,7 @@ export function localLoadedFromAnswer(kind: LocalServerKind, wireModel: string, 
   return null
 }
 
-export function localSizeGbFromTags(body: unknown, wireModel: string): number | undefined {
+function localSizeGbFromTags(body: unknown, wireModel: string): number | undefined {
   const models = asRecord(body)?.models
   if (!Array.isArray(models)) return undefined
   const wanted = wireModel.toLowerCase()
@@ -298,13 +294,13 @@ async function probeAnswer(url: string, io: LocalProbeIo): Promise<{ status: num
   }
 }
 
-export interface LocalLivenessSeam {
+interface LocalLivenessSeam {
   probe(): Promise<boolean>
   loaded(): Promise<boolean | null>
   sizeGb(): Promise<number | undefined>
 }
 
-export function localLivenessSeamFor(record: Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl'>, io: LocalProbeIo = {}): LocalLivenessSeam {
+function localLivenessSeamFor(record: Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl'>, io: LocalProbeIo = {}): LocalLivenessSeam {
   return {
     async probe() {
       return (await probeAnswer(localLivenessProbeUrl(record.server, record.baseUrl), io)) !== null

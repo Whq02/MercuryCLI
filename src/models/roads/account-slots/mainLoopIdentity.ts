@@ -2,7 +2,7 @@ import { type CallModelRoute, declaredRouteOf } from '../routeLaw.js'
 import { type ProviderFamilyPresence, presenceIdentityWords } from '../providerUsage.js'
 import { type SlotIdentityRead, familyDisplayName } from './signin.js'
 
-export type MainLoopIdentityBasis =
+type MainLoopIdentityBasis =
   | 'verified-live'
   | 'credential-present'
   | 'discovered-live'

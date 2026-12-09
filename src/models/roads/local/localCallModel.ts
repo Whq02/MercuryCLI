@@ -66,7 +66,7 @@ export function localServedEfforts(record: LocalModelRecord): { vocabulary: read
 
 const MERCURY_ENGINE_OUTPUT_CEILING = 32768
 
-export function mercuryEngineOutputCeiling(record: LocalModelRecord): number {
+function mercuryEngineOutputCeiling(record: LocalModelRecord): number {
   const window = localGuardWindow(record)?.tokens ?? record.contextWindow?.tokens
   return window === undefined ? MERCURY_ENGINE_OUTPUT_CEILING : Math.max(1, Math.min(MERCURY_ENGINE_OUTPUT_CEILING, Math.floor(window / 2)))
 }
@@ -107,11 +107,11 @@ export function localPromptFits(model: string, params: LocalEstimateParams): boo
   return localWindowFits(guard.tokens, localPreComposeEstimate({ ...params, toolWire, model }))
 }
 
-export const LOCAL_WIRE_BYTES_PER_TOKEN = 3.9
-export const LOCAL_FIT_TOLERANCE = 4 / 3
+const LOCAL_WIRE_BYTES_PER_TOKEN = 3.9
+const LOCAL_FIT_TOLERANCE = 4 / 3
 const LOCAL_UNRENDERED_DESCRIPTION_BYTES = 2048
 
-export interface LocalToolWire {
+interface LocalToolWire {
   schemas: number
   schemaBytes: number
   named: number
@@ -140,7 +140,7 @@ function profileApiTool(tool: Tool, model: string, rendered: ReadonlyMap<string,
   return short.description !== plain.description ? { name: tool.name, description: short.description, input_schema: short.input_schema } : rendered.get(tool.name) ?? plain
 }
 
-export function localToolWireGuess(tools: Tools, messages: readonly Message[], model?: string): LocalToolWire {
+function localToolWireGuess(tools: Tools, messages: readonly Message[], model?: string): LocalToolWire {
   const profileModel = model !== undefined && localPromptProfileApplies(model) ? model : undefined
   const deferred = new Set(tools.filter(tool => (profileModel !== undefined ? isDeferredToolFor(tool, profileModel) : isDeferredTool(tool))).map(tool => tool.name))
   const deferring = isToolSearchEnabledOptimistic() && tools.some(tool => tool.name === TOOL_SEARCH_TOOL_NAME) && deferred.size > 0
@@ -154,7 +154,7 @@ export function localToolWireGuess(tools: Tools, messages: readonly Message[], m
   return { schemas: apiTools.length, schemaBytes: wireBytesOf(apiTools), named }
 }
 
-export async function localToolWireOf(params: CompatCallModelParams): Promise<LocalToolWire> {
+async function localToolWireOf(params: CompatCallModelParams): Promise<LocalToolWire> {
   const { options } = params
   const model = compatDispatchModelId(options.model)
   const plan = await planToolPayload({
@@ -197,7 +197,7 @@ export function localPreComposeEstimate(params: LocalEstimateParams): number {
   return tokens + Math.ceil(wire.schemaBytes / LOCAL_WIRE_BYTES_PER_TOKEN)
 }
 
-export function ollamaThinkingValue(record: LocalModelRecord, effortValue: string | undefined, thinkingEnabled: boolean): boolean | string | undefined {
+function ollamaThinkingValue(record: LocalModelRecord, effortValue: string | undefined, thinkingEnabled: boolean): boolean | string | undefined {
   const thinking = record.thinking
   if (thinking === undefined) return record.thinkingDeclared === true ? !localThinkingOff({ server: record.server, acceptsEffort: localModelAcceptsEffort(record), thinkingEnabled }) : undefined
   if (!thinkingEnabled && thinking.values.includes(false)) return false
@@ -400,7 +400,7 @@ async function* llamaCppTurn(root: string, windows: string, profile: CompatLaneP
   yield* compatChatCallModel(noted(at => ggufStillFailingWords(at, windows)), params)
 }
 
-export async function settleOllamaWindow(record: LocalModelRecord, decided: HeldLocalWindow, estTokens: number, io: LocalDiscoveryIo): Promise<boolean> {
+async function settleOllamaWindow(record: LocalModelRecord, decided: HeldLocalWindow, estTokens: number, io: LocalDiscoveryIo): Promise<boolean> {
   let hold = decided
   await ensureServedWindow(record, io, hold.window === undefined ? heldLocalKnobs(record) : { probeOnly: true })
   const resident = residentServedWindow(record)

@@ -16,7 +16,7 @@ import { zenDisplayPin, zenWireId, zenWireShapeOf } from '../../facts/pins/zenPi
 import { zenResponsesTransport } from './zenResponsesTransport.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export function buildZenExtras(args: LaneExtrasArgs): Record<string, unknown> {
+function buildZenExtras(args: LaneExtrasArgs): Record<string, unknown> {
   const pin = zenDisplayPin(args.wireModel)
   const extras = buildXaiExtras({ ...args, vocabulary: pin?.efforts ?? [] })
   return pin?.thinkingToggle === true ? { ...extras, thinking: { type: args.thinkingEnabled ? 'enabled' : 'disabled' } } : extras

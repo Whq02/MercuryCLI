@@ -24,14 +24,14 @@ import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 
 export type HelperModelSetting = 'off' | HelperModelSize
 
-export const HELPER_MODEL_SETTINGS: readonly HelperModelSetting[] = ['off', '2b', '4b', 'session']
+const HELPER_MODEL_SETTINGS: readonly HelperModelSetting[] = ['off', '2b', '4b', 'session']
 
-export const HELPER_2B_REPO = QWEN_2B_GGUF.repo
-export const HELPER_2B_NAME = QWEN_2B_GGUF.shortName
-export const HELPER_2B_WINDOW = 32768
-export const HELPER_2B_PROMPT_CACHE_GIB = 1
-export const HELPER_4B_PATTERN = /qwen3[._-]?5[-_]4b/i
-export const HELPER_SERVICE_NAME = 'mercury-helper'
+const HELPER_2B_REPO = QWEN_2B_GGUF.repo
+const HELPER_2B_NAME = QWEN_2B_GGUF.shortName
+const HELPER_2B_WINDOW = 32768
+const HELPER_2B_PROMPT_CACHE_GIB = 1
+const HELPER_4B_PATTERN = /qwen3[._-]?5[-_]4b/i
+const HELPER_SERVICE_NAME = 'mercury-helper'
 
 const GIB = 1024 ** 3
 const HELPER_2B_PROJECTED_BYTES = Math.round((1.6 + 0.4 + HELPER_2B_PROMPT_CACHE_GIB + 2) * GIB)
@@ -44,32 +44,17 @@ export const HELPER_JOB_WORDS = {
   compactionReason: 'a small model can drop details',
 }
 
-export const HELPER_NO_SESSION_LOCAL_REASON = 'the session is not on a local model'
-export const HELPER_2B_NOT_PULLED_REASON = 'pull the 2B in /model'
+const HELPER_NO_SESSION_LOCAL_REASON = 'the session is not on a local model'
+const HELPER_2B_NOT_PULLED_REASON = 'pull the 2B in /model'
 
 let pinnedTwoBOnDisk: boolean | undefined
 
-export function __pinHelper2bOnDiskForTest(onDisk: boolean | undefined): void {
-  pinnedTwoBOnDisk = onDisk
-}
-
 type HelperEngineRead = { found: boolean; reason?: string }
-export const HELPER_2B_NEEDS_LLAMACPP_REASON = 'install llama.cpp in /model'
+const HELPER_2B_NEEDS_LLAMACPP_REASON = 'install llama.cpp in /model'
 let pinnedEngine: HelperEngineRead | undefined
 let helperEngine: HelperEngineRead | undefined
 let helperEngineReading: Promise<void> | undefined
 let helperEngineWorld = 0
-
-function forgetHelperEngineRead(): void {
-  helperEngineWorld += 1
-  helperEngine = undefined
-  helperEngineReading = undefined
-}
-
-export function __pinHelperEngineForTest(read: HelperEngineRead | undefined): void {
-  pinnedEngine = read
-  forgetHelperEngineRead()
-}
 
 function refreshHelperEngine(): Promise<void> {
   const world = helperEngineWorld
@@ -350,20 +335,15 @@ function freePort(): Promise<number> {
   })
 }
 
-export type HelperServeSeam = {
+type HelperServeSeam = {
   start: (request: EngineServeRequest) => Promise<EngineServed>
   stop: (name: string) => Promise<void>
   served: () => readonly EngineServed[]
 }
 
-export const HELPER_ROLE: EngineServeRole = 'helper'
+const HELPER_ROLE: EngineServeRole = 'helper'
 
 let serveIo: ServeIo | undefined
-
-export function __pinHelperServeIoForTest(io: ServeIo | undefined): void {
-  serveIo = io
-  forgetHelperEngineRead()
-}
 
 function defaultServeSeam(): HelperServeSeam {
   const serve = require('../../local-engine/serve.js') as typeof import('../../local-engine/serve.js')
@@ -379,15 +359,11 @@ function defaultServeSeam(): HelperServeSeam {
 
 let serveSeam: (() => HelperServeSeam) | undefined
 
-export function __pinHelperServeSeamForTest(seam: (() => HelperServeSeam) | undefined): void {
-  serveSeam = seam
-}
-
 function helperSeam(): HelperServeSeam {
   return (serveSeam ?? defaultServeSeam)()
 }
 
-export function helper2bRequest(port: number): EngineServeRequest {
+function helper2bRequest(port: number): EngineServeRequest {
   return { repo: HELPER_2B_REPO, window: HELPER_2B_WINDOW, name: HELPER_2B_NAME, port, promptCacheGib: HELPER_2B_PROMPT_CACHE_GIB, role: HELPER_ROLE }
 }
 
@@ -398,7 +374,7 @@ async function start2b(): Promise<void> {
   helperProcess = { size: '2b', port: served.port, modelId: `${LOCAL_MODEL_PREFIX}${served.name}` }
 }
 
-export function helperServedRecord(): EngineServed | undefined {
+function helperServedRecord(): EngineServed | undefined {
   return helperSeam().served().find(record => record.name === HELPER_2B_NAME)
 }
 
@@ -433,7 +409,7 @@ async function start4b(): Promise<void> {
   helperProcess = { size: '4b', port, modelId: `${LOCAL_MODEL_PREFIX}${ggufModelName(model.recipe)}`, ...(typeof pid === 'number' ? { pid } : {}), stop: started.stop }
 }
 
-export async function ensureHelperServing(): Promise<void> {
+async function ensureHelperServing(): Promise<void> {
   const setting = readHelperModelSetting()
   if (setting.size === 'off' || setting.size === 'session') return
   const size = setting.size
@@ -463,7 +439,7 @@ export async function ensureHelperServing(): Promise<void> {
   return helperStarting
 }
 
-export async function stopHelperServing(): Promise<void> {
+async function stopHelperServing(): Promise<void> {
   const running = helperProcess
   if (running === undefined) return
   if (running.stop !== undefined) {
@@ -472,16 +448,4 @@ export async function stopHelperServing(): Promise<void> {
   } else if (helperServedRecord()?.port === running.port) await helperSeam().stop(HELPER_2B_NAME)
   if (helperProcess === running) helperProcess = undefined
   clearHelperFailure()
-}
-
-export function __pinHelperProcessForTest(started: typeof helperProcess): void {
-  helperProcess = started
-  if (started !== undefined) registerOwnerDisposer(processMainOwner(), HELPER_SERVICE_NAME, stopHelperServing)
-}
-
-export function __resetHelperForTest(): void {
-  helperProcess = undefined
-  helperStarting = undefined
-  clearHelperFailure()
-  unregisterOwnerDisposer(processMainOwner(), HELPER_SERVICE_NAME)
 }

@@ -12,7 +12,7 @@ import { TOGETHER_ENV_KEY, resolveTogetherAccount, resolveTogetherApiKey, togeth
 import { cachedLiveIds, getCachedTogetherCatalogue, togetherListedModel } from './togetherCatalogue.js'
 import { TOGETHER_DISPLAY_PINS, togetherDisplayPin, togetherEffortVocabulary, togetherThinkingDial, togetherWireId } from '../../facts/pins/togetherPins.js'
 
-export function buildTogetherExtras(args: LaneExtrasArgs): Record<string, unknown> {
+function buildTogetherExtras(args: LaneExtrasArgs): Record<string, unknown> {
   const dial = togetherThinkingDial(args.wireModel)
   const vocabulary = togetherEffortVocabulary(args.wireModel)
   const effort = vocabulary.length === 0 ? undefined

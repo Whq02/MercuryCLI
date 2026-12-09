@@ -25,7 +25,7 @@ import { GEMINI_IMAGE_LIMITS } from '../mediaLimits.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
-export const GEMINI_AI_PLAN_ANSWER_MS = 60 * 60_000
+const GEMINI_AI_PLAN_ANSWER_MS = 60 * 60_000
 
 export function geminiInteractionsUrl(base: string): string {
   return `${base.replace(/\/+$/, '')}/interactions:createPerUserQuota`
@@ -35,7 +35,7 @@ export function geminiKeyInteractionsUrl(base: string): string {
   return `${base.replace(/\/+$/, '')}/interactions`
 }
 
-export function geminiAiPlanUserAgent(version: string = MACRO.VERSION): string {
+function geminiAiPlanUserAgent(version: string = MACRO.VERSION): string {
   return `mercury/${/^\d+\.\d+\.\d+/.exec(version)?.[0] ?? '0.0.0'}`
 }
 

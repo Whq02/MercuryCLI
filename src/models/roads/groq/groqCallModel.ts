@@ -13,7 +13,7 @@ import { getCachedGroqCatalogue, groqListedModel, groqOutputMaxFor } from './gro
 import { groqDisplayPin, groqEffortVocabulary, groqWireId, isGroqModelId, isGroqTextModelId } from '../../facts/pins/groqPins.js'
 import { groqHeaderWaitMs, groqRecordHeaders } from './groqUsageState.js'
 
-export function buildGroqExtras(args: LaneExtrasArgs): Record<string, unknown> {
+function buildGroqExtras(args: LaneExtrasArgs): Record<string, unknown> {
   const pin = groqDisplayPin(args.wireModel)
   const vocabulary = groqEffortVocabulary(args.wireModel)
   const effort = !args.thinkingEnabled ? thinkingOffWireEffort(vocabulary)

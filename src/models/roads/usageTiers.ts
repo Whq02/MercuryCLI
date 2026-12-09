@@ -1,6 +1,5 @@
 export const FIRST_WARNING_PCT = 80
 export const SECOND_WARNING_PCT = 90
-export const APPROACHING_LIMIT_PCT = FIRST_WARNING_PCT
 export type UsageWarningTier = typeof FIRST_WARNING_PCT | typeof SECOND_WARNING_PCT
 
 export function usageWarningTier(pct: number | undefined): UsageWarningTier | null {

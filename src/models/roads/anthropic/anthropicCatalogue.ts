@@ -17,7 +17,7 @@ const ANTHROPIC_VERSION = '2023-06-01'
 const ANTHROPIC_PAGE_LIMIT = 1000
 const ANTHROPIC_MAX_PAGES = 5
 
-export const ANTHROPIC_DOORS = ['subscription', 'api-key', 'bearer'] as const
+const ANTHROPIC_DOORS = ['subscription', 'api-key', 'bearer'] as const
 export type AnthropicDoor = (typeof ANTHROPIC_DOORS)[number]
 
 export const ANTHROPIC_DOOR_LABELS: Record<AnthropicDoor, string> = {
@@ -26,9 +26,9 @@ export const ANTHROPIC_DOOR_LABELS: Record<AnthropicDoor, string> = {
   bearer: 'Anthropic bearer token (ANTHROPIC_AUTH_TOKEN)',
 }
 
-export const ANTHROPIC_TOKEN_EXPIRED_WORDS = 'the claude.ai access token has expired — the next chat turn refreshes it'
+const ANTHROPIC_TOKEN_EXPIRED_WORDS = 'the claude.ai access token has expired — the next chat turn refreshes it'
 
-export interface AnthropicLiveModel {
+interface AnthropicLiveModel {
   id: string
   displayName?: string
   createdAt?: string
@@ -67,7 +67,7 @@ function str(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() !== '' ? v : undefined
 }
 
-export function decodeAnthropicModel(raw: unknown): AnthropicLiveModel | undefined {
+function decodeAnthropicModel(raw: unknown): AnthropicLiveModel | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const r = raw as Record<string, unknown>
   const id = str(r.id)
@@ -81,7 +81,7 @@ export function decodeAnthropicModel(raw: unknown): AnthropicLiveModel | undefin
   }
 }
 
-export class AnthropicCatalogueHttpError extends Error {
+class AnthropicCatalogueHttpError extends Error {
   readonly status: number
   constructor(status: number) {
     super(
@@ -94,7 +94,7 @@ export class AnthropicCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchAnthropicLiveModels(opts: {
+async function fetchAnthropicLiveModels(opts: {
   baseUrl: string
   headers: Record<string, string>
   fetchImpl?: typeof fetch
@@ -376,9 +376,4 @@ export function anthropicLiveUnion(env: NodeJS.ProcessEnv = hostEnv()): Anthropi
 export function anthropicListedModel(id: string, env: NodeJS.ProcessEnv = hostEnv()): AnthropicLiveRow | undefined {
   const key = id.trim().replace(/\[[^\]]*\]/g, '').toLowerCase()
   return anthropicLiveUnion(env).find(row => row.id.toLowerCase() === key)
-}
-
-export function __resetAnthropicCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
 }

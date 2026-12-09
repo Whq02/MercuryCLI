@@ -80,7 +80,7 @@ function liveIdsReaderOf(family: LiveListFamily): LiveIdsReader {
   }
 }
 
-export function cachedLiveIdsOf(family: LiveListFamily, env: Record<string, string | undefined> = hostEnv()): ReadonlySet<string> | undefined {
+function cachedLiveIdsOf(family: LiveListFamily, env: Record<string, string | undefined> = hostEnv()): ReadonlySet<string> | undefined {
   try {
     return liveIdsReaderOf(family).cachedLiveIds?.(env as NodeJS.ProcessEnv)
   } catch (error) {
@@ -108,16 +108,12 @@ export function qualifiedIdSpaceOf(model: string, env: Record<string, string | u
   )
 }
 
-export function isQualifiedProviderId(model: string): boolean {
-  return qualifiedIdSpaceOf(model) !== undefined
-}
-
 export function isCarrierShapedId(model: string): boolean {
   return model.includes('/') || qualifiedIdSpaceOf(model) !== undefined
 }
 
 
-export const FIRST_PARTY_ID_MARK = 'claude-'
+const FIRST_PARTY_ID_MARK = 'claude-'
 
 const FIRST_PARTY_ALIASES: ReadonlySet<string> = new Set([
   ...MODEL_ALIASES.map(alias => alias.replace(/\[1m\]$/i, '')),
@@ -199,7 +195,7 @@ export function classifyModelRoute(
   }
 }
 
-export function declaredIdSpacesLine(): string {
+function declaredIdSpacesLine(): string {
   const families = PROVIDER_ID_SPACES.map(space =>
     [...(space.qualifiedPrefix !== undefined ? [`${space.qualifiedPrefix}…`] : []), ...(space.barePrefixes ?? []).map(prefix => `${prefix}*`)].join('/'),
   )

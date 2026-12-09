@@ -422,8 +422,3 @@ function nousCatalogueRows(models: NousLiveModel[], source: string, bound: numbe
   }
   return rows
 }
-
-export function __resetNousCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
-}

@@ -35,7 +35,7 @@ interface RosterLatch {
 const rosterLatches = new Map<string, RosterLatch>()
 const heldAtLastPlan = new Map<string, string[]>()
 
-export function clearToolRosterLatches(owner?: string): void {
+function clearToolRosterLatches(owner?: string): void {
   clearConversationToolSchemas(owner)
   if (owner === undefined) {
     rosterLatches.clear()
@@ -75,7 +75,7 @@ export function pendingToolRosterRestore(): RosterRestore | null {
   return lastArmedRosterRestore
 }
 
-export function clearToolRosterRestore(): void {
+function clearToolRosterRestore(): void {
   armedRosterRestores.clear()
   lastArmedRosterRestore = null
 }
@@ -383,7 +383,7 @@ function admissionDeclarationsOf(
   return out
 }
 
-export function admissionRecordText(names: readonly string[], form: DeferralWireForm = 'text'): string {
+function admissionRecordText(names: readonly string[], form: DeferralWireForm = 'text'): string {
   const list = names.map(n => `- ${n}`).join('\n')
   if (form === 'text-append') {
     return `Tools admitted to this session:\n${list}\nTheir complete definitions follow this result — call them like any other tool.`

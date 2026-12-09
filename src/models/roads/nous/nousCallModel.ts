@@ -19,7 +19,7 @@ function nousSigninCredentialHint(): string {
   return trouble === undefined ? `${NOUS_SIGNIN_EXPIRED_LINE}.` : `${trouble}. ${NOUS_KEY_LEG_OFFER}`
 }
 
-export const nousLaneProfile: CompatLaneProfile = {
+const nousLaneProfile: CompatLaneProfile = {
   lane: 'nous',
   providerLabel: 'Nous Portal',
   resolveCredential: async () => {

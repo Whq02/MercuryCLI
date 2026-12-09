@@ -6,8 +6,8 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const XAI_API_BASE_URL = 'https://api.x.ai/v1'
 const XAI_GROK_PROXY_BASE_URL = 'https://cli-chat-proxy.grok.com/v1'
-export const XAI_GROK_PROXY_CLIENT_VERSION = '1.0.4'
-export const XAI_GROK_PROXY_CHAT_CLIENT_VERSION = '2026.9.7'
+const XAI_GROK_PROXY_CLIENT_VERSION = '1.0.4'
+const XAI_GROK_PROXY_CHAT_CLIENT_VERSION = '2026.9.7'
 export type XaiCredentialSource = 'env' | 'stored' | 'oauth'
 
 export function xaiApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {

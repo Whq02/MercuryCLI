@@ -106,7 +106,7 @@ export function localContextSourceWords(source: LocalContextSource): string {
   }
 }
 
-export const LOCAL_WINDOW_SETTING_ROAD = '/config → Local model window, or /model → the model\'s row → context window'
+const LOCAL_WINDOW_SETTING_ROAD = '/config → Local model window, or /model → the model\'s row → context window'
 export const LOCAL_WINDOW_REMEDY = `Raise the served window (${LOCAL_WINDOW_SETTING_ROAD}; at the server OLLAMA_CONTEXT_LENGTH or num_ctx)`
 
 const fmtTokens = (n: number): string =>
@@ -123,7 +123,7 @@ export function localUnloadedWindowWords(record: LocalModelRecord): string {
   return `${record.loaded === false ? 'not loaded' : 'window not stated'}${trained} · ${chooser} · read at first send`
 }
 
-export function localWindowWords(record: LocalModelRecord): string {
+function localWindowWords(record: LocalModelRecord): string {
   if (record.contextWindow === undefined) return localUnloadedWindowWords(record)
   return `${fmtTokens(record.contextWindow.tokens)} ctx · ${localContextSourceWords(record.contextWindow.source)}`
 }

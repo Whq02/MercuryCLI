@@ -169,21 +169,6 @@ export function getCachedZaiCatalogue(env: NodeJS.ProcessEnv = hostEnv()): ZaiCa
   return catalogueCache.get(catalogueIdentity(env)) ?? null
 }
 
-const EMPTY_LIVE_IDS: ReadonlySet<string> = new Set<string>()
-const liveIdSets = new WeakMap<ZaiCatalogueSnapshot, ReadonlySet<string>>()
-
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
-  if (catalogueCache.size === 0) return EMPTY_LIVE_IDS
-  const snapshot = getCachedZaiCatalogue(env)
-  if (!snapshot || snapshot.fetchedAtMs === 0 || snapshot.models.length === 0) return EMPTY_LIVE_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (ids === undefined) {
-    ids = new Set(snapshot.models.map(m => m.id.toLowerCase()))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
-}
-
 function nothingUsable(snapshot: ZaiCatalogueSnapshot | null): boolean {
   return snapshot === null || (snapshot.models.length === 0 && snapshot.lastError !== undefined)
 }
@@ -292,9 +277,4 @@ export function zaiCatalogueSourceWords(env: NodeJS.ProcessEnv = hostEnv()): str
   const { source } = zaiCatalogueRows(env)
   if (source.kind !== 'live') return undefined
   return `${source.count} ${source.count === 1 ? 'model' : 'models'} live`
-}
-
-export function __resetZaiCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
 }

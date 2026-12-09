@@ -14,7 +14,7 @@ export function usageStaleAfterMs(): number {
   return 2 * usagePollTtlMs()
 }
 
-export const USAGE_RESPONSE_FRESH_MS = 5 * 60_000
+const USAGE_RESPONSE_FRESH_MS = 5 * 60_000
 
 export interface UsageFreshnessFacts {
   source?: UsageFeed
@@ -40,7 +40,7 @@ export function usageFreshness(facts: UsageFreshnessFacts, now: number = Date.no
   return ageMs > horizon ? { state: 'stale', ageMs } : { state: 'live', ageMs }
 }
 
-export function usageFeedWord(source: UsageFeed | undefined): string | undefined {
+function usageFeedWord(source: UsageFeed | undefined): string | undefined {
   if (source === 'endpoint') return 'endpoint-fed'
   if (source === 'headers') return 'header-fed'
   if (source === 'seed') return 'seeded'

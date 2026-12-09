@@ -18,7 +18,7 @@ type BedrockRefusal = 'key' | 'access' | 'region' | 'base-id' | 'quota'
 
 const USAGE_OPTION = 'stream_options'
 
-export function buildBedrockExtras(pin: BedrockPin, args: LaneExtrasArgs): Record<string, unknown> {
+function buildBedrockExtras(pin: BedrockPin, args: LaneExtrasArgs): Record<string, unknown> {
   const effort = !args.thinkingEnabled ? thinkingOffWireEffort(pin.efforts)
     : args.effortValue !== undefined ? nearestSupportedWireEffort(args.effortValue, pin.efforts) : undefined
   return {

@@ -122,9 +122,9 @@ export function isFirstByteTimeout(error: unknown): boolean {
   )
 }
 
-export const MAX_NON_STREAMING_TOKENS = 64_000
+const MAX_NON_STREAMING_TOKENS = 64_000
 
-export function adjustParamsForNonStreaming<
+function adjustParamsForNonStreaming<
   T extends {
     max_tokens: number
     thinking?: BetaMessageStreamParams['thinking']

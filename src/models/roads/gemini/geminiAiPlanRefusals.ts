@@ -155,7 +155,3 @@ export function geminiAiPlanDailyLimits(now: number = Date.now()): Array<{ model
   for (const [model, limit] of dailyLimits) if ((limit.resetsAtMs ?? limit.observedAtMs + UNSTATED_RESET_HOLD_MS) <= now) dailyLimits.delete(model)
   return [...dailyLimits].map(([model, limit]) => ({ model, ...limit }))
 }
-
-export function __resetGeminiAiPlanRefusalsForTest(): void {
-  dailyLimits.clear()
-}

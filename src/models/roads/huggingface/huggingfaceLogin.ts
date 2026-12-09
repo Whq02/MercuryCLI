@@ -16,7 +16,7 @@ import {
 import { refreshHuggingfaceCatalogue } from './huggingfaceCatalogue.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 
-export type HuggingfaceDeviceLoginEvent =
+type HuggingfaceDeviceLoginEvent =
   | { phase: 'starting' }
   | { phase: 'waiting'; start: HuggingfaceDeviceAuthStart; polls: number; note?: string }
   | { phase: 'finishing' }
@@ -45,7 +45,7 @@ export type HuggingfaceDeviceLoginOutcome =
 export const HUGGINGFACE_CONNECT_STOPPED_RECEIPT =
   'Hugging Face sign-in cancelled — if the approval was already in flight it still lands; /accounts shows and removes it.'
 
-export const HUGGINGFACE_SETTLED_AFTER_CANCEL_RECEIPT =
+const HUGGINGFACE_SETTLED_AFTER_CANCEL_RECEIPT =
   'Hugging Face sign-in completed after cancel — the approval landed while this flow was being cancelled, so the account IS signed in (an unstored copy would orphan the live grant). ⌫ on its /accounts row signs it out.'
 
 const RFC_SLOW_DOWN_STEP_SEC = 5

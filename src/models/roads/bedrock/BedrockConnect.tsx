@@ -47,5 +47,3 @@ export function BedrockConnect({ onResult, onBack }: {
     </Box>
   )
 }
-
-export default BedrockConnect

@@ -33,10 +33,6 @@ function learnedZaiKeyPlan(key: string): ZaiKeyPlanWord | undefined {
   return learnedPlans.get(credentialFingerprint(key))
 }
 
-export function forgetZaiKeyPlans(): void {
-  learnedPlans.clear()
-}
-
 export function planlessZaiKeyPlan(
   key: string,
   env: Record<string, string | undefined> = hostEnv(),

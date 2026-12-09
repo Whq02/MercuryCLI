@@ -62,7 +62,7 @@ export function meliousRecordChunk(raw: unknown, key: string, base: string, now 
   readings.set(id, { ...old, observedAtMs: old?.observedAtMs ?? now, billing, environmentImpact })
 }
 
-export function meliousObservedUsage(): MeliousObservation | null {
+function meliousObservedUsage(): MeliousObservation | null {
   const key = resolveMeliousApiKey()
   return key ? readings.get(identity(key.key, meliousApiBase())) ?? null : null
 }

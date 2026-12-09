@@ -15,7 +15,7 @@ import { moonshotCatalogueRows } from './moonshotCatalogue.js'
 
 const ALL_ROLES: readonly SpecialistRole[] = SPECIALIST_ROLES
 
-export function moonshotCatalogueEntries(): ProviderCatalogueEntry[] {
+function moonshotCatalogueEntries(): ProviderCatalogueEntry[] {
   return moonshotCatalogueRows().rows.map(row => ({
     id: row.id,
     displayLabel: row.displayName,
@@ -26,7 +26,7 @@ export function moonshotCatalogueEntries(): ProviderCatalogueEntry[] {
   }))
 }
 
-export function describeMoonshotProvider(): ProviderDescription {
+function describeMoonshotProvider(): ProviderDescription {
   const discovery = getCachedProviderDiscovery('moonshot')
   const record = discovery?.provider === 'moonshot' ? discovery : undefined
   const { source } = moonshotCatalogueRows()
@@ -60,7 +60,7 @@ function moonshotStatus(): ProviderStatus {
     : { available: false, reason: 'no-credential:moonshot' }
 }
 
-export function listMoonshotModels(): ProviderModel[] {
+function listMoonshotModels(): ProviderModel[] {
   if (!moonshotStatus().available) return []
   return moonshotCatalogueEntries().map(entry => ({
     ref: {

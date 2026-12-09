@@ -68,7 +68,6 @@ const road = compatRoadCatalogue({
 export const getCachedTogetherCatalogue = road.getCached
 export const refreshTogetherCatalogue = road.refresh
 export const cachedLiveIds = road.liveIds
-export const __resetTogetherCatalogueForTest = road.reset
 
 export function togetherListedModel(snapshot: TogetherCatalogueSnapshot | null, id: string): TogetherLiveModel | undefined {
   const wanted = togetherWireId(id).toLowerCase()
