@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import * as fs from 'node:fs'
-
+import stripAnsi from 'strip-ansi'
 import {
   OUTPUT_FILE_TAG,
   STATUS_TAG,
@@ -30,7 +30,17 @@ import { logError } from '../../../platform/logs/errorLog.js'
 import { enqueuePendingNotification } from '../../../daemon/runner/messageQueueManager.js'
 import { registerCleanup } from '../../../platform/processes/cleanupRegistry.js'
 import type { ShellCommand } from '../../../platform/shell/shellProcess.js'
-import { tailFile } from '../../../platform/files/fsOperations.js'
+import { readFileRange, tailFile } from '../../../platform/files/fsOperations.js'
+import { createShellResultRedactor } from '../../../platform/secrets/redactSecrets.js'
+import {
+  BG_SHELL_COMMAND_CAP_CHARS,
+  BG_SHELL_OUTPUT_CAP_CHARS,
+  BG_SHELL_OUTPUT_HEAD_SHARE,
+  cutFileHeadAndTail,
+  cutForModel,
+  PERSISTED_PREVIEW_LINE_CAP_CHARS,
+  readFileCall,
+} from '../../../platform/text/cutOutput.js'
 import {
   acquireTaskOutputWriter,
   evictTaskOutput,
@@ -58,7 +68,68 @@ function keepTagClosed(text: string, tag: string): string {
   return text.split(`</${tag}>`).join(`<\\/${tag}>`)
 }
 
-function shellNotificationText(facts: { taskId: string; toolUseId: string | undefined; command: string; outputPath: string; status: string; summary: string }): string {
+const INLINE_FULL_READ_CEILING_BYTES = 64 * 1024
+const WINDOW_HEAD_READ_BYTES = 8 * 1024
+const WINDOW_TAIL_READ_BYTES = 16 * 1024
+
+async function readBackgroundOutputExcerpt(outputPath: string): Promise<{ output: string; totalBytes: number; cut: boolean }> {
+  let totalBytes = 0
+  try {
+    totalBytes = (await fs.promises.stat(outputPath)).size
+  } catch (error) {
+    passedOver(error)
+    return { output: '', totalBytes: 0, cut: false }
+  }
+  if (totalBytes === 0) return { output: '', totalBytes: 0, cut: false }
+  const redact = createShellResultRedactor()
+  const clean = (raw: string): string => redact(stripAnsi(raw)).replace(/^\s*\n/g, '').trimEnd()
+  try {
+    if (totalBytes <= INLINE_FULL_READ_CEILING_BYTES) {
+      const whole = clean(await fs.promises.readFile(outputPath, 'utf8'))
+      if (whole === '') return { output: '', totalBytes, cut: false }
+      const fitted = cutForModel(whole, {
+        maxChars: BG_SHELL_OUTPUT_CAP_CHARS,
+        headShare: BG_SHELL_OUTPUT_HEAD_SHARE,
+        maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS,
+        totalBytes,
+        noun: 'output',
+        road: info => readFileCall(outputPath, { bytes: totalBytes, offset: info.headLines + 1 }),
+      })
+      return { output: fitted.text, totalBytes, cut: fitted.cut }
+    }
+    const headRead = await readFileRange(outputPath, 0, WINDOW_HEAD_READ_BYTES)
+    const tailRead = await tailFile(outputPath, WINDOW_TAIL_READ_BYTES)
+    const headChunk = clean(headRead?.content ?? '')
+    const tailChunk = clean(tailRead.content)
+    const fitted = cutFileHeadAndTail(headChunk, tailChunk, totalBytes, {
+      maxChars: BG_SHELL_OUTPUT_CAP_CHARS,
+      headShare: BG_SHELL_OUTPUT_HEAD_SHARE,
+      maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS,
+      noun: 'output',
+      road: info => readFileCall(outputPath, { bytes: totalBytes, offset: info.headLines + 1 }),
+    })
+    return { output: fitted.text, totalBytes, cut: fitted.cut }
+  } catch (error) {
+    passedOver(error)
+    return { output: '', totalBytes, cut: false }
+  }
+}
+
+function shellNotificationText(facts: {
+  taskId: string
+  toolUseId: string | undefined
+  command: string
+  outputPath: string
+  status: string
+  exitCode: number | undefined
+  summary: string
+  output: string
+  totalBytes: number
+}): string {
+  const clippedCommand = cutForModel(facts.command.replace(/\s+/g, ' ').trim(), {
+    mode: 'line',
+    maxChars: BG_SHELL_COMMAND_CAP_CHARS,
+  }).text
   const lines = [
     `<${TASK_NOTIFICATION_TAG}>`,
     `<${TASK_ID_TAG}>${facts.taskId}</${TASK_ID_TAG}>`,
@@ -67,16 +138,23 @@ function shellNotificationText(facts: { taskId: string; toolUseId: string | unde
     lines.push(`<${TOOL_USE_ID_TAG}>${facts.toolUseId}</${TOOL_USE_ID_TAG}>`)
   }
   lines.push(
-    `<command>${keepTagClosed(facts.command, 'command')}</command>`,
+    `<command>${keepTagClosed(clippedCommand, 'command')}</command>`,
     `<${OUTPUT_FILE_TAG}>${facts.outputPath}</${OUTPUT_FILE_TAG}>`,
+    `<read-output>${readFileCall(facts.outputPath, { bytes: facts.totalBytes })}</read-output>`,
     `<${STATUS_TAG}>${facts.status}</${STATUS_TAG}>`,
-    `<${SUMMARY_TAG}>${keepTagClosed(facts.summary, SUMMARY_TAG)}</${SUMMARY_TAG}>`,
-    `</${TASK_NOTIFICATION_TAG}>`,
   )
+  if (facts.exitCode !== undefined) {
+    lines.push(`<exit-code>${facts.exitCode}</exit-code>`)
+  }
+  lines.push(`<${SUMMARY_TAG}>${keepTagClosed(facts.summary, SUMMARY_TAG)}</${SUMMARY_TAG}>`)
+  if (facts.output !== '') {
+    lines.push(`<output>\n${keepTagClosed(facts.output, 'output')}\n</output>`)
+  }
+  lines.push(`</${TASK_NOTIFICATION_TAG}>`)
   return lines.join('\n')
 }
 
-function enqueueShellNotification(
+async function enqueueShellNotification(
   taskId: string,
   command: string,
   description: string,
@@ -85,8 +163,8 @@ function enqueueShellNotification(
   setAppState: SetAppState,
   toolUseId: string | undefined,
   agentId: string | undefined,
-  _kind: BashTaskKind | undefined,
-): void {
+  kind: BashTaskKind | undefined,
+): Promise<void> {
   let shouldNotify = false
   updateTaskState<LocalShellTaskState>(taskId, setAppState, task => {
     if (task.notified) return task
@@ -95,21 +173,34 @@ function enqueueShellNotification(
   })
   if (!shouldNotify) return
 
+  const outputPath = getTaskOutputPath(taskId)
+  const excerpt = kind === 'monitor' ? { output: '', totalBytes: 0, cut: false } : await readBackgroundOutputExcerpt(outputPath)
+  const cleanLabel =
+    description.trim() === '' || description.trim() === command.trim()
+      ? ''
+      : cutForModel(description.replace(/\s+/g, ' ').trim(), {
+          mode: 'line',
+          maxChars: BG_SHELL_COMMAND_CAP_CHARS,
+        }).text
+  const named = cleanLabel === '' ? '' : `"${cleanLabel}" `
   const exitDetail = exitCode !== undefined ? ` (exit code ${exitCode})` : ''
   const summary =
     status === 'completed'
-      ? `${BACKGROUND_BASH_SUMMARY_PREFIX}"${description}" completed${exitDetail}`
+      ? `${BACKGROUND_BASH_SUMMARY_PREFIX}${named}completed${exitDetail}`
       : status === 'failed'
-        ? `${BACKGROUND_BASH_SUMMARY_PREFIX}"${description}" ended${exitDetail}`
-        : `${BACKGROUND_BASH_SUMMARY_PREFIX}"${description}" was stopped`
+        ? `${BACKGROUND_BASH_SUMMARY_PREFIX}${named}ended${exitDetail}`
+        : `${BACKGROUND_BASH_SUMMARY_PREFIX}${named}was stopped`
 
   const value = shellNotificationText({
     taskId,
     toolUseId,
     command,
-    outputPath: getTaskOutputPath(taskId),
+    outputPath,
     status,
+    exitCode,
     summary,
+    output: excerpt.output,
+    totalBytes: excerpt.totalBytes,
   })
 
   abortSpeculation(setAppState)
@@ -352,7 +443,7 @@ async function settleShellTask(args: {
     output: { artifactPath: artifactPathFor(taskId, toolUseId) },
   })
 
-  enqueueShellNotification(
+  await enqueueShellNotification(
     taskId,
     command,
     description,
@@ -363,7 +454,6 @@ async function settleShellTask(args: {
     agentId,
     kind,
   )
-
   void evictTaskOutput(taskId)
 }
 

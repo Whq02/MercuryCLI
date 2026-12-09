@@ -1162,8 +1162,11 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
     let envelopeBlock: string | undefined
     try {
       const { buildCrewmateResultEnvelope, formatEnvelopeBlock } = await import('../../crew/agent-results/normalize.js')
+      const { CREWMATE_RESULT_CAP_CHARS } = await import('../../platform/text/cutOutput.js')
+      const resultWhole = finalMessage.trim() !== '' && finalMessage.length <= CREWMATE_RESULT_CAP_CHARS
       envelopeBlock = formatEnvelopeBlock(
         await buildCrewmateResultEnvelope({ agentId: taskId, agentType: metadata.agentType, status: envelopeStatus, finalText: finalMessage, ...declaredField(result.structured), usage: { totalTokens: getTokenCountFromTracker(tracker), toolUseCount: result.totalToolUseCount, durationMs: result.totalDurationMs }, permission: taskStateReader(args.toolUseContext, rootSetAppState)().toolPermissionContext }),
+        { resultWhole },
       )
     } catch (error) {
       passedOver(error)

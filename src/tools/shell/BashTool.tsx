@@ -81,9 +81,17 @@ import type { CanUseToolFn } from '../kit/tool.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { modifiedSinceReadMessage } from '../edit/otherSession.js'
 import { tailFile } from '../../platform/files/fsOperations.js'
-import { stat, truncate } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, stat, truncate, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { getScratchpadDir } from '../../permissions/rules/filesystem.js'
+import {
+  cutForModel,
+  ERROR_SPILL_THRESHOLD_CHARS,
+  PERSISTED_PREVIEW_CHARS,
+  PERSISTED_PREVIEW_HEAD_SHARE,
+  PERSISTED_PREVIEW_LINE_CAP_CHARS,
+  readFileCall,
+} from '../../platform/text/cutOutput.js'
 import { settleCreations, snapshotCreations } from '../../permissions/rules/ownGround.js'
 import { controlCharacterPathRefusal, expandPath } from '../../platform/files/path.js'
 import { createShellResultRedactor } from '../../platform/secrets/redactSecrets.js'
@@ -366,14 +374,6 @@ async function postProcess(result: ExecResult, { input, closing, root, creations
   if (result.preSpawnError) {
     throw new ShellError('', result.preSpawnError, result.code, result.interrupted, false)
   }
-  if (interpretation.isError && !interruptedByUser) {
-    const thrown = budget.requested === undefined ? out : windowed ? formatOutput(out, { maxLength: budget.effective }).truncatedContent : formatExcerpt(out, budget.effective)
-    const notice = sessionEnvNoticeForResult({ scrubbed: shellCommand.scrubbedSessionEnv, commandText: input.command })
-    const error = new ShellError('', [webNotice + thrown, clause].filter(Boolean).join('\n'), result.code, result.interrupted, true, notice)
-    error.pipelineStatus = result.pipelineStatus
-    throw budget.requested === undefined ? error : windowedError(error)
-  }
-
   let persistedOutputPath: string | undefined
   let persistedOutputSize: number | undefined
   let outputCopyNotice: string | undefined
@@ -394,6 +394,43 @@ async function postProcess(result: ExecResult, { input, closing, root, creations
     } catch (error) {
       outputCopyNotice = `[the full output could not be kept for reading (${errorMessage(error)}); only the excerpt above is shown — send the output to a file to read all of it]`
     }
+  } else if (interpretation.isError && !interruptedByUser && (webNotice.length + out.length) > ERROR_SPILL_THRESHOLD_CHARS) {
+    try {
+      const fullErrorText = webNotice + out
+      const destination = join(getScratchpadDir(), `${shellCommand.taskOutput.taskId}.output`)
+      await mkdir(dirname(destination), { recursive: true })
+      await writeFile(destination, fullErrorText, 'utf8')
+      persistedOutputPath = destination
+      persistedOutputSize = Buffer.byteLength(fullErrorText, 'utf8')
+    } catch (error) {
+      outputCopyNotice = `[the full error output could not be kept for reading (${errorMessage(error)})]`
+    }
+  }
+
+  if (interpretation.isError && !interruptedByUser) {
+    let thrown: string
+    if (budget.requested !== undefined) {
+      thrown = windowed ? formatOutput(out, { maxLength: budget.effective }).truncatedContent : formatExcerpt(out, budget.effective)
+    } else if (persistedOutputPath !== undefined && (result.outputFilePath !== undefined || (webNotice.length + out.length) > ERROR_SPILL_THRESHOLD_CHARS)) {
+      const savedPath = persistedOutputPath
+      const savedBytes = persistedOutputSize
+      const road = readFileCall(savedPath, { bytes: savedBytes })
+      const preview = cutForModel(out, {
+        maxChars: PERSISTED_PREVIEW_CHARS,
+        headShare: PERSISTED_PREVIEW_HEAD_SHARE,
+        maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS,
+        totalBytes: savedBytes,
+        noun: 'error output',
+        road: info => readFileCall(savedPath, { bytes: savedBytes, offset: info.headLines + 1 }),
+      }).text
+      thrown = `Full output saved to: ${savedPath} (${road})\n\n${preview}`
+    } else {
+      thrown = out
+    }
+    const notice = sessionEnvNoticeForResult({ scrubbed: shellCommand.scrubbedSessionEnv, commandText: input.command })
+    const error = new ShellError('', [webNotice + thrown, clause, outputCopyNotice].filter(Boolean).join('\n'), result.code, result.interrupted, true, notice)
+    error.pipelineStatus = result.pipelineStatus
+    throw budget.requested !== undefined || persistedOutputPath !== undefined ? windowedError(error) : error
   }
 
   out = stripEmptyLines(out)

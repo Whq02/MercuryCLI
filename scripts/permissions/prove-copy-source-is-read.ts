@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { ruleRoot, slashed } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const folder = realpathSync(mkdtempSync(join(tmpdir(), 'copy-source-read-')))
@@ -11,7 +12,7 @@ const other = join(folder, 'other.txt')
 const copy = join(folder, 'copy.txt')
 writeFileSync(readme, '# kept readme\n')
 writeFileSync(other, 'other words\n')
-const rule = `Edit(//${folder.replace(/^\/+/, '')}/README.md)`
+const rule = `Edit(${ruleRoot(readme)})`
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -35,8 +36,8 @@ function resultOf(requests: Array<{ body: unknown }>, id: string): Block | undef
 try {
   await withFixtureRunner(
     [
-      { kind: 'tool_use', id: 'toolu_copy_from', name: 'Bash', input: { command: `cp ${readme} ${copy}`, description: 'copy the readme' } },
-      { kind: 'tool_use', id: 'toolu_copy_onto', name: 'Bash', input: { command: `cp ${other} ${readme}`, description: 'copy onto the readme' } },
+      { kind: 'tool_use', id: 'toolu_copy_from', name: 'Bash', input: { command: `cp '${slashed(readme)}' '${slashed(copy)}'`, description: 'copy the readme' } },
+      { kind: 'tool_use', id: 'toolu_copy_onto', name: 'Bash', input: { command: `cp '${slashed(other)}' '${slashed(readme)}'`, description: 'copy onto the readme' } },
       { kind: 'text', text: 'done' },
     ],
     async (runner, api) => {

@@ -12,6 +12,7 @@ import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { nextMicrotask, startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { availableMemoryReader, processListCommand, type AvailableMemoryReader } from '../../platform/host-os/processes.js'
+import { parseDarwinVmStat, parseLinuxMemAvailable } from '../../models/local-fit/index.js'
 
 export type SeatKind = 'agent' | 'runner'
 export const SEAT_COST_BYTES: Readonly<Record<SeatKind, number>> = {
@@ -35,23 +36,11 @@ export interface MemorySample {
 }
 
 function availableFromVmStat(text: string): number | null {
-  const page = Number(/page size of (\d+) bytes/.exec(text)?.[1])
-  if (!Number.isFinite(page) || page <= 0) return null
-  const pages = (name: string): number | null => {
-    const m = new RegExp(`^${name}:\\s+(\\d+)\\.?\\s*$`, 'm').exec(text)
-    return m ? Number(m[1]) : null
-  }
-  const free = pages('Pages free')
-  const inactive = pages('Pages inactive')
-  if (free === null || inactive === null) return null
-  const speculative = pages('Pages speculative') ?? 0
-  const purgeable = pages('Pages purgeable') ?? 0
-  return (free + inactive + speculative + purgeable) * page
+  return parseDarwinVmStat(text) ?? null
 }
 
 function availableFromMeminfo(text: string): number | null {
-  const m = /^MemAvailable:\s+(\d+)\s*kB\s*$/m.exec(text)
-  return m ? Number(m[1]) * 1024 : null
+  return parseLinuxMemAvailable(text) ?? null
 }
 
 function availableFromCounter(bytes: number): number | null {

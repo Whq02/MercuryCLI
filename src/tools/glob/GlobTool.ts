@@ -102,7 +102,6 @@ export const GlobTool = buildTool({
   renderToolUseMessage,
   renderToolResultMessage,
   renderToolUseErrorMessage,
-  isEnabled: () => true,
   isReadOnly: () => true,
   isConcurrencySafe: () => true,
   async description() {

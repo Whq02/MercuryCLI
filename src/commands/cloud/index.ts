@@ -11,6 +11,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { callerInsideMercury, callerSessionId } from '../../platform/processes/operatorCaller.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
+import { withFrozenSettings } from '../../platform/settings/readOnce.js'
 import { getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
 import { askYesNo } from '../../platform/update-channel/installerUpgrade.js'
 
@@ -65,7 +66,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     stop.abort(new Error('cancelled'))
     await settled?.catch(passedOver)
   })
-  const start = async (action: 'ci' | 'agent', rest: string[]): Promise<number> => {
+  const start = (action: 'ci' | 'agent', rest: string[]): Promise<number> => withFrozenSettings(async () => {
     const may = await mayStart(action, options)
     if ('refused' in may) {
       print(may.refused)
@@ -91,7 +92,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
       settled = runCloudAgent(rest, io)
     }
     return settled
-  }
+  })
   const one = (rest: string[], extra = 0): string => {
     if (rest[0] === undefined || rest.length > 1 + extra) throw new Error(CLOUD_HELP_TEXT)
     return rest[0]
@@ -142,10 +143,10 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
       write(JSON.stringify({ runner: id, type: 'cursor', next: tail.next }) + '\n')
       return 0
     },
-    attach: rest => {
+    attach: rest => withFrozenSettings(() => {
       settled = attachCloudAgent(one(rest), { cwd, signal, write })
       return settled
-    },
+    }),
     down: async rest => {
       const id = one(rest)
       if (ui?.runDown) return ui.runDown(id, async () => { markRunnerStopping(id, 'operator'); await stopCloudAgentFollower(id); await releaseRunnerRecord(id, 'operator') }, () => forgetCloudAgent(id))

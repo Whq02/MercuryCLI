@@ -8,6 +8,7 @@ import { localFetch } from '../roads/local/localFetch.js'
 import { getUserAgent } from '../roads/requestHeaders.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { kvGeometryOf, type KvGeometry } from './localServerMemory.js'
+import { parseLinuxMemAvailable } from '../local-fit/index.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { posixProcessTableSupported } from '../../platform/host-os/processes.js'
@@ -677,13 +678,6 @@ export function defaultMachineTruth(platform: NodeJS.Platform, totalMemoryBytes:
   if (platform === 'darwin') return { ...base, usableMemoryBytes: Math.round(totalMemoryBytes * METAL_DEFAULT_WORKING_SET), usableSource: 'about three quarters of unified memory, the Metal default working set (no server log read)' }
   if (platform === 'linux' || platform === 'win32') return { ...base, usableMemoryBytes: availableMemoryBytes, usableSource: platform === 'linux' ? 'free memory (no GPU reading or MemAvailable)' : 'available memory (no GPU reading)', usableIsAvailable: true }
   return { ...base, usableMemoryBytes: totalMemoryBytes, usableSource: 'total memory (no GPU reading)' }
-}
-
-function parseLinuxMemAvailable(text: string | undefined): number | undefined {
-  const match = /^MemAvailable:\s+(\d+)\s*kB\s*$/m.exec(text ?? '')
-  if (!match) return undefined
-  const kib = Number(match[1])
-  return Number.isFinite(kib) && kib >= 0 ? kib * 1024 : undefined
 }
 
 function parseNvidiaSmiMemory(text: string): number | undefined {

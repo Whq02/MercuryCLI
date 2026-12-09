@@ -27,10 +27,12 @@ export interface CrewmateResultEnvelope {
   status: 'completed' | 'failed' | 'stopped' | 'paused'
   summary: string
   findings: string[]
+  findingsOmitted?: number
   changedPaths: string[]
   failedAttempts: number
   checks: EnvelopeCheck[]
   unresolved: string[]
+  unresolvedOmitted?: number
   recommendedNextAction?: string
   usage?: { totalTokens?: number; toolUseCount?: number; durationMs?: number }
   fullOutputRef: string

@@ -11,6 +11,7 @@ import { chatKindColor, chatNameColor, chatRows } from './chat.js'
 import { displayWidth, padTo } from '../../screen/theme/glyphs.js'
 import { truncateToWidthNoEllipsis } from '../../platform/text/truncate.js'
 import { crewPayloadsField, sentPayloads, writtenPayloads } from '../payloads/contracts.js'
+import { DEFAULT_MAX_RESULT_SIZE_CHARS } from '../../tools/kit/toolLimits.js'
 export { open }
 
 const TIMELINE_LINES = 3
@@ -74,7 +75,7 @@ export function tool(host: BoardHost, store: () => BoardStore | null): Tool {
     searchKeywords: ['swarm', 'agents', 'seats', 'team', 'launch', 'wave', 'board', 'posts', 'messages'],
     shouldDefer: true,
     loadInFullOnCloud: true,
-    maxResultSizeChars: Infinity,
+    maxResultSizeChars: DEFAULT_MAX_RESULT_SIZE_CHARS,
     inputSchema,
     isReadOnly: input => input.op === 'read' && !input.acknowledge?.length,
     isConcurrencySafe: () => false,
