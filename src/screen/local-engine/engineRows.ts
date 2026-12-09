@@ -122,7 +122,8 @@ function installNeeded(facts: EnginePickerFacts): boolean {
 function willRunOf(facts: EnginePickerFacts, row: EngineModelRow, window: number): string[] {
   const stops = facts.served.filter(served => served.repo !== row.repo || served.window !== window).map(served => `stop ${served.name} on 127.0.0.1:${served.port}`)
   const install = installNeeded(facts) ? (facts.install?.commands ?? []) : []
-  return [...install, ...stops, ...engineWillRun(row, window)]
+  const fit = fitAt(row, window)
+  return [...install, ...stops, ...engineWillRun(row, window, fit?.promptCacheGib)]
 }
 
 function engineLines(row: EngineModelRow, backend: EngineBackend | undefined, width: number, placement?: string, estimated?: { allowanceMib?: number }): CardLine[] {
@@ -297,7 +298,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
   const pullLines = (width: number): CardLine[] =>
     pulled || facts.disk === undefined ? [] : kv('pull', `into ${facts.disk.into}${facts.disk.freeBytes !== undefined ? ` · ${bytesWords(facts.disk.freeBytes)} free on this disk` : ''}`, width)
   const tightLines = (width: number): CardLine[] =>
-    fit?.tight === true && facts.free !== undefined ? kv('now', `${gib(fit.memoryGib)} needed · ${gibWords(facts.free.bytes)} free on ${facts.free.on} · the start is refused until that much is free`, width, 'amber') : []
+    fit?.tight === true && facts.free !== undefined ? kv('now', `${gib(fit.baseMemoryGib)} needed · ${gibWords(facts.free.bytes)} free on ${facts.free.on} · the start is refused until that much is free`, width, 'amber') : []
   const deviceLines = (width: number): CardLine[] =>
     fit?.placement === 'gpu-cpu'
       ? kv(

@@ -90,6 +90,7 @@ export type LocalFitResult = {
   hostBytes: number
   promptCacheMib: number
   promptCacheBytes: number
+  baseMemoryBytes: number
   totalMemoryBytes: number
   limitBytes: number
   freeBytes?: number
@@ -177,6 +178,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
       hostBytes: 0,
       promptCacheMib: 0,
       promptCacheBytes: 0,
+      baseMemoryBytes: 0,
       totalMemoryBytes: 0,
       limitBytes: machine.gpu?.usableBytes ?? machine.ramUsableBytes,
       headroomBytes: 0,
@@ -200,6 +202,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
       hostBytes: 0,
       promptCacheMib: 0,
       promptCacheBytes: 0,
+      baseMemoryBytes: 0,
       totalMemoryBytes: 0,
       limitBytes: machine.ramUsableBytes,
       ...(machine.availableRamBytes !== undefined ? { freeBytes: machine.availableRamBytes } : {}),
@@ -296,18 +299,31 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
         }
 
         const deviceNeedBytes = gpu.kind === 'unified' ? deviceAllocatedBytes + headroomBytes : deviceAllocatedBytes
+        const availableRam = machine.availableRamBytes !== undefined ? Math.max(0, machine.availableRamBytes - reservedRam) : undefined
+        const baseUnifiedBytes = deviceAllocatedBytes + hostBytes
+        const ramUsableLeft = Math.max(0, machine.ramUsableBytes - reservedRam - hostBytes)
+        const cacheHeadroom =
+          gpu.kind === 'unified'
+            ? availableRam !== undefined
+              ? Math.min(limitBytes - deviceNeedBytes, availableRam - baseUnifiedBytes)
+              : limitBytes - deviceNeedBytes
+            : availableRam !== undefined
+              ? Math.min(ramUsableLeft, availableRam - hostBytes)
+              : ramUsableLeft
         const promptCacheMib =
           load.promptCacheMib !== undefined
             ? load.promptCacheMib
             : load.promptCacheMaxMib !== undefined && load.promptCacheMaxMib > 0
-              ? sizedPromptCacheMib(gpu.kind === 'unified' ? limitBytes - deviceNeedBytes : Math.max(0, machine.ramUsableBytes - reservedRam - hostBytes), load.promptCacheMaxMib)
+              ? sizedPromptCacheMib(cacheHeadroom, load.promptCacheMaxMib)
               : 0
         const promptCacheBytes = promptCacheMib * MIB
-        const totalMemoryBytes = gpu.kind === 'unified' ? deviceAllocatedBytes + hostBytes + promptCacheBytes : deviceAllocatedBytes
-        const availableRam = machine.availableRamBytes !== undefined ? Math.max(0, machine.availableRamBytes - reservedRam) : undefined
-        const hostRamNeed = hostBytes + promptCacheBytes
-        const hostFits = gpu.kind === 'unified' ? true : hostRamNeed <= Math.max(0, machine.ramUsableBytes - reservedRam)
-        const freeRamFits = availableRam === undefined ? true : gpu.kind === 'unified' ? availableRam >= totalMemoryBytes : availableRam >= hostRamNeed
+        const optionalCache = load.promptCacheMib === undefined && load.promptCacheMaxMib !== undefined
+        const baseMemoryBytes = gpu.kind === 'unified' ? baseUnifiedBytes : deviceAllocatedBytes
+        const totalMemoryBytes = gpu.kind === 'unified' ? baseUnifiedBytes + promptCacheBytes : deviceAllocatedBytes
+        const hostRamNeed = hostBytes + (optionalCache ? 0 : promptCacheBytes)
+        const hostFits = gpu.kind === 'unified' ? true : hostBytes + promptCacheBytes <= Math.max(0, machine.ramUsableBytes - reservedRam)
+        const unifiedGateNeed = optionalCache ? baseUnifiedBytes : totalMemoryBytes
+        const freeRamFits = availableRam === undefined ? true : gpu.kind === 'unified' ? availableRam >= unifiedGateNeed : availableRam >= hostRamNeed
         const verdict: LocalFitVerdict = !hardwareFits || !hostFits ? 'does-not-fit' : !freeDeviceFits || !freeRamFits ? 'close-apps' : 'fits'
         const freeBytes = gpu.kind === 'discrete' ? limitBytes : availableRam
 
@@ -323,6 +339,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
           hostBytes,
           promptCacheMib,
           promptCacheBytes,
+          baseMemoryBytes,
           totalMemoryBytes,
           limitBytes,
           ...(freeBytes !== undefined ? { freeBytes } : {}),
@@ -355,16 +372,19 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
               const partialComputeBytes = load.externalMargin === true ? LOCAL_FIT_EXTERNAL_MARGIN_BYTES : LOCAL_FIT_CPU_RUNTIME_BYTES
               const ramLimit = Math.max(0, machine.ramUsableBytes - reservedRam)
               const partialBaseRam = spilloverBytes + hostBytes + partialComputeBytes
+              const partialOptionalCache = load.promptCacheMib === undefined && load.promptCacheMaxMib !== undefined
+              const partialCacheHeadroom = availableRam !== undefined ? Math.min(ramLimit - partialBaseRam, availableRam - partialBaseRam) : ramLimit - partialBaseRam
               const partialPromptCacheMib =
                 load.promptCacheMib !== undefined
                   ? load.promptCacheMib
                   : load.promptCacheMaxMib !== undefined && load.promptCacheMaxMib > 0
-                    ? sizedPromptCacheMib(ramLimit - partialBaseRam, load.promptCacheMaxMib)
+                    ? sizedPromptCacheMib(partialCacheHeadroom, load.promptCacheMaxMib)
                     : 0
               const partialPromptCacheBytes = partialPromptCacheMib * MIB
               const partialHostRam = partialBaseRam + partialPromptCacheBytes
               const partialRamFits = partialHostRam <= ramLimit
-              const partialFreeRamFits = availableRam === undefined || availableRam >= partialHostRam
+              const partialGateRam = partialOptionalCache ? partialBaseRam : partialHostRam
+              const partialFreeRamFits = availableRam === undefined || availableRam >= partialGateRam
               const partialVerdict: LocalFitVerdict = !partialRamFits ? 'does-not-fit' : !partialFreeRamFits ? 'close-apps' : 'fits'
               candidates.push({
                 verdict: partialVerdict,
@@ -380,6 +400,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
                 hostBytes: partialHostRam,
                 promptCacheMib: partialPromptCacheMib,
                 promptCacheBytes: partialPromptCacheBytes,
+                baseMemoryBytes: partialBaseRam,
                 totalMemoryBytes: gpuPartBytes + partialHostRam,
                 limitBytes: ramLimit,
                 ...(availableRam !== undefined ? { freeBytes: availableRam } : {}),
@@ -405,17 +426,20 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
         const computeBytes = resident !== undefined ? 0 : load.externalMargin === true ? LOCAL_FIT_EXTERNAL_MARGIN_BYTES : LOCAL_FIT_CPU_RUNTIME_BYTES
         const limitBytes = Math.max(0, machine.ramUsableBytes - reservedRam)
         const modelNeed = cpuWeights + cacheBytes + computeBytes
+        const availableRam = machine.availableRamBytes !== undefined ? Math.max(0, machine.availableRamBytes - reservedRam) : undefined
+        const cpuOptionalCache = load.promptCacheMib === undefined && load.promptCacheMaxMib !== undefined
+        const cpuCacheHeadroom = availableRam !== undefined ? Math.min(limitBytes - modelNeed, availableRam - modelNeed) : limitBytes - modelNeed
         const promptCacheMib =
           load.promptCacheMib !== undefined
             ? load.promptCacheMib
             : load.promptCacheMaxMib !== undefined && load.promptCacheMaxMib > 0
-              ? sizedPromptCacheMib(limitBytes - modelNeed, load.promptCacheMaxMib)
+              ? sizedPromptCacheMib(cpuCacheHeadroom, load.promptCacheMaxMib)
               : 0
         const promptCacheBytes = promptCacheMib * MIB
         const totalMemoryBytes = modelNeed + promptCacheBytes
-        const availableRam = machine.availableRamBytes !== undefined ? Math.max(0, machine.availableRamBytes - reservedRam) : undefined
         const hardwareFits = totalMemoryBytes <= limitBytes
-        const freeRamFits = availableRam === undefined || availableRam >= totalMemoryBytes
+        const cpuGateNeed = cpuOptionalCache ? modelNeed : totalMemoryBytes
+        const freeRamFits = availableRam === undefined || availableRam >= cpuGateNeed
         const verdict: LocalFitVerdict = !hardwareFits ? 'does-not-fit' : !freeRamFits ? 'close-apps' : 'fits'
 
         candidates.push({
@@ -430,6 +454,7 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
           hostBytes: 0,
           promptCacheMib,
           promptCacheBytes,
+          baseMemoryBytes: modelNeed,
           totalMemoryBytes,
           limitBytes,
           ...(availableRam !== undefined ? { freeBytes: availableRam } : {}),
