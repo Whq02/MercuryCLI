@@ -34,6 +34,13 @@ you want starts without a prompt. Only your user settings decide the mode.
 `mercury cloud ls`, `logs`, `attach` and `down` work in every mode, so you can
 always look at and stop what is running.
 
+`mercury cloud` applies the settings `mercury run` applies: your user settings
+and managed policy, the project's as you approved them, and a file or inline
+JSON given with `--config` anywhere before `--` (`--config-layers` works the
+same way). It reads them once, when the command starts: a settings file
+changed while a runner is followed applies to the next start, and moves none
+of that runner's model calls.
+
 ## Targets
 
 **`box:NAME`** is a Linux machine you already run: a Runpod pod, a Vast.ai,
