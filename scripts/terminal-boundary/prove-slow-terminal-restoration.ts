@@ -5,6 +5,9 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
+
+const driver = posixPtyDriverOrSkip('terminal-restoration')
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -33,7 +36,7 @@ async function drivePty(argv: string[], seconds: number, extraEnv: Record<string
   mkdirSync(join(home, '.mercury'), { recursive: true })
   const out = join(home, 'drive.jsonl')
   const child = spawn(
-    '/usr/bin/python3',
+    driver.python,
     [PTYDRIVE, '--cols', '100', '--rows', '30', '--seconds', String(seconds), '--out', out, '--', nodeBin, DIST, ...argv],
     {
       cwd,
@@ -53,7 +56,10 @@ async function drivePty(argv: string[], seconds: number, extraEnv: Record<string
   let driverErr = ''
   child.stderr?.on('data', d => (driverErr += String(d)))
   const killer = setTimeout(() => child.kill('SIGKILL'), (seconds + 30) * 1000)
-  const status = await new Promise<number | null>(resolve => child.on('exit', code => resolve(code)))
+  const status = await new Promise<number | null>(resolve => {
+    child.on('error', err => { driverErr += String(err); resolve(null) })
+    child.on('exit', code => resolve(code))
+  })
   clearTimeout(killer)
   if (!existsSync(out)) {
     console.log(`  [dbg] ptydrive produced no byte log — status=${status} stderr=${driverErr.slice(0, 300)}`)

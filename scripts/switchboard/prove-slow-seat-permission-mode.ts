@@ -6,9 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { builtDist } from '../lib/builtProduct.ts'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+
+const driver = posixCaptureDriverOrSkip('seat-permission-mode')
 
 const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[]) => void }
 
@@ -51,7 +53,7 @@ async function bornIn(world: World): Promise<{ modes: string[]; screen: string; 
     }),
   )
   const log = await new Promise<string>(done => {
-    const engine = spawn('/usr/bin/python3', ['scripts/ui/vshot.py', join(root, 'capture.json')], {
+    const engine = spawn(driver.python, ['scripts/ui/vshot.py', join(root, 'capture.json')], {
       env: {
         PATH: process.env.PATH,
         HOME: root,
@@ -71,6 +73,10 @@ async function bornIn(world: World): Promise<{ modes: string[]; screen: string; 
     engine.stdout.on('data', chunk => (text += String(chunk)))
     engine.stderr.on('data', chunk => (text += String(chunk)))
     const ceiling = setTimeout(() => engine.kill('SIGKILL'), vshotBudgetMs(120_000))
+    engine.on('error', err => {
+      clearTimeout(ceiling)
+      done(`error: ${String(err)}`)
+    })
     engine.on('close', code => {
       clearTimeout(ceiling)
       done(`exit ${code}: ${text.trim().split('\n').slice(-3).join(' | ')}`)

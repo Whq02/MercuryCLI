@@ -4,8 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+
+const driver = posixCaptureDriverOrSkip('cap-handoff-facts')
 
 const repo = resolve(import.meta.dir, '../..')
 const arg = (name: string): string | undefined => {
@@ -83,7 +85,7 @@ type Event = { event: string; at: number; atMs?: number; sid?: string; model?: {
 const output = join(home, 'grid.json')
 const config = join(home, 'cfg.json')
 writeFileSync(config, JSON.stringify({ argv: ['node', dist, '--model', 'gpt-5.6-sol'], cwd, sends, stableTicks: 4, total: 500, cols: 120, rows: 40, out: output }))
-const result = spawnSync('/usr/bin/python3', [join(repo, 'scripts/ui/vshot.py'), config], { cwd, env, encoding: 'utf8', timeout: budgetMs })
+const result = spawnSync(driver.python, [join(repo, 'scripts/ui/vshot.py'), config], { cwd, env, encoding: 'utf8', timeout: budgetMs })
 console.log(`world=${home}\ndist=${dist}\ncontrolled=${controlled} vshot=${result.status}\n${result.stderr}`)
 if (!existsSync(output)) throw new Error(`no capture: ${result.error ?? result.stdout}`)
 const payload = JSON.parse(readFileSync(output, 'utf8')) as Payload
