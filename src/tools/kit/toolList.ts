@@ -8,7 +8,6 @@ import { getDenyRuleForTool } from '../../permissions/rules/permissionDoor.js'
 import type { PermissionRule } from '../../permissions/rules/permissions.js'
 import { searchToolsAvailability } from '../../platform/shell/ripgrep.js'
 import { isTaskToolsEnabled } from '../../engine/task-framework/tasks.js'
-import { isWorktreeModeEnabled } from '../../boot/main/worktreeModeEnabled.js'
 import { vulcanToolCatalogEnabled } from '../../integrations/vulcan/vulcanGates.js'
 import { unityBridgeToolCatalogEnabled } from '../../integrations/unity-protocol/bridgeGates.js'
 import { blenderBridgeToolCatalogEnabled } from '../../integrations/blender-protocol/bridgeGates.js'
@@ -118,56 +117,59 @@ function checkpointRewindEnabled(): boolean {
   return flagEnabled('MERCURY_CHECKPOINT_REWIND')
 }
 
-type BaseToolRow = readonly [on: unknown, tools: () => Tool[]]
+type BaseToolRow = readonly [on: true | (() => unknown), tools: () => Tool[]]
 
 function baseToolRows(): BaseToolRow[] {
-  const search = searchToolsAvailability()
   return [
     [true, () => [CrewmateTool, BashTool]],
-    [search.available && search.mode !== 'embedded', () => [GlobTool, GrepTool]],
+    [() => { const search = searchToolsAvailability(); return search.available && search.mode !== 'embedded' }, () => [GlobTool, GrepTool]],
     [true, () => [ReadTool, EditTool, WriteTool, NotebookEditTool, WebFetchTool, WebSearchTool, ProviderSearchTool, TaskStopTool, AskUserQuestionTool, SkillTool, ApolloReviewTool]],
-    [isTaskToolsEnabled(), () => [TaskCreateTool, TaskGetTool, TaskUpdateTool, TaskListTool]],
-    [isLspToolCatalogEnabled(), () => LSP_TOOLS],
-    [mercuryRefsEnabled(), () => [InspectTool]],
-    [servicesEnabled(), () => [ServiceTool]],
-    [isDapToolCatalogEnabled(), () => [DebugTool]],
-    [pythonTestsEnabled(), () => [TestTool]],
-    [evalEnabled(), () => [EvalTool]],
-    [launchProfilesEnabled(), () => [LaunchTool]],
-    [ideLoopEnabled() && changeTransactionEnabled() && txAutoCaptureEnabled(), () => [TransactionTool]],
-    [structureEnabled(), () => [StructureTool]],
-    [structurePolyglotEnabled(), () => [AstSearchTool, AstEditTool]],
-    [changeSetEnabled(), () => [ChangeSetTool]],
-    [gitGraphEnabled(), () => [GitTool]],
-    [journeysEnabled(), () => [JourneyTool]],
-    [browserToolEnabled(), () => [BrowserTool]],
-    [computerToolEnabled(), () => [ComputerTool]],
-    [videoToolEnabled(), () => [VideoTool]],
-    [vulcanToolCatalogEnabled(), () => [GodotTool]],
-    [unityBridgeToolCatalogEnabled(), () => [UnityTool]],
-    [blenderBridgeToolCatalogEnabled(), () => [BlenderTool]],
-    [asepriteToolCatalogEnabled(), () => [AsepriteTool]],
-    [copyeditOn(), () => [CopyeditTool]],
-    [paraphraseExtensionOn(), () => [ParaphraseTool, ParaphraseStatusTool]],
-    [jevEvalEnabled(), () => [JevEvalTool]],
-    [advisorEnabled(), () => [AskAdvisorTool]],
-    [isWorktreeModeEnabled(), () => [EnterWorktreeTool, ExitWorktreeTool]],
-    [checkpointRewindEnabled(), () => [CheckpointTool, RewindTool]],
+    [() => isTaskToolsEnabled(), () => [TaskCreateTool, TaskGetTool, TaskUpdateTool, TaskListTool]],
+    [() => isLspToolCatalogEnabled(), () => LSP_TOOLS],
+    [() => mercuryRefsEnabled(), () => [InspectTool]],
+    [() => servicesEnabled(), () => [ServiceTool]],
+    [() => isDapToolCatalogEnabled(), () => [DebugTool]],
+    [() => pythonTestsEnabled(), () => [TestTool]],
+    [() => evalEnabled(), () => [EvalTool]],
+    [() => launchProfilesEnabled(), () => [LaunchTool]],
+    [() => ideLoopEnabled() && changeTransactionEnabled() && txAutoCaptureEnabled(), () => [TransactionTool]],
+    [() => structureEnabled(), () => [StructureTool]],
+    [() => structurePolyglotEnabled(), () => [AstSearchTool, AstEditTool]],
+    [() => changeSetEnabled(), () => [ChangeSetTool]],
+    [() => gitGraphEnabled(), () => [GitTool]],
+    [() => journeysEnabled(), () => [JourneyTool]],
+    [() => browserToolEnabled(), () => [BrowserTool]],
+    [() => computerToolEnabled(), () => [ComputerTool]],
+    [() => videoToolEnabled(), () => [VideoTool]],
+    [() => vulcanToolCatalogEnabled(), () => [GodotTool]],
+    [() => unityBridgeToolCatalogEnabled(), () => [UnityTool]],
+    [() => blenderBridgeToolCatalogEnabled(), () => [BlenderTool]],
+    [() => asepriteToolCatalogEnabled(), () => [AsepriteTool]],
+    [() => copyeditOn(), () => [CopyeditTool]],
+    [() => paraphraseExtensionOn(), () => [ParaphraseTool, ParaphraseStatusTool]],
+    [() => jevEvalEnabled(), () => [JevEvalTool]],
+    [() => advisorEnabled(), () => [AskAdvisorTool]],
+    [true, () => [EnterWorktreeTool, ExitWorktreeTool]],
+    [() => checkpointRewindEnabled(), () => [CheckpointTool, RewindTool]],
     [true, () => [...swarmTools(), ResumeCrewmateTool, SleepTool]],
-    [SCHEDULING_ENABLED_AT_LOAD, () => [CronCreateTool, CronDeleteTool, CronListTool, ScheduleWakeupTool]],
+    [() => SCHEDULING_ENABLED_AT_LOAD, () => [CronCreateTool, CronDeleteTool, CronListTool, ScheduleWakeupTool]],
     [true, () => [MonitorTool, ContextLeftTool, RecordConventionTool]],
-    [memoryVerbsEnabled(), () => [RetainTool, RecallTool, ReflectTool, CorrectTool]],
-    [journalEnabled(), () => [JournalTool]],
-    [isPowerShellToolEnabled(), () => [PowerShellTool]],
-    [process.env.NODE_ENV === 'test', () => [TestingPermissionTool]],
+    [() => memoryVerbsEnabled(), () => [RetainTool, RecallTool, ReflectTool, CorrectTool]],
+    [() => journalEnabled(), () => [JournalTool]],
+    [() => isPowerShellToolEnabled(), () => [PowerShellTool]],
+    [() => process.env.NODE_ENV === 'test', () => [TestingPermissionTool]],
     [true, () => [ListMcpResourcesTool, ReadMcpResourceTool]],
-    [isToolSearchEnabledOptimistic(), () => [ToolSearchTool]],
+    [() => isToolSearchEnabledOptimistic(), () => [ToolSearchTool]],
     [true, () => [DocumentTool]],
   ]
 }
 
 export function getAllBaseTools(): Tools {
-  return baseToolRows().flatMap(([on, tools]) => (on ? tools() : []))
+  return baseToolRows().flatMap(([on, tools]) => ((typeof on === 'function' ? on() : on) ? tools() : []))
+}
+
+export function baseToolCatalogEntries(): Array<{ alwaysInCatalog: boolean; tools: Tool[] }> {
+  return baseToolRows().map(([on, tools]) => ({ alwaysInCatalog: on === true, tools: tools() }))
 }
 
 export function offeredToolNames(): Set<string> {

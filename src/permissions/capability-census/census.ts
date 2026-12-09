@@ -1,6 +1,6 @@
 
-import { getAllBaseTools } from '../../tools/kit/toolList.js'
-import { toolMatchesName, type Tool } from '../../tools/kit/tool.js'
+import { baseToolCatalogEntries, getAllBaseTools } from '../../tools/kit/toolList.js'
+import { DEFAULT_TOOL_IS_ENABLED, toolMatchesName, type Tool } from '../../tools/kit/tool.js'
 import { flagEnabled, getFlagSpec } from '../../platform/substrate/flagRegistry.js'
 import {
   deriveCapabilityDescriptor,
@@ -222,6 +222,59 @@ interface CensusGapLine {
   reason: string
 }
 
+function gapReasonFor(
+  row: Pick<ToolCensusRow, 'enabledNow' | 'declared'>,
+  flagKind: (env: string) => string | undefined,
+  flagOn: (env: string) => boolean,
+): string {
+  const conditions = row.declared?.conditions ?? []
+  const gate = row.declared?.gate
+  const parts: string[] = []
+  if (!row.enabledNow && gate !== undefined) {
+    const kind = flagKind(gate)
+    if (kind === 'opt-in') parts.push(`${gate} ${flagOn(gate) ? 'turned on' : 'unset (an opt-in flag)'}`)
+    else if (kind !== 'default-on') parts.push(`${gate} off`)
+    else if (!flagOn(gate)) parts.push(`${gate} turned off`)
+  }
+  if (conditions.length > 0) parts.push(`needs ${conditions.join(' · ')}`)
+  return parts.length > 0 ? parts.join(' · ') : CENSUS_NO_REASON
+}
+
+function isAlwaysEnabled(tool: Tool): boolean {
+  return tool.isEnabled === DEFAULT_TOOL_IS_ENABLED
+}
+
+export function auditOffCapableTools(
+  flagKind: (env: string) => string | undefined = env => getFlagSpec(env)?.kind,
+): { undeclared: string[]; reasonlessOff: string[] } {
+  const seen = new Map<string, { tool: Tool; alwaysInCatalog: boolean }>()
+  for (const entry of baseToolCatalogEntries()) {
+    for (const tool of entry.tools) {
+      if (tool.name === 'TestingPermission') continue
+      seen.set(tool.name, { tool, alwaysInCatalog: entry.alwaysInCatalog })
+    }
+  }
+  for (const tool of supplementalTools()) {
+    if (tool.name === 'TestingPermission' || seen.has(tool.name)) continue
+    seen.set(tool.name, { tool, alwaysInCatalog: false })
+  }
+  const undeclared: string[] = []
+  const reasonlessOff: string[] = []
+  for (const { tool, alwaysInCatalog } of seen.values()) {
+    const declared = declaredCapability(tool)
+    if (declared === null) {
+      undeclared.push(tool.name)
+      continue
+    }
+    if (alwaysInCatalog && isAlwaysEnabled(tool)) continue
+    const reason = gapReasonFor({ enabledNow: false, declared }, flagKind, () => false)
+    if (reason === CENSUS_NO_REASON || (declared.gate !== undefined && flagKind(declared.gate) === undefined)) {
+      reasonlessOff.push(tool.name)
+    }
+  }
+  return { undeclared: undeclared.sort(), reasonlessOff: reasonlessOff.sort() }
+}
+
 export function censusGapLines(
   census: ToolCensus,
   flagKind: (env: string) => string | undefined = env => getFlagSpec(env)?.kind,
@@ -230,17 +283,7 @@ export function censusGapLines(
   const groups = new Map<string, CensusGapLine>()
   for (const row of census.rows) {
     if (row.support !== 'conditional' && row.support !== 'unavailable') continue
-    const conditions = row.declared?.conditions ?? []
-    const gate = row.declared?.gate
-    const parts: string[] = []
-    if (row.support === 'unavailable' && gate !== undefined) {
-      const kind = flagKind(gate)
-      if (kind === 'opt-in') parts.push(`${gate} ${flagOn(gate) ? 'turned on' : 'unset (an opt-in flag)'}`)
-      else if (kind !== 'default-on') parts.push(`${gate} off`)
-      else if (!flagOn(gate)) parts.push(`${gate} turned off`)
-    }
-    if (conditions.length > 0) parts.push(`needs ${conditions.join(' · ')}`)
-    const reason = parts.length > 0 ? parts.join(' · ') : CENSUS_NO_REASON
+    const reason = gapReasonFor(row, flagKind, flagOn)
     const key = `${row.support}|${reason}`
     const line = groups.get(key) ?? { support: row.support, tools: [], reason }
     line.tools.push(row.support === 'conditional' && !row.enabledNow ? `${row.name} (off right now)` : row.name)
