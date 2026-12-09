@@ -86,7 +86,6 @@ export const MonitorTool = buildTool({
   userFacingName: () => 'Monitor',
   searchHint: 'watch a command, log or process and deliver each new line as a notification',
   shouldDefer: true,
-  isEnabled: () => true,
   isConcurrencySafe: () => false,
   maxResultSizeChars: 10_000,
   straightQuoteInputs: ['command'],

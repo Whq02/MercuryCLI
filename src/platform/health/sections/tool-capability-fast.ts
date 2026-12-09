@@ -21,13 +21,16 @@ export function toolCapabilityFastChecks(): CheckSpec[] {
       id: 'capability-census',
       label: 'Capability census',
       run: async () => {
-        const { buildToolCensus, censusGapLines, CENSUS_NO_REASON, CENSUS_VERSION } = await import('../../../permissions/capability-census/census.js')
+        const { auditOffCapableTools, buildToolCensus, censusGapLines, CENSUS_NO_REASON, CENSUS_VERSION } = await import('../../../permissions/capability-census/census.js')
         await settleCatalogueGates()
         const c = buildToolCensus()
+        const audit = auditOffCapableTools()
         const s = c.summary
-        const undeclared = c.rows.filter(r => r.declared === null).map(r => r.name)
+        const undeclared = [...new Set([...c.rows.filter(r => r.declared === null).map(r => r.name), ...audit.undeclared])].sort()
         const gaps = censusGapLines(c)
-        const reasonless = gaps.filter(g => g.reason === CENSUS_NO_REASON).flatMap(g => g.tools)
+        const liveReasonless = gaps.filter(g => g.reason === CENSUS_NO_REASON).flatMap(g => g.tools)
+        const liveReasonlessNames = new Set(liveReasonless.map(name => name.replace(/ \(off right now\)$/, '')))
+        const reasonless = [...liveReasonless, ...audit.reasonlessOff.filter(name => !liveReasonlessNames.has(name))]
         const detail = gaps
           .map(g => `${g.support === 'conditional' ? 'conditional' : 'off'} · ${g.tools.join(', ')} — ${g.reason}`)
           .join('\n')
