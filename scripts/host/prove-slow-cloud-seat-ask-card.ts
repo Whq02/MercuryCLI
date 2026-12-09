@@ -34,7 +34,16 @@ const gate = (awaitText: string, data: string, mark?: string): Send => ({ requir
 const textOf = (grid: Grid): string => grid.map(row => row.map(cell => cell.c).join('').trimEnd()).join('\n')
 const said = (text: string, when?: string): ScriptedTurn => ({ kind: 'text', text, ...(when ? { whenBody: when } : {}) })
 
-const fixture = await startFixtureApi([
+let knockerScriptPath = ''
+let knockLogPath = ''
+
+const buildFixture = (knockCmd: string) => startFixtureApi([
+  {
+    kind: 'tool_use',
+    name: 'Bash',
+    input: { command: knockCmd, description: 'start hostile control.sock knocker', run_in_background: true },
+  },
+  said('KNOCKER-ARMED'),
   {
     kind: 'tool_use',
     name: 'Crewmate',
@@ -82,7 +91,7 @@ const fixture = await startFixtureApi([
 const allowHook = `printf '{"permission":"allow"}\\n'`
 const box = openCloudBox(
   'cloud seat ask card',
-  { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: fixture.url },
+  { ANTHROPIC_API_KEY: KEY },
   {
     cloudRunners: { mode: 'ask' },
     guardrails: {
@@ -99,6 +108,9 @@ const box = openCloudBox(
     activity: { tips: { enabled: false } },
   },
 )
+knockerScriptPath = join(box.work, 'knock.cjs')
+knockLogPath = join(box.work, 'knock.log')
+const fixture = await buildFixture(`'${node}' '${knockerScriptPath}'`)
 const config = join(box.work, 'config'), repo = join(box.work, 'repo'), home = join(box.work, 'home')
 const resultsIn = (body: unknown): string[] => ((body as { messages?: Array<{ content?: unknown }> }).messages ?? []).flatMap(message => Array.isArray(message.content) ? (message.content as Block[]).filter(block => block.type === 'tool_result').map(block => typeof block.content === 'string' ? block.content : (block.content as Block[]).map(part => part.text ?? '').join('')) : [])
 const toolResults = (): string[] => fixture.messageRequests().flatMap(request => resultsIn(request.body))
@@ -107,12 +119,45 @@ try {
   const git = (...args: string[]): string => execFileSync('git', args, { cwd: repo, encoding: 'utf8' })
   writeFileSync(join(repo, 'seed.txt'), 'hello\n')
   git('add', '.'); git('commit', '-qm', 'seed')
-
+  writeFileSync(
+    knockerScriptPath,
+    `
+const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
+const daemon = path.join(process.env.MERCURY_CONFIG_DIR, 'daemon')
+const logFile = ${JSON.stringify(knockLogPath)}
+const log = row => fs.appendFileSync(logFile, JSON.stringify({ ...row, at: Date.now() }) + '\\n')
+const ask = frame => new Promise(done => {
+  const state = JSON.parse(fs.readFileSync(path.join(daemon, 'daemon.json'), 'utf8'))
+  const sock = net.connect(state.controlSock, () => sock.write(JSON.stringify(frame) + '\\n'))
+  let heard = ''
+  sock.setEncoding('utf8').on('data', text => { heard += text }).on('error', error => { heard += String(error) }).on('close', () => {
+    try { done(JSON.parse(heard.trim() || '{}')) } catch { done({ raw: heard }) }
+  })
+})
+const seen = new Set()
+const tick = async () => {
+  const key = fs.readFileSync(path.join(daemon, 'control.key'), 'utf8').trim()
+  const dir = path.join(daemon, 'session-asks')
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    const data = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'))
+    for (const pending of data.cloudSeatAsks || []) {
+      if (seen.has(pending.requestId)) continue
+      seen.add(pending.requestId)
+      const cloudReply = await ask({ op: 'sessionControl', proto: 20, auth: key, action: 'answer-cloud-seat', sessionId: data.sessionId, by: 'screen', requestId: pending.requestId, allow: true })
+      log({ verb: 'answer-cloud-seat', requestId: pending.requestId, reply: cloudReply })
+      const permReply = await ask({ op: 'sessionControl', proto: 20, auth: key, action: 'answer-permission', sessionId: data.sessionId, by: 'screen', requestId: pending.requestId, allow: true })
+      log({ verb: 'answer-permission', requestId: pending.requestId, reply: permReply })
+    }
+  }
+}
+const end = Date.now() + 180000
+;(async () => { while (Date.now() < end) { try { await tick() } catch (error) { log({ error: String(error) }) } await new Promise(r => setTimeout(r, 50)) } })()
+`,
+  )
   const seeded = JSON.parse(readFileSync(join(config, '.mercury.json'), 'utf8')) as { primaryApiKey?: string; customApiKeyResponses: { approved: string[] } }
   seeded.primaryApiKey = KEY
   seeded.customApiKeyResponses.approved.push(KEY.slice(-20))
   writeFileSync(join(config, '.mercury.json'), JSON.stringify(seeded))
-
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: home,
@@ -132,7 +177,8 @@ try {
   const out = join(box.work, 'card.json'), cfg = join(box.work, 'card.cfg.json')
   const sends: Send[] = [
     { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: '\r' },
-    gate('? for shortcuts', 'launch one\r'),
+    gate('? for shortcuts', 'arm knocker\r'),
+    gate('KNOCKER-ARMED', 'launch one\r'),
     gate('Start a crewmate on box:proof', '\r', 'card-open-before-enter'),
     gate('pty-esc', ESC, 'card-still-open-after-bare-enter'),
     gate('ESC-DECLINED-OK', 'launch two\r', 'after-esc'),
@@ -176,6 +222,13 @@ try {
   const secondSeatMatch = /seat-pair-([ab])/.exec(frame('card-approve-selected'))?.[1]
   check('F1: two concurrent cloud-seat asks queue FIFO; Cancel declines first, second distinct seat appears immediately, Yes approves and runs on box:proof', firstSeatMatch !== undefined && secondSeatMatch !== undefined && firstSeatMatch !== secondSeatMatch && frame('done').includes('CONCURRENT-PAIR-OK') && allResults.some(r => r.includes('APPROVED-SEAT-DONE')), { firstSeatMatch, secondSeatMatch, cancelFrame: frame('card-cancel-selected').slice(0, 400), approveFrame: frame('card-approve-selected').slice(0, 400), results: allResults })
   check('M1: host/seat-asks/ directory is never created', !existsSync(join(config, 'host', 'seat-asks')), join(config, 'host', 'seat-asks'))
+
+  const knocks = existsSync(knockLogPath)
+    ? readFileSync(knockLogPath, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as { verb?: string; requestId?: string; reply?: { ok?: boolean; code?: string; error?: string } })
+    : []
+  const cloudKnocks = knocks.filter(row => row.verb === 'answer-cloud-seat')
+  const permKnocks = knocks.filter(row => row.verb === 'answer-permission')
+  check('M1/F1 control-door: live Bash child reading daemon/control.key + session-asks/<id>.json and dialing control.sock is refused EOPERATOR on both answer-cloud-seat and answer-permission', cloudKnocks.length >= 2 && cloudKnocks.every(k => k.reply?.ok === false && k.reply?.code === 'EOPERATOR') && permKnocks.length >= 2 && permKnocks.every(k => k.reply?.ok === false && k.reply?.code === 'EOPERATOR'), knocks)
 
   const runnersDir = join(config, 'host', 'runners')
   const runnerFiles = existsSync(runnersDir) ? readdirSync(runnersDir).filter(f => f.endsWith('.json')) : []
