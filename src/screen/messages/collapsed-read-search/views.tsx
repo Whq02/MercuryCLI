@@ -2,14 +2,15 @@ import React from 'react'
 import { Ansi, Box, Text } from '../../themedRenderer.js'
 import type { CollapsedReadSearchGroup } from '../../../engine/message-shapes/message.js'
 import type { Tools } from '../../../tools/kit/tool.js'
-import { findToolByName, safeUserFacingName } from '../../../tools/kit/tool.js'
+import { findToolByName } from '../../../tools/kit/tool.js'
+import { viewMethodOf, viewUserFacingName } from '../../tool-views/registry.js'
 import type { MessageLookups } from '../../../engine/messages/lookups.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { plural } from '../../../platform/text/strings.js'
 import { toTildePath } from '../../../platform/files/path.js'
 import { BACKGROUND_MOVED_WORDS, type ToolUseEntryV1 } from '../../../engine/connector/shellRunning.js'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
-import { MessageResponse } from '../../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../../tool-views/kit/MessageResponse.js'
 import { denialLineOf } from '../../../engine/message-shapes/rejectionText.js'
 import { RunningShellBackgroundHint } from '../AssistantToolUseMessage.js'
 import { ToolRowLead, toolRowStateOf } from '../ToolRowLead.js'
@@ -52,7 +53,7 @@ export function verboseGroupView({ message, tools, lookups, verbose, shellId, se
     if (!tool) continue
     let target: React.ReactNode | string | null = null
     try {
-      target = tool.renderToolUseMessage?.(entry.input, { verbose: false }) ?? null
+      target = viewMethodOf(tool, 'renderToolUseMessage')?.(entry.input, { verbose: false }) ?? null
     } catch (error) {
       logError(error)
       target = null
@@ -84,7 +85,7 @@ export function verboseGroupView({ message, tools, lookups, verbose, shellId, se
         if (validated.success) {
           try {
             resultNode =
-              tool.renderToolResultMessage?.(validated.data, [], {
+              viewMethodOf(tool, 'renderToolResultMessage')?.(validated.data, [], {
                 verbose,
                 tools,
               }) ?? null
@@ -106,7 +107,7 @@ export function verboseGroupView({ message, tools, lookups, verbose, shellId, se
                 denied: deniedMember,
               })}
             />
-            <Text bold>{safeUserFacingName(tool, entry.input, entry.name)}</Text>
+            <Text bold>{viewUserFacingName(tool, entry.input, entry.name)}</Text>
             {target ? <Text dimColor> {target}</Text> : null}
           </Text>
         </Box>

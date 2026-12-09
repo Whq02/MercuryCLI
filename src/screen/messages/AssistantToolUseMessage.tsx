@@ -4,8 +4,9 @@ import { stringWidth } from '../renderer/stringWidth.js'
 import type { ProgressMessage } from '../../engine/message-shapes/message.js'
 import type { ToolUseBlockParam } from '../../engine/message-shapes/wire.js'
 import type { SettledToolUseHead, Tool, Tools } from '../../tools/kit/tool.js'
-import { filterToolProgressMessages, safeUserFacingName } from '../../tools/kit/tool.js'
+import { filterToolProgressMessages } from '../../tools/kit/tool.js'
 import { findToolForRender } from '../../tools/mcp/absentToolShim.js'
+import { viewMethodOf, viewUserFacingName } from '../tool-views/registry.js'
 import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
 import { useAppStateMaybeOutsideOfProvider } from '../app-state/AppState.js'
 import { logError } from '../../platform/logs/errorLog.js'
@@ -126,7 +127,8 @@ function editMetaCounts(
 }
 
 function settledHeadOf(tool: Tool, input: unknown, rawResult: unknown): SettledToolUseHead | null {
-  if (typeof tool.settledToolUseHead !== 'function') return null
+  const settledToolUseHead = viewMethodOf(tool, 'settledToolUseHead')
+  if (typeof settledToolUseHead !== 'function') return null
   let output: unknown = rawResult
   if (tool.outputSchema) {
     const parsed = tool.outputSchema.safeParse(rawResult)
@@ -134,7 +136,7 @@ function settledHeadOf(tool: Tool, input: unknown, rawResult: unknown): SettledT
     output = parsed.data
   }
   try {
-    return tool.settledToolUseHead(input, output)
+    return settledToolUseHead(input, output)
   } catch (error) {
     logError(error)
     return null
@@ -205,7 +207,7 @@ export function AssistantToolUseMessage({
     toolStartStamps.delete(param.id)
   }
 
-  const displayName = safeUserFacingName(tool, param.input, param.name)
+  const displayName = viewUserFacingName(tool, param.input, param.name)
   if (displayName === '') {
     return null
   }
@@ -221,10 +223,11 @@ export function AssistantToolUseMessage({
       />
     )
     let toolProgress: React.ReactNode = null
-    if (tool.renderToolUseProgressMessage) {
+    const renderProgress = viewMethodOf(tool, 'renderToolUseProgressMessage')
+    if (renderProgress) {
       try {
         const filtered = filterToolProgressMessages(progressMessagesForMessage)
-        toolProgress = tool.renderToolUseProgressMessage(filtered, {
+        toolProgress = renderProgress(filtered, {
           tools,
           verbose,
           terminalSize: { columns, rows },
@@ -286,11 +289,12 @@ export function AssistantToolUseMessage({
 
   let toolUseMessage: React.ReactNode | string | null = ''
   if (inputValid) {
-    if (typeof tool.renderToolUseMessage !== 'function') {
+    const renderUse = viewMethodOf(tool, 'renderToolUseMessage')
+    if (typeof renderUse !== 'function') {
       if (!showInvalidInput) return null
     } else {
       try {
-        toolUseMessage = tool.renderToolUseMessage(parsedInput, {
+        toolUseMessage = renderUse(parsedInput, {
           verbose,
           theme: undefined,
         })
@@ -306,9 +310,10 @@ export function AssistantToolUseMessage({
   }
 
   let toolUseTag: React.ReactNode | string | null = null
-  if (inputValid && tool.renderToolUseTag) {
+  const renderTag = viewMethodOf(tool, 'renderToolUseTag')
+  if (inputValid && renderTag) {
     try {
-      toolUseTag = tool.renderToolUseTag(parsedInput, { verbose })
+      toolUseTag = renderTag(parsedInput, { verbose })
     } catch (error) {
       logError(error)
       toolUseTag = null
@@ -316,9 +321,10 @@ export function AssistantToolUseMessage({
   }
 
   let nameBgColor: string | undefined
-  if (inputValid && tool.userFacingNameBackgroundColor) {
+  const bgColorFn = viewMethodOf(tool, 'userFacingNameBackgroundColor')
+  if (inputValid && bgColorFn) {
     try {
-      nameBgColor = tool.userFacingNameBackgroundColor(parsedInput)
+      nameBgColor = bgColorFn(parsedInput)
     } catch (error) {
       logError(error)
       nameBgColor = undefined
@@ -354,9 +360,10 @@ export function AssistantToolUseMessage({
   const showBlockSummary = resultSummary !== null && !showInlineSummary
 
   let queuedNode: React.ReactNode = null
-  if (inputValid && isQueued && tool.renderToolUseQueuedMessage) {
+  const renderQueued = viewMethodOf(tool, 'renderToolUseQueuedMessage')
+  if (inputValid && isQueued && renderQueued) {
     try {
-      queuedNode = tool.renderToolUseQueuedMessage(parsedInput, { verbose })
+      queuedNode = renderQueued(parsedInput, { verbose })
     } catch (error) {
       logError(error)
       queuedNode = null

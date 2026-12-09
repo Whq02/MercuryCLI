@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { stageToolViewLintFixtures } from '../lib/toolViewParity.ts'
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const OXLINT_BIN = join(REPO, 'node_modules', '.bin', 'oxlint')
@@ -13,6 +14,7 @@ const CONFIG_PATH = join(REPO, 'scripts', 'lint', 'oxlint.json')
 const RATCHET_PATH = join(REPO, 'scripts', 'lint', 'ratchet.json')
 const MAX_TERMINAL_CHECK_FILES = 16
 const MAX_BARE_CREATE_REQUIRE_FILES = 1
+const MAX_TOOL_VIEW_COUPLING_FILES = 123
 
 type OxlintDiag = {
   code?: string
@@ -28,6 +30,7 @@ type OxlintJson = {
 type Ratchet = {
   noTerminalNameCheck: string[]
   noBareCreateRequire: string[]
+  noToolViewCoupling: string[]
 }
 
 type OverrideEntry = {
@@ -162,7 +165,11 @@ try {
       ratchet.noBareCreateRequire.length <= MAX_BARE_CREATE_REQUIRE_FILES,
       `found ${ratchet.noBareCreateRequire.length}`,
     )
-
+    check(
+      `tool-view-coupling ratchet ceiling holds (${ratchet.noToolViewCoupling.length} <= ${MAX_TOOL_VIEW_COUPLING_FILES})`,
+      ratchet.noToolViewCoupling.length <= MAX_TOOL_VIEW_COUPLING_FILES,
+      `found ${ratchet.noToolViewCoupling.length}`,
+    )
     const overrides = config.overrides ?? []
     const norm = (p: string): string => p.replace(/^\*\*\//, '')
     const termOverrides = overrides
@@ -186,6 +193,16 @@ try {
       'oxlint bare-createRequire overrides equal ratchet list',
       JSON.stringify(reqOverrides) === JSON.stringify(expectedReqOverrides),
       `config=${reqOverrides.length} expected=${expectedReqOverrides.length}`,
+    )
+    const toolViewOverrides = overrides
+      .filter(o => o.rules['mercury/no-tool-view-coupling'] === 'off')
+      .flatMap(o => o.files.map(norm))
+      .sort()
+    const expectedToolViewOverrides = [...ratchet.noToolViewCoupling].sort()
+    check(
+      'oxlint tool-view-coupling overrides equal ratchet list',
+      JSON.stringify(toolViewOverrides) === JSON.stringify(expectedToolViewOverrides),
+      `config=${toolViewOverrides.length} expected=${expectedToolViewOverrides.length}`,
     )
 
     const strictCfgPath = join(work, 'oxlint-no-overrides.json')
@@ -228,6 +245,35 @@ try {
         `remove cured files from ratchet.json and oxlint.json: ${stale.join(', ')}`,
       )
     }
+
+    if (ratchet.noToolViewCoupling.length > 0) {
+      const tvProbe = runOxlint(strictCfgPath, ratchet.noToolViewCoupling)
+      const hitFiles = new Set(
+        tvProbe.diagnostics
+          .filter(d => d.code === 'mercury(no-tool-view-coupling)' && d.filename)
+          .map(d => d.filename!.replace(/\\/g, '/')),
+      )
+      const stale = ratchet.noToolViewCoupling.filter(f => !hitFiles.has(f))
+      check(
+        'every file in noToolViewCoupling ratchet still violates (no stale exceptions)',
+        stale.length === 0,
+        `remove cured files from ratchet.json and oxlint.json: ${stale.join(', ')}`,
+      )
+    }
+
+    const tvTree = join(work, 'tv-tree')
+    const tvFixtures = await stageToolViewLintFixtures(tvTree)
+    const tvRun = runOxlint(strictCfgPath, tvFixtures, tvTree)
+    const tvHits = new Set(
+      tvRun.diagnostics
+        .filter(d => d.code === 'mercury(no-tool-view-coupling)' && d.filename)
+        .map(d => d.filename!.replace(/\\/g, '/').split('/').pop()),
+    )
+    check('no-tool-view-coupling refuses React value import under tools', tvHits.has('badReact.ts'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses screen value import under tools', tvHits.has('badScreen.ts'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses .tsx file under tools', tvHits.has('badJsx.tsx'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling refuses tool execution value import under screen', tvHits.has('badExec.ts'), tvRun.raw.slice(0, 240))
+    check('no-tool-view-coupling allows import type across the boundary in both directions + pure toolMeta leaf', !tvHits.has('cleanTool.ts') && !tvHits.has('cleanView.ts'), tvRun.raw.slice(0, 240))
 
     const tree = join(work, 'tree')
     const suite = join(tree, 'scripts', 'suite', 'deep')

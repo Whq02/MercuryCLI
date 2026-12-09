@@ -17,14 +17,9 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { suggestPathUnderCwd } from '../../platform/files/file.js'
 import { NUL_PATH_MESSAGE, controlCharacterPathRefusal, expandPath, hasNulByte, toRelativePath } from '../../platform/files/path.js'
 import { DESCRIPTION, GLOB_TOOL_NAME } from './prompt.js'
-import {
-  getToolUseSummary,
-  isResultTruncated,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  userFacingName,
-} from './rows.js'
+import { truncate } from '../../platform/text/format.js'
+import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
+import { GLOB_TOOL_META } from '../kit/toolMeta.js'
 
 
 const DEFAULT_RESULT_LIMIT = 100
@@ -43,7 +38,7 @@ const inputSchema = z.strictObject({
     ),
 })
 
-type Input = z.infer<typeof inputSchema>
+export type Input = z.infer<typeof inputSchema>
 
 export type Output = {
   durationMs: number
@@ -91,19 +86,17 @@ function splitRemotePrefix(pattern: string): { within: string; remainder: string
 }
 
 export const GlobTool = buildTool({
-  name: GLOB_TOOL_NAME,
+  name: GLOB_TOOL_META.name,
   maxResultSizeChars: 100_000,
   straightQuoteInputs: ['pattern', 'path'],
   inputSchema,
   outputSchema,
-  userFacingName,
-  getToolUseSummary,
-  isResultTruncated,
-  renderToolUseMessage,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
+  getToolUseSummary(input?: Partial<Input>) {
+    if (!input?.pattern) return null
+    return truncate(input.pattern, TOOL_SUMMARY_MAX_LENGTH)
+  },
   isEnabled: () => true,
-  isReadOnly: () => true,
+  isReadOnly: () => GLOB_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   async description() {
     return DESCRIPTION

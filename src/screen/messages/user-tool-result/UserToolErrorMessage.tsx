@@ -6,12 +6,13 @@ import type { ProgressMessage } from '../../../engine/message-shapes/message.js'
 import type { ToolResultBlockParam } from '../../../engine/message-shapes/wire.js'
 import { INTERRUPT_MESSAGE_FOR_TOOL_USE, REJECT_MESSAGE_WITH_REASON_PREFIX } from '../../../engine/messages/messages.js'
 import type { HermesKillInfo } from '../../../permissions/rules/capabilityGate.js'
-import { FallbackToolUseErrorMessage } from '../../../tools/kit/FallbackToolUseErrorMessage.js'
+import { FallbackToolUseErrorMessage } from '../../tool-views/kit/FallbackToolUseErrorMessage.js'
 import { isSchemaValidationRefusal } from '../../../tools/kit/toolErrors.js'
 import { InterruptedByUser } from '../InterruptedByUser.js'
 import { GLYPH } from '../../theme/glyphs.js'
 import { CRIMSON, FAINT, IVORY, SECOND } from '../../theme/mercuryPalette.js'
-import { MessageResponse } from '../../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../../tool-views/kit/MessageResponse.js'
+import { viewMethodOf } from '../../tool-views/registry.js'
 import { RejectedToolUseMessage } from './RejectedToolUseMessage.js'
 
 type Props = { progressMessagesForMessage: ProgressMessage[]; tool?: Tool; tools: Tools; param: ToolResultBlockParam; verbose: boolean; isTranscriptMode?: boolean; hermesKill?: HermesKillInfo; toolUseResult?: unknown; input?: unknown }
@@ -51,7 +52,7 @@ function KilledToolRow({ kill }: { kill: HermesKillInfo }): React.ReactNode {
 }
 
 function ToolsOwnErrorRow({ progressMessagesForMessage, tool, tools, param, verbose, isTranscriptMode, toolUseResult, input }: Props): React.ReactNode {
-  const own = tool?.renderToolUseErrorMessage?.(param.content, {
+  const own = viewMethodOf(tool, 'renderToolUseErrorMessage')?.(param.content, {
     progressMessagesForMessage: filterToolProgressMessages(progressMessagesForMessage),
     tools,
     verbose,

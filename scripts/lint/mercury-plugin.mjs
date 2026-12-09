@@ -397,5 +397,93 @@ export default {
         }
       },
     },
+    'no-tool-view-coupling': {
+      createOnce(context) {
+        const REACT_OR_YOGA_RE = /^(?:react|react-reconciler|yoga)(?:\/|$|-)/
+        const ALLOWED_TOOL_LEAVES_RE =
+          /^src\/tools\/kit\/(?:names\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolTable|commandDisplay|truncatedOutput|shellTools|notebook|toolProgress)(?:\.[cm]?[jt]sx?)?$/
+        const resolveSpec = (fromFile, spec) => {
+          if (typeof spec !== 'string' || spec.length === 0) return null
+          const normalized = spec.replace(/\\/g, '/')
+          if (normalized.startsWith('src/')) return normalized
+          if (!normalized.startsWith('.')) return normalized
+          const abs = resolve(dirname(fromFile), normalized).replace(/\\/g, '/')
+          const idx = abs.lastIndexOf('/src/')
+          return idx >= 0 ? abs.slice(idx + 1) : normalized
+        }
+        const isTypeOnlyImport = node =>
+          node.importKind === 'type' ||
+          (Array.isArray(node.specifiers) && node.specifiers.length > 0 && node.specifiers.every(s => s.importKind === 'type'))
+        const isTypeOnlyExport = node =>
+          node.exportKind === 'type' ||
+          (Array.isArray(node.specifiers) && node.specifiers.length > 0 && node.specifiers.every(s => s.exportKind === 'type'))
+        let file = ''
+        let isToolFile = false
+        let isScreenSide = false
+        let reported = false
+        const checkSpec = (node, spec) => {
+          const target = resolveSpec(file, spec)
+          if (target === null) return
+          if (isToolFile) {
+            if (REACT_OR_YOGA_RE.test(target) || target.startsWith('src/screen/')) {
+              reported = true
+              context.report({
+                node,
+                message: `Tool execution code under src/tools/ cannot value-import React or src/screen/ ("${spec}"). Type-only imports (\`import type\`) are allowed; put rendering in src/screen/tool-views/<family>.tsx and register it in src/screen/tool-views/registry.ts.`,
+              })
+            }
+            return
+          }
+          if (isScreenSide && target.startsWith('src/tools/') && !ALLOWED_TOOL_LEAVES_RE.test(target)) {
+            reported = true
+            context.report({
+              node,
+              message: `Screen code cannot value-import tool execution or legacy tool-UI modules ("${spec}"). Type-only imports (\`import type\`) are allowed; look up views via findToolView() in src/screen/tool-views/registry.ts and read shared constants from src/tools/kit/toolMeta.ts or src/tools/kit/names/.`,
+            })
+          }
+        }
+        return {
+          before() {
+            file = resolve(context.filename).replace(/\\/g, '/')
+            isToolFile = /(?:^|\/)src\/tools\//.test(file)
+            isScreenSide =
+              /(?:^|\/)src\/screen\//.test(file) ||
+              /(?:^|\/)src\/boot\/main\/interactiveLaunch\.tsx?$/.test(file)
+            reported = false
+            return isToolFile || isScreenSide
+          },
+          ImportDeclaration(node) {
+            if (isTypeOnlyImport(node)) return
+            checkSpec(node, node.source?.value)
+          },
+          ExportNamedDeclaration(node) {
+            if (!node.source || isTypeOnlyExport(node)) return
+            checkSpec(node, node.source.value)
+          },
+          ExportAllDeclaration(node) {
+            if (!node.source || node.exportKind === 'type') return
+            checkSpec(node, node.source.value)
+          },
+          ImportExpression(node) {
+            const spec = literalString(node.source)
+            if (spec !== null) checkSpec(node, spec)
+          },
+          CallExpression(node) {
+            if (node.callee?.type === 'Identifier' && node.callee.name === 'require' && node.arguments.length >= 1) {
+              const spec = literalString(node.arguments[0])
+              if (spec !== null) checkSpec(node, spec)
+            }
+          },
+          'Program:exit'(node) {
+            if (isToolFile && file.endsWith('.tsx') && !reported) {
+              context.report({
+                node,
+                message: `Tool files under src/tools/ cannot be .tsx. Move JSX rendering to src/screen/tool-views/<family>.tsx and register it in src/screen/tool-views/registry.ts.`,
+              })
+            }
+          },
+        }
+      },
+    },
   },
 }

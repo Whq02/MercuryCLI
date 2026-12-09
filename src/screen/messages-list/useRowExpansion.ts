@@ -6,6 +6,7 @@ import { expandedRowsOf, subscribeExpandedRows, toggleExpandedRow } from '../mes
 import { getToolUseID } from '../../engine/messages/lookups.js'
 import { hasNoticeFold } from '../../engine/message-shapes/noticeRows.js'
 import { findToolByName } from '../../tools/kit/tool.js'
+import { viewMethodOf } from '../tool-views/registry.js'
 import { thinkingRunOf } from '../messages/thinkingRun.js'
 import type { MessagesProps, VisibleRowsState, TranscriptRowsState } from './shapes.js'
 
@@ -99,12 +100,7 @@ export function useRowExpansion({ conversationId, isRewindPickerVisible, lookups
         if ((result as { is_error?: boolean }).is_error) {
           verdict = true
         } else if (record !== undefined && tool) {
-          verdict =
-            (
-              tool as {
-                isResultTruncated?: (result: unknown) => boolean
-              }
-            ).isResultTruncated?.(record) === true
+          verdict = viewMethodOf(tool, 'isResultTruncated')?.(record) === true
         }
         errorFoldCache.current.set(message, verdict)
         return verdict
