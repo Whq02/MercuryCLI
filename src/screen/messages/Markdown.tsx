@@ -302,6 +302,14 @@ export function StreamingMarkdown({
     progressRef.current = { stable, seam }
   }
   const live = stripped.slice(boundary)
+  const stableBlocks = useMemo(
+    () => (
+      <Markdown leadingInline={leadingInline} color={color}>
+        {stable}
+      </Markdown>
+    ),
+    [leadingInline, color, stable],
+  )
 
   const hasStable = stable !== ''
   const liveHasText = live.trim() !== ''
@@ -321,11 +329,7 @@ export function StreamingMarkdown({
 
   return (
     <Box flexDirection="column">
-      {hasStable ? (
-        <Markdown leadingInline={leadingInline} color={color}>
-          {stable}
-        </Markdown>
-      ) : null}
+      {hasStable ? stableBlocks : null}
       {hasStable && (liveHasText || caretOnHeadRow) && seam > 0 ? (
         <Box height={seam} />
       ) : null}
