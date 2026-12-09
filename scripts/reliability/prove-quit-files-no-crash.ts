@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fixtureCli, withLiveRunner } from '../lib/builtProduct.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
+import { cueListener, fireCue } from '../lib/faultCue.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -36,7 +38,7 @@ const preload = (name: string, body: string): string => {
 const PEER_GONE = `Object.assign(new Error('write EPIPE'), { code: 'EPIPE', errno: -32, syscall: 'write' })`
 const ORDINARY = `new Error('boom-in-cleanup')`
 const atQuit = (name: string, rejection: string): string => preload(name, `process.on('SIGTERM', () => { void Promise.reject(${rejection}) })\n`)
-const LIVE_EPIPE = preload('live-epipe', `process.on('SIGUSR2', () => { void Promise.reject(${PEER_GONE}) })\n`)
+const LIVE_EPIPE = preload('live-epipe', cueListener(SCRATCH, `() => { void Promise.reject(${PEER_GONE}) }`))
 
 async function quitWith(home: string, nodeOptions: string): Promise<number | null> {
   return withLiveRunner(
@@ -85,12 +87,14 @@ try {
   const marker = join(SCRATCH, 'server-closed-its-stdin')
   const servers = { 'closes-its-stdin': { command: nodeBinPath(), args: [SERVER, marker], extensionToLanguage: { '.zz': 'zz' } } }
 
+  const quitBySignal = process.platform !== 'win32'
+  if (!quitBySignal) noteProofSkip('quit-files-no-crash (§1 quit roads)', 'POSIX SIGTERM delivery (the shutdown road, exit 143) does not exist for process.kill on Windows')
   const [quitEpipe, quitFault, live, field] = await Promise.all([
-    quitWith(quitEpipeHome, atQuit('quit-epipe', PEER_GONE)),
-    quitWith(quitFaultHome, atQuit('quit-fault', ORDINARY)),
+    quitBySignal ? quitWith(quitEpipeHome, atQuit('quit-epipe', PEER_GONE)) : null,
+    quitBySignal ? quitWith(quitFaultHome, atQuit('quit-fault', ORDINARY)) : null,
     withLiveRunner(
       async runner => {
-        process.kill(runner.child.pid!, 'SIGUSR2')
+        fireCue(SCRATCH, runner.child.pid!)
         for (const deadline = Date.now() + 10_000; crashRecords(liveHome).length === 0 && Date.now() < deadline; ) await new Promise(resume => setTimeout(resume, 50))
         return runner.child.exitCode
       },
@@ -104,13 +108,15 @@ try {
   ])
 
   section('§1 a peer that closed its pipe during a requested shutdown is not a crash')
-  check('a session told to quit ends through the shutdown road', quitEpipe === 143, `status=${String(quitEpipe)} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must finish and exit 143 on SIGTERM when a broken-pipe rejection lands during it`)
-  const epipeRecords = crashRecords(quitEpipeHome)
-  check('a broken-pipe rejection raised during that shutdown files NO crash record', epipeRecords.length === 0, epipeRecords.join(', ') + ' — the unhandled-rejection handler in setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts, the isShuttingDown and isPeerGoneWriteError branch) must skip the crash report for a peer-gone write error during shutdown')
-  check('control: a session told to quit with an ordinary rejection in flight also ends through the shutdown road', quitFault === 143, `status=${String(quitFault)} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must exit 143 on SIGTERM even when an ordinary rejection lands during it`)
-  const faultRecords = crashRecords(quitFaultHome)
-  check('control: an ordinary rejection during shutdown still files its record (forensics kept)', faultRecords.length === 1 && faultRecords[0]!.includes('unhandled-rejection'), faultRecords.join(', ') + ' — the unhandled-rejection handler in setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts) must still persist one crash report for a rejection that is not a peer-gone write error, even during shutdown')
-  check('control: …carrying the real error', faultRecords[0] !== undefined && readFileSync(join(quitFaultHome, 'crashes', faultRecords[0]), 'utf8').includes('boom-in-cleanup'), 'the crash report persisted by the unhandled-rejection handler in src/platform/processes/gracefulShutdown.ts must carry the rejected error text')
+  if (quitBySignal) {
+    check('a session told to quit ends through the shutdown road', quitEpipe === 143, `status=${String(quitEpipe)} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must finish and exit 143 on SIGTERM when a broken-pipe rejection lands during it`)
+    const epipeRecords = crashRecords(quitEpipeHome)
+    check('a broken-pipe rejection raised during that shutdown files NO crash record', epipeRecords.length === 0, epipeRecords.join(', ') + ' — the unhandled-rejection handler in setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts, the isShuttingDown and isPeerGoneWriteError branch) must skip the crash report for a peer-gone write error during shutdown')
+    check('control: a session told to quit with an ordinary rejection in flight also ends through the shutdown road', quitFault === 143, `status=${String(quitFault)} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must exit 143 on SIGTERM even when an ordinary rejection lands during it`)
+    const faultRecords = crashRecords(quitFaultHome)
+    check('control: an ordinary rejection during shutdown still files its record (forensics kept)', faultRecords.length === 1 && faultRecords[0]!.includes('unhandled-rejection'), faultRecords.join(', ') + ' — the unhandled-rejection handler in setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts) must still persist one crash report for a rejection that is not a peer-gone write error, even during shutdown')
+    check('control: …carrying the real error', faultRecords[0] !== undefined && readFileSync(join(quitFaultHome, 'crashes', faultRecords[0]), 'utf8').includes('boom-in-cleanup'), 'the crash report persisted by the unhandled-rejection handler in src/platform/processes/gracefulShutdown.ts must carry the rejected error text')
+  }
   const liveRecords = crashRecords(liveHome)
   check('control: the same broken pipe OUTSIDE a shutdown still files its record, and the session lives on', live === null && liveRecords.length === 1 && liveRecords[0]!.includes('unhandled-rejection'), `exit ${String(live)} · ${liveRecords.join(', ')} — the peer-gone skip in the unhandled-rejection handler of src/platform/processes/gracefulShutdown.ts must apply only while isShuttingDown() is true`)
 
