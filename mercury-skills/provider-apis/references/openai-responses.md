@@ -10,7 +10,7 @@
 ## OpenRouter
 
 - `src/models/roads/openrouter/openrouterCallModel.ts` selects Responses vs chat; `src/models/roads/openrouter/openrouterResponsesTransport.ts` owns stateless Responses and replay; `src/models/roads/openrouter/openrouterCache.ts` separates top-level Responses cache markers from chat block breakpoints.
-- Mixed-upstream recovery (`scripts/provider-compat/prove-openrouter-mixed-upstream-retry.ts`): a single matching encrypted-reasoning HTTP 400 retries once with only encrypted reasoning input items stripped, preserving text, calls, outputs and order; other 400s and a second 400 do not retry.
+- Mixed-upstream recovery: a single matching encrypted-reasoning HTTP 400 retries once with only encrypted reasoning input items stripped, preserving text, calls, outputs and order; other 400s and a second 400 do not retry.
 - `src/models/roads/openrouter/openrouterRoutingPolicy.ts` enforces Mercury's `require_parameters` / `data_collection`, fallback and ZDR preferences without crossing account families; `src/models/roads/openrouter/openrouterUsageState.ts` reads active-key budgets and limit sources.
 
 ## Other account variants

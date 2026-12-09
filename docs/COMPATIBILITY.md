@@ -137,8 +137,6 @@ validates real Mercury settings offline, versioned with the installed build.
 `$schema` is an editor pointer (separate from active configuration): a file carrying any other
 pointer keeps validating (`src/platform/settings/settingsSchema.ts`), and no foreign
 schema URL is ever written.
-The committed review snapshot is `scripts/settings/settings-schema.json`,
-held equal to the generator.
 
 ## MCP
 

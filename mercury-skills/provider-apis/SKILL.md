@@ -16,7 +16,7 @@ Sign-in and account choice belong to `/logins` and `/accounts`. Start from the s
 - `references/chat-native.md` — Moonshot/Kimi, DeepSeek, xAI chat, Meta, Z.AI, Gemini, Mistral, Qwen, MiniMax or Cohere.
 - `references/chat-hosted.md` — OpenRouter chat, Hugging Face, Nous, OpenCode Zen, Together, Groq, Cerebras, Fireworks, Melious or OrcaRouter.
 - `references/chat-local.md` — custom compat endpoints, Mercury's engine, vLLM, SGLang, llama.cpp, Ollama, LM Studio or rental billing.
-- `references/proof-road.md` — loopback fixture isolation and byte-parity checks.
+- `references/proof-road.md` — loopback fixture isolation and the fixture map.
 - `references/live-sources.md` — vendor API URLs, reading limits and the Anthropic client-contract clock.
 
 ## Invariants
