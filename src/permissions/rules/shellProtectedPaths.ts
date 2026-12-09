@@ -10,7 +10,8 @@ import { killOfNamedPid, readSelfProtection } from './shell-protected-paths/self
 export { inlineScriptWriteTargets } from './shell-protected-paths/inlineScripts.js'
 
 export async function shellCredentialWritePath(command: string, powershell = false, cwd = getShellCwd()): Promise<string | null> {
-  return readCredentialWrite(command, powershell, cwd)
+  const written = await readCredentialWrite(command, powershell, cwd)
+  return written === null ? null : written.replaceAll(UNREAD_PART, '$(…)')
 }
 
 export async function shellMercurySecretPath(command: string, powershell = false, cwd = getShellCwd()): Promise<string | null> {

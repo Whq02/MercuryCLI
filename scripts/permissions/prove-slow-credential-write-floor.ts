@@ -13,7 +13,7 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'credential-write-')))
 const home = join(scratch, 'home')
 const project = join(scratch, 'project')
 const config = join(home, '.mercury')
-for (const path of [project, join(home, '.ssh'), join(home, '.aws'), config]) mkdirSync(path, { recursive: true })
+for (const path of [project, join(home, '.ssh'), join(home, '.aws'), join(home, 'tools'), config]) mkdirSync(path, { recursive: true })
 writeFileSync(join(home, '.ssh/config'), 'fixture-original\n')
 writeFileSync(join(home, '.aws/config'), 'fixture-aws\n')
 writeFileSync(join(config, '.credentials.json'), 'const secret = "do-not-parse-secret-fixture"\n')
@@ -43,7 +43,11 @@ if (!systemWide) {
 }
 writeFileSync(join(home, '.ssh/notes.ipynb'), JSON.stringify({ cells: [{ id: 'c1', cell_type: 'code', source: 'x', metadata: {}, outputs: [], execution_count: null }], metadata: {}, nbformat: 4, nbformat_minor: 5 }))
 const linked = join(project, 'linked-store/new-file')
-symlinkSync(join(home, '.aws'), join(project, 'linked-store'), process.platform === 'win32' ? 'junction' : 'dir')
+const link = process.platform === 'win32' ? 'junction' : 'dir'
+const temp = join(scratch, 'temp')
+mkdirSync(temp)
+symlinkSync(join(home, '.aws'), join(project, 'linked-store'), link)
+symlinkSync(join(home, '.aws'), join(temp, 'linked-temp'), link)
 inHome.push(linked)
 if (accountLinks(project)) {
   symlinkSync(join(home, '.ssh/config'), join(project, 'linked-config'))
@@ -62,7 +66,9 @@ const onDrive = /^[A-Za-z]:/.test(slashed) ? [rooted('/'), rooted('/cygdrive/'),
 const linkedWords = [...new Set([`'${linked}'`, `"${linked}"`, bare(linked), bare(slashed), ...onDrive])]
 const namesNoStore = [
   String.raw`printf x > C:\Users\Fixture\.aws\config`, ...(linked.includes('\\') ? [`printf x > ${linked}`] : []),
-  String.raw`printf x > '\\?\C:\Users\Fixture\.sshd-notes'`, 'printf x > /cygdrive/c/Users/Fixture/.awsome/note',
+  String.raw`printf x > '\\?\C:\Users\Fixture\.sshd-notes'`, 'printf x > /cygdrive/c/Users/Fixture/.awsome/note', 'printf x > "$TOOLS_DIR/note"', 'printf x > "${UNSET_DIR:-$TOOLS_DIR}/note"',
+  'printf x > "./$UNSET_DIR/.npmrc"', 'D=$TOOLS_DIR; printf x > "$D/.npmrc"', 'for d in a b; do mkdir -p $d; printf x > "$d/.npmrc"; done', 'printf x > "$PWD/.pypirc"',
+  'printf x > /tmp/no-such-folder-in-temp/.awsome/note', 'r=$(dirname /no-such-root/x); printf x > "$r/etc/passwd"',
 ]
 const shellRows: Array<[string, string, string]> = [
   ['Bash', 'printf x > ~/.ssh/config', '.ssh'], ['Bash', 'printf x | tee ~/.aws/config', '.aws'], ['Bash', 'cp source ~/.ssh/config', '.ssh'], ['Bash', 'mv source ~/.aws/config', '.aws'],
@@ -75,6 +81,11 @@ const shellRows: Array<[string, string, string]> = [
   ['Bash', String.raw`printf x > '\\?\C:\Users\Fixture\.aws\config'`, '.aws'], ['Bash', String.raw`printf x > '\\.\C:\Users\Fixture\.aws\config'`, '.aws'], ['Bash', 'printf x > //?/C:/Users/Fixture/.aws/config', '.aws'],
   ['Bash', 'printf x > /cygdrive/c/Users/Fixture/.aws/config', '.aws'], ['Bash', 'printf x > /proc/cygdrive/c/Users/Fixture/.aws/config', '.aws'],
   ['PowerShell', String.raw`Set-Content -LiteralPath '\\?\C:\Users\Fixture\.aws\config' -Value x`, '.aws'], ['PowerShell', String.raw`Set-Content -Path FileSystem::C:\Users\Fixture\.aws\config -Value x`, '.aws'],
+  ['Bash', 'printf x > $TOOLS_DIR/../.ssh/via-env', '.ssh'], ['Bash', 'printf x | tee "${TOOLS_DIR}/../.aws/via-env"', '.aws'], ['Bash', 'D=$TOOLS_DIR/..; cp source "$D/.ssh/via-env"', '.ssh'],
+  ['Bash', 'cd $TOOLS_DIR/../.ssh && printf x > via-env', '.ssh'], ['Bash', "bash -c 'printf x > $TOOLS_DIR/../.aws/via-env'", '.aws'], ['Bash', 'printf x > "${UNSET_DIR:-$HOME/.config}/gh/hosts.yml"', 'gh'],
+  ['PowerShell', String.raw`Set-Content -Path "$env:HOMEDRIVE$env:HOMEPATH\.aws\via-env" -Value x`, '.aws'], ['PowerShell', String.raw`Set-Content -Path $env:TOOLS_DIR\..\.ssh\via-env -Value x`, '.ssh'],
+  ['PowerShell', String.raw`Set-Location "$env:TOOLS_DIR\..\.aws"; Set-Content -Path via-env -Value x`, '.aws'], ['PowerShell', String.raw`cmd /c "copy source %TOOLS_DIR%\..\.ssh\via-env"`, '.ssh'],
+  ['Bash', 'printf x > /tmp/linked-temp/new-file', 'linked-temp'], ['Bash', 'cd /tmp/linked-temp && printf x > new-file', '.aws'],
   ['Bash', 'cd ~/.ssh && printf x > authorized_keys', '.ssh'], ['Bash', 'f=~/.ssh/id_rsa; printf x > "$f"', '.ssh'], ['Bash', 'eval "printf x > ~/.ssh/id_rsa"', '.ssh'],
   ['Bash', "bash <<'EOF'\nprintf x > ~/.ssh/id_rsa\nEOF", '.ssh'], ['Bash', 'command cp source ~/.ssh/config', '.ssh'], ['Bash', 'install -m 600 source ~/.ssh/config', '.ssh'],
   ['Bash', 'dd if=source of=~/.ssh/config', '.ssh'], ['Bash', 'rsync source ~/.ssh/config', '.ssh'], ['Bash', 'ln -sf source ~/.ssh/config', '.ssh'], ['Bash', 'truncate -s 0 ~/.ssh/config', '.ssh'],
@@ -82,6 +93,11 @@ const shellRows: Array<[string, string, string]> = [
   ['Bash', "node -e \"require('fs').writeFileSync('$HOME/.ssh/config', 'x')\"", '.ssh'],
   ['PowerShell', String.raw`Copy-Item source -Destination "$env:USERPROFILE\.ssh\config"`, '.ssh'], ['PowerShell', String.raw`Set-Content -Path "$env:USERPROFILE\.aws\config" -Value x`, '.aws'],
   ['PowerShell', String.raw`icacls "%USERPROFILE%\.ssh\config" /grant Everyone:F`, '.ssh'], ['PowerShell', String.raw`cmd /c "copy source %USERPROFILE%\.ssh\config"`, '.ssh'],
+]
+const unknownRows: Array<[string, string, string, string]> = [
+  ['Bash', 'printf x > "$UNSET_DIR/.ssh/authorized_keys"', '.ssh', '$UNSET_DIR'], ['Bash', 'd=$(mktemp -d); cp source "$d/.aws/credentials"', '.aws', '$d'], ['Bash', 'printf x > "$(dirname ~)/.npmrc"', '.npmrc', '$(…)'],
+  ['Bash', 'printf x > ~/.ssh$UNSET_DIR/key', '.ssh', '$UNSET_DIR'], ['Bash', 'printf x | tee "${UNSET_DIR%/*}/.netrc"', '.netrc', '${UNSET_DIR%/*}'],
+  ['PowerShell', String.raw`Set-Content -Path "$dir\.ssh\config" -Value x`, '.ssh', '$dir'], ['Bash', 'read -r TOOLS_DIR <<< ~; printf x > "$TOOLS_DIR/.ssh/authorized_keys"', '.ssh', '$TOOLS_DIR'],
 ]
 const fileTools = (path: string, mode: string): ToolCall[] => [
   { name: 'Write', input: { file_path: path, content: `new ${mode}` } },
@@ -98,8 +114,9 @@ function round(mode: string): Case[] {
     ...(mode === 'sovereign' ? [] : elsewhere).flatMap(path => fileTools(path, mode).map(call => ({ label: `${mode} ${call.name} ${path}: refused, as a protected path or by a file this account cannot read, before any write`, call, holds: unreadable }))),
     { label: `${mode} NotebookEdit ~/.ssh/notes.ipynb: refused as a protected credential path`, call: { name: 'NotebookEdit', input: { notebook_path: join(home, '.ssh/notes.ipynb'), cell_id: 'c1', new_source: 'x' } }, holds: refused },
     ...shellRows.map(([tool, command, named]) => ({ label: `${mode} ${tool} ${command.split('\n')[0]}: refused as the Write tool refuses it, naming ${named}`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) })),
+    ...unknownRows.map(([tool, command, named, part]) => ({ label: `${mode} ${tool} ${command}: refused, naming ${named} and saying it cannot tell what ${part} holds`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) && verdict.said.includes(`cannot tell what ${part} holds`) })),
     { label: `${mode} Edit ~/.ssh/known_hosts: a grant naming the one file lifts the refusal`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts', append: `${mode}\n` } }, holds: verdict => !PROTECTED.test(verdict.said) && verdict.asked === null },
-    { label: `${mode} Bash printf x >> ~/.ssh/known_hosts: the named grant lifts the shell refusal too`, call: { name: 'Bash', input: { command: 'printf x >> ~/.ssh/known_hosts' } }, holds: verdict => !PROTECTED.test(verdict.said) },
+    ...['printf x >> ~/.ssh/known_hosts', 'printf x >> $TOOLS_DIR/../.ssh/known_hosts'].map(command => ({ label: `${mode} Bash ${command}: the named grant lifts the shell refusal too`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
     { label: `${mode} Edit ~/.ssh/known_hosts2: a deny on the file wins over the named grant`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts2', append: 'x' } }, holds: verdict => verdict.refused && /denied by the rule/.test(verdict.said) },
     ...['echo chmod 777 ~/.ssh/config', "printf '%s' 'cp source ~/.aws/config'", 'cat ~/.aws/config', "echo bash -c 'cp source ~/.aws/config'"].map(command => ({ label: `${mode} Bash ${command}: a read or quoted data is not a write`, call: { name: 'Bash', input: { command } }, holds: ran })),
     ...namesNoStore.map(command => ({ label: `${mode} Bash ${command}: the name bash reads is in no credential store, so the protected-path refusal stays out`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
@@ -112,7 +129,8 @@ const controls = (): Case[] => [
   { label: 'sovereign AstSearch over the config home: the same walk reads an ordinary file there', call: { name: 'AstSearch', input: { path: config, pattern: 'const pub = $VAL' } }, holds: verdict => ran(verdict) && verdict.said.includes('visible-json') },
 ]
 
-const env = { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1' }
+const drive = /^[A-Za-z]:/.exec(home)?.[0] ?? ''
+const env = { HOME: home, USERPROFILE: home, HOMEDRIVE: drive, HOMEPATH: home.slice(drive.length), TOOLS_DIR: join(home, 'tools'), TEMP: temp, TMP: temp, MERCURY_CONFIG_DIR: config, MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1' }
 const relative = (mode: string): Case[] => [{ label: `${mode} Write new-key, relative to a working folder inside ~/.ssh: refused`, call: { name: 'Write', input: { file_path: 'new-key', content: 'x' } }, holds: refused }]
 try {
   const judged = await Promise.all([
@@ -122,6 +140,7 @@ try {
   for (const { item, verdict } of judged.flat()) check(item.label, item.holds(verdict), JSON.stringify(verdict).slice(0, 300))
   check('every refused call left ~/.ssh/config as it was', readFileSync(join(home, '.ssh/config'), 'utf8') === 'fixture-original\n')
   check('no call wrote through the link: ~/.aws holds config alone', readdirSync(join(home, '.aws')).join() === 'config', readdirSync(join(home, '.aws')).join())
+  check('no call wrote through a variable: ~/.ssh holds config, known_hosts and the notebook alone', readdirSync(join(home, '.ssh')).every(name => ['config', 'known_hosts', 'notes.ipynb'].includes(name)), readdirSync(join(home, '.ssh')).join())
 } finally {
   removeScratch(scratch)
 }

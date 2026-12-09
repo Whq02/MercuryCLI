@@ -553,7 +553,7 @@ async function decideBashPermission(
   if (protectedWrite !== null) {
     const denied = astRoot === undefined ? earlyExitDenyCheck(input, context) : astDenyCheck(input, context, astRoot)
     if (denied) return denied
-    const refusal = credentialStoreWriteRefusal(protectedWrite, cwd, context)
+    const refusal = credentialStoreWriteRefusal(protectedWrite, cwd, context, command)
     if (refusal !== null) return { behavior: 'deny', message: refusal, decisionReason: { type: 'other', reason: refusal } }
   }
   const remote = uncPathRisk(command, { command: true, quotedScripts: quotedScripts(command) })
@@ -582,7 +582,7 @@ async function decideBashPermission(
       if (early) return early
       for (const written of shellCCommands(parsed.commands).flatMap(simple => optionNamedWrites(simple.argv))) {
         if (credentialStorePath(written, cwd) === null) continue
-        const refusal = credentialStoreWriteRefusal(written, cwd, context)
+        const refusal = credentialStoreWriteRefusal(written, cwd, context, command)
         if (refusal !== null) return { behavior: 'deny', message: refusal, decisionReason: { type: 'other', reason: refusal } }
       }
       if (uploadAsk !== null) return uploadAsk

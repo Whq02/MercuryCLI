@@ -211,7 +211,7 @@ async function decidePowerShellPermission(
 
   const credWrite = await shellCredentialWritePath(trimmed, true, effectiveCwd)
   if (credWrite) {
-    const refusal = credentialStoreWriteRefusal(credWrite, effectiveCwd, context)
+    const refusal = credentialStoreWriteRefusal(credWrite, effectiveCwd, context, trimmed)
     if (refusal) {
       return { behavior: 'deny', message: refusal, decisionReason: other(refusal) }
     }
