@@ -21,7 +21,7 @@ import { projectLocalPath } from '../project-local/paths.js'
 import { jsonStringify } from '../logs/slowOperations.js'
 import { profileCheckpoint } from '../../boot/startupProfiler.js'
 import type { EditableSettingSource, SettingSource } from './settingSources.js'
-import { getEnabledSettingSources, SETTING_SOURCES } from './settingSources.js'
+import { getEnabledSettingSources } from './settingSources.js'
 import { ensureLocalSettingsSchema } from './localSchema.js'
 import { getManagedFilePath, getManagedSettingsDropInDir } from './managedPath.js'
 import { getHkcuSettings, getMdmSettings } from './mdm/settings.js'
@@ -33,7 +33,6 @@ import {
   getCachedSettingsForSource,
   getLastGoodParsedFile,
   getSessionSettingsCache,
-  holdSettingsCache,
   resetSettingsCache,
   setCachedParsedFile,
   setCachedSettingsForSource,
@@ -442,12 +441,6 @@ export function getSettingsWithErrors(): SettingsWithErrors {
 
 export function getInitialSettings(): SettingsJson {
   return getSettingsWithErrors().settings
-}
-
-export function readSettingsOnceForThisProcess(): void {
-  getSettingsWithErrors()
-  for (const source of SETTING_SOURCES) getSettingsForSource(source)
-  holdSettingsCache()
 }
 
 export type SettingsWithSources = {
