@@ -8,7 +8,7 @@ import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { acquirePidLockWithRetry } from '../../platform/substrate/pidLock.js'
 
-export const TUNE_DOOR_HELP = 'Train your own model on your own sessions'
+const TUNE_DOOR_HELP = 'Train your own model on your own sessions'
 const pointerSchema = z.strictObject({ root: z.string(), repository: z.string() })
 interface TuneDoorDeps { home?: string; execute?: typeof execute }
 function execute(command: string, args: string[], cwd: string, inherit: boolean): Promise<number> {
@@ -27,7 +27,7 @@ function repositoryUrl(value: string): string {
   if (!['https:', 'ssh:'].includes(url.protocol) || url.password || url.search || url.hash || url.protocol === 'https:' && url.username) throw new Error('Use an HTTPS or SSH repository URL without credentials')
   return value
 }
-export async function tuneDoor(args: string[], deps: TuneDoorDeps = {}): Promise<number> {
+async function tuneDoor(args: string[], deps: TuneDoorDeps = {}): Promise<number> {
   const home = deps.home ?? join(getMercuryHome(), 'extensions', 'programs', 'mercury-tune')
   const run = deps.execute ?? execute
   let repository: string | undefined, update = false

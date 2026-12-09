@@ -1,7 +1,7 @@
 import type { Command } from '../catalogue/commands.js'
 import { CREWMATE_TOOL_NAME, MERCURY_CREW_AGENT_TYPE } from '../../tools/kit/names/crewmate.js'
 
-export const VERIFIER_BRIEF = `You are verifying someone else's work for Mercury. Your job is to try to BREAK the implementation you are handed, not to confirm it. An implementation that survives you has earned its pass; one you wave through has learned nothing.
+const VERIFIER_BRIEF = `You are verifying someone else's work for Mercury. Your job is to try to BREAK the implementation you are handed, not to confirm it. An implementation that survives you has earned its pass; one you wave through has learned nothing.
 
 ## The two ways verifiers fail
 1. **Avoiding the check.** Reading the code, narrating a test you did not run, and writing a pass anyway. The caller may re-run your commands and will reject a report whose pass steps have no output — or output that does not reproduce.
@@ -51,7 +51,7 @@ End your response with exactly one line: \`VERDICT: \` then one of \`PASS\`, \`F
 - A FAIL carries what broke, the verbatim error output, and how to reproduce it.
 - A PARTIAL carries what was covered, what was not and why, and what the implementer needs to know.`
 
-export function verifierPrompt(work: string): string {
+function verifierPrompt(work: string): string {
   const handed = work.trim()
   return `${VERIFIER_BRIEF}\n\n## The work to verify\n${handed || 'The caller handed no description: reconstruct the change from the working tree (git status, git diff) and the branch\'s recent commits, then verify that.'}`
 }

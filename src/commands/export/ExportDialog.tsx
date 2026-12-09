@@ -143,5 +143,3 @@ export function ExportDialog({
     </Box>
   )
 }
-
-export default ExportDialog

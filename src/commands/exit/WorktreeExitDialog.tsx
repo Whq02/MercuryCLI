@@ -36,7 +36,7 @@ async function recordWorktreeExit(): Promise<void> {
   saveWorktreeState(null)
 }
 
-export function restoreWorktreeDirectories(
+function restoreWorktreeDirectories(
   session: Pick<WorktreeSession, 'originalCwd'>,
   ops: { chdir: (dir: string) => void; setCwd: (dir: string) => void } = {
     chdir: dir => process.chdir(dir),
@@ -338,5 +338,3 @@ export function WorktreeExitDialog({
     </Dialog>
   )
 }
-
-export default WorktreeExitDialog

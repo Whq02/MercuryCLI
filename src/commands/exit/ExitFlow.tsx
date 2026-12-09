@@ -85,5 +85,3 @@ export function ExitFlow({
 
   return null
 }
-
-export default ExitFlow

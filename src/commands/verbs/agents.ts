@@ -22,7 +22,7 @@ type RenderableAgent = {
 
 const INVENTORY_HOSTILE = /[\x00-\x1f\x7f]/g
 
-export function renderAgentLine(entry: RenderableAgent): string {
+function renderAgentLine(entry: RenderableAgent): string {
   const definition = entry.definition as AgentDefinition & {
     model?: string | null
     memory?: string

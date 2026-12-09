@@ -51,15 +51,9 @@ function toSurface(cmd: Command): EffectiveSurface {
   }
 }
 
-export function effectiveCatalogue(): EffectiveSurface[] {
+function effectiveCatalogue(): EffectiveSurface[] {
   const { builtinCommands } = require('./commands.js') as typeof import('./commands.js')
   return builtinCommands().map(toSurface)
-}
-
-export function normalSurfaces(): EffectiveSurface[] {
-  return effectiveCatalogue().filter(
-    s => s.enabled && s.visibility === 'normal',
-  )
 }
 
 export function surfaceDumpDocument(): {

@@ -5,8 +5,8 @@ import { Text } from '../../screen/themedRenderer.js'
 import { landingInFlight, subscribeFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export const MODEL_PICKER_LANDING_WORDS = 'the session is still landing — the model picker opens when it has'
-export const MODEL_PICKER_LANDING_CEILING_MS = 4_000
+const MODEL_PICKER_LANDING_WORDS = 'the session is still landing — the model picker opens when it has'
+const MODEL_PICKER_LANDING_CEILING_MS = 4_000
 
 export function MercuryModelLandingGate({
   children,

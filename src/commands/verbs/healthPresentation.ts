@@ -1,6 +1,6 @@
 import { startTimeout } from '../../platform/async/timers.js'
 
-export type HealthOutputMode = 'rich' | 'text' | 'json'
+type HealthOutputMode = 'rich' | 'text' | 'json'
 
 export interface HealthPresentation {
   output: HealthOutputMode
