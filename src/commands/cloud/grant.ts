@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -146,6 +146,7 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
       rows.push(row)
       if (row.type === 'lease' && typeof row.runner === 'string') {
         log = join(grant.logDir, row.runner + '.log')
+        writeFileSync(log, '', { mode: 0o600 })
         send({ say: words.started(row.runner, grant.target, grant.runsLeft) })
       }
       if (log === '') return
@@ -154,8 +155,9 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
       if (row.type === 'verdict') appendFileSync(log, `[shard ${String(row.shard)}] exit ${String(row.code)} after ${String(row.wallMs)} ms\n`, { mode: 0o600 })
     }
     code = await start(['ci', ...args], { cwd: grant.repo, signal: stop.signal, write: line => keep(JSON.parse(line) as Record<string, unknown>), print: text => { said.push(text) } })
+    const ended = rows.find(row => row.type === 'finished')
     const told = said.join('\n')
-    send({ say: [...(rows.some(row => row.type === 'verdict') ? [summarizeCloudCiRun(rows, log)] : []), told.length > SAID_MAX ? told.slice(0, SAID_MAX) + '…' : told].filter(Boolean).join('\n') })
+    send({ say: [...(ended === undefined ? [] : [summarizeCloudCiRun(rows, log)]), ...(ended?.reason === 'operator' ? [words.stopped] : []), told.length > SAID_MAX ? told.slice(0, SAID_MAX) + '…' : told].filter(Boolean).join('\n') })
   } catch (error) {
     send({ say: errorMessage(error) })
   } finally {
