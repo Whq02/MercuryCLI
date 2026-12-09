@@ -37,7 +37,7 @@ import {
 import { SESSION_VERBS, type DaemonOpFor, type SessionControlAction, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { gateControlRequest, isServedOp, stampedReport } from './controlGate.js'
-import { readPeerProcess, type PeerRead } from '../../platform/processes/peerProcess.js'
+import { peerRoad, readPeerProcess, type PeerRead } from '../../platform/processes/peerProcess.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { predecessorSockPidOf } from './handover.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
@@ -557,7 +557,8 @@ async function routeControlRequest(
   if (op === SESSION_VERBS.hello.daemon.op) {
     const facts = deps.hello?.()
     const presenceKind = clientPresenceKindOf(raw.clientKind)
-    if (presenceKind !== undefined && typeof raw.clientPid === 'number') noteClientPresence(raw.clientPid, presenceKind)
+    const presencePid = 'unread' in peer ? (peerRoad() === 'key-only' && typeof raw.clientPid === 'number' ? raw.clientPid : undefined) : peer.pid
+    if (presenceKind !== undefined && presencePid !== undefined) noteClientPresence(presencePid, presenceKind)
     logForDebugging(
       `[daemon] hello from client v${typeof raw.clientVersion === 'string' ? raw.clientVersion : '?'} proto ${
         typeof raw.proto === 'number' ? raw.proto : '?'
