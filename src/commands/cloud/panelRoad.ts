@@ -265,7 +265,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     if (repo === undefined) return words.notARepo
     const chosen = await chooseMachine(standing?.target)
     if (!chosen) return ''
-    let prepared = await prepareProjectCiSkill(repo)
+    const prepared = await prepareProjectCiSkill(repo)
     if (prepared.needsApproval) {
       const kept = prepared.status === 'stale' ? [{ value: 'keep', label: 'Keep the saved one' }] : []
       const answer = await question({ step: 'rent-confirm', title: 'This project’s CI', found: prepared.summary, lines: profileLines(prepared.profile), willRun: `Saved as ${CLOUD_CI_PROFILE_REL} in the project, where you can edit it. Later setups load it without asking.`, rows: [{ value: 'save', label: prepared.hasCommand ? 'Save it and go on' : 'Save it to edit' }, ...kept, { value: 'cancel', label: 'Cancel' }] })

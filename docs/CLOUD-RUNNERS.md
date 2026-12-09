@@ -264,7 +264,8 @@ itself stays out of the conversation.
 
 The grant is held by the Mercury window you gave it in and ends with it. Only
 your keypress in `/cloud` makes or changes one; choose CI again to change the
-machine, the bound or the count, or to take the grant back. A run that is not
+machine, the bound or the count, or to take the grant back. Each start the
+session attempts uses one of its runs, a start that fails included. A run that is not
 covered says why:
 
 | It says | What to do |
