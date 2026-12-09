@@ -111,13 +111,9 @@ type EmbedModelPin =
   | { kind: 'path'; path: string; name: string }
   | { kind: 'broken'; note: string }
 
-let seededModelSpec: string | null = null
-let seededVendorDir: string | null = null
-
 const looksLikeModelPath = (spec: string): boolean => isAbsolute(spec) || spec.includes('/') || spec.includes('\\') || spec.endsWith('.gguf')
 
 function configuredModelSpec(): string {
-  if (seededModelSpec !== null) return seededModelSpec.trim()
   const raw = getInitialSettings().memory?.embeddingModel
   const spec = (typeof raw === 'string' ? raw : '').trim()
   if (!looksLikeModelPath(spec)) return spec
@@ -145,10 +141,6 @@ export function resolveEmbedModelPin(specOverride?: string): EmbedModelPin {
 }
 
 function findVendoredModelFile(file: string): string | null {
-  if (seededVendorDir !== null) {
-    const candidate = join(seededVendorDir, file)
-    return existsSync(candidate) ? candidate : null
-  }
   const moduleDir = dirname(fileURLToPath(import.meta.url))
   let dir = moduleDir
   for (let i = 0; i < 6; i++) {
