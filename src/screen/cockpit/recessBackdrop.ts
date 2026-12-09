@@ -9,7 +9,7 @@ function parseHex(c: string | undefined): [number, number, number] | null {
   return [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)]
 }
 
-export function recessBackdropEnabled(): boolean {
+function recessBackdropEnabled(): boolean {
   const depth = colorDepth()
   return depth === 'truecolor' || depth === '256'
 }
