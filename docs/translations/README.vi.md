@@ -91,7 +91,7 @@ Các địa chỉ cài đặt lưu số lượt yêu cầu script ước lượn
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ Các địa chỉ cài đặt lưu số lượt yêu cầu script ước lượn
 | --- | --- |
 | `/imagesetup` | Thiết lập các mô hình hình ảnh và video cục bộ. |
 | `/llmhost` | Chọn một mô hình để thuê từ Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda hoặc DigitalOcean. Hoặc chạy trên chính máy của bạn. Hoặc kết nối với một máy chủ có sẵn. |
+| `/cloud` | Chạy CI của dự án này hoặc một agent Mercury trên máy Linux bạn thuê hoặc sở hữu, và nhận lại kết quả. Khóa mô hình và thông tin đăng nhập vẫn ở trên máy tính này. |
 | `/restart` | Chuyển cuộc trò chuyện này sang bản build Mercury đã cài đặt (dừng các tiến trình theo dõi (watch) đang chạy và các shell nền). |
 | `/mcp` | Kiểm tra các máy chủ, đăng nhập, xem công cụ và tham số của từng máy chủ. Kết nối lại, hoặc bật/tắt một máy chủ cho cuộc trò chuyện này. |
 

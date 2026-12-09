@@ -91,7 +91,7 @@ Adresy instalacji w przybliżeniu zliczają żądania skryptów według źródł
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ Adresy instalacji w przybliżeniu zliczają żądania skryptów według źródł
 | --- | --- |
 | `/imagesetup` | Skonfiguruj lokalne modele do obrazów i wideo. |
 | `/llmhost` | Wybierz model do wynajęcia w Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda lub DigitalOcean. Albo uruchom go na własnym komputerze. Albo podłącz istniejący serwer. |
+| `/cloud` | Uruchom CI tego projektu lub agenta Mercury na maszynie z Linuksem, którą wynajmujesz lub posiadasz, i odbierz wynik. Klucze modeli i dane logowania pozostają na tym komputerze. |
 | `/restart` | Przełącz ten czat na zainstalowaną kompilację Mercury (zatrzymuje działające procesy obserwujące (watch) i powłoki w tle). |
 | `/mcp` | Przeglądaj serwery, zaloguj się, sprawdź narzędzia i parametry każdego serwera. Połącz ponownie albo włącz lub wyłącz serwer dla tego czatu. |
 

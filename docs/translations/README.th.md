@@ -91,7 +91,7 @@ URL สำหรับติดตั้งจะเก็บจำนวนค�
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ URL สำหรับติดตั้งจะเก็บจำนวนค�
 | --- | --- |
 | `/imagesetup` | ตั้งค่าโมเดลภาพและวิดีโอในเครื่อง |
 | `/llmhost` | เลือกโมเดลที่จะเช่าจาก Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda หรือ DigitalOcean หรือรันบนคอมพิวเตอร์ของคุณเอง หรือเชื่อมต่อเซิร์ฟเวอร์ที่มีอยู่แล้ว |
+| `/cloud` | รัน CI ของโปรเจกต์นี้หรือเอเจนต์ Mercury บนเครื่อง Linux ที่คุณเช่าหรือเป็นเจ้าของ แล้วรับผลลัพธ์กลับมา คีย์โมเดลและการลงชื่อเข้าใช้จะอยู่บนคอมพิวเตอร์เครื่องนี้ |
 | `/restart` | เปลี่ยนแชทนี้ไปใช้บิลด์ Mercury ที่ติดตั้งไว้ (จะหยุด watch และ background shell ที่กำลังรันอยู่) |
 | `/mcp` | ตรวจสอบเซิร์ฟเวอร์ ลงชื่อเข้าใช้ ดูเครื่องมือและพารามิเตอร์ของแต่ละเซิร์ฟเวอร์ เชื่อมต่อใหม่ หรือเปิด/ปิดเซิร์ฟเวอร์สำหรับแชทนี้ |
 

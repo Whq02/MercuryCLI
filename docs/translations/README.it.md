@@ -91,7 +91,7 @@ Gli indirizzi di installazione tengono un conteggio approssimativo delle richies
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ Gli indirizzi di installazione tengono un conteggio approssimativo delle richies
 | --- | --- |
 | `/imagesetup` | Configura i modelli locali per immagini e video. |
 | `/llmhost` | Scegli un modello da noleggiare su Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda o DigitalOcean. Oppure eseguilo sul tuo computer. Oppure collega un server esistente. |
+| `/cloud` | Esegui la CI di questo progetto o un agente Mercury su una macchina Linux che noleggi o possiedi e recupera il risultato. Le chiavi dei modelli e gli accessi restano su questo computer. |
 | `/restart` | Sposta questa chat sulla build di Mercury installata (ferma i processi watch in esecuzione e le shell in background). |
 | `/mcp` | Ispeziona i server, accedi, visualizza gli strumenti e i parametri di ciascun server. Riconnetti oppure attiva o disattiva un server per questa chat. |
 

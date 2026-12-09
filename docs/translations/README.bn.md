@@ -91,7 +91,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 | --- | --- |
 | `/imagesetup` | স্থানীয় ছবি ও ভিডিও মডেল সেট আপ করুন। |
 | `/llmhost` | Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda বা DigitalOcean থেকে ভাড়া নেওয়ার জন্য একটি মডেল বেছে নিন। অথবা নিজের কম্পিউটারে চালান। অথবা বিদ্যমান কোনো সার্ভারে সংযুক্ত হন। |
+| `/cloud` | আপনার ভাড়া নেওয়া বা নিজের কোনো Linux মেশিনে এই প্রকল্পের CI অথবা একটি Mercury এজেন্ট চালান এবং ফলাফল ফেরত পান। মডেল কী ও সাইন-ইন এই কম্পিউটারেই থাকে। |
 | `/restart` | এই চ্যাটটি ইনস্টল করা Mercury বিল্ডে সুইচ করুন (চলমান watch ও ব্যাকগ্রাউন্ড shell থেমে যাবে)। |
 | `/mcp` | সার্ভার পরীক্ষা করুন, সাইন ইন করুন এবং প্রতিটি সার্ভারের টুল ও প্যারামিটার দেখুন। পুনরায় সংযুক্ত হন, অথবা এই চ্যাটের জন্য কোনো সার্ভার চালু বা বন্ধ করুন। |
 

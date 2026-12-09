@@ -91,7 +91,7 @@ Die Installationsadressen zählen Skriptanfragen grob nach Quelle und UTC-Tag (a
 | model & effort | `/model` `/effort` `/submodels` `/advise` `/caching` `/copyedit` |
 | git & review | `/review` `/audit` |
 | health & introspection | `/health` `/verify` `/trace` `/capabilities` `/lsp` |
-| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
+| config & setup | `/config` `/jev` `/localsetup` `/llmhost` `/cloud` `/imagesetup` `/permissions` `/hooks` `/mcp` `/extensions` `/skills` `/browser` `/orient` `/keybindings` `/keys` `/vim` `/mouse` `/keysetup` `/bootmenu` `/voice` |
 | appearance & cockpit | `/appearance` `/critter` `/palette` `/zen` `/browse` |
 | account & app | `/logins` `/logout` `/accounts` `/defaultprovider` `/update-notes` `/feedback` `/help` `/exit` |
 
@@ -99,6 +99,7 @@ Die Installationsadressen zählen Skriptanfragen grob nach Quelle und UTC-Tag (a
 | --- | --- |
 | `/imagesetup` | Lokale Bild- und Videomodelle einrichten. |
 | `/llmhost` | Ein Modell zum Mieten bei Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda oder DigitalOcean auswählen. Oder auf dem eigenen Computer ausführen. Oder einen bestehenden Server verbinden. |
+| `/cloud` | Die CI dieses Projekts oder einen Mercury-Agenten auf einem Linux-Rechner ausführen, den du mietest oder besitzt, und das Ergebnis zurückerhalten. Modellschlüssel und Anmeldungen bleiben auf diesem Computer. |
 | `/restart` | Diesen Chat auf den installierten Mercury-Build umstellen (beendet laufende Watch-Prozesse und Hintergrund-Shells). |
 | `/mcp` | Server prüfen, anmelden, die Tools und Parameter jedes Servers anzeigen. Neu verbinden oder einen Server für diesen Chat ein- oder ausschalten. |
 
