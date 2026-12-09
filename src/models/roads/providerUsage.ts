@@ -30,6 +30,7 @@ import {
   type RateLimitType,
   type WeeklyPoolClaim,
 } from './anthropic/anthropicLimits.js'
+import { ANTHROPIC_BILLING_PAGE } from './anthropic/anthropicBilling.js'
 import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
 import { defaultPickCount, readSignInRecord, recordDefaultPick, signOutCount, subscribeSignInEpoch, withdrawnSwitchAt } from '../sign-in/account-ledger/signInLedger.js'
 import { recordUsageObservations } from '../usage/usageHistory.js'
@@ -1193,7 +1194,7 @@ const API_KEY_USAGE_ABSENCE_NOTE =
 
 const ANTHROPIC_KEY_CREDITS: UsageCreditsView = {
   state: 'unreported',
-  reason: 'Anthropic publishes no balance for an API key — the Claude Console billing page shows it: platform.claude.com/settings/billing',
+  reason: `Anthropic publishes no balance for an API key — the Claude Console billing page shows it: ${ANTHROPIC_BILLING_PAGE}`,
   compact: 'console only',
 }
 

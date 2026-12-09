@@ -90,7 +90,6 @@ export type TurnDriver = {
   phase(): DriverPhase
   isRunning(): boolean
   onIdle(listener: () => void): () => void
-  hasHeldResult(): boolean
   releaseHold(): void
   endOperatorWait(): void
   closeOutputOnce(): Promise<void>
@@ -98,13 +97,17 @@ export type TurnDriver = {
 }
 
 interface TurnDriverState {
-  heldBackResult: RowDraft | null
+  heldBackResults: RowDraft[]
   anyTurnCompleted: boolean
   holdReleased: boolean
   noticesAwaitOperator: boolean
 }
 
 type DriverQueue = ReturnType<typeof driverQueue>
+
+function releaseHeldResults(ports: TurnDriverPorts, state: TurnDriverState): void {
+  for (const held of state.heldBackResults.splice(0)) ports.enqueueOutput(held)
+}
 
 async function runDriverTurn(
   first: QueuedCommand,
@@ -163,9 +166,9 @@ async function runDriverTurn(
       queue.flushSdkEvents()
       openIfUnopened()
       if (!state.holdReleased && ports.hasHoldableBackgroundAgents()) {
-        state.heldBackResult = message
+        state.heldBackResults.push(message)
       } else {
-        state.heldBackResult = null
+        releaseHeldResults(ports, state)
         ports.enqueueOutput(message)
       }
     } else {
@@ -192,7 +195,7 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
   const seatContext = AsyncLocalStorage.snapshot()
   let phase: DriverPhase = 'idle'
   const state: TurnDriverState = {
-    heldBackResult: null,
+    heldBackResults: [],
     anyTurnCompleted: false,
     holdReleased: false,
     noticesAwaitOperator: false,
@@ -343,11 +346,7 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
         }
       } while (waitingForAgents)
       announceWait(0)
-
-      if (state.heldBackResult) {
-        ports.enqueueOutput(state.heldBackResult)
-        state.heldBackResult = null
-      }
+      releaseHeldResults(ports, state)
     } catch (error) {
       failed = true
       try {
@@ -415,7 +414,6 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
         idleListeners.delete(listener)
       }
     },
-    hasHeldResult: () => state.heldBackResult !== null,
     releaseHold: () => {
       if (phase === 'idle') return
       state.holdReleased = true
