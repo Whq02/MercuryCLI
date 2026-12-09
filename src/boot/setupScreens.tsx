@@ -20,7 +20,7 @@ import { SovereignModeDialog } from './first-run/SovereignModeDialog.js'
 import { ExternalInstructionIncludesDialog } from '../screen/settings/config/ExternalInstructionIncludesDialog.js'
 import { ProjectSettingsChangedDialog } from '../screen/trust-dialog/ProjectSettingsChangedDialog.js'
 import { approveProjectChanges, pendingProjectChanges, sealProjectSettings } from '../platform/settings/projectConsent.js'
-import { callerInsideMercury } from '../daemon/control/operatorCaller.js'
+import { callerInsideMercury } from '../platform/processes/operatorCaller.js'
 import { resetSettingsCache } from '../platform/settings/settingsCache.js'
 import { refreshHooksSnapshot } from '../integrations/event-hooks/hooksConfigSnapshot.js'
 import { KeybindingSetup } from '../screen/keys/KeybindingProviderSetup.js'
@@ -251,7 +251,7 @@ export async function showSetupScreens(
     await runStepsHeldForTrust()
     sealProjectSettings(cwd)
     const changes = pendingProjectChanges()
-    if (changes.length > 0 && !(await callerInsideMercury())) {
+    if (changes.length > 0 && (await callerInsideMercury()) === null) {
       const approved = await showSetupDialog<boolean>(root, done => (
         <ProjectSettingsChangedDialog folder={cwd} changes={changes} onDone={done} />
       ))

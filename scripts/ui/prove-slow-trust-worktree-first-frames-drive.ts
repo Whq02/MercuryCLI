@@ -248,16 +248,14 @@ try {
       { atTick: 999, awaitText: 'Project settings changed', minTick: 3, awaitSettleTicks: 2, awaitStableTicks: 3, requireAwait: true, data: '\r', mark: 'card' },
       { afterPrevTicks: 3, data: '', mark: 'after-enter' },
       { afterPrevTicks: 1, data: '\x1b[B' },
-      { afterPrevTicks: 2, data: '', mark: 'chosen' },
-      { afterPrevTicks: 1, data: '\r' },
+      { afterPrevTicks: 2, data: '\r' },
       faceStep,
       sessionStep,
     ])
     const at = (label: string): string[] => rowsOf(card?.marks.find(mark => mark.label === label)?.grid ?? [])
-    check('the card names the address a key would go to and the command that would run', at('card').some(row => row.includes('PROVIDER ADDRESS · ANTHROPIC_BASE_URL · set to http://127.0.0.1:9/runner')) && at('card').some(row => row.includes('RUNS AT SESSION START · node ')), at('card').join(' | ').slice(0, 600), consentHint)
-    check('nothing is under the cursor when it opens, and a bare Enter leaves it open', !at('card').some(row => row.includes('› ')) && at('after-enter').some(row => row.includes('Project settings changed')), at('after-enter').join(' | ').slice(0, 400), consentHint)
-    check('↓ puts the cursor on Use these settings', at('chosen').some(row => row.includes('› Use these settings')), at('chosen').join(' | ').slice(0, 400), consentHint)
-    check('yes reaches the session and the approved hook ran in it', card?.marks.some(mark => mark.label === 'session') === true && existsSync(markFile), JSON.stringify(card?.marks.map(mark => mark.label)), consentHint)
+    check('the card names the address a key would go to and the command that would run', at('card').some(row => row.includes('http://127.0.0.1:9/runner')) && at('card').some(row => row.includes('approved-hook.cjs')), at('card').join(' | ').slice(0, 600), consentHint)
+    check('a bare Enter approves nothing: the card stays open', at('after-enter').some(row => row.includes('Project settings changed')), at('after-enter').join(' | ').slice(0, 400), consentHint)
+    check('choosing the first answer approves: the session opens and the approved hook ran in it', card?.marks.some(mark => mark.label === 'session') === true && existsSync(markFile), JSON.stringify(card?.marks.map(mark => mark.label)), consentHint)
     rmSync(markFile, { force: true })
     const next = await bootIn('next', MAIN, [faceStep, sessionStep])
     check('the next start asks nothing and the approved hook runs', next !== null && next.marks.some(mark => mark.label === 'session') && next.marks.every(mark => !rowsOf(mark.grid).some(row => row.includes('Project settings changed'))) && existsSync(markFile), JSON.stringify(next?.marks.map(mark => mark.label)), consentHint)

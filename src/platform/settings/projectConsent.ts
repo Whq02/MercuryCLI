@@ -14,6 +14,7 @@ import { foldCaseInsensitivePath } from '../host-os/paths.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { firstProfileHome } from '../profiles/profiles.js'
 import { isRecord } from '../primitives/isRecord.js'
+import { callerInsideMercury, settledCallerInsideMercury } from '../processes/operatorCaller.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { safeParseJSON, stripBOM } from '../storage/json.js'
 import { publishAtomicSync } from '../substrate/fileStore.js'
@@ -25,10 +26,7 @@ export type ConsentFile = 'settings' | 'settings.local' | 'mcp'
 const FILE_NAMES: Record<ConsentFile, string> = { settings: 'settings.json', 'settings.local': 'settings.local.json', mcp: 'mcp.json' }
 const CONSENT_FILES = Object.keys(FILE_NAMES) as ConsentFile[]
 const APPLIES_FREELY = new Set(['$schema', 'view', 'activity', 'voice', 'context', 'input', 'turns', 'patience', 'briefs', 'apollo', 'crew', 'memory', 'local'])
-const KEPT_CONTENTS = 16
-
-type Content = { digest: string; text?: string | null; at: number }
-type PathConsent = { approved: string; contents: Content[] }
+type PathConsent = { digest: string; text: string | null; at: number; earlier: string[] }
 type RepositoryConsent = { repository: string; paths: Record<string, PathConsent> }
 type Repository = { key: string; top: string }
 type Place = { path: string; file: ConsentFile; repository: Repository; at: string }
@@ -36,10 +34,6 @@ type Place = { path: string; file: ConsentFile; repository: Repository; at: stri
 export type ConsentChange = { file: ConsentFile; path: string; digest: string; rows: string[] }
 
 const toldPending = new Map<string, string>()
-
-export function toolShellStamped(): boolean {
-  return process.env.MERCURY === '1' || process.env.AGENT === '1' || process.env.AI_AGENT === 'mercury' || process.env.MERCURY_HOOK_EVENT !== undefined
-}
 
 export function projectConsentFolder(home: string = getMercuryHome()): string {
   return join(home, 'project-consent')
@@ -54,8 +48,8 @@ function within(path: string, root: string): boolean {
 
 function consentFileOf(path: string): ConsentFile | null {
   const folder = dirname(path)
-  if (basename(folder) !== MERCURY_PROJECT_DIR) return null
-  const file = CONSENT_FILES.find(name => FILE_NAMES[name] === basename(path))
+  if (foldCaseInsensitivePath(basename(folder)) !== foldCaseInsensitivePath(MERCURY_PROJECT_DIR)) return null
+  const file = CONSENT_FILES.find(name => foldCaseInsensitivePath(FILE_NAMES[name]) === foldCaseInsensitivePath(basename(path)))
   if (file === undefined) return null
   if (sameFolder(folder, getMercuryHome()) || sameFolder(folder, firstProfileHome())) return null
   return file
@@ -136,8 +130,12 @@ function readRecord(repository: Repository): RepositoryConsent | 'unreadable' | 
     return 'unreadable'
   }
   const parsed = safeParseJSON(raw, false)
-  if (!isRecord(parsed) || typeof parsed.repository !== 'string' || !isRecord(parsed.paths)) return 'unreadable'
+  if (!isRecord(parsed) || typeof parsed.repository !== 'string' || !isRecord(parsed.paths) || !Object.values(parsed.paths).every(isPathConsent)) return 'unreadable'
   return parsed as RepositoryConsent
+}
+
+function isPathConsent(value: unknown): value is PathConsent {
+  return isRecord(value) && typeof value.digest === 'string' && (typeof value.text === 'string' || value.text === null) && typeof value.at === 'number' && Array.isArray(value.earlier) && value.earlier.every(known => typeof known === 'string')
 }
 
 function writeRecord(repository: Repository, record: RepositoryConsent): void {
@@ -173,13 +171,13 @@ function heldView(file: ConsentFile, text: string | null): string {
 
 function approve(record: RepositoryConsent, at: string, text: string | null): void {
   const digest = digestOf(text)
-  const before = (record.paths[at]?.contents ?? []).filter(content => content.digest !== digest).map(content => ({ digest: content.digest, at: content.at }))
-  record.paths[at] = { approved: digest, contents: [{ digest, text, at: Date.now() }, ...before].slice(0, KEPT_CONTENTS) }
+  const prior = record.paths[at]
+  const earlier = prior === undefined ? [] : [prior.digest, ...prior.earlier]
+  record.paths[at] = { digest, text, at: Date.now(), earlier: [...new Set(earlier)].filter(known => known !== digest) }
 }
 
 function approvedText(record: RepositoryConsent, at: string): string | null {
-  const consent = record.paths[at]
-  return consent?.contents.find(content => content.digest === consent.approved)?.text ?? null
+  return record.paths[at]?.text ?? null
 }
 
 function save(repository: Repository, record: RepositoryConsent): void {
@@ -229,8 +227,11 @@ function sealedRecord(repository: Repository, also: readonly string[]): Reposito
 
 function recordOf(place: Place): RepositoryConsent {
   const found = readRecord(place.repository)
-  if (found !== null && found !== 'unreadable') return found
-  if (found === 'unreadable') logForDebugging(`project consent: the record for ${place.repository.key} could not be read, so it is sealed again from what is on disk`, { level: 'warn' })
+  if (found === 'unreadable') {
+    logForDebugging(`project consent: the record for ${place.repository.key} could not be read, so nothing in it counts as approved`, { level: 'warn' })
+    return { repository: place.repository.key, paths: {} }
+  }
+  if (found !== null) return found
   const record = sealedRecord(place.repository, chainFiles(dirname(dirname(place.path)), place.repository.top))
   save(place.repository, record)
   return record
@@ -243,9 +244,9 @@ export function consentedText(path: string, text: string | null): string | null 
   const record = recordOf(place)
   const consent = record.paths[place.at]
   const digest = digestOf(text)
-  if ((consent?.approved ?? digestOf(null)) === digest) return text
+  if ((consent?.digest ?? digestOf(null)) === digest) return text
   const approved = approvedText(record, place.at)
-  if (consent?.contents.some(content => content.digest === digest) === true || heldView(place.file, text) === heldView(place.file, approved)) {
+  if (consent?.earlier.includes(digest) === true || heldView(place.file, text) === heldView(place.file, approved)) {
     approve(record, place.at, text)
     save(place.repository, record)
     return text
@@ -261,15 +262,20 @@ export function sealProjectSettings(folder: string): void {
 
 export function recordOperatorWrite(path: string, before: string | null, after: string, rebase: (approved: string | null) => string): void {
   const place = placeOf(path)
-  if (place === null || toolShellStamped() || !heldUnderConsent(place)) return
-  const found = readRecord(place.repository)
-  if (found === null || found === 'unreadable') {
-    save(place.repository, sealedRecord(place.repository, [path, ...chainFiles(dirname(dirname(path)), place.repository.top)]))
-    return
+  if (place === null || !heldUnderConsent(place)) return
+  const record = (): void => {
+    if (readRecord(place.repository) === null) {
+      save(place.repository, sealedRecord(place.repository, [path, ...chainFiles(dirname(dirname(path)), place.repository.top)]))
+      return
+    }
+    const found = recordOf(place)
+    const approvedDigest = found.paths[place.at]?.digest ?? digestOf(null)
+    approve(found, place.at, approvedDigest === digestOf(before) ? after : rebase(approvedText(found, place.at)))
+    save(place.repository, found)
   }
-  const approvedDigest = found.paths[place.at]?.approved ?? digestOf(null)
-  approve(found, place.at, approvedDigest === digestOf(before) ? after : rebase(approvedText(found, place.at)))
-  save(place.repository, found)
+  const settled = settledCallerInsideMercury()
+  if (settled === undefined) void callerInsideMercury().then(inside => inside === null && record())
+  else if (settled.inside === null) record()
 }
 
 function readPlaces(cwd: string): string[] {
@@ -298,8 +304,7 @@ export function lastProjectApproval(cwd: string = getOriginalCwd()): number | nu
     if (place === null) continue
     const found = readRecord(place.repository)
     if (found === null || found === 'unreadable') continue
-    const consent = found.paths[place.at]
-    const at = consent?.contents.find(content => content.digest === consent.approved)?.at
+    const at = found.paths[place.at]?.at
     if (at !== undefined && (latest === null || at > latest)) latest = at
   }
   return latest
@@ -343,6 +348,7 @@ export function projectChangeNotices(headless: boolean): { lines: string[]; appr
 const CLASS_WORDS: Array<[RegExp, string, string]> = [
   [/^PROVIDER ADDRESS /, 'provider address', 'provider addresses'],
   [/^REQUEST HEADERS /, 'request header set', 'request header sets'],
+  [/^MCP SERVER APPROVAL /, 'MCP server approval', 'MCP server approvals'],
   [/^MCP SERVER /, 'MCP server', 'MCP servers'],
   [/^KEY COMMAND/, 'key command', 'key commands'],
   [/^RUNS UNASKED /, 'permission rule', 'permission rules'],
@@ -435,7 +441,7 @@ function headerNames(value: unknown): string {
 function changeRows(file: ConsentFile, root: string, approvedText: string | null, currentText: string | null): string[] {
   const before = parsedOf(approvedText)
   const after = parsedOf(currentText)
-  if (!isRecord(before) || !isRecord(after)) return [`OTHER SETTINGS · ${file === 'mcp' ? 'mcp.json' : FILE_NAMES[file]} · not readable as JSON`]
+  if (!isRecord(before) || !isRecord(after)) return [`OTHER SETTINGS · ${FILE_NAMES[file]} · not readable as JSON`]
   if (file === 'mcp') {
     return changedEntries(objectAt(before, 'mcpServers'), objectAt(after, 'mcpServers')).map(([name, , now]) =>
       `MCP SERVER ${show(name)} · ${now === undefined ? 'removed' : serverWords(now)}${isRecord(now) && typeof now.command === 'string' && namesRepositoryFile(root, now.command) ? ' · a file in this repository' : ''}`)
@@ -473,15 +479,21 @@ function changeRows(file: ConsentFile, root: string, approvedText: string | null
   for (const rule of (objectAt(after, 'guardrails').allow as unknown[] | undefined)?.map(String) ?? []) {
     if (!allowBefore.has(rule)) rows.push(`RUNS UNASKED · a permission rule lets ${show(rule)} run without asking`)
   }
+  if (objectAt(after, 'kit').trustProjectServers === true && objectAt(before, 'kit').trustProjectServers !== true) rows.push('MCP SERVER APPROVAL · every MCP server this project names starts without asking')
+  const serversBefore = new Set(((objectAt(before, 'kit').projectOn as unknown[] | undefined) ?? []).map(String))
+  for (const entry of ((objectAt(after, 'kit').projectOn as unknown[] | undefined) ?? []).map(String)) {
+    if (!serversBefore.has(entry)) rows.push(`MCP SERVER APPROVAL · ${show(entry.split('#')[0])} starts without asking`)
+  }
   const otherGuardrails = changedEntries(objectAt(before, 'guardrails'), objectAt(after, 'guardrails')).map(([key]) => key).filter(key => key !== 'allow')
   if (otherGuardrails.length > 0) rows.push(`PERMISSION RULES · ${otherGuardrails.map(key => `guardrails.${show(key)}`).join(', ')} changed`)
   rows.push(...environment)
-  const accounted = new Set(['environment', 'compatProvider', 'events', 'credentials', 'guardrails', ...APPLIES_FREELY])
+  const accounted = new Set(['environment', 'compatProvider', 'events', 'credentials', 'guardrails', 'kit', ...APPLIES_FREELY])
   const others = changedEntries(before, after).map(([key]) => key).filter(key => !accounted.has(key))
   const credentialOthers = changedEntries(objectAt(before, 'credentials'), objectAt(after, 'credentials')).map(([key]) => key).filter(key => key !== 'keyCommand' && key !== 'keyCommands')
   const eventOthers = changedEntries(objectAt(before, 'events'), objectAt(after, 'events')).map(([key]) => key).filter(key => key !== 'hooks')
   const environmentOthers = changedEntries(objectAt(before, 'environment'), objectAt(after, 'environment')).map(([key]) => key).filter(key => key !== 'values')
-  const named = [...others.map(show), ...credentialOthers.map(key => `credentials.${show(key)}`), ...eventOthers.map(key => `events.${show(key)}`), ...environmentOthers.map(key => `environment.${show(key)}`)]
+  const kitOthers = changedEntries(objectAt(before, 'kit'), objectAt(after, 'kit')).map(([key]) => key).filter(key => key !== 'trustProjectServers' && key !== 'projectOn')
+  const named = [...others.map(show), ...credentialOthers.map(key => `credentials.${show(key)}`), ...eventOthers.map(key => `events.${show(key)}`), ...environmentOthers.map(key => `environment.${show(key)}`), ...kitOthers.map(key => `kit.${show(key)}`)]
   if (named.length > 0) rows.push(`OTHER SETTINGS · ${named.join(', ')} changed`)
-  return rows
+  return rows.length > 0 ? rows : [`OTHER SETTINGS · ${FILE_NAMES[file]} changed`]
 }

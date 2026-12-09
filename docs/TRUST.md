@@ -65,16 +65,25 @@ A grant trusts the folder; your approval covers what its settings say.
 Mercury records the content of `.mercury/settings.json`,
 `.mercury/settings.local.json` and `.mercury/mcp.json` you approved, per
 repository and per path in it, in `project-consent/` under the config home
-(folder mode 700, files 600). The first start that finds no record for a
-repository seals what is there then without asking: a folder trusted before, a
-fresh home in CI, the moment you accept the trust card.
+(folder mode 700, files 600). A worktree and a subfolder belong to their
+repository, so their own settings files are held like any other. The first
+start that finds no record for a repository seals what is there then without
+asking: a folder trusted before, a fresh home in CI, the moment you accept the
+trust card. A `settings.local.json` that git tracks came with a commit, and is
+held like `settings.json`.
 
 When a file changes in what it can run or where it sends a request (hooks,
 environment values such as a provider's address or `MERCURY_PROVIDER_HEADERS`,
-the key command, MCP servers, permission rules, and any key Mercury cannot
-place), the content you approved keeps applying until you approve the new one,
-at a start and in the middle of a session. A change only to how things look
-(`view`, `activity`, `voice` and the like) applies as before.
+the key command, MCP servers and their approvals, permission rules, commit and
+pull request text, and any key Mercury cannot place), the content you approved
+keeps applying until you approve the new one, at a start and in the middle of a
+session. A change only to `$schema`, `view`, `activity`, `voice`, `context`,
+`input`, `turns`, `patience`, `briefs`, `apollo`, `crew`, `memory` or `local`
+applies as before: none of these can run a command, send a request somewhere
+new, read a file from outside the project into a request, or loosen a
+permission. From a project's settings, `memory.embeddingModel` takes only a
+model name Mercury carries, `crew.leases.requireOwned` can only turn leases on,
+and a project's tips are not shown while its settings wait for you.
 
 - **At the screen,** a card names each change: the address a key would go to,
   the command that would run, `· a file in this repository` when the command
@@ -85,14 +94,13 @@ at a start and in the middle of a session. A change only to how things look
 - **With no screen** (`mercury run`, the SDK, a daemon seat), one line on
   standard error says what was not applied. `mercury trust` shows the changes
   and asks; `mercury trust --yes` approves where no one is at the terminal.
-- **Only you approve.** `mercury trust` and the card refuse when they run
-  under a Mercury session (a tool shell, a hook, anything a session started),
-  and no permission rule, hook or mode answers the card. This holds at
-  Mercury's own doors: a program running as you outside Mercury's sandbox, or
-  one that has cut itself loose from the session, can write anything you can,
-  the record included.
-- **A content you approved before comes back without a card.** Mercury
-  remembers the last 16 approved contents of each file by their digest, so
+- **Only you approve.** The approval governs what Mercury itself loads and runs
+  from a project. `mercury trust` and the card refuse when they run under a
+  Mercury session (a tool shell, a hook, anything a session started), and no
+  permission rule, hook or mode answers the card. Other programs on your
+  machine that run as you are outside it: they can change any file you can.
+- **A content you approved before comes back without a card.** Mercury keeps
+  the content now approved and remembers the earlier ones by their digest, so
   switching between two branches asks once for each; a commit that restores one
   of them applies it unasked.
 - **Instruction files are text the model reads.** A change to `AGENTS.md`,
