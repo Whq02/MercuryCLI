@@ -12,7 +12,7 @@ export type SessionMetaFields = {
   brief?: string
   briefAdd?: string
   lastPrompt?: string
-  mode?: 'coordinator' | 'normal'
+  mode?: string
   advisor?: boolean
   swarm?: boolean
   model?: string

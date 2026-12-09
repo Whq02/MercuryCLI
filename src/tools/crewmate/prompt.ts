@@ -45,7 +45,6 @@ const REVIEW_TEXT =
 
 export async function getPrompt(
   agentDefinitions: readonly AgentDefinition[],
-  isCoordinator = false,
   allowedAgentTypes?: readonly string[],
   _offered?: ReadonlySet<string>,
   refusals?: ReadonlyMap<string, string>,
@@ -58,7 +57,6 @@ export async function getPrompt(
     .map(agent => formatAgentLine(agent, refusals?.get(agent.agentType)))
     .join('\n')
   const rosterBlock = listing !== '' ? `${AGENT_ROSTER_HEAD}\n${listing}` : ''
-  if (isCoordinator) return rosterBlock
 
   const sections = [
     ...(rosterBlock !== '' ? [rosterBlock] : []),

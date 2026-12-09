@@ -9,13 +9,13 @@ import { hostLauncher } from '../lib/hostLauncher.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist')
-if (!existsSync(join(DIST, 'mercury.mjs'))) { console.error('FAIL prove-launcher-job-control: dist/mercury.mjs is missing — run bun run build.ts'); process.exit(1) }
+if (!existsSync(join(DIST, 'mercury.mjs'))) { console.error('FAIL prove-slow-launcher-job-control: dist/mercury.mjs is missing — run bun run build.ts'); process.exit(1) }
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : `: ${detail}`}`); if (!ok) failures++ }
 
 const launcher = hostLauncher()
-if (launcher.state !== 'built') { console.log(`SKIP prove-launcher-job-control: ${launcher.skip}`); process.exit(0) }
+if (launcher.state !== 'built') { console.log(`SKIP prove-slow-launcher-job-control: ${launcher.skip}`); process.exit(0) }
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'launcher-job-')))
 const install = join(work, 'install')

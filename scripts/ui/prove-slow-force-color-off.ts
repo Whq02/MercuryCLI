@@ -27,9 +27,10 @@ async function cockpit(env: Record<string, string>): Promise<{ painted: string; 
     path: join(home, 'pty.bin'),
   })
   const painted = (): string => Buffer.concat(pty.records.filter(record => record.direction === 'output').map(record => record.bytes)).toString('utf8')
+  let ended = false
+  void pty.exited.then(() => { ended = true })
   try {
-    const deadline = Date.now() + 15_000
-    while (!FACE.test(shown(painted())) && Date.now() < deadline) await new Promise(resume => setTimeout(resume, 50))
+    while (!FACE.test(shown(painted())) && !ended) await new Promise(resume => setTimeout(resume, 50))
     await new Promise(resume => setTimeout(resume, 400))
     return { painted: painted(), colored: COLOR.test(painted()) }
   } finally {

@@ -1,6 +1,5 @@
 import { closeSync, openSync } from 'node:fs'
 
-import { flagEnabled } from '../substrate/flagRegistry.js'
 import { loadNativePack, type NativeAddon } from '../native/loader.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -11,7 +10,6 @@ type TtyAddon = NativeAddon<'tty'>
 type HandbackReason =
   | 'already foreground'
   | 'pack absent'
-  | 'disabled'
   | 'no terminal'
   | 'unsupported'
   | 'failed'
@@ -26,7 +24,6 @@ type HandbackReceipt = {
   fd?: number
 }
 
-export const TERMINAL_HANDBACK_FLAG = 'MERCURY_TERMINAL_HANDBACK'
 
 let addonForTest: TtyAddon | null | undefined = undefined
 
@@ -80,9 +77,6 @@ export function reclaimTerminalAfterChild(label: string): HandbackReceipt {
     if (!terminalSupportsJobControl()) {
       return settle({ label, reclaimed: false, reason: 'unsupported', note: 'no POSIX job control on this platform' })
     }
-    if (!flagEnabled(TERMINAL_HANDBACK_FLAG)) {
-      return settle({ label, reclaimed: false, reason: 'disabled', note: `${TERMINAL_HANDBACK_FLAG}=0` })
-    }
     const lookup = ttyAddon()
     if (lookup.addon === null) return settle({ label, reclaimed: false, reason: 'pack absent', note: lookup.note })
     const terminal = terminalDescriptor()
@@ -130,9 +124,6 @@ export function describeTerminalHandback(): HandbackDescription {
   const stopRoad = 'a killed editor or panel shell leaves a clean job-control stop; fg resumes'
   if (!terminalSupportsJobControl()) {
     return { native: false, line: 'Terminal hand-back: not applicable — no POSIX job control on this platform' }
-  }
-  if (!flagEnabled(TERMINAL_HANDBACK_FLAG)) {
-    return { native: false, line: `Terminal hand-back: native reclaim OFF (${TERMINAL_HANDBACK_FLAG}=0) ⇒ stop + fg — ${stopRoad}` }
   }
   if (addonForTest !== undefined) {
     return addonForTest === null

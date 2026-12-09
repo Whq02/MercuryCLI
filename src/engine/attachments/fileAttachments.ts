@@ -179,7 +179,7 @@ export async function generateFileAttachment(filename: string, context: ToolUseC
   return validatedRead({ file_path: filename, offset: options?.offset, limit: options?.limit }, context, mode)
 }
 
-export async function tryGetPDFReference(filename: string): Promise<PDFReferenceAttachment | null> {
+async function tryGetPDFReference(filename: string): Promise<PDFReferenceAttachment | null> {
   if (!pdfPath(filename)) return null
   try {
     const stats = await getFsImplementation().stat(filename)

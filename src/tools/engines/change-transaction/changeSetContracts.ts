@@ -17,11 +17,8 @@ export function changeSetEnabled(): boolean {
   )
 }
 
-export function changeSetHomeDir(): string {
-  const pinned = flagEnv('MERCURY_CHANGESET_DIR')
-  return pinned && pinned.length > 0
-    ? pinned
-    : join(getMercuryHome(), 'changesets')
+function changeSetHomeDir(): string {
+  return join(getMercuryHome(), 'changesets')
 }
 
 export function changeSetJournalDir(): string {

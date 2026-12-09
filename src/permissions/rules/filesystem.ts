@@ -212,7 +212,7 @@ function isHomeConfigEstate(prefix: string): boolean {
   return protectedPathForms(prefix).some(form => homes.has(form))
 }
 
-export function isMercuryConfigSegment(segment: string): boolean {
+function isMercuryConfigSegment(segment: string): boolean {
   const name = segment.toLowerCase()
   if (MERCURY_CONFIG_DIRECTORIES.has(name) || MERCURY_CONFIG_FILES.has(name)) return true
   return (name.startsWith('settings') && name.endsWith('.json')) || name.startsWith('guard') || name.includes('.local.')

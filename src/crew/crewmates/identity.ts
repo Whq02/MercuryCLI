@@ -26,7 +26,6 @@ export const AGENT_ROLES = [
   'scribe',
   'implementer',
   'worker',
-  'coordinator',
 ] as const
 export type AgentRole = (typeof AGENT_ROLES)[number]
 

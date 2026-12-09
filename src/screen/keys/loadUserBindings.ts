@@ -233,7 +233,7 @@ export async function initializeKeybindingWatcher(): Promise<void> {
   })
 }
 
-export function disposeKeybindingWatcher(): void {
+function disposeKeybindingWatcher(): void {
   watcherDisposed = true
   if (watcher) {
     void watcher.close().catch(passedOver)

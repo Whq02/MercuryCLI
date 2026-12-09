@@ -93,6 +93,7 @@ export function reachableDapAdapterKeys(): string[] {
   } catch (error) {
     passedOver(error)
   }
+  if (reachable.length === 0) void settleDapAdapterProbes()
   return reachable.sort()
 }
 

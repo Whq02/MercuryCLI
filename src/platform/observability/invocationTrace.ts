@@ -244,7 +244,6 @@ export function emitInvocationTrace(
 }
 
 
-const FOLD_TRACE_OPT_OUT = 'MERCURY_COMPACTION_TRACE'
 
 type FoldEvent =
   | 'snip'
@@ -263,8 +262,7 @@ export interface FoldTrace {
   agentId?: string
 }
 
-export function isFoldTraceEnabled(): boolean {
-  if (flagEnv(FOLD_TRACE_OPT_OUT) === '0') return false
+function isFoldTraceEnabled(): boolean {
   return isInvocationTraceEnabled()
 }
 

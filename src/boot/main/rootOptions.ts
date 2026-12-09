@@ -88,8 +88,6 @@ export function addRootOptions(program: CommanderCommand): void {
     .option('--chat', 'Open only the screen Mercury opens on (the Boot face) and a chat: no board of your sessions (no Session Manager) in this boot, and the row of screens shift+←/→ move between (the strip) is those two alone; ↵ New Session on the menu starts the chat (`-chat` is the same switch)')
     .option('--concourse-off', 'Turn the Session Manager off for this and every future boot (persisted; the strip is the Boot face and the chat alone; the Boot face\'s Session Manager row keeps a plain live view of your sessions; `-concourse-off` is the same switch)')
     .option('--concourse-on', 'Turn the Session Manager back on for this and every future boot (persisted; the default is on; `-concourse-on` is the same switch)')
-    .addOption(new Option('--coordinator-on').hideHelp())
-    .addOption(new Option('--coordinator-off').hideHelp())
     .option('--agent-defs <json>', 'Extra agent definitions (JSON)')
     .option('--config-layers <sources>', 'Which settings sources may apply, comma-separated: user, project, local')
     .option('--extension <path>', 'An extension folder approved for this session only (repeatable)', (value, previous: string[]) => [...previous, value], [] as string[])

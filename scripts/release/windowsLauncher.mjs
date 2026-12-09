@@ -90,6 +90,13 @@ export function preparedLauncher(root, target) {
   return found.binary
 }
 
+export function missingRustTarget(target) {
+  const { triple } = targets[target]
+  const libdir = spawnSync('rustc', ['--print', 'target-libdir', '--target', triple], { encoding: 'utf8' })
+  if (libdir.status === 0 && existsSync(libdir.stdout.trim())) return null
+  return `the Rust toolchain on this machine has no ${triple} target; add it with rustup target add ${triple}`
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
   const target = args[args.indexOf('--target') + 1]
@@ -97,6 +104,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (!args.includes('--target') || !known) throw new Error(`use --target with one of ${Object.keys(targets).join(', ')}`)
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
   const targetDir = resolve(process.env.CARGO_TARGET_DIR ?? join(root, 'release-out', 'launcher-build'))
+  const missing = missingRustTarget(target)
+  if (missing) throw new Error(`the ${target} launcher cannot be built: ${missing}`)
   const linking = { pe: '-C target-feature=+crt-static', elf: '-C target-feature=+crt-static -C linker=rust-lld', macho: '' }[known.image]
   const flags = `${process.env.RUSTFLAGS ?? ''} ${linking} --remap-path-prefix=${root}=.`
   const built = spawnSync('cargo', [
