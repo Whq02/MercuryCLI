@@ -1,7 +1,6 @@
 
 export type SeatNarrowing =
   | { by: 'profile'; band: 1 | 2; profileId: string }
-  | { by: 'operator'; lanes: number }
   | null
 
 export interface SeatWaitFacts {
@@ -14,11 +13,8 @@ export const CHAT_HOLDER = 'the chat'
 
 export function seatNarrowingWords(narrowing: SeatNarrowing): string | null {
   if (narrowing === null) return null
-  if (narrowing.by === 'profile') {
-    const lanes = narrowing.band === 1 ? '1 lane' : `${narrowing.band} lanes`
-    return `delegation narrowed to ${lanes} by the ${narrowing.band === 1 ? 'solo' : 'paired'} profile ${narrowing.profileId} (its delegation width, band ${narrowing.band})`
-  }
-  return `delegation narrowed to ${narrowing.lanes} lane${narrowing.lanes === 1 ? '' : 's'} by MERCURY_MODEL_LANES=${narrowing.lanes}`
+  const lanes = narrowing.band === 1 ? '1 lane' : `${narrowing.band} lanes`
+  return `delegation narrowed to ${lanes} by the ${narrowing.band === 1 ? 'solo' : 'paired'} profile ${narrowing.profileId} (its delegation width, band ${narrowing.band})`
 }
 
 function seatWaitParts(facts: SeatWaitFacts): { gate: string; holders: string } {

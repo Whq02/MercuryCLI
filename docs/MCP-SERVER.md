@@ -27,7 +27,7 @@ For example:
       "name": "review-bot",
       "token": "<unique random token, at least 32 characters>",
       "run": true,
-      "send": ["lead", "coordinator", "00000000-0000-4000-8000-000000000001"]
+      "send": ["lead", "00000000-0000-4000-8000-000000000001"]
     },
     {
       "name": "status-bot",
@@ -48,8 +48,8 @@ changing the file.
 `run` defaults to `false`; `send` defaults to an empty list. A session UUID
 allows reports to that session only. `lead` resolves to the session that
 started the server when it can be identified, or the id passed with `--lead`.
-`coordinator` requires `--coordinator`. An unresolved role refuses startup.
-The client cannot choose these role bindings or claim another sender's name.
+An unresolved `lead` refuses startup.
+The client cannot choose this binding or claim another sender's name.
 Creating a session does not add it to the client's send list.
 
 ## Local clients: stdio
@@ -73,10 +73,10 @@ codex mcp add mercury -- mercury mcp-server --token-file "$HOME/.config/mercury-
 ## Remote clients: Streamable HTTP
 
 ```sh
-mercury mcp-server --transport http --port 8787 --token-file "$HOME/.config/mercury-mcp.json" --lead SESSION_ID --coordinator COORDINATOR_ID
+mercury mcp-server --transport http --port 8787 --token-file "$HOME/.config/mercury-mcp.json" --lead SESSION_ID
 ```
 
-Replace the role ids with the sessions you intend to receive reports.
+Replace SESSION_ID with the session you intend to receive reports.
 The endpoint is `http://127.0.0.1:8787/mcp`. Every request to it, including
 tool discovery, must carry `Authorization: Bearer <that client's token>`.
 The command never prints tokens read from a file.

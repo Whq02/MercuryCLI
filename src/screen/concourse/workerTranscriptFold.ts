@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto'
-import { statSync } from 'node:fs'
-import { useCallback, useRef, useState } from 'react'
+import { useState } from 'react'
 import { foldWorkerRecord } from '../../sessions/transcripts/mirrorRecord.js'
 import { basename, dirname } from 'node:path'
-import { useLoad, useTimer } from '../effects/effects.js'
+import { useTimer } from '../effects/effects.js'
 import type { Tools } from '../../tools/kit/tool.js'
 import type { Message as MessageType } from '../../engine/message-shapes/message.js'
 import {
@@ -176,66 +174,6 @@ export function useWorkerTranscriptFold(
     }
   }, [sessionId, workspaceId])
   return { fold, malformed, readError }
-}
-
-function userTextOf(m: { type?: string; message?: { content?: unknown } }): string {
-  if (m.type !== 'user') return ''
-  const content = m.message?.content
-  if (typeof content === 'string') return content
-  if (Array.isArray(content) && content.length === 1) {
-    const b = content[0] as { type?: string; text?: string }
-    if (b?.type === 'text' && typeof b.text === 'string') return b.text
-  }
-  return ''
-}
-
-export function useCoordinatorAttribution(
-  sessionId: string,
-  fold: TranscriptFold | null,
-): (m: { type?: string }) => 'user' | 'coordinator' {
-  const [coordDigests, setCoordDigests] = useState<ReadonlySet<string>>(new Set())
-  const ledgerStampRef = useRef('')
-  useLoad(signal => {
-    void import('../../daemon/concourse-workers/concourseDispatch.js').then(d => {
-      if (signal.aborted) return
-      try {
-        const st = statSync(d.concourseDispatchesPath())
-        const stamp = `${sessionId}:${st.mtimeMs}:${st.size}`
-        if (stamp === ledgerStampRef.current) return
-        ledgerStampRef.current = stamp
-      } catch (error) {
-        passedOver(error)
-      }
-      const next = new Set<string>()
-      for (const r of Object.values(d.readConcourseDispatches())) {
-        if (r.sessionId !== sessionId) continue
-        const coordinatorMinted =
-          r.by !== undefined
-            ? r.by !== 'operator'
-            : !(r.clientMessageId.startsWith('concourse-ui-') || r.clientMessageId.startsWith('attach-'))
-        if (coordinatorMinted) next.add(r.promptDigest)
-      }
-      setCoordDigests(prev => {
-        if (prev.size === next.size && [...next].every(x => prev.has(x))) return prev
-        return next
-      })
-    })
-  }, [sessionId, fold])
-  const digestMemoRef = useRef<Map<string, string>>(new Map())
-  return useCallback(
-    (m: { type?: string }): 'user' | 'coordinator' => {
-      const text = userTextOf(m as { type?: string; message?: { content?: unknown } })
-      if (text === '' || coordDigests.size === 0) return 'user'
-      let dg = digestMemoRef.current.get(text)
-      if (dg === undefined) {
-        dg = createHash('sha256').update(text, 'utf8').digest('hex')
-        if (digestMemoRef.current.size > 600) digestMemoRef.current.clear()
-        digestMemoRef.current.set(text, dg)
-      }
-      return coordDigests.has(dg) ? 'coordinator' : 'user'
-    },
-    [coordDigests],
-  )
 }
 
 export function deriveTranscriptRows(

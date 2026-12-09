@@ -96,7 +96,7 @@ interface DispatchFileV1 {
   dispatches: Record<string, ConcourseDispatchRecordV1>
 }
 
-export function concourseDispatchesPath(dir: string = daemonDir()): string {
+function concourseDispatchesPath(dir: string = daemonDir()): string {
   return join(dir, 'concourse-dispatches.json')
 }
 

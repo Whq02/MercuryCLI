@@ -30,8 +30,7 @@ import { useFocusedShellRunning } from '../../engine/connector/shellRunning.js'
 import { useFocusedSendNowLive } from '../../engine/connector/sendNowLive.js'
 import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'
 import { getSettingsSnapshot, settingsRevision } from '../../platform/settings/snapshot.js'
-import { AttachedAttributionContext } from '../messages/TranscriptNameplate.js'
-import { useCoordinatorAttribution } from '../concourse/workerTranscriptFold.js'
+import { AttachedViewContext } from '../messages/TranscriptNameplate.js'
 import { useDisplayedSessionModel, useFocusedBornEffort, useFocusedSentEffort, useFocusedServedEffort } from '../model-picker/useDisplayedSessionModel.js'
 import { useFocusedWorkspaceBranch } from '../focused-session/useFocusedWorkspaceBranch.js'
 import { useSessionSignInGate } from '../focused-session/useSessionSignInGate.js'
@@ -278,22 +277,10 @@ function getFocusedSeatStatusKey(): string {
   return `${getFocusedSeatIdentityKey()}|${s.interrupting ? 1 : 0}|${s.hardStopping ? 1 : 0}|${live.inFlight ? 1 : 0}|${s.stuck ? 1 : 0}|${s.wait?.kind ?? ''}|${statusLine(live, s)}`
 }
 
-export function SwitchboardAttributionProvider({ children }: { children: React.ReactNode }): React.ReactNode {
+export function SwitchboardAttachedProvider({ children }: { children: React.ReactNode }): React.ReactNode {
   useSyncExternalStore(subscribeFocusedSeat, getFocusedSeatIdentityKey, getFocusedSeatIdentityKey)
   const c = getFocusedSessionConnector()
-  const sessionId = hasSeatLive(c) ? c.sessionId() : null
-  return <SwitchboardAttributionBridge sessionId={sessionId}>{children}</SwitchboardAttributionBridge>
-}
-
-function SwitchboardAttributionBridge({
-  sessionId,
-  children,
-}: {
-  sessionId: string | null
-  children: React.ReactNode
-}): React.ReactNode {
-  const classify = useCoordinatorAttribution(sessionId ?? '', null)
-  return <AttachedAttributionContext.Provider value={sessionId === null ? null : classify}>{children}</AttachedAttributionContext.Provider>
+  return <AttachedViewContext.Provider value={hasSeatLive(c) && c.sessionId() !== null}>{children}</AttachedViewContext.Provider>
 }
 
 export function FocusedSessionStatusRow(): React.ReactNode {

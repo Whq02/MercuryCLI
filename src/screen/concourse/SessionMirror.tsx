@@ -23,7 +23,6 @@ import { useSessionAccent } from '../widgets/sessionAccent.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import {
   deriveTranscriptRows,
-  useCoordinatorAttribution,
   useWorkerTranscriptFold,
 } from './workerTranscriptFold.js'
 import { rememberSessionWarmth } from '../concourse-model/sessionWarmth.js'
@@ -168,7 +167,6 @@ export function SessionMirror({
   usePublish(() => {
     if (fold !== null && fold.messages.length > 0) rememberSessionWarmth(body.sessionId, fold.messages, fold.shed)
   }, [fold, body.sessionId])
-  const classifyAttribution = useCoordinatorAttribution(body.sessionId, fold)
   const toolPermissionContext = useAppState((s: AppState) => s.toolPermissionContext)
   const tools = useMemo(() => getTools(toolPermissionContext), [toolPermissionContext])
   const derived = useMemo(() => deriveTranscriptRows(fold?.messages ?? [], tools), [fold, tools])
@@ -286,5 +284,5 @@ export function SessionMirror({
     nowLive,
   })
   const paneSize = useMemo(() => ({ columns: paneWidth, rows: paneRows }), [paneWidth, paneRows])
-  return sessionMirrorView({ t, identityInk, fold, classifyAttribution, tools, derived, turnLive, canAnimate, scrollRef, away, jumpNewest, newSince, receiptsNewestFirst, receiptPlan, hintVisible, noteView, noteText, clusterReserve, titleShown, factsShown, nowShown, paneSize, paneRows, paneWidth, focused, onEnter, state, bare, liveTailLine, idScope, receiptRowText })
+  return sessionMirrorView({ t, identityInk, fold, tools, derived, turnLive, canAnimate, scrollRef, away, jumpNewest, newSince, receiptsNewestFirst, receiptPlan, hintVisible, noteView, noteText, clusterReserve, titleShown, factsShown, nowShown, paneSize, paneRows, paneWidth, focused, onEnter, state, bare, liveTailLine, idScope, receiptRowText })
 }

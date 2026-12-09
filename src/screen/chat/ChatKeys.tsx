@@ -4,7 +4,7 @@ import type { ToolUseConfirm } from '../../permissions/cards/PermissionRequest.j
 import { isVimModeEnabled } from '../composer/composerConfig.js';
 import { ScrollKeybindingHandler } from '../scroll-keys/ScrollKeybindingHandler.js';
 import type { SpinnerMode } from '../spinner/spinnerMode.js';
-import { SwitchboardAttributionProvider } from './SwitchboardTagBar.js';
+import { SwitchboardAttachedProvider } from './SwitchboardTagBar.js';
 import type { CompactWorkControls } from '../tasks/CompactWorkSummary.js';
 import { InterruptKeys } from './interruptKeys.js';
 import { CommandKeybindingHandlers } from './useCommandKeybindings.js';
@@ -204,9 +204,9 @@ export function ChatKeys({
         />
       ) : null}
       {cancelHandler}
-      <SwitchboardAttributionProvider key={remountKey}>
+      <SwitchboardAttachedProvider key={remountKey}>
         {children}
-      </SwitchboardAttributionProvider>
+      </SwitchboardAttachedProvider>
     </>
   );
 }
