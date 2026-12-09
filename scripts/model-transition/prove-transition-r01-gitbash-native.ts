@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdtempSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, readFileSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { builtDist, builtRun } from '../lib/builtProduct.ts'
@@ -12,8 +12,9 @@ function check(label: string, cond: boolean, detail: string): void {
 }
 
 const scratch = mkdtempSync(join(tmpdir(), 'gitbash-pin-'))
-const pinned = join(scratch, process.platform === 'win32' ? 'bash.exe' : 'bash')
-symlinkSync(join(dirname(builtDist()), 'vendor', 'bash', `${process.platform}-${process.arch}`, process.platform === 'win32' ? 'bash.exe' : 'bash'), pinned)
+const pack = join(dirname(builtDist()), 'vendor', 'bash', `${process.platform === 'win32' ? 'win' : process.platform}-${process.arch}`)
+symlinkSync(pack, join(scratch, 'bash'), 'junction')
+const pinned = join(scratch, 'bash', (JSON.parse(readFileSync(join(pack, '.vendor-manifest.json'), 'utf8')) as { binary: string }).binary)
 const missing = join(scratch, 'no-bash-here')
 const health = (pin: string) => builtRun(['health', '--json'], { env: { MERCURY_WINDOWS_SHELL_ROAD: 'locate', MERCURY_GIT_BASH_PATH: pin }, timeoutMs: 60_000 })
 
