@@ -257,6 +257,16 @@ try {
     for (const name of Object.keys(reaching)) check(`no-source-in-tests refuses ${name}`, refused.has(name), sourceRun.raw.slice(0, 240))
     check('no-source-in-tests passes a test that only names src/ as a fixture path, a search word or a hint, and imports tooling that reads src/', !refused.has('prove-honest.ts'), sourceRun.raw.slice(0, 240))
 
+    const prefixBad = join(work, 'prefix-bad.ts')
+    writeFileSync(prefixBad, "systemPromptSection('leaky_scratch', () => scratchpadLineFor(), 'project')\n")
+    const prefixGood = join(work, 'prefix-good.ts')
+    writeFileSync(prefixGood, "systemPromptSection('ok_scratch', () => scratchpadLineFor(), 'session')\n")
+    const prefixRun = runOxlint(CONFIG_PATH, [prefixBad, prefixGood])
+    const prefixBadHits = prefixRun.diagnostics.filter(d => d.code === 'mercury(shared-prefix-section-class)' && d.filename?.endsWith('prefix-bad.ts'))
+    const prefixGoodHits = prefixRun.diagnostics.filter(d => d.code === 'mercury(shared-prefix-section-class)' && d.filename?.endsWith('prefix-good.ts'))
+    check('shared-prefix-section-class refuses leaky_scratch declared as project and names it', prefixBadHits.length === 1 && (prefixBadHits[0]?.message ?? '').includes('leaky_scratch'), JSON.stringify(prefixBadHits))
+    check('shared-prefix-section-class passes ok_scratch declared as session', prefixGoodHits.length === 0, JSON.stringify(prefixGoodHits))
+
     const treeRun = runOxlint(CONFIG_PATH, ['src'])
     check(
       `full src/ lint passes with 0 violations (${treeRun.ms} ms)`,

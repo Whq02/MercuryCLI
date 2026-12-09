@@ -86,13 +86,14 @@ export function appendSystemContext(
   const segments = localProfile
     ? systemPrompt.filter(segment => !firstTurnSegment(segment))
     : [...systemPrompt]
-  const contextLines: string[] = []
+  const projectLines: string[] = []
+  const sessionLines: string[] = []
   for (const [name, value] of Object.entries(context)) {
     if (localProfile && name === 'gitStatus') continue
-    contextLines.push(`${name}: ${value}`)
+    if (name === 'gitRules') projectLines.push(`${name}: ${value}`)
+    else sessionLines.push(`${name}: ${value}`)
   }
-  const contextSegment = contextLines.join('\n')
-  return [...segments, contextSegment].filter(segment => segment !== '')
+  return [...segments, projectLines.join('\n'), sessionLines.join('\n')].filter(segment => segment !== '')
 }
 
 function firstTurnSegment(segment: string): boolean {

@@ -287,6 +287,12 @@ export function withLeadingSessionReminder(messages: ZaiWireMessage[], sessionTe
   return messages.map((m, i) => (i === firstUser ? { ...target, content } : m))
 }
 
+function withSecondSystemMessage(messages: ZaiWireMessage[], sessionText: string): ZaiWireMessage[] {
+  if (sessionText === '') return messages
+  const insertAt = messages[0]?.role === 'system' ? 1 : 0
+  return [...messages.slice(0, insertAt), { role: 'system', content: sessionText }, ...messages.slice(insertAt)]
+}
+
 const OUTPUT_LIMIT_FIELDS = ['max_tokens', 'max_completion_tokens', 'max_output_tokens'] as const
 
 function withinAllowance(extra: Record<string, unknown>, allowance: number): Record<string, unknown> {
@@ -321,7 +327,11 @@ export function openCompatTurn(
   if (outputFit?.clamped === true) logForDebugging(outputFitWords(outputFit, modelId))
   const fittedOutputOverride = outputFit?.tokens
   const wireTools = mapToolsToZai(apiTools)
-  const mapForRequest = (rows: Message[]) => [...withLeadingSessionReminder(mapMessagesToZai(toolsInPrompt ? toolDialectSystemText(systemText, wireTools) : systemText, toBridgeMessages(rows), {
+  const attachSession =
+    profile.lane === 'openrouter' || profile.lane === 'orcarouter'
+      ? withSecondSystemMessage
+      : withLeadingSessionReminder
+  const mapForRequest = (rows: Message[]) => [...attachSession(mapMessagesToZai(toolsInPrompt ? toolDialectSystemText(systemText, wireTools) : systemText, toBridgeMessages(rows), {
     keepReasoningHistory: profile.keepsReasoningHistory?.(wireModel, thinkingEnabled) ?? false,
     keepReasoningAfterLastUser: profile.keepsReasoningOnContinuations?.(wireModel) ?? false,
     imagesSupported,

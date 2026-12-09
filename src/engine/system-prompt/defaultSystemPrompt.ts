@@ -267,7 +267,7 @@ function servedMissionHere(): ServedMission | undefined {
 }
 
 function missionSpec() {
-  return keyedSystemPromptSection('mission', () => missionSectionKey(servedMissionHere()), () => missionSection(servedMissionHere()), 'session')
+  return keyedSystemPromptSection('mission', () => missionSectionKey(servedMissionHere()), () => missionSection(servedMissionHere()), 'project')
 }
 
 function mcpInstructionsSpec(mcpClients: MCPServerConnection[] | undefined) {
@@ -397,11 +397,11 @@ export async function getSystemPrompt(
       systemPromptSection('summarize_tool_results', () => (isUnattendedRun() ? null : SUMMARIZE_TOOL_RESULTS), 'product'),
       keyedSystemPromptSection('memory', memorySwitchKey, () => loadMemoryPrompt(), 'project'),
       keyedSystemPromptSection('local_env', () => model, () => computeSimpleEnvInfo(model, false), 'project'),
-      systemPromptSection('local_posture', () => localRuntimePostureSection(), 'session'),
+      systemPromptSection('local_posture', () => localRuntimePostureSection(), 'project'),
+      missionSpec(),
       memoryAtStartSpec(localStartTask(memoryTask)),
       entryPageSpec(),
       systemPromptSection('local_scratchpad', () => scratchpadLineFor(), 'session'),
-      missionSpec(),
       mcpInstructionsSpec(mcpClients),
     ]
     const [dynamicResolved, closing] = await Promise.all([
@@ -449,11 +449,11 @@ export async function getSystemPrompt(
     systemPromptSection('harness_map', () => getHarnessMapSection(), 'product'),
     keyedSystemPromptSection('memory', memorySwitchKey, () => loadMemoryPrompt(), 'project'),
     keyedSystemPromptSection('env_info_simple', () => model, () => computeSimpleEnvInfo(model, false), 'project'),
+    systemPromptSection('runtime_posture', () => getRuntimePostureSection(), 'project'),
+    missionSpec(),
     memoryAtStartSpec(memoryTask),
     entryPageSpec(),
     systemPromptSection('scratchpad', () => scratchpadLineFor(), 'session'),
-    systemPromptSection('runtime_posture', () => getRuntimePostureSection(), 'session'),
-    missionSpec(),
     mcpInstructionsSpec(mcpClients),
   ]
   const [dynamicResolved, closing] = await Promise.all([

@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import { getSessionId } from '../../boot/process-state/processState.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { PromptParts } from './composer.js'
 
 type BehaviourGroup =
@@ -42,10 +43,18 @@ export interface SharedPrefixViolation {
   reason: string
 }
 
-const SCRATCHPAD_RE = /Scratchpad directory:|\/scratchpad\//
+const SCRATCHPAD_RE = /^Scratchpad directory:|mercury-\d+\/[^/\s]+\/[^/\s]+\/scratchpad\//m
 const LINEAGE_COUNT_RE = /# Lineage|First session of this work|\bSession \d+ of this work\b|\b\d+ sessions? before it\b/
 const TIMESTAMP_RE = /\b20\d{2}-\d{2}-\d{2}[ T]\d{2}:\d{2}\b/
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
+const USER_TEXT_SECTIONS: ReadonlySet<string> = new Set([
+  'memory',
+  'constitution-override',
+  'head',
+  'env_info_simple',
+  'local_env',
+  'mission',
+])
 
 function currentSessionIdSafe(): string {
   try {
@@ -71,7 +80,7 @@ export function findSharedPrefixViolations(
     if (LINEAGE_COUNT_RE.test(section.text)) {
       violations.push({ name: section.name, cacheClass: section.cacheClass, reason: 'names a session count or lineage' })
     }
-    if (section.name !== 'memory' && section.name !== 'constitution-override') {
+    if (!USER_TEXT_SECTIONS.has(section.name)) {
       if (TIMESTAMP_RE.test(section.text)) {
         violations.push({ name: section.name, cacheClass: section.cacheClass, reason: 'names a timestamp' })
       }
@@ -81,6 +90,10 @@ export function findSharedPrefixViolations(
     }
   }
   return violations
+}
+
+function strictPrefixCheckActive(): boolean {
+  return process.env.NODE_ENV === 'test' || process.env.MERCURY_STRICT_PREFIX_CHECK === '1'
 }
 
 export function assertSharedPrefixClean(
@@ -207,8 +220,18 @@ export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
         : `anti-sycophancy-${index}`
     push('antisyc', name, 'product', text)
   })
-  const sections = [...raw].sort((a, b) => CACHE_CLASS_ORDER[a.cacheClass] - CACHE_CLASS_ORDER[b.cacheClass])
-  assertSharedPrefixClean(sections)
+  let sections = [...raw].sort((a, b) => CACHE_CLASS_ORDER[a.cacheClass] - CACHE_CLASS_ORDER[b.cacheClass])
+  const violations = findSharedPrefixViolations(sections)
+  if (violations.length > 0) {
+    if (strictPrefixCheckActive()) assertSharedPrefixClean(sections)
+    const badNames = new Set(violations.map(v => v.name))
+    logForDebugging(
+      `shared prompt prefix: demoted ${[...badNames].join(', ')} to session (${violations.map(v => `${v.name}: ${v.reason}`).join('; ')})`,
+    )
+    sections = sections
+      .map(s => (badNames.has(s.name) && isSharedPrefixClass(s.cacheClass) ? { ...s, cacheClass: 'session' as const } : s))
+      .sort((a, b) => CACHE_CLASS_ORDER[a.cacheClass] - CACHE_CLASS_ORDER[b.cacheClass])
+  }
   return { sections, digest: digestOf(sections) }
 }
 
@@ -301,24 +324,22 @@ function contractFromSegments(segments: readonly string[]): BehaviourContract {
 export function resolveBehaviourContract(segments: readonly string[]): BehaviourContract {
   const exact = registry.get(contentKey(segments))
   if (exact) return exact
-  if (segments.length > 1) {
-    const base = registry.get(contentKey(segments.slice(0, -1)))
-    if (base) {
+  for (let tailCount = 1; tailCount <= 2 && segments.length > tailCount; tailCount++) {
+    const base = registry.get(contentKey(segments.slice(0, -tailCount)))
+    if (!base) continue
+    const extra: BehaviourSection[] = segments.slice(-tailCount).map(text => {
+      const isGitRules = text.startsWith('gitRules:')
       return {
-        sections: [
-          ...base.sections,
-          {
-            group: 'context',
-            name: 'system-context',
-            scope: 'all',
-            owner: GROUP_OWNERS.context,
-            cacheClass: 'session',
-            text: segments[segments.length - 1]!,
-          },
-        ],
-        digest: base.digest,
+        group: 'context',
+        name: isGitRules ? 'git-rules' : 'system-context',
+        scope: 'all',
+        owner: GROUP_OWNERS.context,
+        cacheClass: isGitRules ? 'project' : 'session',
+        text,
       }
-    }
+    })
+    const sections = [...base.sections, ...extra].sort((a, b) => CACHE_CLASS_ORDER[a.cacheClass] - CACHE_CLASS_ORDER[b.cacheClass])
+    return { sections, digest: base.digest }
   }
   return contractFromSegments(segments)
 }

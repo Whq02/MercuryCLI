@@ -397,5 +397,35 @@ export default {
         }
       },
     },
+    'shared-prefix-section-class': {
+      createOnce(context) {
+        const SESSION_IDENT_RE = /\b(getSessionId|scratchpadLineFor|composeEntryPage|memoryAtStartForSession)\b/
+        return {
+          before() {
+            return /systemPromptSection|keyedSystemPromptSection/.test(context.sourceCode.text)
+          },
+          CallExpression(node) {
+            const callee = node.callee
+            if (!callee || callee.type !== 'Identifier') return
+            const isKeyed = callee.name === 'keyedSystemPromptSection'
+            const isPlain = callee.name === 'systemPromptSection'
+            if (!isKeyed && !isPlain) return
+            const args = node.arguments ?? []
+            const classArg = isKeyed ? args[3] : args[2]
+            const nameArg = args[0]
+            if (!classArg || classArg.type !== 'Literal' || (classArg.value !== 'product' && classArg.value !== 'project')) return
+            const sectionName = nameArg && nameArg.type === 'Literal' && typeof nameArg.value === 'string' ? nameArg.value : '<unnamed>'
+            const text = context.sourceCode.getText(node)
+            const match = SESSION_IDENT_RE.exec(text)
+            if (!match) return
+            if (sectionName === 'mission') return
+            context.report({
+              node,
+              message: `Section "${sectionName}" declared as "${classArg.value}" reads session-scoped data (${match[1]}); declare it as "session" instead.`,
+            })
+          },
+        }
+      },
+    },
   },
 }

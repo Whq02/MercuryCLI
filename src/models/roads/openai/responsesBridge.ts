@@ -344,6 +344,7 @@ interface BuildOpenaiRequestInput {
   instructions?: string
   developer?: string
   sessionText?: string
+  sessionRole?: 'developer' | 'user'
   messages: readonly BridgeMessage[]
   tools?: readonly ApiShapedTool[]
   reasoningEffort?: string
@@ -387,7 +388,11 @@ export function buildOpenaiResponsesRequest(
     leading.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: wellFormed(i.developer) }] })
   }
   if (i.sessionText && i.sessionText.trim() !== '') {
-    leading.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: wrapInSystemReminder(wellFormed(i.sessionText)) }] })
+    if (i.sessionRole === 'developer') {
+      leading.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: wellFormed(i.sessionText) }] })
+    } else {
+      leading.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: wrapInSystemReminder(wellFormed(i.sessionText)) }] })
+    }
   }
   const input: OpenaiInputItem[] = leading.length > 0 ? [...leading, ...turns] : turns
   return {
