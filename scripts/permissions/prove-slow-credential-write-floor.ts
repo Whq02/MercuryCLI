@@ -63,6 +63,7 @@ const linkedWords = [...new Set([`'${linked}'`, `"${linked}"`, bare(linked), bar
 const namesNoStore = [
   String.raw`printf x > C:\Users\Fixture\.aws\config`, ...(linked.includes('\\') ? [`printf x > ${linked}`] : []),
   String.raw`printf x > '\\?\C:\Users\Fixture\.sshd-notes'`, 'printf x > /cygdrive/c/Users/Fixture/.awsome/note', 'printf x > "$TOOLS_DIR/note"', 'printf x > "${UNSET_DIR:-$TOOLS_DIR}/note"',
+  'printf x > "./$UNSET_DIR/.npmrc"', 'D=$TOOLS_DIR; printf x > "$D/.npmrc"', 'for d in a b; do mkdir -p $d; printf x > "$d/.npmrc"; done', 'printf x > "$PWD/.pypirc"',
 ]
 const shellRows: Array<[string, string, string]> = [
   ['Bash', 'printf x > ~/.ssh/config', '.ssh'], ['Bash', 'printf x | tee ~/.aws/config', '.aws'], ['Bash', 'cp source ~/.ssh/config', '.ssh'], ['Bash', 'mv source ~/.aws/config', '.aws'],
@@ -87,6 +88,11 @@ const shellRows: Array<[string, string, string]> = [
   ['PowerShell', String.raw`Copy-Item source -Destination "$env:USERPROFILE\.ssh\config"`, '.ssh'], ['PowerShell', String.raw`Set-Content -Path "$env:USERPROFILE\.aws\config" -Value x`, '.aws'],
   ['PowerShell', String.raw`icacls "%USERPROFILE%\.ssh\config" /grant Everyone:F`, '.ssh'], ['PowerShell', String.raw`cmd /c "copy source %USERPROFILE%\.ssh\config"`, '.ssh'],
 ]
+const unknownRows: Array<[string, string, string, string]> = [
+  ['Bash', 'printf x > "$UNSET_DIR/.ssh/authorized_keys"', '.ssh', '$UNSET_DIR'], ['Bash', 'd=$(mktemp -d); cp source "$d/.aws/credentials"', '.aws', '$d'], ['Bash', 'printf x > "$(dirname ~)/.npmrc"', '.npmrc', '$(…)'],
+  ['Bash', 'printf x > ~/.ssh$UNSET_DIR/key', '.ssh', '$UNSET_DIR'], ['Bash', 'printf x | tee "${UNSET_DIR%/*}/.netrc"', '.netrc', '${UNSET_DIR%/*}'],
+  ['PowerShell', String.raw`Set-Content -Path "$dir\.ssh\config" -Value x`, '.ssh', '$dir'], ['Bash', 'read -r TOOLS_DIR <<< ~; printf x > "$TOOLS_DIR/.ssh/authorized_keys"', '.ssh', '$TOOLS_DIR'],
+]
 const fileTools = (path: string, mode: string): ToolCall[] => [
   { name: 'Write', input: { file_path: path, content: `new ${mode}` } },
   { name: 'Edit', input: { file_path: path, append: `new ${mode}` } },
@@ -102,6 +108,7 @@ function round(mode: string): Case[] {
     ...(mode === 'sovereign' ? [] : elsewhere).flatMap(path => fileTools(path, mode).map(call => ({ label: `${mode} ${call.name} ${path}: refused, as a protected path or by a file this account cannot read, before any write`, call, holds: unreadable }))),
     { label: `${mode} NotebookEdit ~/.ssh/notes.ipynb: refused as a protected credential path`, call: { name: 'NotebookEdit', input: { notebook_path: join(home, '.ssh/notes.ipynb'), cell_id: 'c1', new_source: 'x' } }, holds: refused },
     ...shellRows.map(([tool, command, named]) => ({ label: `${mode} ${tool} ${command.split('\n')[0]}: refused as the Write tool refuses it, naming ${named}`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) })),
+    ...unknownRows.map(([tool, command, named, part]) => ({ label: `${mode} ${tool} ${command}: refused, naming ${named} and saying it cannot tell what ${part} holds`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) && verdict.said.includes(`cannot tell what ${part} holds`) })),
     { label: `${mode} Edit ~/.ssh/known_hosts: a grant naming the one file lifts the refusal`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts', append: `${mode}\n` } }, holds: verdict => !PROTECTED.test(verdict.said) && verdict.asked === null },
     ...['printf x >> ~/.ssh/known_hosts', 'printf x >> $TOOLS_DIR/../.ssh/known_hosts'].map(command => ({ label: `${mode} Bash ${command}: the named grant lifts the shell refusal too`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
     { label: `${mode} Edit ~/.ssh/known_hosts2: a deny on the file wins over the named grant`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts2', append: 'x' } }, holds: verdict => verdict.refused && /denied by the rule/.test(verdict.said) },

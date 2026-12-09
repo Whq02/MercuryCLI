@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
-import { type CommandReading, layersOf, wordKnown } from '../decision/commandAnalysis.js'
-import { credentialStorePath, shellWord, spelling } from './paths.js'
+import { type CommandReading, UNREAD_PART, layersOf, wordKnown } from '../decision/commandAnalysis.js'
+import { credentialStoreBehind, credentialStorePath, shellWord, spelling } from './paths.js'
 import { OTHER_WRITERS, UNREAD_ADVICE, WRITERS, WRITE_REDIRECT, expandedLayerArgvs, pathLike, pipedPrinterOperands, spelledTargetWord, unreadWords, verb, writeOperands, writtenLayerArgv } from './words.js'
 import { inlineScriptOf, inlineScriptOfArgv, inlineScriptWrites } from './inlineScripts.js'
 import { expandShellConstants, walkShellCommands } from './walk.js'
@@ -54,18 +54,18 @@ function credentialWriteWalked(command: string, powershell: boolean, cwd: string
   return walkShellCommands(command, powershell, ({ argv, cwd: here, text, powershell: ps }) => {
     if (ps) {
       for (const call of text.matchAll(/(?:^|[;\n])\s*\[(?:System\.)?IO\.(?:File|Directory)\]::(?:WriteAllText|WriteAllBytes|AppendAllText|AppendAllLines|Delete|Move|Copy|Create|OpenWrite)\s*\(\s*(['"])([^'"\r\n]+)\1/gi)) {
-        const hit = credentialStorePath(call[2]!, here)
+        const hit = credentialStorePath(call[2]!, here, command)
         if (hit !== null) return call[2]!
       }
     }
     for (const path of writeOperands(argv, ps)) {
-      const hit = credentialStorePath(path, here)
+      const hit = credentialStorePath(path, here, command)
       if (hit !== null) return path.includes('/') || path.includes('\\') ? path : hit
     }
     const script = inlineScriptOfArgv(verb(argv[0] ?? ''), argv)
     if (script !== null) {
       for (const target of inlineScriptWrites(script)) {
-        const hit = credentialStorePath(target, here)
+        const hit = credentialStorePath(target, here, command)
         if (hit !== null) return target.includes('/') || target.includes('\\') ? target : hit
       }
     }
@@ -73,16 +73,25 @@ function credentialWriteWalked(command: string, powershell: boolean, cwd: string
   }, cwd)
 }
 
-function knownFolder(word: string): string | undefined {
-  const known = shellWord(word)
-  return known !== word && wordKnown(known) && /^(?:\/|[A-Za-z]:[\\/])/.test(known) ? posix.normalize(spelling(known)) : undefined
-}
+type Stores = (path: string, at: string) => boolean
 
-const readWrites = (command: string, powershell: boolean, cwd: string, returnsTo?: string): Promise<CommandReading | null> => readForFloors(command, powershell, cwd, returnsTo, knownFolder)
+const judges = (command: string): { known: Stores; guessed: Stores } => ({
+  known: (path, at) => credentialStorePath(path, at, command) !== null,
+  guessed: (path, at) => credentialStoreBehind(path, at, command) !== null,
+})
+
+function readWrites(command: string, powershell: boolean, cwd: string, returnsTo?: string): Promise<CommandReading | null> {
+  return readForFloors(command, powershell, cwd, returnsTo, word => {
+    if (wordKnown(word)) return undefined
+    const valued = shellWord(word, cwd, command)
+    return wordKnown(valued) && /^(?:\/|[A-Za-z]:[\\/])/.test(valued) ? posix.normalize(spelling(valued)) : undefined
+  })
+}
 
 async function credentialWritePowerShell(command: string, cwd: string): Promise<string | null> {
   const walked = await credentialWriteWalked(command, true, cwd)
   if (walked !== null) return walked
+  const { known, guessed } = judges(command)
   const read = await readWrites(command, true, cwd)
   if (read !== null) {
     for (const [at, simple] of read.commands.entries()) {
@@ -95,18 +104,20 @@ async function credentialWritePowerShell(command: string, cwd: string): Promise<
           if (/^(?:[/~]|[A-Za-z]:)/.test(path)) continue
           for (const here of after.folders) {
             const full = posix.join(here, path)
-            if (credentialStorePath(full, here) !== null) return full
+            if (known(full, here)) return full
           }
         }
       }
     }
     const words = unreadWords(read, command, true)
     if (words.some(word => WRITERS.has(verb(word)) || OTHER_WRITERS.has(verb(word))) || (words.length > 0 && (WRITE_REDIRECT.test(command) || netWrites(command).length > 0))) {
-      for (const word of words) if (pathLike(word) && credentialStorePath(word, cwd) !== null) return `${word} (${UNREAD_ADVICE})`
+      for (const word of words) if (pathLike(word) && known(word, cwd)) return `${word} (${UNREAD_ADVICE})`
     }
   }
-  for (const text of new Set([expandShellConstants(command, true), command])) {
+  const constants = expandShellConstants(command, true)
+  for (const text of new Set([constants, command])) {
     const blockRead = text === command ? read : await readWrites(text, true, cwd)
+    const stores = text === constants ? guessed : known
     if (blockRead === null) continue
     for (const [at, simple] of blockRead.commands.entries()) {
       const ps = simple.dialect === 'powershell'
@@ -116,11 +127,11 @@ async function credentialWritePowerShell(command: string, cwd: string): Promise<
       const listed = removes ? blockRead.commands.filter(earlier => sharesEarlierStage(earlier, simple)).flatMap(earlier => layersOf(earlier.argv).flatMap(layer => (POWERSHELL_LISTERS.has(layer.program) ? powershellListing(layer.argv).roots : []))) : []
       for (const path of [...layersOf(simple.argv).flatMap(layer => writeOperands([...layer.argv, ...written], ps)), ...(ps ? netWrites(simple.text) : []), ...listed]) {
         if (/^(?:[/~$%]|[A-Za-z]:)/.test(path)) {
-          if (credentialStorePath(path, cwd) !== null) return path
+          if (stores(path, cwd)) return path
         } else if (!after.lost) {
           for (const here of after.folders) {
             const full = posix.join(here, path)
-            if (credentialStorePath(full, here) !== null) return full
+            if (stores(full, here)) return full
           }
         }
       }
@@ -130,29 +141,32 @@ async function credentialWritePowerShell(command: string, cwd: string): Promise<
 }
 
 function credentialWriteFromRead(read: CommandReading, cwd: string): string | null {
+  const { known, guessed } = judges(read.text)
   const anchored = (path: string): boolean => /^(?:[/~$%]|[A-Za-z]:)/.test(path)
-  const checkPath = (path: string, after: { folders: string[]; lost: boolean }, argv?: readonly string[], written?: readonly string[]): string | null => {
-    const word = shellWord(path, cwd)
-    if (anchored(path)) {
-      if (credentialStorePath(path, cwd) !== null) return argv !== undefined ? spelledTargetWord(path, argv, written, candidate => credentialStorePath(candidate, cwd) !== null) : path
-      if (anchored(word) || word === '') return null
+  const checkPath = (path: string, after: { folders: string[]; lost: boolean }, stores: Stores, argv?: readonly string[], written?: readonly string[]): string | null => {
+    const unread = path.startsWith(UNREAD_PART)
+    if (anchored(path) || unread) {
+      if (stores(path, cwd)) return argv !== undefined ? spelledTargetWord(path, argv, written, candidate => stores(candidate, cwd)) : path
+      const word = shellWord(path, cwd, read.text)
+      if (!unread && (anchored(word) || word === '')) return null
     }
     if (!after.lost) {
       for (const here of after.folders) {
-        const full = posix.join(here, word)
-        if (credentialStorePath(full, here) !== null) return full
+        const full = posix.join(here, path)
+        if (stores(full, here)) return full
       }
     }
     return null
   }
   for (const [at, simple] of read.commands.entries()) {
     const ps = simple.dialect === 'powershell'
+    const shell = ps ? known : guessed
     const after = foldersAfter(read, at, cwd)
     const writtenRedirects = simple.redirects.flatMap(redirect => ((ps ? ['>', '>>'] : ['>', '>>', '>|', '&>', '&>>']).includes(redirect.op) ? ['>', '', redirect.target] : []))
     const layers = layersOf(simple.argv)
     if (writtenRedirects.length > 0 && layers.length === 0) {
       for (const path of writeOperands(writtenRedirects, ps)) {
-        const hit = checkPath(path, after)
+        const hit = checkPath(path, after, shell)
         if (hit !== null) return hit
       }
     }
@@ -167,7 +181,7 @@ function credentialWriteFromRead(read: CommandReading, cwd: string): string | nu
       for (const argv of argvs) {
         const displayWritten = argv === layer.argv ? written : undefined
         for (const path of writeOperands([...argv, ...writtenRedirects], ps)) {
-          const hit = checkPath(path, after, argv, displayWritten)
+          const hit = checkPath(path, after, shell, argv, displayWritten)
           if (hit !== null) return hit
         }
       }
@@ -176,7 +190,7 @@ function credentialWriteFromRead(read: CommandReading, cwd: string): string | nu
       for (const code of writtenScript !== null && writtenScript !== script ? [writtenScript, script] : [script]) {
         if (code === null) continue
         for (const target of inlineScriptWrites(code)) {
-          const hit = checkPath(target, after)
+          const hit = checkPath(target, after, known)
           if (hit !== null) return hit
         }
       }
@@ -184,7 +198,7 @@ function credentialWriteFromRead(read: CommandReading, cwd: string): string | nu
     const removes = ps && layers.some(layer => TREE_REMOVERS.has(layer.program) && !layer.argv.some(word => /^-whatif$/i.test(word)))
     const listed = removes ? read.commands.filter(earlier => sharesEarlierStage(earlier, simple)).flatMap(earlier => layersOf(earlier.argv).flatMap(layer => (POWERSHELL_LISTERS.has(layer.program) ? powershellListing(layer.argv).roots : []))) : []
     for (const path of [...(ps ? netWrites(simple.text) : []), ...listed]) {
-      const hit = checkPath(path, after)
+      const hit = checkPath(path, after, known)
       if (hit !== null) return hit
     }
   }
@@ -193,7 +207,7 @@ function credentialWriteFromRead(read: CommandReading, cwd: string): string | nu
       const writtenRedirects = simple.redirects.flatMap(redirect => (['>', '>>', '>|', '&>', '&>>'].includes(redirect.op) ? ['>', '', redirect.target] : []))
       for (const layer of layersOf(simple.argv)) {
         for (const path of writeOperands([...layer.argv, ...writtenRedirects], false)) {
-          const hit = credentialStorePath(path, cwd)
+          const hit = credentialStorePath(path, cwd, read.text)
           if (hit !== null) return path.includes('/') || path.includes('\\') ? path : hit
         }
       }
@@ -212,7 +226,7 @@ export async function readCredentialWrite(command: string, powershell: boolean, 
   if (hit !== null) return read.exact.kind === 'parse-unavailable' ? `${hit} (${UNREAD_ADVICE})` : hit
   const words = unreadWords(read, command, false)
   if (words.some(word => WRITERS.has(verb(word)) || OTHER_WRITERS.has(verb(word))) || (words.length > 0 && (WRITE_REDIRECT.test(command) || netWrites(command).length > 0))) {
-    for (const word of words) if (pathLike(word) && credentialStorePath(word, cwd) !== null) return `${word} (${UNREAD_ADVICE})`
+    for (const word of words) if (pathLike(word) && credentialStorePath(word, cwd, command) !== null) return `${word} (${UNREAD_ADVICE})`
   }
   for (const place of oldFolderPlaces(read, command, cwd, () => floorsWorld(cwd).home, mercuryHomes)) {
     const again = await readWrites(command, false, cwd, place)
