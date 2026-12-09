@@ -2,8 +2,10 @@
 import { proofHome } from '../lib/hermetic.ts'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { zstdDecompressSync } from 'node:zlib'
 import { dirname, join } from 'node:path'
+import { builtDist } from '../lib/builtProduct.ts'
 import { vendorDocumentLibraries } from '../vendor/documentLibraries.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -116,17 +118,22 @@ try {
   const fromTampered = await vendored(tampered, join(proofHome, 'out-tampered'))
   check('a changed licence byte is refused with the lock\'s message', fromTampered.error !== null && /Document licence differs from its lock/.test(fromTampered.error), fromTampered.error ?? 'resolved')
 
-  section('§4 the bundled media payload: every text file its manifest hashes, and the shared .mts the craft payloads hash, check out as their committed bytes under core.autocrlf=true')
-  const mediaServer = 'src/integrations/extensions/bundled/mercury-media/server'
-  const mediaManifest = JSON.parse(readFileSync(join(ROOT, mediaServer, 'manifest.json'), 'utf8')) as { files: Record<string, string> }
-  const sharedTyping = 'src/integrations/extensions/bundled/shared/install.d.mts'
-  const committedBytes = (rel: string, want?: string): Buffer => {
-    const checkout = readFileSync(join(ROOT, rel))
-    if (want === undefined) return Buffer.from(checkout.toString('latin1').replaceAll('\r\n', '\n'), 'latin1')
-    const locked = [checkout, Buffer.from(checkout.toString('latin1').replaceAll('\r\n', '\n'), 'latin1')].find(bytes => sha256(bytes) === want)
-    if (!locked) throw new Error(`Fixture payload file differs from the media manifest: ${rel}`)
-    return locked
+  section('§4 the bundled media payload: every text file its manifest hashes, and the shared .mts the craft payloads hash, check out as the bytes the build ships under core.autocrlf=true')
+  const packed = (prefix: string): Record<string, unknown> => {
+    const assets = join(dirname(builtDist()), 'vendor', 'bundled-assets', 'extensions')
+    const file = readdirSync(assets).find(name => name.startsWith(`${prefix}-`) && name.endsWith('.json.zst'))
+    if (file === undefined) throw new Error(`the build carries no packed ${prefix} extension under ${assets}`)
+    return JSON.parse(Buffer.from(zstdDecompressSync(readFileSync(join(assets, file)))).toString('utf8')) as Record<string, unknown>
   }
+  const media = packed('mercury-media')
+  const mediaManifest = JSON.parse(String(media['server/manifest.json'])) as { files: Record<string, string> }
+  const typing = String(Object.entries(packed('filmcraft')).find(([path]) => path === 'shared/install.d.mts')?.[1] ?? '')
+  const ruledServer = attributes.split('\n').map(line => line.split(/\s+/)[0] ?? '').find(path => path.endsWith('mercury-media/server/LICENSE'))
+  const serverDir = ruledServer === undefined ? '' : dirname(ruledServer)
+  check('.gitattributes names the media payload\'s LICENSE by its path', serverDir !== '', 'no line ending in mercury-media/server/LICENSE')
+  const textFiles = Object.entries(mediaManifest.files).flatMap(([file, want]) => typeof media[`server/${file}`] === 'string' ? [{ file, want, bytes: Buffer.from(String(media[`server/${file}`]), 'utf8') }] : [])
+  check('the shipped media manifest names text files beside the binary, and the build ships each as the bytes it hashes', textFiles.length >= 3 && textFiles.some(({ file }) => file === 'LICENSE') && textFiles.every(({ want, bytes }) => sha256(bytes) === want), textFiles.map(({ file, want, bytes }) => `${file} ${sha256(bytes) === want ? 'ok' : 'differs'}`).join(', '))
+  check('the craft payloads ship shared/install.d.mts', typing.length > 0)
   const payloadOrigin = (name: string, gitattributes: string): string => {
     const dir = join(proofHome, name)
     mkdirSync(dir, { recursive: true })
@@ -136,28 +143,25 @@ try {
       writeFileSync(join(dir, rel), bytes)
     }
     put('.gitattributes', gitattributes)
-    put(`${mediaServer}/manifest.json`, readFileSync(join(ROOT, mediaServer, 'manifest.json')))
-    for (const [file, want] of Object.entries(mediaManifest.files)) put(`${mediaServer}/${file}`, committedBytes(`${mediaServer}/${file}`, want))
-    put(sharedTyping, committedBytes(sharedTyping))
+    for (const { file, bytes } of textFiles) put(`${serverDir}/${file}`, bytes)
+    put('shared/install.d.mts', typing)
     git(dir, '-c', 'core.autocrlf=false', 'add', '--', '.')
     git(dir, '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'payload fixture')
     return dir
   }
   const payloadRuled = crlfClone(payloadOrigin('payload-ruled', attributes), 'payload-clone-ruled')
-  const textFiles = Object.entries(mediaManifest.files).filter(([file]) => !committedBytes(`${mediaServer}/${file}`, mediaManifest.files[file]).includes(0))
-  check('the media manifest names text files beside the binary', textFiles.length >= 3 && textFiles.some(([file]) => file === 'LICENSE'), textFiles.map(([file]) => file).join(','))
-  for (const [file, want] of textFiles) {
-    const rel = `${mediaServer}/${file}`
+  for (const { file, want } of textFiles) {
+    const rel = `${serverDir}/${file}`
     const attr = git(payloadRuled, 'check-attr', 'eol', '--', rel)
     check(`${file}: .gitattributes pins the payload file to LF`, attr.endsWith(': eol: lf'), attr)
     const delivered = readFileSync(join(payloadRuled, rel))
     check(`${file}: the autocrlf=true checkout delivers the bytes the media manifest hashes`, sha256(delivered) === want && !delivered.includes('\r\n'), `sha256 ${sha256(delivered)} want ${want}`)
   }
-  const typingDelivered = readFileSync(join(payloadRuled, sharedTyping))
-  check('shared/install.d.mts (hashed into the craft payloads) checks out as its committed LF bytes', sha256(typingDelivered) === sha256(committedBytes(sharedTyping)) && !typingDelivered.includes('\r\n'), git(payloadRuled, 'check-attr', 'eol', '--', sharedTyping))
+  const typingDelivered = readFileSync(join(payloadRuled, 'shared/install.d.mts'))
+  check('shared/install.d.mts (hashed into the craft payloads) checks out as its shipped LF bytes', sha256(typingDelivered) === sha256(Buffer.from(typing, 'utf8')) && !typingDelivered.includes('\r\n'), git(payloadRuled, 'check-attr', 'eol', '--', 'shared/install.d.mts'))
   const payloadStripped = attributes.split('\n').filter(line => !line.includes('mercury-media/server/') && !line.startsWith('*.mts')).join('\n')
   const payloadUnruled = crlfClone(payloadOrigin('payload-unruled', payloadStripped), 'payload-clone-unruled')
-  const unruledLicence = readFileSync(join(payloadUnruled, mediaServer, 'LICENSE'))
+  const unruledLicence = readFileSync(join(payloadUnruled, serverDir, 'LICENSE'))
   check('without the rule the same checkout rewrites LICENSE to CRLF and its digest misses the manifest (the exposure the rule closes)', unruledLicence.includes('\r\n') && sha256(unruledLicence) !== mediaManifest.files.LICENSE, sha256(unruledLicence))
 } finally {
   process.chdir(launchCwd)
