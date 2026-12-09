@@ -113,9 +113,13 @@ async function driveStart(label: string, home: string, cwd: string, root: string
     path: join(sub, 'pty.bin'),
   })
   const outChunks = (): Buffer[] => pty.records.filter(r => r.direction === 'output').map(r => r.bytes)
-    await untilAsync(() => { const p = plain(); return paintsBootFaceReady(p) && p.includes('New Session') && p.includes('Continue') }, vshotBudgetMs(30_000), 30)
-    const menuScreen = replayScreen(sub, outChunks())
-    const menuScreen = replayScreen(sub, outChunks())
+  const plain = (): string => stripAnsi(Buffer.concat(outChunks()).toString('utf8'))
+  try {
+    await untilAsync(() => { const p = plain(); return paintsBootFaceReady(p) && p.includes('New Session') && p.includes('Continue') && p.includes('Dir:') }, vshotBudgetMs(30_000), 30)
+    let menuScreen = replayScreen(sub, outChunks())
+    if (!menuScreen.includes('Dir:')) {
+      await untilAsync(() => { menuScreen = replayScreen(sub, outChunks()); return menuScreen.includes('Dir:') }, vshotBudgetMs(10_000), 100)
+    }
     pty.send('\r')
     await untilAsync(() => plain().includes(' ready · '), vshotBudgetMs(30_000), 30)
     const composerScreen = replayScreen(sub, outChunks())
@@ -128,14 +132,14 @@ async function driveStart(label: string, home: string, cwd: string, root: string
 console.log('── launch menu project scan: Continue row on frame 1 in a 60-project home ──')
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'boot-face-scan-')))
 try {
+  const { home, existingCwd, freshCwd } = seedManyProjects(root)
+
   const existing = await driveStart('existing', home, existingCwd, root)
   check('existing project: launch menu renders Continue Last Session in repo-000', paintsBootFaceReady(existing.menuScreen) && existing.menuScreen.includes('Continue Last Session') && existing.menuScreen.includes('Dir: repo-000'), existing.menuScreen.slice(-400))
   check('existing project: Enter opens the chat composer cleanly', existing.composerScreen.includes(' ready · ') && !existing.composerScreen.includes('New Session'), existing.composerScreen.slice(-400))
 
   const fresh = await driveStart('fresh', home, freshCwd, root)
   check('fresh folder: launch menu renders cross-project Continue for repo-000', paintsBootFaceReady(fresh.menuScreen) && fresh.menuScreen.includes('Continue Last Session') && fresh.menuScreen.includes('repo-000'), fresh.menuScreen.slice(-400))
-  const fresh = await driveStart('fresh', home, freshCwd, root)
-  check('fresh folder: launch menu renders cross-project Continue for repo-000', paintsBootFaceReady(fresh.menuScreen) && fresh.menuScreen.includes('Continue') && fresh.menuScreen.includes('repo-000'), fresh.menuScreen.slice(-400))
   check('fresh folder: Enter opens the chat composer cleanly', fresh.composerScreen.includes(' ready · ') && !fresh.composerScreen.includes('New Session'), fresh.composerScreen.slice(-400))
 } finally {
   reapDaemonFoldersSync([root])
