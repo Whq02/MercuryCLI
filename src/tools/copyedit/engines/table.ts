@@ -1,7 +1,7 @@
 import type { CopyeditEngineRow } from '../engine.js'
 import { HUMANIZER_RECIPE } from './local/recipes.js'
 
-const HUMANIZER_KV_BYTES_PER_TOKEN = 57_344
+const HUMANIZER_KV_BYTES_PER_TOKEN = 139_264
 
 const humanizer = (size: string, bytes: number, sha256: string): CopyeditEngineRow => ({
   id: `humanizer-${size.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
