@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -9,13 +8,11 @@ import { checkHasTrustDialogAccepted, isPathTrusted } from '../config/trust.js'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { isENOENT } from '../errors/errors.js'
 import { passedOver } from '../errors/passedOver.js'
-import { gitExe } from '../git/gitExe.js'
 import { foldCaseInsensitivePath } from '../host-os/paths.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { firstProfileHome } from '../profiles/profiles.js'
 import { isRecord } from '../primitives/isRecord.js'
 import { callerInsideMercury, settledCallerInsideMercury } from '../processes/operatorCaller.js'
-import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { safeParseJSON, stripBOM } from '../storage/json.js'
 import { publishAtomicSync } from '../substrate/fileStore.js'
 import { escapeControlCharacters } from '../text/hiddenCodePoints.js'
@@ -205,24 +202,6 @@ function save(repository: Repository, record: RepositoryConsent): void {
   }
 }
 
-function trackedConsentFiles(repository: Repository): string[] {
-  if (!existsSync(join(repository.top, '.git'))) return []
-  try {
-    const listed = execFileSync(gitExe(), ['--no-pager', '-c', 'core.fsmonitor=false', 'ls-files', '-z', '--cached', '--', ...CONSENT_FILES.map(file => `:(glob,icase)**/${MERCURY_PROJECT_DIR}/${FILE_NAMES[file]}`)], {
-      cwd: repository.top,
-      encoding: 'utf8',
-      env: subprocessEnv(),
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 5_000,
-      windowsHide: true,
-    })
-    return listed.split('\0').filter(entry => entry !== '').map(entry => join(repository.top, entry))
-  } catch (error) {
-    passedOver(error)
-    return []
-  }
-}
-
 function chainFiles(folder: string, top: string): string[] {
   const files: string[] = []
   for (let current = resolve(folder); ; current = dirname(current)) {
@@ -231,9 +210,9 @@ function chainFiles(folder: string, top: string): string[] {
   }
 }
 
-function sealedRecord(repository: Repository, also: readonly string[]): RepositoryConsent {
+function sealedRecord(repository: Repository, paths: readonly string[]): RepositoryConsent {
   const record: RepositoryConsent = { repository: repository.key, paths: {} }
-  for (const path of new Set([...trackedConsentFiles(repository), ...also])) {
+  for (const path of new Set(paths)) {
     const place = placeOf(path)
     if (place === null || place.repository.key !== repository.key || record.paths[place.at] !== undefined) continue
     const text = readText(path)
