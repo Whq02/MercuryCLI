@@ -511,6 +511,7 @@ try {
   check('F8-M6b: acknowledge with >32 delivered event ids is refused by CLOUD_ACK_MAX', !overAckMaxRes.ok && overAckMaxRes.reason === 'acknowledge must name posts this seat was sent.', overAckMaxRes)
   const ackRes = door.read({ acknowledge: [namingCloud.eventId, teamToCloud.eventId] })
   check('condition 1: acknowledge removes acknowledged events and leaves unacknowledged deliveries', ackRes.ok && ackRes.acknowledged === 2 && ackRes.events.length === 2 && ackRes.events[0]!.eventId === replyToCloud.eventId && ackRes.count === 4, ackRes)
+  let threwResumeRename = false
   try {
     boardModule.openCloudDoor(store, { agent: 'a-cloud', name: 'cloud-renamed', team: 'ops', lease: 'run-bad-rename', target: 'box:ux2', live, schedule })
   } catch { threwResumeRename = true }
