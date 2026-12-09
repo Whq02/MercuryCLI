@@ -2,9 +2,8 @@ export const JEV_BASE_URL = 'https://api.typesafe.ai'
 export const JEV_SYSTEMONE_PATH = '/v1/systemone'
 export const JEV_MODEL_PIN = 'jev-1.13.0'
 export const JEV_USD_PER_INPUT_TOKEN = 0.042 / 1_000_000
-export const JEV_MAX_REQUEST_TOKENS = 64_000
+const JEV_MAX_REQUEST_TOKENS = 64_000
 export const JEV_MAX_STATE_PLUS_QUESTION_TOKENS = 32_000
-export const JEV_MAX_CALL_USD = JEV_MAX_REQUEST_TOKENS * JEV_USD_PER_INPUT_TOKEN
 export const JEV_MAX_CHOICE_OPTIONS = 255
 export const JEV_MIN_SCORE_LEVELS = 2
 export const JEV_MAX_SCORE_LEVELS = 10
@@ -19,10 +18,10 @@ export const jevRoadWords = (road: JevRoad): string => road === 'openrouter' ? '
 export const jevMaxRequestTokens = (road: JevRoad): number => road === 'openrouter' ? 32_000 : JEV_MAX_REQUEST_TOKENS
 export const jevMaxCallUsd = (road: JevRoad): number => jevMaxRequestTokens(road) * JEV_USD_PER_INPUT_TOKEN
 
-export type JevText = string | Record<string, unknown> | readonly unknown[]
-export type JevState = JevText
+type JevText = string | Record<string, unknown> | readonly unknown[]
+type JevState = JevText
 
-export interface JevNoulQuestion {
+interface JevNoulQuestion {
   type: 'noul'
   instructions: JevText
   criteria?: { true?: JevText | null; false?: JevText | null }
@@ -34,7 +33,7 @@ export interface JevChoiceQuestion {
   criteria: Record<string, JevText | null>
 }
 
-export interface JevScoreQuestion {
+interface JevScoreQuestion {
   type: 'score'
   instructions: JevText
   criteria: readonly JevText[]
@@ -49,19 +48,19 @@ export interface JevRequest {
   provider?: { data_collection: 'deny'; allow_fallbacks: false }
 }
 
-export interface JevNoulAnswer {
+interface JevNoulAnswer {
   type: 'noul'
   noul: number
 }
 
-export interface JevChoiceAnswer {
+interface JevChoiceAnswer {
   type: 'choice'
   choice: string
   probabilities: Record<string, number>
   confidence: number
 }
 
-export interface JevScoreAnswer {
+interface JevScoreAnswer {
   type: 'score'
   score: number
   legend: Record<string, string>
@@ -123,25 +122,6 @@ export type JevStatusKind =
   | 'in-flight-budget'
   | 'key-limit'
   | 'model-not-served'
-
-export const JEV_STATUS_KINDS: readonly JevStatusKind[] = [
-  'ready',
-  'off',
-  'no-key',
-  'invalid-key',
-  'allowance-hit',
-  'pace-hit',
-  'ceiling-hit',
-  'subagent-budget-hit',
-  'subagent-pace-hit',
-  'rate-limited',
-  'provider-down',
-  'provider-credit',
-  'provider-refused',
-  'in-flight-budget',
-  'key-limit',
-  'model-not-served',
-]
 
 export interface JevStatus {
   kind: JevStatusKind

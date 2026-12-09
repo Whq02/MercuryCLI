@@ -24,7 +24,7 @@ import { signInOf, signInStoreIds, signIns } from '../../sign-in/slot/list.js'
 import { forgetSignIn } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export interface AnthropicSlotSignOutIo {
+interface AnthropicSlotSignOutIo {
   revoke?: (refreshToken: string) => Promise<void>
 }
 
@@ -40,7 +40,7 @@ function refuseUnreadClaudeStore(): void {
   if (unread !== null) throw Object.assign(new Error(unread.warning), { code: unread.code })
 }
 
-export function signOutAnthropicSlot(
+function signOutAnthropicSlot(
   dir: string,
   io: AnthropicSlotSignOutIo = {},
 ): { loginLeft: boolean } {

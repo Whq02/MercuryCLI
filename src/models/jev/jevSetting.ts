@@ -13,7 +13,7 @@ export interface JevSettings {
 export const JEV_DEFAULT_ALLOWANCE_USD = 20
 export const JEV_DEFAULT_PACE_PER_MINUTE = 100
 
-export const JEV_DEFAULT_SETTINGS: Readonly<JevSettings> = Object.freeze({
+const JEV_DEFAULT_SETTINGS: Readonly<JevSettings> = Object.freeze({
   enabled: false,
   road: 'official',
   allowanceUsd: JEV_DEFAULT_ALLOWANCE_USD,
@@ -32,7 +32,7 @@ function positiveCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined
 }
 
-export function jevSettingsFromStored(stored: StoredJev | undefined): JevSettings {
+function jevSettingsFromStored(stored: StoredJev | undefined): JevSettings {
   const road = stored?.road === 'openrouter' ? 'openrouter' : 'official'
   return {
     enabled: stored?.enabled === true,
@@ -47,10 +47,6 @@ export function jevSettingsFromStored(stored: StoredJev | undefined): JevSetting
 export function readJevSettings(): JevSettings {
   if (!isConfigReadingAllowed()) return { ...JEV_DEFAULT_SETTINGS }
   return jevSettingsFromStored(getGlobalConfig().jev)
-}
-
-export function jevEnabled(): boolean {
-  return readJevSettings().enabled
 }
 
 function writeJev(mutate: (stored: StoredJev) => StoredJev, save: typeof saveGlobalConfig = saveGlobalConfig): JevSettings {
@@ -111,7 +107,7 @@ export function setJevSubagents(next: boolean): JevSettings {
   return writeJev(stored => ({ ...stored, subagents: next }))
 }
 
-export const JEV_DOORS = '/jev, the JEV row of /config, or the JEV row of the Boot Menu (one switch)'
+const JEV_DOORS = '/jev, the JEV row of /config, or the JEV row of the Boot Menu (one switch)'
 
 export function jevValueWords(settings: JevSettings = readJevSettings()): string {
   return `${settings.enabled ? 'on' : 'off'} · ${jevRoadWords(settings.road)}`

@@ -35,11 +35,6 @@ export function hostShortStorageWords(recipe: HostRecipe): string {
   return '+ ' + ((recipe.nodes ?? 1) > 1 ? recipe.nodes + ' × ' : '') + hostSize(recipe.diskGb) + ' disk · weights ' + hostSize(recipe.weightsGb) + ' · download ~' + fast + '–' + slow + ' min' + ((recipe.nodes ?? 1) > 1 ? ' per node · no Stop' : '')
 }
 
-export function hostStorageWords(recipe: HostRecipe, price?: number): string {
-  if (!heavyWeights(recipe)) return recipe.diskGb + ' GB disk (extra). Billing starts now.'
-  return '+ ' + ((recipe.nodes ?? 1) > 1 ? recipe.nodes + ' × ' : '') + hostSize(recipe.diskGb) + ' disk (extra) · ' + hostDownloadWords(recipe) + '; loading is additional; billing starts now; ' + ((recipe.nodes ?? 1) > 1 ? 'a cluster has no Stop and bills until Terminate; cluster networking is additional; cluster GPUs can bill above this catalogue rate (runpod.io/pricing)' : 'a stopped pod still bills its disk') + '. ' + hostPerTokenWords(recipe, price)
-}
-
 export const hostSetupTimeout = (recipe?: HostRecipe): number => 90 * 60_000 + Math.ceil((recipe?.weightsGb ?? 0) / 0.5) * 1000
 
 export function hostPriceLines(recipe: HostRecipe, price?: number): string[] | undefined {

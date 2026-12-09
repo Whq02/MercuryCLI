@@ -78,7 +78,7 @@ function endpointHost(): string {
   }
 }
 
-export function retryAfterMsOf(value: unknown, now: number): number | undefined {
+function retryAfterMsOf(value: unknown, now: number): number | undefined {
   const raw = Array.isArray(value) ? value[0] : value
   if (typeof raw !== 'string' && typeof raw !== 'number') return undefined
   const text = String(raw).trim()
@@ -211,11 +211,11 @@ interface UsageReaderRecordFile {
   families: Partial<Record<'anthropic', UsageReaderEpisodeRecord>>
 }
 
-export function usageReaderRecordPath(configHome: string = getMercuryHome()): string {
+function usageReaderRecordPath(configHome: string = getMercuryHome()): string {
   return join(configHome, RECORD_FILE)
 }
 
-export function readUsageReaderRecord(configHome: string = getMercuryHome()): UsageReaderEpisodeRecord | undefined {
+function readUsageReaderRecord(configHome: string = getMercuryHome()): UsageReaderEpisodeRecord | undefined {
   try {
     const path = usageReaderRecordPath(configHome)
     if (!existsSync(path)) return undefined
@@ -412,17 +412,4 @@ export function refreshAnthropicUsage(opts?: { reason?: 'open' | 'operator' | 's
   })()
   inFlight = ask
   return ask
-}
-
-export function _resetAnthropicUsageReaderForTesting(): void {
-  generation += 1
-  observedCredential = 'none'
-  lastAttemptAtMs = undefined
-  lastOkAtMs = undefined
-  failure = undefined
-  consecutiveFailures = 0
-  retryAtMs = undefined
-  requests = 0
-  inFlight = null
-  currentEpisode = undefined
 }

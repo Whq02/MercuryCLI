@@ -12,7 +12,7 @@ function qwen35(blockCount: number, attentionLayers: number, kvHeadsPerLayer: nu
   return { kvHeads: attentionLayers * kvHeadsPerLayer, keyLength: 256, valueLength: 256, attentionLayers, blockCount }
 }
 
-export const SETUP_PULL_CANDIDATES: readonly SetupPullCandidate[] = [
+const SETUP_PULL_CANDIDATES: readonly SetupPullCandidate[] = [
   { tag: 'qwen3.5:0.8b', sizeWords: '1.2 GB', sizeBytes: 1.2e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(24, 6, 2) },
   { tag: 'qwen3.5:2b', sizeWords: '3.1 GB', sizeBytes: 3.1e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(24, 6, 2) },
   { tag: 'qwen3.5:4b', sizeWords: '4.0 GB', sizeBytes: 4e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(32, 8, 4) },
@@ -27,12 +27,12 @@ export function pullCandidateOf(tag: string): SetupPullCandidate | undefined {
   return SETUP_PULL_CANDIDATES.find(c => c.tag === tag)
 }
 
-export function currentWireTag(model: string | null | undefined): string | undefined {
+function currentWireTag(model: string | null | undefined): string | undefined {
   if (model === null || model === undefined || !isLocalModelId(model)) return undefined
   return localWireId(model)
 }
 
-export function pullRowWords(candidate: SetupPullCandidate, fit: { window: number; fits: boolean }): string {
+function pullRowWords(candidate: SetupPullCandidate, fit: { window: number; fits: boolean }): string {
   return `pull ${candidate.sizeWords} · ${fit.fits ? `fits · ${tokensWords(fit.window)}` : 'does not fit'}${candidate.note !== undefined ? ` · ${candidate.note}` : ''}`
 }
 
@@ -52,14 +52,14 @@ export function otherServerChoice(server: Pick<DetectedServer, 'models' | 'loade
   }
 }
 
-export function serverRowWords(sizeBytes: number | undefined, trainedMax: number | undefined): string {
+function serverRowWords(sizeBytes: number | undefined, trainedMax: number | undefined): string {
   const parts = ['on the server']
   if (sizeBytes !== undefined) parts.push(gbWords(sizeBytes))
   if (trainedMax !== undefined) parts.push(`trained ${tokensWords(trainedMax)}`)
   return parts.join(' · ')
 }
 
-export function pullCandidateRows(truth: LocalServerTruth, listed: ReadonlySet<string>, slots?: number, cacheType?: string, candidates: readonly SetupPullCandidate[] = SETUP_PULL_CANDIDATES): SetupModelRow[] {
+function pullCandidateRows(truth: LocalServerTruth, listed: ReadonlySet<string>, slots?: number, cacheType?: string, candidates: readonly SetupPullCandidate[] = SETUP_PULL_CANDIDATES): SetupModelRow[] {
   const rows: SetupModelRow[] = []
   for (const candidate of candidates) {
     if (listed.has(candidate.tag)) continue
@@ -70,7 +70,7 @@ export function pullCandidateRows(truth: LocalServerTruth, listed: ReadonlySet<s
   return rows
 }
 
-export function markRows(rows: SetupModelRow[], currentTag: string | undefined, nothingLocal: boolean): SetupModelRow[] {
+function markRows(rows: SetupModelRow[], currentTag: string | undefined, nothingLocal: boolean): SetupModelRow[] {
   return rows.map(row => {
     const current = currentTag !== undefined && row.tag === currentTag
     const tested = row.tested === true && nothingLocal
@@ -85,7 +85,7 @@ export function chooseKeysLine(current: string | undefined): string {
   return current !== undefined ? `${SETUP_CHOOSE_KEYS} · esc keeps ${current}` : `${SETUP_CHOOSE_KEYS} · esc stop`
 }
 
-export function choiceWords(label: string, root: string, rows: SetupModelRow[], truth: LocalServerTruth, current: string | undefined, currentTag: string | undefined): string {
+function choiceWords(label: string, root: string, rows: SetupModelRow[], truth: LocalServerTruth, current: string | undefined, currentTag: string | undefined): string {
   const onServer = rows.filter(r => r.on === 'server').length
   const listedWords = onServer === 0 ? `${label} at ${root} lists no model` : `${label} at ${root} lists ${onServer} model${onServer === 1 ? '' : 's'}`
   const box = `pulls sized for this box: ${gibWords(truth.machine.usableMemoryBytes)} usable of ${gibWords(truth.machine.totalMemoryBytes)} (${SETUP_MODEL_LIBRARY})`

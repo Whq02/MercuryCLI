@@ -6,7 +6,6 @@ import { anthropicRefusalFactsOf, classifyAnthropicRefusal } from '../anthropicR
 import { accountIdentityShown } from '../../wallet/identityWords.js'
 import type { UsageFeed } from '../usageFreshness.js'
 import type { AnthropicObservedUsageV1 } from '../../../engine/connector/types.js'
-import { processRateLimitHeaders, shouldProcessRateLimits } from './rateLimitMocking.js'
 import { providerAskedWaitMs, providerWaitIsWindow } from '../../../engine/requests/recoveryBudget.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
@@ -147,11 +146,6 @@ function currentAnthropicOwner(now: () => number = Date.now): string {
 
 let ownerOverrideForTest: (() => string) | null = null
 let accountNameOverrideForTest: (() => string) | null = null
-export function __setAnthropicOwnerResolverForTest(resolver: (() => string) | null, accountName: (() => string) | null = null): void {
-  ownerOverrideForTest = resolver
-  accountNameOverrideForTest = accountName
-  ownerCache = null
-}
 function resolveOwner(): string {
   return ownerOverrideForTest !== null ? ownerOverrideForTest() : currentAnthropicOwner()
 }
@@ -227,7 +221,7 @@ function wordOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
 }
 
-export function decodeAnthropicExtraUsage(body: unknown, observedAtMs: number): AnthropicExtraUsageRecord {
+function decodeAnthropicExtraUsage(body: unknown, observedAtMs: number): AnthropicExtraUsageRecord {
   const stamp = { source: 'endpoint' as const, observedAtMs }
   const top = typeof body === 'object' && body !== null ? (body as { extra_usage?: unknown; spend?: unknown }) : {}
   const spend = typeof top.spend === 'object' && top.spend !== null ? (top.spend as Record<string, unknown>) : undefined
@@ -441,7 +435,7 @@ function detectEarlyWarning(headers: Headers, fallbackAvailable: boolean): Early
   return warning
 }
 
-export function computeNewLimitsFromHeaders(headers: Headers): AnthropicLimits {
+function computeNewLimitsFromHeaders(headers: Headers): AnthropicLimits {
   const stated = (name: string): string | undefined => headerValue(headers, `anthropic-ratelimit-unified-${name}`) || undefined
   const status = (stated('status') ?? 'allowed') as QuotaStatus
   const reset = stated('reset')
@@ -687,7 +681,7 @@ function handleGateClosed(): void {
 }
 
 export function extractQuotaStatusFromHeaders(headers: Headers, startedAtMs: number = Date.now()): void {
-  if (!shouldProcessRateLimits(isClaudeAISubscriber())) {
+  if (!isClaudeAISubscriber()) {
     handleGateClosed()
     return
   }
@@ -695,9 +689,8 @@ export function extractQuotaStatusFromHeaders(headers: Headers, startedAtMs: num
     logForDebugging(`[limits] a reply that began at ${new Date(startedAtMs).toISOString()} folds nothing: the standing verdict (${currentLimits.status}) was observed later, at ${new Date(verdictObservedAtMs).toISOString()}`)
     return
   }
-  const effective = processRateLimitHeaders(headers)
-  recomputeRawUtilization(effective)
-  const next = computeNewLimitsFromHeaders(effective)
+  recomputeRawUtilization(headers)
+  const next = computeNewLimitsFromHeaders(headers)
   windowObserved = true
   stampVerdictOwner(startedAtMs)
   if (!limitsEqual(next, currentLimits)) {
@@ -706,9 +699,8 @@ export function extractQuotaStatusFromHeaders(headers: Headers, startedAtMs: num
 }
 
 function refusedVerdictOf(error: unknown): AnthropicLimits {
-  const carried = (error as { headers?: Headers } | null)?.headers
-  if (!carried) return { ...DEFAULT_LIMITS }
-  const headers = processRateLimitHeaders(carried)
+  const headers = (error as { headers?: Headers } | null)?.headers
+  if (!headers) return { ...DEFAULT_LIMITS }
   if (headers.has('anthropic-ratelimit-unified-5h-utilization') || headers.has('anthropic-ratelimit-unified-7d-utilization')) {
     recomputeRawUtilization(headers)
   }
@@ -718,7 +710,7 @@ function refusedVerdictOf(error: unknown): AnthropicLimits {
 
 export function extractQuotaStatusFromError(error: unknown): void {
   try {
-    if (!shouldProcessRateLimits(isClaudeAISubscriber())) return
+    if (!isClaudeAISubscriber()) return
     const kind = classifyAnthropicRefusal(anthropicRefusalFactsOf(error))
     const askedWaitMs = providerAskedWaitMs(error)
     if (kind !== 'window' && !(kind === 'rate-limit' && providerWaitIsWindow(askedWaitMs))) return
@@ -733,11 +725,6 @@ export function extractQuotaStatusFromError(error: unknown): void {
   }
 }
 
-
-export function __setRawUtilizationForTest(record: RawUtilization): void {
-  rawUtilization = record
-  noteUsageRecordChanged()
-}
 
 export function resetLimitsForCredentialSwitch(): void {
   usageCredentialEpoch++
@@ -754,4 +741,4 @@ export function resetLimitsForCredentialSwitch(): void {
   }
 }
 
-export { getRateLimitErrorMessage, getRateLimitWarning, getUsingOverageText } from './rateLimitMessages.js'
+export { getRateLimitErrorMessage } from './rateLimitMessages.js'

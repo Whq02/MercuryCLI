@@ -5,9 +5,9 @@ export type { EffortStampV1 }
 export const EFFORT_STAMP_NONE = 'none'
 export const EFFORT_STAMP_THINKING_OFF = 'thinking off'
 export const EFFORT_STAMP_THINKING_ON = 'thinking on'
-export const EFFORT_STAMP_UNSUPPORTED = 'not supported by this model'
+const EFFORT_STAMP_UNSUPPORTED = 'not supported by this model'
 
-export type EffortWireValue = string | number | boolean
+type EffortWireValue = string | number | boolean
 
 export type EffortWireFact =
   | {
@@ -20,12 +20,12 @@ export type EffortWireFact =
   | { kind: 'omitted' }
   | { kind: 'unsupported' }
 
-export function effortAskedWord(asked: string | number | undefined | null): string {
+function effortAskedWord(asked: string | number | undefined | null): string {
   if (asked === undefined || asked === null || asked === '') return EFFORT_STAMP_NONE
   return String(asked)
 }
 
-export function effortWireSpelling(parameter: string, value: EffortWireValue): string {
+function effortWireSpelling(parameter: string, value: EffortWireValue): string {
   return `${parameter}=${String(value)}`
 }
 

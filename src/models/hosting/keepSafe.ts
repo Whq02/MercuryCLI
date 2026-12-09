@@ -23,7 +23,7 @@ function preferences(): Record<string, UploadPreference> {
   try { return preferencesSchema.parse(JSON.parse(readFileSync(preferencesPath(), 'utf8'))) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}; throw error }
 }
 export const bankUploadPreference = (recipe: HostRecipe): UploadPreference | undefined => preferences()[volumeModel(recipe)]
-export function rememberBankUpload(recipe: HostRecipe, preference: UploadPreference | undefined): void {
+function rememberBankUpload(recipe: HostRecipe, preference: UploadPreference | undefined): void {
   const rows = preferences()
   if (preference) rows[volumeModel(recipe)] = preferenceSchema.parse(preference)
   else delete rows[volumeModel(recipe)]
@@ -69,7 +69,7 @@ async function hash(path: string, signal: AbortSignal): Promise<string> {
   for await (const data of stream) digest.update(data)
   return digest.digest('hex')
 }
-export async function copyBankToFolder(recipe: HostRecipe, folder: string, destinationFolder: string, signal: AbortSignal, progress: (words: string) => void = () => {}): Promise<string> {
+async function copyBankToFolder(recipe: HostRecipe, folder: string, destinationFolder: string, signal: AbortSignal, progress: (words: string) => void = () => {}): Promise<string> {
   const source = await bankSource(recipe, folder, signal)
   mkdirSync(destinationFolder, { recursive: true })
   const destinationRoot = realpathSync(destinationFolder)

@@ -20,7 +20,7 @@ export interface ContextFillView {
   leftUntilCompactPct: number | null
 }
 
-export function resolveDisplayedContextWindow(model: string): ContextResolution {
+function resolveDisplayedContextWindow(model: string): ContextResolution {
   const resolution = resolveContextWindow(model, getSdkBetas())
   const served = localRecordFor(model)?.contextWindow
   return served?.source === 'served'

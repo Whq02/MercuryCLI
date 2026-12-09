@@ -27,7 +27,7 @@ function classDefaultModel(modelClass: AnthropicModelClass): string {
 
 const ROUTE_EFFORT_LADDER: readonly ProviderEffortLevel[] = ['high', 'xhigh', 'max']
 
-export function routeEffortsFor(model: string): ProviderEffortLevel[] {
+function routeEffortsFor(model: string): ProviderEffortLevel[] {
   return ROUTE_EFFORT_LADDER.filter(level =>
     level === 'high' ? true : level === 'xhigh' ? modelSupportsXHighEffort(model) : modelSupportsMaxEffort(model),
   )
@@ -41,7 +41,7 @@ function anthropicStatus(): ProviderStatus {
   return { available: true }
 }
 
-export function resolveAnthropicModel(
+function resolveAnthropicModel(
   modelClass: ProviderModelClass,
 ): ProviderModelRef | null {
   if (!isAnthropicModelClass(modelClass)) return null
@@ -51,7 +51,7 @@ export function resolveAnthropicModel(
   return { provider: 'anthropic', model, modelClass, effort, contextWindow }
 }
 
-export function listAnthropicModels(): ProviderModel[] {
+function listAnthropicModels(): ProviderModel[] {
   const classes: AnthropicModelClass[] = ['opus', 'sonnet', 'fable']
   const out: ProviderModel[] = []
   for (const modelClass of classes) {

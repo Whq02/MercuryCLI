@@ -145,7 +145,7 @@ export function getUsingOverageText(limits: AnthropicLimits): string {
   return `${base}${SEPARATOR}its ${windowName} has been reached`
 }
 
-export function getRateLimitMessage(limits: AnthropicLimits, model: string): RateLimitMessage | null {
+function getRateLimitMessage(limits: AnthropicLimits, model: string): RateLimitMessage | null {
   if (limits.isUsingOverage) {
     if (limits.overageStatus === 'allowed_warning') {
       return {
@@ -182,7 +182,7 @@ type UpsellMessageParams = {
   shouldShowUpsell: boolean
 }
 
-export function getUpsellMessage(params: UpsellMessageParams): string | null {
+function getUpsellMessage(params: UpsellMessageParams): string | null {
   if (!params.shouldShowUpsell) return null
   return 'Switch accounts with /logins to keep working past this window.'
 }
@@ -217,8 +217,7 @@ export function composeAnthropicWallRemedies(reads?: WallRemedyReads): string {
         reads?.upsellEligible ??
         ((): boolean => {
           const { isClaudeAISubscriber } = require('../../sign-in/credentials/auth.js') as typeof import('../../sign-in/credentials/auth.js')
-          const { getCurrentMockScenario } = require('./mockRateLimits.js') as typeof import('./mockRateLimits.js')
-          return isClaudeAISubscriber() || getCurrentMockScenario() !== null
+          return isClaudeAISubscriber()
         })
       )()
       return getUpsellMessage({ shouldShowUpsell: eligible })
@@ -263,9 +262,4 @@ export function crossFamilyLaneRemedy(
     passedOver(error)
     return null
   }
-}
-
-export function getRateLimitWarning(limits: AnthropicLimits, model: string): string | null {
-  const result = getRateLimitMessage(limits, model)
-  return result !== null && result.severity === 'warning' ? result.message : null
 }

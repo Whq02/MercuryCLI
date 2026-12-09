@@ -1,5 +1,4 @@
 import type { Key } from '../renderer/events/input-event.js'
-import type { ParsedBinding, ParsedKeystroke } from './types.js'
 
 const NAMED_FLAGS: ReadonlyArray<[keyof Key, string]> = [
   ['escape', 'escape'],
@@ -26,14 +25,4 @@ export function getKeyName(input: string, key: Key): string | null {
   if (first < 32 || first === 127) return null
   for (let i = 1; i < input.length; i++) if (input.charCodeAt(i) !== first) return null
   return input[0]!.toLowerCase()
-}
-
-function matchesKeystroke(input: string, key: Key, target: ParsedKeystroke): boolean {
-  const name = getKeyName(input, key)
-  return name === target.key && key.ctrl === target.ctrl && key.shift === target.shift && key.super === target.super &&
-    (name !== 'escape' && key.meta) === (target.alt || target.meta)
-}
-
-export function matchesBinding(input: string, key: Key, binding: ParsedBinding): boolean {
-  return binding.chord.length === 1 && matchesKeystroke(input, key, binding.chord[0]!)
 }

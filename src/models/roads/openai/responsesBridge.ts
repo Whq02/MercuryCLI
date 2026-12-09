@@ -104,7 +104,7 @@ export function decodeOpenaiTurnRecord(raw: unknown): OpenaiTurnRecord | undefin
 
 const nonStrictToolsLogged = new Set<string>()
 
-export function mapToolsToOpenai(tools: readonly ApiShapedTool[], deferred?: ReadonlySet<string>): OpenaiFunctionTool[] {
+function mapToolsToOpenai(tools: readonly ApiShapedTool[], deferred?: ReadonlySet<string>): OpenaiFunctionTool[] {
   return tools.map(t => {
     const form = toOpenaiStrictToolSchema(t.input_schema)
     if (!form.strict) {
@@ -278,7 +278,7 @@ function mapDerivedAssistantMessage(out: OpenaiInputItem[], message: BridgeMessa
   flushTexts()
 }
 
-export const replayPruneCensus = { items: 0, bytes: 0 }
+const replayPruneCensus = { items: 0, bytes: 0 }
 
 export function mapMessagesToOpenaiInput(
   messages: readonly BridgeMessage[],

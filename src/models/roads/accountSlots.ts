@@ -1,4 +1,3 @@
-import { maskedKeyTail } from '../sign-in/account-ledger/credentialIdentity.js'
 import {
   buildProviderSnapshot,
   type ProviderSnapshot,
@@ -7,11 +6,10 @@ import {
   providerFamilyPresences,
 } from './providerUsage.js'
 import type { FamilySlotGroup, AccountSlotReads } from './account-slots/shapes.js'
-export type { SlotRemoval, AccountSlot, FamilySlotGroup, AccountSlotReads, SlotRemovalOwners } from './account-slots/shapes.js'
-export { familyDisplayName, familySigninCeiling, type SlotIdentityRead, type SlotIdentities, type SlotSigninBasis, type SlotSigninState, slotSigninState, scopeSlotTail, familyRouteWords, familyAbsentWords, type FamilySigninSummary, familySigninSummary, familySigninCount, type SigninCeilingRefusal, signinCeilingRefusal } from './account-slots/signin.js'
-export { type MainLoopIdentityBasis, type MainLoopIdentity, type MainLoopIdentityInput, mainLoopIdentity } from './account-slots/mainLoopIdentity.js'
+export type { AccountSlot, FamilySlotGroup, AccountSlotReads } from './account-slots/shapes.js'
+export { familyDisplayName, familySigninCeiling, type SlotIdentities, slotSigninState, scopeSlotTail, familyRouteWords, familyAbsentWords, familySigninSummary } from './account-slots/signin.js'
+export { mainLoopIdentity } from './account-slots/mainLoopIdentity.js'
 import { mistralSlots, nousSlots, zenSlots, minimaxSlots, togetherSlots, cohereSlots, groqSlots, meliousSlots, orcarouterSlots, cerebrasSlots, fireworksSlots, bedrockSlots, qwenSlots, deepseekSlots } from './account-slots/keyLane.js'
-export { looksLikeProofFixtureKey } from './account-slots/keyLane.js'
 import { anthropicSlots } from './account-slots/anthropic.js'
 import { openaiSlots } from './account-slots/openai.js'
 import { zaiSlots } from './account-slots/zai.js'
@@ -26,10 +24,7 @@ import { compatSlots } from './account-slots/compat.js'
 import { huggingfaceSlots } from './account-slots/huggingface.js'
 import { localSlots } from './account-slots/local.js'
 import { genericSlots } from './account-slots/generic.js'
-export { type AnthropicSlotSignOutIo, signOutAnthropicSlot, credentialStoreLeftWords, executeSlotRemoval, familiesRefusedIn, signOutAccountFileNoSlotReads, signOutEveryEngineCredential } from './account-slots/removal.js'
-
-export { maskedKeyTail }
-
+export { credentialStoreLeftWords, executeSlotRemoval, familiesRefusedIn, signOutAccountFileNoSlotReads, signOutEveryEngineCredential } from './account-slots/removal.js'
 
 export function deriveFamilySlotGroups(
   providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers,

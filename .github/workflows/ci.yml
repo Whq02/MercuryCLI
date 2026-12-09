@@ -72,6 +72,7 @@ jobs:
         run: |
           bun install --frozen-lockfile
           sudo apt-get update -q && sudo apt-get install -y -q ripgrep gdb
+          rustup target add "$(uname -m)-unknown-linux-musl"
           /usr/bin/python3 -m pip install --break-system-packages -q pyte pillow
           bun run scripts/vendor/fetch-pyright.ts
           bun run scripts/vendor/fetch-debugpy.ts

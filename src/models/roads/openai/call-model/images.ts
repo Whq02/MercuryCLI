@@ -7,7 +7,7 @@ import {
 } from '../openaiCatalogue.js'
 import { type OpenaiLiveModel } from '../openaiClient.js'
 
-export function imagesSupportedForLiveModel(live: Pick<OpenaiLiveModel, 'inputModalities'> | undefined): boolean {
+function imagesSupportedForLiveModel(live: Pick<OpenaiLiveModel, 'inputModalities'> | undefined): boolean {
   return live?.inputModalities ? live.inputModalities.includes('image') : true
 }
 

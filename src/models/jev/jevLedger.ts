@@ -15,9 +15,9 @@ import {
 import { type JevSettings, readJevSettings } from './jevSetting.js'
 import { type JevWireRecord, type LedgerState, states } from './jevLedgerState.js'
 
-export const JEV_PACE_WINDOW_MS = 60_000
-export const JEV_COOL_DOWN_BASE_MS = 30_000
-export const JEV_COOL_DOWN_CAP_MS = 10 * 60_000
+const JEV_PACE_WINDOW_MS = 60_000
+const JEV_COOL_DOWN_BASE_MS = 30_000
+const JEV_COOL_DOWN_CAP_MS = 10 * 60_000
 const JEV_COOL_DOWN_JITTER = 0.25
 const JEV_HOLD_CEILING_MS = 24 * 60 * 60_000
 const STREAK_DECAY_MS = 2 * JEV_COOL_DOWN_CAP_MS
@@ -71,7 +71,7 @@ export function jevLedgerSnapshot(now: number = Date.now(), road: JevRoad = read
   }
 }
 
-export function jevCoolDownWindowMs(refusals: number, random: () => number): number {
+function jevCoolDownWindowMs(refusals: number, random: () => number): number {
   const streak = Math.max(1, refusals)
   const nominal = Math.min(JEV_COOL_DOWN_CAP_MS, JEV_COOL_DOWN_BASE_MS * 2 ** (streak - 1))
   const jitter = 1 + (random() * 2 - 1) * JEV_COOL_DOWN_JITTER
@@ -181,5 +181,3 @@ export function takeJevNotice(kind: JevStatusKind, road: JevRoad = readJevSettin
   state.notices.add(kind)
   return true
 }
-
-export { resetJevLedger } from './jevLedgerState.js'

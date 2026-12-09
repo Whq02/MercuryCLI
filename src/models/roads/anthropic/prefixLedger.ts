@@ -12,7 +12,7 @@ import { getTranscriptPath } from '../../../sessions/transcripts/paths.js'
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { processMainOwner } from '../../../engine/run-owner/resolveOwner.js'
 import { isDeadThinkingPlaceholder } from '../../facts/deadThinkingPlaceholder.js'
-import { PREFIX_LEDGER_FILE, prefixLedgerPath } from './prefixRecordStore.js'
+import { prefixLedgerPath } from './prefixRecordStore.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
@@ -108,7 +108,7 @@ function sectionsOf(text: string): Array<{ heading: string; at: number }> {
   return out
 }
 
-export function referencedToolNames(messages: readonly unknown[]): Set<string> {
+function referencedToolNames(messages: readonly unknown[]): Set<string> {
   const names = new Set<string>()
   for (const message of messages) {
     const content = (message as { content?: unknown } | null)?.content
@@ -126,14 +126,6 @@ export function referencedToolNames(messages: readonly unknown[]): Set<string> {
     }
   }
   return names
-}
-
-export function boundTools(tools: readonly unknown[], messages: readonly unknown[]): unknown[] {
-  const referenced = referencedToolNames(messages)
-  return tools.filter(tool => {
-    const t = tool as { name?: unknown; defer_loading?: unknown }
-    return t.defer_loading !== true || (typeof t.name === 'string' && referenced.has(t.name))
-  })
 }
 
 function blockKind(block: unknown): string {
@@ -185,7 +177,7 @@ function recordOf(key: string, parts: WirePrefixParts): PrefixRecord {
   return { key, whole, fixedWire, system, tools, messages, wireMessageIds: [], dropped: new Set<string>() }
 }
 
-export function lastThinkingMessageIndex(messages: readonly unknown[]): number {
+function lastThinkingMessageIndex(messages: readonly unknown[]): number {
   for (let index = messages.length - 1; index >= 0; index--) {
     const content = (messages[index] as { content?: unknown } | null)?.content
     if (Array.isArray(content) && content.some(isThinkingBlock)) return index
@@ -298,8 +290,6 @@ const records = new Map<string, PrefixRecord>()
 const verdicts = new Map<string, PrefixVerdict>()
 const sideVerdicts = new Map<string, PrefixVerdict>()
 
-export { PREFIX_LEDGER_FILE, prefixLedgerPath }
-
 interface PersistedPrefixLedger {
   version: 1
   owner: string
@@ -384,16 +374,12 @@ function landRecordWrites(): Promise<void> {
   return landing
 }
 
-export async function flushPrefixLedger(): Promise<void> {
+async function flushPrefixLedger(): Promise<void> {
   if (writeTimer !== null) {
     stopTimeout(writeTimer)
     writeTimer = null
   }
   await landRecordWrites()
-}
-
-export function prefixLedgerWriterState(): { pending: boolean; held: boolean; writes: number } {
-  return { pending: pendingWrite !== null, held: heldForWire, writes: recordWrites }
 }
 
 function transcriptStamp(): string | null {
@@ -482,33 +468,6 @@ export function rememberDropState(owner: string, state: unknown): void {
   markRecordDirty(owner)
 }
 
-export function forgetPersistedDropState(): void {
-  persistedDrops = null
-}
-
-export function resetPrefixLedger(): void {
-  recordedBuilds.clear()
-  persistedBuild = undefined
-  records.clear()
-  verdicts.clear()
-  sideVerdicts.clear()
-  consultedOwners.clear()
-  persistedDrops = null
-  pendingWrite = null
-  heldForWire = false
-  if (writeTimer !== null) {
-    stopTimeout(writeTimer)
-    writeTimer = null
-  }
-  recordWrites = 0
-}
-
-export function prefixRecordFor(owner: string): { key: string; whole: string; systemDigests: string[]; toolNames: string[]; messageDigests: string[] } | null {
-  const record = records.get(owner)
-  if (record === undefined) return null
-  return { key: record.key, whole: record.whole, systemDigests: record.system.map(s => s.digest), toolNames: record.tools.map(t => `${t.name}${t.deferred ? '+' : ''}${t.bound ? '' : '?'}`), messageDigests: record.messages.map(m => m.digest) }
-}
-
 export function judgeAndRecordPrefix(
   owner: string,
   key: string,
@@ -588,11 +547,6 @@ export function takePrefixVerdict(owner: string): PrefixVerdict | null {
 export function pendingPrefixVerdict(owner: string): PrefixVerdict | null {
   return verdicts.get(owner) ?? null
 }
-
-export function describePrefixMismatch(mismatch: PrefixMismatch): string {
-  return `Mercury's prefix ledger names the part that moved: ${mismatch.part} (${mismatch.path}).`
-}
-
 
 export type InducedPrefixEdit = { kind: 'system' } | { kind: 'tools' } | { kind: 'turn'; index: number }
 

@@ -38,8 +38,6 @@ export function getMCPUserAgent(): string {
   return identity(hostHints())
 }
 
-export { webUserAgent as getWebFetchUserAgent } from '../../tools/web-fetch/webUserAgent.js'
-
 type AuthHeaders = { headers: Record<string, string>; error?: string }
 
 export function getAuthHeaders(): AuthHeaders {

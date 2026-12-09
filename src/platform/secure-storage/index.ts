@@ -20,7 +20,6 @@ export {
 export { credentialsPath } from './plainTextStorage.js'
 export {
   clearLegacyApiKeyPrefetch,
-  ensureKeychainPrefetchCompleted,
   getLegacyApiKeyPrefetchResult,
 } from './keychainPrefetch.js'
 export type { SecureStorage, SecureStorageData } from './types.js'

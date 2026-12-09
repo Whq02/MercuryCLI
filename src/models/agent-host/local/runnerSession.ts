@@ -44,7 +44,7 @@ function quoteSshConfigValue(value: string): string {
   return /[\s"\\]/.test(value) ? `"${escaped}"` : escaped
 }
 
-export function filterRelaySshConfig(resolved: string): string {
+function filterRelaySshConfig(resolved: string): string {
   const lines: string[] = []
   for (const raw of resolved.split(/\r?\n/)) {
     const trimmed = raw.trim()
@@ -78,7 +78,7 @@ async function resolveRelaySshConfig(target: SshTarget, signal: AbortSignal): Pr
   return filterRelaySshConfig(stdout)
 }
 
-export function relaySshArgs(target: SshTarget, configFile: string, socket: string, port: number): string[] {
+function relaySshArgs(target: SshTarget, configFile: string, socket: string, port: number): string[] {
   const base = sshArguments(target)
   const knownHostsOpts: string[] = []
   for (let i = 0; i < base.length - 1; i++) {

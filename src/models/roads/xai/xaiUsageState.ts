@@ -56,7 +56,7 @@ export interface XaiSubscriptionCredits {
   tier?: string
 }
 
-export type XaiSubscriptionProbe =
+type XaiSubscriptionProbe =
   | { state: 'confirmed'; credits: XaiSubscriptionCredits }
   | { state: 'failed'; failure: XaiUsageFailure }
 
@@ -73,12 +73,12 @@ function cents(value: unknown): number | undefined {
   return Number.isSafeInteger(n) ? n / 100 : undefined
 }
 
-export function decodeXaiPrepaidBalance(body: unknown): number | undefined {
+function decodeXaiPrepaidBalance(body: unknown): number | undefined {
   const total = cents(object(object(body)?.total)?.val)
   return total === undefined ? undefined : -total
 }
 
-export function decodeXaiUsageSeries(body: unknown): { usd: number; partial: boolean } | undefined {
+function decodeXaiUsageSeries(body: unknown): { usd: number; partial: boolean } | undefined {
   const raw = object(body)
   if (!Array.isArray(raw?.timeSeries) || typeof raw.limitReached !== 'boolean') return undefined
   let usd = 0
@@ -104,7 +104,7 @@ function decodeCycle(value: unknown): XaiObservedUsage['cycle'] | undefined {
     ? { year, month } : undefined
 }
 
-export function xaiUsageRequest(cycle: XaiObservedUsage['cycle'], nowMs: number): object {
+function xaiUsageRequest(cycle: XaiObservedUsage['cycle'], nowMs: number): object {
   const start = Date.UTC(cycle.year, cycle.month - 1, 1)
   const end = Math.min(nowMs, Date.UTC(cycle.year, cycle.month, 1))
   if (end <= start) throw new Error('The billing cycle has not started')
@@ -148,7 +148,7 @@ function wireInstant(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
-export function decodeXaiSubscriptionCredits(body: unknown, observedAtMs: number): XaiSubscriptionCredits | undefined {
+function decodeXaiSubscriptionCredits(body: unknown, observedAtMs: number): XaiSubscriptionCredits | undefined {
   const payload = object(body)
   const config = object(payload?.config)
   if (!config) return undefined
@@ -175,7 +175,7 @@ export function decodeXaiSubscriptionCredits(body: unknown, observedAtMs: number
   }
 }
 
-export async function fetchXaiSubscriptionCredits(token: string, io?: XaiUsageIo): Promise<XaiSubscriptionProbe> {
+async function fetchXaiSubscriptionCredits(token: string, io?: XaiUsageIo): Promise<XaiSubscriptionProbe> {
   const env = io?.env ?? hostEnv()
   const now = io?.now?.() ?? Date.now()
   const fetchImpl = io?.fetchImpl ?? getApiFetch()
@@ -386,20 +386,4 @@ export function refreshXaiSubscriptionCredits(io?: XaiUsageIo & XaiOauthIo): Pro
   })()
   poolInFlight = { identity: id, work }
   return work
-}
-
-export function __resetXaiUsageForTest(): void {
-  generation += 1
-  observed = null
-  failure = null
-  identity = ''
-  lastAttempt = undefined
-  inFlight = null
-  poolGeneration += 1
-  poolObserved = null
-  poolFailure = null
-  poolIdentity = ''
-  poolLastAttempt = undefined
-  poolInFlight = null
-  noteUsageRecordChanged()
 }

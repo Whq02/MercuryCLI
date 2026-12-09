@@ -341,7 +341,7 @@ class Project {
     materializeSessionFile: () => this.filesPart.materializeSessionFile(),
   })
   currentSessionAgentSetting: string | undefined
-  currentSessionMode: 'coordinator' | 'normal' | undefined
+  currentSessionMode: string | undefined
   currentSessionAdvisor: boolean | undefined
   currentSessionSwarm: boolean | undefined
   currentSessionModel: string | undefined

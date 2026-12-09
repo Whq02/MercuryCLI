@@ -14,7 +14,7 @@ export type GeminiPart = {
   functionResponse?: { id?: string; name: string; response: Record<string, unknown>; parts?: Array<{ inlineData: { mimeType: string; data: string } }> }
 }
 
-export type GeminiContent = { role: 'user' | 'model'; parts: GeminiPart[] }
+type GeminiContent = { role: 'user' | 'model'; parts: GeminiPart[] }
 
 export type GeminiRequest = {
   contents: GeminiContent[]
@@ -141,7 +141,7 @@ function protoFields(bytes: Uint8Array): ProtoField[] | null {
 
 const THOUGHT_KIND_PATTERN = /^[a-z][a-z_]{0,31}$/
 
-export function geminiThoughtKindOf(signature: string): string | null {
+function geminiThoughtKindOf(signature: string): string | null {
   let bytes = base64Bytes(signature)
   for (let layer = 0; bytes !== null && layer < 2; layer++) {
     const envelope = protoFields(bytes)
@@ -338,11 +338,11 @@ export const GEMINI_SCHEMA_GRAMMAR: ReadonlySet<string> = new Set([
   'additionalProperties', 'oneOf',
 ])
 
-export const CODE_ASSIST_SUBSET_GRAMMAR: ReadonlySet<string> = new Set([
+const CODE_ASSIST_SUBSET_GRAMMAR: ReadonlySet<string> = new Set([
   'type', 'title', 'description', 'enum', 'items', 'properties', 'required', 'oneOf', 'default',
 ])
 
-export function codeAssistGrammarFor(wireModel: string): ReadonlySet<string> {
+function codeAssistGrammarFor(wireModel: string): ReadonlySet<string> {
   return /^gemini-/.test(wireModel) ? GEMINI_SCHEMA_GRAMMAR : CODE_ASSIST_SUBSET_GRAMMAR
 }
 

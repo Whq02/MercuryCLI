@@ -82,5 +82,5 @@ export function failCli(message: string, code: 1 | 2 = 2): never {
 export type RootOptions = Record<string, unknown>
 
 export const RUN_OUTPUT_OPTIONS: ReadonlySet<string> = new Set(['--format', '--input', '--partial'])
-export const INTERACTIVE_BOOT_OPTIONS: ReadonlySet<string> = new Set(['--chat', '--concourse-off', '--concourse-on', '--coordinator-off', '--coordinator-on', '--multiplex', '--pr'])
+export const INTERACTIVE_BOOT_OPTIONS: ReadonlySet<string> = new Set(['--chat', '--concourse-off', '--concourse-on', '--multiplex', '--pr'])
 export const PRINT_ONLY_VERBS: ReadonlySet<string> = new Set(['version', 'help'])

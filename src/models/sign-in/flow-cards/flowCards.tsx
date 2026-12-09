@@ -20,9 +20,9 @@ import { MORE_BELOW_ROW } from './readiness.js'
 
 export type LoginFamilyFocus = LoginFamilyRow['value']
 
-export type SignInCardFit = { introLines: number; roster: number }
+type SignInCardFit = { introLines: number; roster: number }
 
-export function signInCardFit(input: { bodyRows: number; textWidth: number; intro: string; rosterRows: number; searchLine?: boolean }): SignInCardFit {
+function signInCardFit(input: { bodyRows: number; textWidth: number; intro: string; rosterRows: number; searchLine?: boolean }): SignInCardFit {
   const introLines = wrapText(input.intro, Math.max(1, input.textWidth), 'wrap').split('\n').length
   const fixed = 1 + 1 + 1 + introLines + 1 + 1 + (input.searchLine === true ? 1 : 0)
   const forRoster = input.bodyRows - fixed

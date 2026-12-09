@@ -69,7 +69,7 @@ const GEMINI_REDIRECT_PORT = 1457
 const GEMINI_REDIRECT_URI = `http://127.0.0.1:${GEMINI_REDIRECT_PORT}/oauth2/callback`
 const GEMINI_PLAN_REDIRECT_PORT = 51121
 const GEMINI_PLAN_REDIRECT_PATH = '/oauth-callback'
-export const GEMINI_PLAN_REDIRECT_URI = `http://127.0.0.1:${GEMINI_PLAN_REDIRECT_PORT}${GEMINI_PLAN_REDIRECT_PATH}`
+const GEMINI_PLAN_REDIRECT_URI = `http://127.0.0.1:${GEMINI_PLAN_REDIRECT_PORT}${GEMINI_PLAN_REDIRECT_PATH}`
 const GOOGLE_USERINFO_BASE = 'https://www.googleapis.com'
 
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15_000
@@ -373,7 +373,7 @@ export function geminiOauthConnected(): boolean {
   return Boolean(readAuthFile()?.tokens?.refreshToken)
 }
 
-export function geminiOauthRef(): GeminiAccountRef | undefined {
+function geminiOauthRef(): GeminiAccountRef | undefined {
   if (!geminiOauthConnected()) return undefined
   return { provider: 'gemini', kind: 'oauth', label: 'Google account (OAuth)' }
 }
@@ -608,7 +608,7 @@ export async function currentGeminiTokens(opts?: GoogleRefreshOptions): Promise<
   )
 }
 
-export async function currentGeminiPlanTokens(opts?: GoogleRefreshOptions): Promise<GeminiStoredTokens | undefined> {
+async function currentGeminiPlanTokens(opts?: GoogleRefreshOptions): Promise<GeminiStoredTokens | undefined> {
   return refreshedGoogleTokens(
     refreshPlan,
     opts,
@@ -628,7 +628,7 @@ export function noteGeminiAiPlanConsentNeeded(): void {
   })
 }
 
-export async function currentGeminiAiPlanTokens(opts?: GoogleRefreshOptions): Promise<GeminiStoredTokens | undefined> {
+async function currentGeminiAiPlanTokens(opts?: GoogleRefreshOptions): Promise<GeminiStoredTokens | undefined> {
   const env = opts?.env ?? hostEnv()
   const now = opts?.now ?? Date.now
   const held = aiPlanOf(readAuthFile())
@@ -817,7 +817,7 @@ function buildGeminiAuthorizeUrl(
   return `${googleOauthAuthBase(env)}?${params.toString()}`
 }
 
-export function geminiOauthErrorRemedy(code: string, description?: string): string {
+function geminiOauthErrorRemedy(code: string, description?: string): string {
   const detail = description ? ` (${description})` : ''
   if (code === 'access_denied') {
     return (

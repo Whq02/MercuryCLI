@@ -31,16 +31,16 @@ import { tellWhoHearsALocalTurn } from './localTurn.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
 
-export const LOCAL_WARM_SETTLE_MS = 750
-export const LOCAL_WARM_LIVE_WAITS = 8
-export const LOCAL_WARM_CEILING_MS = 20 * 60_000
-export const LOCAL_WARM_NUM_PREDICT = 1
-export const LOCAL_WARM_USER_SEED = 'hi'
-export const LOCAL_WARM_REPEAT_QUIET_MS = 60_000
-export const LOCAL_KEEP_ALIVE_TICK_MS = 5 * 60_000
-export const LOCAL_KEEP_ALIVE_HOLD = '30m'
-export const LOCAL_KEEP_ALIVE_HOLD_MS = 30 * 60_000
-export const LOCAL_KEEP_ALIVE_TOUCH_TIMEOUT_MS = 10_000
+const LOCAL_WARM_SETTLE_MS = 750
+const LOCAL_WARM_LIVE_WAITS = 8
+const LOCAL_WARM_CEILING_MS = 20 * 60_000
+const LOCAL_WARM_NUM_PREDICT = 1
+const LOCAL_WARM_USER_SEED = 'hi'
+const LOCAL_WARM_REPEAT_QUIET_MS = 60_000
+const LOCAL_KEEP_ALIVE_TICK_MS = 5 * 60_000
+const LOCAL_KEEP_ALIVE_HOLD = '30m'
+const LOCAL_KEEP_ALIVE_HOLD_MS = 30 * 60_000
+const LOCAL_KEEP_ALIVE_TOUCH_TIMEOUT_MS = 10_000
 const LOCAL_WARM_OUTPUT_FLOOR = 1024
 
 export interface LocalWarmIo {
@@ -52,12 +52,12 @@ export interface LocalWarmIo {
   ceilingMs?: number
 }
 
-export interface LocalWarmKnobs {
+interface LocalWarmKnobs {
   numCtx?: number
   numBatch: number
 }
 
-export interface LocalWarmTouch {
+interface LocalWarmTouch {
   model: string
   keepAlive: string
   numCtx?: number
@@ -65,7 +65,7 @@ export interface LocalWarmTouch {
   atMs: number
 }
 
-export interface LocalWarmFacts {
+interface LocalWarmFacts {
   armed: boolean
   clock: string | null
   inFlight: string | null
@@ -147,7 +147,7 @@ function rec(v: unknown): Record<string, unknown> | undefined {
   return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : undefined
 }
 
-export async function localWarmKnobsFor(record: LocalModelRecord, estTokens: number): Promise<LocalWarmKnobs> {
+async function localWarmKnobsFor(record: LocalModelRecord, estTokens: number): Promise<LocalWarmKnobs> {
   const application = localWindowApplication(record)
   const setting = localWindowSettingOf(record)
   const decides = application === 'request' || application === 'load'
@@ -162,7 +162,7 @@ function heldKnobsFor(record: LocalModelRecord): LocalWarmKnobs | undefined {
   return state.sent.get(keyOf(record))
 }
 
-export interface LocalWarmBody {
+interface LocalWarmBody {
   request: CompatChatRequest
   knobs: OllamaChatKnobs
   estTokens: number
@@ -170,15 +170,15 @@ export interface LocalWarmBody {
   cold: boolean
 }
 
-export function conversationHasRows(messages: readonly Message[]): boolean {
+function conversationHasRows(messages: readonly Message[]): boolean {
   return messages.some(message => message.type === 'assistant' || (message.type === 'user' && message.isMeta !== true))
 }
 
-export function conversationServedBy(messages: readonly Message[], modelId: string): boolean {
+function conversationServedBy(messages: readonly Message[], modelId: string): boolean {
   return messages.some(message => message.type === 'assistant' && message.message.model === modelId)
 }
 
-export async function composeLocalWarm(record: LocalModelRecord, model: string, context: CacheSafeParams, served = false): Promise<LocalWarmBody | { skipped: string }> {
+async function composeLocalWarm(record: LocalModelRecord, model: string, context: CacheSafeParams, served = false): Promise<LocalWarmBody | { skipped: string }> {
   const modelId = compatDispatchModelId(model)
   const toolUseContext = context.toolUseContext
   const tools: Tools = toolUseContext.options.tools
@@ -262,7 +262,7 @@ function cancelInFlight(reason: string): void {
   flight.controller.abort()
 }
 
-export function noteLocalTurn(record: LocalModelRecord | undefined): void {
+function noteLocalTurn(record: LocalModelRecord | undefined): void {
   cancelInFlight('a real turn takes the server')
   if (record === undefined || record.server !== 'ollama') return
   const key = keyOf(record)
@@ -385,7 +385,7 @@ async function probe(record: LocalModelRecord, path: string, init?: { method?: '
   return (await response.json()) as unknown
 }
 
-export function keepAliveTouchDue(entry: Record<string, unknown> | undefined, knobs: LocalWarmKnobs, now: number, served?: number): { due: false; why: string } | { due: true; remainingMs: number } {
+function keepAliveTouchDue(entry: Record<string, unknown> | undefined, knobs: LocalWarmKnobs, now: number, served?: number): { due: false; why: string } | { due: true; remainingMs: number } {
   if (entry === undefined) return { due: false, why: 'the model is not loaded' }
   const expires = typeof entry.expires_at === 'string' ? Date.parse(entry.expires_at) : Number.NaN
   const remainingMs = expires - now
@@ -398,7 +398,7 @@ export function keepAliveTouchDue(entry: Record<string, unknown> | undefined, kn
   return { due: true, remainingMs }
 }
 
-export async function tick(): Promise<void> {
+async function tick(): Promise<void> {
   if (state.ticking || state.clock === null) return
   state.ticking = true
   try {
@@ -493,7 +493,7 @@ export function armLocalWarm(context: LocalWarmContextProvider, opts?: { live?: 
   return disarmLocalWarm
 }
 
-export function disarmLocalWarm(): void {
+function disarmLocalWarm(): void {
   state.unsubscribe?.()
   state.unsubscribe = null
   state.context = null
@@ -501,37 +501,4 @@ export function disarmLocalWarm(): void {
   state.settleTimer = null
   cancelInFlight('disarmed')
   stopClock('disarmed')
-}
-
-export function localWarmFacts(): LocalWarmFacts {
-  return {
-    armed: state.context !== null,
-    clock: state.clock?.key ?? null,
-    inFlight: state.inFlight?.wireModel ?? null,
-    warmed: [...state.warmed],
-    served: [...state.served],
-    cancelled: state.cancelled,
-    failed: state.failed,
-    skipped: state.skipped,
-    touches: state.touches,
-    lastTouch: state.lastTouch,
-    lastWarm: state.lastWarm,
-  }
-}
-
-export function __resetLocalWarmForTest(): void {
-  disarmLocalWarm()
-  state.live = () => true
-  state.io = {}
-  state.sent.clear()
-  state.warmed.clear()
-  state.served.clear()
-  state.recent = null
-  state.cancelled = 0
-  state.failed = 0
-  state.skipped = 0
-  state.touches = 0
-  state.lastTouch = null
-  state.lastWarm = null
-  state.liveWaits = 0
 }

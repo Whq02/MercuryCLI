@@ -43,7 +43,7 @@ type StoragePayloads = {
     prRepository: string
     timestamp: string
   }
-  mode: SessionField<'mode', 'coordinator' | 'normal'>
+  mode: SessionField<'mode', string>
   'advisor-switch': SessionField<'on', boolean>
   'swarm-switch': SessionField<'on', boolean>
   model: SessionField<'model', string> & { signOuts?: number }

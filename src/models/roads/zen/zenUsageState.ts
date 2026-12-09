@@ -56,12 +56,6 @@ export function zenObservedGoUsage(env: NodeJS.ProcessEnv = hostEnv()): ZenGoObs
   return observation
 }
 
-export function __resetZenUsageForTest(): void {
-  observation = { usage: null, plan: 'unknown', failure: null }
-  observedIdentity = 'none'
-  inFlight = null
-}
-
 const WINDOW_KEYS: ReadonlyArray<{ key: 'rolling' | 'weekly' | 'monthly'; name: ZenGoWindowName }> = [
   { key: 'rolling', name: '5 hour' },
   { key: 'weekly', name: 'weekly' },

@@ -45,11 +45,11 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 export type WalletProvider = 'anthropic' | 'openai' | 'openrouter' | 'gemini' | 'moonshot' | 'huggingface'
 
-export type WalletIdentitySource = 'profile' | 'receipt'
+type WalletIdentitySource = 'profile' | 'receipt'
 
 export type WalletAuthKind = 'subscription-oauth' | 'oauth' | 'api-key'
 
-export type WalletEntryId = string
+type WalletEntryId = string
 
 export interface WalletEntry {
   id: WalletEntryId
@@ -100,7 +100,7 @@ export function anthropicCredentialAccount(
   )
 }
 
-export function anthropicScopeEntry(
+function anthropicScopeEntry(
   scope: Pick<AccountScope, 'name' | 'isCurrent' | 'uuid'>,
   credential: AnthropicCredentialFacts | null | undefined,
 ): WalletEntry {

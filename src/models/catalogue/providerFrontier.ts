@@ -160,7 +160,7 @@ function openaiServedIds(): string[] | undefined {
   return qualifiedGptCandidates('specialist', account.kind).map(candidate => candidate.identity.canonicalId)
 }
 
-export function openaiLightChoice(served: readonly string[], ceiling: { major: number; minor: number } | undefined): string | undefined {
+function openaiLightChoice(served: readonly string[], ceiling: { major: number; minor: number } | undefined): string | undefined {
   if (!ceiling) return undefined
   let best: GptRank | undefined
   for (const raw of served) {

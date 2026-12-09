@@ -26,7 +26,7 @@ export type HuggingfaceLimitWindow =
 let observedLimit: { resetsAtMs: number; observedAtMs: number; remaining?: number } | null = null
 let observedRate: { remaining: number; resetsAtMs?: number; observedAtMs: number } | null = null
 
-export function parseRateLimitHeader(value: string | null): { remaining: number; resetSec?: number } | undefined {
+function parseRateLimitHeader(value: string | null): { remaining: number; resetSec?: number } | undefined {
   if (!value) return undefined
   let best: { remaining: number; resetSec?: number } | undefined
   for (const part of value.split(',')) {
@@ -143,12 +143,12 @@ export interface HuggingfaceAccountFactsFailure {
   message?: string
 }
 
-export type HuggingfaceAccountFactsProbe =
+type HuggingfaceAccountFactsProbe =
   | { state: 'confirmed'; facts: HuggingfaceAccountFacts }
   | { state: 'refused'; status: number }
   | { state: 'unreachable'; message: string }
 
-export function huggingfaceWhoamiUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
+function huggingfaceWhoamiUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${huggingfaceHubBase(env)}/api/whoami-v2`
 }
 
@@ -178,7 +178,7 @@ function dropStaleFacts(env: NodeJS.ProcessEnv = hostEnv()): void {
   }
 }
 
-export function decodeHuggingfaceAccountFacts(body: unknown, nowMs: number): HuggingfaceAccountFacts | undefined {
+function decodeHuggingfaceAccountFacts(body: unknown, nowMs: number): HuggingfaceAccountFacts | undefined {
   if (typeof body !== 'object' || body === null) return undefined
   const o = body as Record<string, unknown>
   if (typeof o.type !== 'string' || o.type.trim() === '') return undefined
@@ -208,7 +208,7 @@ export function huggingfaceAccountFactsFailureWords(failure: HuggingfaceAccountF
   return `no plan read (the Hub refused the token · HTTP ${failure.status ?? '?'})`
 }
 
-export async function fetchHuggingfaceAccountFacts(token: string, io?: HuggingfaceUsageIo): Promise<HuggingfaceAccountFactsProbe> {
+async function fetchHuggingfaceAccountFacts(token: string, io?: HuggingfaceUsageIo): Promise<HuggingfaceAccountFactsProbe> {
   const env = io?.env ?? hostEnv()
   const now = io?.now?.() ?? Date.now()
   const fetchImpl = io?.fetchImpl ?? getApiFetch()
@@ -265,16 +265,6 @@ export function refreshHuggingfaceAccountFacts(io?: HuggingfaceUsageIo): Promise
   })()
   factsInFlight = work
   return work
-}
-
-export function __resetHuggingfaceUsageStateForTest(): void {
-  observedLimit = null
-  observedRate = null
-  observedBilling = null
-  observedFacts = null
-  observedFactsIdentity = 'none'
-  lastFactsFailure = null
-  factsInFlight = null
 }
 
 export function clearHuggingfaceUsageLimit(): void {

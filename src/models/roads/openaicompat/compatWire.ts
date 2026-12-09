@@ -205,7 +205,7 @@ function mercuryEngineThinkingBudget(asked: string, maxOutputTokens: number | un
 
 const MERCURY_ENGINE_OFF = { reasoning_effort: 'none' }
 
-export function mercuryEngineEffortWire(args: { effortValue: string | undefined; thinkingEnabled: boolean; maxOutputTokensOverride?: number | undefined }): { reasoning_effort: string; thinking_budget?: number } | undefined {
+function mercuryEngineEffortWire(args: { effortValue: string | undefined; thinkingEnabled: boolean; maxOutputTokensOverride?: number | undefined }): { reasoning_effort: string; thinking_budget?: number } | undefined {
   if (!args.thinkingEnabled) return MERCURY_ENGINE_OFF
   const asked = args.effortValue
   if (asked === undefined) return undefined

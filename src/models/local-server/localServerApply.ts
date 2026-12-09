@@ -6,23 +6,23 @@ import { defaultReadText, resolveLocalServerIo, type LaunchFormKind, type LocalS
 import { sleep } from '../../platform/async/sleep.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export interface LocalServerChange {
+interface LocalServerChange {
   name: string
   before?: string
   after: string
 }
 
-export interface LocalServerRestart {
+interface LocalServerRestart {
   argv: string[][]
   words: string
 }
 
-export const APP_NAME = 'Ollama'
-export const APP_QUIT_ARGV = ['osascript', '-e', `tell application "${APP_NAME}" to quit`]
-export const APP_OPEN_ARGV = ['open', '-a', APP_NAME]
-export const APP_CLOSE_WAIT_MS = 20_000
-export const APP_UP_WAIT_MS = 60_000
-export const APP_POLL_MS = 500
+const APP_NAME = 'Ollama'
+const APP_QUIT_ARGV = ['osascript', '-e', `tell application "${APP_NAME}" to quit`]
+const APP_OPEN_ARGV = ['open', '-a', APP_NAME]
+const APP_CLOSE_WAIT_MS = 20_000
+const APP_UP_WAIT_MS = 60_000
+const APP_POLL_MS = 500
 
 export type LocalServerApplyPlan =
   | { kind: 'nothing'; form: LaunchFormKind; changes: LocalServerChange[]; note: string }
@@ -40,7 +40,7 @@ export type LocalServerApplyOutcome =
 
 const PLIST_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' }
 
-export function plistEscape(value: string): string {
+function plistEscape(value: string): string {
   return value.replace(/[&<>]/g, ch => PLIST_ESCAPES[ch] ?? ch)
 }
 
@@ -48,12 +48,12 @@ function indentOf(line: string): string {
   return /^(\s*)/.exec(line)?.[1] ?? ''
 }
 
-export interface Rewrite {
+interface Rewrite {
   text: string
   lines: string[]
 }
 
-export function rewritePlistEnvironment(text: string, env: Record<string, string>): Rewrite {
+function rewritePlistEnvironment(text: string, env: Record<string, string>): Rewrite {
   const newline = text.includes('\r\n') ? '\r\n' : '\n'
   const lines = text.split(newline)
   const names = Object.keys(env).sort()
@@ -115,7 +115,7 @@ export function rewritePlistEnvironment(text: string, env: Record<string, string
   return { text: lines.join(newline), lines: shown }
 }
 
-export function rewriteSystemdOverride(text: string, env: Record<string, string>): Rewrite {
+function rewriteSystemdOverride(text: string, env: Record<string, string>): Rewrite {
   const lines = text === '' ? ['[Service]'] : text.replace(/\n$/, '').split('\n')
   const names = Object.keys(env).sort()
   const shown: string[] = []
@@ -148,7 +148,7 @@ export function rewriteSystemdOverride(text: string, env: Record<string, string>
   return { text: `${lines.join('\n')}\n`, lines: shown }
 }
 
-export function backupPathFor(path: string, exists: (candidate: string) => boolean): string {
+function backupPathFor(path: string, exists: (candidate: string) => boolean): string {
   const base = `${path}.bak`
   if (!exists(base)) return base
   for (let n = 1; n < 1000; n++) {
@@ -158,7 +158,7 @@ export function backupPathFor(path: string, exists: (candidate: string) => boole
   return `${base}.${Date.now()}`
 }
 
-export function changesBetween(current: Record<string, string>, desired: Record<string, string>): LocalServerChange[] {
+function changesBetween(current: Record<string, string>, desired: Record<string, string>): LocalServerChange[] {
   const changes: LocalServerChange[] = []
   for (const knob of LOCAL_SERVER_KNOBS) {
     const after = desired[knob.envName]
@@ -170,7 +170,7 @@ export function changesBetween(current: Record<string, string>, desired: Record<
   return changes
 }
 
-export function byHandLines(form: LaunchFormKind, desired: Record<string, string>): string[] {
+function byHandLines(form: LaunchFormKind, desired: Record<string, string>): string[] {
   const names = Object.keys(desired).sort()
   if (form === 'app') return [...names.map(name => `launchctl setenv ${name} ${desired[name]!}`), 'then quit the Ollama app and open it again']
   if (form === 'windows') return [...names.map(name => `setx ${name} "${desired[name]!}"`), 'then quit Ollama from the tray and start it again']
@@ -179,7 +179,7 @@ export function byHandLines(form: LaunchFormKind, desired: Record<string, string
   return [`${names.map(name => `${name}=${desired[name]!}`).join(' ')} ollama serve`]
 }
 
-export function appRevertLines(previous: Record<string, string | undefined>): string[] {
+function appRevertLines(previous: Record<string, string | undefined>): string[] {
   return Object.keys(previous)
     .sort()
     .map(name => (previous[name] === undefined ? `launchctl unsetenv ${name}` : `launchctl setenv ${name} ${previous[name]!}`))
@@ -292,8 +292,8 @@ async function defaultProbe(url: string): Promise<boolean> {
   }
 }
 
-export const RESTART_ATTEMPTS = 4
-export const RESTART_RETRY_MS = 1_500
+const RESTART_ATTEMPTS = 4
+const RESTART_RETRY_MS = 1_500
 
 async function waitUntil(io: { sleep: (ms: number) => Promise<void>; now: () => number }, condition: () => Promise<boolean>, budgetMs: number): Promise<boolean> {
   const deadline = io.now() + budgetMs

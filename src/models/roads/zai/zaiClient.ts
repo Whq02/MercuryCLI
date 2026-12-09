@@ -22,7 +22,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
-export const ZAI_CHAT_COMPLETIONS_URL = 'https://api.z.ai/api/paas/v4/chat/completions'
+const ZAI_CHAT_COMPLETIONS_URL = 'https://api.z.ai/api/paas/v4/chat/completions'
 const ZAI_API_BASE_URL = 'https://api.z.ai/api/paas/v4'
 export const ZAI_CODING_API_BASE_URL = 'https://api.z.ai/api/coding/paas/v4'
 export type ZaiApiPlan = 'general' | 'coding'
@@ -148,7 +148,7 @@ const ZAI_RESET_ZONE_OFFSET_MS = 8 * 60 * 60 * 1000
 const ZAI_RESET_FURTHEST_MS = 31 * 24 * 60 * 60 * 1000
 const ZAI_RESET_SLACK_MS = 60 * 60 * 1000
 
-export function zaiStatedResetWaitMs(message: string, nowMs: number = Date.now()): number | undefined {
+function zaiStatedResetWaitMs(message: string, nowMs: number = Date.now()): number | undefined {
   const match = ZAI_RESET_SENTENCE.exec(message)
   if (match === null) return undefined
   const [year, month, day, hour, minute, second] = match.slice(1).map(Number) as [number, number, number, number, number, number]
@@ -164,7 +164,7 @@ export function zaiStatedResetWaitMs(message: string, nowMs: number = Date.now()
   return waitMs
 }
 
-export function mapZaiHttpFailure(status: number, body: unknown, headers?: { get(name: string): string | null }, nowMs: number = Date.now()): ZaiFault {
+function mapZaiHttpFailure(status: number, body: unknown, headers?: { get(name: string): string | null }, nowMs: number = Date.now()): ZaiFault {
   const o = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : undefined
   const err = typeof o?.error === 'object' && o.error !== null ? (o.error as Record<string, unknown>) : undefined
   const codeNum = Number(err?.code ?? o?.code)

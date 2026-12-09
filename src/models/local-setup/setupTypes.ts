@@ -1,12 +1,11 @@
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import type { ModelTransitionReceipt } from '../catalogue/modelTransition.js'
 import type { LocalServerTruth } from '../local-server/localServerTruth.js'
-import { LOCAL_WINDOW_LADDER, type LocalWindowFit } from '../local-server/localWindowFit.js'
+import { type LocalWindowFit } from '../local-server/localWindowFit.js'
 import type { KvGeometry } from '../local-server/localServerMemory.js'
 import type { CompatTool } from '../roads/openaicompat/compatChatClient.js'
 
 export const SETUP_MODEL_TAG = 'qwen3.5:9b'
-export const SETUP_MODEL_ID = 'local/qwen3.5:9b'
 export const SETUP_MODEL_LIBRARY = 'ollama.com/library/qwen3.5'
 export const SETUP_PROVE_FILE = 'notes.txt'
 export const SETUP_PROVE_PROMPT = `Read the file ${SETUP_PROVE_FILE} with the read_file tool and reply with only its first word.`
@@ -19,7 +18,6 @@ export const SETUP_CHOOSE_KEYS = '↑↓ choose · ↵ pick'
 export const SETUP_TESTED_WORDS = 'the tested one'
 export const SETUP_CURRENT_WORDS = 'current'
 export const SETUP_SHOW_BOUND = 32
-export const SETUP_WINDOW_LADDER: readonly number[] = LOCAL_WINDOW_LADDER
 export const SETUP_START_WAIT_MS = 60_000
 export const SETUP_START_POLL_MS = 500
 export const SETUP_INSTALL_WAIT_MS = 600_000
@@ -30,13 +28,13 @@ export const SETUP_EXEC_TIMEOUT_MS = 30 * 60_000
 export const SETUP_SERVE_LOG = 'local-setup/ollama-serve.log'
 
 export type SetupPlatform = 'darwin' | 'linux' | 'win32'
-export type SetupServerKind = LocalServerKind | 'none'
-export type OllamaInstallForm = 'path' | 'app' | 'brew' | 'systemd' | 'windows' | 'none'
+type SetupServerKind = LocalServerKind | 'none'
+type OllamaInstallForm = 'path' | 'app' | 'brew' | 'systemd' | 'windows' | 'none'
 export type InstallVia = 'brew' | 'dmg' | 'script' | 'exe'
 export type SetupStepNumber = 1 | 2 | 3 | 4 | 5 | 6
 export type SetupStepLabel = '1' | '2' | '2b' | '3' | '4' | '4b' | '5' | '6'
 export type SetupStepKind = 'find-server' | 'find-ollama' | 'install' | 'start' | 'choose' | 'pull' | 'window' | 'prove'
-export type SetupPick = { pick: string }
+type SetupPick = { pick: string }
 export type SetupConsent = 'run' | 'skip' | 'stop' | SetupPick
 
 export interface SetupPullCandidate {
@@ -93,7 +91,7 @@ export interface SessionModelSlice {
   foregroundTurnActive: boolean
 }
 
-export type SessionModelUpdater = <S extends SessionModelSlice>(prev: S) => S
+type SessionModelUpdater = <S extends SessionModelSlice>(prev: S) => S
 export type SessionModelSetter = (updater: SessionModelUpdater) => void
 
 export type SessionSwitchReceipt = { state: 'applied'; note?: string } | { state: 'queued' } | { state: 'no-op' } | { state: 'refused'; detail: string }

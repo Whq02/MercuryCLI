@@ -133,12 +133,6 @@ export function pinnedGitBash(): string | null {
 
 export const installedGitBashes = memoize((): string[] => gitBashCandidatePaths(findExecutableCandidates('git')).filter(pathExists))
 
-export function findGitBashPath(): string {
-  const location = locateGitBash()
-  if ('path' in location) return location.path
-  throw new Error(GIT_BASH_REMEDY)
-}
-
 export const windowsPathToPosixPath = memoizeWithLRU(
   win32ToPosixPath,
   windowsPath => windowsPath,

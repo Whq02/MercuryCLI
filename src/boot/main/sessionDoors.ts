@@ -1,6 +1,10 @@
 import { Command as CommanderCommand, Option } from 'commander'
 import { failCli, INTERACTIVE_BOOT_OPTIONS, RUN_OUTPUT_OPTIONS, type RootOptions } from './cli.js'
-import { defaultAction } from './defaultAction.js'
+
+async function defaultAction(prompt: string | undefined, opts: RootOptions): Promise<void> {
+  const { defaultAction: act } = await import('./defaultAction.js')
+  await act(prompt, opts)
+}
 
 export function registerSessionDoors(program: CommanderCommand, sessionOptions: (command: CommanderCommand) => RootOptions): CommanderCommand {
   program.action(async (prompt: string | undefined) => {

@@ -7,12 +7,12 @@ export interface SignInCopySaid { copied: boolean; copyNote: string | null; what
 
 export const SIGN_IN_COPY_ACK_MS = 2000
 
-export function signInCopyAnswerOf(receipt: Pick<ClipboardReceipt, 'settled' | 'noRoad'>): SignInCopyAnswer {
+function signInCopyAnswerOf(receipt: Pick<ClipboardReceipt, 'settled' | 'noRoad'>): SignInCopyAnswer {
   if (receipt.settled.some(road => road !== 'tmux-buffer')) return 'copied'
   return receipt.noRoad ? 'none' : 'offered'
 }
 
-export function signInCopyNote(answer: SignInCopyAnswer, what: SignInCopied): string | null {
+function signInCopyNote(answer: SignInCopyAnswer, what: SignInCopied): string | null {
   if (answer === 'copied') return null
   const next = what === 'URL' ? 'press c again for the URL on one line' : 'select the code above'
   return answer === 'none' ? `nothing copied — ${next}` : `sent to your terminal — if nothing pastes, ${next}`

@@ -41,7 +41,7 @@ function memoryOf(tags: readonly string[]): LlamaProjection['memory'] {
   return undefined
 }
 
-export function parseLlamaProjection(text: string): LlamaProjection | undefined {
+function parseLlamaProjection(text: string): LlamaProjection | undefined {
   const lines = text.split(/\r?\n/)
   const projected = PROJECTED.exec(text)
   const meets = MEETS_TARGET.exec(text)

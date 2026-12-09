@@ -55,7 +55,6 @@ const road = compatRoadCatalogue({
 
 export const getCachedFireworksCatalogue = road.getCached
 export const refreshFireworksCatalogue = road.refresh
-export const __resetFireworksCatalogueForTest = road.reset
 
 export function fireworksListedModel(snapshot: FireworksCatalogueSnapshot | null, id: string): FireworksLiveModel | undefined {
   const wanted = fireworksWireId(id).toLowerCase()

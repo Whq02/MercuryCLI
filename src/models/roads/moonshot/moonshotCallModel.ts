@@ -21,7 +21,7 @@ import { withDeadline } from '../../../platform/async/deadline.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { refreshKimiManagedUsage } from './moonshotUsageState.js'
 
-export const moonshotLaneProfile: CompatLaneProfile = {
+const moonshotLaneProfile: CompatLaneProfile = {
   lane: 'moonshot',
   providerLabel: 'Moonshot',
   resolveCredential: () => resolveMoonshotDispatchCredential(),

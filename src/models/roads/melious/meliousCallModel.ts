@@ -11,7 +11,7 @@ import { meliousChatCompletionsUrl, resolveMeliousApiKey } from './meliousAccoun
 import { getCachedMeliousCatalogue, isMeliousModelId, meliousListedModel, meliousWireId } from './meliousCatalogue.js'
 import { meliousRecordChunk, meliousRecordHeaders } from './meliousUsageState.js'
 
-export function buildMeliousExtras(args: LaneExtrasArgs): Record<string, unknown> {
+function buildMeliousExtras(args: LaneExtrasArgs): Record<string, unknown> {
   return {
     stream_options: { include_usage: true },
     ...(!args.thinkingEnabled ? { reasoning_effort: 'none' } : args.effortValue !== undefined ? { reasoning_effort: args.effortValue } : {}),
@@ -19,7 +19,7 @@ export function buildMeliousExtras(args: LaneExtrasArgs): Record<string, unknown
   }
 }
 
-export async function* streamMeliousChat(options: CompatStreamOptions): AsyncGenerator<CompatStreamEvent> {
+async function* streamMeliousChat(options: CompatStreamOptions): AsyncGenerator<CompatStreamEvent> {
   const base = options.url.replace(/\/chat\/completions$/, '')
   let output = false
   let failed = false

@@ -25,7 +25,7 @@ export interface StreamCutForensicsV1 {
   cause?: string
 }
 
-export const EDGE_HEADER_NAMES = ['cf-ray', 'cf-cache-status', 'x-request-id', 'openai-processing-ms', 'retry-after', 'content-type', 'server', 'date'] as const
+const EDGE_HEADER_NAMES = ['cf-ray', 'cf-cache-status', 'x-request-id', 'openai-processing-ms', 'retry-after', 'content-type', 'server', 'date'] as const
 
 const HEADER_VALUE_CAP = 80
 const SENT_WORDS_CAP = 200
@@ -40,7 +40,7 @@ export function edgeHeadersOf(headers: { get(name: string): string | null }): Re
   return out
 }
 
-export function requestSizeClassOf(bytes: number): string {
+function requestSizeClassOf(bytes: number): string {
   if (bytes < 16 * 1024) return 'small (under 16 KB)'
   if (bytes < 128 * 1024) return 'medium (16 KB to 128 KB)'
   if (bytes < 512 * 1024) return 'large (128 KB to 512 KB)'
@@ -54,7 +54,7 @@ export function dispatcherProtocolWords(fetchInjected: boolean): string {
   return options.allowH2 === false ? 'HTTP/1.1 (the dispatcher allows no HTTP/2)' : 'HTTP/2 allowed by the dispatcher'
 }
 
-export function streamCutPhaseOf(seen: { last: string; events: number }): StreamCutPhase {
+function streamCutPhaseOf(seen: { last: string; events: number }): StreamCutPhase {
   if (seen.events === 0) return 'before-first-event'
   switch (seen.last) {
     case 'text-delta':

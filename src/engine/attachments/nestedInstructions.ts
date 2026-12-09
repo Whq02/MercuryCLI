@@ -21,7 +21,7 @@ export async function getNestedInstructionAttachments(toolUseContext: ToolUseCon
   return attachments
 }
 
-export async function getNestedInstructionAttachmentsForFile(
+async function getNestedInstructionAttachmentsForFile(
   filePath: string,
   context: ToolUseContext,
   state: { toolPermissionContext: ToolPermissionContext },
@@ -56,7 +56,7 @@ function* ancestors(directory: string, stop?: string): Generator<string> {
   for (let next = directory; next !== stop && next !== parse(next).root; next = dirname(next)) yield next
 }
 
-export function getDirectoriesToProcess(targetPath: string, originalCwd: string): { nestedDirs: string[]; cwdLevelDirs: string[] } {
+function getDirectoriesToProcess(targetPath: string, originalCwd: string): { nestedDirs: string[]; cwdLevelDirs: string[] } {
   const nestedDirs = [...ancestors(dirname(resolve(targetPath)), originalCwd)]
     .filter(dir => dir.startsWith(originalCwd))
     .reverse()

@@ -28,7 +28,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const CATALOGUE_FETCH_TIMEOUT_MS = 15_000
 
-export interface HuggingfaceLiveProvider {
+interface HuggingfaceLiveProvider {
   provider: string
   status: string
   contextLength?: number
@@ -92,7 +92,7 @@ function decodeProvider(raw: unknown): HuggingfaceLiveProvider | undefined {
   }
 }
 
-export function decodeHuggingfaceModel(raw: unknown): HuggingfaceLiveModel | undefined {
+function decodeHuggingfaceModel(raw: unknown): HuggingfaceLiveModel | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const r = raw as Record<string, unknown>
   const id = str(r.id)
@@ -151,7 +151,7 @@ export async function fetchHuggingfaceLiveModels(opts: {
 
 const CATALOGUE_TTL_MS = 5 * 60_000
 
-export type HuggingfaceCatalogueKey = string
+type HuggingfaceCatalogueKey = string
 
 export interface HuggingfaceCatalogueSnapshot {
   key: HuggingfaceCatalogueKey
@@ -290,7 +290,7 @@ export function huggingfaceContextWindowFor(
 }
 
 
-export type HuggingfaceDisabledWhy = 'no-account' | 'auth-invalid' | 'catalogue-pending' | 'catalogue-error' | 'no-models'
+type HuggingfaceDisabledWhy = 'no-account' | 'auth-invalid' | 'catalogue-pending' | 'catalogue-error' | 'no-models'
 
 export type HuggingfaceAvailability =
   | {
@@ -365,7 +365,7 @@ export function getHuggingfaceAvailability(env: NodeJS.ProcessEnv = hostEnv()): 
 
 export const HUGGINGFACE_MODEL_GROUP = 'Mercury — Hugging Face models'
 export const HUGGINGFACE_CONNECT_OPTION_VALUE = '__mercury_huggingface_connect__'
-export const HUGGINGFACE_EXPAND_OPTION_VALUE = '__mercury_huggingface_expand__'
+const HUGGINGFACE_EXPAND_OPTION_VALUE = '__mercury_huggingface_expand__'
 
 const PICKER_ROW_BOUND = 24
 
@@ -453,9 +453,4 @@ export function getHuggingfaceModelOptions(env: NodeJS.ProcessEnv = hostEnv()): 
     })
   }
   return rows
-}
-
-export function __resetHuggingfaceCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
 }

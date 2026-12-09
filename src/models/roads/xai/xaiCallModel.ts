@@ -16,7 +16,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { xaiResponsesTransport } from './xaiResponsesTransport.js'
 import { mintConversationCacheKey } from '../../../platform/cache-clock/cacheDomain.js'
 
-export const xaiLaneProfile: CompatLaneProfile = {
+const xaiLaneProfile: CompatLaneProfile = {
   lane: 'xai',
   providerLabel: 'xAI',
   resolveCredential: async () => {

@@ -142,7 +142,6 @@ export function lldbDapFromMemo(): LldbDapResolution | null {
     lldbDapMemo = null
     return null
   }
-  void probeLldbDapAsync().catch(passedOver)
   return null
 }
 
@@ -216,7 +215,6 @@ export function probeGdbDapAsync(): Promise<GdbProbe> {
 export function gdbProbeFromMemo(): GdbProbe {
   if (findOnPathLocal('gdb') === undefined) return { viable: false, reason: 'no gdb on PATH' }
   const last = gdbProbeCache
-  if (last === null || gdbProbeFresh(hostEnv().PATH ?? '') === null) void probeGdbDapAsync().catch(passedOver)
   return last?.result ?? { viable: false, reason: 'gdb --version has not answered yet' }
 }
 

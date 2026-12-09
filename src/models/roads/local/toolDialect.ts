@@ -1,6 +1,6 @@
 import type { ZaiContentPart, ZaiTool, ZaiWireMessage } from '../zai/zaiClient.js'
 
-export const TOOL_DIALECT_WORDS = [
+const TOOL_DIALECT_WORDS = [
   'The tools you can use are declared below as JSON, one per line: the name, what it does, and the JSON Schema of its arguments.',
   'To call a tool, end your reply with one tool_call block per call, each holding one JSON object with the tool\'s name and its arguments, and write nothing after the last block:',
   '<tool_call>',
@@ -13,7 +13,7 @@ export function toolDialectSystemText(systemText: string, tools: readonly ZaiToo
   return `${systemText}\n\n${TOOL_DIALECT_WORDS}\n<tools>\n${tools.map(tool => JSON.stringify(tool)).join('\n')}\n</tools>`
 }
 
-export function toolDialectCall(name: string, argumentsJson: string): string {
+function toolDialectCall(name: string, argumentsJson: string): string {
   let args: unknown = {}
   try {
     args = JSON.parse(argumentsJson === '' ? '{}' : argumentsJson)
@@ -23,7 +23,7 @@ export function toolDialectCall(name: string, argumentsJson: string): string {
   return `<tool_call>\n${JSON.stringify({ name, arguments: args })}\n</tool_call>`
 }
 
-export function toolDialectResult(callId: string, name: string | undefined, text: string): string {
+function toolDialectResult(callId: string, name: string | undefined, text: string): string {
   return `<tool_result id="${callId}"${name !== undefined ? ` name="${name}"` : ''}>\n${text}\n</tool_result>`
 }
 

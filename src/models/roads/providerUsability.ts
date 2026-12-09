@@ -95,7 +95,7 @@ export interface ProviderUsabilityReads {
   carryWords?: (lane: ProviderId) => string | undefined
 }
 
-export function anthropicLimitReads(
+function anthropicLimitReads(
   clock: () => number = Date.now,
 ): Pick<ProviderUsabilityReads, 'anthropicLimitStatus' | 'anthropicLimitObservation'> {
   return {

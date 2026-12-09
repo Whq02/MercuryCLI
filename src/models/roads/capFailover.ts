@@ -1,7 +1,7 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { stringWidth } from '../../screen/renderer/stringWidth.js'
 import type { UsageWindowView } from './providerUsage.js'
-import { FIRST_WARNING_PCT, usageWarningTier, usageWindowState, type UsageWarningTier } from './usageTiers.js'
+import { usageWarningTier, usageWindowState, type UsageWarningTier } from './usageTiers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 type CapPosture = 'off' | 'offer' | 'auto'
@@ -87,7 +87,7 @@ export function capFailoverLaneOf(liveRoute: string | null): string | null {
   return capHandoff !== null && liveRoute !== null && liveRoute !== capHandoff.homeFamily ? liveRoute : null
 }
 
-export const FAILOVER_LINE_DEFAULT_MS = 120_000
+const FAILOVER_LINE_DEFAULT_MS = 120_000
 const FAILOVER_LINE_FLOOR_MS = 1000
 
 export function failoverLineMs(): number {
@@ -105,9 +105,9 @@ interface CapLaneLineFacts {
   resetText: string | undefined
 }
 
-export const CAP_LANE_LINE_TAIL = ' · /model to return'
+const CAP_LANE_LINE_TAIL = ' · /model to return'
 
-export function capLaneLineBody(facts: CapLaneLineFacts): string {
+function capLaneLineBody(facts: CapLaneLineFacts): string {
   const reset =
     facts.homeWindow !== null && (facts.homeWindow.state === 'rejected' || facts.homeWindow.state === 'warning') && facts.resetText !== undefined
       ? ` · ${facts.homeName} window resets ${facts.resetText}`
@@ -171,15 +171,6 @@ export function noteSlotWallObserved(family: string, active: string, walled: boo
   offerDismissals.delete(key)
   offerAutoActions.delete(key)
 }
-
-export function _resetOfferMemoriesForTesting(): void {
-  offerDismissals.clear()
-  offerAutoActions.clear()
-  answeredCapOffers.clear()
-  capHandoff = null
-  laneLine = null
-}
-
 
 type CapOfferDirection = 'handoff' | 'return'
 const answeredCapOffers = new Set<string>()
@@ -276,8 +267,6 @@ interface FamilyWindowReads {
   huggingfaceWall?: () => { resetsAtMs: number } | null
   laneBilling?: (family: string) => { state: 'credit-exhausted' | 'clear' }
 }
-
-export const CAP_APPROACHING_PCT = FIRST_WARNING_PCT
 
 function liveFamilyWindowReads(): Required<FamilyWindowReads> {
   return {
@@ -579,7 +568,7 @@ export function capUsageWords(window: FamilyWindowFact | null, resetText?: strin
   return window.state === 'warning' ? `approaching the ${name}` : `${name} clear`
 }
 
-export function orderFamiliesBySignIn(
+function orderFamiliesBySignIn(
   families: readonly string[],
   signInAt: (family: string) => number | undefined,
 ): string[] {
@@ -594,7 +583,7 @@ export function orderFamiliesBySignIn(
     .map(entry => entry.family)
 }
 
-export function deriveCapFailoverCandidates(
+function deriveCapFailoverCandidates(
   home: string | null,
   usability: Record<string, { usable: boolean; blockers: string[]; credential?: 'oauth' | 'api-key' | 'keyless' | 'none' }>,
   targetModelOf: (route: string) => string | undefined,
@@ -686,10 +675,6 @@ function newestFirstPartyFrontierMember(fallback: string): string {
   } catch {
     return fallback
   }
-}
-
-export function _firstPartyFrontierMemberForTest(fallback: string): string {
-  return newestFirstPartyFrontierMember(fallback)
 }
 
 export function liveCapFailoverCandidates(home: string | null): CapFailoverCandidateSet {

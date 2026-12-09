@@ -34,8 +34,7 @@ import { type EngineLeg, legCard } from './legCard.js'
 import { type LoginFamilyFocus, idleCard, idleRowsOf, waitingCard, successCard, errorCard } from './flowCards.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 
-export { MORE_BELOW_ROW, READINESS_ROWS } from './readiness.js'
-export { type LoginFamilyFocus, type SignInCardFit, signInCardFit } from './flowCards.js'
+export { type LoginFamilyFocus } from './flowCards.js'
 
 const KNOWN_ENGINE_LEGS = new Set<string>([
   'anthropic', 'openai', 'openrouter', 'gemini', 'huggingface', 'moonshot', 'zai',
@@ -326,5 +325,3 @@ export function ConsoleOAuthFlow({
       return frame(<Text dimColor>Retrying…</Text>)
   }
 }
-
-export default ConsoleOAuthFlow

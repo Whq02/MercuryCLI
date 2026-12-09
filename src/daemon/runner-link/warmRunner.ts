@@ -4,9 +4,8 @@ import { readFileSync, statSync } from 'node:fs'
 import { freemem } from 'node:os'
 import { join } from 'node:path'
 
-import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
-import { minutesKnobToMs } from '../../platform/async/deadline.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { MERCURY_PROJECT_DIR, resolveProjectConfigPath } from '../../platform/settings/projectConfig.js'
 import { resolveOpenaiAccount } from '../../models/roads/openai/openaiAccounts.js'
@@ -22,14 +21,10 @@ import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import type { RunnerDoor } from './runnerConnection.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-const DEFAULT_WARM_RUNNER_IDLE_RETIRE_MINUTES = 5
+const WARM_RUNNER_IDLE_RETIRE_MS = 5 * 60_000
 
 export function availableHostMemory(): number {
   return process.availableMemory?.() ?? freemem()
-}
-
-export function warmRunnerIdleRetireMs(): number {
-  return minutesKnobToMs(flagEnv('MERCURY_WARM_RUNNER_IDLE_RETIRE_MINUTES'), DEFAULT_WARM_RUNNER_IDLE_RETIRE_MINUTES)
 }
 
 export function warmRunnerPoolEnabled(): boolean {
@@ -467,7 +462,7 @@ function retireWarmRunner(workspaceId: string, reason: string, deps: WarmRunnerD
 }
 
 export function sweepIdleWarmRunners(deps: WarmRunnerDeps, opts: { nowMs?: number; thresholdMs?: number } = {}): number {
-  const thresholdMs = opts.thresholdMs ?? warmRunnerIdleRetireMs()
+  const thresholdMs = opts.thresholdMs ?? WARM_RUNNER_IDLE_RETIRE_MS
   if (!(thresholdMs > 0)) return 0
   const roster = deps.roster()
   if (!roster) return 0

@@ -579,20 +579,3 @@ export function setStatsStore(
 ): void {
   statsHandle.statsStore = store
 }
-
-export function resetStateForTests(): void {
-  if (process.env.NODE_ENV !== 'test') {
-    throw new Error('resetStateForTests is only available under NODE_ENV=test')
-  }
-  sessionIdentity = new SessionIdentityOwner()
-  usageLedger = new UsageLedgerOwner()
-  interactionClock = new InteractionClockOwner()
-  modelConfig = new ModelConfigOwner()
-  posture = new PostureOwner()
-  bootConfig = new BootConfigOwner()
-  apiCapture = new ApiCaptureOwner()
-  cacheLatches = new CacheLatchOwner()
-  collections = new CollectionsOwner()
-  hookRegistry = new HookRegistryOwner()
-  statsHandle = new StatsHandleOwner()
-}

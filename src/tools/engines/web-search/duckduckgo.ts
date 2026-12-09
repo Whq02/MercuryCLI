@@ -1,4 +1,3 @@
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { fetchWithProviderDeadline } from '../../../models/roads/fetchDeadline.js'
 import { DUCKDUCKGO_OFF_DOORS, DUCKDUCKGO_TERMS, duckduckgoScrapingEnabled } from './searchSetting.js'
@@ -30,14 +29,6 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 const DDG_HTML_URL = 'https://html.duckduckgo.com/html/'
 const DDG_LITE_URL = 'https://lite.duckduckgo.com/lite/'
 const REQUEST_TIMEOUT_MS = 12_000
-
-export function duckduckgoHtmlUrl(): string {
-  return flagEnv('MERCURY_SEARCH_DDG_HTML_URL')?.trim() || DDG_HTML_URL
-}
-export function duckduckgoLiteUrl(): string {
-  return flagEnv('MERCURY_SEARCH_DDG_LITE_URL')?.trim() || DDG_LITE_URL
-}
-
 
 type DuckDuckGoPage =
   | { kind: 'results'; hits: SearchHit[] }
@@ -168,14 +159,14 @@ export async function keylessSearch(request: SearchRequest, io: KeylessSearchIo 
   let outcome = await withSearchTurn('duckduckgo', DDG_RATE_POLICY, clock, request.signal, async waitMs => {
     if (request.signal?.aborted) return searchFailure('aborted', 'duckduckgo', 'cancelled')
     if (waitMs > 0) return searchFailure('rate-limited', 'duckduckgo', `cooling down ${secondsLeftLabel(waitMs)}; no request was made`)
-    return attemptDoor('duckduckgo', duckduckgoHtmlUrl(), request, io, clock)
+    return attemptDoor('duckduckgo', DDG_HTML_URL, request, io, clock)
   })
   if (!outcome.ok && (outcome.kind === 'network' || outcome.kind === 'parse-failed')) {
     notes.push(failureLine(outcome))
     outcome = await withSearchTurn('duckduckgo', DDG_RATE_POLICY, clock, request.signal, async waitMs => {
       if (request.signal?.aborted) return searchFailure('aborted', 'duckduckgo-lite', 'cancelled')
       if (waitMs > 0) return searchFailure('rate-limited', 'duckduckgo', `cooling down ${secondsLeftLabel(waitMs)}; no request was made`)
-      return attemptDoor('duckduckgo-lite', duckduckgoLiteUrl(), request, io, clock)
+      return attemptDoor('duckduckgo-lite', DDG_LITE_URL, request, io, clock)
     })
   }
   if (!outcome.ok && outcome.kind === 'aborted') return outcome

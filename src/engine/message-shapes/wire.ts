@@ -341,7 +341,7 @@ export type ImageBlockParam = {
   cache_control?: CacheControlEphemeral | null
 }
 
-export type DocumentBlockParam = {
+type DocumentBlockParam = {
   type: 'document'
   source: Base64PDFSource | PlainTextSource | ContentBlockSource | URLPDFSource
   cache_control?: CacheControlEphemeral | null

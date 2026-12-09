@@ -114,7 +114,3 @@ export function meliousCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()) {
   })
   return { rows, source: snapshot && snapshot.fetchedAtMs > 0 ? { kind: 'live' as const, count: snapshot.models.length, otherLines: snapshot.otherLines, fetchedAtMs: snapshot.fetchedAtMs } : { kind: 'unread' as const } }
 }
-export function meliousPricingString(id: string): string | undefined {
-  const pricing = meliousListedModel(id)?.pricing
-  return pricing ? `€${pricing.inputPerMtokEUR}/€${pricing.outputPerMtokEUR} per Mtok` : undefined
-}

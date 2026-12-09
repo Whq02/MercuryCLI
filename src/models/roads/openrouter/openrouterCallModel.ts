@@ -57,7 +57,7 @@ export function openrouterWireModelId(modelId: string): string {
   return slug
 }
 
-export const openrouterLaneProfile: CompatLaneProfile = {
+const openrouterLaneProfile: CompatLaneProfile = {
   lane: 'openrouter',
   providerLabel: 'OpenRouter',
   resolveCredential: () => {

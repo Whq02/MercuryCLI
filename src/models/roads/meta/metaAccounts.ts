@@ -9,9 +9,9 @@ import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export const MUSE_CODE_OAUTH_CLIENT_ID = '1031625952748946'
-export const META_API_VERSION = '1.0.0'
-export const META_DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
+const MUSE_CODE_OAUTH_CLIENT_ID = '1031625952748946'
+const META_API_VERSION = '1.0.0'
+const META_DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 
 const META_AUTH_FILE_NAME = '.meta-auth.json'
 const META_EXCHANGE_TIMEOUT_MS = 20_000
@@ -19,7 +19,7 @@ const META_DEFAULT_INTERVAL_SEC = 5
 
 export type MetaSourceKind = 'muse-code' | 'api-key'
 
-export interface MetaUsageWindowRecord {
+interface MetaUsageWindowRecord {
   usedPercent?: number
   resetsAtMs?: number
   windowDurationMins?: number
@@ -61,11 +61,11 @@ export function metaAuthBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return (override ? override.replace(/\/+$/, '').replace(/\/v1$/, '') : 'https://auth.meta.com').replace(/\/+$/, '')
 }
 
-export function metaDeviceAuthUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
+function metaDeviceAuthUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${metaAuthBase(env)}/oidc/device/authorization/`
 }
 
-export function metaDeviceTokenUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
+function metaDeviceTokenUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${metaAuthBase(env)}/oidc/device/token/`
 }
 
@@ -94,7 +94,7 @@ function readAuthFile(): MetaAuthFile | null {
   return null
 }
 
-export function parseMetaResetAtMs(value: unknown): number | undefined {
+function parseMetaResetAtMs(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
     return value < 1e11 ? Math.round(value * 1000) : Math.round(value)
   }
@@ -129,7 +129,7 @@ function decodeWindowRecord(raw: unknown): MetaUsageWindowRecord | undefined {
   }
 }
 
-export function decodeMetaSubsUsage(raw: unknown): MetaSubsUsageRecord | undefined {
+function decodeMetaSubsUsage(raw: unknown): MetaSubsUsageRecord | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
   const obj = raw as Record<string, unknown>
   const window = decodeWindowRecord(obj.window)
@@ -187,7 +187,7 @@ export function metaMuseCodeFacts(): MetaMuseCodeFacts | undefined {
   return facts
 }
 
-export function readPreferredMetaSource(): MetaSourceKind | undefined {
+function readPreferredMetaSource(): MetaSourceKind | undefined {
   const value = readAuthFile()?.preferredSource
   return value === 'muse-code' || value === 'api-key' ? value : undefined
 }

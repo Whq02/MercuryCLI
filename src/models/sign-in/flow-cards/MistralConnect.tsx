@@ -49,5 +49,3 @@ export function MistralConnect({ onResult, onBack }: {
     </Box>
   )
 }
-
-export default MistralConnect

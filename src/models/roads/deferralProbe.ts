@@ -28,7 +28,7 @@ interface ProbeStoreFile {
 
 const STORE_FILE = 'tool-deferral-probe.json'
 const REPROBE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
-export const PROBE_BETA_HEADER = 'advanced-tool-use-2025-11-20'
+const PROBE_BETA_HEADER = 'advanced-tool-use-2025-11-20'
 
 
 let cache: { path: string; file: ProbeStoreFile } | null = null
@@ -103,21 +103,14 @@ export function readGatewayProbeVerdict(host: string, now: () => number = Date.n
   return record.verdict
 }
 
-export function readGatewayProbeRecord(host: string): GatewayProbeRecord | undefined {
-  return readStore().hosts[host]
-}
-
 export function recordGatewayProbe(host: string, record: GatewayProbeRecord): void {
   const file = readStoreForWrite()
   if (file === null) return
   writeStore({ version: 1, hosts: { ...file.hosts, [host]: record } })
 }
-export function _resetGatewayProbeStoreForTesting(): void {
-  cache = null
-}
 
 
-export function gatewayProbeBody(model: string): AnthropicMessageParams {
+function gatewayProbeBody(model: string): AnthropicMessageParams {
   return {
     model,
     max_tokens: 1,
@@ -149,7 +142,7 @@ function firstLine(text: string): string {
   return line.length > 200 ? `${line.slice(0, 200)}…` : line
 }
 
-export function classifyGatewayProbe(answer: GatewayProbeAnswer): GatewayProbeClassification {
+function classifyGatewayProbe(answer: GatewayProbeAnswer): GatewayProbeClassification {
   const { status, bodyText } = answer
   const evidence = status === null ? `no reply: ${firstLine(bodyText)}` : `http ${status}: ${firstLine(bodyText)}`
   if (status === null) return { kind: 'indeterminate', reason: 'unreachable', evidence }
@@ -206,11 +199,6 @@ export async function ensureGatewayProbe(
   }
 }
 
-export function _resetGatewayProbeFlightsForTesting(): void {
-  inFlight.clear()
-  attempted.clear()
-}
-
 const OPENAI_GATEWAY_PROBE_KEY_PREFIX = 'openai:'
 
 export const OPENAI_FIRST_PARTY_PROBE_KEY = `${OPENAI_GATEWAY_PROBE_KEY_PREFIX}first-party`
@@ -221,7 +209,7 @@ export function openaiGatewayProbeKey(host: string): string {
 
 export const OPENAI_NATIVE_DEFERRAL_REFUSAL = /defer_loading|tool_search/i
 
-export function openaiGatewayProbeBody(model: string): OpenaiResponsesRequest {
+function openaiGatewayProbeBody(model: string): OpenaiResponsesRequest {
   return {
     model,
     instructions: 'Reply with the single word ok.',
@@ -243,7 +231,7 @@ export function openaiGatewayProbeBody(model: string): OpenaiResponsesRequest {
   }
 }
 
-export function classifyOpenaiGatewayProbe(answer: GatewayProbeAnswer): GatewayProbeClassification {
+function classifyOpenaiGatewayProbe(answer: GatewayProbeAnswer): GatewayProbeClassification {
   const { status, bodyText } = answer
   const evidence = status === null ? `no reply: ${firstLine(bodyText)}` : `http ${status}: ${firstLine(bodyText)}`
   if (status === null) return { kind: 'indeterminate', reason: 'unreachable', evidence }

@@ -7,7 +7,7 @@ const KNOWN_PROVIDERS: ReadonlySet<CallModelRoute> = new Set([
   ...PROVIDER_ID_SPACES.map(space => space.route),
 ])
 
-export function normalizeDisabledProviderId(raw: string): CallModelRoute | undefined {
+function normalizeDisabledProviderId(raw: string): CallModelRoute | undefined {
   const lowered = raw.trim().toLowerCase()
   if (!lowered) return undefined
   if (lowered === 'claude' || lowered === 'claudeai' || lowered === 'console') return 'anthropic'

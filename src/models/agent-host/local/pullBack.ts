@@ -13,7 +13,7 @@ const runGit = promisify(execFile)
 type PullBackSource = { readonly target: SshTarget; readonly worktree: string; readonly base: string }
 
 export type PulledCommit = { readonly id: string; readonly subject: string }
-export type PulledLink = { readonly path: string; readonly target: string; readonly kind: 'symlink' | 'gitlink' }
+type PulledLink = { readonly path: string; readonly target: string; readonly kind: 'symlink' | 'gitlink' }
 export type PulledAdvisories = {
   readonly steers?: readonly string[]
   readonly links?: readonly PulledLink[]
@@ -34,7 +34,7 @@ const CONTROL_CHAR_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)/
 const CONTROL_CHAR_PATH = /[\p{Cc}\p{Cf}]/u
 const MAX_INSPECT_BYTES = 64 * 1024 * 1024
 
-export const stripControlChars = (text: string): string => text.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim()
+const stripControlChars = (text: string): string => text.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim()
 
 function instructionTargets(): readonly string[] {
   const targets = new Set<string>()
@@ -221,7 +221,7 @@ function assertBundleHeader(bundle: string): void {
   }
 }
 
-export async function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: string, signal: AbortSignal, options: { readonly since?: string; readonly maxInspectBytes?: number } = {}): Promise<PulledBack> {
+async function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: string, signal: AbortSignal, options: { readonly since?: string; readonly maxInspectBytes?: number } = {}): Promise<PulledBack> {
   assertBundleHeader(bundle)
   const ref = pullBackRef(lease)
   await checked('git', ['-c', 'fetch.fsckObjects=true', '-c', 'transfer.fsckObjects=true', 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--end-of-options', bundle, `+HEAD:${ref}`], { cwd: repo, signal })

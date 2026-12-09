@@ -4,8 +4,8 @@ import { resolveProviderKeyCommand } from '../providerKeyCommand.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 
-export const ZEN_API_BASE_URL = 'https://opencode.ai/zen/v1'
-export const ZEN_GO_API_BASE_URL = 'https://opencode.ai/zen/go/v1'
+const ZEN_API_BASE_URL = 'https://opencode.ai/zen/v1'
+const ZEN_GO_API_BASE_URL = 'https://opencode.ai/zen/go/v1'
 export const ZEN_ENV_KEY = 'OPENCODE_API_KEY'
 
 const goneBases = new Set<string>()
@@ -45,10 +45,6 @@ export function zenFetch(fetchImpl: typeof fetch): typeof fetch {
     logForDebugging(`[zen] ${base} answered HTTP ${response.status}; this session uses ${fallback}`)
     return moved
   }) as typeof fetch
-}
-
-export function __resetZenBaseFallbackForTest(): void {
-  goneBases.clear()
 }
 
 export function zenChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv()): string {

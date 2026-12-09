@@ -179,7 +179,7 @@ function oauthErrorType(error: unknown): string | undefined {
   return undefined
 }
 
-export class OAuthRefreshHttpError extends Error {
+class OAuthRefreshHttpError extends Error {
   constructor(
     message: string,
     readonly status: number,

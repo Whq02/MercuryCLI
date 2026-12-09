@@ -9,7 +9,6 @@ import {
   advisorClockStart,
   advisorDefaultClock,
   appendAdvisorRow,
-  loadAdvisorContext,
   maybeFoldAdvisorContext,
   type AdvisorContext,
   type AdvisorRow,
@@ -25,12 +24,12 @@ import {
   type AdvisorSettings,
 } from './advisorSettings.js'
 
-export const ADVISOR_NOTE_MAX_LINES = 8
-export const DIGEST_ROW_CLIP = 600
-export const DIGEST_INPUT_STRING_CLIP = 400
-export const DIGEST_MAX_CHARS = 60_000
-export const DIGEST_RESULT_CLIP = DIGEST_MAX_CHARS
-export const ADVISOR_MEMORY_NOTES = 12
+const ADVISOR_NOTE_MAX_LINES = 8
+const DIGEST_ROW_CLIP = 600
+const DIGEST_INPUT_STRING_CLIP = 400
+const DIGEST_MAX_CHARS = 60_000
+const DIGEST_RESULT_CLIP = DIGEST_MAX_CHARS
+const ADVISOR_MEMORY_NOTES = 12
 
 export const ADVISOR_SYSTEM_PROMPT = [
   'You are the Advisor: a second model that reads a working agent\'s conversation on a cadence and writes the agent one short note. The agent is an AI coding assistant working for an operator inside the Mercury harness. You are not the operator and you never address the operator; you speak to the agent alone, in the second person.',
@@ -46,7 +45,7 @@ export const ADVISOR_SYSTEM_PROMPT = [
   'Never restate the conversation, never praise, never give the agent a new task the operator did not ask for, and never speak as the operator. Plain text only: no headings, no code fences unless quoting a command.',
 ].join('\n')
 
-export const ADVISOR_CARRY_ON = 'carry on'
+const ADVISOR_CARRY_ON = 'carry on'
 
 const textOfBlocks = (content: unknown): string => {
   if (typeof content === 'string') return content
@@ -141,7 +140,7 @@ export function renderAdvisorMemory(rows: readonly AdvisorRow[]): string {
     .join('\n')
 }
 
-export function composeNotePrompt(memory: string, digest: string): string {
+function composeNotePrompt(memory: string, digest: string): string {
   return [
     '<your_earlier_notes>',
     memory,
@@ -245,16 +244,4 @@ export async function composeAdvisorNote(
   })
   if (text.trim().toLowerCase() === ADVISOR_CARRY_ON) return null
   return { text, origin: { kind: 'advisor', model, minutes: settings.minutes, at } }
-}
-
-export async function advisorTurnSettled(
-  agentId: string,
-  messages: readonly Message[],
-  road: AdvisorRoad = {},
-): Promise<AdvisorNote | null> {
-  const settings = road.settings ?? readAdvisorSettings()
-  if (advisorSeatRefusal(road.seat ?? 'main', settings, road.chat) !== undefined) return null
-  const context = await loadAdvisorContext(agentId, advisorContextOptions(road))
-  if (!advisorNoteDue(context, settings.minutes, advisorClock(road)())) return null
-  return composeAdvisorNote(context, messages, { ...road, settings })
 }

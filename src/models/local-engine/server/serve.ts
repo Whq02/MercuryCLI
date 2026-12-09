@@ -100,7 +100,7 @@ export function parseServeArgs(argv: readonly string[]): ServeArgs {
 const gib2 = (bytes: number): string => (bytes / GIB).toFixed(2)
 const projectedWords = (window: number, seat: { needBytes: number; limitBytes: number }): string => `llama.cpp projects that one stream at a ${window}-token window needs ${gib2(seat.needBytes)} GiB of the ${gib2(seat.limitBytes)} GiB the GPU has`
 
-export function admission(point: EngineCheckpoint, window: number, promptCacheGib: number, ramBytes: number, gpu?: EngineGpu, llamaBuild?: number, projected?: (seat: EngineSeat) => LlamaProjection | undefined): Omit<EnginePlacement, 'fits'> & { line?: string } {
+function admission(point: EngineCheckpoint, window: number, promptCacheGib: number, ramBytes: number, gpu?: EngineGpu, llamaBuild?: number, projected?: (seat: EngineSeat) => LlamaProjection | undefined): Omit<EnginePlacement, 'fits'> & { line?: string } {
   const { fits, ...placed } = placeEngine({ ...point, promptCacheGib }, window, { cpuBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), ...(gpu !== undefined ? { gpu } : {}), ...(llamaBuild !== undefined ? { llamaBuild } : {}), ...(projected !== undefined ? { projected } : {}) })
   if (fits) return placed
   if (placed.refused) return { ...placed, line: `${point.family}: ${projectedWords(window, placed)}; lower --context` }
@@ -108,7 +108,7 @@ export function admission(point: EngineCheckpoint, window: number, promptCacheGi
   return { ...placed, line: `${point.family}: one stream at a ${window}-token window takes ${gib2(placed.parts.cache)} GiB, more than the ${gib2(left)} GiB left under the load limit; lower --context` }
 }
 
-export function readKeyFile(path: string): string[] {
+function readKeyFile(path: string): string[] {
   const keys = readFileSync(path, 'utf8')
     .split(/\r?\n/)
     .map(line => line.trim())
@@ -122,7 +122,7 @@ export function readKeyFile(path: string): string[] {
 type LlamaDraft = Pick<Extract<EngineDraft, { type: 'draft-mtp' }>, 'type' | 'depth'> | (Pick<Extract<EngineDraft, { type: 'draft-dflash2' }>, 'type' | 'depth'> & { file: string })
 type LlamaServe = { model: string; name: string; window: number; port: number; promptCacheGib: number; backend: EngineBackend; kv: EngineKv; draft?: LlamaDraft }
 
-export function llamaServerArgs(serve: LlamaServe): string[] {
+function llamaServerArgs(serve: LlamaServe): string[] {
   const draft =
     serve.draft === undefined
       ? []
@@ -189,7 +189,7 @@ type Rec = Record<string, unknown>
 const rec = (v: unknown): Rec | undefined => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Rec) : undefined)
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
-export function translateRequest(body: Rec): Rec {
+function translateRequest(body: Rec): Rec {
   const effort = typeof body.reasoning_effort === 'string' ? body.reasoning_effort : undefined
   const out: Rec = { ...body }
   delete out.thinking_budget
@@ -201,7 +201,7 @@ export function translateRequest(body: Rec): Rec {
   return out
 }
 
-export function translateReply(chunk: Rec): Rec {
+function translateReply(chunk: Rec): Rec {
   const usage = rec(chunk.usage)
   if (usage === undefined) return chunk
   const cached = num(rec(usage.prompt_tokens_details)?.cached_tokens) ?? num(rec(chunk.timings)?.cache_n)
@@ -223,7 +223,7 @@ function translateSseLine(line: string): string {
   return `data: ${JSON.stringify(translateReply(chunk))}\n`
 }
 
-export class SseTransformer {
+class SseTransformer {
   private rest = ''
 
   push(text: string): string {
@@ -288,7 +288,7 @@ function freePort(): Promise<number> {
   })
 }
 
-export function tasklistMemoryBytes(stdout: string): number | undefined {
+function tasklistMemoryBytes(stdout: string): number | undefined {
   const line = stdout.split(/\r?\n/).map(row => row.trim()).filter(row => row !== '').pop() ?? ''
   const cell = /"([^"]*)"\s*$/.exec(line)?.[1] ?? line.split(',').pop() ?? ''
   const digits = cell.replace(/[^0-9]/g, '')
@@ -336,7 +336,7 @@ async function innerContext(port: number): Promise<number | undefined> {
   }
 }
 
-export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(env)) if (!key.startsWith('LLAMA_ARG_') && key !== 'LLAMA_API_KEY') out[key] = value
   out.LLAMA_LOG_COLORS = '0'
@@ -382,10 +382,6 @@ function writeChildRecords(port: number, records: readonly ChildRecord[]): void 
   writeFileSync(file, records.map(record => `${record.pid}\n${record.token}\n`).join(''), { mode: 0o600 })
 }
 
-export function readChildPidFile(port: number): ChildRecord | undefined {
-  return readChildRecords(port)[0]
-}
-
 function forgetChildren(port: number, gone: (record: ChildRecord) => boolean): void {
   writeChildRecords(port, readChildRecords(port).filter(record => !gone(record)))
 }
@@ -422,7 +418,7 @@ export async function reapStaleChild(port: number, platform: NodeJS.Platform, sa
   return stopped
 }
 
-export async function rememberChild(port: number, pid: number, startToken: (pid: number) => Promise<string | null> = getProcessStartTokenAsync): Promise<void> {
+async function rememberChild(port: number, pid: number, startToken: (pid: number) => Promise<string | null> = getProcessStartTokenAsync): Promise<void> {
   const token = (await startToken(pid)) ?? ''
   writeChildRecords(port, [{ pid, token }, ...readChildRecords(port).filter(record => record.pid !== pid)])
 }

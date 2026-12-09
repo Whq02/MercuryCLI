@@ -1,7 +1,6 @@
 import { configuredCompatEndpoints } from '../../roads/openaicompat/compatAccounts.js'
 import { cachedCompatCatalogue, compatEndpointPodTerminated } from '../../roads/openaicompat/compatCatalogue.js'
 import { META_SIGN_IN_ROADS } from '../../facts/loginWords.js'
-import { keysOf } from '../../../platform/primitives/entriesOf.js'
 import { keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
 import { offeredSignIn, signInRows } from '../slot/rows.js'
 export type LoginFamilyValue =
@@ -39,7 +38,7 @@ export interface LoginFamilyRow {
 }
 
 export const META_LOGIN_FAMILY_LABEL = `Meta — ${META_SIGN_IN_ROADS}`
-export const ANTHROPIC_FAMILY_ROW_LABEL = 'Anthropic — Claude subscription or Console sign-in / API key'
+const ANTHROPIC_FAMILY_ROW_LABEL = 'Anthropic — Claude subscription or Console sign-in / API key'
 
 export function hostRowLabel(host: KeyHost): string {
   return `${host.label} — ${host.addressIsYours ? 'a gateway you run, key optional' : 'API key'}`
@@ -168,8 +167,6 @@ export const KEY_PAGES: Record<KeyFamilyValue, string> = {
   qwen: 'modelstudio.alibabacloud.com',
   bedrock: 'console.aws.amazon.com/bedrock',
 }
-
-export const KEY_FAMILIES: KeyFamilyValue[] = keysOf(KEY_PAGES)
 
 export function keyPageMenuWord(family: KeyFamilyValue): string {
   return family === 'huggingface' ? 'Access Tokens' : 'API Keys'

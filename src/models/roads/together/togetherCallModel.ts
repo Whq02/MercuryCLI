@@ -11,7 +11,7 @@ import { TOGETHER_ENV_KEY, resolveTogetherAccount, resolveTogetherApiKey, togeth
 import { cachedLiveIds, getCachedTogetherCatalogue, togetherListedModel } from './togetherCatalogue.js'
 import { TOGETHER_DISPLAY_PINS, togetherDisplayPin, togetherThinkingDial, togetherWireId } from '../../facts/pins/togetherPins.js'
 
-export function buildTogetherExtras(args: LaneExtrasArgs): Record<string, unknown> {
+function buildTogetherExtras(args: LaneExtrasArgs): Record<string, unknown> {
   return {
     stream_options: { include_usage: true },
     ...(args.conversationKey !== undefined ? { prompt_cache_key: mintConversationCacheKey(args.conversationKey) } : {}),

@@ -96,5 +96,3 @@ export function NousConnect({ onResult, onBack }: {
     </Box>
   )
 }
-
-export default NousConnect

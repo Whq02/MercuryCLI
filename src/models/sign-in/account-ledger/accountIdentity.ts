@@ -25,10 +25,6 @@ export function forgetScopeIdentity(dir?: string): void {
   else cache.delete(dir)
 }
 
-export function _resetIdentityCacheForTesting(): void {
-  forgetScopeIdentity()
-}
-
 export interface ResolveIdentityDeps {
   readCreds?: typeof readAccountOAuthCreds
   fetchImpl?: typeof fetch
@@ -139,7 +135,7 @@ async function resolveUncached(
   }
 }
 
-export function healScopeIdentitySnapshot(
+function healScopeIdentitySnapshot(
   dir: string,
   identity: { email: string; uuid?: string },
 ): void {

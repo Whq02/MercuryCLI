@@ -163,7 +163,7 @@ export function getProxyFetchOptions(opts?: { forAnthropicAPI?: boolean }): {
 }
 
 
-export function getAddressFamily(options: { family?: number | string }): number {
+function getAddressFamily(options: { family?: number | string }): number {
   const family = options.family
   if (family === 0 || family === 4 || family === 6) return family
   if (family === 'IPv6') return 6
@@ -226,7 +226,7 @@ function buildProxyAgentOptions(uri: string): ProxyDispatcherOptions {
 let proxyDispatcherCache = new Map<string, Dispatcher>()
 let tunnelAgentCache = new Map<string, HttpsProxyAgent<string>>()
 
-export function getProxyAgent(uri: string): Dispatcher {
+function getProxyAgent(uri: string): Dispatcher {
   const cached = proxyDispatcherCache.get(uri)
   if (cached !== undefined) return cached
   const agent = new EnvHttpProxyAgent(buildProxyAgentOptions(uri))
@@ -283,13 +283,6 @@ function proxyRouteInterceptor(
 
 let globalInterceptorId: number | null = null
 let directFetchDispatcher: Dispatcher | undefined
-let globalTransportConfigured = false
-
-export function ensureDirectHttp1Dispatcher(): void {
-  if (!isBunRuntime() && !globalTransportConfigured) {
-    setGlobalDispatcher(directFetchDispatcher ??= new Agent({ allowH2: false }))
-  }
-}
 
 export function configureGlobalAgents(): void {
   if (globalInterceptorId !== null) {
@@ -304,21 +297,16 @@ export function configureGlobalAgents(): void {
     axios.defaults.proxy = false
     globalInterceptorId = axios.interceptors.request.use(proxyRouteInterceptor(getTunnelAgent(proxy), getMTLSAgent()))
     setGlobalDispatcher(getProxyAgent(proxy))
-    globalTransportConfigured = true
     return
   }
   const agent = getMTLSAgent()
   if (agent) {
     axios.defaults.httpsAgent = agent
     const { dispatcher } = getTLSFetchOptions()
-    if (dispatcher) {
-      setGlobalDispatcher(dispatcher)
-      globalTransportConfigured = true
-    }
+    if (dispatcher) setGlobalDispatcher(dispatcher)
     return
   }
-  globalTransportConfigured = false
-  ensureDirectHttp1Dispatcher()
+  if (!isBunRuntime()) setGlobalDispatcher(directFetchDispatcher ??= new Agent({ allowH2: false }))
 }
 
 export function clearProxyCache(): void {

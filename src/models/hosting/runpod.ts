@@ -27,7 +27,7 @@ export const createRefusal = (error: unknown): RunpodHttpError | undefined => er
 export const clusterCreateRefusal = (error: unknown): RunpodHttpError | undefined => error instanceof RunpodHttpError && clusterRefusalStatuses.includes(error.status) ? error : undefined
 export const cents = (amount: number): number => Math.round(amount * 100)
 
-export function podLogLines(stream: string): string[] {
+function podLogLines(stream: string): string[] {
   const lines: string[] = []
   for (const frame of stream.split(/\r?\n\r?\n/)) {
     const data = frame.split(/\r?\n/).filter(row => row.startsWith('data:')).map(row => row.slice(5).trim()).join('\n')

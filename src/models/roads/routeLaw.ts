@@ -13,11 +13,8 @@ export {
   classifyModelRoute,
   COMPAT_MODEL_PREFIX,
   PROVIDER_ID_SPACES,
-  isQualifiedProviderId,
-  qualifiedIdSpaceOf,
   type CallModelRoute,
   type ModelRouteVerdict,
-  type ProviderIdSpace,
 } from './idSpaces.js'
 
 const PROVIDER_DISPLAY_NAMES: Record<CallModelRoute, string> = {

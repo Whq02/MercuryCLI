@@ -46,7 +46,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { TimerHandle } from '../../../platform/async/timers.js'
 
 const TOTAL_TIMEOUT_MS = 50 * 60_000
-export const OLLAMA_WIRE_DUMP_CHARS = 2_000
+const OLLAMA_WIRE_DUMP_CHARS = 2_000
 
 export interface OllamaChatKnobs {
   numCtx?: number
@@ -56,9 +56,9 @@ export interface OllamaChatKnobs {
   fit?: LocalWindowFit
 }
 
-export const LOCAL_RUNNER_KILLED_CODE = 'local-runner-killed'
+const LOCAL_RUNNER_KILLED_CODE = 'local-runner-killed'
 
-export function ollamaRunnerKilledFault(fault: CompatFault, fit: LocalWindowFit | undefined, window: number | undefined): CompatFault | undefined {
+function ollamaRunnerKilledFault(fault: CompatFault, fit: LocalWindowFit | undefined, window: number | undefined): CompatFault | undefined {
   if (fit === undefined || !/process has terminated|signal:\s*killed/i.test(fault.message)) return undefined
   const needed = localWindowLoad(fit, window ?? fit.window).totalBytes
   const free = fit.availableBytes ?? fit.usableBytes
@@ -82,7 +82,7 @@ type OllamaMessage = {
   tool_name?: string
 }
 
-export type OllamaFinishEvent = Extract<CompatStreamEvent, { type: 'finish' }> & { reasoningOnly?: true }
+type OllamaFinishEvent = Extract<CompatStreamEvent, { type: 'finish' }> & { reasoningOnly?: true }
 
 export interface OllamaStreamShape {
   rows: number
@@ -95,11 +95,11 @@ export interface OllamaStreamShape {
   ended: string
 }
 
-export function newOllamaStreamShape(): OllamaStreamShape {
+function newOllamaStreamShape(): OllamaStreamShape {
   return { rows: 0, thinkingChars: 0, contentChars: 0, replyChars: 0, toolCalls: 0, doneReason: null, reasoningOnly: false, ended: 'open' }
 }
 
-export function ollamaWireDumpLine(model: string, shape: OllamaStreamShape, head: string, totalChars: number): string {
+function ollamaWireDumpLine(model: string, shape: OllamaStreamShape, head: string, totalChars: number): string {
   const kept = head.replace(/\r?\n/g, '↵')
   return `[compat:local] /api/chat stream from ${model}: ${shape.rows} rows · thinking ${shape.thinkingChars} chars · content ${shape.contentChars} chars · tool calls ${shape.toolCalls} · done_reason ${shape.doneReason ?? 'none'} · ${shape.reasoningOnly ? 'reasoning-only' : 'reply'} · ended ${shape.ended} · head (first ${kept.length} of ${totalChars} chars): ${kept}`
 }
@@ -131,7 +131,7 @@ function dataUrlBase64(url: string): string | undefined {
   return m?.[1]
 }
 
-export function ollamaMessagesOf(messages: readonly CompatWireMessage[]): OllamaMessage[] {
+function ollamaMessagesOf(messages: readonly CompatWireMessage[]): OllamaMessage[] {
   const namesByCallId = new Map<string, string>()
   for (const m of messages) {
     if (!('content' in m)) continue
@@ -196,7 +196,7 @@ export function ollamaChatUrl(baseUrl: string): string {
   return `${baseUrl.replace(/\/v1\/?$/, '')}/api/chat`
 }
 
-export function localApiAgentOptions(): ReturnType<typeof buildApiAgentOptions> {
+function localApiAgentOptions(): ReturnType<typeof buildApiAgentOptions> {
   return { ...buildApiAgentOptions(), headersTimeout: LOCAL_REQUEST_CAP_MS, bodyTimeout: LOCAL_REQUEST_CAP_MS }
 }
 
@@ -207,7 +207,7 @@ function localAgent(api: unknown, build: () => Dispatcher): Dispatcher {
   return localDispatcher.agent
 }
 
-export function withLocalDispatcher(fetchOptions: Record<string, unknown>, api: unknown, build: () => Dispatcher): Record<string, unknown> {
+function withLocalDispatcher(fetchOptions: Record<string, unknown>, api: unknown, build: () => Dispatcher): Record<string, unknown> {
   if (!('dispatcher' in fetchOptions) || fetchOptions.dispatcher !== api) return fetchOptions
   return { ...fetchOptions, dispatcher: localAgent(api, build) }
 }
@@ -315,7 +315,7 @@ function ingestMsOfDoneRow(parsed: unknown): number | null {
   return Math.max(1, Math.round(ns / 1_000_000))
 }
 
-export function ollamaEmptyReplyKind(shape: OllamaStreamShape): EmptyReplyKind | undefined {
+function ollamaEmptyReplyKind(shape: OllamaStreamShape): EmptyReplyKind | undefined {
   if (shape.ended !== 'finish' || shape.thinkingChars > 0 || shape.replyChars > 0 || shape.toolCalls > 0) return undefined
   return shape.doneReason === 'length' ? 'cap' : 'empty'
 }
