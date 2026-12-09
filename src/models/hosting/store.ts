@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, watch, type FSWatcher } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, watch, type FSWatcher } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
@@ -58,6 +58,25 @@ export function hostDirectory(): string {
   return ensureDirectory(join(getMercuryHome(), 'host'))
 }
 const podsDirectory = (): string => join(getMercuryHome(), 'host', 'pods')
+const podKeysDirectory = (): string => ensureDirectory(join(getMercuryHome(), 'host', 'pod-keys'))
+export function podKnownHostsFile(id: string): string {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('Invalid host record id')
+  return join(podKeysDirectory(), id + '.known_hosts')
+}
+export function forgetPodKnownHosts(id: string, pinnedHostsFile?: string): void {
+  const dir = join(getMercuryHome(), 'host', 'pod-keys')
+  if (/^[a-zA-Z0-9_-]+$/.test(id)) {
+    rmSync(join(dir, id + '.known_hosts'), { force: true })
+    try {
+      for (const name of readdirSync(dir)) {
+        if (name.startsWith(id + '-') && name.endsWith('.known_hosts')) rmSync(join(dir, name), { force: true })
+      }
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') passedOver(error) }
+  }
+  if (pinnedHostsFile && dirname(pinnedHostsFile) === dir && pinnedHostsFile.endsWith('.known_hosts')) {
+    rmSync(pinnedHostsFile, { force: true })
+  }
+}
 function recordPath(id: string): string {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('Invalid host record id')
   return join(podsDirectory(), id + '.json')
@@ -66,6 +85,7 @@ export function writeHostRecord(record: HostRecord): void { ensureDirectory(pods
 export function removeHostRecord(id: string): void {
   const record = readHostRecord(id)
   try { unlinkSync(recordPath(id)) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+  forgetPodKnownHosts(id, record?.target?.pinnedHostsFile)
   if (record) releaseHostHuggingfaceCredential(record)
 }
 export function hostRecords(): HostRecord[] {
