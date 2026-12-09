@@ -87,9 +87,10 @@ try {
   mkdirSync(lock)
   copyDistCli(dist, installed)
   const activationCache = join(legacy, 'compile-cache')
-  const query = (): string => {
-    const vars = { ...process.env, MERCURY_CONFIG_DIR: legacy, MERCURY_VERSIONS_DIR: installs, NODE_COMPILE_CACHE: activationCache }
+  const query = (preload?: string): string => {
+    const vars: NodeJS.ProcessEnv = { ...process.env, MERCURY_CONFIG_DIR: legacy, MERCURY_VERSIONS_DIR: installs, NODE_COMPILE_CACHE: activationCache }
     delete vars.NODE_DISABLE_COMPILE_CACHE
+    if (preload) vars.NODE_OPTIONS = `--require ${JSON.stringify(preload)}`
     const r = spawnSync(nodeBinPath(), [join(installed, 'mercury.mjs'), '--version'], { env: vars, encoding: 'utf8', timeout: 25_000 })
     assert.equal(r.status, 0, r.stderr)
     assert.equal(r.stdout.trim(), `Mercury ${built.version}`)
@@ -101,6 +102,11 @@ try {
   writeFileSync(join(lock, 'pid'), String(process.ppid))
   assert.equal(query(), '', 'a version query outside the installing parent started a warm')
   writeFileSync(join(lock, 'pid'), String(process.pid))
+  const broken = join(legacy, 'warm-fails.cjs')
+  const attempted = join(legacy, 'warm-attempted')
+  writeFileSync(broken, `if (process.argv[2] === '--prewarm-install-cache') { require('node:fs').writeFileSync(${JSON.stringify(attempted)}, 'yes'); throw new Error('fixture: warm failed') }`)
+  assert.equal(query(broken), '', 'a failed warm must leave the activation smoke successful without a receipt')
+  assert.ok(existsSync(attempted), 'the failed-warm fixture never reached the helper')
   assert.match(query(), /^\.mercury-[0-9a-f]{64}\.json$/, 'the final version smoke from the installing parent did not leave one receipt')
   console.log('PASS only the final version smoke from the installing parent warms an unprepared install')
 
