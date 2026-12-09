@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { z } from 'zod/v4'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
 import { EMPTY_USAGE } from '../../../engine/request-parts/emptyUsage.js'
-import { calculateUSDCost } from '../../usage/modelCost.js'
+import { calculateUSDCost, modelPricingBasis } from '../../usage/modelCost.js'
 import { addToTotalSessionCost } from '../../usage/sessionCost.js'
 import { withOwnerContext, type OwnerSpend } from '../../../engine/run-owner/ownerContext.js'
 import { asSystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
@@ -17,9 +17,10 @@ import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { getEmptyToolPermissionContext } from '../../../tools/kit/tool.js'
 import { MAX_SEARCH_USES, type NativeWebSearchRequest } from '../../../tools/engines/web-search/nativeSearchRequest.js'
 import type { CallModel } from '../../roads/callModelContract.js'
+import { countDocuments } from '../../roads/documentCount.js'
 import type { RequestFate, RequestGate } from '../../roads/requestGate.js'
 import { RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal, type RelayYield } from '../relayWire.js'
-import { holdWithin, leastUsd, mostInputTokens, promptReadUsd, quoteCall, unreportedUsd, type CallQuote, type Hold } from './relayMoney.js'
+import { holdWithin, leastUsd, mostInputTokens, promptReadUsd, quoteCall, unreportedUsd, type CallQuote, type DocumentHold, type Hold } from './relayMoney.js'
 import { relayedTool } from './relayedTools.js'
 import { credentialStrike } from './relayStrike.js'
 
@@ -60,15 +61,17 @@ const SCAN_DEPTH = 64
 
 const digestOf = (value: string): Buffer => createHash('sha256').update(value).digest()
 
-function carries(value: unknown, wanted: (item: object) => boolean, depth = 0): boolean {
-  if (typeof value !== 'object' || value === null) return false
+function found<Item extends object>(value: unknown, wanted: (item: unknown) => item is Item, into: Item[] = [], depth = 0): Item[] {
+  if (typeof value !== 'object' || value === null) return into
   if (depth > SCAN_DEPTH) throw new Refusal(400, `The request nests deeper than ${SCAN_DEPTH} levels; this relay reads no deeper.`)
-  if (wanted(value)) return true
-  for (const item of Array.isArray(value) ? value : Object.values(value)) if (carries(item, wanted, depth + 1)) return true
-  return false
+  if (wanted(value)) into.push(value)
+  else for (const item of Array.isArray(value) ? value : Object.values(value)) found(item, wanted, into, depth + 1)
+  return into
 }
 
-const isDocument = (item: object): boolean => (item as { type?: unknown }).type === 'document'
+type DocumentBlock = { type: 'document'; cache_control?: unknown }
+
+const isDocument = (item: unknown): item is DocumentBlock => (item as { type?: unknown }).type === 'document'
 
 async function bodyOf(request: IncomingMessage, limit: number): Promise<string> {
   const declared = Number(request.headers['content-length'])
@@ -123,7 +126,7 @@ function callOf(text: string): RelayCall {
   })
   const call = schema.safeParse(parsed)
   if (!call.success) throw new Refusal(400, `The request is not a model call this relay knows (${call.error.issues[0]?.path.join('.') ?? 'body'}).`)
-  if (carries(call.data.messages, isStoredImageRef)) throw new Refusal(400, 'The request names an image in this computer’s image store; a cloud runner sends its images inline.')
+  if (found(call.data.messages, isStoredImageRef).length > 0) throw new Refusal(400, 'The request names an image in this computer’s image store; a cloud runner sends its images inline.')
   return { ...(parsed as RelayCall), tools: call.data.tools }
 }
 
@@ -173,6 +176,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
   let spentUsd = opening.spentUsd
   let callsWaiting = 0
   const credentials = credentialStrike()
+  const counted = new Map<string, number>()
   const holds = new Map<RelayCall, number>()
   const heldUsd = (): number => [...holds.values()].reduce((total, usd) => total + usd, 0)
   const committedUsd = (): number => spentUsd + heldUsd()
@@ -233,8 +237,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
           holds.set(call, hold.usd)
           return hold
         }
-        const least = leastUsd(quote)
-        if (least > policy.maxUsd - spentUsd || holds.size === 0) throw new Refusal(402, `This input${quote.documentTokens > 0 ? `, held as the model’s whole ${quote.documentTokens}-token window because it carries a document and a provider bills a document by the page,` : ''}${quote.searches > 0 ? ` with its ${quote.searches} web searches` : ''} and at least ${quote.floorTokens} tokens of reply are estimated at $${least.toFixed(4)}; $${spentUsd.toFixed(4)} is spent and $${heldUsd().toFixed(4)} is held for other calls, against a $${policy.maxUsd.toFixed(2)} model budget. No model call was started. Start it again with a larger --model-budget.`)
+        if (leastUsd(quote) > policy.maxUsd - spentUsd || holds.size === 0) throw overBudget(quote)
         if (!waited) {
           waited = true
           callsWaiting += 1
@@ -250,23 +253,57 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     }
   }
 
+  const overBudget = (quote: CallQuote, counting = false): Refusal => {
+    const document = counting ? ', before its document is counted,' : quote.document === undefined ? '' : quote.document.wholeWindow === undefined
+      ? `, with its document held at ${quote.document.tokens} tokens by the provider’s count,`
+      : `, held as the model’s whole ${quote.document.tokens}-token window because it carries a document and ${quote.document.wholeWindow},`
+    return new Refusal(402, `This input${document}${quote.searches > 0 ? ` with its ${quote.searches} web searches` : ''} and at least ${quote.floorTokens} tokens of reply are estimated at $${leastUsd(quote).toFixed(4)}; $${spentUsd.toFixed(4)} is spent and $${heldUsd().toFixed(4)} is held for other calls, against a $${policy.maxUsd.toFixed(2)} model budget. No model call was started. Start it again with a larger --model-budget.`)
+  }
+
+  const quoted = async (call: RelayCall, bodyBytes: number, signal: AbortSignal, asking: () => void): Promise<CallQuote> => {
+    const model = call.options.model
+    const quote = (document?: DocumentHold): CallQuote => quoteCall(model, bodyBytes, document, call.options.maxOutputTokensOverride, searchOf(call.options.nativeWebSearch) !== undefined)
+    const documents = modelPricingBasis(model) === 'unpriced' ? [] : found(call.messages, isDocument).map(({ cache_control: _breakpoint, ...block }) => block)
+    if (documents.length === 0) return quote()
+    const texts = documents.map(document => JSON.stringify(document))
+    const bytes = texts.reduce((sum, text) => sum + Buffer.byteLength(text), 0)
+    const digests = texts.map(text => createHash('sha256').update(text).digest('hex'))
+    const keyOf = (group: readonly string[]): string => createHash('sha256').update(`${model}\n${[...group].sort().join('\n')}`).digest('hex')
+    const fresh = digests.flatMap((digest, at) => counted.has(keyOf([digest])) ? [] : [at])
+    const kept = digests.reduce((sum, digest) => sum + (counted.get(keyOf([digest])) ?? 0), 0)
+    if (fresh.length === 0) return quote({ tokens: kept, bytes })
+    const group = keyOf(fresh.map(at => digests[at]!))
+    if (!counted.has(group)) {
+      const before = quote({ tokens: kept, bytes })
+      if (leastUsd(before) > policy.maxUsd - spentUsd) throw overBudget(before, true)
+      const count = await countDocuments(model, fresh.map(at => documents[at]!), signal, asking)
+      if ('uncounted' in count) {
+        const window = mostInputTokens(model)
+        if (window === undefined) throw new Refusal(402, `This input carries a document, which a provider bills by the page; ${count.uncounted}, and Mercury has no context window on record for ${model} to hold it against. No model call was started.`)
+        return quote({ tokens: window, bytes: 0, wholeWindow: count.uncounted })
+      }
+      counted.set(group, count.tokens)
+    }
+    return quote({ tokens: kept + counted.get(group)!, bytes })
+  }
+
   const admitted = async (request: IncomingMessage, signal: AbortSignal) => {
     if (!policy.running()) throw new Refusal(410, `Runner ${policy.lease} was taken down; no model call was started.`)
     if (calls >= policy.maxCalls) throw new Refusal(402, `This cloud runner has made its ${policy.maxCalls} model calls; start it again with a larger --max-calls to go on.`)
     if (spentUsd >= policy.maxUsd) throw new Refusal(402, `This cloud runner has spent $${spentUsd.toFixed(2)} of its $${policy.maxUsd.toFixed(2)} model budget; start it again with a larger --model-budget to go on.`)
     calls += 1
+    let asked = false
     try {
       const body = await bodyOf(request, bodyLimitBytes)
       const call = callOf(body)
       const build = runningBuildTree()
       if (call.build !== build) throw new Refusal(409, `The cloud runner runs Mercury build ${call.build ?? 'from source'} and this computer runs ${build ?? 'from source'}; mercury cloud agent installs this computer’s build on the runner.`)
       if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
-      const documentTokens = carries(call.messages, isDocument) ? mostInputTokens(call.options.model) : 0
-      if (documentTokens === undefined) throw new Refusal(402, `This input carries a document, which a provider bills by the page, and Mercury has no context window on record for ${call.options.model} to hold it against. No model call was started.`)
-      const quote = quoteCall(call.options.model, Buffer.byteLength(body), documentTokens, call.options.maxOutputTokensOverride, searchOf(call.options.nativeWebSearch) !== undefined)
+      const quote = await quoted(call, Buffer.byteLength(body), signal, () => { asked = true })
       return { call, quote, hold: await place(call, quote, signal) }
     } catch (error) {
-      calls -= 1
+      if (asked) checkpoint()
+      else calls -= 1
       throw error
     }
   }
