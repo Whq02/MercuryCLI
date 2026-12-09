@@ -157,6 +157,8 @@ class Sandbox:
     let clockMs = 1_700_000_000_000
     let buildAdvanceMs = 17_000
     let vastSshImpostor = false
+    let vastSshScriptedErrors: string[] = []
+    let vastSshCalls = 0
     let getLatestVastProof = () => ''
     const standinRunner: HostRunner = {
       async run(command, args, _signal, _timeoutMs, env) {
@@ -167,12 +169,14 @@ class Sandbox:
           return ''
         }
         if (command === 'ssh') {
+          vastSshCalls++
           assert.ok(args.includes('StrictHostKeyChecking=accept-new'))
           const khArg = args.find(value => value.startsWith('UserKnownHostsFile='))
           assert.ok(khArg && khArg.includes('runner-keys') && khArg.endsWith('.known_hosts'))
           const scriptArg = args.at(-1) ?? ''
           const match = /([0-9a-f]{64}) \| sha256sum/.exec(scriptArg)
           assert.ok(match)
+          if (vastSshScriptedErrors.length > 0) throw new Error(vastSshScriptedErrors.shift()!)
           if (vastSshImpostor) return '0'.repeat(64) + '\n'
           const khPath = khArg.slice('UserKnownHostsFile='.length).replace(/^"|"$/g, '')
           writeFileSync(khPath, `[127.0.0.1]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhost${randomUUID().slice(0, 8)}\n`, { mode: 0o600 })
@@ -201,7 +205,7 @@ class Sandbox:
     const buildReq = JSON.parse(readFileSync(join(dir, 'build_request'), 'utf8'))
     assert.equal(buildReq.app, 'mercury-cloud-runners')
     assert.equal(buildReq.python_version, '3.12')
-    assert.deepEqual(buildReq.packages, ['git', 'openssh-server', 'ca-certificates', 'procps'])
+    assert.deepEqual(buildReq.packages, ['git', 'openssh-server', 'ca-certificates', 'procps', 'libatomic1'])
     assert.deepEqual(progress1, [
       { type: 'image-build-start', estimatedSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS },
       { type: 'image-build-done', imageId: 'im-default1', elapsedMs: 17_000 },
@@ -406,6 +410,8 @@ class Sandbox:
         assert.ok(createReq.body.onstart.length < 4048)
         assert.ok(createReq.body.onstart.includes(`DEADLINE=${opened.watchdogDeadlineEpoch}`))
         assert.ok(createReq.body.onstart.includes('git setsid timeout nohup kill sha256sum tar find sed cut tr grep curl'))
+        assert.ok(createReq.body.onstart.includes('libatomic1'))
+        assert.ok(createReq.body.onstart.includes('/run/mercury-onstart-ready'))
         assert.ok(typeof createReq.body.env.MERCURY_RENTAL_PROOF === 'string' && createReq.body.env.MERCURY_RENTAL_PROOF.length === 64)
         assert.ok(!JSON.stringify(createReq.body).includes(fixture.key))
         assert.ok(opened.target.pinnedHostsFile && existsSync(opened.target.pinnedHostsFile))
@@ -455,6 +461,54 @@ class Sandbox:
       assert.equal(fixture.state.stops, 0)
       assert.equal(fixture.state.pods.size, 0)
       assert.ok(!existsSync(join(hostDirectory(), 'runner-keys', impostorRunId + '.known_hosts')))
+
+      vastSshCalls = 0
+      vastSshScriptedErrors = ['ssh exited 255. Connection refused', 'ssh exited 255. Connection refused']
+      const retryRunId = 'run-' + randomUUID()
+      const retryProgress: string[] = []
+      const retryRent = await rent(
+        { vendor: 'vast', maxMs: 60_000, idleMs: 30_000 },
+        retryRunId,
+        standinRunner,
+        AbortSignal.timeout(5000),
+        () => {},
+        { vastBaseUrl: fixture.baseUrl, timing: vastTiming, readyPollMs: 10, readyTimeoutMs: 2000, onProgress: event => retryProgress.push(event.type) },
+      )
+      assert.equal(vastSshCalls, 3)
+      assert.ok(retryProgress.includes('vast-waiting-ssh') && retryProgress.includes('vast-checking-identity'))
+      await endRental({ id: retryRunId, vendor: 'vast', resourceId: retryRent.resourceId, pricePerHour: retryRent.pricePerHour, startedAt: new Date().toISOString(), expiresAt: retryRent.expiresAt, targetLabel: 'vast' }, standinRunner, { vastBaseUrl: fixture.baseUrl, timing: vastTiming })
+
+      vastSshCalls = 0
+      vastSshScriptedErrors = ['ssh exited 2.', 'ssh exited 3.']
+      const proofWaitRunId = 'run-' + randomUUID()
+      const toolsProgress: string[] = []
+      const proofWaitRent = await rent(
+        { vendor: 'vast', maxMs: 60_000, idleMs: 30_000 },
+        proofWaitRunId,
+        standinRunner,
+        AbortSignal.timeout(5000),
+        () => {},
+        { vastBaseUrl: fixture.baseUrl, timing: vastTiming, readyPollMs: 10, readyTimeoutMs: 2000, onProgress: event => toolsProgress.push(event.type) },
+      )
+      assert.equal(vastSshCalls, 3)
+      assert.ok(toolsProgress.includes('vast-installing-tools'))
+      await endRental({ id: proofWaitRunId, vendor: 'vast', resourceId: proofWaitRent.resourceId, pricePerHour: proofWaitRent.pricePerHour, startedAt: new Date().toISOString(), expiresAt: proofWaitRent.expiresAt, targetLabel: 'vast' }, standinRunner, { vastBaseUrl: fixture.baseUrl, timing: vastTiming })
+
+      vastSshScriptedErrors = Array.from({ length: 200 }, () => 'ssh exited 255. Connection refused')
+      await assert.rejects(
+        rent(
+          { vendor: 'vast', maxMs: 60_000, idleMs: 30_000 },
+          'run-' + randomUUID(),
+          standinRunner,
+          AbortSignal.timeout(5000),
+          () => {},
+          { vastBaseUrl: fixture.baseUrl, timing: vastTiming, readyPollMs: 15, readyTimeoutMs: 120 },
+        ),
+        /did not answer by SSH in .* so nothing was run\. Mercury destroyed it and Vast\.ai no longer lists it/,
+      )
+      vastSshScriptedErrors = []
+      assert.equal(fixture.state.stops, 0)
+      assert.equal(fixture.state.pods.size, 0)
 
       fixture.state.noDirect = true
       const abortBoot = new AbortController()

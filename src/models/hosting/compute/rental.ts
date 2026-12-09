@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { z } from 'zod/v4'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
+import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { formatDuration } from '../../../platform/text/format.js'
 import { readStoredModalToken, readStoredVastApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
@@ -16,9 +17,8 @@ import { VastClient, VAST_KEY_NOTICE, VAST_RUNNER_DISK_GB, type VastComputeOffer
 import modalSandboxAction from './modalSandbox.py' with { type: 'text' }
 import type { RunnerRecord } from './lease.js'
 
-export const MODAL_DEFAULT_IMAGE_RECIPE = 'debian-slim-3.12:git,openssh-server,ca-certificates,procps'
+export const MODAL_DEFAULT_IMAGE_RECIPE = 'debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1'
 export const MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS = 60
-
 export type ModalRentSpec = {
   readonly vendor: 'modal'
   readonly image?: string
@@ -84,6 +84,9 @@ export type ModalRentalProgress =
 
 export type VastRentalProgress =
   | { readonly type: 'unconfirmed-vast-notice'; readonly notice: string; readonly rental: UnconfirmedVastRental }
+  | { readonly type: 'vast-waiting-ssh'; readonly ratePerHourUsd: number }
+  | { readonly type: 'vast-checking-identity'; readonly ratePerHourUsd: number }
+  | { readonly type: 'vast-installing-tools'; readonly ratePerHourUsd: number }
 
 export type CloudRentalProgress = ModalRentalProgress | VastRentalProgress
 
@@ -231,7 +234,8 @@ export function clearUnconfirmedVastRental(runnerId: string): void {
 
 export function listUnconfirmedVastRentals(): UnconfirmedVastRental[] {
   const byId = new Map<string, UnconfirmedVastRental>()
-  const dir = join(hostDirectory(), 'vast-unconfirmed')
+  const hostRoot = join(getMercuryHome(), 'host')
+  const dir = join(hostRoot, 'vast-unconfirmed')
   if (existsSync(dir)) {
     for (const file of readdirSync(dir)) {
       if (!file.endsWith('.json')) continue
@@ -243,7 +247,7 @@ export function listUnconfirmedVastRentals(): UnconfirmedVastRental[] {
       }
     }
   }
-  const runnersDir = join(hostDirectory(), 'runners')
+  const runnersDir = join(hostRoot, 'runners')
   if (existsSync(runnersDir)) {
     for (const file of readdirSync(runnersDir)) {
       if (!file.endsWith('.json')) continue
@@ -494,6 +498,7 @@ export async function rentVast(
       lead,
     )
   }
+  options.onProgress?.({ type: 'vast-waiting-ssh', ratePerHourUsd: offer.dphTotal })
   const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 180_000, Math.max(1000, deadlineMs - now()))
   let ready: Awaited<ReturnType<VastClient['get']>>
   try {
@@ -535,26 +540,64 @@ export async function rentVast(
   const challenge = randomBytes(32).toString('hex')
   const expectedDigest = createHash('sha256').update(`${rentalSecret}:${challenge}`).digest()
   const quotedKnownHosts = /[\s"']/.test(pinnedHostsFile) ? '"' + pinnedHostsFile.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : pinnedHostsFile
-  const challengeScript = `set -eu; s="\${MERCURY_RENTAL_PROOF:-}"; [ -n "$s" ] || [ ! -r /run/mercury-rental-proof ] || s=$(cat /run/mercury-rental-proof); rm -f /run/mercury-rental-proof; [ -n "$s" ] || exit 2; printf '%s:%s' "$s" ${challenge} | sha256sum | cut -d' ' -f1`
-  let identityOk = false
+  const challengeScript = `set -eu; s="\${MERCURY_RENTAL_PROOF:-}"; [ -n "$s" ] || [ ! -r /run/mercury-rental-proof ] || s=$(cat /run/mercury-rental-proof); [ -n "$s" ] || exit 2; [ -f /run/mercury-onstart-ready ] || exit 3; printf '%s:%s' "$s" ${challenge} | sha256sum | cut -d' ' -f1`
+  const waitWords = readyTimeoutMs % 60_000 === 0 ? `${readyTimeoutMs / 60_000} min` : formatDuration(readyTimeoutMs)
+  const challengeBudgetMs = Math.max(1000, readyTimeoutMs - Math.max(0, now() - startedMs))
+  let notifiedChecking = false
+  let notifiedInstalling = false
   try {
-    const out = (await runner.run(
-      'ssh',
-      ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=' + quotedKnownHosts, '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'IdentitiesOnly=yes', '-i', key.path, '-p', String(direct.port), '-l', direct.username, direct.host, challengeScript],
-      signal,
-      30_000,
-    )).trim().toLowerCase()
-    if (/^[0-9a-f]{64}$/.test(out)) {
-      identityOk = timingSafeEqual(Buffer.from(out, 'hex'), expectedDigest)
-    }
-  } catch {
-    identityOk = false
-  }
-  if (!identityOk) {
+    await pollUntil(
+      async () => {
+        try {
+          if (!notifiedChecking) {
+            notifiedChecking = true
+            options.onProgress?.({ type: 'vast-checking-identity', ratePerHourUsd: offer.dphTotal })
+          }
+          const out = (await runner.run(
+            'ssh',
+            ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=' + quotedKnownHosts, '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'IdentitiesOnly=yes', '-i', key.path, '-p', String(direct.port), '-l', direct.username, direct.host, challengeScript],
+            signal,
+            Math.min(30_000, challengeBudgetMs),
+          )).trim().toLowerCase()
+          if (/^[0-9a-f]{64}$/.test(out) && timingSafeEqual(Buffer.from(out, 'hex'), expectedDigest)) return true
+          throw Object.assign(new Error('identity-mismatch'), { vastIdentityMismatch: true })
+        } catch (error) {
+          if (signal.aborted || (error instanceof Error && (error.name === 'AbortError' || 'vastIdentityMismatch' in error))) throw error
+          const msg = errorMessage(error)
+          if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(msg)) {
+            throw Object.assign(new Error('host-key-changed'), { vastIdentityMismatch: true })
+          }
+          if (/\bexited 3\b/.test(msg) && !notifiedInstalling) {
+            notifiedInstalling = true
+            options.onProgress?.({ type: 'vast-installing-tools', ratePerHourUsd: offer.dphTotal })
+          }
+          return undefined
+        }
+      },
+      options.readyPollMs ?? 2000,
+      challengeBudgetMs,
+      () => { throw new Error(`Vast.ai instance ${created.id} did not answer by SSH in ${waitWords}, so nothing was run.`) },
+      { signal },
+    )
+  } catch (error) {
     const existed = existedDuration()
-    const lead = `${facts.target} · the machine that answered could not prove it is the one Vast.ai rented to you, so nothing was sent to it`
+    if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      const lead = `${facts.target} · stopped by Ctrl+C before the machine answered`
+      return destroyWithWords(
+        `${lead} · Mercury destroyed it, and Vast.ai no longer lists it · it bills the ${existed} it existed at ${rateText}`,
+        lead,
+      )
+    }
+    if (error instanceof Error && 'vastIdentityMismatch' in error) {
+      const lead = `${facts.target} · the machine that answered could not prove it is the one Vast.ai rented to you, so nothing was sent to it`
+      return destroyWithWords(
+        `${lead} · Mercury destroyed the rental, and Vast.ai no longer lists it · it bills the ${existed} it existed at ${rateText}`,
+        lead,
+      )
+    }
+    const lead = errorMessage(error)
     return destroyWithWords(
-      `${lead} · Mercury destroyed the rental, and Vast.ai no longer lists it · it bills the ${existed} it existed at ${rateText}`,
+      `${lead} Mercury destroyed it and Vast.ai no longer lists it; it bills the ${existed} it existed at ${rateText}.`,
       lead,
     )
   }
