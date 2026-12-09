@@ -284,14 +284,14 @@ jobs:
   }
 
   const [rMercuryRaw, rBootRaw, savedWf1Raw] = await Promise.all([
-    runProfile(ROOT, ['--json']),
+    runProfile(ROOT, ['--regenerate', '--json']),
     runProfile(bootOnlyRepo, ['--json']),
     runProfile(wf1, ['--save', '--json']),
   ])
 
   const rMercury = parseJson<ProfileJson>(rMercuryRaw, 'mercury-repo')
   if (rMercury) {
-    check('mercury: reads .github/workflows/ci.yml install, build, and 4-shard test command', rMercury.sourcesRead.includes('.github/workflows/ci.yml') && rMercury.profile.setup.includes('bun install --frozen-lockfile') && rMercury.profile.setup.includes('bun run scripts/vendor/fetch-node.ts') && rMercury.profile.build.length === 1 && rMercury.profile.build[0] === 'bun run build' && rMercury.profile.command === 'bash scripts/test.sh -j 2 --limit 30 --shard $((CI_SHARD_INDEX + 1))/$CI_SHARD_TOTAL' && rMercury.profile.shards?.total === 4 && rMercury.profile.shards?.indexBase === 1 && rMercury.profile.limits.timeoutMinutes === 30 && rMercury.profile.limits.maxSeconds === 1800, rMercury.profile)
+    check('mercury: reads .github/workflows/ci.yml install, build, and 4-shard test command', rMercury.sourcesRead.includes('.github/workflows/ci.yml') && rMercury.profile.setup.includes('bash scripts/ci/linux-verify-setup.sh') && rMercury.profile.build.length === 1 && rMercury.profile.build[0] === 'bun run build' && rMercury.profile.command === 'bash scripts/test.sh -j 2 --limit 30 --shard $((CI_SHARD_INDEX + 1))/$CI_SHARD_TOTAL' && rMercury.profile.shards?.total === 4 && rMercury.profile.shards?.indexBase === 1 && rMercury.profile.limits.timeoutMinutes === 30 && rMercury.profile.limits.maxSeconds === 1800, rMercury.profile)
     check('mercury: loaded skill text is compact (<= 90 tokens) and names bare mercury cloud ci', rMercury.skillTokens <= 90 && rMercury.skillText.includes('mercury cloud ci') && rMercury.skillText.includes('run_in_background'), { tokens: rMercury.skillTokens, text: rMercury.skillText })
   }
 

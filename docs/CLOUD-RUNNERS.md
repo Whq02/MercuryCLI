@@ -95,7 +95,11 @@ on the machine removes the runner's folder and processes when it passes.
 ## `mercury cloud ci`
 
 `ci` sends the current commit and your tracked changes, never an untracked
-file, and runs the command after `--`. A submodule goes as the commit id it
+file, and runs the command after `--`. When `--` is omitted and the repository
+holds a saved `.mercury/cloud-ci.json` (from `mercury cloud profile --save`),
+`mercury cloud ci --target TARGET` composes the setup, build, command, shards
+and limits from that file; flags you pass on the command line override the
+profile's limits, shards or runtime. A submodule goes as the commit id it
 is pinned at, never its files. With `--shards N` it starts the same
 command N times, `--parallel` at a time, each with `CI_SHARD_INDEX` and
 `CI_SHARD_TOTAL` set. The command itself must use those two to take its part;
