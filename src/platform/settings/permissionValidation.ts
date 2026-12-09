@@ -213,4 +213,3 @@ export function absolutePathWrittenAsRooted(rule: string, settingsPath: string):
   if (existsSync(join(root, first)) || !existsSync(`/${first}`)) return null
   return `Permission rule "${rule}" reads its path from ${root}, which holds nothing named ${first}. For the absolute path ${shape[2]}, write ${shape[1]!.trim()}(/${shape[2]})`
 }
-
