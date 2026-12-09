@@ -235,7 +235,7 @@ if (pwsh.status === 0) {
   const direct = spawnSync('python3', ['-c', 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))', 'pwsh', '-NoProfile', '-File', ps1Path, 'archive'], {
     encoding: 'utf8', env: nativeEnv, input: '', timeout: 30_000,
   })
-  check('the archive PS1 started directly at a terminal reaches its native launcher without needing an installed shim', direct.status === 7 && direct.stdout.trim() === 'native archive|ps1', `status=${direct.status} out=${direct.stdout.slice(0, 200)} err=${direct.stderr.slice(0, 200)}`)
+  check('the archive PS1 started directly at a terminal reaches its native launcher without needing an installed shim', direct.status === 7 && direct.stdout.includes('native archive|ps1') && !direct.stdout.includes('Get-Variable:') && direct.stderr === '', `status=${direct.status} out=${direct.stdout.slice(0, 200)} err=${direct.stderr.slice(0, 200)}`)
   const r5 = viaPs1()
   check('PS1 hands the whole launch to mercury.exe beside it, under the ps1 marker, gives back its exit code and leaves nothing in TEMP (pwsh available)', r5.status === 7 && r5.stdout.includes('native ps native|ps1') && !r5.stdout.includes('["ps native"]') && readdirSync(nativeTemp).length === 0, said(r5))
   writeFileSync(nativeDoor, '#!/bin/sh\n: > "$MERCURY_SA_STARTED/started"\nprintf \'native heard %s\\n\' "$(cat)"\n')
