@@ -229,6 +229,7 @@ export async function prepareCompatTurn(
     ? {
         form: plan.wireForm,
         deferredNames: plan.deferredNames,
+        ...(plan.foldReloadNames?.length ? { foldReloadNames: plan.foldReloadNames } : {}),
         ...(plan.conversationKey !== undefined ? { conversationKey: plan.conversationKey } : {}),
         cacheDomainKey,
         imagesSupported,
