@@ -96,6 +96,11 @@ read, and a kept copy that is not exactly what was sent is sent again. This is
 not a release install: the bundled search, shell, language and media packs are
 not sent, so the agent has Grep and Glob there only when the machine has `rg`.
 
+**What the agent reads there.** The commit's instruction files (`AGENTS.md`,
+`MERCURY.md`, the rules), as a session here reads them. Nothing else in the
+commit is trusted on the machine: its settings files, with the hooks and
+environment values in them, are not applied there.
+
 **What the machine never gets.** A model key, a sign-in or your settings. The
 agent's model calls travel through an SSH socket back to this computer, which
 makes them on your accounts and returns the reply. `--model` picks the model
