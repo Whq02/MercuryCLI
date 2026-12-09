@@ -4,7 +4,6 @@ import { BOX_RECIPES } from '../hosting/boxRecipes.js'
 import { fetchHuggingFaceRepo, huggingFaceTokenRead, huggingFaceTokenUnreadNote, huggingFaceTokenUnreadWords, searchHuggingFace } from '../hosting/hfRecipes.js'
 import { HOST_RECIPES, type HostRecipe } from '../hosting/recipes.js'
 import { gibWords } from '../local-server/localServerMemory.js'
-import { defaultMachineTruth } from '../local-server/localServerTruth.js'
 import { readStandInLocalMachine } from '../local-fit/machine.js'
 import { LOCAL_MODEL_PREFIX, LOCAL_SERVER_NAMES } from '../roads/local/localCatalogue.js'
 import { discoverLocalServers, localModelName, refreshLocalDiscovery, type LocalServerKind } from '../roads/local/localDiscovery.js'
@@ -200,8 +199,7 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
 
 export async function readSetupOllama(setup: SetupMachine, seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
   const io = resolveSetupIo(seam)
-  const truth = defaultMachineTruth(io.platform, io.totalMemoryBytes)
-  const measured = `fits measured against ${gibWords(truth.usableMemoryBytes)}, ${truth.usableSource}`
+  const measured = `fits measured against ${gibWords(setup.machine.limitBytes)}, ${setup.machine.source}`
   if (!setup.ollama) return { heading: { group: 'ollama', status: 'not installed — ↵ installs it', act: { value: 'ollama', words: 'installs it' } }, rows: [] }
   const server = (await refreshLocalDiscovery({ env: io.env, fetchImpl: io.fetchImpl })).servers.find(row => row.kind === 'ollama')
   const rows = (server?.models ?? []).map((model): SetupRow => ({ selects: sessionIds(model.id, 'ollama'), id: `ollama:${model.id}`, group: 'ollama', name: model.id, size: model.weightsBytes !== undefined ? bytesWords(model.weightsBytes) : '', state: 'on the server', ctx: model.contextWindow !== undefined ? `${ggufWindowWords(model.contextWindow.tokens)} ctx` : '', enter: 'set up', dim: false, tag: `${model.id} · on the server · ${measured}`, act: { kind: 'ollama' } }))
