@@ -42,6 +42,7 @@ export type {
 } from './client/shared.js'
 export {
   darwinDebuggerAuthorisationHint,
+  darwinDebuggerAuthorisationHintAsync,
   ELIXIR_DEBUG_ADAPTER_HINT,
   gdbProbeFromMemo,
   KOTLIN_DEBUG_ADAPTER_HINT,

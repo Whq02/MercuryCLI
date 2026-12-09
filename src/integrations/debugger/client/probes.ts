@@ -53,11 +53,29 @@ function devToolsSecurityStatus(): string | null {
   return darwinDebuggerAuthMemo
 }
 
-export function darwinDebuggerAuthorisationHint(status: () => string | null = devToolsSecurityStatus): string | null {
-  const text = status()
+async function devToolsSecurityStatusAsync(): Promise<string | null> {
+  if (process.platform !== 'darwin') return null
+  if (darwinDebuggerAuthMemo !== undefined) return darwinDebuggerAuthMemo
+  const r = await execFileNoThrow('DevToolsSecurity', ['-status'], {
+    timeout: 3_000,
+    env: subprocessEnv(),
+  })
+  darwinDebuggerAuthMemo = r.code === 0 || r.stdout !== '' || r.stderr !== '' ? `${r.stdout}${r.stderr}` : null
+  return darwinDebuggerAuthMemo
+}
+
+function authorisationHintFromText(text: string | null): string | null {
   return text !== null && /disabled/i.test(text)
     ? 'macOS debugger authorisation is off (DevToolsSecurity -status: disabled) — a native debugger blocks in task_for_pid until it is granted, and the grant lasts one boot; enable it durably with: sudo DevToolsSecurity -enable'
     : null
+}
+
+export function darwinDebuggerAuthorisationHint(status: () => string | null = devToolsSecurityStatus): string | null {
+  return authorisationHintFromText(status())
+}
+
+export async function darwinDebuggerAuthorisationHintAsync(status?: () => string | null): Promise<string | null> {
+  return authorisationHintFromText(status ? status() : await devToolsSecurityStatusAsync())
 }
 
 export function adapterSilenceMessage(base: string, adapterKey: string): string {
