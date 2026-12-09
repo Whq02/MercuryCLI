@@ -26,9 +26,34 @@ env:
   MERCURY_VSHOT_BUDGET_SCALE: '3'
 
 jobs:
-  check:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Lint
+        run: bun run lint
+
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -58,13 +83,9 @@ jobs:
           bun run scripts/vendor/fetch-pdfjs.ts
           bun run scripts/vendor/fetch-json-query.ts
           bun run scripts/vendor/fetch-node.ts
-      - name: Typecheck
-        run: bun run typecheck
-      - name: Lint
-        run: bun run lint
       - name: Build
         run: bun run build
       - name: Test
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          bash scripts/test.sh --limit 30
+          bash scripts/test.sh -j 2 --limit 30 --shard ${{ matrix.shard }}/4
