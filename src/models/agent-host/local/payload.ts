@@ -8,7 +8,7 @@ import nodeLock from '../../../../vendor/node.lock.json' with { type: 'json' }
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { runningBundlePayloadDir } from '../../../platform/update-channel/vendoredRuntime.js'
 import { shQuote as q } from '../../hosting/boxExecution.js'
-import { remote } from '../../hosting/compute/transport.js'
+import { execute, remote, runnerSshArgs, stripTerminalControls } from '../../hosting/compute/transport.js'
 import type { SshTarget } from '../../hosting/ssh.js'
 import { hostDirectory } from '../../hosting/store.js'
 
@@ -184,6 +184,21 @@ function runningBuild(): { name: string; bytes: Buffer }[] {
   return declaredRunnerFiles(dir)
 }
 
+function nodeStartRefusal(output: string): string {
+  if (/libatomic\.so\.1/i.test(output)) {
+    return 'Mercury’s Node will not start on that machine: it lacks libatomic.so.1. Install it there (Debian, Ubuntu: apt-get install libatomic1 · Fedora, RHEL: dnf install libatomic) and start again. Nothing was started.'
+  }
+  const line = output.split(/\r?\n/).map(stripTerminalControls).find(Boolean) ?? 'exit non-zero'
+  return `Mercury’s Node will not start on that machine: ${line}. Nothing was started.`
+}
+
+async function verifyRemoteNode(target: SshTarget, nodePath: string, signal: AbortSignal): Promise<void> {
+  const probe = await execute('ssh', [...runnerSshArgs(target), `${q(nodePath)} --version`], { signal })
+  if (probe.code !== 0 || !/^v\d+\./.test(probe.stdout.trim())) {
+    throw new Error(nodeStartRefusal(probe.stderr || probe.stdout || `exit ${probe.code}`))
+  }
+}
+
 export async function stageRunnerPayload(target: SshTarget, signal: AbortSignal, options: PayloadOptions = {}): Promise<RunnerPayload> {
   const files = runningBuild()
   const sums = files.map(file => `${createHash('sha256').update(file.bytes).digest('hex')}  ${file.name}`).join('\n')
@@ -215,6 +230,8 @@ mv -T "$t/node" "$root/${node}" 2>/dev/null || (${verifyNode})`, { signal, input
     uploaded.push('node')
     uploadedBytes += statSync(archive).size
   }
+  const nodePath = `${root}/${node}/bin/node`
+  await verifyRemoteNode(target, nodePath, signal)
   if (buildState !== 'build-ok') {
     const scratch = mkdtempSync(join(tmpdir(), 'runner-payload-'))
     try {
@@ -236,5 +253,5 @@ mv -T "$t/build" "$root/${build}" 2>/dev/null || (${verifyBuild})`, { signal, in
     }
     uploaded.push('build')
   }
-  return { node: `${root}/${node}/bin/node`, entry: `${root}/${build}/mercury.mjs`, uploaded, uploadedBytes }
+  return { node: nodePath, entry: `${root}/${build}/mercury.mjs`, uploaded, uploadedBytes }
 }
