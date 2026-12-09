@@ -39,8 +39,14 @@ result back. Off until you turn it on: mercury cloud mode ask
 Targets
   box:NAME     A Linux machine saved with mercury host add. Mercury rents
                nothing, and the machine stays on when a runner ends.
-  modal:im-ID  Rents a Modal sandbox from that image. Needs --cap-usd USD and
-               a Modal token: /llmhost, MORE, Vendor keys, Connect Modal.
+  modal        Rents a Modal sandbox from Mercury's own image, built once
+               (about a minute). Needs --cap-usd USD and a Modal token:
+               /llmhost, MORE, Vendor keys, Connect Modal.
+  modal:im-ID  The same, from an image of yours.
+  vast         Rents a Vast.ai machine and destroys it when the run ends.
+               Vast.ai has no stop of its own, so --cap-usd is refused and
+               the card shows the price. Needs a Vast.ai key, the same way.
+  vast:ID      The same, on an offer you name.
   Whoever runs the machine can read what is sent and what runs there.
 
 Options
@@ -106,6 +112,7 @@ type AgentRow =
   | { type: 'commits'; ref?: string; head?: string; commits?: number; failed?: string; uninspected?: string; log?: readonly { id: string; subject: string }[]; steers?: readonly string[]; links?: readonly { path: string; target: string }[]; collides?: readonly [string, string][]; controlChars?: readonly string[] }
   | { type: 'reconnecting'; words: string; waitMs: number }
   | { type: 'model'; calls: number; spentUsd: number; budgetUsd: number }
+  | { type: 'model-wait'; waiting: number; spentUsd: number; heldUsd: number; budgetUsd: number }
   | { type: 'returned'; code: number; ref?: string; head?: string; commits: number }
   | { type: 'detached'; words: string; expiresAt: string }
   | { type: 'finished'; reason: string; elapsedMs?: number; estimatedComputeUsd?: number }
@@ -133,13 +140,14 @@ export function cloudOutputArgs(args: string[], tty = process.stdout.isTTY === t
   return { args: [...options.filter(arg => arg !== '--json'), ...args.slice(options.length)], readable: false }
 }
 
-const ALLOWED_CI_SGR = new Set([0, 1, 31, 32, 33, 34, 35, 36, 91, 92, 93, 94, 95, 96])
-const SAFE_CI_SGR_RE = /\u001b\[([0-9;]{1,32})m/gu
-
+const ALLOWED_CI_SGR = new Set([0, 1, 22, 31, 32, 33, 34, 35, 36, 39, 91, 92, 93, 94, 95, 96])
+const SAFE_CI_SGR_RE = /\u001b\[([0-9;]{0,32})m/gu
+const collapseCr = (line: string): string => { const trimmed = line.replace(/\r+$/u, ''); const at = trimmed.lastIndexOf('\r'); return at < 0 ? trimmed : trimmed.slice(at + 1) }
 const terminalText = (text: string): string => stripTerminalControls(text).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
 const inline = (text: string): string => terminalText(text).replace(/[\s\u2028\u2029]+/gu, ' ').trim()
 const arg = (value: string): string => /^[a-zA-Z0-9_./:=+-]+$/.test(value) ? value : shQuote(inline(value))
 const money = (value: number): string => '$' + value.toFixed(2)
+const approxMoney = (value: number): string => value > 0 && value < 0.01 ? 'under $0.01' : '~' + money(value)
 const exactMoney = (value: number): string => Number(value.toFixed(2)) === value ? money(value) : '$' + String(value)
 const measuredDuration = (ms: number): string => ms < 1000 ? 'under 1s' : formatDuration(ms)
 const clock = (iso: string): string => { const d = new Date(iso); return [d.getHours(), d.getMinutes()].map(n => String(n).padStart(2, '0')).join(':') }
@@ -152,15 +160,15 @@ function ciOutputText(text: string, allowColor: boolean): string {
   for (const match of text.matchAll(SAFE_CI_SGR_RE)) {
     const start = match.index!
     out += terminalText(text.slice(last, start))
-    const params = match[1]!.split(';')
-    if (params.every(p => p.length > 0 && ALLOWED_CI_SGR.has(Number(p)))) {
+    const rawParams = match[1]!
+    if (rawParams === '' || rawParams.split(';').every(p => p.length > 0 && ALLOWED_CI_SGR.has(Number(p)))) {
       out += match[0]
       keptColor = true
     }
     last = start + match[0].length
   }
   out += terminalText(text.slice(last))
-  return keptColor && !out.endsWith('\u001b[0m') ? out + '\u001b[0m' : out
+  return keptColor && !out.endsWith('\u001b[0m') && !out.endsWith('\u001b[m') ? out + '\u001b[0m' : out
 }
 const durationLimit = (s: number): string => s % 60 === 0 ? `${s / 60} min` : formatDuration(s * 1000)
 const join = (facts: string[]): string => facts.filter(Boolean).join(' · ')
@@ -239,15 +247,15 @@ function presentSharedError(action: 'ci' | 'agent', target: string, id: string, 
   }
   if (text === 'Connect a Modal token in /llmhost before renting a sandbox.') return ['No Modal token is connected, so nothing was rented. In a Mercury session: /llmhost, MORE, Vendor keys, Connect Modal.']
   if (text === 'Give --cap-usd for the Modal compute rental.') return ['Give --cap-usd USD: the most Modal may bill for this sandbox’s compute. Nothing was rented.']
-  if (text.startsWith('Choose box:NAME or modal:im-ID.')) return ['Give --target box:NAME (a Linux machine saved with mercury host add) or --target modal:im-ID (a Modal image). Nothing was started.']
+  if (text.startsWith('Choose box:NAME')) return ['Give --target box:NAME (a Linux machine saved with mercury host add), modal (a Modal sandbox) or vast (a Vast.ai machine). Nothing was started.']
   if (text.startsWith('cloudRunners.mode is ask,')) return [`Cloud runners are set to ask, and there is no terminal here to ask at, so mercury cloud ${action} started nothing. Run it in a terminal of your own.`]
   if (text.startsWith('This needs your own yes.')) return [`Starting a cloud runner needs your own yes, so mercury cloud ${action} started nothing. Run it in a terminal of your own, outside a Mercury session.`]
   return undefined
 }
 
 const USAGE_LINES: Record<string, string> = {
-  ci: 'Usage: mercury cloud ci --target <box:NAME|modal:im-ID> [--cap-usd USD] -- COMMAND [ARG …]',
-  agent: 'Usage: mercury cloud agent --target <box:NAME|modal:im-ID> --model-budget USD -- TASK',
+  ci: 'Usage: mercury cloud ci --target <box:NAME|modal|vast> [--cap-usd USD] -- COMMAND [ARG …]',
+  agent: 'Usage: mercury cloud agent --target <box:NAME|modal|vast> --model-budget USD -- TASK',
   mode: 'Usage: mercury cloud mode [off|ask|auto]',
   ls: 'Usage: mercury cloud ls',
   logs: 'Usage: mercury cloud logs <runner> [--from N]',
@@ -303,7 +311,7 @@ function resolveTarget(record: AnyRunnerRecord, boxes: readonly HostBox[]): stri
       ?? boxes.find(b => b.kind === 'ssh' && b.target?.host === record.target.host && (b.target.port ?? 22) === (record.target.port ?? 22))
     return matched ? `box:${matched.name}` : `box:${record.target.host}`
   }
-  if (record.vendor === 'vast') return record.resourceId ? `vast:${record.resourceId}` : 'vast'
+  if (record.vendor === 'vast') return 'vast'
   return record.resourceId ? `modal:${record.resourceId}` : 'modal'
 }
 
@@ -421,9 +429,9 @@ export class CloudCiPresentation implements CloudSessionPresentation {
     const age = formatDuration(wait ? Math.max(0, now - this.phaseStarted) : runMs)
     const suffix = wait ? ' ' + age : ' · ' + age
     const ratePart = this.vendor === 'vast' && this.rate !== undefined && this.id ? `${money(this.rate)}/hr` : ''
-    const billed = this.rate === undefined || !this.id ? '' : `~${money(this.rate * Math.min(runMs / 1000, this.life) / 3600)} so far`
+    const billed = this.rate === undefined || !this.id ? '' : `${approxMoney(this.rate * Math.min(runMs / 1000, this.life) / 3600)} so far`
     const quiet = this.active && now - this.lastOutput >= 10_000 ? `quiet ${formatDuration(now - this.lastOutput)}` : ''
-    const extra = this.buildingImage ? [this.buildNote, this.ctrl] : [ratePart, billed, quiet, this.ctrl]
+    const extra = this.buildingImage ? [this.ctrl, this.buildNote] : [ratePart, billed, quiet, this.ctrl]
     return fitStatus(`${this.target} · `, this.step, suffix, extra, width)
   }
 
@@ -442,8 +450,8 @@ export class CloudCiPresentation implements CloudSessionPresentation {
     if (event.type === 'unconfirmed-vast-notice') { this.tell(event.notice); return }
     if (event.type === 'image-build-start') {
       this.buildingImage = true
-      this.buildNote = `about ${durationLimit(event.estimatedSeconds)} · once`
-      this.phase('building Mercury’s image on Modal…', 'Ctrl+C stops waiting; the build may still finish and bill at Modal')
+      this.buildNote = `about ${durationLimit(event.estimatedSeconds)}, once`
+      this.phase('building Mercury’s image…', 'Ctrl+C stops waiting, not the build')
       return
     }
     if (event.type === 'image-build-done') {
@@ -489,7 +497,7 @@ export class CloudCiPresentation implements CloudSessionPresentation {
         ...netLine,
         `ENDS · when the command ends, on Ctrl+C, or after ${durationLimit(this.life)}: Mercury destroys the machine and checks that it is gone`,
         'IF THIS COMPUTER IS GONE · billing goes on until you next run Mercury, or until your Vast.ai balance runs out · a saved card removes that last limit',
-        vendorKeyNotice('vast'),
+        `KEY · ${vendorKeyNotice('vast')}`,
       ]
       this.tell(card.join('\n'))
       const q = pricedNet
@@ -526,11 +534,17 @@ export class CloudCiPresentation implements CloudSessionPresentation {
   }
 
   private log(shard: number, text: string, flush = false): void {
-    const prefix = this.parts > 1 && shard >= 0 ? `${shard + 1}│ ` : ''
+    const emit = (raw: string): void => {
+      const clean = collapseCr(raw)
+      const prefix = this.parts > 1 && shard >= 0
+        ? (clean ? `${shard + 1}│ ` : `${shard + 1}│`)
+        : (clean ? '│ ' : '│')
+      this.terminal.ciLine(prefix, clean)
+    }
     const lines = ((this.fragments.get(shard) ?? '') + text).split('\n')
     const tail = lines.pop()!
-    for (const line of lines) this.terminal.ciLine(prefix, line.replace(/\r$/, ''))
-    if ((flush || tail.length >= 65536) && tail) { this.terminal.ciLine(prefix, tail); this.fragments.delete(shard) }
+    for (const line of lines) emit(line)
+    if ((flush || tail.length >= 65536) && tail) { emit(tail); this.fragments.delete(shard) }
     else if (tail) this.fragments.set(shard, tail)
     else this.fragments.delete(shard)
   }
@@ -591,9 +605,9 @@ export class CloudCiPresentation implements CloudSessionPresentation {
     if (!r) return
     const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
     const after = this.vendor === 'modal'
-      ? `the sandbox is ended · ~${money(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
+      ? `the sandbox is ended · ${approxMoney(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
       : this.vendor === 'vast'
-        ? `the machine is destroyed, and Vast.ai no longer lists it · ~${money(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
+        ? `the machine is destroyed, and Vast.ai no longer lists it · ${approxMoney(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
         : (reason === 'cancelled' && this.active ? 'the command was killed there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
     this.terminal.line(join([this.target, state, measuredDuration(r.elapsedMs), after]))
     if (reason === 'failed' && this.startedAny) this.terminal.line(`Its log again: mercury cloud logs ${this.id}`)
@@ -664,6 +678,7 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
   private calls?: number
   private spentUsd?: number
   private budgetUsd?: number
+  private modelWait?: { waiting: number; spentUsd: number; heldUsd: number; budgetUsd: number; since: number }
   private commits = 0
   private ref?: string
   private attached = false
@@ -703,13 +718,32 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
     }
     const elapsedMs = Math.max(0, now - this.started)
     const ratePart = this.vendor === 'vast' && this.rate !== undefined && this.id ? `${money(this.rate)}/hr` : ''
-    const compute = this.rate === undefined || !this.id ? '' : `~${money(this.rate * Math.min(elapsedMs / 1000, this.life) / 3600)} so far`
+    const compute = this.rate === undefined || !this.id ? '' : `${approxMoney(this.rate * Math.min(elapsedMs / 1000, this.life) / 3600)} so far`
     if (this.step !== undefined) {
       const wait = this.step.endsWith('…')
       const age = formatDuration(wait ? Math.max(0, now - this.phaseStarted) : elapsedMs)
       const suffix = wait ? ' ' + age : ' · ' + age
-      const extra = this.buildingImage ? [this.buildNote, this.ctrl] : [ratePart, compute, this.ctrl]
+      const extra = this.buildingImage ? [this.ctrl, this.buildNote] : [ratePart, compute, this.ctrl]
       return fitStatus(`${this.target} · `, this.step, suffix, extra, width)
+    }
+    if (this.modelWait) {
+      const waitAge = formatDuration(Math.max(0, now - this.modelWait.since))
+      const who = this.modelWait.waiting === 1 ? '1 model call waits' : `${this.modelWait.waiting} model calls wait`
+      const base = `${this.target} · agent · ${who} for room in the ${exactMoney(this.modelWait.budgetUsd)} budget · ${waitAge}`
+      const shortMoney = `${approxMoney(this.modelWait.spentUsd)} spent, ${money(this.modelWait.heldUsd)} held`
+      const longMoney = `${shortMoney} for calls still running`
+      const extras = [ratePart, compute, this.ctrl].filter(Boolean)
+      const pick = (leadText: string): string => {
+        let out = leadText
+        for (const extra of extras) {
+          if (stringWidth(out) + 3 + stringWidth(extra) > width) break
+          out += ' · ' + extra
+        }
+        return truncateToWidth(out, width)
+      }
+      if (stringWidth(base) + 3 + stringWidth(longMoney) <= width) return pick(`${base} · ${longMoney}`)
+      if (stringWidth(base) + 3 + stringWidth(shortMoney) <= width) return pick(`${base} · ${shortMoney}`)
+      return truncateToWidth(base, width)
     }
     const age = formatDuration(Math.max(0, now - (this.toolStarted ?? this.started)))
     const spend = this.calls !== undefined && this.spentUsd !== undefined
@@ -730,8 +764,8 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
     if (event.type === 'unconfirmed-vast-notice') { this.tell(event.notice); return }
     if (event.type === 'image-build-start') {
       this.buildingImage = true
-      this.buildNote = `about ${durationLimit(event.estimatedSeconds)} · once`
-      this.phase('building Mercury’s image on Modal…', 'Ctrl+C stops waiting; the build may still finish and bill at Modal')
+      this.buildNote = `about ${durationLimit(event.estimatedSeconds)}, once`
+      this.phase('building Mercury’s image…', 'Ctrl+C stops waiting, not the build')
       return
     }
     if (event.type === 'image-build-done') {
@@ -780,7 +814,7 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
         `BILLS · model calls on your accounts · ${plan.models.join(', ')} · no new call once they have cost ${budget} or after ${plan.maxCalls} calls · calls already running can pass it${unpricedClause}`,
         `ENDS · when the agent finishes, on Ctrl+C, or after ${durationLimit(this.life)}: Mercury destroys the machine and checks that it is gone`,
         'IF THIS COMPUTER IS GONE · billing goes on until you next run Mercury, or until your Vast.ai balance runs out · a saved card removes that last limit',
-        vendorKeyNotice('vast'),
+        `KEY · ${vendorKeyNotice('vast')}`,
         'RETURNS · its commits as refs/mercury/cloud/<runner>/head · nothing is merged or checked out · they were written on that machine: read them before you merge',
       ]
       this.tell(card.join('\n'))
@@ -978,6 +1012,17 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
         this.terminal.wait(this.status); break
       case 'model':
         this.calls = r.calls; this.spentUsd = r.spentUsd; this.budgetUsd = r.budgetUsd; break
+      case 'model-wait':
+        this.lastRow = this.now()
+        this.reconnectedIfNeeded()
+        if (r.waiting > 0) {
+          this.modelWait = { waiting: r.waiting, spentUsd: r.spentUsd, heldUsd: r.heldUsd, budgetUsd: r.budgetUsd, since: this.modelWait?.since ?? this.now() }
+          this.terminal.wait(this.status)
+        } else {
+          this.modelWait = undefined
+          this.terminal.refresh(this.status)
+        }
+        break
       case 'returned': {
         this.lastRow = this.now()
         this.reconnectedIfNeeded()
@@ -1078,11 +1123,11 @@ export class CloudAgentPresentation implements CloudSessionPresentation {
     const state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : reason === 'completed' ? 'done' : reason
     const after = this.vendor === 'modal'
       ? r.estimatedComputeUsd !== undefined
-        ? `the sandbox is ended · ~${money(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
+        ? `the sandbox is ended · ${approxMoney(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
         : 'the sandbox is ended'
       : this.vendor === 'vast'
         ? r.estimatedComputeUsd !== undefined
-          ? `the machine is destroyed, and Vast.ai no longer lists it · ~${money(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
+          ? `the machine is destroyed, and Vast.ai no longer lists it · ${approxMoney(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
           : 'the machine is destroyed, and Vast.ai no longer lists it'
         : (reason === 'cancelled' || reason === 'operator' ? 'the agent was ended there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
     this.terminal.line(join([this.target, state, time, spend, after]))
@@ -1172,48 +1217,56 @@ export class CloudLsPresentation implements CloudSessionPresentation {
         const what = inferRunnerKind(record, relay !== undefined)
         const startedMs = Date.parse(record.startedAt)
         const elapsedMs = Math.max(0, now - startedMs)
-        const rentalCompute = record.vendor === 'box'
+        const rate = record.vendor === 'box' || typeof record.pricePerHour !== 'number' || !Number.isFinite(record.pricePerHour) ? undefined : record.pricePerHour
+        const rentalCompute = record.vendor === 'box' || rate === undefined
           ? 0
-          : record.pricePerHour * Math.min(record.providerSeconds, elapsedMs / 1000) / 3600
-        if (record.vendor !== 'box') {
-          rentalRateSum += record.pricePerHour
+          : rate * Math.min(record.providerSeconds || 0, elapsedMs / 1000) / 3600
+        if (rate !== undefined) {
+          rentalRateSum += rate
           rentalComputeSum += rentalCompute
         }
         if (relay) modelSpendSum += relay.spentUsd
         if (record.status === 'opening') {
           rows.push('  ' + join([target, what, 'opening', `started ${formatDuration(elapsedMs)} ago`, record.id]))
         } else {
-          const rentalParts = record.vendor === 'box' ? [] : [`${money(record.pricePerHour)}/hr`, `~${money(rentalCompute)} so far`]
-          const spendPart = relay ? `${countWord(relay.calls, 'call')}, ~${money(relay.spentUsd)} of ${exactMoney(relay.maxUsd)}` : ''
+          const rentalParts = rate === undefined ? [] : [`${money(rate)}/hr`, `${approxMoney(rentalCompute)} so far`]
+          const spendPart = relay ? `${countWord(relay.calls, 'call')}, ${approxMoney(relay.spentUsd)} of ${exactMoney(relay.maxUsd)}` : ''
           rows.push('  ' + join([target, what, `running ${formatDuration(elapsedMs)}`, ...rentalParts, `ends by ${clock(record.expiresAt)}`, spendPart, record.id]))
         }
       }
       const heading = ['RUNNING', String(running.length)]
       if (rentalRateSum > 0) heading.push(`${money(rentalRateSum)}/hr now`)
-      if (modelSpendSum > 0 && rentalComputeSum === 0) heading.push(`~${money(modelSpendSum)} of model calls so far`)
-      else if (modelSpendSum + rentalComputeSum > 0) heading.push(`~${money(modelSpendSum + rentalComputeSum)} so far`)
+      if (modelSpendSum > 0 && rentalComputeSum === 0) heading.push(`${approxMoney(modelSpendSum)} of model calls so far`)
+      else if (modelSpendSum + rentalComputeSum > 0) heading.push(`${approxMoney(modelSpendSum + rentalComputeSum)} so far`)
       this.terminal.line(join(heading))
       for (const row of rows) this.terminal.line(row)
     }
 
     if (toClear.length > 0) {
-      this.terminal.line(`TO CLEAR · ${toClear.length} · mercury cloud down <id> checks each and clears it`)
+      let mayBillSum = 0
+      const clearRows: string[] = []
       for (const record of toClear) {
         const target = resolveTarget(record, boxes)
         const relay = readRelayLedger(record.id)
         const what = inferRunnerKind(record, relay !== undefined)
         if (record.status === 'unconfirmed') {
           const cause = shortCause(record.reason)
-          const mayBill = record.vendor === 'modal'
-            ? `may bill ${money(record.pricePerHour)}/hr until ${clock(record.expiresAt)}`
-            : record.vendor === 'vast'
-              ? `may bill ${money(record.pricePerHour)}/hr`
-              : ''
-          this.terminal.line('  ' + join([target, what, 'cleanup not confirmed', cause, mayBill, record.id]))
+          const rate = record.vendor === 'box' || typeof record.pricePerHour !== 'number' || !Number.isFinite(record.pricePerHour) ? undefined : record.pricePerHour
+          if (rate !== undefined) mayBillSum += rate
+          if (record.vendor === 'vast') {
+            const inst = record.resourceId ? `Vast.ai instance ${record.resourceId}` : ''
+            const stateWord = cause ? `destroy not confirmed (${cause})` : 'destroy not confirmed'
+            clearRows.push('  ' + join([target, inst, what, stateWord, rate !== undefined ? `may still bill ${money(rate)}/hr` : '', record.id]))
+          } else {
+            const mayBill = rate !== undefined && record.vendor === 'modal' ? `may bill ${money(rate)}/hr until ${clock(record.expiresAt)}` : ''
+            clearRows.push('  ' + join([target, what, 'cleanup not confirmed', cause, mayBill, record.id]))
+          }
         } else {
-          this.terminal.line('  ' + join([target, what, `past its time limit since ${clock(record.expiresAt)}`, record.id]))
+          clearRows.push('  ' + join([target, what, `past its time limit since ${clock(record.expiresAt)}`, record.id]))
         }
       }
+      this.terminal.line(join(['TO CLEAR', String(toClear.length), mayBillSum > 0 ? `may still bill ${money(mayBillSum)}/hr` : '', 'mercury cloud down <id> checks each and clears it']))
+      for (const row of clearRows) this.terminal.line(row)
     }
     if (recentEnded.length > 0) {
       this.terminal.line(`ENDED · ${recentEnded.length} in the last 24 hours`)

@@ -32,7 +32,7 @@ export function exerciseCiTerminal(cwd: string, config: string, dist = builtDist
     assert.match(out, /box:proof · connected · runner run-[a-f0-9-]+ · ends by \d\d:\d\d/)
     assert.match(out, /box:proof · commit [a-f0-9]{7} sent with your tracked changes · runs on the machine itself/)
     assert.match(out, /box:proof · running [^\n\u001b]* · 1s/)
-    assert.match(out, /ready\r?\n/)
+    assert.match(out, /│ ready\r?\n/)
     assert.match(out, /passed · 1s/)
     assert.match(out, /Mercury’s folder is removed · the machine stays on/)
     assert.doesNotMatch(out, /\{"runner":/)
