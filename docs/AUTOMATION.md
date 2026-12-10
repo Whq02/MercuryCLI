@@ -696,10 +696,18 @@ Available commands include:
   daemon hosts now is refused, and an unknown id is refused with a hint to the
   roster (`/sessions` inside Mercury). Saved sessions are otherwise never
   deleted on their own.
-- **`mercury host [status|start|stop|restart|logs|uninstall|add|recipes]`**:
+- **`mercury host [status|start|stop|restart|logs|uninstall|add|remove|recipes]`**:
   run a local or SSH computer as a model server for every session sharing the
   config home (`compat/box-<name>/<model>`), using a verified local weight bank
   or a confirmed download. See [LLM-HOST.md](LLM-HOST.md).
+- **`mercury cloud [mode|ci|agent|profile|ls|logs|attach|down]`**: run a
+  command, CI shards or a Mercury agent on a Linux machine you rent or own,
+  and bring the result back; off until `mercury cloud mode ask`. See
+  [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md).
+- **`mercury trust`**: show what changed in this project's settings since you
+  approved them, and approve it; `--yes` approves without asking, for a
+  terminal with no one at it. It refuses when a Mercury session started it.
+  See [TRUST.md](TRUST.md#what-a-trusted-folder-runs-after-a-change).
 - **`mercury lsp list`** and **`mercury lsp install <server>`**: the
   language-server catalogue, each server installed (with its binary) or
   absent (with its install remedy); `install` shows a server's remedy, asks,

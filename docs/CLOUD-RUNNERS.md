@@ -300,8 +300,9 @@ project cannot opt in.
 **What a cloud seat can and cannot do on the board.**
 
 - Its posts travel over the authenticated lease socket as board operations and
-  carry the `cloud` role with its target (`[cloud · <target>]`); every local
-  seat is told once when a cloud seat joins.
+  carry the `cloud` role with its target
+  (`[cloud · <target> · outside this computer]`); every local seat is told
+  once when a cloud seat joins.
 - It reads only unacknowledged posts naming it, naming its team, or replying to
   one of its own posts, with its own delivery count and no board sequence,
   roster, waits or payloads. Broadcast `@all` and general owner posts are never
