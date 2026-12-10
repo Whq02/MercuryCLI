@@ -27,7 +27,7 @@ import { describeTimeout, getPrompt, getDefaultTimeoutMs, getMaxTimeoutMs } from
 import { describeCommandDescription, describeMaxOutputChars, describeRunInBackground } from '../shell/prompt.js'
 import { resolveOutputBudget } from '../../platform/shell/outputLimits.js'
 import { windowedError } from '../kit/toolErrors.js'
-import { getCachedPowerShellPath } from '../../platform/shell/powershellDetection.js'
+import { powerShellPath } from '../../platform/shell/powershellDetection.js'
 import { firstCommandWord } from '../kit/shellTools.js'
 import { powershellToolHasPermission } from './powershellPermissions.js'
 import { assertShellLeases } from '../shell/leaseTargets.js'
@@ -339,7 +339,7 @@ async function* executePowerShell(
   const explicitCwd = input.cwd !== undefined ? resolveShellCwd(input.cwd) : undefined
   const description = input.description ?? input.command
 
-  const psPath = await getCachedPowerShellPath()
+  const psPath = powerShellPath()
   if (!psPath) {
     throw new ShellError('', 'PowerShell is unavailable on this system. Install PowerShell 7 (pwsh) to enable PowerShell commands.', 127, false)
   }

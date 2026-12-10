@@ -23,7 +23,7 @@ import { endMsysGroupBeside, endProcessGroupOnly, endProcessTree } from '../../p
 import { loginGroupMarkLine } from '../../platform/host-os/loginShell.js'
 import { childGetsOwnProcessGroup } from '../../platform/host-os/processes.js'
 import { getHookEnvFilePath, hookEventWritesEnvFile } from '../../platform/environment/sessionEnvironment.js'
-import { getCachedPowerShellPath } from '../../platform/shell/powershellDetection.js'
+import { powerShellPath } from '../../platform/shell/powershellDetection.js'
 import { buildPowerShellArgs } from '../../platform/shell/powershellProvider.js'
 import { carriedByFile, msysArgvCarries, msysSourceLine, protectBackslashRunsFromMsysArgv } from '../../platform/shell/msysArgv.js'
 import { hookBashEnv, hookBashShell, windowsBashRoad } from '../../platform/shell/windowsShellRoad.js'
@@ -138,7 +138,7 @@ async function prepareCommand(run: CommandHookRun): Promise<{ command: string; e
 async function spawnHook(run: CommandHookRun, prepared: { command: string; env: NodeJS.ProcessEnv; cwd: string }): Promise<ChildProcessWithoutNullStreams> {
   const isWindows = getPlatform() === 'windows'
   if (run.shell === 'powershell') {
-    const pwsh = await getCachedPowerShellPath()
+    const pwsh = powerShellPath()
     if (!pwsh) {
       throw new Error(`No PowerShell on PATH (pwsh or powershell) for hook "${run.command}", which asks for it: install PowerShell, or remove "shell": "powershell" so the hook runs under bash.`)
     }
