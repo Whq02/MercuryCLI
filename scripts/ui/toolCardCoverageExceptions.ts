@@ -2142,14 +2142,14 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
   ],
   "src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx": [
     {
-      "start": 16,
-      "end": 23,
+      "start": 19,
+      "end": 27,
       "kind": "unrenderable",
       "reason": "Interactive domainRuleContent() helper invoked only inside handleSelect(yes-dont-ask-domain)"
     },
     {
-      "start": 59,
-      "end": 85,
+      "start": 61,
+      "end": 90,
       "kind": "unrenderable",
       "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
     }

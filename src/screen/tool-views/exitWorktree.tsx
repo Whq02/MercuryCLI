@@ -1,11 +1,14 @@
 import * as React from 'react'
+import { toolCardCountColor } from '../widgets/toolCardMeta.js'
+import { Box, Text } from '../themedRenderer.js'
+import {
+  EXIT_WORKTREE_TOOL_META,
+  type ExitWorktreeMetaInput,
+} from '../../tools/kit/meta/exitWorktree.js'
+import type { Output } from '../../tools/exit-worktree/ExitWorktreeTool.js'
+import type { ToolView } from './contract.js'
 
-import { toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import type { Output } from './ExitWorktreeTool.js'
-
-
-export function renderToolUseMessage(): React.ReactNode {
+function renderToolUseMessage(): React.ReactNode {
   return 'Exiting worktree…'
 }
 
@@ -29,10 +32,19 @@ function ExitWorktreeResultCard({ output }: { output: Output }): React.ReactNode
   )
 }
 
-export function renderToolResultMessage(
+function renderToolResultMessage(
   output: Output,
   _progressMessages: unknown,
   _options: { theme?: string },
 ): React.ReactNode {
   return <ExitWorktreeResultCard output={output} />
+}
+
+export const exitWorktreeToolView: ToolView<ExitWorktreeMetaInput, Output> = {
+  name: EXIT_WORKTREE_TOOL_META.name,
+  userFacingName: EXIT_WORKTREE_TOOL_META.userFacingName,
+  getToolUseSummary: EXIT_WORKTREE_TOOL_META.getToolUseSummary,
+  getActivityDescription: EXIT_WORKTREE_TOOL_META.getActivityDescription,
+  renderToolUseMessage,
+  renderToolResultMessage,
 }

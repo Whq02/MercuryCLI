@@ -1,20 +1,21 @@
 import * as React from 'react'
-
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { ToolCardMeta, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
-import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
-import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
-import { viaChip } from '../engines/web-search/searchContract.js'
+import { Box, Text } from '../themedRenderer.js'
+import { MessageResponse } from './kit/MessageResponse.js'
+import { ToolCardMeta, toolCardCountColor } from '../widgets/toolCardMeta.js'
+import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
+import {
+  PROVIDER_SEARCH_TOOL_META,
+  viaChip,
+  WEB_SEARCH_TOOL_META,
+  type WebSearchMetaInput,
+} from '../../tools/kit/meta/webSearch.js'
 import type { ProgressMessage } from '../../engine/message-shapes/message.js'
-import type { WebSearchProgress } from '../kit/toolProgress.js'
-import { truncate } from '../../platform/text/format.js'
+import type { WebSearchProgress } from '../../tools/kit/toolProgress.js'
 import { plural } from '../../platform/text/strings.js'
-import type { Output } from './WebSearchTool.js'
+import type { Output } from '../../tools/web-search/WebSearchTool.js'
+import type { ToolView } from './contract.js'
 
-type Input = { query?: string; allowed_domains?: string[]; blocked_domains?: string[] }
-
-export function renderToolUseMessage(input: Partial<Input>, { verbose }: { verbose: boolean }): React.ReactNode {
+function renderToolUseMessage(input: Partial<WebSearchMetaInput>, { verbose }: { verbose: boolean }): React.ReactNode {
   if (!input.query) return null
   const quoted = `"${input.query}"`
   if (!verbose) return quoted
@@ -40,7 +41,7 @@ function SearchProgress({ data }: { data: WebSearchProgress }): React.ReactEleme
   return null
 }
 
-export function renderToolUseProgressMessage(
+function renderToolUseProgressMessage(
   progressMessages: ProgressMessage<WebSearchProgress>[],
 ): React.ReactNode {
   const last = progressMessages[progressMessages.length - 1]
@@ -94,11 +95,31 @@ function SearchResultLine({ output }: { output: Output }): React.ReactElement {
   )
 }
 
-export function renderToolResultMessage(output: Output): React.ReactNode {
+function renderToolResultMessage(output: Output): React.ReactNode {
   return <SearchResultLine output={output} />
 }
 
-export function getToolUseSummary(input: Partial<Input> | undefined): string | null {
-  if (!input?.query) return null
-  return truncate(input.query, TOOL_SUMMARY_MAX_LENGTH)
+const SHARED_SEARCH_VIEW = {
+  renderToolUseMessage,
+  renderToolUseProgressMessage,
+  renderToolResultMessage,
+  renderToolUseQueuedMessage: () => null,
+  renderToolUseRejectedMessage: () => null,
+  renderToolUseErrorMessage: () => null,
+}
+
+export const webSearchToolView: ToolView<WebSearchMetaInput, Output, WebSearchProgress> = {
+  name: WEB_SEARCH_TOOL_META.name,
+  userFacingName: WEB_SEARCH_TOOL_META.userFacingName,
+  getToolUseSummary: WEB_SEARCH_TOOL_META.getToolUseSummary,
+  getActivityDescription: WEB_SEARCH_TOOL_META.getActivityDescription,
+  ...SHARED_SEARCH_VIEW,
+}
+
+export const providerSearchToolView: ToolView<WebSearchMetaInput, Output, WebSearchProgress> = {
+  name: PROVIDER_SEARCH_TOOL_META.name,
+  userFacingName: PROVIDER_SEARCH_TOOL_META.userFacingName,
+  getToolUseSummary: PROVIDER_SEARCH_TOOL_META.getToolUseSummary,
+  getActivityDescription: PROVIDER_SEARCH_TOOL_META.getActivityDescription,
+  ...SHARED_SEARCH_VIEW,
 }

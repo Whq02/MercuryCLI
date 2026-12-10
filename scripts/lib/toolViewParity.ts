@@ -33,10 +33,18 @@ const MIGRATED_READ_ONLY_EXPECTATIONS: Readonly<Record<string, Array<{ input: Re
   PowerShell: [{ input: { command: 'Remove-Item foo.txt' }, expected: false }],
   Monitor: [{ input: { command: 'tail -f app.log', description: 'logs' }, expected: false }],
   TaskStop: [{ input: { task_id: 'b1' }, expected: false }],
+  WebFetch: [{ input: { url: 'https://example.com', prompt: 'summary' }, expected: true }],
+  WebSearch: [{ input: { query: 'mercury cli' }, expected: true }],
+  ProviderSearch: [{ input: { query: 'mercury cli' }, expected: true }],
+  ListMcpResources: [{ input: { server: 'docs' }, expected: true }],
+  ReadMcpResource: [{ input: { server: 'docs', uri: 'docs://index' }, expected: true }],
+  EnterWorktree: [{ input: { name: 'demo' }, expected: false }],
+  ExitWorktree: [{ input: { action: 'keep' }, expected: false }],
+  ScheduleWakeup: [{ input: { delaySeconds: 60, prompt: 'check status' }, expected: false }],
 }
 
 const MIGRATED_TOOL_DIRS_RE =
-  /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop)\//
+  /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop|web-fetch|web-search|list-mcp-resources|read-mcp-resource|enter-worktree|exit-worktree|schedule-wakeup)\//
 
 const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx',
@@ -51,12 +59,13 @@ const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/powershell/PowerShellPermissionRequest.tsx',
   'src/permissions/cards/powershell/powershellAskOptions.tsx',
   'src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx',
+  'src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx',
 ]
 
 const MIGRATED_PERMISSION_CARD_SET: ReadonlySet<string> = new Set(MIGRATED_PERMISSION_CARDS)
 
 const MIGRATED_VIEW_FILES_RE =
-  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
+  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop|webFetch|webSearch|listMcpResources|readMcpResource|enterWorktree|exitWorktree|scheduleWakeup)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
 const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
   'src/screen/cockpit/critterData.ts',
   'src/screen/cockpit/uiClock.ts',
@@ -304,15 +313,22 @@ export async function checkToolViewContract(): Promise<{
   const { PowerShellTool } = await import('../../src/tools/powershell/PowerShellTool.js')
   const { MonitorTool } = await import('../../src/tools/monitor/MonitorTool.js')
   const { TaskStopTool } = await import('../../src/tools/task-stop/TaskStopTool.js')
+  const { WebFetchTool } = await import('../../src/tools/web-fetch/WebFetchTool.js')
+  const { WebSearchTool } = await import('../../src/tools/web-search/WebSearchTool.js')
+  const { ProviderSearchTool } = await import('../../src/tools/web-search/ProviderSearchTool.js')
+  const { ListMcpResourcesTool } = await import('../../src/tools/list-mcp-resources/ListMcpResourcesTool.js')
+  const { ReadMcpResourceTool } = await import('../../src/tools/read-mcp-resource/ReadMcpResourceTool.js')
+  const { EnterWorktreeTool } = await import('../../src/tools/enter-worktree/EnterWorktreeTool.js')
+  const { ExitWorktreeTool } = await import('../../src/tools/exit-worktree/ExitWorktreeTool.js')
+  const { ScheduleWakeupTool } = await import('../../src/tools/schedule-wakeup/ScheduleWakeupTool.js')
 
   const failures: string[] = []
   const declaredByName = new Map(getAllDeclaredTools().map(tool => [tool.name, tool]))
   const views = registeredToolViews()
 
-  if (views.length < 10) {
-    failures.push(`expected at least 10 registered tool views, got ${views.length}`)
+  if (views.length < 18) {
+    failures.push(`expected at least 18 registered tool views, got ${views.length}`)
   }
-
   for (const [label, fn] of [
     ['duplicate exact view name', () => buildToolViewIndex([grepToolView, { name: 'Grep' }])],
     ['case-folded view collision', () => buildToolViewIndex([grepToolView, { name: 'grep' }])],
@@ -473,6 +489,14 @@ export async function checkToolViewContract(): Promise<{
     ['PowerShellTool', PowerShellTool, 'PowerShell'],
     ['MonitorTool', MonitorTool, 'Monitor'],
     ['TaskStopTool', TaskStopTool, 'Stop Task'],
+    ['WebFetchTool', WebFetchTool, 'Fetch'],
+    ['WebSearchTool', WebSearchTool, 'Web Search'],
+    ['ProviderSearchTool', ProviderSearchTool, 'Provider Search'],
+    ['ListMcpResourcesTool', ListMcpResourcesTool, 'listMcpResources'],
+    ['ReadMcpResourceTool', ReadMcpResourceTool, 'readMcpResource'],
+    ['EnterWorktreeTool', EnterWorktreeTool, 'Creating worktree'],
+    ['ExitWorktreeTool', ExitWorktreeTool, 'exiting worktree'],
+    ['ScheduleWakeupTool', ScheduleWakeupTool, 'ScheduleWakeup'],
   ] as const) {
     for (const [key, sentinel] of Object.entries(DEFAULT_TOOL_RENDERERS)) {
       if ((tool as Record<string, unknown>)[key] !== sentinel) {
@@ -501,6 +525,11 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/grep/GrepTool.ts',
     'src/tools/glob/GlobTool.ts',
     'src/tools/notebook-edit/NotebookEditTool.ts',
+    'src/tools/list-mcp-resources/ListMcpResourcesTool.ts',
+    'src/tools/read-mcp-resource/ReadMcpResourceTool.ts',
+    'src/tools/enter-worktree/EnterWorktreeTool.ts',
+    'src/tools/exit-worktree/ExitWorktreeTool.ts',
+    'src/tools/schedule-wakeup/ScheduleWakeupTool.ts',
   ] as const
   const ratchetedTools = [
     'src/tools/read/ReadTool.ts',
@@ -510,6 +539,9 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/powershell/PowerShellTool.ts',
     'src/tools/monitor/MonitorTool.ts',
     'src/tools/task-stop/TaskStopTool.ts',
+    'src/tools/web-fetch/WebFetchTool.ts',
+    'src/tools/web-search/WebSearchTool.ts',
+    'src/tools/web-search/ProviderSearchTool.ts',
   ] as const
   const cardEntries = [
     ...MIGRATED_PERMISSION_CARDS,
@@ -615,6 +647,22 @@ export async function checkToolViewReachability(): Promise<{
       'src/screen/messages-list/streamToScreen.ts',
       'src/screen/messages/savedCloseNote.ts',
       'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/web-fetch/WebFetchTool.ts': [
+      'src/screen/cockpit-gauges/quota.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+    ],
+    'src/tools/web-search/WebSearchTool.ts': [
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+    ],
+    'src/tools/web-search/ProviderSearchTool.ts': [
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
     ],
   }
 
@@ -873,7 +921,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx",
   "src/permissions/cards/rule-manager/PermissionRuleInput.tsx",
   "src/permissions/cards/skill/SkillPermissionRequest.tsx",
-  "src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx",
   "src/screen/agents/ColorPicker.tsx",
   "src/screen/agents/ToolSelector.tsx",
   "src/screen/agents/studio/AgentStudio.tsx",
@@ -935,9 +982,7 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/crewmate/rows.tsx",
   "src/tools/cron/rows.tsx",
   "src/tools/debug/rows.tsx",
-  "src/tools/enter-worktree/rows.tsx",
   "src/tools/eval/rows.tsx",
-  "src/tools/exit-worktree/rows.tsx",
   "src/tools/git/rows.tsx",
   "src/tools/inspect/rows.tsx",
   "src/tools/journal/rows.tsx",
@@ -951,15 +996,12 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/kit/toolResultSummary.ts",
   "src/tools/kit/useMergedTools.ts",
   "src/tools/launch/rows.tsx",
-  "src/tools/list-mcp-resources/rows.tsx",
   "src/tools/lsp/rows.tsx",
   "src/tools/mcp/rows.tsx",
   "src/tools/memory/rows.tsx",
-  "src/tools/read-mcp-resource/rows.tsx",
   "src/tools/record-convention/rows.tsx",
   "src/tools/resume-crewmate/rows.tsx",
   "src/tools/rewind/RewindTool.tsx",
-  "src/tools/schedule-wakeup/rows.tsx",
   "src/tools/service/rows.tsx",
   "src/tools/skill/SkillTool.ts",
   "src/tools/skill/rows.tsx",
@@ -972,7 +1014,5 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/tool-search/prompt.ts",
   "src/tools/transaction/rows.tsx",
   "src/tools/video/VideoTool.tsx",
-  "src/tools/video/VideoToolResult.tsx",
-  "src/tools/web-fetch/rows.tsx",
-  "src/tools/web-search/rows.tsx"
+  "src/tools/video/VideoToolResult.tsx"
 ])

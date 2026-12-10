@@ -4,15 +4,13 @@ import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
 import { nativeSearch } from '../engines/web-search/nativeSearch.js'
 import { nativeSearchFamilyOf } from '../engines/web-search/searchDoor.js'
 import { failureLine } from '../engines/web-search/searchContract.js'
-import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
 import type { WebSearchProgress } from '../kit/toolProgress.js'
 import { AbortError } from '../../platform/errors/errors.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { suggestionForExactCommand } from '../../permissions/rules/shellRuleMatching.js'
-import { truncate } from '../../platform/text/format.js'
 import { getProviderSearchPrompt, PROVIDER_SEARCH_TOOL_NAME } from './prompt.js'
 import { mapSearchResult, outputSchema, type Output } from './searchOutput.js'
-import { getToolUseSummary, renderToolResultMessage, renderToolUseMessage, renderToolUseProgressMessage } from './rows.js'
+import { PROVIDER_SEARCH_TOOL_META } from '../kit/meta/webSearch.js'
 import { validateSearchInput } from './WebSearchTool.js'
 
 const inputSchema = z.strictObject({
@@ -35,26 +33,18 @@ export const ProviderSearchTool = buildTool({
   isEnabled() {
     return nativeSearchFamilyOf(getEngineModel()) !== undefined
   },
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: PROVIDER_SEARCH_TOOL_META.isReadOnly,
   isConcurrencySafe() {
     return true
   },
-  userFacingName() {
-    return 'Provider Search'
-  },
+  userFacingName: PROVIDER_SEARCH_TOOL_META.userFacingName,
   async description(input?: Partial<Input>) {
     return `Mercury wants to search the web through the provider's own search for: ${input?.query ?? ''}`
   },
   async prompt() {
     return getProviderSearchPrompt()
   },
-  getActivityDescription(input?: Partial<Input>) {
-    return input?.query
-      ? `Searching for ${truncate(input.query, TOOL_SUMMARY_MAX_LENGTH)}`
-      : "Searching the web (provider's own search)"
-  },
+  getActivityDescription: PROVIDER_SEARCH_TOOL_META.getActivityDescription,
   validateInput: validateSearchInput,
   async checkPermissions() {
     return {
@@ -111,17 +101,5 @@ export const ProviderSearchTool = buildTool({
   extractSearchText() {
     return ''
   },
-  getToolUseSummary,
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolResultMessage,
-  renderToolUseQueuedMessage() {
-    return null
-  },
-  renderToolUseRejectedMessage() {
-    return null
-  },
-  renderToolUseErrorMessage() {
-    return null
-  },
+  getToolUseSummary: PROVIDER_SEARCH_TOOL_META.getToolUseSummary,
 } satisfies ToolDef<typeof inputSchema, Output, WebSearchProgress>)

@@ -17,7 +17,7 @@ import { saveWorktreeState } from '../../sessions/transcripts/sessionStorage.js'
 import { setCwd } from '../../platform/shell/shellExec.js'
 import { ENTER_WORKTREE_TOOL_NAME } from './constants.js'
 import { getEnterWorktreeToolPrompt } from './prompt.js'
-import * as UI from './rows.js'
+import { ENTER_WORKTREE_TOOL_META } from '../kit/meta/enterWorktree.js'
 
 const RESULT_SIZE_CAP = 100_000
 
@@ -53,7 +53,8 @@ export type Output = {
 
 export const EnterWorktreeTool = buildTool({
   name: ENTER_WORKTREE_TOOL_NAME,
-  userFacingName: () => 'Creating worktree',
+  userFacingName: ENTER_WORKTREE_TOOL_META.userFacingName,
+  isReadOnly: ENTER_WORKTREE_TOOL_META.isReadOnly,
   shouldDefer: true,
   isConcurrencySafe: () => false,
   maxResultSizeChars: RESULT_SIZE_CAP,
@@ -65,8 +66,6 @@ export const EnterWorktreeTool = buildTool({
   async prompt() {
     return getEnterWorktreeToolPrompt()
   },
-  renderToolUseMessage: UI.renderToolUseMessage,
-  renderToolResultMessage: UI.renderToolResultMessage,
   async call(input: Input, context) {
     const existing = getCurrentWorktreeSession()
     if (existing) {
