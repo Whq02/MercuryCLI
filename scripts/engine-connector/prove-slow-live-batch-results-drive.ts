@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
+import { posixPtyDriverOrSkip, vshotBudgetScale } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { grabScreens, runArtifactArena, type ArenaRun } from '../streaming/artifactArena.ts'
@@ -19,13 +19,14 @@ const MISSING = 'The previous run ended before this call returned a result'
 const COLS = 144
 const ROWS = 54
 const ids = ['toolu_known', 'toolu_slow', 'toolu_sleep']
+const SLOW_SECONDS = 6 * vshotBudgetScale()
 type Leg = 'plain' | 'queued' | 'crew'
 
 function turns(cwd: string, leg: Leg): ScriptedTurn[] {
   const tools = [
     ...(leg === 'crew' ? [{ id: 'toolu_start_witness', name: 'Crewmate', input: { description: 'batch witness', prompt: CHILD, crewmate_type: 'mercury-crew', run_in_background: true } }] : []),
     { id: ids[0]!, name: 'Read', input: { file_path: join(cwd, 'number.txt') } },
-    { id: ids[1]!, name: 'Bash', input: { command: 'sleep 6; printf waited', description: 'Wait for the batch' } },
+    { id: ids[1]!, name: 'Bash', input: { command: `sleep ${SLOW_SECONDS}; printf waited`, description: 'Wait for the batch' } },
     { id: ids[2]!, name: 'Sleep', input: { seconds: 2 } },
   ]
   return [
