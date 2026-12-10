@@ -32,7 +32,7 @@ export const BUNDLE_SPLIT_POINTS: Readonly<Record<string, readonly string[]>> = 
 }
 
 export const ROLE_FILES = {
-  daemon: { entry: 'src/boot/entrypoints/daemon.ts', folders: ['src/daemon/', 'src/boot/entrypoints/'] },
-  runner: { entry: 'src/boot/entrypoints/runner.ts', folders: ['src/'] },
-  window: { entry: 'src/boot/entrypoints/window.ts', folders: ['src/screen/', 'src/boot/'], draws: true },
+  daemon: { entry: 'src/boot/entrypoints/daemon.ts', folders: ['src/daemon/'], loads: ['src/daemon/', 'src/boot/entrypoints/'] },
+  runner: { entry: 'src/boot/entrypoints/runner.ts', folders: ['src/'], loads: ['src/'] },
+  window: { entry: 'src/boot/entrypoints/window.ts', folders: ['src/screen/', 'src/boot/'], loads: ['src/boot/'], draws: true },
 } satisfies Record<string, RoleFile>
