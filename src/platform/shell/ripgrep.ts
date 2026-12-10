@@ -205,10 +205,11 @@ type ProbeResult = { working: boolean; at: number; mode: RipgrepMode; path: stri
 
 let probePromise: Promise<ProbeResult> | null = null
 
-function probeHealth(): Promise<ProbeResult> {
-  if (probePromise) return probePromise
-  probePromise = (async (): Promise<ProbeResult> => {
+function probeHealth(signal?: AbortSignal): Promise<ProbeResult> {
+  if (probePromise !== null && signal === undefined) return probePromise
+  const work = (async (): Promise<ProbeResult> => {
     const { mode, config } = resolveRipgrep()
+    if (signal?.aborted) return { working: false, at: Date.now(), mode, path: config.rgPath }
     try {
       let output: string
       let code: number | null
@@ -219,12 +220,19 @@ function probeHealth(): Promise<ProbeResult> {
           stdout: 'pipe',
           stderr: 'ignore',
         })
-        output = await new Response(child.stdout as ReadableStream).text()
-        code = await child.exited
+        const onAbort = (): void => { try { child.kill(9) } catch {} }
+        signal?.addEventListener('abort', onAbort, { once: true })
+        try {
+          output = await new Response(child.stdout as ReadableStream).text()
+          code = await child.exited
+        } finally {
+          signal?.removeEventListener('abort', onAbort)
+        }
       } else {
         const result = await execFileNoThrow(config.rgPath, [...config.rgArgs, '--version'], {
           timeout: 5000,
           useCwd: false,
+          ...(signal !== undefined ? { abortSignal: signal, killSignal: 'SIGKILL' as const } : {}),
         })
         output = result.stdout
         code = result.code
@@ -237,13 +245,15 @@ function probeHealth(): Promise<ProbeResult> {
       return { working: false, at: Date.now(), mode, path: config.rgPath }
     }
   })()
-  return probePromise
+  if (signal === undefined) probePromise = work
+  return work
 }
 
 let probeSettled: ProbeResult | null = null
 
-export async function warmRipgrepStatus(): Promise<void> {
-  probeSettled = await probeHealth()
+export async function warmRipgrepStatus(signal?: AbortSignal): Promise<void> {
+  const settled = await probeHealth(signal)
+  if (!signal?.aborted) probeSettled = settled
 }
 
 export function getRipgrepStatus(): { mode: RipgrepMode | 'none'; path: string; working: boolean | null; present: boolean } {

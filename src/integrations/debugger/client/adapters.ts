@@ -109,8 +109,8 @@ export function dapAdapterProbePending(): boolean {
   return lldbDapProbePending() || gdbProbePending()
 }
 
-export function settleDapAdapterProbes(): Promise<void> {
-  return Promise.all([probeLldbDapAsync(), probeGdbDapAsync()]).then(
+export function settleDapAdapterProbes(signal?: AbortSignal): Promise<void> {
+  return Promise.all([probeLldbDapAsync(signal), probeGdbDapAsync(signal)]).then(
     () => undefined,
     passedOverAs(undefined),
   )

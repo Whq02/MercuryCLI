@@ -11,6 +11,13 @@ export const stripTerminalControls = (text: string): string =>
     .trim()
 
 export const runnerSshArgs = (target: SshTarget): string[] => ['-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'GSSAPIDelegateCredentials=no', '-o', 'ClearAllForwardings=yes', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', ...sshArguments(target)]
+const WINDOWS_PROCESS_ENV = ['SystemRoot', 'SystemDrive', 'windir', 'ProgramData', 'TEMP', 'TMP', 'LOCALAPPDATA', 'APPDATA', 'ComSpec', 'PATHEXT'] as const
+export function cloudChildEnv(): NodeJS.ProcessEnv {
+  const env = hostEnv()
+  const child: NodeJS.ProcessEnv = { PATH: env.PATH, HOME: env.HOME, USERPROFILE: env.USERPROFILE, ...(env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: env.SSH_AUTH_SOCK } : {}) }
+  if (process.platform === 'win32') for (const name of WINDOWS_PROCESS_ENV) if (env[name] !== undefined) child[name] = env[name]
+  return child
+}
 type RunInput = { cwd?: string; signal: AbortSignal; inputFile?: string; outputFile?: string; log?: (stream: 'stdout' | 'stderr', text: string) => void }
 const HELD_BY_A_PIPE = '"$@" <&0 3<&- & child=$!; (cat <&3; kill -9 "$child") >/dev/null 2>&1 & watch=$!; wait "$child"; code=$?; kill "$watch" 2>/dev/null; exit "$code"'
 type Ran = { code: number; stdout: string; stderr: string }
@@ -19,9 +26,8 @@ export async function execute(bin: string, args: string[], options: RunInput): P
   const fds: number[] = []
   const file = (path: string, flags: string) => { const fd = openSync(path, flags, 0o600); fds.push(fd); return fd }
   try {
-    const env = hostEnv()
     const held = process.platform !== 'win32'
-    const child = spawn(held ? 'sh' : bin, held ? ['-c', HELD_BY_A_PIPE, 'sh', bin, ...args] : args, { cwd: options.cwd, env: { PATH: env.PATH, HOME: env.HOME, USERPROFILE: env.USERPROFILE, SystemRoot: env.SystemRoot, ...(env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: env.SSH_AUTH_SOCK } : {}), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }, windowsHide: true, stdio: [options.inputFile ? file(options.inputFile, 'r') : 'ignore', options.outputFile ? file(options.outputFile, 'wx') : 'pipe', 'pipe', ...(held ? ['pipe' as const] : [])], signal: options.signal, killSignal: 'SIGKILL' })
+    const child = spawn(held ? 'sh' : bin, held ? ['-c', HELD_BY_A_PIPE, 'sh', bin, ...args] : args, { cwd: options.cwd, env: { ...cloudChildEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }, windowsHide: true, stdio: [options.inputFile ? file(options.inputFile, 'r') : 'ignore', options.outputFile ? file(options.outputFile, 'wx') : 'pipe', 'pipe', ...(held ? ['pipe' as const] : [])], signal: options.signal, killSignal: 'SIGKILL' })
     const letGo = (): void => { child.stdio[3]?.destroy() }
     options.signal.addEventListener('abort', letGo, { once: true })
     child.once('exit', () => { options.signal.removeEventListener('abort', letGo); letGo() })

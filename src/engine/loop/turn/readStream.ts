@@ -116,7 +116,7 @@ function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: Event
       logForDebugging(`preserved thinking: ${dropped.length} dropped block(s) recorded as dropped; they stay on the wire as the API returned them (${dropped.map(mark => `${mark.messageId}#${mark.blockIndex}`).join(', ')})`)
       const record = createDroppedThinkingAttachment(dropped)
       yield emit({ kind: 'attachment', message: record })
-      iter.thinkingRecords.push(record)
+      iter.turnRecords.push(record)
     }
   }
 }
@@ -161,7 +161,10 @@ async function* settleReply(run: RunCtx, iter: IterationState, emit: EventMint, 
         ? { rosterOnly: true, context: { userContext: run.userContext, systemContext: run.systemContext } }
         : { rosterOnly: false },
     )
-    if (record !== null) yield emit({ kind: 'attachment', message: record })
+    if (record !== null) {
+      yield emit({ kind: 'attachment', message: record })
+      iter.turnRecords.push(record)
+    }
   }
   const calls = message.message.content.filter((block): block is ToolUseBlock => block.type === 'tool_use')
   if (calls.length === 0) return

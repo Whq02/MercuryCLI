@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { AssistantMessage, Message } from '../message-shapes/message.js'
 import { roughTokenCountEstimationForMessages } from '../context-window/roughTokenEstimation.js'
+import { normalizeAttachmentForAPI } from '../messages/attachmentText.js'
 import { messageContextFill } from '../context-window/messageContextFill.js'
 import { getContextInputFromUsage, getTokenCountFromUsage } from '../context-window/tokenUsage.js'
 import { getMessagesAfterFoldBoundary } from '../message-shapes/systemMessages.js'
@@ -58,6 +59,7 @@ export function requestGaugeDigest(messages: readonly Message[]): string {
   const hash = createHash('sha256')
   for (const message of messages) {
     if (message.type !== 'assistant' && message.type !== 'user' && message.type !== 'attachment') continue
+    if (message.type === 'attachment' && normalizeAttachmentForAPI(message.attachment).length === 0) continue
     hash.update(message.type).update('\0')
     hash.update(JSON.stringify(message.type === 'attachment' ? message.attachment : message.message.content)).update('\u0001')
   }

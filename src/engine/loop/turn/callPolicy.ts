@@ -145,7 +145,9 @@ export function* streamReceipts(iter: IterationState, emit: EventMint, settleGau
     const leftOut = takeImagesLeftOutReceipt(owner)
     if (leftOut !== null && !imagesLeftOutMarked(iter.messagesForRequest)) {
       yield emit({ kind: 'notice', message: createSystemMessage(imagesLeftOutNoticeLine(leftOut), 'warning') })
-      yield emit({ kind: 'attachment', message: createAttachmentMessage({ type: 'images_left_out', count: leftOut.count, images: leftOut.images, sidePx: leftOut.sidePx }) })
+      const record = createAttachmentMessage({ type: 'images_left_out', count: leftOut.count, images: leftOut.images, sidePx: leftOut.sidePx })
+      yield emit({ kind: 'attachment', message: record })
+      iter.turnRecords.push(record)
     }
   }
 }

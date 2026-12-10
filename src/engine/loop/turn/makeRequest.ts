@@ -68,7 +68,7 @@ type PlannedContext = {
   requestPlan: RequestContextPlan
   messagesForRequest: Message[]
   prunedTokensFreed: number
-  thinkingRecords: AttachmentMessage[]
+  turnRecords: AttachmentMessage[]
   fullSystemPrompt: SystemPrompt
 }
 
@@ -175,11 +175,11 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
 
   const known = deadThinkingMarks(messages)
   const fresh = (requestPlan.reductions.deadThinkingMarks ?? []).filter(mark => known.get(mark.messageId)?.has(mark.blockIndex) !== true)
-  const thinkingRecords: AttachmentMessage[] = []
+  const turnRecords: AttachmentMessage[] = []
   if (fresh.length > 0) {
     const record = createDeadThinkingAttachment(fresh)
     yield emit({ kind: 'attachment', message: record })
-    thinkingRecords.push(record)
+    turnRecords.push(record)
   }
 
   if (pendingOverflow?.rung === 'prune') {
@@ -191,7 +191,7 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
   if (messagesForRequest.length < requestPlan.afterBoundaryCount) {
     emitFoldTrace('microcompact', { messagesBefore: requestPlan.afterBoundaryCount, messagesAfter: messagesForRequest.length })
   }
-  return { requestPlan, messagesForRequest, prunedTokensFreed, thinkingRecords, fullSystemPrompt: asSystemPrompt(system) }
+  return { requestPlan, messagesForRequest, prunedTokensFreed, turnRecords, fullSystemPrompt: asSystemPrompt(system) }
 }
 
 function foldCommandNoticeRows(
@@ -478,7 +478,7 @@ export async function* makeRequest(run: RunCtx, state: TurnState, ordinal: numbe
     maxOutputTokensOverride: state.maxOutputTokensOverride,
     assistantMessages: [],
     toolResults: [],
-    thinkingRecords: planned.thinkingRecords,
+    turnRecords: planned.turnRecords,
     toolUseBlocks: [],
     needsFollowUp: false,
     closingTurn: run.budgetGuard.maxTurnsExceeded(state.turnCount, run.params.maxTurns),
