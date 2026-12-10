@@ -6,7 +6,7 @@ import uuid
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, AsyncIterator, Literal, Mapping, TypeVar, Unpack, cast, overload
-from .client import ConnectKwargs, Listener, RunOptions, Settles, argv_of, call_listeners, end_child, exit_of, prepare_tools, read_stderr, send_signal, spawn, untrack, warm_options
+from .client import ConnectKwargs, Listener, RunOptions, Settles, argv_of, call_listeners, end_child, exit_of, prepare_tools, read_stderr, refuse_unknown_keywords, send_signal, spawn, untrack, warm_options
 from .errors import MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal, MercuryTimeoutError, MercuryUsageError, MercuryWireError, RunExit
 from .generated import InitializeResultFile_checkpoints, TypedOutcome, FsReadTextFileParams, FsReadTextFileResult, FsWriteTextFileParams, FsWriteTextFileResult, DEFAULT_TIMEOUT, METHODS, RUNNER_PROTOCOL, RPC_REFUSED, DefaultTimeout, TypedRequests, ElicitationRequestParams, ElicitationRequestResult, InitializeParams, InitializeParamsCapabilities, InitializeParamsHost, InputRow, OutcomeRow, InitializeResult, PermissionRequestParams, PermissionRequestResult, QueueAddResult, PromptRowOptions, ShellRowOptions, NoteRowOptions, SessionFactsResult, TurnInterruptParams, TurnInterruptResult, QueueWithdrawResult, SessionSetModelResult, SessionSetEffortResult, SessionSetModeResult, SessionSetKitResult, SessionRewindResult, AgentStopResult, AgentResumeResult, SessionClaimParams, SessionClaimResult, McpToolsResult, McpActionResult, SessionPauseGateResult, SessionQuiesceResult, SessionLeaveResult, SessionSetSpawnSwitchResult, ShellBackgroundResult, SessionSendNowResult
 from .framing import CUT_LINE, read_lines
@@ -344,6 +344,7 @@ class MercurySession(Settles, TypedRequests):
 
     async def send_prompt(self, content: PromptContent, **options: Unpack[PromptRowOptions]) -> QueueAddResult:
         """Queue a prompt; the keywords are the prompt row's optional fields (``id``, ``priority``, ``schema``, ``sent_at``, ``origin``)."""
+        refuse_unknown_keywords('send_prompt', PromptRowOptions, options)
         return await self.send(cast(InputRow, {**options, 'type': 'prompt', 'content': content if isinstance(content, str) else list(content)}))
 
     async def steer(self, content: PromptContent, *, id: str | None = None, schema: dict[str, Any] | None = None) -> QueueAddResult:
@@ -355,10 +356,12 @@ class MercurySession(Settles, TypedRequests):
 
     async def send_shell(self, command: str, **options: Unpack[ShellRowOptions]) -> QueueAddResult:
         """Queue a shell command; the keywords are the shell row's optional fields (``id``, ``priority``, ``sent_at``, ``origin``)."""
+        refuse_unknown_keywords('send_shell', ShellRowOptions, options)
         return await self.send(cast(InputRow, {**options, 'type': 'shell', 'command': command}))
 
     async def send_note(self, to: str, content: str, **options: Unpack[NoteRowOptions]) -> QueueAddResult:
         """Queue a note to an agent of the session; the keyword is the note row's optional ``id``."""
+        refuse_unknown_keywords('send_note', NoteRowOptions, options)
         return await self.send(cast(InputRow, {**options, 'type': 'note', 'to': to, 'content': content}))
 
     @overload
@@ -447,6 +450,7 @@ class MercurySession(Settles, TypedRequests):
     async def facts(self) -> SessionFactsResult: return await self.request('session/facts')
     async def interrupt(self, **options: Unpack[TurnInterruptParams]) -> TurnInterruptResult:
         """End the running turn (``turn/interrupt``); the keywords are its optional params (``hard``, ``op_id``, ``turn_id``)."""
+        refuse_unknown_keywords('interrupt', TurnInterruptParams, options)
         if self._tools: self._tools.cancel()
         return await self.request('turn/interrupt', options)
     async def withdraw(self, id: str) -> QueueWithdrawResult:

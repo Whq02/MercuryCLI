@@ -10,7 +10,8 @@ import signal
 import time
 import weakref
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Callable, AsyncIterable, AsyncIterator, Literal, Generic, Sequence, TypedDict, TypeVar, Unpack, cast, overload
+from difflib import get_close_matches
+from typing import TYPE_CHECKING, Any, Callable, AsyncIterable, AsyncIterator, Literal, Generic, Mapping, Sequence, TypedDict, TypeVar, Unpack, cast, overload
 from .errors import MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryUsageError, MercuryWireError, RunExit
 from .generated import InputRow, OutcomeRow, SessionRow, TypedOutcome, MAX_LINE_BYTES, PermissionMode, EffortLevel, InputBlock, PromptRowOptions, ShellRowOptions, NoteRowOptions
 from .framing import CUT_GRACE, CUT_LINE, read_lines
@@ -22,6 +23,14 @@ from .parse import Issue, PromptContent, PromptInput, StreamRow, cap_queue, cap_
 Listener = Callable[[Any], object]
 SIDE_EVENTS = ('stderr', 'error', 'end')
 logger = logging.getLogger(__name__)
+
+
+def refuse_unknown_keywords(method: str, known: type, given: Mapping[str, Any]) -> None:
+    """Raise the TypeError Python raises for a keyword a function does not take: ``known`` is the TypedDict of the keywords ``method`` takes."""
+    for key in given:
+        if key in known.__annotations__: continue
+        near = get_close_matches(key, known.__annotations__, 1)
+        raise TypeError(f"{method}() got an unexpected keyword argument '{key}'" + (f". Did you mean '{near[0]}'?" if near else ''))
 
 
 def call_listeners(listeners: dict[str, list[Listener]], type: str, value: Any) -> None:
@@ -507,14 +516,17 @@ class MercuryRun(Settles):
 
     async def send_prompt(self, content: PromptContent, **options: Unpack[PromptRowOptions]) -> None:
         """Write a prompt row; the keywords are its optional fields (``id``, ``priority``, ``schema``, ``sent_at``, ``origin``)."""
+        refuse_unknown_keywords('send_prompt', PromptRowOptions, options)
         await self.send(cast(InputRow, {**options, 'type': 'prompt', 'content': content if isinstance(content, str) else list(content)}))
 
     async def send_shell(self, command: str, **options: Unpack[ShellRowOptions]) -> None:
         """Write a shell row; the keywords are its optional fields (``id``, ``priority``, ``sent_at``, ``origin``)."""
+        refuse_unknown_keywords('send_shell', ShellRowOptions, options)
         await self.send(cast(InputRow, {**options, 'type': 'shell', 'command': command}))
 
     async def send_note(self, to: str, content: str, **options: Unpack[NoteRowOptions]) -> None:
         """Write a note row to an agent of the run; the keyword is its optional ``id``."""
+        refuse_unknown_keywords('send_note', NoteRowOptions, options)
         await self.send(cast(InputRow, {**options, 'type': 'note', 'to': to, 'content': content}))
 
     def close_input(self) -> None:
