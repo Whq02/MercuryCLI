@@ -49,6 +49,12 @@ export interface OpenaiWebSearchTool {
   filters?: { allowed_domains: string[] }
 }
 
+export interface OpenaiAdditionalToolsItem {
+  type: 'additional_tools'
+  role: 'developer'
+  tools: OpenaiFunctionTool[]
+}
+
 export interface OpenaiPromptCacheBreakpoint {
   mode: 'explicit'
   ttl?: '30m' | '12h'
@@ -100,6 +106,7 @@ export type OpenaiInputItem =
   | OpenaiReasoningItem
   | OpenaiToolSearchCallItem
   | OpenaiToolSearchOutputItem
+  | OpenaiAdditionalToolsItem
 
 export interface OpenaiResponsesRequest {
   model: string
