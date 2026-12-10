@@ -1,18 +1,10 @@
 #!/usr/bin/env bun
-import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import net from 'node:net'
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { builtDist } from '../lib/builtProduct.ts'
-import { nodeBinPath } from '../lib/nodeBin.ts'
+import { GATE_HINT, NODE, SESSION, ask, askFromChild, frameOf, passedTheGate, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
-
-const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[]) => void }
-const NODE = nodeBinPath()
-const DIST = builtDist()
-const HINT = 'every daemon op and session-control action declares its caller (anyone, keyholder, operator, operator-or-own-runner) on its SESSION_VERBS row in src/daemon/runner-wire/sessionVerbs.ts, and src/daemon/control/controlGate.ts refuses an operator verb to a process the kernel names as running inside a Mercury session of this home; rebuild with bun run build.ts'
 
 const OPERATOR_OPS = ['shutdown', 'dispatch', 'reply', 'kill', 'reconfigure', 'sessionAdmit', 'concourseAdmit', 'concourseWithdraw', 'concourseWarm', 'sessionDispatch', 'concourseDispatch', 'sessionFileRestore', 'sessionRewind', 'sessionRelease', 'concourseRelease', 'restart-when-idle', 'processSweep', 'screen-presence']
 const KEYHOLDER_OPS = ['list', 'has', 'status', 'sessionList', 'concourseList', 'signIns', 'extensionsChanged', 'process-session']
@@ -23,129 +15,37 @@ const UNADVERTISED_ACTIONS = ['mcp-action', 'mcp-tools']
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 1500)} — ${HINT}`}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 1500)} — ${GATE_HINT}`}`)
 }
 
-type Reply = { ok?: boolean; code?: string; error?: string; outcome?: string; detail?: string }
-type Daemon = { home: string; cwd: string; env: NodeJS.ProcessEnv; key: string; sock: string }
+const refusedAsInside = (reply: Reply): boolean => reply.ok === false && reply.code === 'EOPERATOR' && /acts for the operator, so the daemon did not take it: process \d+ cannot be the operator — it runs under Mercury session \d+\. Do it at the session’s screen, or from a terminal of your own outside any Mercury session/.test(reply.error ?? '')
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'control-gate-')))
-
-function ask(sock: string, frame: Record<string, unknown>): Promise<Reply> {
-  return new Promise(resolve => {
-    const conn = net.connect(sock, () => conn.write(JSON.stringify(frame) + '\n'))
-    let heard = ''
-    conn.setEncoding('utf8').on('data', text => (heard += text)).on('error', error => (heard = JSON.stringify({ ok: false, code: 'ECONN', error: String(error) }))).on('close', () => resolve(JSON.parse(heard.trim() || '{}') as Reply))
-  })
-}
-
-const ASKER = `
-const net = require('node:net')
-const [sock, frames] = process.argv.slice(1)
-const one = frame => new Promise(done => {
-  const conn = net.connect(sock, () => conn.write(JSON.stringify(frame) + '\\n'))
-  let heard = ''
-  conn.setEncoding('utf8').on('data', text => { heard += text }).on('close', () => done(JSON.parse(heard.trim() || '{}')))
-})
-;(async () => { const out = []; for (const frame of JSON.parse(frames)) out.push(await one(frame)); process.stdout.write(JSON.stringify(out)) })()
-`
-
-function askFromChild(sock: string, frames: Array<Record<string, unknown>>): Reply[] {
-  const ran = spawnSync(NODE, ['-e', ASKER, sock, JSON.stringify(frames)], { encoding: 'utf8', timeout: 60_000 })
-  return ran.status === 0 ? (JSON.parse(ran.stdout) as Reply[]) : frames.map(() => ({ ok: false, code: 'ECHILD', error: ran.stderr }))
-}
-
-async function startDaemon(name: string, extra: Record<string, string> = {}): Promise<Daemon> {
-  const root = join(scratch, name)
-  const home = join(root, 'home')
-  const cwd = join(root, 'work')
-  mkdirSync(home, { recursive: true })
-  mkdirSync(cwd, { recursive: true })
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', ...extra }
-  spawn(NODE, [DIST, 'daemon', 'run', cwd], { cwd, env, stdio: 'ignore', detached: true }).unref()
-  const until = Date.now() + 60_000
-  for (;;) {
-    const statePath = join(home, 'daemon', 'daemon.json')
-    if (existsSync(statePath) && existsSync(join(home, 'daemon', 'control.key'))) {
-      const sock = (JSON.parse(readFileSync(statePath, 'utf8')) as { controlSock: string }).controlSock
-      const hello = await ask(sock, { op: 'hello' })
-      if ((hello as { ready?: boolean }).ready === true) return { home, cwd, env, key: readFileSync(join(home, 'daemon', 'control.key'), 'utf8').trim(), sock }
-    }
-    if (Date.now() > until) throw new Error(`the daemon in ${home} did not come up`)
-    await Bun.sleep(100)
-  }
-}
-
-async function stopDaemon(daemon: Daemon): Promise<void> {
-  await ask(daemon.sock, { op: 'shutdown', proto: 21, auth: daemon.key })
-  reapDaemonFoldersSync([daemon.home])
-}
-
-const SESSION = '00000000-0000-4000-8000-000000000000'
-const frameOf = (daemon: Daemon, op: string, action?: string): Record<string, unknown> => ({
-  op,
-  proto: 20,
-  auth: daemon.key,
-  sessionId: SESSION,
-  by: 'operator',
-  pid: process.pid,
-  clientPid: process.pid,
-  peerPid: process.pid,
-  ...(action === undefined ? {} : { action }),
-  ...(op === 'processSweep' ? { action: 'end' } : {}),
-  ...(op === 'screen-presence' ? { clientKind: 'screen' } : {}),
-  ...(op === 'process-session' ? { startedAtMs: Date.now() } : {}),
-})
-const refusedAsInside = (reply: Reply): boolean => reply.ok === false && reply.code === 'EOPERATOR' && /acts for the operator, so the daemon did not take it: process \d+ cannot be the operator — it runs under Mercury session \d+\. Do it at the session’s screen, or from a terminal of your own outside any Mercury session/.test(reply.error ?? '')
-const passedTheGate = (reply: Reply): boolean => reply.code !== 'EOPERATOR' && reply.code !== 'EAUTH' && reply.code !== 'ECHILD' && reply.code !== 'ECONN'
-
-const daemons: Daemon[] = []
+let plain: GateDaemon | undefined
 try {
-  const [plain, reused, bare] = await Promise.all([startDaemon('plain'), startDaemon('reused', { MERCURY_PEER_START_SHIFT_MS: '10000' }), startDaemon('no-native', { MERCURY_NATIVE_PACK_DIR: join(scratch, 'no-such-pack') })])
-  daemons.push(plain, reused, bare)
-  const doorRow = async (daemon: Daemon): Promise<Record<string, unknown> | undefined> => {
-    const said = await new Promise<{ stdout: string; stderr: string }>(done => {
-      const health = spawn(NODE, [DIST, 'health', '--json'], { cwd: daemon.cwd, env: daemon.env, stdio: ['ignore', 'pipe', 'pipe'] })
-      let stdout = '', stderr = ''
-      health.stdout.on('data', text => (stdout += String(text)))
-      health.stderr.on('data', text => (stderr += String(text)))
-      health.on('close', () => done({ stdout, stderr }))
-    })
-    const rows: Array<Record<string, unknown>> = []
-    const walk = (value: unknown): void => {
-      if (Array.isArray(value)) value.forEach(walk)
-      else if (value !== null && typeof value === 'object') {
-        if ((value as { id?: unknown }).id === 'daemon-control-door') rows.push(value as Record<string, unknown>)
-        Object.values(value).forEach(walk)
-      }
-    }
-    try {
-      walk(JSON.parse(said.stdout))
-    } catch {
-      return { unreadable: said.stdout.slice(0, 300), stderr: said.stderr.slice(-300) }
-    }
-    return rows[0]
-  }
-  const health = Promise.all([doorRow(plain), doorRow(bare)])
+  plain = await startGateDaemon(join(scratch, 'plain'))
   mkdirSync(join(plain.home, 'sessions'), { recursive: true, mode: 0o700 })
   writeFileSync(join(plain.home, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: plain.cwd, startedAt: Date.now(), kind: 'interactive' }), { mode: 0o600 })
 
-  const insideOps = askFromChild(plain.sock, OPERATOR_OPS.map(op => frameOf(plain, op)))
+  const reads = [...KEYHOLDER_OPS.map(op => frameOf(plain!, op)), ...KEYHOLDER_ACTIONS.map(action => frameOf(plain!, 'sessionControl', action)), { ...frameOf(plain, 'processSweep'), action: 'facts' }]
+  const replies = askFromChild(plain.sock, [...OPERATOR_OPS.map(op => frameOf(plain!, op)), ...OPERATOR_ACTIONS.map(action => frameOf(plain!, 'sessionControl', action)), ...reads, { ...frameOf(plain, 'status'), auth: 'not-the-key' }])
+  const insideOps = replies.slice(0, OPERATOR_OPS.length)
+  const insideActions = replies.slice(OPERATOR_OPS.length, OPERATOR_OPS.length + OPERATOR_ACTIONS.length)
+  const insideReads = replies.slice(OPERATOR_OPS.length + OPERATOR_ACTIONS.length, -1)
+  const keyless = replies.at(-1)!
   const leakedOps = OPERATOR_OPS.filter((_, at) => !refusedAsInside(insideOps[at]!))
   check(`a child of a recorded session is refused every one of the ${OPERATOR_OPS.length} operator ops, its own written pid fields notwithstanding`, leakedOps.length === 0, leakedOps.map(op => `${op}: ${JSON.stringify(insideOps[OPERATOR_OPS.indexOf(op)])}`).join(' | '))
-  const insideActions = askFromChild(plain.sock, OPERATOR_ACTIONS.map(action => frameOf(plain, 'sessionControl', action)))
   const leakedActions = OPERATOR_ACTIONS.filter((_, at) => !refusedAsInside(insideActions[at]!))
   check(`a child of a recorded session is refused every one of the ${OPERATOR_ACTIONS.length} operator session-control actions`, leakedActions.length === 0, leakedActions.map(action => `${action}: ${JSON.stringify(insideActions[OPERATOR_ACTIONS.indexOf(action)])}`).join(' | '))
-  const insideReads = askFromChild(plain.sock, [...KEYHOLDER_OPS.map(op => frameOf(plain, op)), ...KEYHOLDER_ACTIONS.map(action => frameOf(plain, 'sessionControl', action)), { ...frameOf(plain, 'processSweep'), action: 'facts' }])
-  check('the same child still reads: every keyholder op and action passes the gate', insideReads.every(passedTheGate), JSON.stringify(insideReads))
+  check('the same child still reads: every keyholder op and action passes the gate, processSweep facts among them', insideReads.length === reads.length && insideReads.every(passedTheGate), JSON.stringify(insideReads))
+  check('a keyholder op without the control key is refused as before', keyless.code === 'EAUTH', JSON.stringify(keyless))
+
   const bornAt = Date.now()
   const underRecord = spawn(NODE, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' })
   await Bun.sleep(300)
   const placed = await ask(plain.sock, { ...frameOf(plain, 'process-session'), pid: underRecord.pid, startedAtMs: bornAt })
   underRecord.kill()
-  check('a session record on disk places no process: asked which session a child of the recorded process runs in, the daemon answers none, since no runner of its own is among its forebears', placed.ok === true && (placed as { session?: unknown }).session === null, JSON.stringify(placed))
-  const keyless = askFromChild(plain.sock, [{ ...frameOf(plain, 'status'), auth: 'not-the-key' }])[0]!
-  check('a keyholder op without the control key is refused as before', keyless.code === 'EAUTH', JSON.stringify(keyless))
+  check('a session record on disk places no process: asked which session a child of the recorded process runs in, the daemon answers none, since no runner of its own is among its forebears', placed.ok === true && placed.session === null, JSON.stringify(placed))
 
   const unknown = await ask(plain.sock, { ...frameOf(plain, 'sessionControl'), action: 'no-such-action' })
   const advertised = new Set([...(/action: ([a-z|-]+)/.exec(unknown.error ?? '')?.[1]?.split('|') ?? []), ...UNADVERTISED_ACTIONS])
@@ -155,18 +55,8 @@ try {
 
   const outside = await Promise.all([ask(plain.sock, frameOf(plain, 'sessionControl', 'answer-permission')), ask(plain.sock, { ...frameOf(plain, 'sessionControl', 'set-title'), title: 'x' })])
   check('a process outside every session passes the gate with the same operator verbs (each then meets its own handler)', outside.every(passedTheGate) && outside[0]!.outcome === 'refused', JSON.stringify(outside))
-
-  const asReused = await ask(reused.sock, frameOf(reused, 'sessionControl', 'answer-permission'))
-  check('a caller whose process number now names a process that started at another time is refused', asReused.code === 'EOPERATOR' && /is not the process that connected: its number now names another process/.test(asReused.error ?? ''), JSON.stringify(asReused))
-
-  const unreadOperator = await ask(bare.sock, frameOf(bare, 'sessionControl', 'answer-permission'))
-  const unreadRead = await ask(bare.sock, frameOf(bare, 'status'))
-  check('with no native pack the daemon refuses operator verbs, naming the pack and its remedy, and still answers keyholder reads', unreadOperator.code === 'EOPERATOR' && /native pack could not be loaded/.test(unreadOperator.error ?? '') && /cannot be told apart from a Mercury session/.test(unreadOperator.error ?? '') && passedTheGate(unreadRead) && unreadRead.ok === true, JSON.stringify({ unreadOperator, unreadRead }))
-  const [healthy, unhealthy] = await health
-  check('mercury health says who may act for the operator through the daemon: ok with the native pack, a failure naming its remedy without it', healthy?.status === 'ok' && unhealthy?.status === 'fail' && /build-native/.test(String(unhealthy?.fix ?? '')), JSON.stringify({ healthy, unhealthy }))
-
 } finally {
-  await Promise.all(daemons.map(stopDaemon))
+  if (plain !== undefined) await stopGateDaemon(plain)
   removeScratch(scratch)
 }
 
