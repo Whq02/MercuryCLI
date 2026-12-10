@@ -198,11 +198,18 @@ The live [crew board](CREW.md#live-crew-board) is always on. This key, read from
 
 ## Cloud runners
 
-`mercury cloud` starts work on a Linux machine you rent or own; see [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md). This key is read from user settings only, so a project's settings cannot turn cloud runners on.
+`mercury cloud` starts work on a Linux machine you rent or own; see [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md). These keys are read from user settings only, so a project's settings cannot turn cloud runners on or widen what a cloud crewmate may spend.
 
 | Key | What it sets |
 | --- | --- |
 | `cloudRunners.mode` | Who may start a runner with `mercury cloud ci` or `mercury cloud agent`: `off`, the default, refuses; `ask` asks you at the terminal before each start and refuses where there is no terminal; `auto` starts without asking. |
+| `cloudRunners.seat.targets` | The targets a [cloud crewmate](CLOUD-RUNNERS.md#cloud-seats-on-a-sessions-crew-board) may be launched on in `auto` mode: a list, each target written as the launch names it (`box:NAME`, `modal`, `vast`). |
+| `cloudRunners.seat.modelBudgetUsd` | In `auto` mode, the most a cloud crewmate's launch may ask for as its model budget, in US dollars, and the budget of a launch that names none. |
+| `cloudRunners.seat.maxCalls` | The same for the number of model calls, a whole number. |
+| `cloudRunners.seat.maxSeconds` | The same for how long the machine may run, in whole seconds. |
+| `cloudRunners.seat.capUsd` | The same for the compute cap of a Modal target, in US dollars. |
+
+In `auto` mode a cloud crewmate is launched only inside these ceilings, and a ceiling you have not written refuses the launch. In `ask` mode each launch shows its figures on a card and waits for your yes.
 
 ## Fold queue
 
@@ -359,6 +366,7 @@ the server definitions themselves.
 | `routing.openrouter.allowFallbacks` | Permits OpenRouter provider fallback; `true` by default. |
 | `routing.openrouter.zeroDataRetention` | Requires zero data retention; `false` by default. |
 | `routing.openai.transport` | The OpenAI API-key road's transport: `http` by default, or `websocket`: one connection per conversation that sends only the new input against the previous response and falls back to `http` on any connect or stream fault before the response begins. |
+| `routing.openai.promptCacheTtl` | How long OpenAI keeps the shared tool-and-prompt prefix Mercury marks for its prompt cache, on an API key with GPT-5.6 or later at OpenAI's own address: `30m` by default, or `12h`. OpenAI bills tokens written for 12 hours at 2.5 times the model's input rate, where a 30-minute write is 1.25 times. Earlier models and a ChatGPT sign-in are sent no such field; `/caching` shows which of these a session sends ([ENGINES.md](ENGINES.md#the-openai-prompt-cache)). |
 
 Custom patience uses `patience.streamIdleSeconds`,
 `patience.quietStreamIdleSeconds`, `patience.fallbackCeilingSeconds` and
