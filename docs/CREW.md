@@ -127,7 +127,8 @@ macOS, a Linux filesystem with reflinks) each is the worktree's own copy,
 sharing disk space until one side writes, so what a crewmate installs or
 builds there reaches neither the checkout nor another crewmate; elsewhere,
 and for a directory named in `workspace.worktree.symlinkDirectories`, each is
-a link to the checkout's copy, hidden from git through the clone's exclude
+a link to the checkout's copy (on Windows a junction, where the account may
+not make a symlink), hidden from git through the clone's exclude
 file. On such a filesystem the worktree also starts with everything else the
 checkout holds that git ignores (build output, caches, generated files,
 `.env` files), each its own copy. Build output comes from the checkout as it
@@ -169,6 +170,10 @@ session gets a reminder naming each leftover worktree by its path. One
 cleanup runs by itself: a crewmate's leftover
 worktree that is at least seven days old and in which nothing would be lost
 (no uncommitted change, and every commit already on a remote) is removed.
+Before Mercury removes a worktree on Windows it unlinks the junctions it made
+there, so that nothing of the main checkout is removed through them; a
+worktree with a junction that cannot be unlinked is kept, and the reason is
+said.
 
 ### Folding worktrees back
 
@@ -377,8 +382,10 @@ Every such read states in its summary line the status (`valid`, `repaired`,
 yielded no conforming result, it also states when the kept outcome was accepted
 and how the latest run ended. `repair`, `road` and `run` are top-level fields
 of the file itself, read as a file. `mercury://agent/<id>?child=report` returns
-the same report handed to the caller (reading the contract source and launch
-model from the sidecar). A one-shot crewmate's result ends with one line naming
+the report handed to the caller, whole (reading the contract source and launch
+model from the sidecar): a report longer than 16,000 characters reaches the
+caller cut at a line or a word, with the `Inspect` call on that reference that
+reads the rest. A one-shot crewmate's result ends with one line naming
 `mercury://agent/<id>/<json-pointer>` when a typed result was written.
 
 In `<agentId>.json`, `road` names the engine that answered: the launch model,
@@ -616,7 +623,7 @@ While Crew chat messages are shown, board messages show in the chat. Each messag
 
 The channel is on by default, with nothing shown until the crew is active. `/swarm on` also shows the wave's launch line. `/swarmchat` alone toggles it for this session; `/swarmchat on` and `/swarmchat off` set it explicitly without changing the selected filter. Choose `/swarmchat all`, `/swarmchat team <name>` or `/swarmchat main` to select new messages; `main` shows posts addressed directly to the lead. While Swarm hides Crew chat messages, `/swarmchat` still sets the choice, and its answer ends by saying the chat is hidden while Swarm is off and how to turn it on. With Swarm on for the session and Swarm chat off, `/swarm on` and `/swarm status` answer that Crew chat messages are on for this session and hidden while Swarm chat is off, and that `/swarmchat on` shows them. The Workbench keeps the full board.
 
-CrewBoard posts questions, answers, blockers and results. A result or blocker may include `about` with a description, path or URL; it needs neither a task id nor an evidence reference. `@seat`, `@team` and `@all` in the text or the optional `to` list address enrolled members. A post addressed only to unknown names, with no team delivery or `@main`, is refused with the instruction to launch seats through `Crewmate`. A post with a real addressee still lands and reports unknown names in its receipt. Every post reaches every enrolled crewmate whole, with its `about` and thread, at that crewmate's next boundary; an ask or blocker addressed to the lead with `@main` or `@all`, and a result, answer or correction addressed to `@main` by name, wake an idle lead, batching waiting posts into one turn. The lead can mark a post `urgent`: each running crewmate it names has its turn cut, and its next turn opens with the post. The crewmate reads who cut it: its turn ends `[Request cut off: interrupted by the lead's urgent post]` (`[Request cut off during tool use: interrupted by the lead's urgent post]` when a tool was running), and a shell command the cut ended says the same in its result. The lead gets no interrupted or stopped notice for the cut: the post's receipt names the crewmates it interrupted, and the crewmate's one completion notice comes when its next turn ends. An urgent post names each crewmate it cuts (`@all` and a team label are refused), a crewmate's own urgent post is refused, and a crewmate you have paused reads it at its next boundary once you let it go.
+CrewBoard posts questions, answers, blockers and results. A result or blocker may include `about` with a description, path or URL; it needs neither a task id nor an evidence reference. `@seat`, `@team` and `@all` in the text or the optional `to` list address enrolled members. A post addressed only to unknown names, with no team delivery or `@main`, is refused with the instruction to launch seats through `Crewmate`. A post with a real addressee still lands and reports unknown names in its receipt. Every post reaches every enrolled crewmate, with its `about` and thread, at that crewmate's next boundary: whole up to 16,000 characters, and past that the first 16,000 with the `CrewBoard` read that returns the rest, which the poster's receipt says. A tag or a board frame head that a seat writes in its own text arrives marked `(prose)` at its bracket, as in `<(prose) summary>`. An ask or blocker addressed to the lead with `@main` or `@all`, and a result, answer or correction addressed to `@main` by name, wake an idle lead, batching waiting posts into one turn. The lead can mark a post `urgent`: each running crewmate it names has its turn cut, and its next turn opens with the post. The crewmate reads who cut it: its turn ends `[Request cut off: interrupted by the lead's urgent post]` (`[Request cut off during tool use: interrupted by the lead's urgent post]` when a tool was running), and a shell command the cut ended says the same in its result. The lead gets no interrupted or stopped notice for the cut: the post's receipt names the crewmates it interrupted, and the crewmate's one completion notice comes when its next turn ends. An urgent post names each crewmate it cuts (`@all` and a team label are refused), a crewmate's own urgent post is refused, and a crewmate you have paused reads it at its next boundary once you let it go.
 
 The lead can give a Crewmate launch a `team` label or assign one later with CrewBoard's `swarm_team` operation (`seat` and `team`), and name a team's captain with `captain: true` on the launch or with `swarm_captain` (`team` and `seat`). Teams are labels for delivery and channels. There are no private messages: everyone can read every post. A read without a team selects the general timeline.
 

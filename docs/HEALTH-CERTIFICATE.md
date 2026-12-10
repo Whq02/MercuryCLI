@@ -230,6 +230,20 @@ how many active leases and holders exist in `.mercury/project-leases.sqlite`
 (or `no lease held in this project`), and states what leases enforce and what
 stays outside the gate ([CREW.md](CREW.md#file-leases)).
 
+CREW & DAEMONS also carries `Who may act for you through the daemon`
+(`daemon-control-door`). The daemon reads from the system which process is on
+the other end of each connection. It answers a permission ask, changes a
+session's mode, model or kit, posts on the crew board as the owner, sends
+words into a session, or starts, stops or rewinds one only for a process
+outside every Mercury session of this home (a screen, a second terminal, a
+command at your own prompt) or for a session's own runner acting on its own
+session. A process a session started (a tool's command, a hook, an MCP server)
+is told to do it at the session's screen or from a terminal of your own, and
+can still read status, usage and session facts. The row fails when Mercury's
+native pack cannot be loaded: the daemon then takes no such request from any
+process, and the row names the rebuild or the reinstall that brings the pack
+back.
+
 CREW & DAEMONS also carries `Mercury processes`, the process sweep: it lists
 Mercury's own processes on this box and classes each one by Mercury's own
 facts (`running`, `stale`, `cannot end`, `not ours`), never by a parent pid. A

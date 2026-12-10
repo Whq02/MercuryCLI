@@ -108,6 +108,17 @@ removing one waits for you like any other change.
 - **Instruction files are text the model reads.** A change to `AGENTS.md`,
   `MERCURY.md` or the rules applies at the next start without a question: read
   what you merge.
+- **A project instruction file that reaches outside the project waits for
+  you.** An `@` line in a project's instruction file that imports a file from
+  outside the project's folders, and an instruction file that is a link to a
+  file outside them, are not read until you allow them: on the card
+  `Allow external instruction file imports?`, which names each file and what
+  it brings in, or with `mercury trust`, which lists each link as
+  `INSTRUCTION FILE · <file> → <target> · outside this project`. The answer
+  is saved for the project. Until then the chat says once that the file was
+  not read, with the `mercury trust` remedy. A link into Mercury's config
+  folder is never read as project instructions, whatever you answer. The `@`
+  lines of your own `MERCURY.md` in Mercury's home are yours and ask nothing.
 
 ## Hidden characters in what the model reads
 
@@ -260,6 +271,25 @@ and `del` always does. A listing piped into a delete is judged the same way.
 The refusal names the link, the folder it points to, and the command that
 removes only the link: `rm node_modules`, `(Get-Item node_modules).Delete()` or
 `rmdir node_modules`.
+A Bash command that starts or types a command through another program is
+refused by its own ward (`brokered-start`), because what runs there runs
+outside the session, where nothing Mercury checks applies. It covers
+`osascript` beyond a notification, a dialog or an alert, the clipboard, `say`,
+`beep`, the volume and `do shell script`; `open` of a terminal application, of
+an application outside `/Applications`, or of a `.command`, `.app`,
+`.workflow` or `.shortcut` file; `shortcuts run` and `automator`; a `tmux` or
+`screen` command that runs or types; `at`, `batch`, a `launchctl` start,
+`systemd-run` and a new terminal window on Linux; on Windows `schtasks`
+creating, running or changing a task, `wmic process call create`,
+`Invoke-CimMethod` or `Invoke-WmiMethod` creating a `Win32_Process`,
+`Register-ScheduledTask` and `Register-ScheduledJob`; inline Python, Perl,
+Ruby or Node code that starts a new session; and `ssh` to this machine by any
+of its names or addresses. `sh -c`, `expect -c` and `script` are read through
+to the command they run. The refusal names the Bash tool's `run_in_background`
+flag, the Service tool and asking you. To allow one such command, put it
+exactly as written, with no wildcard, in `guardrails.allow` of your own
+settings (`Bash(tmux new-session -d ./watch.sh)`); that lifts the refusal for
+that command in every mode but Apollo.
 Reads stay clear
 (`git config --get`, `fdisk -l`, `diskutil list`), so does a recursive delete
 inside the project or a scratch directory, and so does a command that only
@@ -306,7 +336,16 @@ before it runs, in every permission mode, as the commands a shell would run,
 so many other spellings of a command are refused like the plain one: for a
 read of the credentials, a wildcard, the folder read whole, a `cd` into the
 folder first, or a script handed to a nested shell. A line that cannot be read
-that way is judged by the words of its text.
+that way is judged by the words of its text. A write is refused the same way
+when its path reaches a credential store through an environment variable (as
+a POSIX shell, PowerShell or cmd spells one), a default expansion, or a
+Windows device, provider or Cygwin drive spelling. So is a write to a
+credential file's name under a leading folder the command computes or leaves
+unset (`"$(git rev-parse --show-toplevel)/.npmrc"`), since that folder may
+turn out to be your home: write the path itself, or use the Write tool. An
+`Edit` allow rule that names the file exactly, in a settings file other than
+the project's `.mercury/settings.json` and outside Apollo mode, lifts the
+refusal where the path is known.
 
 A command can be written that no reading of its text will recognise, so for a
 shell command a floor holds in the forms that reading knows and in no others.
@@ -347,7 +386,11 @@ the server's definition as written
 (its command, arguments, URL, headers helper and environment variable names,
 and the values of the variables a runtime loads its code by, such as `PATH`
 and `NODE_OPTIONS`), so a changed definition is asked about again. Until a server is approved, a
-run skips it, says so on stderr and in a `notice` row, and continues. In a
+run skips it, says so on stderr and in a `notice` row, and continues. The
+line tells a server not yet approved from one you declined: for a declined
+one it names `mercury mcp trust-reset`, which resets every choice for the
+folder's servers so that the next interactive start asks again, or the
+`kit.projectOff` entry in your user settings that declines it. In a
 folder without a trust grant a run names on stderr how many project servers
 and hooks it left out.
 
