@@ -7,7 +7,7 @@ import { TTL_MS } from '../../platform/cache-clock/cacheClockCore.js'
 import { detectImageFormatFromBuffer } from '../../platform/images/imageResizer.js'
 import { conversationEditKey, settleWireEdits, type WireEdit } from '../../engine/message-shapes/wireEdits.js'
 import { noteScreenshot, screenshotInUse, screenshotPathForToolUse } from './desktopSession.js'
-import { COMPUTER_TOOL_NAME } from './toolName.js'
+import { COMPUTER_TOOL_NAME } from '../../tools/kit/names/computer.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const SCREENSHOT_KEEP_RECENT = 3

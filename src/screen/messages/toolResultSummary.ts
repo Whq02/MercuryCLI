@@ -1,6 +1,6 @@
 
-import { displayWidth } from '../../screen/theme/glyphs.js'
-import { resultResolvedNames } from '../read/ReadTool.js'
+import { displayWidth } from '../theme/glyphs.js'
+import { resultResolvedNames } from '../../tools/kit/readResolvedNames.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const MAX_INLINE_SUMMARY = 64

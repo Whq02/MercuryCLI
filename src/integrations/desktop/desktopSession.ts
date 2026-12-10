@@ -9,11 +9,8 @@ import { readToolCallChain, type ToolUseContext } from '../../tools/kit/tool.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { registerOwnerScopedStore } from '../../engine/run-owner/ownerLifecycle.js'
 import { OwnerScopedStore } from '../../engine/run-owner/ownerScopedStore.js'
-import { COMPUTER_TOOL_NAME } from './toolName.js'
 import type { DesktopApplication } from './driver.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-
-export { COMPUTER_TOOL_NAME }
 
 export interface ScreenMap {
   toolUseId: string

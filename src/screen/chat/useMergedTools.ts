@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import type { ToolPermissionContext, Tools } from './tool.js'
-import { assembleToolPool } from './toolList.js'
+import type { ToolPermissionContext, Tools } from '../../tools/kit/tool.js'
+import { assembleToolPool } from '../../tools/kit/toolList.js'
 import { mergeAndFilterTools } from '../../engine/tool-dispatch/toolPool.js'
 
 export function useMergedTools(

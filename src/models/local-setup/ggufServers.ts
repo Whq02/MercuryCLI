@@ -4,9 +4,10 @@ import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
+import type { LocalStartNeed } from '../local-fit/index.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 
-interface RememberedServer { root: string; kind: LocalServerKind; cwd?: string; name?: string; typed?: true }
+interface RememberedServer { root: string; kind: LocalServerKind; cwd?: string; name?: string; typed?: true; startNeed?: LocalStartNeed }
 const KINDS: readonly LocalServerKind[] = ['ollama', 'lmstudio', 'vllm', 'llamacpp', 'mercury', 'openai-compatible']
 const registry = (): string => join(getMercuryHome(), 'local-setup', 'gguf-servers.json')
 const loopbackRoot = (root: string): boolean => /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(root) && Number(new URL(root).port) > 0
@@ -19,13 +20,19 @@ const typedRoot = (root: string): boolean => {
     throw error
   }
 }
+function startNeedOf(value: unknown): LocalStartNeed | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { needBytes, onDiscreteCard } = value as Record<string, unknown>
+  return typeof needBytes === 'number' && Number.isFinite(needBytes) && needBytes >= 0 && typeof onDiscreteCard === 'boolean' ? { needBytes, onDiscreteCard } : undefined
+}
 function entryOf(row: unknown): RememberedServer | undefined {
   if (typeof row === 'string') return loopbackRoot(row) ? { root: row, kind: 'llamacpp' } : undefined
   if (typeof row !== 'object' || row === null) return undefined
-  const { root, kind, cwd, name, typed } = row as Record<string, unknown>
+  const { root, kind, cwd, name, typed, startNeed } = row as Record<string, unknown>
   if (typeof root !== 'string' || typeof kind !== 'string' || !KINDS.includes(kind as LocalServerKind)) return undefined
   if (typed === true ? !typedRoot(root) : !loopbackRoot(root)) return undefined
-  return { root, kind: kind as LocalServerKind, ...(typeof cwd === 'string' && typeof name === 'string' ? { cwd, name } : {}), ...(typed === true ? { typed: true } : {}) }
+  const need = startNeedOf(startNeed)
+  return { root, kind: kind as LocalServerKind, ...(typeof cwd === 'string' && typeof name === 'string' ? { cwd, name } : {}), ...(typed === true ? { typed: true } : {}), ...(need !== undefined ? { startNeed: need } : {}) }
 }
 function readForWrite(): RememberedServer[] {
   let raw: string
@@ -64,11 +71,11 @@ export function ggufServerRoots(): string[] {
 export function rememberedServerTargets(): { kind: LocalServerKind; root: string }[] {
   return rememberedServers().map(row => ({ kind: row.kind, root: row.root }))
 }
-export function ggufServiceOf(root: string): { cwd: string; name: string } | undefined {
+export function ggufServiceOf(root: string): { cwd: string; name: string; startNeed?: LocalStartNeed } | undefined {
   const row = rememberedServers().find(entry => entry.root === root && entry.cwd !== undefined && entry.name !== undefined)
-  return row === undefined ? undefined : { cwd: row.cwd!, name: row.name! }
+  return row === undefined ? undefined : { cwd: row.cwd!, name: row.name!, ...(row.startNeed !== undefined ? { startNeed: row.startNeed } : {}) }
 }
-export function rememberGgufServer(root: string, service?: { cwd: string; name: string }): void {
+export function rememberGgufServer(root: string, service?: { cwd: string; name: string; startNeed: LocalStartNeed }): void {
   const rows = readForWrite().filter(row => row.root !== root)
   write([...rows, { root, kind: 'llamacpp', ...(service ?? {}) }])
 }

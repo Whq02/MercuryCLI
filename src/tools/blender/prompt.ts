@@ -7,8 +7,6 @@ import {
 } from '../../integrations/blender-protocol/bridgeProtocol.js'
 import { blenderBridgePort } from '../../integrations/blender-protocol/bridgeGates.js'
 
-export const BLENDER_TOOL_NAME = 'Blender' as const
-
 function verbSignature(name: string, spec: BlenderBridgeVerbSpec): string {
   const args = Object.entries(spec.args).map(([k, note]) =>
     /^optional/i.test(note) ? `${k}?` : k,

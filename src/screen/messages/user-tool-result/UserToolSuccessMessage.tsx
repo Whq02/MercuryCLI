@@ -11,7 +11,7 @@ import type {
   ProgressMessage,
 } from '../../../engine/message-shapes/message.js'
 import type { MessageLookups } from '../../../engine/messages/lookups.js'
-import { summarizeToolResult } from '../../../tools/kit/toolResultSummary.js'
+import { summarizeToolResult } from '../toolResultSummary.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { getTheme } from '../../theme/theme.js'
 import { useTheme } from '../../theme/ThemeProvider.js'

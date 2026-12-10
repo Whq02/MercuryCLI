@@ -8,7 +8,7 @@ import { localFetch } from '../roads/local/localFetch.js'
 import { getUserAgent } from '../roads/requestHeaders.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { kvGeometryOf, type KvGeometry } from './localServerMemory.js'
-import { localMachineFrom, readLocalMachine } from '../local-fit/index.js'
+import { localMachineFrom, readLocalMachineHardware } from '../local-fit/index.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { posixProcessTableSupported } from '../../platform/host-os/processes.js'
@@ -681,7 +681,7 @@ export function defaultMachineTruth(platform: NodeJS.Platform, totalMemoryBytes:
 }
 
 async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Promise<MachineTruth> {
-  const local = await readLocalMachine({ platform: io.platform, ramBytes: io.totalMemoryBytes, availableRamBytes: io.availableMemoryBytes, run: io.run, readText: io.readText })
+  const local = await readLocalMachineHardware({ platform: io.platform, ramBytes: io.totalMemoryBytes, run: io.run })
   const gpuVendor = local.gpu?.kind === 'discrete' ? (local.gpu.backend === 'cuda' ? 'nvidia' as const : 'amd' as const) : undefined
   const base = { platform: local.platform, totalMemoryBytes: local.ramBytes, ...(gpuVendor !== undefined ? { gpu: gpuVendor } : {}) }
   if (launchForm.logPath) {
@@ -692,8 +692,8 @@ async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Promise<Ma
     }
   }
   if (local.gpu !== undefined) return { ...base, usableMemoryBytes: local.gpu.usableBytes, usableSource: local.gpu.source }
-  if (local.platform === 'linux' && local.availableRamBytes !== undefined) return { ...base, usableMemoryBytes: local.availableRamBytes, usableSource: 'MemAvailable in /proc/meminfo', usableIsAvailable: true }
-  return defaultMachineTruth(local.platform, local.ramBytes, local.availableRamBytes ?? io.availableMemoryBytes)
+  if (local.platform === 'linux') return { ...base, usableMemoryBytes: io.availableMemoryBytes, usableSource: 'MemAvailable in /proc/meminfo', usableIsAvailable: true }
+  return defaultMachineTruth(local.platform, local.ramBytes, io.availableMemoryBytes)
 }
 
 const LOCAL_SERVER_TRUTH_TTL_MS = 15_000

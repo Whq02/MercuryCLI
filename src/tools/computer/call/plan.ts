@@ -18,7 +18,8 @@ import { type DesktopJudgedApp, screenOf } from '../../../integrations/desktop/d
 import { challengeGranted, grantChallenge, settleChallenge } from '../../../integrations/desktop/computerGrant.js'
 import { modeBypassesPermissions } from '../../../permissions/rules/permissionMode.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
-import { COMPUTER_TOOL_NAME } from '../../../integrations/desktop/toolName.js'
+import { COMPUTER_TOOL_NAME } from '../../kit/names/computer.js'
+import { scrollsAtCentre, targetWords } from '../../kit/meta/computer.js'
 import type { AssistantMessage, Message } from '../../../engine/message-shapes/message.js'
 import { type KeyChord, appSwitchChord, isAppSwitchChord, isKeyChordRefusal, parseKeyChord } from '../keyChord.js'
 import { type ScreenMap, resolveTreeRef, treeRefChanged } from '../screenMap.js'
@@ -31,7 +32,6 @@ import {
   sameFirstMatches,
   targetElement,
   targetPoint,
-  targetWords,
   treeWalkOf,
   withOrdinal,
 } from '../fastRoad.js'
@@ -54,7 +54,6 @@ import {
   TREE_LIMIT_CAP,
   TREE_LIMIT_DEFAULT,
   TREE_LIMIT_REACH,
-  scrollsAtCentre,
   typesKeys,
 } from './schema.js'
 import { actDetail, faultText, pixelWordsOf, pointWords } from './act.js'

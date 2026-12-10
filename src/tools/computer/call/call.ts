@@ -24,7 +24,8 @@ import {
 import { renewDesktopClaim } from '../../../integrations/desktop/desktopClaim.js'
 import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
 import { regionRefusal, sameWindow } from '../fastRoad.js'
-import { waitConditionPassed, waitConditionWords } from '../waitCondition.js'
+import { waitConditionPassed } from '../waitCondition.js'
+import { settledInput, waitConditionWords } from '../../kit/meta/computer.js'
 import type { OwnKeys } from '../operatorPause.js'
 import {
   ACT_ACTIONS,
@@ -40,7 +41,6 @@ import {
   clamp,
   ignoredWords,
   inputSchema,
-  settledInput,
   tableRefusal,
 } from './schema.js'
 import { captchaLine, challengeAction, frontAfterCard, isPlanRefusal, planOf } from './plan.js'

@@ -17,7 +17,7 @@ import { readRequestGauge } from '../run/requestGauge.js'
 import { tokenCountWithEstimation } from '../context-window/contextTokenCount.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { bindResultRoom, bindResultRoomRound, createResultRoom, resultRoomBudget, resultRoomFor, resultRoomForRound, type ResultRoom } from '../run/resultRoom.js'
-import { COMPUTER_TOOL_NAME } from '../../integrations/desktop/toolName.js'
+import { COMPUTER_TOOL_NAME } from '../../tools/kit/names/computer.js'
 
 
 type MessageUpdate = {

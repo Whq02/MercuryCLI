@@ -1,8 +1,9 @@
 import { dirname } from 'node:path'
 import { bytesWords, shortFolder } from '../../models/hosting/bank.js'
 import { gibWords } from '../../models/local-server/localServerMemory.js'
-import { freeMemoryGapWords } from '../../models/local-fit/index.js'
+import { localStartShort } from '../../models/local-fit/index.js'
 import { copyeditFilePath } from '../../tools/copyedit/engines/local/files.js'
+import { copyeditShortWords, copyeditStartNeed } from '../../tools/copyedit/engines/local/fit.js'
 import { displayWidth, padTo } from '../theme/glyphs.js'
 import type { CopyeditFacts, CopyeditRowFacts } from './copyeditFacts.js'
 
@@ -59,12 +60,16 @@ export function copyeditLabelWidth(facts: CopyeditFacts): number {
 export function copyeditCells(facts: CopyeditFacts, row: CopyeditRowFacts, width: number): CopyeditCell[] {
   const sizes = facts.rows.map(candidate => bytesWords(candidate.row.bytes))
   const needs = facts.rows.map(candidate => `needs ${gibWords(candidate.fit.neededBytes)}`)
-  const fitText = (candidate: CopyeditRowFacts): string => (!candidate.fit.fits ? 'does not fit' : candidate.fit.placement === 'gpu-cpu' ? 'GPU + CPU' : candidate.fit.onCpu ? 'CPU · slow' : 'fits')
+  const fitText = (candidate: CopyeditRowFacts): string => {
+    if (!candidate.fit.fits) return 'does not fit'
+    const short = copyeditShortBytes(facts, candidate)
+    return short !== undefined ? `free ${gibWords(short)}` : candidate.fit.placement === 'gpu-cpu' ? 'GPU + CPU' : candidate.fit.onCpu ? 'CPU · slow' : 'fits'
+  }
   const widest = (words: readonly string[]): number => Math.max(...words.map(displayWidth)) + GAP
   const cells: Array<CopyeditCell & { key: string; width: number }> = [
     { key: 'size', text: bytesWords(row.row.bytes), tone: 'faint', width: widest(sizes) },
     { key: 'needs', text: `needs ${gibWords(row.fit.neededBytes)}`, tone: 'faint', width: widest(needs) },
-    { key: 'fit', text: fitText(row), tone: row.fit.fits && row.fit.placement === 'gpu' ? 'faint' : 'warn', width: widest(['does not fit', 'CPU · slow', 'GPU + CPU']) },
+    { key: 'fit', text: fitText(row), tone: fitText(row) === 'fits' ? 'faint' : 'warn', width: widest(['does not fit', 'CPU · slow', 'GPU + CPU', ...facts.rows.map(fitText)]) },
     { key: 'state', text: STATE_WORDS[row.place.state], tone: 'faint', width: widest(Object.values(STATE_WORDS)) },
     { key: 'best', text: row.best ? 'best fit' : '', tone: 'info', width: displayWidth('best fit') },
   ]
@@ -87,9 +92,13 @@ export function copyeditCard(facts: CopyeditFacts, row: CopyeditRowFacts): strin
   return facts.on === row.row.id ? `${cpuNote}this session's engine` : `${cpuNote}↵ turns Copyedit on with this engine`
 }
 
+function copyeditShortBytes(facts: CopyeditFacts, row: CopyeditRowFacts): number | undefined {
+  if (!row.fit.fits || facts.on === row.row.id || facts.available === undefined || !localStartShort(copyeditStartNeed(row.fit), facts.available)) return undefined
+  return row.fit.neededBytes - facts.available
+}
+
 export function copyeditMemoryHint(facts: CopyeditFacts, row: CopyeditRowFacts): string | undefined {
-  if (!row.fit.fits || facts.on === row.row.id || facts.available === undefined || facts.available >= row.fit.neededBytes) return undefined
-  return `needs ${gibWords(row.fit.neededBytes)} free and ${gibWords(facts.available)} is free right now (${freeMemoryGapWords(row.fit.neededBytes, facts.available)}): close other apps before a rewrite`
+  return copyeditShortBytes(facts, row) === undefined ? undefined : `${copyeditShortWords(row.fit.neededBytes, facts.available!)} — close other apps before a rewrite`
 }
 
 export function copyeditAskWords(facts: CopyeditFacts, row: CopyeditRowFacts): string {
