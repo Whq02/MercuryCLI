@@ -173,8 +173,8 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
     const contextRows = digested.answer.contexts.map(text => createHookContextMessage(text))
     if (hookRows.length > 0 || contextRows.length > 0) {
       messagesForRequest = [...messagesForRequest]
-      yield* appendTurnHistoryRows(messagesForRequest, hookRows, 'digest_hook_attachment', emit)
-      yield* appendTurnHistoryRows(messagesForRequest, contextRows, 'digest_hook_context', emit)
+      yield* appendTurnHistoryRows(messagesForRequest, hookRows, emit)
+      yield* appendTurnHistoryRows(messagesForRequest, contextRows, emit)
     }
   }
 
@@ -182,7 +182,7 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
   const fresh = (requestPlan.reductions.deadThinkingMarks ?? []).filter(mark => known.get(mark.messageId)?.has(mark.blockIndex) !== true)
   const turnRecords: RecordedHistoryRow<AttachmentMessage>[] = []
   if (fresh.length > 0) {
-    yield* appendTurnHistoryRow(turnRecords, createDeadThinkingAttachment(fresh), 'dead_thinking', emit)
+    yield* appendTurnHistoryRow(turnRecords, createDeadThinkingAttachment(fresh), emit)
   }
 
   if (pendingOverflow?.rung === 'prune') {

@@ -116,7 +116,7 @@ function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: Event
     const dropped = marksFromDrops(drops, prefixVerdict?.wireMessageIds ?? [], strippedMarks)
     if (dropped.length > 0) {
       logForDebugging(`preserved thinking: ${dropped.length} dropped block(s) recorded as dropped; they stay on the wire as the API returned them (${dropped.map(mark => `${mark.messageId}#${mark.blockIndex}`).join(', ')})`)
-      yield* appendTurnHistoryRow(iter.turnRecords, createDroppedThinkingAttachment(dropped), 'dropped_thinking', emit)
+      yield* appendTurnHistoryRow(iter.turnRecords, createDroppedThinkingAttachment(dropped), emit)
     }
   }
 }
@@ -174,7 +174,7 @@ async function* settleAttemptRecords(run: RunCtx, iter: IterationState, emit: Ev
         : { rosterOnly: false },
     )
     if (record !== null) {
-      yield* appendTurnHistoryRow(iter.turnRecords, record, 'bound_prefix', emit)
+      yield* appendTurnHistoryRow(iter.turnRecords, record, emit)
     }
   }
 }

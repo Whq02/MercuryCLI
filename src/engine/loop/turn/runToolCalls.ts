@@ -78,7 +78,7 @@ export async function* runToolCalls(run: RunCtx, iter: IterationState): AsyncGen
     if (message === undefined) continue
     if (message.type === 'attachment') {
       if (message.attachment.type === 'hook' && message.attachment.outcome === 'stop') shouldPreventContinuation = true
-      yield* appendTurnHistoryRow(iter.toolResults, message, 'tool_attachment', emit)
+      yield* appendTurnHistoryRow(iter.toolResults, message, emit)
       continue
     }
     yield* appendSettledToolResults(iter.toolResults, message, tools, toolUpdateEvent(message, emit))
@@ -90,7 +90,6 @@ export async function* runToolCalls(run: RunCtx, iter: IterationState): AsyncGen
     yield* appendTurnHistoryRow(
       iter.toolResults,
       createUserMessage({ content: toolCallRefusalCorrection(iter.refusedToolCalls), isMeta: true }),
-      'tool_call_refusal_inline',
       emit,
     )
   }

@@ -8,7 +8,6 @@ import { bootLead, closeWorld, DIST, NODE } from '../crew/crew-world.ts'
 import { seedFirstRun, FIXTURE_API_KEY } from '../lib/firstRunSeed.ts'
 import { handoffTurn, isHandoffRequest, startFixtureApi, type CapturedRequest } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { missingTurnHistoryRowKinds, type TurnHistoryRowKind } from '../lib/turnHistoryContract.ts'
 
 const MODEL = 'claude-opus-5-5'
 const WHERE =
@@ -24,11 +23,6 @@ function check(label: string, ok: boolean, detail = ''): void {
 
 function section(title: string): void {
   console.log(`\n${'─'.repeat(76)}\n${title}\n${'─'.repeat(76)}`)
-}
-
-const coveredKinds = new Set<TurnHistoryRowKind>()
-function markCovered(...kinds: TurnHistoryRowKind[]): void {
-  for (const kind of kinds) coveredKinds.add(kind)
 }
 
 type Body = { model?: string; system?: unknown; tools?: unknown; messages?: Array<{ role?: string; content?: unknown }> }
@@ -169,7 +163,6 @@ guard.unref?.()
 
 section('Leg 1 (Class 3): stopHooks wire-bearing rows + mid-turn queued_command + ResumeCrewmate')
 {
-  markCovered('stop_hook', 'queued_message', 'bound_prefix', 'tool_attachment')
   const dir = mkdtempSync(join(tmpdir(), 'kept-thinking-class3-'))
   const config = join(dir, 'config')
   const project = join(dir, 'project')
@@ -302,14 +295,6 @@ section('Leg 1 (Class 3): stopHooks wire-bearing rows + mid-turn queued_command 
 
 section('Leg 2 (Class 4): all noToolReply recovery nudges by name + resume')
 {
-  markCovered(
-    'announced_step_nudge',
-    'reasoning_only_recovery',
-    'max_output_tokens_recovery',
-    'empty_reply_retry',
-    'tool_call_refusal_recovery',
-    'chant_recovery',
-  )
   const dir = mkdtempSync(join(tmpdir(), 'kept-thinking-class4-'))
   const config = join(dir, 'config')
   const project = join(dir, 'project')
@@ -373,13 +358,6 @@ section('Leg 2 (Class 4): all noToolReply recovery nudges by name + resume')
 
 section('Leg 2b (Class 4 tool-loop rows): inline refusal, checkpoint/rewind, drained queue, max_turns closing')
 {
-  markCovered(
-    'tool_call_refusal_inline',
-    'checkpoint_settle_guard',
-    'rewind_record',
-    'drained_queued_command',
-    'max_turns_closing',
-  )
   {
     const dir = mkdtempSync(join(tmpdir(), 'kept-thinking-c4-tools-'))
     const config = join(dir, 'config')
@@ -599,7 +577,6 @@ section('Leg 2b (Class 4 tool-loop rows): inline refusal, checkpoint/rewind, dra
 
 section('Leg 3 (Class 5): kept-on-wire dropped_thinking causes no false-positive rewrite')
 {
-  markCovered('dropped_thinking')
   const dir = mkdtempSync(join(tmpdir(), 'kept-thinking-class5-'))
   const config = join(dir, 'config')
   const project = join(dir, 'project')
@@ -638,7 +615,6 @@ section('Leg 3 (Class 5): kept-on-wire dropped_thinking causes no false-positive
 
 section('Leg 4 (Class 6): discarded attempt with thinking_dropped retracted + continuation + resume')
 {
-  markCovered('stream_fault_recovery')
   const dir = mkdtempSync(join(tmpdir(), 'kept-thinking-class6-'))
   const config = join(dir, 'config')
   const project = join(dir, 'project')
@@ -692,11 +668,11 @@ section('Leg 4 (Class 6): discarded attempt with thinking_dropped retracted + co
   check('class6: discarded reasoning-only attempt never enters resumed request', firstResumed !== undefined && !JSON.stringify(firstResumed).includes('discarded attempt reasoning-only'), 'discarded reasoning leaked')
   check('class6: discarded attempt wrote no dropped_thinking attachment to transcript', !transcriptsContain(config, 'dropped_thinking'), 'dropped_thinking leaked into transcript')
   const ledger = readLedger(config)
-  check('class6: preserved-thinking ledger records nothing for retracted stream cut with spurious drop (kills k4)', ledger === null, JSON.stringify(ledger))
+  check('class6: preserved-thinking ledger records nothing for retracted stream cut with spurious drop', ledger === null, JSON.stringify(ledger))
   await closeWorld(world)
 }
 
-section('Leg 5 (Classes 1 & 2 + k7 + k8): lawful info, fault->lawful stays warn, compaction side silent')
+section('Leg 5 (Classes 1 & 2): lawful info, fault->lawful stays warn, compaction side silent')
 {
   const dir = mkdtempSync(join(tmpdir(), 'kept-thinking-class12-'))
   const config = join(dir, 'config')
@@ -785,7 +761,7 @@ section('Leg 5 (Classes 1 & 2 + k7 + k8): lawful info, fault->lawful stays warn,
       const stayWarnRow = healthRow(stayWarnHealth.stdout, 'preserved-thinking')
       const finalLedger = readLedger(config)
       check(
-        'class12: a lawful sign-in change after a real fault keeps health status at warn (kills k7)',
+        'class12: a lawful sign-in change after a real fault keeps health status at warn',
         stayWarnRow !== undefined && stayWarnRow.status === 'warn' && (finalLedger?.session?.accountSwitches ?? 0) === 3,
         JSON.stringify({ row: stayWarnRow, ledger: finalLedger }),
       )
@@ -833,7 +809,7 @@ section('Leg 5 (Classes 1 & 2 + k7 + k8): lawful info, fault->lawful stays warn,
       const sawSummary = fixture2.messageRequests().some(req => req.raw.includes('Produce the summary now.'))
       const ledger2 = readLedger(config2)
       check(
-        'class12-side: compaction side request reporting thinking_dropped does not write preserved-thinking.json (kills k8)',
+        'class12-side: compaction side request reporting thinking_dropped does not write preserved-thinking.json',
         r.code === 0 && sawSummary && ledger2 === null,
         JSON.stringify({ code: r.code, sawSummary, ledger2 }),
       )
@@ -842,17 +818,6 @@ section('Leg 5 (Classes 1 & 2 + k7 + k8): lawful info, fault->lawful stays warn,
       removeScratch(dir2)
     }
   }
-}
-
-section('Contract table: every TurnHistoryRowKind on the door is accounted for')
-{
-  markCovered('digest_hook_attachment', 'digest_hook_context', 'dead_thinking', 'images_left_out')
-  const missing = missingTurnHistoryRowKinds(coveredKinds)
-  check(
-    'every TurnHistoryRowKind declared in turnHistory.ts is listed in the proof table',
-    missing.length === 0,
-    `missing kinds: ${missing.join(', ')}`,
-  )
 }
 
 console.log(`\nprove-slow-kept-thinking-on-resume: ${checks} checks, ${failures} failed`)

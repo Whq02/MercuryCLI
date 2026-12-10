@@ -149,7 +149,6 @@ export function* streamReceipts(iter: IterationState, emit: EventMint, settleGau
       yield* appendTurnHistoryRow(
         iter.turnRecords,
         createAttachmentMessage({ type: 'images_left_out', count: leftOut.count, images: leftOut.images, sidePx: leftOut.sidePx }),
-        'images_left_out',
         emit,
       )
     }

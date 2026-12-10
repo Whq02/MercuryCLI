@@ -38,7 +38,7 @@ async function* drainQueuedCommands(run: RunCtx, iter: IterationState, toolUseCo
     try {
       for await (const row of getAttachmentMessages(null, toolUseContext, riding, history, run.querySource)) {
         if (row.attachment.type === 'queued_command' && row.attachment.source_uuid !== undefined) delivered.add(row.attachment.source_uuid)
-        yield* appendTurnHistoryRow(iter.toolResults, row, 'drained_queued_command', run.emit)
+        yield* appendTurnHistoryRow(iter.toolResults, row, run.emit)
         const mark = replyMarkOf(row)
         if (mark !== null) run.awaitingReply.push(mark)
       }
@@ -95,13 +95,13 @@ export async function* afterTools(run: RunCtx, iter: IterationState): AsyncGener
 
   const rewind = buildRewindRecordIfSettled([...iter.messagesForRequest, ...iter.assistantMessages, ...iter.toolResults], iter.toolUseBlocks, iter.toolResults)
   if (rewind !== null) {
-    yield* appendTurnHistoryRow(iter.toolResults, rewind, 'rewind_record', emit)
+    yield* appendTurnHistoryRow(iter.toolResults, rewind, emit)
   }
   if (iter.tracking?.folded === true) iter.tracking.turnCounter++
   yield* drainQueuedCommands(run, iter, iter.updatedToolUseContext)
 
   if (pastBudget) {
-    yield* appendTurnHistoryRow(iter.toolResults, createUserMessage({ content: MAX_TURNS_CLOSING_TEXT, isMeta: true }), 'max_turns_closing', emit)
+    yield* appendTurnHistoryRow(iter.toolResults, createUserMessage({ content: MAX_TURNS_CLOSING_TEXT, isMeta: true }), emit)
   }
   const next: NextTurn = {
     messages: [...iter.messagesForRequest, ...iter.assistantMessages, ...iter.toolResults],

@@ -10,32 +10,6 @@ export type RecordedHistoryRow<M extends Message = Message> = M & { readonly [RE
 
 export type TurnHistoryRow = UserMessage | AttachmentMessage
 
-export const TURN_HISTORY_ROW_KINDS = [
-  'stop_hook',
-  'reasoning_only_recovery',
-  'max_output_tokens_recovery',
-  'stream_fault_recovery',
-  'empty_reply_retry',
-  'tool_call_refusal_recovery',
-  'tool_call_refusal_inline',
-  'chant_recovery',
-  'announced_step_nudge',
-  'checkpoint_settle_guard',
-  'queued_message',
-  'drained_queued_command',
-  'rewind_record',
-  'max_turns_closing',
-  'digest_hook_attachment',
-  'digest_hook_context',
-  'dead_thinking',
-  'dropped_thinking',
-  'bound_prefix',
-  'images_left_out',
-  'tool_attachment',
-] as const
-
-export type TurnHistoryRowKind = (typeof TURN_HISTORY_ROW_KINDS)[number]
-
 function markRecorded<M extends Message>(row: M): RecordedHistoryRow<M> {
   return row as RecordedHistoryRow<M>
 }
@@ -55,7 +29,6 @@ export function isTurnHistoryRow(message: Message): message is TurnHistoryRow {
 export function* appendTurnHistoryRow<T extends Message, M extends TurnHistoryRow & T>(
   target: RecordedHistoryRow<T>[],
   row: M,
-  _kind: TurnHistoryRowKind,
   emit: EventMint,
 ): Generator<RunEvent, RecordedHistoryRow<M>> {
   const recorded = markRecorded(row)
@@ -71,11 +44,10 @@ export function* appendTurnHistoryRow<T extends Message, M extends TurnHistoryRo
 export function* appendTurnHistoryRows<T extends Message, M extends TurnHistoryRow & T>(
   target: RecordedHistoryRow<T>[],
   rows: readonly M[],
-  kind: TurnHistoryRowKind,
   emit: EventMint,
 ): Generator<RunEvent, void> {
   for (const row of rows) {
-    yield* appendTurnHistoryRow(target, row, kind, emit)
+    yield* appendTurnHistoryRow(target, row, emit)
   }
 }
 
@@ -85,7 +57,7 @@ export function* emitStopHookRow(
   emit: EventMint,
 ): Generator<RunEvent, void> {
   if (isTurnHistoryRow(row)) {
-    yield* appendTurnHistoryRow(target, row, 'stop_hook', emit)
+    yield* appendTurnHistoryRow(target, row, emit)
     return
   }
   yield emit({ kind: 'hook_message', message: row })
