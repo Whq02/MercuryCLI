@@ -435,8 +435,10 @@ release-manifest tuple, self-verified at full depth after signing); without
 it the packager refuses unless `--unsigned` was passed deliberately, and then
 the archive name ends in `-unsigned`. `scripts/release/verifyArchive.mjs`
 reads a packaged archive back and requires the expected verdict. The hosted
-release workflow first runs the typecheck, the lint, the build and both test
-tiers; it holds the key as the repository secret `MERCURY_SIGNING_KEY`
+release workflow first runs the typecheck, the lint, the build and the fast
+test tier, in the four shards and the environment of `ci.yml` (the slow tier
+runs on macOS and on Linux before the tag); it holds the key as the
+repository secret `MERCURY_SIGNING_KEY`
 for the packaging step alone, fails without it (the dispatch input `unsigned`
 is the one road round), verifies every archive, and has the previous release,
 installed, update into each new archive (`scripts/release/bridge.ts`) before
