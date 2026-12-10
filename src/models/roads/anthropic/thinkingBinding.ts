@@ -101,8 +101,8 @@ function describeInputTransformations(list: readonly InputTransformation[]): str
   if (reasons.size === 1 && reasons.has('model_binding_mismatch')) {
     return `Preserved thinking: the API dropped ${count} ${noun} written by another model (the conversation switched models); the model re-plans without them this turn.`
   }
-  if (reasons.size === 1 && reasons.has('organization_binding_mismatch')) {
-    return `Preserved thinking: the API dropped ${count} ${noun} written under another account (this model's thinking stays with the account that wrote it); the model re-plans without them this turn.`
+  if (reasons.size === 1 && (reasons.has('organization_binding_mismatch') || reasons.has('end_user_binding_mismatch'))) {
+    return `Preserved thinking: the API dropped ${count} ${noun} written under another sign-in or account (this model's thinking stays with the sign-in that wrote it); the model re-plans without them this turn.`
   }
   return `Preserved thinking: the API dropped ${count} ${noun} (${[...reasons].join(', ')}; first at ${first.path}); the model re-plans without that reasoning this turn.`
 }
@@ -325,7 +325,7 @@ export function classifyThinkingDrops(
   }
   const reasons = new Set(dropped.map(entry => entry.reason))
   if (reasons.size === 1 && reasons.has('model_binding_mismatch')) lawful = 'model-switch'
-  if (reasons.size === 1 && reasons.has('organization_binding_mismatch')) lawful = 'account-switch'
+  if (reasons.size === 1 && (reasons.has('organization_binding_mismatch') || reasons.has('end_user_binding_mismatch'))) lawful = 'account-switch'
   if (lawful === null && opts?.byteMoved !== true) {
     if (mark.contextEditActive) lawful = 'context-edited'
     else if (mark.thinkingClearActive) lawful = 'thinking-cleared'
@@ -691,6 +691,8 @@ interface ThinkingDropLedger {
   session?: {
     id: string
     drops: number
+    accountSwitches?: number
+    lawfulDrops?: number
     notice: string | null
   }
 }
@@ -702,13 +704,17 @@ function thinkingDropLedgerPath(): string {
 function sessionRecord(
   previous: ThinkingDropLedger | null,
   sessionId: string,
-  drops: number,
+  deltas: { drops: number; accountSwitches?: number; lawfulDrops?: number },
   notice: string | null,
 ): NonNullable<ThinkingDropLedger['session']> {
   const same = previous?.session?.id === sessionId ? previous.session : undefined
+  const accountSwitches = (typeof same?.accountSwitches === 'number' ? same.accountSwitches : 0) + (deltas.accountSwitches ?? 0)
+  const lawfulDrops = (typeof same?.lawfulDrops === 'number' ? same.lawfulDrops : 0) + (deltas.lawfulDrops ?? 0)
   return {
     id: sessionId,
-    drops: (typeof same?.drops === 'number' ? same.drops : 0) + drops,
+    drops: (typeof same?.drops === 'number' ? same.drops : 0) + deltas.drops,
+    ...(accountSwitches > 0 ? { accountSwitches } : {}),
+    ...(lawfulDrops > 0 ? { lawfulDrops } : {}),
     notice: notice ?? (typeof same?.notice === 'string' ? same.notice : null),
   }
 }
@@ -722,28 +728,46 @@ export function recordThinkingDropLedger(
   if (outcome.kind === 'none') return
   try {
     const previous = readThinkingDropLedger()
+    const isLawful = outcome.kind === 'lawful'
     if (outcome.part === null && outcome.kind === 'recurrent' && typeof previous?.last.part === 'string' && previous.last.kind !== 'lawful') {
       outcome.part = previous.last.part
     }
     if (outcome.part === null && outcome.behind === undefined && outcome.kind === 'recurrent' && typeof previous?.last.behind === 'number' && previous.last.kind !== 'lawful') {
       outcome.behind = previous.last.behind
     }
+    const nextSession = sessionRecord(
+      previous,
+      sessionId,
+      isLawful
+        ? { drops: 0, accountSwitches: outcome.lawful === 'account-switch' ? 1 : 0, lawfulDrops: 1 }
+        : { drops: 1 },
+      isLawful && previous?.session?.id === sessionId && (previous.session.drops > 0 || previous.last.kind === 'rewrite')
+        ? previous.session.notice
+        : notice,
+    )
+    const keepPriorFault =
+      isLawful &&
+      previous !== null &&
+      previous.session?.id === sessionId &&
+      (previous.last.kind === 'rewrite' || previous.last.kind === 'recurrent' || (previous.last.kind === 'first' && typeof previous.last.part === 'string' && previous.last.part.length > 0))
     const ledger: ThinkingDropLedger = {
-      last: {
-        at: new Date().toISOString(),
-        kind: outcome.kind,
-        lawful: outcome.lawful,
-        ...(outcome.detail !== null ? { detail: outcome.detail } : {}),
-        reason: outcome.reason,
-        path: outcome.path,
-        count: outcome.count,
-        consecutive: outcome.consecutive,
-        model,
-        ...(outcome.part !== null ? { part: outcome.part } : {}),
-        ...(typeof outcome.behind === 'number' && outcome.behind > 0 ? { behind: outcome.behind } : {}),
-      },
-      longestRun: Math.max(previous?.longestRun ?? 0, outcome.kind === 'lawful' ? 0 : outcome.consecutive),
-      session: sessionRecord(previous, sessionId, 1, notice),
+      last: keepPriorFault
+        ? previous.last
+        : {
+            at: new Date().toISOString(),
+            kind: outcome.kind,
+            lawful: outcome.lawful,
+            ...(outcome.detail !== null ? { detail: outcome.detail } : {}),
+            reason: outcome.reason,
+            path: outcome.path,
+            count: outcome.count,
+            consecutive: outcome.consecutive,
+            model,
+            ...(outcome.part !== null ? { part: outcome.part } : {}),
+            ...(typeof outcome.behind === 'number' && outcome.behind > 0 ? { behind: outcome.behind } : {}),
+          },
+      longestRun: Math.max(previous?.longestRun ?? 0, isLawful ? 0 : outcome.consecutive),
+      session: nextSession,
     }
     writeThinkingDropLedger(ledger)
   } catch (error) {
@@ -763,7 +787,7 @@ export function recordPrefixRewriteLedger(
     writeThinkingDropLedger({
       last: { at: new Date().toISOString(), kind: 'rewrite', lawful: null, reason: null, path, count: 0, consecutive: 1, model, part },
       longestRun: Math.max(previous?.longestRun ?? 0, 1),
-      session: sessionRecord(previous, sessionId, 0, notice),
+      session: sessionRecord(previous, sessionId, { drops: 0 }, notice),
     })
   } catch (error) {
     logForDebugging(`preserved thinking: the health ledger could not be written (${String(error)})`, { level: 'warn' })
@@ -825,13 +849,31 @@ function readThinkingDropLedger(): ThinkingDropLedger | null {
   }
 }
 
+function rewriteCauseClass(part: string | null | undefined, path: string | null | undefined): string {
+  const p = (part ?? '').toLowerCase()
+  const w = (path ?? '').toLowerCase()
+  if (p.includes('system prompt') || w.startsWith('system[')) return 'system prompt changed'
+  if (p.includes('tools set') || p.includes('tool ') || w.startsWith('tools')) return 'tool list changed'
+  if (p.includes('reasoning')) return 'reasoning history changed'
+  if (p.includes('turn ') || w.startsWith('messages')) return 'sent message history changed'
+  return 'history prefix changed'
+}
+
 function sessionClause(ledger: ThinkingDropLedger, sessionId: string): string {
   const session = ledger.session
   if (session === undefined || typeof session.id !== 'string' || typeof session.drops !== 'number') return ''
   const where = session.id === sessionId ? 'this session' : `in session ${session.id.slice(0, 8)}`
-  const count = ` · ${session.drops} ${session.drops === 1 ? 'drop' : 'drops'} ${where}`
-  const cause = typeof session.notice === 'string' && session.notice.length > 0 ? ` · last cause: ${session.notice}` : ''
-  return `${count}${cause}`
+  const parts: string[] = []
+  if (session.drops > 0) {
+    parts.push(`${session.drops} unexpected ${session.drops === 1 ? 'drop' : 'drops'} ${where}`)
+  }
+  if (typeof session.accountSwitches === 'number' && session.accountSwitches > 0) {
+    parts.push(`${session.accountSwitches} sign-in ${session.accountSwitches === 1 ? 'change' : 'changes'} ${where}`)
+  }
+  if (typeof session.notice === 'string' && session.notice.length > 0 && session.drops > 0) {
+    parts.push(`last cause: ${session.notice}`)
+  }
+  return parts.length === 0 ? '' : ` · ${parts.join(' · ')}`
 }
 
 export function preservedThinkingHealth(ledger: ThinkingDropLedger | null, sessionId: string = getSessionId(), nowMs: number = Date.now()): {
@@ -864,15 +906,31 @@ function preservedThinkingFreshHealth(ledger: ThinkingDropLedger, sessionId: str
   const named = typeof last.part === 'string' && last.part.length > 0 ? ` Mercury's prefix ledger named the part that moved: ${last.part}.` : ''
   const behindClause = named.length === 0 && typeof last.behind === 'number' && last.behind > 0 ? ` Mercury's prefix record was ${last.behind} request${last.behind === 1 ? '' : 's'} behind the history at that drop (the previous process ended before its last write), so the part is not named.` : ''
   const session = sessionClause(ledger, sessionId)
+  const causeClass = rewriteCauseClass(last.part, last.path)
   if (last.kind === 'rewrite') {
     return {
       status: 'warn',
-      evidence: `Mercury rewrote sent history at ${last.at} — ${last.part ?? 'an unnamed part'} (${last.path ?? 'unknown path'}, model ${last.model}); the API reported no dropped block on that response${session}`,
-      detail: `Longest run on this machine: ${ledger.longestRun}.`,
+      evidence: `Mercury rewrote sent history at ${last.at} (${causeClass}) — ${last.part ?? 'an unnamed part'} (${last.path ?? 'unknown path'}, model ${last.model}); the API reported no dropped block on that response${session}`,
+      detail: `Cause class: ${causeClass} (Mercury defect, not yours to fix). Longest run on this machine: ${ledger.longestRun}.`,
       fix: `Paste this row into a bug report at ${issuesUrl()} (the bug template, with the output of mercury health --json).`,
     }
   }
   if (last.kind === 'lawful') {
+    if (last.lawful === 'account-switch') {
+      const switches = ledger.session?.accountSwitches ?? 1
+      const whereSession = ledger.session?.id === sessionId ? 'in this session' : ledger.session?.id ? `in session ${ledger.session.id.slice(0, 8)}` : 'on this machine'
+      const unexpectedDrops = typeof ledger.session?.drops === 'number' ? ledger.session.drops : 0
+      if (unexpectedDrops > 0) {
+        return {
+          status: 'info',
+          evidence: `your sign-in or account changed ${switches} ${switches === 1 ? 'time' : 'times'} ${whereSession} (reasoning from before each change cannot be sent to the new one; last ${last.at}, model ${last.model}), and ${unexpectedDrops} earlier unexpected ${unexpectedDrops === 1 ? 'drop was' : 'drops were'} also recorded ${whereSession}${typeof ledger.session?.notice === 'string' && ledger.session.notice.length > 0 ? ` · last cause: ${ledger.session.notice}` : ''}`,
+        }
+      }
+      return {
+        status: 'info',
+        evidence: `your sign-in or account changed ${switches} ${switches === 1 ? 'time' : 'times'} ${whereSession}; reasoning from before each change cannot be sent to the new one — nothing to do (last ${last.at}, model ${last.model})`,
+      }
+    }
     const cause =
       last.lawful === 'compaction'
         ? 'a compaction'
@@ -888,26 +946,24 @@ function preservedThinkingFreshHealth(ledger: ThinkingDropLedger, sessionId: str
                 ? "Mercury's idle-hour thinking clear (its own context edit)"
                 : last.lawful === 'context-edited'
                   ? "Mercury's tool-result prune (its own context edit)"
-                  : last.lawful === 'account-switch'
-                    ? 'a switch to another account'
-                    : 'a model switch'
+                  : 'a model switch'
     return {
       status: 'info',
-      evidence: `last drop ${last.at}: ${blocks} after ${cause} (${where}, model ${last.model}) — expected once${session}`,
+      evidence: `last drop ${last.at}: ${blocks} after ${cause} (${where}, model ${last.model}) — expected once, nothing to do${session}`,
     }
   }
   if (last.kind === 'first') {
     return {
       status: named.length > 0 ? 'warn' : 'info',
-      evidence: `last drop ${last.at}: ${blocks} (${where}, model ${last.model}) — ${named.length > 0 ? `a rewrite of sent history.${named}` : `a single drop; a resumed session's first request or a client-side edit${behindClause.length > 0 ? `.${behindClause}` : ''}`}${session}`,
-      detail: `Longest run of consecutive drops on this machine: ${ledger.longestRun}.`,
+      evidence: `last drop ${last.at}: ${blocks} (${where}, model ${last.model}) — ${named.length > 0 ? `a rewrite of sent history (${causeClass}).${named}` : `a single drop; a resumed session's first request or a client-side edit${behindClause.length > 0 ? `.${behindClause}` : ''}`}${session}`,
+      detail: `${named.length > 0 ? `Cause class: ${causeClass} (Mercury defect, not yours to fix). ` : ''}Longest run of consecutive drops on this machine: ${ledger.longestRun}.`,
       ...(named.length > 0 ? { fix: `Paste this row into a bug report at ${issuesUrl()} (the bug template, with the output of mercury health --json).` } : {}),
     }
   }
   return {
     status: 'warn',
-    evidence: `Mercury rewrote sent history on ${last.consecutive} consecutive requests — last ${last.at}: ${blocks} dropped, ${where}, model ${last.model}${named}${behindClause}${session}`,
-    detail: `${describePathClass(last.path)}. Longest run on this machine: ${ledger.longestRun}.`,
+    evidence: `Mercury rewrote sent history on ${last.consecutive} consecutive requests (${causeClass}) — last ${last.at}: ${blocks} dropped, ${where}, model ${last.model}${named}${behindClause}${session}`,
+    detail: `Cause class: ${causeClass} (Mercury defect, not yours to fix). ${describePathClass(last.path)}. Longest run on this machine: ${ledger.longestRun}.`,
     fix: `Paste this row into a bug report at ${issuesUrl()} (the bug template, with the output of mercury health --json).`,
   }
 }

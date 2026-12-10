@@ -51,6 +51,7 @@ export type WardVerdict =
       sources?: string
       check?: string | null
       unread?: string
+      said?: string
     }
 
 export type ResolvedPath = {
@@ -345,7 +346,7 @@ export const REFUSAL_WARDS: readonly WardRule[] = [
   { name: 'npm-exec-yes', scope: 'bash', teach: 'npx/npm exec with an auto-confirm flag runs an unvetted remote package non-interactively.', refusal: true, skipCommentLines: false, patterns: ['\\b(?:npx|npm\\s+exec|pnpm\\s+dlx|yarn\\s+dlx)\\b[^\\n]*\\s(?:-y|--yes)\\b'] },
   { name: 'git-install-sha', scope: 'bash', teach: 'pip/npm install from a git URL pinned to an arbitrary commit SHA (bypasses release review).', refusal: true, skipCommentLines: false, patterns: ['\\b(?:pip|pip3|npm|pnpm|yarn)\\s+install\\b[^\\n]*git\\+[^\\s]+@[0-9a-f]{7,40}\\b'] },
   { name: 'curl-pipe-shell', scope: 'bash', teach: 'curl|bash / wget|sh — the Codecov class: execute a remote script sight-unseen.', refusal: true, skipCommentLines: false, patterns: ['\\b(?:curl|wget)\\b[^\\n|]*\\|\\s*(?:sudo\\s+)?(?:ba|z|da|)sh\\b'] },
-  { name: 'self-daemonize', scope: 'bash', teach: "detached background self-spawn (nohup/disown/setsid &) — the ua-parser-js persistence class; a long command runs with the Bash tool's run_in_background flag and ends with the session or run that started it.", refusal: true, skipCommentLines: false, patterns: ['\\b(?:nohup|setsid)\\b[^\\n]+&\\s*$|\\bdisown\\b'] },
+  { name: 'self-daemonize', scope: 'bash', teach: "detached background self-spawn (nohup/disown/setsid &), or a start another program makes for it (at, schtasks, wmic process call create, Invoke-CimMethod Win32_Process Create, Register-ScheduledTask or Register-ScheduledJob) — the ua-parser-js persistence class; a long command runs with the Bash tool's run_in_background flag and ends with the session or run that started it.", refusal: true, skipCommentLines: false, flags: 'iu', patterns: ['\\b(?:nohup|setsid)\\b[^\\n]+&\\s*$|\\bdisown\\b|\\bschtasks(?:\\.exe)?\\s+(?:\\/\\/?|--?)(?:create|run|change)\\b|\\bwmic\\b[^\\n]*\\bprocess\\b[^\\n]*\\bcreate\\b|\\bregister-scheduled(?:task|job)\\b|\\bwin32_process\\b[^\\n]*\\bcreate\\b'] },
   { name: 'cron-persist', scope: 'bash', teach: 'crontab install from a file — establishes scheduled persistence.', refusal: true, skipCommentLines: false, patterns: ['\\bcrontab\\s+(?!-l\\b)[^\\n]*\\b(?:-|[^\\s]+)\\b'] },
   { name: 'systemd-persist', scope: 'bash', teach: 'write into a systemd unit dir or enable a freshly-dropped unit — persistence.', refusal: true, skipCommentLines: false, patterns: ['(?:\\/etc\\/systemd\\/system|\\/etc\\/init\\.d|~?\\/\\.config\\/systemd\\/user)\\/[^\\s]+|systemctl\\s+enable\\b'] },
   { name: 'systemd-persist', scope: 'edit', teach: 'write into a systemd unit dir or enable a freshly-dropped unit — persistence.', refusal: true, skipCommentLines: false, pathPattern: '(?:\\/etc\\/systemd\\/system|\\/etc\\/init\\.d|\\/\\.config\\/systemd\\/user)\\/[^\\s]+', patterns: ['^.*$'] },
@@ -373,6 +374,7 @@ export const REFUSAL_WARDS: readonly WardRule[] = [
     '\\bRemove-Item\\b[^\\n;|&]*-Recurse[^\\n;|&]*\\s["\']?[A-Za-z]:\\\\?["\']?(?:\\s|$)',
   ] },
   { name: 'no-other-user-delete', scope: 'bash', otherUserHome: true, outsideStartingFolderOnly: true, teach: "A delete inside another user's home (C:\\Users\\<name>, /Users/<name>, /home/<name>) never runs from a session, whatever the permission mode: those files are theirs, not the project's. Delete inside the starting folder, your own home, a worktree or a scratch directory; if that folder really must go, say so in your reply and let its owner remove it.", refusal: true, skipCommentLines: false, patterns: [] },
+  { name: 'no-linked-folder-delete', scope: 'bash', teach: "A delete that reaches through a link in this worktree deletes what the link points to, outside the worktree: a worktree's dependency folders are links to the main checkout's, so `rm -rf node_modules/` here empties the main checkout's own. It never runs from a session, whatever the permission mode.", refusal: true, skipCommentLines: false, patterns: [] },
 ]
 
 function shellDialectOf(pending: PendingToolCall): ShellDialect {
@@ -1189,7 +1191,7 @@ export function buildWardDenial(
         : ` The commit gate refuses the drift; its check: ${verdict.check}.`)
   return (
     `Ward '${verdict.rule.name}' blocked this ${toolName} call — matched ` +
-    `"${verdict.excerpt}" (${where}). ${WARD_BEFORE_ASK_SENTENCE} ${verdict.rule.teach}${road} ${closing}`
+    `"${verdict.excerpt}" (${where}). ${WARD_BEFORE_ASK_SENTENCE} ${verdict.said === undefined ? '' : `${verdict.said} `}${verdict.rule.teach}${road} ${closing}`
   )
 }
 

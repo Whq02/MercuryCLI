@@ -8,6 +8,7 @@ import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { handOverSessionJob, ownSessionJob } from '../../platform/processes/sessionJob.js'
 import { recordToolShellsWith } from '../../platform/shell/parentGuard.js'
 
 type SessionKind = 'interactive' | 'headless'
@@ -46,8 +47,15 @@ async function patchOwnRecord(patch: Partial<SessionRecord>): Promise<void> {
   }
 }
 
+function holdOnWindows(): void {
+  const job = ownSessionJob()
+  if (job === undefined) logForDebugging("concurrentSessions: this session's tool shells are in no process job of its own", { level: 'warn' })
+  else registerCleanup(() => handOverSessionJob(job))
+}
+
 export async function registerSession(kind: SessionKind): Promise<boolean> {
   registerCleanup(() => unlinkQuietly(recordPathOf(process.pid)))
+  if (process.platform === 'win32') holdOnWindows()
   recordToolShellsWith(noteToolShells)
   try {
     const dir = sessionsDir()
