@@ -1,6 +1,38 @@
 # Mercury CLI SDK
 
-`mercury-cli-sdk` 0.3.0 is a zero-runtime-dependency TypeScript client for Mercury CLI, requiring Node.js 22 or later. Install Mercury separately and sign in through the CLI; the SDK uses its configuration and credentials. The package is Apache-2.0 and versioned separately from the CLI.
+`mercury-cli-sdk` 0.3.0 is a zero-runtime-dependency TypeScript client for [Mercury CLI](https://mercury-cli.ai). It starts the installed `mercury` as a child process: `run()` drives one headless run, `connect()` hosts a session and answers its permission asks, and `mercury-cli-sdk/testing` replays recorded rows without a CLI or a model. The package is Apache-2.0 and versioned separately from the CLI.
+
+## Contents
+
+- [Before you start](#before-you-start)
+- [Install](#install)
+- [Quickstart](#quickstart)
+- [Bound retries and show progress](#bound-retries-and-show-progress)
+- [Model selection](#model-selection)
+- [Host a session](#host-a-session)
+- [Inline tools and agents](#inline-tools-and-agents)
+- [Inputs, output schemas and launch options](#inputs-output-schemas-and-launch-options)
+- [Test without a model](#test-without-a-model)
+- [Inspect rows and schemas](#inspect-rows-and-schemas)
+- [Rows, errors and cleanup](#rows-errors-and-cleanup)
+- [Moving from 0.2](#moving-from-02)
+- [Licence](#licence)
+
+## Before you start
+
+- **Node.js 22 or later.** The package is ES modules only: set `"type": "module"` in your `package.json` (`npm pkg set type=module`) or name your file `.mjs`. From a CommonJS file, load it with `await import('mercury-cli-sdk')`; `require('mercury-cli-sdk')` works from Node.js 22.12.
+- **TypeScript 5.2 or later with `@types/node`**, if you write TypeScript.
+- **Mercury CLI, installed and signed in.** The SDK finds your install and uses its configuration and credentials.
+
+```sh
+curl -fsSL https://mercury-cli.ai/install | sh
+mercury auth login
+mercury --version
+```
+
+On Windows, install with `irm https://mercury-cli.ai/install.ps1 | iex` in PowerShell 7; [Install and update](https://mercury-cli.ai/docs/install-and-update/) lists every other way. `mercury auth login [family]` signs in to a provider ([Providers and sign-in](https://mercury-cli.ai/docs/providers-and-sign-in/) names them), `mercury auth status` shows the sign-in, and `mercury models` prints the model ids your accounts reach.
+
+## Install
 
 ```sh
 npm install mercury-cli-sdk
@@ -8,14 +40,27 @@ npm install mercury-cli-sdk
 
 ## Quickstart
 
+Save this as `quickstart.mjs`:
+
 ```ts
-import { run } from 'mercury-cli-sdk'
+import { run, outcomeErrorText } from 'mercury-cli-sdk'
 
 const task = run({ prompt: 'Explain the README', partial: true })
 task.on('text_delta', row => process.stdout.write(row.text))
 const result = await task.outcome
-console.log(result.status, result.answer)
+console.log()
+if (result.status !== 'completed') console.error(result.status, outcomeErrorText(result))
 ```
+
+Run it in a folder you trust:
+
+```sh
+node quickstart.mjs
+```
+
+The answer streams as it is written. When the turn does not complete, the last line is its status and the reason. A `failed` status whose `result.error.class` is `auth` means no provider is signed in: `mercury auth login` signs one in.
+
+In a TypeScript project the same lines go in `quickstart.ts`. Node.js 24 and later run it directly (`node quickstart.ts`); on Node.js 22, compile it with `tsc` first.
 
 `run()` returns an async row iterator with typed listeners. Its `session`, `outcome` and `exit` are promises; `rows` retains received rows. Use one consumption style: listeners or `for await`. Whole blocks arrive as `text`; `partial: true` also streams `text_delta`. `outcome` settles after the process exits and owned tool servers close. With inline tools, `ready` resolves once the server and child have started; inspect `child` and `args` after that promise.
 
@@ -36,7 +81,7 @@ Without a time bound or cancellation, persistent rate limits keep the run waitin
 
 ## Model selection
 
-`model` uses the CLI's model ids and credentials. For a named OpenAI-compatible endpoint, pass `compat/<endpoint>/<model>` to `run` or `connect`, for example `run({ prompt: 'Explain the README', model: 'compat/my-server/model-id' })`. Replace the example with an available row from `/model` or `mercury://models`; `/llmhost` registers a server as a named compat endpoint. The same route works in `defineAgent({ description: 'Reader', prompt: 'Read the project', model: 'compat/my-server/model-id' })` and `await session.setModel('compat/my-server/model-id')`.
+`model` uses the CLI's model ids and credentials. For a named OpenAI-compatible endpoint, pass `compat/<endpoint>/<model>` to `run` or `connect`, for example `run({ prompt: 'Explain the README', model: 'compat/my-server/model-id' })`. Replace the example with an id that `mercury models` prints (the rows `/model` and `mercury://models` show); `/llmhost` registers a server as a named compat endpoint. The same route works in `defineAgent({ description: 'Reader', prompt: 'Read the project', model: 'compat/my-server/model-id' })` and `await session.setModel('compat/my-server/model-id')`.
 
 With Mercury 1.0.0-beta.42 or newer, `compat`, `local` and `huggingface` also select through the CLI's resolver for that family. An unavailable class or an unknown named compat endpoint/model is refused, not replaced by another provider. A resumed session retains its recorded model unless you explicitly supply another; an unavailable recorded model refuses the resume. Tool results, streamed rows and structured output use the same SDK interfaces on compat and Anthropic models. Reasoning and usage rows report what the engine supplies; model capabilities remain the engine's.
 

@@ -1,6 +1,37 @@
 # Mercury CLI SDK
 
-`mercury-cli-sdk` 0.3.0 is a zero-runtime-dependency Python client for Mercury CLI, requiring Python 3.11 or later. Install Mercury separately and sign in through the CLI; the SDK uses its configuration and credentials. The package is Apache-2.0 and versioned separately from the CLI.
+`mercury-cli-sdk` 0.3.0 is a zero-runtime-dependency Python client for [Mercury CLI](https://mercury-cli.ai). It starts the installed `mercury` as a child process: `run()` and `run_sync()` drive one headless run, `connect()` and `connect_sync()` host a session and answer its permission asks, and `mercury_cli_sdk.testing` replays recorded rows without a CLI or a model. The package is Apache-2.0 and versioned separately from the CLI.
+
+## Contents
+
+- [Before you start](#before-you-start)
+- [Install](#install)
+- [Quickstart](#quickstart)
+- [Bound retries and show progress](#bound-retries-and-show-progress)
+- [Model selection](#model-selection)
+- [Host a session](#host-a-session)
+- [Inline tools and agents](#inline-tools-and-agents)
+- [Inputs, output schemas and launch options](#inputs-output-schemas-and-launch-options)
+- [Test without a model](#test-without-a-model)
+- [Inspect rows and schemas](#inspect-rows-and-schemas)
+- [Rows, errors and cleanup](#rows-errors-and-cleanup)
+- [Moving from 0.2](#moving-from-02)
+- [Licence](#licence)
+
+## Before you start
+
+- **Python 3.11 or later.** The package is typed (`py.typed`) and has no dependencies.
+- **Mercury CLI, installed and signed in.** The SDK finds your install and uses its configuration and credentials.
+
+```sh
+curl -fsSL https://mercury-cli.ai/install | sh
+mercury auth login
+mercury --version
+```
+
+On Windows, install with `irm https://mercury-cli.ai/install.ps1 | iex` in PowerShell 7; [Install and update](https://mercury-cli.ai/docs/install-and-update/) lists every other way. `mercury auth login [family]` signs in to a provider ([Providers and sign-in](https://mercury-cli.ai/docs/providers-and-sign-in/) names them), `mercury auth status` shows the sign-in, and `mercury models` prints the model ids your accounts reach.
+
+## Install
 
 ```sh
 python -m pip install mercury-cli-sdk
@@ -10,25 +41,41 @@ On Windows run that as `py -3 -m pip install mercury-cli-sdk` (or with the full 
 
 ## Quickstart
 
-```python
-from mercury_cli_sdk import run_sync
+Save this as `quickstart.py`:
 
-print(run_sync('Explain the README').outcome.get('answer'))
+```python
+from mercury_cli_sdk import outcome_error_text, run_sync
+
+outcome = run_sync('Explain the README').outcome
+if outcome['status'] == 'completed':
+    print(outcome.get('answer'))
+else:
+    print(outcome['status'], outcome_error_text(outcome))
 ```
+
+Run it in a folder you trust:
+
+```sh
+python quickstart.py
+```
+
+When the turn does not complete, the line is its status and the reason. A `failed` status whose `outcome['error']['class']` is `auth` means no provider is signed in: `mercury auth login` signs one in.
 
 For asynchronous programs and streaming, use `run`.
 
 ```python
 import asyncio
-from mercury_cli_sdk import run
+from mercury_cli_sdk import outcome_error_text, run
 
-async def main():
+async def main() -> None:
     task = await run('Explain the README', partial=True)
     async for row in task:
         if row['type'] == 'text_delta':
             print(row['text'], end='', flush=True)
     result = await task.outcome
-    print(result['status'], result.get('answer'))
+    print()
+    if result['status'] != 'completed':
+        print(result['status'], outcome_error_text(result))
 asyncio.run(main())
 ```
 
@@ -40,7 +87,7 @@ asyncio.run(main())
 import asyncio
 from mercury_cli_sdk import run
 
-async def main():
+async def main() -> None:
     task = await run('Explain the README', max_time='2s')
     async for row in task:
         if row['type'] == 'wait' and row['state'] == 'retry':
@@ -54,7 +101,7 @@ Without a time bound or cancellation, persistent rate limits keep the run waitin
 
 ## Model selection
 
-`model` uses the CLI's model ids and credentials. For a named OpenAI-compatible endpoint, pass `compat/<endpoint>/<model>` to `run`, `run_sync` or `connect`, for example `run_sync('Explain the README', model='compat/my-server/model-id')`. Replace the example with an available row from `/model` or `mercury://models`; `/llmhost` registers a server as a named compat endpoint. The same route works in `define_agent({'description': 'Reader', 'prompt': 'Read the project', 'model': 'compat/my-server/model-id'})` and `await session.set_model('compat/my-server/model-id')`.
+`model` uses the CLI's model ids and credentials. For a named OpenAI-compatible endpoint, pass `compat/<endpoint>/<model>` to `run`, `run_sync` or `connect`, for example `run_sync('Explain the README', model='compat/my-server/model-id')`. Replace the example with an id that `mercury models` prints (the rows `/model` and `mercury://models` show); `/llmhost` registers a server as a named compat endpoint. The same route works in `define_agent({'description': 'Reader', 'prompt': 'Read the project', 'model': 'compat/my-server/model-id'})` and `await session.set_model('compat/my-server/model-id')`.
 
 With Mercury 1.0.0-beta.42 or newer, `compat`, `local` and `huggingface` also select through the CLI's resolver for that family. An unavailable class or an unknown named compat endpoint/model is refused, not replaced by another provider. A resumed session retains its recorded model unless you explicitly supply another; an unavailable recorded model refuses the resume. Tool results, streamed rows and structured output use the same SDK interfaces on compat and Anthropic models. Reasoning and usage rows report what the engine supplies; model capabilities remain the engine's.
 
@@ -64,7 +111,7 @@ With Mercury 1.0.0-beta.42 or newer, `compat`, `local` and `huggingface` also se
 import asyncio
 from mercury_cli_sdk import connect
 
-async def main():
+async def main() -> None:
     async with await connect(on_permission_request=lambda ask, context: {'outcome': 'deny', 'message': 'Read-only host'}) as session:
         print((await session.prompt('Inspect the tests'))['status'])
         print((await session.prompt('Explain the result')).get('answer'))
@@ -88,18 +135,19 @@ This example uses a fresh session. The absent agent, server and checkpoint ids d
 
 ```python
 import asyncio
-from mercury_cli_sdk import connect, MercuryError
+from collections.abc import Awaitable
+from mercury_cli_sdk import connect, MercuryError, StreamRow
 
-async def main():
+async def main() -> None:
     async with await connect(ephemeral=True, timeout=30) as session:
-        async def attempt(operation):
+        async def attempt(operation: Awaitable[object]) -> None:
             try: print(await operation)
             except MercuryError as error:
                 if error.code is None: raise
                 print(error.code, error)
-        async def turn(send):
-            outcome = asyncio.get_running_loop().create_future()
-            def done(row):
+        async def turn(send: Awaitable[object]) -> None:
+            outcome: asyncio.Future[StreamRow] = asyncio.get_running_loop().create_future()
+            def done(row: StreamRow) -> None:
                 if 'parent_call_id' not in row and not outcome.done(): outcome.set_result(row)
             session.on('outcome', done)
             try:
@@ -145,7 +193,7 @@ import asyncio
 import uuid
 from mercury_cli_sdk import prewarm, assert_completed
 
-async def main():
+async def main() -> None:
     session = await prewarm(ephemeral=True, timeout=30)
     try:
         await session.claim(session_id=str(uuid.uuid4()))
@@ -161,7 +209,7 @@ asyncio.run(main())
 import asyncio
 from mercury_cli_sdk import define_tool, run
 
-async def main():
+async def main() -> None:
     greeting = define_tool('greeting', 'Return a greeting', {}, lambda _: 'Hello')
     task = await run('Use greeting to say hello', tools=[greeting])
     result = await task.outcome
@@ -186,7 +234,7 @@ import asyncio
 from mercury_cli_sdk import run
 from mercury_cli_sdk.testing import start_fixture_server, fixture_session_row, fixture_outcome_row
 
-async def main():
+async def main() -> None:
     rows = [fixture_session_row(), fixture_outcome_row(answer='ok')]
     async with await start_fixture_server({'rows': rows}) as fixture:
         task = await run('test', mercury=fixture.mercury)
@@ -205,9 +253,9 @@ import asyncio
 import json
 import mercury_cli_sdk as sdk
 
-async def main():
+async def main() -> None:
     async with await sdk.run(input='rows') as task:
-        def listener(row):
+        def listener(row: sdk.StreamRow) -> None:
             if sdk.is_outcome(row): print(row.get('answer'))
         task.on('row', listener)
         await task.send_prompt([sdk.text_block('Say hello')])
@@ -220,9 +268,9 @@ async def main():
         print([(sdk.is_main_thread(row), sdk.is_session_row(row), sdk.turn_opened(row), sdk.turn_waiting(row), sdk.main_thread_step(row)) for row in task.rows])
         schema = sdk.structured_schema({'type': 'string'}, str)
         print(sdk.schema_problem(schema.json_schema), sdk.validate(schema.json_schema, 'hello'))
-        print(sdk.validate_outcome({**outcome, 'structured': 'hello'}, schema)['structured'])
+        print(sdk.validate_outcome({**outcome, 'structured': 'hello'}, schema).get('structured'))
         print(sdk.schema_refusal({'code': -32601, 'message': 'not a schema error'}))
-        print(sdk.image_block('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfQAAAAASUVORK5CYII=', 'image/png')['media_type'])
+        print(sdk.image_block('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfQAAAAASUVORK5CYII=', 'image/png')['type'])
         print(sdk.allow_permission(), sdk.deny_permission('Read-only host'))
         print(sdk.define_agent({'description': 'Reader', 'prompt': 'Read and report; do not edit'}))
         print(sdk.parse_version('1.0.0'), sdk.compare_versions('1.0.0', '1.0.1'), sdk.runner_support(None))
