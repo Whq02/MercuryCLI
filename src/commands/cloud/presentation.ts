@@ -127,7 +127,7 @@ function vastStep(event: CloudRentalProgress): string | undefined {
 
 type CiRow =
   | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number; hostKeySaved?: { host: string; port: number; key: string } }
-  | { type: 'attached'; kind?: 'ci'; shards?: number; completed?: number; passed?: number; running?: number }
+  | { type: 'attached'; shards: number; completed: number; passed: number; running: number }
   | { type: 'runtime'; mode: string; commit: string; shards: number; parallel: number }
   | { type: 'build' | 'log' | 'setup'; text: string; shard?: number }
   | { type: 'setup-start' }
@@ -139,7 +139,7 @@ type CiRow =
   | { type: 'detached'; words: string; expiresAt: string }
   | { type: 'warning'; words: string }
   | { type: 'failed'; words: string }
-  | { type: 'finished'; reason: string; elapsedMs?: number; estimatedComputeUsd?: number }
+  | { type: 'finished'; reason: string; elapsedMs: number; estimatedComputeUsd: number }
   | CloudRentalProgress
 
 type AgentRow =
@@ -365,8 +365,8 @@ export function inferRunnerKind(record: AnyRunnerRecord, hasRelay: boolean): 'ag
   try {
     const tail = readRunnerEvents(record.id, 0)
     for (const line of tail.lines.slice(0, 8)) {
-      if (line.includes('"type":"node"') || line.includes('"type":"staged"') || line.includes('"type":"started"') || (line.includes('"type":"attached"') && !line.includes('"kind":"ci"'))) return 'agent'
-      if (line.includes('"type":"runtime"') || line.includes('"type":"verdict"') || line.includes('"kind":"ci"')) return 'ci'
+      if (line.includes('"type":"node"') || line.includes('"type":"staged"') || line.includes('"type":"started"') || line.includes('"type":"attached"')) return 'agent'
+      if (line.includes('"type":"runtime"') || line.includes('"type":"verdict"')) return 'ci'
     }
   } catch { return '' }
   return ''
@@ -476,11 +476,9 @@ class CloudCiPresentation implements CloudSessionPresentation {
     this.target = seed.target; this.vendor = seed.vendor; this.id = seed.id; this.expires = seed.expires; this.rate = seed.rate; this.started = this.lastOutput = this.now()
   }
 
-  private emitDetached(words: string, expiresAt: string): void {
+  private emitDetached(expiresAt: string): void {
     const elapsed = formatDuration(Math.max(0, this.now() - (this.reconnectStarted ?? this.started)))
-    const fromWords = words.match(/\(([^)]+)\)\./)?.[1]
-    const cause = inline(this.lastReconnectWords || fromWords || '')
-    this.terminal.line(join([this.target, `gave up reaching the machine after ${elapsed}`, cause]))
+    this.terminal.line(join([this.target, `gave up reaching the machine after ${elapsed}`, this.lastReconnectWords]))
     this.terminal.line(this.vendor === 'modal'
       ? `${this.target} · if the sandbox still runs it bills ${money(this.rate ?? modalComputeRate)}/hr until Modal stops it, by ${clock(expiresAt)} at the latest`
       : this.vendor === 'vast'
@@ -643,7 +641,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
       }
       case 'attached':
         this.attached = true; this.startedAny = true; this.lastOutput = this.now()
-        this.parts = r.shards ?? this.parts; this.ended = r.completed ?? 0; this.passed = r.passed ?? 0; this.active = r.running ?? 0
+        this.parts = r.shards; this.ended = r.completed; this.passed = r.passed; this.active = r.running
         say(`following runner ${this.id} again`)
         this.phase(this.parts > 1 ? `following ${this.parts} parts…` : 'following the run…', 'Ctrl+C stops following, the run goes on'); break
       case 'log': case 'build':
@@ -664,7 +662,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
         if (this.parts > 1) say(`part ${r.shard + 1} of ${this.parts} started`)
         this.phase(this.parts === 1 ? `running ${this.command || 'command'}` : `running ${this.active} of ${this.parts} parts`, this.attachMode ? 'Ctrl+C stops following, the run goes on' : this.defaultCtrl(this.parts > 1)); break
       case 'verdict':
-        this.log(r.shard, '', true); this.active = Math.max(0, this.active - 1); this.ended++; if (r.code === 0) this.passed++
+        this.log(r.shard, '', true); this.active--; this.ended++; if (r.code === 0) this.passed++
         say(`${this.parts === 1 ? (this.command || 'command') : `part ${r.shard + 1} of ${this.parts}`} ${r.code === 0 ? 'passed' : 'failed · exit ' + r.code} · ${measuredDuration(r.wallMs)}`)
         if (this.ended === this.parts) this.phase(this.vendor === 'modal' ? 'ending the sandbox…' : this.vendor === 'vast' ? 'destroying the machine…' : 'removing Mercury’s folder…', '')
         else { this.step = `running ${this.active} of ${this.parts} parts`; this.terminal.refresh(this.status) }
@@ -685,7 +683,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
         this.terminal.wait(this.status); break
       case 'detached':
         this.terminal.stop()
-        this.emitDetached(r.words, r.expiresAt); break
+        this.emitDetached(r.expiresAt); break
       case 'warning':
         this.terminal.line(inline(r.words))
         this.terminal.refresh(this.status); break
@@ -721,17 +719,12 @@ class CloudCiPresentation implements CloudSessionPresentation {
     const r = this.finish
     if (!r) return
     const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : reason === 'network-limit' ? 'stopped at its network charge limit' : this.setupFailed ? 'setup failed' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
-    const time = r.elapsedMs !== undefined ? measuredDuration(r.elapsedMs) : ''
     const after = this.vendor === 'modal'
-      ? r.estimatedComputeUsd !== undefined
-        ? `the sandbox is ended · ${approxMoney(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
-        : 'the sandbox is ended'
+      ? `the sandbox is ended · ${approxMoney(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
       : this.vendor === 'vast'
-        ? r.estimatedComputeUsd !== undefined
-          ? `the machine is destroyed, and Vast.ai no longer lists it · ${approxMoney(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
-          : 'the machine is destroyed, and Vast.ai no longer lists it'
+        ? `the machine is destroyed, and Vast.ai no longer lists it · ${approxMoney(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
         : (reason === 'cancelled' && this.active ? 'the command was killed there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
-    this.terminal.line(join([this.target, state, time, after]))
+    this.terminal.line(join([this.target, state, measuredDuration(r.elapsedMs), after]))
     if (reason === 'failed' && this.startedAny) this.terminal.line(`Its log again: mercury cloud logs ${this.id}`)
     else if (reason === 'deadline' && this.vendor === 'box') this.terminal.line('A longer run: add --max-seconds <N>')
     this.finish = undefined

@@ -74,7 +74,7 @@ export function detachedWords(vendor: 'box' | 'modal' | 'vast', id: string, lost
   return `${lost.message}. The runner goes on until its time limit; mercury cloud attach ${id} follows it again.${tail}`
 }
 
-export type FollowMode =
+type FollowMode =
   | {
       readonly kind: 'lines'
       readonly file: string
@@ -90,7 +90,7 @@ export type FollowMode =
       readonly onData: (stream: 'stdout' | 'stderr', text: string, bytes: number) => void
     }
 
-export type FollowSpec = {
+type FollowSpec = {
   readonly id: string
   readonly target: SshTarget
   readonly workdir: string
@@ -102,7 +102,7 @@ export type FollowSpec = {
   readonly onAttemptError?: (said: string, notes: string) => void
 }
 
-export type FollowHooks = {
+type FollowHooks = {
   readonly waiting: (words: string, waitMs: number) => void
   readonly connected?: () => void
   readonly active?: () => boolean
@@ -226,7 +226,7 @@ echo ${STREAM_READY}
 while [ -f "$f1" ] && [ -f "$f2" ] && [ ! -f "$ef" ] && [ "$(cat ${pf} 2>/dev/null)" = "$$" ]; do
   emit; turns=$((turns + 1))
   if [ $((turns % 25)) -eq 0 ] && ! alive && [ ! -f "$ef" ]; then echo ${STEP_LOST} >&2; exit 5; fi
-  sleep 0.2 2>/dev/null || sleep 1
+  sleep 0.2
 done
 [ -f "$f1" ] && [ -f "$f2" ] || { echo ${FOLDER_GONE} >&2; exit 3; }
 if [ ! -f "$ef" ] && [ "$(cat ${pf} 2>/dev/null)" != "$$" ]; then echo ${SUPERSEDED} >&2; exit 4; fi

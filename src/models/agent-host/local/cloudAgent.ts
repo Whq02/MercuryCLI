@@ -8,7 +8,7 @@ import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { getEngineModel, parseUserSpecifiedModel } from '../../catalogue/engineModel.js'
 import { isChooseAModel } from '../../facts/chooseAModel.js'
 import { failedRow, runnerEventWriter } from '../../hosting/compute/events.js'
-import { acquireRunnerFollower, detachedWords, stopRunnerFollower } from '../../hosting/compute/follow.js'
+import { acquireRunnerFollower, detachedWords, RunnerLost } from '../../hosting/compute/follow.js'
 import { onOperatorStop, openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox, stoppedByOperator } from '../../hosting/compute/lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from '../../hosting/compute/rental.js'
 import { syncCommit } from '../../hosting/compute/sync.js'
@@ -22,7 +22,7 @@ import { modelPricingBasis } from '../../usage/modelCost.js'
 import { stageRunnerPayload } from './payload.js'
 import { pullBack, pullBackRef, type PulledAdvisories, type PulledCommit } from './pullBack.js'
 import { startModelRelay } from './relayServer.js'
-import { followRunner, launchRunner, RunnerLost, type RunnerPlace } from './runnerSession.js'
+import { followRunner, launchRunner, type RunnerPlace } from './runnerSession.js'
 
 export type AgentPlan = {
   target: string
@@ -67,8 +67,6 @@ const USAGE = 'Use cloud agent --target TARGET --model-budget USD [--model MODEL
 
 const recordPath = (id: string): string => join(hostDirectory(), 'runners', id + '.relay')
 const save = (id: string, record: AgentRecord): void => { publishAtomicSync(recordPath(id), JSON.stringify(record) + '\n', { mode: 0o600 }) }
-
-export { stopRunnerFollower as stopCloudAgentFollower }
 
 export function forgetCloudAgent(id: string): void {
   rmSync(recordPath(id), { force: true })

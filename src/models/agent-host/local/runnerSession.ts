@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { shQuote as q } from '../../hosting/boxExecution.js'
-import { FOLDER_GONE, followRemoteLog, RunnerLost } from '../../hosting/compute/follow.js'
+import { FOLDER_GONE, followRemoteLog } from '../../hosting/compute/follow.js'
 import { cloudChildEnv, remote, runnerSshArgs } from '../../hosting/compute/transport.js'
 import { publishRunnerGroup, publishRunnerPid } from '../../hosting/compute/workspace.js'
 import { sshArguments, sshProgram, type SshTarget } from '../../hosting/ssh.js'
@@ -15,7 +15,6 @@ export type RunnerPlace = { readonly id: string; readonly target: SshTarget; rea
 type RunnerLaunch = { readonly node: string; readonly libraries?: string; readonly entry: string; readonly model: string; readonly seconds: number; readonly capabilityFile: string; readonly promptFile: string }
 
 const CAPABILITY_WAIT_SECONDS = 30
-export { RunnerLost }
 
 const relaySocketOf = (workdir: string): string => `${workdir}/relay.sock`
 

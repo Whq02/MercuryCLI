@@ -1,10 +1,11 @@
 import { askGrantedCi } from './grant.js'
 import { CLOUD_HELP_TEXT, cloudOutputArgs, createCloudSession, type CloudStream } from './presentation.js'
 import { CLOUD_CI_PROFILE_REL, cloudProfileCommand, composeCloudCiArgs, loadSavedCiProfile } from '../../integrations/skills/cloudCiSkill.js'
-import { attachCloudAgent, forgetCloudAgent, runCloudAgent, stopCloudAgentFollower, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
+import { attachCloudAgent, forgetCloudAgent, runCloudAgent, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { attachCloudCi, forgetCloudCi, hasCloudCiRecord, runCloudCi } from '../../models/hosting/compute/ci.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { readRunnerEvents, failedRow } from '../../models/hosting/compute/events.js'
+import { stopRunnerFollower } from '../../models/hosting/compute/follow.js'
 import { listRunnerRecords, markRunnerStopping, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
 import { unconfirmedVastRentalNotices } from '../../models/hosting/compute/rental.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -219,9 +220,9 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     down: async rest => {
       const id = one(rest)
       const forget = (): void => { forgetCloudAgent(id); forgetCloudCi(id) }
-      if (ui?.runDown) return ui.runDown(id, async () => { markRunnerStopping(id, 'operator'); await stopCloudAgentFollower(id); await releaseRunnerRecord(id, 'operator') }, forget)
+      if (ui?.runDown) return ui.runDown(id, async () => { markRunnerStopping(id, 'operator'); await stopRunnerFollower(id); await releaseRunnerRecord(id, 'operator') }, forget)
       markRunnerStopping(id, 'operator')
-      await stopCloudAgentFollower(id)
+      await stopRunnerFollower(id)
       await releaseRunnerRecord(id, 'operator')
       forget()
       print(`Runner ${id} is down.`)

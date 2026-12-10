@@ -405,22 +405,24 @@ export async function attachCloudCi(id: string, io: Pick<CiIo, 'signal' | 'write
       writer.append(line)
       io.write(line + '\n')
     }
-    const ended = async (reason: 'completed' | 'failed'): Promise<void> => {
-      await releaseRunnerRecord(id, reason)
+    const finished = (reason: 'completed' | 'failed' | 'operator'): void => {
       forgetCloudCi(id)
       const elapsedMs = Date.now() - Date.parse(lease.startedAt)
       event({ type: 'finished', reason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
     }
+    const ended = async (reason: 'completed' | 'failed'): Promise<void> => {
+      await releaseRunnerRecord(id, reason)
+      finished(reason)
+    }
     try {
       const codes = Array.from({ length: record.shards }, (_, shard) => record.shardSteps[shard]?.code)
-      event({ type: 'attached', kind: 'ci', shards: record.shards, completed: codes.filter(code => code !== undefined).length, passed: codes.filter(code => code === 0).length, running: Object.values(record.shardSteps).filter(step => step.started === true && step.code === undefined).length })
+      event({ type: 'attached', shards: record.shards, completed: codes.filter(code => code !== undefined).length, passed: codes.filter(code => code === 0).length, running: Object.values(record.shardSteps).filter(step => step.started === true && step.code === undefined).length })
       let code: number
       try {
         code = await runCiSteps({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, expiresAt: lease.expiresAt }, record, event, signal)
       } catch (error) {
         if (stoppedByOperator(id)) {
-          forgetCloudCi(id)
-          event({ type: 'finished', reason: 'operator' })
+          finished('operator')
           return 1
         }
         if (signal.aborted) throw error
