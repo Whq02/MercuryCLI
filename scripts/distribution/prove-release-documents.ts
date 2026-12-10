@@ -61,7 +61,7 @@ try {
     check('README.md top line names the CLI and SDKs under Apache License 2.0', readme.includes('Mercury is open source under Apache License 2.0. So are the [sdk/](sdk/) and [sdk-py/](sdk-py/) SDKs.'))
     const readmeLicence = readme.split('\n## Licence\n\n')[1] ?? ''
     check('README.md Licence section names Apache-2.0 and links the licence and trademark policy', readmeLicence.startsWith('Mercury CLI is licensed under the Apache License 2.0 (`Apache-2.0`). See [LICENSE.md](LICENSE.md).') && readmeLicence.includes('[trademark policy](TRADEMARKS.md)') && readmeLicence.includes('[sdk/LICENSE](sdk/LICENSE)') && readmeLicence.includes('[sdk-py/LICENSE](sdk-py/LICENSE)'))
-    const sdkLicenceSection = '## Licence\n\nLicensed under the Apache License 2.0 (`Apache-2.0`); see [LICENSE](LICENSE). The Mercury CLI is licensed under the same licence.'
+    const sdkLicenceSection = '## Licence\n\nLicensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) (`Apache-2.0`); the package carries the text in its `LICENSE` file. The Mercury CLI is licensed under the same licence.'
     for (const d of SDK_DIRS) check(`${d}/README.md names the same licence for the CLI`, readFileSync(join(ROOT, d, 'README.md'), 'utf8').includes(sdkLicenceSection))
     const sdkPkg = JSON.parse(readFileSync(join(ROOT, 'sdk/package.json'), 'utf8')) as { name?: string; license?: string; files?: string[] }
     const sdkPyproject = readFileSync(join(ROOT, 'sdk-py/pyproject.toml'), 'utf8')

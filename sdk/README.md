@@ -275,4 +275,4 @@ try {
 
 ## Licence
 
-Licensed under the Apache License 2.0 (`Apache-2.0`); see [LICENSE](LICENSE). The Mercury CLI is licensed under the same licence.
+Licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) (`Apache-2.0`); the package carries the text in its `LICENSE` file. The Mercury CLI is licensed under the same licence.
