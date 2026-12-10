@@ -9,7 +9,7 @@ import {
   isCrewmateTask,
   stopRunningCrewmateTasks,
 } from '../../engine/tasks/local-agent/crewmateTask.js'
-import { enqueuePendingNotification } from '../composer/input-core/command-queue.js'
+import { enqueuePendingNotification } from '../../engine/command-queue/commandQueue.js'
 import { useFocusedShellRunning } from '../../engine/connector/shellRunning.js'
 import { requestShellBackground } from '../../tools/shell/backgroundRequest.js'
 import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'

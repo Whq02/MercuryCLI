@@ -32,7 +32,7 @@ async function settleWhatEndedLeft(cwd: string): Promise<void> {
     const { foldRecover } = await import('./door.js')
     const settled = await foldRecover(cwd)
     if (settled.length === 0) return
-    const { enqueuePendingNotification } = await import('../../screen/composer/input-core/command-queue.js')
+    const { enqueuePendingNotification } = await import('../../engine/command-queue/commandQueue.js')
     enqueuePendingNotification({
       value: `An earlier Mercury process ended in the middle of folding ${settled.length === 1 ? 'a lane' : `${settled.length} lanes`} in this repository. This session settled what it left before its first turn:\n${settled.map(settledLine).join('\n')}`,
       mode: 'task-notification',

@@ -11,7 +11,7 @@ import { withElicitationEntered } from '../../integrations/mcp/elicitationHandle
 import { mcpToolPartition, getTools, toolsWithheldByDeny, getAllBaseTools } from '../../tools/kit/toolList.js'
 import type { Tool } from '../../tools/kit/tool.js'
 import { isStructuredOutputToolEnabled, getSchemaBoundStructuredOutputTool, STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/structured-output/StructuredOutputTool.js'
-import { isHostNotice } from '../../screen/composer/input-core/command-queue.js'
+import { isHostNotice } from '../../engine/command-queue/commandQueue.js'
 import { spokenNotifications, foldNotifications, foldNotificationValues } from './turnDriver.js'
 import { randomUUID, type UUID } from 'node:crypto'
 import { fitCompletionCommands } from '../../crew/agent-results/summaryRoom.js'
