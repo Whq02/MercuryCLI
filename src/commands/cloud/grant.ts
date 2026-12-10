@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { composeCloudCiArgs, loadSavedCiProfile, summarizeCloudCiRun } from '../../integrations/skills/cloudCiSkill.js'
 import { prepareVastRental, type VastRentSpec } from '../../models/hosting/compute/rental.js'
 import { hostDirectory } from '../../models/hosting/store.js'
@@ -11,6 +11,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { daemonControlRpc } from '../../daemon/control/controlSocket.js'
+import { sessionHostOf } from '../../daemon/control/sessionHost.js'
 import { processArgv, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { peerRoad, readPeerProcess } from '../../platform/processes/peerProcess.js'
 import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
@@ -107,15 +108,30 @@ async function composed(grant: CiGrant, signal: AbortSignal): Promise<string[] |
   } catch (error) { return unfit(error) }
 }
 
+const realPath = (path: string | undefined): string | undefined => {
+  try {
+    return path !== undefined && isAbsolute(path) ? realpathSync(path) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function isBareCi(argv: readonly string[] | null): boolean {
   if (argv === null || argv.length < 4 || argv.length > 5) return false
   const [runtime, entry, ...verb] = argv as [string, string, ...string[]]
-  return /(?:^|[\\/])node(?:\.exe)?$/.test(runtime) && /(?:^|[\\/])mercury\.mjs$/.test(entry) && verb[0] === 'cloud' && verb[1] === 'ci' && (verb[2] === undefined || verb[2] === '--json')
+  const ownEntry = realPath(process.argv[1])
+  return /(?:^|[\\/])node(?:\.exe)?$/.test(runtime) && ownEntry !== undefined && realPath(entry) === ownEntry && verb[0] === 'cloud' && verb[1] === 'ci' && (verb[2] === undefined || verb[2] === '--json')
 }
 
-async function asksForSession(asker: PeerProcess, session: string): Promise<boolean> {
-  const placed = await daemonControlRpc({ op: 'process-session', pid: asker.pid, startedAtMs: asker.startedAtMs, sessionId: session }, { timeoutMs: 10_000 })
-  return placed.ok && placed.op === 'process-session' && placed.session === session && isBareCi(await processArgv(asker.pid))
+async function asksForSession(asker: PeerProcess, grant: CiGrant): Promise<string | undefined> {
+  const host = sessionHostOf(grant.session)
+  if (host === undefined && peerRoad() !== 'key-only') return words.hostUnknown
+  const placed = await daemonControlRpc({ op: 'process-session', pid: asker.pid, startedAtMs: asker.startedAtMs, sessionId: grant.session }, { timeoutMs: 10_000, ...(host === undefined ? {} : { host }) })
+  if (!placed.ok && (placed.code === 'EHOST' || placed.code === 'ENOCONN')) {
+    withdrawCiGrant(grant.session)
+    return words.hostGone
+  }
+  return placed.ok && placed.op === 'process-session' && placed.session === grant.session && isBareCi(await processArgv(asker.pid)) ? undefined : words.notThisSession
 }
 
 function askerOf(socket: Socket): Promise<PeerProcess | null> {
@@ -147,7 +163,8 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
   try {
     const written = await askerOf(socket)
     const asker = 'unread' in peer ? (peerRoad() === 'key-only' ? written : null) : peer
-    if (asker === null || !await asksForSession(asker, grant.session)) { send({ say: words.notThisSession }); return }
+    const placement = asker === null ? words.notThisSession : await asksForSession(asker, grant)
+    if (placement !== undefined) { send({ say: placement }); return }
     const refused = refusal(grant)
     if (refused !== undefined) { send({ say: refused }); return }
     grant.runsLeft -= 1

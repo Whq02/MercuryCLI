@@ -33,6 +33,8 @@ import {
 } from './protocol.js'
 import { SESSION_VERBS, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { readPeerProcess } from '../../platform/processes/peerProcess.js'
+import type { PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 declare const MACRO: { VERSION: string }
@@ -355,14 +357,16 @@ export type DaemonRpcRequest = DaemonRequest extends infer R
 
 export async function daemonControlRpc<Op extends DaemonRpcRequest['op']>(
   req: DaemonRpcRequest & { op: Op },
-  opts?: { timeoutMs?: number; protoRetry?: boolean; path?: string },
-): Promise<DaemonReplyTo<Op> & { frameWritten?: boolean }>
+  opts?: RpcOptions,
+): Promise<DaemonReplyTo<Op> & Answered>
 export async function daemonControlRpc(
   req: DaemonRpcRequest,
-  opts: { timeoutMs?: number; protoRetry?: boolean; path?: string } = {},
-): Promise<DaemonReply & { frameWritten?: boolean }> {
+  opts: RpcOptions = {},
+): Promise<DaemonReply & Answered> {
   const timeoutMs = opts.timeoutMs ?? 2000
-  const door = opts.path === undefined ? {} : { path: opts.path }
+  const asking = { ...(opts.host === undefined ? {} : { host: opts.host }), ...(opts.knowHost === true ? { knowHost: true } : {}) }
+  const path = opts.path ?? (opts.host === undefined ? undefined : predecessorSockPath(opts.host.pid))
+  let door: { path?: string; host?: PeerProcess; knowHost?: boolean } = { ...(path === undefined ? {} : { path }), ...asking }
   const outbound: DaemonRpcRequest & { proto?: number; auth?: string } = { ...req }
   if (outbound.op === SESSION_VERBS.sessionAdmit.daemon.op) outbound.agyGeneration = agyExemptGeneration()
   const stamped = AUTH_STAMPED_OPS.has(req.op)
@@ -388,7 +392,8 @@ export async function daemonControlRpc(
     }
   }
   if (!reply.ok && reply.code === 'EREDIRECT' && Number.isInteger(reply.host) && reply.host! > 0) {
-    reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, { path: predecessorSockPath(reply.host!) })
+    door = { path: predecessorSockPath(reply.host!), ...asking }
+    reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, door)
     if (!reply.ok && reply.code === 'EREDIRECT') reply = { ok: false, code: 'EREFUSED', error: `the earlier daemon (process ${reply.host ?? '?'}) sent this request on again; Mercury follows a daemon's redirect once` }
   }
   if (
@@ -400,7 +405,7 @@ export async function daemonControlRpc(
     reply.serverProto >= MIN_PROTO &&
     reply.serverProto < (outbound.proto ?? MERCURY_DAEMON_PROTO)
   ) {
-    if (opts.path === undefined) noteDaemonProto(reply.serverProto, reply.serverVersion ?? null)
+    if (door.path === undefined) noteDaemonProto(reply.serverProto, reply.serverVersion ?? null)
     logForDebugging(
       `[daemon] ${req.op}: daemon speaks proto ${reply.serverProto} (this build ${MERCURY_DAEMON_PROTO}) — re-sent in its dialect`,
     )
@@ -444,10 +449,16 @@ function daemonServes(timeoutMs: number): Promise<{ serves: boolean; working: nu
   })
 }
 
-function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string }, timeoutMs: number, opts: { probe?: boolean; path?: string } = {}): Promise<DaemonReply & { frameWritten?: boolean }> {
-  return new Promise<DaemonReply & { frameWritten?: boolean }>(resolve => {
+type RpcOptions = { timeoutMs?: number; protoRetry?: boolean; path?: string; host?: PeerProcess; knowHost?: boolean }
+type Answered = { frameWritten?: boolean; answeredBy?: PeerProcess }
+
+const HOST_START_SLACK_MS = 1000
+
+function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string }, timeoutMs: number, opts: { probe?: boolean; path?: string; host?: PeerProcess; knowHost?: boolean } = {}): Promise<DaemonReply & Answered> {
+  return new Promise<DaemonReply & Answered>(resolve => {
     let settled = false
     let frameWritten = false
+    let answeredBy: PeerProcess | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     const startedAt = Date.now()
     const ceilingMs = opts.probe === true ? timeoutMs : answerCeilingMs(timeoutMs)
@@ -508,6 +519,15 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
 
     sock.on('connect', () => {
       if (settled) return
+      if (opts.host !== undefined || opts.knowHost === true) {
+        const read = readPeerProcess(sock)
+        const named = 'unread' in read ? undefined : read
+        if (opts.host !== undefined && (named === undefined || named.pid !== opts.host.pid || Math.abs(named.startedAtMs - opts.host.startedAtMs) > HOST_START_SLACK_MS)) {
+          finish({ ok: false, code: 'EHOST', error: 'the daemon that answered is not the one that hosts this session' })
+          return
+        }
+        answeredBy = named
+      }
       frameWritten = true
       sock.write(encodeFrame(outbound))
     })
@@ -518,7 +538,7 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
       if (nl < 0) return
       const line = joined.subarray(0, nl).toString('utf8')
       try {
-        finish(JSON.parse(line) as DaemonReply)
+        finish({ ...(JSON.parse(line) as DaemonReply), ...(answeredBy === undefined ? {} : { answeredBy }) } as DaemonReply)
       } catch {
         finish({ ok: false, code: 'EBADMSG', error: 'malformed daemon reply' }, true)
       }

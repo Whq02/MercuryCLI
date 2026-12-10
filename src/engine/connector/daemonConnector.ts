@@ -1,4 +1,5 @@
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
+import { pinSessionHost, sessionHostOf } from '../../daemon/control/sessionHost.js'
 import { join } from 'node:path'
 import type { Message } from '../message-shapes/message.js'
 import type { PermissionMode } from '../../permissions/rules/permissions.js'
@@ -160,8 +161,9 @@ function seatVerb(action: 'focus' | 'blur', sessionId: string): void {
         const terminal = driver.state === 'ok' ? await driver.driver.ownTerminalApplication() : null
         terminalApplication = terminal?.ok && terminal.value !== null ? { identity: terminal.value.identity, name: terminal.value.name, windowId: terminal.value.windowId ?? null, tty: terminal.value.tty ?? null } : null
       }
-      const reply = await daemonControlRpc({ op: 'sessionControl', action, sessionId, by: SEAT_BY, ...(terminalApplication !== undefined ? { terminalApplication } : {}) }, { timeoutMs: RPC_TIMEOUT_MS })
+      const reply = await daemonControlRpc({ op: 'sessionControl', action, sessionId, by: SEAT_BY, ...(terminalApplication !== undefined ? { terminalApplication } : {}) }, { timeoutMs: RPC_TIMEOUT_MS, knowHost: action === 'focus' })
       if (reply.ok !== true) logForDebugging(`[engine-connector] ${action} ${sessionId} not applied: ${reply.error ?? 'no reply'}`)
+      else if (reply.answeredBy !== undefined && sessionHostOf(sessionId) === undefined) pinSessionHost(sessionId, reply.answeredBy)
     })
     .catch(e => logForDebugging(`[engine-connector] ${action} ${sessionId} threw: ${e}`))
 }

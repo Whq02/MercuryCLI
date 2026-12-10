@@ -34,6 +34,7 @@ type DaemonErrorCode =
   | 'EAUTH'
   | 'EOPERATOR'
   | 'EREDIRECT'
+  | 'EHOST'
   | 'EPROTO'
   | 'ETOOLARGE'
   | 'ENOREPLY'
