@@ -198,7 +198,7 @@ export declare namespace tty {
     reason?: string
   }
   export function jobQueryOnly(job: number): string | null
-  export function jobsHolding(pid: number, prefix: string): tty.JobNamesAnswer
+  export function jobsHolding(pid: number, prefix: string, createdMs?: number | undefined | null): tty.JobNamesAnswer
   export function ownProcessGroup(): tty.ProcessGroupAnswer
   export function peerProcess(fd: number): tty.PeerProcessAnswer
   export interface PeerProcessAnswer {

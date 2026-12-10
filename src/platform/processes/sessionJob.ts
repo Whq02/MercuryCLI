@@ -5,10 +5,10 @@ export { ownSessionJob, sessionOfJob } from './sessionJobName.js'
 
 export type SessionJobs = { names: string[] } | { reason: string }
 
-export function sessionJobsHolding(pid: number): SessionJobs {
+export function sessionJobsHolding(pid: number, startedAtMs?: number): SessionJobs {
   const tty = loadNativePack('tty')
   if (tty.state !== 'ok') return { reason: tty.note }
-  const found = tty.addon.jobsHolding(pid, sessionJobPrefix())
+  const found = tty.addon.jobsHolding(pid, sessionJobPrefix(), startedAtMs)
   if (found.reason !== undefined) return { reason: found.reason }
   const own = pid === process.pid ? ownSessionJob() : undefined
   return { names: found.names.filter(name => name !== own) }
@@ -19,7 +19,7 @@ const MADE_CLOCK_SLACK_MS = 2000
 export type SessionMakers = { makers: number[] } | { reason: string }
 
 export function sessionMakersAbove(peer: { readonly pid: number; readonly startedAtMs: number }): SessionMakers {
-  const jobs = sessionJobsHolding(peer.pid)
+  const jobs = sessionJobsHolding(peer.pid, peer.startedAtMs)
   if ('reason' in jobs) return jobs
   const above: SessionJobMaker[] = []
   for (const name of jobs.names) {
