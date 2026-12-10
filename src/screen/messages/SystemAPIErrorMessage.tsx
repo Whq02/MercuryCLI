@@ -7,7 +7,7 @@ import { apiTimeoutMsOverride } from 'src/platform/environment/envValidation.js'
 import type { SystemAPIErrorMessage } from 'src/engine/message-shapes/message.js'
 import { useInterval } from 'usehooks-ts'
 import { CtrlOToExpand } from './CtrlOToExpand.js'
-import { MessageResponse } from '../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js'
 import { GLYPH } from '../theme/glyphs.js'
 
 const MAX_ERROR_LENGTH = 1000

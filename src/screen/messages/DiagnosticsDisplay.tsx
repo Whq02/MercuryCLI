@@ -5,7 +5,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { relative } from 'path'
 import { plural } from '../../platform/text/strings.js'
 import { CtrlOToExpand } from './CtrlOToExpand.js'
-import { MessageResponse } from '../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js'
 import { GLYPH } from '../theme/glyphs.js'
 
 function splitUri(uri: string): { path: string; scheme: string } {

@@ -165,8 +165,6 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
-export const TOOL_VIEWS: ReadonlyMap<string, ToolView> = TOOL_VIEW_INDEX.exact
-
 export function registeredToolViews(): readonly ToolView[] {
   return REGISTERED_VIEWS
 }
@@ -209,23 +207,12 @@ export function findToolView(target: string | ToolViewTarget): ToolView {
   return findRegisteredToolView(name) ?? findSpecialToolView(target) ?? makeGenericView(target)
 }
 
-function legacyToolFallback<K extends keyof ToolView>(
-  tool: Tool,
-  key: K,
-): ToolView[K] | undefined {
-  return (tool as unknown as ToolView)[key]
-}
-
 export function viewMethodOf<K extends keyof ToolView>(
   tool: Tool | undefined,
   key: K,
 ): ToolView[K] | undefined {
   if (!tool) return undefined
-  const registered = findRegisteredToolView(tool.name)
-  if (registered) return registered[key]
-  const special = findSpecialToolView(tool)
-  if (special) return special[key]
-  return legacyToolFallback(tool, key)
+  return findToolView(tool)[key]
 }
 
 export function viewUserFacingName(
@@ -235,22 +222,11 @@ export function viewUserFacingName(
 ): string {
   if (!tool) return fallback ?? ''
   const view = findToolView(tool)
-  if (typeof view.userFacingName === 'function') {
-    try {
-      const value = view.userFacingName(input as never, tool)
-      if (typeof value === 'string') return value
-    } catch {
-      return fallback ?? tool.name
-    }
-  }
-  const legacy = legacyToolFallback(tool, 'userFacingName')
-  if (typeof legacy === 'function') {
-    try {
-      const value = legacy(input as never)
-      if (typeof value === 'string') return value
-    } catch {
-      return fallback ?? tool.name
-    }
+  try {
+    const value = view.userFacingName ? view.userFacingName(input as never, tool) : tool.userFacingName(input as never)
+    if (typeof value === 'string') return value
+  } catch {
+    return fallback ?? tool.name
   }
   return fallback ?? tool.name
 }

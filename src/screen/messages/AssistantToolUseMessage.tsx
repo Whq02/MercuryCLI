@@ -28,7 +28,7 @@ import {
 import { KeyboardShortcutHint } from '../theme/KeyboardShortcutHint.js'
 import { useNowTick } from '../widgets/components.js'
 import { toolCardCountColor } from '../widgets/toolCardMeta.js'
-import { MessageResponse } from '../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js'
 import { HookProgressMessage } from './HookProgressMessage.js'
 import { ToolRowLead, toolRowStateOf } from './ToolRowLead.js'
 import { TranscriptNameplate } from './TranscriptNameplate.js'
