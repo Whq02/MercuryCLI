@@ -2,13 +2,18 @@ import { readFileSync, statSync } from 'node:fs'
 import { dirname, relative, resolve, sep } from 'node:path'
 
 const IN_TREE = /^(?:\.{1,2}|src)\//
+const REACT = /^react(?:-reconciler)?(?:\/|$)/
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json']
 
 type Edge = { kind: 'import-statement' | 'require-call' | 'dynamic-import'; spec: string; to: string }
 
-export type ImportsLeaving = Readonly<Record<string, Readonly<Record<string, string>>>>
+export type RoleFile = { readonly entry: string; readonly folders: readonly string[]; readonly draws?: true }
 
-export function importsLeavingTheDaemonFile(root: string, src: string, entry: string): ImportsLeaving {
+export type ImportsLeaving = Readonly<Record<string, Readonly<Record<string, { readonly side: string; readonly id: string }>>>>
+
+export type RoleSides = ReadonlyMap<string, ReadonlyArray<readonly [id: string, target: string]>>
+
+export function importsLeavingRoleFiles(root: string, src: string, roles: Readonly<Record<string, RoleFile>>): { leaving: ImportsLeaving; sides: RoleSides } {
   const parsers = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Transpiler({ loader: 'tsx' }) }
   const name = (path: string): string => relative(root, path).split(sep).join('/')
   const isFile = (path: string): boolean => {
@@ -26,12 +31,14 @@ export function importsLeavingTheDaemonFile(root: string, src: string, entry: st
     return null
   }
   const edges = new Map<string, Edge[]>()
+  const importsReact = new Set<string>()
   const edgesOf = (path: string): Edge[] => {
     const known = edges.get(path)
     if (known !== undefined) return known
     const rows: Edge[] = []
     if (/\.tsx?$/.test(path)) {
       for (const row of parsers[path.endsWith('x') ? 'tsx' : 'ts'].scanImports(readFileSync(path, 'utf8'))) {
+        if (REACT.test(row.path)) importsReact.add(path)
         if (!IN_TREE.test(row.path) || (row.kind !== 'import-statement' && row.kind !== 'require-call' && row.kind !== 'dynamic-import')) continue
         const to = found(row.path.startsWith('src/') ? resolve(src, row.path.slice(4)) : resolve(dirname(path), row.path))
         if (to !== null) rows.push({ kind: row.kind, spec: row.path, to })
@@ -40,34 +47,77 @@ export function importsLeavingTheDaemonFile(root: string, src: string, entry: st
     edges.set(path, rows)
     return rows
   }
-  const start = resolve(root, entry)
-  const daemonFolder = resolve(src, 'daemon') + sep
-  const bootFolder = dirname(start) + sep
-  const isTheDaemons = (path: string): boolean => path.startsWith(daemonFolder) || path.startsWith(bootFolder)
-  const loadedByTheDaemons = new Set<string>()
-  const own = new Set<string>([start])
-  const queue = [start]
-  for (let at = 0; at < queue.length; at++) {
-    const path = queue[at]!
-    for (const edge of edgesOf(path)) {
-      if (edge.kind === 'dynamic-import') {
-        if (!isTheDaemons(path) && !loadedByTheDaemons.has(path) && !edge.to.startsWith(daemonFolder)) continue
-        if (isTheDaemons(path) && !loadedByTheDaemons.has(edge.to)) {
-          loadedByTheDaemons.add(edge.to)
-          if (own.has(edge.to)) queue.push(edge.to)
-        }
+  const brings = new Map<string, boolean>()
+  const bringsReact = (target: string): boolean => {
+    const known = brings.get(target)
+    if (known !== undefined) return known
+    const seen = new Set<string>([target])
+    const queue = [target]
+    for (let at = 0; at < queue.length; at++) {
+      const path = queue[at]!
+      const rows = edgesOf(path)
+      if (importsReact.has(path) || brings.get(path) === true) {
+        brings.set(target, true)
+        return true
       }
-      if (!own.has(edge.to)) {
-        own.add(edge.to)
+      for (const edge of rows) {
+        if (edge.kind === 'dynamic-import' || seen.has(edge.to)) continue
+        seen.add(edge.to)
         queue.push(edge.to)
       }
     }
+    for (const path of seen) brings.set(path, false)
+    return false
   }
-  const leaving: Record<string, Record<string, string>> = {}
-  for (const path of own) {
-    for (const edge of edgesOf(path)) {
-      if (edge.kind === 'dynamic-import' && !own.has(edge.to)) (leaving[name(path)] ??= {})[edge.spec] = edge.to
+  const fileOf = (role: RoleFile): Set<string> => {
+    const start = resolve(root, role.entry)
+    const folders = role.folders.map(folder => resolve(root, folder) + sep)
+    const isTheRoles = (path: string): boolean => folders.some(folder => path.startsWith(folder))
+    const loadedByTheRoles = new Set<string>()
+    const own = new Set<string>([start])
+    const queue = [start]
+    for (let at = 0; at < queue.length; at++) {
+      const path = queue[at]!
+      for (const edge of edgesOf(path)) {
+        if (edge.kind === 'dynamic-import') {
+          if (!isTheRoles(path) && !loadedByTheRoles.has(path) && !isTheRoles(edge.to)) continue
+          if (role.draws !== true && bringsReact(edge.to)) continue
+          if (isTheRoles(path) && !loadedByTheRoles.has(edge.to)) {
+            loadedByTheRoles.add(edge.to)
+            if (own.has(edge.to)) queue.push(edge.to)
+          }
+        }
+        if (!own.has(edge.to)) {
+          own.add(edge.to)
+          queue.push(edge.to)
+        }
+      }
+    }
+    return own
+  }
+  const files = Object.entries(roles).map(([role, file]) => [role, fileOf(file)] as const)
+  const sideOf = new Map<string, string>()
+  for (const [, own] of files) {
+    for (const path of own) {
+      for (const edge of edgesOf(path)) {
+        if (edge.kind !== 'dynamic-import' || own.has(edge.to) || sideOf.has(edge.to)) continue
+        sideOf.set(edge.to, files.filter(([, held]) => held.has(edge.to)).map(([role]) => role).join('-') || 'beyond')
+      }
     }
   }
-  return leaving
+  const idOf = new Map([...sideOf.keys()].sort().map((target, at) => [target, `m${at}`] as const))
+  const sides = new Map<string, Array<readonly [string, string]>>()
+  for (const [target, id] of idOf) {
+    const side = sideOf.get(target)!
+    sides.set(side, [...(sides.get(side) ?? []), [id, target]])
+  }
+  const leaving: Record<string, Record<string, { side: string; id: string }>> = {}
+  for (const [, own] of files) {
+    for (const path of own) {
+      for (const edge of edgesOf(path)) {
+        if (edge.kind === 'dynamic-import' && !own.has(edge.to)) (leaving[name(path)] ??= {})[edge.spec] = { side: sideOf.get(edge.to)!, id: idOf.get(edge.to)! }
+      }
+    }
+  }
+  return { leaving, sides }
 }
