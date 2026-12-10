@@ -6,6 +6,7 @@ import { askAdvisorToolView } from './askAdvisor.js'
 import { astEditToolView } from './astEdit.js'
 import { astSearchToolView } from './astSearch.js'
 import { bashToolView } from './bash.js'
+import { blenderToolView } from './blender.js'
 import { browserToolView } from './browser.js'
 import { checkpointToolView } from './checkpoint.js'
 import { contextLeftToolView } from './contextLeft.js'
@@ -18,6 +19,7 @@ import { enterWorktreeToolView } from './enterWorktree.js'
 import { exitWorktreeToolView } from './exitWorktree.js'
 import { gitToolView } from './git.js'
 import { globToolView } from './glob.js'
+import { godotToolView } from './godot.js'
 import { grepToolView } from './grep.js'
 import { inspectToolView } from './inspect.js'
 import { jevEvalToolView } from './jevEval.js'
@@ -48,6 +50,7 @@ import { taskStopToolView } from './taskStop.js'
 import { testToolView } from './test.js'
 import { testingPermissionToolView } from './testingPermission.js'
 import { transactionToolView } from './transaction.js'
+import { unityToolView } from './unity.js'
 import { videoToolView } from './video.js'
 import { webFetchToolView } from './webFetch.js'
 import { providerSearchToolView, webSearchToolView } from './webSearch.js'
@@ -127,6 +130,9 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   askAdvisorToolView,
   jevEvalToolView,
   copyeditToolView,
+  blenderToolView,
+  godotToolView,
+  unityToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
