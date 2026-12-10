@@ -8,11 +8,15 @@ import { useTranscriptScope } from '../messages/TranscriptScope.js'
 import { MessageResponse } from './kit/MessageResponse.js'
 import { FallbackToolUseErrorMessage } from './kit/FallbackToolUseErrorMessage.js'
 import { FallbackToolUseRejectedMessage } from './kit/FallbackToolUseRejectedMessage.js'
-import type {
-  AssistantMessage,
-  NormalizedUserMessage,
-  ProgressMessage,
-} from '../../engine/message-shapes/message.js'
+import {
+  displayRowsOf,
+  hiddenToolUsesIn,
+  messagesOf,
+  VISIBLE_TAIL,
+  type CrewmateProgressData,
+  type CrewmateProgressDataWithMessage,
+} from './kit/crewmateProgressRows.js'
+import type { AssistantMessage, ProgressMessage } from '../../engine/message-shapes/message.js'
 import type { Tools } from '../../tools/kit/tool.js'
 import { safeSearchOrReadClassification } from '../../tools/kit/tool.js'
 import { viewMethodOf, viewUserFacingName } from './registry.js'
@@ -41,9 +45,7 @@ import {
 } from '../../tools/kit/meta/crewmate.js'
 import type { CrewmateToolOutput, Progress } from '../../tools/crewmate/CrewmateTool.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { closeNoteRowsHeld } from '../../crew/crewmates/crewmateTranscriptReader.js'
 import { countsAsToolUse } from '../../engine/tasks/local-agent/crewmateTask.js'
-import type { OutcomeDrawing } from '../../tools/structured-output/contract.js'
 import type { ToolView } from './contract.js'
 
 function ExpandHint({ parens }: { parens?: boolean }): React.ReactNode {
@@ -58,14 +60,6 @@ function ExpandHint({ parens }: { parens?: boolean }): React.ReactNode {
   )
 }
 
-type CrewmateProgressData = {
-  type?: string
-  message?: AssistantMessage | NormalizedUserMessage
-  prompt?: string
-  agentId?: string
-  outcomeDrawing?: OutcomeDrawing
-}
-
 function formatDuration(ms: number): string {
   if (ms >= 60_000) {
     const minutes = Math.floor(ms / 60_000)
@@ -78,42 +72,6 @@ function formatDuration(ms: number): string {
 
 function pluralise(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`
-}
-
-type CrewmateProgressDataWithMessage = CrewmateProgressData & {
-  message: AssistantMessage | NormalizedUserMessage
-}
-
-function hasProgressMessage(
-  data: CrewmateProgressData | undefined,
-): data is CrewmateProgressDataWithMessage {
-  return Boolean(data && data.message)
-}
-
-type ProgressRow = { progress: ProgressMessage; data: CrewmateProgressDataWithMessage }
-
-function messagesOf(progressMessages: readonly ProgressMessage[]): ProgressRow[] {
-  const rows: ProgressRow[] = []
-  for (const progress of progressMessages) {
-    const data = (progress as { data?: CrewmateProgressData }).data
-    if (!hasProgressMessage(data)) continue
-    rows.push({ progress, data })
-  }
-  return closeNoteRowsHeld(rows, rows.find(row => row.data.outcomeDrawing !== undefined)?.data.outcomeDrawing, {
-    of: row => row.data.message,
-    with: (row, message) => ({ ...row, data: { ...row.data, message } }),
-  })
-}
-
-function displayRowsOf(rows: readonly ProgressRow[]): ProgressRow[] {
-  return rows.filter(row => row.data.message.type !== 'user')
-}
-
-function hiddenToolUsesIn(display: readonly ProgressRow[]): number {
-  if (display.length <= VISIBLE_TAIL) return 0
-  return display
-    .slice(0, display.length - VISIBLE_TAIL)
-    .filter(row => hasToolUseBlock(row.data.message)).length
 }
 
 function latestTokenTotal(
@@ -204,14 +162,6 @@ function renderToolUseTag(
   }
 }
 
-function hasToolUseBlock(
-  message: AssistantMessage | NormalizedUserMessage,
-): boolean {
-  if (message.type !== 'assistant') return false
-  const content = message.message.content
-  return Array.isArray(content) && content.some(block => block.type === 'tool_use')
-}
-
 function countAssistantToolUses(
   rows: ReadonlyArray<{ data: CrewmateProgressDataWithMessage }>,
 ): number {
@@ -240,15 +190,6 @@ function firstProgressPrompt(
     : undefined
 }
 
-export function hiddenCrewmateToolUses(
-  progressMessages: readonly ProgressMessage[],
-  tools: Tools,
-): number {
-  void tools
-  return hiddenToolUsesIn(displayRowsOf(messagesOf(progressMessages)))
-}
-
-const VISIBLE_TAIL = 3
 const CONDENSED_ROWS_PER_CALL = 9
 const CONDENSED_ROWS_BASE = 7
 
