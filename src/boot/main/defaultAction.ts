@@ -233,7 +233,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
     })
     return
   }
-  const { runLaunch } = await import('./runLaunch.js')
+  const { runLaunch } = await import('../../daemon/runner/runLaunch.js')
   await runLaunch({
     opts,
     commands,

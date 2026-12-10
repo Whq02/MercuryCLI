@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { relative, sep } from 'node:path'
 import ts from 'typescript'
-import { BUNDLE_SPLIT_POINTS, DAEMON_FILE_ROOT } from './bundleEntries.ts'
-import { importsLeavingTheDaemonFile } from './daemonFile.ts'
+import { BUNDLE_SPLIT_POINTS, ROLE_FILES } from './bundleEntries.ts'
+import { importsLeavingRoleFiles } from './roleFiles.ts'
 
 export const ENTRY_URL_BINDING = '__mercuryEntryUrl'
 
@@ -22,15 +22,14 @@ function tally(rows: Scanned, kind: string): Map<string, number> {
   return counts
 }
 
-const APP_SIDE = 'mercury:app-side'
+const SIDE = 'mercury:side/'
 
 export function inFileLazyImports(root: string, src: string): { rewriter: import('bun').BunPlugin; unmetSplitPoints: () => string[] } {
   const splitPoints = BUNDLE_SPLIT_POINTS
-  const leavingTheDaemonFile = importsLeavingTheDaemonFile(root, src, DAEMON_FILE_ROOT)
+  const { leaving: leavingRoleFiles, sides } = importsLeavingRoleFiles(root, src, ROLE_FILES)
   const parsers = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Transpiler({ loader: 'tsx' }) }
   const met = new Set<string>()
   const where = 'inFileLazyImports in scripts/build/cliChunks.ts'
-  const appSide = new Map([...new Set(Object.values(leavingTheDaemonFile).flatMap(targets => Object.values(targets)))].sort().map((target, at) => [target, `m${at}`] as const))
 
   const inline = (file: string, text: string, loader: 'ts' | 'tsx'): string => {
     const parser = parsers[loader]
@@ -38,21 +37,21 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
     const dynamic = tally(before, 'dynamic-import')
     const split = new Set(splitPoints[file] ?? [])
     for (const spec of split) if (dynamic.has(spec)) met.add(`${file} → ${spec}`)
-    const leaving = leavingTheDaemonFile[file] ?? {}
+    const leaving = leavingRoleFiles[file] ?? {}
     const wrote = new Map<string, number>()
-    let crossed = 0
+    const crossed = new Map<string, number>()
     const out = text.replace(IN_TREE_IMPORT, (whole: string, quote: string, spec: string, at: number) => {
       if (!dynamic.has(spec) || split.has(spec)) return whole
       if (/typeof\s*$/.test(text.slice(Math.max(0, at - 16), at)) || /^\s*\.\s*[A-Z_$]/.test(text.slice(at + whole.length, at + whole.length + 8))) return whole
-      const target = leaving[spec]
-      if (target !== undefined) {
-        crossed++
-        return `import(${quote}${APP_SIDE}${quote}).then(side => side.${appSide.get(target)}())`
+      const beyond = leaving[spec]
+      if (beyond !== undefined) {
+        crossed.set(SIDE + beyond.side, (crossed.get(SIDE + beyond.side) ?? 0) + 1)
+        return `import(${quote}${SIDE}${beyond.side}${quote}).then(side => side.${beyond.id}())`
       }
       wrote.set(spec, (wrote.get(spec) ?? 0) + 1)
       return `Promise.resolve().then(() => require(${quote}${spec}${quote}))`
     })
-    if (wrote.size === 0 && crossed === 0 && [...dynamic.keys()].every(spec => !IN_TREE.test(spec) || split.has(spec))) return text
+    if (wrote.size === 0 && crossed.size === 0 && [...dynamic.keys()].every(spec => !IN_TREE.test(spec) || split.has(spec))) return text
     if (/\b(?:const|let|var|function)\s+require\b/.test(text)) {
       throw new Error(`${file}: the file binds a name of its own to require, so the lazy imports it holds would call that instead of the bundler's. Give the binding another name.`)
     }
@@ -63,8 +62,10 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
       throw new Error(`${file}: an import('…') in a type was read as a call (${error instanceof Error ? error.message : String(error)}). Write the type as typeof import('…') or import('…').Name with a capital, or teach ${where} the form.`)
     }
     const left = tally(after, 'dynamic-import')
-    if ((left.get(APP_SIDE) ?? 0) !== crossed) {
-      throw new Error(`${file}: ${crossed} import('…') that leave the daemon's file were sent through ${APP_SIDE}, and the parser sees ${left.get(APP_SIDE) ?? 0} afterwards. The same text stands in a string, a comment or a type in that file; reword it there, or teach ${where} the form.`)
+    for (const [side, count] of crossed) {
+      if ((left.get(side) ?? 0) !== count) {
+        throw new Error(`${file}: ${count} import('…') that leave a role's file were sent through ${side}, and the parser sees ${left.get(side) ?? 0} afterwards. The same text stands in a string, a comment or a type in that file; reword it there, or teach ${where} the form.`)
+      }
     }
     const requires = tally(after, 'require-call')
     const requiredBefore = tally(before, 'require-call')
@@ -83,8 +84,8 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
     rewriter: {
       name: 'mercury-in-file-lazy-imports',
       setup(build) {
-        build.onResolve({ filter: /^mercury:app-side$/ }, () => ({ path: 'app-side', namespace: 'mercury' }))
-        build.onLoad({ filter: /^app-side$/, namespace: 'mercury' }, () => ({ contents: [...appSide].map(([target, id]) => `export const ${id} = () => require(${JSON.stringify(target)})`).join('\n') + '\n', loader: 'js' }))
+        build.onResolve({ filter: /^mercury:side\// }, args => ({ path: args.path.slice(SIDE.length), namespace: 'mercury-side' }))
+        build.onLoad({ filter: /.*/, namespace: 'mercury-side' }, args => ({ contents: (sides.get(args.path) ?? []).map(([id, target]) => `export const ${id} = () => require(${JSON.stringify(target)})`).join('\n') + '\n', loader: 'js' }))
         const under = src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         build.onLoad({ filter: new RegExp(`^${under}[\\\\/].*\\.tsx?$`) }, args => {
           const loader = args.path.endsWith('x') ? ('tsx' as const) : ('ts' as const)

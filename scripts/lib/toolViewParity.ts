@@ -7,7 +7,7 @@ const SRC_ROOT = resolve(REPO_ROOT, 'src')
 const TOOL_LIST = 'src/tools/kit/toolList.ts'
 const ROLE_ENTRIES = {
   daemon: 'src/daemon/control/main.ts',
-  runner: 'src/boot/main/runLaunch.ts',
+  runner: 'src/daemon/runner/runLaunch.ts',
 } as const
 
 function toRepoRel(path: string): string {
