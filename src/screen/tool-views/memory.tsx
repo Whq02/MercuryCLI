@@ -1,11 +1,22 @@
-
 import * as React from 'react'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
+import { Box, Text } from '../themedRenderer.js'
+import { MessageResponse } from './kit/MessageResponse.js'
 import { conflictNotice } from '../../sessions/mneme/mnemeContradiction.js'
-import type { CorrectToolOutput, RecallOutput, ReflectOutput, RetainOutput } from './MemoryTools.js'
+import {
+  CORRECT_TOOL_META,
+  RECALL_TOOL_META,
+  REFLECT_TOOL_META,
+  RETAIN_TOOL_META,
+} from '../../tools/kit/meta/memory.js'
+import type {
+  CorrectToolOutput,
+  RecallOutput,
+  ReflectOutput,
+  RetainOutput,
+} from '../../tools/memory/MemoryTools.js'
+import type { ToolView } from './contract.js'
 
-export function renderMemoryToolUse(
+function renderMemoryToolUse(
   verb: 'retain' | 'recall' | 'reflect' | 'correct',
   input?: Record<string, unknown>,
 ): string {
@@ -32,7 +43,7 @@ function conflictLines(outcomes: readonly RetainOutput['outcomes'][number][]): s
   return lines
 }
 
-export function renderRetainResult(output?: RetainOutput): React.ReactNode {
+function renderRetainResult(output?: RetainOutput): React.ReactNode {
   if (!output) return null
   const conflicts = conflictLines(output.outcomes)
   return (
@@ -58,7 +69,7 @@ export function renderRetainResult(output?: RetainOutput): React.ReactNode {
   )
 }
 
-export function renderRecallResult(output?: RecallOutput): React.ReactNode {
+function renderRecallResult(output?: RecallOutput): React.ReactNode {
   if (!output) return null
   if (output.kind === 'record') {
     return (
@@ -83,7 +94,7 @@ export function renderRecallResult(output?: RecallOutput): React.ReactNode {
   )
 }
 
-export function renderReflectResult(output?: ReflectOutput): React.ReactNode {
+function renderReflectResult(output?: ReflectOutput): React.ReactNode {
   if (!output) return null
   return (
     <MessageResponse>
@@ -101,7 +112,7 @@ export function renderReflectResult(output?: ReflectOutput): React.ReactNode {
   )
 }
 
-export function renderCorrectResult(output?: CorrectToolOutput): React.ReactNode {
+function renderCorrectResult(output?: CorrectToolOutput): React.ReactNode {
   if (!output) return null
   return (
     <MessageResponse>
@@ -137,4 +148,32 @@ export function renderCorrectResult(output?: CorrectToolOutput): React.ReactNode
       )}
     </MessageResponse>
   )
+}
+
+export const retainToolView: ToolView<Record<string, unknown>, RetainOutput> = {
+  name: RETAIN_TOOL_META.name,
+  userFacingName: RETAIN_TOOL_META.userFacingName,
+  renderToolUseMessage: input => renderMemoryToolUse('retain', input),
+  renderToolResultMessage: renderRetainResult,
+}
+
+export const recallToolView: ToolView<Record<string, unknown>, RecallOutput> = {
+  name: RECALL_TOOL_META.name,
+  userFacingName: RECALL_TOOL_META.userFacingName,
+  renderToolUseMessage: input => renderMemoryToolUse('recall', input),
+  renderToolResultMessage: renderRecallResult,
+}
+
+export const reflectToolView: ToolView<Record<string, unknown>, ReflectOutput> = {
+  name: REFLECT_TOOL_META.name,
+  userFacingName: REFLECT_TOOL_META.userFacingName,
+  renderToolUseMessage: input => renderMemoryToolUse('reflect', input),
+  renderToolResultMessage: renderReflectResult,
+}
+
+export const correctToolView: ToolView<Record<string, unknown>, CorrectToolOutput> = {
+  name: CORRECT_TOOL_META.name,
+  userFacingName: CORRECT_TOOL_META.userFacingName,
+  renderToolUseMessage: input => renderMemoryToolUse('correct', input),
+  renderToolResultMessage: renderCorrectResult,
 }

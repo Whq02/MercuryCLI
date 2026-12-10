@@ -18,7 +18,7 @@ import { EMULATION_FIELD_WORDS } from '../../integrations/browser/browserEmulati
 import { ATTACH_OP } from '../../integrations/browser/browserWords.js'
 import { scrubSecretFromText } from '../../integrations/browser/browserSecrets.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
-import { renderToolResultMessage, renderToolUseErrorMessage, renderToolUseMessage, userFacingName } from './rows.js'
+import { BROWSER_TOOL_META } from '../kit/meta/browser.js'
 import { readFileSync } from 'node:fs'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import {
@@ -46,7 +46,7 @@ import {
   openOpLife,
 } from './ops/failures.js'
 import { type LiveSession, pageWhere } from './ops/page.js'
-import { downloadAct, downloadSought, downloadVia, namedTransfers, transferWords } from './ops/downloads.js'
+import { downloadAct, downloadSought, namedTransfers, transferWords } from './ops/downloads.js'
 import { firstRequestWords, popupWords } from './ops/settle.js'
 import { checkBrowserPermissions, sentByEmulation } from './ops/permissions.js'
 import { validateBrowserInput } from './ops/validate.js'
@@ -170,7 +170,7 @@ Selector actions wait for visibility; scoped extract waits for attachment (reads
 ## Session lifetime
 ${cap === null ? '' : `Cap: ${cap} child browsers per session plus a reserved lead slot; `}5 minutes idle closes a browser (active ops do not expire; completion renews the lease; tabs opened with persist stay). The driver needs node >= 22.12.`
   },
-  userFacingName,
+  userFacingName: BROWSER_TOOL_META.userFacingName,
   shouldDefer: true,
   get inputSchema(): SchemaType {
     return inputSchema()
@@ -181,18 +181,7 @@ ${cap === null ? '' : `Cap: ${cap} child browsers per session plus a reserved le
   isConcurrencySafe(input: Input) {
     return input?.op === 'status'
   },
-  isReadOnly(input: Input) {
-    return (
-      input?.op === 'status' ||
-      input?.op === 'waitFor' ||
-      input?.op === 'extract' ||
-      input?.op === 'console' ||
-      input?.op === 'info' ||
-      (input?.op === 'viewport' && sentByEmulation(input) === null) ||
-      input?.op === 'devices' ||
-      (input?.op === 'download' && downloadVia(input) === null)
-    )
-  },
+  isReadOnly: BROWSER_TOOL_META.isReadOnly,
   interruptBehavior() {
     return 'cancel' as const
   },
@@ -330,9 +319,6 @@ ${cap === null ? '' : `Cap: ${cap} child browsers per session plus a reserved le
     }
   },
   mapToolResultToToolResultBlockParam: imageResultBlock,
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result
   },
