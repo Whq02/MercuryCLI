@@ -24,12 +24,7 @@ import { forEachQueryMatch } from '../engines/structure/query.js'
 import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
 
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  userFacingName,
-} from './rows.js'
+import { STRUCTURE_TOOL_META } from '../kit/meta/structure.js'
 
 const OPS = ['query', 'preview', 'apply', 'explain'] as const
 const ACTIONS = ['replace', 'rename', 'remove', 'replace-import', 'replace-callee', 'set-value', 'insert-before', 'insert-after'] as const
@@ -337,7 +332,7 @@ export const StructureTool = buildTool({
   async prompt() {
     return 'Query JS/TS/JSX/TSX syntax by node kind and preview targeted codemods. Queries return match ids; previews return plans without writing. Apply checks unchanged sources and valid syntax before writing atomically.'
   },
-  userFacingName,
+  userFacingName: STRUCTURE_TOOL_META.userFacingName,
   shouldDefer: true,
   straightQuoteInputs: ['name', 'callee', 'module', 'within', 'files', 'to', 'newModule'],
   get inputSchema(): SchemaType {
@@ -349,9 +344,7 @@ export const StructureTool = buildTool({
   isConcurrencySafe(input: Input) {
     return input?.op === 'query' || input?.op === 'explain'
   },
-  isReadOnly(input: Input) {
-    return input?.op !== 'apply'
-  },
+  isReadOnly: STRUCTURE_TOOL_META.isReadOnly,
   async checkPermissions(input: Input, context: ToolUseContext) {
     if (input.op !== 'apply') {
       return { behavior: 'allow' as const, updatedInput: input }
@@ -430,9 +423,6 @@ export const StructureTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result, changeView }) {
     return changeView ? `${result}\n${changeViewSearchText(changeView)}` : result
   },

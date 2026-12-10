@@ -9,14 +9,14 @@ import {
   hunksToEdits,
   planHunks,
   type EditHunkInput,
-} from '../../../tools/engines/change-transaction/hunks.js'
+} from '../../../platform/text/editHunks.js'
 import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
 import { isRemotePath, remoteLastRead } from '../../../platform/remote-file-target/target.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { displayAddressedTarget } from '../../../platform/files/file.js'
 import { FilePermissionDialog } from '../file-dialog/FilePermissionDialog.js'
-import { planAppend, planSectionEdit } from '../../../tools/edit/sectionEdit.js'
-import { getPatchForEdits, type FileEdit } from '../../../tools/edit/call/editMatching.js'
+import { planAppend, planSectionEdit } from '../../../platform/text/sectionEdit.js'
+import { getPatchForEdits, type FileEdit } from '../../../platform/text/editMatching.js'
 import type { PermissionRequestProps } from '../PermissionRequest.js'
 import { RemotePathSubtitle } from '../RemotePathSubtitle.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'

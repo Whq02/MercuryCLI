@@ -4,7 +4,7 @@ import { semanticNumber } from '../kit/semanticNumber.js'
 import { buildTool, stringInputField, type ToolDef, type ToolPermissionContext } from '../kit/tool.js'
 import { shellCommandHasPermission } from '../shell/bashPermissions.js'
 import { assertShownShellLeases } from '../shell/leaseTargets.js'
-import { oneLineCommandDisplay } from '../kit/commandDisplay.js'
+import { MONITOR_TOOL_META } from '../kit/meta/monitor.js'
 import { spawnShellTask } from '../../engine/tasks/local-shell/shellTask.js'
 import { stopTask } from '../../engine/tasks/stopTask.js'
 import { enqueuePendingNotification } from '../../daemon/runner/messageQueueManager.js'
@@ -83,7 +83,8 @@ export type Output = z.infer<OutputSchema>
 
 export const MonitorTool = buildTool({
   name: MONITOR_TOOL_NAME,
-  userFacingName: () => 'Monitor',
+  userFacingName: MONITOR_TOOL_META.userFacingName,
+  isReadOnly: MONITOR_TOOL_META.isReadOnly,
   searchHint: 'watch a command, log or process and deliver each new line as a notification',
   shouldDefer: true,
   isConcurrencySafe: () => false,
@@ -104,21 +105,7 @@ export const MonitorTool = buildTool({
   async prompt() {
     return DESCRIPTION
   },
-  getActivityDescription(input?: { description?: string }) {
-    return input?.description ? `Monitoring: ${input.description}` : 'Monitoring'
-  },
-  renderToolUseMessage(
-    input?: { command?: unknown; description?: string },
-    options?: { verbose?: boolean },
-  ) {
-    const command =
-      typeof input?.command === 'string'
-        ? options?.verbose
-          ? input.command
-          : oneLineCommandDisplay(input.command)
-        : ''
-    return input?.description ? `${command} — ${input.description}` : command
-  },
+  getActivityDescription: MONITOR_TOOL_META.getActivityDescription,
   async checkPermissions(input, context) {
     const permissionContext: ToolPermissionContext = context.getAppState().toolPermissionContext
     const result = await shellCommandHasPermission(

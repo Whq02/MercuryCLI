@@ -4,7 +4,7 @@ import { getSessionId } from '../../boot/process-state/processState.js'
 import { JOURNAL_ENTRY_CAP, journalEnabled, stageJournalEntry, type JournalStageOutcome } from '../../sessions/mneme/journal.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { JOURNAL_DESCRIPTION, JOURNAL_PROMPT, JOURNAL_TOOL_NAME } from './prompt.js'
-import { renderJournalResult, renderJournalToolUse } from './rows.js'
+import { JOURNAL_TOOL_META } from '../kit/meta/journal.js'
 
 const journalSchema = lazySchema(() =>
   z.strictObject({
@@ -25,6 +25,7 @@ function journalResultWords(output: JournalOutput): string {
 
 export const JournalTool = buildTool({
   name: JOURNAL_TOOL_NAME,
+  userFacingName: JOURNAL_TOOL_META.userFacingName,
   maxResultSizeChars: 2_000,
   get inputSchema(): JournalSchema {
     return journalSchema()
@@ -35,9 +36,7 @@ export const JournalTool = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly() {
-    return false
-  },
+  isReadOnly: JOURNAL_TOOL_META.isReadOnly,
   capability: {
     intents: ["write this session's journal entry", 'leave an account of the session for the sessions that follow'],
     units: ['memory'],
@@ -63,6 +62,4 @@ export const JournalTool = buildTool({
       ...(output.staged ? {} : { is_error: true }),
     }
   },
-  renderToolUseMessage: input => renderJournalToolUse(input),
-  renderToolResultMessage: renderJournalResult,
 } satisfies ToolDef<JournalSchema, JournalOutput>)

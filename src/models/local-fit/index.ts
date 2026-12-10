@@ -34,6 +34,7 @@ export {
 } from './machine.js'
 export {
   evaluateLocalFit,
+  freeMemoryGapWords,
   LOCAL_FIT_PARTIAL_MIN_SHARE,
   type LocalFitBackendPolicy,
   type LocalFitKv,

@@ -55,7 +55,7 @@ import {
   getContextWindowForModel,
   getModelMaxOutputTokens,
 } from '../facts/capabilities.js'
-import { recordUsagePulse } from '../../screen/cockpit/usageActivity.js'
+import { recordUsagePulse } from './usageActivity.js'
 
 const VALUE_COLUMN = 23
 const MODEL_NAME_COLUMN = 21

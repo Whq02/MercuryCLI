@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { standInMachineEnv } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { searchPath } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const DIST = resolve(process.env.MERCURY_DIST ?? 'dist/mercury.mjs')
@@ -52,15 +53,9 @@ function seedHfStub(hfRoot: string, model: typeof NEMOTRON): void {
   }
 }
 
-function writeStandIn(
-  dir: string,
-  spec: { deviceName: string; totalMib: number; freeMib: number; projectedMib: number; meetsTarget: boolean; capture: string },
-): string {
-  const script = join(dir, 'stand-in.mjs')
-  const bin = join(dir, 'llama-server')
-  writeFileSync(
-    script,
-    `import { appendFileSync } from 'node:fs'
+const STAND_IN = `import { appendFileSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+const card = JSON.parse(readFileSync(join(dirname(process.argv[1]), 'card.json'), 'utf8'))
 const args = process.argv.slice(2)
 if (args.includes('--version')) {
   console.error('version: 13082 (5c28615)')
@@ -72,22 +67,28 @@ if (args.includes('--help')) {
 }
 if (args.includes('--list-devices')) {
   console.log('Available devices:')
-  console.log('  CUDA0: ${spec.deviceName} (${spec.totalMib} MiB, ${spec.freeMib} MiB free)')
+  console.log(\`  CUDA0: \${card.deviceName} (\${card.totalMib} MiB, \${card.freeMib} MiB free)\`)
   process.exit(0)
 }
 if (args.includes('-lv')) {
   console.error('memory breakdown [MiB]')
-  console.error('| - CUDA0 (${spec.deviceName}) | ${spec.totalMib} = ${spec.freeMib} + (0 + 0 + 0) |')
-  console.error('projected to use ${spec.projectedMib} MiB of device memory vs. ${spec.freeMib} MiB of free device memory')
-  console.error(${spec.meetsTarget ? `'will leave ${spec.freeMib - spec.projectedMib} >= 1024 MiB of free device memory'` : `'cannot meet free memory target of 1024 MiB'`})
+  console.error(\`| - CUDA0 (\${card.deviceName}) | \${card.totalMib} = \${card.freeMib} + (0 + 0 + 0) |\`)
+  console.error(\`projected to use \${card.projectedMib} MiB of device memory vs. \${card.freeMib} MiB of free device memory\`)
+  console.error(card.meetsTarget ? \`will leave \${card.freeMib - card.projectedMib} >= 1024 MiB of free device memory\` : 'cannot meet free memory target of 1024 MiB')
   process.exit(0)
 }
-appendFileSync(${JSON.stringify(spec.capture)}, JSON.stringify(args) + '\\n')
+appendFileSync(card.capture, JSON.stringify(args) + '\\n')
 process.exit(42)
-`,
-  )
-  writeFileSync(bin, `#!/bin/sh\nexec '${nodeBinPath()}' '${script}' "$@"\n`)
-  chmodSync(bin, 0o755)
+`
+
+function writeStandIn(
+  dir: string,
+  spec: { deviceName: string; totalMib: number; freeMib: number; projectedMib: number; meetsTarget: boolean; capture: string },
+): string {
+  const script = join(dir, 'stand-in.mjs')
+  writeFileSync(join(dir, 'card.json'), JSON.stringify(spec))
+  writeFileSync(script, STAND_IN)
+  writeLlamaServerStandIn(dir, script)
   return dir
 }
 
@@ -117,9 +118,10 @@ try {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       HOME: home,
+      USERPROFILE: home,
       MERCURY_CONFIG_DIR: cfg,
       HF_HUB_CACHE: hfRoot,
-      PATH: `${bin}:${dirname(nodeBinPath())}:/usr/bin:/bin`,
+      PATH: searchPath(bin, dirname(nodeBinPath()), '/usr/bin', '/bin'),
       ...standInMachineEnv({
         kind: 'discrete',
         platform: 'linux',
