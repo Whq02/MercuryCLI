@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { relative, sep } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { posix, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 import { BUNDLE_SPLIT_POINTS, ROLE_FILES } from './bundleEntries.ts'
 import { importsLeavingRoleFiles } from './roleFiles.ts'
@@ -132,6 +132,29 @@ export function staticallyLoadedWith(files: readonly CliFile[], entry: string): 
     }
   }
   return [...seen].sort()
+}
+
+export function loadedAtARolesStart(root: string, files: readonly CliFile[], fileStartingAt: (source: string) => string, entry: string, roleEntry: string): string[] {
+  const sourceOf = (from: string, spec: string): string | undefined => {
+    const stem = posix.join(posix.dirname(from), spec).replace(/\.js$/, '')
+    return ['.ts', '.tsx'].map(ext => stem + ext).find(path => existsSync(resolve(root, path)))
+  }
+  const reachedFrom = new Map<string, string | null>([[entry, null]])
+  const queue = [entry]
+  for (let at = 0; at < queue.length && !reachedFrom.has(roleEntry); at++) {
+    for (const spec of BUNDLE_SPLIT_POINTS[queue[at]!] ?? []) {
+      const next = sourceOf(queue[at]!, spec)
+      if (next === undefined || reachedFrom.has(next)) continue
+      reachedFrom.set(next, queue[at]!)
+      queue.push(next)
+    }
+  }
+  if (!reachedFrom.has(roleEntry)) throw new Error(`no road of split points leads from ${entry} to ${roleEntry}; BUNDLE_SPLIT_POINTS in scripts/build/bundleEntries.ts names the import() a start takes to reach a role's entry`)
+  const loaded = new Set<string>()
+  for (let step: string | null = roleEntry; step !== null; step = reachedFrom.get(step) ?? null) {
+    for (const name of staticallyLoadedWith(files, fileStartingAt(step))) loaded.add(name)
+  }
+  return [...loaded].sort()
 }
 
 type Edit = { at: number; end: number; put: string }

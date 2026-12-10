@@ -5,8 +5,8 @@ import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { promisify } from 'node:util';
-import { BUNDLE_ENTRIES, BUNDLE_FILES } from './scripts/build/bundleEntries.ts';
-import { ENTRY_URL_BINDING, beyondAscii, bindingsThroughOneExport, entryUrlBanner, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
+import { BUNDLE_ENTRIES, BUNDLE_FILES, ROLE_FILES } from './scripts/build/bundleEntries.ts';
+import { ENTRY_URL_BINDING, beyondAscii, bindingsThroughOneExport, entryUrlBanner, inFileLazyImports, loadedAtARolesStart, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
 import { BUNDLED_PACKAGES_FILE, bundledInventoryText, bundledPackages, licenceTextOf, shippedModulesOf, type BuildMetafile } from './scripts/distribution/bundledPackages.ts';
 import { VENDOR_PACK_LAUNCHER } from './src/platform/archive/vendorPack.ts';
@@ -233,6 +233,8 @@ async function buildBundles() {
   const { stampNoticeOnSource, hasCurrentNoticeStamp } = await import('./src/platform/product/legalNotice.ts');
   const cliFiles: { name: string; bytes: number; sha256: string }[] = [];
   let cliLoadedAtStart: string[] = [];
+  let cliRoleStarts: Record<string, string[]> = {};
+  let cliFilesHoldingReact: string[] = [];
   const NEUTRAL_VENDOR = '/mercury/vendor/';
   const modulesDir = resolve(ROOT, 'node_modules');
   const realModulesDir = existsSync(modulesDir) ? realpathSync(modulesDir) : modulesDir;
@@ -332,6 +334,24 @@ async function buildBundles() {
     const { chunkSetDigest, withChunkSetLine } = await import('./src/platform/update-channel/artifactVerify.ts');
     const settled = nameChunksByContent(built, BUNDLE_FILES.cli);
     cliLoadedAtStart = staticallyLoadedWith(settled, BUNDLE_FILES.cli);
+    {
+      const outputs = (result.metafile as { outputs: Record<string, { entryPoint?: string; inputs: Record<string, { bytesInOutput: number }> }> }).outputs;
+      const landedAs = new Map(written.map((file, at) => [file.name, settled[at]!.name]));
+      const landedNameOf = (output: string): string => landedAs.get(output.replace(/^.*[\\/]/, ''))!;
+      const fileStartingAt = (source: string): string => {
+        const found = Object.keys(outputs).filter((output) => outputs[output]!.entryPoint === source);
+        if (found.length !== 1) {
+          console.error(`BUILD FAILED: ${found.length} files of the CLI build start at ${source}, where a role's start needs one; its import() must be a split point in BUNDLE_SPLIT_POINTS (scripts/build/bundleEntries.ts).`);
+          process.exit(1);
+        }
+        return landedNameOf(found[0]!);
+      };
+      cliRoleStarts = Object.fromEntries(Object.entries(ROLE_FILES).map(([role, { entry }]) => [role, loadedAtARolesStart(ROOT, settled, fileStartingAt, BUNDLE_ENTRIES.cli, entry)]));
+      cliFilesHoldingReact = Object.keys(outputs)
+        .filter((output) => Object.entries(outputs[output]!.inputs).some(([input, use]) => use.bytesInOutput > 0 && /(?:^|\/)node_modules\/react(?:-reconciler)?\//.test(input)))
+        .map(landedNameOf)
+        .sort();
+    }
     mkdirSync(OUT, { recursive: true });
     const land = (name: string, text: string): void => {
       const stamped = stampNoticeOnSource(text, MACRO_VERSION);
@@ -385,7 +405,7 @@ async function buildBundles() {
     { bundle: BUNDLE_FILES.cli, modules: shippedModulesOf(result.metafile as BuildMetafile) },
     { bundle: BUNDLE_FILES.verifier, modules: shippedModulesOf(verifier.metafile as BuildMetafile) },
   ];
-  return { cliFiles, cliLoadedAtStart, documentLibraries, shipped, warnings: result.logs.map(log => String(log).split('\n')[0]) };
+  return { cliFiles, cliLoadedAtStart, cliRoleStarts, cliFilesHoldingReact, documentLibraries, shipped, warnings: result.logs.map(log => String(log).split('\n')[0]) };
 }
 
 if (!isMainThread) {
@@ -1316,7 +1336,7 @@ let grammarPackMissing: string[] = [];
   }
 }
 
-const [{ cliFiles, cliLoadedAtStart, documentLibraries, shipped, warnings }, buildTree] = await pending;
+const [{ cliFiles, cliLoadedAtStart, cliRoleStarts, cliFilesHoldingReact, documentLibraries, shipped, warnings }, buildTree] = await pending;
 {
   const lock = JSON.parse(readFileSync(resolve(ROOT, 'vendor', 'node.lock.json'), 'utf8')) as { libraries: Record<string, { name: string; licenseDir: string; licenseFiles: Record<string, string> }> };
   for (const library of Object.values(lock.libraries)) {
@@ -1396,7 +1416,16 @@ const manifest = {
     ...[...Object.values(BUNDLE_FILES).filter(name => name !== BUNDLE_FILES.cli), ...SPLASH_PAIR.map(member => member.name)].map(name => ({ name, bytes: statSync(resolve(OUT, name)).size, sha256: sha256OfFile(resolve(OUT, name)) })),
     ...bundledAssets.files,
   ],
-  chunks: cliFiles.filter((file) => file !== cliEntry).map((file) => ({ file: file.name, bytes: file.bytes, sha256: file.sha256, loadedAtStart: cliLoadedAtStart.includes(file.name) })),
+  chunks: cliFiles
+    .filter((file) => file !== cliEntry)
+    .map((file) => ({
+      file: file.name,
+      bytes: file.bytes,
+      sha256: file.sha256,
+      loadedAtStart: cliLoadedAtStart.includes(file.name),
+      startsWith: Object.keys(cliRoleStarts).filter((role) => cliRoleStarts[role]!.includes(file.name)),
+      holdsReact: cliFilesHoldingReact.includes(file.name),
+    })),
   localEngine: {
     bundle: 'local-engine.mjs',
     bundleBytes: statSync(resolve(OUT, 'local-engine.mjs')).size,
