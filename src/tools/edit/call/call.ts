@@ -1,6 +1,6 @@
 import { dirname } from 'node:path'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
-import type { Tool, ToolUseContext, ValidationResult } from '../../kit/tool.js'
+import type { ToolCall } from '../../kit/tool.js'
 import { changeTransactionEnabled } from '../../engines/change-transaction/contracts.js'
 import type { EditHunkInput } from '../../engines/change-transaction/hunks.js'
 import { columnCutsOf, retainColumnCuts, fileGeneration, generationOfWrittenBytes, seenLinesOf } from '../../engines/change-transaction/seenLines.js'
@@ -22,26 +22,21 @@ import { expandPath } from '../../../platform/files/path.js'
 import { readFileInRange } from '../../../platform/files/readFileInRange.js'
 import { getFsImplementation } from '../../../platform/files/fsOperations.js'
 import type { UUID } from 'node:crypto'
-import type { CanUseToolFn } from '../../kit/tool.js'
 import { checkIntroducedParseError } from '../../write/parseCheck.js'
 import { callStructuredEditTarget, parseStructuredWriteTarget } from '../../write/structuredTargets.js'
 import { EDIT_TOOL_NAME } from '../../kit/names/edit.js'
 import { modifiedSinceReadMessage } from '../otherSession.js'
 import type { FileEditInput } from '../schema.js'
+import { EditTool } from '../EditTool.js'
 import { findActualString, getPatchForEdit, preserveQuoteStyleForFile } from './editMatching.js'
 import { buildEditedLines } from '../editResult.js'
 import type { getPatchFromContents } from '../../../platform/text/diff.js'
-import { ONE_GIB, type FarHeld, tooLargeToEdit, discoverSkillsForPath, patchLineCounts, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
+import { ONE_GIB, type FarHeld, type Output, tooLargeToEdit, discoverSkillsForPath, patchLineCounts, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
 import { recordCarry, postLineAtOrAfter, knowledgeBeforeWrite, writtenBytesOf, stampOwnEditAsSeen, sameCallReadThrough, type ReadKnowledge } from './readKnowledge.js'
 import { withoutReadPrefixes } from './exactMatch.js'
-import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
 import { sameCallKnowledge, hunksEdit, appendSectionEdit, carriageReturnEdit, noChangeAnswer, editedAnswer } from './callParts.js'
 
-export type EditToolSelf = Tool & {
-  validateInput(input: FileEditInput, context: ToolUseContext, held?: FarHeld): Promise<ValidationResult> | ValidationResult
-}
-
-export async function editFileCall(input: FileEditInput, context: ToolUseContext, canUseTool: CanUseToolFn, parentMessage: AssistantMessage, editToolItself: () => EditToolSelf) {
+export const editCall: ToolCall<FileEditInput, Output> = async (input, context, canUseTool, parentMessage) => {
   const startedAt = Date.now()
   const far = isRemotePath(input.file_path) ? await import('../../../platform/remote-files/bridge.js') : null
   const structuredTarget = far !== null ? null : parseStructuredWriteTarget(input.file_path)
@@ -65,7 +60,7 @@ export async function editFileCall(input: FileEditInput, context: ToolUseContext
           input.file_path,
           context,
           typeof canUseTool === 'function' && parentMessage !== undefined
-            ? path => canUseTool(editToolItself(), { ...input, file_path: path }, context, parentMessage, `${context.toolUseId ?? 'edit'}-resolved`)
+            ? path => canUseTool(EditTool, { ...input, file_path: path }, context, parentMessage, `${context.toolUseId ?? 'edit'}-resolved`)
             : null,
         )
   if (farTarget !== null && farTarget.kind === 'folder') throw new Error(`The path is a directory, not a file: ${input.file_path}`)
@@ -117,7 +112,7 @@ export async function editFileCall(input: FileEditInput, context: ToolUseContext
       fileExists = false
     }
     const held: FarHeld = { path: expandedPath, fileExists, content: freshContent, lossless, mtimeMs: currentMtimeMs, missing: farTarget!.missing }
-    const verdict = await editToolItself().validateInput(input, context, held)
+    const verdict = await EditTool.validateInput(input, context, held)
     if (verdict.result === false) throw new Error(verdict.message)
   } else if (ideReadTextAvailable()) {
     try {
