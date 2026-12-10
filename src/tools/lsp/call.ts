@@ -3,7 +3,7 @@ import { stat, open, readFile } from 'node:fs/promises'
 import { basename, extname, resolve as resolvePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
-import type { Tool, ToolCall, ToolEffect, ToolUseContext } from '../kit/tool.js'
+import type { Tool, ToolCall, ToolChecks, ToolEffect, ToolUseContext } from '../kit/tool.js'
 import { getInitializationStatus, getLspServerManager, waitForInitialization } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { claimDiagnosticsLook } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
@@ -24,7 +24,17 @@ import type { LspToolName } from '../kit/names/lsp.js'
 import { lspEngineOperation } from '../kit/meta/lsp.js'
 import type { LspInput } from './schemas.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { LSP_TOOL_BY_NAME, callTargets, refusalSubject, refusalWords, scopedLspInput, type Output } from './lspTools.js'
+import { LSP_TOOL_BY_NAME, type Output } from './lspTools.js'
+import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
+import { checkWritePermissionForTool } from '../../permissions/rules/filesystem.js'
+import { controlCharacterPathRefusal } from '../../platform/files/path.js'
+import { isENOENT } from '../../platform/errors/errors.js'
+import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
+import { lspWrites } from '../kit/meta/lsp.js'
+import { mercuryLspWriteOpsEnabled } from '../../integrations/lsp/mercuryLsp.js'
+import { readArgumentError } from './schemas.js'
+import { readArguments } from './schemas.js'
+import { relative } from 'node:path'
 
 const MAX_ANALYZABLE_FILE_BYTES = 10_000_000
 const WORKSPACE_SYMBOL_DEFAULT_LIMIT = 50
@@ -659,6 +669,65 @@ function lspCall(name: LspToolName): ToolCall<LspInput, Output> {
   }
 }
 
+function callTargets(input: LspInput): string[] {
+  return [...new Set([input.filePath, ...(input.paths ?? []), input.targetPath, input.newPath].filter((path): path is string => !!path).map(path => expandPath(path)))]
+}
+
+function refusalSubject(input: LspInput): string {
+  const paths = callTargets(input).map(path => relative(getCwd(), path) || path)
+  if (!paths.length) return 'a language server restarts'
+  return `${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` and ${paths.length - 3} more` : ''} changes or a language server restarts`
+}
+
+function refusalWords(name: LspToolName, input: LspInput, refused: { count: number; summary: string; retryAt: number }): string {
+  const what = name === 'LspRead' ? input.operation : name
+  const meanwhile = name === 'LspRead' ? 'answer it with Read or Grep, or fix the cause above.' : 'make the change with Edit, or fix the cause above.'
+  return `Not tried: this ${what} call failed ${refused.count} times in a row with nothing it depends on changed (last: ${refused.summary}). It will be sent again once ${refusalSubject(input)}, or after ${retryTimeWords(refused.retryAt)}. Until then, ${meanwhile}`
+}
+
+async function validateInput(name: LspToolName, input: LspInput) {
+  const refuse = (message: string, errorCode = 3) => ({ result: false as const, message, errorCode })
+  for (const path of [input.filePath, ...(input.paths ?? []), input.targetPath, input.newPath]) {
+    const pathRefusal = controlCharacterPathRefusal(path)
+    if (pathRefusal !== null) return refuse(pathRefusal, 1)
+  }
+  if (name === 'LspRead') {
+    const error = readArgumentError(input)
+    if (error) return refuse(error)
+  }
+  if (name === 'LspFormat') {
+    if ((input.line === undefined) !== (input.endLine === undefined)) return refuse('LspFormat formats lines line through endLine: give both, or neither to format the whole file. Nothing was sent to a language server.')
+    if (input.line !== undefined && input.endLine! < input.line) return refuse(`endLine (${input.endLine}) comes before line (${input.line}); the range is line through endLine. Nothing was sent to a language server.`)
+    if (input.organizeImports === true && input.line !== undefined) return refuse('organizeImports works on the whole file; drop line and endLine. Nothing was sent to a language server.')
+  }
+  const filePath = input.filePath
+  if (filePath) {
+    if (name === 'LspMoveFile' && resolvePath(expandPath(filePath)) === resolvePath(expandPath(input.newPath ?? ''))) return refuse('newPath is the same path as filePath; give the new location. Nothing was moved.')
+    if (!filePath.startsWith('\\\\') && !filePath.startsWith('//')) {
+      try {
+        const stats = await stat(expandPath(filePath))
+        const directoryAllowed = name === 'LspMoveFile' || (name === 'LspRead' && input.operation === 'diagnostics')
+        if (stats.isDirectory() && !directoryAllowed) return refuse(`${filePath} is a directory; ${name === 'LspRead' ? input.operation : name} reads one file. Nothing was sent to a language server.`, 2)
+        if (!stats.isFile() && !stats.isDirectory()) return refuse(`${filePath} is not a regular file. Nothing was sent to a language server.`, 2)
+      } catch (err) {
+        if (isENOENT(err)) {
+          if (name === 'LspMoveFile') return refuse(`${filePath} does not exist; LspMoveFile moves an existing file or directory. Nothing was moved.`, 1)
+          return refuse(name === 'LspRead' ? `${filePath} does not exist. ${input.operation} needs an existing file; Glob finds a file by name. Nothing was sent to a language server.` : `${filePath} does not exist. ${name} needs the file it works on; Glob finds a file by name. Nothing was sent to a language server.`, 1)
+        }
+        return refuse(`Cannot access ${filePath}: ${err instanceof Error ? err.message : String(err)}. Nothing was sent to a language server.`, 4)
+      }
+    }
+  }
+  const key = lspCallKey(name === 'LspRead' ? input.operation ?? '' : name, input)
+  const situation = await lspCallSituation(callTargets(input), getLspServerManager())
+  const refused = lspCallRefusal(key, situation)
+  return refused ? refuse(refusalWords(name, input, refused)) : { result: true as const }
+}
+
+function scopedLspInput(name: LspToolName, input: LspInput): LspInput {
+  return name === 'LspRead' ? readArguments(input) : input
+}
+
 export const lspReadCall = lspCall('LspRead')
 export const lspRenameCall = lspCall('LspRename')
 export const lspMoveSymbolCall = lspCall('LspMoveSymbol')
@@ -666,3 +735,37 @@ export const lspMoveFileCall = lspCall('LspMoveFile')
 export const lspCodeActionCall = lspCall('LspCodeAction')
 export const lspFormatCall = lspCall('LspFormat')
 export const lspRequestCall = lspCall('LspRequest')
+
+function lspChecks(name: LspToolName): Required<ToolChecks<LspInput>> {
+  const tool = LSP_TOOL_BY_NAME[name]
+  const scoped = (input: LspInput): LspInput => scopedLspInput(name, input)
+  const writes = (input?: LspInput): boolean => lspWrites(name, input)
+  return {
+    validateInput: async input => validateInput(name, scoped(input)),
+    async checkPermissions(input, context) {
+      const permissionContext = context.getAppState().toolPermissionContext
+      if (writes(input) && !mercuryLspWriteOpsEnabled()) return {
+        behavior: 'deny' as const,
+        message: `${name} writes are disabled (MERCURY_LSP is off).`,
+        decisionReason: { type: 'other' as const, reason: 'Language-service writes disabled by configuration' },
+      }
+      if (writes(input)) return leaseDenialForWrite(callTargets(input)) ?? checkWritePermissionForTool(tool, input, permissionContext)
+      const own = scoped(input)
+      const paths = name === 'LspRead' ? [own.filePath, ...(own.paths ?? [])].filter((path): path is string => !!path) : [own.filePath || getCwd()]
+      const checks = await Promise.all((paths.length ? [...new Set(paths)] : [getCwd()]).map(filePath => checkReadPermissionForTool(tool, { filePath }, permissionContext)))
+      const denied = checks.find(check => check.behavior === 'deny')
+      if (denied) return denied
+      const asks = checks.filter(check => check.behavior === 'ask')
+      if (asks.length) return { ...asks[0]!, message: asks.map(check => check.message).join('\n') }
+      return { behavior: 'allow' as const, updatedInput: input }
+    },
+  }
+}
+
+export const lspReadChecks = lspChecks('LspRead')
+export const lspRenameChecks = lspChecks('LspRename')
+export const lspMoveSymbolChecks = lspChecks('LspMoveSymbol')
+export const lspMoveFileChecks = lspChecks('LspMoveFile')
+export const lspCodeActionChecks = lspChecks('LspCodeAction')
+export const lspFormatChecks = lspChecks('LspFormat')
+export const lspRequestChecks = lspChecks('LspRequest')
