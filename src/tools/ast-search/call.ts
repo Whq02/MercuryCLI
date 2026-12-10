@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks } from '../kit/tool.js'
 import { anchorPatchEnabled } from '../engines/change-transaction/anchorPatch.js'
 import { fileGeneration, recordSeenLines } from '../engines/change-transaction/seenLines.js'
 import { staleEditRecoveryEnabled } from '../engines/change-transaction/stalePatchRecovery.js'
@@ -23,6 +23,16 @@ import { mercurySecretPath } from '../../permissions/rules/protectedPaths.js'
 import { plural } from '../../platform/text/strings.js'
 import { AstSearchTool, type Input, type Output } from './AstSearchTool.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { FILE_NOT_FOUND_CWD_NOTE } from '../../platform/files/file.js'
+import { GRAMMAR_PACK_REMEDY } from '../engines/structure/astPatterns.js'
+import { astLanguageNames } from '../engines/structure/astPatterns.js'
+import { availableAstLanguages } from '../engines/structure/astPatterns.js'
+import { controlCharacterPathRefusal } from '../../platform/files/path.js'
+import { findSimilarFile } from '../../platform/files/file.js'
+import { isENOENT } from '../../platform/errors/errors.js'
+import { resolveAstLanguage } from '../engines/structure/astPatterns.js'
+import { stat } from 'node:fs/promises'
+import { suggestPathUnderCwd } from '../../platform/files/file.js'
 
 function clampLimit(limit: number | undefined): number {
   if (limit === undefined || !Number.isFinite(limit)) return AST_BOUNDS.defaultLimit
@@ -143,3 +153,60 @@ export const astSearchCall: ToolCall<Input, Output> = async (input, context) => 
     data: { ...base, text: lines.join('\n'), shown: window.length, truncated } satisfies Output,
   }
 }
+
+export const astSearchChecks = {
+  async validateInput(input: Input) {
+    const pathRefusal = controlCharacterPathRefusal(input.path)
+    if (pathRefusal !== null) return { result: false as const, message: pathRefusal, errorCode: 1 }
+    if (input.pattern.trim() === '') {
+      return { result: false as const, message: 'pattern is empty — give a structural pattern such as "$FN($$$ARGS)".', errorCode: 1 }
+    }
+    if (input.lang !== undefined && input.lang.trim() !== '') {
+      const resolved = resolveAstLanguage(input.lang)
+      if (!resolved) {
+        return {
+          result: false as const,
+          message: `Unknown language "${input.lang}". Supported languages: ${astLanguageNames().join(', ')}. Omit lang to detect the language per file from its extension.`,
+          errorCode: 2,
+        }
+      }
+      if (!availableAstLanguages().some(l => l.name === resolved.name)) {
+        return {
+          result: false as const,
+          message: `lang "${input.lang}" routes to ${resolved.name}, but this build does not carry the ${resolved.name} grammar: ${GRAMMAR_PACK_REMEDY}. Languages this build carries: ${astLanguageNames().join(', ')}.`,
+          errorCode: 2,
+        }
+      }
+    }
+    if (input.offset !== undefined && (!Number.isFinite(input.offset) || input.offset < 0)) {
+      return { result: false as const, message: 'offset must be a non-negative number.', errorCode: 3 }
+    }
+    if (input.path !== undefined) {
+      const expanded = expandPath(input.path)
+      if (input.path.startsWith('\\\\') || input.path.startsWith('//')) {
+        return { result: true as const }
+      }
+      try {
+        await stat(expanded)
+      } catch (err) {
+        if (!isENOENT(err)) throw err
+        let suggestion: string | undefined
+        try {
+          suggestion = await suggestPathUnderCwd(expanded)
+        } catch {
+          suggestion = undefined
+        }
+        if (suggestion === undefined) suggestion = findSimilarFile(expanded)
+        return {
+          result: false as const,
+          message: `Path does not exist: ${input.path}. ${FILE_NOT_FOUND_CWD_NOTE} ${getCwd()}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
+          errorCode: 4,
+        }
+      }
+    }
+    return { result: true as const }
+  },
+  async checkPermissions(input, context): Promise<ReturnType<typeof checkReadPermissionForTool>> {
+    return checkReadPermissionForTool(AstSearchTool, input, context.getAppState().toolPermissionContext)
+  },
+} satisfies ToolChecks<Input>
