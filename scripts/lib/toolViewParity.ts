@@ -11,7 +11,7 @@ const SRC_ROOT = resolve(REPO_ROOT, 'src')
 const ALLOWED_TOOL_LEAVES_RE =
   /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolErrorReason|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress|pathPrefix|readResolvedNames|sqliteRowTarget)(?:\.[cm]?[jt]sx?)?$/
 
-const REACT_OR_YOGA_SPEC_RE = /^(?:react|react-reconciler|yoga)(?:\/|$|-)/
+const REACT_OR_YOGA_SPEC_RE = /^(?:react|react-reconciler|ink|yoga)(?:\/|$|-)/
 
 const OPTIONAL_TOOL_UI_KEYS = [
   'renderGroupedToolUse',
@@ -144,6 +144,7 @@ export async function analyzeReachabilityGraph(entrypoints: readonly string[]): 
   reachableFrom: (entryRel: string) => {
     inputs: string[]
     externalImports: Array<{ from: string; spec: string }>
+    chainTo: (targetRel: string) => string
   }
   directImportsByFile: Map<string, string[]>
   buildError?: string
@@ -176,7 +177,11 @@ export async function analyzeReachabilityGraph(entrypoints: readonly string[]): 
       'MACRO.ISSUES_EXPLAINER': '"report"',
     },
   })
-  const emptyReachable = () => ({ inputs: [] as string[], externalImports: [] as Array<{ from: string; spec: string }> })
+  const emptyReachable = () => ({
+    inputs: [] as string[],
+    externalImports: [] as Array<{ from: string; spec: string }>,
+    chainTo: (targetRel: string) => targetRel,
+  })
   if (!result.success) {
     const msgs = result.logs.map((l: { message: string }) => l.message).join('; ')
     return {
@@ -227,7 +232,7 @@ export async function analyzeReachabilityGraph(entrypoints: readonly string[]): 
     if (exts.length > 0) externalImportsByFile.set(rel, exts)
   }
   const reachableFrom = (entryRel: string) => {
-    const visited = new Set<string>([entryRel])
+    const parent = new Map<string, string | null>([[entryRel, null]])
     const queue = [entryRel]
     const externalImports: Array<{ from: string; spec: string }> = []
     for (let i = 0; i < queue.length; i++) {
@@ -239,13 +244,23 @@ export async function analyzeReachabilityGraph(entrypoints: readonly string[]): 
       const nexts = traversalEdgesByFile.get(cur)
       if (!nexts) continue
       for (const next of nexts) {
-        if (!visited.has(next)) {
-          visited.add(next)
+        if (!parent.has(next)) {
+          parent.set(next, cur)
           queue.push(next)
         }
       }
     }
-    return { inputs: [...visited], externalImports }
+    const chainTo = (targetRel: string): string => {
+      if (!parent.has(targetRel)) return targetRel
+      const parts: string[] = []
+      let cur: string | null | undefined = targetRel
+      while (cur) {
+        parts.unshift(cur)
+        cur = parent.get(cur)
+      }
+      return parts.join(' -> ')
+    }
+    return { inputs: [...parent.keys()], externalImports, chainTo }
   }
   return { reachableFrom, directImportsByFile }
 }
@@ -545,43 +560,109 @@ export async function checkToolViewReachability(): Promise<{
     failures.push(`src/tools/kit/toolMeta.ts imports React/Yoga: ${leakedMetaReact.map(e => `${e.from}->${e.spec}`).join(', ')}`)
   }
 
-  for (const toolEntry of strictTools) {
-    const toolGraph = graph.reachableFrom(toolEntry)
-    const leakedTsx = toolGraph.inputs.filter(p => p.endsWith('.tsx'))
-    if (leakedTsx.length > 0) {
-      failures.push(`${toolEntry} transitively reaches .tsx files: ${leakedTsx.join(', ')}`)
-    }
-    const leakedPermCards = toolGraph.inputs.filter(p => p.startsWith('src/permissions/cards/'))
-    if (leakedPermCards.length > 0) {
-      failures.push(`${toolEntry} transitively reaches permission cards: ${leakedPermCards.join(', ')}`)
-    }
-    const leakedScreen = toolGraph.inputs.filter(
-      p => p.startsWith('src/screen/') && !PRE_EXISTING_PLATFORM_SCREEN_UTILITIES.has(p),
-    )
-    if (leakedScreen.length > 0) {
-      failures.push(`${toolEntry} transitively reaches forbidden src/screen/ modules: ${leakedScreen.join(', ')}`)
-    }
-    const leakedReact = toolGraph.externalImports.filter(e => REACT_OR_YOGA_SPEC_RE.test(e.spec))
-    if (leakedReact.length > 0) {
-      failures.push(`${toolEntry} transitively imports React/Yoga: ${leakedReact.map(e => `${e.from}->${e.spec}`).join(', ')}`)
-    }
+  const MIGRATED_TOOL_SCREEN_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
+    'src/tools/read/ReadTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit-gauges/quota.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/cockpit/gitSnapshot.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/cockpit/types.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+      'src/screen/messages/savedCloseNote.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/edit/EditTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/write/WriteTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/shell/BashTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/powershell/PowerShellTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/monitor/MonitorTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+      'src/screen/messages/savedCloseNote.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/task-stop/TaskStopTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+      'src/screen/messages/savedCloseNote.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
+    ],
   }
 
-  for (const toolEntry of ratchetedTools) {
+  for (const toolEntry of [...strictTools, ...ratchetedTools] as const) {
+    const isStrict = (strictTools as readonly string[]).includes(toolEntry)
     const toolGraph = graph.reachableFrom(toolEntry)
+    const reachedSet = new Set(toolGraph.inputs)
+    const leakedReact = toolGraph.externalImports.filter(e => REACT_OR_YOGA_SPEC_RE.test(e.spec))
+    if (leakedReact.length > 0) {
+      failures.push(
+        `${toolEntry} transitively imports React/Ink/Yoga: ${leakedReact.map(e => `${toolGraph.chainTo(e.from)} -> ${e.spec}`).join('; ')}`,
+      )
+    }
     const leakedPermCards = toolGraph.inputs.filter(p => p.startsWith('src/permissions/cards/'))
     if (leakedPermCards.length > 0) {
-      failures.push(`${toolEntry} transitively reaches permission cards: ${leakedPermCards.join(', ')}`)
+      failures.push(
+        `${toolEntry} transitively reaches permission cards: ${leakedPermCards.map(p => toolGraph.chainTo(p)).join('; ')}`,
+      )
     }
     const leakedMigratedViews = toolGraph.inputs.filter(p => MIGRATED_VIEW_FILES_RE.test(p))
     if (leakedMigratedViews.length > 0) {
-      failures.push(`${toolEntry} transitively reaches migrated view files: ${leakedMigratedViews.join(', ')}`)
+      failures.push(
+        `${toolEntry} transitively reaches migrated view files: ${leakedMigratedViews.map(p => toolGraph.chainTo(p)).join('; ')}`,
+      )
     }
-    const leakedToolTsx = toolGraph.inputs.filter(
-      p => p.startsWith('src/tools/') && p.endsWith('.tsx') && !STAGE0_TOOL_VIEW_RATCHET_BASELINE.has(p),
+    const leakedTsx = isStrict
+      ? toolGraph.inputs.filter(p => p.endsWith('.tsx'))
+      : toolGraph.inputs.filter(p => p.endsWith('.tsx') && !STAGE0_TOOL_VIEW_RATCHET_BASELINE.has(p))
+    if (leakedTsx.length > 0) {
+      failures.push(
+        `${toolEntry} transitively reaches forbidden .tsx files: ${leakedTsx.map(p => toolGraph.chainTo(p)).join('; ')}`,
+      )
+    }
+    const allowedScreen = new Set(MIGRATED_TOOL_SCREEN_EXCEPTIONS[toolEntry] ?? [])
+    const leakedScreen = toolGraph.inputs.filter(
+      p => p.startsWith('src/screen/') && !PRE_EXISTING_PLATFORM_SCREEN_UTILITIES.has(p) && !allowedScreen.has(p),
     )
-    if (leakedToolTsx.length > 0) {
-      failures.push(`${toolEntry} transitively reaches non-ratcheted tool .tsx files: ${leakedToolTsx.join(', ')}`)
+    if (leakedScreen.length > 0) {
+      failures.push(
+        `${toolEntry} transitively reaches forbidden src/screen/ modules: ${leakedScreen.map(p => toolGraph.chainTo(p)).join('; ')}`,
+      )
+    }
+    const staleScreen = [...allowedScreen].filter(p => !reachedSet.has(p))
+    if (staleScreen.length > 0) {
+      failures.push(
+        `${toolEntry} has stale MIGRATED_TOOL_SCREEN_EXCEPTIONS entries (remove cured edges): ${staleScreen.join(', ')}`,
+      )
     }
   }
 
