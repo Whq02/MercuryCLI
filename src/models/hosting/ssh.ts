@@ -11,6 +11,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { recipeFits, type HostRecipe } from './recipes.js'
 
 import { downloadFailure, hostDownloadScript } from './download.js'
+import { hfDownloadArgs } from './hfCli.js'
 import { hostEngineOomWords, type HostEngineDeathFacts } from '../../commands/llmhost/words.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -283,7 +284,7 @@ export function hostEngineScript(recipe: HostRecipe, dir: string, run: { prebuil
   const engine = (recipe.engine === 'llamacpp'
     ? [prebuilt ? 'llama-server' : '/workspace/mercury-host/llama.cpp/build/bin/llama-server', '--model', (keptWeights ?? dir + '/weights') + '/' + recipe.weightFile, ...(recipe.mmproj ? ['--mmproj', (keptWeights ?? dir + '/weights') + '/' + recipe.mmproj] : []), ...(recipe.chatTemplateFile ? ['--jinja', '--chat-template-file', (keptWeights ?? dir + '/weights') + '/' + recipe.chatTemplateFile] : []), '--alias', recipe.model + ':' + posix.dirname(recipe.weightFile!), ...recipe.flags, '--host', host, '--port', '30000']
     : [...(recipe.engine === 'vllm' ? ['vllm', 'serve', model] : ['sglang', 'serve', '--model-path', model]), ...(localWeights ? ['--served-model-name', recipe.model] : []), ...recipe.flags, ...distributed, '--host', host, '--port', '30000']).map(quote).join(' ')
-  const download = keptWeights ? "echo 'MERCURY_STEP weights kept · verified · download skipped'" : bank ? 'true' : recipe.engine === 'llamacpp' ? (prebuilt ? 'hf download ' : '/workspace/mercury-host/hf/bin/hf download ') + quote(recipe.model) + ' --include ' + [recipe.include!, ...(recipe.mmproj ? [recipe.mmproj] : []), ...(recipe.chatTemplateFile ? [recipe.chatTemplateFile] : [])].map(quote).join(' ') + ' --local-dir ' + quote(dir + '/weights') : 'hf download ' + quote(recipe.model) + (localWeights ? ' --local-dir ' + quote(dir + '/weights') : '')
+  const download = keptWeights ? "echo 'MERCURY_STEP weights kept · verified · download skipped'" : bank ? 'true' : recipe.engine === 'llamacpp' ? (prebuilt ? 'hf download ' : '/workspace/mercury-host/hf/bin/hf download ') + hfDownloadArgs({ model: recipe.model, include: [recipe.include!, ...(recipe.mmproj ? [recipe.mmproj] : []), ...(recipe.chatTemplateFile ? [recipe.chatTemplateFile] : [])], localDir: dir + '/weights' }).map(quote).join(' ') : 'hf download ' + hfDownloadArgs({ model: recipe.model, ...(localWeights ? { localDir: dir + '/weights' } : {}) }).map(quote).join(' ')
   const guardedDownload = bank || keptWeights ? download : 'python3 -c ' + quote(hostDownloadScript(download, dir + '/weights', recipe))
   const install = prebuilt ? undefined : recipe.install?.replace(' && cmake ', " && echo 'MERCURY_STEP building llama.cpp' && cmake ")
   const imagePath = pod ? 'if test -r /proc/1/environ; then image_path="$(tr \'\\0\' \'\\n\' < /proc/1/environ | sed -n \'s/^PATH=//p\')"; if test -n "$image_path"; then export PATH="$image_path:$PATH"; fi; fi\n' : ''
