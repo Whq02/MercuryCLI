@@ -1,7 +1,7 @@
 import { setAskChannel, setSessionKind } from '../../../boot/process-state/processState.js'
 import { consumeSessionKindPin } from '../../concourse-workers/sessionKind.js'
 import { GLYPH } from '../../../screen/theme/glyphs.js'
-import { markSessionNonInteractive, markSessionBootRules } from '../../../screen/cockpit/runtimePosture.js'
+import { markSessionNonInteractive, markSessionBootRules } from '../../../engine/posture/runtimePosture.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 
 function run(ports: RunnerPorts): BootMade<'maxTime'> {

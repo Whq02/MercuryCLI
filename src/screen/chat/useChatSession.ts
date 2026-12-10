@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useLoad, usePublish, useTimer } from '../effects/effects.js';
 import type { CompactWorkControls } from '../tasks/CompactWorkSummary.js';
 import { currentSurfaceRoute, settleAbsentChat } from '../routes/surfaceRoute.js';
-import { rekeyCommandQueueToSession } from '../composer/input-core/command-queue.js';
+import { rekeyCommandQueueToSession } from '../../engine/command-queue/commandQueue.js';
 import * as pendingInput from '../composer/input-core/pending-input.js';
 import {
   enteringWarmth,
