@@ -5,7 +5,7 @@ import {
   CRON_LIST_TOOL_NAME,
   isSaturnSchedulingEnabled,
 } from '../../../tools/cron/prompt.js'
-import { ASK_USER_QUESTION_TOOL_NAME } from '../../../tools/ask-question/prompt.js'
+import { ASK_USER_QUESTION_TOOL_NAME } from '../../../tools/kit/names/askUserQuestion.js'
 import { SKILL_TOOL_NAME } from '../../../tools/kit/names/skill.js'
 import { getMercuryDaemonStatus } from '../../../daemon/control/status.js'
 import { getCwd } from '../../../platform/files/cwd.js'

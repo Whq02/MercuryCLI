@@ -9,8 +9,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { endedWords, mapMessageResult, messageNoticeFor, messageWithPayloads, payloadsSentBy, resolveCrewAddress, selfAddressRefusalText, unknownCrewmateRefusal, validateCrewMessage, type CrewMessageInput, type MessageOutput } from './crewAddress.js'
 import { crewPayloadsField } from '../../crew/payloads/contracts.js'
-import { renderToolResultMessage, renderToolUseMessage } from './rows.js'
-import { RESUME_CREWMATE_TOOL_NAME } from '../kit/names/resumeCrewmate.js'
+import { RESUME_CREWMATE_TOOL_META } from '../kit/meta/resumeCrewmate.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
 import { EFFORT_LEVELS, type EffortLevel } from '../../models/effort/effort.js'
 import { liveCrewmateOwner } from '../crewmate/liveCrewmateOwner.js'
@@ -44,13 +43,14 @@ type InputSchema = ReturnType<typeof inputSchema>
 const outputSchema = lazySchema(() => z.object({ success: z.boolean(), message: z.string() }))
 
 export const ResumeCrewmateTool = buildTool({
-  name: RESUME_CREWMATE_TOOL_NAME,
+  name: RESUME_CREWMATE_TOOL_META.name,
+  userFacingName: RESUME_CREWMATE_TOOL_META.userFacingName,
   searchHint: 'give a crewmate of this session a new turn, resuming it from its transcript if it has finished',
   shouldDefer: true,
   maxResultSizeChars: 100_000,
   get inputSchema() { return inputSchema() },
   get outputSchema() { return outputSchema() },
-  isReadOnly: () => true,
+  isReadOnly: RESUME_CREWMATE_TOOL_META.isReadOnly,
   async description() { return DESCRIPTION },
   async prompt() { return getPrompt() },
   async checkPermissions(input: Input) { return { behavior: 'allow' as const, updatedInput: input } },
@@ -103,6 +103,4 @@ export const ResumeCrewmateTool = buildTool({
     }
   },
   mapToolResultToToolResultBlockParam: mapMessageResult,
-  renderToolUseMessage,
-  renderToolResultMessage,
 } satisfies ToolDef<InputSchema, ResumeCrewmateToolOutput>)

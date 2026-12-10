@@ -1,7 +1,7 @@
 import { CREWMATE_TOOL_NAME } from './names/crewmate.js'
 import { APOLLO_REVIEW_TOOL_NAME } from './names/apolloReview.js'
 import { ASK_ADVISOR_TOOL_NAME } from './names/askAdvisor.js'
-import { ASK_USER_QUESTION_TOOL_NAME } from '../ask-question/prompt.js'
+import { ASK_USER_QUESTION_TOOL_NAME } from './names/askUserQuestion.js'
 import { COMPUTER_TOOL_NAME } from './names/computer.js'
 import { CRON_CREATE_TOOL_NAME, CRON_DELETE_TOOL_NAME } from '../cron/prompt.js'
 import { SCHEDULE_WAKEUP_TOOL_NAME } from '../schedule-wakeup/prompt.js'
