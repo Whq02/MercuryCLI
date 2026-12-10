@@ -267,6 +267,19 @@ writeFileSync(process.argv[2], JSON.stringify({ name, pid, opened: each(right =>
   oneWord.kill()
   check('a session started with a one-word prompt holds its own job', ownJob, 'its process was never in a job of its own')
 
+  const jobbed: string[] = []
+  for (const words of [['health', '--json'], ['sessions', 'list'], ['auth', 'status']]) {
+    const verb = spawn('node', [dist, ...words], { cwd: repo, env: env('http://127.0.0.1:9'), stdio: 'ignore' })
+    let inAJob = false
+    for (const until = Date.now() + 60_000; !inAJob && verb.exitCode === null && Date.now() < until;) {
+      inAJob = listed(verb.pid!).some(name => name.includes(`-${verb.pid}-`))
+      await Bun.sleep(50)
+    }
+    verb.kill()
+    if (inAJob) jobbed.push(words.join(' '))
+  }
+  check('a verb that starts no session and no tool shell holds no job of its own, so it starts no keeper: health --json, sessions list, auth status', jobbed.length === 0, `in a job of its own: ${jobbed.join(', ')}`)
+
   const daemonGo = join(root, 'daemon-go')
   const daemonApi = await startFixtureApi([bash(`node '${dist}' daemon run`, { run_in_background: true }), bash(`for i in $(seq 1 120); do [ -f '${slashed(daemonGo)}' ] && break; sleep 1; done`), { kind: 'text', text: 'done' }])
   const daemonSession = mercury(['run', '--mode', 'sovereign', 'start the daemon'], {}, daemonApi.url)
