@@ -204,7 +204,6 @@ function planContext(
   }
 }
 
-
 const loweredByPlanId = new Map<string, LoweredPatch>()
 function stashLowered(planId: string, lowered: LoweredPatch): void {
   loweredByPlanId.delete(planId)
@@ -278,7 +277,6 @@ function staleRefusalText(plan: ChangeSetPlan, stalePaths: string[]): string {
   lines.push('Re-read the drifted files, then re-plan with op:"preview" (plans are immutable).')
   return lines.join('\n')
 }
-
 
 function targetLabel(t: ChangeSetPlan['targets'][number]): string {
   if (t.fileOp === 'move' && t.newPath !== undefined) {

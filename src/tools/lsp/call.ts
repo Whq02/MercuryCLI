@@ -45,7 +45,6 @@ function consumeInvalidLspServersNote(): string {
   return ` ${note}`
 }
 
-
 type Input = LspInput & { operation: string }
 type Settled = { data: Output; effect: ToolEffect }
 

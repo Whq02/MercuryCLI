@@ -148,7 +148,7 @@ export const inputSchema = lazySchema(() =>
 export const PROMOTED_NARRATION_NOTE =
   '[The crewmate stopped part-way through a turn — what follows is its most recent narration, not a final report.]'
 
-export const crewmateToolResultSchema = lazySchema(() =>
+const crewmateToolResultSchema = lazySchema(() =>
   z.object({
     agentId: z.string(),
     outcome: z
