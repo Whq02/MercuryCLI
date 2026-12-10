@@ -119,6 +119,7 @@ function vastNetworkLine(up: number, down: number, free: VastFactsLike['freeNetw
 function vastStep(event: CloudRentalProgress): string | undefined {
   switch (event.type) {
     case 'vast-waiting-ssh': return 'waiting for the machine to answer…'
+    case 'vast-not-answering': return 'Vast.ai is not answering, asking again…'
     case 'vast-checking-identity': return 'checking it is the rented machine…'
     case 'vast-installing-tools': return 'installing the tools a runner needs…'
     default: return undefined
