@@ -226,12 +226,42 @@ async function measure(inspector: Inspector): Promise<void> {
   check('at every read its average frame rate and 1% low are within 1% of what a list of every frame gives for the same frames', within, figures.join('; '))
 }
 
+function daemonPid(): number | undefined {
+  try {
+    const pid = (JSON.parse(readFileSync(join(root, 'daemon', 'daemon.json'), 'utf8')) as { pid?: unknown }).pid
+    return typeof pid === 'number' && Number.isInteger(pid) && pid > 1 ? pid : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function signal(pid: number, name: NodeJS.Signals | 0): boolean {
+  try {
+    process.kill(pid, name)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function endScreen(): Promise<void> {
+  const daemon = daemonPid()
+  child.kill('SIGTERM')
+  const ended = await untilAsync(() => child.exitCode !== null || child.signalCode !== null, vshotBudgetMs(10_000), 50)
+  if (!ended) child.kill('SIGKILL')
+  if (daemon === undefined) return
+  const since = performance.now()
+  const gone = await untilAsync(() => !signal(daemon, 0), vshotBudgetMs(10_000), 50)
+  console.log(`  the screen ${ended ? 'ended on SIGTERM' : 'had to be killed'}; its daemon ${gone ? `exited ${Math.round(performance.now() - since)} ms later` : 'was still up 10 s later and is stopped'}`)
+  if (gone) return
+  signal(daemon, 'SIGTERM')
+  if (!(await untilAsync(() => !signal(daemon, 0), vshotBudgetMs(5_000), 50))) signal(daemon, 'SIGKILL')
+}
+
 try {
   await drive()
 } finally {
-  child.kill('SIGTERM')
-  await Promise.race([child.exited, wait(3000)])
-  child.kill('SIGKILL')
+  await endScreen()
   reapDaemonFoldersSync([root])
   removeScratch(root)
 }
