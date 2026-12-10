@@ -10,8 +10,7 @@
 !assets/host
 !docs/*.md
 !docs/templates
-!scripts/build/bundleEntries.ts
-!scripts/build/cliChunks.ts
+!scripts/build
 !scripts/distribution/bundledPackages.ts
 !scripts/distribution/sourceAttributions.ts
 !scripts/lib
