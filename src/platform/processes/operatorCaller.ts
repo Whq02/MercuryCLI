@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { holdingRunner } from '../host-os/peerMembership.js'
+import { getMercuryHome } from '../environment/envUtils.js'
+import { directoryIdentity } from '../../daemon/control/directoryIdentity.js'
+import { processHome } from './peerProcess.js'
 import { sessionJobsHolding, sessionOfJob } from './sessionJob.js'
 
 const ANCESTOR_DEPTH = 64
@@ -91,7 +94,7 @@ async function insideMercury(): Promise<string | null> {
   if (jobs !== null) return jobs[0] === undefined ? null : `it runs under Mercury session ${sessionOfJob(jobs[0])}`
   const table = await processTable()
   if (table === null) return UNREADABLE
-  return insideOf(table, process.pid, async () => {
+  return (await underThisHome(table, process.pid)) ?? insideOf(table, process.pid, async () => {
     const { helperPidsOfHome } = await import('../../daemon/control/status.js')
     return new Set(await helperPidsOfHome())
   })
@@ -110,7 +113,7 @@ export async function judgePeer(peer: PeerProcess, judge: PeerJudge): Promise<Pe
   if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return { inside: `process ${peer.pid} is not the process that connected: its number now names another process`, session: null }
   const held = holdingRunner()(peer.pid, forebears(table, peer.pid), judge.runnerSession)
   if (held !== undefined) return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
-  return { inside: await insideOf(table, peer.pid, async () => judge.helpers), session: null }
+  return { inside: (await underThisHome(table, peer.pid)) ?? (await insideOf(table, peer.pid, async () => judge.helpers)), session: null }
 }
 
 function sessionIn(table: Map<number, ProcessRow>, pid: number): string | null {
@@ -189,20 +192,36 @@ export async function processArgv(pid: number): Promise<readonly string[] | null
   return (await argvsOf([pid])).get(pid) ?? null
 }
 
-export async function hostRefusal(host: PeerProcess): Promise<string | null> {
-  if (process.argv[1] === undefined) return 'this window cannot name its own program'
+async function mercuryAbove(table: Map<number, ProcessRow>, pid: number): Promise<readonly number[] | string> {
+  if (process.argv[1] === undefined) return 'this process cannot name its own program'
   const program = basename(process.argv[1])
+  const row = table.get(pid)!
+  const leaders = [row.group, row.session].filter((leader): leader is number => leader !== null && leader !== pid && table.has(leader))
+  const above = [...new Set([...forebears(table, pid), ...leaders.flatMap(leader => [leader, ...forebears(table, leader)])])]
+  const argvs = await argvsOf(above)
+  const unread = above.find(forebear => !argvs.has(forebear))
+  if (unread !== undefined) return `the command line of process ${unread}, which it runs under, could not be read`
+  return above.filter(forebear => argvs.get(forebear)!.some(word => basename(word) === program))
+}
+
+export async function hostRefusal(host: PeerProcess): Promise<string | null> {
   const table = await processTable()
   if (table === null) return 'the system’s list of processes could not be read'
   const row = table.get(host.pid)
   if (row === undefined || row.startedAt === null || Math.abs(row.startedAt - host.startedAtMs) > START_CLOCK_SLACK_MS) return `process ${host.pid} ended, or its number now names another process`
-  const leaders = [row.group, row.session].filter((leader): leader is number => leader !== null && leader !== host.pid && table.has(leader))
-  const above = [...new Set([...forebears(table, host.pid), ...leaders.flatMap(leader => [leader, ...forebears(table, leader)])])]
-  const argvs = await argvsOf(above)
-  for (const pid of above) {
-    const argv = argvs.get(pid)
-    if (argv === undefined) return `the command line of process ${pid}, which it runs under, could not be read`
-    if (argv.some(word => basename(word) === program)) return `it runs under another Mercury command, process ${pid}`
+  const above = await mercuryAbove(table, host.pid)
+  if (typeof above === 'string') return above
+  return above[0] === undefined ? null : `it runs under another Mercury command, process ${above[0]}`
+}
+
+async function underThisHome(table: Map<number, ProcessRow>, pid: number): Promise<string | null> {
+  const above = await mercuryAbove(table, pid)
+  if (typeof above === 'string') return `${above}, so it cannot be told apart from a Mercury session`
+  const home = directoryIdentity(getMercuryHome()).key
+  for (const command of above) {
+    const its = command === process.pid ? getMercuryHome() : processHome(command)
+    if (its === null) return `the home of Mercury command ${command}, which it runs under, could not be read, so it cannot be told apart from a Mercury session`
+    if (directoryIdentity(its).key === home) return `it runs under Mercury command ${command} of this home`
   }
   return null
 }
