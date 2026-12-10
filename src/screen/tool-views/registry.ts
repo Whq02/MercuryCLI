@@ -19,6 +19,7 @@ import { gitToolView } from './git.js'
 import { globToolView } from './glob.js'
 import { grepToolView } from './grep.js'
 import { inspectToolView } from './inspect.js'
+import { jevEvalToolView } from './jevEval.js'
 import { journalToolView } from './journal.js'
 import { journeyToolView } from './journey.js'
 import { launchToolView } from './launch.js'
@@ -123,6 +124,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   astSearchToolView,
   contextLeftToolView,
   askAdvisorToolView,
+  jevEvalToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

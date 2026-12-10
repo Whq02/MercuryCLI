@@ -6,7 +6,9 @@ import { noteJevAttempt, noteJevWireFailure, settleJevCall, takeJevNotice } from
 import { readJevSettings } from '../../models/jev/jevSetting.js'
 import { jevAgentIdentity, jevStatus } from '../../models/jev/jevStatus.js'
 import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
-import { JEV_EVAL_MAX_RESULT_CHARS, JEV_EVAL_TOOL_NAME } from './constants.js'
+import { JEV_EVAL_TOOL_META } from '../kit/meta/jevEval.js'
+import { JEV_EVAL_TOOL_NAME } from '../kit/names/jevEval.js'
+import { JEV_EVAL_MAX_RESULT_CHARS } from './constants.js'
 import { jevEvalFileOf } from './jevEvalEvidence.js'
 import { assembleJevEvalRequest } from './jevEvalRequest.js'
 import {
@@ -137,9 +139,7 @@ export const JevEvalTool = buildTool({
   isEnabled() {
     return jevEvalEnabled()
   },
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: JEV_EVAL_TOOL_META.isReadOnly,
   isConcurrencySafe() {
     return true
   },
@@ -163,18 +163,8 @@ export const JevEvalTool = buildTool({
   async prompt() {
     return JEV_EVAL_PROMPT
   },
-  userFacingName() {
-    return JEV_EVAL_TOOL_NAME
-  },
-  getActivityDescription(input) {
-    return typeof input?.goal === 'string' && input.goal !== '' ? `JevEval: ${input.goal}` : 'JevEval'
-  },
-  renderToolUseMessage(input) {
-    return typeof input?.goal === 'string' ? input.goal : ''
-  },
-  renderToolResultMessage(output: JevEvalOutput | undefined) {
-    return typeof output?.text === 'string' ? output.text : ''
-  },
+  userFacingName: JEV_EVAL_TOOL_META.userFacingName,
+  getActivityDescription: JEV_EVAL_TOOL_META.getActivityDescription,
   mapToolResultToToolResultBlockParam(output: JevEvalOutput, toolUseID: string) {
     return {
       tool_use_id: toolUseID,
