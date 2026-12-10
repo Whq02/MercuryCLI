@@ -34,13 +34,7 @@ import { mercurySecretPath } from '../../permissions/rules/protectedPaths.js'
 import { semanticNumber } from '../kit/semanticNumber.js'
 import { plural } from '../../platform/text/strings.js'
 import { AST_GLOB_FIELD, AST_PATH_FIELD, AST_PATTERN_FIELD, AST_SEARCH_TOOL_NAME, astLanguageField, getAstSearchDescription } from './prompt.js'
-import {
-  getToolUseSummary,
-  isResultTruncated,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-} from './rows.js'
+import { AST_SEARCH_TOOL_META } from '../kit/meta/astSearch.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 
@@ -131,17 +125,15 @@ export const AstSearchTool = buildTool({
   isEnabled() {
     return structurePolyglotEnabled() && resolveGrammarEngineDir().state === 'ok'
   },
-  isReadOnly: () => true,
+  isReadOnly: AST_SEARCH_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   async checkPermissions(input, context): Promise<ReturnType<typeof checkReadPermissionForTool>> {
     return checkReadPermissionForTool(AstSearchTool, input, context.getAppState().toolPermissionContext)
   },
-  isSearchOrReadCommand: () => ({ isSearch: true, isRead: false }),
-  userFacingName: () => 'Structural search',
-  getToolUseSummary,
-  getActivityDescription(input: Partial<Input> | undefined): string {
-    return input?.pattern ? `Searching for the shape ${input.pattern}` : 'Searching structurally'
-  },
+  isSearchOrReadCommand: AST_SEARCH_TOOL_META.isSearchOrReadCommand,
+  userFacingName: AST_SEARCH_TOOL_META.userFacingName,
+  getToolUseSummary: AST_SEARCH_TOOL_META.getToolUseSummary,
+  getActivityDescription: AST_SEARCH_TOOL_META.getActivityDescription,
   getPath(input: Partial<Input> | undefined): string {
     return input?.path || getCwd()
   },
@@ -315,9 +307,5 @@ export const AstSearchTool = buildTool({
   extractSearchText(data: Output): string {
     return data.text
   },
-  isResultTruncated,
-  renderToolUseMessage,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
 })
 

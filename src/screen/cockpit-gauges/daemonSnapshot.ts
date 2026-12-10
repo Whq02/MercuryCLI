@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { daemonControlRpc, daemonStatePath } from '../../daemon/control/controlSocket.js'
 import { MERCURY_DAEMON_PROTO } from '../../daemon/control/protocol.js'
-import { isSaturnSchedulingEnabled } from '../../tools/cron/prompt.js'
+import { isSaturnSchedulingEnabled } from '../../tools/kit/names/cron.js'
 import { thisMercuryCommand } from '../../platform/update-channel/installPath.js'
 import { type Snapshot } from '../cockpit/types.js'
 import { passedOver } from '../../platform/errors/passedOver.js'

@@ -16,7 +16,7 @@ import {
   lastModeTransitionFrom,
 } from '../../permissions/rules/modeTransitions.js'
 import { APOLLO_REVIEW_TOOL_NAME, APOLLO_REVIEW_TOOL_PROMPT } from './prompt.js'
-import * as UI from './rows.js'
+import { APOLLO_REVIEW_TOOL_META } from '../kit/meta/apolloReview.js'
 
 const RESULT_SIZE_CAP = 100_000
 
@@ -105,12 +105,8 @@ export const ApolloReviewTool = buildTool({
   isConcurrencySafe(): boolean {
     return false
   },
-  isReadOnly(): boolean {
-    return false
-  },
-  userFacingName(): string {
-    return ''
-  },
+  isReadOnly: APOLLO_REVIEW_TOOL_META.isReadOnly,
+  userFacingName: APOLLO_REVIEW_TOOL_META.userFacingName,
   requiresUserInteraction(): boolean {
     return true
   },
@@ -242,9 +238,4 @@ export const ApolloReviewTool = buildTool({
       content,
     }
   },
-  renderToolUseMessage() {
-    return null
-  },
-  renderToolResultMessage: UI.renderToolResultMessage,
-  renderToolUseRejectedMessage: UI.renderToolUseRejectedMessage,
 })

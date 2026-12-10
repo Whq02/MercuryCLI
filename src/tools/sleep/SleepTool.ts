@@ -1,6 +1,5 @@
 import { z } from 'zod/v4'
 import { semanticNumber } from '../kit/semanticNumber.js'
-import { Text } from '../../screen/themedRenderer.js'
 import { buildTool, type ToolDef } from '../kit/tool.js'
 import { isRunInputClosed } from '../../boot/process-state/processState.js'
 import type { AppState } from '../../screen/app-state/AppState.js'
@@ -8,22 +7,15 @@ import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import { clampWait } from '../kit/waitCeiling.js'
 import { DESCRIPTION, SLEEP_TOOL_NAME, SLEEP_TOOL_PROMPT, WORKER_MAX_SLEEP_SECONDS, WORKER_SLEEP_LIMIT_NOTE } from './prompt.js'
+import {
+  MAX_SLEEP_SECONDS,
+  MIN_SLEEP_SECONDS,
+  SLEEP_TOOL_META,
+  TRACKED_SETTLE_MODEL_TAIL,
+} from '../kit/meta/sleep.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
-
-const MAX_SLEEP_SECONDS = 3600
-const MIN_SLEEP_SECONDS = 1
-const TRACKED_SETTLE_MODEL_TAIL =
-  ' Mercury tracks crewmate tasks and your own background commands for you; their completion arrives on its own, so a wait ' +
-  'never needs to run its full duration to poll one.'
-function paintedWait(seconds: unknown): string | null {
-  if (typeof seconds !== 'number') return null
-  const wait = clampWait('seconds', seconds, MIN_SLEEP_SECONDS, MAX_SLEEP_SECONDS, 's')
-  const label = `${Math.round(wait.value)}s`
-  return wait.clause === null ? label : `${label} · ${wait.clause}`
-}
-
 const TRACKED_SETTLE_POLL_MS = 250
 
 const TRACKED_ARM_GRACE_TICKS = 4
@@ -90,7 +82,7 @@ export const SleepTool = buildTool({
   searchHint: 'wait for a number of seconds without holding a shell',
   searchKeywords: ['wait', 'pause', 'rest', 'sleep', 'duration', 'delay'],
   maxResultSizeChars: 10_000,
-  userFacingName: () => 'Sleep',
+  userFacingName: SLEEP_TOOL_META.userFacingName,
   get inputSchema(): InputSchema {
     return inputSchema()
   },
@@ -100,9 +92,7 @@ export const SleepTool = buildTool({
   isConcurrencySafe() {
     return true
   },
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: SLEEP_TOOL_META.isReadOnly,
   async description() {
     return DESCRIPTION
   },
@@ -112,23 +102,7 @@ export const SleepTool = buildTool({
       ? `${SLEEP_TOOL_PROMPT}${WORKER_SLEEP_LIMIT_NOTE}`
       : SLEEP_TOOL_PROMPT
   },
-  getActivityDescription(input) {
-    const wait = paintedWait(input?.seconds)
-    return wait === null ? 'Sleeping' : `Sleeping for ${wait}`
-  },
-  renderToolUseMessage(input) {
-    return paintedWait(input?.seconds) ?? ''
-  },
-  renderToolResultMessage(output) {
-    const shown = output.message.endsWith(TRACKED_SETTLE_MODEL_TAIL)
-      ? output.message.slice(0, -TRACKED_SETTLE_MODEL_TAIL.length)
-      : output.message
-    return (
-      <Text color={output.interrupted ? 'warning' : undefined} dimColor={!output.interrupted}>
-        {shown}
-      </Text>
-    )
-  },
+  getActivityDescription: SLEEP_TOOL_META.getActivityDescription,
   mapToolResultToToolResultBlockParam(output, toolUseID) {
     return {
       tool_use_id: toolUseID,

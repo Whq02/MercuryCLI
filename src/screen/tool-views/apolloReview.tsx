@@ -1,12 +1,13 @@
-
 import * as React from 'react'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { GLYPH } from '../../screen/theme/glyphs.js'
-import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
-import { FilePathLink } from '../kit/FilePathLink.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
+import { Box, Text } from '../themedRenderer.js'
+import { GLYPH } from '../theme/glyphs.js'
+import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
+import { FilePathLink } from './kit/FilePathLink.js'
+import { MessageResponse } from './kit/MessageResponse.js'
 import { getDisplayPath } from '../../platform/files/file.js'
-import type { Output } from './ApolloReviewTool.js'
+import { APOLLO_REVIEW_TOOL_META } from '../../tools/kit/meta/apolloReview.js'
+import type { Output } from '../../tools/apollo-review/ApolloReviewTool.js'
+import type { ToolView } from './contract.js'
 
 export function ApolloReviewCard({
   summary,
@@ -73,25 +74,6 @@ export function ApolloReviewCard({
   )
 }
 
-export function renderToolResultMessage(output: Output): React.ReactNode {
-  if (!output) return null
-  return (
-    <MessageResponse>
-      <Box flexDirection="column">
-        <ApolloReviewCard
-          summary={output.summary}
-          blockers={output.blockers}
-          specFiles={output.specFiles}
-          runNote={output.runNote}
-        />
-        <Box marginLeft={2} marginTop={1}>
-          <SettledLine output={output} />
-        </Box>
-      </Box>
-    </MessageResponse>
-  )
-}
-
 function SettledLine({ output }: { output: Output }): React.ReactElement {
   const tokens = useMercuryTokens()
   if (output.blockers.length > 0) {
@@ -115,6 +97,33 @@ function SettledLine({ output }: { output: Output }): React.ReactElement {
   )
 }
 
-export function renderToolUseRejectedMessage(): React.ReactNode {
+function renderToolResultMessage(output: Output): React.ReactNode {
+  if (!output) return null
+  return (
+    <MessageResponse>
+      <Box flexDirection="column">
+        <ApolloReviewCard
+          summary={output.summary}
+          blockers={output.blockers}
+          specFiles={output.specFiles}
+          runNote={output.runNote}
+        />
+        <Box marginLeft={2} marginTop={1}>
+          <SettledLine output={output} />
+        </Box>
+      </Box>
+    </MessageResponse>
+  )
+}
+
+function renderToolUseRejectedMessage(): React.ReactNode {
   return <Text dimColor>Build not started — the user held the review.</Text>
+}
+
+export const apolloReviewToolView: ToolView<Record<string, unknown>, Output> = {
+  name: APOLLO_REVIEW_TOOL_META.name,
+  userFacingName: APOLLO_REVIEW_TOOL_META.userFacingName,
+  renderToolUseMessage: () => null,
+  renderToolResultMessage,
+  renderToolUseRejectedMessage,
 }
