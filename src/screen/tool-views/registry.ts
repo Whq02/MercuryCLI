@@ -34,6 +34,7 @@ import { powershellToolView } from './powershell.js'
 import { readMcpResourceToolView } from './readMcpResource.js'
 import { readToolView } from './read.js'
 import { recordConventionToolView } from './recordConvention.js'
+import { resumeCrewmateToolView } from './resumeCrewmate.js'
 import { rewindToolView } from './rewind.js'
 import { scheduleWakeupToolView } from './scheduleWakeup.js'
 import { serviceToolView } from './service.js'
@@ -119,6 +120,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   videoToolView,
   apolloReviewToolView,
   astSearchToolView,
+  resumeCrewmateToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
