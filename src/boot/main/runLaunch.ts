@@ -169,7 +169,7 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
   let parsedJsonSchema: Record<string, unknown> | undefined
   if (jsonSchemaOpt) {
     const { isStructuredOutputToolEnabled, getSchemaBoundStructuredOutputTool } = await import(
-      '../../tools/structured-output/StructuredOutputTool.js'
+      '../../tools/structured-output/schemaBound.js'
     )
     if (isStructuredOutputToolEnabled({ isNonInteractiveSession: true })) {
       parsedJsonSchema = JSON.parse(jsonSchemaOpt) as Record<string, unknown>

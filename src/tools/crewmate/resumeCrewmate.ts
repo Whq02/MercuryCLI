@@ -46,7 +46,7 @@ import { reconstructForCrewmateResume } from '../../engine/tool-dispatch/toolRes
 import { recordedRequestContexts, restoreBoundPrefixFromMessages } from '../../models/roads/anthropic/boundPrefixRecord.js'
 import { declareLawfulPrefixChange } from '../../models/roads/lawfulPrefixChange.js'
 import { pendingToolRosterRestore } from '../../models/roads/toolEconomy.js'
-import { getSchemaBoundStructuredOutputTool } from '../structured-output/StructuredOutputTool.js'
+import { getSchemaBoundStructuredOutputTool } from '../structured-output/schemaBound.js'
 import type { StructuredContract } from '../structured-output/contract.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../kit/names/structuredOutput.js'
 import { getCwdState } from '../../boot/process-state/processState.js'
