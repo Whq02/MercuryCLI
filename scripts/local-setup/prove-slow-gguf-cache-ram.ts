@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
-import { standInMachineEnv } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -106,8 +106,7 @@ mkdirSync(bankDir, { recursive: true })
 seedFirstRun(config, [ROOT])
 writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ folder: join(home, 'mercury-model-bank'), models: {} }))
 writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-chmodSync(join(bin, 'llama-server'), 0o755)
+writeLlamaServerStandIn(bin, join(scratch, 'stand-in.mjs'))
 const fd = openSync(ggufPath, 'w')
 writeSync(fd, buildMinimalGguf())
 ftruncateSync(fd, 2_740_937_888)

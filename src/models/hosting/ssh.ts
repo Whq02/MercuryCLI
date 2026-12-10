@@ -1,7 +1,7 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, posix, resolve } from 'node:path'
+import { delimiter, join, posix, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { sleep } from '../../platform/async/sleep.js'
 import { pollUntil, withDeadline } from '../../platform/async/deadline.js'
@@ -15,6 +15,7 @@ import { hostEngineOomWords, type HostEngineDeathFacts } from '../../commands/ll
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { endProcessTree } from '../../platform/processes/processGroup.js'
+import { hostEnv } from '../../platform/environment/hostEnv.js'
 export interface SshTarget { host: string; user?: string; key?: string; port?: number; pinnedHostsFile?: string; extraKnownHostsFile?: string; strictHostKey?: boolean }
 export interface HostRunner {
   run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string | undefined>, onStop?: () => void, outputChars?: number): Promise<string>
@@ -39,6 +40,34 @@ function powershellErrorWords(output: string): string {
     return said.length > 0 ? '\n' + said.join('\n') : ''
   })
 }
+const OPENSSH_PROGRAMS = new Set(['ssh', 'ssh-keygen', 'scp'])
+export const NO_WINDOWS_OPENSSH = "Mercury runs Windows' own OpenSSH Client for this, and this computer has none: add the OpenSSH Client under Optional features in Settings, or in an administrator PowerShell with Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0, then start again."
+const windowsOpenSshFolders = new Map<string, string | null>()
+function windowsOpenSshFolder(): string | null {
+  const env = hostEnv()
+  const root = env.SystemRoot?.trim() ?? ''
+  const key = `${root}\0${env.PATH ?? ''}`
+  const known = windowsOpenSshFolders.get(key)
+  if (known !== undefined) return known
+  let found: string | null = null
+  for (const folder of [...(root === '' ? [] : [join(root, 'System32', 'OpenSSH')]), ...(env.PATH ?? '').split(delimiter).filter(Boolean)]) {
+    const ssh = join(folder, 'ssh.exe')
+    if (!existsSync(ssh)) continue
+    const said = spawnSync(ssh, ['-V'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 })
+    if (`${said.stderr ?? ''}${said.stdout ?? ''}`.includes('OpenSSH_for_Windows')) {
+      found = folder
+      break
+    }
+  }
+  windowsOpenSshFolders.set(key, found)
+  return found
+}
+export function sshProgram(name: string): string {
+  if (process.platform !== 'win32' || !OPENSSH_PROGRAMS.has(name)) return name
+  const folder = windowsOpenSshFolder()
+  if (folder === null) throw new Error(NO_WINDOWS_OPENSSH)
+  return join(folder, `${name}.exe`)
+}
 export const SSH_SAID_NOTHING = 'the connection to the machine was lost, and ssh gave no reason'
 export const sshSaidNothing = (command: string, code: number | null, said: string): boolean => command === 'ssh' && code === 255 && said.trim() === ''
 process.once('exit', () => { for (const child of children) child.kill() })
@@ -48,7 +77,7 @@ export const hostRunner: HostRunner = {
       if (signal.aborted) { reject(new Error('Stopped')); return }
       const childEnv: NodeJS.ProcessEnv = { ...subprocessEnv(), ...env }
       if (command === 'powershell.exe') for (const key of Object.keys(childEnv)) if (key.toUpperCase() === 'PSMODULEPATH') delete childEnv[key]
-      const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: childEnv })
+      const child = spawn(sshProgram(command), args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: childEnv })
       children.add(child)
       let output = ''
       let answer = ''
@@ -69,7 +98,7 @@ export const hostRunner: HostRunner = {
     })
   },
   tunnel(args) {
-    const child = spawn('ssh', args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, env: subprocessEnv() })
+    const child = spawn(sshProgram('ssh'), args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, env: subprocessEnv() })
     children.add(child)
     let failure: string | undefined
     let tail = ''

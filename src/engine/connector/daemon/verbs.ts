@@ -79,9 +79,10 @@ export class VerbsPart {
     const clientMessageId = randomUUID()
     submitTrace('connector-agent-note', trimmed, { agentId, clientMessageId })
     try {
-      const { ensureOwnedDaemon } = await import('../../../daemon/switchboard/ensureDaemon.js')
-      if (!(await ensureOwnedDaemon())) {
-        return { state: 'refused', detail: 'the daemon that hosts sessions did not start — ↵ again starts it and retries' }
+      const { ensureOwnedDaemonWithOutcome } = await import('../../../daemon/switchboard/ensureDaemon.js')
+      const ensured = await ensureOwnedDaemonWithOutcome({ allowRetry: true })
+      if (!ensured.ok) {
+        return { state: 'refused', detail: `${ensured.reason} — ↵ again retries` }
       }
       const reply = await this.needs.rpc({
         op: SESSION_VERBS.sendWords.daemon.op,

@@ -28,20 +28,14 @@ import { toolKillReason } from '../../permissions/rules/capabilityGate.js'
 import { formatZodValidationError } from '../../tools/kit/toolErrors.js'
 import { processPreMappedToolResultBlock } from './toolResultStorage.js'
 import { RESULT_ROOM_WORDS, resultRoomFor, tokensOfResultText } from '../run/resultRoom.js'
-import {
-  extractDiscoveredToolNames,
-  isToolSearchEnabledOptimistic,
-  isToolSearchToolAvailable,
-} from '../messages/toolSearch.js'
-import { isDeferredToolFor, TOOL_SEARCH_TOOL_NAME } from '../../tools/tool-search/prompt.js'
-import { deferralSearchIsServerSide, deferralWireFormFor } from '../../models/roads/deferralWire.js'
+import { buildSchemaNotSentHint, loadRoadSentence, schemaHintSilence, schemaNotSentWords } from './schemaNotSentHint.js'
+export { buildSchemaNotSentHint }
 import { repairToolInput, toolCallRefusalResultText } from '../../models/roads/toolCallGate.js'
 import { outputSchemaMismatch } from './toolOutputCheck.js'
-import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { EDIT_TOOL_NAME } from '../../tools/kit/names/edit.js'
 import { READ_TOOL_NAME } from '../../tools/kit/names/read.js'
 import { WRITE_TOOL_NAME } from '../../tools/kit/names/write.js'
-import { NOTEBOOK_EDIT_TOOL_NAME } from '../../tools/notebook-edit/constants.js'
+import { NOTEBOOK_EDIT_TOOL_NAME } from '../../tools/kit/names/notebookEdit.js'
 import { refusalWithReason, ruleSentence, wholeToolDenyRulesCovering, withRuleReason } from '../../permissions/rules/ruleReason.js'
 import { displayToolName } from './toolNameDisplay.js'
 import type { HookAnnounce, HookPermissionOutcome } from './toolHooks.js'
@@ -97,53 +91,6 @@ const SLOW_PHASE_THRESHOLD_MS = 2000
 const PRE_TOOL_HOOK_DURATION_METRIC = 'pre_tool_hook_duration_ms'
 
 const SIMULATED_EDIT_MARKER = '_simulatedSedEdit'
-
-type SchemaHintAsk = {
-  tool: Tool
-  messages: Message[]
-  tools: readonly { name: string }[]
-  model: string
-}
-
-type SchemaHintSilence =
-  | 'tool-search-off'
-  | 'tool-search-not-callable'
-  | 'schema-sent'
-  | 'server-side-search'
-  | 'already-loaded'
-
-const SCHEMA_HINT_SILENCES: ReadonlyArray<readonly [SchemaHintSilence, (ask: SchemaHintAsk) => boolean]> = [
-  ['tool-search-off', () => !isToolSearchEnabledOptimistic()],
-  ['tool-search-not-callable', ({ tools }) => !isToolSearchToolAvailable(tools)],
-  ['schema-sent', ({ tool, model, messages }) => !isDeferredToolFor(tool, model, undefined, messages)],
-  ['server-side-search', ({ model }) => deferralSearchIsServerSide(deferralWireFormFor(model).form)],
-  ['already-loaded', ({ tool, messages }) => extractDiscoveredToolNames(messages).has(tool.name)],
-]
-
-function schemaHintSilence(ask: SchemaHintAsk): SchemaHintSilence | null {
-  return SCHEMA_HINT_SILENCES.find(([, holds]) => holds(ask))?.[0] ?? null
-}
-
-function loadRoadSentence(toolName: string): string {
-  return `Load it with one call — ${TOOL_SEARCH_TOOL_NAME} with query "select:${toolName}" — then make this call again.`
-}
-
-function schemaNotSentWords(toolName: string): string {
-  return (
-    `\n\nThe ${toolName} schema was not in this turn's request: the tool sits in the deferred set and nothing in this conversation has loaded it yet. ` +
-    `Without the schema in front of you, every typed parameter (an array, a number, a boolean) went out as a string, and the parser refused the call for that. ` +
-    loadRoadSentence(toolName)
-  )
-}
-
-export function buildSchemaNotSentHint(
-  tool: Tool,
-  messages: Message[],
-  tools: readonly { name: string }[],
-  model: string = getEngineModel(),
-): string | null {
-  return schemaHintSilence({ tool, messages, tools, model }) === null ? schemaNotSentWords(tool.name) : null
-}
 
 function extractKillTarget(toolName: string, input: AnyObject): string | undefined {
   let target: string | undefined

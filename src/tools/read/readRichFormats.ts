@@ -1,6 +1,5 @@
 import { closeSync, copyFileSync, existsSync, mkdtempSync, readSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { createHash } from 'node:crypto'
 import { basename, join, posix } from 'node:path'
 import { officeWord, officeSlides, officeComments, officeOdf, officeRelationships, officeSheetNames, officeSlideIds, officeSpreadsheet } from './officeText.js'
 import { pathToFileURL } from 'node:url'
@@ -9,79 +8,46 @@ import { hasBinaryExtension } from './binaryExtensions.js'
 import { formatFileSize } from '../../platform/text/format.js'
 import { openRegularFileSync, readRegularFileSync } from './regularFile.js'
 
+import {
+  parseRichFormatTarget,
+  parseSqliteSubtarget,
+  renderSqliteRow,
+  renderSqliteValue,
+  RICH_CONTAINER_MAX_BYTES,
+  RICH_ENTRY_MAX_BYTES,
+  selectSqliteRows,
+  sqliteKeyBinding,
+  sqliteRowAmbiguousMessage,
+  sqliteRowIdentity,
+  sqliteTableShape,
+  statBoundedContainer,
+  type ParsedRichTarget,
+  type SqliteDb,
+  type SqliteRowSelector,
+  type SqliteStmt,
+} from '../../platform/files/sqliteTargetPreview.js'
+
 const ARCHIVE_EXTENSIONS = new Set(['zip', 'tar', 'tgz'])
-const SQLITE_EXTENSIONS = new Set(['sqlite', 'sqlite3', 'db'])
-const DOCUMENT_EXTENSIONS = new Set(['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'epub', 'rtf'])
 
-export const RICH_CONTAINER_MAX_BYTES = 16 * 1024 * 1024
-export const RICH_ENTRY_MAX_BYTES = 4 * 1024 * 1024
-
-type RichFormatKind = 'archive' | 'sqlite' | 'document'
-
-export interface ParsedRichTarget {
-  kind: RichFormatKind
-  containerPath: string
-  ext: string
-  subtarget?: string
+export {
+  parseRichFormatTarget,
+  parseSqliteSubtarget,
+  renderSqliteRow,
+  renderSqliteValue,
+  RICH_CONTAINER_MAX_BYTES,
+  RICH_ENTRY_MAX_BYTES,
+  selectSqliteRows,
+  sqliteKeyBinding,
+  sqliteRowAmbiguousMessage,
+  sqliteRowIdentity,
+  sqliteTableShape,
+  statBoundedContainer,
+  type ParsedRichTarget,
+  type SqliteDb,
+  type SqliteRowSelector,
 }
-
-function lowerName(filePath: string): string {
-  return (filePath.split(/[\\/]/).pop() ?? '').toLowerCase()
-}
-
-function classifyRichFormatExtension(filePath: string): { kind: RichFormatKind; ext: string } | null {
-  const name = lowerName(filePath)
-  if (name.endsWith('.tar.gz')) return { kind: 'archive', ext: 'tar.gz' }
-  const dot = name.lastIndexOf('.')
-  if (dot === -1) return null
-  const ext = name.slice(dot + 1)
-  if (ARCHIVE_EXTENSIONS.has(ext)) return { kind: 'archive', ext }
-  if (SQLITE_EXTENSIONS.has(ext)) return { kind: 'sqlite', ext }
-  if (DOCUMENT_EXTENSIONS.has(ext)) return { kind: 'document', ext }
-  return null
-}
-
 export function isRichFormatReadable(filePath: string): boolean {
   return parseRichFormatTarget(filePath) !== null
-}
-
-const CONTAINER_SUBTARGET_RE = /^(.+?\.(?:tar\.gz|zip|tar|tgz|sqlite3|sqlite|db))(?:::|!\/|!|:)([\s\S]+)$/i
-
-export function parseRichFormatTarget(filePath: string): ParsedRichTarget | null {
-  const m = CONTAINER_SUBTARGET_RE.exec(filePath)
-  if (m) {
-    const containerPath = m[1]!
-    const subtarget = m[2]!.trim()
-    if (subtarget !== '') {
-      const container = classifyRichFormatExtension(containerPath)
-      if (container && (container.kind === 'archive' || container.kind === 'sqlite')) {
-        return {
-          kind: container.kind,
-          containerPath,
-          ext: container.ext,
-          subtarget,
-        }
-      }
-    }
-  }
-  const direct = classifyRichFormatExtension(filePath)
-  if (direct !== null) {
-    return { kind: direct.kind, containerPath: filePath, ext: direct.ext }
-  }
-  return null
-}
-
-export function statBoundedContainer(filePath: string, maximum = RICH_CONTAINER_MAX_BYTES): number {
-  const st = statSync(filePath)
-  if (!st.isFile()) {
-    throw new Error(`Not a regular file: ${filePath}`)
-  }
-  if (st.size > maximum) {
-    throw new Error(
-      `Container file (${formatFileSize(st.size)}) exceeds the maximum allowed container size (${formatFileSize(maximum)}): ${filePath}`,
-    )
-  }
-  return st.size
 }
 
 export interface ArchiveEntryMeta {
@@ -951,158 +917,7 @@ export function renderDocumentBytes(buf: Buffer, ext: string, filePath = `docume
   return `(document: ${ext})\n${body}`.trimEnd()
 }
 
-type SqliteStmt = {
-  all(...params: unknown[]): Record<string, unknown>[]
-  safeIntegers?(on: boolean): SqliteStmt
-  setReadBigInts?(on: boolean): void
-  finalize?(): void
-}
-export type SqliteDb = {
-  prepare(sql: string): SqliteStmt
-  close(): unknown
-}
-
 const SQLITE_SAMPLE_ROWS = 20
-const SQLITE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
-
-export type SqliteRowSelector = { column: string | null; value: string }
-
-export function parseSqliteSubtarget(
-  subtarget: string,
-): { ok: true; table: string; selector: SqliteRowSelector | null } | { ok: false; reason: string } {
-  const slash = subtarget.indexOf('/')
-  const table = (slash === -1 ? subtarget : subtarget.slice(0, slash)).trim()
-  if (!SQLITE_IDENTIFIER.test(table)) {
-    return {
-      ok: false,
-      reason: `"${table}" is not a table name: a table is named with letters, digits and underscores only (db.sqlite:table or db.sqlite:table/key).`,
-    }
-  }
-  if (slash === -1) return { ok: true, table, selector: null }
-  const rest = subtarget.slice(slash + 1).trim()
-  if (rest === '') {
-    return { ok: false, reason: `The row selector after "${table}/" is empty: name the row as ${table}/<key> or ${table}/<column>=<value>.` }
-  }
-  const eq = rest.indexOf('=')
-  const column = eq === -1 ? null : rest.slice(0, eq).trim()
-  const value = (eq === -1 ? rest : rest.slice(eq + 1)).trim()
-  const sqlLike = (s: string): boolean =>
-    /[;'"`\u0000-\u001f]|--|\/\*|\s+(?:OR|AND|UNION|SELECT|INSERT|UPDATE|DELETE|DROP|WHERE)\b/i.test(s)
-  if (column !== null && !SQLITE_IDENTIFIER.test(column)) {
-    if (/\s|--|\/\*|;/.test(column)) {
-      return { ok: false, reason: `The row selector "${rest}" is a key value, never SQL: quotes, SQL clauses, semicolons and control characters are refused.` }
-    }
-    return { ok: false, reason: `"${column}" is not a column name: a column is named with letters, digits and underscores only (${table}/<column>=<value>).` }
-  }
-  if (value === '') {
-    return { ok: false, reason: `The row selector "${rest}" names no value: write ${table}/<key> or ${table}/<column>=<value>.` }
-  }
-  if (sqlLike(value)) {
-    return { ok: false, reason: `The row selector "${rest}" is a key value, never SQL: quotes, SQL clauses, semicolons and control characters are refused.` }
-  }
-  return { ok: true, table, selector: { column, value } }
-}
-
-type SqliteColumnInfo = { cid: number; name: string; type: string; notnull: number; dflt_value: unknown; pk: number }
-
-type SqliteRowAddress =
-  | { kind: 'column'; column: string }
-  | { kind: 'rowid'; column: string }
-  | { kind: 'composite'; columns: string[] }
-
-export function sqliteTableShape(db: SqliteDb, table: string): { columns: SqliteColumnInfo[]; address: SqliteRowAddress } {
-  const columns = db.prepare(`PRAGMA table_xinfo(${quoteIdent(table)})`).all() as SqliteColumnInfo[]
-  const keyed = columns.filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk)
-  if (keyed.length === 1) return { columns, address: { kind: 'column', column: keyed[0]!.name } }
-  if (keyed.length > 1) return { columns, address: { kind: 'composite', columns: keyed.map(c => c.name) } }
-  const column = ['rowid', '_rowid_', 'oid'].find(alias => !columns.some(c => c.name.toLowerCase() === alias))
-  if (column === undefined) throw new Error(`Table "${table}" shadows rowid, _rowid_ and oid; no hidden row id is addressable.`)
-  return { columns, address: { kind: 'rowid', column } }
-}
-
-export function sqliteKeyBinding(value: string): bigint | string {
-  if (/^(?:0|-?[1-9]\d{0,19})$/.test(value)) {
-    const big = BigInt(value)
-    if (big >= -9223372036854775808n && big <= 9223372036854775807n) return big
-  }
-  return value
-}
-
-function sqliteRows(db: SqliteDb, sql: string, params: unknown[]): Record<string, unknown>[] {
-  const stmt = db.prepare(sql)
-  stmt.setReadBigInts?.(true)
-  return (stmt.safeIntegers?.(true) ?? stmt).all(...params)
-}
-
-export function selectSqliteRows(
-  db: SqliteDb,
-  table: string,
-  shape: { columns: SqliteColumnInfo[]; address: SqliteRowAddress },
-  selector: SqliteRowSelector,
-): { matchColumn: string; rows: Record<string, unknown>[] } {
-  const { address } = shape
-  let matchColumn: string
-  if (selector.column === null) {
-    if (address.kind === 'composite') {
-      throw new Error(
-        `Table "${table}" has a composite primary key (${address.columns.join(', ')}); select a row with ${table}/<column>=<value>.`,
-      )
-    }
-    matchColumn = address.column
-  } else {
-    const known = shape.columns.some(c => c.name === selector.column) || (address.kind === 'rowid' && selector.column === address.column)
-    if (!known) {
-      throw new Error(`Table "${table}" has no column "${selector.column}" (columns: ${shape.columns.map(c => c.name).join(', ')}).`)
-    }
-    matchColumn = selector.column
-  }
-  const projection = address.kind === 'rowid' ? `${quoteIdent(address.column)} AS ${quoteIdent(address.column)}, *` : '*'
-  const rows = sqliteRows(
-    db,
-    `SELECT ${projection} FROM ${quoteIdent(table)} WHERE ${quoteIdent(matchColumn)} = ? LIMIT 3`,
-    [sqliteKeyBinding(selector.value)],
-  )
-  return { matchColumn, rows }
-}
-
-export function renderSqliteValue(v: unknown): string {
-  if (v === null || v === undefined) return 'null'
-  if (typeof v === 'bigint') {
-    return v >= BigInt(Number.MIN_SAFE_INTEGER) && v <= BigInt(Number.MAX_SAFE_INTEGER) ? String(v) : JSON.stringify(String(v))
-  }
-  if (v instanceof Uint8Array || Buffer.isBuffer(v)) return JSON.stringify(`<BLOB ${v.byteLength}B>`)
-  if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') return JSON.stringify(v)
-  return JSON.stringify(String(v))
-}
-
-export function sqliteRowIdentity(row: Record<string, unknown>, shape: ReturnType<typeof sqliteTableShape>): string {
-  const hash = createHash('sha256')
-  const columns = shape.columns.map(column => column.name)
-  if (shape.address.kind === 'rowid') columns.unshift(shape.address.column)
-  for (const column of columns) {
-    const name = Buffer.from(column)
-    hash.update(`${name.byteLength}:`).update(name)
-    const value = row[column]
-    if (value === null) hash.update('null;')
-    else if (value instanceof Uint8Array) hash.update(`blob:${value.byteLength}:`).update(value)
-    else if (typeof value === 'bigint') hash.update(`integer:${value};`)
-    else if (typeof value === 'number') {
-      const bytes = Buffer.allocUnsafe(8)
-      bytes.writeDoubleBE(value)
-      hash.update('real:').update(bytes)
-    } else {
-      const bytes = Buffer.from(String(value))
-      hash.update(`${typeof value}:${bytes.byteLength}:`).update(bytes)
-    }
-  }
-  return hash.digest('hex')
-}
-
-export function renderSqliteRow(row: Record<string, unknown>): string {
-  const fields = Object.keys(row).map(key => `  ${JSON.stringify(key)}: ${renderSqliteValue(row[key])}`)
-  return `{\n${fields.join(',\n')}\n}\n`
-}
-
 function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`
 }
@@ -1135,9 +950,6 @@ function sqliteRowNotFoundMessage(table: string, matchColumn: string, value: str
   return `No row of table "${table}" has ${matchColumn} = ${value} in ${dbPath}.`
 }
 
-export function sqliteRowAmbiguousMessage(table: string, matchColumn: string, value: string): string {
-  return `More than one row of table "${table}" has ${matchColumn} = ${value}; select the row by its key column instead.`
-}
 
 function renderSqliteRowTarget(
   db: SqliteDb,

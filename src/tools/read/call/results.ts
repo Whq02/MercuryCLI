@@ -4,7 +4,7 @@ export const resultLineAnchors = new WeakSet<object>()
 
 export const resultOutlineBodies = new WeakMap<object, string>()
 
-export const resultResolvedNames = new WeakMap<object, string>()
+export { resultResolvedNames } from '../../kit/readResolvedNames.js'
 export const resultPreRenderedBody = new WeakMap<object, string>()
 export const resultWithoutProfileHint = new WeakSet<object>()
 

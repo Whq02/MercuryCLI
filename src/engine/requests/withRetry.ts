@@ -17,7 +17,7 @@ import { handleOAuth401Error } from '../../models/sign-in/lifecycle/oauthLifecyc
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { isRevokedSignInText } from '../../models/roads/credentialWall.js'
 import { logError } from '../../platform/logs/errorLog.js'
-import { createSystemAPIErrorMessage } from '../messages/messages.js'
+import { createSystemAPIErrorMessage } from '../message-shapes/systemMessages.js'
 import { isNonCustomOpusModel } from '../../models/catalogue/engineModel.js'
 import { disableKeepAlive, resetApiConnectionPool } from '../../platform/network/proxy.js'
 import { sleep } from '../../platform/async/sleep.js'

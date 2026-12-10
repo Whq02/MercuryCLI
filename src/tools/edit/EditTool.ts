@@ -6,19 +6,11 @@ import { checkWritePermissionForTool } from '../../permissions/rules/filesystem.
 import { windowsPathNeedsPermission } from '../../permissions/rules/windowsPath.js'
 import { expandStructuredTargetPath, hostPathOfWriteTarget, isSqliteRowTarget, sqliteRowRewindNote } from '../write/structuredTargets.js'
 import { EDIT_TOOL_NAME } from '../kit/names/edit.js'
+import { EDIT_TOOL_META } from '../kit/meta/edit.js'
 import { getEditToolDescription } from './prompt.js'
 import { inputSchema, outputSchema, type FileEditInput } from './schema.js'
 import { areFileEditsInputsEquivalent, locateActualString } from './call/editMatching.js'
 import { EDIT_RESULT_CLOSE, editResultHead } from './editResult.js'
-import {
-  getToolUseSummary,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
-  settledToolUseHead,
-  userFacingName,
-} from './rows.js'
 import { HUNK_SPAN_ELISION, type Output, type FarHeld, hasText, editMode } from './call/fileFacts.js'
 import { validateEditInput } from './call/validate.js'
 import { editFileCall, type EditToolSelf } from './call/call.js'
@@ -36,7 +28,7 @@ function editToolItself(): EditToolSelf {
 }
 
 export const EditTool = buildTool({
-  name: EDIT_TOOL_NAME,
+  name: EDIT_TOOL_META.name,
   strict: true,
   keepEmptyInputs: ['old_string', 'new_string'],
   straightQuoteInputs: ['file_path'],
@@ -56,16 +48,10 @@ export const EditTool = buildTool({
       options?.model,
     )
   },
-  userFacingName,
-  getToolUseSummary,
-  getActivityDescription(input?: Partial<FileEditInput>) {
-    return input?.file_path ? `Editing ${input.file_path}` : 'Editing a file'
-  },
-  renderToolUseMessage,
-  settledToolUseHead,
-  renderToolUseRejectedMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
+  isReadOnly: EDIT_TOOL_META.isReadOnly,
+  userFacingName: EDIT_TOOL_META.userFacingName,
+  getToolUseSummary: EDIT_TOOL_META.getToolUseSummary,
+  getActivityDescription: EDIT_TOOL_META.getActivityDescription,
   getPath(input?: { file_path?: string }) {
     const filePath = input?.file_path
     if (!filePath) return getCwd()
