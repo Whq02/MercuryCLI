@@ -95,6 +95,7 @@ export async function processBashCommand(
       nestedContext,
       async () => ({ behavior: 'allow' as const, updatedInput: {} }),
       createAssistantMessage({ content: `! ${inputString}` }),
+      undefined,
     )
     const data = result.data as Out
     return {
