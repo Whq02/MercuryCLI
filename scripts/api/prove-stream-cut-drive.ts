@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
+import { mintLoopbackCertificate } from '../lib/loopbackCertificate.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const HERE = import.meta.dir
@@ -44,21 +45,18 @@ const SCRATCH = join(realpathSync(process.env.MERCURY_CONFIG_DIR ?? tmpdir()), `
 mkdirSync(SCRATCH, { recursive: true })
 if (!KEEP) process.on('exit', () => rmSync(SCRATCH, { recursive: true, force: true }))
 
-const minted = spawnSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', join(SCRATCH, 'key.pem'), '-out', join(SCRATCH, 'cert.pem'), '-days', '3650', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { encoding: 'utf8' })
-const TLS = minted.status === 0 && existsSync(join(SCRATCH, 'cert.pem'))
-console.log(`bundle: ${DIST}\nnode: ${NODE}\nwire: ${TLS ? 'TLS with ALPN h2 and http/1.1 offered (the client picks)' : `plain HTTP/1.1 (openssl minted no certificate: ${(minted.error?.message ?? minted.stderr ?? '').trim().slice(0, 120)})`}`)
+const loopback = mintLoopbackCertificate(SCRATCH)
+console.log(`bundle: ${DIST}\nnode: ${NODE}\nwire: TLS with ALPN h2 and http/1.1 offered (the client picks)`)
 
 type Seen = { stream: boolean; step: string; protocol: string; connection: number }
 type Fixture = { port: number; dir: string; seen: () => Seen[]; kill: () => void }
 async function startFixture(name: string, plan: string): Promise<Fixture> {
   const dir = join(SCRATCH, name)
   mkdirSync(dir, { recursive: true })
-  if (TLS) {
-    writeFileSync(join(dir, 'key.pem'), readFileSync(join(SCRATCH, 'key.pem')))
-    writeFileSync(join(dir, 'cert.pem'), readFileSync(join(SCRATCH, 'cert.pem')))
-  }
+  writeFileSync(join(dir, 'key.pem'), readFileSync(loopback.keyPath))
+  writeFileSync(join(dir, 'cert.pem'), readFileSync(loopback.certPath))
   writeFileSync(join(dir, 'seen.jsonl'), '')
-  const child = spawn(NODE, [FIXTURE, '--dir', dir, '--plan', plan, '--handoff-mark', HANDOFF_ASK_MARK, ...(TLS ? ['--tls'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(NODE, [FIXTURE, '--dir', dir, '--plan', plan, '--handoff-mark', HANDOFF_ASK_MARK], { stdio: ['ignore', 'pipe', 'pipe'] })
   const port = await new Promise<number>((resolvePort, reject) => {
     const killer = setTimeout(() => reject(new Error('fixture never printed its port; run scripts/api/streamCutFixture.mjs by hand to see why')), 20_000)
     child.stdout!.on('data', (chunk: Buffer) => {
@@ -111,7 +109,7 @@ function runProduct(fixture: Fixture, prompt: string): Run {
     MERCURY_HOME: join(home, 'proof-home'),
     MERCURY_HEALTH_STATE_DIR: join(home, 'health-state'),
     ANTHROPIC_API_KEY: PROBE_KEY,
-    ANTHROPIC_BASE_URL: `${TLS ? 'https' : 'http'}://127.0.0.1:${fixture.port}`,
+    ANTHROPIC_BASE_URL: `https://127.0.0.1:${fixture.port}`,
     MERCURY_CREDENTIAL_STORE: 'file',
     MERCURY_LOCAL_PROBE_TARGETS: 'none',
     MERCURY_MAX_RETRIES: '2',
@@ -120,7 +118,7 @@ function runProduct(fixture: Fixture, prompt: string): Run {
     MERCURY_VERIFY_EVIDENCE: '0',
     MERCURY_TERMINAL_TITLE: '0',
     BROWSER: '/usr/bin/true',
-    ...(TLS ? { NODE_EXTRA_CA_CERTS: join(SCRATCH, 'cert.pem') } : {}),
+    NODE_EXTRA_CA_CERTS: loopback.certPath,
   }
   delete env.NODE_ENV
   delete env.ANTHROPIC_AUTH_TOKEN
