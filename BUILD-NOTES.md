@@ -224,7 +224,10 @@ against their checked-in lock files before a byte is consumed.
   `mercury_native_whisper.<platform>.node` (the on-device transcriber,
   whisper.cpp through cmake) and `mercury_native_desktop.<platform>.node`
   (the desktop driver for computer use), with every linked crate's licence
-  text under `licenses/`, a `NOTICES.json` crate inventory, and a manifest
+  text under `licenses/`, a `NOTICES.json` crate inventory that also names
+  the Rust standard library the toolchain links into every file (at
+  `rustc`'s release, its MIT and Apache-2.0 texts from
+  `vendor/rust-std-licences/` under `licenses/std-<release>/`), and a manifest
   carrying each file's sha256 and the digest of the sources it was built
   from. One run builds every file it can; `--pack voice`, `whisper`,
   `desktop` or `embed` names a file whose failure fails the run, and with
@@ -466,8 +469,14 @@ dependency, a vendor payload or what the bundles import changes (`bun run
 build.ts && bun scripts/distribution/generate-third-party-notices.ts`, or
 `bun run version:sync` after a build); a drift check
 (`scripts/distribution/prove-distribution-notices.ts`) holds its package
-list exactly equal to `dist/bundled-packages.json`, and the packager refuses
-an archive whose `NOTICES.md` misses a package the bundles carry.
+list exactly equal to `dist/bundled-packages.json` and its preserved NOTICE
+files to those of the same packages, and requires it to name the Rust
+standard library over its two texts wherever a file built from Rust ships
+(each archive's launcher, every payload in `dist/` with such a file, and the
+`NOTICES.json` beside it) and to name what Mercury downloads on use at the
+pins the built bundles and `vendor/dap-adapters.lock.json` carry (llama.cpp
+with NVIDIA's CUDA runtime, CodeLLDB, PHP Debug); the packager refuses an
+archive whose `NOTICES.md` misses a package the bundles carry.
 
 Pins with a reason visible in the source:
 

@@ -30,7 +30,7 @@ export function cliChunksOf(manifest) {
   return chunks
 }
 
-const NATIVE_LAUNCHERS = {
+export const NATIVE_LAUNCHERS = {
   'windows-x64': 'mercury.exe',
   'windows-arm64': 'mercury.exe',
   'macos-arm64': 'mercury-native',

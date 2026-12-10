@@ -3,7 +3,10 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { join, resolve } from 'node:path'
 import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
 import { CURRENT_NOTICE_SLOTS } from '../../src/platform/product/legalNotice.js'
-import { BUNDLED_PACKAGES_FILE, licenceTextOf, normalizeLicenceText, readBundledPackages, type BundledPackage, type LicenceText } from './bundledPackages.ts'
+import { LLAMACPP_RELEASE, LLAMACPP_RELEASE_ASSETS, type LlamaReleaseAsset } from '../../src/models/local-engine/server/identity.ts'
+import { NATIVE_LAUNCHERS } from '../release/payloadContract.mjs'
+import { RUST_STD, rustStdTexts } from '../vendor/rustStd.ts'
+import { BUNDLED_PACKAGES_FILE, licenceTextOf, normalizeLicenceText, noticeFilesOf, readBundledPackages, type BundledPackage, type LicenceText } from './bundledPackages.ts'
 import { inlinedCodeClause, sourceAttributionLines } from './sourceAttributions.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -12,7 +15,7 @@ const ROW = {
   assets: 'THIRD_PARTY_NOTICES.md',
   generator: 'bun run build.ts && bun scripts/distribution/generate-third-party-notices.ts',
   check: 'bun scripts/distribution/prove-distribution-notices.ts',
-  sources: 'package.json bun.lock vendor/*.lock.json scripts/vendor/patches/*.patch scripts/distribution/sourceAttributions.ts',
+  sources: 'package.json bun.lock vendor/*.lock.json vendor/rust-std-licences/*.txt scripts/vendor/patches/*.patch scripts/vendor/rustStd.ts scripts/distribution/sourceAttributions.ts scripts/release/payloadContract.mjs src/models/local-engine/server/identity.ts',
 }
 if (registerOnlyRequested(ROW)) process.exit(0)
 
@@ -93,70 +96,37 @@ const tsMeta = pkgMeta('typescript')
 const treeSitterMeta = pkgMeta('@vscode/tree-sitter-wasm')
 const ripgrepMeta = pkgMeta('@vscode/ripgrep')
 
-interface FoundNotice {
-  pkg: string
-  version: string
-  file: string
-  content: string
-}
-function sweepNoticeFiles(): FoundNotice[] {
-  const found: FoundNotice[] = []
-  const NOTICE_RE = /^NOTICE(\.(txt|md))?$/i
-  const walk = (dir: string): void => {
-    let entries: string[]
-    try {
-      entries = readdirSync(dir)
-    } catch {
-      return
-    }
-    const hasPkgJson = entries.includes('package.json')
-    if (hasPkgJson) {
-      for (const e of entries) {
-        if (NOTICE_RE.test(e) && statSync(join(dir, e)).isFile()) {
-          let name = dir
-          let version = '?'
-          try {
-            const meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: string; version?: string }
-            name = meta.name ?? dir
-            version = meta.version ?? '?'
-          } catch {
-          }
-          found.push({ pkg: name, version, file: e, content: readFileSync(join(dir, e), 'utf8') })
-        }
-      }
-    }
-    for (const e of entries) {
-      if (e === '.bin' || e === '.cache') continue
-      const full = join(dir, e)
-      try {
-        if (statSync(full).isDirectory()) walk(full)
-      } catch {
-      }
-    }
-  }
-  walk(join(ROOT, 'node_modules'))
-  return found.sort((a, b) => (a.pkg < b.pkg ? -1 : a.pkg > b.pkg ? 1 : 0))
-}
-const preservedNotices = sweepNoticeFiles()
+const preservedNotices = rows.flatMap(pkg => noticeFilesOf(ROOT, pkg).map(notice => ({ pkg, ...notice })))
 
-type LockEntry = [string, string?, { os?: unknown; cpu?: unknown; optionalDependencies?: Record<string, string> }?]
-function platformFamilies(): Map<string, Array<[string, string]>> {
-  const { packages } = Bun.JSONC.parse(readFileSync(join(ROOT, 'bun.lock'), 'utf8')) as { packages: Record<string, LockEntry> }
-  const families = new Map<string, Array<[string, string]>>()
-  for (const [, , meta] of Object.values(packages)) {
-    const members = Object.keys(meta?.optionalDependencies ?? {})
-      .filter(name => packages[name]?.[2]?.os !== undefined || packages[name]?.[2]?.cpu !== undefined)
-      .sort()
-      .map((name): [string, string] => [name, packages[name]![0].slice(packages[name]![0].lastIndexOf('@') + 1)])
-    for (const [name] of members) families.set(name, members)
-  }
-  return families
+const SYSTEM_WORDS: Record<string, string> = { darwin: 'macOS', linux: 'Linux', win32: 'Windows', windows: 'Windows', macos: 'macOS' }
+const llamaArchives = Object.entries(LLAMACPP_RELEASE_ASSETS) as Array<[string, LlamaReleaseAsset]>
+const cudaRuntimes = new Map<string, string[]>()
+for (const [build, asset] of llamaArchives) {
+  if (asset.runtime === undefined) continue
+  const [system = '', arch = ''] = build.split('-')
+  const where = `${SYSTEM_WORDS[system] ?? system} ${arch}`
+  cudaRuntimes.set(where, [...(cudaRuntimes.get(where) ?? []), /cuda-([\d.]+)/.exec(build)?.[1] ?? build])
 }
-const families = platformFamilies()
-const noticeSections = preservedNotices
-  .filter((n, i) => !preservedNotices.slice(0, i).some(earlier => families.get(earlier.pkg)?.some(([name]) => name === n.pkg)))
-  .map(n => ({ heads: families.get(n.pkg) ?? [[n.pkg, n.version] as [string, string]], file: n.file, content: n.content }))
-  .sort((a, b) => (a.heads[0]![0] < b.heads[0]![0] ? -1 : a.heads[0]![0] > b.heads[0]![0] ? 1 : 0))
+const debugAdapters = Object.values(JSON.parse(readFileSync(join(ROOT, 'vendor/dap-adapters.lock.json'), 'utf8')) as Record<string, { title: string; version: string; license: string; repository: string; licenseFiles: string[] }>)
+const fetchedOnUse = [
+  `- **llama.cpp** ${LLAMACPP_RELEASE.build} (downloaded when Mercury's local engine is set up on a machine, never in the archive) — the ggml authors, MIT (https://github.com/ggml-org/llama.cpp). The engine downloads the one archive of release ${LLAMACPP_RELEASE.build} (commit ${LLAMACPP_RELEASE.commit}) that fits the machine, from https://github.com/ggml-org/llama.cpp/releases/tag/${LLAMACPP_RELEASE.build}. Receipt: src/models/local-engine/server/identity.ts (url · bytes · sha256 for each of its ${llamaArchives.length} archives); the download verifies the digest before the archive is unpacked.`,
+  `- **NVIDIA CUDA runtime** (downloaded with a CUDA build of llama.cpp, never in the archive) — NVIDIA Corporation's, under the NVIDIA Software License Agreement and its CUDA Supplement (https://docs.nvidia.com/cuda/eula/index.html), whose Attachment A names the runtime files an application may carry. Mercury downloads it on the machine that runs it and does not redistribute it: where the machine's NVIDIA driver and card take a CUDA build (CUDA ${[...cudaRuntimes].map(([where, versions]) => `${versions.join(' and ')} on ${where}`).join(', ')}), the engine downloads that build's runtime archive from the same llama.cpp release, where ggml-org publishes it, and verifies its digest the same way.`,
+  ...debugAdapters.map(pin => `- **${pin.title}** ${pin.version} (downloaded the first time a debug session needs it, once you allow the download, never in the archive) — ${pin.license} (${pin.repository}). Receipt: vendor/dap-adapters.lock.json (url · bytes · sha256 per platform); the download verifies the digest before the archive is unpacked, and the adapter's licence (\`${pin.licenseFiles.join('`, `')}\`) is kept beside it.`),
+]
+
+const RUST_BUILT_PAYLOADS: ReadonlyArray<readonly [string, string]> = [
+  ['native', 'the native library, which Mercury builds'],
+  ['brush', "the shell engine, built here from its crate for Windows and upstream's build elsewhere"],
+  ['ripgrep', 'ripgrep'],
+  ['node', 'the Node.js runtime, whose V8 carries Rust code for Temporal'],
+  ['image-processor', 'libvips, through its SVG loader librsvg'],
+  ['js-debug', "js-debug's helpers for Windows"],
+]
+const launchers = new Map<string, string[]>()
+for (const [target, file] of Object.entries(NATIVE_LAUNCHERS) as Array<[string, string]>) {
+  const system = SYSTEM_WORDS[target.split('-')[0]!] ?? target
+  launchers.set(file, [...new Set([...(launchers.get(file) ?? []), system])])
+}
 
 const lines: string[] = []
 lines.push('# Third-party notices — Mercury')
@@ -249,6 +219,7 @@ lines.push(
   lines.push(
     `- **Whisper speech models** (downloaded on first use into the config home, never in the archive) — OpenAI Whisper weights (Copyright (c) 2022 OpenAI, MIT, https://github.com/openai/whisper), converted to the ggml format by the whisper.cpp authors (https://huggingface.co/ggerganov/whisper.cpp, MIT). Receipt: vendor/whisper-models.lock.json (url · bytes · sha256 per model); the download verifies the digest before the file takes its name.`,
     `- **Parakeet speech models** — NVIDIA Parakeet TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) is licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); ggml-org converted and quantized the weights (https://huggingface.co/ggml-org/parakeet-GGUF). SHA-256 and file size are pinned in vendor/whisper-models.lock.json.`,
+    ...fetchedOnUse,
   )
   lines.push(
     `- **desktop driver** (\`${native}/mercury_native_desktop.<platform>.node\`) — drives the platform's own screen and input layers and statically links png (MIT OR Apache-2.0, https://github.com/image-rs/image-png), the objc2 family on macOS (MIT, https://github.com/madsmtm/objc2), the windows crate on Windows (MIT OR Apache-2.0, https://github.com/microsoft/windows-rs) and x11rb on Linux (MIT OR Apache-2.0, https://github.com/psychon/x11rb).`,
@@ -281,22 +252,31 @@ if (bashWin?.packages !== undefined && bashWin.packages.length > 0) {
   )
 }
 lines.push('')
+lines.push(`## ${RUST_STD.name}`)
+lines.push('')
+lines.push(
+  `- **${RUST_STD.name}** (${RUST_STD.crate}, with core and alloc) — ${RUST_STD.copyright}, ${RUST_STD.license} (${RUST_STD.repository}). Every program built from Rust carries it, compiled in by the toolchain that built the program: Mercury's launcher in each archive, built with cargo (${[...launchers].map(([file, systems]) => `\`${file}\` on ${systems.join(' and ')}`).join(', ')}), and the files built from Rust in ${RUST_BUILT_PAYLOADS.map(([dir, what]) => `\`dist/vendor/${dir}/\` (${what})`).join(', ')}. A pack Mercury builds names the standard library of the toolchain that built it, at that toolchain's version, beside its crates in its \`NOTICES.json\`, with these two texts under \`licenses/${RUST_STD.crate}-<version>/\`. The texts are the ones the Rust toolchain ships in \`share/doc/rust/licenses/\`.`,
+)
+for (const { file, text } of rustStdTexts(ROOT)) {
+  lines.push('', `### ${file.replace(/\.txt$/, '')} (\`${file}\`)`, '', '```text', normalizeLicenceText(text), '```')
+}
+lines.push('')
 lines.push('## Preserved NOTICE files (Apache-2.0 §4(d))')
 lines.push('')
 if (preservedNotices.length === 0) {
   lines.push(
-    'The preservation sweep walked every installed package root (transitive dependencies included) for `NOTICE`/`NOTICE.txt`/`NOTICE.md` files and found **none** in the current dependency set — the Apache-2.0 packages above ship a LICENSE file only. Any NOTICE file a future dependency introduces is embedded verbatim here on regeneration; `prove-notice-stamp.ts` re-runs the sweep and fails the gate if this section drifts from the installed truth.',
+    'The sweep read the root of every bundled package listed above for a `NOTICE`, `NOTICE.txt` or `NOTICE.md` file and found **none**: those packages publish a licence file and no NOTICE. A NOTICE file a bundled package brings is reproduced here verbatim on regeneration, and `scripts/distribution/prove-distribution-notices.ts` fails the gate when this section differs from the NOTICE files the bundled packages hold.',
   )
 } else {
   lines.push(
-    `The preservation sweep found ${noticeSections.length} NOTICE file(s); each is reproduced verbatim below per Apache-2.0 §4(d).`,
+    `The sweep read the root of every bundled package listed above and found ${preservedNotices.length} NOTICE file(s); each is reproduced verbatim below per Apache-2.0 §4(d).`,
   )
-  for (const n of noticeSections) {
+  for (const n of preservedNotices) {
     lines.push('')
-    for (const [name, version] of n.heads) lines.push(`### ${name} ${version} — ${n.file}`)
+    lines.push(`### ${n.pkg.name} ${n.pkg.version} — ${n.file}`)
     lines.push('')
     lines.push('```text')
-    lines.push(normalizeLicenceText(n.content))
+    lines.push(normalizeLicenceText(n.text))
     lines.push('```')
   }
 }
