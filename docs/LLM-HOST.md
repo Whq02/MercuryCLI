@@ -141,11 +141,14 @@ provider's volume.
   `hf download` for the recipe's revision and file list (passing your stored
   Hugging Face token in `HF_TOKEN` when signed in so gated repositories
   download), hashes every file in one streaming pass, writes `SHA256SUMS`,
-  verifies the files, and posts a chat notice when done. The job uses the
-  Python the project folder picks, as a version manager such as pyenv or asdf
-  reads it there, and builds its environment from `~/.local/share/mercury-host`
-  with that Python in its isolated mode, so no file in the project folder is
-  taken for one of Python's own modules. Interrupted downloads
+  verifies the files, and posts a chat notice when done. On macOS and Linux
+  the job makes that environment with the first `python3` on PATH that can
+  make a virtual environment, started from `~/.local/share/mercury-host` in
+  Python's isolated mode, so no file in the project folder is taken for one of
+  Python's own modules; an environment already there that works is kept, and
+  where no `python3` on PATH can make one the job stops and says which Python
+  failed at `-m venv` and what it said. On Windows it uses the `python` on
+  PATH. Interrupted downloads
   leave partial files in the folder; `b` resumes. If already banked, `b` lets you
   choose `Verify instead (no download)` or
   `Bank again`.
@@ -290,7 +293,11 @@ disk never attaches to a Vast.ai instance.
    you choose Hugging Face, a private repository, this computer's Bank or a
    kept volume. Unavailable choices say what action is needed. A private
    repository uses your Hugging Face sign-in on the rented machine; a Bank
-   upload bills compute throughout the transfer. Billing starts on creation
+   upload bills compute throughout the transfer. The upload goes over SSH
+   alone, from Windows too; one that is cut carries on from where it stopped
+   on the next try, every file is checked on the machine against the Bank's
+   SHA-256 and one that disagrees is sent once more, and the progress line
+   shows the bytes sent of the total and the rate. Billing starts on creation
    and continues after you close the popup.
 5. **Background preparation and ready notice.** A detached background worker
    creates or registers the SSH key, provisions the pod or cluster, downloads
@@ -501,13 +508,24 @@ computers**), or run `mercury host` from the command line:
 ```sh
 mercury host status [box]
 mercury host recipes [box]
-mercury host add <name> --ssh <host> --os darwin|linux|windows [--user <user>] [--port <port>] [--key <path>]
+mercury host add <name> --ssh <host> --os darwin|linux|windows [--user <user>] [--port <port>] [--key <path>] [--replace]
+mercury host remove <box>
 mercury host start <box|this-computer> <recipe> (--bank <folder> | --download <folder>) [--yes]
 mercury host stop <box>
 mercury host restart <box>
 mercury host logs <box>
 mercury host uninstall <box>
 ```
+
+`add` saves a computer under a name; a name already saved for another address
+is refused unless you pass `--replace`, which saves the new one in its place
+(or run `mercury host remove <name>` first). The first
+time Mercury connects to a computer's address, at `add` or when you add one
+over SSH in `/llmhost`, it saves the computer's SSH host key and prints one
+line with the key's type and fingerprint; a key that later differs stops the
+connection, and the message says which key the computer now sends and how to
+forget the old one. `remove` forgets a saved computer on this computer and
+touches nothing on the machine itself.
 
 Mercury checks this computer (or a saved SSH computer on macOS, Linux or
 Windows), lists Ollama and GGUF recipes that fit its memory, verifies any local
@@ -516,11 +534,13 @@ weights), and installs a user login service (`launchd` on macOS,
 `systemd --user` on Linux, Scheduled Task on Windows) bound to loopback. For
 remote computers it also opens a persistent SSH tunnel, and for every computer
 it registers `compat/box-<name>/<model>` across all sessions sharing the config
-home. A download uses the Python that the folder the command starts in picks,
-as a version manager such as pyenv or asdf reads it there, and builds its
-environment from that computer's own `~/.local/share/mercury-host` with that
-Python in its isolated mode, so no file in that folder is taken for one of
-Python's own modules.
+home. A download makes its environment in that computer's own
+`~/.local/share/mercury-host`, with the first `python3` on that computer's
+PATH that can make a virtual environment, started from that folder in Python's
+isolated mode, so no file in the folder the command starts in is taken for one
+of Python's own modules. An environment already there that works is kept, and
+where no `python3` on PATH can make one the download stops and says which
+Python failed at `-m venv` and what it said.
 
 The computer screen and `mercury host status` report the engine, model, busy
 slots and last measured token rate. When you stop the service, the model row

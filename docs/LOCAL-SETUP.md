@@ -122,11 +122,14 @@ says how much to free. A server Mercury did not start is not touched, and the
 turn says so.
 
 Downloads use the Bank's Hugging Face downloader, pinned to the repository
-revision and selected files. The downloader uses the Python your project
-folder picks, as a version manager such as pyenv or asdf reads it there, and
-builds its environment from Mercury's own folder `~/.local/share/mercury-host`
-with that Python in its isolated mode, so no file in your project folder is
-taken for one of Python's own modules. Interrupted downloads remain in the Bank
+revision and selected files. On macOS and Linux the downloader makes its
+environment in Mercury's own folder `~/.local/share/mercury-host` with the
+first `python3` on your PATH that can make a virtual environment, started from
+that folder in Python's isolated mode, so no file in your project folder is
+taken for one of Python's own modules. An environment already there that works
+is kept. Where no `python3` on PATH can make one, the pull stops and says
+which Python failed at `-m venv` and what it said. On Windows the downloader
+uses the `python` on PATH. Interrupted downloads remain in the Bank
 and resume on the next pull. File sizes and hashes must match the repository
 manifest before the model starts. Gated repositories use your Hugging Face
 sign-in from `/logins huggingface`; accept the repository's access terms
@@ -175,10 +178,12 @@ CPU) and serves on `127.0.0.1` only. Its models are rows of **LOCAL MODELS** in
 - **`Nemotron Lightning`**: `unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF` · `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf` (`25.3 GB`); Mercury has not qualified it on its engine, and its row is listed once the file is in the cache.
 
 A row shows its state (`↓ 2.7 GB`, `on disk`, `pulling 41%`, `starting`,
-`serving`, `current`, `refused` or `does not fit`) and its memory. Its card
+`serving`, `current`, `refused`, `does not fit`, or `GPU + CPU` or
+`CPU · slow` where the model does not sit whole on a graphics card) and its
+memory. Its card
 shows the `window` strip (`←→` changes the context window; it opens at the
-window last served, else at the largest the machine holds that has the free
-memory to start now, else at the largest the machine holds), `engine`
+window last served, else at the largest window that sits whole on the graphics
+processor and has the free memory to start now, else at 32k), `engine`
 (`served by Mercury's engine on this machine`), `weights`
 (`<gguf repo> · <file> (<quant>)`) and, under `will run`, the engine's pull and
 serve commands. Nothing downloads or starts until you press `↵`, which pulls
@@ -187,6 +192,22 @@ Mercury started. A model the engine serves is listed once, on that row; an
 engine started outside Mercury, from a terminal with the card's own serve
 command, is that row too, marked `started outside Mercury`, and Mercury
 switches to it but does not stop or restart it.
+
+On a machine with a graphics card of its own, a model that does not fit the
+graphics card whole is placed partly on it when at least half of the model
+fits the graphics card's usable memory and the machine's memory holds the
+rest. The row then reads `GPU + CPU`, and the `device` line of the row's card
+says how much goes on the graphics card. Mercury starts llama.cpp with
+`--fit on`, `--fit-target` and `--fit-ctx`, and llama.cpp decides how many
+layers go there; the `serving` line of `mercury --local-engine serve` names
+the placement and the layers on the graphics card, and the engine's own
+`/health` answer carries them as `placement` and `gpu_layers`. A window
+that sits whole on the graphics card always ranks above a `GPU + CPU` one when
+Mercury picks the window to open on. A model less than half of which fits
+the graphics card runs on the processor and reads `CPU · slow`, and it never
+opens above 32k. Where less memory is free than a start needs, the `now` line
+of the row's card says what is needed, what is free and how much more to
+free, and the start is refused until that much is free.
 
 While `llama.cpp` is absent, an `install llama.cpp` row
 (`llama.cpp release b13082 · checksum verified`) stands first. `↵` on it
@@ -256,23 +277,25 @@ cold-starts a helper server.
   effort (automatic titles and bare `/rename` use a cheaper model offered by
   the same provider when one is listed, otherwise the session's own model at
   `low` effort).
-- **`2B (Mercury's engine)`** (`~5.0 GiB · an estimate`): serves
+- **`2B (Mercury's engine)`**: serves
   `unsloth/Qwen3.5-2B-GGUF` (`local/qwen3.5-2b`) at a `32k` window on Mercury's
   engine as a separate `mercury-engine-helper` session service on its own free
   loopback port. Requires the 2B checkpoint on disk (`pull the 2B in /model`).
-- **`4B (llama.cpp)`** (`~8.0 GiB · an estimate`): serves a banked Qwen3.5 4B
+- **`4B (llama.cpp)`**: serves a banked Qwen3.5 4B
   GGUF checkpoint on `llama-server` as the `mercury-helper` session service on
   its own free port (`pull it first · /localsetup` when not in the Bank).
 - **`the session's local model`**: reuses the session's active local model.
   The 2B and the 4B run on a separate server process, so helper calls never
   evict the main session's prompt cache.
 
-A size the machine cannot hold reads `does not fit` and is offered no pull or
-install.
+Each size shows the memory it takes here, worked out by the rule
+`/model` sizes a model with and marked as an estimate (for example
+`~2.7 GiB · estimate` for the 2B). A size the machine cannot hold reads
+`does not fit` and is offered no pull or install.
 
 Choosing a size in `/config` only writes the setting; until the helper serves,
 the line under the row reads `starts with the next small job` with the size's
-memory estimate (`~5.0 GiB · an estimate` for the 2B) ahead of the jobs line.
+memory estimate ahead of the jobs line.
 The helper starts when a session opens with the setting on, or with the first
 small job that selects it; jobs run on the session's own model while it loads
 and ride it once it serves. Before any start of the 2B, a session reads the

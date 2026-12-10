@@ -66,8 +66,11 @@ process](#the-engine-process)).
 An engine fits when the memory it needs (including Metal's 1 GiB fit target on
 a Mac or the card's reserve on a discrete GPU) is within what this machine can
 give a model: the Metal working set on a Mac, the graphics card's VRAM on
-Linux and Windows (with rows that overflow the card clearly marked `CPU · slow`
-and run with `-ngl 0 --no-repack`), and 70% of memory on CPU-only machines.
+Linux and Windows, and 70% of memory on CPU-only machines. On a graphics card
+of its own, an engine that does not fit the card whole reads `GPU + CPU` when
+at least half of it fits the card and the machine's memory holds the rest,
+and llama.cpp splits its layers between the two; an engine less than half of
+which fits reads `CPU · slow` and runs with `-ngl 0 --no-repack`.
 
 The best fit is the largest engine that fits on a graphics processor here and
 (on unified memory) takes no more than half of the machine's memory, so the
@@ -217,11 +220,14 @@ its first pick; nothing is downloaded.
 A download uses the Bank's Hugging Face downloader, which needs Python 3: it
 installs a pinned `huggingface_hub` package from PyPI into Mercury's own folder
 `~/.local/share/mercury-host/hf` and runs its `hf download`, pinned to the
-repository revision and the one file. The download uses the Python your
-project folder picks, as a version manager such as pyenv or asdf reads it
-there, and builds its environment from `~/.local/share/mercury-host` with that
-Python in its isolated mode, so no file in your project folder is taken for one
-of Python's own modules. The repository is
+repository revision and the one file. On macOS and Linux the download makes
+that environment with the first `python3` on your PATH that can make a virtual
+environment, started from `~/.local/share/mercury-host` in Python's isolated
+mode, so no file in your project folder is taken for one of Python's own
+modules; an environment already there that works is kept, and where no
+`python3` on PATH can make one the download stops and says which Python failed
+at `-m venv` and what it said. On Windows it uses the `python` on PATH. The
+repository is
 public, so Mercury hands the download none of the Hugging Face sign-ins it
 stores, and runs it with Hugging Face's implicit token off, so a token in your
 shell or in `hf`'s own login is not sent either. Escape, or a download still running after 12 hours,
@@ -241,10 +247,12 @@ present, then `llama-server` on `PATH`, then Homebrew's. The humanizer needs
 llama.cpp build 11335 or newer.
 
 The server is started at the first `Copyedit` call of a session, so that call
-waits for the file to load. It loads every layer onto the graphics processor,
-as Mercury's engine does, unless the model overflows that processor or the
-machine has no GPU (in which case it runs on the CPU with `-ngl 0 --no-repack`),
-and starts with no prompt cache (`--cache-ram 0`, where llama.cpp's default
+waits for the file to load. It loads every layer onto the graphics processor
+when the engine fits there whole (`--n-gpu-layers all`), as Mercury's engine
+does; on a graphics card that holds at least half of it, llama.cpp splits the
+layers between the card and the processor (`--fit on --fit-target`);
+otherwise, and on a machine with no GPU, it runs on the CPU with
+`-ngl 0 --no-repack`. It starts with no prompt cache (`--cache-ram 0`, where llama.cpp's default
 would set 8 GiB aside): a draft tried again reuses the server's own checkpoint
 of that part, and a new part is processed whole whatever a cache holds. It
 listens on the loopback address only, on a free port that is never your local
