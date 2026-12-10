@@ -1,11 +1,5 @@
 import { z } from 'zod/v4'
-
-import { isCrewmateTask } from '../../engine/tasks/local-agent/crewmateTask.js'
-import { isLocalShellTask, type LocalShellTaskState } from '../../engine/tasks/local-shell/shellTaskState.js'
-import { isTerminalTaskStatus, type TaskStateBase } from '../../engine/tasks/taskBase.js'
-import { bareMissWords, finishedTaskOnDisk, resolveStopTargetId } from '../../engine/tasks/stopTask.js'
-import type { ToolUseContext, ValidationResult } from '../kit/tool.js'
-import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { DESCRIPTION as PROMPT, TASK_STOP_TOOL_NAME } from '../kit/names/taskStop.js'
 import { TASK_STOP_TOOL_META } from '../kit/meta/taskStop.js'
@@ -24,8 +18,7 @@ const inputSchema = lazySchema(() =>
       .describe('Deprecated: use task_id instead. The id of the background shell to stop.'),
   }),
 )
-type InputSchema = ReturnType<typeof inputSchema>
-export type Input = z.infer<InputSchema>
+export type InputSchema = ReturnType<typeof inputSchema>
 
 const outputSchema = lazySchema(() =>
   z.object({
@@ -63,30 +56,6 @@ const outputSchema = lazySchema(() =>
 )
 export type Output = z.infer<ReturnType<typeof outputSchema>>
 
-function taskIdOf(input: Partial<Input> | undefined): string | undefined {
-  return input?.task_id ?? input?.shell_id
-}
-
-export function targetIdOf(input: Partial<Input> | undefined, context: ToolUseContext): string | undefined {
-  const raw = taskIdOf(input)
-  return raw === undefined ? undefined : resolveStopTargetId(raw, context.getAppState())
-}
-
-export function isFinishedShellRow(task: unknown): task is LocalShellTaskState {
-  return isLocalShellTask(task) && isTerminalTaskStatus(task.status)
-}
-
-export function isFinishedCrewmateRow(task: unknown): task is TaskStateBase & { type: 'local_agent' } {
-  return isCrewmateTask(task) && isTerminalTaskStatus(task.status)
-}
-
-export function childStopRefusal(context: ToolUseContext, task: unknown): string | null {
-  if (context.agentId === undefined) return null
-  return isLocalShellTask(task) && task.agentId === context.agentId
-    ? null
-    : 'A crewmate can stop only its own background command.'
-}
-
 export const TaskStopTool = listedTool({
   name: TASK_STOP_TOOL_NAME,
   aliases: [KILL_SHELL_ALIAS],
@@ -108,42 +77,7 @@ export const TaskStopTool = listedTool({
   async prompt() {
     return PROMPT
   },
-  async validateInput(input: Input, context: ToolUseContext): Promise<ValidationResult> {
-    const taskId = targetIdOf(input, context)
-    if (!taskId) {
-      return {
-        result: false,
-        message: 'Either task_id or shell_id is required.',
-        errorCode: 1,
-      }
-    }
-    const task = context.getAppState().tasks?.[taskId]
-    const refusal = childStopRefusal(context, task)
-    if (refusal !== null) {
-      return {
-        result: false,
-        message: refusal,
-        errorCode: 4,
-      }
-    }
-    if (!task) {
-      const onDisk = await finishedTaskOnDisk(taskId)
-      if (onDisk !== null) return { result: true }
-      return {
-        result: false,
-        message: bareMissWords(taskId),
-        errorCode: 1,
-      }
-    }
-    if (task.status !== 'running' && !isFinishedShellRow(task) && !isFinishedCrewmateRow(task)) {
-      return {
-        result: false,
-        message: `Task ${taskId} is not running (status: ${task.status})`,
-        errorCode: 3,
-      }
-    }
-    return { result: true }
-  },
+  validateInput: listedCheck(TASK_STOP_TOOL_NAME, 'validateInput'),
   mapToolResultToToolResultBlockParam(output, toolUseID) {
     return {
       tool_use_id: toolUseID,

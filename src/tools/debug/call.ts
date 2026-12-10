@@ -1,7 +1,7 @@
 import { DapCancelledError, throwIfDapAborted } from '../../integrations/debugger/dapCancellation.js'
 import { type DapTerminalRunner, createDapTerminalRunner } from '../../integrations/debugger/dapTerminal.js'
 import { provisionDebugAdapter } from '../../integrations/debugger/adapterInstallConsent.js'
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import { assertShownShellLeases } from '../shell/leaseTargets.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -14,6 +14,8 @@ import {
   getDapSession,
   listDapSessions,
   resolveAdapter,
+  adapterKeyForExtension,
+  probeGdbDap,
 } from '../../integrations/debugger/dapClient.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import type { Input, InputWith, OpResult, Output } from './ops/schema.js'
@@ -39,7 +41,18 @@ import {
 } from './ops/inspect.js'
 import { disassembleOp, readMemoryOp, setVariableOp, writeMemoryOp } from './ops/memory.js'
 import { customRequestOp, disconnectOp, stepOp } from './ops/control.js'
-import { inferAdapter, DebugTool } from './DebugTool.js'
+import { DebugTool } from './DebugTool.js'
+import { whichSync } from '../../platform/processes/which.js'
+import { startedCommandVerdict } from '../shell/bashPermissions.js'
+import { startedCommandText } from '../../platform/shell/bash/ast.js'
+import { runtimeProcessRefusal } from '../../permissions/rules/runtimeProtection.js'
+import { debuggerShellCommand } from '../../permissions/rules/flowLaw.js'
+import { evalCodePermission } from '../../permissions/rules/shellProtectedPaths.js'
+import { mercuryGodotEnabled } from '../../integrations/lsp/godotLane.js'
+import { findUnityProjectRoot, mercuryUnityEnabled } from '../../integrations/unity-protocol/unityProject.js'
+import * as path from 'node:path'
+import { existsSync } from 'node:fs'
+import type { PermissionResult } from '../../permissions/rules/permissionResult.js'
 
 function requireSession(
   owner: OwnerKey,
@@ -578,3 +591,147 @@ export const debugCall: ToolCall<Input, Output> = async (input, context, canUseT
     },
   }
 }
+
+function lldbDapOnPath(): boolean {
+  return whichSync('lldb-dap') !== null
+}
+
+function inferAdapter(program: string, cwd = getCwd()): string {
+  if (program.endsWith('.py')) return 'python'
+  const ext = path.extname(program).toLowerCase()
+  if (mercuryUnityEnabled()) {
+    const isProjectDir =
+      existsSync(path.join(program, 'Assets')) &&
+      existsSync(path.join(program, 'ProjectSettings'))
+    if (
+      isProjectDir ||
+      (ext === '.cs' &&
+        findUnityProjectRoot(path.dirname(path.resolve(program))) !== undefined)
+    ) {
+      return 'unity'
+    }
+  }
+  const declared = adapterKeyForExtension(ext, expandPath(program, cwd))
+  if (declared) return declared
+  if (
+    mercuryGodotEnabled() &&
+    (program.endsWith('project.godot') ||
+      program.endsWith('.tscn') ||
+      program.endsWith('.gd') ||
+      existsSync(path.join(program, 'project.godot')))
+  ) {
+    return 'godot'
+  }
+  if (!lldbDapOnPath() && probeGdbDap().viable) return 'gdb'
+  return 'lldb'
+}
+
+const DEBUGGEE_TEXT_FIELDS: ReadonlySet<string> = new Set(['expression', 'value', 'condition', 'hitCondition', 'logMessage'])
+
+function customRequestArguments(body: string | undefined): unknown {
+  if (body === undefined) return {}
+  try {
+    return JSON.parse(body)
+  } catch {
+    return { expression: body }
+  }
+}
+
+function textsTheDebuggeeRuns(input: unknown): string[] {
+  const texts: string[] = []
+  const visit = (value: unknown, field: string | null): void => {
+    if (typeof value === 'string') {
+      if (field !== null && DEBUGGEE_TEXT_FIELDS.has(field)) texts.push(value)
+    } else if (Array.isArray(value)) {
+      for (const item of value) visit(item, field)
+    } else if (typeof value === 'object' && value !== null) {
+      for (const [key, item] of Object.entries(value)) visit(item, key)
+    }
+  }
+  visit(input, null)
+  return texts
+}
+
+export const debugChecks = {
+  async checkPermissions(input: Input, context: ToolUseContext): Promise<PermissionResult> {
+    const approvalNeeded = (message: string) => ({ behavior: 'passthrough' as const, message, decisionReason: { type: 'other' as const, reason: message } })
+    if (input.op === 'launch') {
+      const own = approvalNeeded(`Debug launch: ${input.program ?? '?'}${input.args?.length ? ` ${input.args.join(' ')}` : ''} (adapter ${input.adapter ?? inferAdapter(input.program ?? '')})`)
+      const started = startedCommandText(input.program, input.args)
+      return started === undefined ? own : startedCommandVerdict([{ command: started }], context, own)
+    }
+    if (input.op === 'attach') {
+      const ownProcess = input.pid === undefined ? null : await runtimeProcessRefusal([['kill', String(input.pid)]])
+      const named = path.basename(input.program ?? '')
+      const ownImage = ownProcess !== null || named === '' ? null : await runtimeProcessRefusal([['killall', named]])
+      if (ownProcess !== null || ownImage !== null) {
+        const message = `Debug attach to ${ownProcess !== null ? `pid ${input.pid}` : input.program} is refused: it is Mercury’s own process or daemon.`
+        return { behavior: 'deny' as const, message, decisionReason: { type: 'other' as const, reason: message } }
+      }
+      const target =
+        input.program ??
+        (input.pid !== undefined
+          ? `pid ${input.pid}`
+          : input.port !== undefined
+            ? `${input.host ?? '127.0.0.1'}:${input.port}`
+            : '?')
+      const adapter =
+        input.adapter ??
+        (input.program ? inferAdapter(input.program) : input.port !== undefined ? 'python' : 'lldb')
+      return approvalNeeded(`Debug attach: ${target} (adapter ${adapter})`)
+    }
+    const own = input.op === 'customRequest' ? approvalNeeded(`Debug custom request: ${input.method ?? '?'}${input.body ? ` ${input.body.slice(0, 120)}` : ''}`) : null
+    let held: PermissionResult | null = null
+    for (const text of textsTheDebuggeeRuns(input.op === 'customRequest' ? customRequestArguments(input.body) : input)) {
+      const floor = await evalCodePermission(text, getCwd())
+      if (floor !== null) return floor
+      const command = debuggerShellCommand(text)
+      if (command === undefined) {
+        const console = /^\s*`?\s*!\s*(?=\S)([\s\S]+)$/.exec(text)?.[1]
+        const refused = console === undefined ? null : await startedCommandVerdict([{ command: console }], context, approvalNeeded(text), false)
+        if (refused?.behavior === 'deny') return refused
+        continue
+      }
+      const verdict = await startedCommandVerdict([{ command }], context, approvalNeeded(`Debug ${input.op} runs a shell command: ${command.slice(0, 120)}`))
+      if (verdict.behavior === 'deny') return verdict
+      held ??= verdict
+    }
+    return held ?? own ?? { behavior: 'allow' as const, updatedInput: input }
+  },
+  async validateInput(input: Input) {
+    if (input.op === 'launch' && !input.program) {
+      return { result: false as const, message: 'launch requires program', errorCode: 1 }
+    }
+    if (input.op === 'attach' && !input.program && input.pid === undefined && input.port === undefined) {
+      return { result: false as const, message: 'attach requires pid, port, or program', errorCode: 1 }
+    }
+    if (input.op === 'customRequest' && !input.method) {
+      return { result: false as const, message: 'customRequest requires method', errorCode: 1 }
+    }
+    if (input.op === 'breakpoints' && (!input.file || (input.lines === undefined && input.breakpoints === undefined))) {
+      return { result: false as const, message: 'breakpoints requires file + lines (or the rich breakpoints array); an empty array clears the file\'s breakpoints', errorCode: 1 }
+    }
+    if (input.op === 'functionBreakpoints' && !input.functions) {
+      return { result: false as const, message: 'functionBreakpoints requires functions (empty array clears)', errorCode: 1 }
+    }
+    if ((input.op === 'disassemble' || input.op === 'readMemory') && !input.memoryReference) {
+      return { result: false as const, message: `${input.op} requires memoryReference (a stack frame's [ip …])`, errorCode: 1 }
+    }
+    if (input.op === 'dataBreakpoints' && !input.dataBreakpoints) {
+      return { result: false as const, message: 'dataBreakpoints requires dataBreakpoints (empty array clears)', errorCode: 1 }
+    }
+    if (input.op === 'instructionBreakpoints' && !input.instructionBreakpoints) {
+      return { result: false as const, message: 'instructionBreakpoints requires instructionBreakpoints (empty array clears)', errorCode: 1 }
+    }
+    if (input.op === 'writeMemory' && (!input.memoryReference || input.data === undefined)) {
+      return { result: false as const, message: 'writeMemory requires memoryReference + data (base64)', errorCode: 1 }
+    }
+    if (input.op === 'evaluate' && !input.expression) {
+      return { result: false as const, message: 'evaluate requires expression', errorCode: 1 }
+    }
+    if (input.op === 'variables' && input.variablesReference === undefined) {
+      return { result: false as const, message: 'variables requires variablesReference', errorCode: 1 }
+    }
+    return { result: true as const }
+  },
+} satisfies ToolChecks<Input>

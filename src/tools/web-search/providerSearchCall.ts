@@ -1,4 +1,4 @@
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks } from '../kit/tool.js'
 import { nativeSearch } from '../engines/web-search/nativeSearch.js'
 import { nativeSearchFamilyOf } from '../engines/web-search/searchDoor.js'
 import { failureLine } from '../engines/web-search/searchContract.js'
@@ -8,6 +8,8 @@ import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { PROVIDER_SEARCH_TOOL_NAME } from './prompt.js'
 import type { Output } from './searchOutput.js'
 import type { Input } from './ProviderSearchTool.js'
+import { suggestionForExactCommand } from '../../permissions/rules/shellRuleMatching.js'
+import { validateSearchInput } from './WebSearchTool.js'
 
 export const providerSearchCall: ToolCall<Input, Output, WebSearchProgress> = async (input, context, _canUseTool, _parentMessage, onProgress) => {
   const startTime = performance.now()
@@ -51,3 +53,14 @@ export const providerSearchCall: ToolCall<Input, Output, WebSearchProgress> = as
     },
   }
 }
+
+export const providerSearchChecks = {
+  async checkPermissions() {
+    return {
+      behavior: 'passthrough',
+      message: `${PROVIDER_SEARCH_TOOL_NAME} requires permission.`,
+      suggestions: suggestionForExactCommand(PROVIDER_SEARCH_TOOL_NAME, ''),
+    }
+  },
+  validateInput: validateSearchInput,
+} satisfies ToolChecks<Input>

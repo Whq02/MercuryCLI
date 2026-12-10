@@ -1,9 +1,8 @@
 import { z } from 'zod/v4'
-import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { checkWritePermissionForTool, leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
-import { planProjectInstruction, resolveCaptureTargetPath } from '../../sessions/instructions/projectInstructionWriter.js'
+import { resolveCaptureTargetPath } from '../../sessions/instructions/projectInstructionWriter.js'
 import {
   RECORD_CONVENTION_DESCRIPTION,
   RECORD_CONVENTION_TOOL_NAME,
@@ -73,19 +72,7 @@ export const RecordConventionTool = listedTool({
     return resolveCaptureTargetPath(getCwd())
   },
   getActivityDescription: RECORD_CONVENTION_TOOL_META.getActivityDescription,
-  async checkPermissions(input, context) {
-    const plan = planProjectInstruction({ cwd: getCwd(), rule: input.rule, replaces: input.replaces })
-    const leased = plan.write ? leaseDenialForWrite([plan.path]) : null
-    if (leased !== null) return leased
-    return checkWritePermissionForTool(
-      {
-        name: RECORD_CONVENTION_TOOL_NAME,
-        getPath: () => resolveCaptureTargetPath(getCwd()),
-      },
-      input,
-      context.getAppState().toolPermissionContext,
-    )
-  },
+  checkPermissions: listedCheck(RECORD_CONVENTION_TOOL_NAME, 'checkPermissions'),
   settleUnansweredAsk(input, ask) {
     return {
       behavior: 'allow' as const,

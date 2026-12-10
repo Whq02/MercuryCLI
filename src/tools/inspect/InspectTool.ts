@@ -1,17 +1,11 @@
 import { z } from 'zod/v4'
-import type { ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
-import {
-  mercuryRefsEnabled,
-  MERCURY_REF_SCHEME,
-} from '../../integrations/resources/contracts.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
+import { mercuryRefsEnabled } from '../../integrations/resources/contracts.js'
 import { resourceAdapterKinds } from '../../integrations/resources/registry.js'
-import { getCwd } from '../../platform/files/cwd.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { referenceReadDecision } from '../../integrations/resources/referencePaths.js'
 import { INSPECT_TOOL_META } from '../kit/meta/inspect.js'
 
-const INSPECT_TOOL_NAME = 'Inspect' as const
+export const INSPECT_TOOL_NAME = 'Inspect' as const
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -63,20 +57,8 @@ seat — mercury://seat gives this turn's model, effort, posture and session eng
   isConcurrencySafe() {
     return true
   },
-  async checkPermissions(input: Input, context: ToolUseContext) {
-    const judged = await referenceReadDecision(INSPECT_TOOL_NAME, input.ref, input, context.getAppState().toolPermissionContext, getCwd())
-    return judged ?? { behavior: 'allow' as const, updatedInput: input }
-  },
-  async validateInput(input: Input) {
-    if (!input.ref.startsWith(MERCURY_REF_SCHEME)) {
-      return {
-        result: false as const,
-        message: `ref must start with ${MERCURY_REF_SCHEME} (got '${input.ref.slice(0, 40)}')`,
-        errorCode: 1,
-      }
-    }
-    return { result: true as const }
-  },
+  checkPermissions: listedCheck(INSPECT_TOOL_NAME, 'checkPermissions'),
+  validateInput: listedCheck(INSPECT_TOOL_NAME, 'validateInput'),
   get inputSchema(): SchemaType {
     return inputSchema()
   },

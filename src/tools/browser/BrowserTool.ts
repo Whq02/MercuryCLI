@@ -1,5 +1,4 @@
-import type { ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { modelReceivesImageBlocks } from '../../models/facts/capabilities.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import {
@@ -23,8 +22,6 @@ import {
   browserToolEnabled,
   inputSchema,
 } from './ops/schema.js'
-import { checkBrowserPermissions } from './ops/permissions.js'
-import { validateBrowserInput } from './ops/validate.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 export { browserToolEnabled, EXTRACT_CAP, WAIT_CAP_MS, WAIT_DEFAULT_MS } from './ops/schema.js'
 export type { Input, Output } from './ops/schema.js'
@@ -155,12 +152,8 @@ ${cap === null ? '' : `Cap: ${cap} child browsers per session plus a reserved le
   interruptBehavior() {
     return 'cancel' as const
   },
-  checkPermissions(asked: Input, context: ToolUseContext) {
-    return checkBrowserPermissions(asked, context)
-  },
-  validateInput(asked: Input) {
-    return validateBrowserInput(asked)
-  },
+  checkPermissions: listedCheck(BROWSER_TOOL_NAME, 'checkPermissions'),
+  validateInput: listedCheck(BROWSER_TOOL_NAME, 'validateInput'),
   mapToolResultToToolResultBlockParam: imageResultBlock,
   extractSearchText({ result }) {
     return result

@@ -1,8 +1,9 @@
 import { resolve } from 'node:path'
-import { type ToolCall, findToolByName, type ToolCallProgress, type ToolUseContext } from '../kit/tool.js'
+import { type ToolCall, findToolByName, type ToolCallProgress, type ToolUseContext, type ToolChecks, type ToolEffectOutcome } from '../kit/tool.js'
+import type { PermissionResult } from '../../permissions/rules/permissionResult.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { createDapSession, getDapSession } from '../../integrations/debugger/dapClient.js'
+import { createDapSession, getDapSession, isDapToolCatalogEnabled } from '../../integrations/debugger/dapClient.js'
 import {
   buildTarget,
   configureConventional,
@@ -11,10 +12,13 @@ import {
 } from '../../integrations/ide/cppProject.js'
 import { discoverLaunchProfiles, getLaunchProfile, type LaunchProfile } from '../../integrations/ide/launchProfiles.js'
 import { runPreLaunchTask, type PreLaunchTask } from '../../integrations/ide/launchTasks.js'
-import type { OpResult as DebugResult } from '../debug/DebugTool.js'
+import { type OpResult as DebugResult, DebugTool, type Input as DebugInput } from '../debug/DebugTool.js'
 import { runDebugLaunch } from '../debug/call.js'
 import { runTestOperation } from '../test/call.js'
-import { type Input, type Output, type Route, type OpResult, lastActions, attachCall, resolveRequest, ownersOf, ownerBlocked, ownerAvailable, ownerRefusal } from './LaunchTool.js'
+import { type Input, type Output, lastActions } from './LaunchTool.js'
+import { getDenyRuleForTool } from '../../permissions/rules/decision/rules.js'
+import { pythonTestsEnabled } from '../../integrations/ide/pythonTests.js'
+import { TestTool, type Input as TestInput } from '../test/TestTool.js'
 
 function describeProfile(p: LaunchProfile): string {
   const payload =
@@ -262,3 +266,163 @@ export const launchCall: ToolCall<Input, Output> = async (input, context, _canUs
     },
   }
 }
+
+type OwnerTool = 'Debug' | 'Test'
+type Route =
+  | { tool: 'Debug'; input: DebugInput; owners: OwnerTool[]; cwd?: string; env?: Record<string, string>; module?: string }
+  | { tool: 'Test'; input: TestInput; owners: OwnerTool[] }
+type OpResult = Pick<Output, 'result' | 'outcome' | 'route'> & { details?: Record<string, unknown> }
+type Resolution = { refuse: OpResult } | { own: 'run' | 'build' } | { route: Route }
+
+function profileOps(p: LaunchProfile): string {
+  return p.debug ? 'op:"debug" or op:"run"' : p.test || (p.runnerRef && p.kind === 'test')
+    ? 'op:"test"' : p.build || (p.runnerRef && p.kind === 'build') ? 'op:"build"' : `op:"${p.kind}"`
+}
+
+function attachCall(p: LaunchProfile): string {
+  const a = p.attach!
+  return `Debug ${JSON.stringify({ op: 'attach', adapter: a.adapter, ...(a.port !== undefined ? { port: a.port } : {}), ...(a.host !== undefined ? { host: a.host } : {}), ...(a.pid !== undefined ? { pid: a.pid } : {}) })}`
+}
+
+function resolveRequest(p: LaunchProfile, input: Input): Resolution {
+  const engineRefusal = operatorRunRefusal(p)
+  if (engineRefusal) return { refuse: engineRefusal }
+  if (p.attach) {
+    return { refuse: input.op === 'debug'
+      ? { result: `profile ${p.id} (${p.label}) is an attach configuration — the program is already running, so attach with the Debug tool: ${attachCall(p)}${p.preLaunchTask ? ` (its preLaunchTask '${p.preLaunchTask.label}' is yours to run first)` : ''}`, outcome: 'no-change' }
+      : { result: `profile ${p.id} (${p.label}) is an attach configuration — nothing to ${input.op}; attach with the Debug tool: ${attachCall(p)}`, outcome: 'no-change' } }
+  }
+  const breakpoints = input.file && input.lines?.length ? { file: input.file, lines: input.lines } : undefined
+  switch (input.op) {
+    case 'debug': {
+      const session = input.session ?? 'main'
+      if (p.debug) {
+        return { route: {
+          tool: 'Debug',
+          input: {
+            op: 'launch', program: p.debug.program, adapter: p.debug.adapter,
+            ...(p.debug.args?.length ? { args: p.debug.args } : {}),
+            ...(breakpoints ?? { stopOnEntry: true }),
+            ...(session !== 'main' ? { session } : {}),
+          },
+          owners: ['Debug'],
+          ...(p.debug.cwd !== undefined ? { cwd: p.debug.cwd } : {}),
+          ...(p.debug.env !== undefined ? { env: p.debug.env } : {}),
+          ...(p.debug.module !== undefined ? { module: p.debug.module } : {}),
+        } }
+      }
+      if (p.source === 'python-tests' && p.test?.selectionLabel === 'rerun-failed' && p.test.selection.length) {
+        return { route: {
+          tool: 'Test',
+          input: { op: 'debug', node: p.test.selection[0], framework: p.test.framework, ...breakpoints, session },
+          owners: ['Test', 'Debug'],
+        } }
+      }
+      if (p.kind === 'test') {
+        return { refuse: {
+          result: `profile ${p.id} runs a whole test suite — debug one test with Test {"op":"debug","node":"<test id>"} (Test {"op":"discover"} lists the ids), or run the suite with op:"test"`,
+          outcome: 'no-change',
+        } }
+      }
+      return { refuse: { result: `profile ${p.id} is a ${p.kind} profile — it has no debug/run payload (use op:"${p.kind}")`, outcome: 'no-change' } }
+    }
+    case 'run':
+      return p.debug ? { own: 'run' } : { refuse: {
+        result: `profile ${p.id} is a ${p.kind} profile — it has no debug/run payload (use op:"${p.kind}")`, outcome: 'no-change',
+      } }
+    case 'test':
+      if (p.runnerRef && p.kind === 'test') {
+        return { route: { tool: 'Test', input: { op: 'run', profile: p.runnerRef.profileId }, owners: ['Test'] } }
+      }
+      if (p.test) {
+        return { route: {
+          tool: 'Test',
+          input: p.test.selectionLabel === 'rerun-failed' ? { op: 'rerunFailed' } : { op: 'run', framework: p.test.framework },
+          owners: ['Test'],
+        } }
+      }
+      return { refuse: { result: `profile ${p.id} is a ${p.kind} profile — it has no test payload (use ${profileOps(p)})`, outcome: 'no-change' } }
+    default:
+      return p.build || (p.runnerRef && p.kind === 'build') ? { own: 'build' } : { refuse: {
+        result: `profile ${p.id} is a ${p.kind} profile — it has no build payload (use ${profileOps(p)})`, outcome: 'no-change',
+      } }
+  }
+}
+
+function ownersOf(request: Resolution): OwnerTool[] {
+  return 'route' in request ? request.route.owners : 'own' in request && request.own === 'run' ? ['Debug'] : []
+}
+
+function ownerBlocked(name: OwnerTool, context: ToolUseContext): boolean {
+  const permissions = context?.getAppState?.()?.toolPermissionContext
+  return permissions !== undefined && getDenyRuleForTool(permissions, { name }) !== null
+}
+
+function ownerAvailable(name: OwnerTool, context: ToolUseContext): boolean {
+  const tools = context?.options?.tools
+  return tools !== undefined ? findToolByName(tools, name) !== undefined : name === 'Debug' ? isDapToolCatalogEnabled() : pythonTestsEnabled()
+}
+
+function ownerRefusal(op: Input['op'], name: OwnerTool, blocked: boolean): string {
+  return `Launch ${op} runs through the ${name} tool, which ${blocked ? 'a deny rule blocks' : 'is not available'} in this session — nothing ran. If the task needs ${name}, say so to the user.`
+}
+
+function operatorRunRefusal(p: LaunchProfile): { result: string; outcome: ToolEffectOutcome } | null {
+  const payload = p.unityHeadless ?? p.blenderHeadless
+  if (!payload) return null
+  const engine = p.unityHeadless ? 'unity' : 'blender'
+  return {
+    result:
+      `${engine} headless profiles are operator-run in this build — run it yourself:\n` +
+      `  ${payload.commandLine}\n` +
+      `${payload.note}` +
+      (p.unityHeadless && p.kind === 'test'
+        ? `\n(after the run, the results XML lands at the path in the command — the Test surfaces read it from there)`
+        : ''),
+    outcome: 'no-change',
+  }
+}
+
+export const launchChecks = {
+  async checkPermissions(input: Input, context: ToolUseContext): Promise<PermissionResult> {
+    if (input.op === 'list' || input.op === 'inspect' || input.op === 'last') {
+      return { behavior: 'allow' as const, updatedInput: input }
+    }
+    const approvalNeeded = (message: string) => ({ behavior: 'passthrough' as const, message, decisionReason: { type: 'other' as const, reason: message } })
+    const ask = approvalNeeded(`Launch ${input.op}: profile ${input.profile ?? '?'} (executes project code/builds)`)
+    const p = input.profile ? await getLaunchProfile(input.profile) : null
+    if (!p) return ask
+    const request = resolveRequest(p, input)
+    const owners = ownersOf(request)
+    const blocked = owners.find(name => ownerBlocked(name, context))
+    if (blocked) {
+      const message = ownerRefusal(input.op, blocked, true)
+      return { behavior: 'deny' as const, message, decisionReason: { type: 'other' as const, reason: message } }
+    }
+    if ('refuse' in request || owners.some(name => !ownerAvailable(name, context))) {
+      return { behavior: 'allow' as const, updatedInput: input }
+    }
+    if ('route' in request) {
+      const route = request.route
+      const ownerAsk = route.tool === 'Debug'
+        ? await DebugTool.checkPermissions(route.input, context)
+        : await TestTool.checkPermissions(route.input, context)
+      if (ownerAsk.behavior === 'allow') return { behavior: 'allow' as const, updatedInput: input }
+      const taskNote = p.preLaunchTask && !('refused' in p.preLaunchTask) ? ` — runs preLaunchTask '${p.preLaunchTask.label}' first: ${p.preLaunchTask.argv.join(' ')}` : ''
+      return approvalNeeded(`Launch ${input.op} ${p.id} (${p.label})${taskNote} → ${ownerAsk.message}`)
+    }
+    if (p.preLaunchTask && !('refused' in p.preLaunchTask)) {
+      return approvalNeeded(`${ask.message} — runs preLaunchTask '${p.preLaunchTask.label}' first: ${p.preLaunchTask.argv.join(' ')}`)
+    }
+    return ask
+  },
+  async validateInput(input: Input) {
+    if ((input.op === 'inspect' || input.op === 'debug' || input.op === 'run' || input.op === 'test' || input.op === 'build') && !input.profile) {
+      return { result: false as const, message: `${input.op} requires profile (an lp-… id from op:"list")`, errorCode: 1 }
+    }
+    if (input.op === 'debug' && (input.file !== undefined || input.lines !== undefined) && (!input.file || !input.lines?.length)) {
+      return { result: false as const, message: 'debug breakpoints need file and lines together — pass both, or neither to stop at the program\'s first line', errorCode: 1 }
+    }
+    return { result: true as const }
+  },
+} satisfies ToolChecks<Input>

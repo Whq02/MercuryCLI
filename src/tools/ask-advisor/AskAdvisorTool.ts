@@ -1,6 +1,6 @@
 import { z } from 'zod/v4'
 import { advisorEnabled } from '../../models/advisor/advisorSettings.js'
-import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { ASK_ADVISOR_TOOL_META } from '../kit/meta/askAdvisor.js'
 import { ASK_ADVISOR_TOOL_NAME } from '../kit/names/askAdvisor.js'
@@ -53,9 +53,7 @@ export const AskAdvisorTool = listedTool({
   interruptBehavior() {
     return 'cancel' as const
   },
-  async checkPermissions(input) {
-    return { behavior: 'allow' as const, updatedInput: input }
-  },
+  checkPermissions: listedCheck(ASK_ADVISOR_TOOL_NAME, 'checkPermissions'),
   async description() {
     return ASK_ADVISOR_DESCRIPTION
   },

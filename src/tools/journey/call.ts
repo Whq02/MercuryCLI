@@ -1,10 +1,12 @@
-import type { ToolCall, ToolEffectOutcome } from '../kit/tool.js'
+import type { ToolCall, ToolEffectOutcome, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import { assertShownShellLeases } from '../shell/leaseTargets.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import type { JourneySpec } from '../engines/journeys/contracts.js'
+import { type JourneySpec, journeysEnabled } from '../engines/journeys/contracts.js'
 import { getJourney, listJourneys, runJourney } from '../engines/journeys/runner.js'
 import type { Input, Output } from './JourneyTool.js'
+import { startedCommandVerdict } from '../shell/bashPermissions.js'
+import { startedCommandText } from '../../platform/shell/bash/ast.js'
 
 function describeRecord(j: NonNullable<ReturnType<typeof getJourney>>): string {
   const glyphFor = (s: string): string =>
@@ -93,3 +95,35 @@ export const journeyCall: ToolCall<Input, Output> = async (input, context) => {
     },
   }
 }
+
+export const journeyChecks = {
+  async checkPermissions(input: Input, context: ToolUseContext) {
+    if (input.op !== 'run') {
+      return { behavior: 'allow' as const, updatedInput: input }
+    }
+    const kinds = [...new Set((input.steps ?? []).map(s => s.kind))].join(', ')
+    const message = `Journey run: ${input.objective?.slice(0, 80) ?? ''} (${input.steps?.length ?? 0} step(s): ${kinds} — runs local services/commands, loopback only)`
+    const own = { behavior: 'passthrough' as const, message, decisionReason: { type: 'other' as const, reason: message } }
+    const started = (input.steps ?? []).flatMap(step => {
+      if (step.kind !== 'command.run' && step.kind !== 'service.start') return []
+      const command = startedCommandText(step.command, step.args)
+      if (command === undefined) return []
+      return [step.kind === 'command.run' && step.cwd !== undefined ? { command, cwd: step.cwd } : { command }]
+    })
+    return started.length === 0 ? own : startedCommandVerdict(started, context, own)
+  },
+  async validateInput(input: Input) {
+    if (!journeysEnabled()) {
+      return { result: false as const, message: 'journeys are disabled (MERCURY_JOURNEYS=0)', errorCode: 1 }
+    }
+    if (input.op === 'run') {
+      if (!input.objective || !input.steps?.length) {
+        return { result: false as const, message: 'run requires objective + steps', errorCode: 1 }
+      }
+    }
+    if (input.op === 'status' && !input.id) {
+      return { result: false as const, message: 'status requires id (jy-…)', errorCode: 1 }
+    }
+    return { result: true as const }
+  },
+} satisfies ToolChecks<Input>

@@ -1,4 +1,4 @@
-import type { ToolCall, ToolUseContext, ToolResult } from '../kit/tool.js'
+import type { ToolCall, ToolUseContext, ToolResult, ToolChecks } from '../kit/tool.js'
 import { loginFilesLineOnce } from '../../platform/shell/shellRecord.js'
 import { isRunInputClosed } from '../../boot/process-state/processState.js'
 import { SLEEP_TOOL_NAME } from '../sleep/prompt.js'
@@ -47,7 +47,7 @@ import {
   redactedCopy,
   sayWhatTheShellOwes,
 } from '../../platform/shell/shellOutput.js'
-import { readMaxOutputChars } from './maxOutputChars.js'
+import { readMaxOutputChars, refuseMaxOutputChars } from './maxOutputChars.js'
 import { resolveOutputBudget } from '../../platform/shell/outputLimits.js'
 import { windowedError } from '../kit/toolErrors.js'
 import type { BashProgress } from '../kit/toolProgress.js'
@@ -67,13 +67,14 @@ import {
   readFileCall,
 } from '../../platform/text/cutOutput.js'
 import { settleCreations, snapshotCreations } from '../../permissions/rules/ownGround.js'
-import { expandPath } from '../../platform/files/path.js'
+import { expandPath, controlCharacterPathRefusal } from '../../platform/files/path.js'
 import { createShellResultRedactor } from '../../platform/secrets/redactSecrets.js'
 import { shellWebContentNotice } from './webContent.js'
 import { boxLockLineForCommand, commandNamesBoxLock, refreshBoxReading } from '../../platform/storage/boxLock.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { BACKGROUND_TASKS_DISABLED, type BashToolInput, type BackgroundLifetime, type Out } from './BashTool.js'
+import { bashToolHasPermission } from './bashPermissions.js'
 
 const QUIET_WINDOW_MS = 2_000
 const SOFT_TIMEOUT_MS = 30_000
@@ -997,3 +998,25 @@ export const bashCall: ToolCall<BashToolInput, Out, BashProgress> = async (input
     context.setToolJSX?.(null)
   }
 }
+
+const EMPTY_COMMAND_REFUSAL = 'Nothing to run: the command is empty. Pass the command to execute.'
+
+export const bashChecks = {
+  async checkPermissions(input: BashToolInput, context: ToolUseContext) {
+    return bashToolHasPermission(input, context.getAppState().toolPermissionContext)
+  },
+  async validateInput(input: BashToolInput) {
+    const cwdRefusal = controlCharacterPathRefusal(input.cwd)
+    if (cwdRefusal !== null) {
+      return { result: false, message: cwdRefusal, errorCode: 1 }
+    }
+    if (input.command.trim() === '') {
+      return { result: false, message: EMPTY_COMMAND_REFUSAL, errorCode: 1 }
+    }
+    const budgetRefusal = refuseMaxOutputChars(input.max_output_chars)
+    if (budgetRefusal !== undefined) {
+      return { result: false, message: budgetRefusal, errorCode: 2 }
+    }
+    return { result: true }
+  },
+} satisfies ToolChecks<BashToolInput>

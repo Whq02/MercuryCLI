@@ -1,9 +1,8 @@
 import { z } from 'zod/v4'
 import { semanticBoolean } from '../kit/semanticBoolean.js'
 import { semanticNumber } from '../kit/semanticNumber.js'
-import { stringInputField, type ToolPermissionContext } from '../kit/tool.js'
-import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
-import { shellCommandHasPermission } from '../shell/bashPermissions.js'
+import { stringInputField } from '../kit/tool.js'
+import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { MONITOR_TOOL_META } from '../kit/meta/monitor.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { MONITOR_TOOL_NAME } from '../kit/names/monitor.js'
@@ -83,26 +82,7 @@ export const MonitorTool = listedTool({
     return DESCRIPTION
   },
   getActivityDescription: MONITOR_TOOL_META.getActivityDescription,
-  async checkPermissions(input, context) {
-    const permissionContext: ToolPermissionContext = context.getAppState().toolPermissionContext
-    const result = await shellCommandHasPermission(
-      MONITOR_TOOL_NAME,
-      { command: input.command },
-      permissionContext,
-    )
-    if (result.behavior !== 'allow') return result
-    const approvedCommand =
-      typeof result.updatedInput?.command === 'string'
-        ? result.updatedInput.command
-        : input.command
-    return {
-      ...result,
-      updatedInput: {
-        ...input,
-        command: approvedCommand,
-      },
-    }
-  },
+  checkPermissions: listedCheck(MONITOR_TOOL_NAME, 'checkPermissions'),
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
     const schedule = output.persistent
       ? 'persistent — runs until TaskStop or session end'
