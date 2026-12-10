@@ -4,7 +4,6 @@ import { basename, relative } from 'node:path'
 import { Text } from '../../../screen/themedRenderer.js'
 import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
 import { logError } from '../../../platform/logs/errorLog.js'
-import { NotebookEditTool } from '../../../tools/notebook-edit/NotebookEditTool.js'
 import { FilePermissionDialog } from '../file-dialog/FilePermissionDialog.js'
 import type { PermissionRequestProps } from '../PermissionRequest.js'
 import { NotebookEditDiff } from './NotebookEditDiff.js'
@@ -17,8 +16,12 @@ type NotebookEditInput = {
   edit_mode?: string
 }
 
-function parseNotebookInput(input: unknown): NotebookEditInput {
-  const result = NotebookEditTool.inputSchema.safeParse(input)
+type SafeParseSchema = {
+  safeParse: (value: unknown) => { success: true; data: unknown } | { success: false; error: unknown }
+}
+
+function parseNotebookInput(schema: SafeParseSchema, input: unknown): NotebookEditInput {
+  const result = schema.safeParse(input)
   if (result.success) return result.data as NotebookEditInput
   logError(result.error)
   return { notebook_path: '', cell_id: '', new_source: '' }
@@ -30,9 +33,13 @@ export function NotebookEditPermissionRequest({
   onReject,
   verbose,
 }: PermissionRequestProps): React.ReactNode {
+  const parseInput = useMemo(
+    () => (input: unknown) => parseNotebookInput(toolUseConfirm.tool.inputSchema as SafeParseSchema, input),
+    [toolUseConfirm.tool.inputSchema],
+  )
   const parsed = useMemo(
-    () => parseNotebookInput(toolUseConfirm.input),
-    [toolUseConfirm.input],
+    () => parseInput(toolUseConfirm.input),
+    [parseInput, toolUseConfirm.input],
   )
 
   const verb =
@@ -67,7 +74,7 @@ export function NotebookEditPermissionRequest({
         />
       }
       path={parsed.notebook_path === '' ? null : parsed.notebook_path}
-      parseInput={parseNotebookInput}
+      parseInput={parseInput}
     />
   )
 }

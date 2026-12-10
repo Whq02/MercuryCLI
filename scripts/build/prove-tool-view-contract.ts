@@ -7,10 +7,10 @@ function check(label: string, cond: boolean, detail = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
 }
 
-console.log('── tool-view boundary contract & module-graph reachability ──')
+console.log('── tool-view boundary contract (fast registry, single-source meta, stripped dynamic views & sentinels) ──')
 const result = await checkToolViewContract()
 check(
-  `registered tool views, single-source meta, stripped dynamic views, sentinel identity, and ${result.graphChecked} module-graph reachability proofs (${result.checkedViews} view(s))`,
+  `registered tool views, single-source meta, stripped dynamic views, and sentinel identity (${result.checkedViews} view(s))`,
   result.failures.length === 0,
   result.failures.join('; '),
 )

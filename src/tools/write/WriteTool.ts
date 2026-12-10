@@ -21,16 +21,7 @@ import {
   structuredTargetRefusal,
 } from './structuredTargets.js'
 import { WRITE_TOOL_NAME, getWriteToolDescription } from '../kit/names/write.js'
-import {
-  getToolUseSummary,
-  isResultTruncated,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
-  settledToolUseHead,
-  userFacingName,
-} from './rows.js'
+import { WRITE_TOOL_META } from '../kit/meta/write.js'
 import { writeFileCall } from './call/call.js'
 import { inputSchema, outputSchema, type Input, type Output } from './call/schema.js'
 
@@ -41,7 +32,7 @@ function writeToolItself(): Tool {
 }
 
 export const WriteTool = buildTool({
-  name: WRITE_TOOL_NAME,
+  name: WRITE_TOOL_META.name,
   strict: true,
   straightQuoteInputs: ['file_path'],
   maxResultSizeChars: 100_000,
@@ -53,17 +44,10 @@ export const WriteTool = buildTool({
   async prompt() {
     return getWriteToolDescription()
   },
-  userFacingName,
-  getToolUseSummary,
-  getActivityDescription(input?: Partial<Input>) {
-    return input?.file_path ? `Writing ${input.file_path}` : 'Writing a file'
-  },
-  isResultTruncated,
-  renderToolUseMessage,
-  settledToolUseHead,
-  renderToolResultMessage,
-  renderToolUseRejectedMessage,
-  renderToolUseErrorMessage,
+  isReadOnly: WRITE_TOOL_META.isReadOnly,
+  userFacingName: WRITE_TOOL_META.userFacingName,
+  getToolUseSummary: WRITE_TOOL_META.getToolUseSummary,
+  getActivityDescription: WRITE_TOOL_META.getActivityDescription,
   extractSearchText: () => '',
   getPath(input?: { file_path?: string }): string {
     const filePath = input?.file_path

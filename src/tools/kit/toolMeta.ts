@@ -1,6 +1,10 @@
 import type { SearchOrReadClassification } from './tool.js'
+import { EDIT_TOOL_META } from './meta/edit.js'
 import { GLOB_TOOL_META } from './meta/glob.js'
 import { GREP_TOOL_META } from './meta/grep.js'
+import { NOTEBOOK_EDIT_TOOL_META } from './meta/notebookEdit.js'
+import { READ_TOOL_META } from './meta/read.js'
+import { WRITE_TOOL_META } from './meta/write.js'
 
 export interface ToolMeta<TInput = any> {
   readonly name: string
@@ -12,7 +16,14 @@ export interface ToolMeta<TInput = any> {
   readonly isSearchOrReadCommand?: (input?: unknown) => SearchOrReadClassification
 }
 
-export { GLOB_TOOL_META, GREP_TOOL_META }
+export {
+  EDIT_TOOL_META,
+  GLOB_TOOL_META,
+  GREP_TOOL_META,
+  NOTEBOOK_EDIT_TOOL_META,
+  READ_TOOL_META,
+  WRITE_TOOL_META,
+}
 
 export function buildToolMetaIndex(metas: readonly ToolMeta[]): {
   exact: ReadonlyMap<string, ToolMeta>
@@ -40,6 +51,10 @@ export function buildToolMetaIndex(metas: readonly ToolMeta[]): {
 export const TOOL_META_LIST: readonly ToolMeta[] = [
   GREP_TOOL_META,
   GLOB_TOOL_META,
+  READ_TOOL_META,
+  EDIT_TOOL_META,
+  WRITE_TOOL_META,
+  NOTEBOOK_EDIT_TOOL_META,
 ]
 
 const TOOL_META_INDEX = buildToolMetaIndex(TOOL_META_LIST)

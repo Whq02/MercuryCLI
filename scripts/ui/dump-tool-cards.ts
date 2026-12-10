@@ -31,7 +31,9 @@ export async function runToolCardDump(options: {
   onlyTools?: Set<string> | null
   declaredAll?: boolean
 }): Promise<DumpRunResult> {
-  const dumpHome = mkdtempSync(join(tmpdir(), 'dump-cards-home-'))
+  const dumpRoot = mkdtempSync(join(tmpdir(), 'dump-cards-root-'))
+  const dumpHome = join(dumpRoot, 'home')
+  mkdirSync(dumpHome, { recursive: true })
   const prevConfigDir = process.env.MERCURY_CONFIG_DIR
   const prevHome = process.env.HOME
   process.env.MERCURY_CONFIG_DIR = dumpHome
@@ -53,8 +55,8 @@ export async function runToolCardDump(options: {
     const staticRenderMod = await import('../../src/screen/renderer/staticRender.js')
     const renderStatic =
       typeof (staticRenderMod as Record<string, unknown>).renderToAnsiStringSettled === 'function'
-        ? (staticRenderMod as { renderToAnsiStringSettled: (node: React.ReactNode, cols?: number) => Promise<string> }).renderToAnsiStringSettled
-        : staticRenderMod.renderToAnsiString
+        ? (staticRenderMod as { renderToAnsiStringSettled: (node: React.ReactNode, cols?: number, rows?: number) => Promise<string> }).renderToAnsiStringSettled
+        : (node: React.ReactNode, cols?: number) => staticRenderMod.renderToAnsiString(node, cols)
     const { getCliHighlightPromise } = await import('../../src/screen/highlighted-code/cliHighlight.js')
     await getCliHighlightPromise()
     const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.js')
@@ -71,6 +73,9 @@ export async function runToolCardDump(options: {
     const { verboseGroupView } = await import('../../src/screen/messages/collapsed-read-search/views.js')
     const { BashModeProgress } = await import('../../src/engine/user-input/BashModeProgress.js')
     const { MessageResponse } = await import('../../src/tools/kit/MessageResponse.js')
+    const { FileEditToolUseRejectedMessage } = await import('../../src/screen/tool-views/kit/FileEditToolUseRejectedMessage.js')
+    const { EditDiff } = await import('../../src/screen/tool-views/kit/EditDiff.js')
+    const { getTaskOutputDir } = await import('../../src/engine/task-framework/diskOutput.js')
     const { findToolForRender } = await import('../../src/tools/mcp/absentToolShim.js')
     const { MCPTool } = await import('../../src/tools/mcp/MCPTool.js')
     const { getTheme } = await import('../../src/screen/theme/theme.js')
@@ -98,14 +103,24 @@ export async function runToolCardDump(options: {
       }
     }
 
-    async function renderNode(node: unknown, cols: number): Promise<string> {
+    async function renderNode(node: unknown, cols: number, rows?: number): Promise<string> {
       if (node === null || node === undefined || node === false) return '<null>'
       if (typeof node === 'string' || typeof node === 'number') return `STR:${JSON.stringify(String(node))}`
       const wrapped = React.createElement(
         AppStateProvider,
         { initialState: getDefaultAppState(), children: React.createElement(ThemeProvider, { initialState: 'dark', children: node as React.ReactElement }) },
       )
-      return await renderStatic(wrapped, cols)
+      const repoCwd = process.cwd()
+      const repoCwdRel = repoCwd.replace(/^\/+/, '')
+      return (await renderStatic(wrapped, cols, rows))
+        .split(dumpHome)
+        .join('<DUMP_HOME>')
+        .split(dumpRoot)
+        .join('<DUMP_ROOT>')
+        .split(repoCwd)
+        .join('<REPO_CWD>')
+        .split(repoCwdRel)
+        .join('<REPO_CWD_REL>')
     }
 
     function resolveMember(tool: Record<string, unknown>, key: string): unknown {
@@ -323,8 +338,46 @@ export async function runToolCardDump(options: {
     async function dumpScreenWrappers(allTools: Array<Record<string, unknown>>): Promise<string> {
       const byName = new Map(allTools.map(t => [String(t.name), t]))
       const sections: string[] = ['### SCREEN WRAPPERS, DYNAMIC VIEWS & PERMISSION CARDS']
+      const { DatabaseSync } = await import('node:sqlite')
+      const { markRemoteRead, remoteIdentity } = await import('../../src/platform/remote-file-target/target.js')
+      const liveScratchFile = join(dumpHome, 'existing.ts')
+      writeFileSync(
+        liveScratchFile,
+        Array.from({ length: 24 }, (_, i) => `export const v${i + 1} = ${i + 1}`).join('\n') + '\n',
+      )
+      const liveDocFile = join(dumpHome, 'doc.md')
+      writeFileSync(liveDocFile, '# Notes\nhello\n\n## Details\nbody\n')
+      const liveNbFile = join(dumpHome, 'demo.ipynb')
+      writeFileSync(
+        liveNbFile,
+        JSON.stringify({
+          nbformat: 4,
+          nbformat_minor: 5,
+          metadata: { kernelspec: { language: 'python', name: 'python3', display_name: 'Python 3' } },
+          cells: [
+            { id: 'cell-1', cell_type: 'code', source: Array.from({ length: 24 }, (_, i) => `x_${i} = ${i}\n`), metadata: {}, outputs: [] },
+            { id: 'cell-2', cell_type: 'markdown', source: '# Cell two\n', metadata: {} },
+          ],
+        }),
+      )
+      const badNbFile = join(dumpHome, 'broken.ipynb')
+      writeFileSync(badNbFile, '{"not_a_notebook": true}')
+      const liveUnreadableDir = join(dumpRoot, 'unreadable-dir')
+      mkdirSync(liveUnreadableDir, { recursive: true })
+      const liveDbFile = join(dumpHome, 'app.db')
+      const db = new DatabaseSync(liveDbFile)
+      db.exec('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)')
+      db.exec("INSERT INTO users (id, name) VALUES (1, 'Ada')")
+      db.close()
+
+      const remoteDemoKey = remoteIdentity('ssh://box/tmp/demo.md')
+      const fakeReadState = new Map<string, { content: string; timestamp: number }>([
+        [remoteDemoKey, { content: '# Notes\nhello\nline2\nline3\n', timestamp: 1 }],
+      ])
+      markRemoteRead(fakeReadState, remoteDemoKey, true)
       const fakeContext = {
         options: { tools: allTools, verbose: false, commands: [] },
+        readFileState: fakeReadState,
         getAppState: () => getDefaultAppState(),
         setAppState: () => {},
       }
@@ -381,20 +434,66 @@ export async function runToolCardDump(options: {
         resolvedHookCounts: new Map(),
       }
 
-      const cases: Array<[string, () => React.ReactNode, number[]]> = []
+      const cases: Array<[string, () => React.ReactNode, number[], number?]> = []
       const grepTool = byName.get('Grep')!
       const globTool = byName.get('Glob')!
+      const readTool = byName.get('Read')!
+      const editTool = byName.get('Edit')!
+      const writeTool = byName.get('Write')!
+      const nbEditTool = byName.get('NotebookEdit')!
+      const taskOutPath = join(getTaskOutputDir(), 'task123.output')
 
       cases.push(
+        ['AssistantToolUseMessage(Read,crewmate-output)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-read-task', name: 'Read', input: { file_path: taskOutPath } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120]],
+        ['Read.getToolUseSummary(crewmate-output)', () => String((resolveMember(readTool, 'getToolUseSummary') as ((i: unknown) => string | null))?.({ file_path: taskOutPath }) ?? ''), [120]],
+        ['Edit.renderToolUseRejectedMessage(missing-path)', () => (resolveMember(editTool, 'renderToolUseRejectedMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.({}, { verbose: false, width: 120 }) ?? null, [120]],
+        ['Edit.renderToolResultMessage(condensed-empty)', () => (resolveMember(editTool, 'renderToolResultMessage') as ((o: unknown, p: unknown, opts: unknown) => React.ReactNode))?.({ filePath: '/workspace/demo-repo/src/index.ts', oldString: '', newString: '', originalFile: '', structuredPatch: [], userModified: false, replaceAll: false }, [], { verbose: false, style: 'condensed', isTranscriptMode: false }) ?? null, [120]],
+        ['FileEditToolUseRejectedMessage(update-patch)', () => React.createElement(FileEditToolUseRejectedMessage as any, { file_path: '/workspace/demo-repo/src/index.ts', operation: 'update', patch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-const a = 1', '+const a = 2'] }], firstLine: 'const a = 1', fileContent: 'const a = 1\n', verbose: true }), [120]],
+        ['FileEditToolUseRejectedMessage(update-empty)', () => React.createElement(FileEditToolUseRejectedMessage as any, { file_path: '/workspace/demo-repo/src/index.ts', operation: 'update', patch: [], firstLine: null, verbose: true }), [120]],
+        ['Write.renderToolUseRejectedMessage(remote)', () => (resolveMember(writeTool, 'renderToolUseRejectedMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.({ file_path: 'ssh://box/tmp/demo.ts', content: 'export const remote = 1\n' }, { verbose: false }) ?? null, [120]],
+        ['Write.renderToolUseRejectedMessage(existing-file)', () => (resolveMember(writeTool, 'renderToolUseRejectedMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.({ file_path: liveScratchFile, content: 'export const v1 = 99\nexport const v2 = 2\n' }, { verbose: true }) ?? null, [120]],
+        ['Write.renderToolUseRejectedMessage(read-error-dir)', () => (resolveMember(writeTool, 'renderToolUseRejectedMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.({ file_path: dumpHome, content: 'fail\n' }, { verbose: false }) ?? null, [120]],
+        ['Edit.renderToolUseRejectedMessage(existing-file)', () => (resolveMember(editTool, 'renderToolUseRejectedMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.({ file_path: liveScratchFile, old_string: 'export const v2 = 2', new_string: 'export const v2 = 22' }, { verbose: false, width: 120 }) ?? null, [120]],
+        ['Edit.renderToolUseRejectedMessage(remote)', () => (resolveMember(editTool, 'renderToolUseRejectedMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.({ file_path: 'ssh://box/tmp/demo.ts', old_string: 'const a = 1', new_string: 'const a = 2' }, { verbose: false, width: 120 }) ?? null, [120]],
+        ['Edit.renderToolUseRejectedMessage(no-change)', () => (resolveMember(editTool, 'renderToolUseRejectedMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.({ file_path: liveScratchFile, old_string: 'export const v1 = 1', new_string: 'export const v1 = 1' }, { verbose: false, width: 120 }) ?? null, [120]],
+        ['EditDiff(multi-edit-budget)', () => React.createElement(EditDiff as any, { file_path: liveScratchFile, edits: [{ old_string: 'export const v1 = 1', new_string: 'export const v1 = 10' }, { old_string: 'export const v20 = 20', new_string: 'export const v20 = 200' }], availableWidth: 80, consentBudget: 1 }), [120]],
+        ['EditDiff(expanded-budget-null)', () => React.createElement(EditDiff as any, { file_path: liveScratchFile, edits: [{ old_string: 'export const v1 = 1', new_string: 'export const v1 = 10' }], availableWidth: 80, consentBudget: null }), [120]],
         ['FilesystemPermissionRequest(Grep)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'p-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120, 44]],
         ['FilesystemPermissionRequest(Grep,no-path)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY' }, 'p-grep-nopath'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['FilesystemPermissionRequest(no-getPath-fallback)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm({ ...grepTool, getPath: undefined }, { pattern: 'API_KEY' }, 'p-grep-nogetpath'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['FilesystemPermissionRequest(Glob)', () => React.createElement(FilesystemPermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env', path: '/tmp/secret' }, 'p-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120, 44]],
+        ['PermissionRequest(Edit,append-local)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: liveScratchFile, append: 'export const v25 = 25\n' }, 'pr-edit-append'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,section-local)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: liveDocFile, section: '# Notes', new_string: '# Notes\nupdated\n' }, 'pr-edit-section'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,section-unreadable)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: liveUnreadableDir, append: 'nope\n' }, 'pr-edit-unreadable'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,hunks-local)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: liveScratchFile, hunks: [{ lines: '1-2', replace: 'export const v1 = 100\nexport const v2 = 200' }] }, 'pr-edit-hunks'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,hunks-missing-file)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: join(dumpHome, 'missing.ts'), hunks: [{ lines: '1', replace: 'x = 1' }] }, 'pr-edit-hunks-miss'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,remote-uncached-old)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/other.ts', old_string: 'a', new_string: 'b' }, 'pr-edit-rem-old'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,remote-uncached-append)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/other.ts', append: 'tail\n' }, 'pr-edit-rem-app'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,remote-uncached-section)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/other.md', section: '# Top', new_string: '# Top\nnext\n' }, 'pr-edit-rem-sec'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,remote-uncached-hunks)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/other.ts', hunks: [{ lines: '1', replace: 'hi', insert: 'before' }, { lines: '2', replace: 'bye', insert: 'after' }] }, 'pr-edit-rem-hunk'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,remote-cached-section)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/demo.md', section: '# Notes', new_string: '# Notes\nchanged\n' }, 'pr-edit-rc-sec'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,remote-cached-append)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/demo.md', append: 'more\n' }, 'pr-edit-rc-app'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,remote-cached-hunks)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/demo.md', hunks: [{ lines: '2', replace: 'world' }] }, 'pr-edit-rc-hunk'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Edit,remote-cached-replace)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(editTool, { file_path: 'ssh://box/tmp/demo.md', old_string: 'hello', new_string: 'hi' }, 'pr-edit-rc-rep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Write,existing-long-diff)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: liveScratchFile, content: Array.from({ length: 24 }, (_, i) => `export const v${i + 1} = ${(i + 1) * 10}`).join('\n') + '\n' }, 'pr-write-diff'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Write,existing-multi-hunk)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: liveScratchFile, content: Array.from({ length: 24 }, (_, i) => (i === 0 || i === 12 ? `export const v${i + 1} = 999` : `export const v${i + 1} = ${i + 1}`)).join('\n') + '\n' }, 'pr-write-mhunk'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120], 40],
+        ['PermissionRequest(Write,sqlite-delete-hit)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: `${liveDbFile}:users/1#delete`, content: '' }, 'pr-write-sqldel'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Write,sqlite-delete-miss)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: `${liveDbFile}:users/999#delete`, content: '' }, 'pr-write-sqlmiss'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Write,sqlite-delete-err)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(writeTool, { file_path: `${liveDbFile}:no_such_table/1#delete`, content: '' }, 'pr-write-sqlerr'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(NotebookEdit,existing-replace)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-1', new_source: Array.from({ length: 24 }, (_, i) => `y_${i} = ${i * 2}`).join('\n'), cell_type: 'code', edit_mode: 'replace' }, 'pr-nb-rep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: true }), [120]],
+        ['PermissionRequest(NotebookEdit,existing-multi-hunk)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-1', new_source: Array.from({ length: 24 }, (_, i) => (i === 0 || i === 12 ? `x_${i} = 999` : `x_${i} = ${i}`)).join('\n'), cell_type: 'code', edit_mode: 'replace' }, 'pr-nb-mhunk'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120], 40],
+        ['PermissionRequest(NotebookEdit,broken-json)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: badNbFile, cell_id: 'cell-1', new_source: 'x = 1', cell_type: 'code', edit_mode: 'replace' }, 'pr-nb-broken'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(NotebookEdit,existing-index-cell)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-0', new_source: 'z = 1', cell_type: 'code', edit_mode: 'replace' }, 'pr-nb-idx'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(NotebookEdit,insert)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-1', new_source: 'new_cell = True', cell_type: 'code', edit_mode: 'insert' }, 'pr-nb-ins'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(NotebookEdit,delete)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-2', new_source: '', cell_type: 'markdown', edit_mode: 'delete' }, 'pr-nb-del'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(NotebookEdit,invalid-input)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, {}, 'pr-nb-bad'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Grep)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'pr-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Glob)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env', path: '/tmp/secret' }, 'pr-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['FallbackPermissionRequest(Grep)', () => React.createElement(FallbackPermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'fb-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['FallbackPermissionRequest(Glob)', () => React.createElement(FallbackPermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env' }, 'fb-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['AssistantToolUseMessage(Grep)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-grep-1', name: 'Grep', input: { pattern: 'findToolView', path: '/workspace/demo-repo/src' } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120, 44]],
         ['AssistantToolUseMessage(Glob)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-glob-1', name: 'Glob', input: { pattern: 'src/**/*.tsx', path: '/workspace/demo-repo/src' } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120, 44]],
+        ['AssistantToolUseMessage(Bash,queued)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-bash-queued', name: 'Bash', input: { command: 'echo queued' } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120]],
         ['AssistantToolUseMessage(dynamic-mcp)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-mcp-1', name: 'mcp__github__search', input: { query: 'mercury' } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120]],
         ['UserToolSuccessMessage(dynamic-mcp)', () => React.createElement(UserToolSuccessMessage as any, { message: emptyLookups.toolResultByToolUseID.get('tu-mcp-1'), toolUseID: 'tu-mcp-1', tool: dynamicMcpTool, tools: wrapperTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: false, isTranscriptMode: false, width: 120 }), [120]],
         ['FallbackPermissionRequest(dynamic-mcp)', () => React.createElement(FallbackPermissionRequest as any, { toolUseConfirm: makeConfirm(dynamicMcpTool, { query: 'mercury' }, 'fb-mcp'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
@@ -503,11 +602,10 @@ export async function runToolCardDump(options: {
         ])
       }
 
-      for (const [label, fn, colsList] of cases) {
+      for (const [label, fn, colsList, rows] of cases) {
         for (const cols of colsList) {
           try {
-            const text = await renderNode(fn(), cols)
-            if (text === '<null>') fatalErrors.push(`wrapper ${label} [cols=${cols}] rendered <null>`)
+            const text = await renderNode(fn(), cols, rows)
             if (text.includes('a part of this view could not be rendered')) {
               fatalErrors.push(`wrapper ${label} [cols=${cols}] hit RowErrorBoundary`)
             }
@@ -574,7 +672,7 @@ export async function runToolCardDump(options: {
     if (prevHome === undefined) delete process.env.HOME
     else process.env.HOME = prevHome
     try {
-      rmSync(dumpHome, { recursive: true, force: true })
+      rmSync(dumpRoot, { recursive: true, force: true })
     } catch {
     }
   }

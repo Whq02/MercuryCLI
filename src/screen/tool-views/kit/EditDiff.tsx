@@ -1,24 +1,24 @@
 import React, { useState } from 'react'
 import { basename } from 'path'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.js'
-import { useLoad } from '../../screen/effects/effects.js'
+import { useTerminalSize } from '../../fullscreen-layout/useTerminalSize.js'
+import { useLoad } from '../../effects/effects.js'
 import {
   adjustHunkLineNumbers,
   type StructuredPatchHunk,
-} from '../../platform/text/diff.js'
+} from '../../../platform/text/diff.js'
 import {
   CHUNK_SIZE,
   openForScan,
   readCapped,
   scanForContext,
-} from './readEditContext.js'
-import { logError } from '../../platform/logs/errorLog.js'
-import { isRemotePath } from '../../platform/remote-file-target/target.js'
-import { getPatchForEdits } from './call/editMatching.js'
-import { boundHunks, diffPaintWidth } from '../../permissions/cards/consentBodyBudget.js'
-import { StructuredDiffList } from '../../screen/structured-diff/StructuredDiffList.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
+} from '../../../platform/files/readEditContext.js'
+import { logError } from '../../../platform/logs/errorLog.js'
+import { isRemotePath } from '../../../platform/remote-file-target/target.js'
+import { getPatchForEdits } from '../../../platform/text/editMatching.js'
+import { boundHunks, diffPaintWidth } from '../../../permissions/cards/consentBodyBudget.js'
+import { StructuredDiffList } from '../../structured-diff/StructuredDiffList.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
+import { Box, Text } from './primitives.js'
 
 const SCAN_CONTEXT_LINES = 3
 const FRAME_COLUMNS = 4

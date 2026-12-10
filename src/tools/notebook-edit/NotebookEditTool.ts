@@ -6,7 +6,7 @@ import type { NotebookCell, NotebookCellType, NotebookContent } from '../kit/not
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { isENOENT } from '../../platform/errors/errors.js'
-import { getCheckedFileModificationTime, getDisplayPath, getFileModificationTime, writeTextContent } from '../../platform/files/file.js'
+import { getCheckedFileModificationTime, getFileModificationTime, writeTextContent } from '../../platform/files/file.js'
 import { fileHistoryEnabled, fileHistoryTrackEdit } from '../engines/change-transaction/fileHistory.js'
 import { readFileSyncWithMetadata } from '../../platform/files/syncFileRead.js'
 import { safeParseJSON } from '../../platform/storage/json.js'
@@ -15,16 +15,10 @@ import { parseCellId } from '../kit/notebook.js'
 import { controlCharacterPathRefusal } from '../../platform/files/path.js'
 import { checkWritePermissionForTool } from '../../permissions/rules/filesystem.js'
 import { EDIT_TOOL_NAME } from '../kit/names/edit.js'
-import { NOTEBOOK_EDIT_TOOL_NAME } from './constants.js'
+import { NOTEBOOK_EDIT_TOOL_META } from '../kit/meta/notebookEdit.js'
+import { NOTEBOOK_EDIT_TOOL_NAME } from '../kit/names/notebookEdit.js'
 import { notebookTextAfterEdit, sourceInCellShape } from './notebookText.js'
 import { DESCRIPTION, PROMPT } from './prompt.js'
-import {
-  getToolUseSummary,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
-} from './rows.js'
 
 
 const EDIT_MODES = ['replace', 'insert', 'delete'] as const
@@ -155,8 +149,9 @@ function failedCall(
 }
 
 export const NotebookEditTool = buildTool({
-  name: NOTEBOOK_EDIT_TOOL_NAME,
-  userFacingName: () => 'Edit Notebook',
+  name: NOTEBOOK_EDIT_TOOL_META.name,
+  isReadOnly: NOTEBOOK_EDIT_TOOL_META.isReadOnly,
+  userFacingName: NOTEBOOK_EDIT_TOOL_META.userFacingName,
   searchHint: 'edit Jupyter notebook .ipynb cells',
   shouldDefer: true,
   maxResultSizeChars: 100_000,
@@ -173,19 +168,11 @@ export const NotebookEditTool = buildTool({
   async prompt() {
     return PROMPT
   },
-  getToolUseSummary,
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
+  getToolUseSummary: NOTEBOOK_EDIT_TOOL_META.getToolUseSummary,
   getPath(input?: Partial<Input>) {
     return input?.notebook_path
   },
-  getActivityDescription(input?: Partial<Input>) {
-    return input?.notebook_path
-      ? `editing notebook ${getDisplayPath(input.notebook_path)}`
-      : 'editing notebook'
-  },
+  getActivityDescription: NOTEBOOK_EDIT_TOOL_META.getActivityDescription,
   async checkPermissions(input: Input, context: ToolUseContext) {
     return checkWritePermissionForTool(
       { name: NOTEBOOK_EDIT_TOOL_NAME, getPath: () => input.notebook_path },

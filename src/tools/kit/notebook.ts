@@ -132,9 +132,4 @@ export function mapNotebookCellsToToolResult(data: NotebookCellSource[], toolUse
   return { type: 'tool_result', tool_use_id: toolUseID, content: merged as ContentBlockParam[] as ToolResultBlockParam['content'] }
 }
 
-export function parseCellId(cellId: string): number | undefined {
-  const match = /^cell-(\d+)$/.exec(cellId)
-  if (!match) return undefined
-  const index = parseInt(match[1] as string, 10)
-  return Number.isFinite(index) ? index : undefined
-}
+export { parseCellId } from './meta/notebookEdit.js'

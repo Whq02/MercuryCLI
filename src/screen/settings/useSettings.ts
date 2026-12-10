@@ -1,5 +1,5 @@
 
-import { useAppState, useAppStateMaybeOutsideOfProvider } from '../app-state/AppState.js'
+import { useAppState, useAppStateMaybeOutsideOfProvider } from '../app-state/appStoreContext.js'
 import type { AppState } from '../app-state/AppStateStore.js'
 import type { SettingsJson } from '../../platform/settings/settingsSchema.js'
 
