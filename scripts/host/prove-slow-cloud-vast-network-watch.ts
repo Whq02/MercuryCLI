@@ -46,6 +46,8 @@ let nextContract = 80001
 let chargeMode: ChargeMode = 'none'
 let chargeCalls = 0
 let sshPort = 0
+let instanceReads = 0
+let unansweredReads: Array<'dropped' | 503> = []
 
 const offers = [
   { id: 70001, gpu_name: 'RTX 4090', gpu_ram: 24576, num_gpus: 1, dph_total: 0.05, dph_base: 0.04, storage_cost: 0.1, inet_up_cost: 0.01, inet_down_cost: 0.01, is_bid: false, verification: 'verified', reliability2: 0.999, reliability: 0.999, direct_port_count: 10, rentable: true, rented: false, cuda_max_good: 12.4, disk_space: 100, geolocation: 'US', datacenter: true, machine_id: 101 },
@@ -92,6 +94,9 @@ const vast = createServer((req, res) => {
     if (req.method === 'GET' && instMatch) {
       const row = live.get(Number(instMatch[1]))
       if (!row) return json(200, { instances: null })
+      const unanswered = ++instanceReads > 1 ? unansweredReads.shift() : undefined
+      if (unanswered === 'dropped') return void req.socket.destroy()
+      if (unanswered !== undefined) return json(unanswered, { success: false, msg: 'temporarily unavailable' })
       return json(200, { instances: { ...row, actual_status: 'running', public_ipaddr: '127.0.0.1', ports: { '22/tcp': [{ HostIp: '0.0.0.0', HostPort: String(sshPort) }] } } })
     }
     if (req.method === 'DELETE' && instMatch) {
@@ -227,8 +232,15 @@ try {
   const freeRows = rowsOf(free.stdout)
   check('a free-network Vast.ai rental is not watched: zero requests to /api/v0/charges and the run completes normally', free.status === 0 && chargeCalls === 0 && live.size === 0 && freeRows.some(row => row.type === 'log' && (row.text ?? '').includes('free-ok')) && freeRows.some(row => row.type === 'finished' && row.reason === 'completed'), { status: free.status, chargeCalls, freeRows, err: free.stderr.slice(-300) })
 
+  instanceReads = 0; unansweredReads = ['dropped', 'dropped', 503]
+  const outage = await run('cloud', 'ci', '--json', '--target', 'vast:70002', '--', 'sh', '-c', 'echo after-the-outage')
+  const outageRows = rowsOf(outage.stdout)
+  const outageSteps = outageRows.map(row => row.type).filter(type => type.startsWith('vast-'))
+  const notAnswering = outageRows.filter(row => row.type === 'vast-not-answering')
+  check('a start whose status reads go unanswered three times running while it waits for the machine (two dropped connections, then HTTP 503) says so in one vast-not-answering row with the cause, waits for the machine again once Vast.ai answers, runs the command, and destroys the machine once, at the end', outage.status === 0 && unansweredReads.length === 0 && JSON.stringify(outageSteps.slice(0, 4)) === JSON.stringify(['vast-waiting-ssh', 'vast-not-answering', 'vast-waiting-ssh', 'vast-checking-identity']) && notAnswering.length === 1 && /^Vast\.ai GET \/api\/v0\/instances\/80005\/ failed · /.test(notAnswering[0]?.words ?? '') && outageRows.some(row => row.type === 'log' && (row.text ?? '').includes('after-the-outage')) && outageRows.some(row => row.type === 'finished' && row.reason === 'completed') && !outageRows.some(row => row.type === 'failed') && live.size === 0 && destroyed.filter(id => id === 80005).length === 1, { status: outage.status, left: unansweredReads, outageSteps, notAnswering, destroyed, tail: outageRows.slice(-4), err: outage.stderr.slice(-300) })
+
   const runnersDir = join(config, 'host', 'runners')
-  check('every started runner record exists and ended released', existsSync(runnersDir) && readdirSync(runnersDir).filter(name => name.endsWith('.json')).length === 4, { files: existsSync(runnersDir) ? readdirSync(runnersDir) : [] })
+  check('every started runner record exists and ended released', existsSync(runnersDir) && readdirSync(runnersDir).filter(name => name.endsWith('.json')).length === 5, { files: existsSync(runnersDir) ? readdirSync(runnersDir) : [] })
 
   const driver = process.platform === 'win32' ? undefined : resolveCaptureDriver()
   if (driver && driver.kind !== 'unavailable') {
@@ -293,7 +305,7 @@ try {
       type Block = { type?: string; text?: string; content?: unknown }
       const toolResults = api.messageRequests().flatMap(request => ((request.body as { messages?: Array<{ content?: unknown }> }).messages ?? []).flatMap(message => Array.isArray(message.content) ? (message.content as Block[]).filter(block => block.type === 'tool_result').map(block => typeof block.content === 'string' ? block.content : (block.content as Block[]).map(part => part.text ?? '').join('')) : []))
       const limitResult = toolResults.find(text => text.includes('network charges')) ?? toolResults.join(' || ')
-      check('the /cloud CI grant carries --max-network-usd onto the card and the granted run, reports bare-ssh in the ready note, and stops and destroys the machine at the chosen bound', status === 0 && grantText.includes('destroys the machine at $0.01 or after 5 min unable to read them') && readyNote.includes('bare-ssh') && !readyNote.includes('Dockerfile') && live.size === 0 && destroyed.includes(80005) && limitResult.includes('network charges reached $0.012 (limit $0.01: $0.004 out, $0.008 in)') && limitResult.split('network charges reached').length === 2, { status, grantText: grantText.slice(0, 1200), readyNote, limitResult, destroyed, stderr: stderr.slice(-400) })
+      check('the /cloud CI grant carries --max-network-usd onto the card and the granted run, reports bare-ssh in the ready note, and stops and destroys the machine at the chosen bound', status === 0 && grantText.includes('destroys the machine at $0.01 or after 5 min unable to read them') && readyNote.includes('bare-ssh') && !readyNote.includes('Dockerfile') && live.size === 0 && destroyed.includes(80006) && limitResult.includes('network charges reached $0.012 (limit $0.01: $0.004 out, $0.008 in)') && limitResult.split('network charges reached').length === 2, { status, grantText: grantText.slice(0, 1200), readyNote, limitResult, destroyed, stderr: stderr.slice(-400) })
     } finally {
       await api.close()
     }
@@ -305,5 +317,5 @@ try {
   rmSync(work, { recursive: true, force: true })
 }
 
-console.log(failures === 0 ? '✅ cloud vast network watch: priced-network Vast.ai runs watch /api/v0/charges, warn on 3 misses, stop and destroy at the bound or 5 min blind, ignore other instances, and skip free-network offers' : `❌ cloud vast network watch: ${failures} check(s) failed`)
+console.log(failures === 0 ? '✅ cloud vast network watch: priced-network Vast.ai runs watch /api/v0/charges, warn on 3 misses, stop and destroy at the bound or 5 min blind, ignore other instances, and skip free-network offers; a start outlasts status reads that Vast.ai leaves unanswered' : `❌ cloud vast network watch: ${failures} check(s) failed`)
 process.exit(failures === 0 ? 0 : 1)

@@ -89,7 +89,11 @@ is gone, can pass it. It needs a Vast.ai key. Vast.ai has no
 stop of its own, so `--cap-usd` is refused there: the card before the start
 shows the hourly price with its disk and what the time limit costs at it, an
 estimate and not a cap. A rented machine can take several minutes to start,
-and that wait is billed. If this computer is gone mid-run, the machine bills
+and that wait is billed. A status read that Vast.ai leaves unanswered during
+that wait (this computer's network gone for a minute, HTTP 429 or a 5xx) does
+not end the start: a `vast-not-answering` row says so and Mercury asks again
+until the machine answers or the ten minutes it waits for a machine have
+passed. If this computer is gone mid-run, the machine bills
 until Mercury next runs here and destroys it, or until your Vast.ai balance
 runs out.
 
@@ -151,7 +155,8 @@ exec su -s /bin/sh ci -c 'your-test-command'
 
 The output is JSON rows: rental progress rows while a rented machine opens
 (`vast-waiting-ssh` with `runner`, `instanceId` and `ratePerHourUsd`,
-`vast-checking-identity`, `vast-installing-tools`, or Modal's
+`vast-not-answering` with the same and `words` while Vast.ai leaves a status
+read unanswered, `vast-checking-identity`, `vast-installing-tools`, or Modal's
 `image-build-start` and `image-build-done`), then `lease`, `runtime`, optional
 `build`, optional `setup-start`/`setup`/`setup-verdict`, `start`, `log`,
 `verdict` for each part with its exit code, and `finished`. The command exits
