@@ -77,7 +77,7 @@ const relayCarriers = (workdir: string): number[] => {
   const rows = process.platform === 'win32'
     ? execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine -replace '[\\r\\n]+', ' ')" }; exit 0`], { encoding: 'utf8' })
     : execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' })
-  return rows.split(/\r?\n/).map(row => row.trim()).filter(row => row.includes(socket) && (row.includes('node:net') || row.includes(' -R '))).map(row => Number(row.split(' ')[0]))
+  return rows.split(/\r?\n/).map(row => row.trim()).filter(row => row.includes(socket) && (row.includes('node:net') || row.includes(' -R ')) && row.split(' ')[1] !== 'sh').map(row => Number(row.split(' ')[0]))
 }
 
 const box = openCloudBox('cloud relay cuts', { ANTHROPIC_API_KEY: 'proof-key-relay-cuts-not-a-real-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(provider.address() as { port: number }).port}` })

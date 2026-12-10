@@ -34,7 +34,7 @@ try {
   const [alive] = await box.asRunner(runner, ['not a model call'])
   check('while the agent runs, ssh forwards the machine’s socket to a socket on this computer, in a folder only this user can enter, and the machine reaches the relay through it', folder !== undefined && (statSync(folder).mode & 0o777) === 0o700 && statSync(local!).isSocket() && alive?.status === 400, { local, mode: folder && (statSync(folder).mode & 0o777).toString(8), status: alive?.status, text: alive?.text.slice(0, 200) })
 
-  await box.sh('pkill -STOP -x mercury')
+  await box.sh('pkill -STOP -f "[m]ercury\\.mjs run"')
   process.kill(run.pid, 'SIGKILL')
   const ended = await run.ended
   await until('the killed agent’s children to end', () => mine().length === 0, 10_000).catch(() => undefined)
@@ -57,7 +57,7 @@ mkdirSync(deep, { recursive: true })
 const cramped = openCloudBox('cloud agent killed', { ANTHROPIC_API_KEY: 'proof-key-agent-killed-not-a-real-key', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', TMPDIR: deep })
 try {
   const ended = await cramped.agent(['--model-budget', '20', '--model', MODEL], 'Wait.').ended
-  const left = await cramped.sh('ls -d /tmp/mercury-run-* 2>/dev/null; pgrep -x mercury; true')
+  const left = await cramped.sh('ls -d /tmp/mercury-run-* 2>/dev/null; pgrep -f "[m]ercury\\.mjs"; true')
   check('where the temporary folder’s path is too long for a socket the start ends in words that say so and what to set, and no runner is left on the machine', ended.code !== 0 && /a longer path than a socket can have\. Set TMPDIR to a shorter folder/.test(ended.stray.join('\n')) && left.trim() === '', { code: ended.code, said: ended.stray, err: ended.err.slice(-500), left })
 } finally {
   await cramped.close()

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { TITLE_ASK_MARK } from '../lib/fixtureApi.ts'
 
 const driver = posixCaptureDriverOrSkip('cap-offer-list-live')
 
@@ -159,6 +160,10 @@ type Send = { atTick?: number; minTick?: number; afterPrevTicks?: number; requir
 type Mark = { label: string; atTick: number; grid: Array<Array<{ c: string }>> }
 type Payload = { grid: Array<Array<{ c: string }>>; sendReceipts?: Array<{ atTick?: number; ts?: number }>; marks?: Mark[]; endReason?: string }
 type Capture = { kind: string; method?: string; url?: string; body?: Record<string, unknown>; at: number }
+const isMainTurn = (c: Capture, ask: string): boolean => {
+  const body = JSON.stringify(c.body ?? {})
+  return body.includes(ask) && !body.includes(TITLE_ASK_MARK)
+}
 
 const gridText = (grid: Array<Array<{ c: string }>>): string => grid.map(r => r.map(c => c.c || ' ').join('')).join('\n')
 const lines = (text: string): string[] => text.split('\n')
@@ -271,7 +276,7 @@ if (list !== null) {
   const wire = list.wire
   const finalGrid = p ? gridText(p.grid) : ''
   section("L0 — the Anthropic lane's own wire refused the Fable turn; its card rose, esc left it, the seat moved to GPT")
-  const refused = wire.filter(c => c.kind === 'anthropic-refused' && JSON.stringify(c.body ?? {}).includes('hello fable'))
+  const refused = wire.filter(c => c.kind === 'anthropic-refused' && isMainTurn(c, 'hello fable'))
   check('the fixture refused the Fable turn once, the spent weekly window in its headers', refused.length === 1, `kinds=${wire.map(c => c.kind).join(',')}`)
   check('the Anthropic card rose on the refusal', markGrid(p, 'home-offer').includes(ANTHROPIC_OFFER_TITLE), `status=${list.status} endReason=${p?.endReason ?? '?'}\n${tail(markGrid(p, 'home-offer'))}`)
   check("the seat moved to gpt-5.6-sol (the strip's model chip names it)", markGrid(p, 'usage').includes('GPT-5.6 Sol ·'), tail(markGrid(p, 'usage'), 8))
@@ -353,7 +358,7 @@ if (pool !== null) {
   const finalGrid = p ? gridText(p.grid) : ''
   section('P1 — an explicit weekly rejection arms the offer beside the full Fable pool')
   const offerTick = receiptTick(p, 2)
-  check("the Fable turn reached its wire once and was refused, the spent weekly window in the refusal's headers", wire.filter(c => c.kind === 'anthropic-refused' && JSON.stringify(c.body ?? {}).includes('hello fable')).length === 1, `kinds=${wire.map(c => c.kind).join(',')}`)
+  check("the Fable turn reached its wire once and was refused, the spent weekly window in the refusal's headers", wire.filter(c => c.kind === 'anthropic-refused' && isMainTurn(c, 'hello fable')).length === 1, `kinds=${wire.map(c => c.kind).join(',')}`)
   check("the offer fired from the rejected verdict the refusal carried", offerTick > 0, `offer send at tick ${offerTick}; status=${pool.status}; endReason=${p?.endReason ?? '?'}\n${tail(markGrid(p, 'observed'))}`)
   const offer = markGrid(p, 'pool-offer')
   check('the card stood when enter was sent', offer.includes(ANTHROPIC_OFFER_TITLE), tail(offer))
@@ -392,7 +397,6 @@ const wireSends = (ready: string): Send[] => [
   { requireAwait: true, awaitText: 'New Session', minTick: 3, awaitSettleTicks: 2, data: '\r' },
   { requireAwait: true, awaitText: ready, minTick: 20, awaitSettleTicks: 2, data: 'hello fable\r', mark: 'ready' },
 ]
-const isMainTurn = (c: Capture, ask: string): boolean => JSON.stringify(c.body ?? {}).includes(ask)
 const transcriptCarries = (home: string, text: string): boolean => {
   const walk = (dir: string): boolean => {
     let entries: string[]
