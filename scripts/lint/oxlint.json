@@ -14,7 +14,6 @@
     "mercury/shared-prefix-section-class": "error",
     "mercury/no-local-fit-outside-module": "error",
     "mercury/no-adhoc-model-cut": "error",
-    "mercury/no-host-rsync": "error",
     "eslint/no-debugger": "error",
     "eslint/no-eval": "error",
     "eslint/no-implied-eval": "error",

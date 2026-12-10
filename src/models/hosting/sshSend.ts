@@ -239,7 +239,7 @@ async function verifyRemoteChecksums(
     'cat > ' + shQuote(remoteRoot + '/SHA256SUMS'),
     'cd -- ' + shQuote(remoteRoot),
     'rc=0',
-    'sha256sum -c SHA256SUMS || rc=$?',
+    'LC_ALL=C sha256sum -c SHA256SUMS || rc=$?',
     'printf \'MERCURY_SHA256_EXIT %s\\n\' "$rc"',
   ].join('\n')
   const outputChars = Math.max(65_536, checksums.text.length * 2 + 8192)
@@ -294,7 +294,7 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
   }
 
   const transferPass = async (passEntries: LocalEntry[], forceFull: Set<string>, countSkip: boolean): Promise<void> => {
-    const probeEntries = passEntries.filter(entry => !forceFull.has(entry.rel))
+    const probeEntries = passEntries.filter(entry => !forceFull.has(entry.rel) && checksums?.sums.has(entry.rel) === true)
     const remoteSizes = probeEntries.length > 0
       ? await probeRemoteSizes(args, remoteRoot, probeEntries, runner, signal, Math.min(remainingMs(), PROBE_TIMEOUT_MS))
       : new Map<string, number>()
@@ -303,16 +303,15 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
     const large: { entry: LocalEntry; offset: number }[] = []
 
     for (const entry of passEntries) {
-      const forced = forceFull.has(entry.rel)
-      const remoteSize = forced ? undefined : remoteSizes.get(entry.rel)
-      if (!forced && remoteSize === entry.size) {
+      const remoteSize = remoteSizes.get(entry.rel)
+      if (remoteSize === entry.size) {
         if (countSkip) {
           tracker.skippedBytes += entry.size
           tracker.transferredBytes += entry.size
         }
         continue
       }
-      const resumeOffset = !forced && remoteSize !== undefined && remoteSize > 0 && remoteSize < entry.size ? remoteSize : 0
+      const resumeOffset = remoteSize !== undefined && remoteSize > 0 && remoteSize < entry.size ? remoteSize : 0
       if (resumeOffset > 0) {
         if (countSkip) {
           tracker.skippedBytes += resumeOffset
@@ -391,7 +390,7 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
     const firstCheck = await verifyRemoteChecksums(args, remoteRoot, checksums, runner, signal, remainingMs())
     if (!firstCheck.ok) {
       if (firstCheck.failed.length === 0) {
-        throw new Error('Checksum verification failed on ' + remoteRoot + ': ' + firstCheck.output.trim().slice(-500))
+        throw new Error('The files in ' + remoteRoot + ' on the machine could not be checked against SHA256SUMS: ' + firstCheck.output.trim().slice(-500))
       }
       retriedFiles = firstCheck.failed
       onRetry?.(retriedFiles)
@@ -403,7 +402,7 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
       onVerify?.()
       const secondCheck = await verifyRemoteChecksums(args, remoteRoot, checksums, runner, signal, remainingMs())
       if (!secondCheck.ok) {
-        throw new Error('Checksum verification failed after re-sending: ' + (secondCheck.failed.length > 0 ? secondCheck.failed.join(', ') : secondCheck.output.trim().slice(-500)))
+        throw new Error('Sent again and still not the bytes SHA256SUMS names: ' + (secondCheck.failed.length > 0 ? secondCheck.failed.join(', ') : secondCheck.output.trim().slice(-500)) + ' · check the bank on this computer (v in Bank)')
       }
     }
   }
