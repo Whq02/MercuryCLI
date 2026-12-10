@@ -165,9 +165,9 @@ export function adoptOwnedDaemonPid(pid: number): void {
 }
 
 let ownedSpawnLabelThisProcess: string | null = null
-const spawnedHere: SpawnedDaemonHandle[] = []
+const livingSpawned = new Set<number>()
 
-export const spawnedDaemonLives = (pid: number): boolean => spawnedHere.some(handle => handle.pid === pid && handle.exitNow() === null)
+export const spawnedDaemonLives = (pid: number): boolean => livingSpawned.has(pid)
 
 let envKeptAuthAtSpawn = false
 let freshSigninRestartAsked = false
@@ -435,31 +435,35 @@ export function spawnOwnedDaemonHandle(
       }
     }
     child.unref()
-    if (child.pid === undefined) {
+    const pid = child.pid
+    if (pid === undefined) {
       return { ok: false, refusal: 'spawn-error', detail: `could not start the daemon process (${node})`, logPath }
     }
-    logForDebugging(`[${label}] spawnOwnedDaemon: spawned detached daemon (pid ${child.pid}) for ${projectDir}`)
+    livingSpawned.add(pid)
+    child.once('exit', () => livingSpawned.delete(pid))
+    logForDebugging(`[${label}] spawnOwnedDaemon: spawned detached daemon (pid ${pid}) for ${projectDir}`)
     ownedSpawnLabelThisProcess = label
     if (!opts?.persist && shouldReapAutoStartedDaemon(flagEnv('MERCURY_DAEMON_PERSIST'))) {
-      reapDaemonOnSessionExit(child.pid)
+      reapDaemonOnSessionExit(pid)
     }
-    const handle: SpawnedDaemonHandle = {
-      pid: child.pid,
-      logPath,
-      logOffset,
-      exited,
-      exitNow: () => exitState,
-      terminate: (signal: NodeJS.Signals = 'SIGTERM') => {
-        if (exitState !== null) return
-        try {
-          child.kill(signal)
-        } catch (error) {
-          passedOver(error)
-        }
+    return {
+      ok: true,
+      handle: {
+        pid,
+        logPath,
+        logOffset,
+        exited,
+        exitNow: () => exitState,
+        terminate: (signal: NodeJS.Signals = 'SIGTERM') => {
+          if (exitState !== null) return
+          try {
+            child.kill(signal)
+          } catch (error) {
+            passedOver(error)
+          }
+        },
       },
     }
-    spawnedHere.push(handle)
-    return { ok: true, handle }
   } catch (e) {
     logForDebugging(`[${label}] spawnOwnedDaemon: spawn failed: ${e}`)
     return { ok: false, refusal: 'spawn-error', detail: `could not start the daemon process (${errorMessage(e)})`, logPath }

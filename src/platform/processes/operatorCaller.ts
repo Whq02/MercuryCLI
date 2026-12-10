@@ -180,30 +180,20 @@ export async function processArgv(pid: number): Promise<readonly string[] | null
   return (await argvsOf([pid])).get(pid) ?? null
 }
 
-const SESSION_ROLES = { run: 'a mercury run', runner: 'a session’s runner', daemon: 'a Mercury daemon' } as const
-
-function sessionRoleOf(argv: readonly string[], program: string): keyof typeof SESSION_ROLES | undefined {
-  const entry = argv.findIndex(word => basename(word) === program)
-  if (entry < 0) return undefined
-  return argv.slice(entry + 1).find((word): word is keyof typeof SESSION_ROLES => Object.hasOwn(SESSION_ROLES, word))
-}
-
 export async function hostRefusal(host: PeerProcess): Promise<string | null> {
-  const untold = 'cannot be told apart from one started inside a Mercury session'
-  if (process.argv[1] === undefined) return `${untold}: this window cannot name its own program`
+  if (process.argv[1] === undefined) return 'this window cannot name its own program'
   const program = basename(process.argv[1])
   const table = await processTable()
-  if (table === null) return `${untold}: ${UNREADABLE}`
+  if (table === null) return 'the system’s list of processes could not be read'
   const row = table.get(host.pid)
-  if (row === undefined || row.startedAt === null || Math.abs(row.startedAt - host.startedAtMs) > START_CLOCK_SLACK_MS) return `${untold}: process ${host.pid} ended, or its number now names another process`
+  if (row === undefined || row.startedAt === null || Math.abs(row.startedAt - host.startedAtMs) > START_CLOCK_SLACK_MS) return `process ${host.pid} ended, or its number now names another process`
   const leaders = [row.group, row.session].filter((leader): leader is number => leader !== null && leader !== host.pid && table.has(leader))
   const above = [...new Set([...forebears(table, host.pid), ...leaders.flatMap(leader => [leader, ...forebears(table, leader)])])]
   const argvs = await argvsOf(above)
   for (const pid of above) {
     const argv = argvs.get(pid)
-    if (argv === undefined) return `${untold}: the command line of process ${pid}, which it runs under, could not be read`
-    const role = sessionRoleOf(argv, program)
-    if (role !== undefined) return `runs under process ${pid}, ${SESSION_ROLES[role]}, so it was started from inside a Mercury session`
+    if (argv === undefined) return `the command line of process ${pid}, which it runs under, could not be read`
+    if (argv.some(word => basename(word) === program)) return `it runs under another Mercury command, process ${pid}`
   }
   return null
 }

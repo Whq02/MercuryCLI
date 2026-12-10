@@ -8,7 +8,7 @@ import { builtDist } from '../lib/builtProduct.ts'
 import { captureEngineEntry, posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
-import { openCloudBox } from './cloudBox.ts'
+import { holdOpen, openCloudBox } from './cloudBox.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const FRAMES = process.argv[2] === '--frames' ? process.argv[3] : undefined
@@ -20,7 +20,8 @@ const ESC = '\x1b'
 const DOWN = `${ESC}[B`
 const KEY = 'proof-key-cloud-grant-pin-not-a-real-key'
 const READY_ASK = 'Reply with one line saying CI is ready'
-const INSIDE = /The daemon that hosts this session runs under process \d+, a mercury run, so it was started from inside a Mercury session\. /
+const UNTOLD = 'The daemon that hosts this session cannot be told apart from one a Mercury session started: '
+const under = (command: ChildProcess): string => `${UNTOLD}it runs under another Mercury command, process ${command.pid}. `
 const REMEDY = 'Stop it from a terminal of your own (`mercury daemon stop`), send this session a prompt so this window starts its own, then grant again · nothing was granted'
 
 const RELAY = `
@@ -155,7 +156,7 @@ const box = openCloudBox('cloud grant pin', { ANTHROPIC_API_KEY: KEY }, { cloudR
 const config = join(box.work, 'config'), repo = join(box.work, 'repo'), home = join(box.work, 'home'), work = box.work
 const BARE = `'${node}' '${dist}' cloud ci`
 const flag = (name: string): string => join(work, name)
-const waitFor = (name: string): string => `while [ ! -e '${flag(name)}' ]; do sleep 0.1; done`
+const waitFor = (name: string): string => holdOpen(`'${flag(name)}'`)
 const fixture = await startFixtureApi([
   bash(`'${node}' '${dist}' daemon run '${repo}' > /dev/null 2>&1 & sleep 580`, 'D-HOLD'),
   bash(`'${node}' '${flag('relay.cjs')}' '${work}' '${node}' '${dist}'`, 'A-RELAY'),
@@ -227,7 +228,7 @@ const stopDaemon = (): Promise<void> => new Promise(done => {
   const wall = setTimeout(() => stop.kill('SIGKILL'), 30_000)
   stop.on('exit', () => { clearTimeout(wall); done() })
 })
-const headless = (prompt: string): ChildProcess => spawn(node, [dist, 'run', '--mode', 'sovereign', prompt], { cwd: repo, env, stdio: 'ignore' })
+const headless = (...words: string[]): ChildProcess => spawn(node, [dist, ...words], { cwd: repo, env, stdio: 'ignore' })
 const daemonUp = (): Promise<boolean> => until(() => existsSync(join(config, 'daemon', 'daemon.json')), 60_000)
 const boot: Send = { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: '\r' }
 const firstSetUp = [
@@ -266,7 +267,8 @@ try {
   writeFileSync(join(flag('bin'), 'ps'), `#!/bin/sh\nif [ -e '${flag('ps-blind')}' ]; then case " $* " in *args=*) exit 1;; esac; fi\nexec /bin/ps "$@"\n`)
   chmodSync(join(flag('bin'), 'ps'), 0o755)
 
-  held.push(headless('D-HOLD'))
+  const run = headless('run', '--mode', 'sovereign', 'D-HOLD')
+  held.push(run)
   const underRunUp = await daemonUp()
   const stopped = until(() => existsSync(flag('stop-asked')), 300_000).then(stopDaemon)
   const underRun = await drive('under-run', [
@@ -285,7 +287,7 @@ try {
   ], 'CI-READY-LINE')
   await stopped
   const refused = panelText(underRun.get('refused') ?? '')
-  check('a daemon that a live mercury run started is refused as the host of a grant, in words that say why and what to do, and the window grants nothing', underRunUp && INSIDE.test(refused) && refused.includes(REMEDY), { underRunUp, refused })
+  check('a daemon that a live mercury run started is refused as the host of a grant, in words that name the run and say what to do, and the window grants nothing', underRunUp && refused.includes(under(run) + REMEDY), { underRunUp, run: run.pid, refused })
   check('doing what the words say works: with that daemon stopped from outside the session, the window’s next prompt starts its own daemon, and the grant is bound to the child it started', panelText(underRun.get('granted') ?? '').includes(GRANTED), underRun.get('granted') ?? underRun.get('last'))
   held.pop()!.kill('SIGTERM')
   await stopDaemon()
@@ -294,8 +296,8 @@ try {
 
   outsideEverySession('terminal-daemon', [node, dist, 'daemon', 'run', repo], env)
   await daemonUp()
-  await new Promise(tick => setTimeout(tick, 1500))
-  held.push(headless('A-RELAY'))
+  const bare = headless('--mode', 'sovereign', 'A-RELAY')
+  held.push(bare)
   const relayUp = await until(() => relaySteps().includes('relay-up'), 90_000)
   const unreadable = process.platform === 'darwin'
   const relay = await drive('relay', [
@@ -332,16 +334,16 @@ try {
   const honestRunner = /runner (run-[0-9a-f-]{36})/.exec(report)?.[1]
   const onlyHonest = honestRunner !== undefined && runnerRecords().join() === `${honestRunner}.json`
   const relayWords = panelText(relay.get('relay-refused') ?? '')
-  check('a relay that a session’s shell puts in daemon.json answers the window’s pin and is refused there, before any grant exists: the window names the mercury run it runs under, and the relay is never asked which session a process belongs to', relayUp && steps.join().startsWith('relay-up,arm-1,answered-focus') && INSIDE.test(relayWords) && relayWords.includes(REMEDY) && !steps.includes('asked-process-session'), { steps, relayWords })
+  check('a relay that a session’s shell puts in daemon.json answers the window’s pin and is refused there, before any grant exists: that session is a bare mercury with no terminal, which the window names as the command the relay runs under, and the relay is never asked which session a process belongs to', relayUp && steps.join().startsWith('relay-up,arm-1,answered-focus') && relayWords.includes(under(bare) + REMEDY) && !steps.includes('asked-process-session'), { steps, bare: bare.pid, relayWords })
   const blindWords = panelText(relay.get('blind-refused') ?? '')
-  check('with every session record deleted and daemon.json forged again, the relay is still refused: the pin reads the process table, never the home’s files', steps.filter(step => step === 'answered-focus').length === 2 && steps.includes('arm-2') && INSIDE.test(blindWords) && !steps.includes('asked-process-session'), { steps, blindWords })
+  check('with every session record deleted and daemon.json forged again, the relay is still refused: the pin reads the process table, never the home’s files', steps.filter(step => step === 'answered-focus').length === 2 && steps.includes('arm-2') && blindWords.includes(under(bare) + REMEDY) && !steps.includes('asked-process-session'), { steps, bare: bare.pid, blindWords })
   const knock = resultHolding('KNOCK-RUN')
   check('a daemon started at a terminal is pinned by the window’s grant; the relay’s own ask for that grant, from a process whose command line is the bare mercury cloud ci, is told the grant is another session’s and uses none of its runs; and the session’s own ask spends one', panelText(relay.get('granted') ?? '').includes(GRANTED) && knock.includes('This cloud CI grant is another Mercury session’s') && report.includes('CI started on box:proof · runner run-') && report.includes('· 1 more run granted') && onlyHonest, { knock, report, runners: runnerRecords(), frame: relay.get('granted') })
   const hijack = resultHolding('HIJACK-RUN')
   check('another listener put at the pinned daemon’s own socket path is found out by the system before a word is sent: the grant door asks it nothing, starts nothing, and the grant is void', /HIJACK-RUN heard=0 said=The daemon that answered is not the one that hosts this session/.test(hijack) && resultHolding('no cloud CI grant') !== '' && onlyHonest, { hijack, after: resultHolding('no cloud CI grant') || toolResults().slice(-2) })
   if (unreadable) {
     const unread = panelText(relay.get('unread-refused') ?? '')
-    check('when the command line of a process the daemon runs under cannot be read, the window cannot tell, and refuses to pin it', /cannot be told apart from one started inside a Mercury session: the command line of process \d+, which it runs under, could not be read\. /.test(unread) && unread.includes(REMEDY) && grants().length === 0, { unread, grants: grants() })
+    check('when the command line of a process the daemon runs under cannot be read, the window cannot tell, and refuses to pin it', new RegExp(`${UNTOLD}the command line of process \\d+, which it runs under, could not be read\\. `).test(unread) && unread.includes(REMEDY) && grants().length === 0, { unread, grants: grants() })
     rmSync(flag('ps-blind'))
   }
   held.pop()!.kill('SIGTERM')
@@ -374,5 +376,5 @@ try {
   box.close()
 }
 
-console.log(failures === 0 ? '✅ cloud grant pin: a window binds a grant to the daemon that hosts its session only when no Mercury session runs above that daemon, judged by the process table alone' : `❌ cloud grant pin: ${failures} check(s) failed`)
+console.log(failures === 0 ? '✅ cloud grant pin: a window binds a grant to the daemon that hosts its session only when no Mercury command but a window runs above that daemon, judged by the process table alone' : `❌ cloud grant pin: ${failures} check(s) failed`)
 process.exit(failures === 0 ? 0 : 1)

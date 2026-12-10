@@ -131,7 +131,7 @@ export async function grantHost(session: string): Promise<{ host?: PeerProcess }
   if (!focused.ok || host === undefined) return { refused: words.hostUnknown }
   if (spawnedDaemonLives(host.pid)) return { host }
   const refused = await hostRefusal(host)
-  return refused === null ? { host } : { refused: words.hostInside(refused) }
+  return refused === null ? { host } : { refused: words.hostUntold(refused) }
 }
 
 async function asksForSession(asker: PeerProcess, grant: CiGrant): Promise<string | undefined> {
