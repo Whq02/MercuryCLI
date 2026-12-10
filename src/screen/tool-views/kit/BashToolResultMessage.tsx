@@ -1,11 +1,11 @@
 import * as React from 'react'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { FAINT } from '../../screen/theme/mercuryPalette.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { OutputLine } from '../../screen/shell-output/OutputLine.js'
-import { ShellTimeDisplay } from '../../screen/shell-output/ShellTimeDisplay.js'
-import { ToolCardMeta } from '../../screen/widgets/toolCardMeta.js'
-import { formatFileSize } from '../../platform/text/format.js'
+import { Box, Text } from '../../themedRenderer.js'
+import { FAINT } from '../../theme/mercuryPalette.js'
+import { MessageResponse } from './MessageResponse.js'
+import { OutputLine } from '../../shell-output/OutputLine.js'
+import { ShellTimeDisplay } from '../../shell-output/ShellTimeDisplay.js'
+import { ToolCardMeta } from '../../widgets/toolCardMeta.js'
+import { formatFileSize } from '../../../platform/text/format.js'
 
 export type BashResultContent = {
   stdout: string

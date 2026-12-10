@@ -21,7 +21,7 @@ import { buildTool, type ToolDef, type ToolUseContext, type ValidationResult } f
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { DESCRIPTION as PROMPT, TASK_STOP_TOOL_NAME } from '../kit/names/taskStop.js'
 import { settledStopSentence } from './stopSettlement.js'
-import { renderToolResultMessage, renderToolUseMessage } from './rows.js'
+import { TASK_STOP_TOOL_META } from '../kit/meta/taskStop.js'
 
 const KILL_SHELL_ALIAS = 'KillShell'
 
@@ -128,7 +128,8 @@ function childStopRefusal(context: ToolUseContext, task: unknown): string | null
 export const TaskStopTool = buildTool({
   name: TASK_STOP_TOOL_NAME,
   aliases: [KILL_SHELL_ALIAS],
-  userFacingName: () => 'Stop Task',
+  userFacingName: TASK_STOP_TOOL_META.userFacingName,
+  isReadOnly: TASK_STOP_TOOL_META.isReadOnly,
   searchHint: 'kill or stop a running background task',
   shouldDefer: true,
   isConcurrencySafe: () => false,
@@ -267,6 +268,4 @@ export const TaskStopTool = buildTool({
       content: JSON.stringify(output),
     }
   },
-  renderToolUseMessage,
-  renderToolResultMessage,
 } satisfies ToolDef<InputSchema, Output>)

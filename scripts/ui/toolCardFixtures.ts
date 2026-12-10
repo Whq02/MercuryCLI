@@ -68,6 +68,8 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
       { label: 'truncated-long', value: { stdout: Array.from({ length: 12 }, (_, i) => `line ${i + 1}: ${LONG_LINE.slice(0, 60)}`).join('\n'), stderr: 'warning: minor\n', interrupted: false, isImage: false, noOutputExpected: false } },
       { label: 'image', value: { stdout: '', stderr: '', interrupted: false, isImage: true, noOutputExpected: false } },
       { label: 'empty-expected', value: { stdout: '', stderr: '', interrupted: false, isImage: false, noOutputExpected: true } },
+      { label: 'empty-no-output', value: { stdout: '', stderr: '', interrupted: false, isImage: false, noOutputExpected: false } },
+      { label: 'empty-return-note-persisted', value: { stdout: '', stderr: '', interrupted: false, isImage: false, returnCodeInterpretation: 'Exited with status 1', persistedOutputSize: 4096 } },
       { label: 'background', value: { stdout: '', stderr: '', interrupted: false, isImage: false, backgroundTaskId: 'bg-123' } },
       { label: 'cwd-reset', value: { stdout: 'ok', stderr: 'Shell cwd was reset to /workspace/demo-repo', interrupted: false, isImage: false } },
     ],
@@ -200,6 +202,7 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
       { label: 'stopped-cmd', value: { message: 'Stopped', task_id: 'b12345', task_type: 'local_bash', command: 'npm run dev', processes_ended: 2, process_survivors: 0 } },
       { label: 'already-finished', value: { message: 'Already finished', task_id: 'b12345', task_type: 'local_bash', command: 'npm test', already_finished: 'exited 0' } },
       { label: 'survivors', value: { message: 'Stopped with survivors', task_id: 'b12345', task_type: 'local_bash', command: LONG_LINE, processes_ended: 1, process_survivors: 2 } },
+      { label: 'stopped-no-count', value: { message: 'Stopped', task_id: 'b12345', task_type: 'local_bash', command: 'npm run watch' } },
     ],
     errors: [{ label: 'not-found', value: 'Task b12345 not found' }],
   },
@@ -501,6 +504,10 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     outputs: [
       { label: 'stdout', value: { stdout: 'Name\nindex.ts\n', stderr: '', interrupted: false, isImage: false, noOutputExpected: false } },
       { label: 'empty-expected', value: { stdout: '', stderr: '', interrupted: false, isImage: false, noOutputExpected: true } },
+      { label: 'image', value: { stdout: '', stderr: '', interrupted: false, isImage: true, noOutputExpected: false } },
+      { label: 'background', value: { stdout: '', stderr: '', interrupted: false, isImage: false, backgroundTaskId: 'ps-bg-1' } },
+      { label: 'interrupted', value: { stdout: '', stderr: '', interrupted: true, isImage: false } },
+      { label: 'return-note', value: { stdout: '', stderr: '', interrupted: false, isImage: false, returnCodeInterpretation: 'Exited cleanly' } },
     ],
     errors: [
       { label: 'exit-1', value: 'Exit code 1\nCommand failed' },

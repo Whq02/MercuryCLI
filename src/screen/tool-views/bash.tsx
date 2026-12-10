@@ -1,32 +1,27 @@
 import * as React from 'react'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { oneLineCommandDisplay, TOOL_USE_LINE_MAX_CHARS } from '../kit/commandDisplay.js'
-import { FAINT } from '../../screen/theme/mercuryPalette.js'
-import { FallbackToolUseErrorMessage } from '../kit/FallbackToolUseErrorMessage.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { ShellProgressMessage } from '../../screen/shell-output/ShellProgressMessage.js'
-import BashToolResultMessage, { type BashResultContent } from './BashToolResultMessage.js'
-import { KeyboardShortcutHint } from '../../screen/theme/KeyboardShortcutHint.js'
-import { useKeybinding } from '../../screen/keys/useKeybinding.js'
-import { useShortcutDisplay } from '../../screen/keys/useShortcutDisplay.js'
-import { useAppStateStore } from '../../screen/app-state/AppState.js'
-import { backgroundAll } from '../../engine/tasks/local-shell/shellTask.js'
-import { isInsideTmuxSync } from '../../platform/environment/terminalDetection.js'
-import { isSedInPlaceEdit, parseSedEditCommand } from './sedEditParser.js'
-import { extractBashCommentLabel } from './commentLabel.js'
+import { Text } from '../themedRenderer.js'
+import { oneLineCommandDisplay, TOOL_USE_LINE_MAX_CHARS } from '../../tools/kit/commandDisplay.js'
+import { FAINT } from '../theme/mercuryPalette.js'
+import { FallbackToolUseErrorMessage } from './kit/FallbackToolUseErrorMessage.js'
+import { MessageResponse } from './kit/MessageResponse.js'
+import { ShellProgressMessage } from '../shell-output/ShellProgressMessage.js'
+import BashToolResultMessage, { type BashResultContent } from './kit/BashToolResultMessage.js'
+import { isSedInPlaceEdit, parseSedEditCommand } from '../../platform/shell/bash/sedEditParser.js'
+import { extractBashCommentLabel } from '../../platform/shell/bash/commentLabel.js'
 import { getDisplayPath } from '../../platform/files/file.js'
-import { isFullscreenActive } from '../../screen/fullscreen-layout/fullscreen.js'
+import { isFullscreenActive } from '../fullscreen-layout/fullscreen.js'
+import { isOutputLineTruncated } from '../../tools/kit/truncatedOutput.js'
+import { BASH_TOOL_META, type BashMetaInput } from '../../tools/kit/meta/bash.js'
 import type { ProgressMessage } from '../../engine/message-shapes/message.js'
-import type { BashProgress } from '../kit/toolProgress.js'
+import type { BashProgress } from '../../tools/kit/toolProgress.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
+import type { ToolView } from './contract.js'
 
-type BashInput = {
-  command?: string
+type BashInput = BashMetaInput & {
   timeout?: number
-  description?: string
 }
 
-export function renderToolUseMessage(
+function renderToolUseMessage(
   input: Partial<BashInput>,
   { verbose }: { theme?: unknown; verbose: boolean; commands?: unknown },
 ): React.ReactNode {
@@ -50,7 +45,7 @@ export function renderToolUseMessage(
   return oneLineCommandDisplay(command)
 }
 
-export function renderToolUseProgressMessage(
+function renderToolUseProgressMessage(
   progressMessages: ProgressMessage<BashProgress>[],
   {
     verbose,
@@ -86,7 +81,7 @@ export function renderToolUseProgressMessage(
   )
 }
 
-export function renderToolUseQueuedMessage(): React.ReactNode {
+function renderToolUseQueuedMessage(): React.ReactNode {
   return (
     <Text color={FAINT} dimColor>
       waiting…
@@ -94,7 +89,7 @@ export function renderToolUseQueuedMessage(): React.ReactNode {
   )
 }
 
-export function renderToolResultMessage(
+function renderToolResultMessage(
   content: BashResultContent,
   progressMessages: ProgressMessage<BashProgress>[],
   { verbose }: { verbose: boolean },
@@ -109,34 +104,26 @@ export function renderToolResultMessage(
   )
 }
 
-export function renderToolUseErrorMessage(
+function renderToolUseErrorMessage(
   result: ToolResultBlockParam['content'],
   { verbose }: { progressMessagesForMessage?: unknown; tools?: unknown; verbose: boolean },
 ): React.ReactNode {
   return <FallbackToolUseErrorMessage result={result} verbose={verbose} />
 }
 
-export function BackgroundHint({
-  onBackground,
-}: { onBackground?: () => void } = {}): React.ReactNode {
-  const store = useAppStateStore()
-  useKeybinding(
-    'task:background',
-    () => {
-      backgroundAll(store.getState, store.setState)
-      onBackground?.()
-    },
-    { context: 'Task' },
-  )
-  const shortcut = useShortcutDisplay('task:background', 'Task', 'ctrl+b')
-  const tmuxNote =
-    shortcut === 'ctrl+b' && isInsideTmuxSync() ? ' — press twice under tmux' : ''
-  return (
-    <Box paddingLeft={5}>
-      <Text color={FAINT} dimColor>
-        <KeyboardShortcutHint shortcut={shortcut} action="run in background" />
-        {tmuxNote}
-      </Text>
-    </Box>
-  )
+function isResultTruncated(output: BashResultContent): boolean {
+  return isOutputLineTruncated(output.stdout) || isOutputLineTruncated(output.stderr)
+}
+
+export const bashToolView: ToolView<BashInput, BashResultContent, BashProgress> = {
+  name: BASH_TOOL_META.name,
+  userFacingName: BASH_TOOL_META.userFacingName,
+  getToolUseSummary: BASH_TOOL_META.getToolUseSummary,
+  getActivityDescription: BASH_TOOL_META.getActivityDescription,
+  renderToolUseMessage,
+  renderToolUseProgressMessage,
+  renderToolUseQueuedMessage,
+  renderToolResultMessage,
+  renderToolUseErrorMessage,
+  isResultTruncated,
 }

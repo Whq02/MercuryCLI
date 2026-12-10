@@ -20,11 +20,7 @@ import type {
 } from '../../engine/message-shapes/wire.js'
 
 
-const TOOL_USE_SUMMARY_LIMIT = 100
-
-export function truncateForSummary(command: string): string {
-  return command.length > TOOL_USE_SUMMARY_LIMIT ? command.slice(0, TOOL_USE_SUMMARY_LIMIT) : command
-}
+export { truncateForSummary } from '../../tools/kit/commandDisplay.js'
 
 export async function sayWhatTheShellOwes(context: Pick<ToolUseContext, 'appendSystemMessage'>): Promise<void> {
   const owed = await shellWordOwed()

@@ -10,8 +10,9 @@ import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import type { ContentBlockParam } from '../../engine/message-shapes/wire.js'
 import type { PermissionUpdate } from '../rules/permissions.js'
 import type { PermissionDecision } from '../rules/permissionResult.js'
-import { BashTool } from '../../tools/shell/BashTool.js'
-import { PowerShellTool } from '../../tools/powershell/PowerShellTool.js'
+import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
+import { MONITOR_TOOL_NAME } from '../../tools/kit/names/monitor.js'
+import { POWERSHELL_TOOL_NAME } from '../../tools/kit/names/powershell.js'
 import { ChangeSetTool } from '../../tools/change-set/ChangeSetTool.js'
 import { EDIT_TOOL_NAME } from '../../tools/kit/names/edit.js'
 import { WRITE_TOOL_NAME } from '../../tools/kit/names/write.js'
@@ -26,7 +27,6 @@ import { ApolloReviewTool } from '../../tools/apollo-review/ApolloReviewTool.js'
 import { AskUserQuestionTool } from '../../tools/ask-question/AskUserQuestionTool.js'
 import { RecordConventionTool } from '../../tools/record-convention/RecordConventionTool.js'
 import { GitTool } from '../../tools/git/GitTool.js'
-import { MonitorTool } from '../../tools/monitor/MonitorTool.js'
 import { CorrectTool, RetainTool } from '../../tools/memory/MemoryTools.js'
 import { ApolloReviewPermissionRequest } from './apollo-review/ApolloReviewPermissionRequest.js'
 import { isMemoryRuleCard, MemoryRulePermissionRequest } from './memory-rule/MemoryRulePermissionRequest.js'
@@ -185,9 +185,9 @@ export function PermissionRequest(props: PermissionRequestProps): React.ReactNod
   if (tool.name === EDIT_TOOL_NAME) return <FileEditPermissionRequest key={key} {...props} />
   if (tool === ChangeSetTool) return <ChangeSetPermissionRequest key={key} {...props} />
   if (tool.name === WRITE_TOOL_NAME) return <FileWritePermissionRequest key={key} {...props} />
-  if (tool === BashTool) return <BashPermissionRequest key={key} {...props} />
-  if (tool === MonitorTool) return <MonitorPermissionRequest key={key} {...props} />
-  if (tool === PowerShellTool) return <PowerShellPermissionRequest key={key} {...props} />
+  if (tool.name === BASH_TOOL_NAME) return <BashPermissionRequest key={key} {...props} />
+  if (tool.name === MONITOR_TOOL_NAME) return <MonitorPermissionRequest key={key} {...props} />
+  if (tool.name === POWERSHELL_TOOL_NAME) return <PowerShellPermissionRequest key={key} {...props} />
   if (tool === WebFetchTool) return <WebFetchPermissionRequest key={key} {...props} />
   if (tool === BrowserTool) return <BrowserPermissionRequest key={key} {...props} />
   if (tool.name === COMPUTER_TOOL_NAME) return <ComputerPermissionRequest key={key} {...props} />

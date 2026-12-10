@@ -1,19 +1,19 @@
 import * as React from 'react'
-
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { Text } from '../../screen/themedRenderer.js'
+import { MessageResponse } from './kit/MessageResponse.js'
+import { Text } from '../themedRenderer.js'
 import { truncateToWidthNoEllipsis } from '../../platform/text/format.js'
-import type { Output } from './TaskStopTool.js'
-
+import { TASK_STOP_TOOL_META } from '../../tools/kit/meta/taskStop.js'
+import type { Output } from '../../tools/task-stop/TaskStopTool.js'
+import type { ToolView } from './contract.js'
 
 const MAX_COMMAND_LINES = 2
 const MAX_COMMAND_COLUMNS = 160
 
-export function renderToolUseMessage(): React.ReactNode {
+function renderToolUseMessage(): React.ReactNode {
   return ''
 }
 
-export function renderToolResultMessage(
+function renderToolResultMessage(
   output: Output,
   _progressMessages: unknown,
   { verbose }: { verbose: boolean },
@@ -50,4 +50,12 @@ export function renderToolResultMessage(
       </Text>
     </MessageResponse>
   )
+}
+
+export const taskStopToolView: ToolView<Record<string, unknown>, Output> = {
+  name: TASK_STOP_TOOL_META.name,
+  aliases: TASK_STOP_TOOL_META.aliases,
+  userFacingName: TASK_STOP_TOOL_META.userFacingName,
+  renderToolUseMessage,
+  renderToolResultMessage,
 }

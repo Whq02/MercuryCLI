@@ -40,8 +40,7 @@ import {
 import { closingTableCommand, exitLine, interpretCommandResult } from './commandSemantics.js'
 import { describeCommandDescription, describeMaxOutputChars, describeRunInBackground, describeTimeout, EDITOR_TERMINAL_RESULT_NOTE, getDefaultTimeoutMs, getMaxTimeoutMs, getSimplePrompt } from './prompt.js'
 import { firstCommandWord } from '../kit/shellTools.js'
-import { isSedInPlaceEdit, parseSedEditCommand } from './sedEditParser.js'
-import { prepareBashReadOnly, preparedBashReadsOnly } from './readOnlyValidation.js'
+import { prepareBashReadOnly } from './readOnlyValidation.js'
 import { bashToolHasPermission } from './bashPermissions.js'
 import { assertShellLeases } from './leaseTargets.js'
 import {
@@ -60,21 +59,11 @@ import {
   applyShellOutputFilter,
   redactedCopy,
   sayWhatTheShellOwes,
-  truncateForSummary,
 } from '../../platform/shell/shellOutput.js'
 import { maxOutputCharsField, readMaxOutputChars, refuseMaxOutputChars } from './maxOutputChars.js'
 import { resolveOutputBudget } from '../../platform/shell/outputLimits.js'
 import { windowedError } from '../kit/toolErrors.js'
-import { EDIT_TOOL_META } from '../kit/meta/edit.js'
-const fileEditUserFacingName = EDIT_TOOL_META.userFacingName
-import {
-  BackgroundHint,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolUseQueuedMessage,
-} from './rows.js'
+import { BASH_TOOL_META } from '../kit/meta/bash.js'
 import type { BashProgress } from '../kit/toolProgress.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
@@ -96,7 +85,6 @@ import {
 import { settleCreations, snapshotCreations } from '../../permissions/rules/ownGround.js'
 import { controlCharacterPathRefusal, expandPath } from '../../platform/files/path.js'
 import { createShellResultRedactor } from '../../platform/secrets/redactSecrets.js'
-import { isOutputLineTruncated } from '../kit/truncatedOutput.js'
 import { shellWebContentNotice } from './webContent.js'
 import { boxLockLineForCommand, commandNamesBoxLock, refreshBoxReading } from '../../platform/storage/boxLock.js'
 import { mapResultToBlock } from './resultBlock.js'
@@ -170,25 +158,6 @@ export type Out = {
 }
 
 
-const SEARCH_COMMANDS = new Set(['find', 'grep', 'rg', 'ag', 'ack', 'locate', 'which', 'whereis'])
-const READ_COMMANDS = new Set([
-  'cat',
-  'head',
-  'tail',
-  'less',
-  'more',
-  'wc',
-  'stat',
-  'file',
-  'strings',
-  'jq',
-  'awk',
-  'cut',
-  'sort',
-  'uniq',
-  'tr',
-])
-const LIST_COMMANDS = new Set(['ls', 'tree', 'du'])
 const NEUTRAL_COMMANDS = new Set(['echo', 'printf', 'true', 'false', ':'])
 const REDIRECT_OPERATORS: ReadonlySet<string> = new Set(['>', '>>', '>&'])
 const CONTROL_OPERATORS: ReadonlySet<string> = new Set(['||', '&&', '|', ';'])
@@ -209,37 +178,6 @@ const SILENT_COMMANDS: ReadonlySet<string> = new Set([
   'wait',
 ])
 
-function classifyCommand(command: string): { isSearch: boolean; isRead: boolean; isList: boolean } {
-  const parts = splitCommandWithOperators(command)
-  if (parts.length === 0) return { isSearch: false, isRead: false, isList: false }
-  let isSearch = false
-  let isRead = false
-  let isList = false
-  let sawRecognized = false
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]
-    if (part === undefined) continue
-    if (REDIRECT_OPERATORS.has(part)) {
-      i++
-      continue
-    }
-    if (CONTROL_OPERATORS.has(part)) continue
-    const base = part.trim().split(/\s+/)[0]
-    if (!base) continue
-    if (NEUTRAL_COMMANDS.has(base)) continue
-    const matchesSearch = SEARCH_COMMANDS.has(base)
-    const matchesRead = READ_COMMANDS.has(base)
-    const matchesList = LIST_COMMANDS.has(base)
-    if (!matchesSearch && !matchesRead && !matchesList) {
-      return { isSearch: false, isRead: false, isList: false }
-    }
-    sawRecognized = true
-    if (matchesSearch) isSearch = true
-    if (matchesRead) isRead = true
-    if (matchesList) isList = true
-  }
-  return sawRecognized ? { isSearch, isRead, isList } : { isSearch: false, isRead: false, isList: false }
-}
 
 function isSilentCommand(command: string): boolean {
   const parts = splitCommandWithOperators(command)
@@ -265,9 +203,6 @@ function isSilentCommand(command: string): boolean {
   return sawReal
 }
 
-function isBashReadOnly(input: BashToolInput): boolean {
-  return preparedBashReadsOnly(input)
-}
 
 async function preparePermissionMatcher(input: BashToolInput): Promise<(pattern: string) => boolean> {
   const parsed = await parseForSecurity(input.command)
@@ -289,17 +224,6 @@ function matchGlob(pattern: string, text: string): boolean {
 }
 
 
-function userFacingName(input: Partial<BashToolInput> | undefined): string {
-  const command = stringInputField(input, 'command')
-  if (!command) return BASH_TOOL_NAME
-  if (isSedInPlaceEdit(command)) {
-    const info = parseSedEditCommand(command)
-    if (info) {
-      return fileEditUserFacingName({ file_path: info.filePath, old_string: '' })
-    }
-  }
-  return BASH_TOOL_NAME
-}
 
 function shellRunPlan(input: BashToolInput, context: ToolUseContext, cwd: string, root: unknown) {
   const setToolJSX = context.setToolJSX
@@ -1125,12 +1049,6 @@ async function* runForegroundCommand(args: ForegroundRunArgs): AsyncGenerator<Ba
         ) {
           backgroundHintShown = true
           ensureForegroundRegistered()
-          setToolJSX({
-            jsx: <BackgroundHint onBackground={requestUserBackground} />,
-            shouldHideComposer: false,
-            shouldContinueAnimation: true,
-            showSpinner: true,
-          })
         }
         const latestNow = getLatest()
         const elapsedMs = Date.now() - launchedAt
@@ -1172,7 +1090,7 @@ export const BashTool = buildTool({
   maxResultSizeChars: PERSIST_THRESHOLD_CHARS,
   straightQuoteInputs: ['command'],
   searchHint: 'Executes shell commands.',
-  userFacingName,
+  userFacingName: BASH_TOOL_META.userFacingName,
   isEnabled() {
     return bashToolAvailable()
   },
@@ -1185,20 +1103,12 @@ export const BashTool = buildTool({
   shellCommandOf(input) {
     return stringInputField(input, 'command')
   },
-  isSearchOrReadCommand(input) {
-    const command = stringInputField(input, 'command')
-    if (!command) return { isSearch: false, isRead: false, isList: false }
-    return classifyCommand(command)
-  },
+  isSearchOrReadCommand: BASH_TOOL_META.isSearchOrReadCommand,
   async prepare(input: BashToolInput) {
     await prepareBashReadOnly(input)
   },
-  isReadOnly(input: BashToolInput) {
-    return isBashReadOnly(input)
-  },
-  isConcurrencySafe(input: BashToolInput) {
-    return isBashReadOnly(input)
-  },
+  isReadOnly: BASH_TOOL_META.isReadOnly,
+  isConcurrencySafe: BASH_TOOL_META.isReadOnly,
   async checkPermissions(input: BashToolInput, context: ToolUseContext) {
     return bashToolHasPermission(input, context.getAppState().toolPermissionContext)
   },
@@ -1210,17 +1120,8 @@ export const BashTool = buildTool({
     await Promise.all([settleShellRecord(), settleLoginFiles()])
     return getSimplePrompt(new Set((options?.tools ?? []).map(tool => tool.name)))
   },
-  getToolUseSummary(input?: Partial<BashToolInput>) {
-    const command = stringInputField(input, 'command')
-    if (!command) return null
-    return input?.description ?? truncateForSummary(command)
-  },
-  getActivityDescription(input?: Partial<BashToolInput>) {
-    const command = stringInputField(input, 'command')
-    if (!command) return 'Running a shell command'
-    const summary = input?.description ?? truncateForSummary(command)
-    return `Running ${summary}`
-  },
+  getToolUseSummary: BASH_TOOL_META.getToolUseSummary,
+  getActivityDescription: BASH_TOOL_META.getActivityDescription,
   async validateInput(input: BashToolInput) {
     const cwdRefusal = controlCharacterPathRefusal(input.cwd)
     if (cwdRefusal !== null) {
@@ -1235,17 +1136,9 @@ export const BashTool = buildTool({
     }
     return { result: true }
   },
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolUseQueuedMessage,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
   mapToolResultToToolResultBlockParam: mapResultToBlock,
   extractSearchText(output: Out) {
     return output.stderr ? `${output.stdout}\n${output.stderr}` : output.stdout
-  },
-  isResultTruncated(output: Out) {
-    return isOutputLineTruncated(output.stdout) || isOutputLineTruncated(output.stderr)
   },
   async call(input: BashToolInput, context: ToolUseContext, _canUseTool: CanUseToolFn, parentAssistantMessage: AssistantMessage, onProgress) {
     try {

@@ -2,12 +2,12 @@
 import React from 'react'
 import { Box, Text } from '../themedRenderer.js'
 import { BASH_BACKGROUND_TASK_TAG, BASH_DURATION_MS_TAG, BASH_EXIT_CODE_TAG } from '../../engine/message-shapes/messageTags.js'
-import BashToolResultMessage from '../../tools/shell/BashToolResultMessage.js'
+import BashToolResultMessage from '../tool-views/kit/BashToolResultMessage.js'
 import { extractTag } from '../../engine/messages/messages.js'
 import { formatDuration, formatSecondsShort } from '../../platform/text/format.js'
 import { unescapeXml } from '../../platform/text/xml.js'
 import { FAINT } from '../theme/mercuryPalette.js'
-import { MessageResponse } from '../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js'
 
 function bashBackgroundWords(taskId: string): string {
   return `moved to the background as task ${taskId} — see /runs`

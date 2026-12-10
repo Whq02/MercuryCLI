@@ -1,12 +1,9 @@
 
-import * as React from 'react'
-import { Box } from '../../screen/themedRenderer.js'
 import type { SetToolJSXFn } from '../../tools/kit/tool.js'
 import { BASH_BACKGROUND_TASK_TAG, BASH_DURATION_MS_TAG, BASH_EXIT_CODE_TAG, BASH_INPUT_TAG } from '../message-shapes/messageTags.js'
 import { escapeXml } from '../../platform/text/xml.js'
 import type { ContentBlockParam } from '../message-shapes/wire.js'
 import type { AttachmentMessage, Message, UserMessage } from '../message-shapes/message.js'
-import type { ShellProgress } from '../../tools/kit/toolProgress.js'
 import {
   createAssistantMessage,
   createSyntheticUserCaveatMessage,
@@ -16,8 +13,7 @@ import {
 import { resolveDefaultShell } from '../../platform/shell/resolveDefaultShell.js'
 import { isPowerShellToolEnabled } from '../../tools/kit/shellTools.js'
 import { bashToolAvailable, WINDOWS_BASH_NOTICE } from '../../platform/shell/windowsShellRoad.js'
-import { BashTool, type Out } from '../../tools/shell/BashTool.tsx'
-import { BashModeProgress } from './BashModeProgress.js'
+import { BashTool, type Out } from '../../tools/shell/BashTool.js'
 import type { ProcessUserInputContext } from './processUserInput.js'
 
 const BASH_STDOUT_TAG = 'bash-stdout'
@@ -60,7 +56,7 @@ export async function processBashCommand(
   precedingInputBlocks: ContentBlockParam[],
   attachmentMessages: AttachmentMessage[],
   context: ProcessUserInputContext,
-  setToolJSX: SetToolJSXFn,
+  _setToolJSX: SetToolJSXFn,
   uuid?: string,
 ): Promise<{ messages: Message[]; shouldStartTurn: boolean }> {
   const caveat = createSyntheticUserCaveatMessage()
@@ -68,7 +64,7 @@ export async function processBashCommand(
 
   const usePowerShell = resolveDefaultShell() === 'powershell' && isPowerShellToolEnabled()
   const tool = usePowerShell
-    ? (await import('../../tools/powershell/PowerShellTool.tsx')).PowerShellTool
+    ? (await import('../../tools/powershell/PowerShellTool.js')).PowerShellTool
     : BashTool
 
   if (!usePowerShell && !bashToolAvailable()) {
@@ -85,29 +81,11 @@ export async function processBashCommand(
     }
   }
 
-  let latestProgress: ShellProgress | null = null
-  let progressJsx: React.ReactNode = null
-  const renderDisplay = (): void => {
-    setToolJSX({
-      jsx: (
-        <Box flexDirection="column">
-          <BashModeProgress input={inputString} progress={latestProgress} verbose={context.options.verbose} />
-          {progressJsx}
-        </Box>
-      ),
-      shouldHideComposer: false,
-      deferIfLocalJSX: true,
-    })
-  }
-  renderDisplay()
   const nestedContext = {
     ...context,
     toolUseId: commandMessage.uuid,
     shellInputId: commandMessage.uuid,
-    setToolJSX: (next: Parameters<SetToolJSXFn>[0]) => {
-      progressJsx = next?.jsx ?? null
-      renderDisplay()
-    },
+    setToolJSX: () => {},
   }
 
   const startedAt = Date.now()
@@ -117,10 +95,7 @@ export async function processBashCommand(
       nestedContext,
       async () => ({ behavior: 'allow' as const, updatedInput: {} }),
       createAssistantMessage({ content: `! ${inputString}` }),
-      (progress: { toolUseID: string; data: ShellProgress }) => {
-        latestProgress = progress.data ?? latestProgress
-        renderDisplay()
-      },
+      undefined,
     )
     const data = result.data as Out
     return {
@@ -167,7 +142,5 @@ export async function processBashCommand(
       ],
       shouldStartTurn: false,
     }
-  } finally {
-    setToolJSX({ jsx: null, shouldHideComposer: false, clearUnlessLocalJSX: true })
   }
 }

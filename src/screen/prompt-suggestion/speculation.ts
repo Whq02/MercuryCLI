@@ -1,4 +1,4 @@
-import { IDLE_SPECULATION_STATE, type AppState, type SpeculationState } from '../app-state/AppState.js'
+import { IDLE_SPECULATION_STATE, type AppState, type SpeculationState } from '../app-state/AppStateStore.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { logError } from '../../platform/logs/errorLog.js'

@@ -50,7 +50,6 @@ import { emitBackgroundCrewmateRows } from '../../engine/task-framework/sdkCrewm
 import { getTaskOutputPath } from '../../engine/task-framework/diskOutput.js'
 import { getAssistantMessageContentLength } from '../../engine/context-window/contextTokenCount.js'
 import { BASH_TOOL_NAME } from '../kit/names/bash.js'
-import { BackgroundHint } from '../shell/rows.js'
 import { READ_TOOL_NAME } from '../kit/names/read.js'
 import { noteOverloadDeath, overloadDeathNotifies, overloadNoticeWords } from '../../engine/tasks/local-agent/crewmateOverload.js'
 import {
@@ -81,7 +80,6 @@ import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import { runCrewmate, type RunCrewmateParams } from './runCrewmate.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-const BACKGROUND_HINT_DELAY_MS = 2_000
 
 const BACKGROUNDED = Symbol('foreground-agent-backgrounded')
 const TURN_ABORTED = Symbol('foreground-agent-turn-aborted')
@@ -241,7 +239,6 @@ export async function runForegroundCrewmateExecution(
   })
 
   let backgrounded = false
-  let hintShown = false
   let heldError: unknown
   let seatPause: CrewmatePauseV1 | null = null
   let finalized: CrewmateToolResult | undefined
@@ -249,20 +246,6 @@ export async function runForegroundCrewmateExecution(
 
   try {
     for (;;) {
-      if (
-        !hintShown &&
-        !backgroundTasksDisabled &&
-        toolUseContext.setToolJSX !== undefined &&
-        Date.now() - agentStartTime >= BACKGROUND_HINT_DELAY_MS
-      ) {
-        hintShown = true
-        toolUseContext.setToolJSX({
-          jsx: <BackgroundHint />,
-          shouldHideComposer: false,
-          shouldContinueAnimation: true,
-          showSpinner: true,
-        })
-      }
 
       const nextPromise = agentIterator.next()
       let step: IteratorResult<Message, void>

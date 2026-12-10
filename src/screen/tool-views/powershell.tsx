@@ -1,24 +1,39 @@
 import * as React from 'react'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { oneLineCommandDisplay } from '../kit/commandDisplay.js'
-import { FAINT } from '../../screen/theme/mercuryPalette.js'
-import { FallbackToolUseErrorMessage } from '../kit/FallbackToolUseErrorMessage.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { ShellProgressMessage } from '../../screen/shell-output/ShellProgressMessage.js'
-import { ShellTimeDisplay } from '../../screen/shell-output/ShellTimeDisplay.js'
-import { OutputLine } from '../../screen/shell-output/OutputLine.js'
+import { Box, Text } from '../themedRenderer.js'
+import { oneLineCommandDisplay } from '../../tools/kit/commandDisplay.js'
+import { FAINT } from '../theme/mercuryPalette.js'
+import { FallbackToolUseErrorMessage } from './kit/FallbackToolUseErrorMessage.js'
+import { MessageResponse } from './kit/MessageResponse.js'
+import { ShellProgressMessage } from '../shell-output/ShellProgressMessage.js'
+import { ShellTimeDisplay } from '../shell-output/ShellTimeDisplay.js'
+import { OutputLine } from '../shell-output/OutputLine.js'
+import { isOutputLineTruncated } from '../../tools/kit/truncatedOutput.js'
+import { POWERSHELL_TOOL_META, type PowerShellMetaInput } from '../../tools/kit/meta/powershell.js'
 import type { ProgressMessage } from '../../engine/message-shapes/message.js'
-import type { PowerShellProgress } from '../kit/toolProgress.js'
+import type { PowerShellProgress } from '../../tools/kit/toolProgress.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
+import type { ToolView } from './contract.js'
 
-export function renderToolUseMessage(input: Partial<{ command?: string; description?: string }>, { verbose }: { verbose: boolean; theme?: unknown }): React.ReactNode {
+type PSResult = {
+  stdout: string
+  stderr: string
+  interrupted?: boolean
+  isImage?: boolean
+  backgroundTaskId?: string
+  returnCodeInterpretation?: string
+}
+
+function renderToolUseMessage(
+  input: Partial<PowerShellMetaInput>,
+  { verbose }: { verbose: boolean; theme?: unknown },
+): React.ReactNode {
   const command = input.command
   if (!command) return null
   if (verbose) return command
   return <Text>{oneLineCommandDisplay(command)}</Text>
 }
 
-export function renderToolUseProgressMessage(
+function renderToolUseProgressMessage(
   progressMessages: ProgressMessage<PowerShellProgress>[],
   { verbose }: { tools?: unknown; verbose: boolean; terminalSize?: { columns: number; rows: number }; inProgressToolCallCount?: number },
 ): React.ReactNode {
@@ -38,20 +53,11 @@ export function renderToolUseProgressMessage(
   )
 }
 
-export function renderToolUseQueuedMessage(): React.ReactNode {
+function renderToolUseQueuedMessage(): React.ReactNode {
   return <Text color={FAINT} dimColor>waiting…</Text>
 }
 
-type PSResult = {
-  stdout: string
-  stderr: string
-  interrupted?: boolean
-  isImage?: boolean
-  backgroundTaskId?: string
-  returnCodeInterpretation?: string
-}
-
-export function renderToolResultMessage(
+function renderToolResultMessage(
   content: PSResult,
   progressMessages: ProgressMessage<PowerShellProgress>[],
   { verbose }: { verbose: boolean; theme?: unknown; tools?: unknown; style?: unknown },
@@ -102,9 +108,24 @@ function EmptyRow({ content }: { content: PSResult }): React.ReactNode {
   )
 }
 
-export function renderToolUseErrorMessage(
+function renderToolUseErrorMessage(
   result: ToolResultBlockParam['content'],
   { verbose }: { verbose: boolean; progressMessagesForMessage?: unknown; tools?: unknown },
 ): React.ReactNode {
   return <FallbackToolUseErrorMessage result={result} verbose={verbose} />
+}
+
+function isResultTruncated(output: PSResult): boolean {
+  return isOutputLineTruncated(output.stdout) || isOutputLineTruncated(output.stderr)
+}
+
+export const powershellToolView: ToolView<PowerShellMetaInput, PSResult, PowerShellProgress> = {
+  name: POWERSHELL_TOOL_META.name,
+  userFacingName: POWERSHELL_TOOL_META.userFacingName,
+  renderToolUseMessage,
+  renderToolUseProgressMessage,
+  renderToolUseQueuedMessage,
+  renderToolResultMessage,
+  renderToolUseErrorMessage,
+  isResultTruncated,
 }

@@ -1,14 +1,17 @@
 import type { Tool } from '../../tools/kit/tool.js'
 import type { ToolView, ToolViewTarget } from './contract.js'
+import { bashToolView } from './bash.js'
 import { crewBoardToolView } from './crewBoard.js'
 import { editToolView } from './edit.js'
 import { globToolView } from './glob.js'
 import { grepToolView } from './grep.js'
 import { mcpToolView } from './mcp.js'
+import { monitorToolView } from './monitor.js'
 import { notebookEditToolView } from './notebookEdit.js'
+import { powershellToolView } from './powershell.js'
 import { readToolView } from './read.js'
+import { taskStopToolView } from './taskStop.js'
 import { writeToolView } from './write.js'
-
 export function buildToolViewIndex(views: readonly ToolView[]): {
   exact: ReadonlyMap<string, ToolView>
   folded: ReadonlyMap<string, ToolView>
@@ -39,8 +42,11 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   editToolView,
   writeToolView,
   notebookEditToolView,
+  bashToolView,
+  powershellToolView,
+  monitorToolView,
+  taskStopToolView,
 ]
-
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
 export const TOOL_VIEWS: ReadonlyMap<string, ToolView> = TOOL_VIEW_INDEX.exact
