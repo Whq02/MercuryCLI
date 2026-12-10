@@ -181,9 +181,6 @@ def _take_line(raw):
 
 
 def _reader():
-    # Raw reads on a duplicate of fd 0: the thread blocks in the kernel's
-    # read(2) and holds no io buffer lock, so nothing the main thread closes
-    # or finalizes can wait on it. EOF and a dead descriptor both say bye.
     pending = b""
     while True:
         try:
@@ -232,8 +229,6 @@ def _bridge(kind, payload):
 
 
 def _attempt(name, tool_input):
-    # The error as a value: {"ok": True, "value": ...} or {"ok": False,
-    # "error": ...}, so a batch of calls finishes and reports each outcome.
     try:
         return {"ok": True, "value": _bridge("tool", {"name": name, "input": tool_input or {}})}
     except KeyboardInterrupt:
@@ -460,8 +455,6 @@ def _run_cell(cell_id, code):
     except BaseException as e:
         _ignore_sigint()
         status = "error"
-        # The names this cell bound before the error: the namespace keeps
-        # them, and the next cell can rely on exactly these.
         survived = sorted(k for k in _NS.keys() if k not in names_before and not k.startswith("_"))
         _emit({
             "t": "error", "id": cell_id, "name": type(e).__name__,
@@ -490,11 +483,6 @@ def _ignore_sigint():
 
 
 def _end_marks(cell_id):
-    # The cell's end mark on fd 1 AND fd 2, written after the flush and
-    # ahead of the done frame: the host settles the cell only once both
-    # marks have arrived, so a done frame on fd 3 can never overtake the
-    # cell's last output bytes on the data pipes. os.write hits the fds
-    # themselves — user code that rebinds sys.stdout cannot swallow it.
     mark = ("\\x1fmercury-eval-end " + cell_id + " " + str(_TOKEN[0]) + "\\x1f").encode("utf-8")
     for fd in (1, 2):
         try:
