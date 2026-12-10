@@ -14,7 +14,7 @@ await enterRoot(options.root)
 const state = await import(join(REPO, 'src/boot/process-state/processState.ts'))
 state.switchSession(options.sessionId, options.root)
 const mcp = await import(join(REPO, 'src/integrations/mcp/client.ts'))
-const { mercuryServerConfig, MERCURY_SERVER_NAME } = await import(join(REPO, 'src/integrations/mcp/mercuryServer.ts'))
+const { mercuryServerConfig, MERCURY_SERVER_NAME } = await import(join(REPO, 'src/integrations/mcp/mercuryServerConfig.ts'))
 const connection = await mcp.connectToServer(MERCURY_SERVER_NAME, { ...mercuryServerConfig()[MERCURY_SERVER_NAME], scope: 'dynamic' })
 const tools: Array<{ name: string }> = connection.type === 'connected' ? await mcp.fetchToolsForClient(connection) : []
 const prover = await makeContext(tools)
