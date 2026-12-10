@@ -9,7 +9,7 @@ import { slashed } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 type Shell = 'posix' | 'powershell' | 'cmd'
-type Road = { shell: Shell; command: string; walks: boolean }
+type Road = { shell: Shell; command: string; walks: boolean; gnuFindOnly?: true }
 type Left = { packages: number; files: number; link: boolean }
 type Block = { type?: string; tool_use_id?: string; content?: unknown; is_error?: boolean }
 
@@ -32,7 +32,7 @@ const ROADS: readonly Road[] = [
   { shell: 'posix', command: 'find node_modules/ -delete', walks: true },
   { shell: 'posix', command: 'find node_modules -delete', walks: false },
   { shell: 'posix', command: 'find -H node_modules -delete', walks: true },
-  { shell: 'posix', command: 'find -L node_modules -delete', walks: true },
+  { shell: 'posix', command: 'find -L node_modules -delete', walks: true, gnuFindOnly: true },
   { shell: 'posix', command: 'ls -d node_modules/* | xargs rm -rf', walks: true },
   { shell: 'posix', command: 'ls node_modules | xargs rm -rf', walks: false },
   { shell: 'posix', command: 'echo node_modules/ | xargs rm -rf', walks: true },
@@ -110,6 +110,7 @@ const whole = (state: Left): boolean => state.packages === PACKAGES && state.fil
 const shown = (state: Left): string => `source ${state.packages}/${PACKAGES} packages, ${state.files}/${FILES} files · link ${state.link ? 'kept' : 'gone'}`
 
 const powershell = windows ? 'powershell.exe' : spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0']).status === 0 ? 'pwsh' : undefined
+const gnuFind = spawnSync('bash', ['-c', 'find --version'], { stdio: 'ignore', windowsHide: true }).status === 0
 const runs = (shell: Shell): boolean => (shell === 'posix' ? true : shell === 'powershell' ? windows && powershell !== undefined : windows)
 const run = (shell: Shell, command: string): void => {
   const [file, args] = shell === 'posix' ? ['bash', ['-c', command]] : shell === 'powershell' ? [powershell!, ['-NoProfile', '-Command', command]] : ['cmd.exe', ['/d', '/s', '/c', `"${command}"`]]
@@ -168,7 +169,8 @@ try {
     run(road.shell, road.command)
     const after = left()
     console.log(`  ${road.shell.padEnd(10)} ${road.command.padEnd(58)} ${shown(after)}`)
-    check(`${road.shell} \`${road.command}\` ${road.walks ? 'reaches through the link into the source' : 'leaves the source whole'}, as the table has it`, whole(after) !== road.walks, shown(after))
+    const reaches = road.walks && (road.gnuFindOnly !== true || gnuFind)
+    check(`${road.shell} \`${road.command}\` ${reaches ? 'reaches through the link into the source' : road.walks ? "leaves the source whole here, where find's own -delete refuses to follow links" : 'leaves the source whole'}, as the table has it`, whole(after) !== reaches, shown(after))
   }
 
   section('§2 the built product, a session in the worktree in sovereign mode: every road through the Bash tool, each followed by a reset that records what it left')
