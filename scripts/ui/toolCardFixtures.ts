@@ -312,17 +312,35 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   },
   Inspect: {
     inputs: [{ label: 'ref', value: { ref: 'mercury://seat' } }],
-    outputs: [{ label: 'ok', value: { ref: 'mercury://seat', text: 'model: claude-opus-5-5', summary: 'seat record' } }],
+    outputs: [
+      { label: 'ok', value: { ref: 'mercury://seat', state: 'ok', title: 'seat record', result: 'model: claude-opus-5-5' } },
+      { label: 'long', value: { ref: 'mercury://seat', state: 'ok', result: Array.from({ length: 14 }, (_, i) => `row ${i + 1}`).join('\n') } },
+    ],
     errors: [{ label: 'plain', value: 'Unknown reference' }],
   },
   Service: {
-    inputs: [{ label: 'list', value: { op: 'list' } }, { label: 'start', value: { op: 'start', name: 'api', command: 'node server.js' } }],
-    outputs: [{ label: 'listed', value: { op: 'list', services: [{ name: 'api', status: 'running', pid: 42 }], summary: '1 service running' } }],
+    inputs: [
+      { label: 'list', value: { op: 'list' } },
+      { label: 'start', value: { op: 'start', name: 'api', command: 'node', args: ['server.js'] } },
+    ],
+    outputs: [
+      { label: 'listed', value: { op: 'list', name: 'api', state: 'running', result: 'pid 42\nready' } },
+      { label: 'long', value: { op: 'logs', name: 'api', state: 'running', result: Array.from({ length: 16 }, (_, i) => `log line ${i + 1}`).join('\n') } },
+    ],
     errors: [{ label: 'plain', value: 'Service failed to start' }],
   },
   Test: {
-    inputs: [{ label: 'run', value: { op: 'run', path: 'tests/unit.test.ts' } }],
-    outputs: [{ label: 'passed', value: { op: 'run', passed: 5, failed: 0, skipped: 0, summary: '5 passed' } }],
+    inputs: [
+      { label: 'run', value: { op: 'run', path: 'tests/unit.test.ts' } },
+      { label: 'node-changed', value: { op: 'run', node: 'unit::add', changed: true, profile: 'fast', framework: 'vitest' } },
+    ],
+    outputs: [
+      { label: 'passed', value: { op: 'run', outcome: 'passed', record: { counts: { passed: 5, failed: 1, errored: 1, skipped: 2 } }, result: '5 passed' } },
+      { label: 'long', value: { op: 'run', outcome: 'failed', result: Array.from({ length: 16 }, (_, i) => `test case ${i + 1}`).join('\n') } },
+    ],
+    progress: [
+      { label: 'running', items: [{ data: { type: 'test_progress', line: 'running tests/unit.test.ts' } }] },
+    ],
     errors: [{ label: 'plain', value: 'Test runner crashed' }],
   },
   Eval: {
@@ -332,18 +350,53 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     progress: [{ label: 'running', items: [{ data: { type: 'eval_progress', phase: 'running', elapsedMs: 120, stdout: 'working...' } }] }],
   },
   Launch: {
-    inputs: [{ label: 'list', value: { op: 'list' } }],
-    outputs: [{ label: 'ok', value: { op: 'list', profiles: [{ id: 'dev', label: 'Dev server' }], summary: '1 profile' } }],
+    inputs: [
+      { label: 'list', value: { op: 'list' } },
+      { label: 'run', value: { op: 'run', profile: 'dev', session: 'web' } },
+    ],
+    outputs: [
+      { label: 'ok', value: { op: 'list', outcome: 'succeeded', result: '1 profile' } },
+      { label: 'long', value: { op: 'logs', outcome: 'running', result: Array.from({ length: 16 }, (_, i) => `launch line ${i + 1}`).join('\n') } },
+    ],
     errors: [{ label: 'plain', value: 'Profile not found' }],
   },
   Transaction: {
-    inputs: [{ label: 'status', value: { op: 'status' } }],
-    outputs: [{ label: 'ok', value: { op: 'status', files: [STD_FILE], summary: '1 file modified' } }],
+    inputs: [
+      { label: 'status', value: { op: 'status' } },
+      { label: 'finish', value: { op: 'finish', verdict: 'completed' } },
+    ],
+    outputs: [
+      { label: 'ok', value: { op: 'status', outcome: 'ok', result: '1 file modified' } },
+      { label: 'long', value: { op: 'status', outcome: 'ok', result: Array.from({ length: 14 }, (_, i) => `tx line ${i + 1}`).join('\n') } },
+    ],
     errors: [{ label: 'plain', value: 'No active transaction' }],
   },
   Structure: {
-    inputs: [{ label: 'query', value: { op: 'query', select: 'function', name: 'findToolView' } }],
-    outputs: [{ label: 'ok', value: { op: 'query', count: 1, matches: [{ file: STD_FILE, line: 10, name: 'findToolView' }], summary: '1 match' } }],
+    inputs: [
+      { label: 'query', value: { op: 'query', select: 'function', name: 'findToolView', callee: 'map', module: './registry.js' } },
+      { label: 'preview', value: { op: 'preview', action: 'rename' } },
+      { label: 'apply', value: { op: 'apply', previewId: 'pv-1' } },
+      { label: 'explain', value: { op: 'explain', matchId: 'm-1' } },
+    ],
+    outputs: [
+      { label: 'ok', value: { op: 'query', outcome: 'succeeded', result: '1 match' } },
+      { label: 'preview-long', value: { op: 'preview', outcome: 'succeeded', result: Array.from({ length: 16 }, (_, i) => `match ${i + 1}`).join('\n') } },
+      { label: 'apply-ok', value: { op: 'apply', outcome: 'succeeded', result: 'applied 1 edit' } },
+      {
+        label: 'change-view',
+        value: {
+          op: 'preview',
+          outcome: 'succeeded',
+          result: 'preview',
+          changeView: {
+            state: 'proposed',
+            action: 'rename',
+            refs: [],
+            files: [{ file: STD_FILE, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-const a = 1', '+const b = 1'] }], changedLines: 2, added: 1, removed: 1 }],
+          },
+        },
+      },
+    ],
     errors: [{ label: 'plain', value: 'Parse error' }],
   },
   AstSearch: {
@@ -352,8 +405,37 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Invalid AST pattern' }],
   },
   AstEdit: {
-    inputs: [{ label: 'dry-run', value: { pattern: 'foo($A)', rewrite: 'bar($A)', path: STD_CWD, apply: false } }],
-    outputs: [{ label: 'dry-run', value: { state: 'dry-run', pattern: 'foo($A)', rewrite: 'bar($A)', scope: STD_CWD, text: '2 matches in 1 file', matchCount: 2, fileCount: 1, changedPaths: [STD_FILE] } }],
+    inputs: [
+      { label: 'dry-run', value: { pattern: 'foo($A)', rewrite: 'bar($A)', path: STD_CWD, apply: false } },
+      { label: 'delete', value: { pattern: 'debug($A)', rewrite: '', path: STD_CWD, apply: true } },
+      { label: 'single-rule', value: { rules: [{ pattern: 'old($A)', rewrite: 'new($A)' }], glob: '*.ts', apply: true } },
+      { label: 'multi-rules', value: { rules: [{ pattern: 'a($X)', rewrite: '' }, { pattern: 'b($X)', rewrite: 'c($X)' }], path: STD_CWD, apply: false } },
+    ],
+    outputs: [
+      { label: 'dry-run', value: { state: 'dry-run', pattern: 'foo($A)', rewrite: 'bar($A)', scope: STD_CWD, text: '2 matches in 1 file', matchCount: 2, fileCount: 1, changedPaths: [STD_FILE] } },
+      { label: 'applied', value: { state: 'applied', pattern: 'foo($A)', rewrite: 'bar($A)', scope: STD_CWD, text: 'applied 2 matches', matchCount: 2, fileCount: 1, changedPaths: [STD_FILE] } },
+      { label: 'no-matches', value: { state: 'no-matches', pattern: 'foo($A)', rewrite: 'bar($A)', scope: STD_CWD, text: 'no matches', matchCount: 0, fileCount: 0, changedPaths: [] } },
+      { label: 'no-change-long', value: { state: 'no-change', pattern: 'foo($A)', rewrite: 'bar($A)', scope: STD_CWD, text: Array.from({ length: 16 }, (_, i) => `unchanged ${i + 1}`).join('\n'), matchCount: 0, fileCount: 0, changedPaths: [] } },
+      {
+        label: 'change-view',
+        value: {
+          state: 'dry-run',
+          pattern: 'foo($A)',
+          rewrite: 'bar($A)',
+          scope: STD_CWD,
+          text: 'preview',
+          matchCount: 1,
+          fileCount: 1,
+          changedPaths: [STD_FILE],
+          changeView: {
+            state: 'proposed',
+            action: 'structural edit',
+            refs: [],
+            files: [{ file: STD_FILE, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-foo(x)', '+bar(x)'] }], changedLines: 2, added: 1, removed: 1 }],
+          },
+        },
+      },
+    ],
     errors: [{ label: 'plain', value: 'Rewrite failed' }],
   },
   ChangeSet: {
@@ -367,8 +449,15 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Not a git repository' }],
   },
   Journey: {
-    inputs: [{ label: 'list', value: { op: 'list' } }],
-    outputs: [{ label: 'ok', value: { op: 'list', journeys: [], summary: '0 journeys' } }],
+    inputs: [
+      { label: 'list', value: { op: 'list' } },
+      { label: 'run', value: { op: 'run', objective: 'verify login flow', steps: [{ kind: 'command.run', command: 'echo ok' }] } },
+      { label: 'status', value: { op: 'status', id: 'j-1' } },
+    ],
+    outputs: [
+      { label: 'ok', value: { op: 'list', outcome: 'ok', journeyState: 'passed', result: '0 journeys' } },
+      { label: 'long', value: { op: 'status', outcome: 'passed', result: Array.from({ length: 18 }, (_, i) => `step ${i + 1}`).join('\n') } },
+    ],
     errors: [{ label: 'plain', value: 'Journey step failed' }],
   },
   Browser: {
@@ -536,8 +625,20 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     ],
   },
   Debug: {
-    inputs: [{ label: 'launch', value: { op: 'launch', program: STD_FILE } }],
-    outputs: [{ label: 'ok', value: { op: 'launch', session: 'dbg-1', summary: 'Stopped at line 1' } }],
+    inputs: [
+      { label: 'launch', value: { op: 'launch', program: STD_FILE, args: ['--watch'], session: 'worker' } },
+      { label: 'attach', value: { op: 'attach', pid: 4242 } },
+      { label: 'breakpoints', value: { op: 'breakpoints', file: STD_FILE, lines: [10, 20] } },
+      { label: 'functionBreakpoints', value: { op: 'functionBreakpoints', functions: ['main'] } },
+      { label: 'dataBreakpoints', value: { op: 'dataBreakpoints', dataBreakpoints: [{ name: 'count', accessType: 'write' }] } },
+      { label: 'instructionBreakpoints', value: { op: 'instructionBreakpoints', instructionBreakpoints: [{ instructionReference: '0x1000', offset: 4 }] } },
+      { label: 'disassemble', value: { op: 'disassemble', memoryReference: '0x1000' } },
+      { label: 'evaluate', value: { op: 'evaluate', expression: 'x + 1' } },
+    ],
+    outputs: [
+      { label: 'ok', value: { op: 'launch', outcome: 'stopped', debuggee: 'node', result: 'Stopped at line 1' } },
+      { label: 'long', value: { op: 'stack', outcome: 'stopped', result: Array.from({ length: 16 }, (_, i) => `frame #${i}`).join('\n') } },
+    ],
     errors: [{ label: 'plain', value: 'Debugger failed to attach' }],
   },
   Video: {
@@ -596,7 +697,11 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   },
   Journal: {
     inputs: [{ label: 'entry', value: { entry: 'Completed Stage 0 boundary verification.' } }],
-    outputs: [{ label: 'ok', value: { saved: true, path: '/tmp/journal.md' } }],
+    outputs: [
+      { label: 'staged', value: { staged: true, replaced: false } },
+      { label: 'replaced', value: { staged: true, replaced: true } },
+      { label: 'refused', value: { staged: false, reason: 'entry too long' } },
+    ],
     errors: [{ label: 'plain', value: 'Journal write failed' }],
   },
   TestingPermission: {
