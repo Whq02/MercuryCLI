@@ -43,7 +43,7 @@ export type SetupAct =
 export interface SetupRow { id: string; group: SetupGroup; name: string; size: string; state: string; ctx: string; enter: string; dim: boolean; tag: string; action?: true; act: SetupAct; selects?: readonly string[]; foundBy?: string }
 interface SetupHeading { group: SetupGroup; status: string; act?: { value: string; words: string } }
 export interface SetupGroupRead { heading: SetupHeading; rows: SetupRow[] }
-export interface SetupMachine { line: string; machine: GgufMachine; engines: LlamaEngine[]; fetches: boolean; ollama: boolean }
+export interface SetupMachine { line: string; machine: GgufMachine; freeBytes: number; engines: LlamaEngine[]; fetches: boolean; ollama: boolean }
 
 const place = (platform: NodeJS.Platform): string => ({ darwin: 'THIS MAC', windows: 'THIS PC', linux: 'THIS MACHINE' })[hostOsFamily(platform)]
 const hostOf = (root: string): string => root.replace(/^https?:\/\//, '')
@@ -63,7 +63,7 @@ export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMac
   const fetches = first === undefined && (seam.release ?? (await pickLlamaRelease({ platform }))).asset !== undefined
   const engineWords = first === undefined ? 'no llama.cpp' : llamaEngineName(first)
   const line = [place(platform), gibWords(totalMemoryBytes), `${gibWords((llamaDevice(machine, first) ?? machine).limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
-  return { line, machine, engines, fetches, ollama: ollama.found !== 'none' }
+  return { line, machine, freeBytes: available, engines, fetches, ollama: ollama.found !== 'none' }
 }
 
 const sizing = (io: { totalMemoryBytes: number; platform: NodeJS.Platform }): GgufSizing => ({ machineBytes: io.totalMemoryBytes, platform: io.platform })
@@ -111,7 +111,7 @@ export async function readSetupBank(setup: SetupMachine, seam: GgufSetupIo = {})
     try {
       const model = await folderGgufModel(recipe, directory, sizing(io), io.signal)
       const engine = llamaEngineFor(setup.engines, model.headers ?? []).known?.engine
-      return engine === undefined ? model : await sizeGgufModel(model, folder, engine, llamaDevice(setup.machine, engine).limitBytes, seam, 'kept')
+      return engine === undefined ? model : await sizeGgufModel(model, folder, engine, llamaDevice(setup.machine, engine).limitBytes, seam, 'kept', engine.card === undefined ? setup.freeBytes : undefined)
     } catch (error) {
       io.signal?.throwIfAborted()
       return failedModel(recipe, error)

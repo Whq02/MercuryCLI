@@ -7,6 +7,14 @@ export {
   type AvailableRamIo,
 } from './availableMemory.js'
 export {
+  CRITICAL_PRESSURE_WORDS,
+  START_REFUSED_WORDS,
+  admitLocalEngineStart,
+  localStartShort,
+  startLocalEngineService,
+  type LocalStartNeed,
+} from './gate.js'
+export {
   PROMPT_CACHE_MAX_MIB,
   PROMPT_CACHE_STEP_MIB,
   sizedPromptCacheBytes,
@@ -23,6 +31,7 @@ export {
   discreteGpuRoomBytes,
   localMachineFrom,
   readLocalMachine,
+  readLocalMachineHardware,
   readStandInLocalMachine,
   unifiedGpuOf,
   type LocalBackend,

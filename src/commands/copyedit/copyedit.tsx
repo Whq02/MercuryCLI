@@ -10,7 +10,7 @@ import { ModelPickerPopupLease } from '../../screen/overlays/ModelPickerPopupSlo
 import { copyeditFileRefusal, installCopyeditFile, locateCopyeditFile } from '../../tools/copyedit/engines/local/files.js'
 import { copyeditFit } from '../../tools/copyedit/engines/local/fit.js'
 import { availableGgufMemory } from '../../models/local-setup/ggufServer.js'
-import { freeMemoryGapWords } from '../../models/local-fit/index.js'
+import { START_REFUSED_WORDS, freeMemoryGapWords, localStartShort } from '../../models/local-fit/index.js'
 import { gibWords } from '../../models/local-server/localServerMemory.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { copyeditRow } from '../../tools/copyedit/engines/table.js'
@@ -65,8 +65,8 @@ export async function runCopyeditVerb(raw: string): Promise<string> {
   turnCopyeditOn(row.id)
   const available = await availableGgufMemory({}).catch(passedOverAs(undefined))
   const hint =
-    available !== undefined && available < fit.neededBytes
-      ? ` ${row.label} needs ${gibWords(fit.neededBytes)} free and ${gibWords(available)} is free right now (${freeMemoryGapWords(fit.neededBytes, available)}): close other apps before a rewrite.`
+    available !== undefined && localStartShort({ needBytes: fit.neededBytes, onDiscreteCard: false }, available)
+      ? ` ${row.label} needs ${gibWords(fit.neededBytes)} free and ${gibWords(available)} is free right now (${freeMemoryGapWords(fit.neededBytes, available)}): ${START_REFUSED_WORDS} — close other apps before a rewrite.`
       : ''
   return `${statusWords()}${hint}`
 }

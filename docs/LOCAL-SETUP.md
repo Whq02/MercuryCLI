@@ -79,7 +79,9 @@ there is a real choice:
   line needs: the window the model was trained for and the powers of two under
   it down to 32k, at full precision, with an 8-bit cache and with a 4-bit
   cache. The lines that fit are offered, and each says what it takes of the
-  share for models. A `qwen4exp` file opens on its largest window, with the
+  share for models. Where llama.cpp serves from the machine's own memory, only
+  the lines that the memory free now can start are offered; when none can, the
+  smallest is shown and its start is refused. A `qwen4exp` file opens on its largest window, with the
   line it had before last; any other file opens on the line it had before (the
   largest fitting 32k, 64k or 128k rung at full precision; 256k only when you
   pin it in `/config`), with the larger windows under it. Where only one line
@@ -92,14 +94,18 @@ there is a real choice:
   leaves the file on the line it had before.
 - **start it**: the server listens only on `127.0.0.1:8080`, and an occupied
   port is not replaced. When less memory is free than the window needs, the
-  line says how much it needs and how much is free, and the start goes on while
-  the system makes room from other apps; a llama.cpp that serves on a graphics
-  card is not held against the machine's free memory. When the engine's
+  start is refused and nothing is started: the line says how much it needs, how
+  much is free and how much more to free. On macOS the start is also refused
+  while the system reports critical memory pressure; a lower pressure level is
+  never read as room, and only the free memory admits a start. A llama.cpp that serves on
+  a graphics card is not held against the machine's free memory. The prompt
+  cache is sized from what is left free, in 256 MiB steps up to 1 GiB. When the engine's
   `--help` lists the flags, the server sleeps after 15 minutes idle and gives
   its memory back, and starts with the sampling the file's own keys give. A
   model's draft head is loaded only where the fit holds it. If llama.cpp
   answers "Compute error", Mercury stops the server it started and starts it
-  again after 20, 40 and 60 seconds. If it still fails, the line says what the
+  again after 20, 40 and 60 seconds, each time only if the memory free then
+  still holds it. If it still fails, the line says what the
   window you picked needs and that memory must be freed for it, and names the
   next smaller window for you to choose; nothing starts a smaller window on its
   own.

@@ -47,11 +47,12 @@ export type LocalMachine = {
   gpu?: LocalMachineGpu
 }
 
+type LocalMachineHardware = Omit<LocalMachine, 'availableRamBytes'>
+
 export type LocalMachineIo = {
   platform?: NodeJS.Platform
   ramBytes?: number
   availableRamBytes?: number
-  readAvailableRam?: boolean
   run?: (file: string, args: string[]) => Promise<string | undefined>
   readText?: (path: string) => string | undefined
   adapters?: (signal: AbortSignal) => Promise<string>
@@ -222,10 +223,10 @@ export function localMachineFrom(input: {
   }
 }
 
-export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMachine> {
+async function readMachineShape(io: LocalMachineIo, includeAvailableRam: boolean): Promise<LocalMachine> {
   const standIn = readStandInLocalMachine()
   if (standIn !== undefined) {
-    const availableRamBytes = io.availableRamBytes ?? (io.readAvailableRam === false ? undefined : standIn.availableRamBytes)
+    const availableRamBytes = includeAvailableRam ? io.availableRamBytes ?? standIn.availableRamBytes : undefined
     if (io.llamaGpu !== undefined) {
       return localMachineFrom({
         platform: standIn.platform,
@@ -237,8 +238,9 @@ export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMa
         gpu: { ...io.llamaGpu, source: 'llama.cpp' },
       })
     }
+    const { availableRamBytes: _ignored, ...rest } = standIn
     return {
-      ...standIn,
+      ...rest,
       ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
     }
   }
@@ -246,7 +248,9 @@ export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMa
   const ramBytes = io.ramBytes ?? totalmem()
   const ramUsableBytes = Math.round(ramBytes * LOCAL_FIT_CPU_SHARE)
   const run = io.run ?? runProbeOutput
-  const availableRamBytes = io.availableRamBytes ?? (io.readAvailableRam === false ? undefined : await readAvailableRamBytes({ platform, run, ...(io.readText !== undefined ? { readText: io.readText } : {}) }))
+  const availableRamBytes = includeAvailableRam
+    ? io.availableRamBytes ?? (await readAvailableRamBytes({ platform, run, ...(io.readText !== undefined ? { readText: io.readText } : {}) }))
+    : undefined
   if (io.llamaGpu !== undefined) {
     return localMachineFrom({
       platform,
@@ -316,4 +320,12 @@ export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMa
     return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip: cpuModelWords() ?? 'Windows', gpuState: win.state }
   }
   return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip: cpuModelWords() ?? platform, gpuState: 'none' }
+}
+
+export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMachine> {
+  return readMachineShape(io, true)
+}
+
+export async function readLocalMachineHardware(io: Omit<LocalMachineIo, 'availableRamBytes'> = {}): Promise<LocalMachineHardware> {
+  return readMachineShape(io, false)
 }

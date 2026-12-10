@@ -9,9 +9,10 @@ import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
 import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, engineStartNeed, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
 import { readAvailableRamBytes } from '../../local-fit/availableMemory.js'
+import { admitLocalEngineStart, spawnLocalEngineProcess } from '../../local-fit/gate.js'
 import { readStandInLocalMachine } from '../../local-fit/machine.js'
 import type { LocalPlacement } from '../../local-fit/evaluate.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
@@ -717,6 +718,11 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     return seat
   }
   const fit = await seated().catch(unlisten)
+  const gate = await (async () => {
+    const verdict = await admitLocalEngineStart({ ...engineStartNeed({ ...fit, fits: true }), platform, availableRamBytes })
+    if (!verdict.ok) throw refusal(verdict.sentence)
+    return verdict.pass
+  })().catch(unlisten)
   const launchLine: EngineLine = { ...line, promptCacheGib: fit.promptCacheGib }
   const llama: LlamaServerVersion = { ...(resolved.version !== undefined ? { version: resolved.version } : {}), ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }
   const device = fit.backend === 'cpu' ? cpuModelWords() : gpu?.name
@@ -727,8 +733,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   let offloadedLayers: { offloaded: number; total: number } | undefined
   let served = args.window
 
-  const launch = io.spawnImpl ?? spawn
-  child = launch(llamaBinary, verdicts.argsOf(point, launchLine, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  child = spawnLocalEngineProcess(gate, io.spawnImpl ?? spawn, llamaBinary, verdicts.argsOf(point, launchLine, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   const remembered = child.pid !== undefined ? remember(child.pid) : recorded
   const take = (chunk: Buffer | string): void => {
     for (const line of String(chunk).split(/\r?\n/)) {

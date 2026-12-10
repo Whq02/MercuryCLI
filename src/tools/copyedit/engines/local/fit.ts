@@ -2,7 +2,7 @@ import {
   discreteGpuOf,
   evaluateLocalFit,
   localMachineFrom,
-  readLocalMachine,
+  readLocalMachineHardware,
   readStandInLocalMachine,
   unifiedGpuOf,
   type LocalFitLoad,
@@ -75,7 +75,7 @@ export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<C
   const platform = io.platform ?? process.platform
   const hasStub = io.run !== undefined || io.adapters !== undefined
   const llama = !hasStub && readStandInLocalMachine() === undefined && platform !== 'darwin' ? await readLlamaFacts({ platform }) : undefined
-  const local = await readLocalMachine({ ...io, ...(llama?.gpu !== undefined ? { llamaGpu: llama.gpu } : {}), readAvailableRam: false })
+  const local = await readLocalMachineHardware({ ...io, ...(llama?.gpu !== undefined ? { llamaGpu: llama.gpu } : {}) })
   const usableBytes =
     local.gpu === undefined
       ? local.ramUsableBytes

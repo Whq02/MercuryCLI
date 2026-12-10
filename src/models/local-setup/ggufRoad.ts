@@ -10,14 +10,13 @@ import { LLAMACPP_RELEASE, type LlamaGlibcShort, type LlamaReleasePick } from '.
 import { llamaGlibcWords, pickLlamaRelease } from '../local-engine/server/llama.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
-import { freeMemoryGapWords } from '../local-fit/index.js'
 import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, ggufRoomWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
 import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufHubOptions, ggufLargestFirst, ggufModelName, ggufPlanOf, ggufRowName, ggufTooLargeWords, localGgufHeaders, withProjector, type GgufChoice, type GgufModel } from './ggufModels.js'
 import { sizeGgufModel, stubGgufModel } from './ggufSizing.js'
 import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
-import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
+import { admitGgufServerStart, availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
 import { fetchLlamaEngine, LLAMA_SLEEP_FLAG, llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, llamaSizeLimit, nameLlamaServer, type LlamaEngine, type LlamaFetched } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
@@ -58,7 +57,6 @@ const ownEngineWords = (short: LlamaGlibcShort | undefined): string =>
     : `install llama.cpp ${LLAMACPP_RELEASE.build} or newer from github.com/ggml-org/llama.cpp (it publishes no build that Mercury fetches for this machine), then look again`
 
 const idleWords = `sleeps after ${GGUF_IDLE_SECONDS / 60} minutes idle`
-const roomWords = (needBytes: number, freeBytes: number): string => `needs ${gibWords(needBytes)}, ${gibWords(freeBytes)} free now (${freeMemoryGapWords(needBytes, freeBytes)}) · other apps make room`
 const waiting: Readonly<Record<SetupLine, string>> = { model: 'reading the file', engine: 'finding a llama.cpp that loads it', window: 'from the fit', start: 'serves on 127.0.0.1', prove: 'one turn that reads a file with a tool' }
 
 function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: string; short: string } {
@@ -256,7 +254,8 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       yield line('model', 'done', words)
     }
     current = 'window'
-    model = await sizeGgufModel(model, folder, engine, device.limitBytes, serverSeam)
+    const free = engine.card === undefined ? await availableGgufMemory(seam).catch(passedOverAs(undefined)) : undefined
+    model = await sizeGgufModel(model, folder, engine, device.limitBytes, serverSeam, 'server', free)
     signal.throwIfAborted()
     const choices = ggufChoices(model)
     if (choices.length === 0) {
@@ -281,13 +280,14 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     yield line('window', 'done', windowChoiceWords(model, picked).words)
     yield { type: 'note', words: noteOf(picked) }
     current = 'start'
-    const spec = await ggufServerPlan(model, folder, serverSeam, picked)
-    const free = engine.card === undefined ? await availableGgufMemory(seam).catch(passedOverAs(undefined)) : undefined
-    yield line('start', 'running', free !== undefined && free < plan.needBytes ? roomWords(plan.needBytes, free) : `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
     let restarts = 0
     let gpuMemory = false
     for (;;) {
-      started = await startGgufServer(model, spec, serverSeam, picked)
+      const gate = await admitGgufServerStart(model, serverSeam, picked)
+      if (!gate.ok) throw new Error(gate.sentence)
+      const spec = await ggufServerPlan(model, folder, serverSeam, gate.pass, picked)
+      if (restarts === 0) yield line('start', 'running', `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
+      started = await startGgufServer(model, spec, serverSeam, gate.pass, picked)
       if (!(await ggufComputeFault(started.root, ggufModelName(recipe), seam))) break
       gpuMemory = await ggufGpuMemorySaid(started.root)
       await started.stop()

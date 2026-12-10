@@ -3,7 +3,22 @@ import { readFileSync } from 'node:fs'
 import { freemem } from 'node:os'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
-import { readStandInAvailableRamBytes } from './standIn.js'
+import { readStandInAvailableRamBytes, readStandInMachineRaw } from './standIn.js'
+
+const DARWIN_CRITICAL_PRESSURE_LEVEL = 4
+
+export type DarwinMemoryPressure = 'critical' | 'below-critical' | 'unread'
+
+function darwinMemoryPressureOf(level: number | undefined): DarwinMemoryPressure {
+  return level === undefined ? 'unread' : level >= DARWIN_CRITICAL_PRESSURE_LEVEL ? 'critical' : 'below-critical'
+}
+
+export async function readDarwinMemoryPressure(): Promise<DarwinMemoryPressure> {
+  const standIn = readStandInMachineRaw()
+  if (standIn !== undefined) return darwinMemoryPressureOf(standIn.memoryPressureLevel)
+  const level = /^\s*(\d+)\s*$/.exec((await runProbeOutput('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'])) ?? '')?.[1]
+  return darwinMemoryPressureOf(level === undefined ? undefined : Number(level))
+}
 
 export function runProbeOutput(file: string, args: string[]): Promise<string | undefined> {
   return new Promise(resolve => {

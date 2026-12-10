@@ -2,7 +2,9 @@ import type { parseGgufHeader } from '../hosting/ggufHeader.js'
 import { llamaProjectionNeeds, llamaProjectionRefuses, type LlamaProjection } from '../local-engine/server/projection.js'
 import { gibWords } from '../local-server/localServerMemory.js'
 import type { AcceleratorIo } from '../local-server/acceleratorTruth.js'
-import { localMachineFrom, readLocalMachine, readStandInLocalMachine } from '../local-fit/machine.js'
+import { freeMemoryGapWords } from '../local-fit/evaluate.js'
+import { localStartShort } from '../local-fit/gate.js'
+import { localMachineFrom, readLocalMachineHardware, readStandInLocalMachine } from '../local-fit/machine.js'
 
 export type GgufHeader = Extract<ReturnType<typeof parseGgufHeader>, { state: 'ok' }>['header']
 
@@ -22,7 +24,11 @@ const NO_ROOM: GgufRoom = {}
 export interface GgufLine extends GgufRoom { window: number; cache: GgufCacheType; draft: boolean }
 export const GGUF_ROOM: GgufRoom = { projector: 'cpu', ubatch: 352, depth: 1 }
 export interface GgufFitOption extends GgufLine { needBytes: number; takesBytes: number; limitBytes: number; fits: boolean }
-export interface GgufFit { trainedWindow: number; limitBytes: number; chosen?: GgufFitOption; next?: GgufFitOption; options: GgufFitOption[]; drafted: GgufFitOption[]; smallest?: GgufFitOption }
+export interface GgufFit { trainedWindow: number; limitBytes: number; chosen?: GgufFitOption; next?: GgufFitOption; options: GgufFitOption[]; drafted: GgufFitOption[]; smallest?: GgufFitOption; short?: { needBytes: number; freeBytes: number } }
+
+export function ggufStartsNow(option: GgufFitOption, freeBytes: number | undefined): boolean {
+  return option.fits && (freeBytes === undefined || !localStartShort({ needBytes: option.takesBytes, onDiscreteCard: false }, freeBytes))
+}
 
 export function ggufOptionOf(line: GgufLine, projection: LlamaProjection): GgufFitOption {
   return { ...line, ...llamaProjectionNeeds(projection), takesBytes: projection.projectedBytes + Math.max(0, projection.targetBytes - GGUF_FIT_MARGIN_BYTES), fits: !llamaProjectionRefuses(projection) }
@@ -36,7 +42,7 @@ function ggufFitWindows(trainedWindow: number): number[] {
   return windows
 }
 
-export async function ggufProjectedFit(trainedWindow: number, head: boolean, ask: (line: GgufLine) => Promise<LlamaProjection | undefined>, room?: GgufRoom): Promise<GgufFit | undefined> {
+export async function ggufProjectedFit(trainedWindow: number, head: boolean, ask: (line: GgufLine) => Promise<LlamaProjection | undefined>, room?: GgufRoom, freeBytes?: number): Promise<GgufFit | undefined> {
   const windows = ggufFitWindows(trainedWindow)
   const known = new Map<string, GgufFitOption>()
   const keyOf = (line: GgufLine): string => `${line.window}:${line.cache}:${line.draft}`
@@ -47,7 +53,7 @@ export async function ggufProjectedFit(trainedWindow: number, head: boolean, ask
       if (projection === undefined) return undefined
       const option = ggufOptionOf(line, projection)
       if (more === NO_ROOM) known.set(keyOf(line), option)
-      if (option.fits) return option
+      if (ggufStartsNow(option, freeBytes)) return option
     }
     return 'none'
   }
@@ -63,11 +69,13 @@ export async function ggufProjectedFit(trainedWindow: number, head: boolean, ask
   if (plain === undefined || (head && drafted === undefined)) return undefined
   const top = drafted?.[0]?.window ?? 0
   const roomy = room === undefined || drafted === undefined ? drafted : (ladder(await Promise.all(GGUF_CACHE_TYPES.map(async cache => (await largest(cache, true, windows.filter(window => window > top), room)) ?? 'none')), drafted) ?? drafted)
-  const chosen = plain[0]
   const smallest = known.get(keyOf({ window: windows[windows.length - 1]!, cache: 'q4_0', draft: false }))
+  const short = plain.length === 0 && freeBytes !== undefined && smallest?.fits === true ? { needBytes: smallest.takesBytes, freeBytes } : undefined
+  const options = short !== undefined ? [smallest!] : plain
+  const chosen = options[0]
   const above = chosen === undefined ? undefined : windows.filter(window => window > chosen.window).at(-1)
   const next = above === undefined ? undefined : known.get(keyOf({ window: above, cache: 'q4_0', draft: false }))
-  return { trainedWindow, limitBytes: [...known.values()][0]!.limitBytes, ...(chosen !== undefined ? { chosen } : {}), ...(next !== undefined ? { next } : {}), options: plain, drafted: roomy ?? [], ...(smallest !== undefined ? { smallest } : {}) }
+  return { trainedWindow, limitBytes: [...known.values()][0]!.limitBytes, ...(chosen !== undefined ? { chosen } : {}), ...(next !== undefined ? { next } : {}), options, drafted: roomy ?? [], ...(smallest !== undefined ? { smallest } : {}), ...(short !== undefined ? { short } : {}) }
 }
 
 export function ggufWindowWords(window: number): string {
@@ -90,6 +98,7 @@ export function ggufOptionWords(option: GgufFitOption): string {
 export function ggufFitRowWords(fit: GgufFit): string {
   if (fit.chosen === undefined) return `does not fit · needs ${gibWords(fit.smallest!.needBytes)} of ${gibWords(fit.limitBytes)}`
   const window = ggufWindowWords(fit.chosen.window)
+  if (fit.short !== undefined) return `${freeMemoryGapWords(fit.short.needBytes, fit.short.freeBytes)} · ${window} ctx ${GGUF_CACHE_WORDS[fit.chosen.cache]}`
   if (fit.chosen.window === fit.trainedWindow || fit.next === undefined) return `fits · ${window} ctx ${GGUF_CACHE_WORDS[fit.chosen.cache]}`
   return `fits at ${window} ${GGUF_CACHE_WORDS[fit.chosen.cache]} · ${ggufWindowWords(fit.next.window)} needs ${gibWords(fit.next.needBytes - fit.limitBytes)} more`
 }
@@ -100,7 +109,7 @@ export async function readGgufMachine(platform: NodeJS.Platform, totalBytes: num
     if (standIn.gpu !== undefined) return { limitBytes: standIn.gpu.usableBytes, source: standIn.gpu.source }
     return { limitBytes: standIn.ramBytes, source: 'total memory', system: true }
   }
-  const machine = await readLocalMachine({ ...io, platform, ramBytes: totalBytes, readAvailableRam: false })
+  const machine = await readLocalMachineHardware({ ...io, platform, ramBytes: totalBytes })
   if (machine.gpu !== undefined) return { limitBytes: machine.gpu.usableBytes, source: machine.gpu.source, ...(machine.gpu.kind === 'discrete' ? { system: true } : {}) }
   if (platform !== 'darwin') return { limitBytes: totalBytes, source: 'total memory', system: true }
   const fallback = localMachineFrom({ platform, ramBytes: totalBytes })

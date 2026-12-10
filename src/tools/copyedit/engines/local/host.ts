@@ -2,7 +2,7 @@ import { Agent, request } from 'node:http'
 import { createServer } from 'node:net'
 import { getSessionId } from '../../../../boot/process-state/processState.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
-import { freeMemoryGapWords } from '../../../../models/local-fit/index.js'
+import { CRITICAL_PRESSURE_WORDS, START_REFUSED_WORDS, admitLocalEngineStart, freeMemoryGapWords, startLocalEngineService } from '../../../../models/local-fit/index.js'
 import { availableGgufMemory, findLlamaServer, type GgufServerIo } from '../../../../models/local-setup/ggufServer.js'
 import { resolveSetupIo } from '../../../../models/local-setup/setupIo.js'
 import { sleep } from '../../../../platform/async/sleep.js'
@@ -11,7 +11,7 @@ import { getCwd } from '../../../../platform/files/cwd.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import { pidAlive } from '../../../../platform/processes/pidAlive.js'
 import type { ServiceSpec } from '../../../engines/project-services/contracts.js'
-import { listRecords, readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
+import { listRecords, readRecord, reconcileRecord, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
 import { copyeditFaults, copyeditKeepNames, copyeditPutBack, type CopyeditFault } from '../../check.js'
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply, CopyeditSample } from '../../engine.js'
 import { proseParts } from '../../prose.js'
@@ -184,8 +184,14 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     } catch (error) {
       passedOver(error)
     }
-    const needed = fit.neededBytes
-    if (available !== undefined && available < needed) return { sentence: `${row.label} needs ${gibWords(needed)} free and ${gibWords(available)} is free right now (${freeMemoryGapWords(needed, available)}): close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
+    const gate = await admitLocalEngineStart({ needBytes: fit.neededBytes, onDiscreteCard: false, platform: resolveSetupIo(io).platform, ...(available !== undefined ? { availableRamBytes: available } : {}) })
+    if (!gate.ok) {
+      const why =
+        gate.reason === 'critical-pressure'
+          ? `${row.label} was not started: ${CRITICAL_PRESSURE_WORDS} — run Copyedit again then`
+          : `${row.label} needs ${gibWords(gate.needBytes)} free and ${gibWords(gate.freeBytes)} is free right now (${freeMemoryGapWords(gate.needBytes, gate.freeBytes)}): ${START_REFUSED_WORDS} — close other apps and run Copyedit again`
+      return { sentence: `${why}, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
+    }
     signal.throwIfAborted()
     const port = io.port ?? (await freePort())
     const file = copyeditFilePath(row, place.folder)
@@ -206,7 +212,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       restart: 'never',
     }
     if (readRecord(spec.cwd, spec.name) !== null) await stopService(spec.cwd, spec.name)
-    const started = await startService({ spec, sessionId: getSessionId(), ...(io.owner !== undefined ? { owner: io.owner } : {}) })
+    const started = await startLocalEngineService(gate.pass, { spec, sessionId: getSessionId(), ...(io.owner !== undefined ? { owner: io.owner } : {}) })
     if ('error' in started) return { sentence: `llama-server did not start (${started.error.replace(/[.\s]+$/, '')}): run Copyedit again.` }
     const agent = new Agent({ keepAlive: true, maxSockets: 1 })
     spawned = { spec, agent }

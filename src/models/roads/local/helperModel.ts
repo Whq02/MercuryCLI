@@ -457,11 +457,13 @@ async function start4b(): Promise<void> {
   const recipe = folder === undefined ? undefined : bankedHostRecipes(folder).find(row => HELPER_4B_PATTERN.test(row.model) && typeof row.weightFile === 'string')
   if (folder === undefined || recipe === undefined) throw new Error('pull the 4B first · /localsetup')
   const { bankGgufModel, ggufModelName } = await import('../../local-setup/ggufModels.js')
-  const { ggufServerPlan, startGgufServer } = await import('../../local-setup/ggufServer.js')
+  const { admitGgufServerStart, ggufServerPlan, startGgufServer } = await import('../../local-setup/ggufServer.js')
   const model = await bankGgufModel(recipe, folder, localMachineFrom({}).ramBytes, process.platform)
   const port = await freePort()
-  const spec: ServiceSpec = { ...(await ggufServerPlan(model, folder, { port })), name: HELPER_SERVICE_NAME, lifecycle: 'session' }
-  const started = await startGgufServer(model, spec, { port, owner: processMainOwner() })
+  const gate = await admitGgufServerStart(model, { port })
+  if (!gate.ok) throw new Error(gate.sentence)
+  const spec: ServiceSpec = { ...(await ggufServerPlan(model, folder, { port }, gate.pass)), name: HELPER_SERVICE_NAME, lifecycle: 'session' }
+  const started = await startGgufServer(model, spec, { port, owner: processMainOwner() }, gate.pass)
   const pid = (await import('../../../tools/engines/project-services/serviceManager.js')).readRecord(spec.cwd, HELPER_SERVICE_NAME)?.pid
   helperProcess = { size: '4b', port, modelId: `${LOCAL_MODEL_PREFIX}${ggufModelName(model.recipe)}`, ...(typeof pid === 'number' ? { pid } : {}), stop: started.stop }
 }

@@ -6,7 +6,7 @@ import type { HfHubOptions } from '../hosting/hfRecipes.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from '../local-engine/server/projection.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostOsFamily } from '../../platform/host-os/programs.js'
-import { GGUF_ROOM, ggufOptionOf, ggufProjectedFit, type GgufLine } from './ggufFit.js'
+import { GGUF_ROOM, ggufOptionOf, ggufProjectedFit, ggufStartsNow, type GgufLine } from './ggufFit.js'
 import { ggufCarriesDraftHead, ggufShardPaths, ggufSized, type GgufModel } from './ggufModels.js'
 import { ggufServerArgs, type GgufServerIo } from './ggufServer.js'
 import type { LlamaEngine } from './llamaEngine.js'
@@ -31,7 +31,7 @@ function gate(limit: number): <T>(run: () => Promise<T>) => Promise<T> {
   }
 }
 
-export async function sizeGgufModel(model: GgufModel, folder: string, engine: LlamaEngine, deviceBytes: number, seam: GgufServerIo, from: 'server' | 'kept' = 'server'): Promise<GgufModel> {
+export async function sizeGgufModel(model: GgufModel, folder: string, engine: LlamaEngine, deviceBytes: number, seam: GgufServerIo, from: 'server' | 'kept' = 'server', freeBytes?: number): Promise<GgufModel> {
   const header = model.header
   const trained = Number(header?.kv[header.architecture + '.context_length'])
   if (header === undefined || model.error !== undefined || !Number.isSafeInteger(trained) || trained <= 0) return model
@@ -54,9 +54,10 @@ export async function sizeGgufModel(model: GgufModel, folder: string, engine: Ll
   const head = ggufCarriesDraftHead(model)
   if ((await ask({ window: trained, cache: 'q4_0', draft: false })) === undefined) return model
   const room = (GGUF_ROOM.projector === undefined || (model.recipe.mmproj !== undefined && engine.flags.has('--no-mmproj-offload'))) && engine.flags.has('--ubatch-size') ? GGUF_ROOM : undefined
-  const [derived, today] = await Promise.all([ggufProjectedFit(trained, head, ask, room), model.fit?.fits === true ? ask('today') : undefined])
+  const [derived, today] = await Promise.all([ggufProjectedFit(trained, head, ask, room, freeBytes), model.fit?.fits === true ? ask('today') : undefined])
   if (derived === undefined) return model
-  return ggufSized(model, derived, today !== undefined ? ggufOptionOf({ window: model.fit!.window, cache: 'f16', draft: head }, today) : undefined)
+  const todayOption = today !== undefined ? ggufOptionOf({ window: model.fit!.window, cache: 'f16', draft: head }, today) : undefined
+  return ggufSized(model, derived, todayOption !== undefined && ggufStartsNow(todayOption, freeBytes) ? todayOption : undefined)
 }
 
 export async function stubGgufModel(model: GgufModel, repo: string, revision: string, options: HfHubOptions, seam: GgufServerIo): Promise<{ model: GgufModel; clear: () => void } | undefined> {
