@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { FallbackToolUseErrorMessage } from './kit/FallbackToolUseErrorMessage.js'
-import { InlineChangeView, type InlineChangeViewData } from './kit/InlineChangeView.js'
+import { InlineChangeView } from './kit/InlineChangeView.js'
+import type { InlineChangeViewData } from '../../tools/kit/inlineChangeViewData.js'
 import { FAINT } from '../theme/mercuryPalette.js'
 import { WithCardTone } from '../widgets/toolCardGrammar.js'
 import { Box, Text } from '../themedRenderer.js'

@@ -3,7 +3,7 @@ import { Box, Text } from '../themedRenderer.js'
 import { ConfigurableShortcutHint } from '../keys/ConfigurableShortcutHint.js'
 import { formatTokens } from '../../platform/text/format.js'
 import { FAINT, IVORY, SECOND } from '../theme/mercuryPalette.js'
-import { MessageResponse } from '../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js'
 import { ProgressBar } from '../widgets/components.js'
 import { GLYPH } from '../theme/glyphs.js'
 
