@@ -15,8 +15,10 @@ import { copyeditToolView } from './copyedit.js'
 import { crewBoardToolView } from './crewBoard.js'
 import { cronCreateToolView, cronDeleteToolView, cronListToolView } from './cron.js'
 import { debugToolView } from './debug.js'
+import { documentToolView } from './document.js'
 import { editToolView } from './edit.js'
 import { enterWorktreeToolView } from './enterWorktree.js'
+import { evalToolView } from './eval.js'
 import { exitWorktreeToolView } from './exitWorktree.js'
 import { gitToolView } from './git.js'
 import { globToolView } from './glob.js'
@@ -29,6 +31,7 @@ import { journeyToolView } from './journey.js'
 import { launchToolView } from './launch.js'
 import { listMcpResourcesToolView } from './listMcpResources.js'
 import { mcpToolView } from './mcp.js'
+import { mcpAuthToolViewOf } from './mcpAuth.js'
 import {
   correctToolView,
   recallToolView,
@@ -47,9 +50,14 @@ import { serviceToolView } from './service.js'
 import { sleepToolView } from './sleep.js'
 import { structureToolView } from './structure.js'
 import { structuredOutputToolView } from './structuredOutput.js'
+import { taskCreateToolView } from './taskCreate.js'
+import { taskGetToolView } from './taskGet.js'
+import { taskListToolView } from './taskList.js'
 import { taskStopToolView } from './taskStop.js'
+import { taskUpdateToolView } from './taskUpdate.js'
 import { testToolView } from './test.js'
 import { testingPermissionToolView } from './testingPermission.js'
+import { toolSearchToolView } from './toolSearch.js'
 import { transactionToolView } from './transaction.js'
 import { unityToolView } from './unity.js'
 import { videoToolView } from './video.js'
@@ -127,6 +135,13 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   videoToolView,
   apolloReviewToolView,
   astSearchToolView,
+  taskCreateToolView,
+  taskGetToolView,
+  taskListToolView,
+  taskUpdateToolView,
+  toolSearchToolView,
+  documentToolView,
+  evalToolView,
   contextLeftToolView,
   askAdvisorToolView,
   jevEvalToolView,
@@ -164,6 +179,8 @@ function findSpecialToolView(target: string | ToolViewTarget): ToolView | undefi
   const name = typeof target === 'string' ? target : target.name
   const lower = name.toLowerCase()
   if (lower === 'crewboard') return crewBoardToolView
+  const mcpAuthView = typeof target === 'string' ? undefined : mcpAuthToolViewOf(target)
+  if (mcpAuthView !== undefined) return mcpAuthView
   if (
     (typeof target === 'object' && target !== null && target.isMcp === true) ||
     lower === 'mcp' ||
