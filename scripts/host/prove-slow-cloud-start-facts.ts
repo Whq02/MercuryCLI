@@ -75,7 +75,7 @@ try {
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud start facts: a start is checked before it is asked, a machine that was never reached leaves no runner behind, and an ended runner keeps its target and its end time' : `❌ cloud start facts: ${failures} check(s) failed`)

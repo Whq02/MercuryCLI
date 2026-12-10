@@ -94,7 +94,7 @@ printf '%s' '${LOG.replaceAll('\n', '\\n')}' | sed 's/\\\\n/\\n/g' > "$HOME/.loc
   const loud = await answers(() => rmSync(known, { force: true }))
   check('the same machine with a banner in its sshd, reached each time with no saved host key, so ssh itself writes the banner and a warning beside every answer: each command answers exactly as before', heard.stdout === 'answer\n' && heard.stderr.includes('Welcome to the proof machine.') && heard.stderr.includes('Permanently added') && JSON.stringify(loud) === JSON.stringify(expected), { heard: { out: heard.stdout, err: heard.stderr }, loud })
 } finally {
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ host exact answers: what ssh itself writes beside a command\'s answer changes nothing mercury host reads from that answer' : `❌ host exact answers: ${failures} check(s) failed`)

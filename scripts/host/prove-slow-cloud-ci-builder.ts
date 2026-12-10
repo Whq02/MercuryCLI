@@ -53,7 +53,7 @@ echo "folders=$(ls -d /tmp/mercury-run-* 2>/dev/null | wc -l)"`)).trim().split('
   check('while the command runs the runner has a builder of its own on the machine', during.builders === '1' && during.volumes === '1' && during.records === '0', during)
   check('mercury cloud down ends the run and leaves the same: no builder, container, volume, image or build record', down.status === 0 && ended.status !== 0 && JSON.stringify(afterDown) === JSON.stringify(nothing), { down: down.stdout + down.stderr, code: ended.status, afterDown })
 } finally {
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud ci builder: a Dockerfile is built by a builder made for the runner and removed with it, after the run and after down' : `❌ cloud ci builder: ${failures} check(s) failed`)

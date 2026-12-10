@@ -70,7 +70,7 @@ try {
   const words = `third · its host key has changed · it now sends ${second} · nothing was saved If you rebuilt the machine, that is why: forget its old key with ssh-keygen -R '[127.0.0.1]:${port}' -f '${known}' and start again. If you did not, something may sit between this computer and it.`
   check('after the machine\'s host key changes, adding it in the panel shows those two sentences and nothing of ssh\'s own block, and saves no computer', refused.status === 0 && second !== first && squeeze(refused.panel).includes(squeeze(words)) && !refused.panel.includes('Error:') && !refused.panel.includes('@@@') && !refused.panel.includes('REMOTE HOST IDENTIFICATION') && !existsSync(join(config, 'host', 'boxes', 'third.json')), { ...refused, words })
 } finally {
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ llmhost add host key: a computer added in the panel shows the host key Mercury saved at its first connection, and a changed key is told in Mercury\'s words' : `❌ llmhost add host key: ${failures} check(s) failed`)

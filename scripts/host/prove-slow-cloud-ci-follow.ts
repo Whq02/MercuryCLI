@@ -176,7 +176,7 @@ try {
   await onBox(`rm -f ${tag}-*`).catch(() => undefined)
   cutDoor()
   door.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud ci follow: a part’s verdict is what its command returned on the machine, a lost connection is followed again from the byte it stopped at, and past the limit the run is left running for mercury cloud attach' : `❌ cloud ci follow: ${failures} check(s) failed`)

@@ -50,7 +50,7 @@ try {
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud login umask: a command and an agent on a runner run under the machine\'s own umask, and Mercury\'s folders there stay closed to other accounts' : `❌ cloud login umask: ${failures} check(s) failed`)

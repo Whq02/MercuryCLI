@@ -48,7 +48,7 @@ try {
   held = false
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud relay no port: the model relay carries the runner\'s calls with no TCP port open on this computer' : `❌ cloud relay no port: ${failures} check(s) failed`)

@@ -91,7 +91,7 @@ try {
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud relay door: a credential a provider echoes never reaches the runner, and a rejected relayed request is neither captured on this computer nor told where' : `❌ cloud relay door: ${failures} check(s) failed`)

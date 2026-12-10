@@ -31,7 +31,7 @@ try {
   check('the runner\'s files keep the repository\'s LF line ends: no CR came with the tracked change', said.includes('readme-cr=0 notes-cr=0'), said)
   check('the edit itself reached the runner', said.trimEnd().endsWith('third line'), said)
 } finally {
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud ci line endings: a checkout made with core.autocrlf=true sends only its edits, with the repository\'s line ends' : `❌ cloud ci line endings: ${failures} check(s) failed`)

@@ -72,7 +72,7 @@ for arch in arm64 x64; do plant "$held/src/build/Release/sharp-linux-$arch-${SHA
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud held payload: an agent on a runner loads only the files Mercury sent, whatever sits beside them, and a held Node folder that is not exactly what was sent is sent again' : `❌ cloud held payload: ${failures} check(s) failed`)

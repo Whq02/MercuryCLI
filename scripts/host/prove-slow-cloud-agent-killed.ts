@@ -48,7 +48,7 @@ try {
   later.close()
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
   if (folder !== undefined) rmSync(folder, { recursive: true, force: true })
 }
 
@@ -60,7 +60,7 @@ try {
   const left = await cramped.sh('ls -d /tmp/mercury-run-* 2>/dev/null; pgrep -x mercury; true')
   check('where the temporary folder’s path is too long for a socket the start ends in words that say so and what to set, and no runner is left on the machine', ended.code !== 0 && /a longer path than a socket can have\. Set TMPDIR to a shorter folder/.test(ended.stray.join('\n')) && left.trim() === '', { code: ended.code, said: ended.stray, err: ended.err.slice(-500), left })
 } finally {
-  cramped.close()
+  await cramped.close()
   rmSync(deep, { recursive: true, force: true })
 }
 
