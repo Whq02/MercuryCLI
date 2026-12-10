@@ -90,7 +90,7 @@ export function toolCapabilityFastChecks(): CheckSpec[] {
       label: 'Capability search',
       run: async probeCtx => {
         const { getAllBaseTools } = await import('../../../tools/kit/toolList.js')
-        const { searchToolsWithKeywords } = await import('../../../tools/tool-search/ToolSearchTool.js')
+        const { searchToolsWithKeywords } = await import('../../../tools/tool-search/call.js')
         await settleCatalogueGates(probeCtx?.signal)
         const tools = getAllBaseTools()
         const deferred = tools.filter(t => t.shouldDefer === true)
