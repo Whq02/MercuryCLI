@@ -10,6 +10,7 @@ import { browserToolView } from './browser.js'
 import { changeSetToolView } from './changeSet.js'
 import { checkpointToolView } from './checkpoint.js'
 import { crewBoardToolView } from './crewBoard.js'
+import { crewmateToolView } from './crewmate.js'
 import { cronCreateToolView, cronDeleteToolView, cronListToolView } from './cron.js'
 import { debugToolView } from './debug.js'
 import { editToolView } from './edit.js'
@@ -129,6 +130,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   askUserQuestionToolView,
   ...lspToolViews,
   skillToolView,
+  crewmateToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

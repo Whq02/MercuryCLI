@@ -876,7 +876,8 @@ export async function runToolCardDump(options: {
         ])
       }
       const crewmateTool = byName.get('Crewmate')
-      if (crewmateTool && typeof crewmateTool.renderGroupedToolUse === 'function') {
+      const renderGroupedCrewmates = crewmateTool ? resolveMember(crewmateTool, 'renderGroupedToolUse') : undefined
+      if (typeof renderGroupedCrewmates === 'function') {
         const mkProgress = (toolName: string, input: Record<string, unknown>) => ({
           data: {
             type: 'agent_progress',
@@ -905,7 +906,7 @@ export async function runToolCardDump(options: {
         ]
         cases.push([
           'Crewmate.renderGroupedToolUse(Grep+Glob)',
-          () => (crewmateTool.renderGroupedToolUse as (...a: unknown[]) => React.ReactNode)(items, { tools: allTools, shouldAnimate: false }),
+          () => (renderGroupedCrewmates as (...a: unknown[]) => React.ReactNode)(items, { tools: allTools, shouldAnimate: false }),
           [120],
         ])
       }

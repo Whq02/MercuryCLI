@@ -3,9 +3,8 @@ import { buildTool, type Tool as ToolShape, type ToolDef, type ToolPermissionCon
 import { getDenyRuleForAgent } from '../../permissions/rules/decision/rules.js'
 import { reasonForRule, refusalWithReason, ruleSentence } from '../../permissions/rules/ruleReason.js'
 import { CREWMATE_TOOL_NAME } from '../kit/names/crewmate.js'
+import { CREWMATE_TOOL_META } from '../kit/meta/crewmate.js'
 import { agentRosterOf, getPrompt, withoutAgentRoster } from './prompt.js'
-import * as UI from './rows.js'
-import { isResultTruncated } from './rows.js'
 import type { CanUseToolFn } from '../kit/tool.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
@@ -28,7 +27,7 @@ const CREWMATE_WIRE_DESCRIPTION =
   'Launch an independent crewmate from a task brief and return its report. The child does not inherit this conversation; its session-owned processes end with it.'
 
 export const CrewmateTool = buildTool({
-  name: CREWMATE_TOOL_NAME,
+  name: CREWMATE_TOOL_META.name,
   maxResultSizeChars: RESULT_SIZE_CAP,
   searchHint: 'delegate a bounded task to an independent agent and receive its report',
   searchKeywords: [
@@ -106,9 +105,7 @@ export const CrewmateTool = buildTool({
   isConcurrencySafe() {
     return true
   },
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: CREWMATE_TOOL_META.isReadOnly,
   async checkPermissions(input: CrewmateToolInput, context: ToolUseContext) {
     if (input.cwd) {
       const decision = crewmateCwdQuestion(input.cwd, context.getAppState().toolPermissionContext)
@@ -116,9 +113,7 @@ export const CrewmateTool = buildTool({
     }
     return { behavior: 'allow' as const, updatedInput: input }
   },
-  getActivityDescription(input?: Partial<CrewmateToolInput>) {
-    return input?.description ?? 'Running task'
-  },
+  getActivityDescription: CREWMATE_TOOL_META.getActivityDescription,
   extractSearchText(output: CrewmateToolOutput): string {
     if (output.status === 'async_launched' || !Array.isArray(output.content)) return ''
     return output.content
@@ -126,16 +121,7 @@ export const CrewmateTool = buildTool({
       .filter(text => text.length > 0)
       .join('\n')
   },
-  userFacingName: UI.userFacingName,
-  userFacingNameBackgroundColor: UI.userFacingNameBackgroundColor,
-  renderToolUseTag: UI.renderToolUseTag,
-  renderToolUseMessage: UI.renderToolUseMessage,
-  renderToolUseProgressMessage: UI.renderToolUseProgressMessage,
-  renderToolUseRejectedMessage: UI.renderToolUseRejectedMessage,
-  renderToolUseErrorMessage: UI.renderToolUseErrorMessage,
-  renderToolResultMessage: UI.renderToolResultMessage,
-  renderGroupedToolUse: UI.renderGroupedCrewmateToolUse,
-  isResultTruncated,
+  userFacingName: CREWMATE_TOOL_META.userFacingName,
   async call(
     input: CrewmateToolInput,
     context: ToolUseContext,
