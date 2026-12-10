@@ -2,13 +2,12 @@ import { crewElement, proseForCaller } from '../../../engine/message-shapes/crew
 import { foregroundNotKeptLine } from '../../../engine/tasks/local-agent/launchReceipts.js'
 import { crewWorktreeResultLine } from '../../../crew/crewmates/crewWorktreeReminder.js'
 import { RESUME_CREWMATE_TOOL_NAME } from '../../kit/names/resumeCrewmate.js'
-import { PROMOTED_NARRATION_NOTE } from '../crewmateLifecycle.js'
 import { structuredBlockShown, structuredResultBlock } from '../structuredResult.js'
 import { ONE_SHOT_BUILTIN_AGENT_TYPES } from '../../kit/names/crewmate.js'
 import { envelopeFor } from '../../../crew/agent-results/ingest.js'
 import { formatEnvelopeBlock } from '../../../crew/agent-results/normalize.js'
 import { renderCrewPayloads } from '../../../crew/payloads/contracts.js'
-import type { CrewmateToolOutput } from './schema.js'
+import { PROMOTED_NARRATION_NOTE, type CrewmateToolOutput } from './schema.js'
 
 function usageBlock(data: {
   totalTokens?: number

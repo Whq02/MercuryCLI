@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { semanticBoolean } from '../../kit/semanticBoolean.js'
 import { EFFORT_LEVELS, type EffortLevel } from '../../../models/effort/effort.js'
 import { lazySchema } from '../../../platform/primitives/lazySchema.js'
-import { crewmateToolResultSchema } from '../crewmateLifecycle.js'
 import { MERCURY_CREW_AGENT_TYPE } from '../../kit/names/crewmate.js'
 import type { CrewmateToolProgress, ShellProgress } from '../../kit/toolProgress.js'
 import type { describeAgentRuntimeRef } from '../../../models/roads/primaryBackend.js'
@@ -145,6 +144,42 @@ export const inputSchema = lazySchema(() =>
       { message: 'A captain launch needs name and team.' },
     ),
 )
+
+export const PROMOTED_NARRATION_NOTE =
+  '[The crewmate stopped part-way through a turn — what follows is its most recent narration, not a final report.]'
+
+export const crewmateToolResultSchema = lazySchema(() =>
+  z.object({
+    agentId: z.string(),
+    outcome: z
+      .discriminatedUnion('status', [
+        z.object({ status: z.literal('completed'), promotedNarration: z.boolean() }),
+        z.object({ status: z.literal('failed'), reason: z.enum(['provider-declined', 'schema-mismatch', 'loop-stopped']), error: z.string() }),
+      ])
+      .optional(),
+    structured: z
+      .object({ data: z.unknown().optional(), error: z.string().optional(), source: z.enum(['dispatch', 'agent-definition', 'built-in']), mode: z.enum(['permissive', 'strict']), repairTurns: z.number().optional() })
+      .optional(),
+    agentType: z.string().optional(),
+    content: z.array(z.object({ type: z.literal('text'), text: z.string() })),
+    totalToolUseCount: z.number(),
+    totalDurationMs: z.number(),
+    totalTokens: z.number(),
+    costUSD: z.number().optional(),
+    unpricedTurns: z.number().optional(),
+    usage: z.object({
+      input_tokens: z.number(),
+      output_tokens: z.number(),
+      cache_creation_input_tokens: z.number().nullable(),
+      cache_read_input_tokens: z.number().nullable(),
+      server_tool_use: z.object({ web_search_requests: z.number(), web_fetch_requests: z.number() }).nullable(),
+      service_tier: z.enum(['standard', 'priority', 'batch']).nullable(),
+      cache_creation: z.object({ ephemeral_1h_input_tokens: z.number(), ephemeral_5m_input_tokens: z.number() }).nullable(),
+    }),
+  }),
+)
+
+export type CrewmateToolResult = z.input<ReturnType<typeof crewmateToolResultSchema>>
 
 export const outputSchema = lazySchema(() =>
   z.union([
