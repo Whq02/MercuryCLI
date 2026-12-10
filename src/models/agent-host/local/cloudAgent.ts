@@ -24,6 +24,7 @@ import { stageRunnerPayload } from './payload.js'
 import { pullBack, pullBackRef, type PulledAdvisories, type PulledCommit } from './pullBack.js'
 import { startModelRelay } from './relayServer.js'
 import { followRunner, launchRunner, RunnerLost, type RunnerPlace } from './runnerSession.js'
+import type { RunnerRuntime } from './relayMux.js'
 
 export type AgentPlan = {
   target: string
@@ -60,6 +61,7 @@ type AgentRecord = {
   worktree: string
   offset: number
   pulled: string
+  runtime?: RunnerRuntime
 }
 
 const CLOUD_AGENT_CALLS_IN_FLIGHT = 4
@@ -224,7 +226,7 @@ async function follow(place: RunnerPlace, record: AgentRecord, event: (row: obje
     })()
   }
   try {
-    pulled.code = await followRunner(place, relay.address, {
+    pulled.code = await followRunner(place, relay.door, {
       offset: () => record.offset,
       active: () => { try { return readRunnerRecord(place.id).status === 'running' } catch { return false } },
       waiting: (words, waitMs) => event({ type: 'reconnecting', words, waitMs }),
@@ -328,9 +330,9 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl, onNode: arrival => { event({ type: 'node', ...arrival }) } })
       if (stoppedByOperator(lease.id)) throw new Error('operator')
       event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes, node: payload.nodeArrival })
-      const record: AgentRecord = { capability: randomBytes(32).toString('hex'), models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0, repo, base: commit, worktree, offset: 0, pulled: commit }
+      const record: AgentRecord = { capability: randomBytes(32).toString('hex'), models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0, repo, base: commit, worktree, offset: 0, pulled: commit, runtime: { node: payload.node, ...(payload.libraries === undefined ? {} : { libraries: payload.libraries }) } }
       save(lease.id, record)
-      const place: RunnerPlace = { id: lease.id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree }
+      const place: RunnerPlace = { id: lease.id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree, runtime: record.runtime }
       const capabilityFile = join(scratch, 'capability'), promptFile = join(scratch, 'prompt')
       writeFileSync(capabilityFile, record.capability + '\n', { mode: 0o600 })
       writeFileSync(promptFile, plan.task, { mode: 0o600 })
@@ -394,7 +396,7 @@ export async function attachCloudAgent(id: string, io: AgentIo): Promise<number>
     }
     try {
       event({ type: 'attached', offset: record.offset, calls: record.calls, spentUsd: record.spentUsd })
-      const followed = await follow({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree: record.worktree }, record, event, io.signal).catch((error: unknown) => {
+      const followed = await follow({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree: record.worktree, runtime: record.runtime }, record, event, io.signal).catch((error: unknown) => {
         if (io.signal.aborted) {
           try { if (readRunnerRecord(id).reason === 'operator') return null } catch {}
         }
