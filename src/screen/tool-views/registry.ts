@@ -47,6 +47,7 @@ import { taskStopToolView } from './taskStop.js'
 import { taskUpdateToolView } from './taskUpdate.js'
 import { testToolView } from './test.js'
 import { testingPermissionToolView } from './testingPermission.js'
+import { toolSearchToolView } from './toolSearch.js'
 import { transactionToolView } from './transaction.js'
 import { videoToolView } from './video.js'
 import { webFetchToolView } from './webFetch.js'
@@ -127,6 +128,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   taskGetToolView,
   taskListToolView,
   taskUpdateToolView,
+  toolSearchToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
