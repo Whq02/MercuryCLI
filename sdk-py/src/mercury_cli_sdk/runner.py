@@ -3,6 +3,7 @@ import asyncio
 import inspect
 import json
 import uuid
+import logging
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, AsyncIterator, Literal, Mapping, TypeVar, Unpack, cast, overload
@@ -15,7 +16,7 @@ from .support import RunnerSupport, runner_support, unsupported_feature
 
 T = TypeVar('T')
 from .helpers import ToolServer
-from .parse import Issue, PromptContent, StreamRow, cap_queue, cap_rows, clear_queue, row_of, input_row_of, validate, validate_received
+from .parse import Issue, PromptContent, StreamRow, cap_queue, cap_rows, clear_queue, row_of, input_row_of, validate, validate_answer, validate_asked, validate_received
 from .version import __version__
 
 
@@ -45,6 +46,7 @@ class _PromptWait:
 
 
 FOLD_GRACE_SECONDS = 5.0
+logger = logging.getLogger(__name__)
 
 
 def _prompt_options(priority: Literal['now', 'next', 'later'] | None, id: str | None, schema: dict[str, Any] | None) -> PromptRowOptions:
@@ -110,6 +112,10 @@ class MercurySession(Settles, TypedRequests):
     def _emit(self, type: str, value: Any) -> None:
         call_listeners(self._listeners, type, value)
 
+    def _tell(self, error: MercuryError) -> None:
+        if self._listeners.get('error'): self._emit('error', error)
+        else: logger.warning('%s', error)
+
     async def _write(self, value: Any) -> None:
         if self._closing: raise MercuryConnectionError('session is closing or closed; connect a new session before sending requests')
         if self._closed: raise self._closed
@@ -165,10 +171,12 @@ class MercurySession(Settles, TypedRequests):
             spec = METHODS.get(method)
             if not spec or spec['kind'] != 'request' or spec['from'] == 'host':
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32601, 'message': f'unknown host method {method}'}})
+                self._tell(MercuryWireError(json.dumps(message), 'invalid', method, words=f'the runner asked {method}, which is not a request this package knows, and was told so'))
                 return
-            issues = validate_received(spec['params'], message.get('params', {}))
+            issues = validate_asked(spec['params'], message.get('params', {}))
             if issues:
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32602, 'message': 'invalid request params', 'data': [{'path': i.path, 'message': i.message} for i in issues]}})
+                self._tell(MercuryWireError(json.dumps(message), 'invalid', method, issues, words=f'the runner sent a {method} this package cannot read, and was answered that its params are invalid'))
                 return
             handler = self.handlers.get(method)
             if handler:
@@ -180,9 +188,14 @@ class MercurySession(Settles, TypedRequests):
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32601, 'message': f'no handler for {method}'}})
                 return
             if value is None and not validate(spec['result'], {}): value = {}
-            issues = validate(spec['result'], value)
-            if issues: raise MercuryError(f"invalid host answer: {json.dumps([{'path': i.path, 'message': i.message} for i in issues])}")
-            if not context.cancelled.is_set(): await self._write({'jsonrpc': '2.0', 'id': id, 'result': value})
+            if context.cancelled.is_set(): return
+            issues = validate_answer(spec['result'], value, message.get('params', {}))
+            if issues:
+                refused = MercuryWireError(json.dumps(value, default=repr), 'invalid', method, issues, words=f'the answer of the {method} handler is not what {method} takes, and the runner was told the request failed', sent=True)
+                await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32603, 'message': str(refused)}})
+                self._tell(refused)
+                return
+            await self._write({'jsonrpc': '2.0', 'id': id, 'result': value})
         except Exception as error:
             if not context.cancelled.is_set() and not self._closed and not self._closing:
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32603, 'message': str(error)}})

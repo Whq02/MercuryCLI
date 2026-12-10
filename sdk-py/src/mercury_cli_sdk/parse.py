@@ -2,7 +2,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterable, Generic, Literal, Mapping, NotRequired, Sequence, TypeAlias, TypedDict, TypeGuard, TypeVar, cast
+from typing import Any, AsyncIterable, Callable, Generic, Literal, Mapping, NotRequired, Sequence, TypeAlias, TypedDict, TypeGuard, TypeVar, cast
 from .generated import ROWS_SCHEMA, ROW_SCHEMAS, INPUT_ROW_SCHEMAS, ROW_TYPES, PARTIAL_ROW_TYPES, INPUT_ROW_TYPES, Row, InputRow, InputBlock, RowType, PartialRowType, InputRowType, OutcomeRow, SessionRow, TurnRow, StepRow, TypedOutcome
 
 PromptContent: TypeAlias = str | Sequence[InputBlock]
@@ -73,32 +73,60 @@ _TYPE_TESTS = {
 }
 
 
-def _unlisted_variant(union: list[Mapping[str, Any]], value: Any) -> bool:
-    if not isinstance(value, dict) or not union: return False
-    field = next((name for name in union[0].get('properties', {}) if all('const' in option.get('properties', {}).get(name, {}) for option in union)), None)
-    if field is None or field not in value: return False
-    tag = value[field]
-    return all(_type_word(option['properties'][field]['const']) == _type_word(tag) and not _same(option['properties'][field]['const'], tag) for option in union)
+def _parts_of(value: Any, parts: list[Any]) -> list[Any]:
+    parts.append(value)
+    if isinstance(value, list):
+        for item in value: _parts_of(item, parts)
+    elif isinstance(value, dict):
+        for item in value.values(): _parts_of(item, parts)
+    return parts
 
 
-def _check(schema: Any, value: Any, path: str, received: bool) -> list[Issue]:
+def _listed_in(option: Any, name: str) -> list[Any] | None:
+    field = option.get('properties', {}).get(name) if isinstance(option, Mapping) else None
+    if not isinstance(field, Mapping): return None
+    return [field['const']] if 'const' in field else field.get('enum')
+
+
+def _telling_fields(union: list[Mapping[str, Any]]) -> list[str]:
+    fields: list[str] = []
+    for name in (union[0].get('properties', {}) if isinstance(union[0], Mapping) else {}):
+        lists = [_listed_in(option, name) for option in union]
+        if all(listed is not None for listed in lists) and any(listed != lists[0] for listed in lists): fields.append(name)
+    return fields
+
+
+@dataclass(frozen=True)
+class _Reading:
+    unlisted: Callable[[Any], bool]
+    list_of_one: bool
+
+
+_EXACT = _Reading(lambda value: False, False)
+_RECEIVED = _Reading(lambda value: True, True)
+_ASKED = _Reading(lambda value: True, False)
+
+
+def _check(schema: Any, value: Any, path: str, reading: _Reading, told: Sequence[str] = ()) -> list[Issue]:
     if not isinstance(schema, Mapping): return []
     union = schema.get('oneOf', schema.get('anyOf'))
     if union is not None:
         if not union: return []
-        attempts = [_check(option, value, path, received) for option in union]
+        telling = _telling_fields(union)
+        attempts = [_check(option, value, path, reading, telling) for option in union]
         if any(not attempt for attempt in attempts): return []
-        if received and _unlisted_variant(union, value): return []
+        named = [isinstance(value, dict) and bool(telling) and all(any(_same(literal, value.get(name)) for literal in _listed_in(option, name) or []) for name in telling) for option in union]
+        if isinstance(value, dict) and telling and not any(named) and reading.unlisted(value) and all(any(_type_word(literal) == _type_word(value.get(name)) for option in union for literal in _listed_in(option, name) or []) for name in telling): return []
         discriminator = value.get('type') if isinstance(value, dict) else None
-        nearest = '; '.join(f'{issue.path or "value"}: {issue.message}' for issue in min(attempts, key=len))
+        nearest = '; '.join(f'{issue.path or "value"}: {issue.message}' for issue in min((attempt for index, attempt in enumerate(attempts) if named[index] or not any(named)), key=len))
         return [Issue(path, f'matches none of {len(union)} shapes{f" (type {_json(discriminator)})" if isinstance(discriminator, str) else ""}: {nearest}')]
     if 'type' in schema:
         types = schema['type'] if isinstance(schema['type'], list) else [schema['type']]
         if not any(t in _TYPE_TESTS and _TYPE_TESTS[t](value) for t in types):
             return [Issue(path, f'expected {" | ".join(types)}, found {_type_word(value)}')]
-    if 'const' in schema and not _same(value, schema['const']):
+    if 'const' in schema and not _same(value, schema['const']) and not (reading.list_of_one and isinstance(schema['const'], (bool, str)) and type(value) is type(schema['const'])):
         return [Issue(path, f'expected the constant {_json(schema["const"])}, found {_json(value)}')]
-    if 'enum' in schema and not any(_same(value, member) for member in schema['enum']) and not (received and all(_type_word(member) == _type_word(value) for member in schema['enum'])):
+    if 'enum' in schema and not any(_same(value, member) for member in schema['enum']) and not (reading.unlisted(value) and all(_type_word(member) == _type_word(value) for member in schema['enum'])):
         return [Issue(path, f'expected one of {", ".join(_json(member) for member in schema["enum"])}, found {_json(value)}')]
     issues: list[Issue] = []
     if isinstance(value, str):
@@ -114,33 +142,44 @@ def _check(schema: Any, value: Any, path: str, received: bool) -> list[Issue]:
         prefix = schema.get('prefixItems', items)
         first = prefix if isinstance(prefix, list) else []
         rest = None if isinstance(items, list) else items
-        for index, item in enumerate(value): issues.extend(_check(first[index] if index < len(first) else rest, item, f'{path}[{index}]', received))
+        for index, item in enumerate(value): issues.extend(_check(first[index] if index < len(first) else rest, item, f'{path}[{index}]', reading))
     if isinstance(value, dict) and any(key in schema for key in ('properties', 'required', 'additionalProperties', 'propertyNames')):
         properties = schema.get('properties', {})
         def at(key: str) -> str: return f'{path}.{key}' if path else key
         if 'propertyNames' in schema:
-            for key in value: issues.extend(_check(schema['propertyNames'], key, at(key), received))
+            for key in value: issues.extend(_check(schema['propertyNames'], key, at(key), reading))
         for key in schema.get('required', []):
             if key not in value: issues.append(Issue(at(key), 'required'))
         for key, inner in properties.items():
-            if key in value: issues.extend(_check(inner, value[key], at(key), received))
+            if key in value: issues.extend(_check(inner, value[key], at(key), _EXACT if key in told else reading))
         if 'additionalProperties' in schema and 'patternProperties' not in schema:
             extra = schema['additionalProperties']
             for key, item in value.items():
                 if key in properties: continue
                 if extra is False: issues.append(Issue(at(key), 'not a declared key'))
-                elif extra is not True: issues.extend(_check(extra, item, at(key), received))
+                elif extra is not True: issues.extend(_check(extra, item, at(key), reading))
     return issues
 
 
 def validate(schema: Mapping[str, Any], value: Any, path: str = '') -> list[Issue]:
     """Check a value against one of the generated JSON Schemas and return every issue found."""
-    return _check(schema, value, path, False)
+    return _check(schema, value, path, _EXACT)
 
 
 def validate_received(schema: Mapping[str, Any], value: Any) -> list[Issue]:
     """Check what the CLI sent: the shape is held to the schema, while a member of a list, or a variant of a tagged union, that this package does not list passes as it came."""
-    return _check(schema, value, '', True)
+    return _check(schema, value, '', _RECEIVED)
+
+
+def validate_asked(schema: Mapping[str, Any], value: Any) -> list[Issue]:
+    """Check a request the runner asks of the host: as ``validate_received``, but a constant that names the kind of the ask is held exactly."""
+    return _check(schema, value, '', _ASKED)
+
+
+def validate_answer(schema: Mapping[str, Any], value: Any, asked: Any) -> list[Issue]:
+    """Check a handler's answer exactly, but for what it hands back of what the runner asked: a member the package does not list passes there as it came."""
+    parts = _parts_of(asked, [])
+    return _check(schema, value, '', _Reading(lambda candidate: any(_same(part, candidate) for part in parts), False))
 
 
 def _read(value: Any, inputs: bool = False, held: bool = False) -> RowRead[StreamRow | InputRow]:

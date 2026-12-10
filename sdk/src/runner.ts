@@ -8,7 +8,7 @@ import { MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal,
 import { inputRowOf, rowOf, type StreamRow } from './parse.js'
 import type { InputRow, OutcomeRow, PromptRow, ShellRow, NoteRow } from './rows.js'
 import { METHODS, RUNNER_PROTOCOL, RPC_REFUSED, type HostRequestName, type HostNotificationName, type RunnerRequestName, type MethodName, type ParamsOf, type ResultOf } from './wire.js'
-import { validate, validateReceived } from './validate.js'
+import { validate, validateAnswer, validateAsked, validateReceived } from './validate.js'
 import { VERSION } from './version.js'
 import { MercurySchemaError, StructuredSchema, schemaObject, schemaProblem, schemaRefusal, validateOutcome, type OutputSchema } from './structured.js'
 import { serveTools, withTools, type ToolServer } from './helpers.js'
@@ -38,6 +38,9 @@ export type PromptOptions<T = unknown> = { signal?: AbortSignal; timeoutMs?: num
 type Pending = { method: HostRequestName; resolve: (value: unknown) => void; reject: (error: Error) => void; cleanup: () => void }
 type PromptWait = { id: string; fail: (error: Error) => void; timers: Array<ReturnType<typeof setTimeout>> }
 const FOLD_GRACE_MS = 5000
+const textOf = (value: unknown): string => {
+  try { return JSON.stringify(value) ?? String(value) } catch { return String(value) }
+}
 export const foldedPromptWords = (turn: number | undefined, status: string): string => `prompt: turn ${turn ?? '?'} ended ${status} and the runner holds this prompt neither queued nor in a turn; a prompt sent while a turn runs can be folded into that turn, so interrupt() it or await its outcome before prompting again`
 
 export class MercurySession implements AsyncIterable<StreamRow> {
@@ -114,6 +117,10 @@ export class MercurySession implements AsyncIterable<StreamRow> {
   }
   off(type: string, listener: (value: never) => void): this { this.#listeners.get(type)?.delete(listener as (value: unknown) => void); return this }
   #emit(type: string, value: unknown): void { callListeners(this.#listeners.get(type), type, value) }
+  #tell(error: MercuryError): void {
+    if ((this.#listeners.get('error')?.size ?? 0) > 0) this.#emit('error', error)
+    else process.emitWarning(error)
+  }
   #write(value: unknown): void {
     if (this.#closing) throw new MercuryConnectionError('session is closing or closed; connect a new session before sending requests', null)
     if (this.#closed) throw this.#closed
@@ -231,16 +238,29 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     const controller = new AbortController()
     this.#asks.set(msg.id, controller)
     try {
-      if (!spec || spec.kind !== 'request' || spec.from === 'host') { this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `unknown host method ${method}` } }); return }
-      const issues = validateReceived(spec.params, msg.params)
-      if (issues.length) { this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid request params', data: issues } }); return }
+      if (!spec || spec.kind !== 'request' || spec.from === 'host') {
+        this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `unknown host method ${method}` } })
+        this.#tell(new MercuryWireError(line, 'invalid', method, [], null, `the runner asked ${method}, which is not a request this package knows, and was told so`))
+        return
+      }
+      const issues = validateAsked(spec.params, msg.params)
+      if (issues.length) {
+        this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid request params', data: issues } })
+        this.#tell(new MercuryWireError(line, 'invalid', method, issues, null, `the runner sent a ${method} this package cannot read, and was answered that its params are invalid`))
+        return
+      }
       const handler = this.#handlers[method] as ((p: unknown, ctx: RequestContext) => unknown) | undefined
       if (!handler && method !== 'permission/request' && method !== 'elicitation/request') { this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `no handler for ${method}` } }); return }
       let result = handler ? await handler(msg.params, { signal: controller.signal, id: msg.id }) : method === 'permission/request' ? { outcome: 'deny', message: 'No permission handler installed' } : method === 'elicitation/request' ? { action: 'decline' } : undefined
       if (controller.signal.aborted) return
       if (result === undefined && validate(spec.result, {}).length === 0) result = {}
-      const invalid = validate(spec.result, result)
-      if (invalid.length) throw new Error(`invalid host answer: ${JSON.stringify(invalid)}`)
+      const invalid = validateAnswer(spec.result, result, msg.params)
+      if (invalid.length) {
+        const refused = new MercuryWireError(textOf(result), 'invalid', method, invalid, null, `the answer of the ${method} handler is not what ${method} takes, and the runner was told the request failed`, true)
+        this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: refused.message } })
+        this.#tell(refused)
+        return
+      }
       this.#write({ jsonrpc: '2.0', id: msg.id, result })
     } catch (error) {
       if (!controller.signal.aborted && !this.#closed && !this.#closing) this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: error instanceof Error ? error.message : String(error) } })
