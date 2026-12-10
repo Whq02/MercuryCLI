@@ -1,6 +1,6 @@
 {
   "name": "mercury",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "Mercury \u2014 a software-development harness for the terminal, built from source with bun",
   "repository": {
     "type": "git",
