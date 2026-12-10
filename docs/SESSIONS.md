@@ -444,9 +444,8 @@ toggling `show critter` in `/critter`, remembered across relaunches;
 `/critter on` brings it back) hides the critter on those working surfaces:
 the status band shows only while a turn runs with the working line at its
 left edge, the compact band takes its one-line form, and clicking the
-thinking verb changes the session's creature and accent colour. A config home
-first set up on 1.1.6 or later starts with the critter off, and a tip under the
-working line names `/critter on`; a home set up before that keeps its critter. The view runs from the top of the screen down to the status row
+thinking verb changes the session's creature and accent colour. The critter is
+off until `/critter on`, and a tip under the working line names that command. The view runs from the top of the screen down to the status row
 above the composer; the rails beside it run the same height.
 
 The status row above the composer keeps the session's model and the

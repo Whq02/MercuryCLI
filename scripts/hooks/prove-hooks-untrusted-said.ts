@@ -29,7 +29,7 @@ async function run(trusted: boolean): Promise<{ code: number | null; stderr: str
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ events: { hooks: { 'turn.start': [{ name: 'user-start', run: `echo user >> ${quote(marks)}` }] } } }))
   writeFileSync(join(cwd, '.mercury', 'mcp.json'), JSON.stringify({ mcpServers: { held: { command: 'node', args: ['-e', 'setTimeout(()=>{},100)'] } } }))
   if (trusted) {
-    writeFileSync(join(home, '.mercury.json'), JSON.stringify({ theme: 'dark', hasCompletedOnboarding: true, projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } } }))
+    writeFileSync(join(home, '.mercury.json'), JSON.stringify({ theme: 'dark', hasCompletedOnboarding: true, showCritter: true, projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } } }))
   }
   const api = await startFixtureApi([{ kind: 'text', text: 'ok' }])
   const child = spawn('node', [dist, 'run', '--format', 'rows', 'say ok'], {

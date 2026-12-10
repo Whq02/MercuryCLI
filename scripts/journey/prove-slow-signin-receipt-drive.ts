@@ -131,6 +131,7 @@ function seedHome(runHome: string, fixtureCwd: string): { browser: string; opens
     path.join(runHome, '.mercury.json'),
     JSON.stringify({
       hasCompletedOnboarding: true,
+      showCritter: true,
       lastOnboardingVersion: '99.0.0',
       numStartups: 10,
       theme: 'dark',
