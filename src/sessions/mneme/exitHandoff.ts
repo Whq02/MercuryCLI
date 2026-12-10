@@ -17,10 +17,12 @@ export function exitNoteCharsKept(): number | null {
   return keptChars
 }
 
-export function exitFarewell(farewell: string, note: ExitNoteOutcome, chars: number | null | undefined): string {
-  if (note !== 'stored' || chars === null || chars === undefined) return farewell
+export function exitFarewell(farewell: string, note: ExitNoteOutcome | 'writing', chars: number | null | undefined): string {
   const [first, ...rest] = farewell.split('. ')
-  return `${first}, note kept (${inThousands(chars)} characters).${rest.length > 0 ? ` ${rest.join('. ')}` : ''}`
+  const then = rest.length > 0 ? ` ${rest.join('. ')}` : ''
+  if (note === 'writing') return `${first}, and its note for the next session is being written.${then}`
+  if (note !== 'stored' || chars === null || chars === undefined) return farewell
+  return `${first}, note kept (${inThousands(chars)} characters).${then}`
 }
 
 function exitHandoffInput() {

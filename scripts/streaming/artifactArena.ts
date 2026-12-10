@@ -138,6 +138,7 @@ export interface ArenaOpts {
   anchor?: { needle: string; atMs: number } | null
   passBootFace?: boolean
   world?: { home: string; cwd: string }
+  afterWindow?: (configDir: string) => Promise<void>
 }
 
 export function requireDist(): void {
@@ -263,6 +264,7 @@ export async function runArtifactArena(opts: ArenaOpts): Promise<ArenaRun> {
   const outcome = driverOutcome({ exitCode, signal, killedByWall, elapsedMs, driverOut })
   if (!outcome.complete) console.error(`[arena] capture incomplete — ${outcome.reason}`)
 
+  if (opts.afterWindow) await opts.afterWindow(configDir)
   await fixture.close()
   reapDaemonFoldersSync([join(home, 'daemon')])
 

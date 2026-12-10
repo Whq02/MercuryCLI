@@ -6,7 +6,9 @@ import { HANDOFF_ASK_MARK, handoffTurn, isHandoffRequest, type ScriptedTurn } fr
 import { firstOutputTs, firstPtyVisibility, grabScreens, requireDist, runArtifactArena, type ArenaRun } from '../streaming/artifactArena.ts'
 
 posixPtyDriverOrSkip('exit-note-drive')
-requireDist()
+const distAt = process.argv.indexOf('--dist')
+const distPath = distAt < 0 ? undefined : process.argv[distAt + 1]
+if (distPath === undefined) requireDist()
 
 const REPLY = 'Settled and quiet.'
 const NOTE = 'The project is a throwaway for the exit proof; nothing is decided and nothing is still to do.'
@@ -27,6 +29,7 @@ function check(label: string, cond: boolean, detail = ''): void {
 const section = (t: string): void => console.log('\n' + '─'.repeat(76) + '\n' + t)
 const HINT_EXIT = 'what to change: the /exit note path, leaveNoteBeforeExit in src/sessions/mneme/exitHandoff.ts and askForHandoff in src/sessions/mneme/handoffAsk.ts'
 const HINT_NOTICE = 'what to change: HANDOFF_EXIT_NOTICE and its painting while the note is written, src/sessions/mneme/exitHandoff.ts'
+const HINT_BEHIND = 'what to change: the window waits HANDOFF_WAIT_AT_THE_SCREEN_MS in src/commands/exit/ExitHandoff.tsx and then leaves the note to the daemon (leaveNoteToDaemon in src/daemon/control/ownedDaemon.ts); a session that is writing its note is drained, not parked, by parkConcourseSession in src/daemon/concourse-workers/park.ts'
 const HINT_JOURNAL = 'what to change: the journal line of the close ask, src/sessions/mneme/handoffAsk.ts (askForHandoff) and the memory.journal setting'
 
 type LedgerRow = { sessionId: string; endedAt: string | null; outcome: string | null; handoff: { text: string; at: string } | null }
@@ -94,6 +97,7 @@ async function leg(tag: string, opts: { journal: boolean; turn: boolean }): Prom
     rows: ROWS,
     keep: true,
     anchor: null,
+    ...(distPath === undefined ? {} : { distPath }),
     seedHome: dir => {
       configDir = dir
       writeFileSync(join(dir, 'settings.json'), JSON.stringify({ memory: { journal: opts.journal } }, null, 2) + '\n')
@@ -140,6 +144,59 @@ async function leg(tag: string, opts: { journal: boolean; turn: boolean }): Prom
   }
 }
 
+async function slowNote(): Promise<void> {
+  const NOTE_AFTER_MS = 8_000
+  let configDir = ''
+  let atExit: LedgerRow | null = null
+  let daemonGoneAfterMs = -1
+  const run = await runArtifactArena({
+    turns: [
+      { kind: 'text', text: REPLY, whenBody: 'say something settled' },
+      { kind: 'paced', deltas: [NOTE], gapMs: 10, startDelayMs: NOTE_AFTER_MS, whenBody: HANDOFF_ASK_MARK },
+    ],
+    sends: ['after:Type a prompt:1200:say something settled', 'after:Type a prompt:2200:\\r', `after:${REPLY}:1500:/exit`, `after:${REPLY}:2600:\\r`],
+    seconds: 75,
+    cols: COLS,
+    rows: ROWS,
+    keep: true,
+    anchor: null,
+    ...(distPath === undefined ? {} : { distPath }),
+    seedHome: dir => {
+      configDir = dir
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ memory: { journal: false } }, null, 2) + '\n')
+    },
+    afterWindow: async dir => {
+      atExit = lastRowOf(ledgerRows(dir))
+      const gone = Date.now()
+      const daemonRecord = join(dir, '..', 'daemon', 'daemon.json')
+      const closed = (): boolean => {
+        const row = lastRowOf(ledgerRows(dir))
+        return row !== null && row.endedAt !== null
+      }
+      for (const until = gone + 40_000; Date.now() < until && (!closed() || existsSync(daemonRecord)); ) await Bun.sleep(250)
+      if (!existsSync(daemonRecord)) daemonGoneAfterMs = Date.now() - gone
+    },
+  })
+  try {
+    const left = atExit as LedgerRow | null
+    const last = lastRowOf(ledgerRows(configDir))
+    const asks = run.fixture.messageRequests().filter(isHandoffRequest)
+    const enter = run.sendLog.at(-1)
+    const lastRead = run.ptyReads[run.ptyReads.length - 1]
+    const heldMs = enter !== undefined && lastRead !== undefined ? lastRead.ts - enter.sent : -1
+    check('slow-note: the window handed the terminal back (/exit ended the pty before the deadline)', run.outcome.report !== null && run.outcome.report.ended === 'eof', `${HINT_EXIT} · ${run.outcome.reason ?? JSON.stringify(run.outcome.report)}`)
+    check(`slow-note: the terminal was back long before the model had written the note (${NOTE_AFTER_MS} ms)`, heldMs >= 0 && heldMs < NOTE_AFTER_MS - 3000, `${HINT_BEHIND} · the window stayed ${heldMs} ms after /exit`)
+    check('slow-note: the farewell says the note is still being written', painted(run, 'Session saved, and its note for the next session is being written.') !== undefined, `${HINT_BEHIND} · ${run.ptyReads.slice(-3).map(read => read.text).join('').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(-300)}`)
+    check('slow-note: when the window left, the note was not in the ledger yet', left !== null && left.handoff === null && left.endedAt === null, `the note was already stored, so this leg did not leave ahead of it · ${JSON.stringify(left)}`)
+    check('slow-note: the close ask reached the model once', asks.length === 1, `${HINT_EXIT} · ${asks.length} handoff requests`)
+    check('slow-note: the note is in the ledger afterwards exactly as the model wrote it', last?.handoff?.text === NOTE, `${HINT_BEHIND} · ${JSON.stringify(last?.handoff ?? null)}`)
+    check('slow-note: the ledger row is closed by the exit itself', last !== null && last.endedAt !== null && last.outcome === 'quit', `${HINT_BEHIND} · ${JSON.stringify(last)}`)
+    check('slow-note: the daemon stopped by itself once the note was stored', daemonGoneAfterMs >= 0, `${HINT_BEHIND} · its record was still there 40 s after the window left`)
+  } finally {
+    run.cleanup()
+  }
+}
+
 section('§1 one turn, journal off: /exit shows the handoff line, asks once, stores the note, closes the ledger, then hands the terminal back')
 await leg('note', { journal: false, turn: true })
 
@@ -148,6 +205,9 @@ await leg('journal', { journal: true, turn: true })
 
 section('§3 no turn: /exit asks nothing and leaves as before')
 await leg('no-turn', { journal: false, turn: false })
+
+section('§4 a note the model takes eight seconds to write: the window leaves after two, the note is stored behind it and the daemon stops by itself')
+await slowNote()
 
 console.log(`\nprove-exit-note-drive: ${failures === 0 ? 'ALL PASS' : `${failures} FAILED`}`)
 process.exit(failures === 0 ? 0 : 1)
