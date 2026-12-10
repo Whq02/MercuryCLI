@@ -11,8 +11,8 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { daemonControlRpc } from '../../daemon/control/controlSocket.js'
-import { sessionHostOf } from '../../daemon/control/sessionHost.js'
-import { processArgv, type PeerProcess } from '../../platform/processes/operatorCaller.js'
+import { daemonSpawnedHere } from '../../daemon/control/ownedDaemon.js'
+import { hostRefusal, processArgv, sameProcess, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { peerRoad, readPeerProcess } from '../../platform/processes/peerProcess.js'
 import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
@@ -30,6 +30,7 @@ export type CiGrant = {
   readonly maxSeconds: number
   readonly maxShards: number
   readonly runs: number
+  readonly host?: PeerProcess
   runsLeft: number
 }
 
@@ -116,22 +117,33 @@ const realPath = (path: string | undefined): string | undefined => {
   }
 }
 
-function isBareCi(argv: readonly string[] | null): boolean {
+function looksLikeBareCi(argv: readonly string[] | null): boolean {
   if (argv === null || argv.length < 4 || argv.length > 5) return false
   const [runtime, entry, ...verb] = argv as [string, string, ...string[]]
   const ownEntry = realPath(process.argv[1])
   return /(?:^|[\\/])node(?:\.exe)?$/.test(runtime) && ownEntry !== undefined && realPath(entry) === ownEntry && verb[0] === 'cloud' && verb[1] === 'ci' && (verb[2] === undefined || verb[2] === '--json')
 }
 
+export async function grantHost(session: string): Promise<{ host?: PeerProcess } | { refused: string }> {
+  if (peerRoad() === 'key-only') return {}
+  const focused = await daemonControlRpc({ op: 'sessionControl', action: 'focus', sessionId: session, by: `operator:${process.pid}` }, { timeoutMs: 10_000, knowHost: true })
+  const host = focused.answeredBy
+  if (!focused.ok || host === undefined) return { refused: words.hostUnknown }
+  const spawned = daemonSpawnedHere()
+  if (spawned !== undefined && sameProcess(spawned, host)) return { host }
+  const refused = await hostRefusal(host)
+  return refused === null ? { host } : { refused: words.hostInside(refused) }
+}
+
 async function asksForSession(asker: PeerProcess, grant: CiGrant): Promise<string | undefined> {
-  const host = sessionHostOf(grant.session)
+  const host = grant.host
   if (host === undefined && peerRoad() !== 'key-only') return words.hostUnknown
   const placed = await daemonControlRpc({ op: 'process-session', pid: asker.pid, startedAtMs: asker.startedAtMs, sessionId: grant.session }, { timeoutMs: 10_000, ...(host === undefined ? {} : { host }) })
   if (!placed.ok && (placed.code === 'EHOST' || placed.code === 'ENOCONN')) {
     withdrawCiGrant(grant.session)
     return words.hostGone
   }
-  return placed.ok && placed.op === 'process-session' && placed.session === grant.session && isBareCi(await processArgv(asker.pid)) ? undefined : words.notThisSession
+  return placed.ok && placed.op === 'process-session' && placed.session === grant.session && looksLikeBareCi(await processArgv(asker.pid)) ? undefined : words.notThisSession
 }
 
 function askerOf(socket: Socket): Promise<PeerProcess | null> {

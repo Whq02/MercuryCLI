@@ -1,5 +1,6 @@
 import { recordedSessionStarts, recordedToolShells } from '../../sessions/transcripts/concurrentSessions.js'
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute } from 'node:path'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { holdingRunner } from '../host-os/peerMembership.js'
 
@@ -146,19 +147,79 @@ export async function processCommand(pid: number): Promise<string | null> {
 
 export const callerSessionId = (): Promise<string | null> => sessionOfProcess(process.pid)
 
-export async function processArgv(pid: number): Promise<readonly string[] | null> {
+const wordsOf = (line: string): string[] => [...line.trim().matchAll(/"([^"]*)"|(\S+)/g)].map(word => word[1] ?? word[2]!)
+
+async function argvsOf(pids: readonly number[]): Promise<Map<number, readonly string[]>> {
+  const argvs = new Map<number, readonly string[]>()
   if (process.platform === 'linux') {
-    try {
-      return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').slice(0, -1)
-    } catch {
-      return null
+    for (const pid of pids) {
+      try {
+        argvs.set(pid, readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').slice(0, -1))
+      } catch {
+        continue
+      }
     }
+    return argvs
   }
-  const read = process.platform === 'win32'
-    ? await execFileNoThrow('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
-    : await execFileNoThrow('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
-  if (read.code !== 0) return null
-  return [...read.stdout.trim().matchAll(/"([^"]*)"|(\S+)/g)].map(word => word[1] ?? word[2]!)
+  if (process.platform === 'win32') {
+    for (const pid of pids) {
+      const read = await execFileNoThrow('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+      if (read.code === 0 && read.stdout.trim() !== '') argvs.set(pid, wordsOf(read.stdout))
+    }
+    return argvs
+  }
+  const read = await execFileNoThrow('ps', ['-ww', '-o', 'pid=,args=', '-p', pids.join(',')], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+  for (const line of read.stdout.split('\n')) {
+    const [pid, ...argv] = wordsOf(line)
+    if (pid !== undefined && pids.includes(Number(pid))) argvs.set(Number(pid), argv)
+  }
+  return argvs
+}
+
+export async function processArgv(pid: number): Promise<readonly string[] | null> {
+  return (await argvsOf([pid])).get(pid) ?? null
+}
+
+const SESSION_ROLES: ReadonlySet<string> = new Set(['runner', 'run', 'daemon'])
+
+const realPath = (path: string): string => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
+function sessionRoleIn(argv: readonly string[], bundle: { name: string; install: string }): string | undefined {
+  for (const [at, word] of argv.entries()) {
+    if (!isAbsolute(word) || basename(word) !== bundle.name) continue
+    const role = argv[at + 1]
+    if (role !== undefined && SESSION_ROLES.has(role) && dirname(dirname(realPath(word))) === bundle.install) return role
+  }
+  return undefined
+}
+
+export const sameProcess = (a: PeerProcess, b: PeerProcess): boolean => a.pid === b.pid && Math.abs(a.startedAtMs - b.startedAtMs) <= START_CLOCK_SLACK_MS
+
+export async function hostRefusal(host: PeerProcess): Promise<string | null> {
+  const entry = process.argv[1]
+  if (entry === undefined || !isAbsolute(entry)) return 'cannot be told apart from one started inside a session: this window cannot name its own program'
+  const own = realPath(entry)
+  const bundle = { name: basename(own), install: dirname(dirname(own)) }
+  const table = await processTable()
+  if (table === null) return `cannot be told apart from one started inside a session: ${UNREADABLE}`
+  const row = table.get(host.pid)
+  if (row === undefined || row.startedAt === null || Math.abs(row.startedAt - host.startedAtMs) > START_CLOCK_SLACK_MS) return `cannot be told apart from one started inside a session: process ${host.pid} ended or its number now names another process`
+  const leaders = [row.group, row.session].filter((leader): leader is number => leader !== null && leader !== host.pid && table.has(leader))
+  const above = [...new Set([...forebears(table, host.pid), ...leaders.flatMap(leader => [leader, ...forebears(table, leader)])])]
+  const argvs = await argvsOf(above)
+  for (const pid of above) {
+    const argv = argvs.get(pid)
+    if (argv === undefined) return `cannot be told apart from one started inside a session: the command line of process ${pid}, which it runs under, could not be read`
+    const role = sessionRoleIn(argv, bundle)
+    if (role !== undefined) return `was started from inside a session: it runs under process ${pid}, Mercury’s ${role === 'run' ? 'mercury run' : role}`
+  }
+  return null
 }
 
 let verdict: Promise<string | null> | undefined

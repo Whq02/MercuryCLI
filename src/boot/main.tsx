@@ -222,7 +222,7 @@ async function run(): Promise<void> {
     stopTimeout(slowBootNote)
     await init()
     profileCheckpoint('preAction_after_init')
-    if (resolveTerminalExperience().terminalTitle.effective) {
+    if (actionCommand === program && resolveTerminalExperience().terminalTitle.effective) {
       process.title = 'mercury'
     }
     initSinks()
