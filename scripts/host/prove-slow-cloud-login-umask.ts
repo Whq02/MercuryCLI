@@ -46,7 +46,7 @@ try {
   asRoot(`rm -f ${GO} ${RUNNING}`)
   shells.push(`umask > ${AGENT_UMASK}; : > made-by-agent; stat -c %a made-by-agent >> ${AGENT_UMASK}`)
   const agent = await box.agent(['--model-budget', '5', '--model', MODEL], 'Say the word.').ended
-  check('an agent\'s own commands on a runner run under that umask too', agent.code === 0 && rowsOf(agent, 'finished').some(row => row.reason === 'completed') && asRoot('cat /tmp/agent-umask') === '0027\n640'.trim(), { code: agent.code, told: asRoot('cat /tmp/agent-umask 2>&1 || true'), err: agent.err.slice(-300) })
+  check('an agent\'s own commands on a runner run under that umask too', agent.code === 0 && rowsOf(agent, 'finished').some(row => row.reason === 'completed') && asRoot(`cat ${AGENT_UMASK}`) === '0027\n640'.trim(), { code: agent.code, told: asRoot(`cat ${AGENT_UMASK} 2>&1 || true`), err: agent.err.slice(-300) })
 } finally {
   provider.closeAllConnections()
   provider.close()

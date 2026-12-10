@@ -185,7 +185,7 @@ try {
   const inside = await mercury('run', '--mode', 'sovereign', 'turn cloud runners on and start one')
   const said = existsSync(answer) ? readFileSync(answer, 'utf8') : ''
   const mode = (JSON.parse(readFileSync(join(config, 'settings.json'), 'utf8')) as { cloudRunners?: { mode?: string } }).cloudRunners?.mode
-  check('from a Mercury session\'s tool shell with its stamps dropped and a terminal faked, cloud mode and the ask refuse, naming the session, and change and start nothing', inside.status === 0 && said.split('rc=1').length - 1 === attempts.length && !said.includes('rc=0') && said.includes('under Mercury session') && mode === 'ask' && runnerRecords() === runnersBefore, { code: inside.status, said, mode, runners: runnerRecords() - runnersBefore, err: inside.stderr.slice(-400) })
+  check('from a Mercury session\'s tool shell with its stamps dropped and a terminal faked, cloud mode and the ask refuse, naming the Mercury command they run under, and change and start nothing', inside.status === 0 && said.split('rc=1').length - 1 === attempts.length && !said.includes('rc=0') && said.split(/it runs under Mercury command \d+ of this home/).length - 1 === attempts.length && mode === 'ask' && runnerRecords() === runnersBefore, { code: inside.status, said, mode, runners: runnerRecords() - runnersBefore, err: inside.stderr.slice(-400) })
 
   userSettings({ cloudRunners: { mode: 'auto' } })
   docker('stop', '-t', '1', box)
