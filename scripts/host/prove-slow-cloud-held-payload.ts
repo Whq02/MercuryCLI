@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { anthropicReply, openCloudBox, rowsOf } from './cloudBox.ts'
+import { anthropicReply, openCloudBox, proofMark, rowsOf } from './cloudBox.ts'
 
 const MODEL = 'claude-opus-4-8'
-const MARK = '/tmp/planted-ran'
+const MARK = proofMark('planted-ran')
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 const SHARP = (JSON.parse(readFileSync(join(import.meta.dir, '..', '..', 'node_modules', 'sharp', 'package.json'), 'utf8')) as { version: string }).version
 

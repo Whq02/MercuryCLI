@@ -105,6 +105,9 @@ function remoteMachine(): RemoteMachine | null {
 
 const shellWord = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`
 
+const RUN = randomUUID().slice(0, 8)
+export const proofMark = (name: string): string => `/tmp/mercury-proof-${RUN}-${name}`
+
 export function openCloudBox(label: string, providers: Record<string, string>, settings: Row = {}, machine: Machine = { fixture: 'cloud-sshd', runs: [] }): CloudBox {
   const remote = remoteMachine()
   if (remote === null) {
@@ -128,8 +131,10 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   const build = (JSON.parse(readFileSync(join(dirname(dist), 'manifest.json'), 'utf8')) as { buildTree: string }).buildTree.slice(0, 12)
   const record = <Kept>(runner: string, kind: 'json' | 'relay'): Kept => JSON.parse(readFileSync(join(config, 'host', 'runners', `${runner}.${kind}`), 'utf8')) as Kept
   let started = false
+  const sshTo = remote === null ? [] : ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', `UserKnownHostsFile=${join(config, 'host', 'known_hosts')}`, '-i', remote.key, '-p', remote.port, `${remote.user}@${remote.host}`]
   const close = (): void => {
     if (started) spawnSync('docker', ['rm', '-f', box], { stdio: 'ignore' })
+    if (remote !== null) spawnSync('ssh', [...sshTo, `rm -f ${proofMark('*')}`], { stdio: 'ignore', timeout: 30_000 })
     rmSync(work, { recursive: true, force: true })
   }
   const ran = (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }, input: string): Promise<Ran> => new Promise(done => {
@@ -148,7 +153,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
     const argv = ['sh', '-c', script, 'sh', ...args]
     const { status, stdout, stderr } = remote === null
       ? await ran('docker', ['exec', '-i', '-u', 'ci', box, ...argv], { cwd: work, env: process.env }, input)
-      : await ran('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', `UserKnownHostsFile=${join(config, 'host', 'known_hosts')}`, '-i', remote.key, '-p', remote.port, `${remote.user}@${remote.host}`, argv.map(shellWord).join(' ')], { cwd: work, env: process.env }, input)
+      : await ran('ssh', [...sshTo, argv.map(shellWord).join(' ')], { cwd: work, env: process.env }, input)
     if (status !== 0) throw new Error(`on the box, exit ${status}: ${stderr.slice(-600)}`)
     return stdout
   }

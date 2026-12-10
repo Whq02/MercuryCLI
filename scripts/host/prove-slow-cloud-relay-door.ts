@@ -3,13 +3,13 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { basename, join } from 'node:path'
 import { WebSocketServer } from 'ws'
-import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
+import { anthropicReply, holdOpen, openCloudBox, proofMark, rowsOf, until } from './cloudBox.ts'
 
 const CLAUDE = 'claude-opus-4-8'
 const GPT = 'gpt-5.5'
 const TOKEN = `canary-bearer-token-${randomUUID()}`
 const KEY = `canary-api-key-${randomUUID()}`
-const GO = '/tmp/proof-go'
+const GO = proofMark('go')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {

@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
+import { anthropicReply, holdOpen, openCloudBox, proofMark, rowsOf, until } from './cloudBox.ts'
 
 const MODEL = 'claude-opus-4-8'
-const GO = '/tmp/proof-go'
+const GO = proofMark('go')
+const RUNNING = proofMark('running')
+const AGENT_UMASK = proofMark('agent-umask')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
@@ -30,8 +32,8 @@ try {
   const asOther = (script: string): string => asRoot(`su other -s /bin/sh -c '${script}' 2>&1; true`)
   asRoot('useradd --create-home other; usermod -c umask=027 ci; chmod 755 /home/ci; echo "session optional pam_umask.so" >> /etc/pam.d/sshd')
 
-  const ran = box.mercury('cloud', 'ci', '--target', 'box:proof', '--runtime', 'bare-ssh', '--', 'sh', '-c', `echo "umask=$(umask)"; : > made; echo "made=$(stat -c %a made) tracked=$(stat -c %a README.md)"; echo "here=$PWD cache=$XDG_CACHE_HOME"; touch /tmp/proof-running; ${holdOpen(GO)}`)
-  await until('the command to be running', () => asRoot('ls /tmp/proof-running 2>/dev/null || true') !== '', 60_000)
+  const ran = box.mercury('cloud', 'ci', '--target', 'box:proof', '--runtime', 'bare-ssh', '--', 'sh', '-c', `echo "umask=$(umask)"; : > made; echo "made=$(stat -c %a made) tracked=$(stat -c %a README.md)"; echo "here=$PWD cache=$XDG_CACHE_HOME"; touch ${RUNNING}; ${holdOpen(GO)}`)
+  await until('the command to be running', () => asRoot(`ls ${RUNNING} 2>/dev/null || true`) !== '', 60_000)
   const folder = asRoot('ls -d /tmp/mercury-run-*')
   const modes = asRoot(`stat -c %a ${folder} ${folder}/repo ${folder}/shard-0 /home/ci/.cache/mercury-ci/* | tr '\\n' ' '`)
   const tried = [asOther(`ls ${folder}`), asOther(`cat ${folder}/shard-0/README.md`), asOther(`cat ${folder}/repo/README.md`), asOther('ls /home/ci/.cache/mercury-ci/*')]
@@ -41,8 +43,8 @@ try {
   check('a cloud ci command runs under the umask the machine\'s login shell gives, here 027, the file it makes and the files of the commit as a checkout there would have them', ended.status === 0 && said.includes('umask=0027\n') && said.includes('made=640 tracked=640\n'), { code: ended.status, said, err: ended.stderr.slice(-300) })
   check('Mercury\'s own folders stay closed by their own modes: the run folder, the commit, the command\'s copy and the cache folder are 700, and a second account on the machine can list or read none of them', modes === '700 700 700 700' && tried.every(answer => answer.includes('Permission denied')), { modes, tried })
 
-  asRoot(`rm -f ${GO} /tmp/proof-running`)
-  shells.push('umask > /tmp/agent-umask; : > made-by-agent; stat -c %a made-by-agent >> /tmp/agent-umask')
+  asRoot(`rm -f ${GO} ${RUNNING}`)
+  shells.push(`umask > ${AGENT_UMASK}; : > made-by-agent; stat -c %a made-by-agent >> ${AGENT_UMASK}`)
   const agent = await box.agent(['--model-budget', '5', '--model', MODEL], 'Say the word.').ended
   check('an agent\'s own commands on a runner run under that umask too', agent.code === 0 && rowsOf(agent, 'finished').some(row => row.reason === 'completed') && asRoot('cat /tmp/agent-umask') === '0027\n640'.trim(), { code: agent.code, told: asRoot('cat /tmp/agent-umask 2>&1 || true'), err: agent.err.slice(-300) })
 } finally {
