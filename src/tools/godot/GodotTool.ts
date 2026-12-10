@@ -1,19 +1,13 @@
-import type { UUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
-import { LeaseRefusedError, assertLeaseAllowsWrite } from '../../crew/leases/door.js'
 import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
-import { buildTool, type ToolUseContext } from '../kit/tool.js'
-import type { AssistantMessage } from '../../engine/message-shapes/message.js'
+import { listedTool } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { findGodotProjectRoot } from '../../integrations/lsp/godotLane.js'
-import type { ChangeRecordRoad } from '../../integrations/vulcan/addonInstaller.js'
-import { resolveVulcanClient, type VulcanResult } from '../../integrations/vulcan/vulcanClient.js'
-import { fileHistoryEnabled, fileHistoryTrackEdit } from '../engines/change-transaction/fileHistory.js'
 import { vulcanLiteMode } from '../../integrations/vulcan/vulcanGates.js'
-import { VULCAN_STEP_WALL_MS_PER_FRAME, vulcanOp, vulcanCategories } from '../../integrations/vulcan-optable/optable.generated.js'
+import { vulcanOp } from '../../integrations/vulcan-optable/optable.generated.js'
 import { getGodotToolDescription } from './prompt.js'
-import { formatBridgeResult, summarizeBridgeArgs } from '../kit/bridgeText.js'
+import { summarizeBridgeArgs } from '../kit/bridgeText.js'
 import { GODOT_TOOL_META } from '../kit/meta/godot.js'
 import { GODOT_TOOL_NAME } from '../kit/names/godot.js'
 
@@ -28,151 +22,21 @@ const inputSchema = lazySchema(() =>
 )
 
 type SchemaType = ReturnType<typeof inputSchema>
-type Input = z.infer<SchemaType>
-type Output = {
+export type Input = z.infer<SchemaType>
+export type Output = {
   op: string
   result: string
 }
 
-const UNREACHABLE_CODES = new Set(['HANDSHAKE_CLOSED', 'CONNECTION_LOST', 'CLIENT_CLOSED'])
+export const BRIDGE_FILE_MUTATES = new Set(['import_set', 'refactor_rename_signal', 'refactor_rename_export'])
 
-const BRIDGE_FILE_MUTATES = new Set(['import_set', 'refactor_rename_signal', 'refactor_rename_export'])
-
-function filesNamedBy(root: string, op: string, args: Record<string, unknown> | undefined): string[] {
+export function filesNamedBy(root: string, op: string, args: Record<string, unknown> | undefined): string[] {
   const placed = (value: unknown): string[] => (typeof value === 'string' && value.startsWith('res://') ? [join(root, value.slice('res://'.length))] : [])
   if (op === 'import_set') return placed(args?.path).map(asset => `${asset}.import`)
   return args?.dry_run === true ? [] : placed(args?.script)
 }
 
-function changeRecordRoad(context: ToolUseContext, parentMessage: AssistantMessage): ChangeRecordRoad {
-  return {
-    before: async file => {
-      if (fileHistoryEnabled()) {
-        await fileHistoryTrackEdit(context.updateFileHistoryState, file, parentMessage.uuid as UUID)
-      }
-    },
-  }
-}
-
-async function staticCapsuleAnswer(input: Input): Promise<string> {
-  const root = findGodotProjectRoot()
-  if (!root) return `no project.godot found from the working directory — open/cd into a Godot project first`
-  const [{ staticGodotCapsule }, { vulcanEditorPresence }] = await Promise.all([
-    import('../../integrations/vulcan/godotCapsule.js'),
-    import('../../integrations/vulcan/addonInstaller.js'),
-  ])
-  return formatBridgeResult(staticGodotCapsule(root, input.args?.budget, await vulcanEditorPresence(root)))
-}
-
-async function runLocalOp(
-  op: string,
-  args: Record<string, unknown> | undefined,
-  context: ToolUseContext,
-  parentMessage: AssistantMessage,
-): Promise<string> {
-  const installer = await import('../../integrations/vulcan/addonInstaller.js')
-  const root = findGodotProjectRoot()
-  if (!root) {
-    return `no project.godot found from the working directory — open/cd into a Godot project first`
-  }
-  const { ENGINE_OPS, runEngineOp } = await import('../../integrations/vulcan/engine/ops.js')
-  if (ENGINE_OPS.has(op)) {
-    const { projectLeaseHolder } = await import('../../crew/leases/door.js')
-    return runEngineOp(op, args, root, projectLeaseHolder(context.agentId))
-  }
-  switch (op) {
-    case 'vulcan_status':
-      return installer.describeVulcanStatus(root, args?.instance)
-    case 'vulcan_install':
-      return installer.applyVulcanInstall(root, changeRecordRoad(context, parentMessage), { instance: args?.instance })
-    case 'vulcan_uninstall':
-      return installer.applyVulcanUninstall(root, changeRecordRoad(context, parentMessage))
-    case 'project_refresh_classes': {
-      const { runProjectRefreshClasses } = await import('../../integrations/vulcan/classCache.js')
-      return formatBridgeResult(await runProjectRefreshClasses(root, installer.vulcanInstallStatus(root), args?.instance))
-    }
-    default:
-      return `unknown local op ${op}`
-  }
-}
-
-async function classCacheHint(args: Record<string, unknown> | undefined): Promise<string> {
-  const root = findGodotProjectRoot()
-  if (!root) return ''
-  const { classCacheReport, classCacheUnreadableNote } = await import('../../integrations/vulcan/classCache.js')
-  const report = classCacheReport(root, 10)
-  const lines: string[] = []
-  if (report.state !== 'fresh') {
-    const pathArg = typeof args?.path === 'string' ? args.path : undefined
-    const own = pathArg ? report.stale.find(s => s.path === pathArg) : undefined
-    lines.push(`class cache: ${report.hint}${own ? ` (this script's ${own.class}: ${own.reason})` : ''}`)
-  }
-  const unreadable = classCacheUnreadableNote(report.unreadable)
-  if (unreadable) lines.push(`class cache: ${unreadable}`)
-  return lines.length > 0 ? `\n${lines.join('\n')}` : ''
-}
-
-function vulcanDeclaredBudgetMs(op: string, args: Record<string, unknown> | undefined): number {
-  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0)
-  const declared = (a: Record<string, unknown> | undefined): number =>
-    num(a?.duration_ms) +
-    num(a?.settle_ms) +
-    num(a?.attach_timeout_ms) +
-    num(a?.timeout_ms) +
-    num(a?.ms) +
-    num(a?.wait_ms) +
-    num(a?.step_ms) +
-    (num(a?.frames) + num(a?.step_frames)) * VULCAN_STEP_WALL_MS_PER_FRAME
-  let total = declared(args)
-  if (op === 'input_sequence' && Array.isArray(args?.steps)) {
-    for (const step of args.steps as unknown[]) {
-      if (step && typeof step === 'object') total += declared(step as Record<string, unknown>)
-    }
-  }
-  return total
-}
-
-async function runOp(input: Input, context: ToolUseContext, parentMessage: AssistantMessage): Promise<string> {
-  const spec = vulcanOp(input.op)
-  if (!spec) {
-    return `unknown op "${input.op}" — categories: ${vulcanCategories().join(', ')} (the tool description carries the full catalog)`
-  }
-  if (vulcanLiteMode() && !spec.lite && spec.category !== 'frontier') {
-    return `op "${input.op}" is outside the lite subset (MERCURY_GODOT_TOOLS_LITE is on) — use a core op, or unset the lite flag for the full surface`
-  }
-  if (spec.side === 'mercury') return runLocalOp(input.op, input.args, context, parentMessage)
-
-  const resolved = resolveVulcanClient(undefined, input.args?.instance)
-  if (!resolved.ok) {
-    if (resolved.reason === 'unreadable') return resolved.message
-    if (input.op === 'project_capsule' && input.args?.instance === undefined) return staticCapsuleAnswer(input)
-    return `no unique Godot instance is available for this call — op:"vulcan_status" lists instances; pass args.instance with an id or role. The operator's editor is never selected implicitly`
-  }
-  const client = resolved.client
-  const baseMs = input.op === 'playtest_run' ? 120_000 : 30_000
-  const { instance: _instance, ...wireArgs } = input.args ?? {}
-  const r: VulcanResult = await client.request(input.op, wireArgs, baseMs + vulcanDeclaredBudgetMs(input.op, input.args))
-  if (!r.ok && input.op === 'project_capsule' && UNREACHABLE_CODES.has(r.error.code)) {
-    return staticCapsuleAnswer(input)
-  }
-  let text: string
-  if (r.ok) {
-    text = formatBridgeResult(r.result)
-  } else {
-    text = `${input.op} failed: [${r.error.code}] ${r.error.message}${r.error.hint ? `\nhint: ${r.error.hint}` : ''}`
-  }
-  if (r.instance) text += `\ninstance: ${formatBridgeResult(r.instance)}`
-  if (r.via) text += `\nvia: ${formatBridgeResult(r.via)}`
-  if (input.op === 'script_validate') text += await classCacheHint(input.args)
-  const events = client.drainEvents()
-  if (events.length > 0) {
-    const shown = events.slice(-8)
-    text += `\n\nevents (${events.length}):\n` + shown.map(e => `· ${e.event}: ${formatBridgeResult(e.data).slice(0, 200)}`).join('\n')
-  }
-  return text
-}
-
-export const GodotTool = buildTool({
+export const GodotTool = listedTool({
   name: GODOT_TOOL_NAME,
   get searchHint() {
     return (
@@ -247,19 +111,6 @@ export const GodotTool = buildTool({
       return { result: false as const, message: 'op is required', errorCode: 1 }
     }
     return { result: true as const }
-  },
-  async call(input: Input, context: ToolUseContext, _canUseTool, parentMessage: AssistantMessage) {
-    const root = BRIDGE_FILE_MUTATES.has(input.op) ? findGodotProjectRoot() : null
-    if (root) assertLeaseAllowsWrite(root, filesNamedBy(root, input.op, input.args))
-    let result: string
-    try {
-      result = await runOp(input, context, parentMessage)
-    } catch (err) {
-      if (err instanceof LeaseRefusedError) throw err
-      result = `${input.op} failed: ${(err as Error).message}\nhint: op:"vulcan_status" lists available instances; name the intended instance explicitly`
-    }
-    const output: Output = { op: input.op, result }
-    return { data: output }
   },
   mapToolResultToToolResultBlockParam(output: Output, toolUseId: string) {
     return {

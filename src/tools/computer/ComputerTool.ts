@@ -1,4 +1,5 @@
-import { type CanUseToolFn, type ToolEffect, type ToolUseContext, buildTool } from '../kit/tool.js'
+import type { ToolUseContext } from '../kit/tool.js'
+import { listedTool } from '../kit/listedTool.js'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { zodToJsonSchema } from '../../platform/primitives/zodToJsonSchema.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
@@ -26,7 +27,6 @@ import { imageResultBlock } from '../browser/BrowserTool.js'
 import { COMPUTER_PROMPT } from './prompt.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import type { PermissionDecision, ToolPermissionContext } from '../../permissions/rules/permissions.js'
-import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import {
   ACTIONS,
   ACT_ACTIONS,
@@ -43,12 +43,11 @@ import {
 import { challengeAction, challengeVerdict, isPlanRefusal, ownTerminalRefusal, planOf } from './call/plan.js'
 import { actDetail, faultText } from './call/act.js'
 import { denied, routeRefusal, ruleFor, ruleVerdict } from './call/shot.js'
-import { computerCall } from './call/call.js'
 
 export { computerToolEnabled, HOLD_CAP_MS, TREE_DEPTH_CAP, TREE_DEPTH_DEFAULT, TREE_LIMIT_CAP, TREE_LIMIT_DEFAULT, TYPE_TEXT_CAP } from './call/schema.js'
 export type { Input, Output } from './call/schema.js'
 
-export const ComputerTool = buildTool({
+export const ComputerTool = listedTool({
   name: COMPUTER_TOOL_NAME,
   searchHint: 'inspect desktop applications and operate their mouse and keyboard',
   searchKeywords: ['computer use', 'screen', 'mouse', 'keyboard', 'desktop', 'screenshot', 'click', 'type', 'scroll', 'press', 'keys', 'application', 'window', 'control', 'native app', 'automate', 'GUI'],
@@ -185,9 +184,6 @@ export const ComputerTool = buildTool({
       },
       suggestions: suggestionForExactCommand(COMPUTER_TOOL_NAME, content),
     })
-  },
-  call(input: Input, context: ToolUseContext, canUseTool?: CanUseToolFn, parentAssistantMessage?: AssistantMessage): Promise<{ data: Output; effect: ToolEffect }> {
-    return computerCall(ComputerTool, input, context, canUseTool, parentAssistantMessage)
   },
   mapToolResultToToolResultBlockParam: imageResultBlock,
   extractSearchText({ result }) {

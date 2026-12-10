@@ -55,7 +55,7 @@ import { readRoad } from '../roads/read.js'
 import { treeRoad } from '../roads/tree.js'
 import { cursorRoad, displaysRoad, frontmostRoad } from '../roads/facts.js'
 
-export async function computerCall(ComputerTool: ComputerDoor, given: Input, context: ToolUseContext, canUseTool?: CanUseToolFn, parentAssistantMessage?: AssistantMessage, inSequence = false, front?: DesktopApplication, ownKeys?: OwnKeys): Promise<{ data: Output; effect: ToolEffect }> {
+export async function computerAnswer(ComputerTool: ComputerDoor, given: Input, context: ToolUseContext, canUseTool?: CanUseToolFn, parentAssistantMessage?: AssistantMessage, inSequence = false, front?: DesktopApplication, ownKeys?: OwnKeys): Promise<{ data: Output; effect: ToolEffect }> {
   const { input, ignored } = settledInput(given)
   const startedAt = Date.now()
   const owner = ownerFromToolUseContext((context ?? {}) as { owner?: OwnerKey; agentId?: string })
@@ -98,7 +98,7 @@ export async function computerCall(ComputerTool: ComputerDoor, given: Input, con
     shotLines.add(shot.line)
   }
   const stepKeys: OwnKeys = { last: null }
-  const runStep = (step: Input, front?: DesktopApplication): Promise<ComputerAnswer> => computerCall(ComputerTool, step, context, canUseTool, parentAssistantMessage, true, front, stepKeys)
+  const runStep = (step: Input, front?: DesktopApplication): Promise<ComputerAnswer> => computerAnswer(ComputerTool, step, context, canUseTool, parentAssistantMessage, true, front, stepKeys)
   const needs: RoadNeeds = { run, input, context, owner, signal, toolUseId, sameMessage, driver, canUseTool, parentAssistantMessage, takeShot, adoptShot, shotLines, finish, runStep, ComputerTool }
   try {
     const invalid = inSequence ? null : tableRefusal(input, screenOf(owner) !== null)
