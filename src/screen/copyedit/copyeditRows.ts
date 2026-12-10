@@ -1,8 +1,9 @@
 import { dirname } from 'node:path'
 import { bytesWords, shortFolder } from '../../models/hosting/bank.js'
 import { gibWords } from '../../models/local-server/localServerMemory.js'
-import { START_REFUSED_WORDS, freeMemoryGapWords, localStartShort } from '../../models/local-fit/index.js'
+import { localStartShort } from '../../models/local-fit/index.js'
 import { copyeditFilePath } from '../../tools/copyedit/engines/local/files.js'
+import { copyeditShortWords, copyeditStartNeed } from '../../tools/copyedit/engines/local/fit.js'
 import { displayWidth, padTo } from '../theme/glyphs.js'
 import type { CopyeditFacts, CopyeditRowFacts } from './copyeditFacts.js'
 
@@ -92,13 +93,12 @@ export function copyeditCard(facts: CopyeditFacts, row: CopyeditRowFacts): strin
 }
 
 function copyeditShortBytes(facts: CopyeditFacts, row: CopyeditRowFacts): number | undefined {
-  if (!row.fit.fits || facts.on === row.row.id || facts.available === undefined || !localStartShort({ needBytes: row.fit.neededBytes, onDiscreteCard: false }, facts.available)) return undefined
+  if (!row.fit.fits || facts.on === row.row.id || facts.available === undefined || !localStartShort(copyeditStartNeed(row.fit), facts.available)) return undefined
   return row.fit.neededBytes - facts.available
 }
 
 export function copyeditMemoryHint(facts: CopyeditFacts, row: CopyeditRowFacts): string | undefined {
-  if (copyeditShortBytes(facts, row) === undefined) return undefined
-  return `needs ${gibWords(row.fit.neededBytes)} free and ${gibWords(facts.available!)} is free right now (${freeMemoryGapWords(row.fit.neededBytes, facts.available!)}): ${START_REFUSED_WORDS} — close other apps before a rewrite`
+  return copyeditShortBytes(facts, row) === undefined ? undefined : `${copyeditShortWords(row.fit.neededBytes, facts.available!)} — close other apps before a rewrite`
 }
 
 export function copyeditAskWords(facts: CopyeditFacts, row: CopyeditRowFacts): string {

@@ -16,7 +16,7 @@ import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, gguf
 import { sizeGgufModel, stubGgufModel } from './ggufSizing.js'
 import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
-import { admitGgufServerStart, availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
+import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
 import { fetchLlamaEngine, LLAMA_SLEEP_FLAG, llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, llamaSizeLimit, nameLlamaServer, type LlamaEngine, type LlamaFetched } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
@@ -283,11 +283,9 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     let restarts = 0
     let gpuMemory = false
     for (;;) {
-      const gate = await admitGgufServerStart(model, serverSeam, picked)
-      if (!gate.ok) throw new Error(gate.sentence)
-      const spec = await ggufServerPlan(model, folder, serverSeam, gate.pass, picked)
+      const start = await ggufServerPlan(model, folder, serverSeam, picked)
       if (restarts === 0) yield line('start', 'running', `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
-      started = await startGgufServer(model, spec, serverSeam, gate.pass, picked)
+      started = await startGgufServer(model, start, serverSeam, picked)
       if (!(await ggufComputeFault(started.root, ggufModelName(recipe), seam))) break
       gpuMemory = await ggufGpuMemorySaid(started.root)
       await started.stop()

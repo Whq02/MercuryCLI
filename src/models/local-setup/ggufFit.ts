@@ -2,9 +2,7 @@ import type { parseGgufHeader } from '../hosting/ggufHeader.js'
 import { llamaProjectionNeeds, llamaProjectionRefuses, type LlamaProjection } from '../local-engine/server/projection.js'
 import { gibWords } from '../local-server/localServerMemory.js'
 import type { AcceleratorIo } from '../local-server/acceleratorTruth.js'
-import { freeMemoryGapWords } from '../local-fit/evaluate.js'
-import { localStartShort } from '../local-fit/gate.js'
-import { localMachineFrom, readLocalMachineHardware, readStandInLocalMachine } from '../local-fit/machine.js'
+import { freeMemoryGapWords, localMachineFrom, localStartShort, readLocalMachineHardware, readStandInLocalMachine } from '../local-fit/index.js'
 
 export type GgufHeader = Extract<ReturnType<typeof parseGgufHeader>, { state: 'ok' }>['header']
 

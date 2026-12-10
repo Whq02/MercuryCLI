@@ -9,9 +9,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { sleep } from '../../platform/async/sleep.js'
-import { readAvailableRamBytes } from '../local-fit/availableMemory.js'
-import { freeMemoryGapWords } from '../local-fit/evaluate.js'
-import { admitLocalEngineStart, START_REFUSED_WORDS, startLocalEngineService, type LocalStartNeed } from '../local-fit/gate.js'
+import { START_REFUSED_WORDS, admitLocalEngineStart, freeMemoryGapWords, readAvailableRamBytes, startLocalEngineService, type LocalStartNeed } from '../local-fit/index.js'
 import { gibWords } from '../local-server/localServerMemory.js'
 import type { ServiceRecord, ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { readRecord, reconcileRecord, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
@@ -307,7 +305,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const placed = placedAt(request.window)
   const startNeed = engineStartNeed(placed)
   const needBytes = startNeed.needBytes
-  const gate = await admitLocalEngineStart({ ...startNeed, platform: machine.platform, availableRamBytes: freeBytes })
+  const gate = await admitLocalEngineStart({ ...startNeed, availableRamBytes: freeBytes })
   if (!gate.ok) {
     if (gate.reason === 'critical-pressure') throw new EngineStartError(gate.sentence, null)
     const ollama = await portFree(11434).then(free => !free)

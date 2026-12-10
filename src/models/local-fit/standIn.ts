@@ -55,8 +55,7 @@ export function readStandInMachineRaw(env?: NodeJS.ProcessEnv): StandInMachineRa
     const ramBytes = positiveNum(obj.ramBytes)
     if (platform === undefined || ramBytes === undefined) return undefined
     const availableRamBytes = nonNegativeNum(obj.availableRamBytes)
-    const memoryPressureLevel =
-      typeof obj.memoryPressureLevel === 'number' && Number.isInteger(obj.memoryPressureLevel) && obj.memoryPressureLevel >= 0 ? obj.memoryPressureLevel : undefined
+    const memoryPressureLevel = nonNegativeNum(obj.memoryPressureLevel)
     const chip = typeof obj.chip === 'string' && obj.chip.trim() !== '' ? obj.chip : undefined
     const gpuState = typeof obj.gpuState === 'string' && VALID_GPU_STATES.has(obj.gpuState) ? (obj.gpuState as StandInMachineRaw['gpuState']) : undefined
     let gpu: StandInMachineGpuRaw | undefined

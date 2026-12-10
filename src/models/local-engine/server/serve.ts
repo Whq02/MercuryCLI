@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
@@ -11,10 +11,7 @@ import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB
 import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
 import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, engineStartNeed, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
-import { readAvailableRamBytes } from '../../local-fit/availableMemory.js'
-import { admitLocalEngineStart, spawnLocalEngineProcess } from '../../local-fit/gate.js'
-import { readStandInLocalMachine } from '../../local-fit/machine.js'
-import type { LocalPlacement } from '../../local-fit/evaluate.js'
+import { admitLocalEngineStart, readAvailableRamBytes, readStandInLocalMachine, spawnLocalEngineProcess, type LocalPlacement } from '../../local-fit/index.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
@@ -32,7 +29,6 @@ type ServeIo = {
   platform?: NodeJS.Platform
   llamaServer?: string
   stderr?: (line: string) => void
-  spawnImpl?: typeof spawn
   readyPollMs?: number
   ramBytes?: number
   glibc?: () => Promise<string | undefined>
@@ -719,7 +715,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   }
   const fit = await seated().catch(unlisten)
   const gate = await (async () => {
-    const verdict = await admitLocalEngineStart({ ...engineStartNeed({ ...fit, fits: true }), platform, availableRamBytes })
+    const verdict = await admitLocalEngineStart({ ...engineStartNeed({ ...fit, fits: true }), availableRamBytes })
     if (!verdict.ok) throw refusal(verdict.sentence)
     return verdict.pass
   })().catch(unlisten)
@@ -733,7 +729,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   let offloadedLayers: { offloaded: number; total: number } | undefined
   let served = args.window
 
-  child = spawnLocalEngineProcess(gate, io.spawnImpl ?? spawn, llamaBinary, verdicts.argsOf(point, launchLine, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  child = spawnLocalEngineProcess(gate, llamaBinary, verdicts.argsOf(point, launchLine, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   const remembered = child.pid !== undefined ? remember(child.pid) : recorded
   const take = (chunk: Buffer | string): void => {
     for (const line of String(chunk).split(/\r?\n/)) {

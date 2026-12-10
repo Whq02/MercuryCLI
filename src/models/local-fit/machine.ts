@@ -5,7 +5,7 @@ import { boxFacts } from '../hosting/boxes.js'
 import { hostRunner, inspectBoxMachine } from '../hosting/ssh.js'
 import { cpuModelWords } from '../local-engine/server/identity.js'
 import { llamaCardKeptBytes } from '../local-engine/server/projection.js'
-import { readAvailableRamBytes, runProbeOutput } from './availableMemory.js'
+import { runProbeOutput } from './availableMemory.js'
 import { readStandInMachineRaw } from './standIn.js'
 
 const MIB = 1024 ** 2
@@ -52,9 +52,7 @@ type LocalMachineHardware = Omit<LocalMachine, 'availableRamBytes'>
 export type LocalMachineIo = {
   platform?: NodeJS.Platform
   ramBytes?: number
-  availableRamBytes?: number
   run?: (file: string, args: string[]) => Promise<string | undefined>
-  readText?: (path: string) => string | undefined
   adapters?: (signal: AbortSignal) => Promise<string>
   llamaGpu?: {
     backend: LocalGpuBackend
@@ -223,40 +221,31 @@ export function localMachineFrom(input: {
   }
 }
 
-async function readMachineShape(io: LocalMachineIo, includeAvailableRam: boolean): Promise<LocalMachine> {
+export async function readLocalMachineHardware(io: LocalMachineIo = {}): Promise<LocalMachineHardware> {
   const standIn = readStandInLocalMachine()
   if (standIn !== undefined) {
-    const availableRamBytes = includeAvailableRam ? io.availableRamBytes ?? standIn.availableRamBytes : undefined
+    const { availableRamBytes: _free, ...hardware } = standIn
     if (io.llamaGpu !== undefined) {
       return localMachineFrom({
         platform: standIn.platform,
         ramBytes: standIn.ramBytes,
         ramUsableBytes: standIn.ramUsableBytes,
-        ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
         chip: io.llamaGpu.name,
         gpuState: 'present',
         gpu: { ...io.llamaGpu, source: 'llama.cpp' },
       })
     }
-    const { availableRamBytes: _ignored, ...rest } = standIn
-    return {
-      ...rest,
-      ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
-    }
+    return hardware
   }
   const platform = io.platform ?? process.platform
   const ramBytes = io.ramBytes ?? totalmem()
   const ramUsableBytes = Math.round(ramBytes * LOCAL_FIT_CPU_SHARE)
   const run = io.run ?? runProbeOutput
-  const availableRamBytes = includeAvailableRam
-    ? io.availableRamBytes ?? (await readAvailableRamBytes({ platform, run, ...(io.readText !== undefined ? { readText: io.readText } : {}) }))
-    : undefined
   if (io.llamaGpu !== undefined) {
     return localMachineFrom({
       platform,
       ramBytes,
       ramUsableBytes,
-      ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
       chip: io.llamaGpu.name,
       gpuState: 'present',
       gpu: { ...io.llamaGpu, source: 'llama.cpp' },
@@ -270,12 +259,12 @@ async function readMachineShape(io: LocalMachineIo, includeAvailableRam: boolean
     const metal = parseMetalWorkingSet(await run('osascript', ['-l', 'JavaScript', '-e', METAL_WORKING_SET_SCRIPT]))
     const chip = metal?.name || brand || 'Apple silicon'
     if (metal !== undefined) {
-      return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip, gpuState: 'present', gpu: unifiedGpuOf(chip, metal.bytes, "Metal's working set") }
+      return { platform, ramBytes, ramUsableBytes, chip, gpuState: 'present', gpu: unifiedGpuOf(chip, metal.bytes, "Metal's working set") }
     }
     if (wired !== undefined && wired > 0) {
-      return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip, gpuState: 'present', gpu: unifiedGpuOf(chip, Math.round(wired * MIB), 'iogpu.wired_limit_mb') }
+      return { platform, ramBytes, ramUsableBytes, chip, gpuState: 'present', gpu: unifiedGpuOf(chip, Math.round(wired * MIB), 'iogpu.wired_limit_mb') }
     }
-    return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip, gpuState: 'none' }
+    return { platform, ramBytes, ramUsableBytes, chip, gpuState: 'none' }
   }
   if (family === 'linux' || family === 'windows') {
     const card = parseNvidiaSmiLine(await run('nvidia-smi', ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits']))
@@ -284,7 +273,6 @@ async function readMachineShape(io: LocalMachineIo, includeAvailableRam: boolean
         platform,
         ramBytes,
         ramUsableBytes,
-        ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
         chip: card.name,
         gpuState: 'present',
         gpu: discreteGpuOf('cuda', card.name, card.totalBytes, card.freeBytes ?? card.totalBytes, 'nvidia-smi', { estimated: true }),
@@ -297,13 +285,12 @@ async function readMachineShape(io: LocalMachineIo, includeAvailableRam: boolean
           platform,
           ramBytes,
           ramUsableBytes,
-          ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
           chip: amd.name,
           gpuState: 'present',
           gpu: discreteGpuOf('vulkan', amd.name, amd.totalBytes, amd.totalBytes, 'rocm-smi', { estimated: true }),
         }
       }
-      return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip: cpuModelWords() ?? 'Linux', gpuState: 'none' }
+      return { platform, ramBytes, ramUsableBytes, chip: cpuModelWords() ?? 'Linux', gpuState: 'none' }
     }
     const win = await probeWindowsAdapters(io)
     if (win.state === 'present') {
@@ -311,21 +298,12 @@ async function readMachineShape(io: LocalMachineIo, includeAvailableRam: boolean
         platform,
         ramBytes,
         ramUsableBytes,
-        ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
         chip: win.name,
         gpuState: 'present',
         gpu: discreteGpuOf('vulkan', win.name, win.totalBytes, win.totalBytes, 'Windows display adapter', { estimated: true }),
       }
     }
-    return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip: cpuModelWords() ?? 'Windows', gpuState: win.state }
+    return { platform, ramBytes, ramUsableBytes, chip: cpuModelWords() ?? 'Windows', gpuState: win.state }
   }
-  return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip: cpuModelWords() ?? platform, gpuState: 'none' }
-}
-
-export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMachine> {
-  return readMachineShape(io, true)
-}
-
-export async function readLocalMachineHardware(io: Omit<LocalMachineIo, 'availableRamBytes'> = {}): Promise<LocalMachineHardware> {
-  return readMachineShape(io, false)
+  return { platform, ramBytes, ramUsableBytes, chip: cpuModelWords() ?? platform, gpuState: 'none' }
 }

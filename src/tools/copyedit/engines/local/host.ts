@@ -1,9 +1,8 @@
 import { Agent, request } from 'node:http'
 import { createServer } from 'node:net'
 import { getSessionId } from '../../../../boot/process-state/processState.js'
-import { gibWords } from '../../../../models/local-server/localServerMemory.js'
-import { CRITICAL_PRESSURE_WORDS, START_REFUSED_WORDS, admitLocalEngineStart, freeMemoryGapWords, startLocalEngineService } from '../../../../models/local-fit/index.js'
-import { availableGgufMemory, findLlamaServer, type GgufServerIo } from '../../../../models/local-setup/ggufServer.js'
+import { admitLocalEngineStart, startLocalEngineService } from '../../../../models/local-fit/index.js'
+import { findLlamaServer, type GgufServerIo } from '../../../../models/local-setup/ggufServer.js'
 import { resolveSetupIo } from '../../../../models/local-setup/setupIo.js'
 import { sleep } from '../../../../platform/async/sleep.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
@@ -16,7 +15,7 @@ import { copyeditFaults, copyeditKeepNames, copyeditPutBack, type CopyeditFault 
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply, CopyeditSample } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
-import { COPYEDIT_WINDOW, copyeditFit, readCopyeditMachine, type CopyeditMachine } from './fit.js'
+import { COPYEDIT_WINDOW, copyeditFit, copyeditShortWords, copyeditStartNeed, readCopyeditMachine, type CopyeditMachine } from './fit.js'
 
 export interface CopyeditHostIo extends GgufServerIo {
   machine?: CopyeditMachine
@@ -178,19 +177,10 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     if (command === undefined) return { sentence: 'Copyedit runs its local engines on llama.cpp and none is installed: install it (macOS: brew install llama.cpp; Windows: winget install llama.cpp), then run Copyedit again.' }
     const cwd = io.cwd ?? getCwd()
     await stopOrphanedCopyeditEngines(cwd)
-    let available: number | undefined
-    try {
-      available = await availableGgufMemory(io)
-    } catch (error) {
-      passedOver(error)
-    }
-    const gate = await admitLocalEngineStart({ needBytes: fit.neededBytes, onDiscreteCard: false, platform: resolveSetupIo(io).platform, ...(available !== undefined ? { availableRamBytes: available } : {}) })
+    const gate = await admitLocalEngineStart(copyeditStartNeed(fit))
     if (!gate.ok) {
-      const why =
-        gate.reason === 'critical-pressure'
-          ? `${row.label} was not started: ${CRITICAL_PRESSURE_WORDS} — run Copyedit again then`
-          : `${row.label} needs ${gibWords(gate.needBytes)} free and ${gibWords(gate.freeBytes)} is free right now (${freeMemoryGapWords(gate.needBytes, gate.freeBytes)}): ${START_REFUSED_WORDS} — close other apps and run Copyedit again`
-      return { sentence: `${why}, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
+      const why = gate.reason === 'critical-pressure' ? `was not started: ${gate.sentence} — run Copyedit again then` : `${copyeditShortWords(fit.neededBytes, gate.freeBytes)} — close other apps and run Copyedit again`
+      return { sentence: `${row.label} ${why}, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
     }
     signal.throwIfAborted()
     const port = io.port ?? (await freePort())

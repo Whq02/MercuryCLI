@@ -1,68 +1,47 @@
-import type { ChildProcess, spawn, SpawnOptions } from 'node:child_process'
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { startService } from '../../tools/engines/project-services/serviceManager.js'
 import { gibWords } from '../local-server/localServerMemory.js'
-import { readAvailableRamBytes, readDarwinMemoryPressure, type DarwinMemoryPressure } from './availableMemory.js'
+import { readAvailableRamBytes, runProbeOutput } from './availableMemory.js'
 import { freeMemoryGapWords } from './evaluate.js'
 import { sizedPromptCacheMib } from './promptCache.js'
 import { readStandInMachineRaw } from './standIn.js'
 
 const LOCAL_START_GATE_BRAND: unique symbol = Symbol('local-start-gate')
+const DARWIN_CRITICAL_PRESSURE_LEVEL = 4
 
 export const START_REFUSED_WORDS = 'the start is refused until that much is free'
-export const CRITICAL_PRESSURE_WORDS = 'macOS reports critical memory pressure right now · the start is refused until it eases'
+const CRITICAL_PRESSURE_WORDS = 'macOS reports critical memory pressure right now · the start is refused until it eases'
 
 export type LocalStartNeed = { needBytes: number; onDiscreteCard: boolean }
 
-export type LocalStartGatePass = LocalStartNeed & {
-  readonly [LOCAL_START_GATE_BRAND]: true
-  readonly freeBytes?: number
-  readonly promptCacheMib: number
-  readonly darwinPressure?: DarwinMemoryPressure
-}
+export type LocalStartGatePass = LocalStartNeed & { readonly [LOCAL_START_GATE_BRAND]: true; readonly promptCacheMib: number }
 
-type LocalStartGateRefusal = { readonly ok: false; readonly needBytes: number; readonly darwinPressure?: DarwinMemoryPressure; readonly sentence: string } & (
-  | { readonly reason: 'critical-pressure' }
-  | { readonly reason: 'free-memory'; readonly freeBytes: number }
-)
+type LocalStartGateVerdict =
+  | { readonly ok: true; readonly pass: LocalStartGatePass }
+  | { readonly ok: false; readonly reason: 'critical-pressure'; readonly sentence: string }
+  | { readonly ok: false; readonly reason: 'free-memory'; readonly freeBytes: number; readonly sentence: string }
 
-export type LocalStartGateVerdict = { readonly ok: true; readonly pass: LocalStartGatePass } | LocalStartGateRefusal
-
-type LocalStartGateInput = LocalStartNeed & {
-  platform: NodeJS.Platform
-  availableRamBytes?: number
-  promptCache?: { maxMib: number; hardwareRoomBytes?: number }
-}
+type LocalStartGateInput = LocalStartNeed & { availableRamBytes?: number; promptCache?: { maxMib: number; hardwareRoomBytes?: number } }
 
 export function localStartShort(need: LocalStartNeed, freeBytes: number): boolean {
   return !need.onDiscreteCard && freeBytes < need.needBytes
 }
 
-function freeMemoryRefusalWords(needBytes: number, freeBytes: number, platform: NodeJS.Platform): string {
-  return `${gibWords(needBytes)} needed · ${gibWords(freeBytes)} free on ${platform === 'darwin' ? 'this Mac' : 'this machine'} · ${freeMemoryGapWords(needBytes, freeBytes)} · ${START_REFUSED_WORDS}`
-}
-
 export async function admitLocalEngineStart(input: LocalStartGateInput): Promise<LocalStartGateVerdict> {
-  const platform = readStandInMachineRaw()?.platform ?? input.platform
-  const darwinPressure = platform === 'darwin' ? await readDarwinMemoryPressure() : undefined
-  const pressure = darwinPressure !== undefined ? { darwinPressure } : {}
-  if (darwinPressure === 'critical') return { ok: false, reason: 'critical-pressure', needBytes: input.needBytes, ...pressure, sentence: CRITICAL_PRESSURE_WORDS }
-  const freeBytes = input.availableRamBytes ?? (input.onDiscreteCard && input.promptCache === undefined ? undefined : await readAvailableRamBytes({ platform }))
-  if (freeBytes !== undefined && localStartShort(input, freeBytes)) {
-    return { ok: false, reason: 'free-memory', needBytes: input.needBytes, freeBytes, ...pressure, sentence: freeMemoryRefusalWords(input.needBytes, freeBytes, platform) }
+  const standIn = readStandInMachineRaw()
+  const platform = standIn?.platform ?? process.platform
+  if (platform === 'darwin') {
+    const level = standIn !== undefined ? standIn.memoryPressureLevel : Number(await runProbeOutput('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']))
+    if (level !== undefined && level >= DARWIN_CRITICAL_PRESSURE_LEVEL) return { ok: false, reason: 'critical-pressure', sentence: CRITICAL_PRESSURE_WORDS }
   }
-  const freeRoomBytes = freeBytes === undefined ? 0 : input.onDiscreteCard ? freeBytes : freeBytes - input.needBytes
+  const freeBytes = input.availableRamBytes ?? (await readAvailableRamBytes({ platform }))
+  if (localStartShort(input, freeBytes)) {
+    const sentence = `${gibWords(input.needBytes)} needed · ${gibWords(freeBytes)} free on ${platform === 'darwin' ? 'this Mac' : 'this machine'} · ${freeMemoryGapWords(input.needBytes, freeBytes)} · ${START_REFUSED_WORDS}`
+    return { ok: false, reason: 'free-memory', freeBytes, sentence }
+  }
+  const freeRoomBytes = input.onDiscreteCard ? freeBytes : freeBytes - input.needBytes
   const promptCacheMib = input.promptCache === undefined ? 0 : sizedPromptCacheMib(Math.min(freeRoomBytes, input.promptCache.hardwareRoomBytes ?? freeRoomBytes), input.promptCache.maxMib)
-  return {
-    ok: true,
-    pass: {
-      [LOCAL_START_GATE_BRAND]: true,
-      needBytes: input.needBytes,
-      onDiscreteCard: input.onDiscreteCard,
-      ...(freeBytes !== undefined ? { freeBytes } : {}),
-      promptCacheMib,
-      ...pressure,
-    },
-  }
+  return { ok: true, pass: { [LOCAL_START_GATE_BRAND]: true, needBytes: input.needBytes, onDiscreteCard: input.onDiscreteCard, promptCacheMib } }
 }
 
 function admitted(gate: LocalStartGatePass): void {
@@ -74,7 +53,7 @@ export function startLocalEngineService(gate: LocalStartGatePass, start: Paramet
   return startService(start)
 }
 
-export function spawnLocalEngineProcess(gate: LocalStartGatePass, launch: typeof spawn, command: string, args: readonly string[], options: SpawnOptions): ChildProcess {
+export function spawnLocalEngineProcess(gate: LocalStartGatePass, command: string, args: readonly string[], options: SpawnOptions): ChildProcess {
   admitted(gate)
-  return launch(command, [...args], options)
+  return spawn(command, [...args], options)
 }
