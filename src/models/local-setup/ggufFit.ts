@@ -1,9 +1,8 @@
 import type { parseGgufHeader } from '../hosting/ggufHeader.js'
 import { llamaProjectionNeeds, llamaProjectionRefuses, type LlamaProjection } from '../local-engine/server/projection.js'
 import { gibWords } from '../local-server/localServerMemory.js'
-import { readAcceleratorTruth, type AcceleratorIo } from '../local-server/acceleratorTruth.js'
-import { defaultMachineTruth } from '../local-server/localServerTruth.js'
-import { readStandInLocalMachine } from '../local-fit/machine.js'
+import type { AcceleratorIo } from '../local-server/acceleratorTruth.js'
+import { localMachineFrom, readLocalMachine, readStandInLocalMachine } from '../local-fit/machine.js'
 
 export type GgufHeader = Extract<ReturnType<typeof parseGgufHeader>, { state: 'ok' }>['header']
 
@@ -101,10 +100,9 @@ export async function readGgufMachine(platform: NodeJS.Platform, totalBytes: num
     if (standIn.gpu !== undefined) return { limitBytes: standIn.gpu.usableBytes, source: standIn.gpu.source }
     return { limitBytes: standIn.ramBytes, source: 'total memory', system: true }
   }
+  const machine = await readLocalMachine({ ...io, platform, ramBytes: totalBytes, readAvailableRam: false })
+  if (machine.gpu !== undefined) return { limitBytes: machine.gpu.usableBytes, source: machine.gpu.source, ...(machine.gpu.kind === 'discrete' ? { system: true } : {}) }
   if (platform !== 'darwin') return { limitBytes: totalBytes, source: 'total memory', system: true }
-  const truth = await readAcceleratorTruth({ ...io, platform, ramBytes: totalBytes })
-  if (truth.usableSource === 'metal') return { limitBytes: truth.usableBytes, source: "Metal's working set" }
-  if (truth.usableSource === 'wired-limit') return { limitBytes: truth.usableBytes, source: 'iogpu.wired_limit_mb' }
-  const today = defaultMachineTruth(platform, totalBytes)
-  return { limitBytes: today.usableMemoryBytes, source: today.usableSource }
+  const fallback = localMachineFrom({ platform, ramBytes: totalBytes })
+  return { limitBytes: fallback.gpu?.usableBytes ?? fallback.ramUsableBytes, source: fallback.gpu?.source ?? 'usable memory' }
 }

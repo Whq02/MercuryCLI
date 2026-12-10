@@ -1,17 +1,20 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { countMessagesTokensWithAPI, roughTokenCountEstimation } from '../../models/facts/tokenEstimation.js'
+import { countMessagesTokensWithAPI } from '../../models/facts/tokenEstimation.js'
 import type { ContentBlockParam, ImageBlockParam, MessageParam, TextBlockParam } from '../../engine/message-shapes/wire.js'
 import { compressImageBlock } from '../../platform/images/imageResizer.js'
 import { cutForModel } from '../../platform/text/cutOutput.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import {
+  getContentSizeEstimate,
+  IMAGE_TOKEN_ESTIMATE,
+  type MCPToolResult,
+} from './mcpContentSize.js'
 
+export { getContentSizeEstimate, type MCPToolResult }
 const MCP_TOKEN_COUNT_THRESHOLD_FACTOR = 0.5
-const IMAGE_TOKEN_ESTIMATE = 1600
 
 const DEFAULT_MAX_MCP_OUTPUT_TOKENS = 25_000
-
-export type MCPToolResult = string | ContentBlockParam[] | undefined
 
 const CHARS_PER_TOKEN = 4
 const IMAGE_CHAR_CHARGE = IMAGE_TOKEN_ESTIMATE * CHARS_PER_TOKEN
@@ -26,22 +29,6 @@ export function getMaxMcpOutputTokens(): number {
     }
   }
   return DEFAULT_MAX_MCP_OUTPUT_TOKENS
-}
-
-export function getContentSizeEstimate(content: MCPToolResult): number {
-  if (content === undefined) return 0
-  if (typeof content === 'string') {
-    return roughTokenCountEstimation(content)
-  }
-  let total = 0
-  for (const block of content) {
-    if (block.type === 'text') {
-      total += roughTokenCountEstimation(block.text)
-    } else if (block.type === 'image') {
-      total += IMAGE_TOKEN_ESTIMATE
-    }
-  }
-  return total
 }
 
 export async function mcpContentNeedsTruncation(content: MCPToolResult): Promise<boolean> {

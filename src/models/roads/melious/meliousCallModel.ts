@@ -63,7 +63,6 @@ async function* streamMeliousChat(options: CompatStreamOptions): AsyncGenerator<
 
 const meliousLaneProfile: CompatLaneProfile = {
   lane: 'melious', providerLabel: 'Melious AI',
-  partialFaultPolicy: 'stop',
   resolveCredential: () => {
     const key = resolveMeliousApiKey()
     return key ? { apiKey: key.key, requestUrl: meliousChatCompletionsUrl() } : undefined

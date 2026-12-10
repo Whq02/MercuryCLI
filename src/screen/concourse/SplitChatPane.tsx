@@ -1,5 +1,7 @@
-import React, { useSyncExternalStore } from 'react'
+import React, { useState, useSyncExternalStore } from 'react'
 import { Box, Text } from '../themedRenderer.js'
+import { useLoad } from '../effects/effects.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { InteractiveRow } from '../widgets/InteractiveRow.js'
 import {
@@ -30,6 +32,23 @@ export function SplitChatPane({
   wheelBand?: [number, number]
 }): React.ReactNode {
   const t = useMercuryTokens()
+  const [daemonWaitLine, setDaemonWaitLine] = useState<string | null>(null)
+  useLoad(signal => {
+    let unsubscribe = (): void => {}
+    void import('../../daemon/switchboard/ensureDaemon.js')
+      .then(m => {
+        if (signal.aborted) return
+        const sync = (): void => {
+          if (!signal.aborted) setDaemonWaitLine(m.currentDaemonStartWait()?.line ?? null)
+        }
+        sync()
+        unsubscribe = m.subscribeDaemonStartWait(sync)
+      })
+      .catch(passedOver)
+    return () => {
+      unsubscribe()
+    }
+  }, [])
   const focusedId = useSyncExternalStore(
     subscribeFocusedSessionConnector,
     () => (hasFocusedSession() ? getFocusedSessionConnector().sessionId() : ''),
@@ -57,7 +76,7 @@ export function SplitChatPane({
         <Box flexDirection="column" flexGrow={1} justifyContent="center" alignItems="center" overflow="hidden">
           {landingInFlight() ? (
             <Text color={t.textInstruction} wrap="truncate-end">
-              opening the focused chat…
+              {daemonWaitLine ?? 'opening the focused chat…'}
             </Text>
           ) : (
             <InteractiveRow id="split:chat:new-session" directActivate hoverStyle="row-fill" onActivate={onNewSession}>

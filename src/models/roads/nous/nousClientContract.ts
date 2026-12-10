@@ -13,8 +13,8 @@ import { compareClientContractVersions, readAnswerText } from '../../../engine/r
 
 const NOUS_PORTAL_CLIENT_ID = 'hermes-cli'
 const NOUS_PORTAL_SIGNIN_SCOPE = 'inference:invoke'
-const NOUS_CLIENT_CONTRACT_RELEASE = '0.23.6'
-const NOUS_CLIENT_CONTRACT_AS_OF = '2026-12-07'
+const NOUS_CLIENT_CONTRACT_RELEASE = '1.0.0'
+const NOUS_CLIENT_CONTRACT_AS_OF = '2026-12-10'
 const NOUS_CLIENT_SOURCE_DEFAULT_BASE = 'https://api.github.com'
 const NOUS_CLIENT_SOURCE_REPO = 'NousResearch/hermes-agent'
 const NOUS_CLIENT_SOURCE_FILE = 'hermes_cli/auth_constants.py'
@@ -254,7 +254,11 @@ export function peekNousClient(io?: NousClientIo & { force?: boolean }): Promise
       try { writeNousClientRecord({ ...fresh, lastFailure: { atMs: now(), words: answer.words.slice(0, 256) } }) } catch (error) { passedOver(error) }
       return { kind: 'read', answer, learned: false }
     }
-    const newest = compareClientContractVersions(answer.facts.release, fresh.learned?.release ?? NOUS_CLIENT_CONTRACT_RELEASE) > 0
+    const floor =
+      fresh.learned !== undefined && compareClientContractVersions(fresh.learned.release, NOUS_CLIENT_CONTRACT_RELEASE) > 0
+        ? fresh.learned.release
+        : NOUS_CLIENT_CONTRACT_RELEASE
+    const newest = compareClientContractVersions(answer.facts.release, floor) > 0
     const next: NousClientRecord = { ...fresh, lastPeekAtMs: now() }
     delete next.lastFailure
     if (newest) next.learned = { ...answer.facts, learnedAtMs: now(), from: answer.from }

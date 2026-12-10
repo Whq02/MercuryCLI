@@ -328,9 +328,43 @@ export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'inf
 
 export const ENGINE_HEALTH_LABEL = ENGINE_WORDS
 
-type EngineHealthIo = Pick<ServeIo, 'env' | 'home' | 'platform' | 'servedFile' | 'helperFile'> & { arch?: string; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined>; served?: readonly EngineServed[] }
+type EngineHealthIo = Pick<ServeIo, 'env' | 'home' | 'platform' | 'servedFile' | 'helperFile' | 'signal'> & { arch?: string; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined>; served?: readonly EngineServed[]; fetchImpl?: typeof fetch }
+
+type RunningEngineHealth = { backend?: keyof typeof ENGINE_BACKEND_WORDS; device?: string; words?: string }
+
+async function readRunningEngineHealth(port: number, io: Pick<EngineHealthIo, 'signal' | 'fetchImpl'>): Promise<RunningEngineHealth | null> {
+  if (io.signal?.aborted) return null
+  const timer = AbortSignal.timeout(1_500)
+  const signal = io.signal !== undefined ? AbortSignal.any([io.signal, timer]) : timer
+  try {
+    const response = await (io.fetchImpl ?? fetch)(`http://127.0.0.1:${port}/health`, { signal })
+    if (!response.ok) return null
+    const body = (await response.json()) as { backend?: unknown; device?: unknown; engine?: { words?: unknown } }
+    if (body === null || typeof body !== 'object') return null
+    const backend = typeof body.backend === 'string' && body.backend in ENGINE_BACKEND_WORDS ? (body.backend as keyof typeof ENGINE_BACKEND_WORDS) : undefined
+    const device = typeof body.device === 'string' && body.device.trim() !== '' ? body.device.trim() : undefined
+    const words = typeof body.engine?.words === 'string' && body.engine.words.trim() !== '' ? body.engine.words.trim() : undefined
+    return { ...(backend !== undefined ? { backend } : {}), ...(device !== undefined ? { device } : {}), ...(words !== undefined ? { words } : {}) }
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
+}
 
 export async function readEngineHealth(io: EngineHealthIo = serveIo ?? {}): Promise<{ status: 'ok' | 'warn' | 'info'; evidence: string; fix?: string }> {
+  const { servedByEngine } = await import('../../local-engine/serve.js')
+  const served = io.served ?? [...servedByEngine(io), ...servedByEngine({ ...io, role: HELPER_ROLE })]
+  if (served.length > 0) {
+    const live = await Promise.all(served.map(row => readRunningEngineHealth(row.port, io)))
+    const wordsList = [...new Set(live.map(info => info?.words).filter((w): w is string => w !== undefined))]
+    const words = wordsList.length > 0 ? wordsList.join(' and ') : 'llama.cpp'
+    const runsOn = [...new Set(served.map((row, index) => {
+      const info = live[index]
+      const backend = ENGINE_BACKEND_WORDS[info?.backend ?? row.backend ?? 'cpu']
+      return info?.device !== undefined ? `${backend} (${info.device})` : backend
+    }))].join(' and ')
+    return { status: 'ok', evidence: `${served.map(row => `${row.name} on 127.0.0.1:${row.port} · ${tokensWords(row.window)}`).join(' · ')} · ${words} · ${runsOn}` }
+  }
   const { findLocalEngine } = await import('../../local-engine/engine.js')
   const engine = await findLocalEngine(io)
   if (!engine.llamacpp.found) {
@@ -342,11 +376,8 @@ export async function readEngineHealth(io: EngineHealthIo = serveIo ?? {}): Prom
     const plan = await llamaCppInstallPlan(engine, io)
     return { status: 'warn', evidence, ...(plan !== null ? { fix: plan.kind === 'fetch' ? `/model installs release ${LLAMACPP_RELEASE.build}` : `needs ${plan.needs}` } : {}) }
   }
-  const { servedByEngine } = await import('../../local-engine/serve.js')
-  const served = io.served ?? [...servedByEngine(io), ...servedByEngine({ ...io, role: HELPER_ROLE })]
-  const runsOn = [...new Set((served.length > 0 ? served : [{ backend: undefined }]).map(row => ENGINE_BACKEND_WORDS[row.backend ?? engine.llamacpp.gpu?.backend ?? 'cpu']))].join(' and ')
-  if (served.length === 0) return { status: 'info', evidence: `${engine.llamacpp.words} · ${runsOn} · nothing served`, fix: '/model' }
-  return { status: 'ok', evidence: `${served.map(row => `${row.name} on 127.0.0.1:${row.port} · ${tokensWords(row.window)}`).join(' · ')} · ${engine.llamacpp.words} · ${runsOn}` }
+  const runsOn = ENGINE_BACKEND_WORDS[engine.llamacpp.gpu?.backend ?? 'cpu']
+  return { status: 'info', evidence: `${engine.llamacpp.words} · ${runsOn} · nothing served`, fix: '/model' }
 }
 
 function freePort(): Promise<number> {

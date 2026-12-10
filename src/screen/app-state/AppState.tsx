@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useContext, useMemo, useRef } from 'react'
 import { useClaim, useMount } from '../effects/effects.js'
 import { createStore } from '../../platform/primitives/store.js'
 import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
@@ -17,7 +17,9 @@ import { applySettingsChange } from '../../platform/settings/applySettingsChange
 import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { MailboxProvider } from './mailbox.js'
+import { AppStoreContext, useAppState, useAppStateMaybeOutsideOfProvider, useStoreOrThrow } from './appStoreContext.js'
 
+export { AppStoreContext, useAppState, useAppStateMaybeOutsideOfProvider }
 export {
   IDLE_SPECULATION_STATE,
 } from './AppStateStore.js'
@@ -26,8 +28,6 @@ export type {
   AppStateStore,
   SpeculationState,
 } from './AppStateStore.js'
-
-export const AppStoreContext: React.Context<AppStateStore | null> = React.createContext<AppStateStore | null>(null)
 
 const HasAppStateProviderContext: React.Context<boolean> = React.createContext<boolean>(false)
 
@@ -89,20 +89,6 @@ export function AppStateProvider({
   )
 }
 
-function useStoreOrThrow(): AppStateStore {
-  const store = useContext(AppStoreContext)
-  if (!store) {
-    throw new ReferenceError('useAppState/useSetAppState must be used inside an AppStateProvider')
-  }
-  return store
-}
-
-export function useAppState<Selected>(selector: (state: AppState) => Selected): Selected {
-  const store = useStoreOrThrow()
-  const getSnapshot = () => selector(store.getState())
-  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
-}
-
 export function useSetAppState(): (updater: (prevState: AppState) => AppState) => void {
   const store = useStoreOrThrow()
   return useCallback(updater => store.setState(updater), [store])
@@ -112,18 +98,7 @@ export function useAppStateStore(): AppStateStore {
   return useStoreOrThrow()
 }
 
-const NOOP_SUBSCRIBE = (): (() => void) => () => {}
-
 export function useSetAppStateMaybe(): ((updater: (prevState: AppState) => AppState) => void) | null {
   const store = useContext(AppStoreContext)
   return useMemo(() => (store === null ? null : updater => store.setState(updater)), [store])
-}
-
-export function useAppStateMaybeOutsideOfProvider<Selected>(
-  selector: (state: AppState) => Selected,
-): Selected | undefined {
-  const store = useContext(AppStoreContext)
-  const subscribe = store ? store.subscribe : NOOP_SUBSCRIBE
-  const getSnapshot = () => (store ? selector(store.getState()) : undefined)
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }

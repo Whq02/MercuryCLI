@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { killChildOnAbort } from '../../platform/processes/processGroup.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { readFileSync } from 'node:fs'
 import { freemem } from 'node:os'
@@ -13,15 +14,16 @@ type Headroom = {
 let cached: { at: number; value: Headroom } | null = null
 const CACHE_MS = 15_000
 
-export async function deviceHeadroom(): Promise<Headroom> {
+export async function deviceHeadroom(signal?: AbortSignal): Promise<Headroom> {
   if (cached && Date.now() - cached.at < CACHE_MS) return cached.value
   let value: Headroom = { availableB: freemem(), source: 'node:os' }
   try {
-    if (process.platform === 'darwin') {
+    if (process.platform === 'darwin' && !signal?.aborted) {
       const text = await new Promise<string>((resolve, reject) => {
-        execFile('vm_stat', [], { windowsHide: true, timeout: 2000, env: { ...subprocessEnv() } }, (err, stdout) =>
+        const child = execFile('vm_stat', [], { windowsHide: true, timeout: 2000, env: { ...subprocessEnv() } }, (err, stdout) =>
           err ? reject(err) : resolve(stdout),
         )
+        killChildOnAbort(child, signal)
       })
       const available = parseDarwinVmStat(text)
       if (available !== undefined && available > 0) value = { availableB: available, source: 'vm_stat' }
@@ -32,6 +34,6 @@ export async function deviceHeadroom(): Promise<Headroom> {
   } catch (error) {
     passedOver(error)
   }
-  cached = { at: Date.now(), value }
+  if (!signal?.aborted) cached = { at: Date.now(), value }
   return value
 }

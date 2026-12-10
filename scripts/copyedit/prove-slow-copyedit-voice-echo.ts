@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
-import { chmodSync, closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
-import { standInMachineEnv } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { searchPath } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const ENGINE = 'humanizer-iq2-xs-qat'
@@ -94,13 +94,7 @@ writeFileSync(join(bankModel, 'SHA256SUMS'), `${SHA256}  ${FILE}\n`)
 writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${FILE}`]: { path: bankModel, bytes: BYTES, verifiedAt: new Date().toISOString(), sha256: SHA256, check: 'manifest' } } }))
 writeFileSync(join(scratch, 'voice.json'), JSON.stringify(VOICE))
 writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-if (process.platform === 'win32') {
-  const built = spawnSync(process.execPath, ['build', '--compile', join(scratch, 'stand-in.mjs'), '--outfile', join(bin, 'llama-server.exe')], { encoding: 'utf8', windowsHide: true, timeout: 120_000 })
-  if (built.status !== 0) throw new Error(`the stand-in llama-server.exe did not compile (${process.execPath} build --compile): ${built.stderr}`)
-} else {
-  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-  chmodSync(join(bin, 'llama-server'), 0o755)
-}
+writeLlamaServerStandIn(bin, join(scratch, 'stand-in.mjs'))
 writeFileSync(capture, '')
 
 try {
@@ -135,7 +129,7 @@ try {
       check('the engine was asked four times for the leaking paragraph and once for the honest one', asked.filter(row => row.key === 'A browser closes').length === 4 && asked.filter(row => row.key === 'Closing or expiry').length === 1, JSON.stringify(asked))
       check('every request carried the voice example', asked.length > 0 && asked.every(row => row.voiced), JSON.stringify(asked))
     },
-    { env: { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, PATH: [bin, ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin', dirname(nodeBinPath())])].join(delimiter), STAND_IN_CAPTURE: capture, ...standInMachineEnv({ kind: 'mac', ramGib: 32, metalMib: 24576, freeRamGib: 16, chip: 'Stand-in GPU' }) } },
+    { env: { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, PATH: searchPath(bin, '/usr/bin', '/bin', dirname(nodeBinPath())), STAND_IN_CAPTURE: capture, ...standInMachineEnv({ kind: 'mac', ramGib: 32, metalMib: 24576, freeRamGib: 16, chip: 'Stand-in GPU' }) } },
   )
 } finally {
   removeScratch(scratch)

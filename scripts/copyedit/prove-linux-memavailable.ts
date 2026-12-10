@@ -1,11 +1,15 @@
 #!/usr/bin/env bun
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { skipProof } from '../lib/captureDriver.ts'
+import { writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+
+if (process.platform === 'win32') skipProof('copyedit/prove-linux-memavailable', 'it makes the whole product believe it runs on Linux, then macOS, and that product starts a llama-server named without .exe, which Windows cannot start; the MemAvailable and purgeable readings are proven on those systems')
 
 const ENGINE = 'humanizer-iq2-xs-qat'
 const REPO = 'jialinyyzz/humanizer'
@@ -19,6 +23,9 @@ import { createServer } from 'node:http'
 const args = process.argv.slice(2)
 if (args.includes('--version')) {
   console.error('version: 13082 (build 13082, commit 5c28615)')
+  process.exit(0)
+}
+if (args.includes('--help') || args.includes('--list-devices')) {
   process.exit(0)
 }
 appendFileSync(process.env.STAND_IN_CAPTURE, JSON.stringify(args) + '\\n')
@@ -157,8 +164,7 @@ async function runScenario(label: string, preloadSource: string): Promise<{ star
   writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
   const preload = join(scratch, 'preload.mjs')
   writeFileSync(preload, preloadSource)
-  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-  chmodSync(join(bin, 'llama-server'), 0o755)
+  writeLlamaServerStandIn(bin, join(scratch, 'stand-in.mjs'))
 
   try {
     let starts: string[] = []

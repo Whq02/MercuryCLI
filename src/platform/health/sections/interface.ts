@@ -106,7 +106,7 @@ export function interfaceChecks(): CheckSpec[] {
       id: 'iface-shell-engine',
       label: 'Shell engine',
       timeoutMs: 30_000,
-      run: async () => {
+      run: async probeCtx => {
         const { engineSessionCeilingPinned, resolveEngineSessionCeiling, resolveShellEngine } = await SHELL_READS.engineSession()
         const { shellEngineArmWords } = await SHELL_READS.engineArm()
         const { getInitialSettings } = await import('../../settings/settings.js')
@@ -127,7 +127,7 @@ export function interfaceChecks(): CheckSpec[] {
         const { settleShellRecord, shellRecordNow } = await SHELL_READS.shellRecord()
         if (!wanted) {
           const { withDeadline } = await import('../../async/deadline.js')
-          await withDeadline(settleShellRecord(), 15_000, () => undefined)
+          await withDeadline(settleShellRecord(probeCtx?.signal), 15_000, () => undefined, { signal: probeCtx?.signal, onAbort: () => undefined })
         }
         const record = shellRecordNow()
         const serving = record === null ? 'no shell' : record.origin === 'shipped' ? 'the shipped bash' : record.origin === 'engine' ? 'the bundled engine' : systemBashLabel()

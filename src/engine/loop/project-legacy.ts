@@ -44,6 +44,7 @@ export function legacyYieldsOf(event: RunEvent): LegacyTurnYield[] {
     case 'run_started':
     case 'model_call_started':
     case 'model_permit':
+    case 'stream_retracted':
     case 'tool_started':
     case 'followup_drained':
     case 'hook_gate':

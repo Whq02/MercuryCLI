@@ -6,21 +6,18 @@ import React, {
 } from 'react'
 import { useLayoutClaim, usePublish } from '../effects/effects.js'
 import { setMonochromeTheme } from '../renderer/colorize.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { getGlobalConfig, saveGlobalConfig } from '../../platform/settings/config.js'
+import { saveGlobalConfig } from '../../platform/settings/config.js'
 import { DEFAULT_THEME_SETTING, resolveThemeSetting } from './systemTheme.js'
 import { syncOasisBgToTheme } from '../cockpit/oasisBg.js'
 import { useSessionAccent } from '../widgets/sessionAccent.js'
 import {
   getTheme,
   isMonochromeTheme,
-  REACHABLE_THEME_SETTINGS,
-  THEME_SETTINGS,
   type Theme,
   type ThemeName,
   type ThemeSetting,
 } from './theme.js'
-import { isOneOf } from '../../platform/primitives/isOneOf.js'
+import { currentStoredThemeSetting, initialThemeSetting } from './storedThemeSetting.js'
 
 type ThemeContextValue = {
   resolvedTheme: ThemeName
@@ -44,21 +41,7 @@ const DEFAULT_CONTEXT: ThemeContextValue = {
 
 const ThemeContext = createContext<ThemeContextValue>(DEFAULT_CONTEXT)
 
-function initialThemeSetting(initialState?: ThemeSetting): ThemeSetting {
-  if (initialState !== undefined) return initialState
-  const pin = flagEnv('MERCURY_THEME_PIN')
-  if (pin !== undefined && isOneOf(THEME_SETTINGS, pin)) {
-    return pin
-  }
-  const stored = getGlobalConfig().theme
-  return isOneOf(REACHABLE_THEME_SETTINGS, stored)
-    ? stored
-    : DEFAULT_THEME_SETTING
-}
-
-export function currentStoredThemeSetting(): ThemeSetting {
-  return initialThemeSetting()
-}
+export { currentStoredThemeSetting }
 
 export function ThemeProvider({ children, initialState, onThemeSave }: {
   children?: React.ReactNode

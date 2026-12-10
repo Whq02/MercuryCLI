@@ -65,6 +65,7 @@ export function openAttemptBlocks(ctx: OpenaiAttemptCtx) {
   }
 
   let messageStarted = false
+  let visibleTextStarted = false
   const blocks = {
     index: -1,
     open: null as
@@ -128,6 +129,7 @@ export function openAttemptBlocks(ctx: OpenaiAttemptCtx) {
     })
   }
   function* streamDelta(kind: 'thinking' | 'text', text: string): Generator<StreamEvent | AssistantMessage> {
+    if (kind === 'text' && text.trim().length > 0) visibleTextStarted = true
     yield* ensureMessageStart()
     yield* emitLeadingNotes()
     if (blocks.open?.kind !== kind) yield* openNewBlock(kind)
@@ -184,6 +186,9 @@ export function openAttemptBlocks(ctx: OpenaiAttemptCtx) {
   return {
     get messageStarted(): boolean {
       return messageStarted
+    },
+    get visibleTextStarted(): boolean {
+      return visibleTextStarted
     },
     set pendingTextPhase(phase: TextPhase | undefined) {
       pendingTextPhase = phase

@@ -19,7 +19,7 @@ import { type EffortAdjustedV1 } from '../../../effort/effort.js'
 import { retrySeconds } from '../../../../engine/requests/recoveryBudget.js'
 import type { TurnRetries } from '../../../../engine/requests/withRetry.js'
 import { takesBusyLadder } from '../../busyRetry.js'
-import { emptyStreamSpentWords } from '../../emptyStreamRetry.js'
+import { EMPTY_STREAM_TRIES, emptyStreamSpentWords } from '../../emptyStreamRetry.js'
 import {
   openaiEffortWireFact,
 } from '../responsesBridge.js'
@@ -81,10 +81,10 @@ export function withEffort(turn: OpenaiTurn, message: AssistantMessage): Assista
 }
 
 export function busyPrefix(turn: OpenaiTurn, line: string, fault: OpenaiFault): string {
-  const { retries: { busy, emptyEnd }, turnStartedAtMs } = turn
+  const { retries: { busy, emptyEnd, emptyHadInvisible }, turnStartedAtMs } = turn
   return busy !== undefined && takesBusyLadder(fault)
     ? `${API_ERROR_MESSAGE_PREFIX}: OpenAI stayed busy through ${busy.ladder.waitsMs.length} ${busy.ladder.waitsMs.length === 1 ? 'retry' : 'retries'} over ${retrySeconds(Date.now() - busy.ladder.startedAtMs)} — ${line.slice(`${API_ERROR_MESSAGE_PREFIX}: `.length)}`
     : emptyEnd
-      ? `${API_ERROR_MESSAGE_PREFIX}: ${emptyStreamSpentWords('OpenAI', Date.now() - turnStartedAtMs)} — ${line.slice(`${API_ERROR_MESSAGE_PREFIX}: `.length)}`
+      ? `${API_ERROR_MESSAGE_PREFIX}: ${emptyStreamSpentWords('OpenAI', Date.now() - turnStartedAtMs, EMPTY_STREAM_TRIES, emptyHadInvisible)} — ${line.slice(`${API_ERROR_MESSAGE_PREFIX}: `.length)}`
       : line
 }

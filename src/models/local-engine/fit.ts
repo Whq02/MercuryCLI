@@ -29,7 +29,14 @@ export function readEngineMachine(io: MachineIo = {}): EngineMachine {
   const gpu: EngineGpu | undefined =
     io.gpu ??
     (base.gpu !== undefined
-      ? { backend: base.gpu.backend, name: base.gpu.name, totalBytes: base.gpu.totalBytes, usableBytes: base.gpu.usableBytes, freeBytes: base.gpu.freeBytes }
+      ? {
+          backend: base.gpu.backend,
+          name: base.gpu.name,
+          totalBytes: base.gpu.totalBytes,
+          usableBytes: base.gpu.usableBytes,
+          freeBytes: base.gpu.freeBytes,
+          ...(base.gpu.estimated === true ? { estimated: true, ...(base.gpu.contextAllowanceBytes !== undefined ? { contextAllowanceBytes: base.gpu.contextAllowanceBytes } : {}) } : {}),
+        }
       : undefined)
   return {
     platform: base.platform,
@@ -46,13 +53,21 @@ function gibOf(bytes: number): number {
   return bytes / GIB
 }
 
-export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' | 'llamaBuild' | 'verdicts'>, line?: { point: EngineCheckpoint; window: number; name?: string }): Parameters<typeof placeEngine>[2] {
+export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' | 'llamaBuild' | 'verdicts' | 'freeBytes'>, line?: { point: EngineCheckpoint; window: number; name?: string }): Parameters<typeof placeEngine>[2] {
   const projected = line === undefined ? undefined : machine.verdicts?.(line.point, line.window, line.name)
-  return { cpuBytes: machine.usableBytes, ...(machine.gpu !== undefined ? { gpu: machine.gpu } : {}), ...(machine.llamaBuild !== undefined ? { llamaBuild: machine.llamaBuild } : {}), ...(projected !== undefined ? { projected } : {}) }
+  return {
+    cpuBytes: machine.usableBytes,
+    ...(machine.freeBytes !== undefined ? { availableRamBytes: machine.freeBytes } : {}),
+    ...(machine.gpu !== undefined ? { gpu: machine.gpu } : {}),
+    ...(machine.llamaBuild !== undefined ? { llamaBuild: machine.llamaBuild } : {}),
+    ...(projected !== undefined ? { projected } : {}),
+  }
 }
 
-export function engineStartTight(placed: { fits: boolean; backend: EngineBackend; memoryBytes: number }, freeBytes: number): boolean {
-  return !(placed.fits && onCard(placed.backend)) && freeBytes < placed.memoryBytes
+export function engineStartTight(placed: { fits: boolean; backend: EngineBackend; placement?: string; memoryBytes: number; baseMemoryBytes?: number; hostMemoryBytes?: number }, freeBytes: number): boolean {
+  if (placed.fits && onCard(placed.backend) && placed.placement !== 'gpu-cpu') return false
+  const need = placed.baseMemoryBytes ?? (placed.placement === 'gpu-cpu' ? (placed.hostMemoryBytes ?? placed.memoryBytes) : placed.memoryBytes)
+  return freeBytes < need
 }
 
 function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachine): EngineFit {
@@ -60,11 +75,17 @@ function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachi
   return {
     ...(machine.freeBytes !== undefined && engineStartTight(placed, machine.freeBytes) ? { tight: true as const } : {}),
     ...(placed.cpuFallback === true ? { cpuFallback: true as const } : {}),
+    ...(placed.estimatedGpu === true ? { estimatedGpu: true as const, ...(placed.contextAllowanceBytes !== undefined ? { contextAllowanceMib: Math.round(placed.contextAllowanceBytes / (1024 ** 2)) } : {}) } : {}),
     verdict: placed.fits ? 'fits' : 'too-big',
     neededGib: gibOf(placed.needBytes),
     availableGib: gibOf(placed.limitBytes),
     memoryGib: gibOf(placed.memoryBytes),
+    baseMemoryGib: gibOf(placed.baseMemoryBytes),
+    promptCacheGib: placed.promptCacheGib,
     backend: placed.backend,
+    placement: placed.placement,
+    ...(placed.fitTargetMib !== undefined ? { fitTargetMib: placed.fitTargetMib } : {}),
+    ...(placed.gpuAllocatedBytes !== undefined ? { gpuAllocatedGib: gibOf(placed.gpuAllocatedBytes) } : {}),
     kv: placed.kv,
     parts: { weightsGib: gibOf(placed.parts.weights), cacheGib: gibOf(placed.parts.cache), promptCacheGib: gibOf(placed.parts.promptCache), runtimeGib: gibOf(placed.parts.runtime) },
   }
@@ -77,10 +98,9 @@ export function engineLadder(point: EngineCheckpoint, machine: EngineMachine): E
 }
 
 export function chosenEngineWindow(ladder: readonly EngineLadderRung[]): number {
-  const fitting = ladder.filter(rung => rung.fit.verdict === 'fits')
-  const starting = fitting.filter(rung => rung.fit.tight !== true)
-  const onGpu = starting.filter(rung => rung.fit.backend !== 'cpu')
-  return onGpu.at(-1)?.window ?? starting.at(-1)?.window ?? fitting.at(-1)?.window ?? ladder[0]?.window ?? ENGINE_AGENT_FLOOR
+  const startingWholeGpu = ladder.filter(rung => rung.fit.verdict === 'fits' && rung.fit.tight !== true && rung.fit.placement === 'gpu')
+  if (startingWholeGpu.length > 0) return startingWholeGpu.at(-1)!.window
+  return ladder[0]?.window ?? ENGINE_AGENT_FLOOR
 }
 
 export function reachesAgentFloor(ladder: readonly EngineLadderRung[]): boolean {

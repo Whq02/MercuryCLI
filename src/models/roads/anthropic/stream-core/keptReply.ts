@@ -24,8 +24,9 @@ export function keepsTheReply(
   newMessages: readonly AssistantMessage[],
   contentBlocks: readonly (BetaContentBlock | ConnectorTextBlock | undefined)[],
   stoppedBlockIndices: ReadonlySet<number>,
+  hasTransportCut: boolean = false,
 ): boolean {
-  if (continuesACutReply(messages)) return false
+  if (hasTransportCut && continuesACutReply(messages)) return false
   const whole = newMessages.some(message => message.isApiErrorMessage !== true && message.message.content.some(block => block.type === 'tool_use' || said(block)))
   return whole || contentBlocks.some((block, index) => block !== undefined && !stoppedBlockIndices.has(index) && said(block))
 }

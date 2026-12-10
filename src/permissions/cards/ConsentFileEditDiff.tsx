@@ -3,7 +3,7 @@ import * as React from 'react'
 import { useState } from 'react'
 import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.js'
 import { useKeybinding } from '../../screen/keys/useKeybinding.js'
-import { EditDiff } from '../../tools/edit/EditDiff.js'
+import { EditDiff } from '../../screen/tool-views/kit/EditDiff.js'
 import { consentBodyBudget, consentContentWidth } from './consentBodyBudget.js'
 
 type Edit = { old_string?: string; new_string?: string; replace_all?: boolean }

@@ -10,6 +10,7 @@ import { LLAMACPP_RELEASE, type LlamaGlibcShort, type LlamaReleasePick } from '.
 import { llamaGlibcWords, pickLlamaRelease } from '../local-engine/server/llama.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
+import { freeMemoryGapWords } from '../local-fit/index.js'
 import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, ggufRoomWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
 import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufHubOptions, ggufLargestFirst, ggufModelName, ggufPlanOf, ggufRowName, ggufTooLargeWords, localGgufHeaders, withProjector, type GgufChoice, type GgufModel } from './ggufModels.js'
@@ -57,7 +58,7 @@ const ownEngineWords = (short: LlamaGlibcShort | undefined): string =>
     : `install llama.cpp ${LLAMACPP_RELEASE.build} or newer from github.com/ggml-org/llama.cpp (it publishes no build that Mercury fetches for this machine), then look again`
 
 const idleWords = `sleeps after ${GGUF_IDLE_SECONDS / 60} minutes idle`
-const roomWords = (needBytes: number, freeBytes: number): string => `needs ${gibWords(needBytes)}, ${gibWords(freeBytes)} free now · other apps make room`
+const roomWords = (needBytes: number, freeBytes: number): string => `needs ${gibWords(needBytes)}, ${gibWords(freeBytes)} free now (${freeMemoryGapWords(needBytes, freeBytes)}) · other apps make room`
 const waiting: Readonly<Record<SetupLine, string>> = { model: 'reading the file', engine: 'finding a llama.cpp that loads it', window: 'from the fit', start: 'serves on 127.0.0.1', prove: 'one turn that reads a file with a tool' }
 
 function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: string; short: string } {

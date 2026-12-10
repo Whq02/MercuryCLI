@@ -18,6 +18,7 @@ export const LOCAL_FIT_CPU_SHARE = 0.7
 export const LOCAL_FIT_METAL_TARGET_BYTES = GIB
 export const LOCAL_FIT_EXTERNAL_MARGIN_BYTES = 512 * MIB
 export const LOCAL_FIT_CPU_RUNTIME_BYTES = 2 * GIB
+export const LOCAL_FIT_CONTEXT_ALLOWANCE_BYTES = 350 * MIB
 
 export type LocalGpuBackend = 'metal' | 'cuda' | 'vulkan'
 export type LocalBackend = LocalGpuBackend | 'cpu'
@@ -32,6 +33,8 @@ export type LocalMachineGpu = {
   freeBytes: number
   reserveBytes: number
   source: string
+  estimated?: boolean
+  contextAllowanceBytes?: number
 }
 
 export type LocalMachine = {
@@ -119,10 +122,34 @@ async function probeWindowsAdapters(io: LocalMachineIo): Promise<WindowsAdapterP
   }
 }
 
-export function discreteGpuOf(backend: 'cuda' | 'vulkan', name: string, totalBytes: number, freeBytes: number, source: string, usableBytes?: number): LocalMachineGpu {
-  const reserveBytes = usableBytes !== undefined ? Math.max(0, totalBytes - usableBytes) : llamaCardKeptBytes(totalBytes)
-  const usable = usableBytes ?? Math.max(0, totalBytes - reserveBytes)
-  return { kind: 'discrete', backend, name, totalBytes, usableBytes: usable, freeBytes, reserveBytes, source }
+export function discreteGpuRoomBytes(totalBytes: number, freeBytes: number, contextAllowanceBytes = 0): number {
+  const effectiveFree = Math.max(0, Math.min(totalBytes, freeBytes) - Math.max(0, contextAllowanceBytes))
+  return Math.max(0, effectiveFree - llamaCardKeptBytes(totalBytes))
+}
+
+export function discreteGpuOf(
+  backend: 'cuda' | 'vulkan',
+  name: string,
+  totalBytes: number,
+  freeBytes: number,
+  source: string,
+  options?: number | { usableBytes?: number; estimated?: boolean; contextAllowanceBytes?: number },
+): LocalMachineGpu {
+  const opts = typeof options === 'number' ? { usableBytes: options } : options
+  const reserveBytes = llamaCardKeptBytes(totalBytes)
+  const contextAllowanceBytes = opts?.contextAllowanceBytes ?? (opts?.estimated === true ? LOCAL_FIT_CONTEXT_ALLOWANCE_BYTES : 0)
+  const usable = opts?.usableBytes ?? discreteGpuRoomBytes(totalBytes, freeBytes, contextAllowanceBytes)
+  return {
+    kind: 'discrete',
+    backend,
+    name,
+    totalBytes,
+    usableBytes: usable,
+    freeBytes,
+    reserveBytes,
+    source,
+    ...(opts?.estimated === true ? { estimated: true, contextAllowanceBytes } : {}),
+  }
 }
 
 export function unifiedGpuOf(name: string, workingSetBytes: number, source: string): LocalMachineGpu {
@@ -138,7 +165,11 @@ export function readStandInLocalMachine(env?: NodeJS.ProcessEnv): LocalMachine |
       ? undefined
       : raw.gpu.kind === 'unified'
         ? unifiedGpuOf(raw.gpu.name, raw.gpu.usableBytes ?? raw.gpu.totalBytes, raw.gpu.source ?? "Metal's working set")
-        : discreteGpuOf(raw.gpu.backend, raw.gpu.name, raw.gpu.totalBytes, raw.gpu.freeBytes ?? raw.gpu.totalBytes, raw.gpu.source ?? 'stand-in', raw.gpu.usableBytes)
+        : discreteGpuOf(raw.gpu.backend, raw.gpu.name, raw.gpu.totalBytes, raw.gpu.freeBytes ?? raw.gpu.totalBytes, raw.gpu.source ?? 'stand-in', {
+            ...(raw.gpu.usableBytes !== undefined ? { usableBytes: raw.gpu.usableBytes } : {}),
+            ...(raw.gpu.estimated === true ? { estimated: true } : {}),
+            ...(raw.gpu.contextAllowanceBytes !== undefined ? { contextAllowanceBytes: raw.gpu.contextAllowanceBytes } : {}),
+          })
   const gpuState: LocalGpuState = raw.gpuState ?? (gpu !== undefined ? 'present' : 'none')
   const chip = raw.chip ?? gpu?.name ?? (raw.platform === 'darwin' ? 'this Mac' : 'this machine')
   return {
@@ -159,7 +190,7 @@ export function localMachineFrom(input: {
   availableRamBytes?: number
   chip?: string
   gpuState?: LocalGpuState
-  gpu?: LocalMachineGpu | { backend: LocalGpuBackend; name: string; totalBytes: number; usableBytes: number; freeBytes: number; source?: string }
+  gpu?: LocalMachineGpu | { backend: LocalGpuBackend; name: string; totalBytes: number; usableBytes: number; freeBytes: number; source?: string; estimated?: boolean; contextAllowanceBytes?: number }
 }): LocalMachine {
   const standIn = input.ramBytes === undefined ? readStandInLocalMachine() : undefined
   const platform = input.platform ?? standIn?.platform ?? process.platform
@@ -173,7 +204,11 @@ export function localMachineFrom(input: {
         ? input.gpu
         : input.gpu.backend === 'metal'
           ? unifiedGpuOf(input.gpu.name, input.gpu.usableBytes, input.gpu.source ?? 'llama.cpp')
-          : discreteGpuOf(input.gpu.backend, input.gpu.name, input.gpu.totalBytes, input.gpu.freeBytes, input.gpu.source ?? 'llama.cpp', input.gpu.usableBytes)
+          : discreteGpuOf(input.gpu.backend, input.gpu.name, input.gpu.totalBytes, input.gpu.freeBytes, input.gpu.source ?? 'llama.cpp', {
+              usableBytes: input.gpu.usableBytes,
+              ...(input.gpu.estimated === true ? { estimated: true } : {}),
+              ...(input.gpu.contextAllowanceBytes !== undefined ? { contextAllowanceBytes: input.gpu.contextAllowanceBytes } : {}),
+            })
   const gpuState: LocalGpuState = input.gpuState ?? (input.gpu === undefined && standIn !== undefined ? standIn.gpuState : gpu !== undefined ? 'present' : 'none')
   const availableRamBytes = input.availableRamBytes ?? standIn?.availableRamBytes
   return {
@@ -248,7 +283,7 @@ export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMa
         ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
         chip: card.name,
         gpuState: 'present',
-        gpu: discreteGpuOf('cuda', card.name, card.totalBytes, card.freeBytes ?? card.totalBytes, 'nvidia-smi'),
+        gpu: discreteGpuOf('cuda', card.name, card.totalBytes, card.freeBytes ?? card.totalBytes, 'nvidia-smi', { estimated: true }),
       }
     }
     if (family === 'linux') {
@@ -261,7 +296,7 @@ export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMa
           ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
           chip: amd.name,
           gpuState: 'present',
-          gpu: discreteGpuOf('vulkan', amd.name, amd.totalBytes, amd.totalBytes, 'rocm-smi'),
+          gpu: discreteGpuOf('vulkan', amd.name, amd.totalBytes, amd.totalBytes, 'rocm-smi', { estimated: true }),
         }
       }
       return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip: cpuModelWords() ?? 'Linux', gpuState: 'none' }
@@ -275,7 +310,7 @@ export async function readLocalMachine(io: LocalMachineIo = {}): Promise<LocalMa
         ...(availableRamBytes !== undefined ? { availableRamBytes } : {}),
         chip: win.name,
         gpuState: 'present',
-        gpu: discreteGpuOf('vulkan', win.name, win.totalBytes, win.totalBytes, 'Windows display adapter'),
+        gpu: discreteGpuOf('vulkan', win.name, win.totalBytes, win.totalBytes, 'Windows display adapter', { estimated: true }),
       }
     }
     return { platform, ramBytes, ramUsableBytes, ...(availableRamBytes !== undefined ? { availableRamBytes } : {}), chip: cpuModelWords() ?? 'Windows', gpuState: win.state }

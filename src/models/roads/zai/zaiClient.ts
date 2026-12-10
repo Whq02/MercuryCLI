@@ -4,6 +4,7 @@ import { getUserAgent } from '../requestHeaders.js'
 import { SseDecoder } from '../sseDecoder.js'
 import { toolCallSlot, toolCallId, type ToolCallAccumulator } from '../chatToolCallSlots.js'
 import { outageCauseOfFetchFailure, type OutageCause } from '../../../engine/requests/reconnectLadder.js'
+import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
 import { retryAfterHeaderMs } from '../../../engine/requests/retryAfter.js'
 import {
   createStreamActivityRelay,
@@ -133,6 +134,7 @@ export interface ZaiFault {
   code: string
   message: string
   retryable: boolean
+  silentMs?: number
   status?: number
   retryAfterMs?: number
   stated?: true
@@ -312,7 +314,7 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
               kind: 'transport-error',
               code: 'fetch-failed',
               message: error instanceof Error ? error.message : String(error),
-              retryable: true,
+              retryable: !isPermanentFetchFailure(error),
               ...(outage !== null ? { outage } : {}),
             },
       }

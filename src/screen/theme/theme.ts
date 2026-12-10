@@ -1,5 +1,5 @@
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
-import { getSessionAccent } from '../widgets/sessionAccent.js'
+import { getSessionAccent } from '../widgets/sessionAccentState.js'
 import {
   AMBER,
   CRIMSON,

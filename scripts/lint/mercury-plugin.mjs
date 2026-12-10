@@ -401,6 +401,153 @@ export default {
         }
       },
     },
+    'no-tool-view-coupling': {
+      createOnce(context) {
+        const REACT_OR_YOGA_RE = /^(?:react|react-reconciler|yoga)(?:\/|$|-)/
+        const ALLOWED_TOOL_LEAVES_RE =
+          /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolErrorReason|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress|pathPrefix|readResolvedNames|sqliteRowTarget)(?:\.[cm]?[jt]sx?)?$/
+        const UI_SIDE_RE =
+          /(?:^|\/)src\/(?:screen|permissions\/cards)\/|(?:^|\/)src\/boot\/main\/interactiveLaunch\.tsx?$|(?:^|\/)src\/.*\.tsx$/
+        const resolveSpec = (fromFile, spec) => {
+          if (typeof spec !== 'string' || spec.length === 0) return null
+          const normalized = spec.replace(/\\/g, '/')
+          if (normalized.startsWith('src/')) return normalized
+          if (!normalized.startsWith('.')) return normalized
+          const abs = resolve(dirname(fromFile), normalized).replace(/\\/g, '/')
+          const idx = abs.lastIndexOf('/src/')
+          return idx >= 0 ? abs.slice(idx + 1) : normalized
+        }
+        const isTypeOnlyImport = node =>
+          node.importKind === 'type' ||
+          (Array.isArray(node.specifiers) && node.specifiers.length > 0 && node.specifiers.every(s => s.importKind === 'type'))
+        const isTypeOnlyExport = node =>
+          node.exportKind === 'type' ||
+          (Array.isArray(node.specifiers) && node.specifiers.length > 0 && node.specifiers.every(s => s.exportKind === 'type'))
+        let file = ''
+        let relFile = ''
+        let isToolFile = false
+        let isAllowedToolLeaf = false
+        let isScreenSide = false
+        let reported = false
+        let createRequireFns
+        let moduleNamespaces
+        let requireAliases
+        const isCreateRequireCall = node => {
+          if (!node || node.type !== 'CallExpression') return false
+          const callee = node.callee
+          if (callee?.type === 'Identifier' && createRequireFns.has(callee.name)) return true
+          if (
+            callee?.type === 'MemberExpression' &&
+            !callee.computed &&
+            callee.object?.type === 'Identifier' &&
+            moduleNamespaces.has(callee.object.name) &&
+            callee.property?.type === 'Identifier' &&
+            callee.property.name === 'createRequire'
+          ) {
+            return true
+          }
+          return false
+        }
+        const checkSpec = (node, spec) => {
+          const target = resolveSpec(file, spec)
+          if (target === null) return
+          if (isToolFile) {
+            if (
+              REACT_OR_YOGA_RE.test(target) ||
+              target.startsWith('src/screen/') ||
+              target.startsWith('src/permissions/cards/')
+            ) {
+              reported = true
+              context.report({
+                node,
+                message: `Tool execution code under src/tools/ cannot value-import React, src/screen/, or src/permissions/cards/ ("${spec}"). Type-only imports (\`import type\`) are allowed; put rendering in src/screen/tool-views/<family>.tsx and register it in src/screen/tool-views/registry.ts.`,
+              })
+              return
+            }
+            if (isAllowedToolLeaf && target.startsWith('src/tools/') && !ALLOWED_TOOL_LEAVES_RE.test(target)) {
+              reported = true
+              context.report({
+                node,
+                message: `Shared tool leaf "${relFile}" cannot value-import non-leaf tool module ("${spec}"). Shared leaves under src/tools/kit/ may only value-import platform/engine leaves or other allowed tool leaves so screen views never pull tool execution code.`,
+              })
+            }
+            return
+          }
+          if (isScreenSide && target.startsWith('src/tools/') && !ALLOWED_TOOL_LEAVES_RE.test(target)) {
+            reported = true
+            context.report({
+              node,
+              message: `UI code cannot value-import tool execution or legacy tool-UI modules ("${spec}"). Type-only imports (\`import type\`) are allowed; look up views via findToolView() in src/screen/tool-views/registry.ts and read shared constants from src/tools/kit/toolMeta.ts, src/tools/kit/meta/, or src/tools/kit/names/.`,
+            })
+          }
+        }
+        return {
+          before() {
+            file = resolve(context.filename).replace(/\\/g, '/')
+            const srcIdx = file.lastIndexOf('/src/')
+            relFile = srcIdx >= 0 ? file.slice(srcIdx + 1) : file
+            isToolFile = /(?:^|\/)src\/tools\//.test(file)
+            isAllowedToolLeaf = isToolFile && ALLOWED_TOOL_LEAVES_RE.test(relFile)
+            isScreenSide = UI_SIDE_RE.test(file)
+            reported = false
+            createRequireFns = new Set(['createRequire'])
+            moduleNamespaces = new Set()
+            requireAliases = new Set()
+            return isToolFile || isScreenSide
+          },
+          ImportDeclaration(node) {
+            const src = node.source?.value
+            if (src === 'module' || src === 'node:module') {
+              for (const s of node.specifiers ?? []) {
+                if (s.type === 'ImportSpecifier' && s.imported?.name === 'createRequire' && s.local?.name) {
+                  createRequireFns.add(s.local.name)
+                } else if ((s.type === 'ImportDefaultSpecifier' || s.type === 'ImportNamespaceSpecifier') && s.local?.name) {
+                  moduleNamespaces.add(s.local.name)
+                }
+              }
+            }
+            if (isTypeOnlyImport(node)) return
+            checkSpec(node, src)
+          },
+          VariableDeclarator(node) {
+            if (node.id?.type === 'Identifier' && isCreateRequireCall(node.init)) {
+              requireAliases.add(node.id.name)
+            }
+          },
+          ExportNamedDeclaration(node) {
+            if (!node.source || isTypeOnlyExport(node)) return
+            checkSpec(node, node.source.value)
+          },
+          ExportAllDeclaration(node) {
+            if (!node.source || node.exportKind === 'type') return
+            checkSpec(node, node.source.value)
+          },
+          ImportExpression(node) {
+            const spec = literalString(node.source)
+            if (spec !== null) checkSpec(node, spec)
+          },
+          CallExpression(node) {
+            if (node.arguments.length < 1) return
+            const spec = literalString(node.arguments[0])
+            if (spec === null) return
+            if (
+              (node.callee?.type === 'Identifier' && (node.callee.name === 'require' || requireAliases.has(node.callee.name))) ||
+              isCreateRequireCall(node.callee)
+            ) {
+              checkSpec(node, spec)
+            }
+          },
+          'Program:exit'(node) {
+            if (isToolFile && file.endsWith('.tsx') && !reported) {
+              context.report({
+                node,
+                message: `Tool files under src/tools/ cannot be .tsx. Move JSX rendering to src/screen/tool-views/<family>.tsx and register it in src/screen/tool-views/registry.ts.`,
+              })
+            }
+          },
+        }
+      },
+    },
     'shared-prefix-section-class': {
       createOnce(context) {
         const SESSION_IDENT_RE = /\b(getSessionId|scratchpadLineFor|composeEntryPage|memoryAtStartForSession)\b/
@@ -444,23 +591,38 @@ export default {
           'parseMetalWorkingSet',
           'parseNvidiaSmiLine',
         ])
-        const LOCAL_FIT_PATTERNS = /recommendedMaxWorkingSetSize|MemAvailable:\\s|page size of \\(\\d\+\\) bytes/
+        const LOCAL_FIT_NAME_RE = /^(?:METAL_DEFAULT_WORKING_SET|.*WORKING_SET.*|.*USABLE_MEMORY_SHARE.*|parse(?:NvidiaSmi|RocmSmi|MetalWorking|DarwinVmStat|LinuxMemAvailable).*)$/
+        const LOCAL_FIT_PATTERNS = /recommendedMaxWorkingSetSize|MemAvailable:\\s|page size of \\(\\d\+\\) bytes|--query-gpu=memory\.|--showmeminfo/
+        const TOTAL_MEM_IDENT_RE = /^(?:totalMemoryBytes|totalBytes|ramBytes|machineBytes)$/
+        const SHARE_IDENT_RE = /(?:WORKING_SET|MEMORY_SHARE|RAM_SHARE|USABLE_SHARE)$/
         const LOCAL_FIT_MSG = 'Local model sizing and machine-memory probing belong in src/models/local-fit/ (use readLocalMachine, evaluateLocalFit, or readAvailableRamBytes).'
-        let inLocalFit = false
+        const isTotalMemExpr = expr =>
+          (expr.type === 'Identifier' && TOTAL_MEM_IDENT_RE.test(expr.name)) ||
+          (expr.type === 'CallExpression' && expr.callee?.type === 'Identifier' && expr.callee.name === 'totalmem')
+        const isFractionExpr = expr =>
+          (expr.type === 'Literal' && typeof expr.value === 'number' && expr.value > 0 && expr.value < 1) ||
+          (expr.type === 'Identifier' && SHARE_IDENT_RE.test(expr.name))
+        let skip = false
         return {
           before() {
             const normalized = context.filename.replaceAll('\\', '/')
-            inLocalFit = normalized.includes('/src/models/local-fit/')
-            return !inLocalFit
+            skip = normalized.includes('/src/models/local-fit/') || normalized.endsWith('/src/models/hosting/ssh.ts') || normalized.endsWith('/src/integrations/media/host.ts')
+            return !skip
           },
           VariableDeclarator(node) {
-            if (node.id.type === 'Identifier' && LOCAL_FIT_NAMES.has(node.id.name)) {
+            if (node.id.type === 'Identifier' && (LOCAL_FIT_NAMES.has(node.id.name) || LOCAL_FIT_NAME_RE.test(node.id.name))) {
               context.report({ node, message: `${node.id.name}: ${LOCAL_FIT_MSG}` })
             }
           },
           FunctionDeclaration(node) {
-            if (node.id && LOCAL_FIT_NAMES.has(node.id.name)) {
+            if (node.id && (LOCAL_FIT_NAMES.has(node.id.name) || LOCAL_FIT_NAME_RE.test(node.id.name))) {
               context.report({ node, message: `${node.id.name}: ${LOCAL_FIT_MSG}` })
+            }
+          },
+          BinaryExpression(node) {
+            if (node.operator !== '*') return
+            if ((isTotalMemExpr(node.left) && isFractionExpr(node.right)) || (isTotalMemExpr(node.right) && isFractionExpr(node.left))) {
+              context.report({ node, message: `Do not multiply total memory by a share outside src/models/local-fit/: ${LOCAL_FIT_MSG}` })
             }
           },
           Literal(node) {

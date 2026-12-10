@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, delimiter, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { validateAgentIdentifier } from '../../../crew/agents/codec.js'
 import { parseFrontmatter, type FrontmatterData } from '../../../platform/text/frontmatterParser.js'
-import { bundledReleaseMissingFor } from '../bundled/index.js'
+import { bundledNoReleaseDefect, bundledReleaseMissingFor } from '../bundled/index.js'
 import {
   HOOK_EVENT_NAMES,
   type ExtensionManifest,
@@ -434,7 +434,7 @@ export function resolveContributions(
       }
       const missing = parseExtensionId(id)?.label === 'mercury' ? bundledReleaseMissingFor(root, name, files) : null
       if (missing !== null) {
-        defects.push(`server ${key}: no release for ${missing}`)
+        defects.push(bundledNoReleaseDefect(key, missing))
         continue
       }
     }

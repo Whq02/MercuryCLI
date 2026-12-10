@@ -11,7 +11,7 @@ import { getSessionId } from '../../../boot/process-state/processState.js'
 import { DEVIN_ENV_KEY, DEVIN_SIGN_IN_EXPIRED_WORDS, devinServerBase, markDevinSignInExpired, readDevinSignIn, resolveDevinAccount, resolveDevinCredential } from './devinAccounts.js'
 import { devinListedModel, getCachedDevinCatalogue } from './devinCatalogue.js'
 import { devinWireId } from '../../facts/pins/devinPins.js'
-import { DEVIN_CUT_STREAM_POLICY, devinChatUrl, devinRefusesCredential, streamDevinChat } from './devinClient.js'
+import { devinChatUrl, devinRefusesCredential, streamDevinChat } from './devinClient.js'
 
 const DEVIN_OUTPUT_TOKENS = 64_000
 const DEVIN_LIST_BOUND_MS = 20_000
@@ -45,7 +45,6 @@ const devinLaneProfile: CompatLaneProfile = {
   requestUrl: () => devinChatUrl(devinServerBase()),
   wireModelId: devinWireId,
   omitsToolChoice: true,
-  partialFaultPolicy: DEVIN_CUT_STREAM_POLICY,
   buildExtras: buildDevinExtras,
   outputCeiling: model => devinListedModel(getCachedDevinCatalogue(), model)?.maxOutputTokens || undefined,
   recordsSignInRefusal: fault => devinRefusesCredential(fault.code),

@@ -23,6 +23,7 @@ import {
 import { getCwd } from '../../platform/files/cwd.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { formatFileSize } from '../../platform/text/format.js'
+import { GREP_TOOL_META } from '../kit/meta/grep.js'
 import { globSearchDepth, resolveSearchGlob, splitGrepGlobField } from '../glob/globPattern.js'
 import {
   FILE_NOT_FOUND_CWD_NOTE,
@@ -50,13 +51,6 @@ import { getDescription, GREP_TOOL_NAME, rankedModeEnabled } from './prompt.js'
 import { discoveryArgs, documentTypeArgs, MAX_DOCUMENTS, searchDocuments } from './documentSearch.js'
 import { rankedRefusal, rankedScope, rankedSearch, renderRanked, type RankedPass } from './rankedSearch.js'
 import { isSearchableDocument, SEARCHABLE_DOCUMENT_EXTENSIONS } from '../kit/documentText.js'
-import {
-  getToolUseSummary,
-  isResultTruncated,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-} from './rows.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 
@@ -115,9 +109,9 @@ const rankedInputSchema = inputSchema.extend({
     ),
 })
 
-type Input = z.infer<typeof rankedInputSchema>
+export type Input = z.infer<typeof rankedInputSchema>
 
-type Output = {
+export type Output = {
   mode?: 'content' | 'files_with_matches' | 'count'
   numFiles: number
   filenames: string[]
@@ -1044,10 +1038,10 @@ function mapGrepResultToBlock(output: Output, toolUseID: string) {
 }
 
 export const GrepTool = buildTool({
-  name: GREP_TOOL_NAME,
-  userFacingName: () => 'Search',
+  name: GREP_TOOL_META.name,
   strict: true,
-  isReadOnly: () => true,
+  userFacingName: GREP_TOOL_META.userFacingName,
+  isReadOnly: GREP_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   maxResultSizeChars: 20_000,
   straightQuoteInputs: ['pattern', 'path', 'glob'],
@@ -1057,15 +1051,9 @@ export const GrepTool = buildTool({
   get outputSchema() {
     return rankedModeEnabled() ? rankedOutputSchema : outputSchema
   },
-  isSearchOrReadCommand: () => ({ isSearch: true, isRead: false }),
-  getToolUseSummary,
-  isResultTruncated,
-  renderToolUseMessage,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  getActivityDescription(input?: Partial<Input>) {
-    return input?.pattern ? `Searching for ${input.pattern}` : 'Searching'
-  },
+  isSearchOrReadCommand: GREP_TOOL_META.isSearchOrReadCommand,
+  getToolUseSummary: GREP_TOOL_META.getToolUseSummary,
+  getActivityDescription: GREP_TOOL_META.getActivityDescription,
   getPath(input?: Partial<Input>) {
     return input?.path || getCwd()
   },

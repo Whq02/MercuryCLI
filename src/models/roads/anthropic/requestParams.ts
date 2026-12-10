@@ -14,6 +14,7 @@ import { logForDebugging } from 'src/platform/logs/debugLog.js'
 import { modelSupportsEffort, type EffortValue } from 'src/models/effort/effort.js'
 import type { EffortWireFact } from 'src/models/effort/effortStamp.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
+import { openTurnWaitClock } from '../streamFaultPolicy.js'
 import { returnValue } from 'src/platform/async/generators.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 import { safeParseJSON } from '../../../platform/storage/json.js'
@@ -192,6 +193,7 @@ export async function verifyApiKey(apiKey: string, isNonInteractiveSession: bool
           model,
           thinkingConfig: { type: 'disabled' },
           reconnect: false,
+          clock: openTurnWaitClock(),
         },
       ),
     )

@@ -3,18 +3,14 @@ import { extractConnectionErrorDetails } from './apiErrorDetails.js'
 import { outageSpentLine, outageWaitWords, type OutageWaitFacts } from './recoveryBudget.js'
 import { APIConnectionError, APIConnectionTimeoutError } from '../request-parts/sdkErrors.js'
 import { deepestErrorDetail, isStaleSocketCode, recentTransportFailure } from '../request-parts/transportEvidence.js'
+import { turnWaitBudgetMs } from '../../models/roads/streamFaultPolicy.js'
 
 const RECONNECT_FIRST_WAIT_MS = 5_000
 const RECONNECT_WAIT_CEILING_MS = 60_000
-const RECONNECT_BUDGET_DEFAULT_MINUTES = 10
-const RECONNECT_BUDGET_MAX_MINUTES = 24 * 60
 const CONNECT_TIMEOUT_RING_WINDOW_MS = 2_000
 
 export function reconnectBudgetMs(): number {
-  const raw = flagEnv('MERCURY_RECONNECT_BUDGET_MINUTES')
-  const pinned = raw === undefined || raw.trim() === '' ? Number.NaN : Number.parseFloat(raw)
-  const minutes = Number.isFinite(pinned) && pinned >= 0 ? Math.min(pinned, RECONNECT_BUDGET_MAX_MINUTES) : RECONNECT_BUDGET_DEFAULT_MINUTES
-  return minutes === 0 ? Infinity : minutes * 60_000
+  return turnWaitBudgetMs()
 }
 
 export function reconnectScale(): number {
@@ -95,12 +91,6 @@ export function outageCauseOfFetchFailure(error: unknown): OutageCause | null {
   return outageCauseOfChain(error)
 }
 
-export function streamReconnectCause(fault: { kind: string; code: string; retryable: boolean }): OutageCause | null {
-  if (!fault.retryable) return null
-  if (fault.kind === 'timeout' && (fault.code === 'idle-timeout' || fault.code === 'silent-after-headers')) return { code: fault.code, words: 'the stream went silent' }
-  if ((fault.kind === 'transport-error' || fault.kind === 'truncated-stream') && fault.code === 'read-failed') return { code: fault.code, words: 'the stream connection dropped' }
-  return null
-}
 export function outageCauseWords(cause: OutageCause): string {
   return `network unreachable (${cause.words})`
 }

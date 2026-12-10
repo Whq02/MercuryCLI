@@ -7,6 +7,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { computeActiveSet, getActiveSet, hasActiveSet, publishActiveSet } from './active.js'
+import { isBundledNoReleaseDefect } from './bundled/index.js'
 import { summariseHealth, type HealthSummary } from './health.js'
 import { setExtensionKeybindingLayer } from '../../screen/keys/loadUserBindings.js'
 import { getExtensionKeybindingBlocks } from './load/keybindings.js'
@@ -113,18 +114,22 @@ export function installExtensionsChangeSubscription(): void {
 }
 
 
-type ExtensionsHealthRow = HealthSummary & { problems: string[]; brokenReasons: Array<{ id: string; reason: string }> }
+type ExtensionsHealthRow = HealthSummary & { problems: string[]; brokenReasons: Array<{ id: string; reason: string }>; onlyPlatformUnavailable: boolean }
 
 export function extensionsHealthRow(): ExtensionsHealthRow {
   const set = hasActiveSet() ? getActiveSet() : computeActiveSet()
   if (!hasActiveSet()) publishActiveSet(null)
   const rows = set.roster.entries.map(entry => {
     const health = set.healthById.get(entry.id) ?? null
-    return { id: entry.id, active: health !== null, health }
+    return { id: entry.id, home: entry.home, active: health !== null, health }
   })
   const summary = summariseHealth(rows)
   const brokenReasons = rows.filter(r => r.health?.outcome === 'broken').map(r => ({ id: r.id, reason: r.health!.reasons[0] ?? 'broken' }))
-  return { ...summary, problems: set.roster.problems, brokenReasons }
+  const partialRows = rows.filter(r => r.active && r.health?.outcome === 'partial')
+  const onlyPlatformUnavailable = partialRows.length > 0 && partialRows.every(r =>
+    r.home === 'bundled' && r.health!.reasons.length > 0 && r.health!.reasons.every(isBundledNoReleaseDefect),
+  )
+  return { ...summary, problems: set.roster.problems, brokenReasons, onlyPlatformUnavailable }
 }
 
 type ReadinessRow = {
@@ -147,7 +152,14 @@ export function extensionReadinessRows(): ReadinessRow[] {
     return [{ id: 'extension:health', kind: 'extension', label: 'extensions', state: 'disabled', detail: 'no extensions installed', source }]
   }
   const rows: ReadinessRow[] = [
-    { id: 'extension:health', kind: 'extension', label: 'extensions', state: row.status === 'fail' ? 'failed' : row.status === 'warn' ? 'degraded' : 'ready', detail: row.evidence, source },
+    {
+      id: 'extension:health',
+      kind: 'extension',
+      label: 'extensions',
+      state: row.status === 'fail' ? 'failed' : row.status === 'warn' && !row.onlyPlatformUnavailable ? 'degraded' : 'ready',
+      detail: row.onlyPlatformUnavailable ? `${row.evidence} (bundled extensions with no release for this platform)` : row.evidence,
+      source,
+    },
   ]
   for (const broken of row.brokenReasons.slice(0, 3)) {
     rows.push({ id: `extension:${broken.id}:broken`, kind: 'extension', label: broken.id, state: 'failed', detail: broken.reason, remedy: '/extensions shows the reason; x uninstalls a copy whose folder is gone', source })

@@ -2,10 +2,10 @@ import * as React from 'react'
 import { Box, Text } from '../../themedRenderer.js'
 import {
   filterToolProgressMessages,
-  safeUserFacingName,
   type Tool,
   type Tools,
 } from '../../../tools/kit/tool.js'
+import { viewMethodOf, viewUserFacingName } from '../../tool-views/registry.js'
 import type {
   NormalizedUserMessage,
   ProgressMessage,
@@ -72,7 +72,7 @@ export function UserToolSuccessMessage({
   const [themeName] = useTheme()
   const toolUse = lookups.toolUseByToolUseID.get(toolUseID)
   const toolInput = toolUse?.input
-  const boxWidth = safeUserFacingName(tool, toolInput) === '' ? undefined : width
+  const boxWidth = viewUserFacingName(tool, toolInput) === '' ? undefined : width
 
   if (message.toolUseResult == null) {
     if (tool.name !== BASH_TOOL_NAME) return null
@@ -108,9 +108,10 @@ export function UserToolSuccessMessage({
   }
 
   let rendered: React.ReactNode = null
-  if (typeof tool.renderToolResultMessage === 'function') {
+  const renderResult = viewMethodOf(tool, 'renderToolResultMessage')
+  if (typeof renderResult === 'function') {
     try {
-      rendered = tool.renderToolResultMessage(
+      rendered = renderResult(
         data,
         filterToolProgressMessages(progressMessagesForMessage),
         {

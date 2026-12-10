@@ -1,7 +1,7 @@
 import React, { useRef } from 'react'
 import { Box, Text } from '../themedRenderer.js'
 import stripAnsi from 'strip-ansi'
-import { MessageResponse } from '../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js'
 import { OffscreenFreeze } from '../messages/OffscreenFreeze.js'
 import { formatFileSize } from '../../platform/text/format.js'
 import { ShellTimeDisplay } from './ShellTimeDisplay.js'

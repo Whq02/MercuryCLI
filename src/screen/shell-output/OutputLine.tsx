@@ -1,9 +1,9 @@
 
 import React, { useContext } from 'react'
-import { Ansi, Text } from '../themedRenderer.js'
+import { Ansi, Text } from '../tool-views/kit/primitives.js'
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js'
-import { MessageResponse } from '../../tools/kit/MessageResponse.js'
-import { InVirtualListContext } from '../messages/messageActions.js'
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js'
+import { InVirtualListContext } from '../messages/inVirtualListContext.js'
 import { useExpandShellOutput } from './ExpandShellOutputContext.js'
 
 const JSON_PASS_MAX_CHARS = 10_000

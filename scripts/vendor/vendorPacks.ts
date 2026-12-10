@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { constants, zstdCompressSync } from 'node:zlib'
 import { VENDOR_PACK_LAUNCHER, VENDOR_PACK_MAGIC, vendorPackFile, type VendorPackEntry } from '../../src/platform/archive/vendorPack.ts'
+import { shippedModulesOf, type BuildMetafile } from '../distribution/bundledPackages.ts'
 
 const PACK_LEVEL = 12
 const KEPT_PLAIN = /(?:^|\/)(?:LICEN[CS]E|COPYING|NOTICE|ThirdPartyNotices)[^/]*$|^\.vendor-manifest\.json$/i
@@ -33,13 +34,13 @@ function treeEntries(dir: string, base = ''): VendorPackEntry[] {
   return out
 }
 
-async function buildLauncher(): Promise<string> {
-  const built = await Bun.build({ entrypoints: [fileURLToPath(new URL('./packedServerLaunch.ts', import.meta.url))], target: 'node', format: 'cjs', minify: true })
+async function buildLauncher(): Promise<{ text: string; modules: string[] }> {
+  const built = await Bun.build({ entrypoints: [fileURLToPath(new URL('./packedServerLaunch.ts', import.meta.url))], target: 'node', format: 'cjs', minify: true, metafile: true })
   if (!built.success || built.outputs.length !== 1) throw new Error(`the vendor pack launcher did not build: ${built.logs.map(String).join('; ')}`)
-  return await built.outputs[0]!.text()
+  return { text: await built.outputs[0]!.text(), modules: shippedModulesOf(built.metafile as BuildMetafile) }
 }
 
-export async function packVendorTree(dir: string, name: string, opts: { launcher?: boolean } = {}): Promise<{ files: number; rawBytes: number; packedBytes: number }> {
+export async function packVendorTree(dir: string, name: string, opts: { launcher?: boolean } = {}): Promise<{ files: number; rawBytes: number; packedBytes: number; launcherModules: string[] }> {
   const entries = treeEntries(dir)
   const version = (JSON.parse(readFileSync(join(dir, '.vendor-manifest.json'), 'utf8')) as { version: string }).version
   const pack = encodeVendorPack(version, entries)
@@ -52,6 +53,6 @@ export async function packVendorTree(dir: string, name: string, opts: { launcher
     writeFileSync(file, entry.bytes, { mode: entry.mode })
   }
   writeFileSync(join(dir, vendorPackFile(name)), pack)
-  if (launcher !== null) writeFileSync(join(dir, VENDOR_PACK_LAUNCHER), launcher)
-  return { files: entries.length, rawBytes: entries.reduce((sum, entry) => sum + entry.bytes.length, 0), packedBytes: pack.length }
+  if (launcher !== null) writeFileSync(join(dir, VENDOR_PACK_LAUNCHER), launcher.text)
+  return { files: entries.length, rawBytes: entries.reduce((sum, entry) => sum + entry.bytes.length, 0), packedBytes: pack.length, launcherModules: launcher?.modules ?? [] }
 }

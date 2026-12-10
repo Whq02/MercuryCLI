@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useMemo, useRef, useState } from 'react'
 import { useLoad } from '../../../screen/effects/effects.js'
 import { Box, Text } from '../../../screen/themedRenderer.js'
+import { viewMethodOf } from '../../../screen/tool-views/registry.js'
 import { ConsentBodyText } from '../ConsentBodyText.js'
 import { boundLines, consentBodyBudget, consentContentWidth } from '../consentBodyBudget.js'
 import { drawnRows, reasonCutToFit, ROWS_ROUND_THE_CARD_TEXT } from '../consentReasonBudget.js'
@@ -9,9 +10,8 @@ import { useTerminalSize } from '../../../screen/fullscreen-layout/useTerminalSi
 import { Select } from '../../../screen/select/Select.js'
 import { useKeybinding } from '../../../screen/keys/useKeybinding.js'
 import { resolveThemeName } from '../resolveThemeName.js'
-import { PowerShellTool } from '../../../tools/powershell/PowerShellTool.js'
 import { POWERSHELL_TOOL_NAME } from '../../../tools/kit/names/powershell.js'
-import { isAllowlistedCommand } from '../../../tools/powershell/readOnlyValidation.js'
+import { isAllowlistedCommand } from '../../../platform/shell/powershell/readOnlyValidation.js'
 import { getCompoundCommandPrefixesStatic } from '../../rules/shell-commands/staticPrefix.js'
 import { shouldShowAlwaysAllowOptions } from '../../rules/permissionsLoader.js'
 import type { Message } from '../../../engine/message-shapes/message.js'
@@ -37,7 +37,7 @@ export function PowerShellPermissionRequest({
   onDone,
   onReject,
 }: PermissionRequestProps): React.ReactNode {
-  const { command }: PowerShellCardInput = PowerShellTool.inputSchema.parse(toolUseConfirm.input)
+  const { command }: PowerShellCardInput = (toolUseConfirm.tool.inputSchema as { parse: (v: unknown) => PowerShellCardInput }).parse(toolUseConfirm.input)
   const description = toolUseConfirm.description
 
   usePermissionRequestLogging(toolUseConfirm)
@@ -75,7 +75,7 @@ export function PowerShellPermissionRequest({
 
   useLoad(signal => {
     if (!isSingleLine) return
-    getCompoundCommandPrefixesStatic(command, element => isAllowlistedCommand(element, command))
+    return getCompoundCommandPrefixesStatic(command, element => isAllowlistedCommand(element, command))
       .then(prefixes => {
         if (signal.aborted || userEditedRef.current) return
         const prefix = prefixes.length === 1 ? prefixes[0] : undefined
@@ -180,10 +180,10 @@ export function PowerShellPermissionRequest({
               />
             ) : (
               <Text dimColor={explainer.visible}>
-                {toolUseConfirm.tool.renderToolUseMessage(toolUseConfirm.input, {
+                {viewMethodOf(toolUseConfirm.tool, 'renderToolUseMessage')?.(toolUseConfirm.input, {
                   theme: resolveThemeName(),
                   verbose: true,
-                })}
+                }) ?? null}
               </Text>
             )}
             {explainer.visible ? null : <Text dimColor>{description}</Text>}

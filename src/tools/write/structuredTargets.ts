@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -28,22 +28,34 @@ import {
   findEocdOffset,
   hasNonTextBytes,
   isNestedArchiveOrBinaryEntry,
-  parseRichFormatTarget,
-  parseSqliteSubtarget,
   readZipEntries,
-  renderSqliteRow,
+  type ArchiveEntryMeta,
+} from '../read/readRichFormats.js'
+import {
+  hostPathOfWriteTarget,
+  parseStructuredWriteTarget,
+  previewSqliteDeletion,
+  readSqliteRowState,
   renderSqliteValue,
   RICH_ENTRY_MAX_BYTES,
-  selectSqliteRows,
   sqliteKeyBinding,
-  sqliteRowAmbiguousMessage,
-  sqliteRowIdentity,
-  sqliteTableShape,
   statBoundedContainer,
-  type ArchiveEntryMeta,
   type SqliteDb,
+  type SqliteDeletionPreview,
   type SqliteRowSelector,
-} from '../read/readRichFormats.js'
+  type SqliteRowState,
+  type StructuredWriteTarget,
+} from '../../platform/files/sqliteTargetPreview.js'
+import { isSqliteRowTarget, SQLITE_ROW_NOT_CHECKPOINTED } from '../kit/sqliteRowTarget.js'
+
+export {
+  hostPathOfWriteTarget,
+  isSqliteRowTarget,
+  parseStructuredWriteTarget,
+  previewSqliteDeletion,
+  SQLITE_ROW_NOT_CHECKPOINTED,
+  type StructuredWriteTarget,
+}
 import type { Output as FileWriteOutput } from './WriteTool.js'
 import { checkIntroducedParseError } from './parseCheck.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -57,11 +69,6 @@ const ZIP64_LOCATOR_SIG = 0x07064b50
 const STRUCTURED_EDIT_MODES_NOTE =
   'Edit inside a zip archive or a SQLite database takes old_string and new_string only: hunks, append and section apply to plain files.'
 
-export type StructuredWriteTarget =
-  | { kind: 'zip-entry'; hostPath: string; entryName: string; rawPath: string; canonicalPath: string }
-  | { kind: 'sqlite-row'; hostPath: string; table: string; selector: SqliteRowSelector; rawPath: string; canonicalPath: string; deleting?: true }
-  | { kind: 'refused'; hostPath: string; rawPath: string; canonicalPath: string; reason: string }
-
 type WritableTarget = Exclude<StructuredWriteTarget, { kind: 'refused' }>
 
 type Refusal = { result: false; behavior: 'ask'; message: string; errorCode: number }
@@ -72,68 +79,6 @@ function sha16(content: string): string {
 
 function normalizeNewlines(text: string): string {
   return text.replaceAll('\r\n', '\n')
-}
-
-function zipEntryNameRefusal(name: string): string | null {
-  const decoded = name.replace(/%[0-9a-fA-F]{2}/g, m => String.fromCharCode(Number.parseInt(m.slice(1), 16)))
-  if (/[\u0000-\u001f]/.test(name) || /[\u0000-\u001f]/.test(decoded)) return `The zip entry name "${name}" carries a control character.`
-  if (name.includes('\\') || decoded.includes('\\')) return `The zip entry name "${name}" uses a backslash: entry paths inside an archive are separated by "/".`
-  if (name.startsWith('/') || decoded.startsWith('/')) return `The zip entry name "${name}" is absolute: an entry path is relative to the archive root.`
-  if (/^[A-Za-z]:/.test(name) || /^[A-Za-z]:/.test(decoded)) return `The zip entry name "${name}" starts with a drive letter: an entry path is relative to the archive root.`
-  if (name.endsWith('/') || decoded.endsWith('/')) return `The zip entry name "${name}" names a directory: write a file entry (${name}<file>).`
-  if (/(?:^|\/)\.\.(?:\/|$)/.test(name) || /(?:^|\/)\.\.(?:\/|$)/.test(decoded)) return `The zip entry name "${name}" climbs out of the archive with "..".`
-  if (/(?:^|\/)\.?(?:\/|$)/.test(name) || /(?:^|\/)\.?(?:\/|$)/.test(decoded)) return `The zip entry name "${name}" has an empty or "." segment.`
-  if (Buffer.byteLength(name, 'utf8') > 0xffff) return 'The zip entry name is longer than an archive can store (65535 bytes).'
-  return null
-}
-
-const EMPTY_SUBTARGET = /^(.+?\.(?:tar\.gz|zip|tar|tgz|sqlite3|sqlite|db))(?:::|!\/|!|:)\s*$/i
-
-export function parseStructuredWriteTarget(rawPath: string): StructuredWriteTarget | null {
-  const empty = EMPTY_SUBTARGET.exec(rawPath)
-  if (empty !== null) {
-    const hostPath = expandPath(empty[1]!)
-    return {
-      kind: 'refused',
-      hostPath,
-      rawPath,
-      canonicalPath: `${hostPath}:`,
-      reason: `${rawPath} names a container but no entry or row inside it: write archive.zip:path/inside.txt or db.sqlite:table/key.`,
-    }
-  }
-  const deletion = rawPath.endsWith('#delete') ? parseRichFormatTarget(rawPath.slice(0, -7)) : null
-  const deleting = deletion?.kind === 'sqlite' && deletion.subtarget !== undefined
-  const rich = deleting ? deletion : parseRichFormatTarget(rawPath)
-  if (rich === null || rich.subtarget === undefined) return null
-  const hostPath = expandPath(rich.containerPath)
-  const canonicalPath = `${hostPath}:${rich.subtarget}${deleting ? '#delete' : ''}`
-  const refuse = (reason: string): StructuredWriteTarget => ({ kind: 'refused', hostPath, rawPath, canonicalPath, reason })
-  if (rich.kind === 'archive') {
-    if (rich.ext !== 'zip') {
-      return refuse(
-        `Writing inside a .${rich.ext} archive is not supported: entries can be written inside .zip archives (archive.zip:path/inside.txt) and rows inside SQLite databases (db.sqlite:table/key).`,
-      )
-    }
-    const problem = zipEntryNameRefusal(rich.subtarget)
-    if (problem !== null) return refuse(problem)
-    return { kind: 'zip-entry', hostPath, entryName: rich.subtarget, rawPath, canonicalPath }
-  }
-  if (rich.kind === 'sqlite') {
-    const parsed = parseSqliteSubtarget(rich.subtarget)
-    if (!parsed.ok) return refuse(parsed.reason)
-    if (parsed.selector === null) {
-      return refuse(
-        `Writes inside a SQLite database address one row: name it as ${rich.containerPath}:${parsed.table}/<key> (or ${parsed.table}/<column>=<value>). Read ${rich.containerPath}:${parsed.table} for the table's rows.`,
-      )
-    }
-    return { kind: 'sqlite-row', hostPath, table: parsed.table, selector: parsed.selector, rawPath, canonicalPath, ...(deleting ? { deleting: true } : {}) }
-  }
-  return null
-}
-
-export function hostPathOfWriteTarget(rawPath: string): string {
-  const target = parseStructuredWriteTarget(rawPath)
-  return target ? target.hostPath : expandPath(rawPath)
 }
 
 export function expandStructuredTargetPath(rawPath: string): string {
@@ -150,17 +95,7 @@ function hostIsRegularFile(hostPath: string): boolean | null {
   }
 }
 
-export function isSqliteRowTarget(path: string): boolean {
-  if (parseStructuredWriteTarget(path)?.kind === 'sqlite-row') return true
-  const rich = parseRichFormatTarget(path.endsWith('#delete') ? path.slice(0, -7) : path)
-  if (rich?.kind !== 'sqlite' || rich.subtarget === undefined) return false
-  const cut = rich.subtarget.indexOf('/')
-  return cut > 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(rich.subtarget.slice(0, cut)) && rich.subtarget.length > cut + 1
-}
-
-export const SQLITE_ROW_NOT_CHECKPOINTED = 'Not checkpointed: a rewind will not restore this row.'
 const PREVIOUS_ROW_INLINE_CHARS = 4000
-
 function previousRowArtifact(text: string): string {
   return join(getMercuryTempDir(), 'query-results', `sqlite-row-${createHash('sha256').update(text).digest('hex').slice(0, 16)}`, 'row.json')
 }
@@ -528,82 +463,7 @@ function openSqliteForWrite(hostPath: string, readOnly = false): SqliteWriteDb {
   }
 }
 
-type SqliteRowState = {
-  schema: string
-  identity: string | null
-  shape: ReturnType<typeof sqliteTableShape>
-  matchColumn: string
-  row: Record<string, unknown> | null
-  text: string
-}
-
-function readSqliteRowState(db: SqliteWriteDb, hostPath: string, table: string, selector: SqliteRowSelector): SqliteRowState {
-  const object = db.prepare(`SELECT type, sql FROM sqlite_master WHERE name = ? AND type IN ('table', 'view')`).all(table)[0] as
-    | { type: string; sql: string | null }
-    | undefined
-  if (object === undefined) throw new Error(`SQLite table "${table}" not found in ${hostPath}.`)
-  if (object.type === 'view') throw new Error(`"${table}" is a view of ${hostPath}: a view has no writable rows.`)
-  if (/^\s*CREATE\s+VIRTUAL\s+TABLE\b/i.test(object.sql ?? '')) {
-    throw new Error(`"${table}" is a virtual table of ${hostPath}: a virtual table has no writable rows.`)
-  }
-  const shape = sqliteTableShape(db, table)
-  const { matchColumn, rows } = selectSqliteRows(db, table, shape, selector)
-  if (rows.length > 1) throw new Error(sqliteRowAmbiguousMessage(table, matchColumn, selector.value))
-  const row = rows[0] ?? null
-  const schema = JSON.stringify([object.sql, db.prepare('PRAGMA schema_version').all()])
-  return { schema, identity: row === null ? null : sqliteRowIdentity(row, shape), shape, matchColumn, row, text: row === null ? '' : renderSqliteRow(row) }
-}
-
-interface SqliteDeletionPreview {
-  path: string
-  exists: boolean
-  content: string
-  schema: string
-  identity: string | null
-  reach: string
-}
-
-function sqliteDeletionReach(db: SqliteWriteDb, table: string): string {
-  const objects = db.prepare(`SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table', 'trigger')`).all() as { type: string; name: string; tbl_name: string; sql: string | null }[]
-  const edges = objects.filter(object => object.type === 'table').flatMap(object => (db.prepare(`PRAGMA foreign_key_list("${object.name.replaceAll('"', '""')}")`).all() as { table: string; on_delete: string }[]).map(key => ({ child: object.name, parent: key.table.toLowerCase(), action: key.on_delete.toUpperCase() })))
-  const tables: string[] = [], emptied = [table.toLowerCase()]
-  for (let at = 0; at < emptied.length; at++) {
-    for (const edge of edges) {
-      if (edge.parent !== emptied[at] || !['CASCADE', 'SET NULL', 'SET DEFAULT'].includes(edge.action)) continue
-      if (!tables.includes(edge.child)) tables.push(edge.child)
-      if (edge.action === 'CASCADE' && !emptied.includes(edge.child.toLowerCase())) emptied.push(edge.child.toLowerCase())
-    }
-  }
-  const triggers = objects.filter(object => object.type === 'trigger' && emptied.includes(object.tbl_name.toLowerCase()) && /\bDELETE\s+ON\b/i.test((object.sql ?? '').split(/\bBEGIN\b/i)[0]!)).map(object => object.name)
-  const named = (names: string[]) => names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]!
-  const parts = [...(tables.length ? [`foreign keys in ${named(tables)}`] : []), ...(triggers.length ? [`${triggers.length === 1 ? 'trigger' : 'triggers'} ${named(triggers)}`] : [])]
-  return parts.length ? `Other rows may change with it: ${parts.join('; ')}.` : ''
-}
-
 let deletionPreviews: WeakMap<ToolUseContext, Map<string, SqliteDeletionPreview>> | undefined
-
-export function previewSqliteDeletion(rawPath: string): SqliteDeletionPreview {
-  const target = parseStructuredWriteTarget(rawPath)
-  if (target?.kind !== 'sqlite-row' || !target.deleting) throw new Error('A SQLite deletion names one row followed by #delete.')
-  let file = realpathSync(target.hostPath), scratch: string | null = null
-  try {
-    if (existsSync(`${file}-wal`) && statSync(`${file}-wal`).size > 32 && !existsSync(`${file}-shm`)) {
-      const root = join(getMercuryTempDir(), 'sqlite-views')
-      mkdirSync(root, { recursive: true, mode: 0o700 })
-      scratch = mkdtempSync(join(root, 'preview-'))
-      const copy = join(scratch, 'database.sqlite')
-      copyFileSync(file, copy)
-      copyFileSync(`${file}-wal`, `${copy}-wal`)
-      file = copy
-    }
-    const db = openSqliteForWrite(file, true)
-    try {
-      const state = readSqliteRowState(db, target.hostPath, target.table, target.selector)
-      return { path: target.canonicalPath.slice(0, -7), exists: state.row !== null, content: state.text, schema: state.schema, identity: state.identity, reach: state.row === null ? '' : sqliteDeletionReach(db, target.table) }
-    } finally { db.close() }
-  } finally { if (scratch !== null) rmSync(scratch, { recursive: true, force: true }) }
-}
-
 export function prepareSqliteDeletion(target: Extract<WritableTarget, { kind: 'sqlite-row' }>, content: string, context: ToolUseContext): void {
   context.abortController.signal.throwIfAborted()
   if (content !== 'DELETE') throw new Error('SQLite row deletion requires content "DELETE"; empty content never deletes a row.')

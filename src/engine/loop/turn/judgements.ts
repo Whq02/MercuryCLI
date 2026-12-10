@@ -1,4 +1,4 @@
-export const STREAM_FAULT_RECOVERY_LIMIT = 1
+export const STREAM_FAULT_NO_PROGRESS_LIMIT = 2
 
 export const TOOL_CALL_REFUSAL_RECOVERY_LIMIT = 3
 
@@ -66,9 +66,16 @@ export function decideEmptyReplyRecovery(input: { recoveryCount: number }): Stre
 export function decideStreamFaultRecovery(input: {
   continuableTail: boolean
   recoveryCount: number
-}): StreamFaultDecision {
-  if (input.continuableTail && input.recoveryCount < STREAM_FAULT_RECOVERY_LIMIT) {
-    return { kind: 'continue', attempt: input.recoveryCount + 1 }
+  noProgressStreak: number
+  budgetElapsedMs: number
+  budgetCapMs: number
+}): { kind: 'continue'; attempt: number } | { kind: 'surface'; why: 'no-progress' | 'budget' } {
+  if (!input.continuableTail) return { kind: 'surface', why: 'no-progress' }
+  if (Number.isFinite(input.budgetCapMs) && input.budgetElapsedMs >= input.budgetCapMs) {
+    return { kind: 'surface', why: 'budget' }
   }
-  return { kind: 'surface' }
+  if (input.noProgressStreak >= STREAM_FAULT_NO_PROGRESS_LIMIT) {
+    return { kind: 'surface', why: 'no-progress' }
+  }
+  return { kind: 'continue', attempt: input.recoveryCount + 1 }
 }

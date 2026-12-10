@@ -44,7 +44,7 @@ function useCliHighlight(disabled: boolean): CliHighlight | null {
   const [highlight, setHighlight] = useState<CliHighlight | null>(null)
   useLoad(signal => {
     if (disabled) return
-    void getCliHighlightPromise().then(api => {
+    return getCliHighlightPromise().then(api => {
       if (!signal.aborted && api) setHighlight(api)
     })
   }, [disabled])

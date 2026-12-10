@@ -156,6 +156,7 @@ export interface OpenaiFault {
   wireMessage?: string
   capturePath?: string
   retryable: boolean
+  silentMs?: number
   inStream?: true
   resetsAtMs?: number
   stated?: true

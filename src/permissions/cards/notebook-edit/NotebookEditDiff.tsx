@@ -19,7 +19,7 @@ import { StructuredDiff } from '../../../screen/structured-diff/StructuredDiff.j
 import { intersperse } from '../../../platform/primitives/array.js'
 import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
 import { getPatchForDisplay } from '../../../platform/text/diff.js'
-import { parseCellId } from '../../../tools/kit/notebook.js'
+import { parseCellId } from '../../../tools/kit/meta/notebookEdit.js'
 import { safeParseJSON } from '../../../platform/storage/json.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { StructuredPatchHunk } from 'diff'
@@ -78,7 +78,7 @@ export function NotebookEditDiff({
 
   useLoad(signal => {
     setLoaded(prev => (prev === null ? prev : null))
-    fs.readFile(notebook_path, 'utf8')
+    return fs.readFile(notebook_path, 'utf8')
       .then(raw => {
         if (signal.aborted) return
         const parsed = safeParseJSON(raw, false)
@@ -119,9 +119,10 @@ export function NotebookEditDiff({
     })
   }, [mode, notebook, highlightPath, oldSource, new_source])
 
-  const displayPath = verbose
-    ? notebook_path
-    : relative(getFocusedSessionConnector().workspace().cwd, notebook_path)
+  const displayPath =
+    verbose || notebook_path === ''
+      ? notebook_path
+      : relative(getFocusedSessionConnector().workspace().cwd, notebook_path)
   const actionLabel =
     mode === 'insert'
       ? 'Insert new cell'
