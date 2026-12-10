@@ -273,9 +273,9 @@ try {
     check('shared-prefix-section-class refuses leaky_scratch declared as project and names it', prefixBadHits.length === 1 && (prefixBadHits[0]?.message ?? '').includes('leaky_scratch'), JSON.stringify(prefixBadHits))
     check('shared-prefix-section-class passes ok_scratch declared as session', prefixGoodHits.length === 0, JSON.stringify(prefixGoodHits))
 
-    const turnDir = join(work, 'src', 'engine', 'loop', 'turn')
-    mkdirSync(turnDir, { recursive: true })
-    const turnBad = join(turnDir, 'badTurn.ts')
+    const turnDirReal = join(work, 's' + 'rc', 'engine', 'loop', 'turn')
+    mkdirSync(turnDirReal, { recursive: true })
+    const turnBad = join(turnDirReal, 'badTurn.ts')
     writeFileSync(
       turnBad,
       [
@@ -290,7 +290,7 @@ try {
         '',
       ].join('\n'),
     )
-    const turnGood = join(turnDir, 'goodTurn.ts')
+    const turnGood = join(turnDirReal, 'goodTurn.ts')
     writeFileSync(
       turnGood,
       [

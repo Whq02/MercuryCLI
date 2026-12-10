@@ -51,6 +51,7 @@ type TurnBatch = {
   assistantMessages: unknown[]
   toolResults: unknown[]
   toolUseBlocks: ToolUseBlock[]
+  turnRecords?: unknown[]
   early?: { resetForRetry(): void }
 }
 
@@ -58,6 +59,7 @@ export function resetForRetry(batch: TurnBatch): { needsFollowUp: false } {
   batch.assistantMessages.length = 0
   batch.toolResults.length = 0
   batch.toolUseBlocks.length = 0
+  if (batch.turnRecords !== undefined) batch.turnRecords.length = 0
   batch.early?.resetForRetry()
   return { needsFollowUp: false }
 }
