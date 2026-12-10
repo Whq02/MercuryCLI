@@ -98,7 +98,7 @@ export async function preflight(): Promise<void> {
 
   const { applyBankedFlagSpellings } = await import('../../platform/substrate/argvSpellings.js')
   applyBankedFlagSpellings(process.argv)
-  const { loadCompileCachePrune, loadDispatch } = await import('./app.js')
+  const { loadCompileCachePrune, loadDispatch } = args[0] === 'daemon' ? await import('./daemon.js') : await import('./app.js')
   if (cacheArmed && env.NODE_DISABLE_COMPILE_CACHE === undefined) {
     void loadCompileCachePrune()
       .then(({ pruneCompileCache }) => pruneCompileCache(home))
