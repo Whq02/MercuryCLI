@@ -8,6 +8,7 @@ import type {
   OpenaiFunctionTool,
   OpenaiInputItem,
   OpenaiMessageItem,
+  OpenaiPromptCacheBreakpoint,
   OpenaiToolSearchCallItem,
   OpenaiToolSearchOutputItem,
   OpenaiToolSearchTool,
@@ -343,6 +344,7 @@ interface BuildOpenaiRequestInput {
   model: string
   instructions?: string
   developer?: string
+  developerCacheBreakpoint?: OpenaiPromptCacheBreakpoint
   sessionText?: string
   sessionRole?: 'developer' | 'user'
   messages: readonly BridgeMessage[]
@@ -385,7 +387,17 @@ export function buildOpenaiResponsesRequest(
   })
   const leading: OpenaiInputItem[] = []
   if (i.developer && i.developer.trim() !== '') {
-    leading.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: wellFormed(i.developer) }] })
+    leading.push({
+      type: 'message',
+      role: 'developer',
+      content: [
+        {
+          type: 'input_text',
+          text: wellFormed(i.developer),
+          ...(i.developerCacheBreakpoint ? { prompt_cache_breakpoint: i.developerCacheBreakpoint } : {}),
+        },
+      ],
+    })
   }
   if (i.sessionText && i.sessionText.trim() !== '') {
     if (i.sessionRole === 'developer') {
