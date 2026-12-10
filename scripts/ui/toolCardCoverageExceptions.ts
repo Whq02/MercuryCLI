@@ -1027,6 +1027,30 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     },
     {
       "start": 200,
+      "end": 206,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 208,
+      "end": 211,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 213,
+      "end": 227,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 229,
+      "end": 230,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 232,
       "end": 234,
       "kind": "unrenderable",
       "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
@@ -1911,6 +1935,30 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     },
     {
       "start": 118,
+      "end": 124,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 126,
+      "end": 129,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 131,
+      "end": 136,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 138,
+      "end": 148,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 150,
       "end": 152,
       "kind": "unrenderable",
       "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
@@ -2096,20 +2144,14 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 16,
       "end": 23,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+      "kind": "unrenderable",
+      "reason": "Interactive domainRuleContent() helper invoked only inside handleSelect(yes-dont-ask-domain)"
     },
     {
       "start": 59,
       "end": 85,
       "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 104,
-      "end": 104,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
     }
   ],
   "src/screen/messages/AssistantToolUseMessage.tsx": [
@@ -3156,14 +3198,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
-  "src/tools/exit-worktree/rows.tsx": [
-    {
-      "start": 18,
-      "end": 24,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
   "src/tools/git/rows.tsx": [
     {
       "start": 27,
@@ -3206,14 +3240,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 54,
       "end": 54,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/list-mcp-resources/rows.tsx": [
-    {
-      "start": 25,
-      "end": 28,
       "kind": "unmigrated",
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
@@ -3324,14 +3350,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
-  "src/tools/read-mcp-resource/rows.tsx": [
-    {
-      "start": 25,
-      "end": 28,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
   "src/tools/record-convention/rows.tsx": [
     {
       "start": 25,
@@ -3413,30 +3431,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     }
   ],
   "src/tools/web-search/rows.tsx": [
-    {
-      "start": 28,
-      "end": 31,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 33,
-      "end": 37,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 40,
-      "end": 40,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 48,
-      "end": 48,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
     {
       "start": 61,
       "end": 62,

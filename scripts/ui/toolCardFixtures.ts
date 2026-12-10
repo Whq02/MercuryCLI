@@ -234,12 +234,18 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   WebSearch: {
     inputs: [
       { label: 'query', value: { query: 'Node 26 compile cache' } },
-      { label: 'wide', value: { query: '中文搜索测试 🚀', allowed_domains: ['nodejs.org'] } },
+      { label: 'wide', value: { query: '中文搜索测试 🚀', allowed_domains: ['nodejs.org'], blocked_domains: ['example.org'] } },
     ],
     outputs: [
       { label: 'hits', value: { query: 'Node 26 compile cache', results: ['Cached summary'], durationSeconds: 0.42, via: 'brave', tier: 'keyed' } },
+      { label: 'structured-cached-hint', value: { query: 'Node 26 compile cache', results: [{ tool_use_id: 'ws-1', content: [{ title: 'Node 26', url: 'https://nodejs.org' }] }], durationSeconds: 1.4, via: 'brave', tier: 'keyed', cached: true, hint: 'Try narrowing allowed_domains' } },
     ],
     errors: [{ label: 'plain', value: 'Search provider timed out' }],
+    progress: [
+      { label: 'query-update', items: [{ data: { type: 'query_update', query: 'Node 26' } }] },
+      { label: 'results-received', items: [{ data: { type: 'search_results_received', resultCount: 4, query: 'Node 26' } }] },
+      { label: 'unknown-progress', items: [{ data: { type: 'other_event' } }] },
+    ],
   },
   ProviderSearch: {
     inputs: [
@@ -382,7 +388,13 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   },
   ExitWorktree: {
     inputs: [{ label: 'keep', value: { action: 'keep' } }],
-    outputs: [{ label: 'kept', value: { action: 'keep', originalCwd: STD_CWD, worktreePath: '/tmp/wt-stage0', worktreeKept: true, message: 'Kept worktree' } }],
+    outputs: [
+      { label: 'kept', value: { action: 'keep', originalCwd: STD_CWD, worktreePath: '/tmp/wt-stage0', worktreeBranch: 'stage0', worktreeKept: true, message: 'Kept worktree' } },
+      { label: 'removed', value: { action: 'remove', originalCwd: STD_CWD, worktreePath: '/tmp/wt-stage0', worktreeKept: false, message: 'Removed worktree' } },
+      { label: 'merged-landed', value: { action: 'merge', originalCwd: STD_CWD, worktreePath: '/tmp/wt-stage0', worktreeBranch: 'stage0', worktreeKept: false, verdict: { status: 'landed' }, message: 'Folded worktree' } },
+      { label: 'merged-blocked', value: { action: 'merge', originalCwd: STD_CWD, worktreePath: '/tmp/wt-stage0', worktreeBranch: 'stage0', worktreeKept: true, verdict: { status: 'merge_blocked' }, message: 'Fold blocked' } },
+      { label: 'merged-set-aside', value: { action: 'merge', originalCwd: STD_CWD, worktreePath: '/tmp/wt-stage0', worktreeKept: true, verdict: { status: 'set_aside' }, message: 'Fold set aside' } },
+    ],
     errors: [{ label: 'plain', value: 'Not inside a worktree' }],
   },
   Checkpoint: {
@@ -478,12 +490,18 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   },
   ListMcpResources: {
     inputs: [{ label: 'server', value: { server: 'demo' } }],
-    outputs: [{ label: 'list', value: [{ uri: 'file:///demo.txt', name: 'demo.txt', server: 'demo' }] }],
+    outputs: [
+      { label: 'list', value: [{ uri: 'file:///demo.txt', name: 'demo.txt', server: 'demo' }] },
+      { label: 'empty', value: [] },
+    ],
     errors: [{ label: 'plain', value: 'MCP server disconnected' }],
   },
   ReadMcpResource: {
     inputs: [{ label: 'uri', value: { server: 'demo', uri: 'file:///demo.txt' } }],
-    outputs: [{ label: 'text', value: { contents: [{ uri: 'file:///demo.txt', text: 'hello resource' }] } }],
+    outputs: [
+      { label: 'text', value: { contents: [{ uri: 'file:///demo.txt', text: 'hello resource' }] } },
+      { label: 'empty', value: { contents: [] } },
+    ],
     errors: [{ label: 'plain', value: 'Resource not found' }],
   },
   ToolSearch: {
