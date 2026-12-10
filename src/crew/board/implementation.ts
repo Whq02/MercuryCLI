@@ -4,6 +4,7 @@ import type { Tool, ToolDef } from '../../tools/kit/tool.js'
 import { boardLabelKey, type BoardEvent, type BoardHost, type BoardModule, type BoardPost, type BoardPrincipal, type BoardRead, type BoardSeat, type BoardStore } from './contracts.js'
 import { WHEEL_STEP_ROWS } from '../../screen/widgets/composerFloor.js'
 import { open } from './store.js'
+import { openCloudDoor } from './cloudDoor.js'
 import { normalize } from './store/shared.js'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -12,7 +13,7 @@ import { displayWidth, padTo } from '../../screen/theme/glyphs.js'
 import { truncateToWidthNoEllipsis } from '../../platform/text/truncate.js'
 import { crewPayloadsField, sentPayloads, writtenPayloads } from '../payloads/contracts.js'
 import { DEFAULT_MAX_RESULT_SIZE_CHARS } from '../../tools/kit/toolLimits.js'
-export { open }
+export { open, openCloudDoor }
 
 const TIMELINE_LINES = 3
 const LAUNCH = 'Launch swarm seats with the Crewmate tool; ToolSearch select:Crewmate loads it. Posting here does not launch agents.'
@@ -203,10 +204,11 @@ export const view: BoardModule['view'] = host => {
     const gutter = entry.reply ? '  └ ' : ''
     const time = padTo(entry.at.slice(11, duplicateMinutes.has(entry.at.slice(0, 16)) ? 19 : 16), timeWidth)
     const name = padTo(`[${clean(entry.name)}]`, nameWidth)
+    const cloud = entry.cloud !== undefined ? (entry.cloud.target ? `[cloud · ${clean(entry.cloud.target)} · outside this computer] ` : '[cloud · outside this computer] ') : ''
     const traffic = entry.traffic ? '[traffic] ' : ' '.repeat(10)
     const label = `[${entry.kind}]`
     const channel = !body && entry.team ? `[${clean(entry.team)}] ` : ''
-    const prefix = `${marker}${gutter}${time}  ${name} ${traffic}${channel}${label}: `
+    const prefix = `${marker}${gutter}${time}  ${name} ${cloud}${traffic}${channel}${label}: `
     const bodyWidth = Math.max(1, width - displayWidth(prefix))
     const lines = body ? bodyLines(entry.text, bodyWidth) : []
     const shown = lines.length > TIMELINE_LINES ? [...lines.slice(0, TIMELINE_LINES - 1), `${truncateToWidthNoEllipsis(lines[TIMELINE_LINES - 1]!, bodyWidth - 1)}…`] : lines
@@ -215,7 +217,7 @@ export const view: BoardModule['view'] = host => {
         React.createElement(Text, { color: on ? tokens.focus : tokens.textMuted }, marker),
         React.createElement(Text, { color: tokens.textMuted }, `${gutter}${time}  `),
         React.createElement(Text, { color: chatNameColor(entry.colorName, tokens, entry.slot), bold: true }, name), ' ',
-        React.createElement(Text, { color: tokens.textMuted }, traffic + channel),
+        React.createElement(Text, { color: tokens.textMuted }, cloud + traffic + channel),
         React.createElement(Text, { color: chatKindColor(entry.kind, tokens) }, label), ': ',
         ...(body ? highlight(shown[0] ?? '') : [])),
       ...shown.slice(1).map((text, i) => React.createElement(Text, { key: `${entry.id}-${i + 1}`, color: tokens.textPrimary, wrap: 'truncate-end' }, ' '.repeat(displayWidth(prefix)), ...highlight(text))),

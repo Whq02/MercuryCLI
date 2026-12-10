@@ -41,4 +41,20 @@ export interface StoreContext {
   packetText: (e: BoardEvent) => string
   markSeen: (agent: string, event: string) => void
   advance: (agent: string) => number
+  hasCloudTables: () => boolean
+  isCloudSeat: (agent: string) => boolean
+  cloudTargetOf: (agent: string) => string | undefined
+  cloudJoinNoticeText: (name: string, target: string) => string
+  onStoreClose: (fn: () => void) => () => void
+  isClosed: () => boolean
+}
+
+const storeContexts = new WeakMap<BoardStore, StoreContext>()
+
+export function registerStoreContext(store: BoardStore, ctx: StoreContext): void {
+  storeContexts.set(store, ctx)
+}
+
+export function storeContextOf(store: BoardStore): StoreContext | undefined {
+  return storeContexts.get(store)
 }

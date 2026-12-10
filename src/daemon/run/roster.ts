@@ -2,7 +2,7 @@ import { GLYPH } from '../../screen/theme/glyphs.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { failWorkingDispatchesForRunner } from '../concourse-workers/concourseDispatch.js'
 import { settleConcourseWorker, completeRequestedPark, retireRequestedPark } from '../concourse-workers/concourseWorkers.js'
-import { holdWorkerAsk } from '../session-seat/permissionAsks.js'
+import { holdCloudSeatAsk, holdWorkerAsk } from '../session-seat/permissionAsks.js'
 import { TaskRoster } from '../roster/roster.js'
 import { onSeatIdle, onSeatApplied, answerSeatScheduleEdit, onSeatRow, onSeatSpawned, publishSeatFacts, requestSessionFacts } from '../session-seat/sessionSeat.js'
 import type { DaemonRunState } from './state.js'
@@ -26,6 +26,7 @@ export function makeDaemonRoster(state: DaemonRunState): TaskRoster {
       if (!short.startsWith('concourse-w') || state.roster === null) return { outcome: 'refused', detail: 'unknown-session: no live worker record owns this session' }
       return answerSeatScheduleEdit(short, params, state.roster)
     },
+    onCloudSeatAsk: (short, params, signal) => holdCloudSeatAsk(short, params, signal),
     onChildRelaunched: short => {
       if (!short.startsWith('concourse-w') || state.roster === null) return
       onSeatSpawned(short, state.roster)

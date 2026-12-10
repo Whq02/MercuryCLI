@@ -4,7 +4,7 @@ import { readConcourseControlOps, recordConcourseControlOpRidingOut, buildConcou
 import { pauseConcourseWorker, readSessionWorkers, resumeConcourseWorker, attachYieldConcourseSession, blurConcourseSession, detachRespawnConcourseSession, focusConcourseSession, grantConcourseWorkflows, isNewbornRecord, parkAllConcourseSessions, parkConcourseSession, retireConcourseSession, revokeConcourseWorkflows, turnInFlightOf, workerPidAlive, stopConcourseSession, reviveConcourseWorker, setConcourseSessionTitle } from '../concourse-workers/concourseWorkers.js'
 import type { ControlServerDeps } from '../control/controlServer.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
-import { answerPermissionAsk } from '../session-seat/permissionAsks.js'
+import { answerCloudSeatAsk, answerPermissionAsk } from '../session-seat/permissionAsks.js'
 import type { TaskRoster } from '../roster/roster.js'
 import { dropSaturnSelfWakes, type SaturnSelfWakeDropWhy } from '../saturn/saturn.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
@@ -54,6 +54,12 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
         }
       }
       return r
+    }
+    if (action === SESSION_VERBS.answerCloudSeatAsk.daemon.action) {
+      if (requestId === undefined || requestId === '') {
+        return { outcome: 'refused' as const, detail: `${SESSION_VERBS.answerCloudSeatAsk.daemon.action} requires requestId` }
+      }
+      return settle(answerCloudSeatAsk(requestId, allow === true, by, sessionId))
     }
     if (action === SESSION_VERBS.answerAsk.daemon.action) {
       if (requestId === undefined || requestId === '') {

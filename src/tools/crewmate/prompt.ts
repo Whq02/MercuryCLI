@@ -1,5 +1,7 @@
 import { MERCURY_SCOUT_AGENT_TYPE } from '../kit/names/crewmate.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
+import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
+import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { SCOUT_TOOLS_DESCRIPTION } from './scoutPolicy.js'
 import { AGENT_ROSTER_HEAD } from './agentRoster.js'
 import { CREWMATE_TOOL_NAME } from '../kit/names/crewmate.js'
@@ -36,6 +38,8 @@ const CLEANUP_TEXT =
   'The seven-day janitor removes only a clean worktree whose commits are reachable.'
 const REVIEW_TEXT =
   'review_receipt confines verification to bun/bash under scripts and bun run typecheck with read-only sources. The report ends with REVIEW: CLEAN or REVIEW: FINDINGS <count>.'
+const CLOUD_TEXT =
+  'With cloud placement, the crewmate runs on the named Linux machine as a cloud seat on the crew board (posts marked cloud, model calls made from this computer, commits returned as refs/mercury/cloud/<runner>/head); omitting cloud runs locally.'
 
 async function getPrompt(
   agentDefinitions: readonly AgentDefinition[],
@@ -52,11 +56,13 @@ async function getPrompt(
     .join('\n')
   const rosterBlock = listing !== '' ? `${AGENT_ROSTER_HEAD}\n${listing}` : ''
 
+  const cloudOn = (getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT) !== 'off'
   const sections = [
     ...(rosterBlock !== '' ? [rosterBlock] : []),
     `## Execution\n${EXECUTION_TEXT}`,
     `## Worktree cleanup\n${CLEANUP_TEXT}`,
     `## Review mode\n${REVIEW_TEXT}`,
+    ...(cloudOn ? [`## Cloud placement\n${CLOUD_TEXT}`] : []),
   ]
   return sections.join('\n\n')
 }

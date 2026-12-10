@@ -80,6 +80,7 @@ export interface RosterOptions {
   onRow?: (short: string, row: LooseRow) => void
   onApplied?: (short: string, params: SessionAppliedParams) => void
   onScheduleEdit?: (short: string, params: import('../runner-wire/methods.js').ParamsOf<'schedule/edit'>) => import('../runner-wire/methods.js').ResultOf<'schedule/edit'> | Promise<import('../runner-wire/methods.js').ResultOf<'schedule/edit'>>
+  onCloudSeatAsk?: (short: string, params: import('../runner-wire/methods.js').ParamsOf<'cloud_seat/ask'>, signal: AbortSignal) => import('../runner-wire/methods.js').ResultOf<'cloud_seat/ask'> | Promise<import('../runner-wire/methods.js').ResultOf<'cloud_seat/ask'>>
   onChildRelaunched?: (short: string, pid: number) => void
   onChildReady?: (short: string) => void
   onChildCrashed?: (short: string) => void
