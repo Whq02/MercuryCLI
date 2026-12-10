@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { relative, sep } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { posix, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 import { BUNDLE_SPLIT_POINTS, ROLE_FILES } from './bundleEntries.ts'
-import { importsLeavingRoleFiles } from './roleFiles.ts'
+import { importsLeavingRoleFiles, type RoleSources } from './roleFiles.ts'
 
 export const ENTRY_URL_BINDING = '__mercuryEntryUrl'
 
@@ -23,10 +23,11 @@ function tally(rows: Scanned, kind: string): Map<string, number> {
 }
 
 const SIDE = 'mercury:side/'
+const SIDE_NAMESPACE = 'mercury-side'
 
-export function inFileLazyImports(root: string, src: string): { rewriter: import('bun').BunPlugin; unmetSplitPoints: () => string[] } {
+export function inFileLazyImports(root: string, src: string): { rewriter: import('bun').BunPlugin; unmetSplitPoints: () => string[]; roleSources: RoleSources } {
   const splitPoints = BUNDLE_SPLIT_POINTS
-  const { leaving: leavingRoleFiles, sides } = importsLeavingRoleFiles(root, src, ROLE_FILES)
+  const { leaving: leavingRoleFiles, sides, sources: roleSources } = importsLeavingRoleFiles(root, src, ROLE_FILES)
   const parsers = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Transpiler({ loader: 'tsx' }) }
   const met = new Set<string>()
   const where = 'inFileLazyImports in scripts/build/cliChunks.ts'
@@ -84,8 +85,8 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
     rewriter: {
       name: 'mercury-in-file-lazy-imports',
       setup(build) {
-        build.onResolve({ filter: /^mercury:side\// }, args => ({ path: args.path.slice(SIDE.length), namespace: 'mercury-side' }))
-        build.onLoad({ filter: /.*/, namespace: 'mercury-side' }, args => ({ contents: (sides.get(args.path) ?? []).map(([id, target]) => `export const ${id} = () => require(${JSON.stringify(target)})`).join('\n') + '\n', loader: 'js' }))
+        build.onResolve({ filter: /^mercury:side\// }, args => ({ path: args.path.slice(SIDE.length), namespace: SIDE_NAMESPACE }))
+        build.onLoad({ filter: /.*/, namespace: SIDE_NAMESPACE }, args => ({ contents: (sides.get(args.path) ?? []).map(([id, target]) => `export const ${id} = () => require(${JSON.stringify(target)})`).join('\n') + '\n', loader: 'js' }))
         const under = src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         build.onLoad({ filter: new RegExp(`^${under}[\\\\/].*\\.tsx?$`) }, args => {
           const loader = args.path.endsWith('x') ? ('tsx' as const) : ('ts' as const)
@@ -94,6 +95,7 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
         })
       },
     },
+    roleSources,
     unmetSplitPoints: () => Object.entries(splitPoints).flatMap(([file, specs]) => specs.map(spec => `${file} → ${spec}`)).filter(point => !met.has(point)),
   }
 }
@@ -132,6 +134,65 @@ export function staticallyLoadedWith(files: readonly CliFile[], entry: string): 
     }
   }
   return [...seen].sort()
+}
+
+export type RoleLoads = { atStart: string[]; inFile: string[] }
+
+export function filesOfTheRoles(root: string, files: readonly CliFile[], startingAt: ReadonlyMap<string, string>, entry: string, roleSources: RoleSources): Record<string, RoleLoads> {
+  const sourceOf = (from: string, spec: string): string | undefined => {
+    const stem = posix.join(posix.dirname(from), spec).replace(/\.js$/, '')
+    return ['.ts', '.tsx'].map(ext => stem + ext).find(path => existsSync(resolve(root, path)))
+  }
+  const fileStartingAt = (point: string): string => {
+    const name = startingAt.get(point)
+    if (name === undefined) throw new Error(`no file of the CLI build starts at ${point}, where a role's start needs one; its import() must be a split point in BUNDLE_SPLIT_POINTS (scripts/build/bundleEntries.ts)`)
+    return name
+  }
+  const roadTo = (roleEntry: string): string[] => {
+    const reachedFrom = new Map<string, string | null>([[entry, null]])
+    const queue = [entry]
+    for (let at = 0; at < queue.length && !reachedFrom.has(roleEntry); at++) {
+      for (const spec of BUNDLE_SPLIT_POINTS[queue[at]!] ?? []) {
+        const next = sourceOf(queue[at]!, spec)
+        if (next === undefined || reachedFrom.has(next)) continue
+        reachedFrom.set(next, queue[at]!)
+        queue.push(next)
+      }
+    }
+    if (!reachedFrom.has(roleEntry)) throw new Error(`no road of split points leads from ${entry} to ${roleEntry}; BUNDLE_SPLIT_POINTS in scripts/build/bundleEntries.ts names the import() a start takes to reach a role's entry`)
+    const road: string[] = []
+    for (let step: string | null = roleEntry; step !== null; step = reachedFrom.get(step) ?? null) road.push(step)
+    return road
+  }
+  const names = new Set(files.map(file => file.name))
+  const parser = new Bun.Transpiler({ loader: 'js' })
+  const loads = new Map(
+    files.map(file => [
+      file.name,
+      parser.scanImports(file.text).flatMap(row => (row.path.startsWith('./') && names.has(row.path.slice(2)) && (row.kind === 'import-statement' || row.kind === 'dynamic-import') ? [{ name: row.path.slice(2), byStatement: row.kind === 'import-statement' }] : [])),
+    ]),
+  )
+  const packageFiles = new Set([...startingAt].filter(([point]) => /(?:^|\/)node_modules\//.test(point)).map(([, name]) => name))
+  const loadedWith = (starts: readonly string[], packagesToo: boolean): string[] => {
+    const seen = new Set<string>()
+    const queue = [...starts]
+    while (queue.length > 0) {
+      const name = queue.pop()!
+      if (seen.has(name)) continue
+      seen.add(name)
+      for (const next of loads.get(name)!) if (next.byStatement || (packagesToo && packageFiles.has(next.name))) queue.push(next.name)
+    }
+    return [...seen].sort()
+  }
+  const side = `${SIDE_NAMESPACE}:`
+  return Object.fromEntries(
+    Object.entries(ROLE_FILES).map(([role, { entry: roleEntry }]) => {
+      const road = roadTo(roleEntry).map(fileStartingAt)
+      const own = roleSources.get(role)!
+      const held = [...startingAt].filter(([point]) => (point.startsWith(side) ? point.slice(side.length).replace(/-drawn$/, '').split('-').includes(role) : own.has(point))).map(([, name]) => name)
+      return [role, { atStart: loadedWith(road, false), inFile: loadedWith([...road, ...held], true) }]
+    }),
+  )
 }
 
 type Edit = { at: number; end: number; put: string }

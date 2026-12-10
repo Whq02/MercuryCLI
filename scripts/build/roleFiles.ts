@@ -13,7 +13,9 @@ export type ImportsLeaving = Readonly<Record<string, Readonly<Record<string, { r
 
 export type RoleSides = ReadonlyMap<string, ReadonlyArray<readonly [id: string, target: string]>>
 
-export function importsLeavingRoleFiles(root: string, src: string, roles: Readonly<Record<string, RoleFile>>): { leaving: ImportsLeaving; sides: RoleSides } {
+export type RoleSources = ReadonlyMap<string, ReadonlySet<string>>
+
+export function importsLeavingRoleFiles(root: string, src: string, roles: Readonly<Record<string, RoleFile>>): { leaving: ImportsLeaving; sides: RoleSides; sources: RoleSources } {
   const parsers = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Transpiler({ loader: 'tsx' }) }
   const name = (path: string): string => relative(root, path).split(sep).join('/')
   const isFile = (path: string): boolean => {
@@ -124,5 +126,5 @@ export function importsLeavingRoleFiles(root: string, src: string, roles: Readon
       }
     }
   }
-  return { leaving, sides }
+  return { leaving, sides, sources: new Map(files.map(([role, own]) => [role, new Set([...own].map(name))])) }
 }
