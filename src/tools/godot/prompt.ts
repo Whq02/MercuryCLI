@@ -1,8 +1,6 @@
 import { VULCAN_OPS, type VulcanOp } from '../../integrations/vulcan-optable/optable.generated.js'
 import { vulcanLiteMode } from '../../integrations/vulcan/vulcanGates.js'
 
-export const GODOT_TOOL_NAME = 'Godot' as const
-
 function opSignature(op: VulcanOp): string {
   const args = Object.entries(op.args).map(([k, note]) =>
     /^optional/i.test(note) ? `${k}?` : k,

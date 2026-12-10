@@ -15,7 +15,7 @@ import type { VimMode } from '../composer/vim/useVimInput.js';
 import { useStdin } from '../themedRenderer.js';
 import type { ScrollBoxHandle } from '../renderer/elements/ScrollBox.js';
 import type { SessionLiveV1 } from '../../engine/connector/seatLive.js';
-import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/ask-question/prompt.js';
+import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/kit/names/askUserQuestion.js';
 import type { Message } from '../../engine/message-shapes/message.js';
 import type { FocusedInputDialog } from './focusedDialog.js';
 import type { Screen } from './screen.js';

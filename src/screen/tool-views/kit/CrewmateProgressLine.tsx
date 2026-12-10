@@ -1,5 +1,5 @@
 import React from 'react'
-import { Box, Text, type TextProps } from '../../screen/themedRenderer.js'
+import { Box, Text, type TextProps } from '../../themedRenderer.js'
 
 type CrewmateProgressLineProps = {
   agentType: string

@@ -8,7 +8,7 @@ import { useLoad, usePublish } from '../effects/effects.js';
 import type { useApiKeyVerification } from '../../models/sign-in/credentials/useApiKeyVerification.js';
 import type { useAuthWallHold } from './useAuthWallHold.js';
 import { interruptFocusedTurn } from './interruptKeys.js';
-import type { useMergedTools } from '../../tools/kit/useMergedTools.js';
+import type { useMergedTools } from './useMergedTools.js';
 import { useSeatReceipts } from '../focused-session/useSeatReceipts.js';
 import type { useTheme } from '../themedRenderer.js';
 import { turnDoor } from '../../engine/turnDoor.js';

@@ -5,8 +5,6 @@ import {
 } from '../../integrations/unity-protocol/bridgeProtocol.js'
 import { unityBridgePort } from '../../integrations/unity-protocol/bridgeGates.js'
 
-export const UNITY_TOOL_NAME = 'Unity' as const
-
 function verbSignature(name: string, spec: UnityBridgeVerbSpec): string {
   const args = Object.entries(spec.args).map(([k, note]) =>
     /^optional/i.test(note) ? `${k}?` : k,

@@ -1,6 +1,5 @@
 import { relative } from 'node:path';
 import * as React from 'react';
-import type { z } from 'zod/v4';
 import { FAINT } from '../../../screen/theme/mercuryPalette.js';
 import { StructuredDiffList } from '../../../screen/structured-diff/StructuredDiffList.js';
 import { useTerminalSize } from '../../../screen/fullscreen-layout/useTerminalSize.js';
@@ -19,7 +18,7 @@ import { planChangeSet, formatChangeSetRefusal } from '../../../tools/engines/ch
 import { getChangeSetPlan } from '../../../tools/engines/change-transaction/changeSetStore.js';
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js';
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js';
-import { ChangeSetTool } from '../../../tools/change-set/ChangeSetTool.js';
+import type { Input as ChangeSetInput } from '../../../tools/change-set/ChangeSetTool.js';
 import { matchExactEdit } from '../../../tools/edit/EditTool.js';
 import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js';
 import { usePermissionRequestLogging } from '../cardArrival.js';
@@ -28,7 +27,6 @@ import { PermissionPrompt, type PermissionPromptOption } from '../PermissionProm
 import type { PermissionRequestProps } from '../PermissionRequest.js';
 import { PermissionRuleExplanation } from '../PermissionRuleExplanation.js';
 
-type ChangeSetInput = z.infer<typeof ChangeSetTool.inputSchema>;
 type DecisionValue = 'yes' | 'no';
 
 
