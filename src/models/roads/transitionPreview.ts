@@ -17,7 +17,7 @@ import {
 import { isUnsignedThinkingBlock } from '../../engine/messages/messages.js'
 import { getMessagesAfterFoldBoundary } from '../../engine/message-shapes/systemMessages.js'
 import { contextFill, usageAnchorModel } from '../../engine/context-window/contextTokenCount.js'
-import { autoFoldWindowIsInputLimit, blockingLimitAt, getModelBlockingLimit, resolveAutoFoldWindow } from '../../engine/compaction/autoFold.js'
+import { autoFoldWindowIsInputLimit, blockingLimitAt, getModelBlockingLimit, resolveAutoFoldWindow } from '../../engine/compaction-window/autoFoldWindow.js'
 import { knownFoldLine } from '../../engine/compaction/windowHold.js'
 import { declaredRouteOf } from './routeLaw.js'
 

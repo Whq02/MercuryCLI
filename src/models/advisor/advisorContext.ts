@@ -178,7 +178,7 @@ function advisorShouldFold(tokens: number, window: number): boolean {
 }
 
 async function advisorWindowOf(model: string): Promise<number> {
-  const { getEffectiveContextWindowSize } = await import('../../engine/compaction/autoFold.js')
+  const { getEffectiveContextWindowSize } = await import('../../engine/compaction-window/autoFoldWindow.js')
   return getEffectiveContextWindowSize(model)
 }
 

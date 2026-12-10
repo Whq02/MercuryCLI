@@ -2,10 +2,7 @@
 import React from 'react'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { Text } from '../themedRenderer.js'
-import {
-  calculateTokenWarningState,
-  isAutoFoldEnabled,
-} from '../../engine/compaction/autoFold.js'
+import { calculateTokenWarningState, isAutoFoldEnabled } from '../../engine/compaction-window/autoFoldWindow.js'
 import { useFoldWarningSuppression } from './useFoldWarningSuppression.js'
 import { getUpgradeMessage } from '../../models/facts/contextWindowUpgradeCheck.js'
 
