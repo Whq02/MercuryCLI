@@ -1,14 +1,14 @@
-import type { StructuredPatchHunk } from 'diff';
-import * as React from 'react';
-import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.js';
-import { Box, Text } from '../../screen/themedRenderer.js';
-import { count } from '../../platform/primitives/array.js';
-import { MessageResponse } from '../kit/MessageResponse.js';
-import type { SettledToolUseHead } from '../kit/tool.js';
-import { toolCardCountColor } from '../../screen/widgets/toolCardMeta.js';
-import { StructuredDiffList } from '../../screen/structured-diff/StructuredDiffList.js';
-import { isSqliteRowTarget } from '../write/structuredTargets.js';
-import { basename } from 'node:path';
+import type { StructuredPatchHunk } from 'diff'
+import { basename } from 'node:path'
+import * as React from 'react'
+import { useTerminalSize } from '../../fullscreen-layout/useTerminalSize.js'
+import { count } from '../../../platform/primitives/array.js'
+import type { SettledToolUseHead } from '../../../tools/kit/tool.js'
+import { isSqliteRowTarget } from '../../../tools/kit/sqliteRowTarget.js'
+import { toolCardCountColor } from '../../widgets/toolCardMeta.js'
+import { StructuredDiffList } from '../../structured-diff/StructuredDiffList.js'
+import { MessageResponse } from './MessageResponse.js'
+import { Box, Text } from './primitives.js'
 
 type Props = {
   filePath: string
@@ -24,7 +24,7 @@ function patchLineCounts(structuredPatch: StructuredPatchHunk[]): { added: numbe
   return {
     added: structuredPatch.reduce((sum, hunk) => sum + count(hunk.lines, line => line.startsWith('+')), 0),
     removed: structuredPatch.reduce((sum, hunk) => sum + count(hunk.lines, line => line.startsWith('-')), 0),
-  };
+  }
 }
 
 export function updatedHead(
@@ -32,9 +32,9 @@ export function updatedHead(
   filePath: string,
   structuredPatch: StructuredPatchHunk[],
 ): SettledToolUseHead | null {
-  const { added, removed } = patchLineCounts(structuredPatch);
-  if (added === 0 && removed === 0) return null;
-  return isSqliteRowTarget(filePath) ? { verb, note: 'not checkpointed' } : { verb };
+  const { added, removed } = patchLineCounts(structuredPatch)
+  if (added === 0 && removed === 0) return null
+  return isSqliteRowTarget(filePath) ? { verb, note: 'not checkpointed' } : { verb }
 }
 
 export function EditUpdatedMessage({
@@ -46,11 +46,11 @@ export function EditUpdatedMessage({
   verbose,
   headSettles = false,
 }: Props): React.ReactNode {
-  const { columns } = useTerminalSize();
-  const { added: numAdditions, removed: numRemovals } = patchLineCounts(structuredPatch);
-  const hasChanges = numAdditions > 0 || numRemovals > 0;
-  const summaryOnHead = headSettles && hasChanges;
-  const countColor = toolCardCountColor();
+  const { columns } = useTerminalSize()
+  const { added: numAdditions, removed: numRemovals } = patchLineCounts(structuredPatch)
+  const hasChanges = numAdditions > 0 || numRemovals > 0
+  const summaryOnHead = headSettles && hasChanges
+  const countColor = toolCardCountColor()
   const summary = (
     <Text>
       {numAdditions > 0 ? (
@@ -70,14 +70,14 @@ export function EditUpdatedMessage({
       {hasChanges ? null : <Text dimColor>No changes</Text>}
       {isSqliteRowTarget(filePath) ? ' · not checkpointed' : null}
     </Text>
-  );
+  )
 
   if (style === 'condensed' && !verbose) {
-    return summaryOnHead ? null : summary;
+    return summaryOnHead ? null : summary
   }
 
-  const railed = columns > 80;
-  const innerWidth = railed ? Math.max(1, columns - 14) : columns - 12;
+  const railed = columns > 80
+  const innerWidth = railed ? Math.max(1, columns - 14) : columns - 12
   const diff = (
     <StructuredDiffList
       hunks={structuredPatch}
@@ -87,7 +87,7 @@ export function EditUpdatedMessage({
       firstLine={firstLine}
       fileContent={fileContent}
     />
-  );
+  )
 
   return (
     <MessageResponse>
@@ -114,5 +114,5 @@ export function EditUpdatedMessage({
         ) : null}
       </Box>
     </MessageResponse>
-  );
+  )
 }

@@ -3,7 +3,7 @@ import { isRemotePath } from '../../platform/remote-file-target/target.js'
 import { safeSearchOrReadClassification, type Tool } from '../../tools/kit/tool.js'
 import { POWERSHELL_TOOL_NAME } from '../../tools/kit/names/powershell.js'
 import { getAllBaseTools } from '../../tools/kit/toolList.js'
-import { isSqliteRowTarget } from '../../tools/write/structuredTargets.js'
+import { isSqliteRowTarget } from '../../tools/kit/sqliteRowTarget.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 

@@ -65,7 +65,8 @@ import {
 import { maxOutputCharsField, readMaxOutputChars, refuseMaxOutputChars } from './maxOutputChars.js'
 import { resolveOutputBudget } from '../../platform/shell/outputLimits.js'
 import { windowedError } from '../kit/toolErrors.js'
-import { userFacingName as fileEditUserFacingName } from '../edit/rows.js'
+import { EDIT_TOOL_META } from '../kit/meta/edit.js'
+const fileEditUserFacingName = EDIT_TOOL_META.userFacingName
 import {
   BackgroundHint,
   renderToolResultMessage,
