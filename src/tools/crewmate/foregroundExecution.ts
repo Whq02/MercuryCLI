@@ -69,9 +69,8 @@ import {
   getLastToolUseName,
   landedWritesOf,
   lastToolCallsOf,
-  PROMOTED_NARRATION_NOTE,
-  type CrewmateToolResult,
 } from './crewmateLifecycle.js'
+import { PROMOTED_NARRATION_NOTE, type CrewmateToolResult } from './call/schema.js'
 import { structuredBlockShown, structuredResultBlock } from './structuredResult.js'
 import type { SchemaMode } from '../../crew/agents/agentDefinition.js'
 import type { ContractSource, OutcomeDrawing } from '../structured-output/contract.js'

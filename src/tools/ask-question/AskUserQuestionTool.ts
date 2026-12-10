@@ -2,8 +2,9 @@ import { z } from 'zod'
 import { zodToJsonSchema } from '../../platform/primitives/zodToJsonSchema.js'
 import { semanticBoolean } from '../kit/semanticBoolean.js'
 import { getQuestionPreviewFormat } from '../../boot/process-state/processState.js'
-import { buildTool } from '../kit/tool.js'
+import { listedTool } from '../kit/listedTool.js'
 import { ASK_USER_QUESTION_TOOL_META, lookupFor } from '../kit/meta/askUserQuestion.js'
+import { ASK_USER_QUESTION_TOOL_NAME } from '../kit/names/askUserQuestion.js'
 import {
   ASK_USER_QUESTION_TOOL_CHIP_WIDTH,
   ASK_USER_QUESTION_TOOL_PROMPT,
@@ -150,8 +151,8 @@ const FULL_HTML_DOC_RE = /<\s*(?:html|body)[\s>]|<!doctype/i
 const SCRIPT_OR_STYLE_RE = /<\s*(?:script|style)[\s>]/i
 const HTML_ELEMENT_RE = /<[a-zA-Z][^>]*>/
 
-export const AskUserQuestionTool = buildTool({
-  name: ASK_USER_QUESTION_TOOL_META.name,
+export const AskUserQuestionTool = listedTool({
+  name: ASK_USER_QUESTION_TOOL_NAME,
   inputSchema: inputSchemaObject,
   inputJSONSchema: zodToJsonSchema(modelInputSchemaObject),
   outputSchema: outputSchemaObject,
@@ -214,16 +215,6 @@ export const AskUserQuestionTool = buildTool({
       }
     }
     return { result: true as const }
-  },
-  async call(input: Input) {
-    return {
-      data: {
-        questions: input.questions,
-        answers: input.answers ?? {},
-        ...(input.annotations ? { annotations: input.annotations } : {}),
-        ...(input.outcome ? { outcome: input.outcome } : {}),
-      },
-    }
   },
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
     const typed = typedOutcomeText(output)

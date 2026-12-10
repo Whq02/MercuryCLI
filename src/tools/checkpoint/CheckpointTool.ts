@@ -1,8 +1,7 @@
 import { z } from 'zod/v4'
-import { findActiveCheckpoint } from '../../engine/compaction/checkpointRewind.js'
-import { buildTool, type ToolDef } from '../kit/tool.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { contextOnlyTraits, refusal } from './contextOnlyTool.js'
+import { contextOnlyTraits } from './contextOnlyTool.js'
 import { CHECKPOINT_TOOL_NAME, CHECKPOINT_TOOL_PROMPT, DESCRIPTION } from './prompt.js'
 import { CHECKPOINT_TOOL_META } from '../kit/meta/checkpoint.js'
 
@@ -12,6 +11,7 @@ const inputSchema = lazySchema(() =>
   }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
+export type Input = z.infer<InputSchema>
 
 const outputSchema = lazySchema(() =>
   z.object({
@@ -22,15 +22,9 @@ const outputSchema = lazySchema(() =>
   }),
 )
 type OutputSchema = ReturnType<typeof outputSchema>
-type Output = z.infer<OutputSchema>
+export type Output = z.infer<OutputSchema>
 
-const nestedCheckpoint = (goal: string | undefined): Error =>
-  refusal(`a checkpoint is already active${goal ? ` (goal: ${goal})` : ''} — Rewind { report } first; nested checkpoints are not supported.`)
-
-const taken = (count: number): string =>
-  `Checkpoint taken (${count} messages). Rewind { report } restores this context state; files and git are never touched.`
-
-export const CheckpointTool = buildTool({
+export const CheckpointTool = listedTool({
   ...contextOnlyTraits(),
   name: CHECKPOINT_TOOL_NAME,
   searchHint: 'mark the conversation state before an exploration, for a later rewind',
@@ -50,11 +44,4 @@ export const CheckpointTool = buildTool({
     return CHECKPOINT_TOOL_PROMPT
   },
   getActivityDescription: CHECKPOINT_TOOL_META.getActivityDescription,
-  async call({ goal }, context) {
-    const messages = context.messages ?? []
-    const active = findActiveCheckpoint(messages)
-    if (active !== null) throw nestedCheckpoint(active.goal)
-    const data: Output = { message: taken(messages.length), goal, messageCount: messages.length, takenAt: new Date().toISOString() }
-    return { data }
-  },
-} satisfies ToolDef<InputSchema, Output>)
+} satisfies ListedToolDef<InputSchema, Output>)

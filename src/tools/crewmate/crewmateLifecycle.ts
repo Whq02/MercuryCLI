@@ -1,4 +1,3 @@
-import { z } from 'zod'
 import { evalNestedToolIds } from '../engines/eval-kernels/bridgeProgress.js'
 import { expandLspFamily, lspFamilyMatches } from '../../integrations/lsp-family/toolFamily.js'
 import { ALL_CREWMATE_DISALLOWED_TOOLS } from '../kit/crewmateBarredTools.js'
@@ -72,7 +71,7 @@ import { WRITE_TOOL_NAME } from '../kit/names/write.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../kit/names/notebookEdit.js'
 import { JEV_EVAL_TOOL_NAME } from '../kit/names/jevEval.js'
 import { readJevSettings } from '../../models/jev/jevSetting.js'
-import { lazySchema } from '../../platform/primitives/lazySchema.js'
+import { PROMOTED_NARRATION_NOTE, type CrewmateToolResult } from './call/schema.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import {
   extractTextContent,
@@ -279,9 +278,6 @@ export function runEndOf(run: { endedBy: OutcomeStatus; aborted: boolean }, rows
   return deriveCrewmateTerminalOutcome(withoutRepairTurns(rows)).status
 }
 
-export const PROMOTED_NARRATION_NOTE =
-  '[The crewmate stopped part-way through a turn — what follows is its most recent narration, not a final report.]'
-
 const SETTLED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_sequence'])
 
 function stamped(messages: Message[]): { messages: Message[]; stopReason: string | null } {
@@ -295,40 +291,6 @@ function stoppedPartWay(response: { messages: readonly Message[]; stopReason: st
     message => message.type === 'assistant' && Array.isArray(message.message.content) && message.message.content.some(block => block.type === 'tool_use'),
   )
 }
-
-
-export const crewmateToolResultSchema = lazySchema(() =>
-  z.object({
-    agentId: z.string(),
-    outcome: z
-      .discriminatedUnion('status', [
-        z.object({ status: z.literal('completed'), promotedNarration: z.boolean() }),
-        z.object({ status: z.literal('failed'), reason: z.enum(['provider-declined', 'schema-mismatch', 'loop-stopped']), error: z.string() }),
-      ])
-      .optional(),
-    structured: z
-      .object({ data: z.unknown().optional(), error: z.string().optional(), source: z.enum(['dispatch', 'agent-definition', 'built-in']), mode: z.enum(['permissive', 'strict']), repairTurns: z.number().optional() })
-      .optional(),
-    agentType: z.string().optional(),
-    content: z.array(z.object({ type: z.literal('text'), text: z.string() })),
-    totalToolUseCount: z.number(),
-    totalDurationMs: z.number(),
-    totalTokens: z.number(),
-    costUSD: z.number().optional(),
-    unpricedTurns: z.number().optional(),
-    usage: z.object({
-      input_tokens: z.number(),
-      output_tokens: z.number(),
-      cache_creation_input_tokens: z.number().nullable(),
-      cache_read_input_tokens: z.number().nullable(),
-      server_tool_use: z.object({ web_search_requests: z.number(), web_fetch_requests: z.number() }).nullable(),
-      service_tier: z.enum(['standard', 'priority', 'batch']).nullable(),
-      cache_creation: z.object({ ephemeral_1h_input_tokens: z.number(), ephemeral_5m_input_tokens: z.number() }).nullable(),
-    }),
-  }),
-)
-
-export type CrewmateToolResult = z.input<ReturnType<typeof crewmateToolResultSchema>>
 
 function countToolUses(messages: readonly Message[], source?: ContractSource): number {
   let count = 0
