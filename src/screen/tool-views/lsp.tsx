@@ -1,21 +1,74 @@
 import * as React from 'react'
-
-import { FallbackToolUseErrorMessage, ShortErrorLine } from '../kit/FallbackToolUseErrorMessage.js'
+import { closeSync, openSync, readSync } from 'node:fs'
+import { FallbackToolUseErrorMessage, ShortErrorLine } from './kit/FallbackToolUseErrorMessage.js'
 import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js'
-import { InlineChangeView } from '../kit/InlineChangeView.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { CtrlOToExpand } from '../../screen/messages/CtrlOToExpand.js'
-import { WithCardTone } from '../../screen/widgets/toolCardGrammar.js'
-import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
-import { Box, Text } from '../../screen/themedRenderer.js'
+import { InlineChangeView } from './kit/InlineChangeView.js'
+import { MessageResponse } from './kit/MessageResponse.js'
+import { CtrlOToExpand } from '../messages/CtrlOToExpand.js'
+import { WithCardTone } from '../widgets/toolCardGrammar.js'
+import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
+import { Box, Text } from '../themedRenderer.js'
 import { LSP_ONE_LINE_MAX } from '../../integrations/lsp/failureWords.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { getDisplayPath } from '../../platform/files/file.js'
-import { extractTag } from '../../engine/messages/messages.js'
+import { expandPath } from '../../platform/files/path.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { extractTag } from '../../engine/message-shapes/text.js'
 import { collapseAndClip } from '../../platform/text/strings.js'
-import { getSymbolAtPosition } from './symbolContext.js'
-import type { Output } from './lspTools.js'
+import { LSP_TOOL_METAS, lspEngineOperation } from '../../tools/kit/meta/lsp.js'
+import { LSP_TOOL_NAMES, type LspToolName } from '../../tools/kit/names/lsp.js'
+import type { Output } from '../../tools/lsp/lspTools.js'
+import type { LspInput } from '../../tools/lsp/schemas.js'
+import type { ToolView } from './contract.js'
 
+const MAX_SCAN_BYTES = 64 * 1024
+const MAX_SYMBOL_LENGTH = 30
+
+const TOKEN_PATTERN = /[\w$'!]+|[+\-*/%&|^~<>=]+/g
+
+function getSymbolAtPosition(
+  filePath: string,
+  line0: number,
+  character0: number,
+): string | null {
+  if (line0 < 0 || character0 < 0) return null
+  try {
+    const resolved = expandPath(filePath)
+    const buffer = Buffer.alloc(MAX_SCAN_BYTES)
+    let bytesRead = 0
+    const fd = openSync(resolved, 'r')
+    try {
+      bytesRead = readSync(fd, buffer, 0, MAX_SCAN_BYTES, 0)
+    } finally {
+      closeSync(fd)
+    }
+    const text = buffer.toString('utf8', 0, bytesRead)
+    const lines = text.split('\n')
+    if (line0 >= lines.length) return null
+    if (bytesRead === MAX_SCAN_BYTES && line0 === lines.length - 1) return null
+    const rawLine = lines[line0]!
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    if (character0 >= line.length) return null
+    TOKEN_PATTERN.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = TOKEN_PATTERN.exec(line)) !== null) {
+      const start = match.index
+      const end = start + match[0].length
+      if (character0 >= start && character0 < end) {
+        const token = match[0]
+        return token.length > MAX_SYMBOL_LENGTH ? token.slice(0, MAX_SYMBOL_LENGTH) : token
+      }
+      if (start > character0) break
+    }
+    return null
+  } catch (error) {
+    logForDebugging(
+      `getSymbolAtPosition failed for ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+      { level: 'warn' },
+    )
+    return null
+  }
+}
 
 type RenderInput = Partial<{
   operation: string
@@ -67,7 +120,7 @@ const SYMBOL_ORIENTED_OPERATIONS = new Set([
   'goToImplementation',
 ])
 
-export function renderToolUseMessage(
+function renderToolUseMessage(
   input: RenderInput,
   { verbose }: { verbose: boolean },
 ): React.ReactNode {
@@ -163,16 +216,15 @@ function OutcomeBadge({ output }: { output: Output }): React.ReactNode {
   return (
     <WithCardTone state={toneState}>
       {({ glyph, tone }) => (
-      <Text color={tone}>
-        {glyph} {label}{' '}
-      </Text>
-  
+        <Text color={tone}>
+          {glyph} {label}{' '}
+        </Text>
       )}
     </WithCardTone>
   )
 }
 
-export function renderToolResultMessage(
+function renderToolResultMessage(
   output: Output,
   _progressMessages: unknown,
   { verbose, isTranscriptMode }: { verbose: boolean; isTranscriptMode?: boolean },
@@ -247,7 +299,7 @@ function LspResultSummary({
   )
 }
 
-export function renderToolUseErrorMessage(
+function renderToolUseErrorMessage(
   result: ToolResultBlockParam['content'],
   { verbose }: { verbose: boolean },
   name = 'LspRead',
@@ -258,3 +310,21 @@ export function renderToolUseErrorMessage(
   }
   return <FallbackToolUseErrorMessage result={result} verbose={verbose} />
 }
+
+function lspToolView(name: LspToolName): ToolView<LspInput, Output> {
+  const meta = LSP_TOOL_METAS[name]
+  return {
+    name: meta.name,
+    userFacingName: meta.userFacingName,
+    getToolUseSummary: meta.getToolUseSummary,
+    getActivityDescription: meta.getActivityDescription,
+    renderToolUseMessage: (input: LspInput, options: { verbose: boolean }) =>
+      renderToolUseMessage({ ...input, operation: lspEngineOperation(name, input) }, options),
+    renderToolResultMessage,
+    renderToolUseRejectedMessage: () => null,
+    renderToolUseErrorMessage: (result: ToolResultBlockParam['content'], options: { verbose: boolean }) =>
+      renderToolUseErrorMessage(result, options, name),
+  }
+}
+
+export const lspToolViews: readonly ToolView[] = LSP_TOOL_NAMES.map(lspToolView)

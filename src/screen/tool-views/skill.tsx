@@ -1,20 +1,21 @@
 import * as React from 'react'
-
-import { NestedRowsProvider } from '../../screen/messages/CtrlOToExpand.js'
-import { Byline } from '../../screen/theme/Byline.js'
-import { FallbackToolUseErrorMessage } from '../kit/FallbackToolUseErrorMessage.js'
+import { NestedRowsProvider } from '../messages/CtrlOToExpand.js'
+import { Byline } from '../theme/Byline.js'
+import { FallbackToolUseErrorMessage } from './kit/FallbackToolUseErrorMessage.js'
 import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js'
-import { FallbackToolUseRejectedMessage } from '../kit/FallbackToolUseRejectedMessage.js'
-import { Message as MessageComponent } from '../../screen/messages/Message.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import type { Tools } from '../kit/tool.js'
+import { FallbackToolUseRejectedMessage } from './kit/FallbackToolUseRejectedMessage.js'
+import { Message as MessageComponent } from '../messages/Message.js'
+import { MessageResponse } from './kit/MessageResponse.js'
+import { Box, Text } from '../themedRenderer.js'
+import type { Tools } from '../../tools/kit/tool.js'
 import type { ProgressMessage } from '../../engine/message-shapes/message.js'
-import type { SkillToolProgress } from '../kit/toolProgress.js'
+import type { SkillToolProgress } from '../../tools/kit/toolProgress.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
-import { buildNestedLookups } from '../../engine/messages/messages.js'
+import { buildNestedLookups } from '../../engine/messages/lookups.js'
 import { plural } from '../../platform/text/strings.js'
-import type { Output } from './SkillTool.js'
+import { SKILL_TOOL_META } from '../../tools/kit/meta/skill.js'
+import type { Output } from '../../tools/skill/SkillTool.js'
+import type { ToolView } from './contract.js'
 
 const VISIBLE_PROGRESS_TAIL = 3
 const EMPTY_SET: Set<string> = new Set()
@@ -23,12 +24,12 @@ function SkillHeader({ name }: { name: string }): React.ReactNode {
   return <Text>{name}</Text>
 }
 
-export function renderToolUseMessage(input?: { skill?: string }): React.ReactNode {
+function renderToolUseMessage(input?: { skill?: string }): React.ReactNode {
   if (!input?.skill) return null
   return <SkillHeader name={input.skill} />
 }
 
-export function renderToolResultMessage(output: Output): React.ReactNode {
+function renderToolResultMessage(output: Output): React.ReactNode {
   if (output.status === 'forked') {
     return (
       <MessageResponse height={1}>
@@ -99,14 +100,14 @@ function ProgressRows({
   )
 }
 
-export function renderToolUseProgressMessage(
+function renderToolUseProgressMessage(
   progressMessages: readonly ProgressMessage<SkillToolProgress>[],
   { tools, verbose }: { tools: Tools; verbose: boolean },
 ): React.ReactNode {
   return <ProgressRows progressMessages={progressMessages ?? []} tools={tools} verbose={verbose} />
 }
 
-export function renderToolUseRejectedMessage(
+function renderToolUseRejectedMessage(
   _input: unknown,
   { progressMessagesForMessage, tools, verbose }: { progressMessagesForMessage?: ProgressMessage<SkillToolProgress>[]; tools: Tools; verbose: boolean },
 ): React.ReactNode {
@@ -118,7 +119,7 @@ export function renderToolUseRejectedMessage(
   )
 }
 
-export function renderToolUseErrorMessage(
+function renderToolUseErrorMessage(
   result: ToolResultBlockParam['content'],
   { progressMessagesForMessage, tools, verbose }: { progressMessagesForMessage?: ProgressMessage<SkillToolProgress>[]; tools: Tools; verbose: boolean },
 ): React.ReactNode {
@@ -131,4 +132,14 @@ export function renderToolUseErrorMessage(
       <FallbackToolUseErrorMessage result={result} verbose={verbose} />
     </Box>
   )
+}
+
+export const skillToolView: ToolView<{ skill?: string }, Output, SkillToolProgress> = {
+  name: SKILL_TOOL_META.name,
+  userFacingName: SKILL_TOOL_META.userFacingName,
+  renderToolUseMessage,
+  renderToolUseProgressMessage,
+  renderToolUseRejectedMessage,
+  renderToolUseErrorMessage,
+  renderToolResultMessage,
 }

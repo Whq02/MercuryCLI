@@ -76,16 +76,9 @@ import { semanticBoolean } from '../kit/semanticBoolean.js'
 import { checkWritePermissionForTool, checkUncPathPermission, isLeaseDenial } from '../../permissions/rules/filesystem.js'
 import type { PermissionDecision } from '../../permissions/rules/permissionResult.js'
 import { reasonForRule, refusalWithReason, ruleWords } from '../../permissions/rules/ruleReason.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
-  userFacingName,
-} from './rows.js'
+import { CHANGESET_TOOL_META } from '../kit/meta/changeSet.js'
+import { CHANGESET_TOOL_NAME } from '../kit/names/changeSet.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-
-export const CHANGESET_TOOL_NAME = 'ChangeSet'
 
 const OPS = ['preview', 'apply', 'status', 'discard'] as const
 const RULE_DENIED = 'denied by a rule'
@@ -1142,33 +1135,16 @@ export const ChangeSetTool = buildTool({
       anchorPatchEnabled() ? `\n\n${ANCHOR_PATCH_TEACHING}` : ''
     }`
   },
-  userFacingName,
-  getToolUseSummary(input?: Partial<Input>) {
-    if (!input?.op) return null
-    if (Array.isArray(input.changes) && input.changes.length > 0) {
-      return `${input.op} · ${input.changes.length} file${input.changes.length === 1 ? '' : 's'}`
-    }
-    if (typeof input.patch === 'string' && input.patch.length > 0) {
-      const files = new Set(
-        [...input.patch.matchAll(/^file\s+(\S+)\s/gm)].map(m => m[1]),
-      ).size
-      return files > 0 ? `${input.op} · patch (${files} file${files === 1 ? '' : 's'})` : `${input.op} · patch`
-    }
-    return input.plan_id ? `${input.op} · ${input.plan_id}` : input.op
-  },
-  getActivityDescription(input?: Partial<Input>) {
-    if (!input?.op) return 'Change set'
-    return input.op === 'apply' ? 'Applying change set' : `Change set ${input.op}`
-  },
+  userFacingName: CHANGESET_TOOL_META.userFacingName,
+  getToolUseSummary: CHANGESET_TOOL_META.getToolUseSummary,
+  getActivityDescription: CHANGESET_TOOL_META.getActivityDescription,
   get inputSchema(): SchemaType {
     return inputSchema()
   },
   isConcurrencySafe() {
     return false
   },
-  isReadOnly(input: Input) {
-    return input.op !== 'apply'
-  },
+  isReadOnly: CHANGESET_TOOL_META.isReadOnly,
   async validateInput(input: Input) {
     for (const change of input.changes ?? []) {
       const pathRefusal = controlCharacterPathRefusal(change.file_path) ?? controlCharacterPathRefusal(change.new_path)
@@ -1371,10 +1347,6 @@ export const ChangeSetTool = buildTool({
       ...(output.repetitionStop === true && { is_error: true }),
     }
   },
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result, changeView }) {
     return changeView ? `${result ?? ''}\n${changeViewSearchText(changeView)}` : (result ?? '')
   },

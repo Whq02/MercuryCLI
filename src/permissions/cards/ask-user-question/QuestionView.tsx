@@ -8,7 +8,7 @@ import { useActionAffordance } from '../../../screen/keys/useShortcutDisplay.js'
 import { useAppState } from '../../../screen/app-state/AppState.js'
 import type { AppState } from '../../../screen/app-state/AppState.js'
 import type { Question } from '../../../tools/ask-question/AskUserQuestionTool.js'
-import { DISCUSS_OPTION_LABEL } from '../../../tools/ask-question/prompt.js'
+import { DISCUSS_OPTION_LABEL } from '../../../tools/kit/meta/askUserQuestion.js'
 import {
   apolloCustomIndexLabel,
   apolloIndexLabel,
