@@ -1,4 +1,5 @@
 export { crewmateCall as Crewmate } from '../crewmate/call/call.js'
+export { cronListCall as CronList } from '../cron/listCall.js'
 export { globCall as Glob } from '../glob/call.js'
 export { lspCodeActionCall as LspCodeAction } from '../lsp/call.js'
 export { lspFormatCall as LspFormat } from '../lsp/call.js'

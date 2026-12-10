@@ -13,7 +13,7 @@ import {
 } from '../../crew/agents/forkedAgent.js'
 import { normalizeMessages } from '../../engine/messages/messages.js'
 import { resolveSkillModelOverride } from '../../models/catalogue/engineModel.js'
-import { recordSkillUsage } from '../../screen/suggestions/skillUsage.js'
+import { recordSkillUsage } from '../../integrations/skills/skillUsage.js'
 import { createAgentId } from '../../platform/primitives/uuid.js'
 import { runCrewmate } from '../crewmate/runCrewmate.js'
 import { evaluateLaunchAuthority } from '../../daemon/switchboard/launchAuthority.js'

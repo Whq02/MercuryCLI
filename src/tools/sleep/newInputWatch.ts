@@ -1,4 +1,4 @@
-import { getDrainableCommands, isOperatorLine, isSlashCommand, subscribeToCommandQueue } from '../../screen/composer/input-core/command-queue.js'
+import { getDrainableCommands, isOperatorLine, isSlashCommand, subscribeToCommandQueue } from '../../engine/command-queue/commandQueue.js'
 import { selectDrainableCommands } from '../../engine/loop/attachment-drain.js'
 import type { QueuedCommand } from '../../screen/composer/input-core/textInput.js'
 

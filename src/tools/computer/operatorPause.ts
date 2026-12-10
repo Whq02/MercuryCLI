@@ -1,5 +1,5 @@
 import type { DesktopDriver } from '../../integrations/desktop/driver.js'
-import { isTypingActive, TYPING_HOLD_MS } from '../../screen/cockpit/typingActivity.js'
+import { isTypingActive, TYPING_HOLD_MS } from '../../boot/process-state/typingActivity.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage } from '../../platform/errors/errors.js'
