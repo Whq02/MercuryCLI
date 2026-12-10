@@ -367,11 +367,11 @@ try {
 
 ## Errors
 
-Every error the package raises extends `MercuryError`. A turn that ends without completing is not an error by itself: `outcome` resolves with its `status`, and `assertCompleted(outcome)` raises for it. Provider refusals, authentication errors, budget stops and repeated invalid structured output resolve a non-completed outcome; a CLI outcome with `status: 'refused'` throws `MercuryRefusal`. Check status rather than only exit code.
+Every error the package raises extends `MercuryError`. A turn that ends without completing is not an error by itself: `outcome` resolves with its `status`, and `assertCompleted(outcome)` raises for it. Provider refusals, authentication errors, budget stops and repeated invalid structured output resolve a non-completed outcome; a CLI outcome with `status: 'refused'` throws `MercuryRefusal`. A status the package does not know counts as not completed, and an error class it does not know as not retryable. Check status rather than only exit code.
 
 | Error | Raised when | What to do |
 | --- | --- | --- |
-| `MercurySpawnError` | The `mercury` process could not be started: no executable was found, or `cwd` does not exist. | Install Mercury CLI, or name the executable in the `mercury` option or `MERCURY_BIN`. `command` is what was tried. |
+| `MercurySpawnError` | The `mercury` process could not be started: no executable was found, or `cwd` does not exist. | Install Mercury CLI, or name the executable in the `mercury` option or `MERCURY_BIN`. When the message names the `env` option, spread the host's environment into it. `command` is what was tried. |
 | `MercuryUsageError` | The CLI refused the command line (exit 2) before any row or answer. | The message is the CLI's own first line and names the option. `argvOf(options)` shows the command line that was built; `door` and `exit` are kept. |
 | `MercuryExitError` | The process ended before a run wrote its outcome row, or before a session was closed. | `exit` holds the code or signal and everything written to standard error; the message quotes its last line. |
 | `MercuryTimeoutError` | Initialization, a `prompt` wait with `timeoutMs`, or a request passed its deadline. | `method` and `timeoutMs` say which. Check `facts()` before sending the work again, then raise the limit. |
@@ -413,7 +413,7 @@ Requests use the protocol's deadline unless `deadlineMs` overrides it; prompts a
 - **`SyntaxError: Cannot use import statement outside a module`.** Node.js is reading your file as CommonJS. Set `"type": "module"` in `package.json` or name the file `.mjs`.
 - **`ERR_REQUIRE_ESM`.** `require('mercury-cli-sdk')` needs Node.js 22.12 or later; on an earlier 22, use `await import('mercury-cli-sdk')`.
 - **`Cannot find type definition file for 'node'`.** The declarations use Node.js types: `npm install --save-dev @types/node`.
-- **`MercurySpawnError: could not start "mercury"`.** Mercury CLI is not installed, or not where the SDK looks. Run `mercury --version` in the environment your program runs in: a service or an editor can start it with another `PATH`. `MERCURY_BIN` or the `mercury` option names the executable outright.
+- **`MercurySpawnError: could not start "mercury"`.** Mercury CLI is not installed, or not where the SDK looks. Run `mercury --version` in the environment your program runs in: a service or an editor can start it with another `PATH`. `MERCURY_BIN` or the `mercury` option names the executable outright. When the message names the `env` option, the environment you passed has no `PATH`: `env: { ...process.env, MY_VAR: '1' }` keeps the host's.
 - **`MercuryExitError` with `libatomic.so.1: cannot open shared object file`.** Linux needs the `libatomic` library: `apt-get install libatomic1` on Debian and Ubuntu; the package is `libatomic` on Fedora and RHEL.
 - **Status `failed` with error class `auth`.** No provider is signed in. `mercury auth login` signs one in; `mercury auth status` shows it.
 - **Status `blocked`.** A tool asked for permission and nothing answered. Approve it at launch with `allowedTools`, or host the session with `connect` and answer in `onPermissionRequest`.
@@ -438,7 +438,7 @@ Close handles in finally or with `await using`; `close` ends stdin, escalates af
 
 ## Rows
 
-`parseRow`, `rowOf`, `inputRowOf` and `validate` use generated schemas. `isMainThread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
+A kind (a `status`, a `state`, an error `class`) can gain a member in any release, and a newer Mercury can send one this package does not list: match with a default. `parseRow`, `rowOf`, `inputRowOf` and `validate` use generated schemas. `isMainThread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
 
 A built-in refusal that fired is listed in `wards`, a permission denial in `denials`; a turn can complete with a ward fired and no denial.
 
@@ -477,6 +477,9 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 - `connect` and `prewarm` give up on initialization after the protocol's deadline for `initialize` (90 seconds) with `MercuryTimeoutError`; pass `timeoutMs: null` to wait without limit, as 0.2 did.
 - The queue-item origin kind `coordinator` is no longer in the `session/facts` types; a Mercury older than 1.1.6 can still send it, so treat an origin kind you do not name as unknown.
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
+- A listener that throws fails that run or session with `MercuryError('a listener for <type> raised …')`; in 0.2 it was an uncaught exception in the host (`run`) or the caller's own error (`connect`). A `stderr`, `end` or `error` listener that throws is a process warning and the run goes on.
+- `isRetryableOutcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
+- `StructuredSchema#jsonSchema` is typed `object` (the exported `AnyJsonSchema`), no longer `JsonSchema`; code that read `schema.jsonSchema.properties` needs a cast.
 - On Windows, the `mercury` command file that Mercury 1.1.6 writes for Git Bash (`%LOCALAPPDATA%\Mercury\bin\mercury`), given as the `mercury` option or in `MERCURY_BIN`, resolves to the managed install.
 
 Every release, and the Mercury it was built and tested with, is in the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk/CHANGELOG.md).

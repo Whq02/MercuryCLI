@@ -295,7 +295,7 @@ asyncio.run(main())
 
 ## Prompt input
 
-A prompt accepts text, `list[InputBlock]` or an `AsyncIterable[str | InputRow]`. Block and iterable prompts automatically use input rows and close stdin when complete. `text_block(text)` builds text; `image_block(data, media_type)` accepts base64 text, bytes or `pathlib.Path`.
+A prompt accepts text, a sequence of `InputBlock` (a list or a tuple) or an `AsyncIterable[str | InputRow]`. Block and iterable prompts automatically use input rows and close stdin when complete. `text_block(text)` builds text; `image_block(data, media_type)` accepts base64 text, bytes or `pathlib.Path`.
 
 For manual streaming use `input='rows'`, `send(row)` and `close_input()`. On the rows interface the CLI writes nothing, not even `session`, until the first input row arrives, so `session`, `cancel` and `interrupt()` take effect once the first prompt is sent; `close_input()` on a run that sent no row ends it without an outcome. `outcome` is the final run outcome; listen to individual outcome rows for multi-turn input.
 
@@ -321,7 +321,7 @@ A completed `structured` is decoded by the descriptor and read once more by the 
 
 ## Launch options
 
-`RunOptions` includes `replay_to`, `restore_files`, `worktree`, `reasoning_mode`, `brief_file`, `brief_add_file` and `debug`. The keyword options of `run`, `run_sync`, `connect`, `connect_sync` and `prewarm` are typed by `RunKwargs` and `ConnectKwargs`, so a type checker reports a wrong name or value. `argv_of` previews flags; `extra_args` passes additional flags. `env` replaces the child's environment; spread the host's to keep `PATH` and `HOME`: `env={**os.environ, 'MY_VAR': '1'}`.
+`RunOptions` includes `replay_to`, `restore_files`, `worktree`, `reasoning_mode`, `brief_file`, `brief_add_file` and `debug`. The keyword options of `run`, `run_sync`, `connect`, `connect_sync` and `prewarm` are typed by `RunKwargs` and `ConnectKwargs`, so a type checker reports a wrong name or value. `send_prompt`, `send_shell`, `send_note` and `interrupt` take typed keywords too (`PromptRowOptions`, `ShellRowOptions`, `NoteRowOptions`), and `request` and `notify` take the methods the wire has. `argv_of` previews flags; `extra_args` passes additional flags. `env` replaces the child's environment; spread the host's to keep `PATH` and `HOME`: `env={**os.environ, 'MY_VAR': '1'}`.
 
 ## How the SDK finds Mercury
 
@@ -382,7 +382,7 @@ async def main() -> None:
         print(sdk.schema_problem(schema.json_schema), sdk.validate(schema.json_schema, 'hello'))
         print(sdk.validate_outcome({**outcome, 'structured': 'hello'}, schema).get('structured'))
         print(sdk.schema_refusal({'code': -32601, 'message': 'not a schema error'}))
-        print(sdk.image_block('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfQAAAAASUVORK5CYII=', 'image/png')['type'])
+        print(sdk.image_block('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCfQAAAAASUVORK5CYII=', 'image/png')['media_type'])
         print(sdk.allow_permission(), sdk.deny_permission('Read-only host'))
         print(sdk.define_agent({'description': 'Reader', 'prompt': 'Read and report; do not edit'}))
         print(sdk.parse_version('1.0.0'), sdk.compare_versions('1.0.0', '1.0.1'), sdk.runner_support(None))
@@ -406,11 +406,11 @@ with connect_sync(timeout=30) as session:
 
 ## Errors
 
-Every error the package raises extends `MercuryError`. A turn that ends without completing is not an error by itself: `outcome` resolves with its `status`, and `assert_completed(outcome)` raises for it. Provider refusals, authentication errors, budget stops and repeated invalid structured output resolve a non-completed outcome; a CLI outcome with `status: 'refused'` raises `MercuryRefusal`. Check status rather than only exit code.
+Every error the package raises extends `MercuryError`. A turn that ends without completing is not an error by itself: `outcome` resolves with its `status`, and `assert_completed(outcome)` raises for it. Provider refusals, authentication errors, budget stops and repeated invalid structured output resolve a non-completed outcome; a CLI outcome with `status: 'refused'` raises `MercuryRefusal`. A status the package does not know counts as not completed, and an error class it does not know as not retryable. Check status rather than only exit code.
 
 | Error | Raised when | What to do |
 | --- | --- | --- |
-| `MercurySpawnError` | The `mercury` process could not be started: no executable was found, or `cwd` does not exist. | Install Mercury CLI, or name the executable in the `mercury` option or `MERCURY_BIN`. `command` is what was tried. |
+| `MercurySpawnError` | The `mercury` process could not be started: no executable was found, or `cwd` does not exist. | Install Mercury CLI, or name the executable in the `mercury` option or `MERCURY_BIN`. When the message names the `env` option, merge the host's environment into it. `command` is what was tried. |
 | `MercuryUsageError` | The CLI refused the command line (exit 2) before any row or answer. | The message is the CLI's own first line and names the option. `argv_of(options)` shows the command line that was built; `door` and `exit` are kept. |
 | `MercuryExitError` | The process ended before a run wrote its outcome row, or before a session was closed. | `exit` holds the code or signal and everything written to standard error; the message quotes its last line. |
 | `MercuryTimeoutError` | Initialization, a `prompt` wait with `timeout`, or a request passed its deadline. | `method` and `timeout` say which. Check `facts()` before sending the work again, then raise the limit. |
@@ -447,7 +447,7 @@ Requests use the protocol's deadline unless `timeout` overrides it; prompts and 
 
 ## If it does not work
 
-- **`MercurySpawnError: could not start 'mercury'`.** Mercury CLI is not installed, or not where the SDK looks. Run `mercury --version` in the environment your program runs in: a service or an editor can start it with another `PATH`. `MERCURY_BIN` or the `mercury` option names the executable outright.
+- **`MercurySpawnError: could not start 'mercury'`.** Mercury CLI is not installed, or not where the SDK looks. Run `mercury --version` in the environment your program runs in: a service or an editor can start it with another `PATH`. `MERCURY_BIN` or the `mercury` option names the executable outright. When the message names the `env` option, the environment you passed has no `PATH`: `env={**os.environ, 'MY_VAR': '1'}` keeps the host's.
 - **`MercuryExitError` with `libatomic.so.1: cannot open shared object file`.** Linux needs the `libatomic` library: `apt-get install libatomic1` on Debian and Ubuntu; the package is `libatomic` on Fedora and RHEL.
 - **Status `failed` with error class `auth`.** No provider is signed in. `mercury auth login` signs one in; `mercury auth status` shows it.
 - **Status `blocked`.** A tool asked for permission and nothing answered. Approve it at launch with `allowed_tools`, or host the session with `connect` and answer in `on_permission_request`.
@@ -472,7 +472,7 @@ Close handles in finally or with `async with`; `close` ends stdin, escalates aft
 
 ## Rows
 
-`parse_row`, `row_of`, `input_row_of` and `validate` use generated schemas. `is_main_thread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
+A kind (a `status`, a `state`, an error `class`) can gain a member in any release, and a newer Mercury can send one this package does not list: match with a default. `parse_row`, `row_of`, `input_row_of` and `validate` use generated schemas. `is_main_thread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
 
 A built-in refusal that fired is listed in `wards`, a permission denial in `denials`; a turn can complete with a ward fired and no denial.
 
@@ -510,8 +510,11 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 
 - `connect`, `connect_sync` and `prewarm` give up on initialization after the protocol's deadline for `initialize` (90 seconds) with `MercuryTimeoutError`; pass `timeout=None` to wait without limit, as 0.2 did.
 - The queue-item origin kind `coordinator` is no longer in the `session/facts` types; a Mercury older than 1.1.6 can still send it, so treat an origin kind you do not name as unknown.
-- The numbered names of that union moved: `SessionFactsResultQueueItemOriginChoice3` to `SessionFactsResultQueueItemOriginChoice7` are now `channel`, `saturn`, `advisor`, `screen-command` and `outside-report`, and `SessionFactsResultQueueItemOriginChoice8` no longer exists.
+- The members of a union are named for what they hold (`InputBlockText`, `InputBlockImage`, `PermissionRequestResultAllow`, `PermissionRequestResultDeny`, `QueueAddResultAccepted`), no longer `…Choice0`, `…Choice1`. Rename what you import; the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk-py/CHANGELOG.md) lists every old and new name.
+- `send_prompt`, `send_shell`, `send_note` and `interrupt` take typed keywords, the optional fields of their row or params (`id`, `priority`, `schema`, `sent_at`, `origin`; `hard`, `op_id`, `turn_id`), on the session, the synchronous session and the run: a misspelt keyword is a checker error. `session.request` and `session.notify` take the methods the wire has; an unknown name is a checker error.
+- The `mode` of `rewind` is `Literal['code', 'conversation', 'both']` and `RUNNER_PROTOCOL` is `Literal[1]`: a `str` variable passed as `mode` needs narrowing.
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
+- `is_retryable_outcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
 - On Windows, the `mercury` command file that Mercury 1.1.6 writes for Git Bash (`%LOCALAPPDATA%\Mercury\bin\mercury`), given as the `mercury` option or in `MERCURY_BIN`, resolves to the managed install.
 
 Every release, and the Mercury it was built and tested with, is in the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk-py/CHANGELOG.md).
