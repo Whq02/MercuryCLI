@@ -1,6 +1,6 @@
 import net from 'node:net'
 import { existsSync, lstatSync, readFileSync, renameSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join, relative } from 'node:path'
 import { firstProfileHome } from '../../platform/profiles/profiles.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { localIpcDoorKind } from '../../platform/host-os/files.js'
@@ -8,11 +8,11 @@ import { foldPathCase } from '../../platform/host-os/paths.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { readCurrentVersion, resolveLayoutRoots } from '../../platform/update-channel/installLayout.js'
 import { payloadVendoredRuntime } from '../../platform/update-channel/vendoredRuntime.js'
-import { controlSockPath } from './controlSocket.js'
+import { controlSockPath, predecessorSockPath } from './controlSocket.js'
 import { selfScriptPath, vendoredNodeBeside } from './daemonBuild.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { realOrResolved } from '../runner-link/runnerScript.js'
-import { encodeFrame, readControlFrame, type DaemonReply } from './protocol.js'
+import { encodeFrame, OPERATOR_GATE_PROTO, readControlFrame, type DaemonReply } from './protocol.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 export const HANDOVER_FROM_ENV = 'MERCURY_DAEMON_HANDOVER_FROM'
@@ -132,30 +132,6 @@ export function decideHandover(input: HandoverDecisionInput): HandoverDecision {
   }
 }
 
-const PLANE_HOME_HASH = /^hermes-daemon-([0-9a-f]+)\.sock$/
-
-function planeHomeHash(plane: string): string | null {
-  return PLANE_HOME_HASH.exec(basename(plane))?.[1] ?? null
-}
-
-export function predecessorSockPath(pid: number, plane: string = controlSockPath()): string {
-  const path = `${plane}.${pid}`
-  if (localIpcDoorKind() === 'named-pipe' || Buffer.byteLength(path) <= 100) return path
-  const hash = planeHomeHash(plane)
-  return join(dirname(plane), hash === null ? `${pid}.sock` : `${hash}.${pid}.sock`)
-}
-
-export function predecessorSockPidOf(entry: string, plane: string = controlSockPath()): number | null {
-  const name = basename(plane)
-  if (entry.startsWith(`${name}.`)) {
-    const tail = /^(\d+)$/.exec(entry.slice(name.length + 1))
-    return tail === null ? null : Number(tail[1])
-  }
-  const hash = planeHomeHash(plane)
-  const short = (hash === null ? /^(\d+)\.sock$/ : new RegExp(`^${hash}\\.(\\d+)\\.sock$`)).exec(entry)
-  return short === null ? null : Number(short[1])
-}
-
 export function renameSocketForPredecessor(pid: number): boolean {
   const from = controlSockPath()
   if (localIpcDoorKind() === 'named-pipe' || !existsSync(from)) return false
@@ -218,6 +194,7 @@ export interface HeldRecordV1 {
 
 export interface HandoverHost {
   pid: number
+  proto: number | null
   runners: string[] | null
   listedAt?: number
 }
@@ -233,13 +210,13 @@ export async function readHandoverHosts(predecessorPid: number, auth: string): P
     if (!hello.ok || hello.op !== 'hello' || hello.pid !== pid) {
       if (isProcessAlive(pid)) {
         logForDebugging(`[daemon] handover: pid ${pid} did not answer hello (${hello.ok ? 'another daemon answered on its path' : hello.error}) — it is read as holding every live session no other daemon names`)
-        hosts.set(pid, { pid, runners: null })
+        hosts.set(pid, { pid, proto: null, runners: null })
       }
       continue
     }
     const listedAt = Date.now()
     const list = await forwardFrame(path, JSON.stringify({ op: 'list', proto: hello.proto, auth }), 3000)
-    hosts.set(pid, list.ok && list.op === 'list' ? { pid, runners: list.jobs.filter(job => !job.outcome).map(job => job.short), listedAt } : { pid, runners: null })
+    hosts.set(pid, list.ok && list.op === 'list' ? { pid, proto: hello.proto, runners: list.jobs.filter(job => !job.outcome).map(job => job.short), listedAt } : { pid, proto: hello.proto, runners: null })
     for (const earlier of hello.predecessorPids ?? (hello.predecessorPid === null || hello.predecessorPid === undefined ? [] : [hello.predecessorPid])) {
       if (Number.isInteger(earlier) && earlier > 0 && !hosts.has(earlier)) pending.push(earlier)
     }
@@ -258,6 +235,7 @@ export interface HandoverStateV1 {
   ownerOf(runnerId: string): number | undefined
   notePlaneMoved(at?: number): void
   socketFor(raw: Record<string, unknown>): string | null
+  gatedHostOf(raw: Record<string, unknown>): number | null
   forward(line: string): Promise<DaemonReply>
 }
 
@@ -265,7 +243,7 @@ export function handoverState(
   predecessorPid: number,
   rosterHas: (short: string) => boolean,
   records: () => HeldRecordV1[],
-  hosts: HandoverHost[] = [{ pid: predecessorPid, runners: null }],
+  hosts: HandoverHost[] = [{ pid: predecessorPid, proto: null, runners: null }],
 ): HandoverStateV1 {
   const owners = new Map(hosts.flatMap(host => (host.runners ?? []).map(runner => [runner, host.pid] as const)))
   const unnamed = hosts.find(host => host.runners === null)?.pid
@@ -287,13 +265,16 @@ export function handoverState(
     }
     return out
   }
-  const socketFor = (raw: Record<string, unknown>): string | null => {
+  const hostOf = (raw: Record<string, unknown>): number | null => {
     for (const { record: r, owner } of held().values()) {
-      if (SESSION_FIELDS.some(field => raw[field] === r.sessionId) || RUNNER_FIELDS.some(field => raw[field] === r.runnerId)) {
-        return predecessorSockPath(owner)
-      }
+      if (SESSION_FIELDS.some(field => raw[field] === r.sessionId) || RUNNER_FIELDS.some(field => raw[field] === r.runnerId)) return owner
     }
     return null
+  }
+  const gated = new Set(hosts.filter(host => host.proto !== null && host.proto >= OPERATOR_GATE_PROTO).map(host => host.pid))
+  const socketFor = (raw: Record<string, unknown>): string | null => {
+    const owner = hostOf(raw)
+    return owner === null ? null : predecessorSockPath(owner)
   }
   return {
     predecessorPid,
@@ -308,6 +289,10 @@ export function handoverState(
       planeMovedAt = at ?? Date.now()
     },
     socketFor,
+    gatedHostOf: raw => {
+      const owner = hostOf(raw)
+      return owner !== null && gated.has(owner) ? owner : null
+    },
     forward: line => {
       const path = socketFor(JSON.parse(line) as Record<string, unknown>)
       return path === null ? Promise.resolve({ ok: false, code: 'ENOCONN', error: 'the daemon that held this session has left' }) : forwardFrame(path, line)

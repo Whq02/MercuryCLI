@@ -1,4 +1,4 @@
-import { queuedOperatorLines, releaseQueuedWordsToTurn } from '../../screen/composer/input-core/command-queue.js'
+import { queuedOperatorLines, releaseQueuedWordsToTurn } from '../../engine/command-queue/commandQueue.js'
 import type { AppState } from '../../screen/app-state/AppState.js'
 import type { SetAppState } from '../../engine/tasks/taskBase.js'
 import { handOverForegroundCrewmatesToQueuedMessage } from '../../engine/tasks/local-agent/crewmateTask.js'

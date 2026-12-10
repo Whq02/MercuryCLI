@@ -1,4 +1,4 @@
-import { daemonControlRpc } from './controlSocket.js'
+import { stopEveryDaemon } from './stopDaemons.js'
 import { markDaemonHaltStanddown } from './daemonStanddown.js'
 import { stopTask } from '../../engine/tasks/stopTask.js'
 import { errorMessage } from '../../platform/errors/errors.js'
@@ -26,11 +26,11 @@ export async function haltAll(ctx: HaltContext): Promise<HaltResult> {
   markDaemonHaltStanddown()
   let daemon: HaltResult['daemon']
   try {
-    const reply = await daemonControlRpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: 3000 })
+    const { reply, stayed } = await stopEveryDaemon(3000)
     daemon =
       reply.ok && reply.op === 'shutdown'
-        ? { ok: true, reaped: reply.reaped, workers: reply.workers }
-        : { ok: false, reason: 'no daemon running' }
+        ? { ok: true, reaped: reply.reaped, workers: reply.workers, stayed }
+        : { ok: false, reason: !reply.ok && reply.code !== 'ENOCONN' ? reply.error : 'no daemon running', stayed }
   } catch (error) {
     daemon = { ok: false, reason: errorMessage(error) }
   }

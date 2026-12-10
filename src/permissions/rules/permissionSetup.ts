@@ -561,6 +561,10 @@ function cloneMap(map?: ReadonlyRuleMap): ToolPermissionRulesBySource {
   return out
 }
 
+export function exactOperatorAllows(context: ToolPermissionContext): readonly string[] {
+  return context.mode === 'apollo' ? [] : (context.alwaysAllowRules.userSettings ?? []).filter(rule => !/[*?]/.test(rule))
+}
+
 function getAllowRulesFromContext(context: ToolPermissionContext): PermissionRule[] {
   const bySource = context.alwaysAllowRules ?? {}
   const rules: PermissionRule[] = []

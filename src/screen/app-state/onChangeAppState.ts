@@ -7,11 +7,7 @@ import { clearApiKeyHelperCache } from '../../models/sign-in/credentials/auth.js
 import { applyConfigEnvironmentVariables } from '../../platform/environment/settingsEnv.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import type { AppState } from './AppStateStore.js'
-import { createSignal } from '../../platform/async/signal.js'
-
-const mcpClientsChange = createSignal()
-
-export const subscribeMcpClientsChange = mcpClientsChange.subscribe
+import { noteMcpClientsChanged } from '../../integrations/mcp/clientsChange.js'
 
 export function onChangeAppState({
   newState,
@@ -56,6 +52,6 @@ export function onChangeAppState({
   }
 
   if (newState.mcp.clients !== oldState.mcp.clients) {
-    mcpClientsChange.emit()
+    noteMcpClientsChanged()
   }
 }

@@ -11,14 +11,14 @@ import {
   stat,
 } from 'node:fs/promises'
 import { loadavg, platform, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { acquirePidLock, noteLockRelease, releasePidLock } from '../../platform/substrate/pidLock.js'
 import { daemonDir, daemonStatePath, readDaemonState, type DaemonState } from './daemonState.js'
 import { directoryIdentity } from './directoryIdentity.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { availableCores } from '../../platform/processes/availableCores.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { posixFileModesApply } from '../../platform/host-os/files.js'
+import { localIpcDoorKind, posixFileModesApply } from '../../platform/host-os/files.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
 import { daemonHomeStands, ensureDaemonHomeDir, publishInDaemonHome } from './daemonHome.js'
@@ -33,6 +33,8 @@ import {
 } from './protocol.js'
 import { SESSION_VERBS, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { readPeerProcess } from '../../platform/processes/peerProcess.js'
+import type { PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 declare const MACRO: { VERSION: string }
@@ -51,6 +53,30 @@ export function controlSockPath(hostPlatform: string = platform()): string {
   if (Buffer.byteLength(preferred, 'utf8') <= SUN_PATH_SAFE_MAX) return preferred
   const h = createHash('sha1').update(daemonDir()).digest('hex').slice(0, 12)
   return join(tmpdir(), `hermes-daemon-${h}.sock`)
+}
+
+const PLANE_HOME_HASH = /^hermes-daemon-([0-9a-f]+)\.sock$/
+
+function planeHomeHash(plane: string): string | null {
+  return PLANE_HOME_HASH.exec(basename(plane))?.[1] ?? null
+}
+
+export function predecessorSockPath(pid: number, plane: string = controlSockPath()): string {
+  const path = `${plane}.${pid}`
+  if (localIpcDoorKind() === 'named-pipe' || Buffer.byteLength(path) <= 100) return path
+  const hash = planeHomeHash(plane)
+  return join(dirname(plane), hash === null ? `${pid}.sock` : `${hash}.${pid}.sock`)
+}
+
+export function predecessorSockPidOf(entry: string, plane: string = controlSockPath()): number | null {
+  const name = basename(plane)
+  if (entry.startsWith(`${name}.`)) {
+    const tail = /^(\d+)$/.exec(entry.slice(name.length + 1))
+    return tail === null ? null : Number(tail[1])
+  }
+  const hash = planeHomeHash(plane)
+  const short = (hash === null ? /^(\d+)\.sock$/ : new RegExp(`^${hash}\\.(\\d+)\\.sock$`)).exec(entry)
+  return short === null ? null : Number(short[1])
 }
 
 export function controlConnectPath(hostPlatform: string = platform()): string {
@@ -255,8 +281,6 @@ export function verifyControlAuth(
 }
 
 
-const DAEMON_WIDE_AUTH_OPS = ['list', 'has', 'status', 'dispatch', 'reply', 'kill', 'reconfigure'] as const
-
 const ALIASED_SESSION_ROWS = (Object.values(SESSION_VERBS) as readonly SessionVerbRow[])
   .filter(
     (row): row is SessionVerbRow & { daemon: { op: string; legacyOp: string; bornAt?: number; bornOrder?: number } } =>
@@ -264,16 +288,11 @@ const ALIASED_SESSION_ROWS = (Object.values(SESSION_VERBS) as readonly SessionVe
   )
   .sort((a, b) => (a.daemon.bornOrder ?? 0) - (b.daemon.bornOrder ?? 0))
 
-const AUTH_STAMPED_OPS: ReadonlySet<string> = (() => {
-  const ops = new Set<string>(DAEMON_WIDE_AUTH_OPS)
-  for (const row of Object.values(SESSION_VERBS) as readonly SessionVerbRow[]) {
-    const d = row.daemon
-    if (!d || d.auth === false) continue
-    ops.add(d.op)
-    if (d.legacyOp !== undefined) ops.add(d.legacyOp)
-  }
-  return ops
-})()
+const AUTH_STAMPED_OPS: ReadonlySet<string> = new Set(
+  (Object.values(SESSION_VERBS) as readonly SessionVerbRow[]).flatMap(row =>
+    row.daemon === undefined || row.daemon.caller === 'anyone' ? [] : [row.daemon.op, ...(row.daemon.legacyOp === undefined ? [] : [row.daemon.legacyOp])],
+  ),
+)
 
 const SESSION_OP_DOWNGRADES: Readonly<Record<string, { legacyOp: string; bornAt: number }>> = Object.fromEntries(
   ALIASED_SESSION_ROWS.map(row => [row.daemon.op, { legacyOp: row.daemon.legacyOp, bornAt: row.daemon.bornAt ?? 3 }]),
@@ -338,13 +357,16 @@ export type DaemonRpcRequest = DaemonRequest extends infer R
 
 export async function daemonControlRpc<Op extends DaemonRpcRequest['op']>(
   req: DaemonRpcRequest & { op: Op },
-  opts?: { timeoutMs?: number; protoRetry?: boolean },
-): Promise<DaemonReplyTo<Op> & { frameWritten?: boolean }>
+  opts?: RpcOptions,
+): Promise<DaemonReplyTo<Op> & Answered>
 export async function daemonControlRpc(
   req: DaemonRpcRequest,
-  opts: { timeoutMs?: number; protoRetry?: boolean } = {},
-): Promise<DaemonReply & { frameWritten?: boolean }> {
+  opts: RpcOptions = {},
+): Promise<DaemonReply & Answered> {
   const timeoutMs = opts.timeoutMs ?? 2000
+  const asking = { ...(opts.host === undefined ? {} : { host: opts.host }), ...(opts.knowHost === true ? { knowHost: true } : {}) }
+  const path = opts.path ?? (opts.host === undefined ? undefined : predecessorSockPath(opts.host.pid))
+  let door: { path?: string; host?: PeerProcess; knowHost?: boolean } = { ...(path === undefined ? {} : { path }), ...asking }
   const outbound: DaemonRpcRequest & { proto?: number; auth?: string } = { ...req }
   if (outbound.op === SESSION_VERBS.sessionAdmit.daemon.op) outbound.agyGeneration = agyExemptGeneration()
   const stamped = AUTH_STAMPED_OPS.has(req.op)
@@ -356,7 +378,7 @@ export async function daemonControlRpc(
     outbound.proto = protoToStamp()
   }
 
-  let reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs)
+  let reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, door)
   if (!reply.ok && reply.code === 'ENOCONN') lastUnreachableAt = Date.now()
   if (stamped && !reply.ok && reply.code === 'EAUTH') {
     const stale = outbound.auth
@@ -365,9 +387,14 @@ export async function daemonControlRpc(
     if (fresh !== null && fresh !== stale) {
       controlSocketCensus.eauthRetries++
       outbound.auth = fresh
-      reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs)
+      reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, door)
       if (!reply.ok && reply.code === 'ENOCONN') lastUnreachableAt = Date.now()
     }
+  }
+  if (!reply.ok && reply.code === 'EREDIRECT' && Number.isInteger(reply.host) && reply.host! > 0) {
+    door = { path: predecessorSockPath(reply.host!), ...asking }
+    reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, door)
+    if (!reply.ok && reply.code === 'EREDIRECT') reply = { ok: false, code: 'EREFUSED', error: `the earlier daemon (process ${reply.host ?? '?'}) sent this request on again; Mercury follows a daemon's redirect once` }
   }
   if (
     opts.protoRetry !== false &&
@@ -378,11 +405,11 @@ export async function daemonControlRpc(
     reply.serverProto >= MIN_PROTO &&
     reply.serverProto < (outbound.proto ?? MERCURY_DAEMON_PROTO)
   ) {
-    noteDaemonProto(reply.serverProto, reply.serverVersion ?? null)
+    if (door.path === undefined) noteDaemonProto(reply.serverProto, reply.serverVersion ?? null)
     logForDebugging(
       `[daemon] ${req.op}: daemon speaks proto ${reply.serverProto} (this build ${MERCURY_DAEMON_PROTO}) — re-sent in its dialect`,
     )
-    return speakProtoGap(req, normalizeSessionOpReply(await rpcOnce(sessionOpWireFrame({ ...outbound, proto: reply.serverProto }), timeoutMs)))
+    return speakProtoGap(req, normalizeSessionOpReply(await rpcOnce(sessionOpWireFrame({ ...outbound, proto: reply.serverProto }), timeoutMs, door)))
   }
   return speakProtoGap(req, normalizeSessionOpReply(reply))
 }
@@ -422,10 +449,16 @@ function daemonServes(timeoutMs: number): Promise<{ serves: boolean; working: nu
   })
 }
 
-function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string }, timeoutMs: number, opts: { probe?: boolean } = {}): Promise<DaemonReply & { frameWritten?: boolean }> {
-  return new Promise<DaemonReply & { frameWritten?: boolean }>(resolve => {
+type RpcOptions = { timeoutMs?: number; protoRetry?: boolean; path?: string; host?: PeerProcess; knowHost?: boolean }
+type Answered = { frameWritten?: boolean; answeredBy?: PeerProcess }
+
+const HOST_START_SLACK_MS = 1000
+
+function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string }, timeoutMs: number, opts: { probe?: boolean; path?: string; host?: PeerProcess; knowHost?: boolean } = {}): Promise<DaemonReply & Answered> {
+  return new Promise<DaemonReply & Answered>(resolve => {
     let settled = false
     let frameWritten = false
+    let answeredBy: PeerProcess | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     const startedAt = Date.now()
     const ceilingMs = opts.probe === true ? timeoutMs : answerCeilingMs(timeoutMs)
@@ -479,13 +512,22 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
       timer.unref?.()
     }
 
-    const sock = net.connect(controlConnectPath())
+    const sock = net.connect(opts.path ?? controlConnectPath())
     const collected: Buffer[] = []
 
     arm(timeoutMs)
 
     sock.on('connect', () => {
       if (settled) return
+      if (opts.host !== undefined || opts.knowHost === true) {
+        const read = readPeerProcess(sock)
+        const named = 'unread' in read ? undefined : read
+        if (opts.host !== undefined && (named === undefined || named.pid !== opts.host.pid || Math.abs(named.startedAtMs - opts.host.startedAtMs) > HOST_START_SLACK_MS)) {
+          finish({ ok: false, code: 'EHOST', error: 'the daemon that answered is not the one that hosts this session' })
+          return
+        }
+        answeredBy = named
+      }
       frameWritten = true
       sock.write(encodeFrame(outbound))
     })
@@ -496,7 +538,7 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
       if (nl < 0) return
       const line = joined.subarray(0, nl).toString('utf8')
       try {
-        finish(JSON.parse(line) as DaemonReply)
+        finish({ ...(JSON.parse(line) as DaemonReply), ...(answeredBy === undefined ? {} : { answeredBy }) } as DaemonReply)
       } catch {
         finish({ ok: false, code: 'EBADMSG', error: 'malformed daemon reply' }, true)
       }

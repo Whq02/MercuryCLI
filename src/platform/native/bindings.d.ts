@@ -179,6 +179,7 @@ export declare namespace embed {
 }
 
 export declare namespace tty {
+  export function adoptOrphans(): string | null
   export interface JobAnswer {
     job?: number
     reason?: string
@@ -197,10 +198,18 @@ export declare namespace tty {
   }
   export function jobsHolding(pid: number, prefix: string): tty.JobNamesAnswer
   export function ownProcessGroup(): tty.ProcessGroupAnswer
+  export function peerProcess(fd: number): tty.PeerProcessAnswer
+  export interface PeerProcessAnswer {
+    pid?: number
+    uid?: number
+    startedAtMs?: number
+    reason?: string
+  }
   export interface ProcessGroupAnswer {
     pgid?: number
     reason?: string
   }
+  export function reapChild(pid: number): boolean
   export function reclaimTerminal(fd: number): tty.TerminalReclaimAnswer
   export interface TerminalReclaimAnswer {
     reclaimed: boolean

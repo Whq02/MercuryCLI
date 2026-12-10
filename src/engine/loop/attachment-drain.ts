@@ -1,6 +1,6 @@
 import type { AssistantMessage, ReplyMark } from '../message-shapes/message.js'
 import { NO_CONTENT_MESSAGE } from '../message-shapes/noContentMessage.js'
-import { isUnattendedRun } from '../../screen/cockpit/runtimePosture.js'
+import { isUnattendedRun } from '../posture/runtimePosture.js'
 
 type DrainableCommand = {
   uuid?: string

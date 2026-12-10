@@ -14,7 +14,7 @@ import {
   migrateOrphanedDraft,
 } from './promptDraft.js'
 import { createSignal } from '../../../platform/async/signal.js'
-import { markTypingActivity } from '../../cockpit/typingActivity.js'
+import { markTypingActivity } from '../../../boot/process-state/typingActivity.js'
 import { normalizePastedInput } from './composer-document.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 

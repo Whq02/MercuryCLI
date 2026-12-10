@@ -50,7 +50,7 @@ export function emptyInputRow(row: InputRow): string | null {
   if (row.type === 'prompt' && promptContentBlank(row.content)) return 'a prompt row with no content'
   if (row.type === 'shell' && row.command.trim() === '') return 'a shell row with no command'
   if (row.type === 'note' && (row.to === '' || row.content === '')) return 'a note row with no agent or no content'
-  if (row.type === 'outside-report' && (!row.sender.trim() || /[\x00-\x1f\x7f]/.test(row.sender) || !row.content.trim())) return 'an outside report needs a sender and content'
+  if (row.type === 'outside-report' && (!row.sender.trim() || /[\x00-\x1f\x7f]/.test(row.sender) || /[\x00-\x1f\x7f]/.test(row.sent_by ?? '') || !row.content.trim())) return 'an outside report needs a sender and content, in plain words'
   return null
 }
 

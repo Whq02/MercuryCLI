@@ -1,7 +1,7 @@
 import { setPermissionModeChangedListener } from '../../../permissions/rules/permissionModeListener.js'
 import { modeRow } from '../../../engine/rows/project.js'
 import type { PermissionMode } from '../../../permissions/rules/permissions.js'
-import { markSessionPermissionMode } from '../../../screen/cockpit/runtimePosture.js'
+import { markSessionPermissionMode } from '../../../engine/posture/runtimePosture.js'
 import { wrapInSystemReminder } from '../../../engine/message-shapes/text.js'
 import type { QueuedCommand } from '../../../screen/composer/input-core/textInput.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
