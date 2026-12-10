@@ -12,12 +12,7 @@ import {
   listJourneys,
   runJourney,
 } from '../engines/journeys/runner.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  userFacingName,
-} from './rows.js'
+import { JOURNEY_TOOL_META } from '../kit/meta/journey.js'
 
 const OPS = ['run', 'status', 'list'] as const
 
@@ -200,7 +195,7 @@ export const JourneyTool = buildTool({
   async prompt() {
     return 'Run a local application check across services, HTTP, commands, files and diagnostics. Returns per-step evidence, cleanup outcome and a verdict; the first failure skips remaining steps.'
   },
-  userFacingName,
+  userFacingName: JOURNEY_TOOL_META.userFacingName,
   shouldDefer: true,
   get inputSchema(): SchemaType {
     return inputSchema()
@@ -211,9 +206,7 @@ export const JourneyTool = buildTool({
   isConcurrencySafe(input: Input) {
     return input?.op !== 'run'
   },
-  isReadOnly(input: Input) {
-    return input?.op !== 'run'
-  },
+  isReadOnly: JOURNEY_TOOL_META.isReadOnly,
   interruptBehavior() {
     return 'cancel' as const
   },
@@ -326,9 +319,6 @@ export const JourneyTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result
   },

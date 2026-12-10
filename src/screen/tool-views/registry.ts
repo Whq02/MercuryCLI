@@ -1,12 +1,18 @@
 import type { Tool } from '../../tools/kit/tool.js'
 import type { ToolView, ToolViewTarget } from './contract.js'
+import { astEditToolView } from './astEdit.js'
 import { bashToolView } from './bash.js'
 import { crewBoardToolView } from './crewBoard.js'
+import { debugToolView } from './debug.js'
 import { editToolView } from './edit.js'
 import { enterWorktreeToolView } from './enterWorktree.js'
 import { exitWorktreeToolView } from './exitWorktree.js'
 import { globToolView } from './glob.js'
 import { grepToolView } from './grep.js'
+import { inspectToolView } from './inspect.js'
+import { journalToolView } from './journal.js'
+import { journeyToolView } from './journey.js'
+import { launchToolView } from './launch.js'
 import { listMcpResourcesToolView } from './listMcpResources.js'
 import { mcpToolView } from './mcp.js'
 import { monitorToolView } from './monitor.js'
@@ -15,7 +21,11 @@ import { powershellToolView } from './powershell.js'
 import { readMcpResourceToolView } from './readMcpResource.js'
 import { readToolView } from './read.js'
 import { scheduleWakeupToolView } from './scheduleWakeup.js'
+import { serviceToolView } from './service.js'
+import { structureToolView } from './structure.js'
 import { taskStopToolView } from './taskStop.js'
+import { testToolView } from './test.js'
+import { transactionToolView } from './transaction.js'
 import { webFetchToolView } from './webFetch.js'
 import { providerSearchToolView, webSearchToolView } from './webSearch.js'
 import { writeToolView } from './write.js'
@@ -61,6 +71,16 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   enterWorktreeToolView,
   exitWorktreeToolView,
   scheduleWakeupToolView,
+  debugToolView,
+  testToolView,
+  launchToolView,
+  serviceToolView,
+  inspectToolView,
+  journeyToolView,
+  transactionToolView,
+  journalToolView,
+  structureToolView,
+  astEditToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

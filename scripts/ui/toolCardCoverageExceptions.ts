@@ -2584,6 +2584,14 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Truncated-context fallback in loadDiff() when scanForContext() returns truncated or empty"
     }
   ],
+  "src/screen/tool-views/astEdit.tsx": [
+    {
+      "start": 32,
+      "end": 32,
+      "kind": "unrenderable",
+      "reason": "Defensive null branch when rules[0].pattern is undefined (unreachable under Zod schema requiring string pattern on every rule)"
+    }
+  ],
   "src/screen/tool-views/kit/InlineChangeView.tsx": [
     {
       "start": 57,
@@ -2692,14 +2700,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 63,
       "kind": "unmigrated",
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/ast-edit/rows.tsx": [
-    {
-      "start": 57,
-      "end": 57,
-      "kind": "unrenderable",
-      "reason": "Defensive null branch when rules[0].pattern is undefined (unreachable under Zod schema requiring string pattern on every rule)"
     }
   ],
   "src/tools/ast-search/rows.tsx": [
