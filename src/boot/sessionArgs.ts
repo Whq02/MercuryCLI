@@ -66,6 +66,14 @@ export function inspectSessionArgs(args: readonly string[]): { command?: string;
   }
 }
 
+const PROCESS_DOOR_FLAGS = ['--lsp-ts-sidecar', '--lsp-web-sidecar', '--mercury-host-job', '--mercury-tcp-bridge'] as const
+
+export type ProcessDoorFlag = (typeof PROCESS_DOOR_FLAGS)[number]
+
+export function processDoorFlag(first: string | undefined): ProcessDoorFlag | undefined {
+  return PROCESS_DOOR_FLAGS.find(flag => flag === first)
+}
+
 export function startsASession(invocation: ReturnType<typeof inspectSessionArgs>): boolean {
   return (invocation.command === undefined || /\s/.test(invocation.command)) && !invocation.outputRequest
 }

@@ -30,7 +30,7 @@ async function armCompileCache(home: string): Promise<void> {
 export async function preflight(): Promise<void> {
   let args = process.argv.slice(2)
   if (args[0] === '--hold-session-job') return (await sessionJobEntry()).keepSessionJob(args[1])
-  const { inspectSessionArgs, isInstallDryRunArgv, startsASession } = await import('../sessionArgs.js')
+  const { inspectSessionArgs, isInstallDryRunArgv, processDoorFlag, startsASession } = await import('../sessionArgs.js')
   const invocation = inspectSessionArgs(args)
   if (process.platform === 'win32' && (startsASession(invocation) || (invocation.runner && !invocation.outputRequest))) (await sessionJobEntry()).holdSessionJob()
   const projectGiven = args[0] === '--project' || args[0]?.startsWith('--project=') === true
@@ -70,6 +70,7 @@ export async function preflight(): Promise<void> {
     await armCompileCache(home)
   }
   if (splashDelegated) deleteFlagEnv('MERCURY_SPLASH_DELEGATED')
+  const sessionEntry = () => (startsASession(invocation) && processDoorFlag(process.argv[2]) === undefined ? import('./window.js') : import('./app.js'))
   let splashLeft: SplashLeft | Promise<SplashLeft> | undefined
   if ((splashDelegated || args.length === 0) && process.stdout.isTTY && !projectGiven) {
     if (consoleWantsUtf8) {
@@ -79,7 +80,7 @@ export async function preflight(): Promise<void> {
     const { startDirectSplash } = await import('../../platform/substrate/directSplash.js')
     const splash = startDirectSplash({ delegated: splashDelegated })
     if (splash.verdict === 'started') {
-      void import('./app.js')
+      void sessionEntry()
         .then(async ({ loadDispatch, loadSession, loadSessionDoors }) => {
           await Promise.all([loadDispatch(), loadSessionDoors()]).finally(splash.ready)
           await loadSession()
@@ -98,7 +99,7 @@ export async function preflight(): Promise<void> {
 
   const { applyBankedFlagSpellings } = await import('../../platform/substrate/argvSpellings.js')
   applyBankedFlagSpellings(process.argv)
-  const { loadCompileCachePrune, loadDispatch } = args[0] === 'daemon' ? await import('./daemon.js') : await import('./app.js')
+  const { loadCompileCachePrune, loadDispatch } = args[0] === 'daemon' ? await import('./daemon.js') : args[0] === 'run' || args[0] === 'runner' ? await import('./runner.js') : await sessionEntry()
   if (cacheArmed && env.NODE_DISABLE_COMPILE_CACHE === undefined) {
     void loadCompileCachePrune()
       .then(({ pruneCompileCache }) => pruneCompileCache(home))

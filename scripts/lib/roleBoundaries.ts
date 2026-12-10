@@ -57,12 +57,12 @@ export const FORBIDDEN_SUBTREES: Readonly<Record<RoleName, readonly string[]>> =
     'src/integrations/vulcan/',
     'src/boot/main.tsx',
     'src/boot/main/interactiveLaunch.ts',
-    'src/boot/main/runLaunch.ts',
+    'src/daemon/runner/runLaunch.ts',
   ],
   'screen-menu': [
     ...COMMON_COLD_FORBIDDEN,
     'src/daemon/control/main.ts',
-    'src/boot/main/runLaunch.ts',
+    'src/daemon/runner/runLaunch.ts',
     'src/daemon/runner/runHeadless.ts',
   ],
   headless: [

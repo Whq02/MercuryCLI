@@ -1,3 +1,5 @@
+import type { RoleFile } from './roleFiles.ts'
+
 export const BUNDLE_ENTRIES = {
   board: 'src/crew/board/implementation.ts',
   guard: 'src/boot/entrypoints/shellParentGuard.ts',
@@ -24,9 +26,13 @@ export const BUNDLE_SPLIT_POINTS: Readonly<Record<string, readonly string[]>> = 
     './startupFailure.js',
     './app.js',
   ],
-  'src/boot/entrypoints/preflight.ts': ['./app.js', './daemon.js'],
+  'src/boot/entrypoints/preflight.ts': ['./app.js', './daemon.js', './runner.js', './window.js'],
   'src/boot/entrypoints/startupFailure.ts': ['./app.js'],
   'src/tools/kit/listedTool.ts': ['./toolCalls.js', './toolChecks.js'],
 }
 
-export const DAEMON_FILE_ROOT = 'src/boot/entrypoints/daemon.ts'
+export const ROLE_FILES = {
+  daemon: { entry: 'src/boot/entrypoints/daemon.ts', folders: ['src/daemon/', 'src/boot/entrypoints/'] },
+  runner: { entry: 'src/boot/entrypoints/runner.ts', folders: ['src/'] },
+  window: { entry: 'src/boot/entrypoints/window.ts', folders: ['src/screen/', 'src/boot/'], draws: true },
+} satisfies Record<string, RoleFile>
