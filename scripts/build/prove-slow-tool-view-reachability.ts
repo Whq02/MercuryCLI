@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { checkToolViewReachability } from '../lib/toolViewParity.ts'
+import { checkRoleFilesHoldNoReact, checkToolViewReachability } from '../lib/toolViewParity.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -13,6 +13,14 @@ check(
   `loading the tool list loads no tool view and no permission card (${reach.modulesLoaded} modules)`,
   reach.failures.length === 0,
   reach.failures.join('; '),
+)
+
+console.log('── what a role\'s own file holds (what its entry imports, then import statements and require()) ──')
+const roles = await checkRoleFilesHoldNoReact()
+check(
+  `a runner's and a daemon's own file holds no React (runner ${roles.modulesHeld.runner} modules, daemon ${roles.modulesHeld.daemon})`,
+  roles.failures.length === 0,
+  roles.failures.slice(0, 6).join('; '),
 )
 
 if (failures > 0) {
