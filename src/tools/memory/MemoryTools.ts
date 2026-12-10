@@ -1,31 +1,22 @@
 import { z } from 'zod/v4'
-import { buildTool, type ToolDef, type ToolUseContext, type ValidationResult } from '../kit/tool.js'
+import type { ToolUseContext, ValidationResult } from '../kit/tool.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { getSessionId } from '../../boot/process-state/processState.js'
 import {
-  consolidatedIdOf,
-  correctionPreflight,
-  correctMemoryJudged,
   memoryVerbsEnabled,
-  readMemoryRecord,
   RECALL_RESULT_CAP_CHARS,
-  recallQuery,
-  retainItemsJudged,
   type CorrectOutcome,
   type MemoryReadResult,
   type RecallResult,
   type RetainItemOutcome,
   type RuleAuthority,
 } from '../../sessions/mneme/memoryVerbs.js'
-import { mnemeLibraryDir } from '../../sessions/mneme/mnemeGates.js'
 import { memoryOffRefusal } from '../../sessions/mneme/memorySwitch.js'
-import { CREWMATE_CORRECT_REFUSAL, correctAskRefusal, latestPinIntent, memoryAskRefusal } from '../../sessions/mneme/memoryPinIntent.js'
-import { gradeLines, MEMORY_EVIDENCE_CONTRACT, recordGrade } from '../../sessions/mneme/memoryEvidence.js'
-import { askedReplacements, askedRuleOf, askRuleCard, correctionChange, ruleCardAsk, ruleCardText } from './ruleCard.js'
-import { confirmCitedFacts, renderFootnotes } from '../../sessions/mneme/mnemeFootnotes.js'
-import { POINTER_DEFAULT_LIMIT, POINTER_LIMIT, limitCutLine, renderPointerLine, searchPointers, type PointerResult } from '../../sessions/mneme/mnemePointers.js'
-import { runDueMaintenance } from '../../sessions/mneme/mnemeMaintenance.js'
-import { recallRankingWords } from '../../sessions/mneme/mnemeIndex.js'
+import { memoryAskRefusal } from '../../sessions/mneme/memoryPinIntent.js'
+import { gradeLines, recordGrade } from '../../sessions/mneme/memoryEvidence.js'
+import { ruleCardAsk } from './ruleCard.js'
+import { renderFootnotes } from '../../sessions/mneme/mnemeFootnotes.js'
+import { POINTER_DEFAULT_LIMIT, POINTER_LIMIT, limitCutLine, renderPointerLine, type PointerResult } from '../../sessions/mneme/mnemePointers.js'
 import {
   CORRECT_DESCRIPTION,
   CORRECT_PROMPT,
@@ -46,15 +37,6 @@ import {
   REFLECT_TOOL_META,
   RETAIN_TOOL_META,
 } from '../kit/meta/memory.js'
-
-function safeSession(): string {
-  return String(getSessionId())
-}
-
-function abortOf(context: Partial<ToolUseContext>): { signal?: AbortSignal } {
-  const signal = context.abortController?.signal
-  return signal === undefined ? {} : { signal }
-}
 
 function refusedWhileOff(): ValidationResult {
   const message = memoryOffRefusal()
@@ -78,19 +60,12 @@ const retainSchema = lazySchema(() =>
       .max(20),
   }),
 )
-type RetainSchema = ReturnType<typeof retainSchema>
+export type RetainSchema = ReturnType<typeof retainSchema>
 export interface RetainOutput {
   outcomes: RetainItemOutcome[]
   stored: number
   refused: number
   shelf?: { landed: boolean; reason: string }
-}
-
-function pinnedItemStored(items: Array<{ pin?: boolean; replaces?: string }>, outcomes: RetainItemOutcome[]): boolean {
-  return outcomes.some(outcome => {
-    const item = items[outcome.index]
-    return outcome.status === 'stored' && outcome.replaced === undefined && (item?.pin === true || (item?.replaces ?? '').trim() !== '')
-  })
 }
 
 function ruleAnswerWords(via: RuleAuthority | undefined, verb: string, history: boolean): string {
@@ -99,7 +74,7 @@ function ruleAnswerWords(via: RuleAuthority | undefined, verb: string, history: 
   return ''
 }
 
-export const RetainTool = buildTool({
+export const RetainTool = listedTool({
   name: RETAIN_TOOL_NAME,
   userFacingName: RETAIN_TOOL_META.userFacingName,
   searchHint: 'store requested facts and standing rules in project memory',
@@ -127,47 +102,6 @@ export const RetainTool = buildTool({
     if (memoryAskRefusal(context.messages ?? [], context.agentId ? String(context.agentId) : undefined) !== null) return { behavior: 'allow' as const, updatedInput: input }
     return ruleCardAsk(context) ?? { behavior: 'allow' as const, updatedInput: input }
   },
-  async call(input: z.infer<RetainSchema>, context: ToolUseContext, canUseTool, parentMessage) {
-    const unasked = memoryAskRefusal(context.messages ?? [], context.agentId ? String(context.agentId) : undefined)
-    if (unasked !== null) {
-      const outcomes: RetainItemOutcome[] = input.items.map((_, index) => ({ index, status: 'refused', reason: unasked }))
-      return { data: { outcomes, stored: 0, refused: outcomes.length } }
-    }
-    const asked = askedReplacements(input.items, mnemeLibraryDir())
-    const verdict =
-      asked.length === 0
-        ? null
-        : await askRuleCard({
-            tool: RetainTool,
-            toolInput: input,
-            card: ruleCardText(RETAIN_TOOL_NAME, asked.map(a => a.change)),
-            rules: asked.map(a => a.change.rule),
-            context,
-            canUseTool,
-            parentMessage,
-          })
-    const outcomes = await retainItemsJudged(
-      input.items,
-      {
-        session: safeSession(),
-        pinIntent: latestPinIntent(context.messages ?? [], context.agentId ? String(context.agentId) : undefined),
-        ...(context.agentId ? { agent: String(context.agentId) } : {}),
-        ...(verdict?.ok === true ? { authority: verdict.via } : {}),
-      },
-      abortOf(context),
-    )
-    if (verdict !== null && !verdict.ok) {
-      for (const { index } of asked) {
-        const outcome = outcomes[index]
-        if (outcome?.status === 'refused') outcome.reason = verdict.message
-      }
-    }
-    const stored = outcomes.filter(o => o.status === 'stored').length
-    const refused = outcomes.filter(o => o.status === 'refused').length
-    if (!pinnedItemStored(input.items, outcomes)) return { data: { outcomes, stored, refused } }
-    const landed = await runDueMaintenance('retain')
-    return { data: { outcomes, stored, refused, shelf: { landed: landed.consolidated === true, reason: landed.reason } } }
-  },
   mapToolResultToToolResultBlockParam(output: RetainOutput, toolUseID) {
     const lines = output.outcomes.map(outcome =>
       outcome.status === 'refused'
@@ -190,7 +124,7 @@ export const RetainTool = buildTool({
       ...(output.refused > 0 && output.stored === 0 ? { is_error: true } : {}),
     }
   },
-} satisfies ToolDef<RetainSchema, RetainOutput>)
+} satisfies ListedToolDef<RetainSchema, RetainOutput>)
 
 
 const recallSchema = lazySchema(() =>
@@ -204,12 +138,12 @@ const recallSchema = lazySchema(() =>
       message: 'pass exactly one of query or read',
     }),
 )
-type RecallSchema = ReturnType<typeof recallSchema>
+export type RecallSchema = ReturnType<typeof recallSchema>
 export type RecallOutput =
   | ({ kind: 'pointers'; ranking?: string } & PointerResult)
   | ({ kind: 'record' } & MemoryReadResult)
 
-export const RecallTool = buildTool({
+export const RecallTool = listedTool({
   name: RECALL_TOOL_NAME,
   userFacingName: RECALL_TOOL_META.userFacingName,
   searchHint: 'search project memory with stable ids and provenance',
@@ -231,18 +165,6 @@ export const RecallTool = buildTool({
   },
   async prompt() {
     return RECALL_PROMPT
-  },
-  async call(input: z.infer<RecallSchema>) {
-    if (input.read) {
-      return { data: { kind: 'record' as const, ...readMemoryRecord(input.read) } }
-    }
-    return {
-      data: {
-        kind: 'pointers' as const,
-        ...searchPointers(input.query ?? '', input.limit !== undefined ? { limit: input.limit } : {}),
-        ranking: recallRankingWords(),
-      },
-    }
   },
   mapToolResultToToolResultBlockParam(output: RecallOutput, toolUseID) {
     if (output.kind === 'record') {
@@ -274,7 +196,7 @@ export const RecallTool = buildTool({
       content: `${output.pointers.length} pointer(s) — a pointer carries no content: open one with read:"<id>" before you rely on it\n${output.ranking ? `ranked by ${output.ranking}\n` : ''}${cut === null ? '' : `${cut}\n`}${output.pointers.map(renderPointerLine).join('\n')}${catalog}`,
     }
   },
-} satisfies ToolDef<RecallSchema, RecallOutput>)
+} satisfies ListedToolDef<RecallSchema, RecallOutput>)
 
 
 const reflectSchema = lazySchema(() =>
@@ -283,7 +205,7 @@ const reflectSchema = lazySchema(() =>
     context: z.string().optional().describe('Extra framing for the synthesis.'),
   }),
 )
-type ReflectSchema = ReturnType<typeof reflectSchema>
+export type ReflectSchema = ReturnType<typeof reflectSchema>
 export interface ReflectOutput {
   mode: 'synthesis' | 'recall-only'
   answer?: string
@@ -292,9 +214,7 @@ export interface ReflectOutput {
   recall: RecallResult
 }
 
-import { synthesisCitations } from '../../sessions/mneme/memoryCitations.js'
-
-export const ReflectTool = buildTool({
+export const ReflectTool = listedTool({
   name: REFLECT_TOOL_NAME,
   userFacingName: REFLECT_TOOL_META.userFacingName,
   searchHint: 'synthesize an answer over recalled memory with citations',
@@ -317,72 +237,6 @@ export const ReflectTool = buildTool({
   async prompt() {
     return REFLECT_PROMPT
   },
-  async call(input: z.infer<ReflectSchema>, context: ToolUseContext) {
-    const recall = recallQuery(input.query, { limit: 12 })
-    if (recall.hits.length === 0) {
-      return { data: { mode: 'recall-only' as const, degradedReason: 'nothing recalled — nothing to synthesize', recall } }
-    }
-    let pendingIndex = 0
-    const citable = new Set<string>()
-    const sheetLines: string[] = []
-    for (const hit of recall.hits) {
-      if (hit.label === 'pending') {
-        pendingIndex += 1
-        citable.add(`pending ${pendingIndex}`)
-        sheetLines.push(`[pending ${pendingIndex}] ${recordGrade(hit.id, hit.signature)} ${hit.preview} <${hit.signature}>`)
-        continue
-      }
-      const seqMatch = /^seq:(\d+)$/.exec(hit.id)
-      if (seqMatch) {
-        citable.add(`seq ${seqMatch[1]}`)
-        sheetLines.push(`[seq ${seqMatch[1]}] ${recordGrade(hit.id, hit.signature)} ${hit.preview} <${hit.signature}>`)
-      }
-    }
-    if (sheetLines.length === 0) {
-      return {
-        data: {
-          mode: 'recall-only' as const,
-          degradedReason: 'no citable records recalled (only topic headings matched) — here is the raw recall',
-          recall,
-        },
-      }
-    }
-    const sheet = sheetLines.join('\n')
-    try {
-      const { oneShotCompletion } = await import('../engines/eval-kernels/oneShotCompletion.js')
-      const answer = await oneShotCompletion({
-        model: context.options.engineModel,
-        system:
-          'You synthesize an answer STRICTLY from the memory records provided. Every claim-bearing sentence cites its record like [seq 12] or [pending 1]. If the records do not answer the question, say exactly that (still citing what you checked). Never invent a record id. ' + MEMORY_EVIDENCE_CONTRACT,
-        prompt: `Question: ${input.query}${input.context ? `\nFraming: ${input.context}` : ''}\n\nMemory records:\n${sheet}`,
-        signal: context.abortController.signal,
-      })
-      const cited = synthesisCitations(answer)
-      const invented = cited.filter(id => !citable.has(id))
-      if (cited.length === 0 || invented.length > 0) {
-        return {
-          data: {
-            mode: 'recall-only' as const,
-            degradedReason:
-              cited.length === 0
-                ? 'the synthesis cited nothing — refused (grounding is structural); here is the raw recall'
-                : `the synthesis invented record id(s) ${invented.join(', ')} — refused; here is the raw recall`,
-            recall,
-          },
-        }
-      }
-      confirmCitedFacts(answer)
-      return { data: { mode: 'synthesis' as const, answer, citedIds: cited, recall } }
-    } catch (error) {
-      return {
-        data: {
-          mode: 'recall-only' as const,
-          degradedReason: `no synthesis: ${error instanceof Error ? error.message : String(error)}`,
-          recall,
-        },
-      }
-    }
-  },
   mapToolResultToToolResultBlockParam(output: ReflectOutput, toolUseID) {
     if (output.mode === 'synthesis') {
       return {
@@ -400,7 +254,7 @@ export const ReflectTool = buildTool({
       content: `[no synthesis — ${output.degradedReason}]\n${hits.length > 0 ? hits : '(nothing recalled; elidable)'}`,
     }
   },
-} satisfies ToolDef<ReflectSchema, ReflectOutput>)
+} satisfies ListedToolDef<ReflectSchema, ReflectOutput>)
 
 
 const correctSchema = lazySchema(() =>
@@ -412,10 +266,10 @@ const correctSchema = lazySchema(() =>
     reason: z.string().describe('Reason for correction.'),
   }),
 )
-type CorrectSchema = ReturnType<typeof correctSchema>
+export type CorrectSchema = ReturnType<typeof correctSchema>
 export type CorrectToolOutput = CorrectOutcome
 
-export const CorrectTool = buildTool({
+export const CorrectTool = listedTool({
   name: CORRECT_TOOL_NAME,
   userFacingName: CORRECT_TOOL_META.userFacingName,
   searchHint: 'supersede, amend or retract one project memory record by id',
@@ -441,40 +295,6 @@ export const CorrectTool = buildTool({
   },
   async checkPermissions(input: z.infer<CorrectSchema>, context: ToolUseContext) {
     return ruleCardAsk(context) ?? { behavior: 'allow' as const, updatedInput: input }
-  },
-  async call(input: z.infer<CorrectSchema>, context: ToolUseContext, canUseTool, parentMessage) {
-    if (context.agentId) return { data: { ok: false as const, op: input.op, code: 'crewmate', message: CREWMATE_CORRECT_REFUSAL } }
-    const dir = mnemeLibraryDir()
-    const consolidated = consolidatedIdOf(input.id, dir)
-    const id = consolidated ?? input.id
-    const followed = consolidated === null ? {} : { followed: `${input.id} had consolidated as ${consolidated}; the correction followed it` }
-    const correction = {
-      op: input.op,
-      id,
-      ...(input.content !== undefined ? { content: input.content } : {}),
-      ...(input.replacementId !== undefined ? { replacementId: input.replacementId } : {}),
-      reason: input.reason,
-      session: safeSession(),
-    }
-    const rule = askedRuleOf(id, dir)
-    if (rule === null) {
-      const unasked = correctAskRefusal(context.messages ?? [])
-      if (unasked !== null) return { data: { ok: false as const, op: input.op, code: 'not-asked', message: unasked, ...followed } }
-      return { data: { ...(await correctMemoryJudged(correction, abortOf(context))), ...followed } }
-    }
-    const early = correctionPreflight(correction, dir)
-    if (early !== null) return { data: { ...early, ...followed } }
-    const verdict = await askRuleCard({
-      tool: CorrectTool,
-      toolInput: { ...input, id },
-      card: ruleCardText(CORRECT_TOOL_NAME, [{ rule, change: correctionChange({ ...input, id }, dir) }], input.reason),
-      rules: [rule],
-      context,
-      canUseTool,
-      parentMessage,
-    })
-    if (!verdict.ok) return { data: { ok: false as const, op: input.op, code: verdict.code, message: verdict.message, ...followed } }
-    return { data: { ...(await correctMemoryJudged({ ...correction, authority: verdict.via }, abortOf(context))), ...followed } }
   },
   mapToolResultToToolResultBlockParam(output: CorrectToolOutput, toolUseID) {
     const verb = output.op === 'retract' ? 'unpinned and struck' : 'corrected'
@@ -512,4 +332,4 @@ export const CorrectTool = buildTool({
       is_error: true,
     }
   },
-} satisfies ToolDef<CorrectSchema, CorrectToolOutput>)
+} satisfies ListedToolDef<CorrectSchema, CorrectToolOutput>)

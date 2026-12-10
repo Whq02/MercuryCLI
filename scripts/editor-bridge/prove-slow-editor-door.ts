@@ -31,7 +31,7 @@ const env = {
   TMPDIR: tmpdir(),
 }
 const OPTION_HINT = 'the root option table must hold no editor option: remove --ide and --editor-link from the root command so an unknown option takes the parser error path'
-const COMMAND_HINT = 'the command table must hold no /ide: remove it so the unknown-command sentence in src/engine/user-input/processSlashCommand.tsx answers it'
+const COMMAND_HINT = 'the command table must hold no /ide: remove it so the unknown-command sentence in src/engine/user-input/processSlashCommand.ts answers it'
 const BRIDGE_HINT = 'fix the bridge status output in src/commands/verbs/editorBridge.ts (it must print vsix: and the manual install line when no editor CLI is on the path)'
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -66,7 +66,7 @@ try {
 
   console.log('§2 the command table')
   const unknown = await run(['run', '/frobnicate'])
-  check('an unknown slash command through run is refused with the cockpit\'s sentence on stderr and exit 1', unknown.code === 1 && unknown.out === '' && unknown.err.trim() === 'Unknown command: /frobnicate · /help lists commands', `fix the unknown-command sentence in src/engine/user-input/processSlashCommand.tsx or the run verb that prints it; got ${JSON.stringify(unknown)}`)
+  check('an unknown slash command through run is refused with the cockpit\'s sentence on stderr and exit 1', unknown.code === 1 && unknown.out === '' && unknown.err.trim() === 'Unknown command: /frobnicate · /help lists commands', `fix the unknown-command sentence in src/engine/user-input/processSlashCommand.ts or the run verb that prints it; got ${JSON.stringify(unknown)}`)
   const ide = await run(['run', '/ide'])
   const sansPointer = (text: string): string => text.replace(/ — closest: \/[\w:-]+/, '')
   check('/ide answers exactly as any unknown command does', ide.code === unknown.code && ide.out === unknown.out && sansPointer(ide.err) === unknown.err.replaceAll('frobnicate', 'ide'), `${COMMAND_HINT}; got ${JSON.stringify(ide)}`)

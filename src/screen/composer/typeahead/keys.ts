@@ -1,6 +1,6 @@
 import type React from 'react'
 import type { SuggestionItem as Suggestion } from '../ComposerFooterSuggestions.js'
-import type { Notification } from '../../notifications/notifications.js'
+import type { Notification } from '../../../engine/notifications/notificationQueue.js'
 import { anyModalOverlayActive } from '../../overlays/overlayStack.js'
 import { currentSurfaceRoute } from '../../routes/surfaceRoute.js'
 import type { InputEvent, Key } from '../../renderer/events/input-event.js'

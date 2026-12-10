@@ -5,6 +5,10 @@ import { fileURLToPath } from 'node:url'
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const SRC_ROOT = resolve(REPO_ROOT, 'src')
 const TOOL_LIST = 'src/tools/kit/toolList.ts'
+const ROLE_ENTRIES = {
+  daemon: 'src/daemon/control/main.ts',
+  runner: 'src/boot/main/runLaunch.ts',
+} as const
 
 function toRepoRel(path: string): string {
   const norm = path.replace(/\\/g, '/')
@@ -162,12 +166,11 @@ export async function checkToolViewContract(): Promise<{
   return { checkedViews: views.length, failures }
 }
 
-export async function checkToolViewReachability(): Promise<{
-  modulesLoaded: number
-  failures: string[]
-}> {
+type ImportEdge = { path: string; kind: string; external: boolean }
+
+async function importGraph(entries: readonly string[]): Promise<Map<string, ImportEdge[]> | string> {
   const result = await Bun.build({
-    entrypoints: [join(REPO_ROOT, TOOL_LIST)],
+    entrypoints: entries.map(entry => join(REPO_ROOT, entry)),
     target: 'node',
     format: 'esm',
     packages: 'external',
@@ -186,26 +189,38 @@ export async function checkToolViewReachability(): Promise<{
     ],
   })
   if (!result.success) {
-    return { modulesLoaded: 0, failures: [`Bun.build of ${TOOL_LIST} failed: ${result.logs.map(log => log.message).join('; ')}`] }
+    return `Bun.build of ${entries.join(', ')} failed: ${result.logs.map(log => log.message).join('; ')}`
   }
   const inputs = (result.metafile as { inputs?: Record<string, { imports?: Array<{ path: string; kind?: string; external?: boolean }> }> } | undefined)?.inputs
   if (!inputs) {
-    return { modulesLoaded: 0, failures: [`Bun.build of ${TOOL_LIST} returned no metafile.inputs`] }
+    return `Bun.build of ${entries.join(', ')} returned no metafile.inputs`
   }
-  const importedBy = new Map<string, string[]>()
+  const graph = new Map<string, ImportEdge[]>()
   for (const [path, info] of Object.entries(inputs)) {
-    importedBy.set(
+    graph.set(
       toRepoRel(path),
-      (info.imports ?? []).filter(edge => !edge.external && edge.kind === 'import-statement').map(edge => toRepoRel(edge.path)),
+      (info.imports ?? []).map(edge => ({
+        path: edge.external ? edge.path : toRepoRel(edge.path),
+        kind: edge.kind ?? '',
+        external: edge.external === true,
+      })),
     )
   }
-  const parent = new Map<string, string | null>([[TOOL_LIST, null]])
-  const loaded = [TOOL_LIST]
+  return graph
+}
+
+function loadedFrom(
+  graph: Map<string, ImportEdge[]>,
+  entry: string,
+  follows: (from: string, edge: ImportEdge) => boolean,
+): { loaded: string[]; chainTo: (target: string) => string } {
+  const parent = new Map<string, string | null>([[entry, null]])
+  const loaded = [entry]
   for (let i = 0; i < loaded.length; i++) {
-    for (const next of importedBy.get(loaded[i]!) ?? []) {
-      if (parent.has(next)) continue
-      parent.set(next, loaded[i]!)
-      loaded.push(next)
+    for (const edge of graph.get(loaded[i]!) ?? []) {
+      if (edge.external || parent.has(edge.path) || !follows(loaded[i]!, edge)) continue
+      parent.set(edge.path, loaded[i]!)
+      loaded.push(edge.path)
     }
   }
   const chainTo = (target: string): string => {
@@ -213,8 +228,38 @@ export async function checkToolViewReachability(): Promise<{
     for (let cur: string | null | undefined = target; cur; cur = parent.get(cur)) parts.unshift(cur)
     return parts.join(' -> ')
   }
+  return { loaded, chainTo }
+}
+
+export async function checkToolViewReachability(): Promise<{
+  modulesLoaded: number
+  failures: string[]
+}> {
+  const graph = await importGraph([TOOL_LIST])
+  if (typeof graph === 'string') return { modulesLoaded: 0, failures: [graph] }
+  const { loaded, chainTo } = loadedFrom(graph, TOOL_LIST, (_from, edge) => edge.kind === 'import-statement')
   const failures = loaded
     .filter(path => path.startsWith('src/screen/tool-views/') || path.startsWith('src/permissions/cards/'))
     .map(path => `loading the tool list loads drawing code: ${chainTo(path)}`)
   return { modulesLoaded: loaded.length, failures }
+}
+
+export async function checkRoleFilesHoldNoReact(): Promise<{
+  modulesHeld: Record<keyof typeof ROLE_ENTRIES, number>
+  failures: string[]
+}> {
+  const modulesHeld = { daemon: 0, runner: 0 }
+  const graph = await importGraph(Object.values(ROLE_ENTRIES))
+  if (typeof graph === 'string') return { modulesHeld, failures: [graph] }
+  const failures: string[] = []
+  for (const role of ['daemon', 'runner'] as const) {
+    const entry = ROLE_ENTRIES[role]
+    const { loaded, chainTo } = loadedFrom(graph, entry, (from, edge) => edge.kind !== 'dynamic-import' || from === entry)
+    modulesHeld[role] = loaded.length
+    for (const path of loaded) {
+      const react = (graph.get(path) ?? []).find(edge => edge.external && /^react(?:-reconciler)?(?:\/|$)/.test(edge.path))
+      if (react) failures.push(`the ${role}'s own file holds ${react.path}: ${chainTo(path)}`)
+    }
+  }
+  return { modulesHeld, failures }
 }

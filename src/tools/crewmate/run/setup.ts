@@ -12,7 +12,7 @@ import type { MCPServerConnection } from '../../../integrations/mcp-shapes/mcpSe
 import { defaultCrewmateEffort } from '../../../crew/agents/crewmateDefaults.js'
 import { createFileStateCacheWithSizeLimit } from '../../../platform/files/fileStateCache.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { getSchemaBoundStructuredOutputTool } from '../../structured-output/StructuredOutputTool.js'
+import { getSchemaBoundStructuredOutputTool } from '../../structured-output/schemaBound.js'
 import type { PermissionMode } from '../../../permissions/rules/permissionMode.js'
 import { recordAtRunStart } from '../../../crew/crewmates/crewmateRecord.js'
 import { swarmBrief } from '../../../crew/board/seam.js'

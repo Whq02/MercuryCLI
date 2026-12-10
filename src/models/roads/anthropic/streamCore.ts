@@ -7,7 +7,7 @@ import type {
 import type { ThinkingConfig } from 'src/models/effort/thinking.js'
 import { getEmptyToolPermissionContext, type ToolCallChain, type ToolPermissionContext, type Tools } from '../../../tools/kit/tool.js'
 import type { QuerySource } from 'src/engine/requests/querySource.js'
-import type { Notification } from '../../../screen/notifications/notifications.js'
+import type { Notification } from '../../../engine/notifications/notificationQueue.js'
 import type { RequestGate } from '../requestGate.js'
 import type { ModelCallReference } from '../../../engine/loop/call-reference.js'
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'

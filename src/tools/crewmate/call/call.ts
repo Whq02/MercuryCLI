@@ -6,7 +6,7 @@ import { evaluateLaunchAuthority } from '../../../daemon/switchboard/launchAutho
 import { enqueueCrewmateReceiptRow, registerCrewmateName, registerAsyncCrewmate, setCrewmatePendingAsks, setCrewmateWaitLine } from '../../../engine/tasks/local-agent/crewmateTask.js'
 import { isCrewmateTask } from '../../../engine/tasks/local-agent/crewmateTask.js'
 import { getRunningTasks } from '../../../engine/task-framework/taskRegistry.js'
-import { toolMatchesName, type Tool as ToolShape, type ToolUseContext } from '../../kit/tool.js'
+import { toolMatchesName, type ToolCall, type ToolUseContext } from '../../kit/tool.js'
 import { generateTaskId } from '../../../engine/tasks/taskBase.js'
 import type { AssistantMessage, Message } from '../../../engine/message-shapes/message.js'
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
@@ -34,7 +34,7 @@ import { READ_TOOL_NAME } from '../../kit/names/read.js'
 import { recordCrewStart } from '../../../crew/crew-start/crewStart.js'
 import { runForegroundCrewmateExecution, type ForegroundCrewmateMetadata } from '../foregroundExecution.js'
 import { resolveCrewmateTools, runAsyncCrewmateLifecycle } from '../crewmateLifecycle.js'
-import { getSchemaBoundStructuredOutputTool } from '../../structured-output/StructuredOutputTool.js'
+import { getSchemaBoundStructuredOutputTool } from '../../structured-output/schemaBound.js'
 import { resolveStructuredContract, type StructuredContract } from '../../structured-output/contract.js'
 import { outcomeDrawingOf } from '../../../crew/crewmates/crewmateTranscriptReader.js'
 import { foldReconcilerOf } from '../../../crew/fold/door.js'
@@ -51,16 +51,8 @@ import { subscribeMcpClientsChange } from '../../../integrations/mcp/clientsChan
 import { withDeadline } from '../../../platform/async/deadline.js'
 import { type Progress, BACKGROUND_TASKS_DISABLED, DEFAULT_AGENT_TYPE, type CrewmateToolInput, type CrewmateToolOutput } from './schema.js'
 import { resolveCrewmateCwd } from './cwd.js'
+import { mcpServerNamesWithTools } from '../CrewmateTool.js'
 import { toolPoolOfTheTable } from '../../kit/toolTable.js'
-
-export function mcpServerNamesWithTools(tools: readonly ToolShape[]): string[] {
-  const names = new Set<string>()
-  for (const tool of tools) {
-    const match = /^mcp__([^_]+(?:_[^_]+)*?)__/.exec(tool.name)
-    if (match) names.add(match[1]!)
-  }
-  return [...names]
-}
 
 async function waitForRequiredMcpServers(
   definition: AgentDefinition,
@@ -121,13 +113,13 @@ async function waitForRequiredMcpServers(
 
 const CREWMATE_SEAT: MercuryCrewmateSeat = 'a crewmate'
 
-export async function crewmateToolCall(
-  input: CrewmateToolInput,
-  context: ToolUseContext,
-  canUseTool: CanUseToolFn,
-  parentAssistantMessage: AssistantMessage,
-  onProgress?: (progress: { toolUseID: string; data: Progress }) => void,
-) {
+export const crewmateCall: ToolCall<CrewmateToolInput, CrewmateToolOutput, Progress> = async (
+  input,
+  context,
+  canUseTool,
+  parentAssistantMessage,
+  onProgress,
+) => {
   const startTime = Date.now()
   const options = context.options
 

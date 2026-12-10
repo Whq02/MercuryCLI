@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { buildTool, type ToolDef } from '../kit/tool.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import type { MCPProgress } from '../kit/toolProgress.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { MCP_TOOL_NAME } from '../kit/names/mcp.js'
@@ -7,13 +7,10 @@ import { DESCRIPTION, PROMPT } from './prompt.js'
 
 export const inputSchema = lazySchema(() => z.looseObject({}))
 const outputSchema = lazySchema(() => z.string().describe('The MCP call\'s pass-through result text'))
-type Output = z.infer<ReturnType<typeof outputSchema>>
+export type Input = z.infer<ReturnType<typeof inputSchema>>
+export type Output = z.infer<ReturnType<typeof outputSchema>>
 
-async function requireClone(): Promise<never> {
-  throw new Error('MCP tool shell was called directly — the client must clone it per discovered tool')
-}
-
-export const MCPTool = buildTool({
+export const MCPTool = listedTool({
   name: MCP_TOOL_NAME,
   userFacingName: () => MCP_TOOL_NAME,
   isMcp: true,
@@ -35,5 +32,4 @@ export const MCPTool = buildTool({
   async checkPermissions() {
     return { behavior: 'passthrough' as const, message: 'MCP tool requires permission' }
   },
-  call: requireClone,
-} satisfies ToolDef<ReturnType<typeof inputSchema>, Output, MCPProgress>)
+} satisfies ListedToolDef<ReturnType<typeof inputSchema>, Output, MCPProgress>)

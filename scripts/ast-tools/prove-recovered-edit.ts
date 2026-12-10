@@ -26,8 +26,8 @@ try {
   for (const fixture of cases) {
     const args = { path: fixture.file, pattern: fixture.pattern, rewrite: fixture.rewrite }
     const preview = await call('AstEdit', args)
-    check(`${fixture.file}: a clean node beside existing damage has one preview`, preview.state === 'dry-run' && preview.matchCount === 1 && preview.text.includes('Searched recovered tree:'), `${preview.text}; the AstEdit dry run in src/tools/ast-edit/AstEditTool.ts and src/tools/engines/structure/astPatterns.ts must accept a clean match beside a syntax error and name the recovered tree (render.ts in the same folder as astPatterns)`)
-    check(`${fixture.file}: preview changes no source bytes`, world.get(fixture.file) === fixture.source, `${fixture.file} changed on disk after a dry run: AstEdit in src/tools/ast-edit/AstEditTool.ts must write only when apply is true`)
+    check(`${fixture.file}: a clean node beside existing damage has one preview`, preview.state === 'dry-run' && preview.matchCount === 1 && preview.text.includes('Searched recovered tree:'), `${preview.text}; the AstEdit dry run in src/tools/ast-edit/call.ts and src/tools/engines/structure/astPatterns.ts must accept a clean match beside a syntax error and name the recovered tree (render.ts in the same folder as astPatterns)`)
+    check(`${fixture.file}: preview changes no source bytes`, world.get(fixture.file) === fixture.source, `${fixture.file} changed on disk after a dry run: AstEdit in src/tools/ast-edit/call.ts must write only when apply is true`)
     const applied = preview.plan ? await call('AstEdit', { ...args, apply: true, plan: preview.plan }) : preview
     check(`${fixture.file}: exact intended bytes land with existing error bytes retained`, applied.state === 'applied' && world.get(fixture.file) === fixture.expected, `${applied.text}\n${world.get(fixture.file)}\nthe apply path in src/tools/engines/structure/astPatterns.ts must splice only the matched bytes and keep the damaged bytes, line endings and non-ASCII text around them`)
   }
@@ -61,7 +61,7 @@ try {
   const stalePlan = await call('AstEdit', staleArgs)
   world.put('stale.ts', cases[0]!.source.replace('needle(1)', 'needle(9)'))
   const stale = stalePlan.plan ? await call('AstEdit', { ...staleArgs, apply: true, plan: stalePlan.plan }) : stalePlan
-  check('equal-count source drift still invalidates the frozen plan with no write', stale.text.includes('does not match the current dry run') && world.get('stale.ts').includes('needle(9)'), `${stale.text}; the plan comparison in src/tools/ast-edit/AstEditTool.ts must refuse a plan whose source changed even when the error count is equal, and write nothing`)
+  check('equal-count source drift still invalidates the frozen plan with no write', stale.text.includes('does not match the current dry run') && world.get('stale.ts').includes('needle(9)'), `${stale.text}; the plan comparison in src/tools/ast-edit/call.ts must refuse a plan whose source changed even when the error count is equal, and write nothing`)
   world.put('delete.ts', 'needle(1);\nconst broken = ;\n')
   const deletedPlan = await call('AstEdit', { path: 'delete.ts', pattern: 'needle($X)', rewrite: '' })
   const deleted = deletedPlan.plan ? await call('AstEdit', { path: 'delete.ts', pattern: 'needle($X)', rewrite: '', apply: true, plan: deletedPlan.plan }) : deletedPlan

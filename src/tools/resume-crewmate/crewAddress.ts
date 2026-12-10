@@ -1,6 +1,6 @@
 import { proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { existsSync } from 'node:fs'
-import type { ToolUseContext, ValidationResult } from '../kit/tool.js'
+import type { ToolUseContext } from '../kit/tool.js'
 import { asAgentId, toAgentId } from '../../sessions/transcripts/ids.js'
 import { agentStatusWord } from '../../integrations/resources/adapters/agentStatusWord.js'
 import { getCrewmateTranscriptPath } from '../../sessions/transcripts/paths.js'
@@ -10,7 +10,7 @@ import { MAIN_AGENT_MESSAGE_SUMMARY } from '../../engine/tasks/local-agent/agent
 import { launchesNamed, namedLaunchReceipts, recordedLaunchesNamed, recordedNamedLaunches, type NamedLaunch } from '../../engine/tasks/local-agent/launchReceipts.js'
 import { isMainSessionTask } from '../../engine/tasks/mainSessionTask.js'
 import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
-import { renderCrewPayloads, sentPayloads, writtenPayloads, type SealedPayload } from '../../crew/payloads/contracts.js'
+import { renderCrewPayloads, sentPayloads, type SealedPayload } from '../../crew/payloads/contracts.js'
 import { passedOnRecordsOf } from '../../crew/agent-results/observe.js'
 
 export type MessageOutput = { success: boolean; message: string }
@@ -23,14 +23,6 @@ type CrewmateAddress = {
   transcriptPath: string | null
 }
 type CrewAddress = { kind: 'main' } | { kind: 'unknown' } | CrewmateAddress
-
-export async function validateCrewMessage(input: CrewMessageInput): Promise<ValidationResult> {
-  if (input.to.trim() === '') return { result: false, message: 'Recipient ("to") must not be empty.', errorCode: 9 }
-  if (input.message.trim() === '') return { result: false, message: 'The message must not be empty.', errorCode: 9 }
-  const written = writtenPayloads(input.payloads)
-  if (!written.ok) return { result: false, message: `${written.reason}. Nothing was sent.`, errorCode: 9 }
-  return { result: true }
-}
 
 export async function briefWithPayloads(prompt: string, payloads: unknown[] | undefined, context: ToolUseContext): Promise<{ ok: true; prompt: string } | { ok: false; reason: string }> {
   const sent = await payloadsSentBy({ payloads }, context)
@@ -138,13 +130,4 @@ export async function unknownCrewmateRefusal(to: string, context: ToolUseContext
     (running.length > 0 ? `; the running crewmates are: ${running.join(', ')}` : '') +
     (finished.length > 0 ? `; the finished crewmates are: ${finished.join(', ')}` : '') +
     ' — send to an id or one of those names.'
-}
-
-export function mapMessageResult(output: MessageOutput, toolUseID: string) {
-  return {
-    tool_use_id: toolUseID,
-    type: 'tool_result' as const,
-    content: [{ type: 'text' as const, text: output.message }],
-    ...(output.success ? {} : { is_error: true }),
-  }
 }

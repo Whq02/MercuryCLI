@@ -1,5 +1,6 @@
 import { useRef, useSyncExternalStore } from 'react'
-import { useNotifications, type Notification } from '../notifications/notifications.js'
+import { useNotifications } from '../notifications/notifications.js'
+import type { Notification } from '../../engine/notifications/notificationQueue.js'
 import { useIsOverlayActive } from '../overlays/overlayHooks.js'
 import { useKeybinding } from '../keys/useKeybinding.js'
 import { useShortcutDisplay } from '../keys/useShortcutDisplay.js'

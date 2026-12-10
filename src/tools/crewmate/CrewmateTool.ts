@@ -1,16 +1,14 @@
 import { evaluateLaunchAuthority } from '../../daemon/switchboard/launchAuthority.js'
-import { buildTool, type Tool as ToolShape, type ToolDef, type ToolPermissionContext, type ToolUseContext } from '../kit/tool.js'
+import type { Tool as ToolShape, ToolPermissionContext, ToolUseContext } from '../kit/tool.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { getDenyRuleForAgent } from '../../permissions/rules/decision/rules.js'
 import { reasonForRule, refusalWithReason, ruleSentence } from '../../permissions/rules/ruleReason.js'
 import { CREWMATE_TOOL_NAME } from '../kit/names/crewmate.js'
 import { CREWMATE_TOOL_META } from '../kit/meta/crewmate.js'
 import { agentRosterOf, getPrompt, withoutAgentRoster } from './prompt.js'
-import type { CanUseToolFn } from '../kit/tool.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
-import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { type Progress, type CrewmateToolInput, inputSchema, outputSchema, type CrewmateToolOutput } from './call/schema.js'
 import { crewmateCwdQuestion } from './call/cwd.js'
-import { mcpServerNamesWithTools, crewmateToolCall } from './call/call.js'
 import { crewmateToolResultBlock } from './call/resultBlock.js'
 export type { Progress, CrewmateToolInput, CrewmateToolOutput } from './call/schema.js'
 
@@ -26,8 +24,17 @@ const CREWMATE_DESCRIPTION =
 const CREWMATE_WIRE_DESCRIPTION =
   'Launch an independent crewmate from a task brief and return its report. The child does not inherit this conversation; its session-owned processes end with it.'
 
-export const CrewmateTool = buildTool({
-  name: CREWMATE_TOOL_META.name,
+export function mcpServerNamesWithTools(tools: readonly ToolShape[]): string[] {
+  const names = new Set<string>()
+  for (const tool of tools) {
+    const match = /^mcp__([^_]+(?:_[^_]+)*?)__/.exec(tool.name)
+    if (match) names.add(match[1]!)
+  }
+  return [...names]
+}
+
+export const CrewmateTool = listedTool({
+  name: CREWMATE_TOOL_NAME,
   maxResultSizeChars: RESULT_SIZE_CAP,
   searchHint: 'delegate a bounded task to an independent agent and receive its report',
   searchKeywords: [
@@ -122,16 +129,7 @@ export const CrewmateTool = buildTool({
       .join('\n')
   },
   userFacingName: CREWMATE_TOOL_META.userFacingName,
-  async call(
-    input: CrewmateToolInput,
-    context: ToolUseContext,
-    canUseTool: CanUseToolFn,
-    parentAssistantMessage: AssistantMessage,
-    onProgress,
-  ) {
-    return crewmateToolCall(input, context, canUseTool, parentAssistantMessage, onProgress)
-  },
   mapToolResultToToolResultBlockParam(output: CrewmateToolOutput, toolUseID: string) {
     return crewmateToolResultBlock(output, toolUseID)
   },
-} satisfies ToolDef<InputSchema, CrewmateToolOutput, Progress>)
+} satisfies ListedToolDef<InputSchema, CrewmateToolOutput, Progress>)

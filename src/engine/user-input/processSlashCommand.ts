@@ -1,9 +1,7 @@
 import { featureReached } from '../../platform/substrate/featureReached.js'
 
-import * as React from 'react'
 import type { UUID } from 'node:crypto'
 import { statSync } from 'node:fs'
-import { Box, Text } from '../../screen/themedRenderer.js'
 import type { CanUseToolFn, SetToolJSXFn, ToolUseContext } from '../../tools/kit/tool.js'
 import type { Command } from '../../commands/catalogue/commands.js'
 import type { LocalJSXCommandOnDone } from '../../commands/catalogue/command.js'
@@ -385,11 +383,7 @@ async function runForkedPromptCommand(
     let responseLength = 0
     const renderProgress = (): void => {
       setToolJSX({
-        jsx: (
-          <Box flexDirection="column">
-            <Text dimColor>{`/${commandName} running in a crewmate (${emitted} message${emitted === 1 ? '' : 's'}, ${responseLength} chars)`}</Text>
-          </Box>
-        ),
+        statusLine: `/${commandName} running in a crewmate (${emitted} message${emitted === 1 ? '' : 's'}, ${responseLength} chars)`,
         shouldHideComposer: true,
         shouldContinueAnimation: true,
         showSpinner: true,
@@ -690,7 +684,7 @@ async function runLocalJsxCommand(
           return
         }
         setToolJSX({
-          jsx: element as React.ReactNode,
+          jsx: element,
           shouldHideComposer: true,
           showSpinner: false,
           isLocalJSXCommand: true,

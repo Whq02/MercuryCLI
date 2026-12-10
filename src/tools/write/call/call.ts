@@ -1,7 +1,7 @@
 import { dirname } from 'node:path'
 
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
-import { type Tool, type ToolUseContext } from '../../kit/tool.js'
+import type { ToolCall } from '../../kit/tool.js'
 import {
   recordNoChangeOutcome,
   serializeIntentDigest,
@@ -40,7 +40,6 @@ import { getFsImplementation } from '../../../platform/files/fsOperations.js'
 import type { UUID } from 'node:crypto'
 
 import { modifiedSinceReadMessage, unreadExistingWriteMessage } from '../../edit/otherSession.js'
-import type { CanUseToolFn } from '../../kit/tool.js'
 import { stripSequentialReadPrefixes } from '../../edit/call/editMatching.js'
 import { spellLineRanges } from '../../edit/readThrough.js'
 import { isFullReadEntry } from '../../edit/EditTool.js'
@@ -50,7 +49,7 @@ import {
   parseStructuredWriteTarget,
 } from '../structuredTargets.js'
 import { WRITE_TOOL_NAME } from '../../kit/names/write.js'
-import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
+import { WriteTool } from '../WriteTool.js'
 import type { Input, Output } from './schema.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 
@@ -68,7 +67,7 @@ function shapeToExistingFile(rawBody: string, content: string, majority: LineEnd
   return preserveUntouchedLineEndings(rawBody, body, majority)
 }
 
-export async function writeFileCall(input: Input, context: ToolUseContext, canUseTool: CanUseToolFn, parentMessage: AssistantMessage, writeToolItself: () => Tool) {
+export const writeCall: ToolCall<Input, Output> = async (input, context, canUseTool, parentMessage) => {
   const startedAt = Date.now()
   const far = isRemotePath(input.file_path) ? await import('../../../platform/remote-files/bridge.js') : null
   const structuredTarget = far !== null ? null : parseStructuredWriteTarget(input.file_path)
@@ -96,7 +95,7 @@ export async function writeFileCall(input: Input, context: ToolUseContext, canUs
           input.file_path,
           context,
           typeof canUseTool === 'function' && parentMessage !== undefined
-            ? path => canUseTool(writeToolItself(), { ...input, file_path: path }, context, parentMessage, `${context.toolUseId ?? 'write'}-resolved`)
+            ? path => canUseTool(WriteTool, { ...input, file_path: path }, context, parentMessage, `${context.toolUseId ?? 'write'}-resolved`)
             : null,
         )
   if (farTarget !== null && farTarget.kind === 'folder') throw new Error(`The path is a directory, not a file: ${input.file_path}`)

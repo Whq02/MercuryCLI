@@ -1,8 +1,9 @@
 import { z } from 'zod/v4'
-import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { createTask, getTaskListId, isTaskToolsEnabled } from '../../engine/task-framework/tasks.js'
+import { isTaskToolsEnabled } from '../../engine/task-framework/tasks.js'
 import { TASK_CREATE_TOOL_META } from '../kit/meta/taskCreate.js'
+import { TASK_CREATE_TOOL_NAME } from '../kit/names/taskCreate.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
 
 const inputSchema = lazySchema(() =>
@@ -25,26 +26,11 @@ const outputSchema = lazySchema(() =>
   }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
-type Input = z.infer<InputSchema>
-type Output = z.infer<ReturnType<typeof outputSchema>>
+export type Input = z.infer<InputSchema>
+export type Output = z.infer<ReturnType<typeof outputSchema>>
 
-const pendingTask = ({ subject, description, activeForm, metadata }: Input) => ({
-  subject, description, activeForm, status: 'pending' as const,
-  owner: undefined, blocks: [] as string[], blockedBy: [] as string[], metadata,
-})
-
-const expandTasks = (state: ReturnType<ToolUseContext['getAppState']>) =>
-  state.expandedView === 'tasks' ? state : { ...state, expandedView: 'tasks' as const }
-
-async function addTask(input: Input, context: ToolUseContext): Promise<{ data: Output }> {
-  const list = getTaskListId()
-  const id = await createTask(list, pendingTask(input))
-  context.setAppState(expandTasks)
-  return { data: { task: { id, subject: input.subject } } }
-}
-
-export const TaskCreateTool = buildTool({
-  name: TASK_CREATE_TOOL_META.name,
+export const TaskCreateTool = listedTool({
+  name: TASK_CREATE_TOOL_NAME,
   maxResultSizeChars: 100_000,
   shouldDefer: true,
   searchHint: 'create a new task in the task list',
@@ -63,7 +49,6 @@ export const TaskCreateTool = buildTool({
   async prompt() {
     return getPrompt()
   },
-  call: addTask,
   mapToolResultToToolResultBlockParam(output, toolUseID) {
     return {
       type: 'tool_result',
@@ -71,4 +56,4 @@ export const TaskCreateTool = buildTool({
       content: `Task #${output.task.id} created successfully: ${output.task.subject}`,
     }
   },
-} satisfies ToolDef<InputSchema, Output>)
+} satisfies ListedToolDef<InputSchema, Output>)

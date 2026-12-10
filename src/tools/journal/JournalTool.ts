@@ -1,7 +1,6 @@
 import { z } from 'zod/v4'
-import { buildTool, type ToolDef } from '../kit/tool.js'
-import { getSessionId } from '../../boot/process-state/processState.js'
-import { JOURNAL_ENTRY_CAP, journalEnabled, stageJournalEntry, type JournalStageOutcome } from '../../sessions/mneme/journal.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import { JOURNAL_ENTRY_CAP, journalEnabled, type JournalStageOutcome } from '../../sessions/mneme/journal.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { JOURNAL_DESCRIPTION, JOURNAL_PROMPT, JOURNAL_TOOL_NAME } from './prompt.js'
 import { JOURNAL_TOOL_META } from '../kit/meta/journal.js'
@@ -16,6 +15,7 @@ const journalSchema = lazySchema(() =>
   }),
 )
 type JournalSchema = ReturnType<typeof journalSchema>
+export type JournalInput = z.infer<JournalSchema>
 type JournalOutput = JournalStageOutcome
 
 function journalResultWords(output: JournalOutput): string {
@@ -23,7 +23,7 @@ function journalResultWords(output: JournalOutput): string {
   return `journal entry ${output.replaced ? 'replaced' : 'staged'} (${output.chars} characters): it is written to the journal when this session ends; another ${JOURNAL_TOOL_NAME} call replaces it.`
 }
 
-export const JournalTool = buildTool({
+export const JournalTool = listedTool({
   name: JOURNAL_TOOL_NAME,
   userFacingName: JOURNAL_TOOL_META.userFacingName,
   maxResultSizeChars: 2_000,
@@ -51,9 +51,6 @@ export const JournalTool = buildTool({
   async prompt() {
     return JOURNAL_PROMPT
   },
-  async call(input: z.infer<JournalSchema>) {
-    return { data: stageJournalEntry(String(getSessionId()), input.entry) }
-  },
   mapToolResultToToolResultBlockParam(output: JournalOutput, toolUseID) {
     return {
       tool_use_id: toolUseID,
@@ -62,4 +59,4 @@ export const JournalTool = buildTool({
       ...(output.staged ? {} : { is_error: true }),
     }
   },
-} satisfies ToolDef<JournalSchema, JournalOutput>)
+} satisfies ListedToolDef<JournalSchema, JournalOutput>)
