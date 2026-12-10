@@ -39,7 +39,7 @@ function prefixLeaks(text: string, sessionId: string): string[] {
   return hits
 }
 
-type Captured = { road: string; tag: string; sessionId: string; path: string; body: Record<string, unknown>; cacheRead: number; cacheWrite: number; readAt?: string }
+type Captured = { road: string; tag: string; sessionId: string; path: string; body: Record<string, unknown>; cacheRead: number; cacheWrite: number; readAt?: string; cacheWrite12h?: number }
 const captured: Captured[] = []
 const cacheStore = new Map<string, number>()
 
@@ -189,7 +189,7 @@ const server = Bun.serve({
 
     if (path.endsWith('/responses')) {
       const cache = responsesCacheTurn(cacheStore, currentRoad, body)
-      captured.push({ road: currentRoad, tag: currentTag, sessionId: '', path, body, cacheRead: cache.read, cacheWrite: cache.write, readAt: cache.readAt })
+      captured.push({ road: currentRoad, tag: currentTag, sessionId: '', path, body, cacheRead: cache.read, cacheWrite: cache.write, readAt: cache.readAt, cacheWrite12h: cache.write12h })
       const id = `resp_${randomUUID()}`
       const isSummary = raw.includes('Produce the summary now.')
       const isReadTrigger = currentRoad === 'openai-fold' && !isSummary && captured.filter(c => c.road === 'openai-fold').length === 1
@@ -513,6 +513,29 @@ try {
       const firstUserText = JSON.stringify(input.find(item => item.role === 'user') ?? {})
       check('openai-fold: after compaction, developer session block appears exactly once and first user message is the fold summary', foldReqs.length >= 2 && facts?.role === 'developer' && countOccurrences(wire, '# Lineage') === 1 && countOccurrences(wire, 'Scratchpad directory:') === 1 && firstUserText.includes('context window turned over'), JSON.stringify({ reqs: foldReqs.length, factsRole: facts?.role, lineage: countOccurrences(wire, '# Lineage'), scratch: countOccurrences(wire, 'Scratchpad directory:'), summary: firstUserText.includes('context window turned over') }))
       check('openai-fold: the first request after the compaction reads the shared prefix where its breakpoint ends it', foldReqs.length >= 2 && afterFold.cacheRead > 0 && afterFold.readAt === 'explicit breakpoint', JSON.stringify({ reqs: foldReqs.length, cacheRead: afterFold.cacheRead, readAt: afterFold.readAt }))
+    }
+  }
+
+  console.log('\n8. OpenAI API key (gpt-6-sol) with routing.openai.promptCacheTtl 12h: two sessions 1 minute apart')
+  {
+    const home = join(root, 'openai-key-12h')
+    mkdirSync(home, { recursive: true })
+    seedFirstRun(home, [project])
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ routing: { openai: { promptCacheTtl: '12h' } } }))
+    writeFileSync(join(home, 'tool-deferral-probe.json'), JSON.stringify({ version: 1, hosts: { [`openai:127.0.0.1:${server.port}`]: { verdict: 'openai-native', evidence: 'fixture', status: 200, probedAt: new Date().toISOString() } } }))
+    const env = { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `http://127.0.0.1:${server.port}/v1` }
+    const r1 = await runCli('openai-key-12h', 's1', home, 'gpt-6-sol', [], env, 0)
+    makeCommit('between-openai-12h')
+    const r2 = await runCli('openai-key-12h', 's2', home, 'gpt-6-sol', [], env, 60_000)
+    check('openai-key-12h: both sessions exit 0', r1.status === 0 && r2.status === 0, JSON.stringify({ r1, r2 }))
+    const rows = captured.filter(r => r.road === 'openai-key-12h')
+    const s1 = rows.find(r => r.tag === 's1')
+    const s2 = rows.find(r => r.tag === 's2')
+    if (s1 && s2) {
+      const first = (row: Captured): ResponsesItem | undefined => (row.body.input as ResponsesItem[] | undefined)?.[0]
+      const mark = JSON.stringify(first(s2)?.content?.[0]?.prompt_cache_breakpoint ?? null)
+      check('openai-key-12h: tools and the first developer message, marked { mode: explicit, ttl: 12h }, are byte-identical across sessions', sha(s1.body.tools) === sha(s2.body.tools) && sha(first(s1)) === sha(first(s2)) && first(s2)?.role === 'developer' && mark === '{"mode":"explicit","ttl":"12h"}', JSON.stringify({ toolsEq: sha(s1.body.tools) === sha(s2.body.tools), d1: sha(first(s1)), d2: sha(first(s2)), mark }))
+      check('openai-key-12h: the first session writes the prefix for 12 hours and the second reads it where its breakpoint ends it', (s1.cacheWrite12h ?? 0) > 0 && s2.cacheRead === s1.cacheWrite12h && s2.readAt === 'explicit breakpoint' && s2.cacheWrite12h === 0, JSON.stringify({ wrote12h: s1.cacheWrite12h, read: s2.cacheRead, readAt: s2.readAt, wroteAgain12h: s2.cacheWrite12h }))
     }
   }
 } finally {

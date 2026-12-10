@@ -94,8 +94,9 @@ async function turnCost(scene: string): Promise<number> {
 const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b))
 
 try {
-  const cost: Record<string, number> = {}
-  for (const scene of Object.keys(SCENES)) cost[scene] = await turnCost(scene)
+  const scenes = Object.keys(SCENES)
+  const costs = await Promise.all(scenes.map(turnCost))
+  const cost: Record<string, number> = Object.fromEntries(scenes.map((scene, index) => [scene, costs[index]!]))
   const told = JSON.stringify({ cost, answered })
   check('each turn exits 0 after one request and its outcome row carries a cost', Object.values(cost).every(Number.isFinite) && cost.plain! > 0 && cost.read! > 0 && cost.read! < cost.plain!, told)
   check('tokens written for 30 minutes cost 1.25× the input price', near(cost.short!, 1.25 * cost.plain!), told)

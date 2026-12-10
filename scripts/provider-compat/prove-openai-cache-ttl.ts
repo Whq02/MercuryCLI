@@ -28,8 +28,8 @@ type ContentBlock = { type?: string; text?: string; prompt_cache_breakpoint?: { 
 type InputItem = { type?: string; role?: string; content?: ContentBlock[] }
 type Body = { model?: string; instructions?: string; tools?: unknown[]; input?: InputItem[]; prompt_cache_options?: unknown }
 
-const captured: Array<{ tag: string; endpoint: string; body: Body }> = []
-let currentTag = ''
+const captured: Array<{ endpoint: string; body: Body }> = []
+const bodyOf = (endpoint: string): Body | undefined => captured.find(row => row.endpoint === endpoint)?.body
 
 const markOf = (body: Body | undefined): ContentBlock['prompt_cache_breakpoint'] => body?.input?.[0]?.content?.[0]?.prompt_cache_breakpoint
 const marksIn = (body: Body | undefined): number => JSON.stringify(body ?? {}).split('"prompt_cache_breakpoint"').length - 1
@@ -53,7 +53,7 @@ const server = Bun.serve({
     const raw = await request.text()
     if (raw.includes(HANDOFF_ASK_MARK)) return Response.json({ error: { message: 'no handoff' } }, { status: 400 })
     const body = JSON.parse(raw) as Body
-    captured.push({ tag: currentTag, endpoint, body })
+    captured.push({ endpoint, body })
     if (endpoint === 'unrelated') return Response.json({ error: { message: 'Invalid unrelated field', type: 'invalid_request_error' } }, { status: 400 })
     if (endpoint === 'reject' && marksIn(body) > 0) {
       return Response.json(
@@ -77,14 +77,16 @@ const project = join(root, 'project')
 mkdirSync(project, { recursive: true })
 writeFileSync(join(project, 'README.md'), '# OpenAI 12h TTL proof\n')
 
+const homeOf = (endpoint: string): string => join(root, `h-${endpoint}`)
+const withoutHome = (endpoint: string, value: unknown): string => JSON.stringify(value ?? null).replaceAll(JSON.stringify(homeOf(endpoint)).slice(1, -1), '<home>')
+
 async function runOne(
-  tag: string,
-  home: string,
+  endpoint: string,
   model: string,
   ttlSetting: '30m' | '12h' | undefined,
   mode: 'api-key' | 'chatgpt-subscription' = 'api-key',
 ): Promise<number> {
-  currentTag = tag
+  const home = homeOf(endpoint)
   mkdirSync(home, { recursive: true })
   seedFirstRun(home, [project])
   if (ttlSetting !== undefined) {
@@ -121,8 +123,8 @@ async function runOne(
       MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       TMPDIR: tmpdir(),
       ...(mode === 'api-key'
-        ? { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `http://127.0.0.1:${server.port}/v1` }
-        : { MERCURY_OPENAI_CHATGPT_BASE: `http://127.0.0.1:${server.port}/backend-api/codex` }),
+        ? { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `http://127.0.0.1:${server.port}/${endpoint}/v1` }
+        : { MERCURY_OPENAI_CHATGPT_BASE: `http://127.0.0.1:${server.port}/${endpoint}/backend-api/codex` }),
     },
     stdout: 'pipe',
     stderr: 'pipe',
@@ -160,14 +162,21 @@ function session(endpoint: string, models: string[]): Promise<Outcome[]> {
 }
 
 try {
+  const [rcUnset, rc30m, rc12h, rc56, rc54, rcSub, refused, unrelated] = await Promise.all([
+    runOne('unset', 'gpt-6-sol', undefined),
+    runOne('30m', 'gpt-6-sol', '30m'),
+    runOne('12h', 'gpt-6-sol', '12h'),
+    runOne('12h-56', 'gpt-5.6-sol', '12h'),
+    runOne('12h-54', 'gpt-5.4', '12h'),
+    runOne('12h-sub', 'gpt-6-sol', '12h', 'chatgpt-subscription'),
+    session('reject', ['gpt-6-sol', 'gpt-6-sol', 'gpt-5.6-sol']),
+    session('unrelated', ['gpt-6-sol']),
+  ])
+
   console.log('\n1. Unset and 30m on gpt-6-sol with an API key: the shared prefix is marked, with no ttl')
-  const home = join(root, 'h-ttl')
-  const rcDefault = await runOne('default-6', home, 'gpt-6-sol', undefined)
-  const rc30m = await runOne('30m-6', join(root, 'h-30m'), 'gpt-6-sol', '30m')
-  check('unset and 30m runs exit 0', rcDefault === 0 && rc30m === 0, JSON.stringify({ rcDefault, rc30m }))
-  const bDef = captured.find(r => r.tag === 'default-6')?.body
-  const b30 = captured.find(r => r.tag === '30m-6')?.body
-  for (const [name, body] of [['unset', bDef], ['30m', b30]] as const) {
+  check('unset and 30m runs exit 0', rcUnset === 0 && rc30m === 0, JSON.stringify({ rcUnset, rc30m }))
+  for (const name of ['unset', '30m']) {
+    const body = bodyOf(name)
     check(
       `${name} places the shared prefix in input[0] developer with prompt_cache_breakpoint exactly { mode: explicit } and omits instructions`,
       body?.input?.[0]?.role === 'developer' && JSON.stringify(markOf(body)) === '{"mode":"explicit"}' && (body.instructions === undefined || body.instructions === ''),
@@ -180,36 +189,29 @@ try {
     )
   }
 
-  console.log('\n2. 12h on gpt-6-sol (two sessions) and gpt-5.6-sol with an API key')
-  const rc12a = await runOne('12h-6-s1', home, 'gpt-6-sol', '12h')
-  const rc12b = await runOne('12h-6-s2', home, 'gpt-6-sol', '12h')
-  const rc56 = await runOne('12h-56', join(root, 'h-56'), 'gpt-5.6-sol', '12h')
-  check('12h runs on gpt-6-sol (s1, s2) and gpt-5.6-sol exit 0', rc12a === 0 && rc12b === 0 && rc56 === 0, JSON.stringify({ rc12a, rc12b, rc56 }))
-  const b12a = captured.find(r => r.tag === '12h-6-s1')?.body
-  const b12b = captured.find(r => r.tag === '12h-6-s2')?.body
-  const b56 = captured.find(r => r.tag === '12h-56')?.body
-  if (b12a && b12b && b56) {
-    const dev0a = b12a.input?.[0]
-    const dev1a = b12a.input?.[1]
+  console.log('\n2. 12h on gpt-6-sol and gpt-5.6-sol with an API key')
+  check('12h runs on gpt-6-sol and gpt-5.6-sol exit 0', rc12h === 0 && rc56 === 0, JSON.stringify({ rc12h, rc56 }))
+  const b12 = bodyOf('12h')
+  const b56 = bodyOf('12h-56')
+  if (b12 && b56) {
+    const dev0 = b12.input?.[0]
+    const dev1 = b12.input?.[1]
     check(
       'gpt-6-sol 12h places the shared prefix in input[0] developer with prompt_cache_breakpoint { mode: explicit, ttl: 12h } and omits instructions',
-      dev0a?.role === 'developer' && markOf(b12a)?.mode === 'explicit' && markOf(b12a)?.ttl === '12h' && (b12a.instructions === undefined || b12a.instructions === ''),
-      JSON.stringify({ role0: dev0a?.role, mark: markOf(b12a) ?? null, hasInstr: Boolean(b12a.instructions) }),
+      dev0?.role === 'developer' && markOf(b12)?.mode === 'explicit' && markOf(b12)?.ttl === '12h' && (b12.instructions === undefined || b12.instructions === ''),
+      JSON.stringify({ role0: dev0?.role, mark: markOf(b12) ?? null, hasInstr: Boolean(b12.instructions) }),
     )
     check(
       'gpt-6-sol 12h marks nothing else and sends no prompt_cache_options: session facts ride unmarked in input[1] developer',
-      marksIn(b12a) === 1 && b12a.prompt_cache_options === undefined && dev1a?.role === 'developer' && String(dev1a?.content?.[0]?.text ?? '').includes('Scratchpad directory:'),
-      JSON.stringify({ marks: marksIn(b12a), options: b12a.prompt_cache_options ?? null, role1: dev1a?.role }),
+      marksIn(b12) === 1 && b12.prompt_cache_options === undefined && dev1?.role === 'developer' && String(dev1?.content?.[0]?.text ?? '').includes('Scratchpad directory:'),
+      JSON.stringify({ marks: marksIn(b12), options: b12.prompt_cache_options ?? null, role1: dev1?.role }),
     )
+    const marked = (endpoint: string): string => withoutHome(endpoint, bodyOf(endpoint)?.input?.[0]?.content?.[0]?.text)
+    const tools = (endpoint: string): string => withoutHome(endpoint, bodyOf(endpoint)?.tools)
     check(
-      'gpt-6-sol 12h keeps tools and input[0] byte-identical across two sessions',
-      sha(b12a.tools) === sha(b12b.tools) && sha(b12a.input?.[0]) === sha(b12b.input?.[0]),
-      JSON.stringify({ t1: sha(b12a.tools), t2: sha(b12b.tools), d1: sha(b12a.input?.[0]), d2: sha(b12b.input?.[0]) }),
-    )
-    check(
-      'the setting changes the ttl alone: in one home the text marked under 12h is the text marked when it is unset',
-      bDef !== undefined && dev0a?.content?.[0]?.text === bDef.input?.[0]?.content?.[0]?.text && sha(b12a.tools) === sha(bDef.tools),
-      JSON.stringify({ text12h: sha(dev0a?.content?.[0]?.text), textUnset: sha(bDef?.input?.[0]?.content?.[0]?.text) }),
+      "the setting changes the ttl alone: each home's own path apart, the text marked under 12h and the tools beside it are those sent when it is unset",
+      marked('12h') !== 'null' && marked('12h') === marked('unset') && tools('12h') === tools('unset'),
+      JSON.stringify({ text12h: sha(marked('12h')), textUnset: sha(marked('unset')), tools12h: sha(tools('12h')), toolsUnset: sha(tools('unset')) }),
     )
     check(
       'gpt-5.6-sol 12h also places prompt_cache_breakpoint { mode: explicit, ttl: 12h } on input[0] developer',
@@ -219,17 +221,13 @@ try {
   }
 
   console.log('\n3. gpt-5.4 (below the GPT-5.6 floor) and the ChatGPT sign-in, each with the 12h setting: no breakpoint')
-  const rc54 = await runOne('12h-54', join(root, 'h-54'), 'gpt-5.4', '12h')
-  const rcSub = await runOne('12h-sub', join(root, 'h-sub'), 'gpt-6-sol', '12h', 'chatgpt-subscription')
   check('gpt-5.4 and chatgpt-subscription runs exit 0', rc54 === 0 && rcSub === 0, JSON.stringify({ rc54, rcSub }))
-  const b54 = captured.find(r => r.tag === '12h-54')?.body
-  const bSub = captured.find(r => r.tag === '12h-sub')?.body
+  const b54 = bodyOf('12h-54')
+  const bSub = bodyOf('12h-sub')
   check('gpt-5.4 sends no prompt_cache_breakpoint and keeps the shared prefix in instructions', b54 !== undefined && marksIn(b54) === 0 && typeof b54.instructions === 'string' && b54.instructions.length > 0, JSON.stringify({ marks: marksIn(b54), hasInstr: Boolean(b54?.instructions) }))
   check('the ChatGPT sign-in sends no prompt_cache_breakpoint and keeps the shared prefix in instructions', bSub !== undefined && marksIn(bSub) === 0 && typeof bSub.instructions === 'string' && bSub.instructions.length > 0, JSON.stringify({ marks: marksIn(bSub), hasInstr: Boolean(bSub?.instructions) }))
 
   console.log('\n4. A stand-in that answers 400 naming prompt_cache_breakpoint gets the turn again without the field')
-  currentTag = 'live'
-  const [refused, unrelated] = await Promise.all([session('reject', ['gpt-6-sol', 'gpt-6-sol', 'gpt-5.6-sol']), session('unrelated', ['gpt-6-sol'])])
   const rejected = captured.filter(r => r.endpoint === 'reject').map(r => r.body)
   const sentMarks = rejected.map(body => [body.model, marksIn(body)])
   check(
