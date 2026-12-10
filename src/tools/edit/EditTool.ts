@@ -1,31 +1,19 @@
-import type { Tool, ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { isRemotePath, remoteIdentity } from '../../platform/remote-file-target/target.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { hasControlCharacter } from '../../platform/files/path.js'
-import { checkWritePermissionForTool } from '../../permissions/rules/filesystem.js'
 import { windowsPathNeedsPermission } from '../../permissions/rules/windowsPath.js'
-import { expandStructuredTargetPath, hostPathOfWriteTarget, isSqliteRowTarget, sqliteRowRewindNote } from '../write/structuredTargets.js'
+import { expandStructuredTargetPath, hostPathOfWriteTarget } from '../../platform/files/sqliteTargetPreview.js'
+import { isSqliteRowTarget } from '../kit/sqliteRowTarget.js'
+import { sqliteRowRewindNote } from '../write/rowRewind.js'
 import { EDIT_TOOL_NAME } from '../kit/names/edit.js'
 import { EDIT_TOOL_META } from '../kit/meta/edit.js'
 import { getEditToolDescription } from './prompt.js'
 import { inputSchema, outputSchema, type FileEditInput } from './schema.js'
 import { areFileEditsInputsEquivalent, locateActualString } from './call/editMatching.js'
-import { EDIT_RESULT_CLOSE, editResultHead } from './editResult.js'
-import { HUNK_SPAN_ELISION, type Output, type FarHeld, hasText, editMode } from './call/fileFacts.js'
-import { validateEditInput } from './call/validate.js'
-export { isFullReadEntry } from './call/fileFacts.js'
-export { readKnowledgeRefusal } from './call/readKnowledge.js'
-export { matchExactEdit, linesOfHunks } from './call/exactMatch.js'
-
+import { EDIT_RESULT_CLOSE, editResultHead } from './editResultHead.js'
+import { HUNK_SPAN_ELISION, type Output, hasText, editMode } from './call/fileFacts.js'
 export type { Output }
-
-export const APPLIED_NO_REREAD_NOTE =
-  'The change is applied and its lines count as read (a failed call would have errored); no Read is needed before the next edit.'
-
-function editToolItself(): Tool {
-  return EditTool
-}
 
 export const EditTool = listedTool({
   name: EDIT_TOOL_NAME,
@@ -57,13 +45,7 @@ export const EditTool = listedTool({
     if (!filePath) return getCwd()
     return isRemotePath(filePath) ? filePath : hostPathOfWriteTarget(filePath)
   },
-  async checkPermissions(input: FileEditInput, context: ToolUseContext) {
-    if (isRemotePath(input.file_path)) {
-      const { remotePermission } = await import('../../platform/remote-files/bridge.js')
-      return remotePermission(EDIT_TOOL_NAME, input.file_path, null, input, context, 'edit')
-    }
-    return checkWritePermissionForTool(editToolItself(), input, context.getAppState().toolPermissionContext)
-  },
+  checkPermissions: listedCheck(EDIT_TOOL_NAME, 'checkPermissions'),
   backfillObservableInput(input: FileEditInput) {
     if (hasControlCharacter(input.file_path) || windowsPathNeedsPermission(input.file_path)) return
     input.file_path = isRemotePath(input.file_path)
@@ -116,9 +98,7 @@ export const EditTool = listedTool({
       },
     )
   },
-  validateInput(input: FileEditInput, context: ToolUseContext, held?: FarHeld) {
-    return validateEditInput(input, context, held)
-  },
+  validateInput: listedCheck(EDIT_TOOL_NAME, 'validateInput'),
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
     if (output.noChange !== undefined) {
       let content = `No changes made to ${output.filePath}: the computed result is byte-identical to the current file content, so nothing was written. ${output.noChange.guidance}`

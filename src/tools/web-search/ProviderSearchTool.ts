@@ -1,14 +1,12 @@
 import { z } from 'zod'
 
-import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
-import { nativeSearchFamilyOf } from '../engines/web-search/searchDoor.js'
+import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import { nativeSearchFamilyOf } from '../engines/web-search/nativeSearchFamily.js'
 import type { WebSearchProgress } from '../kit/toolProgress.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
-import { suggestionForExactCommand } from '../../permissions/rules/shellRuleMatching.js'
 import { getProviderSearchPrompt, PROVIDER_SEARCH_TOOL_NAME } from './prompt.js'
 import { mapSearchResult, outputSchema, type Output } from './searchOutput.js'
 import { PROVIDER_SEARCH_TOOL_META } from '../kit/meta/webSearch.js'
-import { validateSearchInput } from './WebSearchTool.js'
 
 const inputSchema = z.strictObject({
   query: z.string().min(2).describe('Search words'),
@@ -42,14 +40,8 @@ export const ProviderSearchTool = listedTool({
     return getProviderSearchPrompt()
   },
   getActivityDescription: PROVIDER_SEARCH_TOOL_META.getActivityDescription,
-  validateInput: validateSearchInput,
-  async checkPermissions() {
-    return {
-      behavior: 'passthrough',
-      message: `${PROVIDER_SEARCH_TOOL_NAME} requires permission.`,
-      suggestions: suggestionForExactCommand(PROVIDER_SEARCH_TOOL_NAME, ''),
-    }
-  },
+  validateInput: listedCheck(PROVIDER_SEARCH_TOOL_NAME, 'validateInput'),
+  checkPermissions: listedCheck(PROVIDER_SEARCH_TOOL_NAME, 'checkPermissions'),
   mapToolResultToToolResultBlockParam(output, toolUseID) {
     return mapSearchResult(output, toolUseID)
   },

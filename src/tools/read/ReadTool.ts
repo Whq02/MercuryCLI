@@ -1,12 +1,9 @@
-import type { Tool, ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { isRemotePath, remoteIdentity } from '../../platform/remote-file-target/target.js'
 import { displayAddressedTarget } from '../../platform/files/file.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { referenceReadDecision } from '../../integrations/resources/referencePaths.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { expandPath, hasControlCharacter } from '../../platform/files/path.js'
-import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
 import { windowsPathNeedsPermission } from '../../permissions/rules/windowsPath.js'
 import { matchWildcardPattern } from '../../permissions/rules/shellRuleMatching.js'
 import { resolveModelCapabilities } from '../../models/facts/capabilities.js'
@@ -16,17 +13,11 @@ import { parseRichFormatTarget } from './readRichFormats.js'
 import { parseReadQueryTarget } from './readQueryTarget.js'
 import { classifyReadTarget, readTargetPromptLines, readTargetsEnabled } from './readTarget.js'
 import { inputSchema, type Input, outputSchema } from './call/schema.js'
-import { remoteAlso, splitPathRangeSelector } from './call/target.js'
-import { validateReadInput } from './call/validate.js'
-
-export type { Input, Output } from './call/schema.js'
-export { hasImageSignature } from './call/target.js'
-export { imageReadCaptions, readImageWithTokenBudget } from './call/image.js'
-export { MaxFileReadTokenExceededError } from './call/window.js'
-export { registerFileReadListener } from './call/results.js'
+import { splitPathRangeSelector } from './call/target.js'
 import { mapToolResultToToolResultBlockParam } from './call/resultBlock.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
+export type { Input, Output } from './call/schema.js'
 
 export const ReadTool = listedTool({
   name: READ_TOOL_NAME,
@@ -56,42 +47,7 @@ export const ReadTool = listedTool({
     if (rich?.subtarget !== undefined) return rich.containerPath
     return withoutRange
   },
-  async checkPermissions(input: Input, context: ToolUseContext) {
-    const query = parseReadQueryTarget(input.file_path)
-    if (query !== null) {
-      const verdict = await readToolItself().checkPermissions(
-        { ...input, file_path: query.source },
-        context,
-      )
-      if (verdict.behavior === 'allow') {
-        return { ...verdict, updatedInput: input }
-      }
-      return verdict
-    }
-    if (isRemotePath(input.file_path)) {
-      const { remotePermission } = await import('../../platform/remote-files/bridge.js')
-      return remotePermission(
-        READ_TOOL_NAME,
-        input.file_path,
-        remoteAlso(input.file_path.trim()),
-        input,
-        context,
-        'read',
-      )
-    }
-    const permissionContext = context.getAppState().toolPermissionContext
-    if (readTargetsEnabled() && classifyReadTarget(input.file_path).kind === 'resource') {
-      const decision = await referenceReadDecision(
-        READ_TOOL_NAME,
-        input.file_path.trim(),
-        input,
-        permissionContext,
-        getCwd(),
-      )
-      return decision ?? { behavior: 'allow', updatedInput: input }
-    }
-    return checkReadPermissionForTool(readToolItself(), input, permissionContext)
-  },
+  checkPermissions: listedCheck(READ_TOOL_NAME, 'checkPermissions'),
   preparePermissionMatcher(input: Input) {
     const query = parseReadQueryTarget(input.file_path)
     const source = query !== null ? query.source : input.file_path
@@ -134,12 +90,6 @@ export const ReadTool = listedTool({
       readTargetsEnabled() ? readTargetPromptLines() : undefined,
     )
   },
-  validateInput(input: Input, context: ToolUseContext) {
-    return validateReadInput(input, context)
-  },
+  validateInput: listedCheck(READ_TOOL_NAME, 'validateInput'),
 })
-
-function readToolItself(): Tool {
-  return ReadTool
-}
 

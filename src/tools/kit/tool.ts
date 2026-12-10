@@ -420,6 +420,11 @@ export type ToolCall<
   onProgress?: ToolCallProgress<TProgress>,
 ) => Promise<ToolResult<TOutput>>
 
+export type ToolChecks<TInput = any> = {
+  validateInput?: (input: TInput, context: ToolUseContext) => Promise<ValidationResult>
+  checkPermissions?: (input: TInput, context: ToolUseContext) => Promise<PermissionResult>
+}
+
 type ToolInputOf<T> = T extends ZodType ? ZodOutput<T> : T
 
 export const DEFAULT_TOOL_IS_ENABLED = (): boolean => true

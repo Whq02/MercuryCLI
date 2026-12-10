@@ -447,7 +447,7 @@ async function collectIdleScratchpads(budget: LifecycleBudget): Promise<Lifecycl
   const { readScratchpadCensus, forgetStaleOwnerRecords, scratchpadFootprint, SCRATCHPAD_WALK_ENTRIES } = await import('../../daemon/control/scratchpadRetention.js')
   const { forgetSweptScratchpad, isSessionScratchpad } = await import('../files/scratchpad.js')
   const { retentionCutoffMs } = await import('../../sessions/transcripts/retentionSweep.js')
-  const { getMercuryTempDir } = await import('../../permissions/rules/filesystem.js')
+  const { getMercuryTempDir } = await import('../files/mercuryTempDir.js')
   const cutoff = retentionCutoffMs()
   if (cutoff === null) {
     receipt.done = true
@@ -481,7 +481,7 @@ const PRIVATE_COPY_FOLDERS: ReadonlyArray<[string, RegExp]> = [
 
 async function collectPrivateCopies(budget: LifecycleBudget): Promise<LifecycleClassReceipt> {
   const receipt = emptyReceipt('private-copies')
-  const { getMercuryTempDir } = await import('../../permissions/rules/filesystem.js')
+  const { getMercuryTempDir } = await import('../files/mercuryTempDir.js')
   for (const [folder, named] of PRIVATE_COPY_FOLDERS) {
     const root = join(getMercuryTempDir(), folder)
     for (const entry of await listDir(root)) {

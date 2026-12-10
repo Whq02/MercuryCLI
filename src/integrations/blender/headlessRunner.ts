@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import * as path from 'node:path'
 import { getCwd } from '../../platform/files/cwd.js'
 import { execFileNoThrowWithCwd } from '../../platform/processes/execFileNoThrow.js'
-import { getMercuryTempDir } from '../../permissions/rules/filesystem.js'
+import { getMercuryTempDir } from '../../platform/files/mercuryTempDir.js'
 import { probeBlenderVersion, seedBlenderVersionProbe } from '../blender-protocol/blenderProject.js'
 import {
   BLENDER_BRIDGE_FILES,

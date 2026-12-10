@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod/v4'
-import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { leaseDenialForProgram } from '../../permissions/rules/filesystem.js'
-import { evalCodePermission, inlineScriptWriteTargets } from '../../permissions/rules/shellProtectedPaths.js'
 import { modelReceivesImageBlocks } from '../../models/facts/capabilities.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { EVAL_IDLE_TTL_MS,
@@ -102,14 +100,7 @@ const evalToolDef = listedTool({
   isDestructive() {
     return false
   },
-  async checkPermissions(input: EvalToolInput) {
-    const floor = await evalCodePermission(input.code, getCwd())
-    if (floor) return floor
-    const leased = leaseDenialForProgram(input.code, inlineScriptWriteTargets(input.code))
-    if (leased !== null) return leased
-    const message = `Run a ${input.language} cell${input.title ? ` — ${input.title}` : ''}`
-    return { behavior: 'passthrough' as const, message, decisionReason: { type: 'other' as const, reason: message } }
-  },
+  checkPermissions: listedCheck(EVAL_TOOL_NAME, 'checkPermissions'),
   async preparePermissionMatcher(input: EvalToolInput) {
     return (rulePattern: string) => rulePattern === '*' || rulePattern === input.language
   },

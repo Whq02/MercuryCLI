@@ -1,16 +1,10 @@
 import { z } from 'zod/v4'
-import type { ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
-import { startedCommandVerdict } from '../shell/bashPermissions.js'
-import { startedProgramIsShell } from '../shell/denyRuleReach.js'
-import { evalCodePermission } from '../../permissions/rules/shellProtectedPaths.js'
-import { shellCommandText } from '../../permissions/rules/decision/commandAnalysis.js'
-import { serviceInputAsSent, serviceInputKey, serviceInputSoFar } from '../../permissions/rules/serviceInputHistory.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
+import { serviceInputKey, serviceInputSoFar } from '../../permissions/rules/serviceInputHistory.js'
 import { servicesEnabled } from '../engines/project-services/contracts.js'
 import { readRecord } from '../engines/project-services/serviceManager.js'
 import { startedCommandText } from '../../platform/shell/bash/ast.js'
 import { scriptSentToProgram } from '../../permissions/wards/wardsShellRead.js'
-import { getCwd } from '../../platform/files/cwd.js'
 import { getOriginalCwd } from '../../boot/process-state/processState.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { semanticNumber } from '../kit/semanticNumber.js'
@@ -86,18 +80,6 @@ export function runOf(record: { pid: number | null; startedAt: number | null } |
   return `${record?.pid ?? ''}:${record?.startedAt ?? ''}`
 }
 
-function startedUnderEnvironment(started: string, env: Record<string, string> | undefined): string[] {
-  const entries = Object.entries(env ?? {})
-  if (entries.length === 0) return []
-  const readings = [`${entries.map(([name, value]) => `${name}=${shellCommandText([value])}`).join(' ')} ${started}`]
-  const home = env?.HOME
-  if (home !== undefined && home !== '') {
-    const moved = started.replace(/(^|[\s'"=:(])~(?=$|[/\s'"])/g, (_, before: string) => `${before}${home}`).replace(/\$\{HOME\}|\$HOME\b/g, home)
-    if (moved !== started) readings.push(moved)
-  }
-  return readings
-}
-
 export const ServiceTool = listedTool({
   shouldDefer: true,
   name: SERVICE_TOOL_NAME,
@@ -122,48 +104,8 @@ export const ServiceTool = listedTool({
   isConcurrencySafe(input: Input) {
     return !MUTATING_OPS.has(input.op)
   },
-  async checkPermissions(input: Input, context: ToolUseContext) {
-    if (input.op === 'start' || input.op === 'restart') {
-      const own = {
-        behavior: 'ask' as const,
-        message: `Service ${input.op}: ${input.name ?? '?'}${input.command ? ` — ${input.command} ${(input.args ?? []).join(' ')}` : ''}`,
-      }
-      const spec = input.op === 'start' ? input : input.name === undefined ? undefined : readRecord(getOriginalCwd(), input.name)?.spec
-      const started = spec === undefined ? undefined : startedCommandText(spec.command, spec.args)
-      if (started === undefined) return own
-      const folder = spec?.cwd
-      const readings = [started, ...startedUnderEnvironment(started, spec?.env)]
-      return startedCommandVerdict(readings.map(command => (folder === undefined ? { command } : { command, cwd: folder })), context, own)
-    }
-    if (input.op === 'input') {
-      const own = {
-        behavior: 'ask' as const,
-        message: `Service input → ${input.name ?? '?'}: ${input.mode === 'eof' ? '(end of input)' : (input.text?.slice(0, 80) ?? '')}`,
-      }
-      if (input.mode === 'eof' || input.text === undefined || input.text.trim() === '') return own
-      const record = input.name === undefined ? null : readRecord(getOriginalCwd(), input.name)
-      const folder = record?.spec.cwd
-      const shell = record === null || startedProgramIsShell(record.spec.command, record.spec.args)
-      const code = shell ? null : await evalCodePermission(input.text, folder ?? getCwd())
-      if (code !== null) return code
-      const sent = input.name === undefined ? input.text : await serviceInputAsSent(serviceInputKey(getOriginalCwd(), input.name), input.text, runOf(record))
-      const readings = [...new Set([input.text, sent])].flatMap(text => [text, ...startedUnderEnvironment(text, record?.spec.env)])
-      return startedCommandVerdict(readings.map(command => (folder === undefined ? { command } : { command, cwd: folder })), context, own, shell)
-    }
-    return { behavior: 'allow' as const, updatedInput: input }
-  },
-  async validateInput(input: Input) {
-    if (input.op !== 'list' && !input.name) {
-      return { result: false as const, message: `${input.op} requires name`, errorCode: 1 }
-    }
-    if (input.op === 'start' && !input.command) {
-      return { result: false as const, message: 'start requires command', errorCode: 1 }
-    }
-    if (input.op === 'input' && input.text === undefined && input.mode !== 'eof') {
-      return { result: false as const, message: 'input requires text', errorCode: 1 }
-    }
-    return { result: true as const }
-  },
+  checkPermissions: listedCheck(SERVICE_TOOL_NAME, 'checkPermissions'),
+  validateInput: listedCheck(SERVICE_TOOL_NAME, 'validateInput'),
   get inputSchema(): SchemaType {
     return inputSchema()
   },

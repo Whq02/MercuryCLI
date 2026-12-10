@@ -1,19 +1,8 @@
 import { z } from 'zod'
-
-import type { ToolPermissionContext, ToolUseContext, ValidationResult } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
-import { createPermissionRequestMessage } from '../../permissions/rules/decision/requestMessage.js'
-import { getRuleByContentsForToolName } from '../../permissions/rules/decision/rules.js'
-import { suggestionForExactCommand } from '../../permissions/rules/shellRuleMatching.js'
-import { ruleSentence } from '../../permissions/rules/ruleReason.js'
-import type { PermissionDecisionReason } from '../../permissions/rules/permissionResult.js'
-import type { PermissionResult, PermissionRule } from '../../permissions/rules/permissions.js'
-import { isPreapprovedHost } from './preapproved.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { getPrompt, WEB_FETCH_TOOL_NAME } from './prompt.js'
 import { WEB_FETCH_TOOL_META } from '../kit/meta/webFetch.js'
-import { metadataRefusal } from './privateHost.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { webFetchRuleMatches } from '../../permissions/rules/webFetchRuleMatches.js'
 
 export const inputSchema = z
   .strictObject({
@@ -49,41 +38,6 @@ export type FetchResult = z.infer<typeof fetchResultSchema>
 const outputSchema = fetchResultSchema.extend({ results: z.array(fetchResultSchema).optional() })
 export type Output = z.infer<typeof outputSchema>
 
-function ruleContentFor(input: Input): string {
-  try {
-    return `domain:${new URL(input.url ?? '').hostname}`
-  } catch {
-    return `input:${JSON.stringify(input)}`
-  }
-}
-
-function matchingRule(
-  context: ToolPermissionContext,
-  requestContent: string,
-  behavior: 'allow' | 'deny' | 'ask',
-): PermissionRule | undefined {
-  const rules = getRuleByContentsForToolName(context, WEB_FETCH_TOOL_NAME, behavior)
-  const exact = rules.get(requestContent)
-  if (exact !== undefined) return exact
-  for (const [content, rule] of rules) if (webFetchRuleMatches(content, requestContent)) return rule
-  return undefined
-}
-
-function ruleReason(
-  rule: PermissionRule | undefined,
-  requestContent: string,
-  behavior: 'allow' | 'deny' | 'ask',
-): Extract<PermissionDecisionReason, { type: 'rule' }> {
-  return {
-    type: 'rule',
-    rule: rule ?? {
-      source: 'localSettings',
-      ruleBehavior: behavior,
-      ruleValue: { toolName: WEB_FETCH_TOOL_NAME, ruleContent: requestContent },
-    },
-  }
-}
-
 export const WebFetchTool = listedTool({
   name: WEB_FETCH_TOOL_NAME,
   userFacingName: WEB_FETCH_TOOL_META.userFacingName,
@@ -110,76 +64,8 @@ export const WebFetchTool = listedTool({
   },
   getToolUseSummary: WEB_FETCH_TOOL_META.getToolUseSummary,
   getActivityDescription: WEB_FETCH_TOOL_META.getActivityDescription,
-  validateInput(input: Input): ValidationResult {
-    const parsed = inputSchema.safeParse(input)
-    if (!parsed.success) {
-      return {
-        result: false,
-        message: `The URL "${input.url ?? input.urls?.[0] ?? ''}" could not be parsed.`,
-        meta: { reason: 'invalid_url' },
-        errorCode: 1,
-      }
-    }
-    return { result: true }
-  },
-  async checkPermissions(input: Input, context: ToolUseContext): Promise<PermissionResult> {
-    if (input.urls !== undefined && input.url === undefined) {
-      return { behavior: 'allow', updatedInput: input }
-    }
-    const url = input.url ?? ''
-    const refused = metadataRefusal(url)
-    if (refused !== null) {
-      return {
-        behavior: 'deny',
-        message: refused,
-        decisionReason: { type: 'other', reason: refused },
-      }
-    }
-    try {
-      const parsed = new URL(url)
-      if (isPreapprovedHost(parsed.hostname, parsed.pathname)) {
-        return {
-          behavior: 'allow',
-          updatedInput: input,
-          decisionReason: { type: 'other', reason: 'Preapproved documentation host' },
-        }
-      }
-    } catch (error) {
-      passedOver(error)
-    }
-    const permissionContext = context.getAppState().toolPermissionContext
-    const requestContent = ruleContentFor(input)
-    const denyRule = matchingRule(permissionContext, requestContent, 'deny')
-    if (denyRule !== undefined) {
-      return {
-        behavior: 'deny',
-        message: ruleSentence(`Fetching ${url}`, 'deny', denyRule),
-        decisionReason: ruleReason(denyRule, requestContent, 'deny'),
-      }
-    }
-    const askRule = matchingRule(permissionContext, requestContent, 'ask')
-    if (askRule !== undefined) {
-      return {
-        behavior: 'ask',
-        message: ruleSentence(`Fetching ${url}`, 'ask', askRule),
-        decisionReason: ruleReason(askRule, requestContent, 'ask'),
-        suggestions: suggestionForExactCommand(WEB_FETCH_TOOL_NAME, requestContent),
-      }
-    }
-    const allowRule = matchingRule(permissionContext, requestContent, 'allow')
-    if (allowRule !== undefined) {
-      return {
-        behavior: 'allow',
-        updatedInput: input,
-        decisionReason: ruleReason(allowRule, requestContent, 'allow'),
-      }
-    }
-    return {
-      behavior: 'ask',
-      message: createPermissionRequestMessage(WEB_FETCH_TOOL_NAME),
-      suggestions: suggestionForExactCommand(WEB_FETCH_TOOL_NAME, requestContent),
-    }
-  },
+  validateInput: listedCheck(WEB_FETCH_TOOL_NAME, 'validateInput'),
+  checkPermissions: listedCheck(WEB_FETCH_TOOL_NAME, 'checkPermissions'),
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
     return {
       tool_use_id: toolUseID,

@@ -1,11 +1,10 @@
 import { z } from 'zod/v4'
 
-import type { Tool, ToolUseContext } from '../kit/tool.js'
-import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import type { Tool } from '../kit/tool.js'
+import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { DESCRIPTION, PROMPT, READ_MCP_RESOURCE_TOOL_NAME } from './prompt.js'
 import { READ_MCP_RESOURCE_TOOL_META } from '../kit/meta/readMcpResource.js'
-import { mcpServerDenyDecision } from '../../permissions/rules/ruleReason.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 
@@ -55,15 +54,7 @@ export const ReadMcpResourceTool: Tool<InputSchema, Output> = listedTool({
   async prompt() {
     return PROMPT
   },
-  async checkPermissions(input: Input, context: ToolUseContext) {
-    const denied = mcpServerDenyDecision(
-      context.getAppState().toolPermissionContext,
-      READ_MCP_RESOURCE_TOOL_NAME,
-      input.server,
-    )
-    if (denied !== null) return denied
-    return { behavior: 'allow' as const, updatedInput: input }
-  },
+  checkPermissions: listedCheck(READ_MCP_RESOURCE_TOOL_NAME, 'checkPermissions'),
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
     return {
       tool_use_id: toolUseID,

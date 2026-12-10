@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks } from '../kit/tool.js'
 import { LeaseRefusedError } from '../../crew/leases/door.js'
 import { persistTestRun } from '../../integrations/ide/pythonTests.js'
 import { findUnityProjectRoot } from '../../integrations/unity-protocol/unityProject.js'
@@ -9,8 +9,10 @@ import { parseUnityTestResults, unityRunToRecord } from '../../integrations/ide/
 import { getUnityBridgeClient, unityBridgeHint } from '../../integrations/unity/bridgeClient.js'
 import { unityBridgeVerb, unityBridgeVerbNames } from '../../integrations/unity-protocol/bridgeProtocol.js'
 import { unityBridgePort } from '../../integrations/unity-protocol/bridgeGates.js'
-import { formatBridgeResult } from '../kit/bridgeText.js'
-import type { Input, Output } from './UnityTool.js'
+import { formatBridgeResult, summarizeBridgeArgs } from '../kit/bridgeText.js'
+import type { Output, SchemaType } from './UnityTool.js'
+import type { z } from 'zod/v4'
+import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 
 const LOCAL_OPS = new Set(['unity_status', 'unity_bridge_install', 'unity_bridge_uninstall'])
 
@@ -123,3 +125,47 @@ export const unityCall: ToolCall<Input, Output> = async input => {
   const output: Output = { op: input.op, result }
   return { data: output }
 }
+
+type Input = z.infer<SchemaType>
+const LOCAL_MUTATES = new Set(['unity_bridge_install', 'unity_bridge_uninstall'])
+
+export const unityChecks = {
+  async checkPermissions(input: Input) {
+    if (LOCAL_MUTATES.has(input.op)) {
+      const root = findUnityProjectRoot()
+      const leased = root ? leaseDenialForWrite([path.join(root, 'Packages', 'com.mercury.unity-bridge', path.sep), path.join(root, 'ProjectSettings', 'MercuryUnityBridge.json'), path.join(root, 'Library', 'mercury-unity-bridge-token')]) : null
+      if (leased !== null) return leased
+      return {
+        behavior: 'ask' as const,
+        message:
+          input.op === 'unity_bridge_install'
+            ? `Unity mutate: ${input.op} — writes the bridge package into Packages/com.mercury.unity-bridge/, the token file, and the port-alignment file`
+            : `Unity mutate: ${input.op} — removes the bridge package, token, and port-alignment file from the project`,
+      }
+    }
+    const spec = unityBridgeVerb(input.op)
+    if (!spec || spec.cls === 'read') {
+      return { behavior: 'allow' as const, updatedInput: input }
+    }
+    if (spec.cls === 'exec') {
+      return {
+        behavior: 'ask' as const,
+        message: `Unity exec: ${input.op}${summarizeBridgeArgs(input.args) ? ` (${summarizeBridgeArgs(input.args)})` : ''} — ${
+          input.op === 'tests_run'
+            ? 'runs tests in the editor (results land at the .mercury results door)'
+            : 'changes the editor play state (a domain reload drops + reconnects the bridge by design)'
+        }`,
+      }
+    }
+    return {
+      behavior: 'ask' as const,
+      message: `Unity mutate: ${input.op}${summarizeBridgeArgs(input.args) ? ` (${summarizeBridgeArgs(input.args)})` : ''} switches the open scene (no undo step; refuses with SCENE_DIRTY if there are unsaved changes)`,
+    }
+  },
+  async validateInput(input: Input) {
+    if (!input.op || input.op.trim().length === 0) {
+      return { result: false as const, message: 'op is required', errorCode: 1 }
+    }
+    return { result: true as const }
+  },
+} satisfies ToolChecks<Input>

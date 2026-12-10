@@ -21,8 +21,6 @@ import { stripBom } from '../../platform/files/readFileInRange.js'
 const EDIT_RESULT_MAX_ROWS = 60
 const EDIT_RESULT_MAX_RENDERED_CHARS = 6000
 const EDIT_RESULT_NAMED_RANGES = 20
-export const EDIT_RESULT_CLOSE = 'Checking this edit needs no Read; Read only lines this result does not show.'
-
 type EditChangeKind = 'changed' | 'added' | 'removed'
 
 type EditChange = { kind: EditChangeKind; start: number; end: number; removedLines?: number }
@@ -120,11 +118,6 @@ function spellWhere(changes: readonly EditChange[], lineCount: number): string {
   const more = removed.length - namedRemovals.length
   if (more > 0) parts.push(`and ${more} more ${plural(more, 'removal')}`)
   return parts.join('; ')
-}
-
-function sizeWords(lineCount: number, endsWithNewline: boolean): string {
-  if (lineCount === 0) return 'the file is now empty'
-  return `the file has ${lineCount} ${plural(lineCount, 'line')}${endsWithNewline ? '' : ' and does not end with a newline'}`
 }
 
 function changedLineRanges(changes: readonly EditChange[]): LineRange[] {
@@ -284,11 +277,6 @@ export async function buildEditedLines(input: EditedLinesInput): Promise<EditedL
     },
     windows,
   }
-}
-
-export function editResultHead(path: string, modifiedClause: string, edited: EditedLines): string {
-  const where = edited.where === '' ? '' : `; ${edited.where}`
-  return `The file ${path} has been updated successfully${modifiedClause}: ${edited.what}${where} (${sizeWords(edited.lineCount, edited.endsWithNewline)}).`
 }
 
 export type NotUniqueWords = {

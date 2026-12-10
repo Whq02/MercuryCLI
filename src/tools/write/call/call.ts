@@ -42,7 +42,7 @@ import type { UUID } from 'node:crypto'
 import { modifiedSinceReadMessage, unreadExistingWriteMessage } from '../../edit/otherSession.js'
 import { stripSequentialReadPrefixes } from '../../edit/call/editMatching.js'
 import { spellLineRanges } from '../../edit/readThrough.js'
-import { isFullReadEntry } from '../../edit/EditTool.js'
+import { isFullReadEntry } from '../../edit/call/fileFacts.js'
 import { checkIntroducedParseError } from '../parseCheck.js'
 import {
   callStructuredWriteTarget,

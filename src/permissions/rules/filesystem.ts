@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import { isAbsolute, join, sep as platformSep, posix as posixPath } from 'node:path'
 import ignore from 'ignore'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getOriginalCwd, getSessionId } from '../../boot/process-state/processState.js'
 import { getCwd, getStartingCwd } from '../../platform/files/cwd.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -10,7 +9,8 @@ import { permissionRuleValueFromString } from './permissionRuleParser.js'
 import { expandRuleBraces } from './ruleBraces.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { firstProfileHome } from '../../platform/profiles/profiles.js'
-import { getFsImplementation, getPathsForPermissionCheck, safeResolvePath } from '../../platform/files/fsOperations.js'
+import { getPathsForPermissionCheck } from '../../platform/files/fsOperations.js'
+import { getMercuryTempDir } from '../../platform/files/mercuryTempDir.js'
 import {
   expandPath,
   getDirectoryForPath,
@@ -18,7 +18,7 @@ import {
   sanitizePath,
 } from '../../platform/files/path.js'
 import { getPlatform, type Platform } from '../../platform/environment/platform.js'
-import { boundedProjectTempName, defaultMercuryTempBase, mercuryTempDirName } from '../../platform/host-os/files.js'
+import { boundedProjectTempName } from '../../platform/host-os/files.js'
 import { extractDoubleSlashPatternRoot, extractPatternDriveRoot, foldHostPathCase, isEscapingRelativePath, nativePathToShell } from '../../platform/host-os/paths.js'
 import { shortProjectHash } from '../../sessions/transcripts/sessionStoragePortable.js'
 import { MERCURY_PROJECT_DIR, PROJECT_CONFIG_DIR_NAMES, apolloSpecDirectory } from '../../platform/settings/projectConfig.js'
@@ -241,26 +241,6 @@ function isDangerousFileOrDirectory(expandedPath: string): boolean {
   return false
 }
 
-
-function getMercuryTempDirName(): string {
-  return mercuryTempDirName()
-}
-
-let tempDirCache: string | null = null
-
-export function getMercuryTempDir(): string {
-  if (tempDirCache) return tempDirCache
-  const envBase = flagEnv('MERCURY_TMPDIR')
-  const base = envBase ?? defaultMercuryTempBase()
-  let resolvedBase = base
-  try {
-    resolvedBase = safeResolvePath(getFsImplementation(), base).resolvedPath
-  } catch {
-    resolvedBase = base
-  }
-  tempDirCache = ensureTrailingSep(joinWithSep(resolvedBase, getMercuryTempDirName()))
-  return tempDirCache
-}
 
 const PROJECT_TEMP_NAME_BOUND = 48
 

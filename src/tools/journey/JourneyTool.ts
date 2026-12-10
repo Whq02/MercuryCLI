@@ -1,7 +1,6 @@
 import { z } from 'zod/v4'
-import type { ToolEffectOutcome, ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
-import { startedCommandVerdict } from '../shell/bashPermissions.js'
+import type { ToolEffectOutcome } from '../kit/tool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { startedCommandText } from '../../platform/shell/bash/ast.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { journeysEnabled } from '../engines/journeys/contracts.js'
@@ -189,35 +188,8 @@ export const JourneyTool = listedTool({
   interruptBehavior() {
     return 'cancel' as const
   },
-  async checkPermissions(input: Input, context: ToolUseContext) {
-    if (input.op !== 'run') {
-      return { behavior: 'allow' as const, updatedInput: input }
-    }
-    const kinds = [...new Set((input.steps ?? []).map(s => s.kind))].join(', ')
-    const message = `Journey run: ${input.objective?.slice(0, 80) ?? ''} (${input.steps?.length ?? 0} step(s): ${kinds} — runs local services/commands, loopback only)`
-    const own = { behavior: 'passthrough' as const, message, decisionReason: { type: 'other' as const, reason: message } }
-    const started = (input.steps ?? []).flatMap(step => {
-      if (step.kind !== 'command.run' && step.kind !== 'service.start') return []
-      const command = startedCommandText(step.command, step.args)
-      if (command === undefined) return []
-      return [step.kind === 'command.run' && step.cwd !== undefined ? { command, cwd: step.cwd } : { command }]
-    })
-    return started.length === 0 ? own : startedCommandVerdict(started, context, own)
-  },
-  async validateInput(input: Input) {
-    if (!journeysEnabled()) {
-      return { result: false as const, message: 'journeys are disabled (MERCURY_JOURNEYS=0)', errorCode: 1 }
-    }
-    if (input.op === 'run') {
-      if (!input.objective || !input.steps?.length) {
-        return { result: false as const, message: 'run requires objective + steps', errorCode: 1 }
-      }
-    }
-    if (input.op === 'status' && !input.id) {
-      return { result: false as const, message: 'status requires id (jy-…)', errorCode: 1 }
-    }
-    return { result: true as const }
-  },
+  checkPermissions: listedCheck('Journey', 'checkPermissions'),
+  validateInput: listedCheck('Journey', 'validateInput'),
   mapToolResultToToolResultBlockParam(output: Output, toolUseId: string) {
     return {
       tool_use_id: toolUseId,

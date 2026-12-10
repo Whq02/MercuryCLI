@@ -7,7 +7,7 @@ import { crewPayloadsField, writtenPayloads } from '../../crew/payloads/contract
 import { RESUME_CREWMATE_TOOL_NAME } from '../kit/names/resumeCrewmate.js'
 import { RESUME_CREWMATE_TOOL_META } from '../kit/meta/resumeCrewmate.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
-import { EFFORT_LEVELS, type EffortLevel } from '../../models/effort/effort.js'
+import { EFFORT_LEVELS, type EffortLevel } from '../../models/effort/effortLadder.js'
 
 type ResumeCrewmateToolOutput = MessageOutput
 export type Input = CrewMessageInput & { model?: string; effort?: EffortLevel; interrupt?: boolean }

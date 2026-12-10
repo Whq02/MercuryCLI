@@ -2,7 +2,8 @@ import { realpathSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import picomatch from 'picomatch'
-import type { CanUseToolFn, ToolPermissionContext, ToolUseContext } from '../kit/tool.js'
+import type { CanUseToolFn, ToolChecks, ToolPermissionContext, ToolUseContext, ValidationResult } from '../kit/tool.js'
+import type { PermissionResult } from '../../permissions/rules/permissions.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { isRemotePath } from '../../platform/remote-file-target/target.js'
 import { anchorPatchEnabled } from '../engines/change-transaction/anchorPatch.js'
@@ -19,8 +20,11 @@ import {
 import { getCwd } from '../../platform/files/cwd.js'
 import { formatFileSize } from '../../platform/text/format.js'
 import { globSearchDepth, resolveSearchGlob, splitGrepGlobField } from '../glob/globPattern.js'
-import { expandPath, toRelativePath } from '../../platform/files/path.js'
+import { isENOENT } from '../../platform/errors/errors.js'
+import { FILE_NOT_FOUND_CWD_NOTE, findSimilarFile, suggestPathUnderCwd } from '../../platform/files/file.js'
+import { controlCharacterPathRefusal, expandPath, toRelativePath } from '../../platform/files/path.js'
 import {
+  checkReadPermissionForTool,
   envFileReadAsk,
   envFileTargetsInGlob,
   getFileReadIgnorePatterns,
@@ -29,6 +33,7 @@ import {
   readDenialFilter,
 } from '../../permissions/rules/filesystem.js'
 import { modeBypassesPermissions } from '../../permissions/rules/permissionMode.js'
+import { windowsPathNeedsPermission } from '../../permissions/rules/windowsPath.js'
 import { ripGrepAnswer, RipgrepTimeoutError, RipgrepUsageError, type RipgrepAnswer } from '../../platform/shell/ripgrep.js'
 import { plural } from '../../platform/text/strings.js'
 import { GREP_TOOL_NAME } from './prompt.js'
@@ -36,15 +41,15 @@ import { discoveryArgs, documentTypeArgs, MAX_DOCUMENTS, searchDocuments } from 
 import { rankedRefusal, rankedScope, rankedSearch, renderRanked, type RankedPass } from './rankedSearch.js'
 import { isSearchableDocument, SEARCHABLE_DOCUMENT_EXTENSIONS } from '../kit/documentText.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import {
-  DEFAULT_PER_FILE_MATCHES,
-  type Input,
-  type Output,
-  rankedDocumentRefusal,
-  readElsewhere,
-  paginate,
-  GrepTool,
-} from './GrepTool.js'
+import { DEFAULT_PER_FILE_MATCHES, type Input, type Output, readElsewhere, paginate, GrepTool } from './GrepTool.js'
+
+export function rankedDocumentRefusal(path: string): string {
+  return `output_mode "ranked" ranks text files, and ${path} is a document: search its text with a pattern in another mode.`
+}
+
+function envFileTargetsInGlobField(glob: string | undefined): string[] {
+  return glob ? splitGrepGlobField(glob).flatMap(envFileTargetsInGlob) : []
+}
 
 const RANKED_CLOCK_MS = 20_000
 
@@ -751,3 +756,88 @@ export const grepCall: (
     },
   }
 }
+
+async function checkGrepPermissions(input: Input, context: ToolUseContext): Promise<PermissionResult> {
+  if (input.path && isRemotePath(input.path)) {
+    const { remotePermission } = await import('../../platform/remote-files/bridge.js')
+    return remotePermission(GREP_TOOL_NAME, input.path, null, input, context, 'read')
+  }
+  const permissionContext = context.getAppState().toolPermissionContext
+  const base = input.path ? expandPath(input.path) : getCwd()
+  if (input.glob) {
+    const literalTarget = expandPath(input.glob, base)
+    const literalDecision = checkReadPermissionForTool(
+      { name: GREP_TOOL_NAME, getPath: () => literalTarget },
+      input,
+      permissionContext,
+    )
+    if (literalDecision.behavior === 'deny') return literalDecision
+    const envTargets = envFileTargetsInGlobField(input.glob)
+    let firstNonAllow: ReturnType<typeof checkReadPermissionForTool> | null = null
+    for (const target of envTargets) {
+      const resolved = expandPath(target, base)
+      const decision = checkReadPermissionForTool(
+        { name: GREP_TOOL_NAME, getPath: () => resolved },
+        input,
+        permissionContext,
+      )
+      if (decision.behavior === 'deny') return decision
+      if (decision.behavior !== 'allow' && firstNonAllow === null) {
+        firstNonAllow = decision
+      }
+    }
+    if (firstNonAllow !== null) return firstNonAllow
+  }
+  return checkReadPermissionForTool(GrepTool, input, permissionContext)
+}
+
+async function validateGrepInput(input: Input, context: ToolUseContext): Promise<ValidationResult> {
+  if (input.output_mode === 'ranked') {
+    const targetPath = input.path ? (isRemotePath(input.path) ? input.path : expandPath(input.path)) : getCwd()
+    const refusal = isSearchableDocument(targetPath)
+      ? rankedDocumentRefusal(input.path ?? targetPath)
+      : rankedRefusal(input.pattern)
+    if (refusal !== null) {
+      return { result: false, message: refusal, errorCode: 1 }
+    }
+  }
+  if (input.path) {
+    const control = controlCharacterPathRefusal(input.path)
+    if (control !== null) {
+      return { result: false, message: control, errorCode: 1 }
+    }
+    if (isRemotePath(input.path)) {
+      const { remoteValidation } = await import('../../platform/remote-files/bridge.js')
+      return remoteValidation(input.path, null, 'read', 'Searching', context)
+    }
+    if (windowsPathNeedsPermission(input.path)) {
+      return { result: true }
+    }
+    const expanded = expandPath(input.path)
+    try {
+      await stat(expanded)
+    } catch (error) {
+      if (isENOENT(error)) {
+        let suggestion: string | undefined
+        try {
+          suggestion = await suggestPathUnderCwd(input.path)
+        } catch (suggestionError) {
+          passedOver(suggestionError)
+        }
+        if (!suggestion) {
+          suggestion = findSimilarFile(expanded)
+        }
+        const hint = suggestion ? ` Did you mean ${suggestion}?` : ''
+        return {
+          result: false,
+          message: `Path does not exist: ${input.path}. ${FILE_NOT_FOUND_CWD_NOTE} ${getCwd()}.${hint}`,
+          errorCode: 1,
+        }
+      }
+      throw error
+    }
+  }
+  return { result: true }
+}
+
+export const grepChecks = { checkPermissions: checkGrepPermissions, validateInput: validateGrepInput } satisfies ToolChecks<Input>

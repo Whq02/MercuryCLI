@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { semanticBoolean } from '../../kit/semanticBoolean.js'
-import { EFFORT_LEVELS, type EffortLevel } from '../../../models/effort/effort.js'
+import { EFFORT_LEVELS, type EffortLevel } from '../../../models/effort/effortLadder.js'
 import { lazySchema } from '../../../platform/primitives/lazySchema.js'
 import { MERCURY_CREW_AGENT_TYPE } from '../../kit/names/crewmate.js'
 import type { CrewmateToolProgress, ShellProgress } from '../../kit/toolProgress.js'

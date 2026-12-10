@@ -330,8 +330,10 @@ function webSearchDoorCheck(): CheckSpec {
     id: 'web-search-door',
     label: 'Web search',
     run: () => {
-      const { liveSearchDoorReads, resolveSearchDoorPlan, nativeSearchFamilyOf, searchDoorFact } =
+      const { liveSearchDoorReads, resolveSearchDoorPlan, searchDoorFact } =
         require('../../../tools/engines/web-search/searchDoor.js') as typeof import('../../../tools/engines/web-search/searchDoor.js')
+      const { nativeSearchFamilyOf } =
+        require('../../../tools/engines/web-search/nativeSearchFamily.js') as typeof import('../../../tools/engines/web-search/nativeSearchFamily.js')
       const model = unresolvedDefaultRow() ?? getEngineModel()
       const plan = resolveSearchDoorPlan(liveSearchDoorReads())
       if (plan.doors.length === 0 && nativeSearchFamilyOf(model) === undefined) {

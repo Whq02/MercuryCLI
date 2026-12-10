@@ -3,16 +3,13 @@ import { relocateStaleHunksFromRing } from '../../engines/change-transaction/sta
 import { editHunksEnabled, type EditHunkInput } from '../../engines/change-transaction/hunks.js'
 import { runtimeKernel } from '../../../engine/runtime-kernel/runtimeKernel.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
-import { activateConditionalSkillsForPaths, addSkillDirectories, discoverSkillDirsForPaths } from '../../../integrations/skills/loadSkillsDir.js'
-import { getCwd } from '../../../platform/files/cwd.js'
 import { findSimilarFile, getCheckedFileModificationTime, suggestPathUnderCwd } from '../../../platform/files/file.js'
 import { formatFileSize } from '../../../platform/text/format.js'
-import { logError } from '../../../platform/logs/errorLog.js'
 import { readFileInRange } from '../../../platform/files/readFileInRange.js'
 import type { FileState } from '../../../platform/files/fileStateCache.js'
 import { MAX_LINES_TO_READ } from '../../kit/names/read.js'
 import type { FileEditInput, FileEditOutput } from '../schema.js'
-import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 
 export const ONE_GIB = 1024 * 1024 * 1024
 
@@ -83,20 +80,6 @@ export async function staleAtValidation(
 
 export function sha16(content: string): string {
   return runtimeKernel().hash.sha256Hex(content).slice(0, 16)
-}
-
-export async function discoverSkillsForPath(context: ToolUseContext, filePath: string): Promise<void> {
-  try {
-    const dirs = await discoverSkillDirsForPaths([filePath], getCwd())
-    const fresh = dirs.filter(dir => !context.dynamicSkillDirTriggers?.has(dir))
-    for (const dir of fresh) context.dynamicSkillDirTriggers?.add(dir)
-    if (fresh.length > 0) {
-      void Promise.resolve(addSkillDirectories(fresh)).catch(passedOverAs(undefined))
-    }
-    activateConditionalSkillsForPaths([filePath], getCwd())
-  } catch (err) {
-    logError(err)
-  }
 }
 
 export function patchLineCounts(patch: Array<{ lines: string[] }>): { added: number; removed: number } {

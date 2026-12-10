@@ -15,7 +15,7 @@ import { getCwd, runWithCwdOverride, runWithOwnShellCwd } from '../../../platfor
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { crewmateConcurrencyCap } from '../../../crew/agents/crewmateDefaults.js'
-import type { CanUseToolFn } from '../../kit/tool.js'
+import type { CanUseToolFn, ToolChecks } from '../../kit/tool.js'
 import { getQuerySourceForAgent } from '../promptCategory.js'
 import { buildCrewmateLaunchPlan, type CrewmateLaunchPlan } from '../../../crew/crewmates/crewmateLaunchPlan.js'
 import { getCrewmateModel } from '../../../models/catalogue/crewmateModel.js'
@@ -51,8 +51,9 @@ import { subscribeMcpClientsChange } from '../../../integrations/mcp/clientsChan
 import { withDeadline } from '../../../platform/async/deadline.js'
 import { type Progress, BACKGROUND_TASKS_DISABLED, DEFAULT_AGENT_TYPE, type CrewmateToolInput, type CrewmateToolOutput } from './schema.js'
 import { resolveCrewmateCwd } from './cwd.js'
-import { mcpServerNamesWithTools } from '../CrewmateTool.js'
+import { mcpServerNamesWithTools } from '../prompt.js'
 import { toolPoolOfTheTable } from '../../kit/toolTable.js'
+import { crewmateCwdQuestion } from './cwd.js'
 
 async function waitForRequiredMcpServers(
   definition: AgentDefinition,
@@ -574,3 +575,13 @@ async function buildDefaultSystemPrompt(
   )
   return doctrine.memoryLoadError !== undefined ? { prompt, memoryLoadError: doctrine.memoryLoadError } : { prompt }
 }
+
+export const crewmateChecks = {
+  async checkPermissions(input: CrewmateToolInput, context: ToolUseContext) {
+    if (input.cwd) {
+      const decision = crewmateCwdQuestion(input.cwd, context.getAppState().toolPermissionContext)
+      if (decision !== null) return decision
+    }
+    return { behavior: 'allow' as const, updatedInput: input }
+  },
+} satisfies ToolChecks<CrewmateToolInput>

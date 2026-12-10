@@ -4,7 +4,7 @@ import type { AttachmentMessage, Message, SystemFoldBoundaryMessage, UserMessage
 import type { UUID } from 'node:crypto'
 import { foldedTurnReceipts } from '../../../screen/cockpit/turnReceipt.js'
 import { collectAwayWork } from '../../../screen/cockpit/awaySummary.js'
-import { getMercuryTempDir } from '../../../permissions/rules/filesystem.js'
+import { getMercuryTempDir } from '../../../platform/files/mercuryTempDir.js'
 import { defersUnderLaw } from '../../../models/roads/toolEconomy.js'
 
 export type FoldResult = {

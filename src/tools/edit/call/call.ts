@@ -31,7 +31,9 @@ import { EditTool } from '../EditTool.js'
 import { findActualString, getPatchForEdit, preserveQuoteStyleForFile } from './editMatching.js'
 import { buildEditedLines } from '../editResult.js'
 import type { getPatchFromContents } from '../../../platform/text/diff.js'
-import { ONE_GIB, type FarHeld, type Output, tooLargeToEdit, discoverSkillsForPath, patchLineCounts, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
+import { ONE_GIB, type FarHeld, type Output, tooLargeToEdit, patchLineCounts, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
+import { discoverSkillsForPath } from './skills.js'
+import { validateEditInput } from './validate.js'
 import { recordCarry, postLineAtOrAfter, knowledgeBeforeWrite, writtenBytesOf, stampOwnEditAsSeen, sameCallReadThrough, type ReadKnowledge } from './readKnowledge.js'
 import { withoutReadPrefixes } from './exactMatch.js'
 import { sameCallKnowledge, hunksEdit, appendSectionEdit, carriageReturnEdit, noChangeAnswer, editedAnswer } from './callParts.js'
@@ -112,7 +114,7 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
       fileExists = false
     }
     const held: FarHeld = { path: expandedPath, fileExists, content: freshContent, lossless, mtimeMs: currentMtimeMs, missing: farTarget!.missing }
-    const verdict = await EditTool.validateInput(input, context, held)
+    const verdict = await validateEditInput(input, context, held)
     if (verdict.result === false) throw new Error(verdict.message)
   } else if (ideReadTextAvailable()) {
     try {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DIST, GATE_HINT, NODE, ask, frameOf, passedTheGate, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { judgePeer } from '../../src/platform/processes/operatorCaller.ts'
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -72,12 +73,17 @@ try {
   mkdirSync(join(serviceRoot, 'home', 'host', 'pods'), { recursive: true })
   writeFileSync(join(serviceRoot, 'probe.cjs'), SERVICE_PROBE)
   writeFileSync(join(serviceRoot, 'home', 'host', 'pods', 'probe.json'), JSON.stringify({ id: 'probe', name: 'probe', vendor: 'runpod', price: 0, jobKind: 'setup', jobState: 'queued', generation: 'g1', sessionId: S, step: 'waiting for SSH', jobStartedAt: Date.now(), advancedAt: Date.now() }))
-  const [plain, reused, bare, servicing] = await Promise.all([startGateDaemon(join(scratch, 'plain')), startGateDaemon(join(scratch, 'reused'), { MERCURY_PEER_START_SHIFT_MS: '10000' }), startGateDaemon(join(scratch, 'no-native'), { MERCURY_NATIVE_PACK_DIR: join(scratch, 'no-such-pack') }), startGateDaemon(serviceRoot, { NODE_OPTIONS: `--require ${join(serviceRoot, 'probe.cjs')}` })])
-  daemons.push(plain, reused, bare, servicing)
+  const [plain, bare, servicing] = await Promise.all([startGateDaemon(join(scratch, 'plain')), startGateDaemon(join(scratch, 'no-native'), { MERCURY_NATIVE_PACK_DIR: join(scratch, 'no-such-pack') }), startGateDaemon(serviceRoot, { NODE_OPTIONS: `--require ${join(serviceRoot, 'probe.cjs')}` })])
+  daemons.push(plain, bare, servicing)
   const health = Promise.all([doorRow(plain), doorRow(bare)])
 
-  const asReused = await ask(reused.sock, frameOf(reused, 'sessionControl', 'answer-permission'))
-  check('a caller whose process number now names a process that started at another time is refused', asReused.code === 'EOPERATOR' && /is not the process that connected: its number now names another process/.test(asReused.error ?? ''), JSON.stringify(asReused))
+  const stand = spawn('/bin/sleep', ['30'], { stdio: 'ignore' })
+  const standStartedAt = Date.now()
+  await Bun.sleep(300)
+  const asItself = await judgePeer({ pid: stand.pid!, startedAtMs: standStartedAt }, () => undefined)
+  const asReused = await judgePeer({ pid: stand.pid!, startedAtMs: standStartedAt + 10_000 }, () => undefined)
+  stand.kill()
+  check('a caller whose process number now names a process that started at another time is refused', !/its number now names another process/.test(asItself.inside ?? '') && /is not the process that connected: its number now names another process/.test(asReused.inside ?? ''), JSON.stringify({ asItself, asReused }))
 
   const unreadOperator = await ask(bare.sock, frameOf(bare, 'sessionControl', 'answer-permission'))
   const unreadRead = await ask(bare.sock, frameOf(bare, 'status'))

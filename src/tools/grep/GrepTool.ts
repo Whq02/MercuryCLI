@@ -1,25 +1,13 @@
-import { stat } from 'node:fs/promises'
 import { z } from 'zod/v4'
-import type { Tool, ToolUseContext, ValidationResult } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
-import { isRemotePath } from '../../platform/remote-file-target/target.js'
+import type { Tool } from '../kit/tool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { isENOENT } from '../../platform/errors/errors.js'
 import { GREP_TOOL_META } from '../kit/meta/grep.js'
-import { splitGrepGlobField } from '../glob/globPattern.js'
-import { FILE_NOT_FOUND_CWD_NOTE, findSimilarFile, suggestPathUnderCwd } from '../../platform/files/file.js'
-import { controlCharacterPathRefusal, expandPath } from '../../platform/files/path.js'
-import { envFileTargetsInGlob } from '../../permissions/rules/filesystem.js'
-import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
-import { windowsPathNeedsPermission } from '../../permissions/rules/windowsPath.js'
 import { matchWildcardPattern } from '../../permissions/rules/shellRuleMatching.js'
 import { semanticBoolean } from '../kit/semanticBoolean.js'
 import { semanticNumber } from '../kit/semanticNumber.js'
 import { plural } from '../../platform/text/strings.js'
 import { getDescription, GREP_TOOL_NAME, rankedModeEnabled } from './prompt.js'
-import { rankedRefusal } from './rankedSearch.js'
-import { isSearchableDocument } from '../kit/documentText.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 
 const DEFAULT_HEAD_LIMIT = 250
 
@@ -108,10 +96,6 @@ const outputSchema = z.object({
 
 const rankedOutputSchema = outputSchema.extend({ ranked: z.string().optional() })
 
-function envFileTargetsInGlobField(glob: string | undefined): string[] {
-  return glob ? splitGrepGlobField(glob).flatMap(envFileTargetsInGlob) : []
-}
-
 function effectiveLimit(headLimit: number | undefined): number | undefined {
   if (headLimit === 0) return undefined
   return headLimit ?? DEFAULT_HEAD_LIMIT
@@ -127,14 +111,6 @@ function paginationNote(appliedLimit?: number, appliedOffset?: number): string {
   if (appliedOffset !== undefined && appliedOffset > 0) parts.push(`offset ${appliedOffset}`)
   if (parts.length === 0) return ''
   return ` (showing ${parts.join(', ')} — use offset to paginate)`
-}
-
-export function rankedDocumentRefusal(path: string): string {
-  return `output_mode "ranked" ranks text files, and ${path} is a document: search its text with a pattern in another mode.`
-}
-
-function grepToolItself(): Tool {
-  return GrepTool
 }
 
 export const readElsewhere = new WeakMap<object, string>()
@@ -165,89 +141,6 @@ export function paginate<T>(items: readonly T[], headLimit: number | undefined, 
     start,
     ...(appliedOffset !== undefined ? { appliedOffset } : {}),
   }
-}
-
-async function checkGrepPermissions(input: Input, context: ToolUseContext) {
-  if (input.path && isRemotePath(input.path)) {
-    const { remotePermission } = await import('../../platform/remote-files/bridge.js')
-    return remotePermission(GREP_TOOL_NAME, input.path, null, input, context, 'read')
-  }
-  const permissionContext = context.getAppState().toolPermissionContext
-  const base = input.path ? expandPath(input.path) : getCwd()
-  if (input.glob) {
-    const literalTarget = expandPath(input.glob, base)
-    const literalDecision = checkReadPermissionForTool(
-      { name: GREP_TOOL_NAME, getPath: () => literalTarget },
-      input,
-      permissionContext,
-    )
-    if (literalDecision.behavior === 'deny') return literalDecision
-    const envTargets = envFileTargetsInGlobField(input.glob)
-    let firstNonAllow: ReturnType<typeof checkReadPermissionForTool> | null = null
-    for (const target of envTargets) {
-      const resolved = expandPath(target, base)
-      const decision = checkReadPermissionForTool(
-        { name: GREP_TOOL_NAME, getPath: () => resolved },
-        input,
-        permissionContext,
-      )
-      if (decision.behavior === 'deny') return decision
-      if (decision.behavior !== 'allow' && firstNonAllow === null) {
-        firstNonAllow = decision
-      }
-    }
-    if (firstNonAllow !== null) return firstNonAllow
-  }
-  return checkReadPermissionForTool(grepToolItself(), input, permissionContext)
-}
-
-async function validateGrepInput(input: Input, context: ToolUseContext): Promise<ValidationResult> {
-  if (input.output_mode === 'ranked') {
-    const targetPath = input.path ? (isRemotePath(input.path) ? input.path : expandPath(input.path)) : getCwd()
-    const refusal = isSearchableDocument(targetPath)
-      ? rankedDocumentRefusal(input.path ?? targetPath)
-      : rankedRefusal(input.pattern)
-    if (refusal !== null) {
-      return { result: false, message: refusal, errorCode: 1 }
-    }
-  }
-  if (input.path) {
-    const control = controlCharacterPathRefusal(input.path)
-    if (control !== null) {
-      return { result: false, message: control, errorCode: 1 }
-    }
-    if (isRemotePath(input.path)) {
-      const { remoteValidation } = await import('../../platform/remote-files/bridge.js')
-      return remoteValidation(input.path, null, 'read', 'Searching', context)
-    }
-    if (windowsPathNeedsPermission(input.path)) {
-      return { result: true }
-    }
-    const expanded = expandPath(input.path)
-    try {
-      await stat(expanded)
-    } catch (error) {
-      if (isENOENT(error)) {
-        let suggestion: string | undefined
-        try {
-          suggestion = await suggestPathUnderCwd(input.path)
-        } catch (suggestionError) {
-          passedOver(suggestionError)
-        }
-        if (!suggestion) {
-          suggestion = findSimilarFile(expanded)
-        }
-        const hint = suggestion ? ` Did you mean ${suggestion}?` : ''
-        return {
-          result: false,
-          message: `Path does not exist: ${input.path}. ${FILE_NOT_FOUND_CWD_NOTE} ${getCwd()}.${hint}`,
-          errorCode: 1,
-        }
-      }
-      throw error
-    }
-  }
-  return { result: true }
 }
 
 function mapGrepResultToBlock(output: Output, toolUseID: string) {
@@ -332,8 +225,8 @@ export const GrepTool = listedTool({
   async prompt(options?: { tools?: readonly Tool[] }) {
     return getDescription(options?.tools ? new Set(options.tools.map(tool => tool.name)) : null)
   },
-  checkPermissions: checkGrepPermissions,
-  validateInput: validateGrepInput,
+  checkPermissions: listedCheck(GREP_TOOL_NAME, 'checkPermissions'),
+  validateInput: listedCheck(GREP_TOOL_NAME, 'validateInput'),
   extractSearchText(output: Output) {
     if (output.mode === 'content') return output.content ?? ''
     return output.filenames.join('\n')

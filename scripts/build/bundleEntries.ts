@@ -28,7 +28,7 @@ export const BUNDLE_SPLIT_POINTS: Readonly<Record<string, readonly string[]>> = 
   ],
   'src/boot/entrypoints/preflight.ts': ['./app.js', './daemon.js', './runner.js', './window.js'],
   'src/boot/entrypoints/startupFailure.ts': ['./app.js'],
-  'src/tools/kit/listedTool.ts': ['./toolCalls.js'],
+  'src/tools/kit/listedTool.ts': ['./toolCalls.js', './toolChecks.js'],
 }
 
 export const ROLE_FILES = {

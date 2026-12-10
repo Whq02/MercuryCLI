@@ -1,11 +1,9 @@
 import { z } from 'zod/v4'
 
-import type { ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import type { ServerResource } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { DESCRIPTION, LIST_MCP_RESOURCES_TOOL_NAME, PROMPT } from './prompt.js'
 import { LIST_MCP_RESOURCES_TOOL_META } from '../kit/meta/listMcpResources.js'
-import { mcpServerDenyDecision } from '../../permissions/rules/ruleReason.js'
 
 
 const inputSchema = z.object({
@@ -47,17 +45,7 @@ export const ListMcpResourcesTool = listedTool({
   },
   getToolUseSummary: LIST_MCP_RESOURCES_TOOL_META.getToolUseSummary,
   getActivityDescription: LIST_MCP_RESOURCES_TOOL_META.getActivityDescription,
-  async checkPermissions(input: Input, context: ToolUseContext) {
-    if (input.server !== undefined) {
-      const denied = mcpServerDenyDecision(
-        context.getAppState().toolPermissionContext,
-        LIST_MCP_RESOURCES_TOOL_NAME,
-        input.server,
-      )
-      if (denied) return denied
-    }
-    return { behavior: 'allow' as const, updatedInput: input }
-  },
+  checkPermissions: listedCheck(LIST_MCP_RESOURCES_TOOL_NAME, 'checkPermissions'),
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
     const content =
       output.length === 0

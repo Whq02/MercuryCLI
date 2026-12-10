@@ -4,11 +4,11 @@ import { getEmptyToolPermissionContext, type ToolPermissionContext, type ToolUse
 import { parseRichFormatTarget } from '../../tools/read/readRichFormats.js'
 import type { PermissionDecision, PermissionRule } from '../../permissions/rules/permissions.js'
 import { getPathsForPermissionCheck } from '../files/fsOperations.js'
+import { getMercuryTempDir } from '../files/mercuryTempDir.js'
 import {
   checkReadPermissionForTool,
   checkWritePermissionForTool,
   generateSuggestions,
-  getMercuryTempDir,
   matchingRuleForInput,
   matchingRulesForInput,
   remoteFloorRefusal,
