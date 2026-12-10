@@ -186,10 +186,10 @@ export function getSessionAccentSnapshotKey(): string {
 export function isCritterShown(): boolean {
   if (critterShown !== null) return critterShown
   try {
-    critterShown = getGlobalConfig().showCritter !== false
+    critterShown = getGlobalConfig().showCritter === true
     return critterShown
   } catch {
-    return true
+    return false
   }
 }
 

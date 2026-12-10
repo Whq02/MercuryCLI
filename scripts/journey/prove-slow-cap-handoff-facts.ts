@@ -25,7 +25,7 @@ const controlled = !process.argv.includes('--observe-only')
 const key = 'proof-key-ci-gate-not-a-real-key'
 mkdirSync(cwd)
 writeFileSync(join(home, '.mercury.json'), JSON.stringify({
-  hasCompletedOnboarding: true, lastOnboardingVersion: '99.0.0', numStartups: 10, theme: 'dark',
+  hasCompletedOnboarding: true, showCritter: true, lastOnboardingVersion: '99.0.0', numStartups: 10, theme: 'dark',
   projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
   customApiKeyResponses: { approved: [key.slice(-20)], rejected: [] },
 }))

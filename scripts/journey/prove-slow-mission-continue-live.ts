@@ -93,6 +93,7 @@ function makeWorld(name: string): World {
     path.join(home, '.mercury.json'),
     JSON.stringify({
       hasCompletedOnboarding: true,
+      showCritter: true,
       lastOnboardingVersion: '99.0.0',
       numStartups: 10,
       theme: 'dark',

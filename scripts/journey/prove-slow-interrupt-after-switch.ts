@@ -44,6 +44,7 @@ writeFileSync(
   path.join(RUN_HOME, '.mercury.json'),
   JSON.stringify({
     hasCompletedOnboarding: true,
+    showCritter: true,
     lastOnboardingVersion: '99.0.0',
     numStartups: 10,
     theme: 'dark',

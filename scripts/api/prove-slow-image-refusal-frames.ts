@@ -159,6 +159,7 @@ if (process.argv[2] === '--serve') {
     join(SEED_HOME, '.mercury.json'),
     j({
       hasCompletedOnboarding: true,
+      showCritter: true,
       lastOnboardingVersion: '99.0.0',
       numStartups: 10,
       theme: 'dark',
