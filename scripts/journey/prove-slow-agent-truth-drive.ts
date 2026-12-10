@@ -36,6 +36,7 @@ const LANTERN_READS = 14
 const WALKER_READS = 6
 const SEAT_STEP_MS = 2500
 const PARTIAL_TEXT = 'half the foliage is planted'
+const CONTINUATIONS = 8
 const LANTERN_WORD = 'a word for the lantern by its id'
 const LANTERN_WORD_2 = 'a second word for the lantern by its name'
 const DEAD_WORD = 'a word for the fallen foliage'
@@ -524,9 +525,11 @@ if (cap !== null) {
   }
   const faultRows = foliage?.lines.filter(l => /"kind":\s*"output"/.test(l) && l.includes('stream fault after partial content')) ?? []
   const recoveryRows = foliage?.lines.filter(l => l.includes('asked the model to continue from where it stopped')) ?? []
-  check(`F1 the child's transcript holds two faults and the one recovery between them (${faultRows.length} faults, ${recoveryRows.length} recovery notices)`, faultRows.length === 2 && recoveryRows.length === 1)
+  check(`F1 the child's transcript holds a fault for the reply and for each of its ${CONTINUATIONS} continuations, and a recovery before each continuation (${faultRows.length} faults, ${recoveryRows.length} recovery notices)`, faultRows.length === CONTINUATIONS + 1 && recoveryRows.length === CONTINUATIONS)
   const faultCalls = gptHits.filter(h => !h.raw.includes(DEAD_WORD))
-  check(`F1 the seat was asked twice before it died, the second time with the nudge (${faultCalls.length} calls)`, faultCalls.length === 2 && faultCalls[1]?.raw.includes('Pick up exactly where your output stopped') === true)
+  check(`F1 the seat was asked ${CONTINUATIONS + 1} times before it died and no more, every time after the first with the nudge (${faultCalls.length} calls)`, faultCalls.length === CONTINUATIONS + 1 && faultCalls.slice(1).every(call => call.raw.includes('Pick up exactly where your output stopped')))
+  const stopRows = foliage?.lines.filter(l => l.includes(`stopped after ${CONTINUATIONS} continuations (the most for one reply); the reply so far stands`)) ?? []
+  check(`F1 the child's transcript says once why the asking stopped: the reply had its ${CONTINUATIONS} continuations (${stopRows.length})`, stopRows.length === 1)
   const failedNotes = notes.filter(h => h.lastUserText.includes('<status>failed</status>') && h.lastUserText.includes(SEATS.foliage))
   check(`F1 exactly one failed notice reached the parent's model, naming ${SEATS.foliage}`, failedNotes.length === 1, `${failedNotes.length} of ${notes.length} notes`)
   const failedText = failedNotes[0]?.lastUserText ?? ''
