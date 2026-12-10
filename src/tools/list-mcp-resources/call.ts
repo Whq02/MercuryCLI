@@ -1,8 +1,10 @@
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import type { ServerResource } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { logMCPError } from '../../platform/logs/errorLog.js'
 import { mcpClientForTools } from '../../integrations/mcp/client/forTools.js'
 import { getDenyRuleForMcpServer } from '../../permissions/rules/decision/rules.js'
+import { mcpServerDenyDecision } from '../../permissions/rules/ruleReason.js'
+import { LIST_MCP_RESOURCES_TOOL_NAME } from './prompt.js'
 import type { Input, Output } from './ListMcpResourcesTool.js'
 
 export const listMcpResourcesCall: ToolCall<Input, Output> = async (input, context) => {
@@ -35,3 +37,17 @@ export const listMcpResourcesCall: ToolCall<Input, Output> = async (input, conte
   )
   return { data: groups.flat() }
 }
+
+export const listMcpResourcesChecks = {
+  async checkPermissions(input: Input, context: ToolUseContext) {
+    if (input.server !== undefined) {
+      const denied = mcpServerDenyDecision(
+        context.getAppState().toolPermissionContext,
+        LIST_MCP_RESOURCES_TOOL_NAME,
+        input.server,
+      )
+      if (denied) return denied
+    }
+    return { behavior: 'allow' as const, updatedInput: input }
+  },
+} satisfies ToolChecks<Input>
