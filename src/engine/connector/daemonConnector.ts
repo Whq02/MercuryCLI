@@ -45,6 +45,7 @@ import type {
   EngineConnectorV1,
   KitDialReceiptV1,
   LeaveReceiptV1,
+  LspFactsV1,
   SpawnSwitchReceiptV1,
   McpRosterV1,
   McpToolsV1,
@@ -390,6 +391,10 @@ abstract class ConnectorHandOffs {
 
   editOutcomes(): EditOutcomeRowV1[] | null {
     return this.factsPart.editOutcomes()
+  }
+
+  lspFacts(): LspFactsV1 | null {
+    return this.factsPart.lspFacts()
   }
 
   skillsRoster(): SkillsRosterV1 {

@@ -4,10 +4,7 @@ import { getIsRemoteMode, getIsScrollDraining } from '../../boot/process-state/p
 import { useNotifications } from './notifications.js'
 import { Text } from '../themedRenderer.js'
 import { GLYPH } from '../theme/glyphs.js'
-import {
-  getInitializationStatus,
-  getLspServerManager,
-} from '../../integrations/lsp/serverManagerLifecycle.js'
+import { sessionLspFacts } from '../../integrations/lsp/lspFacts.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 
@@ -44,18 +41,16 @@ export function useLspFailureNotice(): void {
 
   const checkForErrors = useCallback((): boolean => {
     if (getIsRemoteMode() || getIsScrollDraining()) return false
-    const status = getInitializationStatus()
-    if (status.status === 'pending' || status.status === 'not-started') return false
-    if (status.status === 'failed') {
-      reportError('lsp-manager', status.error.message)
+    const facts = sessionLspFacts()
+    if (facts.manager === 'pending' || facts.manager === 'not-started') return false
+    if (facts.manager === 'failed') {
+      reportError('lsp-manager', facts.error)
       setShouldPoll(false)
       return true
     }
-    const manager = getLspServerManager()
-    if (!manager) return false
-    for (const [source, server] of manager.getAllServers()) {
-      if (server.state === 'error' && server.lastError) {
-        reportError(source, server.lastError.message)
+    for (const server of facts.servers) {
+      if (server.state === 'error' && server.error !== undefined) {
+        reportError(server.name, server.error)
       }
     }
     return false

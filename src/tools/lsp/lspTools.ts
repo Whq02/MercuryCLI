@@ -1,7 +1,7 @@
 import { z } from 'zod/v4'
 import type { Tool } from '../kit/tool.js'
 import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
-import { isLspToolMounted } from '../../integrations/lsp/serverManagerLifecycle.js'
+import { isLspToolMounted } from '../../integrations/lsp/lspFacts.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { changeViewSearchText } from '../structure/StructureTool.js'
 import type { MercuryLspOpOutput } from './mercuryOps.js'

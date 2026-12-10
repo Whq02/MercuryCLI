@@ -3,7 +3,7 @@ import type { PermissionMode } from '../../../permissions/rules/permissions.js'
 import { getEngineModel } from '../../../models/catalogue/engineModel.js'
 import type { SpawnSwitchFacts } from '../../../daemon/switchboard/spawnSwitches.js'
 import { readSessionFacts, sessionFactsPath, type OpenaiCatalogueFactV1, type SessionFactsV1 } from '../seatProjections.js'
-import type { AdvisorFactsV1, EditOutcomeRowV1, McpRosterV1, ModelFactsV1, SeatIdentityV1, SkillsRosterV1, UsageFactsV1, WorkspaceFactsV1 } from '../types.js'
+import type { AdvisorFactsV1, EditOutcomeRowV1, LspFactsV1, McpRosterV1, ModelFactsV1, SeatIdentityV1, SkillsRosterV1, UsageFactsV1, WorkspaceFactsV1 } from '../types.js'
 import type { BoardViewSnapshot } from '../../../crew/board/contracts.js'
 import { emitAll, type Listeners } from './shared.js'
 
@@ -174,6 +174,10 @@ export class FactsPart {
 
   editOutcomes(): EditOutcomeRowV1[] | null {
     return this.facts?.editOutcomes ?? null
+  }
+
+  lspFacts(): LspFactsV1 | null {
+    return this.facts?.lsp ?? null
   }
 
   skillsRoster(): SkillsRosterV1 {
