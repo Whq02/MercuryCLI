@@ -1,7 +1,7 @@
 import { crewFrameJson, proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { z } from 'zod/v4'
 import type { Tool, ToolDef } from '../../tools/kit/tool.js'
-import { boardLabelKey, boardReachWords, type BoardEvent, type BoardHost, type BoardModule, type BoardPost, type BoardPrincipal, type BoardRead, type BoardSeat, type BoardStore } from './contracts.js'
+import { boardLabelKey, type BoardEvent, type BoardHost, type BoardModule, type BoardPost, type BoardPrincipal, type BoardRead, type BoardSeat, type BoardStore } from './contracts.js'
 import { WHEEL_STEP_ROWS } from '../../screen/widgets/composerFloor.js'
 import { open } from './store.js'
 import { normalize } from './store/shared.js'
