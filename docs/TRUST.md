@@ -101,6 +101,9 @@ removing one waits for you like any other change.
   Mercury session (a tool shell, a hook, anything a session started), and no
   permission rule, hook or mode answers the card. Other programs on your
   machine that run as you are outside it: they can change any file you can.
+  On macOS and Linux, a rule you grant on a permission card (`Yes, and don't
+  ask again`) is approved as you grant it; a settings file changed any other
+  way still waits for the card.
 - **A content you approved before comes back without a card.** Mercury keeps
   the content now approved and remembers the earlier ones by their digest, so
   switching between two branches asks once for each; a commit that restores one
