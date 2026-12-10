@@ -1,12 +1,13 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { hfVenvSteps } from '../../src/models/hosting/bank.ts'
 
 if (process.platform !== 'win32') {
   const probe = spawnSync('python3', ['-I', '-c', 'import ensurepip'], { encoding: 'utf8', timeout: 15_000 })
@@ -90,11 +91,18 @@ const config = join(work, 'config')
 const home = join(work, 'home')
 const repoDir = join(work, 'repo')
 const bankDir = join(work, 'bank')
+const stubDir = join(work, 'first-python')
+const stubLog = join(work, 'first-python.log')
+const STUB_WORDS = 'Error: the stand-in Python cannot make an environment'
+const stubbed = process.platform !== 'win32'
+const stubVenvAsks = (): number => (existsSync(stubLog) ? readFileSync(stubLog, 'utf8').split('\n').filter(line => line === 'venv').length : 0)
 
 try {
-  for (const dir of [config, home, repoDir, bankDir, join(config, 'host', 'pods'), join(config, 'host', 'logs')]) {
+  for (const dir of [config, home, repoDir, bankDir, stubDir, join(config, 'host', 'pods'), join(config, 'host', 'logs')]) {
     mkdirSync(dir, { recursive: true })
   }
+  writeFileSync(join(stubDir, 'python3'), `#!/bin/sh\ncase " $* " in\n  *" -m venv "*) echo venv >> '${stubLog}'; echo '${STUB_WORDS}' >&2; exit 1;;\n  *sys.executable*) echo "$0"; exit 0;;\nesac\nexit 2\n`)
+  chmodSync(join(stubDir, 'python3'), 0o755)
   seedFirstRun(config, [repoDir])
   await new Promise<void>(resolve => hub.listen(0, '127.0.0.1', resolve))
   const hubPort = (hub.address() as { port: number }).port
@@ -105,7 +113,7 @@ try {
   const hostHome = process.env.HOME ?? ''
   const pipCache = process.env.PIP_CACHE_DIR || [join(hostHome, 'Library', 'Caches', 'pip'), join(hostHome, '.cache', 'pip')].find(p => hostHome !== '' && existsSync(p))
   const env: Record<string, string> = {
-    PATH: process.env.PATH ?? '',
+    PATH: stubbed ? `${stubDir}${delimiter}${process.env.PATH ?? ''}` : (process.env.PATH ?? ''),
     HOME: home,
     TMPDIR: tmpdir(),
     ...(pipCache ? { PIP_CACHE_DIR: pipCache } : {}),
@@ -226,6 +234,15 @@ try {
     { exitCode: twoFile.exitCode, bankEntry: twoFile.bankEntry, twoFileCheck, out: twoFile.out.slice(-400) },
   )
 
+  const venvPy = join(home, '.local', 'share', 'mercury-host', 'hf', 'bin', 'python')
+  if (stubbed) {
+    check(
+      'the first python3 on PATH cannot make an environment: it is asked once and passed over, and the pull is made with the next python3',
+      twoFile.exitCode === 0 && twoFileCheck.ok && stubVenvAsks() === 1 && existsSync(venvPy),
+      { exitCode: twoFile.exitCode, asks: stubVenvAsks(), venv: existsSync(venvPy), out: twoFile.out.slice(-400) },
+    )
+  }
+
   const threeShardWanted = [
     'Q4_K_M/model-00001-of-00003.gguf',
     'Q4_K_M/model-00002-of-00003.gguf',
@@ -253,7 +270,19 @@ try {
     { exitCode: single.exitCode, bankEntry: single.bankEntry, singleCheck, out: single.out.slice(-400) },
   )
 
-  const venvPy = join(home, '.local', 'share', 'mercury-host', 'hf', 'bin', 'python')
+  if (stubbed) {
+    check('an environment that works is kept: the two later pulls ask no Python to make it again', stubVenvAsks() === 1, { asks: stubVenvAsks() })
+    const tools = join(work, 'tools')
+    mkdirSync(tools)
+    for (const tool of ['mkdir', 'tail']) symlinkSync(Bun.which(tool)!, join(tools, tool))
+    const own = join(work, 'no-python')
+    const none = spawnSync('/bin/sh', ['-c', 'set -eu\n' + hfVenvSteps(own, join(own, 'hf')).join('\n')], { encoding: 'utf8', timeout: 60_000, env: { PATH: `${stubDir}${delimiter}${tools}` } })
+    check(
+      'where no python3 on PATH can make the environment the pull stops there, and its words name the Python, the step and what that Python said',
+      none.status === 1 && none.stderr.includes(`${join(stubDir, 'python3')} -I -m venv failed:\n${STUB_WORDS}\n`) && none.stderr.trimEnd().endsWith(`-m venv failed with every python3 on PATH: ${join(stubDir, 'python3')}`),
+      { status: none.status, stderr: none.stderr.slice(-600) },
+    )
+  }
   const pyInfo = existsSync(venvPy)
     ? execFileSync(venvPy, ['-c', 'import importlib.metadata, sys; print(f"{sys.version_info[0]}.{sys.version_info[1]} {importlib.metadata.version(\'huggingface_hub\')}")'], { encoding: 'utf8' }).trim()
     : 'missing'
