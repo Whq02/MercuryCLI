@@ -1,19 +1,13 @@
-import * as React from 'react'
 import { z } from 'zod'
 import { zodToJsonSchema } from '../../platform/primitives/zodToJsonSchema.js'
 import { semanticBoolean } from '../kit/semanticBoolean.js'
 import { getQuestionPreviewFormat } from '../../boot/process-state/processState.js'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import type { Theme } from '../../screen/theme/theme.js'
 import { buildTool } from '../kit/tool.js'
-import { REJECT_MESSAGE, REJECT_MESSAGE_WITH_REASON_PREFIX, CREWMATE_REJECT_MESSAGE, CREWMATE_REJECT_MESSAGE_WITH_REASON_PREFIX, unwrapToolUseError } from '../../engine/message-shapes/rejectionText.js'
+import { ASK_USER_QUESTION_TOOL_META, lookupFor } from '../kit/meta/askUserQuestion.js'
 import {
   ASK_USER_QUESTION_TOOL_CHIP_WIDTH,
-  ASK_USER_QUESTION_TOOL_NAME,
   ASK_USER_QUESTION_TOOL_PROMPT,
   DESCRIPTION,
-  DISCUSS_OPTION_LABEL,
   PREVIEW_FEATURE_PROMPT,
 } from './prompt.js'
 
@@ -114,20 +108,8 @@ const outputSchemaObject = z.object({
 })
 
 export type Question = z.infer<typeof questionSchema>
-type Input = z.infer<typeof inputSchemaObject>
-type Output = z.infer<typeof outputSchemaObject>
-
-
-function lookupFor<T>(
-  record: Record<string, T> | undefined,
-  question: Question,
-): T | undefined {
-  if (!record) return undefined
-  if (question.id !== undefined && question.id in record) {
-    return record[question.id]
-  }
-  return record[question.question]
-}
+export type Input = z.infer<typeof inputSchemaObject>
+export type Output = z.infer<typeof outputSchemaObject>
 
 function answersSoFarBlock(output: Output): string {
   const entries = Object.entries(output.answers ?? {})
@@ -168,19 +150,8 @@ const FULL_HTML_DOC_RE = /<\s*(?:html|body)[\s>]|<!doctype/i
 const SCRIPT_OR_STYLE_RE = /<\s*(?:script|style)[\s>]/i
 const HTML_ELEMENT_RE = /<[a-zA-Z][^>]*>/
 
-function isDeclineErrorText(error: unknown): boolean {
-  if (typeof error !== 'string') return false
-  const unwrapped = unwrapToolUseError(error)
-  return (
-    unwrapped.startsWith(REJECT_MESSAGE) ||
-    unwrapped.startsWith(REJECT_MESSAGE_WITH_REASON_PREFIX) ||
-    unwrapped.startsWith(CREWMATE_REJECT_MESSAGE) ||
-    unwrapped.startsWith(CREWMATE_REJECT_MESSAGE_WITH_REASON_PREFIX)
-  )
-}
-
 export const AskUserQuestionTool = buildTool({
-  name: ASK_USER_QUESTION_TOOL_NAME,
+  name: ASK_USER_QUESTION_TOOL_META.name,
   inputSchema: inputSchemaObject,
   inputJSONSchema: zodToJsonSchema(modelInputSchemaObject),
   outputSchema: outputSchemaObject,
@@ -188,9 +159,9 @@ export const AskUserQuestionTool = buildTool({
   shouldDefer: true,
   searchHint: "present structured questions and collect the user's answers",
   searchKeywords: ['ask', 'multiple-choice'],
-  userFacingName: () => '',
+  userFacingName: ASK_USER_QUESTION_TOOL_META.userFacingName,
   requiresUserInteraction: () => true,
-  isReadOnly: () => true,
+  isReadOnly: ASK_USER_QUESTION_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   async description() {
     return DESCRIPTION
@@ -292,68 +263,4 @@ export const AskUserQuestionTool = buildTool({
       .map(([key, value]) => `${key} ${value}`)
       .join('\n')
   },
-  renderToolUseMessage: () => null,
-  renderToolUseProgressMessage: () => null,
-  renderToolResultMessage(output: Output): React.ReactNode {
-    const answers = output.answers ?? {}
-    const discussionId =
-      output.outcome?.kind === 'discussion-requested' ? output.outcome.questionId : undefined
-    const entries: Array<[string, string]> = []
-    const consumedKeys = new Set<string>()
-    for (const question of output.questions) {
-      if (question.id) consumedKeys.add(question.id)
-      if (question.question) consumedKeys.add(question.question)
-      if (
-        discussionId !== undefined &&
-        (question.id === discussionId || question.question === discussionId)
-      ) {
-        entries.push([question.question, DISCUSS_OPTION_LABEL])
-        continue
-      }
-      const answer = lookupFor(answers, question)
-      if (answer !== undefined) {
-        entries.push([question.question, answer])
-      }
-    }
-    if (
-      discussionId !== undefined &&
-      !entries.some(([, value]) => value === DISCUSS_OPTION_LABEL)
-    ) {
-      entries.push([discussionId, DISCUSS_OPTION_LABEL])
-    }
-    for (const [key, value] of Object.entries(answers)) {
-      if (!consumedKeys.has(key)) {
-        entries.push([key, value])
-      }
-    }
-    return <AnsweredQuestionsCard entries={entries} />
-  },
-  renderToolUseRejectedMessage(): React.ReactNode {
-    return <Text dimColor>User declined to answer</Text>
-  },
-  renderToolUseErrorMessage(error: unknown): React.ReactNode {
-    if (!isDeclineErrorText(error)) return null
-    return <Text dimColor>User declined to answer</Text>
-  },
 })
-
-function AnsweredQuestionsCard({
-  entries,
-}: {
-  entries: Array<[string, string]>
-}): React.ReactElement {
-  return (
-    <Box flexDirection="column" marginTop={1}>
-      <Text>User answered Mercury&apos;s questions:</Text>
-      <MessageResponse>
-        <Box flexDirection="column">
-          {entries.map(([question, answer]) => (
-            <Text key={question} color={'inactive' as keyof Theme}>
-              · {question} → {answer}
-            </Text>
-          ))}
-        </Box>
-      </MessageResponse>
-    </Box>
-  )
-}

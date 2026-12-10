@@ -5,7 +5,7 @@ import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
@@ -110,6 +110,7 @@ function envFor(port: number): Record<string, string> {
     MERCURY_DAEMON_DIR: join(home, 'daemon'),
     MERCURY_CREDENTIAL_STORE: 'file',
     MERCURY_LOCAL_PROBE_TARGETS: `llamacpp=http://127.0.0.1:${port}`,
+    ...standInMachineEnv({ kind: 'cpu', platform: 'linux', ramGib: 16, freeRamGib: 12 }),
   }
 }
 

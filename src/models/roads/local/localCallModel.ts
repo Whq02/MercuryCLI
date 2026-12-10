@@ -409,7 +409,7 @@ async function* llamaCppTurn(root: string, windows: string, profile: CompatLaneP
   yield createSystemAPIErrorMessage(new Error(ggufTurnRestartWords(root, pause, await ggufGpuMemorySaid(root))), pause, 1, 1)
   const restarted = await restartGgufServer(root, pause, { signal: params.signal })
   if (!restarted.ok) {
-    yield { ...held, message: { ...held.message, content: [{ type: 'text', text: `${getAssistantMessageText(held) ?? GGUF_COMPUTE_ERROR_WORDS} Mercury stopped the server it started at ${root} to start it again: ${restarted.words}` }] } }
+    yield { ...held, message: { ...held.message, content: [{ type: 'text', text: `${getAssistantMessageText(held) ?? GGUF_COMPUTE_ERROR_WORDS} ${restarted.words}` }] } }
     return
   }
   yield* compatChatCallModel(noted(at => ggufStillFailingWords(at, windows)), params)

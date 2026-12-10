@@ -7,8 +7,8 @@ import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
 import { documentSchema, type DocumentInput, type DocumentProduct } from './schema.js'
 import { captureDestinations, commitDocuments, digest, documentPath, documentPaths, documentPermission } from './files.js'
+import { DOCUMENT_TOOL_META } from '../kit/meta/document.js'
 
-const DOCUMENT_TOOL_NAME = 'Document'
 const DOCUMENT_WIRE = 'Create and handle local research documents. Ops: create, convert, merge, split, inspect, cite. output selects the format; source names an input. Writes use file permissions; replacing an output needs its expectedSha256 from inspect. DOI resolution contacts Crossref only when dois is supplied.'
 const DOCUMENT_MANUAL = `Inputs, templates and images use read permissions; destinations use write permissions. Replacing an existing file requires expectedSha256 keyed by absolute path from inspect; changed destinations refuse.
 
@@ -35,7 +35,8 @@ async function renderDocument(input: DocumentInput, io: DocumentIO): Promise<Doc
 }
 
 export const DocumentTool = buildTool({
-  name: DOCUMENT_TOOL_NAME,
+  name: DOCUMENT_TOOL_META.name,
+  userFacingName: DOCUMENT_TOOL_META.userFacingName,
   shouldDefer: true,
   searchHint: 'create, convert, merge, split and inspect local documents, and format citations',
   searchKeywords: ['create', 'convert', 'inspect', 'documents', 'spreadsheets', 'slides', 'PDFs', 'citations', 'docx', 'xlsx', 'pptx', 'pdf', 'bibtex', 'doi'],
@@ -55,7 +56,7 @@ export const DocumentTool = buildTool({
   },
   async description() { return DOCUMENT_WIRE },
   async prompt() { return DOCUMENT_MANUAL },
-  isReadOnly(input: DocumentInput) { return input?.op === 'inspect' || (input?.op === 'cite' && !input.output) },
+  isReadOnly: DOCUMENT_TOOL_META.isReadOnly,
   isConcurrencySafe(input: DocumentInput) { return input?.op === 'inspect' },
   isOpenWorld(input: DocumentInput) { return input?.op === 'cite' && Boolean(input.dois?.length) },
   getPath(input?: Partial<DocumentInput>) { return input?.output ?? input?.source },

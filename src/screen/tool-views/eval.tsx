@@ -1,16 +1,18 @@
 
 import * as React from 'react'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { Message as MessageComponent } from '../../screen/messages/Message.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { CtrlOToExpand, NestedRowsProvider } from '../../screen/messages/CtrlOToExpand.js'
-import { FallbackToolUseRejectedMessage } from '../kit/FallbackToolUseRejectedMessage.js'
-import { ShellTimeDisplay } from '../../screen/shell-output/ShellTimeDisplay.js'
+import { Box, Text } from '../themedRenderer.js'
+import { Message as MessageComponent } from '../messages/Message.js'
+import { MessageResponse } from './kit/MessageResponse.js'
+import { CtrlOToExpand, NestedRowsProvider } from '../messages/CtrlOToExpand.js'
+import { FallbackToolUseRejectedMessage } from './kit/FallbackToolUseRejectedMessage.js'
+import { ShellTimeDisplay } from '../shell-output/ShellTimeDisplay.js'
 import type { ProgressMessage } from '../../engine/message-shapes/message.js'
-import type { EvalToolProgress } from '../kit/toolProgress.js'
-import type { Tools } from '../kit/tool.js'
+import type { EvalToolProgress } from '../../tools/kit/toolProgress.js'
+import type { Tools } from '../../tools/kit/tool.js'
 import { buildNestedLookups } from '../../engine/messages/messages.js'
-import type { EvalToolOutput } from './EvalTool.js'
+import type { EvalToolOutput } from '../../tools/eval/EvalTool.js'
+import { EVAL_TOOL_META, type EvalMetaInput } from '../../tools/kit/meta/eval.js'
+import type { ToolView } from './contract.js'
 
 const EMPTY_SET: Set<string> = new Set()
 
@@ -23,8 +25,8 @@ function evalProgressOf(progressMessages: readonly ProgressMessage[]): EvalToolP
   return out
 }
 
-export function renderEvalToolUseMessage(
-  input?: Partial<{ language: string; title: string; code: string; reset: boolean }>,
+function renderEvalToolUseMessage(
+  input?: Partial<EvalMetaInput>,
   options?: { verbose?: boolean },
 ): string {
   if (!input) return ''
@@ -40,7 +42,7 @@ export function renderEvalToolUseMessage(
   return options?.verbose && input.code ? `${heading}\n${input.code}` : heading
 }
 
-export function renderEvalProgressMessage(
+function renderEvalProgressMessage(
   progressMessages: readonly ProgressMessage[],
   options: { tools?: Tools; verbose?: boolean },
 ): React.ReactNode {
@@ -124,7 +126,7 @@ export function renderEvalProgressMessage(
 
 const PREVIEW_LINES = 10
 
-export function renderEvalResultMessage(
+function renderEvalResultMessage(
   output?: EvalToolOutput,
   _progressMessages?: readonly ProgressMessage[],
   options?: { verbose?: boolean },
@@ -181,6 +183,17 @@ export function renderEvalResultMessage(
   )
 }
 
-export function renderEvalRejectedMessage(): React.ReactNode {
+function renderEvalRejectedMessage(): React.ReactNode {
   return <FallbackToolUseRejectedMessage />
+}
+
+export const evalToolView: ToolView<EvalMetaInput, EvalToolOutput> = {
+  name: EVAL_TOOL_META.name,
+  userFacingName: EVAL_TOOL_META.userFacingName,
+  getActivityDescription: EVAL_TOOL_META.getActivityDescription,
+  isResultTruncated: (output: EvalToolOutput) => output.stdout.truncated || output.stderr.truncated,
+  renderToolUseMessage: renderEvalToolUseMessage,
+  renderToolUseProgressMessage: renderEvalProgressMessage,
+  renderToolUseRejectedMessage: renderEvalRejectedMessage,
+  renderToolResultMessage: renderEvalResultMessage,
 }

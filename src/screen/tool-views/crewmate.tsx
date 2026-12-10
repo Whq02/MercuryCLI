@@ -1,31 +1,35 @@
 import * as React from 'react'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import { CrewmateProgressLine } from './CrewmateProgressLine.js'
-import { ConfigurableShortcutHint } from '../../screen/keys/ConfigurableShortcutHint.js'
-import { CtrlOToExpand, NestedRowsProvider } from '../../screen/messages/CtrlOToExpand.js'
-import { Message as MessageComponent } from '../../screen/messages/Message.js'
-import { useTranscriptScope } from '../../screen/messages/TranscriptScope.js'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { FallbackToolUseErrorMessage } from '../kit/FallbackToolUseErrorMessage.js'
-import { FallbackToolUseRejectedMessage } from '../kit/FallbackToolUseRejectedMessage.js'
-import type {
-  AssistantMessage,
-  NormalizedUserMessage,
-  ProgressMessage,
-} from '../../engine/message-shapes/message.js'
-import type { Tools } from '../kit/tool.js'
-import { safeSearchOrReadClassification } from '../kit/tool.js'
-import { viewMethodOf, viewUserFacingName } from '../../screen/tool-views/registry.js'
-import { buildNestedLookups } from '../../engine/messages/messages.js'
+import { Box, Text } from '../themedRenderer.js'
+import { CrewmateProgressLine } from './kit/CrewmateProgressLine.js'
+import { ConfigurableShortcutHint } from '../keys/ConfigurableShortcutHint.js'
+import { CtrlOToExpand, NestedRowsProvider } from '../messages/CtrlOToExpand.js'
+import { Message as MessageComponent } from '../messages/Message.js'
+import { useTranscriptScope } from '../messages/TranscriptScope.js'
+import { MessageResponse } from './kit/MessageResponse.js'
+import { FallbackToolUseErrorMessage } from './kit/FallbackToolUseErrorMessage.js'
+import { FallbackToolUseRejectedMessage } from './kit/FallbackToolUseRejectedMessage.js'
+import {
+  displayRowsOf,
+  hiddenToolUsesIn,
+  messagesOf,
+  VISIBLE_TAIL,
+  type CrewmateProgressData,
+  type CrewmateProgressDataWithMessage,
+} from './kit/crewmateProgressRows.js'
+import type { AssistantMessage, ProgressMessage } from '../../engine/message-shapes/message.js'
+import type { Tools } from '../../tools/kit/tool.js'
+import { safeSearchOrReadClassification } from '../../tools/kit/tool.js'
+import { viewMethodOf, viewUserFacingName } from './registry.js'
+import { buildNestedLookups } from '../../engine/messages/lookups.js'
 import { formatTokens } from '../../platform/text/format.js'
-import { getTokenCountFromUsage } from '../../engine/context-window/contextTokenCount.js'
+import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.js'
 import type { ApiUsage, ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { renderModelName, getEngineModel } from '../../models/catalogue/engineModel.js'
-import { Markdown } from '../../screen/messages/Markdown.js'
-import { getAgentColor } from './agentColors.js'
-import { useNowTick } from '../../screen/widgets/components.js'
-import { useSessionCrew } from '../../screen/tasks/useCrewLedger.js'
+import { Markdown } from '../messages/Markdown.js'
+import { getAgentColor } from '../../tools/crewmate/agentColors.js'
+import { useNowTick } from '../widgets/components.js'
+import { useSessionCrew } from '../tasks/useCrewLedger.js'
 import {
   crewmateByToolUse,
   crewModelLabel,
@@ -34,11 +38,15 @@ import {
   crewTokensSummary,
   type CrewmateFacts,
 } from '../../engine/connector/crewFacts.js'
-import type { CrewmateToolOutput } from './CrewmateTool.js'
+import {
+  CREWMATE_TOOL_META,
+  GENERIC_CREWMATE_LABEL,
+  type CrewmateMetaInput,
+} from '../../tools/kit/meta/crewmate.js'
+import type { CrewmateToolOutput, Progress } from '../../tools/crewmate/CrewmateTool.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { closeNoteRowsHeld } from '../../crew/crewmates/crewmateTranscriptReader.js'
 import { countsAsToolUse } from '../../engine/tasks/local-agent/crewmateTask.js'
-import type { OutcomeDrawing } from '../structured-output/contract.js'
+import type { ToolView } from './contract.js'
 
 function ExpandHint({ parens }: { parens?: boolean }): React.ReactNode {
   return (
@@ -52,26 +60,6 @@ function ExpandHint({ parens }: { parens?: boolean }): React.ReactNode {
   )
 }
 
-const GENERIC_CREWMATE_LABEL = 'crewmate'
-
-type CrewmateProgressData = {
-  type?: string
-  message?: AssistantMessage | NormalizedUserMessage
-  prompt?: string
-  agentId?: string
-  outcomeDrawing?: OutcomeDrawing
-}
-
-type CrewmateUiInput = {
-  description?: string
-  prompt?: string
-  crewmate_type?: string
-  model?: string
-  run_in_background?: boolean
-  name?: string
-}
-
-
 function formatDuration(ms: number): string {
   if (ms >= 60_000) {
     const minutes = Math.floor(ms / 60_000)
@@ -84,42 +72,6 @@ function formatDuration(ms: number): string {
 
 function pluralise(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`
-}
-
-type CrewmateProgressDataWithMessage = CrewmateProgressData & {
-  message: AssistantMessage | NormalizedUserMessage
-}
-
-function hasProgressMessage(
-  data: CrewmateProgressData | undefined,
-): data is CrewmateProgressDataWithMessage {
-  return Boolean(data && data.message)
-}
-
-type ProgressRow = { progress: ProgressMessage; data: CrewmateProgressDataWithMessage }
-
-function messagesOf(progressMessages: readonly ProgressMessage[]): ProgressRow[] {
-  const rows: ProgressRow[] = []
-  for (const progress of progressMessages) {
-    const data = (progress as { data?: CrewmateProgressData }).data
-    if (!hasProgressMessage(data)) continue
-    rows.push({ progress, data })
-  }
-  return closeNoteRowsHeld(rows, rows.find(row => row.data.outcomeDrawing !== undefined)?.data.outcomeDrawing, {
-    of: row => row.data.message,
-    with: (row, message) => ({ ...row, data: { ...row.data, message } }),
-  })
-}
-
-function displayRowsOf(rows: readonly ProgressRow[]): ProgressRow[] {
-  return rows.filter(row => row.data.message.type !== 'user')
-}
-
-function hiddenToolUsesIn(display: readonly ProgressRow[]): number {
-  if (display.length <= VISIBLE_TAIL) return 0
-  return display
-    .slice(0, display.length - VISIBLE_TAIL)
-    .filter(row => hasToolUseBlock(row.data.message)).length
 }
 
 function latestTokenTotal(
@@ -181,31 +133,23 @@ function CrewmateResponseDisplay({
   )
 }
 
-export function userFacingName(input?: CrewmateUiInput): string {
-  const type = input?.crewmate_type
-  if (!type || type === 'mercury-crew' || type === 'worker') {
-    return GENERIC_CREWMATE_LABEL
-  }
-  return type
-}
-
-export function userFacingNameBackgroundColor(
-  input?: CrewmateUiInput,
+function userFacingNameBackgroundColor(
+  input?: CrewmateMetaInput,
 ): string | undefined {
   const type = input?.crewmate_type
   if (!type) return undefined
   return getAgentColor(type)
 }
 
-export function renderToolUseMessage(
-  input?: CrewmateUiInput,
+function renderToolUseMessage(
+  input?: CrewmateMetaInput,
 ): React.ReactNode | string | null {
   if (!input?.description || !input?.prompt) return null
   return input.description
 }
 
-export function renderToolUseTag(
-  input?: CrewmateUiInput,
+function renderToolUseTag(
+  input?: CrewmateMetaInput,
 ): React.ReactNode | string | null {
   const model = input?.model
   if (!model) return null
@@ -216,14 +160,6 @@ export function renderToolUseTag(
     passedOver(error)
     return null
   }
-}
-
-function hasToolUseBlock(
-  message: AssistantMessage | NormalizedUserMessage,
-): boolean {
-  if (message.type !== 'assistant') return false
-  const content = message.message.content
-  return Array.isArray(content) && content.some(block => block.type === 'tool_use')
 }
 
 function countAssistantToolUses(
@@ -254,19 +190,10 @@ function firstProgressPrompt(
     : undefined
 }
 
-export function hiddenCrewmateToolUses(
-  progressMessages: readonly ProgressMessage[],
-  tools: Tools,
-): number {
-  void tools
-  return hiddenToolUsesIn(displayRowsOf(messagesOf(progressMessages)))
-}
-
-const VISIBLE_TAIL = 3
 const CONDENSED_ROWS_PER_CALL = 9
 const CONDENSED_ROWS_BASE = 7
 
-export function renderToolUseProgressMessage(
+function renderToolUseProgressMessage(
   progressMessages: readonly ProgressMessage[],
   options: {
     tools: Tools
@@ -368,7 +295,7 @@ export function renderToolUseProgressMessage(
 
 const EMPTY_SET: Set<string> = new Set()
 
-export function isResultTruncated(data: CrewmateToolOutput): boolean {
+function isResultTruncated(data: CrewmateToolOutput): boolean {
   const record = data as {
     status?: string
     content?: Array<{ text?: string }>
@@ -382,7 +309,7 @@ export function isResultTruncated(data: CrewmateToolOutput): boolean {
   )
 }
 
-export function renderToolResultMessage(
+function renderToolResultMessage(
   data: CrewmateToolOutput & { error?: string },
   progressMessages: readonly ProgressMessage[],
   options: {
@@ -513,8 +440,8 @@ export function renderToolResultMessage(
   )
 }
 
-export function renderToolUseRejectedMessage(
-  input?: CrewmateUiInput,
+function renderToolUseRejectedMessage(
+  input?: CrewmateMetaInput,
   options?: {
     tools?: Tools
     verbose?: boolean
@@ -538,7 +465,7 @@ export function renderToolUseRejectedMessage(
   )
 }
 
-export function renderToolUseErrorMessage(
+function renderToolUseErrorMessage(
   result?: ToolResultBlockParam['content'],
   options?: {
     tools?: Tools
@@ -569,7 +496,7 @@ export function renderToolUseErrorMessage(
 type GroupedToolUse = {
   toolUseID?: string
   toolUse?: { id?: string; input?: unknown }
-  input?: CrewmateUiInput | string
+  input?: CrewmateMetaInput | string
   progressMessages?: ProgressMessage[]
   output?: CrewmateToolOutput | { status?: string }
   rawResult?: unknown
@@ -587,12 +514,12 @@ function groupOutput(entry: GroupedToolUse): { status?: string } | undefined {
   return typeof raw === 'object' && raw !== null ? (raw as { status?: string }) : undefined
 }
 
-function parseGroupInput(entry: GroupedToolUse): CrewmateUiInput {
-  const raw = entry.input ?? (entry.toolUse?.input as CrewmateUiInput | string | undefined)
+function parseGroupInput(entry: GroupedToolUse): CrewmateMetaInput {
+  const raw = entry.input ?? (entry.toolUse?.input as CrewmateMetaInput | string | undefined)
   if (!raw) return {}
   if (typeof raw === 'string') {
     try {
-      return JSON.parse(raw) as CrewmateUiInput
+      return JSON.parse(raw) as CrewmateMetaInput
     } catch (error) {
       passedOver(error)
       return {}
@@ -604,7 +531,7 @@ function parseGroupInput(entry: GroupedToolUse): CrewmateUiInput {
 type GroupedEntry = {
   toolUseID?: string
   agentId?: string
-  input: CrewmateUiInput
+  input: CrewmateMetaInput
   tokens: number
   lastTool: string | null
   output?: { totalTokens?: number }
@@ -642,7 +569,7 @@ function CrewmateRows({ launched, animate }: { launched: GroupedEntry[]; animate
         return (
           <CrewmateProgressLine
             key={entry.toolUseID ?? index}
-            agentType={userFacingName(entry.input)}
+            agentType={CREWMATE_TOOL_META.userFacingName(entry.input)}
             {...(entry.input.description !== undefined ? { description: entry.input.description } : {})}
             {...(entry.input.crewmate_type ? { color: getAgentColor(entry.input.crewmate_type) } : {})}
             {...(facts !== null ? { model: crewModelLabel(facts), timeWords: crewTimeWords(facts, now) } : {})}
@@ -758,7 +685,7 @@ function summarizeLastTool(
   return summary ? `${name}: ${summary}` : name
 }
 
-export function renderGroupedCrewmateToolUse(
+function renderGroupedCrewmateToolUse(
   toolUses: GroupedToolUse[],
   options: { shouldAnimate: boolean; tools: Tools },
 ): React.ReactNode {
@@ -800,7 +727,7 @@ export function renderGroupedCrewmateToolUse(
   const allBackground =
     analyzed.length > 0 && analyzed.every(item => item.isBackground)
 
-  const names = entries.map(entry => userFacingName(entry.input))
+  const names = entries.map(entry => CREWMATE_TOOL_META.userFacingName(entry.input))
   const firstName = names[0]
   const commonType =
     firstName !== undefined &&
@@ -840,4 +767,19 @@ export function renderGroupedCrewmateToolUse(
       />
     </Box>
   )
+}
+
+export const crewmateToolView: ToolView<CrewmateMetaInput, CrewmateToolOutput, Progress> = {
+  name: CREWMATE_TOOL_META.name,
+  userFacingName: CREWMATE_TOOL_META.userFacingName,
+  getActivityDescription: CREWMATE_TOOL_META.getActivityDescription,
+  userFacingNameBackgroundColor,
+  renderToolUseTag,
+  renderToolUseMessage,
+  renderToolUseProgressMessage,
+  renderToolUseRejectedMessage,
+  renderToolUseErrorMessage,
+  renderToolResultMessage,
+  renderGroupedToolUse: renderGroupedCrewmateToolUse,
+  isResultTruncated,
 }
