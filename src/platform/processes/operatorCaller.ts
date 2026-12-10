@@ -6,6 +6,8 @@ import { holdingRunner } from '../host-os/peerMembership.js'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { directoryIdentity } from '../../daemon/control/directoryIdentity.js'
 import { processHome } from './peerProcess.js'
+import { SHELL_PARENT_GUARD } from '../shell/parentGuard.js'
+import { inspectSessionArgs } from '../../boot/sessionArgs.js'
 import { sessionJobsHolding, sessionOfJob } from './sessionJob.js'
 
 const ANCESTOR_DEPTH = 64
@@ -185,16 +187,22 @@ export async function processArgv(pid: number): Promise<readonly string[] | null
   return (await argvsOf([pid])).get(pid) ?? null
 }
 
-async function mercuryAbove(table: Map<number, ProcessRow>, pid: number): Promise<readonly number[] | string> {
+type Above = { readonly pid: number; readonly argv: readonly string[]; readonly words: readonly string[] | null }
+
+async function above(table: Map<number, ProcessRow>, pid: number): Promise<readonly Above[] | string> {
   if (process.argv[1] === undefined) return 'this process cannot name its own program'
   const program = basename(process.argv[1])
   const row = table.get(pid)!
   const leaders = [row.group, row.session].filter((leader): leader is number => leader !== null && leader !== pid && table.has(leader))
-  const above = [...new Set([...forebears(table, pid), ...leaders.flatMap(leader => [leader, ...forebears(table, leader)])])]
-  const argvs = await argvsOf(above)
-  const unread = above.find(forebear => !argvs.has(forebear))
+  const pids = [...new Set([...forebears(table, pid), ...leaders.flatMap(leader => [leader, ...forebears(table, leader)])])]
+  const argvs = await argvsOf(pids)
+  const unread = pids.find(forebear => !argvs.has(forebear))
   if (unread !== undefined) return `the command line of process ${unread}, which it runs under, could not be read`
-  return above.filter(forebear => argvs.get(forebear)!.some(word => basename(word) === program))
+  return pids.map(forebear => {
+    const argv = argvs.get(forebear)!
+    const at = argv.findIndex(word => basename(word) === program)
+    return { pid: forebear, argv, words: at < 0 ? null : argv.slice(at + 1) }
+  })
 }
 
 export async function hostRefusal(host: PeerProcess): Promise<string | null> {
@@ -202,19 +210,24 @@ export async function hostRefusal(host: PeerProcess): Promise<string | null> {
   if (table === null) return 'the system’s list of processes could not be read'
   const row = table.get(host.pid)
   if (row === undefined || row.startedAt === null || Math.abs(row.startedAt - host.startedAtMs) > START_CLOCK_SLACK_MS) return `process ${host.pid} ended, or its number now names another process`
-  const above = await mercuryAbove(table, host.pid)
-  if (typeof above === 'string') return above
-  return above[0] === undefined ? null : `it runs under another Mercury command, process ${above[0]}`
+  const rows = await above(table, host.pid)
+  if (typeof rows === 'string') return rows
+  const mercury = rows.find(forebear => forebear.words !== null)
+  return mercury === undefined ? null : `it runs under another Mercury command, process ${mercury.pid}`
 }
 
+const SESSION_COMMANDS: ReadonlySet<string | undefined> = new Set(['run', 'runner', 'daemon'])
+
 async function underThisHome(table: Map<number, ProcessRow>, pid: number): Promise<string | null> {
-  const above = await mercuryAbove(table, pid)
-  if (typeof above === 'string') return `${above}, so it cannot be told apart from a Mercury session`
+  const rows = await above(table, pid)
+  if (typeof rows === 'string') return `${rows}, so it cannot be told apart from a Mercury session`
   const home = directoryIdentity(getMercuryHome()).key
-  for (const command of above) {
-    const its = command === process.pid ? getMercuryHome() : processHome(command)
-    if (its === null) return `the home of Mercury command ${command}, which it runs under, could not be read, so it cannot be told apart from a Mercury session`
-    if (directoryIdentity(its).key === home) return `it runs under Mercury command ${command} of this home`
+  const shellParents = new Set(rows.filter(forebear => forebear.argv.includes(SHELL_PARENT_GUARD)).map(guard => table.get(guard.pid)?.ppid))
+  for (const forebear of rows) {
+    if (forebear.words === null || !(shellParents.has(forebear.pid) || SESSION_COMMANDS.has(inspectSessionArgs(forebear.words).command))) continue
+    const its = forebear.pid === process.pid ? getMercuryHome() : processHome(forebear.pid)
+    if (its === null) return `the home of Mercury command ${forebear.pid}, which it runs under, could not be read, so it cannot be told apart from a Mercury session`
+    if (directoryIdentity(its).key === home) return `it runs under Mercury command ${forebear.pid} of this home`
   }
   return null
 }
