@@ -14,7 +14,10 @@
 - [Inputs, output schemas and launch options](#inputs-output-schemas-and-launch-options)
 - [Test without a model](#test-without-a-model)
 - [Inspect rows and schemas](#inspect-rows-and-schemas)
-- [Rows, errors and cleanup](#rows-errors-and-cleanup)
+- [Errors](#errors)
+- [If it does not work](#if-it-does-not-work)
+- [Signals and cleanup](#signals-and-cleanup)
+- [Rows](#rows)
 - [Moving from 0.2](#moving-from-02)
 - [Licence](#licence)
 
@@ -255,13 +258,24 @@ try {
 
 `MercuryRun.send(row)`, `sendPrompt`, `sendShell` and `sendNote` accept the same input shapes as the session methods above. `interrupt()`, `terminate()` and `kill()` signal only that run's child; await `exit` afterward. For example, `const task = run({ prompt: 'Inspect the project' }); task.interrupt(); await task.exit` cancels a run. Replace `interrupt()` with `terminate()` or `kill()` when graceful interruption is not enough. `clearRows()` clears retained rows and unread buffered rows, not listeners or the running turn.
 
-## Rows, errors and cleanup
+## Errors
 
-`parseRow`, `rowOf`, `inputRowOf` and `validate` use generated schemas. `isMainThread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
+Every error the package raises extends `MercuryError`. A turn that ends without completing is not an error by itself: `outcome` resolves with its `status`, and `assertCompleted(outcome)` raises for it. Provider refusals, authentication errors, budget stops and repeated invalid structured output resolve a non-completed outcome; a CLI outcome with `status: 'refused'` throws `MercuryRefusal`. Check status rather than only exit code.
 
-A built-in refusal that fired is listed in `wards`, a permission denial in `denials`; a turn can complete with a ward fired and no denial.
+| Error | Raised when | What to do |
+| --- | --- | --- |
+| `MercurySpawnError` | The `mercury` process could not be started: no executable was found, or `cwd` does not exist. | Install Mercury CLI, or name the executable in the `mercury` option or `MERCURY_BIN`. `command` is what was tried. |
+| `MercuryUsageError` | The CLI refused the command line (exit 2) before any row or answer. | The message is the CLI's own first line and names the option. `argvOf(options)` shows the command line that was built; `door` and `exit` are kept. |
+| `MercuryExitError` | The process ended before a run wrote its outcome row, or before a session was closed. | `exit` holds the code or signal and everything written to standard error; the message quotes its last line. |
+| `MercuryTimeoutError` | Initialization, a `prompt` wait with `timeoutMs`, or a request passed its deadline. | `method` and `timeoutMs` say which. Check `facts()` before sending the work again, then raise the limit. |
+| `MercuryConnectionError` | The stream closed while the process stayed alive, or a call was made during or after `close()`. | Connect again before sending more work. |
+| `MercuryRefusal` | Mercury refused the request: an outcome with `status: 'refused'` (`outcome` is the row), or a refused request (`code` and `data` are set, `outcome` is null). | The message is Mercury's reason and `errorClass` its kind. Change the request before sending it again. |
+| `MercuryOutcomeError` | `assertCompleted(outcome)` met a turn that did not complete, an unanswered permission ask included. | `outcome`, `errorClass` and `detail` are kept. A `blocked` turn names the tool that asked: approve it at launch with `allowedTools: ['Write']`, or host the session with `connect` and answer in `onPermissionRequest`. Class `auth` means no provider is signed in. `isRetryableOutcome(error.outcome)` says whether the same request can succeed later. |
+| `MercurySchemaError` | A `schema` is not a JSON Schema (raised before anything is sent; `outcome` is null), or a completed `structured` does not match its schema (`outcome` is the raw row). | `issues` holds each path and what was wrong there. |
+| `MercuryWireError` | A line from the process was not a row or message the package knows, a known row or notification was malformed, or the params of a request do not match its schema. | `reason` and `issues` say what was wrong, and `line` holds what arrived. For a line from the process, make sure the executable is Mercury; when it is, update the older of the package and Mercury (`mercury update`). |
+| `MercuryError` | The base class. Raised itself for a call the package refuses before sending (a prompt on an unclaimed session, a per-turn schema on a runner below its floor, an executable it cannot resolve) and for a request the runner answers with an error that is not a refusal (`code` and `data` are set). | Catch it last. The message says what to change. |
 
-A CLI outcome with `status: 'refused'` throws `MercuryRefusal`; provider refusals, authentication errors, budget stops and repeated invalid structured output instead resolve a non-completed outcome. Call `assertCompleted(outcome)` to raise `MercuryOutcomeError` for a non-completed outcome, including an unanswered permission ask; a `refused` status remains `MercuryRefusal`. Both extend `MercuryError`. `MercuryOutcomeError` retains the original `outcome`, `errorClass` and `detail`. Its message names the tool and how to grant permission or attach a host; the SDK does not grant permission automatically. Other specific subclasses are `MercuryUsageError`, `MercuryExitError`, `MercurySpawnError`, `MercuryWireError`, `MercurySchemaError`, `MercuryTimeoutError` and `MercuryConnectionError`. Exit/usage errors preserve the interface and exit receipt; RPC errors preserve code and data. Check status rather than only exit code.
+The message of a `MercuryOutcomeError` names the tool and how to grant permission or attach a host, in the CLI's own words: `--allowed-tools` is the `allowedTools` option, `--mode` is `mode`, and a host that answers asks is `connect` with `onPermissionRequest`. The SDK does not grant permission automatically.
 
 ```ts
 import { run, assertCompleted, MercuryOutcomeError } from 'mercury-cli-sdk'
@@ -275,11 +289,35 @@ try {
 }
 ```
 
+### Timeouts
+
 `connect({ timeoutMs })` and `prewarm({ timeoutMs })` bound initialization; without `timeoutMs` they use the protocol's deadline for `initialize` (`METHODS.initialize.deadlineMs`, 90 seconds), and `timeoutMs: null` waits without limit. When the time passes, the runner process is ended and `MercuryTimeoutError` is thrown. `prompt(content, { timeoutMs })` bounds the whole wait, including queue acceptance; it does not stop the turn unless `interruptOnAbort: true` is supplied. A late acceptance still triggers that requested interrupt. `MercuryTimeoutError` carries `method` and `timeoutMs`. Check `facts()` before resending work that may already have been accepted. Requests use the protocol's deadline unless `deadlineMs` overrides it; prompts and `leave` have no default deadline. Use `request('session/leave', {}, { deadlineMs: 30000 })` to bound a leave.
+
+### A closed connection
 
 `MercuryConnectionError` means the stream closed while the process remained alive, or a call was made during/after `close()`. Reconnect before sending more work. All pending requests and row iterators settle on a broken connection; normal `close()` ends iterators. Malformed known notifications raise `MercuryWireError`; unknown future notifications remain available through `on('notification', listener)`.
 
+## If it does not work
+
+- **`SyntaxError: Cannot use import statement outside a module`.** Node.js is reading your file as CommonJS. Set `"type": "module"` in `package.json` or name the file `.mjs`.
+- **`ERR_REQUIRE_ESM`.** `require('mercury-cli-sdk')` needs Node.js 22.12 or later; on an earlier 22, use `await import('mercury-cli-sdk')`.
+- **`Cannot find type definition file for 'node'`.** The declarations use Node.js types: `npm install --save-dev @types/node`.
+- **`MercurySpawnError: could not start "mercury"`.** Mercury CLI is not installed, or not where the SDK looks. Run `mercury --version` in the environment your program runs in: a service or an editor can start it with another `PATH`. `MERCURY_BIN` or the `mercury` option names the executable outright.
+- **Status `failed` with error class `auth`.** No provider is signed in. `mercury auth login` signs one in; `mercury auth status` shows it.
+- **Status `blocked`.** A tool asked for permission and nothing answered. Approve it at launch with `allowedTools`, or host the session with `connect` and answer in `onPermissionRequest`.
+- **The run waits and prints nothing.** It can be waiting through the CLI's retries of a rate limit. Bound it with `maxTime` and watch the `wait` rows, as in [Bound retries and show progress](#bound-retries-and-show-progress).
+- **The program does not end.** A session is still open. Call `await session.close()` in `finally`, or declare the session with `await using`.
+- **`MercuryTimeoutError: initialize`.** The runner did not answer within 90 seconds. Check that `mercury --version` answers, then pass a longer `timeoutMs`.
+
+## Signals and cleanup
+
 `stderr` holds what the child has written to standard error so far, read as text with `\r\n` normalised to `\n` (a Windows child's line endings included) so `exit.stderr`, the handle and the chunks agree; `onStderr` (or an `on('stderr', …)` listener) receives each chunk as it arrives, on both APIs. `signal` interrupts a run. `interrupt`, `terminate` and `kill` are synchronous and signal the child with SIGINT, SIGTERM and SIGKILL; the exit is awaited through `exit`. An interrupt the package sent always settles the turn as an `interrupted` outcome: the CLI writes that row itself where SIGINT reaches it, and where the child ends by the signal before writing one (Windows delivers no signal, so Node ends the process and reports `signal: 'SIGINT'`) the package completes the turn with an `interrupted` outcome row folded from the rows it received. A signal the package did not send, and `terminate` or `kill`, surface as `MercuryExitError` when the child ends without an outcome row; a CLI that catches the signal mid-turn (SIGTERM on macOS and Linux) writes its own `interrupted` outcome, and the run resolves with it. Close handles in finally or with `await using`; `close` ends stdin, escalates after five seconds to termination, and after ten to killing. Normal host exit sends SIGTERM to live children; an unhandled killing signal cannot run cleanup, so long-running hosts should handle SIGTERM and close sessions.
+
+## Rows
+
+`parseRow`, `rowOf`, `inputRowOf` and `validate` use generated schemas. `isMainThread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
+
+A built-in refusal that fired is listed in `wards`, a permission denial in `denials`; a turn can complete with a ward fired and no denial.
 
 <!-- vocabulary:start -->
 | Row | Required fields |
