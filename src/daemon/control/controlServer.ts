@@ -39,7 +39,7 @@ import { SESSION_VERBS, type DaemonOpFor, type SessionControlAction, type Sessio
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { gateControlRequest, isServedOp, sessionOfProcess, stampedReport, type GateNeeds } from './controlGate.js'
 import type { PeerRead } from '../../platform/processes/peerProcess.js'
-import { controlDoor } from './controlDoor.js'
+import { peerDoor } from '../../platform/processes/peerDoor.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
 import { validateSessionKit, validateSessionKitEdit, type SessionKitEditV1, type SessionKitV1 } from '../session-seat/sessionKit.js'
@@ -337,7 +337,7 @@ export async function startControlServer(
   const conns = new Set<net.Socket>()
   const leases = new Map<net.Socket, LeaseClient>()
 
-  const door = controlDoor(sockPath, (sock, peer) => {
+  const door = peerDoor(sockPath, (sock, peer) => {
     sock.on('error', () => sock.destroy())
     sock.setTimeout(30_000, () => sock.destroy())
     conns.add(sock)
