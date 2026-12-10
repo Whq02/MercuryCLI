@@ -9,6 +9,7 @@ import { getLargeInstructionFiles, MAX_INSTRUCTION_FILE_CHARACTER_COUNT } from '
 import type { InstructionSourceEntry } from '../../sessions/instruction-contracts/contracts.js'
 import type { AgentDefinitionsResult } from '../../crew/agents/agentDefinition.js'
 import {
+  chosenEnvironmentApiKey,
   getAnthropicApiKeyWithSource,
   getApiKeyFromConfigOrMacOSKeychain,
   getAuthTokenSource,
@@ -121,7 +122,7 @@ const apiKeyConflictNotice: StatusNoticeDefinition = {
       const { source } = getAnthropicApiKeyWithSource({
         skipRetrievingKeyFromApiKeyHelper: true,
       })
-      return source === 'ANTHROPIC_API_KEY' || source === 'credentials.keyCommand'
+      return (source === 'ANTHROPIC_API_KEY' && chosenEnvironmentApiKey() === undefined) || source === 'credentials.keyCommand'
     } catch (error) {
       passedOver(error)
       return false

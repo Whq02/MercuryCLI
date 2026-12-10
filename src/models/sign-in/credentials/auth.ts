@@ -213,9 +213,8 @@ export function getAnthropicApiKeyWithSource(opts?: {
     return { key: null, source: 'none' }
   }
 
-  if (hostEnv().ANTHROPIC_API_KEY && isCustomApiKeyApproved(hostEnv().ANTHROPIC_API_KEY!)) {
-    return { key: hostEnv().ANTHROPIC_API_KEY!, source: 'ANTHROPIC_API_KEY' }
-  }
+  const chosen = chosenEnvironmentApiKey()
+  if (chosen !== undefined) return { key: chosen, source: 'ANTHROPIC_API_KEY' }
 
   const fromFd = getApiKeyFromFileDescriptor()
   if (fromFd !== null) return { key: fromFd, source: 'ANTHROPIC_API_KEY' }
@@ -263,6 +262,11 @@ export function hasFirstPartyCredential(): boolean {
 function isCustomApiKeyApproved(key: string): boolean {
   const approved = getGlobalConfig().customApiKeyResponses?.approved ?? []
   return approved.includes(normalizeApiKeyForConfig(key))
+}
+
+export function chosenEnvironmentApiKey(): string | undefined {
+  const key = hostEnv().ANTHROPIC_API_KEY
+  return key && isCustomApiKeyApproved(key) ? key : undefined
 }
 
 

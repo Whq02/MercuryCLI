@@ -48,11 +48,39 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun run scripts/vendor/fetch-bash-win.ts --target windows-x64 --check
 
+      - name: Restore the shell engine pack built from these sources
+        id: engine
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: vendor/brush/win-x64
+          key: engine-${{ runner.os }}-${{ hashFiles('vendor/brush.lock.json', 'scripts/vendor/build-brush.ts', 'scripts/vendor/patches/brush-0.4.0-windows.patch', 'scripts/vendor/rustStd.ts', 'src/platform/shell/brushPack.ts', 'vendor/rust-std-licences/**') }}
+
       - name: Build the shell engine pack
         run: bun run scripts/vendor/build-brush.ts --target windows-x64
 
+      - name: Keep the shell engine pack
+        if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: vendor/brush/win-x64
+          key: ${{ steps.engine.outputs.cache-primary-key }}
+
+      - name: Restore the native addon built from these sources
+        id: native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: vendor/native/win32-x64
+          key: native-${{ runner.os }}-${{ hashFiles('native/**', 'scripts/vendor/build-native.ts', 'scripts/vendor/native*.ts', 'scripts/vendor/peImports.ts', 'scripts/vendor/rustStd.ts', 'src/platform/native/**', 'vendor/rust-std-licences/**') }}
+
       - name: Build the native addon from source
         run: bun run scripts/vendor/build-native.ts --pack embed
+
+      - name: Keep the native addon
+        if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: vendor/native/win32-x64
+          key: ${{ steps.native.outputs.cache-primary-key }}
 
       - name: Build dist
         id: dist
@@ -63,6 +91,9 @@ jobs:
           $logs = Join-Path $env:RUNNER_TEMP 'windows-door'
           New-Item -ItemType Directory -Force $logs | Out-Null
           "DOOR_LOGS=$logs" | Out-File -Encoding ascii -Append $env:GITHUB_ENV
+
+      - name: Capture driver dependencies (pinned)
+        run: python -m pip install --quiet pywinpty==2.0.15 pyte==0.8.2
 
       - name: Start from dist (--version)
         if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
@@ -78,6 +109,96 @@ jobs:
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           node dist/mercury.mjs daemon status 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/daemon-status.log"
 
+      - name: Verbs that start no session leave no job keeper
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          MERCURY_CONFIG_DIR: ${{ runner.temp }}\windows-door-verbs
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $log = "$env:DOOR_LOGS/plain-verbs.log"
+          $keepers = { @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*--hold-session-job*' }) }
+          $before = @((& $keepers).ProcessId)
+          foreach ($verb in 'health --json', 'sessions list', 'auth status') {
+            $words = $verb -split ' '
+            node dist/mercury.mjs @words 2>&1 | Out-File -FilePath "$env:DOOR_LOGS/plain-verb-$($words[0]).log"
+            "mercury $verb rc=$LASTEXITCODE" | Tee-Object -FilePath $log -Append
+          }
+          $until = (Get-Date).AddSeconds(15)
+          do {
+            $left = @(& $keepers | Where-Object { $before -notcontains $_.ProcessId })
+            if ($left.Count -eq 0) { break }
+            Start-Sleep -Seconds 1
+          } while ((Get-Date) -lt $until)
+          "processes with --hold-session-job left: $($left.Count)" | Tee-Object -FilePath $log -Append
+          $left | ForEach-Object { "  pid $($_.ProcessId) $($_.CommandLine)" } | Tee-Object -FilePath $log -Append
+          if ($left.Count -gt 0) { exit 1 }
+          exit 0
+
+      - name: A run turn and a daemon stop leave no process of their home
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          MERCURY_CONFIG_DIR: ${{ runner.temp }}\windows-door-left
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $log = "$env:DOOR_LOGS/left-behind.log"
+          $ours = { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'node.exe', 'mercury.exe' }) }
+          $before = @((& $ours).ProcessId)
+          Set-Content -Path "$env:RUNNER_TEMP/door-turn.ts" -Value @'
+          import { spawn } from 'node:child_process'
+          import { mkdirSync } from 'node:fs'
+          import { tmpdir } from 'node:os'
+          import { join } from 'node:path'
+          import { pathToFileURL } from 'node:url'
+          const repo = process.env.GITHUB_WORKSPACE
+          const lib = name => import(pathToFileURL(join(repo, 'scripts', 'lib', name)).href)
+          const { startFixtureApi } = await lib('fixtureApi.ts')
+          const { FIXTURE_API_KEY, seedFirstRun } = await lib('firstRunSeed.ts')
+          const home = process.env.MERCURY_CONFIG_DIR
+          const project = join(home, 'project')
+          mkdirSync(project, { recursive: true })
+          seedFirstRun(home, [project])
+          const dist = join(repo, 'dist', 'mercury.mjs')
+          const api = await startFixtureApi([{ kind: 'tool_use', name: 'Bash', input: { command: 'echo DOOR_TOOL_$((6*7))', description: 'echo' } }, { kind: 'text', text: 'DOOR_TURN_DONE' }])
+          const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: home, MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: api.url }
+          const mercury = words => new Promise(done => {
+            const child = spawn('node', [dist, ...words], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] })
+            let said = ''
+            child.stdout.on('data', data => { said += data })
+            child.stderr.on('data', data => { said += data })
+            child.on('close', code => done({ code, said }))
+          })
+          const up = /daemon: +running/
+          spawn('node', [dist, 'daemon', 'run', project], { cwd: project, env, stdio: 'ignore', detached: true }).unref()
+          let status = { code: null, said: '' }
+          for (const until = Date.now() + 60000; !up.test(status.said) && Date.now() < until;) {
+            await Bun.sleep(500)
+            status = await mercury(['daemon', 'status'])
+          }
+          console.log(status.said.trim())
+          const turn = await mercury(['run', '--mode', 'sovereign', 'say hi'])
+          console.log(turn.said.trim())
+          const ran = JSON.stringify(api.messageRequests().map(request => request.body)).includes('DOOR_TOOL_42')
+          await api.close()
+          const stop = await mercury(['daemon', 'stop'])
+          console.log(stop.said.trim())
+          console.log('daemon up: ' + up.test(status.said) + '; mercury run rc=' + turn.code + '; the Bash result reached the stand-in: ' + ran + '; mercury daemon stop rc=' + stop.code)
+          process.exit(up.test(status.said) && turn.code === 0 && ran && stop.code === 0 ? 0 : 1)
+          '@
+          bun "$env:RUNNER_TEMP/door-turn.ts" 2>&1 | Tee-Object -FilePath $log
+          $drove = $LASTEXITCODE
+          $until = (Get-Date).AddSeconds(30)
+          do {
+            $left = @(& $ours | Where-Object { $before -notcontains $_.ProcessId })
+            if ($left.Count -eq 0) { break }
+            Start-Sleep -Seconds 1
+          } while ((Get-Date) -lt $until)
+          "node or mercury processes left: $($left.Count)" | Tee-Object -FilePath $log -Append
+          $left | ForEach-Object { "  pid $($_.ProcessId) $($_.CommandLine)" } | Tee-Object -FilePath $log -Append
+          if ($drove -ne 0 -or $left.Count -gt 0) { exit 1 }
+          exit 0
+
       - name: Start from dist (a daemon and a runner, each held to its role's file)
         if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
         timeout-minutes: 5
@@ -85,7 +206,7 @@ jobs:
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           bun run scripts/build/prove-slow-role-module-boundaries.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/role-module-boundaries.log"
 
-      - name: Control gate by home (three legs)
+      - name: Control gate by home
         if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
         timeout-minutes: 10
         run: |
@@ -94,9 +215,28 @@ jobs:
 
       - name: Operator's yes under sessions (the trust wall)
         if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        timeout-minutes: 15
         run: |
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           bun run scripts/headless/prove-slow-operator-yes-under-sessions.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/operator-yes-under-sessions.log"
+
+      - name: A window through the capture driver (daemon start wait)
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          MERCURY_VSHOT_BUDGET_SCALE: '3'
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          bun run scripts/daemon/prove-slow-daemon-start-wait.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/daemon-start-wait.log"
+
+      - name: A window through the capture driver with tool calls (wire prefix)
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          MERCURY_VSHOT_BUDGET_SCALE: '3'
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          bun run scripts/journey/prove-slow-wire-prefix-holds.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/wire-prefix-holds.log"
 
       - name: Upload the logs
         if: ${{ always() && steps.dist.outcome == 'success' }}
