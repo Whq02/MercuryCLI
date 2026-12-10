@@ -175,6 +175,24 @@ export function BootSplashScreen(): React.ReactNode {
     latestWarningSnapshot,
     latestWarningSnapshot,
   );
+  const [daemonWaitLine, setDaemonWaitLine] = useState<string | null>(null);
+  useLoad(signal => {
+    let unsubscribe = (): void => {};
+    void import('../../daemon/switchboard/ensureDaemon.js')
+      .then(m => {
+        if (signal.aborted) return;
+        const sync = (): void => {
+          if (!signal.aborted) setDaemonWaitLine(m.currentDaemonStartWait()?.line ?? null);
+        };
+        sync();
+        unsubscribe = m.subscribeDaemonStartWait(sync);
+      })
+      .catch(passedOver);
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
   const birthReceipt =
     latestWarning === null
       ? null
@@ -349,5 +367,5 @@ export function BootSplashScreen(): React.ReactNode {
   }, [core, columns, rows, isCompact, plainWhy, stripHint, keyMapHint, modelDefaultDoor, updateLine, selectedIndex, composedRows, chips, wordGlow?.peakCell, wordGlow?.gainLevel]);
 
 
-  return bootSplashFaceView({ settingsOpen, columns, rows, setSettingsOpen, kitOpen, setKitOpen, profilesOpen, setProfilesOpen, healthOpen, setHealthOpen, saturnOpen, setSaturnOpen, agentsOpen, loginsOpen, setLoginsOpen, setAgentsOpen, closeLogins, loginsFamily, loginsBack, resumeOpen, setResumeOpen, facts, runningOf, openProject, composition, list, birthReceipt, core, isCompact, keyMapHint, updateLine, bottomRowWithNotice, KEY_MAP_ROW, composedRows, t, modelDefaultOpen, setModelDefaultOpen, setLoginsFamily, setLoginsBack });
+  return bootSplashFaceView({ settingsOpen, columns, rows, setSettingsOpen, kitOpen, setKitOpen, profilesOpen, setProfilesOpen, healthOpen, setHealthOpen, saturnOpen, setSaturnOpen, agentsOpen, loginsOpen, setLoginsOpen, setAgentsOpen, closeLogins, loginsFamily, loginsBack, resumeOpen, setResumeOpen, facts, runningOf, openProject, composition, list, birthReceipt, daemonWaitLine, core, isCompact, keyMapHint, updateLine, bottomRowWithNotice, KEY_MAP_ROW, composedRows, t, modelDefaultOpen, setModelDefaultOpen, setLoginsFamily, setLoginsBack });
 }
