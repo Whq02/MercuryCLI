@@ -17,21 +17,12 @@ const PRINTF_TABLE: readonly string[] = Array.from({ length: 256 }, (_, byte) =>
   return '\\' + byte.toString(8).padStart(3, '0')
 })
 
-export interface SshSendProgress {
-  transferredBytes: number
-  totalBytes: number
-  sentBytes: number
-  skippedBytes: number
-  bytesPerSecond: number
-  elapsedMs: number
-}
-
-export interface SshSendChecksums {
+interface SshSendChecksums {
   text: string
   sums: Map<string, string>
 }
 
-export interface SshSendOptions {
+interface SshSendOptions {
   target: SshTarget
   runner: HostRunner
   signal: AbortSignal
@@ -40,32 +31,15 @@ export interface SshSendOptions {
   files: string[]
   timeoutMs: number
   checksums?: SshSendChecksums
-  onProgress?: (progress: SshSendProgress) => void
+  onProgress?: (progress: { transferredBytes: number; sentBytes: number }) => void
   onVerify?: () => void
   onRetry?: (files: string[]) => void
-}
-
-export interface SshSendResult {
-  totalBytes: number
-  sentBytes: number
-  skippedBytes: number
-  elapsedMs: number
-  bytesPerSecond: number
-  retriedFiles: string[]
 }
 
 interface LocalEntry {
   rel: string
   localPath: string
   size: number
-}
-
-interface ProgressTracker {
-  startedAt: number
-  totalBytes: number
-  sentBytes: number
-  skippedBytes: number
-  transferredBytes: number
 }
 
 function validateRemotePath(remotePath: string): string {
@@ -260,7 +234,7 @@ async function verifyRemoteChecksums(
   return { ok: rc === 0 && failed.length === 0, failed, output }
 }
 
-export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSendResult> {
+export async function sendFilesOverSsh(options: SshSendOptions): Promise<{ sentBytes: number; bytesPerSecond: number }> {
   const { target, runner, signal, localRoot, files, timeoutMs, checksums, onProgress, onVerify, onRetry } = options
   const remoteRoot = validateRemotePath(options.remoteRoot)
   const entries = buildLocalEntries(localRoot, files)
@@ -273,25 +247,9 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
     return left
   }
 
-  const tracker: ProgressTracker = {
-    startedAt: Date.now(),
-    totalBytes,
-    sentBytes: 0,
-    skippedBytes: 0,
-    transferredBytes: 0,
-  }
-  const emitProgress = (): void => {
-    if (!onProgress) return
-    const elapsedMs = Math.max(1, Date.now() - tracker.startedAt)
-    onProgress({
-      transferredBytes: Math.min(tracker.totalBytes, tracker.transferredBytes),
-      totalBytes: tracker.totalBytes,
-      sentBytes: tracker.sentBytes,
-      skippedBytes: tracker.skippedBytes,
-      bytesPerSecond: tracker.sentBytes * 1000 / elapsedMs,
-      elapsedMs,
-    })
-  }
+  let sentBytes = 0
+  let transferredBytes = 0
+  const emitProgress = (): void => onProgress?.({ transferredBytes: Math.min(totalBytes, transferredBytes), sentBytes })
 
   const transferPass = async (passEntries: LocalEntry[], forceFull: Set<string>, countSkip: boolean): Promise<void> => {
     const probeEntries = passEntries.filter(entry => !forceFull.has(entry.rel) && checksums?.sums.has(entry.rel) === true)
@@ -305,18 +263,12 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
     for (const entry of passEntries) {
       const remoteSize = remoteSizes.get(entry.rel)
       if (remoteSize === entry.size) {
-        if (countSkip) {
-          tracker.skippedBytes += entry.size
-          tracker.transferredBytes += entry.size
-        }
+        if (countSkip) transferredBytes += entry.size
         continue
       }
       const resumeOffset = remoteSize !== undefined && remoteSize > 0 && remoteSize < entry.size ? remoteSize : 0
       if (resumeOffset > 0) {
-        if (countSkip) {
-          tracker.skippedBytes += resumeOffset
-          tracker.transferredBytes += resumeOffset
-        }
+        if (countSkip) transferredBytes += resumeOffset
         large.push({ entry, offset: resumeOffset })
       } else if (entry.size <= SMALL_FILE_MAX_BYTES) {
         small.push(entry)
@@ -351,8 +303,8 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
               ? '{ [ ! -L ' + quoted + ' ] || rm -f -- ' + quoted + "; } && printf -- '" + encoded + "' > " + quoted + '\n'
               : "printf -- '" + encoded + "' >> " + quoted + '\n'
             await writeChunk(stdin, cmd, feedSignal)
-            tracker.sentBytes += slice.length
-            tracker.transferredBytes += slice.length
+            sentBytes += slice.length
+            transferredBytes += slice.length
             emitProgress()
           }
         }
@@ -371,8 +323,8 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
         for await (const chunk of stream) {
           const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
           await writeChunk(stdin, buf, feedSignal)
-          tracker.sentBytes += buf.length
-          tracker.transferredBytes += buf.length
+          sentBytes += buf.length
+          transferredBytes += buf.length
           emitProgress()
         }
       })
@@ -384,7 +336,6 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
   await transferPass(entries, new Set(), true)
   transferMs += Math.max(1, Date.now() - t0)
 
-  let retriedFiles: string[] = []
   if (checksums) {
     onVerify?.()
     const firstCheck = await verifyRemoteChecksums(args, remoteRoot, checksums, runner, signal, remainingMs())
@@ -392,12 +343,10 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
       if (firstCheck.failed.length === 0) {
         throw new Error('The files in ' + remoteRoot + ' on the machine could not be checked against SHA256SUMS: ' + firstCheck.output.trim().slice(-500))
       }
-      retriedFiles = firstCheck.failed
-      onRetry?.(retriedFiles)
-      const byRel = new Map(entries.map(entry => [entry.rel, entry]))
-      const retryEntries = retriedFiles.map(rel => byRel.get(rel)).filter((entry): entry is LocalEntry => entry !== undefined)
+      onRetry?.(firstCheck.failed)
+      const again = new Set(firstCheck.failed)
       const tRetry = Date.now()
-      await transferPass(retryEntries, new Set(retriedFiles), false)
+      await transferPass(entries.filter(entry => again.has(entry.rel)), again, false)
       transferMs += Math.max(1, Date.now() - tRetry)
       onVerify?.()
       const secondCheck = await verifyRemoteChecksums(args, remoteRoot, checksums, runner, signal, remainingMs())
@@ -407,13 +356,5 @@ export async function sendFilesOverSsh(options: SshSendOptions): Promise<SshSend
     }
   }
 
-  const bytesPerSecond = tracker.sentBytes > 0 ? tracker.sentBytes * 1000 / Math.max(1, transferMs) : 0
-  return {
-    totalBytes,
-    sentBytes: tracker.sentBytes,
-    skippedBytes: tracker.skippedBytes,
-    elapsedMs: transferMs,
-    bytesPerSecond,
-    retriedFiles,
-  }
+  return { sentBytes, bytesPerSecond: sentBytes * 1000 / transferMs }
 }
