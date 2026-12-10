@@ -1,0 +1,264 @@
+import { resolve } from 'node:path'
+import { type ToolCall, findToolByName, type ToolCallProgress, type ToolUseContext } from '../kit/tool.js'
+import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
+import { getCwd } from '../../platform/files/cwd.js'
+import { createDapSession, getDapSession } from '../../integrations/debugger/dapClient.js'
+import {
+  buildTarget,
+  configureConventional,
+  configurePreset,
+  type CppBuildRun,
+} from '../../integrations/ide/cppProject.js'
+import { discoverLaunchProfiles, getLaunchProfile, type LaunchProfile } from '../../integrations/ide/launchProfiles.js'
+import { runPreLaunchTask, type PreLaunchTask } from '../../integrations/ide/launchTasks.js'
+import type { OpResult as DebugResult } from '../debug/DebugTool.js'
+import { runDebugLaunch } from '../debug/call.js'
+import { runTestOperation } from '../test/call.js'
+import { type Input, type Output, type Route, type OpResult, lastActions, attachCall, resolveRequest, ownersOf, ownerBlocked, ownerAvailable, ownerRefusal } from './LaunchTool.js'
+
+function describeProfile(p: LaunchProfile): string {
+  const payload =
+    p.debug
+      ? `debug/run → ${p.debug.adapter}: ${p.debug.program}${p.debug.args?.length ? ` ${p.debug.args.join(' ')}` : ''}`
+      : p.attach
+        ? `attach → ${p.attach.adapter}: ${p.attach.pid !== undefined ? `process ${p.attach.pid}` : `port ${p.attach.port} on ${p.attach.host ?? '127.0.0.1'}`} — the Launch tool names it, the Debug tool attaches: ${attachCall(p)}`
+      : p.test
+        ? `test → ${p.test.framework} (${p.test.selectionLabel})`
+        : p.build
+          ? `build → ${p.build.preset ? `preset ${p.build.preset}` : 'conventional configure'}`
+          : (p.unityHeadless ?? p.blenderHeadless)
+            ? `operator-run → ${(p.unityHeadless ?? p.blenderHeadless)?.commandLine}`
+            : p.runnerRef
+              ? `${p.kind} → ${p.runnerRef.runner} runner profile ${p.runnerRef.profileId}`
+              : '(no payload)'
+  const routes: string[] = []
+  for (const op of ['test', 'debug'] as const) {
+    const request = resolveRequest(p, { op, profile: p.id })
+    if ('route' in request) {
+      const r = request.route
+      const cwd = r.tool === 'Debug' && r.cwd !== undefined && resolve(r.cwd) !== resolve(getCwd())
+        ? ` · cwd ${r.cwd} from the profile` : ''
+      routes.push(`  ${op} runs as: ${r.tool} ${JSON.stringify(r.input)}${cwd}`)
+    }
+  }
+  const note = p.unityHeadless?.note ?? p.blenderHeadless?.note
+  return [
+    `${p.id} [${p.kind}/${p.language}] ${p.label}`,
+    `  ${payload}`,
+    `  from: ${p.provenance}`,
+    ...(p.debug?.env ? [`  env: ${Object.keys(p.debug.env).join(', ') || '(none)'} — ${p.debug.envSource ?? 'launch.json env'}; these win over the shell's`] : []),
+    ...(p.preLaunchTask ? [`  preLaunchTask: ${describeTask(p.preLaunchTask)}`] : []),
+    ...routes,
+    ...(note ? [`  note: ${note}`] : []),
+    ...(p.droppedFields?.length ? [`  dropped (unrepresentable): ${p.droppedFields.join(', ')}`] : []),
+  ].join('\n')
+}
+
+function describeTask(task: PreLaunchTask): string {
+  return 'refused' in task
+    ? `'${task.label}' — REFUSED, debug and run will not start: ${task.refused}`
+    : `'${task.label}' runs first as ${task.argv.join(' ')}${task.cwd ? ` (cwd ${task.cwd})` : ''}; a non-zero exit stops the launch${task.matcherIgnored ? '; its problem matcher is not run' : ''}`
+}
+
+async function taskGate(p: LaunchProfile, context: ToolUseContext): Promise<{ refuse: OpResult } | { ranLine: string }> {
+  if (!p.preLaunchTask) return { ranLine: '' }
+  const outcome = await runPreLaunchTask(p.preLaunchTask, context?.abortController?.signal)
+  if (!outcome.ran) return { refuse: { result: outcome.reason, outcome: 'failed' } }
+  return { ranLine: `preLaunchTask '${outcome.label}' ran: ${outcome.argv.join(' ')} (exit 0${outcome.matcherIgnored ? '; its problem matcher is not run' : ''})\n` }
+}
+
+async function routeLine(p: LaunchProfile, route: Route, context: ToolUseContext, replaced: boolean): Promise<string> {
+  let line = `Launch ${p.id} ran as: ${route.tool} ${JSON.stringify(route.input)}`
+  const session = route.input.session ?? 'main'
+  if (route.tool === 'Debug' && route.cwd !== undefined && resolve(route.cwd) !== resolve(getCwd())) {
+    line += `; cwd ${route.cwd} from the profile`
+  }
+  if (replaced) line += `; it replaced the live session '${session}'`
+  if (route.tool === 'Debug' && session !== 'main') line += `; pass session:${JSON.stringify(session)} on every Debug call`
+  if (route.tool === 'Test' && route.input.op === 'debug' && (p.test?.selection.length ?? 0) > 1) {
+    line += `; ${p.test!.selection.length - 1} more failing test(s) — Test ${JSON.stringify({ op: 'debug', node: p.test!.selection[1] })} debugs another`
+  }
+  const tools = context?.options?.tools
+  if (tools && context.messages) {
+    const next = route.tool === 'Debug' || route.input.op === 'debug' ? 'Debug' : 'Test'
+    const tool = findToolByName(tools, next)
+    if (tool) {
+      const { buildSchemaNotSentHint } = await import('../../engine/tool-dispatch/schemaNotSentHint.js')
+      if (buildSchemaNotSentHint(tool, context.messages, tools, context.options.engineModel) !== null) {
+        line += `; load ${next} first: ToolSearch "select:${next}"`
+      }
+    }
+  }
+  return line
+}
+
+async function runRoute(p: LaunchProfile, route: Route, context: ToolUseContext, onProgress?: ToolCallProgress): Promise<OpResult> {
+  const owner = ownerFromToolUseContext(context)
+  const session = route.input.session ?? 'main'
+  const debugging = route.tool === 'Debug' || route.input.op === 'debug'
+  const replaced = debugging && getDapSession(owner, session) !== undefined
+  let op: DebugResult & { record?: Awaited<ReturnType<typeof runTestOperation>>['record'] }
+  try {
+    op = route.tool === 'Debug'
+      ? await runDebugLaunch(route.input, owner, { cwd: route.cwd, ...(route.env !== undefined ? { env: route.env } : {}), ...(route.module !== undefined ? { module: route.module } : {}) })
+      : await runTestOperation(route.input, context, onProgress)
+  } catch (err) {
+    op = { result: `${route.input.op} failed: ${(err as Error).message}`, outcome: 'failed' }
+  }
+  const summary = route.tool === 'Debug'
+    ? `debug ${p.id} (${p.label}) → Debug session '${session}' — ${op.debuggee ?? 'failed'}`
+    : route.input.op === 'debug'
+      ? `debug ${p.id} (${p.label}) → Test debug of ${route.input.node} in session '${session}' — ${op.outcome}`
+      : op.record
+        ? `test ${p.id} — ${op.record.counts.passed} passed · ${op.record.counts.failed} failed (${op.record.id})`
+        : `test ${p.id} — ${op.outcome}`
+  lastActions.get(owner).last = { at: Date.now(), summary }
+  const routed = { tool: route.tool, input: route.input }
+  return {
+    result: `${op.result}\n${await routeLine(p, route, context, replaced)}`,
+    outcome: op.outcome,
+    route: routed,
+    details: {
+      route: routed,
+      ...(op.details ?? {}),
+      ...(op.debuggee ? { debuggee: op.debuggee } : {}),
+      ...(op.record ? { testRun: { id: op.record.id, framework: op.record.framework, counts: op.record.counts, failures: op.record.failures.slice(0, 20) } } : {}),
+    },
+  }
+}
+
+async function runOp(input: Input, context: ToolUseContext, onProgress?: ToolCallProgress): Promise<OpResult> {
+  const owner = ownerFromToolUseContext(context)
+  const note = (summary: string): void => {
+    lastActions.get(owner).last = { at: Date.now(), summary }
+  }
+  if (input.op === 'list') {
+    const d = await discoverLaunchProfiles()
+    const lines = d.profiles.map(p => `${p.id} [${p.kind}/${p.language}] ${p.label}`)
+    return {
+      result:
+        (lines.length ? lines.join('\n') : 'no launch profiles discovered in this project') +
+        (d.skipped.length
+          ? `\nskipped launch.json configs:\n${d.skipped.map(s => `  ${s.name}: ${s.reason}`).join('\n')}`
+          : '') +
+        (d.sourceErrors.length
+          ? `\nsource notes:\n${d.sourceErrors.map(e => `  ${e.source}: ${e.error}`).join('\n')}`
+          : ''),
+      outcome: 'no-change',
+    }
+  }
+  if (input.op === 'last') {
+    const last = lastActions.peek(owner)?.last
+    return {
+      result: last ? `${new Date(last.at).toISOString()} — ${last.summary}` : 'no launch-profile action this session',
+      outcome: 'no-change',
+    }
+  }
+  if (!input.profile) return { result: input.op === 'inspect' ? 'inspect needs profile (an lp-… id from op:"list")' : `${input.op} needs profile`, outcome: 'failed' }
+  const p = await getLaunchProfile(input.profile)
+  if (!p) return { result: `no profile '${input.profile}' in the current discovery — re-run op:"list" (ids are content-stable; a changed source changes the id)`, outcome: 'failed' }
+  if (input.op === 'inspect') return { result: describeProfile(p), outcome: 'no-change' }
+  const request = resolveRequest(p, input)
+  const owners = ownersOf(request)
+  const blocked = owners.find(name => ownerBlocked(name, context))
+  if (blocked) return { result: ownerRefusal(input.op, blocked, true), outcome: 'failed' }
+  if ('refuse' in request) return request.refuse
+  const absent = owners.find(name => !ownerAvailable(name, context))
+  if (absent) return { result: ownerRefusal(input.op, absent, false), outcome: 'failed' }
+  const gate = 'route' in request || request.own === 'run' ? await taskGate(p, context) : { ranLine: '' }
+  if ('refuse' in gate) return gate.refuse
+  if ('route' in request) {
+    const routed = await runRoute(p, request.route, context, onProgress)
+    return gate.ranLine ? { ...routed, result: `${gate.ranLine}${routed.result}` } : routed
+  }
+  if (request.own === 'run') {
+    const sessionId = input.session ?? 'launch'
+    const session = await createDapSession({
+      owner,
+      id: sessionId,
+      adapterKey: p.debug!.adapter,
+      program: p.debug!.program,
+      args: p.debug!.args,
+      cwd: p.debug!.cwd ?? getCwd(),
+      ...(p.debug!.env !== undefined ? { env: p.debug!.env } : {}),
+      ...(p.debug!.module !== undefined ? { module: p.debug!.module } : {}),
+      breakpoints: undefined,
+      stopOnEntry: false,
+      noDebug: true,
+    })
+    const outcome = await session.waitForStopOutcome(15_000)
+    if (outcome.state === 'terminated') {
+      await session.drainOutput()
+      const tail = session.output.slice(-12).join('\n')
+      const ended = session.debuggeeEndDetail()
+      note(`run ${p.id} (${p.label}) — terminated: ${ended}`)
+      const { removeDapSession } = await import('../../integrations/debugger/dapClient.js')
+      await removeDapSession(owner, sessionId)
+      return {
+        result: `${gate.ranLine}ran ${p.label} — ${ended}${tail ? `\noutput:\n${tail}` : ''}`,
+        outcome: 'succeeded',
+      }
+    }
+    note(`run ${p.id} (${p.label}) — still running (session '${sessionId}')`)
+    return {
+      result: `${gate.ranLine}${p.label} is RUNNING in Debug session '${sessionId}' — read its output with Debug ${JSON.stringify({ op: 'output', session: sessionId })}; stop it with Debug ${JSON.stringify({ op: 'disconnect', session: sessionId })}`,
+      outcome: 'succeeded',
+    }
+  }
+  if (p.runnerRef && p.kind === 'build') {
+    const { runRunnerProfile } = await import('../../integrations/ide/projectRunners.js')
+    const out = await runRunnerProfile(p.runnerRef.profileId, { signal: context.abortController.signal })
+    if (out.state === 'unavailable') {
+      return { result: `build unavailable: ${out.reason}\nremedy: ${out.remedy}`, outcome: 'failed' }
+    }
+    if (out.state === 'stale-profile') {
+      return { result: `stale runner profile: ${out.reason}`, outcome: 'failed' }
+    }
+    const ok = out.record.exitCode === 0 && !out.record.verdictNote?.includes('did not exit cleanly')
+    const tail = out.record.outputTail.slice(-8).join('\n')
+    note(`build ${p.id} — ${ok ? 'green' : 'FAILED'}`)
+    return {
+      result: `${p.label}: exit ${out.record.exitCode ?? 'null'} (${out.record.durationMs}ms) — record mercury://test/run/${out.record.id}${tail ? `\n${tail}` : ''}`,
+      outcome: ok ? 'succeeded' : 'failed',
+    }
+  }
+  const steps: CppBuildRun[] = []
+  const configure = p.build!.preset ? await configurePreset(p.build!.preset) : await configureConventional()
+  steps.push(configure)
+  if (configure.exitCode === 0) {
+    steps.push(await buildTarget(p.build!.preset ? { preset: p.build!.preset } : {}))
+  }
+  const summary = steps
+    .map(s => `${s.op} exit ${s.exitCode ?? 'null'} (${s.durationMs}ms)${s.artifactRef ? ` · ${s.artifactRef}` : ''}`)
+    .join('\n')
+  const ok = steps.every(s => s.exitCode === 0)
+  const tail = steps.at(-1)?.outputTail.slice(-8).join('\n') ?? ''
+  note(`build ${p.id} — ${ok ? 'green' : 'FAILED'}`)
+  return {
+    result: `${p.label}:\n${summary}${tail ? `\n${tail}` : ''}`,
+    outcome: ok ? 'succeeded' : 'failed',
+  }
+}
+
+export const launchCall: ToolCall<Input, Output> = async (input, context, _canUseTool, _parentMessage, onProgress) => {
+  const startedAt = Date.now()
+  let op: OpResult
+  try {
+    op = await runOp(input, context, onProgress)
+  } catch (err) {
+    op = { result: `${input.op} failed: ${(err as Error).message}`, outcome: 'failed' }
+  }
+  const output: Output = { op: input.op, result: op.result, outcome: op.outcome, ...(op.route ? { route: op.route } : {}) }
+  return {
+    data: output,
+    effect: {
+      outcome: op.outcome,
+      operation: `launch.${input.op}`,
+      changedPaths: [],
+      evidence: op.result.split('\n')[0]?.slice(0, 160) ?? '',
+      startedAt,
+      completedAt: Date.now(),
+      ...(op.details ? { details: op.details } : {}),
+    },
+  }
+}

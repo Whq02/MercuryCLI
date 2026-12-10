@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { WebSocketServer } from 'ws'
-import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
+import { anthropicReply, holdOpen, openCloudBox, proofMark, rowsOf, until } from './cloudBox.ts'
 
 const CLAUDE = 'claude-opus-4-8'
 const GPT = 'gpt-5.5'
 const TOKEN = `canary-bearer-token-${randomUUID()}`
 const KEY = `canary-api-key-${randomUUID()}`
-const GO = '/tmp/proof-go'
+const GO = proofMark('go')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
@@ -74,7 +74,7 @@ try {
   check('on the Responses road, where the credential is an API key: the 400 that echoes it reaches the runner with the key struck', responses?.status === 200 && clean(responses.text) && responses.text.includes('authorization: [redacted]') && carried.responses!.includes(`Bearer ${KEY}`), { status: responses?.status, text: responses?.text.slice(0, 900), carried })
 
   const projects = join(box.work, 'config', 'projects')
-  const captures = (): string[] => existsSync(projects) ? readdirSync(projects, { recursive: true, encoding: 'utf8' }).filter(name => /(^|\/)openai-\d{3}-[^/]*\.json$/.test(name)) : []
+  const captures = (): string[] => existsSync(projects) ? readdirSync(projects, { recursive: true, encoding: 'utf8' }).filter(name => /^openai-\d{3}-.*\.json$/.test(basename(name))) : []
   const told = (responses?.frames.find(frame => (frame.yield as { isApiErrorMessage?: boolean } | undefined)?.isApiErrorMessage === true)?.yield as { message: { content: { text: string }[] } } | undefined)?.message.content[0]?.text
   check('that 400 on the Responses road tells the runner the provider\'s words and nothing of this computer: no folder under it, no session, no capture named, and no capture file is written here', told === 'API Error: OpenAI stream failed (openai-proof_refusal) — The request was refused; it carried authorization: [redacted]' && !responses!.text.includes(box.work) && captures().length === 0, { told, captures: captures() })
 

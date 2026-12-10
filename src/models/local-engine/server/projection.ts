@@ -22,6 +22,9 @@ const PROJECTED = /projected to use (\d+) MiB of device memory vs\. (\d+) MiB of
 const MEETS_TARGET = /will leave \d+ >= (\d+) MiB of free device memory/
 const MISSES_TARGET = /cannot meet free memory target of (\d+) MiB/
 const PAST_THE_FIT = /fitting params to free memory took|load_tensors:/
+const FIT_SUCCEEDED = /successfully fit params to free device memory/
+const FITTED_ROW = /- \S+ \(.*?\): +\d+ layers(?: \( *\d+ overflowing\))?, +(\d+) MiB used, +-?\d+ MiB free/g
+const PROJECTION_READING = 'to the fit result'
 const SHARED_MEMORY = /^MTL/
 const OWN_MEMORY = /^(CUDA|Vulkan)/
 
@@ -56,14 +59,15 @@ function parseLlamaProjection(text: string): LlamaProjection | undefined {
   }
   if (rows.length === 0) return undefined
   const memory = memoryOf(rows.map(row => row[1]!))
+  const fitted = FIT_SUCCEEDED.test(text) ? [...text.matchAll(FITTED_ROW)] : []
   return {
     device: rows.map(row => row[2]!).join(' + '),
     ...(memory !== undefined ? { memory } : {}),
     totalBytes: rows.reduce((sum, row) => sum + Number(row[3]), 0) * MIB,
     freeBytes: Number(projected[2]) * MIB,
-    projectedBytes: Number(projected[1]) * MIB,
+    projectedBytes: (fitted.length > 0 ? fitted.reduce((sum, row) => sum + Number(row[1]), 0) : Number(projected[1])) * MIB,
     targetBytes: Number(target[1]) * MIB,
-    meetsTarget: meets !== null,
+    meetsTarget: meets !== null || fitted.length > 0,
   }
 }
 
@@ -115,7 +119,7 @@ export function llamaProjectionKey(server: { path: string; build?: string | numb
       const stat = statSync(path)
       return [path, stat.size, stat.mtimeMs]
     })
-    return createHash('sha256').update(JSON.stringify([server.path, String(server.build ?? ''), server.commit ?? '', deviceBytes, stats, args])).digest('hex')
+    return createHash('sha256').update(JSON.stringify([PROJECTION_READING, server.path, String(server.build ?? ''), server.commit ?? '', deviceBytes, stats, args])).digest('hex')
   } catch (error) {
     if (isENOENT(error)) return undefined
     throw error
@@ -162,25 +166,31 @@ export async function askLlamaProjection(command: string, args: readonly string[
     }
     endWithProcess(child)
     if (child.pid !== undefined) io.onChild?.(child.pid)
+    let cut = false
     const end = (): void => {
       child.kill('SIGKILL')
     }
-    const timer = startTimeout(end, io.waitMs ?? LLAMA_PROJECTION_WAIT_MS)
+    const cutShort = (): void => {
+      cut = true
+      end()
+    }
+    const answered = (): boolean => PAST_THE_FIT.test(said) || parseLlamaProjection(said)?.meetsTarget === true
+    const timer = startTimeout(cutShort, io.waitMs ?? LLAMA_PROJECTION_WAIT_MS)
     const hear = (chunk: Buffer): void => {
       said += chunk.toString('utf8')
-      if (PAST_THE_FIT.test(said) || parseLlamaProjection(said) !== undefined) end()
+      if (answered()) end()
     }
     const done = (): void => {
       asking.delete(child)
       stopTimeout(timer)
-      io.signal?.removeEventListener('abort', end)
-      resolve(parseLlamaProjection(said))
+      io.signal?.removeEventListener('abort', cutShort)
+      resolve(cut && !answered() ? undefined : parseLlamaProjection(said))
     }
     child.stdout?.on('data', hear)
     child.stderr?.on('data', hear)
     child.once('error', done)
     child.once('close', done)
-    io.signal?.addEventListener('abort', end, { once: true })
-    if (io.signal?.aborted === true) end()
+    io.signal?.addEventListener('abort', cutShort, { once: true })
+    if (io.signal?.aborted === true) cutShort()
   })
 }

@@ -90,7 +90,7 @@ type FollowMode =
       readonly onData: (stream: 'stdout' | 'stderr', text: string, bytes: number) => void
     }
 
-type FollowAttempt = { readonly sshArgs: string[]; readonly close?: () => void }
+type FollowAttempt = { readonly sshArgs: string[]; readonly close?: () => void; readonly ended?: Promise<string> }
 
 type FollowSpec = {
   readonly id: string
@@ -257,10 +257,12 @@ export async function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, sign
     let exit: number | undefined
     let said = ''
     const parser = spec.mode.kind === 'streams' ? createStreamFrameParser(spec.mode.onData, ready) : undefined
+    const cut = new AbortController()
     try {
       const attempt: FollowAttempt = spec.prepare ? await spec.prepare(strictTarget, signal) : { sshArgs: runnerSshArgs(strictTarget) }
+      void attempt.ended?.then(why => { cut.abort(new Error(why)) })
       const session = await execute('ssh', [...attempt.sshArgs, buildFollowScript(spec)], {
-        signal,
+        signal: AbortSignal.any([signal, cut.signal]),
         ...(parser !== undefined ? { onStdout: chunk => parser.push(chunk) } : {}),
         log: (stream, text) => {
           if (stream === 'stderr') {
@@ -285,7 +287,8 @@ export async function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, sign
     } catch (error) {
       signal.throwIfAborted()
       if (error instanceof FollowStreamError) throw error
-      said = error instanceof Error ? error.message : String(error)
+      const why: unknown = cut.signal.aborted ? cut.signal.reason : error
+      said = why instanceof Error ? why.message : String(why)
     }
     if (hooks.active && !hooks.active()) throw new Error(`Runner ${spec.id} was taken down.`)
     if (/host key verification failed|remote host identification has changed/i.test(said + notes)) throw new Error(`SSH refused the runner’s host key (not saved or changed): ${stripTerminalControls((said || notes).split('\n').at(-1) ?? 'Host key verification failed')}`)

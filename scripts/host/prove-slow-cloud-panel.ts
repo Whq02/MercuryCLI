@@ -8,7 +8,7 @@ import { builtDist } from '../lib/builtProduct.ts'
 import { captureEngineEntry, posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
-import { openCloudBox } from './cloudBox.ts'
+import { openCloudBox, proofMark } from './cloudBox.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const FRAMES = process.argv[2] === '--frames' ? process.argv[3] : undefined
@@ -73,12 +73,14 @@ fake.listen(fakeSock, () => {
     console.log('FAKE-DAEMON-RUN heard=' + JSON.stringify(heard) + ' said=' + said.trim().replace(/\\s+/g, ' '))
   })
 })`
+const CI_RUNS = proofMark('ci-runs')
+const CI_GO = proofMark('ci-go')
 const READY_ASK = 'Reply with one line saying CI is ready'
 const TASK = 'AGENT-TASK make done.txt and commit it'
 const CI_SCRIPT = `echo "part $1 of $2 starting"
 if [ "$1" = 1 ]; then
-  runs=$(( $(cat /tmp/ci-runs 2>/dev/null || echo 0) + 1 )); echo $runs > /tmp/ci-runs
-  if [ $runs = 2 ]; then echo "part 1 holds"; while [ ! -e /tmp/ci-go ]; do sleep 0.2; done; fi
+  runs=$(( $(cat ${CI_RUNS} 2>/dev/null || echo 0) + 1 )); echo $runs > ${CI_RUNS}
+  if [ $runs = 2 ]; then echo "part 1 holds"; while [ ! -e ${CI_GO} ]; do sleep 0.2; done; fi
 fi
 i=0
 while [ $i -lt 300 ]; do echo "noise line $i of part $1"; i=$((i + 1)); done

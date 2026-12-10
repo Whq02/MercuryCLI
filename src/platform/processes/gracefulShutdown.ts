@@ -344,8 +344,8 @@ function onUnhandledRejection(reason: unknown): void {
 }
 
 function installSignalHandlers(): void {
-  const codes = { SIGINT: 130, SIGTERM: 143, SIGHUP: TERMINAL_GONE_EXIT_CODE } as const
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+  const codes = { SIGINT: 130, SIGTERM: 143, SIGHUP: TERMINAL_GONE_EXIT_CODE, SIGBREAK: 149 } as const
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) {
     process.on(signal, () => {
       if (signal === 'SIGHUP') markTerminalGone()
       if (signal === 'SIGINT' && isConsoleLent()) return
@@ -354,9 +354,6 @@ function installSignalHandlers(): void {
       gracefulShutdownSync(codes[signal])
     })
   }
-  process.on('SIGBREAK', () => {
-    gracefulShutdownSync(149)
-  })
 }
 
 function watchTheTerminal(): void {

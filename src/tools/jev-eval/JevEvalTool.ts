@@ -1,32 +1,16 @@
-import { buildTool, type ToolDef } from '../kit/tool.js'
-import { jevSystemOne } from '../../models/jev/jevClient.js'
-import type { JevRoad, JevStatus, JevWireFailureKind } from '../../models/jev/jevContract.js'
-import { jevKeyPresence, resolveJevApiKey } from '../../models/jev/jevKey.js'
-import { noteJevAttempt, noteJevWireFailure, settleJevCall, takeJevNotice } from '../../models/jev/jevLedger.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import { jevKeyPresence } from '../../models/jev/jevKey.js'
 import { readJevSettings } from '../../models/jev/jevSetting.js'
-import { jevAgentIdentity, jevStatus } from '../../models/jev/jevStatus.js'
+import { jevAgentIdentity } from '../../models/jev/jevStatus.js'
 import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
 import { JEV_EVAL_TOOL_META } from '../kit/meta/jevEval.js'
 import { JEV_EVAL_TOOL_NAME } from '../kit/names/jevEval.js'
 import { JEV_EVAL_MAX_RESULT_CHARS } from './constants.js'
 import { jevEvalFileOf } from './jevEvalEvidence.js'
-import { assembleJevEvalRequest } from './jevEvalRequest.js'
-import {
-  jevEvalAbortedText,
-  jevEvalBadRequestText,
-  jevEvalFailureEvidence,
-  jevEvalFailureText,
-  jevEvalRefusedText,
-  type JevEvalRow,
-  jevEvalTableText,
-  jevEvalUnansweredCount,
-  jevEvalUnavailableText,
-} from './jevEvalResult.js'
-import { type JevEvalInput, type JevEvalInputSchema, type JevEvalKind, jevEvalInputSchema } from './jevEvalSchema.js'
+import { type JevEvalInput, type JevEvalInputSchema, jevEvalInputSchema } from './jevEvalSchema.js'
 import { JEV_EVAL_DESCRIPTION, JEV_EVAL_PROMPT, JEV_EVAL_SEARCH_HINT } from './prompt.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
 
-interface JevEvalOutput {
+export interface JevEvalOutput {
   status: string
   text: string
 }
@@ -38,76 +22,6 @@ export function jevEvalEnabled(): boolean {
   return settings.subagents || jevAgentIdentity() === undefined
 }
 
-function unavailable(status: JevStatus, road: JevRoad = readJevSettings().road): JevEvalOutput {
-  return { status: status.kind, text: jevEvalUnavailableText(status, takeJevNotice(status.kind, road)) }
-}
-
-async function jevEvalCall(input: JevEvalInput, signal?: AbortSignal): Promise<JevEvalOutput> {
-  const agent = jevAgentIdentity()
-  const settings = readJevSettings()
-  const road = settings.road
-  const before = jevStatus(agent, Date.now(), settings)
-  if (before.kind !== 'ready') return unavailable(before, road)
-  const assembled = assembleJevEvalRequest(input, road)
-  if (!assembled.ok) return { status: 'refused', text: jevEvalRefusedText(assembled.reason) }
-  const key = resolveJevApiKey(hostEnv(), road)
-  if (key === undefined) return unavailable(jevStatus(agent, Date.now(), settings), road)
-  const rows: JevEvalRow[] = []
-  const flights: Promise<void>[] = []
-  for (const entry of assembled.items) {
-    const at = Date.now()
-    const admission = jevStatus(agent, at, settings)
-    const row: JevEvalRow = { label: entry.item.label, outcome: { kind: 'pending' } }
-    rows.push(row)
-    if (admission.kind !== 'ready') {
-      row.outcome = { kind: 'not-sent', status: admission }
-      continue
-    }
-    noteJevAttempt(at, agent?.id, road)
-    flights.push(
-      jevSystemOne(entry.request, key.key, { signal, road }).then(
-        outcome => {
-          row.outcome = outcome.ok ? { kind: 'answered', response: outcome.response, requestId: outcome.requestId, chargeUsd: 0 } : { kind: 'failed', failure: outcome.failure }
-        },
-        (error: unknown) => {
-          row.outcome = { kind: 'failed', failure: { kind: 'provider-down', detail: `no answer — ${error instanceof Error ? error.message : String(error)}` } }
-        },
-      ),
-    )
-  }
-  await Promise.all(flights)
-  const now = Date.now()
-  for (const row of rows) {
-    if (row.outcome.kind !== 'answered') continue
-    row.outcome.chargeUsd = settleJevCall(row.outcome.response.usage, row.outcome.response.model, now, road, row.outcome.requestId)
-  }
-  const noted = new Set<JevWireFailureKind>()
-  for (const row of rows) {
-    if (row.outcome.kind !== 'failed') continue
-    const failure = row.outcome.failure
-    if (failure.kind !== 'parse-failed' && failure.kind !== 'aborted' && noted.has(failure.kind)) continue
-    noted.add(failure.kind)
-    noteJevWireFailure(failure, now, Math.random, road)
-  }
-  const answered = rows.filter(row => row.outcome.kind === 'answered').length
-  const after = jevStatus(agent, now, settings)
-  if (answered === 0) {
-    const first = rows.find(row => row.outcome.kind === 'failed')
-    const failure = first?.outcome.kind === 'failed' ? first.outcome.failure : undefined
-    if (failure === undefined) return unavailable(after, road)
-    const count = jevEvalUnansweredCount(rows.length)
-    if (failure.kind === 'bad-request') return { status: 'bad-request', text: `${jevEvalBadRequestText(failure)}${count}` }
-    if (failure.kind === 'aborted') return { status: 'aborted', text: jevEvalAbortedText(road, flights.length, rows.length) }
-    if (after.kind === 'ready') return { status: failure.kind, text: `${jevEvalFailureText(failure)}${count}` }
-    const unavailableResult = unavailable(after, road)
-    const [headline, ...notices] = unavailableResult.text.split('\n')
-    return { ...unavailableResult, text: [`${headline} | ${jevEvalFailureEvidence(failure)}${count}`, ...notices].join('\n') }
-  }
-  const kinds: Record<string, JevEvalKind> = Object.fromEntries(input.questions.map(question => [question.id, question.kind]))
-  const table = jevEvalTableText({ rows, order: assembled.order, kinds, sources: assembled.sources })
-  return { status: 'ok', text: after.kind === 'ready' ? table : `${table}\n${unavailable(after, road).text}` }
-}
-
 function jevEvalFilePaths(input: Pick<JevEvalInput, 'evidence'>): string[] {
   return (input.evidence ?? []).flatMap(item => {
     const file = jevEvalFileOf(item)
@@ -115,7 +29,7 @@ function jevEvalFilePaths(input: Pick<JevEvalInput, 'evidence'>): string[] {
   })
 }
 
-export const JevEvalTool = buildTool({
+export const JevEvalTool = listedTool({
   name: JEV_EVAL_TOOL_NAME,
   searchHint: JEV_EVAL_SEARCH_HINT,
   shouldDefer: true,
@@ -172,7 +86,4 @@ export const JevEvalTool = buildTool({
       content: output.text,
     }
   },
-  async call(input, context) {
-    return { data: await jevEvalCall(input, context.abortController.signal) }
-  },
-} satisfies ToolDef<JevEvalInputSchema, JevEvalOutput>)
+} satisfies ListedToolDef<JevEvalInputSchema, JevEvalOutput>)

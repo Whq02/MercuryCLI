@@ -57,7 +57,7 @@ export async function startDispatch(
   if (answersInRows(invocation)) {
     const { refusedOutcome } = await import('../../daemon/runner/refusalEnvelope.js')
     setRunPreflightSignalWriter(code => {
-      const signal = code === 130 ? 'SIGINT' : code === 129 ? 'SIGHUP' : 'SIGTERM'
+      const signal = code === 130 ? 'SIGINT' : code === 129 ? 'SIGHUP' : code === 149 ? 'SIGBREAK' : 'SIGTERM'
       const outcome = refusedOutcome([`mercury run stopped before the turn (${signal})`], 'interrupt', 'interrupted')
       writeSync(1, `${JSON.stringify(outcome)}\n`)
     })

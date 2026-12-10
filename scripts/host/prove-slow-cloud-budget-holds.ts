@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
+import { anthropicReply, holdOpen, openCloudBox, proofMark, rowsOf, until } from './cloudBox.ts'
 
 const DEAR = 'claude-opus-4-8'
 const UNCOUNTED = 'claude-haiku-5-5'
@@ -10,7 +10,7 @@ const GEMINI = 'gemini-3.5-flash'
 const BUDGET = 3
 const TOKENS_A_PAGE = 1_500
 const REPLY_TOKENS = 4_096
-const GO = '/tmp/proof-go'
+const GO = proofMark('go')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {

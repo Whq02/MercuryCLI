@@ -2,9 +2,10 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { anthropicReply, openCloudBox, until } from './cloudBox.ts'
+import { anthropicReply, openCloudBox, proofMark, until } from './cloudBox.ts'
 
 const MODEL = 'claude-opus-4-8'
+const S0_UP = proofMark('s0-up')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
@@ -59,8 +60,8 @@ try {
   const agentKept = records().find(record => record.id === String(agentEnded.rows[0]?.runner))
   check('an agent runner record keeps kind agent', agentEnded.code === 0 && agentKept?.kind === 'agent', { code: agentEnded.code, agentKept })
 
-  const stopping = box.mercury(...ci, '--target', 'box:proof', '--shards', '2', '--parallel', '1', '--', 'sh', '-c', 'trap "exit 255" TERM; touch /tmp/proof-s0-up; sleep 30')
-  await until('shard 0 to start', () => spawnSync('docker', ['exec', box.container, 'test', '-e', '/tmp/proof-s0-up']).status === 0, 60_000)
+  const stopping = box.mercury(...ci, '--target', 'box:proof', '--shards', '2', '--parallel', '1', '--', 'sh', '-c', `trap "exit 255" TERM; touch ${S0_UP}; sleep 30`)
+  await until('shard 0 to start', () => spawnSync('docker', ['exec', box.container, 'test', '-e', S0_UP]).status === 0, 60_000)
   const live = records().find(record => record.status === 'running')
   const downed = live === undefined ? { status: -1, stdout: '', stderr: '' } : await box.mercury('cloud', 'down', live.id)
   const stopped = await stopping

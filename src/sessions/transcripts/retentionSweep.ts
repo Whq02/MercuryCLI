@@ -150,6 +150,15 @@ async function collectReferencedBlobDirs(transcriptPath: string, cutoff: Date): 
   }
 }
 
+async function olderThan(dir: string, cutoff: Date): Promise<boolean> {
+  try {
+    return (await getFsImplementation().stat(dir)).mtime < cutoff
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
+}
+
 async function sweepOldSessionFiles(): Promise<SweepResult> {
   const fs = getFsImplementation()
   const cutoff = computeCutoffDate()
@@ -167,6 +176,7 @@ async function sweepOldSessionFiles(): Promise<SweepResult> {
   for (const projectEntry of projectEntries) {
     if (!projectEntry.isDirectory()) continue
     const projectPath = join(projectsDir, projectEntry.name)
+    const projectStale = await olderThan(projectPath, cutoff)
     let entries: Awaited<ReturnType<typeof fs.readdir>>
     try {
       entries = await fs.readdir(projectPath)
@@ -180,12 +190,14 @@ async function sweepOldSessionFiles(): Promise<SweepResult> {
       if (entry.isDirectory()) {
         const sessionDir = join(projectPath, entry.name)
         const resultsDir = join(sessionDir, TOOL_RESULTS_SUBDIR)
+        const sessionStale = await olderThan(sessionDir, cutoff)
+        const resultsStale = await olderThan(resultsDir, cutoff)
         let resultEntries: Awaited<ReturnType<typeof fs.readdir>>
         try {
           resultEntries = await fs.readdir(resultsDir)
         } catch (error) {
           passedOver(error)
-          await fs.rmdir(sessionDir).catch(passedOver)
+          if (sessionStale) await fs.rmdir(sessionDir).catch(passedOver)
           continue
         }
 
@@ -203,6 +215,7 @@ async function sweepOldSessionFiles(): Promise<SweepResult> {
           if (referenced?.has(resEntry.name)) continue
           const resPath = join(resultsDir, resEntry.name)
           if (resEntry.isDirectory()) {
+            const blobsStale = await olderThan(resPath, cutoff)
             let blobFiles: Awaited<ReturnType<typeof fs.readdir>>
             try {
               blobFiles = await fs.readdir(resPath)
@@ -224,7 +237,7 @@ async function sweepOldSessionFiles(): Promise<SweepResult> {
                 errors++
               }
             }
-            await fs.rmdir(resPath).catch(passedOver)
+            if (blobsStale) await fs.rmdir(resPath).catch(passedOver)
           } else if (resEntry.isFile()) {
             try {
               const stats = await fs.stat(resPath)
@@ -238,8 +251,8 @@ async function sweepOldSessionFiles(): Promise<SweepResult> {
             }
           }
         }
-        await fs.rmdir(resultsDir).catch(passedOver)
-        await fs.rmdir(sessionDir).catch(passedOver)
+        if (resultsStale) await fs.rmdir(resultsDir).catch(passedOver)
+        if (sessionStale) await fs.rmdir(sessionDir).catch(passedOver)
       } else if (entry.isFile() && entry.name.endsWith('.cast')) {
         const castPath = join(projectPath, entry.name)
         try {
@@ -254,7 +267,7 @@ async function sweepOldSessionFiles(): Promise<SweepResult> {
         }
       }
     }
-    await fs.rmdir(projectPath).catch(passedOver)
+    if (projectStale) await fs.rmdir(projectPath).catch(passedOver)
   }
 
   return { messages, errors }

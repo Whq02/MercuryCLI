@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
+import { anthropicReply, holdOpen, openCloudBox, proofMark, rowsOf, until } from './cloudBox.ts'
 
 const MODEL = 'claude-opus-4-8'
 
@@ -16,7 +16,7 @@ const check = (label: string, ok: boolean, detail: unknown): void => {
 const provider = createServer((request, response) => {
   request.resume().on('end', () => {
     if (!(request.url ?? '').startsWith('/v1/messages')) return void response.writeHead(200, { 'content-type': 'application/json' }).end('{}')
-    anthropicReply(response, true, { model: MODEL, usage: { input_tokens: 1200, output_tokens: 30 }, shell: holdOpen('/tmp/proof-never') })
+    anthropicReply(response, true, { model: MODEL, usage: { input_tokens: 1200, output_tokens: 30 }, shell: holdOpen(proofMark('never')) })
   })
 })
 await new Promise<void>(listening => provider.listen(0, '127.0.0.1', listening))
