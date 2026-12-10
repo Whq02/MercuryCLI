@@ -23,6 +23,7 @@ export { openTurnRetries } from '../../src/engine/requests/withRetry.js'
 export { anthropicCallModel } from '../../src/models/roads/anthropic/streamCore.js'
 export { asSystemPrompt } from '../../src/engine/system-prompt/systemPromptType.js'
 export {
+  STREAM_FAULT_CONTINUATION_LIMIT,
   STREAM_FAULT_NO_PROGRESS_LIMIT,
   decideStreamFaultRecovery,
 } from '../../src/engine/loop/turn/judgements.js'

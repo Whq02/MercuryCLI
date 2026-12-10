@@ -3,6 +3,7 @@ import {
   EMPTY_STREAM_TRIES,
   PROVIDER_ID_SPACES,
   ROAD_STREAM_FAULT_POLICY,
+  STREAM_FAULT_CONTINUATION_LIMIT,
   STREAM_FAULT_NO_PROGRESS_LIMIT,
   anthropicCallModel,
   asSystemPrompt,
@@ -186,6 +187,13 @@ check('arrival completed-tail when typedEnd stands',
     sNoProg.kind === 'surface' && sNoProg.why === 'no-progress' &&
     sBudget.kind === 'surface' && sBudget.why === 'budget',
     JSON.stringify({ c1, c2, c3, sNoProg, sBudget }))
+  const last = decideStreamFaultRecovery({ continuableTail: true, recoveryCount: STREAM_FAULT_CONTINUATION_LIMIT - 1, noProgressStreak: 0, budgetElapsedMs: 1_000, budgetCapMs: 60_000 })
+  const over = decideStreamFaultRecovery({ continuableTail: true, recoveryCount: STREAM_FAULT_CONTINUATION_LIMIT, noProgressStreak: 0, budgetElapsedMs: 1_000, budgetCapMs: 60_000 })
+  check('a reply that adds text at every continuation is continued 8 times and no more: the stop is by the count, with budget left',
+    STREAM_FAULT_CONTINUATION_LIMIT === 8 &&
+    last.kind === 'continue' && last.attempt === STREAM_FAULT_CONTINUATION_LIMIT &&
+    over.kind === 'surface' && over.why === 'limit',
+    JSON.stringify({ last, over }))
 }
 
 {

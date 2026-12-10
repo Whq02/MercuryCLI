@@ -429,6 +429,8 @@ async function* maxOutputTokensRecovery(run: RunCtx, iter: IterationState, reply
   return undefined
 }
 
+const STREAM_FAULT_STOP_WORDS = { 'no-progress': '', budget: ' (patience budget spent)', limit: ' (the most for one reply)' } as const
+
 async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: NoToolReading): AsyncGenerator<RunEvent, SettledDecision | undefined> {
   const { emit } = run
   const { state, toolUseContext, messagesForRequest, tracking, overflowEpisode, assistantMessages } = iter
@@ -494,9 +496,7 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
       message: createSystemMessage(
         streamFaultNoticeLine(
           continuableStreamFaultTextOf(lastMessage),
-          decision.why === 'budget'
-            ? `stopped after ${streamFaultRecoveryCount} continuation${streamFaultRecoveryCount === 1 ? '' : 's'} (patience budget spent); the reply so far stands`
-            : `stopped after ${streamFaultRecoveryCount} continuation${streamFaultRecoveryCount === 1 ? '' : 's'}; the reply so far stands`,
+          `stopped after ${streamFaultRecoveryCount} continuation${streamFaultRecoveryCount === 1 ? '' : 's'}${STREAM_FAULT_STOP_WORDS[decision.why]}; the reply so far stands`,
         ),
         'warning',
       ),

@@ -1,5 +1,5 @@
 import { recordedSessionStarts, recordedToolShells } from '../../sessions/transcripts/concurrentSessions.js'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { heldByJob, runnerAbove } from '../host-os/peerMembership.js'
@@ -14,6 +14,8 @@ import { sessionJobsHolding, sessionOfJob } from './sessionJob.js'
 const ANCESTOR_DEPTH = 64
 const READ_TIMEOUT_MS = 5000
 const START_CLOCK_SLACK_MS = 2000
+const PROC_TICKS_PER_SECOND = 100
+const PS = process.platform === 'darwin' ? '/bin/ps' : 'ps'
 
 type ProcessRow = { ppid: number; group: number | null; session: number | null; startedAt: number | null }
 
@@ -40,8 +42,34 @@ const idOf = (value: string | undefined): number | null => {
   return Number.isInteger(id) && id > 0 ? id : null
 }
 
-async function processTable(): Promise<Map<number, ProcessRow> | null> {
-  const listed = await execFileNoThrow('ps', ['-A', '-o', 'pid=,ppid=,pgid=,sess=,etime='], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+function procTable(): Map<number, ProcessRow> | null {
+  let bootedAt: number
+  let names: string[]
+  try {
+    bootedAt = Date.now() - Number(readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000
+    names = readdirSync('/proc')
+  } catch {
+    return null
+  }
+  if (!Number.isFinite(bootedAt)) return null
+  const table = new Map<number, ProcessRow>()
+  for (const name of names) {
+    const pid = Number(name)
+    if (!Number.isInteger(pid)) continue
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+      const ticks = Number(fields[19])
+      table.set(pid, { ppid: Number(fields[1]), group: idOf(fields[2]), session: idOf(fields[3]), startedAt: Number.isFinite(ticks) ? bootedAt + (ticks / PROC_TICKS_PER_SECOND) * 1000 : null })
+    } catch {
+      continue
+    }
+  }
+  return table
+}
+
+async function psTable(): Promise<Map<number, ProcessRow> | null> {
+  const listed = await execFileNoThrow(PS, ['-A', '-o', 'pid=,ppid=,pgid=,sess=,etime='], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
   if (listed.code !== 0) return null
   const now = Date.now()
   const table = new Map<number, ProcessRow>()
@@ -52,7 +80,12 @@ async function processTable(): Promise<Map<number, ProcessRow> | null> {
     const seconds = secondsOf(fields[4]!)
     table.set(pid, { ppid: Number(fields[1]), group: idOf(fields[2]), session: idOf(fields[3]), startedAt: seconds === null ? null : now - seconds * 1000 })
   }
-  return table.has(process.pid) ? table : null
+  return table
+}
+
+async function processTable(): Promise<Map<number, ProcessRow> | null> {
+  const table = process.platform === 'linux' ? procTable() : await psTable()
+  return table?.has(process.pid) ? table : null
 }
 
 function forebears(table: Map<number, ProcessRow>, from = process.pid): number[] {
@@ -152,9 +185,11 @@ async function sessionOfProcess(pid: number): Promise<string | null> {
 }
 
 export async function processCommand(pid: number): Promise<string | null> {
-  const read = process.platform === 'win32'
-    ? await cim(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").Name`)
-    : await execFileNoThrow('ps', ['-o', 'args=', '-p', String(pid)], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+  if (process.platform !== 'win32') {
+    const program = basename((await processArgv(pid))?.[0] ?? '')
+    return program === '' ? null : program
+  }
+  const read = await cim(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").Name`)
   const name = read.code === 0 ? read.stdout.trim().split(/\s+/)[0]!.split(/[\\/]/).pop() ?? '' : ''
   return name === '' ? null : name
 }
@@ -182,7 +217,7 @@ async function argvsOf(pids: readonly number[]): Promise<Map<number, readonly st
     }
     return argvs
   }
-  const read = await execFileNoThrow('ps', ['-ww', '-o', 'pid=,args=', '-p', pids.join(',')], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+  const read = await execFileNoThrow(PS, ['-ww', '-o', 'pid=,args=', '-p', pids.join(',')], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
   for (const line of read.stdout.split('\n')) {
     const [pid, ...argv] = wordsOf(line)
     if (pid !== undefined && pids.includes(Number(pid))) argvs.set(Number(pid), processArguments(Number(pid)) ?? argv)
