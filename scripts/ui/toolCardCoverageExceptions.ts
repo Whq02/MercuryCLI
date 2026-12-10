@@ -8,14 +8,6 @@ export type CoverageExceptionRange = {
 }
 
 export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly CoverageExceptionRange[]>> = {
-  "src/engine/user-input/BashModeProgress.tsx": [
-    {
-      "start": 43,
-      "end": 43,
-      "kind": "unmigrated",
-      "reason": "Registered bashToolView progress dispatch activates when Bash migrates in Stage 1"
-    }
-  ],
   "src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx": [
     {
       "start": 74,
@@ -1010,19 +1002,19 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
   ],
   "src/permissions/cards/bash/ShellPermissionRequest.tsx": [
     {
-      "start": 136,
-      "end": 136,
+      "start": 135,
+      "end": 135,
       "kind": "unrenderable",
       "reason": "Defensive non-ask behavior fallback in suggestions memo (PermissionRequest only mounts on behavior === ask)"
     },
     {
-      "start": 150,
-      "end": 151,
+      "start": 149,
+      "end": 150,
       "kind": "unrenderable",
       "reason": "Interactive handleEditablePrefixChange keyboard input handler"
     },
     {
-      "start": 159,
+      "start": 158,
       "end": 160,
       "kind": "unrenderable",
       "reason": "Unreachable callback passed to getCompoundCommandPrefixesStatic stub in src/platform/shell/bash/prefix.ts (always returns [])"
@@ -1894,50 +1886,50 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
   ],
   "src/permissions/cards/powershell/PowerShellPermissionRequest.tsx": [
     {
-      "start": 50,
-      "end": 50,
+      "start": 49,
+      "end": 49,
       "kind": "unrenderable",
       "reason": "Interactive permission:toggleDebug keybinding callback"
     },
     {
-      "start": 66,
-      "end": 66,
+      "start": 65,
+      "end": 65,
       "kind": "unrenderable",
       "reason": "Defensive non-ask behavior fallback in suggestions memo (PermissionRequest only mounts on behavior === ask)"
     },
     {
-      "start": 84,
-      "end": 85,
+      "start": 83,
+      "end": 84,
       "kind": "unrenderable",
       "reason": "Platform/pwsh-dependent static prefix suggestion branch (skipped by NEVER_SUGGEST fixture for cross-OS determinism)"
     },
     {
-      "start": 92,
-      "end": 93,
+      "start": 91,
+      "end": 92,
       "kind": "unrenderable",
       "reason": "Interactive handleEditablePrefixChange keyboard input handler"
     },
     {
-      "start": 119,
-      "end": 153,
+      "start": 118,
+      "end": 152,
       "kind": "unrenderable",
       "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
     },
     {
-      "start": 161,
-      "end": 161,
+      "start": 160,
+      "end": 160,
       "kind": "unrenderable",
       "reason": "Interactive focusedOption === no branch of canAmend (requires arrow-key focus change)"
     },
     {
-      "start": 183,
-      "end": 188,
+      "start": 182,
+      "end": 187,
       "kind": "unrenderable",
       "reason": "Unreachable non-string command fallback JSX after PowerShellTool.inputSchema.parse() guarantees command is string"
     },
     {
-      "start": 203,
-      "end": 206,
+      "start": 202,
+      "end": 205,
       "kind": "unrenderable",
       "reason": "Interactive ctrl+d permission:toggleDebug debug panel (requires keyboard event)"
     }
@@ -2502,6 +2494,20 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 41,
       "kind": "unmigrated",
       "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
+    }
+  ],
+  "src/screen/tool-views/kit/BackgroundHint.tsx": [
+    {
+      "start": 13,
+      "end": 13,
+      "kind": "unrenderable",
+      "reason": "Default empty props destructuring fallback in BackgroundHint (React always passes a props object)"
+    },
+    {
+      "start": 17,
+      "end": 19,
+      "kind": "unrenderable",
+      "reason": "Interactive task:background keybinding callback in BackgroundHint"
     }
   ],
   "src/screen/tool-views/kit/bridgeToolRows.tsx": [
@@ -3362,20 +3368,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 57,
       "kind": "unmigrated",
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/shell/rows.tsx": [
-    {
-      "start": 121,
-      "end": 121,
-      "kind": "unrenderable",
-      "reason": "Default empty props destructuring fallback in BackgroundHint (React always passes a props object)"
-    },
-    {
-      "start": 125,
-      "end": 127,
-      "kind": "unrenderable",
-      "reason": "Interactive task:background keybinding callback in BackgroundHint"
     }
   ],
   "src/tools/skill/rows.tsx": [

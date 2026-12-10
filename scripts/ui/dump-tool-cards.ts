@@ -75,7 +75,7 @@ export async function runToolCardDump(options: {
     const { MessageResponse } = await import('../../src/tools/kit/MessageResponse.js')
     const { FileEditToolUseRejectedMessage } = await import('../../src/screen/tool-views/kit/FileEditToolUseRejectedMessage.js')
     const { EditDiff } = await import('../../src/screen/tool-views/kit/EditDiff.js')
-    const { BackgroundHint } = await import('../../src/tools/shell/rows.js')
+    const { BackgroundHint } = await import('../../src/screen/tool-views/kit/BackgroundHint.js')
     const { setIsInteractive, getIsInteractive } = await import('../../src/boot/process-state/processState.js')
     const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.js')
     const { noSessionConnector } = await import('../../src/engine/connector/noSessionConnector.js')

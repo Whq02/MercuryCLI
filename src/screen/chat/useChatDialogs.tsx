@@ -4,6 +4,7 @@ import { CostThresholdDialog } from '../../models/usage/CostThresholdDialog.js';
 import { CrashResumeDialog } from './CrashResumeDialog.js';
 import { ElicitationDialog } from '../mcp/ElicitationDialog.js';
 import { BackgroundTasksDialog } from '../tasks/BackgroundTasksDialog.js';
+import { BackgroundHint } from '../tool-views/kit/BackgroundHint.js';
 import type { CompactWorkControls, CompactWorkFocus } from '../tasks/CompactWorkSummary.js';
 import type { useNotifications } from '../notifications/notifications.js';
 import { Box, type DOMElement, measureElement } from '../themedRenderer.js';
@@ -165,14 +166,19 @@ export function useChatDialogsView({
   const toolJSXRef = useRef(toolJSX);
   toolJSXRef.current = toolJSX;
 
-  const dialogSlot: React.ReactNode = toolJSX?.jsx ? (
+  const toolJSXNode: React.ReactNode = toolJSX?.backgroundHint ? (
+    <BackgroundHint onBackground={toolJSX.backgroundHint.onBackground} />
+  ) : (
+    toolJSX?.jsx ?? null
+  );
+  const dialogSlot: React.ReactNode = toolJSXNode ? (
     <Box ref={dialogSlotRef} width="100%" flexDirection="column">
-      {toolJSX.jsx}
+      {toolJSXNode}
     </Box>
   ) : null;
   const centredModal: React.ReactNode = compactDetailUp ? <BackgroundTasksDialog entry="compact-summary" compactControls={compactWork} onDone={() => compactWork.set('composer')} toolUseContext={getToolUseContext(messages, [], new AbortController(), focusedEffectiveModel)} /> : centredModalUp ? dialogSlot : null;
   const bottomImmediateJsx: React.ReactNode = localJsx && !fullscreen && toolJSX!.isImmediate ? dialogSlot : null;
-  const inlineToolJsx = toolJSX?.jsx && !centredModal && !bottomImmediateJsx ? dialogSlot : null;
+  const inlineToolJsx = toolJSXNode && !centredModal && !bottomImmediateJsx ? dialogSlot : null;
 
   const focusedBottomDialog: React.ReactNode = chatSurfaceCovered ? null :
     focusedInputDialog === 'elicitation' && elicitationQueue[0] ? (

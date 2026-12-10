@@ -76,6 +76,7 @@ export function advanceToolCallChain(
 
 type ToolTerminalFrame = {
   jsx: React.ReactNode | null
+  backgroundHint?: { onBackground?: () => void }
   shouldHideComposer: boolean
   shouldContinueAnimation?: true
   showSpinner?: boolean

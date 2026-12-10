@@ -17,6 +17,7 @@ import { TranscriptFooter, type useChatSearch } from './useChatSearch.js';
 import type { useChatRewindPickerView } from './useChatRewindPicker.js';
 import type { useChatStatusStrip } from './useChatStatus.js';
 import { AnimatedTitle, type useChatTitle } from './useChatTitle.js';
+import { BackgroundHint } from '../tool-views/kit/BackgroundHint.js';
 import type { useChatTools } from './useChatTools.js';
 
 export type ChatKeysArgs = Omit<React.ComponentProps<typeof ChatKeys>, 'children'>;
@@ -36,7 +37,11 @@ export function chatLegacyTree({ title, titleAnimating, toolJSX, dumpMode, showA
         <ChatKeys {...keys}>
           <Box flexDirection="column">
             {messagesList}
-            {toolJSX?.jsx ?? null}
+            {toolJSX?.backgroundHint ? (
+              <BackgroundHint onBackground={toolJSX.backgroundHint.onBackground} />
+            ) : (
+              toolJSX?.jsx ?? null
+            )}
             <TranscriptFooter
               toggleChord={getShortcutDisplay('app:toggleTranscript', 'Global', 'ctrl+o')}
               expandChord={getShortcutDisplay('transcript:toggleShowAll', 'Transcript', 'ctrl+e')}

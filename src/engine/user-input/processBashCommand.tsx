@@ -16,7 +16,7 @@ import {
 import { resolveDefaultShell } from '../../platform/shell/resolveDefaultShell.js'
 import { isPowerShellToolEnabled } from '../../tools/kit/shellTools.js'
 import { bashToolAvailable, WINDOWS_BASH_NOTICE } from '../../platform/shell/windowsShellRoad.js'
-import { BashTool, type Out } from '../../tools/shell/BashTool.tsx'
+import { BashTool, type Out } from '../../tools/shell/BashTool.js'
 import { BashModeProgress } from './BashModeProgress.js'
 import type { ProcessUserInputContext } from './processUserInput.js'
 
@@ -68,7 +68,7 @@ export async function processBashCommand(
 
   const usePowerShell = resolveDefaultShell() === 'powershell' && isPowerShellToolEnabled()
   const tool = usePowerShell
-    ? (await import('../../tools/powershell/PowerShellTool.tsx')).PowerShellTool
+    ? (await import('../../tools/powershell/PowerShellTool.js')).PowerShellTool
     : BashTool
 
   if (!usePowerShell && !bashToolAvailable()) {

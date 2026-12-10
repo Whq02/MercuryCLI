@@ -1,5 +1,10 @@
 
 export const TOOL_USE_LINE_MAX_CHARS = 160
+const TOOL_USE_SUMMARY_LIMIT = 100
+
+export function truncateForSummary(command: string): string {
+  return command.length > TOOL_USE_SUMMARY_LIMIT ? command.slice(0, TOOL_USE_SUMMARY_LIMIT) : command
+}
 
 export function oneLineCommandDisplay(
   command: string,

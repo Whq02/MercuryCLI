@@ -1,11 +1,14 @@
 import type { SearchOrReadClassification } from './tool.js'
+import { BASH_TOOL_META } from './meta/bash.js'
 import { EDIT_TOOL_META } from './meta/edit.js'
 import { GLOB_TOOL_META } from './meta/glob.js'
 import { GREP_TOOL_META } from './meta/grep.js'
+import { MONITOR_TOOL_META } from './meta/monitor.js'
 import { NOTEBOOK_EDIT_TOOL_META } from './meta/notebookEdit.js'
+import { POWERSHELL_TOOL_META } from './meta/powershell.js'
 import { READ_TOOL_META } from './meta/read.js'
+import { TASK_STOP_TOOL_META } from './meta/taskStop.js'
 import { WRITE_TOOL_META } from './meta/write.js'
-
 export interface ToolMeta<TInput = any> {
   readonly name: string
   readonly aliases?: readonly string[]
@@ -17,11 +20,15 @@ export interface ToolMeta<TInput = any> {
 }
 
 export {
+  BASH_TOOL_META,
   EDIT_TOOL_META,
   GLOB_TOOL_META,
   GREP_TOOL_META,
+  MONITOR_TOOL_META,
   NOTEBOOK_EDIT_TOOL_META,
+  POWERSHELL_TOOL_META,
   READ_TOOL_META,
+  TASK_STOP_TOOL_META,
   WRITE_TOOL_META,
 }
 
@@ -55,6 +62,10 @@ export const TOOL_META_LIST: readonly ToolMeta[] = [
   EDIT_TOOL_META,
   WRITE_TOOL_META,
   NOTEBOOK_EDIT_TOOL_META,
+  BASH_TOOL_META,
+  POWERSHELL_TOOL_META,
+  MONITOR_TOOL_META,
+  TASK_STOP_TOOL_META,
 ]
 
 const TOOL_META_INDEX = buildToolMetaIndex(TOOL_META_LIST)

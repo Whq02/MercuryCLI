@@ -29,9 +29,14 @@ const MIGRATED_READ_ONLY_EXPECTATIONS: Readonly<Record<string, Array<{ input: Re
   Edit: [{ input: { file_path: '/workspace/demo-repo/src/index.ts', old_string: 'a', new_string: 'b' }, expected: false }],
   Write: [{ input: { file_path: '/workspace/demo-repo/src/index.ts', content: 'x' }, expected: false }],
   NotebookEdit: [{ input: { notebook_path: '/workspace/demo-repo/nb.ipynb', new_source: 'x' }, expected: false }],
+  Bash: [{ input: { command: 'rm -rf /tmp/demo' }, expected: false }],
+  PowerShell: [{ input: { command: 'Remove-Item foo.txt' }, expected: false }],
+  Monitor: [{ input: { command: 'tail -f app.log', description: 'logs' }, expected: false }],
+  TaskStop: [{ input: { task_id: 'b1' }, expected: false }],
 }
 
-const MIGRATED_TOOL_DIRS_RE = /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit)\//
+const MIGRATED_TOOL_DIRS_RE =
+  /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop)\//
 
 const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx',
@@ -41,13 +46,17 @@ const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/file-write/SqliteDeletePermissionRequest.tsx',
   'src/permissions/cards/notebook-edit/NotebookEditPermissionRequest.tsx',
   'src/permissions/cards/notebook-edit/NotebookEditDiff.tsx',
+  'src/permissions/cards/bash/ShellPermissionRequest.tsx',
+  'src/permissions/cards/bash/shellAskOptions.tsx',
+  'src/permissions/cards/powershell/PowerShellPermissionRequest.tsx',
+  'src/permissions/cards/powershell/powershellAskOptions.tsx',
+  'src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx',
 ]
 
 const MIGRATED_PERMISSION_CARD_SET: ReadonlySet<string> = new Set(MIGRATED_PERMISSION_CARDS)
 
 const MIGRATED_VIEW_FILES_RE =
-  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage)\.tsx)$/
-
+  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage|BackgroundHint)\.tsx)$/
 const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
   'src/screen/cockpit/critterData.ts',
   'src/screen/cockpit/uiClock.ts',
@@ -277,13 +286,17 @@ export async function checkToolViewContract(): Promise<{
   const { EditTool } = await import('../../src/tools/edit/EditTool.js')
   const { WriteTool } = await import('../../src/tools/write/WriteTool.js')
   const { NotebookEditTool } = await import('../../src/tools/notebook-edit/NotebookEditTool.js')
+  const { BashTool } = await import('../../src/tools/shell/BashTool.js')
+  const { PowerShellTool } = await import('../../src/tools/powershell/PowerShellTool.js')
+  const { MonitorTool } = await import('../../src/tools/monitor/MonitorTool.js')
+  const { TaskStopTool } = await import('../../src/tools/task-stop/TaskStopTool.js')
 
   const failures: string[] = []
   const declaredByName = new Map(getAllDeclaredTools().map(tool => [tool.name, tool]))
   const views = registeredToolViews()
 
-  if (views.length < 6) {
-    failures.push(`expected at least 6 registered tool views (Grep, Glob, Read, Edit, Write, NotebookEdit), got ${views.length}`)
+  if (views.length < 10) {
+    failures.push(`expected at least 10 registered tool views, got ${views.length}`)
   }
 
   for (const [label, fn] of [
@@ -442,6 +455,10 @@ export async function checkToolViewContract(): Promise<{
     ['EditTool', EditTool, 'Update'],
     ['WriteTool', WriteTool, 'Write'],
     ['NotebookEditTool', NotebookEditTool, 'Edit Notebook'],
+    ['BashTool', BashTool, 'Bash'],
+    ['PowerShellTool', PowerShellTool, 'PowerShell'],
+    ['MonitorTool', MonitorTool, 'Monitor'],
+    ['TaskStopTool', TaskStopTool, 'Stop Task'],
   ] as const) {
     for (const [key, sentinel] of Object.entries(DEFAULT_TOOL_RENDERERS)) {
       if ((tool as Record<string, unknown>)[key] !== sentinel) {
@@ -475,6 +492,10 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/read/ReadTool.ts',
     'src/tools/edit/EditTool.ts',
     'src/tools/write/WriteTool.ts',
+    'src/tools/shell/BashTool.ts',
+    'src/tools/powershell/PowerShellTool.ts',
+    'src/tools/monitor/MonitorTool.ts',
+    'src/tools/task-stop/TaskStopTool.ts',
   ] as const
   const cardEntries = [
     ...MIGRATED_PERMISSION_CARDS,
@@ -741,11 +762,18 @@ export const MIGRATED_TOOL_VIEW_PREFIXES: readonly string[] = [
   'src/tools/edit/',
   'src/tools/write/',
   'src/tools/notebook-edit/',
+  'src/tools/shell/',
+  'src/tools/powershell/',
+  'src/tools/monitor/',
+  'src/tools/task-stop/',
   'src/screen/tool-views/',
   'src/tools/kit/meta/',
   ...MIGRATED_PERMISSION_CARDS,
   'src/permissions/cards/file-dialog/FilePermissionDialog.tsx',
   'src/permissions/cards/ConsentFileEditDiff.tsx',
+  'src/screen/messages/UserBashOutputMessage.tsx',
+  'src/screen/shell-output/ShellLiveTail.tsx',
+  'src/screen/shell-output/ShellProgressMessage.tsx',
 ]
 
 export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
@@ -764,13 +792,10 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/permissions/cards/ask-user-question/QuestionView.tsx",
   "src/permissions/cards/ask-user-question/askUserQuestionParts.tsx",
   "src/permissions/cards/ask-user-question/previewQuestionBody.tsx",
-  "src/permissions/cards/bash/ShellPermissionRequest.tsx",
   "src/permissions/cards/change-set/ChangeSetPermissionRequest.tsx",
   "src/permissions/cards/computer/ComputerPermissionRequest.tsx",
   "src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx",
-  "src/permissions/cards/powershell/PowerShellPermissionRequest.tsx",
   "src/permissions/cards/rule-manager/PermissionRuleInput.tsx",
-  "src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx",
   "src/permissions/cards/skill/SkillPermissionRequest.tsx",
   "src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx",
   "src/screen/agents/ColorPicker.tsx",
@@ -803,7 +828,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/screen/messages/MercuryFoldSummary.tsx",
   "src/screen/messages/SystemAPIErrorMessage.tsx",
   "src/screen/messages/SystemTextMessage.tsx",
-  "src/screen/messages/UserBashOutputMessage.tsx",
   "src/screen/messages/UserLocalCommandOutputMessage.tsx",
   "src/screen/messages/UserTextMessage.tsx",
   "src/screen/messages/collapseReadSearch.ts",
@@ -815,8 +839,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/screen/session-chooser/SessionPreview.tsx",
   "src/screen/settings/config/configRowsCrew.tsx",
   "src/screen/settings/config/configRowsView.tsx",
-  "src/screen/shell-output/ShellLiveTail.tsx",
-  "src/screen/shell-output/ShellProgressMessage.tsx",
   "src/screen/tasks/CrewmateDetailDialog.tsx",
   "src/tools/apollo-review/ApolloReviewTool.tsx",
   "src/tools/apollo-review/rows.tsx",
@@ -858,24 +880,18 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/lsp/rows.tsx",
   "src/tools/mcp/rows.tsx",
   "src/tools/memory/rows.tsx",
-  "src/tools/powershell/PowerShellTool.tsx",
-  "src/tools/powershell/rows.tsx",
   "src/tools/read-mcp-resource/rows.tsx",
   "src/tools/record-convention/rows.tsx",
   "src/tools/resume-crewmate/rows.tsx",
   "src/tools/rewind/RewindTool.tsx",
   "src/tools/schedule-wakeup/rows.tsx",
   "src/tools/service/rows.tsx",
-  "src/tools/shell/BashTool.tsx",
-  "src/tools/shell/BashToolResultMessage.tsx",
-  "src/tools/shell/rows.tsx",
   "src/tools/skill/SkillTool.ts",
   "src/tools/skill/rows.tsx",
   "src/tools/sleep/SleepTool.tsx",
   "src/tools/sleep/newInputWatch.ts",
   "src/tools/structure/rows.tsx",
   "src/tools/structured-output/StructuredOutputTool.ts",
-  "src/tools/task-stop/rows.tsx",
   "src/tools/test/rows.tsx",
   "src/tools/testing-permission/TestingPermissionTool.tsx",
   "src/tools/tool-search/prompt.ts",

@@ -10,7 +10,7 @@ import { detectEncodingForResolvedPath } from '../../../platform/files/syncFileR
 import {
   applySedSubstitution,
   type SedEditInfo,
-} from '../../../tools/shell/sedEditParser.js'
+} from '../../../platform/shell/bash/sedEditParser.js'
 import { ConsentFileEditDiff } from '../ConsentFileEditDiff.js'
 import { FilePermissionDialog } from '../file-dialog/FilePermissionDialog.js'
 import type { ToolInput } from '../file-dialog/permissionOptions.js'

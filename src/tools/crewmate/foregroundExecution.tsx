@@ -50,7 +50,7 @@ import { emitBackgroundCrewmateRows } from '../../engine/task-framework/sdkCrewm
 import { getTaskOutputPath } from '../../engine/task-framework/diskOutput.js'
 import { getAssistantMessageContentLength } from '../../engine/context-window/contextTokenCount.js'
 import { BASH_TOOL_NAME } from '../kit/names/bash.js'
-import { BackgroundHint } from '../shell/rows.js'
+import { BackgroundHint } from '../../screen/tool-views/kit/BackgroundHint.js'
 import { READ_TOOL_NAME } from '../kit/names/read.js'
 import { noteOverloadDeath, overloadDeathNotifies, overloadNoticeWords } from '../../engine/tasks/local-agent/crewmateOverload.js'
 import {

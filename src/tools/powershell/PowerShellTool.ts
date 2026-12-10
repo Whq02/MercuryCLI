@@ -31,11 +31,7 @@ import { getCachedPowerShellPath } from '../../platform/shell/powershellDetectio
 import { firstCommandWord } from '../kit/shellTools.js'
 import { powershellToolHasPermission } from './powershellPermissions.js'
 import { assertShellLeases } from '../shell/leaseTargets.js'
-import { hasSyncSecurityConcerns, isReadOnlyCommand, resolveToCanonical, stripPowerShellQuotes } from './readOnlyValidation.js'
-import { pinnedCommandAnalysis } from '../../permissions/rules/decision/commandAnalysis.js'
-import {
-  BackgroundHint,
-} from '../shell/rows.js'
+import { POWERSHELL_TOOL_META } from '../kit/meta/powershell.js'
 import {
   applyShellOutputFilter,
   buildImageToolResult,
@@ -48,13 +44,6 @@ import {
   stripEmptyLines,
 } from '../../platform/shell/shellOutput.js'
 import { maxOutputCharsField, readMaxOutputChars, refuseMaxOutputChars } from '../shell/maxOutputChars.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolUseQueuedMessage,
-} from './rows.js'
 import type { PowerShellProgress } from '../kit/toolProgress.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { existsSync } from 'node:fs'
@@ -71,7 +60,8 @@ import {
   PERSISTED_PREVIEW_LINE_CAP_CHARS,
   readFileCall,
 } from '../../platform/text/cutOutput.js'
-import { isOutputLineTruncated } from '../kit/truncatedOutput.js'
+import { resolveToCanonical } from './readOnlyValidation.js'
+import { pinnedCommandAnalysis } from '../../permissions/rules/decision/commandAnalysis.js'
 import { pinnedGitBash } from '../../platform/files/windowsPaths.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
@@ -140,31 +130,6 @@ type Out = {
 }
 
 
-const NEUTRAL = new Set(['write-output', 'write-host'])
-const SEARCH = new Set(['select-string', 'get-childitem', 'findstr', 'where.exe'])
-const READ = new Set(['get-content', 'get-item', 'test-path', 'resolve-path', 'get-process', 'get-service', 'get-childitem', 'get-location', 'get-filehash', 'get-acl', 'format-hex'])
-
-function isSearchOrRead(command: string): { isSearch: boolean; isRead: boolean } {
-  const trimmed = command.trim()
-  if (trimmed === '') return { isSearch: false, isRead: false }
-  if (hasSyncSecurityConcerns(trimmed)) return { isSearch: false, isRead: false }
-  const unquoted = stripPowerShellQuotes(trimmed)
-  const withoutSafeRedirects = unquoted.replace(/[0-9*]?>>?(?:&\d|[ \t]*\$null(?=$|[\s;|\r\n&]))/gi, '')
-  if (withoutSafeRedirects.includes('>')) return { isSearch: false, isRead: false }
-  let isSearch = false, isRead = false, sawReal = false
-  for (const fragment of withoutSafeRedirects.split(/[;|\r\n]|&&|\|\|/)) {
-    const first = fragment.trim().split(/\s+/)[0]
-    if (!first) continue
-    const lower = first.toLowerCase()
-    const canonical = lower.includes('.') ? lower : resolveToCanonical(first)
-    if (NEUTRAL.has(canonical)) continue
-    if (!SEARCH.has(canonical) && !READ.has(canonical)) return { isSearch: false, isRead: false }
-    sawReal = true
-    if (SEARCH.has(canonical)) isSearch = true
-    if (READ.has(canonical)) isRead = true
-  }
-  return sawReal ? { isSearch, isRead } : { isSearch: false, isRead: false }
-}
 
 function backgroundNoticeFor(output: Out): string {
   const id = output.backgroundTaskId as string
@@ -590,7 +555,8 @@ async function* executePowerShell(
           )
         }
         setToolJSX({
-          jsx: <BackgroundHint onBackground={wakeProgress} />,
+          jsx: null,
+          backgroundHint: { onBackground: wakeProgress },
           shouldHideComposer: false,
           shouldContinueAnimation: true,
           showSpinner: true,
@@ -629,6 +595,7 @@ async function* executePowerShell(
 
 export const PowerShellTool: Tool<PowerShellToolInput, Out, PowerShellProgress> = buildTool({
   name: POWERSHELL_TOOL_NAME,
+  userFacingName: POWERSHELL_TOOL_META.userFacingName,
   strict: true,
   searchHint: 'Executes PowerShell commands.',
   maxResultSizeChars: PERSIST_THRESHOLD_CHARS,
@@ -645,23 +612,9 @@ export const PowerShellTool: Tool<PowerShellToolInput, Out, PowerShellProgress> 
   shellCommandOf(input: unknown) {
     return stringInputField(input, 'command')
   },
-  isConcurrencySafe(input: unknown) {
-    const command = stringInputField(input, 'command')
-    if (!command) return false
-    if (hasSyncSecurityConcerns(command)) return false
-    return isReadOnlyCommand(command)
-  },
-  isReadOnly(input: unknown) {
-    const command = stringInputField(input, 'command')
-    if (!command) return false
-    if (hasSyncSecurityConcerns(command)) return false
-    return isReadOnlyCommand(command)
-  },
-  isSearchOrReadCommand(input: unknown) {
-    const command = stringInputField(input, 'command')
-    if (!command) return { isSearch: false, isRead: false }
-    return isSearchOrRead(command)
-  },
+  isConcurrencySafe: POWERSHELL_TOOL_META.isReadOnly,
+  isReadOnly: POWERSHELL_TOOL_META.isReadOnly,
+  isSearchOrReadCommand: POWERSHELL_TOOL_META.isSearchOrReadCommand,
   checkPermissions(input: PowerShellToolInput, context: ToolUseContext) {
     return powershellToolHasPermission(input, context)
   },
@@ -751,14 +704,6 @@ export const PowerShellTool: Tool<PowerShellToolInput, Out, PowerShellProgress> 
   extractSearchText(output: Out): string {
     return output.stderr ? `${output.stdout}\n${output.stderr}` : output.stdout
   },
-  isResultTruncated(output: Out): boolean {
-    return isOutputLineTruncated(output.stdout) || isOutputLineTruncated(output.stderr)
-  },
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolUseQueuedMessage,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
 } satisfies ToolDef<ReturnType<typeof buildModelSchema>, Out, PowerShellProgress>)
 
 function sleepGatePreconditions(input: PowerShellToolInput): boolean {
