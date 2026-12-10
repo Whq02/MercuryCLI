@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -86,6 +86,16 @@ section('§2 THE REMOVE/ADD RACE')
     after.has('srv_17') && after.has('srv_18') && after.has('srv_19'),
     JSON.stringify([...after].filter(n => /^srv_1[789]$/.test(n))),
   )
+}
+
+section('§3 ORPHANED LOCK RECLAIM (DEAD HOLDER KILLED MID-WRITE)')
+{
+  const orphanLock = join(HOME, '.mercury.json.lock')
+  mkdirSync(orphanLock, { recursive: true })
+  const res = await runMercury(['mcp', 'add', '--scope', 'user', 'srv_orphan', '--', 'echo', 'cmd_orphan'])
+  const after = new Set(registeredServers())
+  check('add after orphaned .mercury.json.lock reports success', res.rc === 0 && /Added/i.test(res.out), `rc=${res.rc} ${res.out.slice(-200)}`)
+  check('orphaned .mercury.json.lock is reclaimed within retry budget and the setting is persisted', after.has('srv_orphan') && !existsSync(orphanLock), `hasSrv=${after.has('srv_orphan')} hasLock=${existsSync(orphanLock)}`)
 }
 
 rmSync(HOME, { recursive: true, force: true })
