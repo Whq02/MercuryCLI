@@ -2,11 +2,12 @@ import type { ContentBlockParam, TextBlockParam, ToolResultBlockParam } from '..
 import type { AssistantMessage, Message, UserMessage } from '../message-shapes/message.js'
 import { NO_CONTENT_MESSAGE } from '../message-shapes/noContentMessage.js'
 import { DEAD_THINKING_PLACEHOLDER } from '../../models/facts/deadThinkingPlaceholder.js'
-import { clientCallItemsOf, contentItemsOf, resultItemsOf } from '../rows/content.js'
+import { clientCallItemsOf, contentItemsOf, resultItemsOf, storedBlocksOf } from '../rows/content.js'
 import { isThinkingBlock } from '../message-shapes/thinkingBlock.js'
 import { createUserMessage } from '../message-shapes/factories.js'
 import { mergeUserMessages } from './merge.js'
 import { ENDED_RUN_TOOL_RESULT } from '../message-shapes/rejectionText.js'
+import { REASONING_CUT_MARKER } from '../requests/apiErrorRows.js'
 
 type ConversationRow = UserMessage | AssistantMessage
 type AssistantContent = AssistantMessage['message']['content']
@@ -121,12 +122,48 @@ export function ensureNonEmptyAssistantContent(messages: ConversationRow[]): Con
   )
 }
 
+function isBlankText(block: AssistantContent[number]): boolean {
+  return block.type === 'text' && (!block.text || block.text.trim() === '')
+}
+
+function ranOutOfOutput(row: AssistantMessage): boolean {
+  return row.message.stop_reason === 'max_tokens' || row.message.stop_reason === 'model_context_window_exceeded'
+}
+
+function repliesCutWhileThinking(messages: readonly Message[]): Set<string> {
+  const cut = new Set<string>()
+  for (const row of messages) {
+    if (row.type === 'assistant' && row.message.id && ranOutOfOutput(row)) cut.add(row.message.id)
+  }
+  if (cut.size === 0) return cut
+  const thought = new Set<string>()
+  for (const row of messages) {
+    if (row.type !== 'assistant' || !cut.has(row.message.id)) continue
+    for (const block of storedBlocksOf(row.message.content) as AssistantContent) {
+      if (isThinkingBlock(block)) thought.add(row.message.id)
+      else if (!isBlankText(block)) cut.delete(row.message.id)
+    }
+  }
+  for (const id of cut) if (!thought.has(id)) cut.delete(id)
+  return cut
+}
+
+export function markRepliesCutWhileThinking<M extends Message>(messages: M[]): M[] {
+  const cut = repliesCutWhileThinking(messages)
+  if (cut.size === 0) return messages
+  return reviseRows(messages, row =>
+    row.type === 'assistant' && cut.has(row.message.id) && ranOutOfOutput(row)
+      ? withAssistantContent(row, [...row.message.content, { type: 'text', text: REASONING_CUT_MARKER, citations: null }])
+      : row)
+}
+
 export function filterWhitespaceOnlyAssistantMessages(messages: ConversationRow[]): ConversationRow[]
 export function filterWhitespaceOnlyAssistantMessages(messages: Message[]): Message[]
 export function filterWhitespaceOnlyAssistantMessages(messages: Message[]): Message[] {
+  const cut = repliesCutWhileThinking(messages)
   const kept = messages.filter(row => {
     if (row.type !== 'assistant' || !Array.isArray(row.message.content) || row.message.content.length === 0) return true
-    return !row.message.content.every(block => block.type === 'text' && (!block.text || block.text.trim() === ''))
+    return cut.has(row.message.id) || !row.message.content.every(isBlankText)
   })
   if (kept.length === messages.length) return messages
   const merged: Message[] = []
@@ -141,15 +178,15 @@ export function filterWhitespaceOnlyAssistantMessages(messages: Message[]): Mess
 export function filterOrphanedThinkingOnlyMessages(messages: ConversationRow[]): ConversationRow[]
 export function filterOrphanedThinkingOnlyMessages(messages: Message[]): Message[]
 export function filterOrphanedThinkingOnlyMessages(messages: Message[]): Message[] {
-  const completeIds = new Set<string>()
+  const carried = repliesCutWhileThinking(messages)
   for (const row of messages) {
     if (row.type !== 'assistant' || !Array.isArray(row.message.content) || !row.message.id) continue
-    if (contentItemsOf(row.message.content).some(item => item.type !== 'reasoning')) completeIds.add(row.message.id)
+    if (contentItemsOf(row.message.content).some(item => item.type !== 'reasoning')) carried.add(row.message.id)
   }
   return messages.filter(row => {
     if (row.type !== 'assistant' || !Array.isArray(row.message.content) || row.message.content.length === 0) return true
     if (contentItemsOf(row.message.content).some(item => item.type !== 'reasoning')) return true
-    return Boolean(row.message.id && completeIds.has(row.message.id))
+    return Boolean(row.message.id && carried.has(row.message.id))
   })
 }
 

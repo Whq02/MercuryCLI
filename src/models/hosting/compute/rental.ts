@@ -10,6 +10,7 @@ import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { formatDuration } from '../../../platform/text/format.js'
 import { readStoredModalToken, readStoredVastApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { modalComputeRate, runnerComputeSeconds } from '../costs.js'
+import { hostReadUnanswered } from '../retry.js'
 import { ensureHostKey, type HostRunner } from '../ssh.js'
 import { hostDirectory } from '../store.js'
 import { HostVendorHttpError, type VendorTiming } from '../vendors/http.js'
@@ -87,6 +88,7 @@ type ModalRentalProgress =
 
 type VastRentalProgress =
   | { readonly type: 'vast-waiting-ssh'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number }
+  | { readonly type: 'vast-not-answering'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number; readonly words: string }
   | { readonly type: 'vast-checking-identity'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number }
   | { readonly type: 'vast-installing-tools'; readonly runner: string; readonly instanceId: string; readonly ratePerHourUsd: number }
 
@@ -560,13 +562,28 @@ export async function rentVast(
       lead,
     )
   }
-  options.onProgress?.({ type: 'vast-waiting-ssh', runner: id, instanceId: created.id, ratePerHourUsd: offer.dphTotal })
+  const waiting = { type: 'vast-waiting-ssh', runner: id, instanceId: created.id, ratePerHourUsd: offer.dphTotal } as const
+  options.onProgress?.(waiting)
   const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 600_000, Math.max(1000, deadlineMs - now()))
   let ready: Awaited<ReturnType<VastClient['get']>>
+  let unanswered: string | undefined
   try {
     ready = await pollUntil(
       async () => {
-        const pod = await client.get(created.id, signal)
+        let pod: Awaited<ReturnType<VastClient['get']>>
+        try {
+          pod = await client.get(created.id, signal)
+        } catch (error) {
+          if (signal.aborted || !hostReadUnanswered(error)) throw error
+          const words = errorMessage(error)
+          if (unanswered === undefined) options.onProgress?.({ ...waiting, type: 'vast-not-answering', words })
+          unanswered = words
+          return undefined
+        }
+        if (unanswered !== undefined) {
+          unanswered = undefined
+          options.onProgress?.(waiting)
+        }
         if (pod.status === 'RUNNING' && pod.ssh?.direct) return pod
         if (pod.status === 'ERROR' || pod.status === 'EXITED') {
           throw Object.assign(new Error(`Vast.ai instance ${created.id} stopped (${pod.status.toLowerCase()}) before Mercury could reach it, so nothing was run.`), { vastStopState: pod.status.toLowerCase() })
@@ -577,7 +594,9 @@ export async function rentVast(
       readyTimeoutMs,
       () => {
         const waitWords = readyTimeoutMs % 60_000 === 0 ? `${readyTimeoutMs / 60_000} min` : formatDuration(readyTimeoutMs)
-        throw Object.assign(new Error(`Vast.ai instance ${created.id} did not answer by SSH in ${waitWords}, so nothing was run.`), { vastTimeout: true })
+        throw Object.assign(new Error(unanswered === undefined
+          ? `Vast.ai instance ${created.id} did not answer by SSH in ${waitWords}, so nothing was run.`
+          : `Vast.ai stopped answering before instance ${created.id} was ready, and the ${waitWords} Mercury waits for a machine passed (${unanswered}), so nothing was run.`), { vastTimeout: true })
       },
       { signal },
     )
