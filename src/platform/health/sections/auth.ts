@@ -65,22 +65,46 @@ const PROVIDER_AUTH_PRESENTATION: Record<string, { label: string; signIn: string
   local: { label: 'local', signIn: LOCAL_SETUP_WORDS },
 }
 
-function routedAuthFamily(): string {
+function routedAuthFamily(hasServingEngine: boolean): string | null {
   const { declaredRouteOf } = require('../../../models/roads/routeLaw.js') as typeof import('../../../models/roads/routeLaw.js')
   if (getUserSpecifiedModelSetting() === null) {
     const decision = computedDefault()
     if (decision.provider !== null) return decision.provider
     const signedIn = mostRecentSignInFamily()
     if (signedIn !== undefined) return signedIn
+    if (hasServingEngine) return 'local'
+    return null
   }
   return declaredRouteOf(getEngineModel()) ?? 'anthropic'
 }
 
+function servingLocalEngines(): readonly { name: string }[] {
+  try {
+    const { servedByEngine } = require('../../../models/local-engine/serve.js') as typeof import('../../../models/local-engine/serve.js')
+    return [...servedByEngine(), ...servedByEngine({ role: 'helper' })]
+  } catch (error) {
+    passedOver(error)
+    return []
+  }
+}
+
 function providerAuthChecks(): CheckSpec[] {
   const snap = buildProviderSnapshot()
-  let cachedRoutedFamily: string | undefined
-  const getRoutedFamily = (): string => (cachedRoutedFamily ??= routedAuthFamily())
-  return snap.providers.map((provider): CheckSpec => {
+  const serving = servingLocalEngines()
+  let cachedRoutedFamily: string | null | undefined
+  const getRoutedFamily = (): string | null => (cachedRoutedFamily === undefined ? (cachedRoutedFamily = routedAuthFamily(serving.length > 0)) : cachedRoutedFamily)
+  const noSignInRow: CheckSpec[] = getRoutedFamily() === null
+    ? [{
+        id: 'auth-sign-in',
+        label: 'Sign-in',
+        run: () => ({
+          status: 'warn' as const,
+          evidence: 'no provider is signed in — no turn can run until you sign in or start a local model',
+          fix: 'Run /logins to connect a provider, or /localsetup for a local model.',
+        }),
+      }]
+    : []
+  const providerRows = snap.providers.map((provider): CheckSpec => {
     const meta = PROVIDER_AUTH_PRESENTATION[provider.id] ?? {
       label: provider.id,
       signIn: 'Connect an account for this provider (see /capabilities)',
@@ -100,7 +124,9 @@ function providerAuthChecks(): CheckSpec[] {
             if (routedFamily !== 'anthropic') {
               return {
                 status: 'info' as const,
-                evidence: `absent — no bearer token or API key (session routes to ${routedFamily})`,
+                evidence: routedFamily === null
+                  ? 'absent — no bearer token or API key'
+                  : `absent — no bearer token or API key (session routes to ${routedFamily})`,
                 fix: `${meta.signIn}.`,
               }
             }
@@ -156,6 +182,12 @@ function providerAuthChecks(): CheckSpec[] {
         }
         const account = provider.description.account
         if (account.kind === 'none') {
+          if (provider.id === 'local' && serving.length > 0) {
+            return {
+              status: 'ok' as const,
+              evidence: `keyless — ${serving.map(row => row.name).join(' · ')} (Mercury's engine serving)`,
+            }
+          }
           const routedFamily = getRoutedFamily()
           if (provider.id === routedFamily) {
             if (provider.id === 'local') return { status: 'warn' as const, evidence: `${LOCAL_NO_SERVER_ANSWERING} — ${account.label} (the session routes to ${routedFamily})`, fix: `${meta.signIn}.` }
@@ -178,6 +210,7 @@ function providerAuthChecks(): CheckSpec[] {
       },
     }
   })
+  return [...noSignInRow, ...providerRows]
 }
 
 function providerUsageChecks(): CheckSpec[] {

@@ -108,10 +108,10 @@ export function mercuryProcessesCheck(): CheckSpec {
   return {
     id: 'mercury-processes',
     label: 'Mercury processes',
-    run: async () => {
+    run: async probeCtx => {
       const { PROCESS_SWEEP_WORDS, processSweepCounts, processSweepLine } = await import('../../../../daemon/process-sweep/processSweep.js')
       const { readMercuryProcesses, endStaleProcesses, processSweepOutcomeLine } = await import('../../../../daemon/process-sweep/processSweepRun.js')
-      const census = await readMercuryProcesses()
+      const census = await readMercuryProcesses(probeCtx?.signal !== undefined ? { abortSignal: probeCtx.signal } : {})
       const counts = processSweepCounts(census.entries)
       const stale = census.entries.filter(entry => entry.classification === 'stale')
       const cannotEnd = census.entries.filter(entry => entry.classification === 'cannot-end')

@@ -1516,11 +1516,15 @@
       "vramGb": 80,
       "diskGb": 260,
       "weightsGb": 195.764040609,
-      "image": "vllm/vllm-openai:v0.32.0",
+      "image": "vllm/vllm-openai:v0.35.0",
       "cuda": "13.0",
       "flags": [
+        "--tensor-parallel-size",
+        "1",
         "--tool-call-parser",
         "openai",
+        "--reasoning-parser",
+        "openai_gptoss",
         "--enable-auto-tool-choice",
         "--enable-prefix-caching"
       ],
@@ -1528,7 +1532,7 @@
       "verification": "Apache-2.0 · vendor MXFP4 vLLM serving recipe for one 80 GB GPU · the repository holds three 65 GB copies of the weights (safetensors, original, metal) and the download takes all three",
       "verified": {
         "by": "documented",
-        "on": "2026-10-22",
+        "on": "2026-12-09",
         "note": "Vendor model-card vLLM recipe; GPU serving not measured by Mercury",
         "source": "https://recipes.vllm.ai/openai/gpt-oss-120b"
       },
@@ -1558,11 +1562,15 @@
       "vramGb": 141,
       "diskGb": 260,
       "weightsGb": 195.764040609,
-      "image": "vllm/vllm-openai:v0.32.0",
+      "image": "vllm/vllm-openai:v0.35.0",
       "cuda": "13.0",
       "flags": [
+        "--tensor-parallel-size",
+        "1",
         "--tool-call-parser",
         "openai",
+        "--reasoning-parser",
+        "openai_gptoss",
         "--enable-auto-tool-choice",
         "--enable-prefix-caching"
       ],
@@ -1570,7 +1578,7 @@
       "verification": "Apache-2.0 · vendor MXFP4 vLLM serving recipe for one 80 GB GPU · the repository holds three 65 GB copies of the weights (safetensors, original, metal) and the download takes all three",
       "verified": {
         "by": "documented",
-        "on": "2026-10-22",
+        "on": "2026-12-09",
         "note": "Vendor model-card vLLM recipe; GPU serving not measured by Mercury",
         "source": "https://recipes.vllm.ai/openai/gpt-oss-120b"
       },
@@ -3287,7 +3295,7 @@
       "vramGb": 180,
       "diskGb": 900,
       "weightsGb": 681.542908857,
-      "image": "vllm/vllm-openai:v0.32.0",
+      "image": "vllm/vllm-openai:v0.35.0",
       "cuda": "13.0",
       "flags": [
         "--max-model-len",
@@ -3309,7 +3317,7 @@
       "verification": "Apache-2.0 · vendor FP8 serving recipe",
       "verified": {
         "by": "documented",
-        "on": "2026-10-20",
+        "on": "2026-12-09",
         "note": "Vendor model-card vLLM recipe; GPU serving not measured by Mercury",
         "source": "https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512"
       },
@@ -3335,7 +3343,7 @@
       "vramGb": 141,
       "diskGb": 900,
       "weightsGb": 681.542908857,
-      "image": "vllm/vllm-openai:v0.32.0",
+      "image": "vllm/vllm-openai:v0.35.0",
       "cuda": "13.0",
       "flags": [
         "--max-model-len",
@@ -3357,7 +3365,7 @@
       "verification": "Apache-2.0 · vendor FP8 serving recipe",
       "verified": {
         "by": "documented",
-        "on": "2026-10-20",
+        "on": "2026-12-09",
         "note": "Vendor model-card vLLM recipe; GPU serving not measured by Mercury",
         "source": "https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512"
       },

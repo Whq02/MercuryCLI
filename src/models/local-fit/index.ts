@@ -14,11 +14,13 @@ export {
 } from './promptCache.js'
 export { readStandInAvailableRamBytes, readStandInMachineRaw, type StandInMachineGpuRaw, type StandInMachineRaw } from './standIn.js'
 export {
+  LOCAL_FIT_CONTEXT_ALLOWANCE_BYTES,
   LOCAL_FIT_CPU_RUNTIME_BYTES,
   LOCAL_FIT_CPU_SHARE,
   LOCAL_FIT_EXTERNAL_MARGIN_BYTES,
   LOCAL_FIT_METAL_TARGET_BYTES,
   discreteGpuOf,
+  discreteGpuRoomBytes,
   localMachineFrom,
   readLocalMachine,
   readStandInLocalMachine,
@@ -32,6 +34,7 @@ export {
 } from './machine.js'
 export {
   evaluateLocalFit,
+  LOCAL_FIT_PARTIAL_MIN_SHARE,
   type LocalFitBackendPolicy,
   type LocalFitKv,
   type LocalFitLoad,
@@ -40,4 +43,5 @@ export {
   type LocalFitResult,
   type LocalFitSource,
   type LocalFitVerdict,
+  type LocalPlacement,
 } from './evaluate.js'
