@@ -61,8 +61,8 @@ def _write_wheel(wheel_directory, files):
         writer.writerow([name, 'sha256=' + digest, len(data)])
     writer.writerow([INFO + '/RECORD', '', ''])
     files[INFO + '/RECORD'] = record.getvalue().encode()
-    with zipfile.ZipFile(dest / filename, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name, data in files.items(): archive.writestr(zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0)), data)
+    with zipfile.ZipFile(dest / filename, 'w') as archive:
+        for name, data in files.items(): archive.writestr(zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
     return filename
 
 
