@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, rmSync, type Dirent } from 'node:fs'
 import { join, posix } from 'node:path'
 import { bankDownloadPlan, bankDownloadScript, bankModelPath, bytesWords, folderBytes, sealBank } from './bank.js'
 import { runBoxScript } from './boxExecution.js'
+import { huggingFaceHubBase } from './hfRecipes.js'
 import type { HostRecipe } from './recipes.js'
 import { hostRunner, type HostRunner } from './ssh.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -40,7 +41,8 @@ export async function pullIntoBank(recipe: HostRecipe, folder: string, options: 
   const mark = options.progress ?? (() => {})
   const progress = startInterval(() => { try { mark('downloading ' + bytesWords(folderBytes(path)) + ' of ' + bytesWords(recipe.weightsGb * 1e9)) } catch (error) { passedOver(error) } }, options.pollMs ?? 1000)
   try {
-    const env = { ...options.env, ...(options.token ? { HF_TOKEN: options.token } : {}) }
+    const hubBase = huggingFaceHubBase()
+    const env = { ...(hubBase ? { HF_ENDPOINT: hubBase } : {}), ...options.env, ...(options.token ? { HF_TOKEN: options.token } : {}) }
     await runBoxScript({ os: hostOsFamily(), target: undefined }, bankDownloadScript(recipe, path), options.runner ?? hostRunner, options.signal, 12 * 3600_000, Object.keys(env).length > 0 ? env : undefined, () => { stopped = bankParts(path, include).filter(part => !before.has(part)) })
     stopInterval(progress)
     return await sealBank(recipe, folder, options.signal, options.hashProgress ?? mark)

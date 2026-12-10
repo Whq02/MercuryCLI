@@ -6,6 +6,7 @@ import { bankState, bootMinutes, bytesWords, shortFolder, sizeWords } from './ba
 import { shQuote } from './boxExecution.js'
 import { downloadFailure, downloadWatchScript, keptDownloadMinutes, keptRunMs } from './download.js'
 import { fetchHuggingFaceRepo, huggingFaceHubBase, huggingFaceTokenRead, huggingFaceTokenUnreadWords } from './hfRecipes.js'
+import { hfHubPipInstallArgsSh } from './hfCli.js'
 import { bankUploadEstimate, bankUploadPreference } from './keepSafe.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { resolvedWeightManifest } from './keptWeights.js'
@@ -163,7 +164,7 @@ print('MERCURY_PRIVATE_WEIGHTS ' + json.dumps({'repo': ${JSON.stringify(source.r
 }
 function privateRepoDownloadCommand(source: WeightsSource & { kind: 'private-repo' }, recipe: HostRecipe, directory: string, tokenPath: string, execution: { docker: boolean; pod: boolean }): string {
   const venv = '/workspace/mercury-weights-hf'
-  const python = 'if python3 -c ' + shQuote('import huggingface_hub') + ' >/dev/null 2>&1; then py=python3; else py=' + shQuote(venv + '/bin/python') + '; if ! test -x "$py"; then if ! python3 -m venv ' + shQuote(venv) + '; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv && python3 -m venv ' + shQuote(venv) + '; fi; fi; ' + shQuote(venv + '/bin/pip') + ' install --upgrade huggingface_hub; fi\n'
+  const python = 'if python3 -c ' + shQuote('import huggingface_hub') + ' >/dev/null 2>&1; then py=python3; else py=' + shQuote(venv + '/bin/python') + '; if ! test -x "$py"; then if ! python3 -m venv ' + shQuote(venv) + '; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv && python3 -m venv ' + shQuote(venv) + '; fi; fi; ' + shQuote(venv + '/bin/pip') + ' ' + hfHubPipInstallArgsSh() + '; fi\n'
   const script = 'set -e\n' + (execution.pod ? imagePath : '') + python + '"$py" -c ' + shQuote(privateRepoDownloadScript(source, recipe, directory, tokenPath)) + '\n'
   return execution.docker && !execution.pod ? 'docker run --rm -v /workspace:/workspace -e HF_HOME=/workspace/huggingface --entrypoint bash ' + shQuote(recipe.image) + ' -c ' + shQuote(script) : script
 }
