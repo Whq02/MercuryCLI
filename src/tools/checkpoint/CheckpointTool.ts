@@ -4,6 +4,7 @@ import { buildTool, type ToolDef } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { contextOnlyTraits, refusal } from './contextOnlyTool.js'
 import { CHECKPOINT_TOOL_NAME, CHECKPOINT_TOOL_PROMPT, DESCRIPTION } from './prompt.js'
+import { CHECKPOINT_TOOL_META } from '../kit/meta/checkpoint.js'
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -34,7 +35,8 @@ export const CheckpointTool = buildTool({
   name: CHECKPOINT_TOOL_NAME,
   searchHint: 'mark the conversation state before an exploration, for a later rewind',
   searchKeywords: ['checkpoint', 'mark', 'context', 'exploration', 'rewindable', 'rewind'],
-  userFacingName: () => 'Checkpoint',
+  userFacingName: CHECKPOINT_TOOL_META.userFacingName,
+  isReadOnly: CHECKPOINT_TOOL_META.isReadOnly,
   get inputSchema(): InputSchema {
     return inputSchema()
   },
@@ -47,8 +49,7 @@ export const CheckpointTool = buildTool({
   async prompt() {
     return CHECKPOINT_TOOL_PROMPT
   },
-  getActivityDescription: input => (input?.goal ? `Checkpointing: ${input.goal}` : 'Checkpointing'),
-  renderToolUseMessage: input => input?.goal ?? '',
+  getActivityDescription: CHECKPOINT_TOOL_META.getActivityDescription,
   async call({ goal }, context) {
     const messages = context.messages ?? []
     const active = findActiveCheckpoint(messages)

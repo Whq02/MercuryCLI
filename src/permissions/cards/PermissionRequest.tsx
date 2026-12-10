@@ -22,12 +22,12 @@ import { GLOB_TOOL_NAME } from '../../tools/kit/names/glob.js'
 import { GREP_TOOL_NAME } from '../../tools/kit/names/grep.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../../tools/kit/names/notebookEdit.js'
 import { SkillTool } from '../../tools/skill/SkillTool.js'
-import { BrowserTool } from '../../tools/browser/BrowserTool.js'
-import { ApolloReviewTool } from '../../tools/apollo-review/ApolloReviewTool.js'
+import { BROWSER_TOOL_NAME } from '../../tools/kit/names/browser.js'
+import { APOLLO_REVIEW_TOOL_NAME } from '../../tools/kit/names/apolloReview.js'
 import { AskUserQuestionTool } from '../../tools/ask-question/AskUserQuestionTool.js'
-import { RecordConventionTool } from '../../tools/record-convention/RecordConventionTool.js'
-import { GitTool } from '../../tools/git/GitTool.js'
-import { CorrectTool, RetainTool } from '../../tools/memory/MemoryTools.js'
+import { RECORD_CONVENTION_TOOL_NAME } from '../../tools/kit/names/recordConvention.js'
+import { GIT_TOOL_NAME } from '../../tools/kit/names/git.js'
+import { CORRECT_TOOL_NAME, RETAIN_TOOL_NAME } from '../../tools/kit/names/memory.js'
 import { ApolloReviewPermissionRequest } from './apollo-review/ApolloReviewPermissionRequest.js'
 import { isMemoryRuleCard, MemoryRulePermissionRequest } from './memory-rule/MemoryRulePermissionRequest.js'
 import { QuestionPermissionRequest } from './ask-user-question/QuestionPermissionRequest.js'
@@ -189,13 +189,13 @@ export function PermissionRequest(props: PermissionRequestProps): React.ReactNod
   if (tool.name === MONITOR_TOOL_NAME) return <MonitorPermissionRequest key={key} {...props} />
   if (tool.name === POWERSHELL_TOOL_NAME) return <PowerShellPermissionRequest key={key} {...props} />
   if (tool.name === WEB_FETCH_TOOL_NAME) return <WebFetchPermissionRequest key={key} {...props} />
-  if (tool === BrowserTool) return <BrowserPermissionRequest key={key} {...props} />
+  if (tool.name === BROWSER_TOOL_NAME) return <BrowserPermissionRequest key={key} {...props} />
   if (tool.name === COMPUTER_TOOL_NAME) return <ComputerPermissionRequest key={key} {...props} />
   if (tool.name === NOTEBOOK_EDIT_TOOL_NAME) return <NotebookEditPermissionRequest key={key} {...props} />
-  if (tool === RecordConventionTool) return <RecordConventionPermissionRequest key={key} {...props} />
-  if ((tool === CorrectTool || tool === RetainTool) && isMemoryRuleCard(toolUseConfirm)) return <MemoryRulePermissionRequest key={key} {...props} />
-  if (tool === GitTool) return <GitPermissionRequest key={key} {...props} />
-  if (tool === ApolloReviewTool) return <ApolloReviewPermissionRequest key={key} {...props} />
+  if (tool.name === RECORD_CONVENTION_TOOL_NAME) return <RecordConventionPermissionRequest key={key} {...props} />
+  if ((tool.name === CORRECT_TOOL_NAME || tool.name === RETAIN_TOOL_NAME) && isMemoryRuleCard(toolUseConfirm)) return <MemoryRulePermissionRequest key={key} {...props} />
+  if (tool.name === GIT_TOOL_NAME) return <GitPermissionRequest key={key} {...props} />
+  if (tool.name === APOLLO_REVIEW_TOOL_NAME) return <ApolloReviewPermissionRequest key={key} {...props} />
   if (tool === SkillTool) return <SkillPermissionRequest key={key} {...props} />
   if (tool === AskUserQuestionTool) {
     return <QuestionPermissionRequest key={key} {...props} />

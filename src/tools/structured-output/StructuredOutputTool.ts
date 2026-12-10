@@ -1,12 +1,10 @@
-import * as React from 'react'
 import { z } from 'zod/v4'
-import { Text } from '../../screen/themedRenderer.js'
 import { compileJsonSchema, formatSchemaIssues } from '../../platform/json-schema/jsonSchemaEngine.js'
 import { buildTool, type Tool, type ToolDef, type ToolInputJSONSchema } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../kit/names/structuredOutput.js'
+import { STRUCTURED_OUTPUT_TOOL_META } from '../kit/meta/structuredOutput.js'
 import { conformEnumCase } from './enumCase.js'
-
 export { STRUCTURED_OUTPUT_TOOL_NAME }
 
 export function isStructuredOutputToolEnabled({ isNonInteractiveSession }: { isNonInteractiveSession: boolean }): boolean {
@@ -21,26 +19,17 @@ export type Output = z.infer<OutputSchema>
 
 const SUCCESS_MESSAGE: Output = 'Structured output provided successfully'
 const PROMPT = `Use this tool to provide your final structured output. Call it exactly once, at the end of your response, with the output in the requested format.`
-const HEADER_PAIRS = 3
-
 type Delivered = { data: Output; structured_output: unknown }
 
 const delivered = (input: unknown): Delivered => ({ data: SUCCESS_MESSAGE, structured_output: input })
-
-function headerOf(input: Record<string, unknown> | undefined): string {
-  const fields = Object.entries(input ?? {})
-  if (fields.length === 0) return ''
-  if (fields.length > HEADER_PAIRS) return `${fields.length} fields: ${fields.slice(0, HEADER_PAIRS).map(([key]) => key).join(', ')}…`
-  return fields.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(', ')
-}
-
 export const StructuredOutputTool = buildTool({
   name: STRUCTURED_OUTPUT_TOOL_NAME,
+  userFacingName: STRUCTURED_OUTPUT_TOOL_META.userFacingName,
   searchHint: 'return the final response as structured JSON output',
   maxResultSizeChars: 100_000,
   isMcp: false,
   isEnabled: () => true,
-  isReadOnly: () => true,
+  isReadOnly: STRUCTURED_OUTPUT_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   isOpenWorld: () => false,
   get inputSchema(): InputSchema {
@@ -67,21 +56,6 @@ export const StructuredOutputTool = buildTool({
       type: 'tool_result',
       content: output,
     }
-  },
-  renderToolUseMessage(input) {
-    return headerOf(input)
-  },
-  renderToolUseProgressMessage() {
-    return null
-  },
-  renderToolUseRejectedMessage() {
-    return React.createElement(Text, null, 'Structured output rejected')
-  },
-  renderToolUseErrorMessage() {
-    return React.createElement(Text, { color: 'error' }, 'Structured output failed')
-  },
-  renderToolResultMessage(output) {
-    return React.createElement(Text, null, output)
   },
 } satisfies ToolDef<InputSchema, Output>)
 

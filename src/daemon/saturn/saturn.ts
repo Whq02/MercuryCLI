@@ -1,8 +1,26 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { parseCronExpression, computeNextCronRun } from './cron.js'
-import { saturnSecretProseRefusal } from './secretRefusal.js'
-export { saturnSecretProseRefusal }
+import {
+  cleanSaturnString,
+  cleanSaturnTitle,
+  SATURN_ID_PATTERN,
+  SATURN_PROMPT_CAP,
+  SATURN_SCHEDULE_CAP,
+  SATURN_TITLE_CAP,
+  SATURN_TITLE_SHAPE,
+  saturnSecretProseRefusal,
+  saturnTitleRefusal,
+} from './secretRefusal.js'
+export {
+  cleanSaturnTitle,
+  SATURN_ID_PATTERN,
+  SATURN_PROMPT_CAP,
+  SATURN_SCHEDULE_CAP,
+  SATURN_TITLE_SHAPE,
+  saturnSecretProseRefusal,
+  saturnTitleRefusal,
+}
 import { presetNameProblem } from '../../integrations/mcp/presetStore.js'
 import { getProjectDir } from '../../sessions/transcripts/paths.js'
 import { appendSessionReceipt } from '../switchboard/sessionReceipts.js'
@@ -88,12 +106,8 @@ export interface HeldFireV1 {
 }
 
 
-export const SATURN_ID_PATTERN = /^[0-9a-f]{8}$/
-export const SATURN_SCHEDULE_CAP = 50
-export const SATURN_PROMPT_CAP = 20_000
 export const SATURN_SPELLING_CAP = 200
 const SATURN_NOTE_CAP = 500
-const SATURN_TITLE_CAP = 200
 const SATURN_MODEL_CAP = 200
 const SATURN_PATH_CAP = 4096
 export const SATURN_HELD_CAP = 200
@@ -113,13 +127,7 @@ export type SaturnValidation =
   | { ok: true; submission: SaturnScheduleSubmissionV1 }
   | { ok: false; reason: string }
 
-function cleanString(v: unknown, cap: number): string | null {
-  if (typeof v !== 'string') return null
-  const s = v.trim()
-  if (s.length === 0 || s.length > cap) return null
-  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(s)) return null
-  return s
-}
+const cleanString = cleanSaturnString
 
 function validateWhen(raw: unknown): { ok: true; when: SaturnWhenV1 } | { ok: false; reason: string } {
   if (!isRecord(raw)) return { ok: false, reason: 'when must be an object' }
@@ -177,18 +185,6 @@ function validateBirth(raw: unknown): { ok: true; birth: SaturnBirthSpecV1 } | {
   return { ok: true, birth }
 }
 
-export const SATURN_TITLE_SHAPE = `one line of at most ${SATURN_TITLE_CAP} characters`
-
-export function cleanSaturnTitle(v: unknown): string | null {
-  if (typeof v !== 'string') return null
-  return cleanString(v.replace(/\s+/g, ' '), SATURN_TITLE_CAP)
-}
-
-export function saturnTitleRefusal(raw: unknown): string | null {
-  const title = cleanSaturnTitle(raw)
-  if (title === null) return `title must be ${SATURN_TITLE_SHAPE}`
-  return saturnSecretProseRefusal('title', title)
-}
 
 function cleanOpening(v: unknown): string | null {
   if (typeof v !== 'string') return null

@@ -1,9 +1,15 @@
 import * as React from 'react'
-import { MessageResponse } from '../kit/MessageResponse.js'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import type { CreateOutput } from './CronCreateTool.js'
-import type { DeleteOutput } from './CronDeleteTool.js'
-import type { ListOutput } from './CronListTool.js'
+import { MessageResponse } from './kit/MessageResponse.js'
+import { Box, Text } from '../themedRenderer.js'
+import {
+  CRON_CREATE_TOOL_META,
+  CRON_DELETE_TOOL_META,
+  CRON_LIST_TOOL_META,
+} from '../../tools/kit/meta/cron.js'
+import type { CreateOutput } from '../../tools/cron/CronCreateTool.js'
+import type { DeleteOutput } from '../../tools/cron/CronDeleteTool.js'
+import type { ListOutput } from '../../tools/cron/CronListTool.js'
+import type { ToolView } from './contract.js'
 
 const HEADER_PROMPT_CHARS = 60
 
@@ -31,7 +37,7 @@ const scheduleSpelling = (input: CreateHeaderInput): string => {
 const cutPrompt = (prompt: string): string =>
   prompt.length > HEADER_PROMPT_CHARS ? `${prompt.slice(0, HEADER_PROMPT_CHARS)}…` : prompt
 
-export function renderCreateToolUseMessage(input?: CreateHeaderInput): React.ReactNode {
+function renderCreateToolUseMessage(input?: CreateHeaderInput): React.ReactNode {
   const spelling = scheduleSpelling(input ?? {})
   return input?.prompt ? `${spelling}: ${cutPrompt(input.prompt)}` : spelling
 }
@@ -58,15 +64,15 @@ const CREATE_ROWS: Record<CreateVerdict, (output: CreateOutput) => React.ReactNo
 
 const verdictOf = (output: CreateOutput): CreateVerdict => (output.state === 'scheduled' || output.state === 'queued' ? output.state : 'submitted')
 
-export function renderCreateResultMessage(output: CreateOutput): React.ReactNode {
+function renderCreateResultMessage(output: CreateOutput): React.ReactNode {
   return CREATE_ROWS[verdictOf(output)](output)
 }
 
-export function renderDeleteToolUseMessage(input?: { id?: string }): React.ReactNode {
+function renderDeleteToolUseMessage(input?: { id?: string }): React.ReactNode {
   return input?.id ?? ''
 }
 
-export function renderDeleteResultMessage(output: DeleteOutput): React.ReactNode {
+function renderDeleteResultMessage(output: DeleteOutput): React.ReactNode {
   return (
     <Row>
       Cancel submitted for <Text bold>{output.id}</Text>
@@ -74,7 +80,7 @@ export function renderDeleteResultMessage(output: DeleteOutput): React.ReactNode
   )
 }
 
-export function renderListToolUseMessage(): React.ReactNode {
+function renderListToolUseMessage(): React.ReactNode {
   return ''
 }
 
@@ -86,7 +92,7 @@ function ScheduleLine({ row }: { row: NonNullable<ListOutput['schedules']>[numbe
   )
 }
 
-export function renderListResultMessage(output: ListOutput): React.ReactNode {
+function renderListResultMessage(output: ListOutput): React.ReactNode {
   if (!output.rosterKnown) {
     return (
       <Row>
@@ -111,4 +117,25 @@ export function renderListResultMessage(output: ListOutput): React.ReactNode {
       </Box>
     </MessageResponse>
   )
+}
+
+export const cronCreateToolView: ToolView<CreateHeaderInput, CreateOutput> = {
+  name: CRON_CREATE_TOOL_META.name,
+  userFacingName: CRON_CREATE_TOOL_META.userFacingName,
+  renderToolUseMessage: renderCreateToolUseMessage,
+  renderToolResultMessage: renderCreateResultMessage,
+}
+
+export const cronDeleteToolView: ToolView<{ id?: string }, DeleteOutput> = {
+  name: CRON_DELETE_TOOL_META.name,
+  userFacingName: CRON_DELETE_TOOL_META.userFacingName,
+  renderToolUseMessage: renderDeleteToolUseMessage,
+  renderToolResultMessage: renderDeleteResultMessage,
+}
+
+export const cronListToolView: ToolView<Record<string, unknown>, ListOutput> = {
+  name: CRON_LIST_TOOL_META.name,
+  userFacingName: CRON_LIST_TOOL_META.userFacingName,
+  renderToolUseMessage: renderListToolUseMessage,
+  renderToolResultMessage: renderListResultMessage,
 }

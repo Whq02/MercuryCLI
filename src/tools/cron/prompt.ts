@@ -1,18 +1,19 @@
 import { getIsSessionOneShotHeadless } from '../../boot/process-state/processState.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { isEnvTruthy } from '../../platform/environment/envUtils.js'
+import {
+  CRON_CREATE_TOOL_NAME,
+  CRON_DELETE_TOOL_NAME,
+  CRON_LIST_TOOL_NAME,
+  isSaturnSchedulingEnabled,
+} from '../kit/names/cron.js'
 
-
-export const CRON_CREATE_TOOL_NAME = 'CronCreate'
-export const CRON_DELETE_TOOL_NAME = 'CronDelete'
-export const CRON_LIST_TOOL_NAME = 'CronList'
-
-export const SATURN_BOARD_COMMAND = '/schedule'
-
-export function isSaturnSchedulingEnabled(): boolean {
-  return !isEnvTruthy(flagEnv('MERCURY_SATURN_DISABLE'))
+export {
+  CRON_CREATE_TOOL_NAME,
+  CRON_DELETE_TOOL_NAME,
+  CRON_LIST_TOOL_NAME,
+  isSaturnSchedulingEnabled,
 }
 
+export const SATURN_BOARD_COMMAND = '/schedule'
 export function cronToolsMountable(): boolean {
   if (!isSaturnSchedulingEnabled()) return false
   return !getIsSessionOneShotHeadless()
