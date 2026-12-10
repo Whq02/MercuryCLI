@@ -146,6 +146,132 @@ function edited(text: string, edits: Edit[]): string {
   return parts.join('')
 }
 
+const CELLS = 'mercuryCells'
+const CELLS_A_FUNCTION = 64
+
+type Pair = { left: string; right: string }
+type ChunkImport = Edit & { from: string; pairs: Pair[] }
+
+function pairsOf(list: string, file: string): Pair[] {
+  return list
+    .split(',')
+    .map(part => part.trim())
+    .filter(part => part !== '')
+    .map(part => {
+      const found = /^([\w$]+)(?:\s+as\s+([\w$]+))?$/.exec(part)
+      if (found === null) throw new Error(`${file}: the binding ${part} between two chunks is in a form bindingsThroughOneExport in scripts/build/cliChunks.ts does not read; teach it the form.`)
+      return { left: found[1]!, right: found[2] ?? found[1]! }
+    })
+}
+
+export function bindingsThroughOneExport(files: readonly CliFile[], banner: string): CliFile[] {
+  const where = 'bindingsThroughOneExport in scripts/build/cliChunks.ts'
+  const names = new Set(files.map(file => file.name))
+  const sibling = (path: string): string | null => (path.startsWith('./') && names.has(path.slice(2)) ? path.slice(2) : null)
+  const scanner = new Bun.Transpiler({ loader: 'js' })
+  const elsewhere = new RegExp(`(?:from|import)\\s*"\\./(?:${[...names].map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})"`, 'g')
+  const read = new Map(
+    files.map(file => {
+      const { name, text } = file
+      const head: ChunkImport[] = []
+      const statement = /\s*import\s*(?:\{([^}]*)\}\s*from\s*)?"([^"\\]+)";?/y
+      statement.lastIndex = text.startsWith(banner) ? banner.length : 0
+      let headEnd = statement.lastIndex
+      for (let found = statement.exec(text); found !== null; found = statement.exec(text)) {
+        headEnd = statement.lastIndex
+        const from = sibling(found[2]!)
+        if (from !== null) head.push({ at: found.index, end: headEnd, put: '', from, pairs: pairsOf(found[1] ?? '', name) })
+      }
+      elsewhere.lastIndex = headEnd
+      const stray = elsewhere.exec(text)
+      if (stray !== null) {
+        throw new Error(`${name}: a chunk is imported below the imports the file opens with (…${text.slice(Math.max(0, stray.index - 40), stray.index + 60)}…), so ${where} cannot tell which of that chunk's exports are still read by name; teach it the form.`)
+      }
+      const tail = /export\s*\{([^}]*)\};?\s*$/.exec(text)
+      const exported = tail === null ? [] : pairsOf(tail[1]!, name)
+      const loadedLazily = scanner.scanImports(text).flatMap(row => (row.kind === 'dynamic-import' && sibling(row.path) !== null ? [sibling(row.path)!] : []))
+      let stem = ''
+      for (let at = 0; stem === '' || text.includes(stem); at++) stem = `$${at.toString(36)}$`
+      return [name, { text, head, tail: tail === null ? null : { at: tail.index, end: text.length }, exported, loadedLazily, stem }] as const
+    }),
+  )
+
+  const settledOrder = new Set<string>()
+  const opened = new Set<string>()
+  const visit = (name: string, road: string[]): void => {
+    if (settledOrder.has(name)) return
+    if (opened.has(name)) throw new Error(`the chunks ${[...road.slice(road.indexOf(name)), name].join(' → ')} import each other in a ring, so one of them runs before the chunk whose cells it reads; ${where} needs the chunks in an order.`)
+    opened.add(name)
+    for (const row of read.get(name)!.head) visit(row.from, [...road, name])
+    settledOrder.add(name)
+  }
+  for (const name of names) visit(name, [])
+
+  const keptByName = new Set([...read.values()].flatMap(chunk => chunk.loadedLazily))
+  const cells = new Map<string, string[]>()
+  const readByName = new Map<string, Set<string>>()
+  const cellOf = (from: string, exportName: string): number => {
+    const list = cells.get(from) ?? []
+    cells.set(from, list)
+    const at = list.indexOf(exportName)
+    return at >= 0 ? at : list.push(exportName) - 1
+  }
+  const plans = new Map(
+    [...read].map(([name, chunk]) => {
+      const ownExports = new Set(chunk.exported.map(pair => pair.left))
+      const define: Record<string, string> = {}
+      const reads: string[] = []
+      const edits: Edit[] = []
+      chunk.head.forEach((row, source) => {
+        const offered = new Set(read.get(row.from)!.exported.map(pair => pair.right))
+        const byName: Pair[] = []
+        let throughCells = false
+        for (const pair of row.pairs) {
+          if (!offered.has(pair.left) || ownExports.has(pair.right)) {
+            byName.push(pair)
+            readByName.set(row.from, (readByName.get(row.from) ?? new Set()).add(pair.left))
+            continue
+          }
+          const cell = cellOf(row.from, pair.left)
+          define[pair.right] = `${chunk.stem}m${reads.length}$`
+          reads.push(`${chunk.stem}${source}[${Math.floor(cell / CELLS_A_FUNCTION)}](${cell % CELLS_A_FUNCTION})`)
+          throughCells = true
+        }
+        if (!throughCells) return
+        const kept = byName.map(pair => (pair.left === pair.right ? pair.left : `${pair.left} as ${pair.right}`))
+        edits.push({ at: row.at, end: row.end, put: `import{${[`${CELLS} as ${chunk.stem}${source}`, ...kept].join(',')}}from"./${row.from}";` })
+      })
+      return [name, { define, reads, edits }] as const
+    }),
+  )
+
+  return files.map(file => {
+    const chunk = read.get(file.name)!
+    const { define, reads, edits } = plans.get(file.name)!
+    const own = cells.get(file.name) ?? []
+    if (own.length > 0) {
+      const localOf = new Map(chunk.exported.map(pair => [pair.right, pair.left]))
+      const functions: string[] = []
+      for (let at = 0; at < own.length; at += CELLS_A_FUNCTION) {
+        functions.push(`i=>{switch(i){${own.slice(at, at + CELLS_A_FUNCTION).map((exportName, cell) => `case ${cell}:return ${localOf.get(exportName)};`).join('')}}}`)
+      }
+      const stillByName = chunk.exported.filter(pair => keptByName.has(file.name) || !own.includes(pair.right) || (readByName.get(file.name)?.has(pair.right) ?? false))
+      if (stillByName.some(pair => pair.right === CELLS)) throw new Error(`${file.name} exports a binding named ${CELLS}, the name ${where} gives the one export; give either another name.`)
+      const kept = stillByName.map(pair => (pair.left === pair.right ? pair.left : `${pair.left} as ${pair.right}`))
+      edits.push({ at: chunk.tail!.at, end: chunk.tail!.end, put: `var ${chunk.stem}x=[${functions.join(',')}];export{${[`${chunk.stem}x as ${CELLS}`, ...kept].join(',')}};\n` })
+    }
+    if (edits.length === 0) return file
+    const text = edited(chunk.text, edits)
+    if (reads.length === 0) return { name: file.name, text }
+    const marker = new RegExp(`(?:(?<![\\w$.])(new\\s+))?${chunk.stem.replace(/\$/g, '\\$')}m(\\d+)\\$`, 'g')
+    const printed = new Bun.Transpiler({ loader: 'js', target: 'node', minify: { whitespace: true, syntax: true, identifiers: false }, define })
+      .transformSync(text)
+      .replace(marker, (_whole: string, constructs: string | undefined, at: string) => (constructs === undefined ? reads[Number(at)]! : `${constructs}(${reads[Number(at)]})`))
+    if (printed.includes(`${chunk.stem}m`)) throw new Error(`${file.name}: a read of another chunk's binding was printed in a place ${where} does not know, so its marker is still in the text; teach it the form.`)
+    return { name: file.name, text: printed }
+  })
+}
+
 const BEYOND_ASCII = /[^\x00-\x7f]/
 
 function unitEscapes(text: string): string {
