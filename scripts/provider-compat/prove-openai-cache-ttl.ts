@@ -3,6 +3,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import type { BehaviourContract } from '../../src/engine/system-prompt/behaviourContract.ts'
+import { openaiSystemText } from '../../src/models/roads/openai/openaiSystemText.ts'
+import { buildOpenaiResponsesRequest } from '../../src/models/roads/openai/responsesBridge.ts'
+import { withFrozenEnv } from '../../src/platform/environment/hostEnv.ts'
 import { builtDist, withLiveRunner } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
@@ -10,7 +14,7 @@ import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const WHERE =
-  'openaiSystemText.ts sends the shared prefix as the input[0] developer input_text with prompt_cache_breakpoint { mode: explicit } on GPT-5.6+ with an API key (OpenAI itself or loopback), adding ttl 12h only when routing.openai.promptCacheTtl in src/platform/settings/settingsSchema.ts says so; responsesBridge.ts places it, prepareTurn.ts builds the request, and openaiCallModel.ts with openaiCacheBreakpoint.ts sends the turn again without the field after a 400 that names it'
+  'openaiSystemText.ts sends the shared prefix as the input[0] developer input_text with prompt_cache_breakpoint { mode: explicit } on GPT-5.6+ with an API key (OpenAI itself or loopback), adding ttl 12h only when routing.openai.promptCacheTtl in src/platform/settings/settingsSchema.ts says so, and puts per-turn text in top-level instructions only from GPT-6.2 (below it, after the session facts in their developer message); responsesBridge.ts places it, prepareTurn.ts builds the request, and openaiCallModel.ts with openaiCacheBreakpoint.ts sends the turn again without the field after a 400 that names it'
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -128,6 +132,18 @@ async function runOne(
 
 type Outcome = { status?: string }
 
+const SHARED = 'PROOF-SHARED-RULES'
+const FACTS = 'PROOF-SESSION-FACTS'
+function contractWithTurnText(turn: string): BehaviourContract {
+  const section = (name: string, cacheClass: 'product' | 'session' | 'turn', text: string) => ({ group: 'static' as const, name, scope: 'all' as const, owner: 'proof', cacheClass, text })
+  return { sections: [section('rules', 'product', SHARED), section('facts', 'session', FACTS), section('per-turn', 'turn', turn)], digest: 'proof' }
+}
+function built(model: string, source: 'api-key' | 'chatgpt-subscription', turn: string): Body {
+  const request = withFrozenEnv({}, () => buildOpenaiResponsesRequest({ model, ...openaiSystemText(contractWithTurnText(turn), model, source), messages: [] }))
+  return JSON.parse(JSON.stringify(request)) as Body
+}
+const textAt = (body: Body, index: number): string => String(body.input?.[index]?.content?.[0]?.text ?? '')
+
 function session(endpoint: string, models: string[]): Promise<Outcome[]> {
   return withLiveRunner(
     async runner => {
@@ -234,6 +250,37 @@ try {
   )
   const others = captured.filter(r => r.endpoint === 'unrelated').map(r => r.body)
   check('a 400 that does not name the field is not sent again without it', others.length === 1 && marksIn(others[0]) === 1 && unrelated[0]?.status !== 'completed', JSON.stringify({ requests: others.length, marks: others.map(marksIn), outcome: unrelated }))
+
+  console.log('\n5. With a per-turn section in the prompt (the request as openaiSystemText and buildOpenaiResponsesRequest make it)')
+  for (const model of ['gpt-6-sol', 'gpt-5.6-sol']) {
+    const body = built(model, 'api-key', 'TURN-A')
+    check(
+      `${model} sends no top-level instructions: the per-turn text follows the session facts in their unmarked developer message, after the marked prefix`,
+      body.instructions === undefined && marksIn(body) === 1 && JSON.stringify(markOf(body)) === '{"mode":"explicit"}' && textAt(body, 0) === SHARED && body.input?.[1]?.role === 'developer' && textAt(body, 1) === `${FACTS}\n\nTURN-A` && body.input?.length === 2,
+      JSON.stringify(body),
+    )
+  }
+  const turnA = built('gpt-6-sol', 'api-key', 'TURN-A')
+  const turnB = built('gpt-6-sol', 'api-key', 'TURN-B')
+  check(
+    'gpt-6-sol: a changed per-turn text leaves everything through the marked prefix byte-identical, and the change comes after the session facts',
+    sha(turnA.input?.[0]) === sha(turnB.input?.[0]) && sha({ ...turnA, input: [] }) === sha({ ...turnB, input: [] }) && textAt(turnA, 1) !== textAt(turnB, 1) && textAt(turnB, 1).startsWith(`${FACTS}\n\n`),
+    JSON.stringify({ a: turnA, b: turnB }),
+  )
+  const from62 = built('gpt-6.2-sol', 'api-key', 'TURN-A')
+  check(
+    'gpt-6.2-sol keeps the per-turn text in top-level instructions, which that model appends after input; the session facts ride alone',
+    from62.instructions === 'TURN-A' && textAt(from62, 0) === SHARED && marksIn(from62) === 1 && textAt(from62, 1) === FACTS && from62.input?.length === 2,
+    JSON.stringify(from62),
+  )
+  const below = built('gpt-5.4', 'api-key', 'TURN-A')
+  const signedIn = built('gpt-6-sol', 'chatgpt-subscription', 'TURN-A')
+  check(
+    'gpt-5.4 and the ChatGPT sign-in are as they were: the shared prefix in instructions, session facts then per-turn text in one unmarked message',
+    below.instructions === SHARED && marksIn(below) === 0 && below.input?.[0]?.role === 'developer' && textAt(below, 0) === `${FACTS}\n\nTURN-A` &&
+      signedIn.instructions === SHARED && marksIn(signedIn) === 0 && signedIn.input?.[0]?.role === 'user' && textAt(signedIn, 0).includes(`${FACTS}\n\nTURN-A`),
+    JSON.stringify({ below, signedIn }),
+  )
 } finally {
   server.stop(true)
   removeScratch(root)

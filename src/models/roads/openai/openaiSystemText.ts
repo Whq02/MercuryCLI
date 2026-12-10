@@ -28,20 +28,18 @@ export function openaiSystemText(
   if (split.shared === '') return { instructions: renderOpenaiInstructions(contract) }
   const sessionRole: 'developer' | 'user' = source === 'api-key' ? 'developer' : 'user'
   const identity = parseGptModelId(model)
+  const atLeast = (major: number, minor: number): boolean =>
+    identity !== undefined && (identity.major > major || (identity.major === major && identity.minor >= minor))
   const endpoint = openaiGatewayHost()
-  const marksSharedPrefix =
-    source === 'api-key' &&
-    identity !== undefined &&
-    (identity.major > 5 || (identity.major === 5 && identity.minor >= 6)) &&
-    (endpoint.firstParty || isLoopbackHost(endpoint.host))
-  if (!marksSharedPrefix) {
-    const sessionText = [split.session, split.turn].filter(Boolean).join('\n\n')
-    return { instructions: split.shared, ...(sessionText !== '' ? { sessionText, sessionRole } : {}) }
-  }
+  const marksSharedPrefix = source === 'api-key' && atLeast(5, 6) && (endpoint.firstParty || isLoopbackHost(endpoint.host))
+  const turnInInstructions = marksSharedPrefix && atLeast(6, 2)
+  const sessionText = [split.session, ...(turnInInstructions ? [] : [split.turn])].filter(Boolean).join('\n\n')
+  const session = sessionText !== '' ? { sessionText, sessionRole } : {}
+  if (!marksSharedPrefix) return { instructions: split.shared, ...session }
   return {
-    instructions: split.turn,
+    instructions: turnInInstructions ? split.turn : '',
     developer: split.shared,
     ...(openaiCacheBreakpointRefused(model) ? {} : { developerCacheBreakpoint: { mode: 'explicit', ...(promptCacheTtl === '12h' ? { ttl: promptCacheTtl } : {}) } }),
-    ...(split.session !== '' ? { sessionText: split.session, sessionRole } : {}),
+    ...session,
   }
 }
