@@ -1,0 +1,108 @@
+name: windows-door
+
+on:
+  push:
+    branches: ['win-run/**']
+
+concurrency:
+  group: windows-door
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  door:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Node (runtime policy pin)
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .node-version
+
+      - name: Bun (build runtime)
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Fetch pinned vendor artifacts (hash-verified)
+        run: |
+          bun run scripts/vendor/fetch-pyright.ts
+          bun run scripts/vendor/fetch-debugpy.ts
+          bun run scripts/vendor/fetch-js-debug.ts
+          bun run scripts/vendor/fetch-grammars.ts
+          bun run scripts/vendor/fetch-node.ts --platform win-x64
+          bun run scripts/vendor/fetch-python.ts --platform win-x64
+          bun run scripts/vendor/fetch-pdfjs.ts
+          bun run scripts/vendor/fetch-json-query.ts
+
+      - name: Lay out the bash pack from the pinned MSYS2 packages (hash-verified)
+        run: |
+          bun run scripts/vendor/fetch-bash-win.ts --target windows-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run scripts/vendor/fetch-bash-win.ts --target windows-x64 --check
+
+      - name: Build the shell engine pack
+        run: bun run scripts/vendor/build-brush.ts --target windows-x64
+
+      - name: Build the native addon from source
+        run: bun run scripts/vendor/build-native.ts --pack embed
+
+      - name: Build dist
+        id: dist
+        run: bun run build.ts
+
+      - name: Log folder
+        run: |
+          $logs = Join-Path $env:RUNNER_TEMP 'windows-door'
+          New-Item -ItemType Directory -Force $logs | Out-Null
+          "DOOR_LOGS=$logs" | Out-File -Encoding ascii -Append $env:GITHUB_ENV
+
+      - name: Start from dist (--version)
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          node dist/mercury.mjs --version 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/version.log"
+
+      - name: Start from dist (daemon status in a scratch home)
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        env:
+          MERCURY_CONFIG_DIR: ${{ runner.temp }}\windows-door-home
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          node dist/mercury.mjs daemon status 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/daemon-status.log"
+
+      - name: Start from dist (a daemon and a runner, each held to its role's file)
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          bun run scripts/build/prove-slow-role-module-boundaries.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/role-module-boundaries.log"
+
+      - name: Control gate by home (three legs)
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          bun run scripts/daemon/prove-slow-control-gate-home.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/control-gate-home.log"
+
+      - name: Operator's yes under sessions (the trust wall)
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          bun run scripts/headless/prove-slow-operator-yes-under-sessions.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/operator-yes-under-sessions.log"
+
+      - name: Upload the logs
+        if: ${{ always() && steps.dist.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: windows-door-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/windows-door/
+          if-no-files-found: error
+          retention-days: 14
