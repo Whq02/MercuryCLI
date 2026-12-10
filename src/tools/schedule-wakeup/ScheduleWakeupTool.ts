@@ -1,17 +1,6 @@
 import { z } from 'zod/v4'
-import { buildTool, type ToolDef } from '../kit/tool.js'
-import { cronToHuman } from '../../daemon/saturn/cron.js'
-import { detectSecrets } from '../../platform/secrets/detectSecrets.js'
-import { saturnSecretProseRefusal } from '../../daemon/saturn/secretRefusal.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { wakeDelaySpelling } from '../../engine/message-shapes/noticeRows.js'
-import {
-  applyWakeReason,
-  armLocalWake,
-  localWakeAvailable,
-  scheduleSeatObserved,
-  submitSessionScheduleEdit,
-} from '../../daemon/saturn/sessionScheduleBridge.js'
 import {
   buildScheduleWakeupPrompt,
   isScheduleWakeupEnabled,
@@ -36,7 +25,7 @@ const inputSchema = lazySchema(() =>
       .describe('Short continuity note heading the woken prompt and wake row.'),
   }),
 )
-type InputSchema = ReturnType<typeof inputSchema>
+export type InputSchema = ReturnType<typeof inputSchema>
 
 const outputSchema = lazySchema(() =>
   z.object({
@@ -48,33 +37,7 @@ const outputSchema = lazySchema(() =>
 type OutputSchema = ReturnType<typeof outputSchema>
 export type WakeupOutput = z.infer<OutputSchema>
 
-function clampDelaySeconds(requested: number): number {
-  if (!Number.isFinite(requested)) return WAKEUP_MIN_DELAY_SECONDS
-  return Math.min(
-    WAKEUP_MAX_DELAY_SECONDS,
-    Math.max(WAKEUP_MIN_DELAY_SECONDS, Math.round(requested)),
-  )
-}
-
-function nextWakeInstantMs(delaySeconds: number, nowMs: number): number {
-  const target = new Date(nowMs + delaySeconds * 1000)
-  if (target.getSeconds() !== 0 || target.getMilliseconds() !== 0) {
-    target.setSeconds(0, 0)
-    target.setMinutes(target.getMinutes() + 1)
-  }
-  return target.getTime()
-}
-
-function buildOneShotCron(fireAtMs: number): string {
-  const target = new Date(fireAtMs)
-  const minute = target.getMinutes()
-  const hour = target.getHours()
-  const dom = target.getDate()
-  const month = target.getMonth() + 1
-  return `${minute} ${hour} ${dom} ${month} *`
-}
-
-export const ScheduleWakeupTool = buildTool({
+export const ScheduleWakeupTool = listedTool({
   name: SCHEDULE_WAKEUP_TOOL_NAME,
   userFacingName: SCHEDULE_WAKEUP_TOOL_META.userFacingName,
   isReadOnly: SCHEDULE_WAKEUP_TOOL_META.isReadOnly,
@@ -96,44 +59,6 @@ export const ScheduleWakeupTool = buildTool({
   async prompt() {
     return buildScheduleWakeupPrompt()
   },
-  async call({ delaySeconds, prompt, reason }) {
-    const secretReason = saturnSecretProseRefusal('prompt', prompt)
-    if (secretReason !== null) {
-      throw new Error(`ScheduleWakeup: ${secretReason}`)
-    }
-    const clamped = clampDelaySeconds(delaySeconds)
-    const nowMs = Date.now()
-    const fireAtMs = nextWakeInstantMs(clamped, nowMs)
-    const cron = buildOneShotCron(fireAtMs)
-    const safeReason = reason && detectSecrets(reason).length === 0 ? reason : undefined
-    const fired = applyWakeReason(prompt, safeReason)
-    const humanSchedule = cronToHuman(cron)
-    if (scheduleSeatObserved()) {
-      const submitted = submitSessionScheduleEdit({
-        op: 'add',
-        schedule: {
-          when: { kind: 'at', atMs: fireAtMs, spelling: wakeDelaySpelling(clamped) },
-          action: { kind: 'fire', prompt: fired, onParked: 'wake' },
-          ...(safeReason !== undefined ? { note: safeReason } : {}),
-        },
-      })
-      if (submitted.road === 'refused') {
-        throw new Error(`${SCHEDULE_WAKEUP_TOOL_NAME}: ${submitted.reason}`)
-      }
-      return { data: { delaySeconds: clamped, humanSchedule, road: 'session' as const } }
-    }
-    if (!localWakeAvailable()) {
-      throw new Error(
-        `${SCHEDULE_WAKEUP_TOOL_NAME}: this surface has no wake queue — a one-shot run cannot take a later fire.`,
-      )
-    }
-    const armed = armLocalWake(clamped, fired, {
-      spelling: wakeDelaySpelling(clamped),
-      ...(safeReason !== undefined ? { reason: safeReason } : {}),
-    })
-    if (!armed.ok) throw new Error(`${SCHEDULE_WAKEUP_TOOL_NAME}: ${armed.reason}`)
-    return { data: { delaySeconds: clamped, humanSchedule, road: 'local' as const } }
-  },
   mapToolResultToToolResultBlockParam(output, toolUseID) {
     const where =
       output.road === 'session'
@@ -145,4 +70,4 @@ export const ScheduleWakeupTool = buildTool({
       content: `Wake armed in ~${output.delaySeconds}s (${output.humanSchedule}). ${where} Call ${SCHEDULE_WAKEUP_TOOL_NAME} again from the fired prompt to continue a self-paced loop.`,
     }
   },
-} satisfies ToolDef<InputSchema, WakeupOutput>)
+} satisfies ListedToolDef<InputSchema, WakeupOutput>)
