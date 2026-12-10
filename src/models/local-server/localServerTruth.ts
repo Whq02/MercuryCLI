@@ -8,7 +8,7 @@ import { localFetch } from '../roads/local/localFetch.js'
 import { getUserAgent } from '../roads/requestHeaders.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { kvGeometryOf, type KvGeometry } from './localServerMemory.js'
-import { parseLinuxMemAvailable } from '../local-fit/index.js'
+import { localMachineFrom, readLocalMachine } from '../local-fit/index.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { posixProcessTableSupported } from '../../platform/host-os/processes.js'
@@ -118,7 +118,6 @@ const APP_KNOB_NAMES = ['OLLAMA_MAX_LOADED_MODELS', 'OLLAMA_NUM_PARALLEL', 'OLLA
 const APP_SERVER_LOG = '.ollama/logs/server.log'
 const HOMEBREW_SERVER_LOG = '/opt/homebrew/var/log/ollama.log'
 const LOG_TAIL_BYTES = 65536
-const METAL_DEFAULT_WORKING_SET = 0.75
 
 const OLLAMA_ENV_NAME = /^OLLAMA_[A-Z0-9_]+$/
 const ENV_TOKEN = /(OLLAMA_[A-Z0-9_]+)=(.*?)(?= [A-Za-z_][A-Za-z0-9_]*=|$)/g
@@ -674,58 +673,17 @@ async function readMachineSide(io: Io, kind: LocalServerKind | undefined): Promi
 }
 
 export function defaultMachineTruth(platform: NodeJS.Platform, totalMemoryBytes: number, availableMemoryBytes: number = totalMemoryBytes): MachineTruth {
-  const base = { platform, totalMemoryBytes }
-  if (platform === 'darwin') return { ...base, usableMemoryBytes: Math.round(totalMemoryBytes * METAL_DEFAULT_WORKING_SET), usableSource: 'about three quarters of unified memory, the Metal default working set (no server log read)' }
-  if (platform === 'linux' || platform === 'win32') return { ...base, usableMemoryBytes: availableMemoryBytes, usableSource: platform === 'linux' ? 'free memory (no GPU reading or MemAvailable)' : 'available memory (no GPU reading)', usableIsAvailable: true }
-  return { ...base, usableMemoryBytes: totalMemoryBytes, usableSource: 'total memory (no GPU reading)' }
-}
-
-function parseNvidiaSmiMemory(text: string): number | undefined {
-  let total = 0
-  let cards = 0
-  for (const line of text.split('\n')) {
-    const mib = Number(line.split(',')[0]?.trim())
-    if (!Number.isFinite(mib) || mib <= 0) continue
-    total += Math.round(mib * 1024 * 1024)
-    cards += 1
-  }
-  return cards > 0 ? total : undefined
-}
-
-function parseRocmSmiMemory(text: string): number | undefined {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch (error) {
-    passedOver(error)
-    return undefined
-  }
-  let total = 0
-  let cards = 0
-  for (const card of Object.values(rec(parsed) ?? {})) {
-    for (const [key, value] of Object.entries(rec(card) ?? {})) {
-      if (!/VRAM Total Memory/i.test(key)) continue
-      const bytes = Number(typeof value === 'string' ? value.trim() : value)
-      if (!Number.isFinite(bytes) || bytes <= 0) continue
-      total += Math.round(bytes)
-      cards += 1
-    }
-  }
-  return cards > 0 ? total : undefined
-}
-
-async function readDiscreteGpuMemory(io: Io): Promise<{ bytes: number; source: string; vendor: 'nvidia' | 'amd' } | undefined> {
-  const nvidia = parseNvidiaSmiMemory((await io.run('nvidia-smi', ['--query-gpu=memory.total', '--format=csv,noheader,nounits'])) ?? '')
-  if (nvidia !== undefined) return { bytes: nvidia, source: 'the GPU memory nvidia-smi reports (memory.total, every card)', vendor: 'nvidia' }
-  const rocm = parseRocmSmiMemory((await io.run('rocm-smi', ['--showmeminfo', 'vram', '--json'])) ?? '')
-  if (rocm !== undefined) return { bytes: rocm, source: 'the GPU memory rocm-smi reports (VRAM total, every card)', vendor: 'amd' }
-  return undefined
+  const machine = localMachineFrom({ platform, ramBytes: totalMemoryBytes, availableRamBytes: availableMemoryBytes })
+  const base = { platform: machine.platform, totalMemoryBytes: machine.ramBytes }
+  if (machine.gpu !== undefined) return { ...base, usableMemoryBytes: machine.gpu.usableBytes, usableSource: machine.gpu.source }
+  if (machine.platform === 'linux' || machine.platform === 'win32') return { ...base, usableMemoryBytes: machine.availableRamBytes ?? availableMemoryBytes, usableSource: machine.platform === 'linux' ? 'free memory (no GPU reading or MemAvailable)' : 'available memory (no GPU reading)', usableIsAvailable: true }
+  return { ...base, usableMemoryBytes: machine.ramUsableBytes, usableSource: 'usable memory (no GPU reading)' }
 }
 
 async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Promise<MachineTruth> {
-  const total = io.totalMemoryBytes
-  const gpu = io.platform === 'darwin' ? undefined : await readDiscreteGpuMemory(io)
-  const base = { platform: io.platform, totalMemoryBytes: total, ...(gpu ? { gpu: gpu.vendor } : {}) }
+  const local = await readLocalMachine({ platform: io.platform, ramBytes: io.totalMemoryBytes, availableRamBytes: io.availableMemoryBytes, run: io.run, readText: io.readText })
+  const gpuVendor = local.gpu?.kind === 'discrete' ? (local.gpu.backend === 'cuda' ? 'nvidia' as const : 'amd' as const) : undefined
+  const base = { platform: local.platform, totalMemoryBytes: local.ramBytes, ...(gpuVendor !== undefined ? { gpu: gpuVendor } : {}) }
   if (launchForm.logPath) {
     const tail = io.readTail(launchForm.logPath, LOG_TAIL_BYTES)
     if (tail !== undefined) {
@@ -733,15 +691,9 @@ async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Promise<Ma
       if (logged.availableBytes !== undefined) return { ...base, usableMemoryBytes: logged.availableBytes, usableSource: `the server's own gpu memory line in ${launchForm.logPath}${logged.library ? ` (${logged.library})` : ''}` }
     }
   }
-  if (io.platform === 'darwin') {
-    const limit = Number((await io.run('sysctl', ['-n', 'iogpu.wired_limit_mb']))?.trim())
-    if (Number.isFinite(limit) && limit > 0) return { ...base, usableMemoryBytes: Math.round(limit * 1024 * 1024), usableSource: 'iogpu.wired_limit_mb' }
-  } else if (gpu !== undefined) return { ...base, usableMemoryBytes: gpu.bytes, usableSource: gpu.source }
-  if (io.platform === 'linux') {
-    const available = parseLinuxMemAvailable(io.readText('/proc/meminfo'))
-    if (available !== undefined) return { ...base, usableMemoryBytes: available, usableSource: 'MemAvailable in /proc/meminfo', usableIsAvailable: true }
-  }
-  return defaultMachineTruth(io.platform, total, io.availableMemoryBytes)
+  if (local.gpu !== undefined) return { ...base, usableMemoryBytes: local.gpu.usableBytes, usableSource: local.gpu.source }
+  if (local.platform === 'linux' && local.availableRamBytes !== undefined) return { ...base, usableMemoryBytes: local.availableRamBytes, usableSource: 'MemAvailable in /proc/meminfo', usableIsAvailable: true }
+  return defaultMachineTruth(local.platform, local.ramBytes, local.availableRamBytes ?? io.availableMemoryBytes)
 }
 
 const LOCAL_SERVER_TRUTH_TTL_MS = 15_000

@@ -591,23 +591,38 @@ export default {
           'parseMetalWorkingSet',
           'parseNvidiaSmiLine',
         ])
-        const LOCAL_FIT_PATTERNS = /recommendedMaxWorkingSetSize|MemAvailable:\\s|page size of \\(\\d\+\\) bytes/
+        const LOCAL_FIT_NAME_RE = /^(?:METAL_DEFAULT_WORKING_SET|.*WORKING_SET.*|.*USABLE_MEMORY_SHARE.*|parse(?:NvidiaSmi|RocmSmi|MetalWorking|DarwinVmStat|LinuxMemAvailable).*)$/
+        const LOCAL_FIT_PATTERNS = /recommendedMaxWorkingSetSize|MemAvailable:\\s|page size of \\(\\d\+\\) bytes|--query-gpu=memory\.|--showmeminfo/
+        const TOTAL_MEM_IDENT_RE = /^(?:totalMemoryBytes|totalBytes|ramBytes|machineBytes)$/
+        const SHARE_IDENT_RE = /(?:WORKING_SET|MEMORY_SHARE|RAM_SHARE|USABLE_SHARE)$/
         const LOCAL_FIT_MSG = 'Local model sizing and machine-memory probing belong in src/models/local-fit/ (use readLocalMachine, evaluateLocalFit, or readAvailableRamBytes).'
-        let inLocalFit = false
+        const isTotalMemExpr = expr =>
+          (expr.type === 'Identifier' && TOTAL_MEM_IDENT_RE.test(expr.name)) ||
+          (expr.type === 'CallExpression' && expr.callee?.type === 'Identifier' && expr.callee.name === 'totalmem')
+        const isFractionExpr = expr =>
+          (expr.type === 'Literal' && typeof expr.value === 'number' && expr.value > 0 && expr.value < 1) ||
+          (expr.type === 'Identifier' && SHARE_IDENT_RE.test(expr.name))
+        let skip = false
         return {
           before() {
             const normalized = context.filename.replaceAll('\\', '/')
-            inLocalFit = normalized.includes('/src/models/local-fit/')
-            return !inLocalFit
+            skip = normalized.includes('/src/models/local-fit/') || normalized.endsWith('/src/models/hosting/ssh.ts') || normalized.endsWith('/src/integrations/media/host.ts')
+            return !skip
           },
           VariableDeclarator(node) {
-            if (node.id.type === 'Identifier' && LOCAL_FIT_NAMES.has(node.id.name)) {
+            if (node.id.type === 'Identifier' && (LOCAL_FIT_NAMES.has(node.id.name) || LOCAL_FIT_NAME_RE.test(node.id.name))) {
               context.report({ node, message: `${node.id.name}: ${LOCAL_FIT_MSG}` })
             }
           },
           FunctionDeclaration(node) {
-            if (node.id && LOCAL_FIT_NAMES.has(node.id.name)) {
+            if (node.id && (LOCAL_FIT_NAMES.has(node.id.name) || LOCAL_FIT_NAME_RE.test(node.id.name))) {
               context.report({ node, message: `${node.id.name}: ${LOCAL_FIT_MSG}` })
+            }
+          },
+          BinaryExpression(node) {
+            if (node.operator !== '*') return
+            if ((isTotalMemExpr(node.left) && isFractionExpr(node.right)) || (isTotalMemExpr(node.right) && isFractionExpr(node.left))) {
+              context.report({ node, message: `Do not multiply total memory by a share outside src/models/local-fit/: ${LOCAL_FIT_MSG}` })
             }
           },
           Literal(node) {

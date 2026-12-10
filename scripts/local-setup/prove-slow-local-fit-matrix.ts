@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
 import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
-import { standInMachineEnv, type StandInMachineSpec } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn, type StandInMachineSpec } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -89,8 +89,7 @@ function capturePicker(name: string, machine: MatrixMachine, filter: string, exp
   mkdirSync(bin, { recursive: true })
   seedFirstRun(config, [ROOT])
   writeFileSync(join(scratch, 'stand-in.mjs'), makeStandInLlama(machine.llamaDeviceLine))
-  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-  chmodSync(join(bin, 'llama-server'), 0o755)
+  writeLlamaServerStandIn(bin, join(scratch, 'stand-in.mjs'))
 
   const sends: Array<Record<string, unknown>> = [
     { atTick: 40, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 20, awaitSettleTicks: 2, requireAwait: true, data: ENTER },
@@ -230,9 +229,110 @@ const linux24Gib27b = extractGib(linux24Row27b)
 const expectedLinux2427b = RECORDED_PROJECTIONS_B13082.engine['qwen3.8-27b-q8_0-mtp'][131072] / 1024
 check('Linux 24 GB GPU /model: Qwen3.8 27B defaults to 128k (q8_0) within 0.2 GiB of b13082', linux24Row27b.includes('128k ctx') && !linux24Row27b.includes('CPU · slow') && linux24Gib27b !== undefined && Math.abs(linux24Gib27b - expectedLinux2427b) <= 0.2, `row=${JSON.stringify(linux24Row27b)} expected=${expectedLinux2427b.toFixed(1)}`)
 
+async function captureCopyeditPicker(name: string, machine: MatrixMachine): Promise<string[]> {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), `fit-ce-picker-${name}-`)))
+  const home = join(scratch, 'home')
+  const config = join(home, '.mercury')
+  const grid = join(scratch, 'grid.json')
+  const cfg = join(scratch, 'vshot.json')
+  mkdirSync(join(config, 'daemon'), { recursive: true })
+  seedFirstRun(config, [ROOT])
+  writeFileSync(
+    cfg,
+    JSON.stringify({
+      argv: [nodeBinPath(), DIST, '--chat'],
+      sends: [
+        { atTick: 40, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 20, awaitSettleTicks: 2, requireAwait: true, data: ENTER },
+        { atTick: 110, awaitText: 'Type a prompt', minTick: 50, awaitSettleTicks: 4, requireAwait: true, data: '/copyedit' + ENTER },
+        { atTick: 200, awaitText: 'Humanizer', minTick: 110, awaitSettleTicks: 6, requireAwait: true, mark: 'copyedit', data: '' },
+      ],
+      total: 240,
+      readyText: 'Copyedit',
+      cols: 140,
+      rows: 40,
+      out: grid,
+      title: `fit-ce-picker-${name}`,
+    }),
+  )
+  try {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: home,
+      MERCURY_CONFIG_DIR: config,
+      MERCURY_DAEMON_DIR: join(config, 'daemon'),
+      MERCURY_HEALTH_STATE_DIR: join(config, 'health'),
+      MERCURY_CREDENTIAL_STORE: 'file',
+      MERCURY_OPERATOR: 'sam',
+      MERCURY_LOCAL_PROBE_TARGETS: 'mercury=http://127.0.0.1:1',
+      MERCURY_CRITTER_IDLE: '0',
+      MERCURY_CRITTER_GAZE: '0',
+      MERCURY_CRITTER_SLEEP: '0',
+      MERCURY_LIVE_CLOCK: '0',
+      MERCURY_BOOT_PREFLIGHT: '0',
+      TERM: 'xterm-256color',
+      PATH: `${dirname(nodeBinPath())}:/usr/bin:/bin`,
+      ...standInMachineEnv(machine.standIn),
+    }
+    delete env.MERCURY_HOME
+    delete env.MERCURY_DIST
+    delete env.MERCURY_CRITTER
+    spawnSync(driver.python, [VSHOT, cfg], { encoding: 'utf-8', cwd: ROOT, timeout: vshotBudgetMs(150_000), env })
+    const payload = existsSync(grid)
+      ? (JSON.parse(readFileSync(grid, 'utf8')) as { marks?: Array<{ label: string; grid: Array<Array<{ c: string }>> }> })
+      : {}
+    return payload.marks?.find(m => m.label === 'copyedit')?.grid.map(r => r.map(c => c.c).join('')) ?? []
+  } finally {
+    removeScratch(scratch)
+  }
+}
+
+const MAC18: MatrixMachine = {
+  standIn: { kind: 'mac', ramGib: 18, freeRamGib: 14, metalMib: 13824, chip: 'Apple M3 Pro' },
+  llamaDeviceLine: 'MTL0: Apple M3 Pro (13824 MiB, 13824 MiB free)',
+}
+const MAC24: MatrixMachine = {
+  standIn: { kind: 'mac', ramGib: 24, freeRamGib: 20, metalMib: 18432, chip: 'Apple M4 Pro' },
+  llamaDeviceLine: 'MTL0: Apple M4 Pro (18432 MiB, 18432 MiB free)',
+}
+const WIN2: MatrixMachine = {
+  standIn: { kind: 'discrete', platform: 'win32', ramGib: 15.9, freeRamGib: 7.1, gpuName: 'NVIDIA GeForce GTX 965M', vramGib: 2047 / 1024, freeVramGib: 1660 / 1024 },
+  llamaDeviceLine: 'CUDA0: NVIDIA GeForce GTX 965M (2047 MiB, 1660 MiB free)',
+}
+const LINUX2: MatrixMachine = {
+  standIn: { kind: 'discrete', platform: 'linux', ramGib: 15.9, freeRamGib: 7.1, gpuName: 'NVIDIA GeForce GTX 965M', vramGib: 2047 / 1024, freeVramGib: 1660 / 1024 },
+  llamaDeviceLine: 'CUDA0: NVIDIA GeForce GTX 965M (2047 MiB, 1660 MiB free)',
+}
+const LINUX6: MatrixMachine = {
+  standIn: { kind: 'discrete', platform: 'linux', ramGib: 16, freeRamGib: 12, gpuName: 'NVIDIA GeForce RTX 3060 Laptop', vramGib: 6 },
+  llamaDeviceLine: 'CUDA0: NVIDIA GeForce RTX 3060 Laptop (6144 MiB, 6144 MiB free)',
+}
+
+const mac18Copyedit = await captureCopyeditPicker('mac18', MAC18)
+const mac18Q4Row = mac18Copyedit.find(l => l.includes('Q4_K_M')) ?? ''
+check('18 GB Mac /copyedit: Humanizer Q4_K_M is best fit (8.8 GiB <= 9.0 GiB half-RAM share with --cache-ram 0)', mac18Q4Row.includes('best fit') && mac18Q4Row.includes('8.8 GiB'), `row=${JSON.stringify(mac18Q4Row)}`)
+
+const mac24Copyedit = await captureCopyeditPicker('mac24', MAC24)
+const mac24Q6Row = mac24Copyedit.find(l => l.includes('Q6_K')) ?? ''
+check('24 GB Mac /copyedit: Humanizer Q6_K is best fit (11.0 GiB <= 12.0 GiB half-RAM share with --cache-ram 0)', mac24Q6Row.includes('best fit') && mac24Q6Row.includes('11.0 GiB'), `row=${JSON.stringify(mac24Q6Row)}`)
+
+const win2Picker = capturePicker('win2', WIN2, 'qwen3.5', 'Qwen3.5 2B')
+const win2Row2b = win2Picker.lines.find(l => l.includes('Qwen3.5 2B')) ?? ''
+const win2Row4b = win2Picker.lines.find(l => l.includes('Qwen3.5 4B')) ?? ''
+check('Windows 2 GB discrete GPU /model: Qwen3.5 2B defaults to 32k GPU + CPU and Qwen3.5 4B defaults to 32k CPU · slow', win2Row2b.includes('32k ctx') && win2Row2b.includes('GPU + CPU') && win2Row4b.includes('32k ctx') && win2Row4b.includes('CPU · slow'), `2b=${JSON.stringify(win2Row2b)} 4b=${JSON.stringify(win2Row4b)}`)
+
+const linux2Picker = capturePicker('linux2', LINUX2, 'qwen3.5', 'Qwen3.5 2B')
+const linux2Row2b = linux2Picker.lines.find(l => l.includes('Qwen3.5 2B')) ?? ''
+const linux2Row4b = linux2Picker.lines.find(l => l.includes('Qwen3.5 4B')) ?? ''
+check('Linux 2 GB discrete GPU /model: Qwen3.5 2B defaults to 32k GPU + CPU and Qwen3.5 4B defaults to 32k CPU · slow', linux2Row2b.includes('32k ctx') && linux2Row2b.includes('GPU + CPU') && linux2Row4b.includes('32k ctx') && linux2Row4b.includes('CPU · slow'), `2b=${JSON.stringify(linux2Row2b)} 4b=${JSON.stringify(linux2Row4b)}`)
+
+const linux6Picker = capturePicker('linux6', LINUX6, 'qwen3.5-4b', 'Qwen3.5 4B', ARROW_RIGHT)
+const linux6Row4b = linux6Picker.lines.find(l => l.includes('Qwen3.5 4B')) ?? ''
+const linux6AfterRight = linux6Picker.afterKeys.find(l => l.includes('Qwen3.5 4B')) ?? ''
+check('Linux 6 GB discrete GPU /model: Qwen3.5 4B defaults to 64k whole on GPU and steps to 128k GPU + CPU', linux6Row4b.includes('64k ctx') && !linux6Row4b.includes('GPU + CPU') && linux6AfterRight.includes('128k ctx') && linux6AfterRight.includes('GPU + CPU'), `64k=${JSON.stringify(linux6Row4b)} 128k=${JSON.stringify(linux6AfterRight)}`)
+
 const linuxCpuPicker = capturePicker('linuxcpu', LINUXCPU, 'qwen3.5', 'Qwen3.5 4B')
 const linuxCpuRow4b = linuxCpuPicker.lines.find(l => l.includes('Qwen3.5 4B')) ?? ''
-check('Linux 16 GB CPU-only /model: Qwen3.5 4B fits at 128k without false CPU-overflow badge', linuxCpuRow4b.includes('128k ctx') && !linuxCpuRow4b.includes('does not fit') && !linuxCpuRow4b.includes('CPU · slow'), `row=${JSON.stringify(linuxCpuRow4b)}`)
+check('Linux 16 GB CPU-only /model: Qwen3.5 4B defaults to 32k (CPU never defaults above smallest window) without false CPU-overflow badge', linuxCpuRow4b.includes('32k ctx') && !linuxCpuRow4b.includes('does not fit') && !linuxCpuRow4b.includes('CPU · slow'), `row=${JSON.stringify(linuxCpuRow4b)}`)
 
 console.log(`local-fit matrix (${RECORDED_PROJECTIONS_B13082.llamaBuild}): ${failures} failed`)
 process.exit(failures ? 1 : 0)

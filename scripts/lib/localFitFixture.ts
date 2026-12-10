@@ -1,5 +1,32 @@
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, linkSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { nodeBinPath } from './nodeBin.ts'
+
 const MIB = 1024 ** 2
 const GIB = 1024 ** 3
+const builtStandIns = new Map<string, string>()
+
+export function writeLlamaServerStandIn(bin: string, script: string): void {
+  if (process.platform !== 'win32') {
+    const file = join(bin, 'llama-server')
+    writeFileSync(file, `#!/bin/sh\nexec '${nodeBinPath()}' '${script}' "$@"\n`)
+    chmodSync(file, 0o755)
+    return
+  }
+  const file = join(bin, 'llama-server.exe')
+  const source = readFileSync(script, 'utf8')
+  const built = builtStandIns.get(source)
+  if (built !== undefined && existsSync(built)) {
+    linkSync(built, file)
+    return
+  }
+  const config = `${file}.sea.json`
+  writeFileSync(config, JSON.stringify({ main: script, mainFormat: 'module', output: file, disableExperimentalSEAWarning: true }))
+  const made = spawnSync(nodeBinPath(), ['--build-sea', config], { encoding: 'utf8', windowsHide: true })
+  if (made.status !== 0) throw new Error(`the llama-server stand-in did not build (${nodeBinPath()} --build-sea ${config}): ${made.stderr || made.error?.message}`)
+  builtStandIns.set(source, file)
+}
 
 export type StandInMachineSpec =
   | {

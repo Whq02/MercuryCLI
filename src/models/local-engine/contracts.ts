@@ -17,6 +17,8 @@ export type EngineFit = {
   neededGib: number
   availableGib: number
   memoryGib: number
+  baseMemoryGib: number
+  promptCacheGib: number
   backend: EngineBackend
   placement: LocalPlacement
   fitTargetMib?: number

@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
-import { standInMachineEnv } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -57,8 +57,7 @@ function capturePickerRows(name: string, spec: { ramGib: number; metalMib: numbe
   mkdirSync(bin, { recursive: true })
   seedFirstRun(config, [ROOT])
   writeFileSync(join(scratch, 'stand-in.mjs'), makeStandInLlama(spec.metalMib, spec.chip))
-  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-  chmodSync(join(bin, 'llama-server'), 0o755)
+  writeLlamaServerStandIn(bin, join(scratch, 'stand-in.mjs'))
 
   writeFileSync(
     cfg,
@@ -122,7 +121,7 @@ const mac8 = capturePickerRows('mac8', { ramGib: 8, metalMib: 5461, chip: 'Apple
 const row4b = mac8.find(line => line.includes('Qwen3.5 4B')) ?? ''
 const row2b = mac8.find(line => line.includes('Qwen3.5 2B')) ?? ''
 
-check('8 GB Mac: Qwen3.5 4B at 32k shows 4.7 GiB (no double-counted 1 GiB Metal margin)', row4b.includes('32k ctx') && row4b.includes('4.7 GiB'), `row4b=${JSON.stringify(row4b)}`)
+check('8 GB Mac: Qwen3.5 4B at 32k shows 4.2 GiB (3.7 GiB + 0.5 GiB prompt cache sized from 647 MiB headroom, no double-counted 1 GiB Metal margin)', row4b.includes('32k ctx') && row4b.includes('4.2 GiB'), `row4b=${JSON.stringify(row4b)}`)
 check('8 GB Mac: Qwen3.5 2B at 128k shows 3.9 GiB (no double-counted 1 GiB Metal margin)', row2b.includes('128k ctx') && row2b.includes('3.9 GiB'), `row2b=${JSON.stringify(row2b)}`)
 
 const mac48 = capturePickerRows('mac48', { ramGib: 48, metalMib: 38338, chip: 'Apple M5 Pro', filter: 'qwen3.8', expectRow: 'Qwen3.8 27B' })
