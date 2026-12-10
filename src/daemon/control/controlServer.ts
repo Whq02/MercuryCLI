@@ -33,18 +33,19 @@ import {
   currentVersion,
   ownsControlPlaneSync,
   daemonStatePath,
-  verifyControlAuth,
+  predecessorSockPidOf,
 } from './controlSocket.js'
 import { SESSION_VERBS, type DaemonOpFor, type SessionControlAction, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
+import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
+import { gateControlRequest, isServedOp, sessionOfProcess, stampedReport, type GateNeeds } from './controlGate.js'
+import { readPeerProcess, type PeerRead } from '../../platform/processes/peerProcess.js'
 import { isProcessAlive } from './ownerWatch.js'
-import { predecessorSockPidOf } from './handover.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
 import { validateSessionKit, validateSessionKitEdit, type SessionKitEditV1, type SessionKitV1 } from '../session-seat/sessionKit.js'
 import { validateSaturnSubmission, SATURN_ID_PATTERN, type ScheduleOpRequestV1 } from '../saturn/saturn.js'
 import { isOutsideReportOrigin, type OutsideReportOrigin } from '../../engine/message-shapes/outsideReport.js'
 import { isScreenCommandOrigin, type ScreenCommandOrigin } from '../../engine/message-shapes/noticeRows.js'
 import type { TaskRoster } from '../roster/roster.js'
-import { attachToJobPty } from '../runner-link/runPtyHost.js'
 import type { ProcessSweepEntry } from '../process-sweep/processSweep.js'
 import { pollUntil, withDeadline } from '../../platform/async/deadline.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -74,7 +75,7 @@ export interface ControlServerDeps {
   isReady: () => boolean
   whenReady?: () => Promise<void>
   startingHoldMs?: number
-  onShutdown: (reapWorkers: boolean, forwarded: boolean) => ShutdownReceipt | Promise<ShutdownReceipt>
+  onShutdown: (reapWorkers: boolean) => ShutdownReceipt | Promise<ShutdownReceipt>
   hello?: () => DaemonHelloFacts
   restartWhenIdle?: (by: string) => { state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
   signIns?: (opts: { refresh: boolean; forwarded: boolean; readOnly: boolean }) => DaemonSignInViewV1
@@ -82,6 +83,7 @@ export interface ControlServerDeps {
   processSweep?: (request: { action: 'facts' | 'end'; expected?: ProcessSweepEntry }) => Promise<Extract<DaemonReply, { op: DaemonOpFor<'processSweep'> }>>
   handover?: {
     roadOf: (op: string, raw: Record<string, unknown>) => 'here' | 'predecessor'
+    gatedHostOf: (raw: Record<string, unknown>) => number | null
     forward: (line: string) => Promise<DaemonReply>
   }
   concourseAdmit?: (req: {
@@ -284,10 +286,6 @@ const workerDispatchWhole: Whole<Omit<WorkerDispatchResult, 'ok' | 'code' | 'err
 
 void [admitWhole, admitRefusalWhole, dispatchWhole, controlWhole, warmWhole, releaseWhole, reconfigureWhole, workerDispatchWhole]
 
-function peerUidRejection(_sock: net.Socket): string | null {
-  return null
-}
-
 function removeStaleSocket(sockPath: string): Promise<void> {
   if (localIpcDoorKind() === 'named-pipe') return Promise.resolve()
   return unlink(sockPath).catch(passedOver)
@@ -347,18 +345,14 @@ export async function startControlServer(
       leases.delete(sock)
     })
 
-    const uidErr = peerUidRejection(sock)
-    if (uidErr) {
-      answer(sock, { ok: false, code: 'EPEERUID', error: uidErr })
-      return
-    }
+    const peer = readPeerProcess(sock)
 
     readControlFrame(
       sock,
       line => {
         sock.setTimeout(0)
         answering++
-        void routeControlRequest(deps, leases, sock, line)
+        void routeControlRequest(deps, leases, sock, peer, line)
           .catch(err => {
             if (err instanceof DurablePublishError) logForDebugging(`[daemon] the save behind a control request failed: ${err.message}`, { level: 'warn' })
             answer(sock, {
@@ -534,6 +528,7 @@ async function routeControlRequest(
   deps: ControlServerDeps,
   leases: Map<net.Socket, LeaseClient>,
   sock: net.Socket,
+  peer: PeerRead,
   line: string,
 ): Promise<void> {
   let raw: { op?: string; [k: string]: unknown }
@@ -547,6 +542,9 @@ async function routeControlRequest(
   }
   const requestedOp = raw.op
   const op = requestedOp !== undefined && Object.hasOwn(SESSION_OP_ALIASES, requestedOp) ? SESSION_OP_ALIASES[requestedOp] : requestedOp
+  if (typeof op !== 'string' || !isServedOp(op)) {
+    return answer(sock, { ok: false, code: 'EUNKNOWN', error: `unknown op: ${String(op)}` })
+  }
 
   if (op === 'ping') {
     return answer(sock, {
@@ -559,8 +557,6 @@ async function routeControlRequest(
   }
   if (op === SESSION_VERBS.hello.daemon.op) {
     const facts = deps.hello?.()
-    const presenceKind = clientPresenceKindOf(raw.clientKind)
-    if (presenceKind !== undefined && typeof raw.clientPid === 'number') noteClientPresence(raw.clientPid, presenceKind)
     logForDebugging(
       `[daemon] hello from client v${typeof raw.clientVersion === 'string' ? raw.clientVersion : '?'} proto ${
         typeof raw.proto === 'number' ? raw.proto : '?'
@@ -597,26 +593,6 @@ async function routeControlRequest(
   if (op === 'leases') {
     return answer(sock, { ok: true, op: 'leases', clients: Array.from(leases.values()) })
   }
-  if (op === 'shutdown') {
-    const reapWorkers = raw.reapWorkers !== false
-    const { reaped, workers } = await deps.onShutdown(reapWorkers, raw.forwarded === true)
-    return answer(sock, { ok: true, op: 'shutdown', reaped, workers })
-  }
-
-  if (!deps.isReady()) {
-    const holdMs = typeof op === 'string' && !PROMPT_WHILE_STARTING.has(op) ? (deps.startingHoldMs ?? ESTARTING_HOLD_MS) : 0
-    if (holdMs <= 0 || !(await awaitReadiness(deps, holdMs))) {
-      return answer(sock, {
-        ok: false,
-        code: 'ESTARTING',
-        error:
-          holdMs > 0
-            ? `daemon starting (adoption / lock acquisition in progress) — held ${holdMs}ms for readiness; retry`
-            : 'daemon starting (adoption / lock acquisition in progress)',
-      })
-    }
-  }
-
   const proto = raw.proto
   if (
     typeof proto !== 'number' ||
@@ -635,50 +611,80 @@ async function routeControlRequest(
     })
   }
 
-  const auth = typeof raw.auth === 'string' ? raw.auth : undefined
+  const gateNeeds: GateNeeds = {
+    controlKey: deps.controlKey,
+    runnerOf: pid => {
+      const short = deps.roster.runnerOf(pid)
+      return short === undefined ? undefined : { short, session: deps.roster.sessionOfRunner(short) }
+    },
+    serviceOf: serviceChildNamed,
+    daemonPids: () => deps.hello?.().predecessorPids ?? [],
+    gatedHostOf: raw => deps.handover?.gatedHostOf(raw) ?? null,
+  }
+  const verdict = await gateControlRequest(gateNeeds, peer, op, raw)
+  if (!verdict.admit) return answer(sock, { ok: false, code: verdict.code, error: verdict.error, ...(verdict.code === 'EREDIRECT' ? { host: verdict.host } : {}) })
+  if (op === SESSION_VERBS.sendWords.daemon.op && isOutsideReportOrigin(raw.origin)) {
+    raw.origin = await stampedReport(raw.origin, verdict.passage)
+    line = JSON.stringify(raw)
+  }
+  if (op === 'shutdown') {
+    const reapWorkers = raw.reapWorkers !== false
+    const { reaped, workers } = await deps.onShutdown(reapWorkers)
+    return answer(sock, { ok: true, op: 'shutdown', reaped, workers })
+  }
 
-  if (deps.handover !== undefined && typeof op === 'string' && deps.handover.roadOf(op, raw) === 'predecessor') {
-    if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+  if (!deps.isReady()) {
+    const holdMs = !PROMPT_WHILE_STARTING.has(op) ? (deps.startingHoldMs ?? ESTARTING_HOLD_MS) : 0
+    if (holdMs <= 0 || !(await awaitReadiness(deps, holdMs))) {
+      return answer(sock, {
+        ok: false,
+        code: 'ESTARTING',
+        error:
+          holdMs > 0
+            ? `daemon starting (adoption / lock acquisition in progress) — held ${holdMs}ms for readiness; retry`
+            : 'daemon starting (adoption / lock acquisition in progress)',
+      })
+    }
+  }
+
+  if (deps.handover !== undefined && deps.handover.roadOf(op, raw) === 'predecessor') {
     return answer(sock, await deps.handover.forward(line))
   }
 
   switch (op) {
     case 'list': {
-      if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
       const { warmRunnerShorts } = await import('../runner-link/warmRunner.js')
       const warm = new Set(warmRunnerShorts())
       return answer(sock, { ok: true, op: 'list', jobs: deps.roster.list().map(row => warm.has(row.short) ? { ...row, warm: true } : row) })
     }
 
     case 'has': {
-      if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
       const short = String(raw.short ?? '')
       const h = deps.roster.has(short)
       return answer(sock, { ok: true, op: 'has', ...h })
     }
 
     case 'status': {
-      return answerStatus(deps, leases, sock, auth, op)
+      return answerStatus(deps, leases, sock)
     }
 
     case 'dispatch': {
-      const read = readDispatch(deps, sock, raw, auth, op)
+      const read = readDispatch(deps, sock, raw)
       if (read === undefined) return
       return await answerDispatch(deps, sock, read)
     }
 
     case 'reply': {
-      const read = readReply(deps, sock, raw, auth, op)
+      const read = readReply(deps, sock, raw)
       if (read === undefined) return
       return await answerReply(deps, sock, read)
     }
 
     case 'kill': {
-      return answerKill(deps, sock, raw, auth, op)
+      return answerKill(deps, sock, raw)
     }
 
     case 'reconfigure': {
-      if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
       const short = String(raw.short ?? '')
       const model = typeof raw.model === 'string' ? raw.model : undefined
       const effort = typeof raw.effort === 'string' ? raw.effort : undefined
@@ -716,36 +722,35 @@ async function routeControlRequest(
     }
 
     case SESSION_VERBS.sessionAdmit.daemon.op: {
-      const read = readSessionAdmit(deps, sock, raw, auth, op)
+      const read = readSessionAdmit(deps, sock, raw)
       if (read === undefined) return
       return await answerSessionAdmit(deps as DepsWith<'concourseAdmit'>, sock, requestedOp, read)
     }
 
     case SESSION_VERBS.concourseWithdraw.daemon.op: {
-      const read = readConcourseWithdraw(deps, sock, raw, auth, op)
+      const read = readConcourseWithdraw(deps, sock, raw)
       if (read === undefined) return
       return await answerConcourseWithdraw(deps as DepsWith<'concourseWithdraw'>, sock, read)
     }
 
     case SESSION_VERBS.concourseWarm.daemon.op: {
-      const read = readConcourseWarm(deps, sock, raw, auth, op)
+      const read = readConcourseWarm(deps, sock, raw)
       if (read === undefined) return
       return await answerConcourseWarm(deps as DepsWith<'concourseWarm'>, sock, raw, read)
     }
     case SESSION_VERBS.sendWords.daemon.op: {
-      const read = readSessionDispatch(deps, sock, raw, auth, op)
+      const read = readSessionDispatch(deps, sock, raw)
       if (read === undefined) return
       return await answerSessionDispatch(deps as DepsWith<'concourseDispatch'>, sock, raw, requestedOp, read)
     }
 
     case SESSION_VERBS.sessionControl.daemon.op: {
-      const read = readSessionControl(deps, sock, raw, auth, op)
+      const read = readSessionControl(deps, sock, raw)
       if (read === undefined) return
       return await answerSessionControl(deps as DepsWith<'concourseControl'>, sock, raw, requestedOp, read)
     }
 
     case SESSION_VERBS.fileRestore.daemon.op: {
-      if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
       if (!deps.sessionFileRestore) return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not support single-file restore or undo' })
       if (typeof raw.sessionId !== 'string' || !raw.sessionId || typeof raw.by !== 'string' || !raw.by || typeof raw.userMessageId !== 'string' || !raw.userMessageId ||
           (raw.action !== 'restore' && raw.action !== 'undo') || (raw.action === 'restore' && (typeof raw.filePath !== 'string' || !raw.filePath))) {
@@ -760,13 +765,12 @@ async function routeControlRequest(
       return answer(sock, { ok: true, op: SESSION_VERBS.fileRestore.daemon.op, ...receipt })
     }
     case SESSION_VERBS.rewind.daemon.op: {
-      const read = readSessionRewind(deps, sock, raw, auth, op)
+      const read = readSessionRewind(deps, sock, raw)
       if (read === undefined) return
       return await answerSessionRewind(deps as DepsWith<'sessionRewind'>, sock, raw, read)
     }
 
     case SESSION_VERBS.sessionList.daemon.op: {
-      if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
       if (!deps.concourseList) {
         return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
       }
@@ -774,15 +778,14 @@ async function routeControlRequest(
     }
 
     case SESSION_VERBS.sessionRelease.daemon.op: {
-      return answerSessionRelease(deps, sock, raw, auth, op, requestedOp)
+      return answerSessionRelease(deps, sock, raw, requestedOp)
     }
 
     case SESSION_VERBS.restartWhenIdle.daemon.op: {
-      return answerRestartWhenIdle(deps, sock, raw, auth, op)
+      return answerRestartWhenIdle(deps, sock, raw)
     }
 
     case SESSION_VERBS.signIns.daemon.op: {
-      if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
       if (!deps.signIns) {
         return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon has no sign-in view' })
       }
@@ -790,15 +793,26 @@ async function routeControlRequest(
     }
 
     case SESSION_VERBS.extensionsChanged.daemon.op: {
-      if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
       if (!deps.extensionsChanged) {
         return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon relays no extensions change' })
       }
       return answer(sock, { ok: true, op: SESSION_VERBS.extensionsChanged.daemon.op, told: await deps.extensionsChanged(raw.forwarded === true) })
     }
 
+    case SESSION_VERBS.screenPresence.daemon.op: {
+      const kind = clientPresenceKindOf(raw.clientKind)
+      const pid = verdict.passage === 'unread' ? (typeof raw.clientPid === 'number' ? raw.clientPid : undefined) : verdict.passage?.pid
+      if (kind === undefined || pid === undefined) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'screen-presence needs clientKind screen or client' })
+      noteClientPresence(pid, kind)
+      return answer(sock, { ok: true, op: SESSION_VERBS.screenPresence.daemon.op })
+    }
+
+    case SESSION_VERBS.processSession.daemon.op: {
+      if (!Number.isInteger(raw.pid) || typeof raw.startedAtMs !== 'number') return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'process-session needs the pid and start time of the process to place' })
+      return answer(sock, { ok: true, op: SESSION_VERBS.processSession.daemon.op, session: await sessionOfProcess(gateNeeds, { pid: raw.pid as number, startedAtMs: raw.startedAtMs }) })
+    }
+
     case SESSION_VERBS.processSweep.daemon.op: {
-      if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
       if (!deps.processSweep) {
         return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon has no process sweep' })
       }
@@ -810,14 +824,10 @@ async function routeControlRequest(
       return answer(sock, await deps.processSweep({ action, ...(expected === undefined ? {} : { expected }) }))
     }
 
-    case 'attach': {
-      const short = String(raw.short ?? '')
-      const a = attachToJobPty(short)
-      return answer(sock, { ok: false, code: 'ENOTSUP', error: a.ok ? '' : a.error })
+    default: {
+      const unserved: never = op
+      return answer(sock, { ok: false, code: 'EUNKNOWN', error: `unknown op: ${String(unserved)}` })
     }
-
-    default:
-      return answer(sock, { ok: false, code: 'EUNKNOWN', error: `unknown op: ${String(op)}` })
   }
 }
 
@@ -825,8 +835,7 @@ type ControlRequestRaw = { op?: string; [k: string]: unknown }
 
 type DepsWith<K extends keyof ControlServerDeps> = ControlServerDeps & Required<Pick<ControlServerDeps, K>>
 
-function answerStatus(deps: ControlServerDeps, leases: Map<net.Socket, LeaseClient>, sock: net.Socket, auth: string | undefined, op: string): void {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function answerStatus(deps: ControlServerDeps, leases: Map<net.Socket, LeaseClient>, sock: net.Socket): void {
   const now = Date.now()
   const sup = deps.roster.getRespawnState()
   return answer(sock, {
@@ -858,8 +867,7 @@ function answerStatus(deps: ControlServerDeps, leases: Map<net.Socket, LeaseClie
   })
 }
 
-function readDispatch(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function readDispatch(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw) {
   const body = raw.d
   if (!body || typeof body !== 'object' || typeof (body as { prompt?: unknown }).prompt !== 'string') {
     return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'dispatch requires { d: { prompt } }' })
@@ -879,8 +887,7 @@ async function answerDispatch(deps: ControlServerDeps, sock: net.Socket, { body 
   return answer(sock, { ok: true, op: 'dispatch', ...pickDefined(out, WORKER_DISPATCH_WIRE_KEYS) })
 }
 
-function readReply(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function readReply(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw) {
   const short = String(raw.short ?? '')
   const text = String(raw.text ?? '')
   const h = deps.roster.has(short)
@@ -902,8 +909,7 @@ async function answerReply(deps: ControlServerDeps, sock: net.Socket, { short, t
   return answer(sock, { ok: true, op: 'reply' })
 }
 
-function answerKill(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string): void {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function answerKill(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw): void {
   const short = String(raw.short ?? '')
   const signal = (typeof raw.signal === 'string' ? raw.signal : 'SIGTERM') as NodeJS.Signals
   const killed = deps.roster.kill(short, signal)
@@ -913,8 +919,7 @@ function answerKill(deps: ControlServerDeps, sock: net.Socket, raw: ControlReque
   return answer(sock, { ok: true, op: 'kill' })
 }
 
-function readSessionAdmit(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function readSessionAdmit(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw) {
   if (!deps.concourseAdmit) {
     return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
@@ -1003,8 +1008,7 @@ async function answerSessionAdmit(deps: DepsWith<'concourseAdmit'>, sock: net.So
   })
 }
 
-function readConcourseWithdraw(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function readConcourseWithdraw(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw) {
   if (!deps.concourseWithdraw) {
     return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
@@ -1020,8 +1024,7 @@ async function answerConcourseWithdraw(deps: DepsWith<'concourseWithdraw'>, sock
   return answer(sock, { ok: true, op: SESSION_VERBS.concourseWithdraw.daemon.op, withdrawn })
 }
 
-function readConcourseWarm(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function readConcourseWarm(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw) {
   if (!deps.concourseWarm) {
     return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
@@ -1049,8 +1052,7 @@ async function answerConcourseWarm(deps: DepsWith<'concourseWarm'>, sock: net.So
   return answer(sock, { ok: true, op: SESSION_VERBS.concourseWarm.daemon.op, ...pickDefined(warm, WARM_WIRE_KEYS) })
 }
 
-function readSessionDispatch(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function readSessionDispatch(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw) {
   if (!deps.concourseDispatch) {
     return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
@@ -1134,8 +1136,7 @@ async function answerSessionDispatch(deps: DepsWith<'concourseDispatch'>, sock: 
   })
 }
 
-function readSessionControl(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function readSessionControl(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw) {
   if (!deps.concourseControl) {
     return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
@@ -1277,8 +1278,7 @@ async function answerSessionControl(deps: DepsWith<'concourseControl'>, sock: ne
   return answer(sock, { ok: true, op: echoAliasedOp(requestedOp, SESSION_VERBS.sessionControl.daemon), ...pickDefined(r, CONTROL_WIRE_KEYS) })
 }
 
-function readSessionRewind(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string) {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function readSessionRewind(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw) {
   if (!deps.sessionRewind) {
     return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
@@ -1307,8 +1307,7 @@ async function answerSessionRewind(deps: DepsWith<'sessionRewind'>, sock: net.So
   return answer(sock, { ok: true, op: SESSION_VERBS.rewind.daemon.op, ...r })
 }
 
-function answerSessionRelease(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string, requestedOp: string | undefined): void {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function answerSessionRelease(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, requestedOp: string | undefined): void {
   if (!deps.concourseRelease) {
     return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon does not host the Session Manager' })
   }
@@ -1320,8 +1319,7 @@ function answerSessionRelease(deps: ControlServerDeps, sock: net.Socket, raw: Co
   return answer(sock, { ok: true, op: echoAliasedOp(requestedOp, SESSION_VERBS.sessionRelease.daemon), ...pickDefined(r, RELEASE_WIRE_KEYS) })
 }
 
-function answerRestartWhenIdle(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw, auth: string | undefined, op: string): void {
-  if (!verifyControlAuth(auth, deps.controlKey)) return refuseAuth(sock, op)
+function answerRestartWhenIdle(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw): void {
   if (!deps.restartWhenIdle) {
     return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon cannot restart itself' })
   }
@@ -1333,13 +1331,5 @@ function answerRestartWhenIdle(deps: ControlServerDeps, sock: net.Socket, raw: C
     state: r.state,
     live: r.live,
     ...(r.detail !== undefined ? { detail: r.detail } : {}),
-  })
-}
-
-function refuseAuth(sock: net.Socket, op: string): void {
-  answer(sock, {
-    ok: false,
-    code: 'EAUTH',
-    error: `${op} rejected: this client didn't present the daemon control key`,
   })
 }

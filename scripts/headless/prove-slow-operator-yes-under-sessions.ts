@@ -108,8 +108,8 @@ for (const one of roads) {
 if (windows) {
   const results = JSON.stringify(wardSession.messageRequests().map(request => request.body))
   for (const [index, command] of brokers.entries()) {
-    const found = new RegExp(`"tool_use_id":"toolu_ward_${index}"[^}]*?Ward 'self-daemonize' blocked`).test(results)
-    check(`a start another program makes for the tool shell (${command}) is refused by the self-daemonize ward before it runs`, found, results.slice(results.indexOf(`toolu_ward_${index}"`), results.indexOf(`toolu_ward_${index}"`) + 300))
+    const found = new RegExp(`"tool_use_id":"toolu_ward_${index}"[^}]*?Ward 'brokered-start' blocked`).test(results)
+    check(`a start another program makes for the tool shell (${command}) is refused by the brokered-start ward before it runs`, found, results.slice(results.indexOf(`toolu_ward_${index}"`), results.indexOf(`toolu_ward_${index}"`) + 300))
   }
 }
 await wardSession.close()

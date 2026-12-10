@@ -11,6 +11,8 @@ import { killTask } from '../../engine/tasks/local-shell/killShellTasks.js'
 import { windowsShellRoadNotice } from '../../platform/shell/windowsShellRoad.js'
 import { registerBootDoors } from '../../boot/doors/registerDoors.js'
 import { registerSession } from '../../sessions/transcripts/concurrentSessions.js'
+import { adoptOrphans } from '../../platform/processes/adoptOrphans.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
 
 
 type GetAppState = () => AppState
@@ -27,6 +29,8 @@ export async function runHeadless(
   options: HeadlessOptions,
 ): Promise<void> {
   registerBootDoors()
+  const unadopted = adoptOrphans()
+  if (unadopted !== null) logForDebugging(`[runner] processes this run's tools leave behind are not adopted: ${unadopted}`)
   await registerSession('headless')
   const { ports, give } = createRunnerPorts(
     {

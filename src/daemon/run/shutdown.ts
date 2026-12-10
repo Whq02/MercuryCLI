@@ -5,15 +5,13 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { localIpcDoorKind } from '../../platform/host-os/files.js'
 import { treeEndsSettled } from '../../platform/processes/processGroup.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
-import { clearControlKey, clearDaemonState, controlKeyPath, controlSockPath, daemonDir, markDaemonStoppingSync } from '../control/controlSocket.js'
+import { clearControlKey, clearDaemonState, controlKeyPath, controlSockPath, daemonDir, markDaemonStoppingSync, predecessorSockPath } from '../control/controlSocket.js'
 import { armDaemonHomeWatch } from '../control/daemonHome.js'
-import { forwardFrame, predecessorSockPath } from '../control/handover.js'
 import { supersededByLivePlaneOwnerSync } from '../control/planeRecords.js'
 import type { DaemonRunState } from './state.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { startImmediate, startTimeout, stopInterval } from '../../platform/async/timers.js'
 
-const PREDECESSOR_SHUTDOWN_WAIT_MS = 6_000
 const KILLED_TREES_BOUND_MS = 5_000
 
 interface ShutdownNeeds {
@@ -268,8 +266,8 @@ export function shutdownDaemon(state: DaemonRunState, needs: ShutdownNeeds, sign
   bail.unref?.()
 }
 
-export async function stopVerb(state: DaemonRunState, { requestShutdown }: StopNeeds, reapWorkers: boolean, forwardedFromPlane: boolean): Promise<{ reaped: number; workers: ReturnType<NonNullable<DaemonRunState['roster']>['liveWorkerFacts']> }> {
-  const { roster, handover } = state
+export async function stopVerb(state: DaemonRunState, { requestShutdown }: StopNeeds, reapWorkers: boolean): Promise<{ reaped: number; workers: ReturnType<NonNullable<DaemonRunState['roster']>['liveWorkerFacts']> }> {
+  const { roster } = state
   const workers: ReturnType<NonNullable<typeof roster>['liveWorkerFacts']> = []
   if (reapWorkers && roster) {
     const { parkAllConcourseSessions } = await import('../concourse-workers/park.js')
@@ -280,20 +278,7 @@ export async function stopVerb(state: DaemonRunState, { requestShutdown }: StopN
       if (roster.kill(w.short)) workers.push(w)
     }
   }
-  const forwarded = forwardedFromPlane
-    ? []
-    : await Promise.all(
-        (handover?.predecessorPids() ?? []).map(pid => forwardFrame(predecessorSockPath(pid), JSON.stringify({ op: 'shutdown', reapWorkers, forwarded: true }), PREDECESSOR_SHUTDOWN_WAIT_MS).catch(e => {
-          console.error(`[daemon] the earlier daemon pid ${pid} did not answer the stop and may still be running: ${e instanceof Error ? e.message : String(e)}`)
-          return null
-        })),
-      )
-  let reaped = workers.length
-  for (const reply of forwarded) {
-    if (reply === null || !reply.ok || reply.op !== 'shutdown') continue
-    reaped += reply.reaped
-    workers.push(...(reply.workers ?? []))
-  }
+  const reaped = workers.length
   startImmediate(() => requestShutdown('control:shutdown'))
   return { reaped, workers }
 }

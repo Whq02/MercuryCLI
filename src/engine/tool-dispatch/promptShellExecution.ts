@@ -12,6 +12,7 @@ import { createAssistantMessage } from '../messages/messages.js'
 import { hasPermissionsToUseTool } from '../../permissions/rules/permissionDoor.js'
 import { isPowerShellToolEnabled } from '../../tools/kit/shellTools.js'
 import { processToolResultBlock } from './toolResultStorage.js'
+import { exactOperatorAllows } from '../../permissions/rules/permissionSetup.js'
 
 type ShellMatch = {
   fullMatch: string
@@ -79,6 +80,7 @@ async function runPromptShellCommand(
         asksAnswerable:
           canAnswerAsks() &&
           context.getAppState().toolPermissionContext.shouldAvoidPermissionPrompts !== true,
+        operatorAllows: exactOperatorAllows(context.getAppState().toolPermissionContext),
       },
       context.abortController.signal,
     )

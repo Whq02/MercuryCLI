@@ -5,8 +5,8 @@ import { startInterval } from '../../platform/async/timers.js'
 
 let beat: ReturnType<typeof setInterval> | null = null
 
-function screenPresenceFrame(pid: number = process.pid): { op: 'hello'; clientPid: number; clientKind: 'screen' } {
-  return { op: 'hello', clientPid: pid, clientKind: 'screen' }
+function screenPresenceFrame(pid: number = process.pid): { op: 'screen-presence'; clientPid: number; clientKind: 'screen' } {
+  return { op: 'screen-presence', clientPid: pid, clientKind: 'screen' }
 }
 
 async function sendScreenPresence(): Promise<void> {

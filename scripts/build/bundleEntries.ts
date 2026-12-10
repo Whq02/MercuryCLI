@@ -26,4 +26,5 @@ export const BUNDLE_SPLIT_POINTS: Readonly<Record<string, readonly string[]>> = 
   ],
   'src/boot/entrypoints/preflight.ts': ['./app.js'],
   'src/boot/entrypoints/startupFailure.ts': ['./app.js'],
+  'src/tools/kit/listedTool.ts': ['./toolCalls.js'],
 }
