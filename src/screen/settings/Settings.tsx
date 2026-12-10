@@ -11,9 +11,8 @@ import { PopupCompactContext } from '../overlays/popupFormContext.js'
 import { SETTINGS_POPUP_COMPACT_HINT, SETTINGS_POPUP_COMPACT_PAGE_HINT, closeSettingsPopup, settingsPopupHintText, wrapSettingsPopupHint, type SettingsPopupRequest } from '../cockpit/settingsPopup.js'
 import { estateGroundBg } from '../theme/mercuryTokens.js'
 import { createCommandInputMessage, createUserMessage, formatCommandInputTags } from '../../engine/messages/messages.js'
-import { cutToWidth } from '../fullscreen-layout/MercuryFilesMenu.js'
 import { ProductLockup } from '../widgets/components.js'
-import { MenuFilterLine } from '../widgets/menuFold.js'
+import { MenuFilterLine, wholeToWidth } from '../widgets/menuFold.js'
 import { useElevatedSurface } from '../widgets/useElevatedSurface.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { SETTINGS_POPUP_COMPACT_CHROME_ROWS } from '../overlays/settingsPopupChrome.js'
@@ -162,7 +161,7 @@ export function Settings({
         <MenuFilterLine focused={search.focused} text={search.text} placeholder={search.placeholder} accent={tok.accent} muted={tok.textMuted} primary={tok.textPrimary} id="settings:search" onFocus={search.onFocus} />
       ) : (
         <Box height={(tight && geometry.rows! < 3) || compact ? 0 : 1} flexShrink={0} overflow="hidden">
-          <Text color={tok.textMuted} wrap="truncate-end">{cutToWidth(tight ? `wants at least ${SETTINGS_POPUP_COMPACT_CHROME_ROWS + 1} rows` : line ?? request.line, inner)}</Text>
+          <Text color={tok.textMuted} wrap="truncate-end">{wholeToWidth(tight ? `wants at least ${SETTINGS_POPUP_COMPACT_CHROME_ROWS + 1} rows` : line ?? request.line, inner)}</Text>
         </Box>
       )}
       <Box height={folded ? 0 : 1} flexShrink={0} />
