@@ -197,11 +197,7 @@ function saveGlobalConfigWithoutLock(
 export function saveGlobalConfig(
   updater: (currentConfig: GlobalConfig) => GlobalConfig,
 ): void {
-  const refusal = saveGlobalConfigOutcome(updater)
-  if (refusal?.kind === 'locked') {
-    pendingDeferredUpdaters.push(updater)
-    armDeferredExitFlush()
-  }
+  if (saveGlobalConfigOutcome(updater)?.kind === 'locked') saveGlobalConfigDeferred(updater)
 }
 
 let globalConfigCache: { config: GlobalConfig | null; mtime: number } = {
@@ -441,8 +437,6 @@ export function saveConfig<A extends object>(
   noteGlobalConfigWritten(config as GlobalConfig)
 }
 
-const CONFIG_LOCK_STALE_MS = 3_000
-
 export async function runExclusiveOnFileSync<T>(file: string, section: () => Promise<T>): Promise<T> {
   let release: (() => void) | undefined
   try {
@@ -452,7 +446,6 @@ export async function runExclusiveOnFileSync<T>(file: string, section: () => Pro
         release = lockfile.lockSync(file, {
           lockfilePath: `${file}.lock`,
           realpath: false,
-          stale: CONFIG_LOCK_STALE_MS,
           onCompromised: (err: Error) => {
             logForDebugging(`Config lock compromised: ${err}`, { level: 'error' })
           },
@@ -514,6 +507,8 @@ function backUpOutgoingConfig(file: string): void {
     if (getErrnoCode(error) !== 'ENOENT') logForDebugging(`Failed to backup config: ${error}`, { level: 'error' })
   }
 }
+
+const CONFIG_LOCK_STALE_MS = 3_000
 
 function lockConfigFile(file: string, waitForLock: boolean): () => void {
   const startedAt = Date.now()
