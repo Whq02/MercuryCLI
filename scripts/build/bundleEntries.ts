@@ -24,7 +24,9 @@ export const BUNDLE_SPLIT_POINTS: Readonly<Record<string, readonly string[]>> = 
     './startupFailure.js',
     './app.js',
   ],
-  'src/boot/entrypoints/preflight.ts': ['./app.js'],
+  'src/boot/entrypoints/preflight.ts': ['./app.js', './daemon.js'],
   'src/boot/entrypoints/startupFailure.ts': ['./app.js'],
   'src/tools/kit/listedTool.ts': ['./toolCalls.js', './toolChecks.js'],
 }
+
+export const DAEMON_FILE_ROOT = 'src/boot/entrypoints/daemon.ts'

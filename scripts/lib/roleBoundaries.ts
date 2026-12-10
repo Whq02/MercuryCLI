@@ -1,6 +1,6 @@
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS } from '../build/bundleEntries.ts'
+import { BUNDLE_ENTRIES, BUNDLE_FILES } from '../build/bundleEntries.ts'
 import { ENTRY_URL_BINDING, entryUrlBanner, inFileLazyImports, nameChunksByContent, type CliFile } from '../build/cliChunks.ts'
 
 export type RoleName = 'daemon' | 'screen-menu' | 'headless'
@@ -218,7 +218,7 @@ export async function buildRoleTraceDist(root: string, distDir: string, outDir: 
       copyFileSync(srcPath, dstPath)
     }
   }
-  const lazyImports = inFileLazyImports(root, src, BUNDLE_SPLIT_POINTS)
+  const lazyImports = inFileLazyImports(root, src)
   const built = await Bun.build({
     entrypoints: [resolve(root, BUNDLE_ENTRIES.cli)],
     naming: { entry: BUNDLE_FILES.cli, chunk: 'chunk-[hash].mjs' },

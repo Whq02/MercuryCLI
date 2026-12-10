@@ -5,8 +5,8 @@ import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { promisify } from 'node:util';
-import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS } from './scripts/build/bundleEntries.ts';
-import { ENTRY_URL_BINDING, beyondAscii, entryUrlBanner, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
+import { BUNDLE_ENTRIES, BUNDLE_FILES } from './scripts/build/bundleEntries.ts';
+import { ENTRY_URL_BINDING, beyondAscii, bindingsThroughOneExport, entryUrlBanner, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
 import { BUNDLED_PACKAGES_FILE, bundledInventoryText, bundledPackages, licenceTextOf, shippedModulesOf, type BuildMetafile } from './scripts/distribution/bundledPackages.ts';
 import { VENDOR_PACK_LAUNCHER } from './src/platform/archive/vendorPack.ts';
@@ -116,7 +116,7 @@ const { bundledTexts, vendorBundledAssets } = await import('./scripts/vendor/bun
 const BUNDLED_TEXTS = bundledTexts(ROOT);
 
 async function buildBundles() {
-  const lazyImports = inFileLazyImports(ROOT, SRC, BUNDLE_SPLIT_POINTS);
+  const lazyImports = inFileLazyImports(ROOT, SRC);
   const { vendorDocumentLibraries } = await import('./scripts/vendor/documentLibraries.ts');
   const [boardResult, guardResult, sessionJobResult, engineResult, result, verifier, documentLibraries] = await Promise.all([
     Bun.build({
@@ -292,11 +292,9 @@ async function buildBundles() {
     writeFileSync(resolve(OUT, name), settledOne);
   }
   {
-    const built: CliFile[] = [];
-    for (const output of result.outputs) {
-      const name = output.path.replace(/^.*[\\/]/, '');
-      built.push({ name, text: settledCliSource(name, neutralOf(name, await output.text())) });
-    }
+    const written: CliFile[] = [];
+    for (const output of result.outputs) written.push({ name: output.path.replace(/^.*[\\/]/, ''), text: await output.text() });
+    const built = bindingsThroughOneExport(written, entryUrlBanner(BUNDLE_FILES.cli)).map(({ name, text }) => ({ name, text: settledCliSource(name, neutralOf(name, text)) }));
     const { builtinModules } = await import('node:module');
     const builtin = new Set(builtinModules);
     const isBare = (p: string): boolean =>
