@@ -1,4 +1,4 @@
-import { registerFileReadListener } from '../../tools/read/ReadTool.js'
+import { registerFileReadListener } from '../../tools/read/call/results.js'
 import { buildMagicDocsUpdatePrompt } from './updatePrompt.js'
 
 

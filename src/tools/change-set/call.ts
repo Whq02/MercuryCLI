@@ -52,7 +52,8 @@ import {
   addSkillDirectories,
   discoverSkillDirsForPaths,
 } from '../../integrations/skills/loadSkillsDir.js'
-import { linesOfHunks, matchExactEdit, readKnowledgeRefusal } from '../edit/EditTool.js'
+import { linesOfHunks, matchExactEdit } from '../edit/call/exactMatch.js'
+import { readKnowledgeRefusal } from '../edit/call/readKnowledge.js'
 import { syncServersAfterWrite } from '../lsp/mercuryOps.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'

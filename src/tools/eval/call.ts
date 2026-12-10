@@ -1,7 +1,7 @@
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks } from '../kit/tool.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { assertLeasesAllowProgram } from '../../permissions/rules/filesystem.js'
-import { inlineScriptWriteTargets } from '../../permissions/rules/shellProtectedPaths.js'
+import { assertLeasesAllowProgram, leaseDenialForProgram } from '../../permissions/rules/filesystem.js'
+import { evalCodePermission, inlineScriptWriteTargets } from '../../permissions/rules/shellProtectedPaths.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { evalKernelManager } from '../engines/eval-kernels/kernelManager.js'
 import { makeEvalBridgeServer, type BridgeScreenshot } from '../engines/eval-kernels/evalBridge.js'
@@ -131,3 +131,14 @@ export const evalCall: ToolCall<EvalToolInput, EvalToolOutput, EvalToolProgress>
     cellAbort.abort()
   }
 }
+
+export const evalChecks = {
+  async checkPermissions(input: EvalToolInput) {
+    const floor = await evalCodePermission(input.code, getCwd())
+    if (floor) return floor
+    const leased = leaseDenialForProgram(input.code, inlineScriptWriteTargets(input.code))
+    if (leased !== null) return leased
+    const message = `Run a ${input.language} cell${input.title ? ` — ${input.title}` : ''}`
+    return { behavior: 'passthrough' as const, message, decisionReason: { type: 'other' as const, reason: message } }
+  },
+} satisfies ToolChecks<EvalToolInput>

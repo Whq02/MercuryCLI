@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { formatFileSize } from '../text/format.js'
 import { expandPath } from './path.js'
-import { getMercuryTempDir } from '../../permissions/rules/filesystem.js'
+import { getMercuryTempDir } from './mercuryTempDir.js'
 
 const ARCHIVE_EXTENSIONS = new Set(['zip', 'tar', 'tgz'])
 const SQLITE_EXTENSIONS = new Set(['sqlite', 'sqlite3', 'db'])
@@ -303,6 +303,11 @@ export function parseStructuredWriteTarget(rawPath: string): StructuredWriteTarg
 export function hostPathOfWriteTarget(rawPath: string): string {
   const target = parseStructuredWriteTarget(rawPath)
   return target ? target.hostPath : expandPath(rawPath)
+}
+
+export function expandStructuredTargetPath(rawPath: string): string {
+  const target = parseStructuredWriteTarget(rawPath)
+  return target ? target.canonicalPath : expandPath(rawPath)
 }
 
 export type SqliteRowState = {

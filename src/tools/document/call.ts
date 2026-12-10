@@ -3,7 +3,7 @@ import { PDF_MAX_EXTRACT_SIZE } from '../../models/roads/mediaLimits.js'
 import { extname } from 'node:path'
 import { findEocdOffset, readZipEntries, extractZipEntryBuffer, RICH_CONTAINER_MAX_BYTES, RICH_ENTRY_MAX_BYTES } from '../read/readRichFormats.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
 import type { DocumentInput, DocumentProduct } from './schema.js'
 import { captureDestinations, commitDocuments, digest, documentPath, documentPaths, documentPermission } from './files.js'
@@ -68,3 +68,24 @@ export const documentCall: ToolCall<DocumentInput, unknown> = async (input, cont
   const data = { op: input.op, road: product.road, files, detail: product.detail }
   return { data, effect: { outcome: 'succeeded' as const, operation: `document.${input.op}`, changedPaths, evidence: JSON.stringify(files), startedAt, completedAt: Date.now() } }
 }
+
+export const documentChecks = {
+  async checkPermissions(input: DocumentInput, context: ToolUseContext) { return documentPermission(input, context.getAppState().toolPermissionContext) },
+  async validateInput(input: DocumentInput) {
+    try {
+      documentPaths(input)
+      if (input.op !== 'inspect' && input.op !== 'cite' && input.op !== 'split' && !input.output) throw new Error('Document requires output')
+      if (['inspect', 'convert', 'split'].includes(input.op) && !input.source) throw new Error(`${input.op} requires source`)
+      if (input.op === 'inspect' && input.output) throw new Error('inspect does not write an output')
+      if (input.op === 'create' && input.source) throw new Error('Use convert to create a document from a source file')
+      if (input.op === 'create' && ['libreoffice', 'pandoc'].includes(input.renderer ?? '')) throw new Error('LibreOffice and pandoc are convert renderers')
+      if (input.op === 'merge' && !input.sources?.length) throw new Error('merge requires PDF sources')
+      if (input.op === 'split' && (!input.parts?.length || input.output)) throw new Error('split requires parts, each with pages and output')
+      if (input.op === 'merge' || input.op === 'split') {
+        const paths = documentPaths(input)
+        if ([...paths.reads, ...paths.writes].some(path => extname(path).toLowerCase() !== '.pdf')) throw new Error('merge and split take PDF files')
+      }
+      return { result: true as const }
+    } catch (error) { return { result: false as const, message: String(error), errorCode: 1 } }
+  },
+} satisfies ToolChecks<DocumentInput>

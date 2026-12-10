@@ -10,7 +10,7 @@ import { applyGrouping } from '../messages/groupToolUses.js'
 import { collapseReadSearchGroups } from '../messages/collapseReadSearch.js'
 import { foldShellNotices } from './foldShellNotices.js'
 import { injectFoldedPrompts, injectTurnReceipts } from '../cockpit/turnReceipt.js'
-import { getMercuryTempDir } from '../../permissions/rules/filesystem.js'
+import { getMercuryTempDir } from '../../platform/files/mercuryTempDir.js'
 import { isNullRenderingAttachment, isNullRenderingSystemRow } from '../messages/nullRenderingAttachments.js'
 
 const RENDER_CAP = 200

@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import { getBinaryBlobSavedMessage, persistBinaryContent } from '../../integrations/mcp/mcpOutputStorage.js'
 import { mcpClientForTools } from '../../integrations/mcp/client/forTools.js'
+import { mcpServerDenyDecision } from '../../permissions/rules/ruleReason.js'
+import { READ_MCP_RESOURCE_TOOL_NAME } from './prompt.js'
 import type { Input, Output } from './ReadMcpResourceTool.js'
 
 type OutputEntry = Output['contents'][number]
@@ -74,3 +76,15 @@ export const readMcpResourceCall: ToolCall<Input, Output> = async ({ server, uri
   )
   return { data: { contents } }
 }
+
+export const readMcpResourceChecks = {
+  async checkPermissions(input: Input, context: ToolUseContext) {
+    const denied = mcpServerDenyDecision(
+      context.getAppState().toolPermissionContext,
+      READ_MCP_RESOURCE_TOOL_NAME,
+      input.server,
+    )
+    if (denied !== null) return denied
+    return { behavior: 'allow' as const, updatedInput: input }
+  },
+} satisfies ToolChecks<Input>

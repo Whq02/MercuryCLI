@@ -1,8 +1,5 @@
-import { extname } from 'node:path'
-import type { ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { documentSchema, type DocumentInput } from './schema.js'
-import { documentPaths, documentPermission } from './files.js'
 import { DOCUMENT_TOOL_META } from '../kit/meta/document.js'
 import { DOCUMENT_TOOL_NAME } from '../kit/names/document.js'
 
@@ -50,24 +47,8 @@ export const DocumentTool = listedTool({
   isConcurrencySafe(input: DocumentInput) { return input?.op === 'inspect' },
   isOpenWorld(input: DocumentInput) { return input?.op === 'cite' && Boolean(input.dois?.length) },
   getPath(input?: Partial<DocumentInput>) { return input?.output ?? input?.source },
-  async checkPermissions(input: DocumentInput, context: ToolUseContext) { return documentPermission(input, context.getAppState().toolPermissionContext) },
-  async validateInput(input: DocumentInput) {
-    try {
-      documentPaths(input)
-      if (input.op !== 'inspect' && input.op !== 'cite' && input.op !== 'split' && !input.output) throw new Error('Document requires output')
-      if (['inspect', 'convert', 'split'].includes(input.op) && !input.source) throw new Error(`${input.op} requires source`)
-      if (input.op === 'inspect' && input.output) throw new Error('inspect does not write an output')
-      if (input.op === 'create' && input.source) throw new Error('Use convert to create a document from a source file')
-      if (input.op === 'create' && ['libreoffice', 'pandoc'].includes(input.renderer ?? '')) throw new Error('LibreOffice and pandoc are convert renderers')
-      if (input.op === 'merge' && !input.sources?.length) throw new Error('merge requires PDF sources')
-      if (input.op === 'split' && (!input.parts?.length || input.output)) throw new Error('split requires parts, each with pages and output')
-      if (input.op === 'merge' || input.op === 'split') {
-        const paths = documentPaths(input)
-        if ([...paths.reads, ...paths.writes].some(path => extname(path).toLowerCase() !== '.pdf')) throw new Error('merge and split take PDF files')
-      }
-      return { result: true as const }
-    } catch (error) { return { result: false as const, message: String(error), errorCode: 1 } }
-  },
+  checkPermissions: listedCheck(DOCUMENT_TOOL_NAME, 'checkPermissions'),
+  validateInput: listedCheck(DOCUMENT_TOOL_NAME, 'validateInput'),
   extractSearchText(data: unknown) {
     const out = data as { op?: unknown; road?: unknown; detail?: unknown; files?: Array<{ path?: unknown }> } | null
     return [out?.op, out?.road, out?.detail, ...(out?.files ?? []).map(file => file?.path)].filter((part): part is string => typeof part === 'string' && part !== '').join(' ')

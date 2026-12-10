@@ -19,7 +19,7 @@ import { getChangeSetPlan } from '../../../tools/engines/change-transaction/chan
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js';
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js';
 import type { Input as ChangeSetInput } from '../../../tools/change-set/ChangeSetTool.js';
-import { matchExactEdit } from '../../../tools/edit/EditTool.js';
+import { matchExactEdit } from '../../../tools/edit/call/exactMatch.js';
 import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js';
 import { usePermissionRequestLogging } from '../cardArrival.js';
 import { PermissionDialog } from '../PermissionDialog.js';

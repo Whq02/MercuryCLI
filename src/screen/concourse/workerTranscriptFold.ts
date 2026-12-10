@@ -15,7 +15,7 @@ import { collapseReadSearchGroups } from '../messages/collapseReadSearch.js'
 import { foldShellNotices } from '../messages-list/foldShellNotices.js'
 import { thinkingRunRows } from '../messages/thinkingRun.js'
 import { injectFoldedPrompts, injectTurnReceipts } from '../cockpit/turnReceipt.js'
-import { getMercuryTempDir } from '../../permissions/rules/filesystem.js'
+import { getMercuryTempDir } from '../../platform/files/mercuryTempDir.js'
 import {
   isNullRenderingAttachment,
   isNullRenderingSystemRow,
