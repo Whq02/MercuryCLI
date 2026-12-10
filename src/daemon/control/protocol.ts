@@ -248,7 +248,6 @@ export type DaemonRequest =
       op: DaemonOpFor<'screenPresence'>
       proto?: number
       auth?: string
-      clientPid?: number
       clientKind: 'screen' | 'client'
     }
   | {

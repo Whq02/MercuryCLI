@@ -2,11 +2,12 @@ import { recordedSessionStarts, recordedToolShells } from '../../sessions/transc
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { execFileNoThrow } from './execFileNoThrow.js'
-import { holdingRunner } from '../host-os/peerMembership.js'
+import { heldByJob, runnerAbove } from '../host-os/peerMembership.js'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { directoryIdentity } from '../../daemon/control/directoryIdentity.js'
 import { processHome } from './peerProcess.js'
 import { SHELL_PARENT_GUARD } from '../shell/parentGuard.js'
+import { powerShellPath } from '../shell/powershellDetection.js'
 import { inspectSessionArgs } from '../../boot/sessionArgs.js'
 import { sessionJobsHolding, sessionOfJob } from './sessionJob.js'
 
@@ -17,7 +18,11 @@ const START_CLOCK_SLACK_MS = 2000
 type ProcessRow = { ppid: number; group: number | null; session: number | null; startedAt: number | null }
 
 const UNREADABLE = 'the processes that started it could not be read, so it cannot be told apart from a Mercury session'
-const WINDOWS_TABLE = 'Get-CimInstance Win32_Process | ForEach-Object { "{0} {1} {2}" -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { "-" }) }'
+const underCommandOfThisHome = (pid: number): string => `it runs under Mercury command ${pid} of this home`
+const cim = (command: string): Promise<{ stdout: string; code: number }> => {
+  const exe = powerShellPath()
+  return exe === null ? Promise.resolve({ stdout: '', code: 1 }) : execFileNoThrow(exe, ['-NoProfile', '-NonInteractive', '-Command', command], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+}
 
 function toolShellStamped(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.MERCURY === '1' || env.AGENT === '1' || env.AI_AGENT === 'mercury' || env.MERCURY_HOOK_EVENT !== undefined
@@ -36,22 +41,14 @@ const idOf = (value: string | undefined): number | null => {
 }
 
 async function processTable(): Promise<Map<number, ProcessRow> | null> {
-  const windows = process.platform === 'win32'
-  const listed = windows
-    ? await execFileNoThrow('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_TABLE], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
-    : await execFileNoThrow('ps', ['-A', '-o', 'pid=,ppid=,pgid=,sess=,etime='], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+  const listed = await execFileNoThrow('ps', ['-A', '-o', 'pid=,ppid=,pgid=,sess=,etime='], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
   if (listed.code !== 0) return null
   const now = Date.now()
   const table = new Map<number, ProcessRow>()
   for (const line of listed.stdout.split(/\r?\n/)) {
     const fields = line.trim().split(/\s+/)
     const pid = Number(fields[0])
-    if (!Number.isInteger(pid) || fields.length < (windows ? 3 : 5)) continue
-    if (windows) {
-      const created = Number(fields[2])
-      table.set(pid, { ppid: Number(fields[1]), group: null, session: null, startedAt: Number.isFinite(created) ? created : null })
-      continue
-    }
+    if (!Number.isInteger(pid) || fields.length < 5) continue
     const seconds = secondsOf(fields[4]!)
     table.set(pid, { ppid: Number(fields[1]), group: idOf(fields[2]), session: idOf(fields[3]), startedAt: seconds === null ? null : now - seconds * 1000 })
   }
@@ -104,13 +101,19 @@ export type PeerProcess = { readonly pid: number; readonly startedAtMs: number }
 export type PeerVerdict = { readonly inside: string | null; readonly session: string | null }
 
 export async function judgePeer(peer: PeerProcess, runnerSession: (pid: number) => string | undefined): Promise<PeerVerdict> {
+  if (process.platform === 'win32') {
+    const held = heldByJob(peer, runnerSession)
+    if (held === null) return { inside: null, session: null }
+    if ('unread' in held) return { inside: `whether it runs under a Mercury session cannot be told (${held.unread})`, session: null }
+    return 'runner' in held ? { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session } : { inside: underCommandOfThisHome(held.command), session: null }
+  }
   const table = await processTable()
   if (table === null) return { inside: UNREADABLE, session: null }
   const row = table.get(peer.pid)
   if (row === undefined) return { inside: `process ${peer.pid} ended before it could be told apart from a Mercury session`, session: null }
   if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return { inside: `process ${peer.pid} is not the process that connected: its number now names another process`, session: null }
-  const held = holdingRunner()(peer.pid, forebears(table, peer.pid), runnerSession)
-  if (held !== undefined) return 'unread' in held ? { inside: `whether it runs under a Mercury session cannot be told (${held.unread})`, session: null } : { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
+  const held = runnerAbove(forebears(table, peer.pid), runnerSession)
+  if (held !== undefined) return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
   return { inside: (await underThisHome(table, peer.pid)) ?? insideOf(table, peer.pid), session: null }
 }
 
@@ -150,7 +153,7 @@ async function sessionOfProcess(pid: number): Promise<string | null> {
 
 export async function processCommand(pid: number): Promise<string | null> {
   const read = process.platform === 'win32'
-    ? await execFileNoThrow('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").Name`], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+    ? await cim(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").Name`)
     : await execFileNoThrow('ps', ['-o', 'args=', '-p', String(pid)], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
   const name = read.code === 0 ? read.stdout.trim().split(/\s+/)[0]!.split(/[\\/]/).pop() ?? '' : ''
   return name === '' ? null : name
@@ -174,7 +177,7 @@ async function argvsOf(pids: readonly number[]): Promise<Map<number, readonly st
   }
   if (process.platform === 'win32') {
     for (const pid of pids) {
-      const read = await execFileNoThrow('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
+      const read = await cim(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`)
       if (read.code === 0 && read.stdout.trim() !== '') argvs.set(pid, wordsOf(read.stdout))
     }
     return argvs
@@ -231,7 +234,7 @@ async function underThisHome(table: Map<number, ProcessRow>, pid: number): Promi
     if (forebear.words === null || !(shellParents.has(forebear.pid) || SESSION_COMMANDS.has(inspectSessionArgs(forebear.words).command))) continue
     const its = forebear.pid === process.pid ? getMercuryHome() : processHome(forebear.pid)
     if (its === null) return `the home of Mercury command ${forebear.pid}, which it runs under, could not be read, so it cannot be told apart from a Mercury session`
-    if (directoryIdentity(its).key === home) return `it runs under Mercury command ${forebear.pid} of this home`
+    if (directoryIdentity(its).key === home) return underCommandOfThisHome(forebear.pid)
   }
   return null
 }
