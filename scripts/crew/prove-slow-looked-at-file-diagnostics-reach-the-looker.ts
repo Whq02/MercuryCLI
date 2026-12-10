@@ -14,7 +14,7 @@ const OUT_ASKED = 'asked-about-outside-the-project.ts'
 const IN_MOVED = 'moved-inside-the-project.ts'
 const OUT_MOVED = 'moved-outside-the-project.ts'
 const TEXT = "export const count: number = 'one'\n"
-const WHERE = "an LSP op must claim a file it opens for the seat that asked, so the publish the open draws is routed to that seat by laneForFile in src/integrations/lsp/LSPDiagnosticRegistry.ts: a look's claim (claimDiagnosticsLook) in runLspOperation of src/tools/lsp/lspTools.ts and in syncFileFromDisk of src/tools/lsp/mercury-ops/shared.ts, a write's claim (snapshotDiagnosticsBeforeWrite) for the moved file in src/tools/lsp/mercury-ops/pathRename.ts"
+const WHERE = "an LSP op must claim a file it opens for the seat that asked, so the publish the open draws is routed to that seat by laneForFile in src/integrations/lsp/LSPDiagnosticRegistry.ts: a look's claim (claimDiagnosticsLook) in runLspOperation of src/tools/lsp/call.ts and in syncFileFromDisk of src/tools/lsp/mercury-ops/shared.ts, a write's claim (snapshotDiagnosticsBeforeWrite) for the moved file in src/tools/lsp/mercury-ops/pathRename.ts"
 const ENDS = "releaseDiagnosticsWriter in src/integrations/lsp/LSPDiagnosticRegistry.ts must hand the main lane nothing for a file the ended seat only looked at"
 
 const tally = makeTally('prove-slow-looked-at-file-diagnostics-reach-the-looker')
