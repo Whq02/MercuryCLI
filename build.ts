@@ -339,7 +339,7 @@ async function buildBundles() {
       const landedAs = new Map(written.map((file, at) => [file.name, settled[at]!.name]));
       const landedNameOf = (output: string): string => landedAs.get(output.replace(/^.*[\\/]/, ''))!;
       const startingAt = new Map(Object.keys(outputs).flatMap((output) => (outputs[output]!.entryPoint === undefined ? [] : [[outputs[output]!.entryPoint, landedNameOf(output)] as const])));
-      cliRoleLoads = filesOfTheRoles(ROOT, settled, startingAt, BUNDLE_ENTRIES.cli);
+      cliRoleLoads = filesOfTheRoles(ROOT, settled, startingAt, BUNDLE_ENTRIES.cli, lazyImports.roleSources);
       cliFilesHoldingReact = Object.keys(outputs)
         .filter((output) => Object.entries(outputs[output]!.inputs).some(([input, use]) => use.bytesInOutput > 0 && /(?:^|\/)node_modules\/react(?:-reconciler)?\//.test(input)))
         .map(landedNameOf)

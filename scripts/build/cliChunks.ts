@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { posix, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 import { BUNDLE_SPLIT_POINTS, ROLE_FILES } from './bundleEntries.ts'
-import { importsLeavingRoleFiles } from './roleFiles.ts'
+import { importsLeavingRoleFiles, type RoleSources } from './roleFiles.ts'
 
 export const ENTRY_URL_BINDING = '__mercuryEntryUrl'
 
@@ -25,9 +25,9 @@ function tally(rows: Scanned, kind: string): Map<string, number> {
 const SIDE = 'mercury:side/'
 const SIDE_NAMESPACE = 'mercury-side'
 
-export function inFileLazyImports(root: string, src: string): { rewriter: import('bun').BunPlugin; unmetSplitPoints: () => string[] } {
+export function inFileLazyImports(root: string, src: string): { rewriter: import('bun').BunPlugin; unmetSplitPoints: () => string[]; roleSources: RoleSources } {
   const splitPoints = BUNDLE_SPLIT_POINTS
-  const { leaving: leavingRoleFiles, sides } = importsLeavingRoleFiles(root, src, ROLE_FILES)
+  const { leaving: leavingRoleFiles, sides, sources: roleSources } = importsLeavingRoleFiles(root, src, ROLE_FILES)
   const parsers = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Transpiler({ loader: 'tsx' }) }
   const met = new Set<string>()
   const where = 'inFileLazyImports in scripts/build/cliChunks.ts'
@@ -95,6 +95,7 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
         })
       },
     },
+    roleSources,
     unmetSplitPoints: () => Object.entries(splitPoints).flatMap(([file, specs]) => specs.map(spec => `${file} → ${spec}`)).filter(point => !met.has(point)),
   }
 }
@@ -137,7 +138,7 @@ export function staticallyLoadedWith(files: readonly CliFile[], entry: string): 
 
 export type RoleLoads = { atStart: string[]; inFile: string[] }
 
-export function filesOfTheRoles(root: string, files: readonly CliFile[], startingAt: ReadonlyMap<string, string>, entry: string): Record<string, RoleLoads> {
+export function filesOfTheRoles(root: string, files: readonly CliFile[], startingAt: ReadonlyMap<string, string>, entry: string, roleSources: RoleSources): Record<string, RoleLoads> {
   const sourceOf = (from: string, spec: string): string | undefined => {
     const stem = posix.join(posix.dirname(from), spec).replace(/\.js$/, '')
     return ['.ts', '.tsx'].map(ext => stem + ext).find(path => existsSync(resolve(root, path)))
@@ -163,12 +164,33 @@ export function filesOfTheRoles(root: string, files: readonly CliFile[], startin
     for (let step: string | null = roleEntry; step !== null; step = reachedFrom.get(step) ?? null) road.push(step)
     return road
   }
-  const loadedWith = (names: readonly string[]): string[] => [...new Set(names.flatMap(name => staticallyLoadedWith(files, name)))].sort()
-  const sides = [...startingAt].filter(([point]) => point.startsWith(`${SIDE_NAMESPACE}:`)).map(([point, name]) => ({ name, holders: point.slice(SIDE_NAMESPACE.length + 1).replace(/-drawn$/, '').split('-') }))
+  const names = new Set(files.map(file => file.name))
+  const parser = new Bun.Transpiler({ loader: 'js' })
+  const loads = new Map(
+    files.map(file => [
+      file.name,
+      parser.scanImports(file.text).flatMap(row => (row.path.startsWith('./') && names.has(row.path.slice(2)) && (row.kind === 'import-statement' || row.kind === 'dynamic-import') ? [{ name: row.path.slice(2), byStatement: row.kind === 'import-statement' }] : [])),
+    ]),
+  )
+  const packageFiles = new Set([...startingAt].filter(([point]) => /(?:^|\/)node_modules\//.test(point)).map(([, name]) => name))
+  const loadedWith = (starts: readonly string[], packagesToo: boolean): string[] => {
+    const seen = new Set<string>()
+    const queue = [...starts]
+    while (queue.length > 0) {
+      const name = queue.pop()!
+      if (seen.has(name)) continue
+      seen.add(name)
+      for (const next of loads.get(name)!) if (next.byStatement || (packagesToo && packageFiles.has(next.name))) queue.push(next.name)
+    }
+    return [...seen].sort()
+  }
+  const side = `${SIDE_NAMESPACE}:`
   return Object.fromEntries(
     Object.entries(ROLE_FILES).map(([role, { entry: roleEntry }]) => {
-      const atStart = roadTo(roleEntry).map(fileStartingAt)
-      return [role, { atStart: loadedWith(atStart), inFile: loadedWith([...atStart, ...sides.filter(side => side.holders.includes(role)).map(side => side.name)]) }]
+      const road = roadTo(roleEntry).map(fileStartingAt)
+      const own = roleSources.get(role)!
+      const held = [...startingAt].filter(([point]) => (point.startsWith(side) ? point.slice(side.length).replace(/-drawn$/, '').split('-').includes(role) : own.has(point))).map(([, name]) => name)
+      return [role, { atStart: loadedWith(road, false), inFile: loadedWith([...road, ...held], true) }]
     }),
   )
 }
