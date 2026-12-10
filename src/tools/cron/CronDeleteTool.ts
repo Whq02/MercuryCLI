@@ -1,10 +1,10 @@
 import { z } from 'zod/v4'
-import { SATURN_ID_PATTERN } from '../../daemon/saturn/saturn.js'
+import { SATURN_ID_PATTERN } from '../../daemon/saturn/secretRefusal.js'
 import { sessionScheduleRoster, submitSessionScheduleEdit } from '../../daemon/saturn/sessionScheduleBridge.js'
 import { buildTool, type Tool, type ToolDef, type ValidationResult } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { buildCronDeletePrompt, CRON_DELETE_DESCRIPTION, CRON_DELETE_TOOL_NAME, CRON_LIST_TOOL_NAME, cronToolsMountable } from './prompt.js'
-import { renderDeleteResultMessage, renderDeleteToolUseMessage } from './rows.js'
+import { CRON_DELETE_TOOL_META } from '../kit/meta/cron.js'
 
 const ID_HINT = 'The schedule id to cancel (eight hex characters)'
 
@@ -45,6 +45,8 @@ type OutputSchema = ReturnType<typeof outputSchema>
 
 export const CronDeleteTool: Tool<InputSchema, DeleteOutput> = buildTool({
   name: CRON_DELETE_TOOL_NAME,
+  userFacingName: CRON_DELETE_TOOL_META.userFacingName,
+  isReadOnly: CRON_DELETE_TOOL_META.isReadOnly,
   searchHint: 'cancel a scheduled job by id',
   shouldDefer: true,
   maxResultSizeChars: 100_000,
@@ -74,6 +76,4 @@ export const CronDeleteTool: Tool<InputSchema, DeleteOutput> = buildTool({
       content: `Cancel submitted for schedule ${output.id}. ${output.note}`,
     }
   },
-  renderToolUseMessage: renderDeleteToolUseMessage,
-  renderToolResultMessage: renderDeleteResultMessage,
 } satisfies ToolDef<InputSchema, DeleteOutput>)

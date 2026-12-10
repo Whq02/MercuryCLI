@@ -10,7 +10,8 @@ import { memorySecretRefusal } from '../../sessions/mneme/mnemeSecretGuard.js'
 import { readPins } from '../../sessions/mneme/mnemeUsage.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const RULE_CARD_KEEP = 'keepRule'
+import { RULE_CARD_KEEP } from '../kit/names/memory.js'
+export { RULE_CARD_KEEP }
 
 interface AskedRule {
   id: string
