@@ -31,7 +31,22 @@ const scratchHome = mkdtempSync(join(tmpdir(), 'health-tty-home-'))
 const scratch = mkdtempSync(join(tmpdir(), 'health-tty-'))
 const NO_CREDENTIAL = { ANTHROPIC_API_KEY: undefined, ANTHROPIC_AUTH_TOKEN: undefined, MERCURY_OAUTH_TOKEN: undefined }
 const POSIX_PTY_ONLY = process.platform === 'win32'
-const PTY_DRIVER = 'import os, pty, sys; st = pty.spawn(sys.argv[1:]); sys.exit(os.waitstatus_to_exitcode(st) if hasattr(os, "waitstatus_to_exitcode") else (st >> 8))'
+const PTY_DRIVER = `import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    try:
+        data = os.read(fd, 65536)
+    except OSError:
+        break
+    if not data:
+        break
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+st = os.waitpid(pid, 0)[1]
+sys.exit(os.WEXITSTATUS(st) if os.WIFEXITED(st) else 128 + os.WTERMSIG(st))
+`
 
 const firstJsonObject = (text: string): Cert | null => {
   const out = text.replace(/\r/g, '')
@@ -100,7 +115,7 @@ try {
     mkdirSync(dir, { recursive: true })
     const pipedCert = pipedRun(dir, ['health', '--json'], NO_CREDENTIAL)
     check('the piped run produced a record', pipedCert !== null, 'run node dist/mercury.mjs health --json piped (build first with bun run build.ts) and make src/commands/verbs/healthJson.ts print one balanced JSON object on stdout')
-    if (POSIX_PTY_ONLY) console.log('  [SKIP] the tty legs drive a POSIX python pty (pty.spawn needs fork and termios); on win32 the piped leg runs alone')
+    if (POSIX_PTY_ONLY) console.log('  [SKIP] the tty legs drive a POSIX python pty (pty.fork needs fork and termios); on win32 the piped leg runs alone')
     const tty = POSIX_PTY_ONLY ? null : ptyRun(dir, ['health', '--json'], NO_CREDENTIAL)
     const ttyCert = tty === null ? null : firstJsonObject(tty.out)
     if (tty !== null) check('the tty run produced a record (a python pty)', ttyCert !== null, `no balanced record in the transcript — tail: ${JSON.stringify(tty.out.slice(-300))} — src/commands/verbs/healthJson.ts must print the JSON record even when stdout is a TTY, with no interactive view parked first`)
