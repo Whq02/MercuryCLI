@@ -388,11 +388,32 @@ wire.push(`export const METHODS: Record<MethodName, MethodSchema> = ${JSON.strin
 const py = ['from __future__ import annotations', 'import json', 'from typing import Any, Callable, Generic, Literal, NotRequired, TypeAlias, TypeVar, TypedDict, overload', '']
 py.push(`GENERATED = ${JSON.stringify(MARK)}`, `GENERATED_BY = ${JSON.stringify(GENERATOR)}`, `GENERATED_FROM = ${JSON.stringify([VOCABULARY, WIRE, SESSION_VERBS, ERRORS, PERMISSIONS, EFFORT, MAIN, ...RESULT_SOURCES])}`, '')
 const pyNames: string[] = ['GENERATED', 'GENERATED_BY', 'GENERATED_FROM']
+const pyShapes = new Map<string, string>()
 const pyLit = (value: unknown): string => value === null ? 'None' : value === true ? 'True' : value === false ? 'False' : JSON.stringify(value)
+const pascal = (words: string): string => words.split(/[^A-Za-z0-9]+/).filter(Boolean).map(word => word[0]!.toUpperCase() + word.slice(1)).join('')
+const shaped = (schema: Schema): boolean => schema.type === 'object' && Object.keys((schema.properties ?? {}) as object).length > 0
+function memberLabel(member: Schema, alone: boolean, at: string): string {
+  const fields = (member.properties ?? {}) as Record<string, Schema>
+  const required = ((member.required ?? []) as string[]).filter(key => fields[key] !== undefined)
+  const constants = required.filter(key => typeof fields[key]!.const === 'string').map(key => pascal(fields[key]!.const as string))
+  if (constants.length > 0) return constants.join('')
+  const flag = required.find(key => typeof fields[key]!.const === 'boolean')
+  if (flag !== undefined) return `${fields[flag]!.const === true ? '' : 'Not'}${pascal(flag)}`
+  if (alone) return ''
+  for (const key of required) {
+    const first = ((fields[key]!.enum as unknown[] | undefined) ?? ((fields[key]!.oneOf ?? fields[key]!.anyOf) as Schema[] | undefined)?.map(option => option.const))?.[0]
+    if (typeof first === 'string') return pascal(first)
+  }
+  if (required.length === 0) fail(`a member of the union at ${at} has nothing to be named from in generated.py: no required constant, no required list and no required field (its fields: ${Object.keys(fields).map(key => `${key}?`).join(', ')}); give it a required constant field in the wire that tells it from its siblings`)
+  return required.map(pascal).join('')
+}
 function pyType(schema: Schema, name: string, top = false): string {
   if (!top) { const known = byText.get(JSON.stringify(schema)); if (known) return known }
   const union = (schema.oneOf ?? schema.anyOf) as Schema[] | undefined
-  if (union) return union.map((s, i) => pyType(s, `${name}Choice${i}`)).join(' | ')
+  if (union) {
+    const alone = union.filter(shaped).length === 1
+    return union.map(member => pyType(member, shaped(member) && byText.get(JSON.stringify(member)) === undefined ? `${name}${memberLabel(member, alone, name)}` : name)).join(' | ')
+  }
   if (schema.const !== undefined) return `Literal[${pyLit(schema.const)}]`
   if (schema.enum) return `Literal[${(schema.enum as unknown[]).map(pyLit).join(', ')}]`
   const type = schema.type
@@ -411,8 +432,14 @@ function pyType(schema: Schema, name: string, top = false): string {
     const t = pyType(value, name + key.replace(/[^a-z0-9]/gi, '_').replace(/^./, c => c.toUpperCase()))
     return `    ${JSON.stringify(key)}: ${JSON.stringify(required.has(key) ? t : `NotRequired[${t}]`)},`
   })
-  py.push(`${name} = TypedDict(${JSON.stringify(name)}, {`, ...fields, '})', '')
-  pyNames.push(name)
+  const body = fields.join('\n')
+  const held = pyShapes.get(name)
+  if (held !== undefined && held !== body) fail(`two different shapes would both be named ${name} in generated.py: one with the fields ${[...held.matchAll(/^    "([^"]+)"/gm)].map(match => match[1]).join(', ')} and one with ${Object.keys(props).join(', ')}; give one of them a required constant field in the wire that the other lacks`)
+  if (held === undefined) {
+    pyShapes.set(name, body)
+    py.push(`${name} = TypedDict(${JSON.stringify(name)}, {`, ...fields, '})', '')
+    pyNames.push(name)
+  }
   return name
 }
 for (const [, entry] of named) {

@@ -14,7 +14,7 @@ from typing import Annotated, Any, Awaitable, Callable, Literal, Mapping, NotReq
 from types import UnionType
 from .errors import MercuryError
 from .parse import validate
-from .generated import InputBlock, PermissionMode, EffortLevel, PermissionRequestResultChoice0, PermissionRequestResultChoice1
+from .generated import InputBlockImage, InputBlockText, PermissionMode, EffortLevel, PermissionRequestResultAllow, PermissionRequestResultDeny
 from .version import __version__
 
 
@@ -225,23 +225,23 @@ async def serve_tools(tools: list[ToolDefinition], name: str = 'sdk-tools') -> T
     return ToolServer(config, json.dumps({'mcpServers': {name: config}}), server, thread, pending, loop)
 
 
-def text_block(text: str) -> InputBlock:
+def text_block(text: str) -> InputBlockText:
     return {'type': 'text', 'text': text}
 
 
-def image_block(data: bytes | Path | str, media_type: str) -> InputBlock:
+def image_block(data: bytes | Path | str, media_type: str) -> InputBlockImage:
     return {'type': 'image', 'media_type': media_type, 'data': data if isinstance(data, str) else base64.b64encode(data.read_bytes() if isinstance(data, Path) else data).decode('ascii')}
 
 
-def allow_permission(*, input: dict[str, Any] | None = None, rules: list[Any] | None = None) -> PermissionRequestResultChoice0:
-    result: PermissionRequestResultChoice0 = {'outcome': 'allow'}
+def allow_permission(*, input: dict[str, Any] | None = None, rules: list[Any] | None = None) -> PermissionRequestResultAllow:
+    result: PermissionRequestResultAllow = {'outcome': 'allow'}
     if input is not None: result['input'] = input
     if rules is not None: result['rules'] = rules
     return result
 
 
-def deny_permission(message: str | None = None, *, stop: bool | None = None) -> PermissionRequestResultChoice1:
-    result: PermissionRequestResultChoice1 = {'outcome': 'deny'}
+def deny_permission(message: str | None = None, *, stop: bool | None = None) -> PermissionRequestResultDeny:
+    result: PermissionRequestResultDeny = {'outcome': 'deny'}
     if message is not None: result['message'] = message
     if stop is not None: result['stop'] = stop
     return result

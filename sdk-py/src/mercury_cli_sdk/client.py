@@ -10,14 +10,14 @@ import signal
 import time
 import weakref
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Callable, AsyncIterable, AsyncIterator, Literal, Generic, TypedDict, TypeVar, Unpack, cast, overload
+from typing import TYPE_CHECKING, Any, Callable, AsyncIterable, AsyncIterator, Literal, Generic, Sequence, TypedDict, TypeVar, Unpack, cast, overload
 from .errors import MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryUsageError, MercuryWireError, RunExit
 from .generated import InputRow, OutcomeRow, SessionRow, TypedOutcome, MAX_LINE_BYTES, PermissionMode, EffortLevel, InputBlock
 from .framing import CUT_GRACE, CUT_LINE, read_lines
 from .executable import executable_of
 from .structured import StructuredSchema, schema_object, validate_outcome
 from .helpers import ToolDefinition, ToolServer, serve_tools
-from .parse import Issue, StreamRow, cap_queue, cap_rows, clear_queue, parse_row, input_row_of
+from .parse import Issue, PromptContent, PromptInput, StreamRow, cap_queue, cap_rows, clear_queue, parse_row, input_row_of
 
 Listener = Callable[[Any], object]
 SIDE_EVENTS = ('stderr', 'error', 'end')
@@ -45,7 +45,7 @@ class RunOptions:
     restore_files: str | None = None
     tools: list[ToolDefinition] = field(default_factory=list)
     auto_allow_tools: bool = True
-    prompt: str | list[InputBlock] | AsyncIterable[str | InputRow] | None = None
+    prompt: PromptInput | None = None
     cancel: asyncio.Event | None = None
     mercury: str | list[str] | None = None
     cwd: str | None = None
@@ -477,9 +477,9 @@ class MercuryRun(Settles):
         self._queue.put_nowait(None)
         self._emit('end', exit)
 
-    async def _feed(self, prompt: list[InputBlock] | AsyncIterable[str | InputRow]) -> None:
+    async def _feed(self, prompt: Sequence[InputBlock] | AsyncIterable[str | InputRow]) -> None:
         try:
-            if isinstance(prompt, list): await self.send_prompt(prompt)
+            if isinstance(prompt, Sequence): await self.send_prompt(prompt)
             else:
                 async for row in prompt:
                     if 'exit' in self._settled: break
@@ -505,8 +505,8 @@ class MercuryRun(Settles):
             self._sent += 1
         except OSError as error: raise MercuryError(str(error), self._settled['exit'][1] if 'exit' in self._settled else None) from error
 
-    async def send_prompt(self, content: str | list[InputBlock], **options: Any) -> None:
-        await self.send(cast(InputRow, {**options, 'type': 'prompt', 'content': content}))
+    async def send_prompt(self, content: PromptContent, **options: Any) -> None:
+        await self.send(cast(InputRow, {**options, 'type': 'prompt', 'content': content if isinstance(content, str) else list(content)}))
 
     async def send_shell(self, command: str, **options: Any) -> None:
         await self.send(cast(InputRow, {**options, 'type': 'shell', 'command': command}))
@@ -583,10 +583,10 @@ class TypedRun(MercuryRun, Generic[T]):
 
 
 @overload
-async def run(prompt: str | list[InputBlock] | AsyncIterable[str | InputRow] | None = None, *, schema: StructuredSchema[T], options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> TypedRun[T]: ...
+async def run(prompt: PromptInput | None = None, *, schema: StructuredSchema[T], options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> TypedRun[T]: ...
 @overload
-async def run(prompt: str | list[InputBlock] | AsyncIterable[str | InputRow] | None = None, *, schema: str | dict[str, Any] | None = None, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> MercuryRun: ...
-async def run(prompt: str | list[InputBlock] | AsyncIterable[str | InputRow] | None = None, *, schema: StructuredSchema[Any] | str | dict[str, Any] | None = None, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> MercuryRun:
+async def run(prompt: PromptInput | None = None, *, schema: str | dict[str, Any] | None = None, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> MercuryRun: ...
+async def run(prompt: PromptInput | None = None, *, schema: StructuredSchema[Any] | str | dict[str, Any] | None = None, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> MercuryRun:
     """Start ``mercury run`` for a prompt (or ``input='rows'`` for streamed input) and return its handle once the process has started."""
     overrides: dict[str, Any] = dict(kwargs)
     if prompt is not None: overrides['prompt'] = prompt

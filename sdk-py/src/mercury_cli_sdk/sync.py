@@ -3,12 +3,12 @@ import asyncio
 import atexit
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, AsyncIterable, Coroutine, Iterator, Literal, Mapping, TypeVar, Unpack, overload
+from typing import Any, Coroutine, Iterator, Literal, Mapping, TypeVar, Unpack, overload
 from .client import ConnectKwargs, Listener, RunKwargs, RunOptions, run
-from .generated import InitializeParamsHost, InputBlock
+from .generated import InitializeParamsHost
 from .runner import ElicitationHandler, HostHandler, PermissionHandler, ReadTextFileHandler, WriteTextFileHandler, connect, MercurySession
 from .generated import InitializeResultFile_checkpoints, TypedSyncRequests, DEFAULT_TIMEOUT, DefaultTimeout, OutcomeRow, TypedOutcome, InputRow, InitializeResult, QueueAddResult, QueueWithdrawResult, TurnInterruptResult, SessionFactsResult, SessionSetModelResult, SessionSetEffortResult, SessionSetModeResult, SessionSetKitResult, SessionRewindResult, AgentStopResult, AgentResumeResult, SessionClaimResult, McpToolsResult, McpActionResult, SessionPauseGateResult, SessionQuiesceResult, SessionLeaveResult, SessionSetSpawnSwitchResult, ShellBackgroundResult, SessionSendNowResult
-from .parse import PromptContent, StreamRow
+from .parse import PromptContent, PromptInput, StreamRow
 from .errors import MercuryConnectionError, MercuryTimeoutError, RunExit
 from .structured import RunResult as RunResult, StructuredSchema, TypedRunResult as TypedRunResult
 from .support import RunnerSupport
@@ -17,10 +17,10 @@ T = TypeVar('T')
 
 
 @overload
-def run_sync(prompt: str | list[InputBlock] | AsyncIterable[str | InputRow] | None = None, *, schema: StructuredSchema[T], timeout: float | None = None, interrupt_on_timeout: bool = False, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> TypedRunResult[T]: ...
+def run_sync(prompt: PromptInput | None = None, *, schema: StructuredSchema[T], timeout: float | None = None, interrupt_on_timeout: bool = False, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> TypedRunResult[T]: ...
 @overload
-def run_sync(prompt: str | list[InputBlock] | AsyncIterable[str | InputRow] | None = None, *, schema: str | dict[str, Any] | None = None, timeout: float | None = None, interrupt_on_timeout: bool = False, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> RunResult: ...
-def run_sync(prompt: str | list[InputBlock] | AsyncIterable[str | InputRow] | None = None, *, schema: StructuredSchema[Any] | str | dict[str, Any] | None = None, timeout: float | None = None, interrupt_on_timeout: bool = False, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> RunResult:
+def run_sync(prompt: PromptInput | None = None, *, schema: str | dict[str, Any] | None = None, timeout: float | None = None, interrupt_on_timeout: bool = False, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> RunResult: ...
+def run_sync(prompt: PromptInput | None = None, *, schema: StructuredSchema[Any] | str | dict[str, Any] | None = None, timeout: float | None = None, interrupt_on_timeout: bool = False, options: RunOptions | None = None, **kwargs: Unpack[RunKwargs]) -> RunResult:
     """Collect one run, using a worker when the caller has an active event loop."""
     async def collect() -> RunResult:
         async with await run(prompt, schema=schema, options=options, **kwargs) as handle:

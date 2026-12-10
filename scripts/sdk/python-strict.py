@@ -95,6 +95,11 @@ async def typed_output_and_warm() -> None:
     def decode(value: Any) -> int: return int(value['count'])
     descriptor = structured_schema({'type': 'object', 'properties': {'count': {'type': 'integer'}}}, decode)
     blocks = [text_block('hi'), image_block(b'x', 'image/png')]
+    assert_type(text_block('hi')['text'], str)
+    assert_type(image_block(b'x', 'image/png')['media_type'], str)
+    only_text = [text_block('hi')]
+    await run(only_text)
+    run_sync(only_text)
     content: PromptContent = blocks
     prompt_input: PromptInput = content
     task = await run(prompt_input, schema=descriptor)
@@ -106,6 +111,7 @@ async def typed_output_and_warm() -> None:
     assert opt_tool.input_schema['required'] == ['q']
     session = await connect()
     assert_type(await session.prompt(blocks, schema=descriptor), TypedOutcome[int])
+    await session.prompt(only_text)
     await session.send_prompt(blocks)
     await session.steer(blocks)
     await session.follow_up(blocks)
