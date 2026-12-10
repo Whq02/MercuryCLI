@@ -290,10 +290,17 @@ export function entryToRecord(entry: Raw, ctx: EncodeContext): MercuryRecord {
       model: String(m.picked.model ?? ''),
       content,
       usage: mapUsage((m.picked.usage ?? {}) as Raw),
-      outcome: mapOutcome(
-        'stop_reason' in m.picked ? m.picked.stop_reason : undefined,
-        'stop_sequence' in m.picked ? m.picked.stop_sequence : undefined,
-      ),
+      outcome:
+        entry.isApiErrorMessage === true
+          ? {
+              result: 'error',
+              classification: typeof rest.error === 'string' && rest.error !== '' ? rest.error : 'unknown',
+              ...(typeof rest.errorDetails === 'string' && rest.errorDetails !== '' ? { detail: rest.errorDetails } : {}),
+            }
+          : mapOutcome(
+              'stop_reason' in m.picked ? m.picked.stop_reason : undefined,
+              'stop_sequence' in m.picked ? m.picked.stop_sequence : undefined,
+            ),
     }
     if ('id' in m.picked) payload.providerMessageId = String(m.picked.id)
     const apiRest = nonEmpty(m.rest)

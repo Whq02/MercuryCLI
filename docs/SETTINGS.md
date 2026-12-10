@@ -364,7 +364,10 @@ Custom patience uses `patience.streamIdleSeconds`,
 stream whose keep-alives are visible, 900 for a silent stream, 900 for the
 non-streamed fallback and 20 minutes for recovery. Patient doubles those
 values. A custom object inherits normal values for omitted fields; a recovery
-budget of zero means no budget. `MERCURY_STREAM_IDLE_TIMEOUT_MS`,
+budget of zero means no budget. After the first failure of a reply, Mercury
+keeps trying across retries, fallbacks and continuations for up to the recovery
+budget (time spent streaming before the first failure is not charged against
+it). `MERCURY_STREAM_IDLE_TIMEOUT_MS`,
 `MERCURY_API_TIMEOUT_MS` and `MERCURY_RECOVERY_BUDGET_MINUTES` take precedence.
 These limits govern connection silence and recovery only.
 

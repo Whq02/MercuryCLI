@@ -11,7 +11,8 @@ import { retrySeconds, stampProviderWait } from '../../../engine/requests/recove
 import { markUnknownModel } from '../../../engine/requests/backupEngines.js'
 import { openTurnRetries } from '../../../engine/requests/withRetry.js'
 import { busyRefusalFact, takesBusyLadder } from '../busyRetry.js'
-import { emptyStreamSpentWords } from '../emptyStreamRetry.js'
+import { EMPTY_STREAM_TRIES, emptyStreamSpentWords } from '../emptyStreamRetry.js'
+import { openTurnWaitClock } from '../streamFaultPolicy.js'
 import { replayKimiHistory } from './kimiReplay.js'
 import { recordLaneBillingRefusal, recordLaneTurnSettled } from '../laneBillingState.js'
 import { captureSignInRequest, observeSignInResponse } from '../signInRefusal.js'
@@ -77,6 +78,7 @@ export async function* compatChatCallModel(
   const turnStartedAtMs = Date.now()
   let attemptStartedAtMs = turnStartedAtMs
   const retries = openTurnRetries<CompatFault>({
+    route: profile.lane,
     signal,
     maxAttempts: COMPAT_MAX_ATTEMPTS,
     backoffMs: attempt => COMPAT_RETRY_BACKOFF_MS * attempt,
@@ -84,7 +86,7 @@ export async function* compatChatCallModel(
     log: `[compat:${profile.lane}]`,
     agent: options.agentId !== undefined,
     singleShot: options.querySource === 'overload_probe',
-    streamReconnect: true,
+    clock: options.waitClock ?? openTurnWaitClock(),
     ...(options.onWait !== undefined ? { onWait: options.onWait } : {}),
     ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
   })
@@ -167,9 +169,9 @@ export async function* compatChatCallModel(
       } else if (fresh !== null) recovery = 'no-new-credential'
     }
     if (outcome.fault.outage !== undefined && profile.takesOverOnOutage !== undefined && (await profile.takesOverOnOutage(outcome.fault.outage))) return
-    const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, invisibleOnly: outcome.invisibleOnly === true })
+    if (outcome.discardPartial === true) options.onStreamingFallback?.()
+    const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, hadInvisibleEvents: outcome.discardPartial === true })
     if (verdict.kind === 'again') {
-      if (outcome.afterPartial === true) options.onStreamingFallback?.()
       continue
     }
     if (verdict.kind === 'cancelled') return
@@ -189,7 +191,7 @@ export async function* compatChatCallModel(
       yield withEffort(apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${verdict.line}`, typed, outcome.fault.code))
       return
     }
-    const { busy, emptyEnd } = retries
+    const { busy, emptyEnd, emptyHadInvisible } = retries
     const wall = classifyCredentialWall(outcome.fault.status, outcome.fault.message, recovery !== undefined ? 'sign-in' : undefined)
     if (wall !== undefined && !originRefusal) {
       const wireSaid = outcome.fault.message ? `${outcome.fault.code}: ${outcome.fault.message}` : outcome.fault.code
@@ -228,7 +230,7 @@ export async function* compatChatCallModel(
       busy !== undefined && takesBusyLadder(outcome.fault)
         ? `${API_ERROR_MESSAGE_PREFIX}: ${profile.providerLabel} stayed busy through ${busy.ladder.waitsMs.length} ${busy.ladder.waitsMs.length === 1 ? 'retry' : 'retries'} over ${retrySeconds(Date.now() - busy.ladder.startedAtMs)} — ${terminalText.slice(`${API_ERROR_MESSAGE_PREFIX}: `.length)}`
         : emptyEnd
-          ? `${API_ERROR_MESSAGE_PREFIX}: ${emptyStreamSpentWords(profile.providerLabel, Date.now() - turnStartedAtMs)} — ${terminalText.slice(`${API_ERROR_MESSAGE_PREFIX}: `.length)}`
+          ? `${API_ERROR_MESSAGE_PREFIX}: ${emptyStreamSpentWords(profile.providerLabel, Date.now() - turnStartedAtMs, EMPTY_STREAM_TRIES, emptyHadInvisible)} — ${terminalText.slice(`${API_ERROR_MESSAGE_PREFIX}: `.length)}`
           : terminalText
     yield withEffort(stampProviderWait(
       markUnknownModel(apiErrorMessage(

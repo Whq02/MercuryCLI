@@ -1,4 +1,5 @@
 import { LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../message-shapes/messageTags.js'
+import { openTurnWaitClock } from '../../../models/roads/streamFaultPolicy.js'
 import { resetSessionEnvNoticeOnFold } from '../../../tools/kit/sessionEnvNotice.js'
 import {
   AUTO_FOLD_THRASH_MESSAGE,
@@ -424,6 +425,8 @@ async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseContext:
       lastOutputLimitReply: state.lastOutputLimitReply,
       maxOutputTokensOverride: state.maxOutputTokensOverride,
       streamFaultRecoveryCount: state.streamFaultRecoveryCount,
+      streamFaultNoProgressCount: state.streamFaultNoProgressCount,
+      streamFaultStartedAtMs: state.streamFaultStartedAtMs,
       toolCallRefusalRecoveryCount: state.toolCallRefusalRecoveryCount,
       stopHookActive: state.stopHookActive,
       turnCount: state.turnCount,
@@ -492,6 +495,7 @@ export async function* makeRequest(run: RunCtx, state: TurnState, ordinal: numbe
     shouldPreventContinuation: false,
     loopStoppedCycle: null,
     loopStoppedRecord: null,
+    waitClock: state.waitClock ?? openTurnWaitClock(),
     updatedToolUseContext: fitting.toolUseContext,
   }
   return { kind: 'go_on', iter }

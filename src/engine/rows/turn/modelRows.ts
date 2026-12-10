@@ -104,6 +104,10 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
       const recovery = recoveryKindOf(event.transition)
       if (recovery !== undefined) recoveries.push({ kind: recovery })
     }
+    if (event.kind === 'stream_retracted') {
+      if (config.partialRows) yield retractedRow(scope, event.messageId)
+      continue
+    }
     if (event.kind === 'assistant_retracted') {
       const withdrawn = (event.message as AssistantMessage).message.id
       if (config.partialRows && typeof withdrawn === 'string') yield retractedRow(scope, withdrawn)

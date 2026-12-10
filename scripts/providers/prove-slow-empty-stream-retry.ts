@@ -260,7 +260,7 @@ async function proveMidAnswer(road: Road): Promise<void> {
     check('its notice is the recovery notice of today: attempt 1 of 1', places(run) === '1 of 1', places(run) || '(none)')
   } else {
     const cut = run.notices.filter(notice => notice.noticeKind === 'stream_cut').map(notice => String(notice.content ?? notice.text ?? ''))
-    check('the partial words stand and the continuation notice of today follows (continuation 1 of 1)', textRows(run)[0] === PARTIAL && cut.length === 1 && /continuation 1 of 1/.test(cut[0] ?? ''), `${JSON.stringify(textRows(run))} · ${JSON.stringify(cut)}`)
+    check('the partial words stand and the continuation notice follows (continuation 1)', textRows(run)[0] === PARTIAL && cut.length === 1 && /continuation 1\b/.test(cut[0] ?? ''), `${JSON.stringify(textRows(run))} · ${JSON.stringify(cut)}`)
     check('two streamed requests of the turn: the cut one and the continuation; no closing ask follows', turnSeen(run).length === 2 && turnSeen(run).every(s => s.stream) && noAskFollowed(run), wire(run))
   }
   if (failures === before) rmSync(run.home, { recursive: true, force: true })

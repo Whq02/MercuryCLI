@@ -8,6 +8,7 @@ import { getUserAgent } from '../requestHeaders.js'
 import { SseDecoder, type SseDecodeResult } from '../sseDecoder.js'
 import { toolCallSlot, toolCallId, type ToolCallAccumulator } from '../chatToolCallSlots.js'
 import { outageCauseOfFetchFailure, type OutageCause } from '../../../engine/requests/reconnectLadder.js'
+import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
 import { providerWaitWords } from '../../../engine/requests/recoveryBudget.js'
 import { compatRetryHeaderMs } from '../../../engine/requests/retryAfter.js'
 import { isTemporaryStreamError } from '../temporaryStreamError.js'
@@ -148,7 +149,7 @@ export type CompatStreamEvent =
       rawReason: string
       toolCalls: CompatCompletedToolCall[]
     }
-  | { type: 'stream-fault'; fault: CompatFault }
+  | { type: 'stream-fault'; fault: CompatFault; settledToolCalls?: CompatCompletedToolCall[] }
 
 export interface CompatFault {
   kind:
@@ -957,7 +958,7 @@ function fetchFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 
           kind: 'transport-error',
           code: 'fetch-failed',
           message: describeTransportFailure(error, options.url),
-          retryable: true,
+          retryable: !isPermanentFetchFailure(error),
           ...(outage !== null ? { outage } : {}),
         },
   }

@@ -56,6 +56,11 @@ export type RunEvent =
       seq: number
       message: OpaqueMessage
     }
+  | {
+      kind: 'stream_retracted'
+      seq: number
+      messageId: string
+    }
   | { kind: 'tool_started'; seq: number; toolUseId: string; toolName: string }
   | {
       kind: 'tool_progress'
