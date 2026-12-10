@@ -3,10 +3,10 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import type { EffortLevel, PermissionMode } from './door.js'
-import type { InputBlock, JsonSchema } from './rows.js'
+import type { InputBlock } from './rows.js'
 import type { RunOptions } from './client.js'
 import type { ResultOf } from './wire.js'
-import { validate } from './validate.js'
+import { validate, type AnyJsonSchema } from './validate.js'
 import { VERSION } from './version.js'
 
 export type AgentDefinition = { description: string; prompt: string; model?: string; effort?: EffortLevel | number; tools?: string[]; disallowedTools?: string[]; permissionMode?: PermissionMode; instructionProfile?: 'auto' | 'native'; mcpServers?: unknown[]; hooks?: unknown; maxTurns?: number; skills?: string[]; initialPrompt?: string; standingRule?: string; memory?: 'user' | 'project' | 'local'; background?: boolean; isolation?: 'worktree' }
@@ -16,7 +16,7 @@ export function defineAgent(definition: AgentDefinition): AgentDefinition {
 }
 export type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
 export type ToolContext = { signal: AbortSignal }
-export type ToolDefinition<T = Record<string, unknown>> = { name: string; description: string; inputSchema: JsonSchema; execute(input: T, context: ToolContext): ToolResult | string | Promise<ToolResult | string> }
+export type ToolDefinition<T = Record<string, unknown>> = { name: string; description: string; inputSchema: AnyJsonSchema; execute(input: T, context: ToolContext): ToolResult | string | Promise<ToolResult | string> }
 export function defineTool<T = Record<string, unknown>>(definition: ToolDefinition<T>): ToolDefinition<T> {
   if (!definition.name.trim()) throw new Error('a tool needs a name')
   return definition

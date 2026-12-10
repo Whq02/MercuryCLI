@@ -8,14 +8,14 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, AsyncIterator, Literal, Mapping, TypeVar, Unpack, cast, overload
 from .client import ConnectKwargs, Listener, RunOptions, Settles, argv_of, call_listeners, end_child, exit_of, prepare_tools, read_stderr, send_signal, spawn, untrack, warm_options
 from .errors import MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal, MercuryTimeoutError, MercuryUsageError, MercuryWireError, RunExit
-from .generated import InitializeResultFile_checkpoints, TypedOutcome, FsReadTextFileParams, FsReadTextFileResult, FsWriteTextFileParams, FsWriteTextFileResult, DEFAULT_TIMEOUT, METHODS, RUNNER_PROTOCOL, RPC_REFUSED, DefaultTimeout, TypedRequests, ElicitationRequestParams, ElicitationRequestResult, InitializeParamsCapabilities, InitializeParamsHost, InputRow, OutcomeRow, InitializeResult, PermissionRequestParams, PermissionRequestResult, QueueAddResult, SessionFactsResult, TurnInterruptResult, QueueWithdrawResult, SessionSetModelResult, SessionSetEffortResult, SessionSetModeResult, SessionSetKitResult, SessionRewindResult, AgentStopResult, AgentResumeResult, SessionClaimParams, SessionClaimResult, McpToolsResult, McpActionResult, SessionPauseGateResult, SessionQuiesceResult, SessionLeaveResult, SessionSetSpawnSwitchResult, ShellBackgroundResult, SessionSendNowResult
+from .generated import InitializeResultFile_checkpoints, TypedOutcome, FsReadTextFileParams, FsReadTextFileResult, FsWriteTextFileParams, FsWriteTextFileResult, DEFAULT_TIMEOUT, METHODS, RUNNER_PROTOCOL, RPC_REFUSED, DefaultTimeout, TypedRequests, ElicitationRequestParams, ElicitationRequestResult, InitializeParams, InitializeParamsCapabilities, InitializeParamsHost, InputRow, OutcomeRow, InitializeResult, PermissionRequestParams, PermissionRequestResult, QueueAddResult, PromptRowOptions, ShellRowOptions, NoteRowOptions, SessionFactsResult, TurnInterruptParams, TurnInterruptResult, QueueWithdrawResult, SessionSetModelResult, SessionSetEffortResult, SessionSetModeResult, SessionSetKitResult, SessionRewindResult, AgentStopResult, AgentResumeResult, SessionClaimParams, SessionClaimResult, McpToolsResult, McpActionResult, SessionPauseGateResult, SessionQuiesceResult, SessionLeaveResult, SessionSetSpawnSwitchResult, ShellBackgroundResult, SessionSendNowResult
 from .framing import CUT_LINE, read_lines
 from .structured import MercurySchemaError, StructuredSchema, schema_object, schema_problem, schema_refusal, validate_outcome
 from .support import RunnerSupport, runner_support, unsupported_feature
 
 T = TypeVar('T')
 from .helpers import ToolServer
-from .parse import Issue, PromptContent, StreamRow, cap_queue, cap_rows, clear_queue, row_of, input_row_of, validate
+from .parse import Issue, PromptContent, StreamRow, cap_queue, cap_rows, clear_queue, row_of, input_row_of, validate, validate_received
 from .version import __version__
 
 
@@ -45,6 +45,14 @@ class _PromptWait:
 
 
 FOLD_GRACE_SECONDS = 5.0
+
+
+def _prompt_options(priority: Literal['now', 'next', 'later'] | None, id: str | None, schema: dict[str, Any] | None) -> PromptRowOptions:
+    options: PromptRowOptions = {}
+    if priority is not None: options['priority'] = priority
+    if id is not None: options['id'] = id
+    if schema is not None: options['schema'] = schema
+    return options
 
 
 def folded_prompt_words(turn: int | None, status: str) -> str:
@@ -158,7 +166,7 @@ class MercurySession(Settles, TypedRequests):
             if not spec or spec['kind'] != 'request' or spec['from'] == 'host':
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32601, 'message': f'unknown host method {method}'}})
                 return
-            issues = validate(spec['params'], message.get('params', {}))
+            issues = validate_received(spec['params'], message.get('params', {}))
             if issues:
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32602, 'message': 'invalid request params', 'data': [{'path': i.path, 'message': i.message} for i in issues]}})
                 return
@@ -199,7 +207,7 @@ class MercurySession(Settles, TypedRequests):
                 if isinstance(method, str) and 'id' not in message and method != 'row':
                     spec = METHODS.get(method)
                     if spec:
-                        issues = validate(spec['params'], message.get('params', {}))
+                        issues = validate_received(spec['params'], message.get('params', {}))
                         if spec['kind'] != 'notification' or spec['from'] == 'host' or issues: raise MercuryWireError(line, 'invalid', method, issues)
                 if 'method' in message and 'id' in message and (type(id) is not int or id <= 0): raise MercuryWireError(line, 'invalid', method)
                 params: dict[str, Any] = message['params'] if isinstance(message.get('params'), dict) else {}
@@ -222,7 +230,7 @@ class MercurySession(Settles, TypedRequests):
                         future.set_exception(MercuryRefusal(None, rpc=e) if e['code'] == RPC_REFUSED else schema_refusal(e) or MercuryError(e['message'], code=e['code'], data=e.get('data')))
                     else:
                         result = message.get('result')
-                        issues = validate(METHODS[sent]['result'], result)
+                        issues = validate_received(METHODS[sent]['result'], result)
                         if issues: future.set_exception(MercuryWireError(line, 'invalid', sent, issues))
                         else: future.set_result(result)
                 elif method == '$/cancel_request' and 'id' not in message:
@@ -334,18 +342,23 @@ class MercurySession(Settles, TypedRequests):
             if isinstance(error, (MercuryRefusal, MercuryWireError, MercurySchemaError)) or error.code is not None: self._prompt_turns.pop(id, None)
             raise
 
-    async def send_prompt(self, content: PromptContent, **options: Any) -> QueueAddResult:
+    async def send_prompt(self, content: PromptContent, **options: Unpack[PromptRowOptions]) -> QueueAddResult:
+        """Queue a prompt; the keywords are the prompt row's optional fields (``id``, ``priority``, ``schema``, ``sent_at``, ``origin``)."""
         return await self.send(cast(InputRow, {**options, 'type': 'prompt', 'content': content if isinstance(content, str) else list(content)}))
 
     async def steer(self, content: PromptContent, *, id: str | None = None, schema: dict[str, Any] | None = None) -> QueueAddResult:
-        return await self.send_prompt(content, priority='now', **({} if id is None else {'id': id}), **({} if schema is None else {'schema': schema}))
+        """Queue a prompt at priority ``now``: it reaches the running turn at its next step."""
+        return await self.send_prompt(content, **_prompt_options('now', id, schema))
     async def follow_up(self, content: PromptContent, *, id: str | None = None, schema: dict[str, Any] | None = None) -> QueueAddResult:
-        return await self.send_prompt(content, priority='later', **({} if id is None else {'id': id}), **({} if schema is None else {'schema': schema}))
+        """Queue a prompt at priority ``later``: it runs once the queue before it is done."""
+        return await self.send_prompt(content, **_prompt_options('later', id, schema))
 
-    async def send_shell(self, command: str, **options: Any) -> QueueAddResult:
+    async def send_shell(self, command: str, **options: Unpack[ShellRowOptions]) -> QueueAddResult:
+        """Queue a shell command; the keywords are the shell row's optional fields (``id``, ``priority``, ``sent_at``, ``origin``)."""
         return await self.send(cast(InputRow, {**options, 'type': 'shell', 'command': command}))
 
-    async def send_note(self, to: str, content: str, **options: Any) -> QueueAddResult:
+    async def send_note(self, to: str, content: str, **options: Unpack[NoteRowOptions]) -> QueueAddResult:
+        """Queue a note to an agent of the session; the keyword is the note row's optional ``id``."""
         return await self.send(cast(InputRow, {**options, 'type': 'note', 'to': to, 'content': content}))
 
     @overload
@@ -384,7 +397,7 @@ class MercurySession(Settles, TypedRequests):
         async def submit() -> None:
             nonlocal accepted
             try:
-                receipt = await self.send_prompt(content, id=id, **({} if turn_schema is None else {'schema': turn_schema}))
+                receipt = await self.send_prompt(content, **_prompt_options(None, id, turn_schema))
                 if not receipt['accepted']: raise MercuryError('prompt was not accepted')
                 accepted = True
                 if completed is not None and not future.done(): future.set_result(completed)
@@ -432,7 +445,8 @@ class MercurySession(Settles, TypedRequests):
         return runner_support(getattr(self, 'initialized', None))
 
     async def facts(self) -> SessionFactsResult: return await self.request('session/facts')
-    async def interrupt(self, **options: Any) -> TurnInterruptResult:
+    async def interrupt(self, **options: Unpack[TurnInterruptParams]) -> TurnInterruptResult:
+        """End the running turn (``turn/interrupt``); the keywords are its optional params (``hard``, ``op_id``, ``turn_id``)."""
         if self._tools: self._tools.cancel()
         return await self.request('turn/interrupt', options)
     async def withdraw(self, id: str) -> QueueWithdrawResult:
@@ -445,9 +459,9 @@ class MercurySession(Settles, TypedRequests):
     async def set_effort(self, effort: str) -> SessionSetEffortResult: return await self.request('session/set_effort', {'effort': effort})
     async def set_mode(self, mode: str) -> SessionSetModeResult: return await self.request('session/set_mode', {'mode': mode})
     async def set_kit(self, kit: Any) -> SessionSetKitResult: return await self.request('session/set_kit', {'kit': kit})
-    async def rewind(self, user_message_id: str, mode: str, dry_run: bool = False) -> SessionRewindResult: return await self.request('session/rewind', {'user_message_id': user_message_id, 'mode': mode, 'dry_run': dry_run})
-    async def stop_agent(self, agent_id: str, note: str | None = None) -> AgentStopResult: return await self.request('agent/stop', {'agent_id': agent_id, **({'note': note} if note is not None else {})})
-    async def resume_agent(self, agent_id: str, note: str | None = None) -> AgentResumeResult: return await self.request('agent/resume', {'agent_id': agent_id, **({'note': note} if note is not None else {})})
+    async def rewind(self, user_message_id: str, mode: Literal['code', 'conversation', 'both'], dry_run: bool = False) -> SessionRewindResult: return await self.request('session/rewind', {'user_message_id': user_message_id, 'mode': mode, 'dry_run': dry_run})
+    async def stop_agent(self, agent_id: str, note: str | None = None) -> AgentStopResult: return await self.request('agent/stop', {'agent_id': agent_id} if note is None else {'agent_id': agent_id, 'note': note})
+    async def resume_agent(self, agent_id: str, note: str | None = None) -> AgentResumeResult: return await self.request('agent/resume', {'agent_id': agent_id} if note is None else {'agent_id': agent_id, 'note': note})
     async def mcp_tools(self, name: str) -> McpToolsResult: return await self.request('mcp/tools', {'name': name})
     async def mcp_action(self, name: str, action: Literal['authenticate', 'reconnect', 'cancel-auth']) -> McpActionResult: return await self.request('mcp/action', {'name': name, 'action': action})
     async def pause_gate(self, paused: bool) -> SessionPauseGateResult: return await self.request('session/pause_gate', {'paused': paused})
@@ -531,7 +545,7 @@ async def connect(*, warm: bool = False, checkpoints: bool = True, timeout: floa
     session = MercurySession(child, callbacks, tools, opts)
     try:
         declared: InitializeParamsCapabilities = {'holds_asks': 'permission/request' in callbacks, 'elicitation': 'elicitation/request' in callbacks, 'partial_rows': opts.partial, 'fs_read_text_file': 'fs/read_text_file' in callbacks, 'fs_write_text_file': 'fs/write_text_file' in callbacks, 'terminal': all(name in callbacks for name in ('terminal/create', 'terminal/output', 'terminal/wait_for_exit', 'terminal/kill', 'terminal/release'))}
-        boot: dict[str, Any] = {'protocol': RUNNER_PROTOCOL, 'host': host or {'name': 'mercury-cli-sdk', 'version': __version__}, 'capabilities': {**declared, **(capabilities or {})}, 'file_checkpoints': checkpoints}
+        boot: InitializeParams = {'protocol': RUNNER_PROTOCOL, 'host': host or {'name': 'mercury-cli-sdk', 'version': __version__}, 'capabilities': cast(InitializeParamsCapabilities, {**declared, **(capabilities or {})}), 'file_checkpoints': checkpoints}
         if opts.schema is not None: boot['schema'] = schema_object(opts.schema, opts.cwd)
         session.initialized = await session.request('initialize', boot, timeout=timeout)
         return session

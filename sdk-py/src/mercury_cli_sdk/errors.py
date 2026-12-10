@@ -1,4 +1,5 @@
 from __future__ import annotations
+import sys
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping
 from .generated import ErrorClass, OutcomeRow
@@ -77,10 +78,16 @@ class MercuryExitError(MercuryError):
         self.door = door
 
 
+def _searched_on_no_path(command: str, env: Mapping[str, str] | None) -> bool:
+    return env is not None and '/' not in command and '\\' not in command and not any((key.upper() if sys.platform == 'win32' else key) == 'PATH' and value for key, value in env.items())
+
+
 class MercurySpawnError(MercuryError):
     """The mercury process could not be started: no such executable, or no such working directory."""
-    def __init__(self, command: str, cause: Exception | str):
-        hint = ' (install Mercury CLI from https://mercury-cli.ai or pass the executable path in the mercury option)' if isinstance(cause, FileNotFoundError) else ''
+    def __init__(self, command: str, cause: Exception | str, env: Mapping[str, str] | None = None):
+        hint = ''
+        if isinstance(cause, FileNotFoundError):
+            hint = f" (the env option replaces the child's environment and the one given has no PATH to find {command} on: merge the host's, env={{**os.environ, 'MY_VAR': '1'}})" if _searched_on_no_path(command, env) else ' (install Mercury CLI from https://mercury-cli.ai or pass the executable path in the mercury option)'
         super().__init__(f'could not start {command!r}: {cause}{hint}')
         self.command = command
         if isinstance(cause, Exception): self.__cause__ = cause

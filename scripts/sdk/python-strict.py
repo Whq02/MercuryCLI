@@ -95,6 +95,11 @@ async def typed_output_and_warm() -> None:
     def decode(value: Any) -> int: return int(value['count'])
     descriptor = structured_schema({'type': 'object', 'properties': {'count': {'type': 'integer'}}}, decode)
     blocks = [text_block('hi'), image_block(b'x', 'image/png')]
+    assert_type(text_block('hi')['text'], str)
+    assert_type(image_block(b'x', 'image/png')['media_type'], str)
+    only_text = [text_block('hi')]
+    await run(only_text)
+    run_sync(only_text)
     content: PromptContent = blocks
     prompt_input: PromptInput = content
     task = await run(prompt_input, schema=descriptor)
@@ -106,7 +111,16 @@ async def typed_output_and_warm() -> None:
     assert opt_tool.input_schema['required'] == ['q']
     session = await connect()
     assert_type(await session.prompt(blocks, schema=descriptor), TypedOutcome[int])
+    await session.prompt(only_text)
     await session.send_prompt(blocks)
+    assert_type(await session.send_prompt('x', priority='now', id='p1', schema={'type': 'object'}, sent_at='2026-12-10T00:00:00.000Z', origin={'kind': 'human'}), QueueAddResult)
+    assert_type(await session.send_shell('ls', priority='later', id='s1'), QueueAddResult)
+    assert_type(await session.send_note('reviewer', 'hi', id='n1'), QueueAddResult)
+    await session.interrupt(hard=True, turn_id='t1')
+    await session.rewind('p1', 'both', dry_run=True)
+    await task.send_prompt('x', priority='next')
+    await task.send_shell('ls', id='s2')
+    await task.send_note('reviewer', 'hi', id='n2')
     await session.steer(blocks)
     await session.follow_up(blocks)
     warm = await prewarm()
@@ -157,6 +171,10 @@ def typed_sync() -> None:
         assert_type(session.background_shell(), ShellBackgroundResult)
         session.notify_credentials_changed()
         assert_type(session.send_prompt('test'), QueueAddResult)
+        assert_type(session.send_prompt('test', priority='now', id='p1'), QueueAddResult)
+        assert_type(session.send_shell('ls', priority='later'), QueueAddResult)
+        assert_type(session.send_note('reviewer', 'hi', id='n1'), QueueAddResult)
+        session.interrupt(hard=True)
         assert_type(session.send_prompt([text_block('hi')]), QueueAddResult)
         assert_type(session.steer([text_block('hi')]), QueueAddResult)
         assert_type(session.follow_up([text_block('hi')]), QueueAddResult)

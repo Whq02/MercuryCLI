@@ -4,7 +4,7 @@ import { CUT_GRACE_MS, CUT_LINE, readLines, readText } from './framing.js'
 import { executableOf } from './executable.js'
 import { StructuredSchema, schemaObject, validateOutcome, type OutputSchema } from './structured.js'
 import { serveTools, withTools, type ToolDefinition, type ToolServer } from './helpers.js'
-import { capRows, endChild, missingCwd, track, unlimitedSignal } from './lifecycle.js'
+import { callListeners, capRows, endChild, missingCwd, track, unlimitedSignal } from './lifecycle.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { EffortLevel, PermissionMode } from './door.js'
 import { MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryUsageError, MercuryWireError, type RunExit } from './errors.js'
@@ -256,7 +256,7 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
     readText(this.child.stderr!, chunk => {
       this.#stderr += chunk
       this.#emit('stderr', chunk)
-      options.onStderr?.(chunk)
+      callListeners(options.onStderr && [options.onStderr], 'stderr', chunk)
     })
     this.child.stdin!.on('error', () => undefined)
     this.child.on('error', (error: unknown) => {
@@ -380,7 +380,11 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
   }
 
   #emit(type: string, payload: unknown): void {
-    for (const listener of this.#listeners.get(type) ?? []) (listener as (payload: unknown) => void)(payload)
+    try { callListeners(this.#listeners.get(type), type, payload) }
+    catch (error) {
+      if (!this.#settled) this.#fatal(error as MercuryError)
+      else this.#error ??= error as MercuryError
+    }
   }
 
   #fatal(error: MercuryError): void {
@@ -437,7 +441,7 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
     const exit: RunExit = { code, signal, stderr: this.#stderr }
     if (this.#error === null && this.#outcomeRow === null && this.#spawnFailure === undefined && this.#interruptSent && (signal === 'SIGINT' || code === 130)) this.#deliver(interruptedOutcome(this.rows, this.#startedAt))
     if (this.#error === null) {
-      if (this.#spawnFailure !== undefined && this.#outcomeRow === null) this.#error = new MercurySpawnError(this.command, this.#spawnFailure)
+      if (this.#spawnFailure !== undefined && this.#outcomeRow === null) this.#error = new MercurySpawnError(this.command, this.#spawnFailure, this.options.env)
       else if (this.#outcomeRow !== null && this.#outcomeRow.status === 'refused') this.#error = new MercuryRefusal(this.#outcomeRow, exit)
       else if (this.#outcomeRow === null && code === 2) this.#error = new MercuryUsageError(exit)
       else if (this.#outcomeRow === null) this.#error = new MercuryExitError(exit, 'run', this.#streaming && this.#sent === 0 && this.rows.length === 0 ? 'no input row was sent before stdin was closed' : this.#cut ? CUT_LINE : undefined)

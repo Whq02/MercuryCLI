@@ -22,7 +22,7 @@ const docs = {
   isMainThread: 'True for a row of the main conversation; a subagent rows carry parent_call_id.',
   outcomeFailed: 'True when the OutcomeRow status is not completed.',
   outcomeErrorText: 'The error message of an OutcomeRow, if present.',
-  isRetryableOutcome: 'True when a failed OutcomeRow has a transient error class (rate_limit, server, idle_timeout, cut or model).',
+  isRetryableOutcome: 'True when a failed OutcomeRow has a transient error class (rate_limit, server, idle_timeout or cut).',
   assertCompleted: 'Return the OutcomeRow when status is completed, or throw MercuryError.',
   RunExit: 'How the mercury process ended: its exit code or the signal that ended it, and everything it wrote to stderr.',
   Door: 'Which CLI door the process ran (run or runner).',

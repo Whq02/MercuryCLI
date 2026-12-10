@@ -75,12 +75,14 @@ export class MercuryExitError extends MercuryError {
   }
 }
 
+const searchedOnNoPath = (command: string, env: NodeJS.ProcessEnv | undefined): boolean => env !== undefined && !/[\\/]/.test(command) && !Object.keys(env).some(key => (process.platform === 'win32' ? key.toUpperCase() : key) === 'PATH' && env[key])
+
 export class MercurySpawnError extends MercuryError {
   override readonly name = 'MercurySpawnError'
   readonly command: string
-  constructor(command: string, cause: unknown) {
+  constructor(command: string, cause: unknown, env?: NodeJS.ProcessEnv) {
     const detail = cause instanceof Error ? cause.message : String(cause)
-    const hint = /ENOENT|not found/i.test(detail) ? ' (install Mercury CLI from https://mercury-cli.ai or pass the executable path in the mercury option)' : ''
+    const hint = !/ENOENT|not found/i.test(detail) ? '' : searchedOnNoPath(command, env) ? ` (the env option replaces the child's environment and the one given has no PATH to find ${command} on: spread the host's, env: { ...process.env, MY_VAR: '1' })` : ' (install Mercury CLI from https://mercury-cli.ai or pass the executable path in the mercury option)'
     super(`could not start ${JSON.stringify(command)}: ${detail}${hint}`, null, { cause })
     this.command = command
   }

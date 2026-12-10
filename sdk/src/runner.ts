@@ -1,14 +1,14 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { spawn, type ChildProcess } from 'node:child_process'
 import { CUT_LINE, readLines, readText } from './framing.js'
-import { capRows, endChild, missingCwd, track, unlimitedSignal } from './lifecycle.js'
+import { callListeners, capRows, endChild, missingCwd, track, unlimitedSignal } from './lifecycle.js'
 import { randomUUID } from 'node:crypto'
 import { argvOf, warmOptions, type RunOptions } from './client.js'
 import { MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryTimeoutError, MercuryUsageError, MercuryWireError, type RunExit } from './errors.js'
 import { inputRowOf, rowOf, type StreamRow } from './parse.js'
 import type { InputRow, OutcomeRow, PromptRow, ShellRow, NoteRow } from './rows.js'
 import { METHODS, RUNNER_PROTOCOL, RPC_REFUSED, type HostRequestName, type HostNotificationName, type RunnerRequestName, type MethodName, type ParamsOf, type ResultOf } from './wire.js'
-import { validate } from './validate.js'
+import { validate, validateReceived } from './validate.js'
 import { VERSION } from './version.js'
 import { MercurySchemaError, StructuredSchema, schemaObject, schemaProblem, schemaRefusal, validateOutcome, type OutputSchema } from './structured.js'
 import { serveTools, withTools, type ToolServer } from './helpers.js'
@@ -84,10 +84,10 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     const cwdProblem = missingCwd(options.cwd)
     this.child = spawn(argv.command, argv.args, { cwd: options.cwd, env: options.env ?? process.env, stdio: 'pipe', windowsHide: true })
     track(this.child)
-    readText(this.child.stderr!, s => { this.stderr += s; this.#emit('stderr', s); options.onStderr?.(s) })
+    readText(this.child.stderr!, s => { this.stderr += s; this.#emit('stderr', s); callListeners(options.onStderr && [options.onStderr], 'stderr', s) })
     this.child.stdin!.on('error', e => { if (!this.#closing) this.#fail(new MercuryConnectionError(`runner input failed: ${e.message}; reconnect before sending more requests`, null, { cause: e })) })
     this.child.stdout!.on('error', e => this.#fail(new MercuryConnectionError(`runner output failed: ${e.message}; reconnect before sending more requests`, null, { cause: e })))
-    this.child.on('error', e => this.#fail(new MercurySpawnError(argv.command, cwdProblem ?? e)))
+    this.child.on('error', e => this.#fail(new MercurySpawnError(argv.command, cwdProblem ?? e, options.env)))
     readLines(this.child.stdout!, (line, whole) => { if (!this.#closed) void this.#read(line, whole).catch(e => this.#fail(e)) }, error => this.#fail(error))
     this.child.stdout!.once('end', () => {
       if (!this.#closed && !this.#closing) this.#eofTimer = setTimeout(() => this.#fail(new MercuryConnectionError('runner output closed while the process was still running; reconnect before sending more requests', null)), 100)
@@ -113,7 +113,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     return this
   }
   off(type: string, listener: (value: never) => void): this { this.#listeners.get(type)?.delete(listener as (value: unknown) => void); return this }
-  #emit(type: string, value: unknown): void { for (const fn of this.#listeners.get(type) ?? []) fn(value) }
+  #emit(type: string, value: unknown): void { callListeners(this.#listeners.get(type), type, value) }
   #write(value: unknown): void {
     if (this.#closing) throw new MercuryConnectionError('session is closing or closed; connect a new session before sending requests', null)
     if (this.#closed) throw this.#closed
@@ -183,7 +183,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
         e.code = msg.error.code; e.data = msg.error.data
         pending.reject(e)
       } else {
-        const issues = validate(METHODS[pending.method].result, msg.result)
+        const issues = validateReceived(METHODS[pending.method].result, msg.result)
         if (issues.length) pending.reject(new MercuryWireError(line, 'invalid', pending.method, issues, null))
         else pending.resolve(msg.result)
       }
@@ -192,7 +192,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     if (msg.id === undefined && msg.method !== 'row') {
       const spec = METHODS[msg.method as MethodName]
       if (spec) {
-        const issues = validate(spec.params, msg.params ?? {})
+        const issues = validateReceived(spec.params, msg.params ?? {})
         if (spec.kind !== 'notification' || spec.from === 'host' || issues.length) throw new MercuryWireError(line, 'invalid', msg.method, issues, null)
       }
     }
@@ -232,7 +232,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     this.#asks.set(msg.id, controller)
     try {
       if (!spec || spec.kind !== 'request' || spec.from === 'host') { this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `unknown host method ${method}` } }); return }
-      const issues = validate(spec.params, msg.params)
+      const issues = validateReceived(spec.params, msg.params)
       if (issues.length) { this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid request params', data: issues } }); return }
       const handler = this.#handlers[method] as ((p: unknown, ctx: RequestContext) => unknown) | undefined
       if (!handler && method !== 'permission/request' && method !== 'elicitation/request') { this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `no handler for ${method}` } }); return }

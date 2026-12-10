@@ -45,50 +45,101 @@ class RowRead(Generic[T]):
     schema: Any = None
 
 
-def validate(schema: Mapping[str, Any], value: Any, path: str = '') -> list[Issue]:
-    """Check a value against one of the generated JSON Schemas and return every issue found."""
+def _type_word(value: Any) -> str:
+    if value is None: return 'null'
+    if isinstance(value, bool): return 'boolean'
+    if isinstance(value, (int, float)): return 'number'
+    if isinstance(value, str): return 'string'
+    if isinstance(value, list): return 'array'
+    if isinstance(value, dict): return 'object'
+    return type(value).__name__
+
+
+def _json(value: Any) -> str:
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e21: return str(int(value))
+    return json.dumps(value, separators=(',', ':'), ensure_ascii=False)
+
+
+def _same(value: Any, other: Any) -> bool:
+    return isinstance(value, bool) == isinstance(other, bool) and value == other
+
+
+_TYPE_TESTS = {
+    'object': lambda v: isinstance(v, dict), 'array': lambda v: isinstance(v, list),
+    'string': lambda v: isinstance(v, str), 'boolean': lambda v: isinstance(v, bool),
+    'number': lambda v: type(v) in (int, float) and math.isfinite(v),
+    'integer': lambda v: type(v) is int,
+    'null': lambda v: v is None,
+}
+
+
+def _unlisted_variant(union: list[Mapping[str, Any]], value: Any) -> bool:
+    if not isinstance(value, dict) or not union: return False
+    field = next((name for name in union[0].get('properties', {}) if all('const' in option.get('properties', {}).get(name, {}) for option in union)), None)
+    if field is None or field not in value: return False
+    tag = value[field]
+    return all(_type_word(option['properties'][field]['const']) == _type_word(tag) and not _same(option['properties'][field]['const'], tag) for option in union)
+
+
+def _check(schema: Any, value: Any, path: str, received: bool) -> list[Issue]:
+    if not isinstance(schema, Mapping): return []
     union = schema.get('oneOf', schema.get('anyOf'))
     if union is not None:
-        attempts = [validate(s, value, path) for s in union]
-        return [] if any(not a for a in attempts) else [Issue(path, 'matches no union member')]
-    tests = {
-        'object': lambda v: isinstance(v, dict), 'array': lambda v: isinstance(v, list),
-        'string': lambda v: isinstance(v, str), 'boolean': lambda v: isinstance(v, bool),
-        'number': lambda v: type(v) in (int, float) and math.isfinite(v),
-        'integer': lambda v: type(v) is int,
-        'null': lambda v: v is None,
-    }
+        attempts = [_check(option, value, path, received) for option in union]
+        if any(not attempt for attempt in attempts): return []
+        if received and _unlisted_variant(union, value): return []
+        discriminator = value.get('type') if isinstance(value, dict) else None
+        nearest = '; '.join(f'{issue.path or "value"}: {issue.message}' for issue in min(attempts, key=len))
+        return [Issue(path, f'matches none of {len(union)} shapes{f" (type {_json(discriminator)})" if isinstance(discriminator, str) else ""}: {nearest}')]
     if 'type' in schema:
         types = schema['type'] if isinstance(schema['type'], list) else [schema['type']]
-        if not any(t in tests and tests[t](value) for t in types):
-            return [Issue(path, f'expected {types}')]
-    if 'const' in schema and (value != schema['const'] or isinstance(value, bool) != isinstance(schema['const'], bool)):
-        return [Issue(path, f"expected constant {schema['const']!r}")]
-    if 'enum' in schema and value not in schema['enum']:
-        return [Issue(path, f"expected one of {schema['enum']!r}")]
-    issues = []
-    if type(value) in (int, float):
-        for key, bad in [('minimum', lambda x: value < x), ('maximum', lambda x: value > x), ('exclusiveMinimum', lambda x: value <= x), ('exclusiveMaximum', lambda x: value >= x)]:
-            if key in schema and bad(schema[key]): issues.append(Issue(path, key))
+        if not any(t in _TYPE_TESTS and _TYPE_TESTS[t](value) for t in types):
+            return [Issue(path, f'expected {" | ".join(types)}, found {_type_word(value)}')]
+    if 'const' in schema and not _same(value, schema['const']):
+        return [Issue(path, f'expected the constant {_json(schema["const"])}, found {_json(value)}')]
+    if 'enum' in schema and not any(_same(value, member) for member in schema['enum']) and not (received and all(_type_word(member) == _type_word(value) for member in schema['enum'])):
+        return [Issue(path, f'expected one of {", ".join(_json(member) for member in schema["enum"])}, found {_json(value)}')]
+    issues: list[Issue] = []
     if isinstance(value, str):
-        if len(value) < schema.get('minLength', 0): issues.append(Issue(path, 'string too short'))
+        if 'minLength' in schema and len(value) < schema['minLength']: issues.append(Issue(path, 'string too short'))
         if 'maxLength' in schema and len(value) > schema['maxLength']: issues.append(Issue(path, 'string too long'))
+    if type(value) in (int, float):
+        if 'exclusiveMinimum' in schema and value <= schema['exclusiveMinimum']: issues.append(Issue(path, 'number too small'))
+        if 'exclusiveMaximum' in schema and value >= schema['exclusiveMaximum']: issues.append(Issue(path, 'number too large'))
+        if 'minimum' in schema and value < schema['minimum']: issues.append(Issue(path, f'expected at least {_json(schema["minimum"])}, found {_json(value)}'))
+        if 'maximum' in schema and value > schema['maximum']: issues.append(Issue(path, f'expected at most {_json(schema["maximum"])}, found {_json(value)}'))
     if isinstance(value, list) and 'items' in schema:
-        for i, item in enumerate(value): issues.extend(validate(schema['items'], item, f'{path}[{i}]'))
-    if isinstance(value, dict):
-        props = schema.get('properties', {})
+        items = schema['items']
+        for index, item in enumerate(value): issues.extend(_check((items[index] if index < len(items) else None) if isinstance(items, list) else items, item, f'{path}[{index}]', received))
+    if isinstance(value, dict) and any(key in schema for key in ('properties', 'required', 'additionalProperties', 'propertyNames')):
+        properties = schema.get('properties', {})
+        def at(key: str) -> str: return f'{path}.{key}' if path else key
+        if 'propertyNames' in schema:
+            for key in value: issues.extend(_check(schema['propertyNames'], key, at(key), received))
         for key in schema.get('required', []):
-            if key not in value: issues.append(Issue(f'{path}.{key}'.lstrip('.'), 'required'))
-        for key, item in value.items():
-            p = f'{path}.{key}'.lstrip('.')
-            if 'propertyNames' in schema: issues.extend(validate(schema['propertyNames'], key, p))
-            if key in props: issues.extend(validate(props[key], item, p))
-            elif schema.get('additionalProperties') is False: issues.append(Issue(p, 'not a declared key'))
-            elif isinstance(schema.get('additionalProperties'), dict): issues.extend(validate(schema['additionalProperties'], item, p))
+            if key not in value: issues.append(Issue(at(key), 'required'))
+        for key, inner in properties.items():
+            if key in value: issues.extend(_check(inner, value[key], at(key), received))
+        if 'additionalProperties' in schema:
+            extra = schema['additionalProperties']
+            for key, item in value.items():
+                if key in properties: continue
+                if extra is False: issues.append(Issue(at(key), 'not a declared key'))
+                elif extra is not True: issues.extend(_check(extra, item, at(key), received))
     return issues
 
 
-def _read(value: Any, inputs: bool = False) -> RowRead[StreamRow | InputRow]:
+def validate(schema: Mapping[str, Any], value: Any, path: str = '') -> list[Issue]:
+    """Check a value against one of the generated JSON Schemas and return every issue found."""
+    return _check(schema, value, path, False)
+
+
+def validate_received(schema: Mapping[str, Any], value: Any) -> list[Issue]:
+    """Check what the CLI sent: the shape is held to the schema, while a member of a list, or a variant of a tagged union, that this package does not list passes as it came."""
+    return _check(schema, value, '', True)
+
+
+def _read(value: Any, inputs: bool = False, held: bool = False) -> RowRead[StreamRow | InputRow]:
     if not isinstance(value, dict): return RowRead(False, reason='not_an_object')
     t = value.get('type')
     if not isinstance(t, str): return RowRead(False, reason='no_type')
@@ -103,7 +154,7 @@ def _read(value: Any, inputs: bool = False) -> RowRead[StreamRow | InputRow]:
         return RowRead(True, row=cast(UnknownRow, unknown))
     if not inputs and t in ('session', 'outcome') and (type(value.get('schema')) is not int or value.get('schema') != ROWS_SCHEMA):
         return RowRead(False, reason='schema_mismatch', type=t, schema=value.get('schema'))
-    issues = validate(schemas[t], value)
+    issues = validate(schemas[t], value) if inputs or held else validate_received(schemas[t], value)
     if inputs and not issues:
         if t == 'prompt' and value['content'] in ('', []): issues.append(Issue('content', 'a prompt row with no content'))
         if t == 'shell' and not value['command'].strip(): issues.append(Issue('command', 'a shell row with no command'))
@@ -112,8 +163,13 @@ def _read(value: Any, inputs: bool = False) -> RowRead[StreamRow | InputRow]:
 
 
 def row_of(value: Any) -> RowRead[StreamRow]:
-    """Read a decoded row object; an unfamiliar type becomes an ``UnknownRow`` rather than a failure."""
+    """Read a decoded row object; an unfamiliar type becomes an ``UnknownRow`` rather than a failure, and a member of a known kind this package does not list is read as it came."""
     return cast(RowRead[StreamRow], _read(value))
+
+
+def strict_row_of(value: Any) -> RowRead[StreamRow]:
+    """Read a decoded row object and hold every kind to the members this package lists, as a fixture is held."""
+    return cast(RowRead[StreamRow], _read(value, held=True))
 
 
 def input_row_of(value: Any) -> RowRead[InputRow]:
@@ -167,11 +223,11 @@ def outcome_error_text(row: OutcomeRow) -> str | None:
     return error.get('message') if isinstance(error, Mapping) else None
 
 
-_RETRYABLE_ERROR_CLASSES: frozenset[str] = frozenset({'rate_limit', 'server', 'idle_timeout', 'cut', 'model'})
+_RETRYABLE_ERROR_CLASSES: frozenset[str] = frozenset({'rate_limit', 'server', 'idle_timeout', 'cut'})
 
 
 def is_retryable_outcome(row: OutcomeRow) -> bool:
-    """True when a failed outcome has a transient error class (rate_limit, server, idle_timeout, cut or model)."""
+    """True when a failed outcome has a transient error class (rate_limit, server, idle_timeout or cut)."""
     error = row.get('error')
     return row['status'] == 'failed' and isinstance(error, Mapping) and error.get('class') in _RETRYABLE_ERROR_CLASSES
 
