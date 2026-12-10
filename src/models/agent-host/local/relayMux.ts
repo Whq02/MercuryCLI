@@ -77,10 +77,9 @@ const take = count => {
   return whole.subarray(0, count)
 }
 const waitFor = socket => {
-  let waiting = true
+  if (socket.listenerCount('drain') > 0) return
   const resume = () => {
-    if (!waiting) return
-    waiting = false
+    socket.off('drain', resume).off('close', resume)
     if (--waits === 0) process.stdin.resume()
   }
   waits++
