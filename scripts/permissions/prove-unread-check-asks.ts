@@ -72,15 +72,19 @@ const firstCall = { mode: 'sovereign', calls: [shell('Get-ChildItem')] }
 
 try {
   const unstartable = setupWorld('unstartable', 'unstartable')
-  const unstartablePromptless = await runPromptless(unstartable.env)
-  const unstartableVerdicts = await toolVerdicts([firstCall, ...modes.map(mode => ({ mode, calls: asking }))], opened(unstartable))
   const vanishing = setupWorld('vanished', 'starts')
-  const vanishedVerdicts = await toolVerdicts([firstCall, ...modes.map((mode, m) => ({ mode, calls: m === 0 ? () => { rmSync(join(vanishing.bin, pwshName), { force: true }); return asking } : asking }))], opened(vanishing))
   const absent = windows ? null : setupWorld('absent', null)
+  const everyMode = (world: ReturnType<typeof setupWorld>): Promise<ToolVerdict[][]> => toolVerdicts([firstCall, ...modes.map(mode => ({ mode, calls: asking }))], opened(world))
+  const [unstartablePromptless, unstartableVerdicts, vanishedVerdicts, absentDriven] = await Promise.all([
+    runPromptless(unstartable.env),
+    everyMode(unstartable),
+    toolVerdicts([firstCall, ...modes.map((mode, m) => ({ mode, calls: m === 0 ? () => { rmSync(join(vanishing.bin, pwshName), { force: true }); return asking } : asking }))], opened(vanishing)),
+    absent === null ? null : Promise.all([everyMode(absent), runPromptless(absent.env)]),
+  ])
   const driven: Partial<Record<Road, [ToolVerdict[][], string]>> = {
     unstartable: [unstartableVerdicts, unstartablePromptless],
     vanished: [vanishedVerdicts, ''],
-    ...(absent === null ? {} : { absent: [await toolVerdicts([firstCall, ...modes.map(mode => ({ mode, calls: asking }))], opened(absent)), await runPromptless(absent.env)] as [ToolVerdict[][], string] }),
+    ...(absentDriven === null ? {} : { absent: absentDriven }),
   }
   const meets: Record<Road, string> = { unstartable: 'a pwsh on PATH that cannot start, and no other that starts', absent: 'a PATH with no PowerShell', vanished: 'a pwsh that starts but answers nothing a parser reads' }
   for (const road of roads) {
