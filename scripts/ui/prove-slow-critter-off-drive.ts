@@ -270,7 +270,7 @@ seedFirstRun(home, [cwd])
 const fixture = await startFixtureApi([holdingTurn(), holdingTurn()])
 
 try {
-  console.log('\n── leg 1: default on -> /critter off -> click verb')
+  console.log('\n── leg 1: critter on -> /critter off -> click verb')
   const leg1 = await runDrive(
     driver,
     'leg1',
@@ -303,8 +303,8 @@ try {
   const offBand = leg1.marks.off_midturn ? inspectWorkingBand(leg1.marks.off_midturn) : null
   const offClickedBand = leg1.marks.off_after_click ? inspectWorkingBand(leg1.marks.off_after_click) : null
 
-  check('default: critter is rendered in the working band during a turn', defaultBand !== null && defaultBand.hasCritterCells && defaultBand.workRow > 0, `band=${JSON.stringify(defaultBand)}`)
-  check('default: working line starts to the right of the critter', defaultBand !== null && defaultBand.workFirstCol >= defaultBand.ruleLeft + 13, `workFirstCol=${defaultBand?.workFirstCol} ruleLeft=${defaultBand?.ruleLeft}`)
+  check('critter on: critter is rendered in the working band during a turn', defaultBand !== null && defaultBand.hasCritterCells && defaultBand.workRow > 0, `band=${JSON.stringify(defaultBand)}`)
+  check('critter on: working line starts to the right of the critter', defaultBand !== null && defaultBand.workFirstCol >= defaultBand.ruleLeft + 13, `workFirstCol=${defaultBand?.workFirstCol} ruleLeft=${defaultBand?.ruleLeft}`)
 
   check('/critter off: critter cells are gone from the working band', offBand !== null && !offBand.hasCritterCells && offBand.workRow > 0, `band=${JSON.stringify(offBand)}`)
   check('/critter off: working line first cell is at the band left edge', offBand !== null && offBand.workFirstCol === offBand.ruleLeft, `workFirstCol=${offBand?.workFirstCol} ruleLeft=${offBand?.ruleLeft}`)

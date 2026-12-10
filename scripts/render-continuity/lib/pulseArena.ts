@@ -128,6 +128,7 @@ export async function runPulseArena(opts: PulseArenaOpts): Promise<PulseRun> {
     JSON.stringify({
       theme: 'dark',
       hasCompletedOnboarding: true,
+      showCritter: true,
       customApiKeyResponses: { approved: [API_KEY.slice(-20)] },
       projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
     }),

@@ -110,6 +110,7 @@ function seedHome(): string {
     JSON.stringify({
       theme: 'dark',
       hasCompletedOnboarding: true,
+      showCritter: true,
       projects: { [ROOT]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
       ...(process.env.ANTHROPIC_API_KEY
         ? { customApiKeyResponses: { approved: [process.env.ANTHROPIC_API_KEY.slice(-20)], rejected: [] } }

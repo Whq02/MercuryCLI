@@ -51,6 +51,7 @@ export function seedFirstRun(configHome: string, trustedCwds: string[]): void {
       {
         theme: 'dark',
         hasCompletedOnboarding: true,
+        showCritter: true,
         projects,
         ...customApiKeyResponses,
         switchboardCapacity: { askedAt: 0, allowed: true, recommendedSeats: 5 },
