@@ -1,10 +1,12 @@
-import { Command as CommanderCommand, InvalidArgumentError } from 'commander'
+import { Command as CommanderCommand, InvalidArgumentError, Option } from 'commander'
 import { binaryName } from '../../platform/settings/config.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { gracefulShutdown } from '../../platform/processes/gracefulShutdown.js'
-import { update as updateCli } from '../../commands/verbs/update.js'
-import { exitWithVersionLine, failCli, typedString, writeErr } from './cli.js'
+import { update as updateCli } from './update.js'
+import { exitWithVersionLine, failCli, typedString, writeErr } from '../../boot/main/cli.js'
+import { registerTuneDoor } from './tuneDoor.js'
 import { healthAction, showAction } from './verbActions.js'
+import type { RootOptions } from '../../boot/main/cli.js'
 
 export async function registerSubcommands(program: CommanderCommand): Promise<void> {
   const cliName = binaryName()
@@ -28,7 +30,7 @@ function registerMcpVerbs(program: CommanderCommand): CommanderCommand {
     .description('Run the MCP server')
     .option('-d, --debug', 'Debug output')
     .action(async options => {
-      const { mcpServeHandler } = await import('../../commands/verbs/mcp.js')
+      const { mcpServeHandler } = await import('./mcp.js')
       await mcpServeHandler(options)
     })
   return mcp
@@ -36,7 +38,7 @@ function registerMcpVerbs(program: CommanderCommand): CommanderCommand {
 
 async function registerMcpAddVerb(mcp: CommanderCommand): Promise<void> {
   try {
-    const { registerMcpAddCommand } = await import('../../commands/mcp/addCommand.js')
+    const { registerMcpAddCommand } = await import('../mcp/addCommand.js')
     registerMcpAddCommand(mcp)
   } catch (error) {
     logError(error)
@@ -49,7 +51,7 @@ function registerMcpManageVerbs(mcp: CommanderCommand): void {
     .description('Remove an MCP server')
     .option('-s, --scope <scope>', 'Configuration scope')
     .action(async (name, options) => {
-      const { mcpRemoveHandler } = await import('../../commands/verbs/mcp.js')
+      const { mcpRemoveHandler } = await import('./mcp.js')
       await mcpRemoveHandler(name, options)
     })
   mcp
@@ -58,7 +60,7 @@ function registerMcpManageVerbs(mcp: CommanderCommand): void {
       "List the configured MCP servers and check each by connecting to it (a stdio server is started for the check; the project's servers are included without the approval question)",
     )
     .action(async () => {
-      const { mcpListHandler } = await import('../../commands/verbs/mcp.js')
+      const { mcpListHandler } = await import('./mcp.js')
       await mcpListHandler()
     })
   mcp
@@ -67,7 +69,7 @@ function registerMcpManageVerbs(mcp: CommanderCommand): void {
       'Show one MCP server and check it by connecting to it (a stdio server is started for the check; a project server is included without the approval question)',
     )
     .action(async name => {
-      const { mcpGetHandler } = await import('../../commands/verbs/mcp.js')
+      const { mcpGetHandler } = await import('./mcp.js')
       await mcpGetHandler(name)
     })
   mcp
@@ -76,14 +78,14 @@ function registerMcpManageVerbs(mcp: CommanderCommand): void {
     .option('-s, --scope <scope>', 'Configuration scope', 'local')
     .option('--client-secret', 'Prompt for a client secret')
     .action(async (name, json, options) => {
-      const { mcpAddJsonHandler } = await import('../../commands/verbs/mcp.js')
+      const { mcpAddJsonHandler } = await import('./mcp.js')
       await mcpAddJsonHandler(name, json, options)
     })
   mcp
     .command('trust-reset')
     .description('Reset project MCP server approval choices')
     .action(async () => {
-      const { mcpResetChoicesHandler } = await import('../../commands/verbs/mcp.js')
+      const { mcpResetChoicesHandler } = await import('./mcp.js')
       await mcpResetChoicesHandler()
     })
 }
@@ -94,7 +96,7 @@ function registerAuthVerbs(program: CommanderCommand): void {
     .command('mint')
     .description('Create a long-lived authentication token')
     .action(async () => {
-      const { setupTokenHandler } = await import('../../commands/verbs/setupTokenAndHealth.js')
+      const { setupTokenHandler } = await import('./setupTokenAndHealth.js')
       const { createRoot } = await import('../../screen/themedRenderer.js')
       await setupTokenHandler(await createRoot())
     })
@@ -108,7 +110,7 @@ function registerAuthVerbs(program: CommanderCommand): void {
     .option('--coding', 'Store as a GLM Coding Plan key')
     .option('--region <region>', 'Kimi region: global or mainland-cn')
     .action(async (family, options) => {
-      const { providerAuthLogin } = await import('../../commands/verbs/providerAuth.js')
+      const { providerAuthLogin } = await import('./providerAuth.js')
       await providerAuthLogin(family, options, { exit: code => process.exit(code) })
     })
   auth
@@ -116,7 +118,7 @@ function registerAuthVerbs(program: CommanderCommand): void {
     .description('List provider families and their sign-in state')
     .option('--json', 'JSON output')
     .action(async options => {
-      const { providerAuthList } = await import('../../commands/verbs/providerAuth.js')
+      const { providerAuthList } = await import('./providerAuth.js')
       await providerAuthList(options, { exit: code => process.exit(code) })
     })
   auth
@@ -124,14 +126,14 @@ function registerAuthVerbs(program: CommanderCommand): void {
     .description('Show authentication status')
     .option('--json', 'JSON output (the default when stdout is not a terminal)')
     .action(async (family, options) => {
-      const { providerAuthStatus } = await import('../../commands/verbs/providerAuth.js')
+      const { providerAuthStatus } = await import('./providerAuth.js')
       await providerAuthStatus(family, options, { exit: code => process.exit(code) })
     })
   auth
     .command('logout [family]')
     .description('Sign out')
     .action(async family => {
-      const { providerAuthLogout } = await import('../../commands/verbs/providerAuth.js')
+      const { providerAuthLogout } = await import('./providerAuth.js')
       await providerAuthLogout(family, { exit: code => process.exit(code) })
     })
 }
@@ -275,7 +277,7 @@ async function registerReportVerbs(program: CommanderCommand): Promise<void> {
     .description('Print the models the signed-in accounts reach (the mercury://models reference)')
     .option('--json', 'JSON output')
     .action(async options => {
-      const { modelsCli } = await import('../../commands/verbs/models.js')
+      const { modelsCli } = await import('./models.js')
       await modelsCli({ json: options.json === true })
       process.exit(0)
     })
@@ -285,7 +287,7 @@ async function registerReportVerbs(program: CommanderCommand): Promise<void> {
     .description('Print the agent inventory')
     .option('--config-layers <sources>', 'Which settings sources may apply, comma-separated: user, project, local')
     .action(async () => {
-      const { agentsHandler } = await import('../../commands/verbs/agents.js')
+      const { agentsHandler } = await import('./agents.js')
       await agentsHandler()
       process.exit(0)
     })
@@ -303,21 +305,20 @@ async function registerReportVerbs(program: CommanderCommand): Promise<void> {
     .action(async options => {
       if ((options.days !== undefined || options.project) && !options.history) failCli('--days and --project require --history.', 2)
       if (options.history) {
-        const { usageHistoryCli } = await import('../../commands/verbs/usageHistory.js')
+        const { usageHistoryCli } = await import('./usageHistory.js')
         await usageHistoryCli({ json: options.json === true, days: options.days, project: options.project })
       } else {
-        const { usageCli } = await import('../../commands/verbs/usage.js')
+        const { usageCli } = await import('./usage.js')
         await usageCli({ json: options.json === true })
       }
       process.exit(0)
     })
 
-  const { registerTuneDoor } = await import('../../commands/verbs/tuneDoor.js')
   registerTuneDoor(program, gracefulShutdown)
   program.command('extension-api').description('JSON operations for external programs')
     .option('--json', 'Read a JSON request from stdin')
     .action(async options => {
-      const { extensionApiCli } = await import('../../commands/verbs/extensionApi.js')
+      const { extensionApiCli } = await import('./extensionApi.js')
       await gracefulShutdown(await extensionApiCli(options))
     })
 }
@@ -330,7 +331,7 @@ function registerSessionVerbs(program: CommanderCommand): void {
     .option('--all', 'List the saved sessions of every project, not only this one')
     .option('--limit <n>', 'The most sessions to list (default 50)', value => Number.parseInt(value, 10))
     .action(async (options: { all?: boolean; limit?: number }) => {
-      const { sessionsListCli } = await import('../../commands/verbs/sessionsVerb.js')
+      const { sessionsListCli } = await import('./sessionsVerb.js')
       await gracefulShutdown(await sessionsListCli({ all: options.all === true, ...(options.limit !== undefined ? { limit: options.limit } : {}) }))
     })
   sessions
@@ -339,7 +340,7 @@ function registerSessionVerbs(program: CommanderCommand): void {
     .option('--all', 'List the saved sessions of every project, not only this one')
     .option('--limit <n>', 'The most sessions to list (default 50)', value => Number.parseInt(value, 10))
     .action(async (options: { all?: boolean; limit?: number }) => {
-      const { sessionsListCli } = await import('../../commands/verbs/sessionsVerb.js')
+      const { sessionsListCli } = await import('./sessionsVerb.js')
       await gracefulShutdown(await sessionsListCli({ all: options.all === true, ...(options.limit !== undefined ? { limit: options.limit } : {}) }))
     })
   sessions
@@ -347,7 +348,7 @@ function registerSessionVerbs(program: CommanderCommand): void {
     .description('Delete one saved session on purpose — its transcript and the records kept beside it (receipts, resume snapshot) — after a question; a session the background process (the daemon) hosts now is refused')
     .option('--yes', 'Delete without the question (for scripts)')
     .action(async (id: string, options: { yes?: boolean }) => {
-      const { sessionsDeleteCli } = await import('../../commands/verbs/sessionsVerb.js')
+      const { sessionsDeleteCli } = await import('./sessionsVerb.js')
       await gracefulShutdown(await sessionsDeleteCli(id, { yes: options.yes === true }))
     })
 
@@ -356,7 +357,7 @@ function registerSessionVerbs(program: CommanderCommand): void {
     .command('list')
     .description('List the language servers Mercury knows: each one installed (with its binary) or absent (with its install remedy); Mercury never installs one on its own')
     .action(async () => {
-      const { lspListCli } = await import('../../commands/verbs/lspVerb.js')
+      const { lspListCli } = await import('./lspVerb.js')
       await gracefulShutdown(await lspListCli())
     })
   lsp
@@ -364,7 +365,7 @@ function registerSessionVerbs(program: CommanderCommand): void {
     .description('Install one language server Mercury knows by running its install remedy, shown first and run after a question; reports where the binary landed; an unknown server is refused with the list of known ones')
     .option('--yes', 'Run the remedy without the question (for scripts)')
     .action(async (server: string, options: { yes?: boolean }) => {
-      const { lspInstallCli } = await import('../../commands/verbs/lspVerb.js')
+      const { lspInstallCli } = await import('./lspVerb.js')
       await gracefulShutdown(await lspInstallCli(server, { yes: options.yes === true }))
     })
 }
@@ -393,7 +394,7 @@ function registerHelpVerbs(program: CommanderCommand, cliName: string): void {
     .description("Show what changed in this project's settings since you approved them, and approve it")
     .option('--yes', 'Approve without asking, for a terminal with no one at it')
     .action(async options => {
-      const { trustVerb } = await import('../../commands/verbs/trustVerb.js')
+      const { trustVerb } = await import('./trustVerb.js')
       await gracefulShutdown(await trustVerb({ yes: options.yes === true }))
     })
   program.command('health [topic]')
@@ -411,7 +412,7 @@ function registerHelpVerbs(program: CommanderCommand, cliName: string): void {
           await gracefulShutdown(2)
           return
         }
-        const { runHealthProcessesCli } = await import('../../commands/verbs/healthProcesses.js')
+        const { runHealthProcessesCli } = await import('./healthProcesses.js')
         await gracefulShutdown(await runHealthProcessesCli({ endStale: options.endStale === true }))
         return
       }
@@ -432,7 +433,7 @@ function registerToolVerbs(program: CommanderCommand, cliName: string): void {
     .allowUnknownOption(true)
     .allowExcessArguments(true)
     .action(async (_verb: string | undefined, _args: string[] | undefined, _options: unknown, command: { args: string[] }) => {
-      const { godotEngineCli } = await import('../../commands/verbs/godotEngineCli.js')
+      const { godotEngineCli } = await import('./godotEngineCli.js')
       process.exit(await godotEngineCli(command.args))
     })
 
@@ -465,7 +466,7 @@ function registerToolVerbs(program: CommanderCommand, cliName: string): void {
     .command('bridge <action>')
     .description('Install, check or remove the VS Code extension: install | status | uninstall')
     .action(async (action: string) => {
-      const { editorBridgeMain } = await import('../../commands/verbs/editorBridge.js')
+      const { editorBridgeMain } = await import('./editorBridge.js')
       process.exit(await editorBridgeMain(action))
     })
 
@@ -492,7 +493,30 @@ function registerToolVerbs(program: CommanderCommand, cliName: string): void {
     .option('--force', 'Overwrite unexpected files')
     .option('--json', 'JSON output')
     .action(async options => {
-      const { installVerb } = await import('../../commands/verbs/installVerb.js')
+      const { installVerb } = await import('./installVerb.js')
       await installVerb(options)
     })
+}
+
+export function registerMcpServerVerb(program: CommanderCommand, sessionOptions: (command: CommanderCommand) => RootOptions): void {
+  const mcpServerCommand = program.command('mcp-server')
+    .description('Serve Mercury tools over MCP (stdio or authenticated HTTP)')
+    .addOption(new Option('--transport <transport>', 'stdio or HTTP').choices(['stdio', 'http']).default('stdio'))
+    .option('--bind <address>', 'HTTP listen address (default: 127.0.0.1)')
+    .option('--port <port>', 'HTTP listen port (default: 8787)', Number)
+    .option('--token-file <file>', 'Read client tokens and their reach from a private JSON file')
+    .option('--client <name>', 'Choose the stdio client named in the token file')
+    .option('--lead <session-id>', 'The session addressed by lead')
+    .addOption(new Option('--max-mode <mode>', 'Permission ceiling for client-owned sessions').choices(['default', 'dontAsk', 'implement', 'sovereign', 'flow', 'apollo']))
+    .option('--origin <url>', 'Allow this HTTPS tunnel origin')
+    .action(async (options, command) => {
+      const { mcpServerCli } = await import('./mcpServer.js')
+      const session = sessionOptions(command)
+      try {
+        await mcpServerCli({ ...options, transport: options.transport as 'stdio' | 'http', model: session.model, effort: session.effort, allowSovereign: session.allowSovereign })
+      } catch (error) { failCli(error instanceof Error ? error.message : String(error)) }
+    })
+  for (const option of program.options) {
+    if (['--model', '--effort', '--allow-sovereign'].includes(option.long ?? '')) mcpServerCommand.addOption(option)
+  }
 }

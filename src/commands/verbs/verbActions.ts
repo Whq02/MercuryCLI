@@ -1,6 +1,6 @@
 import { writeSync } from 'node:fs'
 import { setFlagEnv } from '../../platform/substrate/flagRegistry.js'
-import { writeErr } from './cli.js'
+import { writeErr } from '../../boot/main/cli.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
@@ -12,10 +12,10 @@ export async function healthAction(options: {
   yes: boolean
 }): Promise<void> {
   const { resolveHealthPresentation, renderPlainCertificate, writeOutAndExit } = await import(
-    '../../commands/verbs/healthPresentation.js'
+    './healthPresentation.js'
   )
   if (options.fix) {
-    const { runHealthFixCli } = await import('../../commands/verbs/healthJson.js')
+    const { runHealthFixCli } = await import('./healthJson.js')
     await runHealthFixCli({ only: options.only, yes: options.yes })
     return
   }
@@ -24,7 +24,7 @@ export async function healthAction(options: {
     { stdoutIsTTY: Boolean(process.stdout.isTTY), stdinIsTTY: Boolean(process.stdin.isTTY) },
   )
   if (presentation.output === 'json') {
-    const { runHealthJsonCli } = await import('../../commands/verbs/healthJson.js')
+    const { runHealthJsonCli } = await import('./healthJson.js')
     await runHealthJsonCli({ deep: options.deep, only: options.only })
     return
   }
@@ -55,7 +55,7 @@ export async function healthAction(options: {
     }
     return writeOutAndExit(renderPlainCertificate(cert), cert.verdict === 'fault' ? 3 : 0)
   }
-  const { healthHandler } = await import('../../commands/verbs/setupTokenAndHealth.js')
+  const { healthHandler } = await import('./setupTokenAndHealth.js')
   const { createRoot } = await import('../../screen/themedRenderer.js')
   await healthHandler(await createRoot())
 }

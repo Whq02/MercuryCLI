@@ -30,7 +30,7 @@ import { inspectSessionArgs as inspectRunArgs, isInstallDryRunArgv, isSessionRun
 import { takeSettingsFlags } from './settingsFlags.js'
 import { exitForCommanderError, failCli, PRINT_ONLY_VERBS, USAGE_ERROR_CODES, wantsOutcomeEnvelope, type RootOptions } from './main/cli.js'
 import { addRootOptions } from './main/rootOptions.js'
-import { registerSubcommands } from './main/subcommands.js'
+import { registerSubcommands } from '../commands/verbs/subcommands.js'
 import { registerSessionDoors } from './main/sessionDoors.js'
 import { passedOver } from '../platform/errors/passedOver.js'
 import { hostEnv } from '../platform/environment/hostEnv.js'
