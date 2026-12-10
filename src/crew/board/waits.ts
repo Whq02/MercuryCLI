@@ -10,7 +10,7 @@ export type BoardWaitPredicate =
   | { kind: 'kind'; value: PublicKind }
   | { kind: 'team'; team: string }
 export type BoardWait = { eventId: string; seq: number; version: number; predicate: BoardWaitPredicate; standing: boolean }
-type RoutedEvent = BoardEvent & { addresses?: string[]; authorRole?: 'peer' | 'owner' | 'system'; channel?: { kind: string }; recipients?: BoardSeat[] }
+type RoutedEvent = BoardEvent & { addresses?: string[]; authorRole?: 'peer' | 'owner' | 'system' | 'cloud'; channel?: { kind: string }; recipients?: BoardSeat[] }
 const publicKinds = new Set<string>(['ask', 'answer', 'blocker', 'result', 'correction'])
 const grammar = '@main wake me when seat <name-or-id> posts | about <file-or-subject> | kind <ask|answer|blocker|result|correction> | team <own-team> posts'
 const folded = (word: string): string => word.replace(/^@/, '').toLowerCase()
@@ -84,6 +84,7 @@ export function matchesBoardWait(event: RoutedEvent, wait: BoardWait, agent: str
   if (event.seq <= wait.seq || !boardWakeEligible(event, agent) || boardBroadcast(event)) return false
   const predicate = wait.predicate
   if (predicate.kind === 'seat') return event.author.agentId === predicate.agent
+  if (event.authorRole === 'cloud' && !event.mentions.includes(agent)) return false
   if (predicate.kind === 'kind') return event.kind === predicate.value
   if (predicate.kind === 'about') return (event.about ?? '').toLowerCase().includes(predicate.subject.toLowerCase()) || event.files.some(file => fileWord(file) === fileWord(predicate.subject))
   const label = boardLabelKey(predicate.team)

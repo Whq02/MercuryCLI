@@ -11,7 +11,7 @@ import { flushSessionStorage, swarmSwitchOfSession } from '../../sessions/transc
 import { getTranscriptPath } from '../../sessions/transcripts/paths.js'
 import { operatorPauseGate } from '../../engine/loop/pauseGate.js'
 import type { Message } from '../../engine/message-shapes/message.js'
-import { BOARD_PACKET_RULE, boardSeatName, isSeatNameRefusal, type BoardEvent, type BoardModule, type BoardPrincipal, type BoardReceipt, type BoardSeat, type BoardStore, type BoardViewSnapshot, type OwnerPostInput, type OwnerPostReceipt } from './contracts.js'
+import { BOARD_PACKET_RULE, boardSeatName, isSeatNameRefusal, type BoardEvent, type BoardModule, type BoardPrincipal, type BoardReceipt, type BoardSeat, type BoardStore, type BoardViewSnapshot, type CloudDoor, type CloudDoorOptions, type OwnerPostInput, type OwnerPostReceipt } from './contracts.js'
 import type { CanUseToolFn } from '../../tools/kit/tool.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { enqueuePendingNotification } from '../../daemon/runner/messageQueueManager.js'
@@ -20,10 +20,12 @@ import type { BoardSettlement } from './wakeState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startMicrotask } from '../../platform/async/timers.js'
 import type { SealedPayload } from '../payloads/contracts.js'
+import { remoteBoardAcknowledge, remoteBoardBoundary, remoteBoardTool, remoteCloudSeatInfo } from '../../models/agent-host/remote/relayBoard.js'
 
 const requireOptional = createRequire(import.meta.url)
 let implementation: BoardModule | undefined
 let boardTool: Tool | undefined
+let remoteTool: Tool | undefined
 const sessions = new Map<string, { store: BoardStore; execution: string }>()
 const roads = new Map<string, { on: boolean; execution: string; name: string; active: boolean; brief?: string; signal?: AbortSignal }>()
 const leadChecks = new Set<() => void>()
@@ -219,16 +221,28 @@ export function watchSwarmResumes(context: () => ToolUseContext | null, canUseTo
 }
 
 export function swarmRoad(agentId = 'main'): boolean {
-  return agentId === 'main' || roads.get(key(agentId))?.on === true
+  return remoteCloudSeatInfo() !== null || agentId === 'main' || roads.get(key(agentId))?.on === true
 }
 
-export function reserveSwarmLaunch(agentId: string, input: { name?: string; description: string; team?: string; captain?: boolean }, sender = 'main'): () => void {
+export function isRemoteCloudSeat(): boolean {
+  return remoteCloudSeatInfo() !== null
+}
+
+export function openSwarmCloudDoor(options: CloudDoorOptions): CloudDoor {
+  const store = swarmStore()
+  if (store === null) throw new Error('The crew board is unavailable in this session.')
+  const door = loadSwarm().openCloudDoor(store, options)
+  pendingLaunches.delete(key(options.agent))
+  return door
+}
+
+export function reserveSwarmLaunch(agentId: string, input: { name?: string; description: string; team?: string; captain?: boolean; cloud?: boolean }, sender = 'main'): () => void {
   if (input.captain && (!input.name?.trim() || !input.team)) throw new Error('A captain launch needs name and team.')
   if (input.captain && sender !== 'main') throw new Error('Only the lead appoints a captain.')
   const store = swarmStore()!
   const principal = swarmPrincipal(sender)
   if (!principal) throw new Error('This seat is not on the live crew board.')
-  store.reserveEnrollment(principal, { agent: agentId, name: input.name ?? input.description, team: input.team, captain: input.captain, named: input.name !== undefined })
+  store.reserveEnrollment(principal, { agent: agentId, name: input.name ?? input.description, team: input.team, captain: input.captain, named: input.name !== undefined, ...(input.cloud ? { cloud: true } : {}) })
   const id = key(agentId)
   pendingLaunches.set(id, undefined)
   return () => {
@@ -238,7 +252,6 @@ export function reserveSwarmLaunch(agentId: string, input: { name?: string; desc
     }
   }
 }
-
 export function watchSwarmLaunch(agentId: string, signal: AbortSignal): void {
   if (pendingLaunches.has(key(agentId))) pendingLaunches.set(key(agentId), signal)
 }
@@ -328,6 +341,10 @@ async function swarmInterrupt(agents: readonly string[], context: ToolUseContext
 }
 
 export function swarmTools(): Tool[] {
+  if (remoteCloudSeatInfo() !== null) {
+    remoteTool ??= remoteBoardTool(buildTool)
+    return [remoteTool]
+  }
   const module = implementationModule()
   if (module === null) return []
   boardTool ??= module.tool({ buildTool, principal: context => swarmPrincipal(context.agentId), paused: id => operatorPauseGate.holds(id), observedOf: async agentId => (await import('../agent-results/observe.js')).passedOnRecordsOf(agentId), interrupt: swarmInterrupt }, swarmStore)
@@ -379,6 +396,12 @@ export function swarmBoundary(agentId: string | undefined, seen: ReadonlySet<str
   return packet && (!turnEnd || packet.named) ? [packet] : []
 }
 
+export async function swarmBoundaryRemote(seen: ReadonlySet<string>, signal?: AbortSignal): Promise<{ text: string; eventIds: string[]; lead: boolean; from: string[] }[]> {
+  if (remoteCloudSeatInfo() === null) return []
+  const packet = await remoteBoardBoundary(seen, signal)
+  return packet === null ? [] : [packet]
+}
+
 function readPackets(messages: readonly Message[]): { packetId: string; eventIds: string[] }[] {
   const calls = new Set(messages.flatMap(message => message.type === 'assistant' && Array.isArray(message.message.content) ? message.message.content.flatMap(block => block.type === 'tool_use' && block.name === 'CrewBoard' ? [block.id] : []) : []))
   const packets: { packetId: string; eventIds: string[] }[] = []
@@ -406,6 +429,10 @@ export function swarmEventIds(messages: readonly Message[]): Set<string> {
 export function swarmPresented(agentId: string | undefined, messages: readonly Message[], requestId: string): void {
   if (!swarmRoad(agentId)) return
   const ids = [...swarmEventIds(messages)]
+  if (remoteCloudSeatInfo() !== null) {
+    if (ids.length > 0) remoteBoardAcknowledge(ids)
+    return
+  }
   const packets = readPackets(messages).map(packet => packet.packetId)
   const principal = swarmPrincipal(agentId)
   if (principal && (ids.length || packets.length)) swarmStore()?.presented(principal, ids, requestId, packets)

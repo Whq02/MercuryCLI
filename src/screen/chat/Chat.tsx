@@ -43,6 +43,7 @@ import { chatLegacyTree, chatTree, type ChatKeysArgs } from './chatTree.js';
 import type { FocusedInputDialog } from './focusedDialog.js';
 import type { Screen as ScreenName } from './screen.js';
 import { getFocusedSeatLive, useChatFocusedSeat } from './useChatFocusedSeat.js';
+import { useChatCloudSeatAsk } from './useChatCloudSeatAsk.js';
 import { useChatTools } from './useChatTools.js';
 
 export type Screen = ScreenName;
@@ -139,6 +140,7 @@ export function Chat({ commands: initialCommands, initialTools, debug = false, d
   const { crashResumeStaged, setCrashResumeStaged, crashNoticeLatchedRef } = useChatCrashResume();
   const { externalSeatAsks, toolUseConfirmQueue, resolvedConsentCount, resolveHeadPermission, setToolPermissionContext, elicitationQueue, respondToElicitation, dismissElicitationWaiting } = useChatAsks({ setAppState, addNotification, chatStore });
   const { toolJSX, setToolJSX, isExiting, showExitFlow, setShowExitFlow, exitCommandJsx, showCostThreshold, setShowCostThreshold, showBashesDialog, setShowBashesDialog, handleExit } = useChatDialogs({ store, addNotification });
+  useChatCloudSeatAsk(conversationId, setToolJSX);
   const { showRewindPicker, setShowRewindPicker, openRewindPicker, rewindPickerPreselect, setRewindPickerPreselect } = useChatRewindPicker();
   const { scrollRef, scrollRestoreRef, modalScrollRef, lastUserScrollAtRef, repinToBottom, noteUserScroll } = useChatScrollPin();
   const { isComposerActive, setInputValue, setInputMode, setPastedContents, authWallHold, insertTextRef, vimMode, setVimMode, isSearchingHistory, setIsSearchingHistory, helpOpen, setHelpOpen } = useChatDraft({ messages, fullscreen, repinToBottom, lastUserScrollAtRef });

@@ -32,7 +32,7 @@ const NOTES_FILE = 'crew-notes.txt'
 const SEATS = { one: 'crew-one', two: 'crew-two', three: 'crew-three' } as const
 type Seat = keyof typeof SEATS
 const SEAT_READS = 10
-const SEAT_STEP_MS = 2500
+const SEAT_STEP_MS = vshotBudgetMs(2500)
 const DECLINE_TEXT = 'CREW-FIXTURE-DECLINE'
 
 type Route = 'launch' | 'launched' | 'fail-launch' | 'note' | 'seat' | 'side'

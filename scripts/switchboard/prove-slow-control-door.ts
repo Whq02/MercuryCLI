@@ -7,15 +7,15 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { builtDist } from '../lib/builtProduct.ts'
-import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const driver = posixCaptureDriverOrSkip('control-door')
+const driver = captureDriverOrExit()
 const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[]) => void }
-const NODE = nodeBinPath()
+const NODE = resolveCaptureArgv0(nodeBinPath(), driver)
 const DIST = builtDist()
 const HINT = 'the gate is src/daemon/control/controlGate.ts (every op and action declares its caller in SESSION_VERBS, src/daemon/runner-wire/sessionVerbs.ts), the judge of a peer is judgePeer in src/platform/processes/operatorCaller.ts, and the kernel read is peerProcess in native/crates/napi/src/peer.rs; rebuild with bun run scripts/vendor/build-native.ts and bun run build.ts after a change'
 
@@ -261,7 +261,7 @@ function nextBuild(root: string): string {
   const next = join(root, 'next')
   mkdirSync(next)
   for (const name of readdirSync(dirname(DIST))) {
-    if (name === 'vendor') symlinkSync(join(dirname(DIST), name), join(next, name))
+    if (name === 'vendor') symlinkSync(join(dirname(DIST), name), join(next, name), 'junction')
     else copyFileSync(join(dirname(DIST), name), join(next, name), constants.COPYFILE_FICLONE)
   }
   const manifest = JSON.parse(readFileSync(join(next, 'manifest.json'), 'utf8')) as { buildTree: string }
@@ -394,7 +394,7 @@ async function world(name: string, opts: { persisted: boolean; outsideAnswersFir
       }),
     )
     const capture = await new Promise<string>(done => {
-      const engine = spawn(driver.python, ['scripts/ui/vshot.py', join(root, 'capture.json')], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const engine = spawn(driver.python, [captureEngineEntry(driver, join(import.meta.dir, '..', '..')), join(root, 'capture.json')], { env, stdio: ['ignore', 'pipe', 'pipe'] })
       let text = ''
       engine.stdout.on('data', chunk => (text += String(chunk)))
       engine.stderr.on('data', chunk => (text += String(chunk)))

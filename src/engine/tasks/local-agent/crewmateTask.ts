@@ -1105,11 +1105,22 @@ export function enqueueCrewmateNotification(args: {
 }
 
 
+const crewmateStopHooks = new Map<string, () => Promise<void>>()
+
+export function registerCrewmateStopHook(taskId: string, hook: () => Promise<void>): () => void {
+  crewmateStopHooks.set(taskId, hook)
+  return () => {
+    if (crewmateStopHooks.get(taskId) === hook) crewmateStopHooks.delete(taskId)
+  }
+}
+
 export const CrewmateTask: Task = {
   name: 'LocalAgentTask',
   type: 'local_agent',
   async kill(taskId, setAppState) {
     logForDebugging(`killing agent task ${taskId}`)
     killAsyncCrewmate(taskId, setAppState)
+    const hook = crewmateStopHooks.get(taskId)
+    if (hook !== undefined) await hook()
   },
 }

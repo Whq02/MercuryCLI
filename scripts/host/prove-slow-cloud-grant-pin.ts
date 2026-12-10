@@ -5,16 +5,16 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { builtDist } from '../lib/builtProduct.ts'
-import { captureEngineEntry, posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { holdOpen, openCloudBox } from './cloudBox.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const FRAMES = process.argv[2] === '--frames' ? process.argv[3] : undefined
-const driver = posixCaptureDriverOrSkip('cloud grant pin')
+const driver = captureDriverOrExit()
 const dist = builtDist()
-const node = nodeBinPath()
+const node = resolveCaptureArgv0(nodeBinPath(), driver)
 const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[], graceMs?: number) => void }
 const ESC = '\x1b'
 const DOWN = `${ESC}[B`
@@ -94,7 +94,7 @@ net.createServer(client => {
 })`
 const ASKER = `
 require('node:module').runMain = () => {}
-const socket = require('node:net').connect(process.env.GRANT_ADDRESS, () => socket.write(JSON.stringify({ pid: process.pid, startedAtMs: Math.round(performance.timeOrigin) }) + String.fromCharCode(10)))
+const socket = require('node:net').connect(process.env.GRANT_ADDRESS)
 let heard = ''
 socket.setEncoding('utf8').on('data', text => { heard += text }).on('error', error => { heard += String(error) }).on('close', () => { process.stdout.write(heard); process.exit(0) })`
 const HIJACK = `
@@ -174,7 +174,7 @@ const fixture = await startFixtureApi([
   said('FIRST-W1', 'hello-w1'),
   bash(`${waitFor('release')} && echo RELEASED`, 'hold-open'), said('HELD-DONE', 'RELEASED'),
   said('FIRST-W2', 'hello-w2'),
-  said('CI-READY-LINE', READY_ASK), said('CI-READY-LINE', READY_ASK), said('CI-READY-LINE', READY_ASK),
+  said('CI-READY-LINE', READY_ASK), said('CI-READY-LINE', READY_ASK), said('CI-READY-LINE', READY_ASK), said('CI-READY-LINE', READY_ASK),
   said('ok', '{"role":"user","content":"test"}'),
 ], { jsonForNonStream: true })
 const resultsIn = (body: unknown): string[] => ((body as { messages?: Array<{ content?: unknown }> }).messages ?? []).flatMap(message => Array.isArray(message.content) ? (message.content as Block[]).filter(block => block.type === 'tool_result').map(block => typeof block.content === 'string' ? block.content : (block.content as Block[]).map(part => part.text ?? '').join('')) : [])
@@ -299,7 +299,6 @@ try {
   const bare = headless('--mode', 'sovereign', 'A-RELAY')
   held.push(bare)
   const relayUp = await until(() => relaySteps().includes('relay-up'), 90_000)
-  const unreadable = process.platform === 'darwin'
   const relay = await drive('relay', [
     boot,
     gate('? for shortcuts', 'hello-b\r'),
@@ -321,14 +320,12 @@ try {
     gate('KNOCK-SEEN', 'run the CI\r'),
     gate('RUN-REPORTED', 'hijack-go\r'),
     gate('HIJACK-SEEN', 'after-hijack\r'),
-    ...(unreadable ? [
-      gate('VOID-SEEN', 'blind-ps\r'),
-      gate('BLIND-SEEN', '/cloud\r'),
-      gate('↵ set it up', '\r'),
-      ...grantTwo,
-      gate(REFUSED, '', 'unread-refused'),
-    ] : []),
-  ], unreadable ? REFUSED : 'VOID-SEEN')
+    gate('VOID-SEEN', 'blind-ps\r'),
+    gate('BLIND-SEEN', '/cloud\r'),
+    gate('↵ set it up', '\r'),
+    ...grantTwo,
+    gate(GRANTED, '', 'planted-ps-granted'),
+  ], GRANTED)
   const steps = relaySteps()
   const report = resultHolding('· log: ')
   const honestRunner = /runner (run-[0-9a-f-]{36})/.exec(report)?.[1]
@@ -341,11 +338,9 @@ try {
   check('a daemon started at a terminal is pinned by the window’s grant; the relay’s own ask for that grant, from a process whose command line is the bare mercury cloud ci, is told the grant is another session’s and uses none of its runs; and the session’s own ask spends one', panelText(relay.get('granted') ?? '').includes(GRANTED) && knock.includes('This cloud CI grant is another Mercury session’s') && report.includes('CI started on box:proof · runner run-') && report.includes('· 1 more run granted') && onlyHonest, { knock, report, runners: runnerRecords(), frame: relay.get('granted') })
   const hijack = resultHolding('HIJACK-RUN')
   check('another listener put at the pinned daemon’s own socket path is found out by the system before a word is sent: the grant door asks it nothing, starts nothing, and the grant is void', /HIJACK-RUN heard=0 said=The daemon that answered is not the one that hosts this session/.test(hijack) && resultHolding('no cloud CI grant') !== '' && onlyHonest, { hijack, after: resultHolding('no cloud CI grant') || toolResults().slice(-2) })
-  if (unreadable) {
-    const unread = panelText(relay.get('unread-refused') ?? '')
-    check('when the command line of a process the daemon runs under cannot be read, the window cannot tell, and refuses to pin it', new RegExp(`${UNTOLD}the command line of process \\d+, which it runs under, could not be read\\. `).test(unread) && unread.includes(REMEDY) && grants().length === 0, { unread, grants: grants() })
-    rmSync(flag('ps-blind'))
-  }
+  const planted = panelText(relay.get('planted-ps-granted') ?? '')
+  check('a ps that a session’s shell plants first on the window’s PATH, one that gives no command line, is never asked: the window reads the processes from the system itself, tells the daemon apart and pins it', existsSync(flag('ps-blind')) && planted.includes(GRANTED) && !planted.includes(REFUSED), { planted })
+  rmSync(flag('ps-blind'))
   held.pop()!.kill('SIGTERM')
   await stopDaemon()
   reapDaemonFoldersSync([config])

@@ -320,7 +320,14 @@ export function bankDownloadPlan(recipe: HostRecipe): { revision?: string; inclu
   return { include: [] }
 }
 const sh = (value: string): string => "'" + value.replaceAll("'", "'\\''") + "'"
-export const hfVenvSteps = (own: string, venv: string): string[] => ['mkdir -p ' + sh(own), 'py=$(python3 -I -c ' + sh('import sys; print(sys.executable)') + ' 2>/dev/null | tail -n 1)', '[ -f "$py" ] && [ -x "$py" ] || py=python3', 'cd ' + sh(own), '"$py" -I -m venv ' + sh(venv)]
+export const hfVenvSteps = (own: string, venv: string): string[] => [
+  'mkdir -p ' + sh(own),
+  'cd ' + sh(own),
+  'made=; tried=; failed=',
+  'if ' + sh(venv + '/bin/python') + ' -I -m pip --version >/dev/null 2>&1; then made=kept; fi',
+  'dirs=$IFS; IFS=:; for dir in $PATH; do IFS=$dirs; [ -z "$made" ] || break; py=$("$dir/python3" -I -c ' + sh('import os, sys; print(os.path.realpath(sys.executable) + "|" + sys.executable)') + ' 2>/dev/null | tail -n 1); real=${py%%|*}; py=${py#*|}; [ -f "$py" ] && [ -x "$py" ] || continue; case "$tried" in *"|$real|"*) continue;; esac; tried="$tried|$real|"; if said=$("$py" -I -m venv --clear ' + sh(venv) + ' 2>&1); then made=$py; else failed="$failed $py"; printf ' + sh('%s\n%s\n') + ' "$py -I -m venv failed:" "$said" >&2; fi; done; IFS=$dirs',
+  '[ -n "$made" ] || { if [ -n "$failed" ]; then echo "The Hugging Face downloader needs a Python that can make a virtual environment, and -m venv failed with every python3 on PATH:$failed" >&2; else echo "The Hugging Face downloader needs python3 to make its environment, and none was found on PATH" >&2; fi; exit 1; }',
+]
 export function bankDownloadScript(recipe: HostRecipe, path: string, windows = hostScriptDialect() === 'powershell'): string {
   const plan = bankDownloadPlan(recipe)
   const home = homeDirectory()

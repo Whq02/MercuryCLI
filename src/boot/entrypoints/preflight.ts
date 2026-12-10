@@ -9,6 +9,7 @@ import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/node
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
 
 const STARTS_NOTHING = new Set(['auth', 'cloud', 'health', 'help', 'host', 'models', 'roster', 'sessions', 'trust', 'usage', 'version'])
+const OWN_DOOR_VERBS = new Set(['acp', 'cloud', 'daemon', 'host'])
 
 function sessionJobEntry(): Promise<typeof import('./sessionJobHold.js')> {
   const self = fileURLToPath(import.meta.url)
@@ -59,6 +60,8 @@ export async function preflight(): Promise<void> {
     }
     args = process.argv.slice(2)
   }
+  const verb = inspectSessionArgs(args)
+  if (OWN_DOOR_VERBS.has(verb.command ?? '')) args = args.slice(verb.commandAt)
   if (cwdIsMissing()) {
     const { releaseLauncherFrame } = await import('../../platform/substrate/launcherFrame.js')
     releaseLauncherFrame()

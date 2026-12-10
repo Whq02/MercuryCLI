@@ -29,7 +29,7 @@ export type AdvisorOrigin = {
 export type NoticeBlock =
   | { kind: 'monitor'; taskId: string; name: string; lines: string[]; count?: number; last?: string }
   | { kind: 'notice'; lines: string[] }
-  | { kind: 'crew-board'; name: string; postKind: string; lines: string[] }
+  | { kind: 'crew-board'; name: string; postKind: string; lines: string[]; cloud?: { target?: string } }
   | { kind: 'task'; plate: string; outcome?: string; status: string; lines: string[]; count?: number | null }
   | { kind: 'saturn'; origin: SaturnOrigin; lines: string[] }
   | { kind: 'advisor'; origin: AdvisorOrigin; lines: string[] }
@@ -231,8 +231,8 @@ export function wrappedNoticeBlocks(text: string): NoticeBlock[] | null {
   return blocks.length === 0 ? null : foldSameWatch(blocks)
 }
 
-export function crewBoardNotice(name: string, kind: string, text: string): string {
-  return crewElement('crew-board', crewFrameJson({ name, kind, text }))
+export function crewBoardNotice(name: string, kind: string, text: string, cloud?: { target?: string }): string {
+  return crewElement('crew-board', crewFrameJson({ name, kind, text, ...(cloud !== undefined ? { cloud: true, ...(cloud.target !== undefined ? { target: cloud.target } : {}) } : {}) }))
 }
 
 export function noticeOfText(text: string, fromNotificationLane: boolean): NoticeBlock[] | null {
@@ -240,7 +240,10 @@ export function noticeOfText(text: string, fromNotificationLane: boolean): Notic
   if (board) {
     try {
       const value = JSON.parse(board[1]!)
-      if (typeof value.name === 'string' && typeof value.kind === 'string' && typeof value.text === 'string') return [{ kind: 'crew-board', name: stripTerminalControls(value.name), postKind: stripTerminalControls(value.kind), lines: noticeLines(value.text) }]
+      if (typeof value.name === 'string' && typeof value.kind === 'string' && typeof value.text === 'string') {
+        const cloud = value.cloud === true ? { ...(typeof value.target === 'string' && value.target ? { target: stripTerminalControls(value.target) } : {}) } : undefined
+        return [{ kind: 'crew-board', name: stripTerminalControls(value.name), postKind: stripTerminalControls(value.kind), lines: noticeLines(value.text), ...(cloud !== undefined ? { cloud } : {}) }]
+      }
     } catch (error) { passedOver(error) }
   }
   if (text.trimStart().startsWith(`<${TASK_NOTIFICATION_TAG}`)) return null
@@ -289,7 +292,10 @@ export function hasNoticeFold(row: { type?: string; subtype?: string; lifecycle?
 export function noticePlate(block: NoticeBlock, rowStamp?: string): string {
   if (block.kind === 'outside-report') return outsideReportHeading(block.origin)
   if (block.kind === 'task') return block.plate
-  if (block.kind === 'crew-board') return `[Crewboard] ${block.name} · ${block.postKind} · ${block.lines.join(' ')}`.replace(/[\r\n]+/g, ' ')
+  if (block.kind === 'crew-board') {
+    const origin = block.cloud !== undefined ? (block.cloud.target ? ` · cloud · ${block.cloud.target} · outside this computer` : ' · cloud · outside this computer') : ''
+    return `[Crewboard] ${block.name}${origin} · ${block.postKind} · ${block.lines.join(' ')}`.replace(/[\r\n]+/g, ' ')
+  }
   if (block.kind === 'notice') return PLAIN_NOTICE_WORD
   if (block.kind === 'saturn') return `[${SATURN_PLATE_NAME}] · ${saturnFirstLine(block.origin, rowStamp)}`
   if (block.kind === 'advisor') return `[${ADVISOR_PLATE_NAME}] · ${advisorFirstLine(block.origin)}`

@@ -49,6 +49,15 @@ export const resumeCrewmateCall: ToolCall<Input, MessageOutput> = async (input, 
       const kept = overrides.length === 0 ? '' : ` Its ${overrides.join(' and ')} ${overrides.length === 1 ? 'was' : 'were'} not applied: a running crewmate keeps its model and effort; name them again on ResumeCrewmate once it has finished.`
       return { data: { success: true, message: `Crewmate ${address.who} is still running, so nothing was resumed: your message was posted to it on the crew board and it reads it at its next tool boundary.${posted.note === undefined ? '' : ` ${posted.note}`}${kept}` } }
     }
+    const { isCloudSeatRunning, interruptCloudCrewmate } = await import('../crewmate/cloudSeat.js')
+    if (isCloudSeatRunning(address.agentId)) {
+      try {
+        const resumed = await interruptCloudCrewmate({ agentId: address.agentId, message: body, context, toolUseId: context.toolUseId })
+        return { data: resumedReply(context, address, 'stopped', input.message, messageNoticeFor(address.agentId, body), resumed) }
+      } catch (error) {
+        return { data: unresumedReply(context, address, 'stopped', errorMessage(error)) }
+      }
+    }
     const notice = messageNoticeFor(address.agentId, body)
     const cut = await interruptCrewmate(address.agentId, context, canUseTool, { prompt: notice, invokingRequestId: parentAssistantMessage.requestId, model: input.model, effort: input.effort })
     if (cut.outcome === 'refused') return { data: { success: false, message: cut.reason } }
@@ -56,6 +65,17 @@ export const resumeCrewmateCall: ToolCall<Input, MessageOutput> = async (input, 
     else address.task = cut.task
     const ended = await endedWords(address)
     return { data: cut.outcome === 'resumed' ? resumedReply(context, address, ended, input.message, notice, cut.resumed) : unresumedReply(context, address, ended, cut.reason) }
+  }
+  const { cloudSeatRecordOf, resumeCloudCrewmate } = await import('../crewmate/cloudSeat.js')
+  const cloudRecord = cloudSeatRecordOf(address.agentId)
+  if (cloudRecord !== undefined) {
+    const ended = address.task === undefined ? 'finished' : await endedWords(address)
+    try {
+      const resumed = await resumeCloudCrewmate({ record: cloudRecord, message: body, context, toolUseId: context.toolUseId })
+      return { data: resumedReply(context, address, ended, input.message, messageNoticeFor(address.agentId, body), resumed) }
+    } catch (error) {
+      return { data: unresumedReply(context, address, ended, errorMessage(error)) }
+    }
   }
   if (address.task === undefined && address.transcriptPath === null) return { data: { success: false, message: `Cannot resume ${address.who}: no running task by that id in this session and no transcript on disk to resume from — the crewmate may belong to another process, or its record was cleaned up. Launch a new crewmate with Crewmate if the work is still wanted.` } }
   const ended = await endedWords(address)

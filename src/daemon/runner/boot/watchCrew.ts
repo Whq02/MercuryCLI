@@ -39,7 +39,7 @@ async function run(ports: RunnerPorts): Promise<BootMade<'stopHostNotices' | 'pa
     () => enqueueBoardWake('Read reference-only posts with CrewBoard.'),
     event => {
       if (party.paints(event) || messages.some(message => message.uuid === event.eventId)) return
-      void recordHostNoticeRows([{ value: crewBoardNotice(event.authorName ?? event.author.agentId, event.kind, event.text), mode: 'task-notification', uuid: event.eventId as UUID, sentAt: event.createdAt }])
+      void recordHostNoticeRows([{ value: crewBoardNotice(event.authorName ?? event.author.agentId, event.kind, event.text, event.authorRole === 'cloud' ? { ...(event.target !== undefined ? { target: event.target } : {}) } : undefined), mode: 'task-notification', uuid: event.eventId as UUID, sentAt: event.createdAt }])
     },
   )
   return { stopHostNotices, party, stopParty, swarmResumes, swarmLead }
