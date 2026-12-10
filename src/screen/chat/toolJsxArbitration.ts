@@ -1,6 +1,6 @@
-import type { SetToolJSXFn } from '../../tools/kit/tool.js'
+import type { DrawnToolTerminalFrame } from '../../tools/kit/tool.js'
 
-type ToolJSXState = Parameters<SetToolJSXFn>[0]
+type ToolJSXState = DrawnToolTerminalFrame | null
 
 export function resolveToolJSX(prev: ToolJSXState, next: ToolJSXState): ToolJSXState {
   if (next === null) return null

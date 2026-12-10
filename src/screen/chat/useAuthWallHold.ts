@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { usePublish } from '../effects/effects.js'
-import { enqueueNotification } from '../notifications/notifications.js'
+import { enqueueNotification } from '../../engine/notifications/notificationQueue.js'
 import { credentialWallLineForModel } from '../../models/roads/credentialWall.js'
 import { useSetAppStateMaybe } from '../app-state/AppState.js'
 import type { Message } from '../../engine/message-shapes/message.js'

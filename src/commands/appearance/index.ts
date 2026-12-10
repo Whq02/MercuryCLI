@@ -1,5 +1,5 @@
 import type { Command } from '../catalogue/commands.js'
-import { currentStoredThemeSetting } from '../../screen/theme/ThemeProvider.js'
+import { currentStoredThemeSetting } from '../../screen/theme/storedThemeSetting.js'
 
 const appearance = {
   type: 'local-jsx',

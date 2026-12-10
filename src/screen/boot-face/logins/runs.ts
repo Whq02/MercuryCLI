@@ -19,7 +19,7 @@ import { openBrowser } from '../../../platform/host-os/browser.js';
 import { lateSettleNotice } from './facts.js';
 import type { FaceDeviceFamily, HandlesLegId, DeviceWaitStateV1 } from './flowLines.js';
 import type { LoginsFlowContext } from './context.js';
-import { enqueueNotification } from '../../notifications/notifications.js';
+import { enqueueNotification } from '../../../engine/notifications/notificationQueue.js';
 import { logError } from '../../../platform/logs/errorLog.js';
 import { signInCard } from '../../../models/sign-in/slot/card.js';
 import type { SignIn } from '../../../models/sign-in/slot/signIn.js';

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { enqueueNotification } from '../../notifications/notifications.js'
+import { enqueueNotification } from '../../../engine/notifications/notificationQueue.js'
 import type { AppState } from '../../app-state/AppState.js'
 import { getGlobalConfig, saveGlobalConfig, type GlobalConfig } from '../../../platform/settings/config.js'
 import { updateSettingsForSource, getInitialSettings } from '../../../platform/settings/settings.js'

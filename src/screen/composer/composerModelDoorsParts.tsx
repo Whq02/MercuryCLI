@@ -3,7 +3,7 @@ import { getFocusedSessionConnector } from '../../engine/connector/focusedConnec
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { AppState } from '../app-state/AppState.js'
 import type { AppStateStore } from '../app-state/AppStateStore.js'
-import type { Notification } from '../notifications/notifications.js'
+import type { Notification } from '../../engine/notifications/notificationQueue.js'
 import { crossProviderNote, providerFamilyOfSetting, seatWithFold, settleModelSelection, type SeatReceiptState, type TransitionPlan } from '../../models/catalogue/modelTransition.js'
 import {
   previewForSelection,

@@ -6,10 +6,10 @@ import { ElicitationDialog } from '../mcp/ElicitationDialog.js';
 import { BackgroundTasksDialog } from '../tasks/BackgroundTasksDialog.js';
 import type { CompactWorkControls, CompactWorkFocus } from '../tasks/CompactWorkSummary.js';
 import type { useNotifications } from '../notifications/notifications.js';
-import { Box, type DOMElement, measureElement } from '../themedRenderer.js';
+import { Box, type DOMElement, measureElement, Text } from '../themedRenderer.js';
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js';
 import type { AppState, AppStateStore } from '../app-state/AppStateStore.js';
-import type { SetToolJSXFn } from '../../tools/kit/tool.js';
+import type { DrawnToolTerminalFrame, SetToolJSXFn } from '../../tools/kit/tool.js';
 import type { Message } from '../../engine/message-shapes/message.js';
 import { getGlobalConfig, saveGlobalConfig } from '../../platform/settings/config.js';
 import { logForDebugging } from '../../platform/logs/debugLog.js';
@@ -21,7 +21,20 @@ import { RECEIPT_TIMEOUT_MS, SWITCH_STATUS_TIMEOUT_MS } from './limits.js';
 
 const COST_THRESHOLD_USD = 5;
 
-export type ToolJSXState = Parameters<SetToolJSXFn>[0];
+export type ToolJSXState = DrawnToolTerminalFrame | null;
+
+function drawnToolFrame(frame: Parameters<SetToolJSXFn>[0]): ToolJSXState {
+  if (frame === null || 'jsx' in frame) return frame;
+  const { statusLine, ...terms } = frame;
+  return {
+    ...terms,
+    jsx: (
+      <Box flexDirection="column">
+        <Text dimColor>{statusLine}</Text>
+      </Box>
+    ),
+  };
+}
 
 type ElicitationQueue = AppState['elicitation']['queue'];
 
@@ -34,7 +47,7 @@ export function useChatDialogs({
 }) {
   const [toolJSX, setToolJSXState] = useState<ToolJSXState>(null);
   const setToolJSX: SetToolJSXFn = useCallback(next => {
-    setToolJSXState(prev => resolveToolJSX(prev, next));
+    setToolJSXState(prev => resolveToolJSX(prev, drawnToolFrame(next)));
   }, []);
   const [isExiting, setIsExiting] = useState(false);
   const [showExitFlow, setShowExitFlow] = useState(false);

@@ -1,6 +1,7 @@
 import React, { createContext, Suspense, useCallback, useContext, useMemo, useState } from 'react'
 import { LOCAL_COMMAND_STDOUT_TAG } from '../../engine/message-shapes/messageTags.js'
-import { useNotifications, type Notification } from '../notifications/notifications.js'
+import { useNotifications } from '../notifications/notifications.js'
+import type { Notification } from '../../engine/notifications/notificationQueue.js'
 import { isTopOverlayNow, useRegisterOverlay } from '../overlays/overlayHooks.js'
 import { useExitChord } from '../keys/useExitChord.js'
 import { Box, Text } from '../themedRenderer.js'

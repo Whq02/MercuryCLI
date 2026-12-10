@@ -74,8 +74,7 @@ export function advanceToolCallChain(
   }
 }
 
-type ToolTerminalFrame = {
-  jsx: React.ReactNode | null
+type ToolTerminalFrameTerms = {
   shouldHideComposer: boolean
   shouldContinueAnimation?: true
   showSpinner?: boolean
@@ -85,6 +84,10 @@ type ToolTerminalFrame = {
   deferIfLocalJSX?: boolean
   isImmediate?: boolean
 }
+
+export type DrawnToolTerminalFrame = ToolTerminalFrameTerms & { jsx: React.ReactNode | null }
+
+type ToolTerminalFrame = DrawnToolTerminalFrame | (ToolTerminalFrameTerms & { statusLine: string })
 
 export type SetToolJSXFn = (frame: ToolTerminalFrame | null) => void
 
