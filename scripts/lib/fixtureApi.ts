@@ -25,6 +25,8 @@ export function isHandoffRequest(request: { body: unknown; raw?: string }): bool
   return (request.raw ?? JSON.stringify(request.body ?? null)).includes(HANDOFF_ASK_MARK)
 }
 
+export const TITLE_ASK_MARK = 'Write a concise title for this coding session'
+
 const REPAIR_ASK_HEAD = 'StructuredOutput repair '
 const REPAIR_TOOL = 'StructuredOutput'
 type RepairBlock = { type?: string; text?: string; tool_use_id?: string }
@@ -696,8 +698,9 @@ export async function startFixtureApi(
         (candidate.whenBody === undefined || bodyText.includes(candidate.whenBody)) &&
         (candidate.whenSaid === undefined || bodyText.includes(saidBlock(candidate.whenSaid)))
       const repair = opts?.repairAsks === 'script' ? null : compliantRepairOf(body, repairCallIds)
-      let pick = repair !== null ? -1 : queue.findIndex(candidate => gated(candidate) && admits(candidate))
-      if (pick === -1 && repair === null) {
+      const titleAsk = bodyText.includes(TITLE_ASK_MARK)
+      let pick = repair !== null ? -1 : queue.findIndex(candidate => gated(candidate) && admits(candidate) && (candidate.whenBody === TITLE_ASK_MARK) === titleAsk)
+      if (pick === -1 && repair === null && !titleAsk) {
         pick = queue.findIndex(candidate => !gated(candidate))
       }
       let turn = pick === -1 ? undefined : queue.splice(pick, 1)[0]
@@ -752,7 +755,9 @@ export async function startFixtureApi(
             type: 'error',
             error: {
               type: 'invalid_request_error',
-              message: 'fixture script exhausted — the run made more model turns than scripted',
+              message: titleAsk
+                ? 'the fixture script gives no session title — a turn with whenBody TITLE_ASK_MARK gives one'
+                : 'fixture script exhausted — the run made more model turns than scripted',
             },
           }),
         )

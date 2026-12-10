@@ -57,6 +57,7 @@ console.log('── FLUX S6 viewport anchoring + scroll continuity (shipped arti
   const wheelAtDrive = run.sendLog.filter(s =>
     Buffer.from(s.b64, 'base64').toString('utf8').includes('[<64'),
   )
+  const firstWheelTs = Math.min(...wheelAtDrive.map(s => s.sent))
   const lastWheelTs = Math.max(...wheelAtDrive.map(s => s.sent))
   const streamEnd = (run.fixture.pacedEmits.at(-1)?.at ?? 0) - boot
   const SETTLE_AT = streamEnd + vshotBudgetMs(1500)
@@ -80,7 +81,7 @@ console.log('── FLUX S6 viewport anchoring + scroll continuity (shipped arti
   )
 
   const unsticks = run.probe
-    ? markEpochs(run.probe, 'scroll:unstick').filter(t => t >= lastWheelTs - 1500).length
+    ? markEpochs(run.probe, 'scroll:unstick').filter(t => t >= firstWheelTs - 1500).length
     : -1
   check('V3 unstick intent recorded at wheel time', unsticks > 0, `${unsticks} marks`)
   check('V4 not dragged back: last line NOT visible at end', !flat(fin!.rows).includes(LAST_NEEDLE))
