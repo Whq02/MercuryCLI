@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/daemon/runner/runHeadless.ts src/daemon/runner/runnerAsks.ts src/daemon/runner-wire/* src/integrations/mcp/client.ts scripts/mcp/_fixture-estate-server.mjs
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { existsSync, rmSync, writeFileSync } from 'node:fs'

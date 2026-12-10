@@ -49,7 +49,7 @@ const HASH_KINDS: [kind: HashKind, extensions: string[]][] = [
 export const PLAIN_EXTENSIONS = [
   'md', 'txt', 'patch', 'tsv', 'html', 'xml', 'svg', 'lock', 'sse', 'png', 'jsonl', 'sig', 'sha256', 'zip', 'xlsx', 'wav', 'typed', 'tgz', 'bin', 'tar', 'tap', 'sqlite', 'rtf', 'pptx', 'pdf', 'odt', 'license', 'gif', 'epub', 'docx',
 ]
-export const PLAIN_NAMES = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES', '.node-version', 'media-memory']
+export const PLAIN_NAMES = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES', 'COPYING.RUNTIME', '.node-version', 'media-memory']
 const IGNORE_NAMES = ['.gitignore', '.gitattributes', '.dockerignore', '.npmignore']
 const KIND_BY_EXTENSION = new Map<string, HashKind>(HASH_KINDS.flatMap(([kind, extensions]) => extensions.map((extension): [string, HashKind] => [extension, kind])))
 const RUNNER = /^scripts\/[^/]+\/run-all\.sh$/
@@ -59,14 +59,14 @@ export const HASH_KEEP_RULES: KeepRule[] = [
   { name: 'shebang', reader: 'the kernel', kinds: ['shell', 'fish', 'python', 'sed'], test: (c, at) => !at.embedded && at.pos === 0 && /^#!\s*\/\S+( \S+)*$/.test(c) },
   {
     name: 'gate header',
-    reader: 'scripts/verify/impactManifest.ts parseWatchHeader and parseClassHeader, scripts/lib/suite-env.sh suite_env_guard',
+    reader: 'scripts/lib/suite-env.sh suite_env_guard',
     kinds: ['shell'],
     test: (c, at) =>
       !at.embedded &&
       at.column === 0 &&
       RUNNER.test(at.path) &&
       !/^[^#\n]/m.test(at.text.slice(0, at.pos)) &&
-      (/^# gate-class: (pure|cpu|pty|exclusive)$/.test(c) || /^# gate-env:( MERCURY_[A-Z0-9_]+)+$/.test(c) || /^# gate-watch:( [A-Za-z0-9_.@{},*+/!?[\]-]+)+$/.test(c)),
+      /^# gate-env:( MERCURY_[A-Z0-9_]+)+$/.test(c),
   },
   {
     name: 'action pin',

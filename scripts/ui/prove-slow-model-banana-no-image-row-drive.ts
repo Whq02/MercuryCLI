@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/models/roads/gemini/geminiCatalogue.ts src/commands/model/picker/MercuryModelPicker.tsx src/commands/model/mercuryModel.tsx
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'

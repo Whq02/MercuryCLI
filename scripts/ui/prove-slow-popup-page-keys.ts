@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/screen/scroll-keys/ScrollKeybindingHandler.tsx src/screen/select/useSelectInput.ts src/screen/help/Commands.tsx src/commands/health/HealthCertificate.tsx
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

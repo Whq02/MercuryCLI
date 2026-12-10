@@ -15,13 +15,12 @@ const KEEP_TS = [
   ['licence banner', /^\/\*!/],
   ['licence tag', /@(license|preserve)\b/],
   ['pure annotation', /[#@]__(PURE|NO_SIDE_EFFECTS)__/],
-  ['gate header', /\bgate-(class|watch|env|inputs):/],
   ['chunk name', /webpackChunkName/],
   ['coverage', /\b(c8|istanbul|v8)\s+ignore\b/],
   ['flow', /^\/\/\s*@flow\b/],
 ]
 const JS_JSDOC = /@(type|param|returns?|typedef|template|property|callback|satisfies|import|this)\b/
-const KEEP_HASH = /^\s*#(!| gate-(class|watch|env): | -\*- coding: | coding[:=]| (generated|composed|managed) by |requires -|compdef )/i
+const KEEP_HASH = /^\s*#(!| gate-env: | -\*- coding: | coding[:=]| (generated|composed|managed) by |requires -|compdef )/i
 const KEEP_SLASH = /^\s*\/\/\s*(@ts-|\/ <reference)/
 
 function keptTs(text, isJs) {
@@ -113,7 +112,7 @@ if (process.argv[1] && process.argv[1].endsWith('commentBytes.mjs') && process.a
   if (offenders.length > 0) {
     console.error('commit refused: comments are not written. Remove the comment lines added in:')
     for (const o of offenders) console.error(`  ${o.path} (+${o.bytes} bytes of comment)`)
-    console.error('Lines a tool reads pass: a shebang, @ts-expect-error, a /// <reference line, the gate headers of a runner.')
+    console.error('Lines a tool reads pass: a shebang, @ts-expect-error, a /// <reference line, the gate-env line of a runner.')
     process.exit(1)
   }
 }

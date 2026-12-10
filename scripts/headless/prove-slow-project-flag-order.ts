@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/boot/main.tsx src/boot/entrypoints/cli.tsx src/boot/entrypoints/projectRoot.ts src/platform/processes/gracefulShutdown.ts src/daemon/runner/refusalEnvelope.ts
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/engine/system-prompt/defaultSystemPrompt.ts src/engine/system-prompt/systemPromptSections.ts src/sessions/mneme/mnemeFrontPage.ts src/engine/system-prompt/recordedComposition.ts src/models/roads/anthropic/boundPrefixRecord.ts src/models/roads/anthropic/thinkingBinding.ts src/tools/memory/MemoryTools.ts scripts/lib/fixtureApi.ts scripts/lib/rows.ts
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'

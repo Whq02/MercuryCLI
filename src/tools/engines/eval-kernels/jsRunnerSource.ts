@@ -127,9 +127,6 @@ function bridge(kind, payload) {
   })
 }
 
-// tool.attempt.Name(input) / tool.attempt('Name', input): the error as a
-// value — { ok: true, value } or { ok: false, error } — so a batch of calls
-// finishes and reports each outcome instead of failing whole at the first.
 function attemptCall(name, input) {
   return bridge('tool', { name, input: input || {} }).then(
     value => ({ ok: true, value }),
@@ -218,7 +215,7 @@ async function parallel(thunks, opts) {
   }
   for (let i = 0; i < states.length; i++) {
     const s = states[i]
-    if (s && s !== 'ok') throw s.error // input order preserved; lowest index wins
+    if (s && s !== 'ok') throw s.error
   }
   return results
 }
@@ -253,7 +250,7 @@ async function __mercuryImport(spec) {
     const resolver = createRequire(joinPath(process.cwd(), '__mercury_resolver__.js'))
     const resolved = resolver.resolve(spec)
     if (isAbsolute(resolved)) return import(pathToFileURL(resolved).href)
-    return import(resolved) // node builtins resolve to their own name
+    return import(resolved)
   } catch {
     return import(spec)
   }
@@ -369,11 +366,6 @@ async function runCell(id, code) {
   emit({ t: 'done', id, status, cancelled })
 }
 
-// The cell's end mark on fd 1 AND fd 2, landed (the write callbacks fire on
-// flush — the stdio pipes are asynchronous on this platform family) ahead of
-// the done frame: the host settles the cell only once both marks have
-// arrived, so a done frame on fd 3 can never overtake the cell's last
-// output bytes on the data pipes.
 function endMarks(id) {
   const mark = '\\x1fmercury-eval-end ' + id + ' ' + token + '\\x1f'
   return new Promise(resolve => {
