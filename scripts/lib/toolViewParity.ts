@@ -131,14 +131,16 @@ function probeSrcFile(base: string): string | null {
   return null
 }
 
-async function analyzeReachability(entrypointRel: string): Promise<{
-  inputs: string[]
+export async function analyzeReachabilityGraph(entrypoints: readonly string[]): Promise<{
+  reachableFrom: (entryRel: string) => {
+    inputs: string[]
+    externalImports: Array<{ from: string; spec: string }>
+  }
   directImportsByFile: Map<string, string[]>
-  externalImports: Array<{ from: string; spec: string }>
   buildError?: string
 }> {
   const result = await Bun.build({
-    entrypoints: [join(REPO_ROOT, entrypointRel)],
+    entrypoints: entrypoints.map(e => join(REPO_ROOT, e)),
     target: 'node',
     format: 'esm',
     packages: 'external',
@@ -165,13 +167,13 @@ async function analyzeReachability(entrypointRel: string): Promise<{
       'MACRO.ISSUES_EXPLAINER': '"report"',
     },
   })
+  const emptyReachable = () => ({ inputs: [] as string[], externalImports: [] as Array<{ from: string; spec: string }> })
   if (!result.success) {
     const msgs = result.logs.map((l: { message: string }) => l.message).join('; ')
     return {
-      inputs: [],
+      reachableFrom: emptyReachable,
       directImportsByFile: new Map(),
-      externalImports: [],
-      buildError: `${entrypointRel}: Bun.build failed: ${msgs}`,
+      buildError: `multi-entry Bun.build failed (${entrypoints.length} entries): ${msgs}`,
     }
   }
   const metafile = result.metafile as {
@@ -179,34 +181,68 @@ async function analyzeReachability(entrypointRel: string): Promise<{
   } | undefined
   if (!metafile?.inputs) {
     return {
-      inputs: [],
+      reachableFrom: emptyReachable,
       directImportsByFile: new Map(),
-      externalImports: [],
-      buildError: `${entrypointRel}: Bun.build returned no metafile.inputs`,
+      buildError: `multi-entry Bun.build returned no metafile.inputs`,
     }
   }
-  const inputs: string[] = []
   const directImportsByFile = new Map<string, string[]>()
-  const externalImports: Array<{ from: string; spec: string }> = []
+  const traversalEdgesByFile = new Map<string, string[]>()
+  const externalImportsByFile = new Map<string, string[]>()
+  const entrySet = new Set(entrypoints)
+  const isStrictEdgeSource = (rel: string): boolean =>
+    entrySet.has(rel) ||
+    MIGRATED_TOOL_DIRS_RE.test(rel) ||
+    rel.startsWith('src/screen/tool-views/') ||
+    rel.startsWith('src/tools/kit/meta/')
   for (const [rawPath, info] of Object.entries(metafile.inputs)) {
     const rel = toRepoRel(rawPath)
-    inputs.push(rel)
-    const edges: string[] = []
+    const allEdges: string[] = []
+    const walkEdges: string[] = []
+    const exts: string[] = []
+    const strictSource = isStrictEdgeSource(rel)
     for (const imp of info.imports ?? []) {
+      const kind = (imp as { kind?: string }).kind
       if (imp.external) {
-        externalImports.push({ from: rel, spec: imp.path })
+        exts.push(imp.path)
       } else {
-        edges.push(toRepoRel(imp.path))
+        const target = toRepoRel(imp.path)
+        allEdges.push(target)
+        if (strictSource || kind === 'import-statement') {
+          walkEdges.push(target)
+        }
       }
     }
-    directImportsByFile.set(rel, edges)
+    directImportsByFile.set(rel, allEdges)
+    traversalEdgesByFile.set(rel, walkEdges)
+    if (exts.length > 0) externalImportsByFile.set(rel, exts)
   }
-  return { inputs, directImportsByFile, externalImports }
+  const reachableFrom = (entryRel: string) => {
+    const visited = new Set<string>([entryRel])
+    const queue = [entryRel]
+    const externalImports: Array<{ from: string; spec: string }> = []
+    for (let i = 0; i < queue.length; i++) {
+      const cur = queue[i]!
+      const exts = externalImportsByFile.get(cur)
+      if (exts) {
+        for (const spec of exts) externalImports.push({ from: cur, spec })
+      }
+      const nexts = traversalEdgesByFile.get(cur)
+      if (!nexts) continue
+      for (const next of nexts) {
+        if (!visited.has(next)) {
+          visited.add(next)
+          queue.push(next)
+        }
+      }
+    }
+    return { inputs: [...visited], externalImports }
+  }
+  return { reachableFrom, directImportsByFile }
 }
 
 export async function checkToolViewContract(): Promise<{
   checkedViews: number
-  graphChecked: number
   failures: string[]
 }> {
   ;(globalThis as Record<string, unknown>).MACRO ??= {
@@ -422,54 +458,74 @@ export async function checkToolViewContract(): Promise<{
     }
   }
 
-  const regGraph = await analyzeReachability('src/screen/tool-views/registry.ts')
-  if (regGraph.buildError) {
-    failures.push(regGraph.buildError)
-  } else {
-    const leakedToolFiles = regGraph.inputs.filter(
-      p => p.startsWith('src/tools/') && !ALLOWED_TOOL_LEAVES_RE.test(p),
-    )
-    if (leakedToolFiles.length > 0) {
-      failures.push(
-        `src/screen/tool-views/registry.ts transitively reaches non-leaf tool files: ${leakedToolFiles.join(', ')}`,
-      )
-    }
-  }
+  return { checkedViews: views.length, failures }
+}
 
-  const metaGraph = await analyzeReachability('src/tools/kit/toolMeta.ts')
-  if (metaGraph.buildError) {
-    failures.push(metaGraph.buildError)
-  } else {
-    const leakedMetaTools = metaGraph.inputs.filter(
-      p => p.startsWith('src/tools/') && !ALLOWED_TOOL_LEAVES_RE.test(p),
-    )
-    const leakedMetaUi = metaGraph.inputs.filter(
-      p => p.startsWith('src/screen/tool-views/') || p.startsWith('src/permissions/cards/') || p.endsWith('.tsx'),
-    )
-    const leakedMetaReact = metaGraph.externalImports.filter(e => REACT_OR_YOGA_SPEC_RE.test(e.spec))
-    if (leakedMetaTools.length > 0) {
-      failures.push(`src/tools/kit/toolMeta.ts reaches non-leaf tool files: ${leakedMetaTools.join(', ')}`)
-    }
-    if (leakedMetaUi.length > 0) {
-      failures.push(`src/tools/kit/toolMeta.ts reaches UI/TSX files: ${leakedMetaUi.join(', ')}`)
-    }
-    if (leakedMetaReact.length > 0) {
-      failures.push(`src/tools/kit/toolMeta.ts imports React/Yoga: ${leakedMetaReact.map(e => `${e.from}->${e.spec}`).join(', ')}`)
-    }
-  }
-
-  let graphChecked = 2
-  for (const toolEntry of [
+export async function checkToolViewReachability(): Promise<{
+  graphChecked: number
+  failures: string[]
+}> {
+  const failures: string[] = []
+  const strictTools = [
     'src/tools/grep/GrepTool.ts',
     'src/tools/glob/GlobTool.ts',
     'src/tools/notebook-edit/NotebookEditTool.ts',
-  ] as const) {
-    graphChecked++
-    const toolGraph = await analyzeReachability(toolEntry)
-    if (toolGraph.buildError) {
-      failures.push(toolGraph.buildError)
-      continue
-    }
+  ] as const
+  const ratchetedTools = [
+    'src/tools/read/ReadTool.ts',
+    'src/tools/edit/EditTool.ts',
+    'src/tools/write/WriteTool.ts',
+  ] as const
+  const cardEntries = [
+    ...MIGRATED_PERMISSION_CARDS,
+    'src/permissions/cards/file-dialog/FilePermissionDialog.tsx',
+    'src/permissions/cards/ConsentFileEditDiff.tsx',
+  ] as const
+  const allGraphEntries = [
+    'src/screen/tool-views/registry.ts',
+    'src/tools/kit/toolMeta.ts',
+    ...strictTools,
+    ...ratchetedTools,
+    ...cardEntries,
+    'src/permissions/cards/PermissionRequest.tsx',
+  ] as const
+
+  const graph = await analyzeReachabilityGraph(allGraphEntries)
+  if (graph.buildError) {
+    failures.push(graph.buildError)
+    return { graphChecked: allGraphEntries.length, failures }
+  }
+
+  const regGraph = graph.reachableFrom('src/screen/tool-views/registry.ts')
+  const leakedToolFiles = regGraph.inputs.filter(
+    p => p.startsWith('src/tools/') && !ALLOWED_TOOL_LEAVES_RE.test(p),
+  )
+  if (leakedToolFiles.length > 0) {
+    failures.push(
+      `src/screen/tool-views/registry.ts transitively reaches non-leaf tool files: ${leakedToolFiles.join(', ')}`,
+    )
+  }
+
+  const metaGraph = graph.reachableFrom('src/tools/kit/toolMeta.ts')
+  const leakedMetaTools = metaGraph.inputs.filter(
+    p => p.startsWith('src/tools/') && !ALLOWED_TOOL_LEAVES_RE.test(p),
+  )
+  const leakedMetaUi = metaGraph.inputs.filter(
+    p => p.startsWith('src/screen/tool-views/') || p.startsWith('src/permissions/cards/') || p.endsWith('.tsx'),
+  )
+  const leakedMetaReact = metaGraph.externalImports.filter(e => REACT_OR_YOGA_SPEC_RE.test(e.spec))
+  if (leakedMetaTools.length > 0) {
+    failures.push(`src/tools/kit/toolMeta.ts reaches non-leaf tool files: ${leakedMetaTools.join(', ')}`)
+  }
+  if (leakedMetaUi.length > 0) {
+    failures.push(`src/tools/kit/toolMeta.ts reaches UI/TSX files: ${leakedMetaUi.join(', ')}`)
+  }
+  if (leakedMetaReact.length > 0) {
+    failures.push(`src/tools/kit/toolMeta.ts imports React/Yoga: ${leakedMetaReact.map(e => `${e.from}->${e.spec}`).join(', ')}`)
+  }
+
+  for (const toolEntry of strictTools) {
+    const toolGraph = graph.reachableFrom(toolEntry)
     const leakedTsx = toolGraph.inputs.filter(p => p.endsWith('.tsx'))
     if (leakedTsx.length > 0) {
       failures.push(`${toolEntry} transitively reaches .tsx files: ${leakedTsx.join(', ')}`)
@@ -490,17 +546,8 @@ export async function checkToolViewContract(): Promise<{
     }
   }
 
-  for (const toolEntry of [
-    'src/tools/read/ReadTool.ts',
-    'src/tools/edit/EditTool.ts',
-    'src/tools/write/WriteTool.ts',
-  ] as const) {
-    graphChecked++
-    const toolGraph = await analyzeReachability(toolEntry)
-    if (toolGraph.buildError) {
-      failures.push(toolGraph.buildError)
-      continue
-    }
+  for (const toolEntry of ratchetedTools) {
+    const toolGraph = graph.reachableFrom(toolEntry)
     const leakedPermCards = toolGraph.inputs.filter(p => p.startsWith('src/permissions/cards/'))
     if (leakedPermCards.length > 0) {
       failures.push(`${toolEntry} transitively reaches permission cards: ${leakedPermCards.join(', ')}`)
@@ -517,38 +564,23 @@ export async function checkToolViewContract(): Promise<{
     }
   }
 
-  for (const cardEntry of [
-    ...MIGRATED_PERMISSION_CARDS,
-    'src/permissions/cards/file-dialog/FilePermissionDialog.tsx',
-    'src/permissions/cards/ConsentFileEditDiff.tsx',
-  ] as const) {
-    graphChecked++
-    const cardGraph = await analyzeReachability(cardEntry)
-    if (cardGraph.buildError) {
-      failures.push(cardGraph.buildError)
-      continue
-    }
+  for (const cardEntry of cardEntries) {
+    const cardGraph = graph.reachableFrom(cardEntry)
     const leakedMigrated = cardGraph.inputs.filter(p => MIGRATED_TOOL_DIRS_RE.test(p))
     if (leakedMigrated.length > 0) {
       failures.push(`${cardEntry} transitively reaches migrated tools: ${leakedMigrated.join(', ')}`)
     }
   }
 
-  graphChecked++
-  const permGraph = await analyzeReachability('src/permissions/cards/PermissionRequest.tsx')
-  if (permGraph.buildError) {
-    failures.push(permGraph.buildError)
-  } else {
-    const directPermImports = permGraph.directImportsByFile.get('src/permissions/cards/PermissionRequest.tsx') ?? []
-    const leakedDirect = directPermImports.filter(p => MIGRATED_TOOL_DIRS_RE.test(p))
-    if (leakedDirect.length > 0) {
-      failures.push(
-        `src/permissions/cards/PermissionRequest.tsx directly imports migrated tools: ${leakedDirect.join(', ')}`,
-      )
-    }
+  const directPermImports = graph.directImportsByFile.get('src/permissions/cards/PermissionRequest.tsx') ?? []
+  const leakedDirect = directPermImports.filter(p => MIGRATED_TOOL_DIRS_RE.test(p))
+  if (leakedDirect.length > 0) {
+    failures.push(
+      `src/permissions/cards/PermissionRequest.tsx directly imports migrated tools: ${leakedDirect.join(', ')}`,
+    )
   }
 
-  return { checkedViews: views.length, graphChecked, failures }
+  return { graphChecked: allGraphEntries.length, failures }
 }
 
 export function runToolCardCoverageGate(): {

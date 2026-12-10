@@ -110,11 +110,17 @@ export async function runToolCardDump(options: {
         AppStateProvider,
         { initialState: getDefaultAppState(), children: React.createElement(ThemeProvider, { initialState: 'dark', children: node as React.ReactElement }) },
       )
+      const repoCwd = process.cwd()
+      const repoCwdRel = repoCwd.replace(/^\/+/, '')
       return (await renderStatic(wrapped, cols, rows))
         .split(dumpHome)
         .join('<DUMP_HOME>')
         .split(dumpRoot)
         .join('<DUMP_ROOT>')
+        .split(repoCwd)
+        .join('<REPO_CWD>')
+        .split(repoCwdRel)
+        .join('<REPO_CWD_REL>')
     }
 
     function resolveMember(tool: Record<string, unknown>, key: string): unknown {

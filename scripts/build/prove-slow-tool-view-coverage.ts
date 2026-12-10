@@ -1,11 +1,19 @@
 #!/usr/bin/env bun
-import { runToolCardCoverageGate } from '../lib/toolViewParity.ts'
+import { checkToolViewReachability, runToolCardCoverageGate } from '../lib/toolViewParity.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
   if (!cond) failures++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
 }
+
+console.log('── tool-view module-graph reachability (single multi-entry Bun.build) ──')
+const reach = await checkToolViewReachability()
+check(
+  `module-graph reachability proofs across ${reach.graphChecked} entrypoints (single multi-entry Bun.build)`,
+  reach.failures.length === 0,
+  reach.failures.join('; '),
+)
 
 console.log('── tool-view self-measuring lcov coverage gate (all declared tools & wrappers) ──')
 const cov = runToolCardCoverageGate()
@@ -26,7 +34,7 @@ check(
   `stale (${cov.staleExceptions.length}): ${cov.staleExceptions.slice(0, 20).join(', ')}`,
 )
 check(
-  'no migrated file under src/screen/tool-views/** carries a kind-(b) unmigrated range (except accepted Stage-0 shared-kit deferrals)',
+  'no migrated file under src/screen/tool-views/** or migrated Batch 1a permission cards carries a kind-(b) unmigrated range (except accepted Stage-0 shared-kit deferrals)',
   cov.status === 0 && cov.forbiddenUnmigratedInViews.length === 0,
   `forbidden (${cov.forbiddenUnmigratedInViews.length}): ${cov.forbiddenUnmigratedInViews.slice(0, 20).join(', ')}`,
 )
