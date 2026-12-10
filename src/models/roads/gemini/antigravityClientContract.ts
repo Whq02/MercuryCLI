@@ -22,9 +22,9 @@ export const ANTIGRAVITY_OAUTH_SCOPE = [
   'https://www.googleapis.com/auth/cclog',
   'https://www.googleapis.com/auth/experimentsandconfigs',
 ].join(' ')
-const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = '2.38.0'
-const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = '1035709027'
-const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = '2026-12-07'
+const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = '2.39.0'
+const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = '1038497264'
+const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = '2026-12-10'
 const ANTIGRAVITY_CLIENT_OS = 'darwin'
 const ANTIGRAVITY_CLIENT_ARCH = 'arm64'
 const ANTIGRAVITY_MANIFEST_DEFAULT_BASE = 'https://antigravity-hub-auto-updater-974169037036.us-central1.run.app'
@@ -232,7 +232,11 @@ export function peekAntigravityClient(io?: AntigravityClientIo & { force?: boole
       try { writeAntigravityClientRecord({ ...fresh, lastFailure: { atMs: now(), words: answer.words.slice(0, 256) } }) } catch (error) { passedOver(error) }
       return { kind: 'read', answer, learned: false }
     }
-    const newest = compareClientContractVersions(answer.version, fresh.learned?.version ?? ANTIGRAVITY_CLIENT_CONTRACT_VERSION) > 0
+    const floor =
+      fresh.learned !== undefined && compareClientContractVersions(fresh.learned.version, ANTIGRAVITY_CLIENT_CONTRACT_VERSION) > 0
+        ? fresh.learned.version
+        : ANTIGRAVITY_CLIENT_CONTRACT_VERSION
+    const newest = compareClientContractVersions(answer.version, floor) > 0
     const next: AntigravityClientRecord = { ...fresh, lastPeekAtMs: now() }
     delete next.lastFailure
     if (newest) next.learned = { version: answer.version, learnedAtMs: now(), from: answer.from }
