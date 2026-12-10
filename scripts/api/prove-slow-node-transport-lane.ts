@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage } from 'node:http'
 import { createSecureServer, type Http2ServerRequest, type Http2ServerResponse } from 'node:http2'
 import { connect, type AddressInfo, type Socket } from 'node:net'
@@ -8,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { builtRun } from '../lib/builtProduct.ts'
 import { renderTurn } from '../lib/fixtureApi.ts'
+import { mintLoopbackCertificate } from '../lib/loopbackCertificate.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 let failures = 0
@@ -18,15 +18,7 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 const section = (title: string): void => console.log(`\n${title}`)
 
 const tlsDir = mkdtempSync(join(tmpdir(), 'transport-lane-'))
-const minted = spawnSync(
-  'openssl',
-  ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', join(tlsDir, 'key.pem'), '-out', join(tlsDir, 'cert.pem'), '-days', '2', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:edge.invalid'],
-  { encoding: 'utf8' },
-)
-if (minted.status !== 0 || !existsSync(join(tlsDir, 'cert.pem'))) {
-  console.error(`❌ TRANSPORT LANE — openssl minted no certificate: ${(minted.error?.message ?? minted.stderr ?? '').trim().slice(0, 200)}`)
-  process.exit(1)
-}
+const loopback = mintLoopbackCertificate(tlsDir, ['edge.invalid'])
 
 type EdgeRow = { leg: string; path: string; protocol: string; connection: number }
 const edgeRows: EdgeRow[] = []
@@ -34,7 +26,7 @@ let connections = 0
 const connectionOf = new WeakMap<object, number>()
 const ANSWER = 'The edge answered.'
 let answered = 0
-const edge = createSecureServer({ key: readFileSync(join(tlsDir, 'key.pem')), cert: readFileSync(join(tlsDir, 'cert.pem')), allowHTTP1: true }, (req: Http2ServerRequest, res: Http2ServerResponse) => {
+const edge = createSecureServer({ key: readFileSync(loopback.keyPath), cert: readFileSync(loopback.certPath), allowHTTP1: true }, (req: Http2ServerRequest, res: Http2ServerResponse) => {
   const socket = req.socket as object
   if (!connectionOf.has(socket)) connectionOf.set(socket, ++connections)
   const path = req.url ?? ''
@@ -92,7 +84,7 @@ async function startProxy(): Promise<Proxy> {
 }
 
 async function run(leg: string, env: Record<string, string>): Promise<{ status: number | null; answered: boolean; rows: EdgeRow[]; detail: string }> {
-  const ran = await builtRun(['run', 'say it'], { env: { ANTHROPIC_API_KEY: 'fixture-key-000', ANTHROPIC_BASE_URL: `https://127.0.0.1:${EDGE}/${leg}`, NODE_EXTRA_CA_CERTS: join(tlsDir, 'cert.pem'), ...env }, timeoutMs: 120_000 })
+  const ran = await builtRun(['run', 'say it'], { env: { ANTHROPIC_API_KEY: 'fixture-key-000', ANTHROPIC_BASE_URL: `https://127.0.0.1:${EDGE}/${leg}`, NODE_EXTRA_CA_CERTS: loopback.certPath, ...env }, timeoutMs: 120_000 })
   return { status: ran.status, answered: ran.status === 0 && ran.stdout.includes(ANSWER), rows: edgeRows.filter(row => row.leg === leg), detail: `exit ${ran.status} · ${ran.stderr.trim().slice(-300)}` }
 }
 
@@ -111,7 +103,7 @@ process.on('beforeExit', () => {
 `)
 type ShortRun = { status: number | null; rows: EdgeRow[]; tunnels: string[]; detail: string }
 async function shortPath(leg: string, args: string[], proxy?: { by: 'env' | 'settings'; through: Proxy }): Promise<ShortRun> {
-  const env: Record<string, string> = { NODE_OPTIONS: `--require ${bareFetch}`, NODE_EXTRA_CA_CERTS: join(tlsDir, 'cert.pem'), BARE_FETCH_URL: `https://127.0.0.1:${EDGE}/${leg}/fresh` }
+  const env: Record<string, string> = { NODE_OPTIONS: `--require ${bareFetch}`, NODE_EXTRA_CA_CERTS: loopback.certPath, BARE_FETCH_URL: `https://127.0.0.1:${EDGE}/${leg}/fresh` }
   if (proxy?.by === 'env') env.HTTPS_PROXY = proxy.through.url
   if (proxy?.by === 'settings') {
     const home = mkdtempSync(join(tlsDir, `${leg}-`))

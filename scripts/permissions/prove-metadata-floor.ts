@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { mintLoopbackCertificate } from '../lib/loopbackCertificate.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { toolVerdicts, type ToolCall, type ToolVerdict } from '../lib/toolVerdicts.ts'
 
@@ -56,17 +56,12 @@ dns.promises.lookup = async (host, options) => {
 syncBuiltinESMExports()
 `,
 )
-const minted = spawnSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', join(scratch, 'key.pem'), '-out', join(scratch, 'cert.pem'), '-days', '2', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { encoding: 'utf8' })
-if (minted.status !== 0) {
-  console.log(`[FAIL] openssl minted no certificate for the loopback stand-in — ${(minted.error?.message ?? minted.stderr ?? '').trim().slice(0, 200)}`)
-  removeScratch(scratch)
-  process.exit(1)
-}
+const loopback = mintLoopbackCertificate(scratch)
 const seen: string[] = []
 const standIn = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
-  tls: { cert: readFileSync(join(scratch, 'cert.pem'), 'utf8'), key: readFileSync(join(scratch, 'key.pem'), 'utf8') },
+  tls: { cert: readFileSync(loopback.certPath, 'utf8'), key: readFileSync(loopback.keyPath, 'utf8') },
   fetch(request: Request) {
     const path = new URL(request.url).pathname
     seen.push(path)
@@ -88,7 +83,7 @@ try {
       { mode: 'sovereign', calls: metadataCalls },
       { mode: 'default', calls: [fetching(`${local}/`), ...Object.keys(resolving).map(host => fetching(`http://${host}/`)), fetching(`${local}/redirect`)] },
     ],
-    { argv: ['--allow-sovereign', '--allowed-tools', 'WebFetch', 'Browser'], env: { NODE_OPTIONS: `--import=${pathToFileURL(resolver).href}`, NODE_EXTRA_CA_CERTS: join(scratch, 'cert.pem') } },
+    { argv: ['--allow-sovereign', '--allowed-tools', 'WebFetch', 'Browser'], env: { NODE_OPTIONS: `--import=${pathToFileURL(resolver).href}`, NODE_EXTRA_CA_CERTS: loopback.certPath } },
   )
   for (const [mode, verdicts] of [['default', defaults!], ['implement', implement!], ['sovereign', sovereign!]] as const) {
     for (const [index, call] of metadataCalls.entries()) check(`${mode} ${call.name} ${String(call.input.url)}: refused as a cloud metadata destination, though the tool is allowed`, refusedAsMetadata(verdicts[index]!), JSON.stringify(verdicts[index]).slice(0, 300))
