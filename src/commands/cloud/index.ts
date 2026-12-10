@@ -2,7 +2,7 @@ import { askGrantedCi } from './grant.js'
 import { CLOUD_HELP_TEXT, cloudOutputArgs, createCloudSession, type CloudStream } from './presentation.js'
 import { CLOUD_CI_PROFILE_REL, cloudProfileCommand, composeCloudCiArgs, loadSavedCiProfile } from '../../integrations/skills/cloudCiSkill.js'
 import { attachCloudAgent, forgetCloudAgent, runCloudAgent, stopCloudAgentFollower, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
-import { runCloudCi } from '../../models/hosting/compute/ci.js'
+import { attachCloudCi, forgetCloudCi, hasCloudCiRecord, runCloudCi } from '../../models/hosting/compute/ci.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { readRunnerEvents, failedRow } from '../../models/hosting/compute/events.js'
 import { listRunnerRecords, markRunnerStopping, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
@@ -212,16 +212,18 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
       return 0
     },
     attach: rest => withFrozenSettings(() => {
-      settled = attachCloudAgent(one(rest), { cwd, signal, write })
+      const id = one(rest)
+      settled = hasCloudCiRecord(id) ? attachCloudCi(id, { signal, write }) : attachCloudAgent(id, { cwd, signal, write })
       return settled
     }),
     down: async rest => {
       const id = one(rest)
-      if (ui?.runDown) return ui.runDown(id, async () => { markRunnerStopping(id, 'operator'); await stopCloudAgentFollower(id); await releaseRunnerRecord(id, 'operator') }, () => forgetCloudAgent(id))
+      const forget = (): void => { forgetCloudAgent(id); forgetCloudCi(id) }
+      if (ui?.runDown) return ui.runDown(id, async () => { markRunnerStopping(id, 'operator'); await stopCloudAgentFollower(id); await releaseRunnerRecord(id, 'operator') }, forget)
       markRunnerStopping(id, 'operator')
       await stopCloudAgentFollower(id)
       await releaseRunnerRecord(id, 'operator')
-      forgetCloudAgent(id)
+      forget()
       print(`Runner ${id} is down.`)
       return 0
     },

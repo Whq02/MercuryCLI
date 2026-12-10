@@ -42,7 +42,8 @@ result back. Off until you turn it on: mercury cloud mode ask
                             .mercury/cloud-ci.json, where you can edit it.
   ls                        List the runners this computer started.
   logs <runner> [--from N]  Print a runner's saved log.
-  attach <runner>           Follow an agent again. Ctrl-C leaves it running.
+  attach <runner>           Follow a running CI or agent runner again. Ctrl-C
+                            leaves it running.
   down <runner>             Stop a runner and remove its folder. A rented
                             sandbox is ended.
 
@@ -125,15 +126,18 @@ function vastStep(event: CloudRentalProgress): string | undefined {
 
 type CiRow =
   | { type: 'lease'; runner: string; vendor?: CloudVendor; expiresAt: string; pricePerHour?: number; hostKeySaved?: { host: string; port: number; key: string } }
+  | { type: 'attached'; kind?: 'ci'; shards?: number; completed?: number }
   | { type: 'runtime'; mode: string; commit: string; shards: number; parallel: number }
   | { type: 'build' | 'log' | 'setup'; text: string; shard?: number }
   | { type: 'setup-start' }
   | { type: 'setup-verdict'; wallMs: number; code: number }
   | { type: 'start'; shard: number }
   | { type: 'verdict'; shard: number; wallMs: number; code: number }
+  | { type: 'reconnecting'; words: string; waitMs: number; shard?: number; step?: 'build' | 'setup' }
+  | { type: 'detached'; words: string; expiresAt: string }
   | { type: 'warning'; words: string }
   | { type: 'failed'; words: string }
-  | { type: 'finished'; reason: string; elapsedMs: number; estimatedComputeUsd: number }
+  | { type: 'finished'; reason: string; elapsedMs?: number; estimatedComputeUsd?: number }
   | CloudRentalProgress
 
 type AgentRow =
@@ -359,8 +363,8 @@ export function inferRunnerKind(record: AnyRunnerRecord, hasRelay: boolean): 'ag
   try {
     const tail = readRunnerEvents(record.id, 0)
     for (const line of tail.lines.slice(0, 8)) {
-      if (line.includes('"type":"node"') || line.includes('"type":"staged"') || line.includes('"type":"started"') || line.includes('"type":"attached"')) return 'agent'
-      if (line.includes('"type":"runtime"') || line.includes('"type":"verdict"')) return 'ci'
+      if (line.includes('"type":"node"') || line.includes('"type":"staged"') || line.includes('"type":"started"') || (line.includes('"type":"attached"') && !line.includes('"kind":"ci"'))) return 'agent'
+      if (line.includes('"type":"runtime"') || line.includes('"type":"verdict"') || line.includes('"kind":"ci"')) return 'ci'
     }
   } catch { return '' }
   return ''
@@ -452,7 +456,11 @@ class CloudCiPresentation implements CloudSessionPresentation {
   private fragments = new Map<number, string>()
   private finish?: Extract<CiRow, { type: 'finished' }>
   private readonly replayed: boolean
-  constructor(rest: string[], out: CloudStream = process.stdout, private readonly tell: (words: string) => void = words => process.stderr.write(words + '\n'), private readonly now: () => number = Date.now, replay?: ReplaySeed) {
+  private attached = false
+  private reconnectStarted?: number
+  private reconnectCount = 0
+  private lastReconnectWords = ''
+  constructor(rest: string[], out: CloudStream = process.stdout, private readonly tell: (words: string) => void = words => process.stderr.write(words + '\n'), private readonly now: () => number = Date.now, replay?: ReplaySeed, private readonly attachMode = false) {
     this.replayed = replay !== undefined
     this.terminal = new CloudTerminal(out, !this.replayed)
     const split = rest.indexOf('--')
@@ -460,6 +468,31 @@ class CloudCiPresentation implements CloudSessionPresentation {
     if (replay) {
       this.target = replay.target; this.vendor = replay.vendor; this.id = replay.id; this.expires = replay.expires; this.rate = replay.rate
     }
+  }
+
+  seedAttach(seed: ReplaySeed, parts = 1): void {
+    this.target = seed.target; this.vendor = seed.vendor; this.id = seed.id; this.expires = seed.expires; this.rate = seed.rate; this.parts = parts; this.started = this.lastOutput = this.now()
+  }
+
+  private reconnectedIfNeeded(): void {
+    if (this.reconnectStarted === undefined) return
+    this.reconnectStarted = undefined
+    this.reconnectCount = 0
+    this.lastReconnectWords = ''
+    this.terminal.line(`${this.target} · reconnected · the run goes on`)
+  }
+
+  private emitDetached(words: string, expiresAt: string): void {
+    const elapsed = formatDuration(Math.max(0, this.now() - (this.reconnectStarted ?? this.started)))
+    const fromWords = words.match(/\(([^)]+)\)\./)?.[1]
+    const cause = inline(this.lastReconnectWords || fromWords || '')
+    this.terminal.line(join([this.target, `gave up reaching the machine after ${elapsed}`, cause]))
+    this.terminal.line(this.vendor === 'modal'
+      ? `${this.target} · if the sandbox still runs it bills ${money(this.rate ?? modalComputeRate)}/hr until Modal stops it, by ${clock(expiresAt)} at the latest`
+      : this.vendor === 'vast'
+        ? `${this.target} · if the machine still runs it bills ${money(this.rate ?? 0)}/hr until --max-seconds (${clock(expiresAt)}) or mercury cloud down ${this.id} · mercury cloud ls shows it`
+        : `${this.target} · the run goes on there until ${clock(expiresAt)}`)
+    this.terminal.line(`Follow it again: mercury cloud attach ${this.id} · stop it now: mercury cloud down ${this.id}`)
   }
 
   private readonly status = (width: number): string => {
@@ -612,14 +645,23 @@ class CloudCiPresentation implements CloudSessionPresentation {
         if (r.mode === 'dockerfile') this.phase('building the image…')
         break
       }
+      case 'attached':
+        this.attached = true; this.startedAny = true; this.lastOutput = this.now()
+        if (r.shards) this.parts = r.shards
+        if (r.completed) this.ended = r.completed
+        say(`following runner ${this.id} again`)
+        this.phase(this.parts > 1 ? `following ${this.parts} parts…` : 'following the run…', 'Ctrl+C stops following, the run goes on'); break
       case 'log': case 'build':
+        this.reconnectedIfNeeded()
         this.lastOutput = this.now(); this.log(r.shard ?? -1, r.text); this.terminal.refresh(this.status); break
       case 'setup-start':
         this.log(-1, '', true); this.startedAny = true; this.lastOutput = this.now()
-        this.phase('running setup…', this.defaultCtrl()); break
+        this.phase('running setup…', this.attachMode ? 'Ctrl+C stops following, the run goes on' : this.defaultCtrl()); break
       case 'setup':
+        this.reconnectedIfNeeded()
         this.lastOutput = this.now(); this.log(-2, r.text); this.terminal.refresh(this.status); break
       case 'setup-verdict':
+        this.reconnectedIfNeeded()
         this.log(-2, '', true)
         if (r.code !== 0) this.setupFailed = true
         say(`setup ${r.code === 0 ? 'passed' : 'failed · exit ' + r.code} · ${measuredDuration(r.wallMs)}`)
@@ -628,13 +670,27 @@ class CloudCiPresentation implements CloudSessionPresentation {
       case 'start':
         this.log(-1, '', true); this.startedAny = true; this.active++; this.lastOutput = this.now()
         if (this.parts > 1) say(`part ${r.shard + 1} of ${this.parts} started`)
-        this.phase(this.parts === 1 ? `running ${this.command}` : `running ${this.active} of ${this.parts} parts`, this.defaultCtrl(this.parts > 1)); break
+        this.phase(this.parts === 1 ? `running ${this.command || 'command'}` : `running ${this.active} of ${this.parts} parts`, this.attachMode ? 'Ctrl+C stops following, the run goes on' : this.defaultCtrl(this.parts > 1)); break
       case 'verdict':
-        this.log(r.shard, '', true); this.active--; this.ended++; if (r.code === 0) this.passed++
+        this.reconnectedIfNeeded()
+        this.log(r.shard, '', true); this.active = Math.max(0, this.active - 1); this.ended++; if (r.code === 0) this.passed++
         say(`${this.parts === 1 ? (this.command || 'command') : `part ${r.shard + 1} of ${this.parts}`} ${r.code === 0 ? 'passed' : 'failed · exit ' + r.code} · ${measuredDuration(r.wallMs)}`)
         if (this.ended === this.parts) this.phase(this.vendor === 'modal' ? 'ending the sandbox…' : this.vendor === 'vast' ? 'destroying the machine…' : 'removing Mercury’s folder…', '')
         else { this.step = `running ${this.active} of ${this.parts} parts`; this.terminal.refresh(this.status) }
         break
+      case 'reconnecting': {
+        this.lastReconnectWords = inline(r.words)
+        this.reconnectCount++
+        if (this.reconnectStarted === undefined) {
+          this.reconnectStarted = this.now()
+          const detail = this.lastReconnectWords ? ` (${this.lastReconnectWords})` : ''
+          say(`connection lost${detail} · reconnecting; the run goes on there`)
+        }
+        this.phase('reconnecting…', this.attachMode ? 'Ctrl+C stops following, the run goes on' : this.defaultCtrl()); break
+      }
+      case 'detached':
+        this.terminal.stop()
+        this.emitDetached(r.words, r.expiresAt); break
       case 'warning':
         this.terminal.line(inline(r.words))
         this.terminal.refresh(this.status); break
@@ -653,7 +709,13 @@ class CloudCiPresentation implements CloudSessionPresentation {
       this.terminal.line(`${this.target} · stopped waiting for the image · no sandbox was started · the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
       return
     }
-    const lines = presentCommandUsage('ci', text) ?? presentSharedError('ci', this.target, this.id, this.vendor, this.rate, this.expires, text)
+    if (this.attachMode && text === 'cancelled' && this.attached && !this.finish) {
+      const until = this.expires ? ` until ${clock(this.expires)}` : ''
+      this.terminal.line(`${this.target} · stopped following · the run goes on there${until}`)
+      this.terminal.line(`Follow it again: mercury cloud attach ${this.id} · stop it: mercury cloud down ${this.id}`)
+      return
+    }
+    const lines = presentCommandUsage(this.attachMode ? 'attach' : 'ci', text) ?? presentSharedError('ci', this.target, this.id, this.vendor, this.rate, this.expires, text)
     if (lines) { for (const line of lines) this.terminal.line(line); return }
     this.terminal.line(text)
   }
@@ -664,12 +726,17 @@ class CloudCiPresentation implements CloudSessionPresentation {
     const r = this.finish
     if (!r) return
     const reason = r.reason, state = reason === 'cancelled' ? 'stopped by Ctrl+C' : reason === 'deadline' ? 'stopped at its time limit' : reason === 'idle' ? 'stopped after no use' : reason === 'operator' ? 'stopped by mercury cloud down from another terminal' : reason === 'network-limit' ? 'stopped at its network charge limit' : this.setupFailed ? 'setup failed' : this.parts > 1 && (reason === 'completed' || reason === 'failed') ? `${this.passed} of ${this.parts} parts passed` : reason === 'completed' ? 'done' : reason
+    const time = r.elapsedMs !== undefined ? measuredDuration(r.elapsedMs) : ''
     const after = this.vendor === 'modal'
-      ? `the sandbox is ended · ${approxMoney(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
+      ? r.estimatedComputeUsd !== undefined
+        ? `the sandbox is ended · ${approxMoney(r.estimatedComputeUsd)} of compute` + (reason === 'completed' || reason === 'failed' ? ' · a volume and network are extra' : '')
+        : 'the sandbox is ended'
       : this.vendor === 'vast'
-        ? `the machine is destroyed, and Vast.ai no longer lists it · ${approxMoney(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
+        ? r.estimatedComputeUsd !== undefined
+          ? `the machine is destroyed, and Vast.ai no longer lists it · ${approxMoney(r.estimatedComputeUsd)} for the machine and its disk, ${this.vastNet === 'network free' ? 'network free' : 'network extra'}`
+          : 'the machine is destroyed, and Vast.ai no longer lists it'
         : (reason === 'cancelled' && this.active ? 'the command was killed there · ' : '') + 'Mercury’s folder is removed · the machine stays on'
-    this.terminal.line(join([this.target, state, measuredDuration(r.elapsedMs), after]))
+    this.terminal.line(join([this.target, state, time, after]))
     if (reason === 'failed' && this.startedAny) this.terminal.line(`Its log again: mercury cloud logs ${this.id}`)
     else if (reason === 'deadline' && this.vendor === 'box') this.terminal.line('A longer run: add --max-seconds <N>')
     this.finish = undefined
@@ -1225,18 +1292,41 @@ class CloudAgentPresentation implements CloudSessionPresentation {
 }
 
 class CloudAttachPresentation implements CloudSessionPresentation {
-  private readonly inner: CloudAgentPresentation
+  private readonly inner: CloudAgentPresentation | CloudCiPresentation
 
   constructor(rest: string[], out: CloudStream = process.stdout, tell?: (words: string) => void, now?: () => number) {
-    this.inner = new CloudAgentPresentation([], out, tell, now, undefined, true)
     const id = rest[0]
+    const isCi = Boolean(id && /^run-[0-9a-f-]{36}$/.test(id) && existsSync(pathJoin(hostDirectory(), 'runners', `${id}.ci`)))
+    if (isCi && id) {
+      const ci = new CloudCiPresentation([], out, tell, now, undefined, true)
+      try {
+        const record = readRunnerRecord(id) as AnyRunnerRecord
+        const boxes = listBoxes()
+        const target = resolveTarget(record, boxes)
+        let parts = 1
+        try {
+          const saved = JSON.parse(readFileSync(pathJoin(hostDirectory(), 'runners', `${id}.ci`), 'utf8')) as { shards?: unknown }
+          if (typeof saved.shards === 'number' && saved.shards >= 1) parts = saved.shards
+        } catch {}
+        ci.seedAttach({
+          target,
+          vendor: record.vendor,
+          id,
+          expires: record.expiresAt,
+          rate: record.vendor === 'box' ? undefined : record.pricePerHour,
+        }, parts)
+      } catch {}
+      this.inner = ci
+      return
+    }
+    const agent = new CloudAgentPresentation([], out, tell, now, undefined, true)
     if (id && /^run-[0-9a-f-]{36}$/.test(id)) {
       try {
         const record = readRunnerRecord(id) as AnyRunnerRecord
         const boxes = listBoxes()
         const target = resolveTarget(record, boxes)
         const relay = readRelayLedger(id)
-        this.inner.seedAttach({
+        agent.seedAttach({
           target,
           vendor: record.vendor,
           id,
@@ -1245,6 +1335,7 @@ class CloudAttachPresentation implements CloudSessionPresentation {
         }, relay?.maxUsd)
       } catch {}
     }
+    this.inner = agent
   }
   readonly write = (line: string): void => this.inner.write(line)
   readonly print = (text: string): void => this.inner.print(text)
@@ -1367,7 +1458,7 @@ class CloudLsPresentation implements CloudSessionPresentation {
     if (olderCount > 0) {
       this.terminal.line(`${olderCount} older ${olderCount === 1 ? 'runner is' : 'runners are'} not shown · mercury cloud ls --json lists every one`)
     }
-    this.terminal.line('mercury cloud attach <id> follows an agent · logs <id> prints its log · down <id> stops it')
+    this.terminal.line('mercury cloud attach <id> follows a running runner · logs <id> prints its log · down <id> stops it')
   }
   close(): void {}
 }

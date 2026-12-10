@@ -18,8 +18,8 @@ export function cloudChildEnv(): NodeJS.ProcessEnv {
   if (process.platform === 'win32') for (const name of WINDOWS_PROCESS_ENV) if (env[name] !== undefined) child[name] = env[name]
   return child
 }
-type RunInput = { cwd?: string; signal: AbortSignal; inputFile?: string; outputFile?: string; log?: (stream: 'stdout' | 'stderr', text: string) => void }
-const HELD_BY_A_PIPE = '"$@" <&0 3<&- & child=$!; (cat <&3; kill -9 "$child") >/dev/null 2>&1 & watch=$!; wait "$child"; code=$?; kill "$watch" 2>/dev/null; exit "$code"'
+type RunInput = { cwd?: string; signal: AbortSignal; inputFile?: string; outputFile?: string; log?: (stream: 'stdout' | 'stderr', text: string) => void; onStdout?: (chunk: Buffer) => void }
+const HELD_BY_A_PIPE = 'exec 4<&0; "$@" <&4 3<&- 4<&- & child=$!; exec 4<&-; (cat <&3; kill -9 "$child") >/dev/null 2>&1 & watch=$!; wait "$child"; code=$?; kill "$watch" 2>/dev/null; exit "$code"'
 type Ran = { code: number; stdout: string; stderr: string }
 export async function execute(bin: string, args: string[], options: RunInput): Promise<Ran> {
   options.signal.throwIfAborted()
@@ -33,8 +33,17 @@ export async function execute(bin: string, args: string[], options: RunInput): P
     child.once('exit', () => { options.signal.removeEventListener('abort', letGo); letGo() })
     let stdout = '', stderr = '', deliveryError: { error: unknown } | undefined
     const deliver = (stream: 'stdout' | 'stderr', text: string) => { if (!deliveryError) try { options.log?.(stream, text) } catch (error) { deliveryError = { error }; letGo(); child.kill('SIGKILL') } }
-    child.stdout?.setEncoding('utf8'); child.stderr?.setEncoding('utf8')
-    child.stdout?.on('data', (text: string) => { stdout = (stdout + text).slice(-8192); deliver('stdout', text) })
+    child.stderr?.setEncoding('utf8')
+    if (options.onStdout !== undefined) {
+      const onStdout = options.onStdout
+      child.stdout?.on('data', (chunk: Buffer) => {
+        stdout = (stdout + chunk.toString('utf8')).slice(-8192)
+        if (!deliveryError) try { onStdout(chunk) } catch (error) { deliveryError = { error }; letGo(); child.kill('SIGKILL') }
+      })
+    } else {
+      child.stdout?.setEncoding('utf8')
+      child.stdout?.on('data', (text: string) => { stdout = (stdout + text).slice(-8192); deliver('stdout', text) })
+    }
     child.stderr?.on('data', (text: string) => { stderr = (stderr + text).slice(-8192); deliver('stderr', text) })
     return await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', (code, signal) => deliveryError ? reject(deliveryError.error) : code === null ? reject(new Error(bin + ' ended by ' + signal)) : resolve({ code, stdout, stderr })) })
   } finally { for (const fd of fds) closeSync(fd) }
