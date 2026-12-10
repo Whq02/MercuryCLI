@@ -13,7 +13,8 @@ import {
   type AsepriteResolution,
 } from '../../integrations/aseprite/asepriteApp.js'
 import { SPRITE_CREATE_LUA, SPRITE_PROBE_LUA } from './luaScripts.js'
-import { isArtOp, isArtRead, runArt, artAsk, artInputError } from './art.js'
+import { isArtOp, isArtRead, artAsk, artInputError } from './art.js'
+import { runArt } from './runArt.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'

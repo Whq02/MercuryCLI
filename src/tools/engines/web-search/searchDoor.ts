@@ -2,11 +2,11 @@ import type { ToolUseContext } from '../../kit/tool.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { AbortError } from '../../../platform/errors/errors.js'
 import { getEngineModel } from '../../../models/catalogue/engineModel.js'
-import { declaredRouteOf } from '../../../models/roads/routeLaw.js'
 import { braveSearch, resolveBraveSearchApiKey, type SearchKeySource } from './brave.js'
 import { keylessSearch } from './duckduckgo.js'
 import { nativeBackendIdFor, nativeSearch, type SearchProgressSink } from './nativeSearch.js'
-import { isNativeSearchFamily, type NativeSearchFamily } from './nativeSearchRequest.js'
+import { nativeSearchFamilyOf } from './nativeSearchFamily.js'
+import type { NativeSearchFamily } from './nativeSearchRequest.js'
 import { officialSearch } from './officialSearch.js'
 import { searxngSearch } from './searxng.js'
 import { configuredSearxngInstances } from './searxngInstances.js'
@@ -45,10 +45,6 @@ function parseSearchBackendOverride(raw: string | undefined): SearchBackendOverr
   const word = (raw ?? '').trim().toLowerCase()
   if (word === '') return 'auto'
   return isOneOf(SEARCH_BACKEND_OVERRIDES, word) ? word : { invalid: raw ?? '' }
-}
-export function nativeSearchFamilyOf(mainModel: string): NativeSearchFamily | undefined {
-  const route = declaredRouteOf(mainModel)
-  return route !== null && isNativeSearchFamily(route) ? route : undefined
 }
 export function resolveSearchDoorPlan(reads: SearchDoorReads, query = ''): SearchDoorPlan {
   const parsed = parseSearchBackendOverride(reads.backendOverride)

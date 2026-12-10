@@ -1,7 +1,6 @@
 import { z } from 'zod/v4'
 import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { mercuryRefsEnabled } from '../../integrations/resources/contracts.js'
-import { resourceAdapterKinds } from '../../integrations/resources/registry.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { INSPECT_TOOL_META } from '../kit/meta/inspect.js'
 
@@ -28,6 +27,7 @@ export type Output = {
 }
 
 async function kindsLine(): Promise<string> {
+  const { resourceAdapterKinds } = await import('../../integrations/resources/registry.js')
   return (await resourceAdapterKinds()).map(k => k.kind).join(', ')
 }
 

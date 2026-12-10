@@ -7,11 +7,11 @@ import { MONITOR_TOOL_META } from '../kit/meta/monitor.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { MONITOR_TOOL_NAME } from '../kit/names/monitor.js'
 import { BURST_WINDOW_MS, DELIVERY_INTERVAL_MS } from './watchMailbox.js'
-import { WATCH_STARTED_LINE } from './watchReceipts.js'
 
 export const DEFAULT_TIMEOUT_MS = 300_000
 export const MIN_TIMEOUT_MS = 1_000
 export const MAX_TIMEOUT_MS = 3_600_000
+export const WATCH_STARTED_LINE = 'Monitor started (task '
 
 const DESCRIPTION = `Starts a background watch on a command and delivers each line of its stdout as a notification in the chat while you keep working. A notification is an event of the watch, not a reply from the user, even when it lands while you are waiting for their answer; lines within ${BURST_WINDOW_MS}ms fold into one notification, ongoing output is delivered at most once every ${DELIVERY_INTERVAL_MS / 1000} seconds with its line count and last line, and events that land while the session's usage window is closed are held and delivered together on your first turn after it reopens. The watch ends when the command exits, when its timeout passes with one expiry notice, or, with persistent, when it is stopped or the session ends.`
 

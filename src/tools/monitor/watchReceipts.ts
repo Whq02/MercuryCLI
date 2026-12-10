@@ -8,9 +8,9 @@ import { createSecretRedactor } from '../../platform/secrets/redactSecrets.js'
 import { SHELL_TOOL_NAMES } from '../kit/shellTools.js'
 import { TASK_STOP_TOOL_NAME } from '../kit/names/taskStop.js'
 import { MONITOR_TOOL_NAME } from '../kit/names/monitor.js'
+import { WATCH_STARTED_LINE } from './MonitorTool.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const WATCH_STARTED_LINE = 'Monitor started (task '
 
 interface WatchReceipt {
   toolUseId: string

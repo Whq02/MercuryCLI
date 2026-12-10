@@ -1,6 +1,6 @@
 import type { ToolCall, ToolChecks } from '../kit/tool.js'
 import { nativeSearch } from '../engines/web-search/nativeSearch.js'
-import { nativeSearchFamilyOf } from '../engines/web-search/searchDoor.js'
+import { nativeSearchFamilyOf } from '../engines/web-search/nativeSearchFamily.js'
 import { failureLine } from '../engines/web-search/searchContract.js'
 import type { WebSearchProgress } from '../kit/toolProgress.js'
 import { AbortError } from '../../platform/errors/errors.js'

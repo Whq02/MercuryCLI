@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
-import { nativeSearchFamilyOf } from '../engines/web-search/searchDoor.js'
+import { nativeSearchFamilyOf } from '../engines/web-search/nativeSearchFamily.js'
 import type { WebSearchProgress } from '../kit/toolProgress.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { getProviderSearchPrompt, PROVIDER_SEARCH_TOOL_NAME } from './prompt.js'
