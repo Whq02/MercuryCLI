@@ -49,7 +49,7 @@ const docs = {
   RequestOptions: 'Per-request signal and deadlineMs override for session.request().',
   PromptOptions: 'Per-turn signal, timeoutMs, interruptOnAbort and schema options for session.prompt().',
   MercurySession: 'One mercury runner process hosted over JSON-RPC: prompts go in, rows stream out, asks are answered by your handlers.',
-  connect: 'Start mercury runner and complete initialize, asking for file checkpoints unless checkpoints: false.',
+  connect: 'Start mercury runner and complete initialize within timeoutMs (the protocol deadline for it when not given; null waits without limit), asking for file checkpoints unless checkpoints: false.',
   prewarm: 'connect({ warm: true }): an unclaimed runner to claim before prompting.',
   AgentDefinition: 'An inline agent for agentDefs: the same keys as an agent definition file.',
   defineAgent: 'Check an inline agent definition has a description and a prompt and return a copy.',

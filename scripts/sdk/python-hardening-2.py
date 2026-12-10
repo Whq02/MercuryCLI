@@ -5,7 +5,7 @@ import os
 import signal
 import sys
 import time
-from mercury_cli_sdk import MercuryError, MercuryExitError, MercuryOutcomeError, MercuryTimeoutError, MercuryWireError, assert_completed, connect, run
+from mercury_cli_sdk import METHODS, MercuryError, MercuryExitError, MercuryOutcomeError, MercuryTimeoutError, MercuryWireError, assert_completed, connect, connect_sync, prewarm, run
 
 WINDOWS = os.name == 'nt'
 failures = []
@@ -197,6 +197,40 @@ async def deaf_runner():
     assert error.method == 'initialize' and time.monotonic() - started < 3, time.monotonic() - started
 
 
+async def bounded_connect():
+    deadline = METHODS['initialize']['deadlineMs']
+    assert deadline is not None, 'the wire table gives initialize no deadline'
+    real_wait, real_exec = asyncio.wait_for, asyncio.create_subprocess_exec
+    started = []
+    async def passing(awaitable, timeout=None):
+        return await real_wait(awaitable, 0.025 if timeout is not None and timeout * 1000 == deadline else timeout)
+    async def spying(*args, **kwargs):
+        child = await real_exec(*args, **kwargs)
+        started.append(child)
+        return child
+    asyncio.wait_for, asyncio.create_subprocess_exec = passing, spying
+    try:
+        for name, call in (('connect', lambda: connect(mercury=mercury('deaf-runner'))), ('prewarm', lambda: prewarm(mercury=mercury('deaf-runner'))), ('connect_sync', lambda: asyncio.to_thread(connect_sync, mercury=mercury('deaf-runner')))):
+            task = asyncio.ensure_future(call())
+            done, _ = await asyncio.wait([task], timeout=3)
+            if not done:
+                task.cancel()
+                raise AssertionError(f'{name} with no timeout is still waiting for initialize after the wire deadline passed')
+            error = await expect(task, MercuryTimeoutError)
+            assert error.method == 'initialize' and error.timeout * 1000 == deadline, (name, error)
+            assert len(started) == 1 and started.pop().returncode is not None, f'{name} left its runner running'
+        task = asyncio.ensure_future(connect(mercury=mercury('deaf-runner'), timeout=None))
+        done, _ = await asyncio.wait([task], timeout=0.5)
+        assert not done, task.exception()
+        task.cancel()
+        await expect(task, asyncio.CancelledError)
+        assert started.pop().returncode is not None, 'the cancelled connect left its runner running'
+    finally:
+        asyncio.wait_for, asyncio.create_subprocess_exec = real_wait, real_exec
+        for child in started:
+            if child.returncode is None: child.kill()
+
+
 async def main():
     await check('run: a process killed mid-row raises its exit, not a wire error, and a whole last row without a newline is still read', cut_run)
     await check('session: a runner killed mid-row fails its requests with the exit, not a wire error', cut_runner)
@@ -211,6 +245,7 @@ async def main():
     await check('a stderr, end or error listener that raises is logged and the run still settles', side_channel_errors)
     await check('run: two tasks iterating one run both end, with the run error when it failed', shared_iteration)
     await check('connect with a timeout raises within the bound when the runner neither answers nor ends with its input', deaf_runner)
+    await check("connect, prewarm and connect_sync with no timeout give up at the wire's own deadline for initialize and leave no runner process, and timeout=None waits", bounded_connect)
 
 
 asyncio.run(asyncio.wait_for(main(), 240))

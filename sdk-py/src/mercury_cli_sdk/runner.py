@@ -509,8 +509,8 @@ class MercurySession(Settles, TypedRequests):
         finally: self._waiters.pop(future, None)
 
 
-async def connect(*, warm: bool = False, checkpoints: bool = True, timeout: float | None = None, on_read_text_file: ReadTextFileHandler | None = None, on_write_text_file: WriteTextFileHandler | None = None, on_permission_request: PermissionHandler | None = None, on_elicitation: ElicitationHandler | None = None, handlers: Mapping[str, HostHandler] | None = None, capabilities: Mapping[str, Any] | None = None, host: InitializeParamsHost | None = None, schema: StructuredSchema[Any] | str | dict[str, Any] | None = None, options: RunOptions | None = None, **kwargs: Unpack[ConnectKwargs]) -> MercurySession:
-    """Start ``mercury runner`` and complete ``initialize`` (within ``timeout`` seconds when given), asking for file checkpoints unless ``checkpoints=False``; the keyword arguments are ``RunOptions`` fields."""
+async def connect(*, warm: bool = False, checkpoints: bool = True, timeout: float | None | DefaultTimeout = DEFAULT_TIMEOUT, on_read_text_file: ReadTextFileHandler | None = None, on_write_text_file: WriteTextFileHandler | None = None, on_permission_request: PermissionHandler | None = None, on_elicitation: ElicitationHandler | None = None, handlers: Mapping[str, HostHandler] | None = None, capabilities: Mapping[str, Any] | None = None, host: InitializeParamsHost | None = None, schema: StructuredSchema[Any] | str | dict[str, Any] | None = None, options: RunOptions | None = None, **kwargs: Unpack[ConnectKwargs]) -> MercurySession:
+    """Start ``mercury runner`` and complete ``initialize`` within ``timeout`` seconds (the protocol's deadline for it when not given; ``None`` waits without limit), asking for file checkpoints unless ``checkpoints=False``; the keyword arguments are ``RunOptions`` fields."""
     overrides: dict[str, Any] = dict(kwargs)
     if schema is not None: overrides['schema'] = schema
     opts = replace(options, **overrides) if options is not None else RunOptions(**overrides)
@@ -541,6 +541,6 @@ async def connect(*, warm: bool = False, checkpoints: bool = True, timeout: floa
         raise
 
 
-async def prewarm(*, checkpoints: bool = True, timeout: float | None = None, on_read_text_file: ReadTextFileHandler | None = None, on_write_text_file: WriteTextFileHandler | None = None, on_permission_request: PermissionHandler | None = None, on_elicitation: ElicitationHandler | None = None, handlers: Mapping[str, HostHandler] | None = None, capabilities: Mapping[str, Any] | None = None, host: InitializeParamsHost | None = None, schema: StructuredSchema[Any] | str | dict[str, Any] | None = None, options: RunOptions | None = None, **kwargs: Unpack[ConnectKwargs]) -> MercurySession:
+async def prewarm(*, checkpoints: bool = True, timeout: float | None | DefaultTimeout = DEFAULT_TIMEOUT, on_read_text_file: ReadTextFileHandler | None = None, on_write_text_file: WriteTextFileHandler | None = None, on_permission_request: PermissionHandler | None = None, on_elicitation: ElicitationHandler | None = None, handlers: Mapping[str, HostHandler] | None = None, capabilities: Mapping[str, Any] | None = None, host: InitializeParamsHost | None = None, schema: StructuredSchema[Any] | str | dict[str, Any] | None = None, options: RunOptions | None = None, **kwargs: Unpack[ConnectKwargs]) -> MercurySession:
     """``connect(warm=True)``: an unclaimed runner to ``claim`` before prompting."""
     return await connect(warm=True, checkpoints=checkpoints, timeout=timeout, on_read_text_file=on_read_text_file, on_write_text_file=on_write_text_file, on_permission_request=on_permission_request, on_elicitation=on_elicitation, handlers=handlers, capabilities=capabilities, host=host, schema=schema, options=options, **kwargs)

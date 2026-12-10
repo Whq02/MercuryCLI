@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { connect, MercuryExitError, MercuryTimeoutError, rowOf, run } from '../../sdk/src/index.ts'
+import { connect, MercuryError, MercuryExitError, MercuryTimeoutError, METHODS, prewarm, rowOf, run } from '../../sdk/src/index.ts'
 import { fixtureOutcomeRow, fixtureSessionRow, fixtureTurn } from '../../sdk/src/testing.ts'
 import { PYTHON } from './runtime.ts'
 
@@ -30,7 +30,7 @@ else if (scenario === 'late-run') setTimeout(() => { line(session); setTimeout((
 else if (scenario === 'hang-run') { process.stderr.write('up\\n'); line(session); setInterval(() => {}, 1000) }
 else if (scenario === 'text-run') { line(session); line(text); line(outcome) }
 else if (scenario === 'stderr-run') { process.stderr.write('a warning line\\n'); line(session); line(outcome) }
-else if (scenario === 'deaf-runner') setInterval(() => {}, 1000)
+else if (scenario === 'deaf-runner') { process.stderr.write('pid ' + process.pid + '\\n'); setInterval(() => {}, 1000) }
 else if (scenario === 'failed-run') { line(session); line(failed) }
 else if (scenario === 'cut-alive-run') { line(session); writeSync(1, JSON.stringify(text).slice(0, 40)); closeSync(1); setInterval(() => {}, 1000) }
 else if (scenario === 'after-outcome-run') { line(session); line(outcome); writeSync(1, JSON.stringify(text).slice(0, 40)) }
@@ -76,6 +76,44 @@ try {
     const started = performance.now()
     await assert.rejects(connect({ mercury: mercury('deaf-runner'), timeoutMs: 100 }), error => error instanceof MercuryTimeoutError && error.method === 'initialize')
     assert(performance.now() - started < 3000, `the timeout error took ${Math.round(performance.now() - started)} ms`)
+  })
+  await check("connect and prewarm with no timeoutMs give up at the wire's own deadline for initialize and leave no runner process, and timeoutMs: null arms no deadline", async () => {
+    const real = globalThis.setTimeout
+    const deadline = METHODS.initialize.deadlineMs
+    assert(deadline !== null, 'the wire table gives initialize no deadline')
+    let expire: (() => void) | undefined
+    globalThis.setTimeout = ((callback: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+      if (ms !== deadline) return real(callback, ms, ...args)
+      expire = () => callback(...args)
+      return real(() => {}, 0)
+    }) as typeof setTimeout
+    const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+    const boot = (open: typeof connect, options: { timeoutMs?: null; signal?: AbortSignal }) => {
+      expire = undefined
+      let up!: (pid: number) => void
+      const runner = new Promise<number>(resolve => { up = resolve })
+      const settled = open({ ...options, mercury: mercury('deaf-runner'), onStderr: chunk => { const said = /^pid (\d+)$/m.exec(chunk); if (said) up(Number(said[1])) } }).then(session => session.close().then(() => 'connected'), (reason: unknown) => reason)
+      return { runner: within(10000, runner), settled: within(10000, settled) }
+    }
+    try {
+      for (const [name, open] of [['connect', connect], ['prewarm', prewarm as typeof connect]] as const) {
+        const { runner, settled } = boot(open, {})
+        const pid = await runner
+        assert(expire, `${name} armed no timer at the wire's deadline of ${deadline} ms`)
+        expire()
+        const reason = await settled
+        assert(reason instanceof MercuryTimeoutError && reason.method === 'initialize' && reason.timeoutMs === deadline, `${name}: ${String(reason)}`)
+        assert(!alive(pid), `${name} left its runner ${pid} running`)
+      }
+      const stop = new AbortController()
+      const { runner, settled } = boot(connect, { timeoutMs: null, signal: stop.signal })
+      const pid = await runner
+      assert.equal(expire, undefined, 'connect armed a timer at the wire deadline although timeoutMs was null')
+      stop.abort()
+      const reason = await settled
+      assert(reason instanceof MercuryError && reason.message === 'initialize: cancelled', String(reason))
+      assert(!alive(pid), `the cancelled connect left its runner ${pid} running`)
+    } finally { globalThis.setTimeout = real }
   })
   if (!windows) await check('a run whose child closes its output mid-row and stays alive is ended and rejects with its exit, not left waiting', async () => {
     const alive = run({ mercury: mercury('cut-alive-run'), prompt: 'x' })
