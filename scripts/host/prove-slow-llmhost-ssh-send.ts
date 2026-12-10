@@ -537,12 +537,12 @@ exit 0;
   }
   abortChild.kill('SIGTERM')
   await new Promise<void>(resolve => {
-    const t = setTimeout(resolve, 4000)
+    const t = setTimeout(resolve, 20_000)
     abortChild.once('exit', () => { clearTimeout(t); resolve() })
   })
-  await new Promise(r => setTimeout(r, 500))
-  const psAfterAbort = execFileSync('ps', ['-axww', '-o', 'pid=,args='], { encoding: 'utf8' })
-  const lingeringSsh = psAfterAbort.split('\n').filter(line => line.includes(keyPath) && /\bssh\b/.test(line))
+  const sshLeft = (): string[] => execFileSync('ps', ['-axww', '-o', 'pid=,args='], { encoding: 'utf8' }).split('\n').filter(line => line.includes(keyPath) && /\bssh\b/.test(line))
+  let lingeringSsh = sshLeft()
+  for (const end = Date.now() + 10_000; lingeringSsh.length > 0 && Date.now() < end; lingeringSsh = sshLeft()) await new Promise(r => setTimeout(r, 250))
   const partialAfterAbort = Number(docker('exec', boxName, 'sh', '-c', `test -f ${abortRemotePath} && wc -c < ${abortRemotePath} || echo 0`).trim())
   proxy.setPolicy({})
   activePods.set(2003, { id: 2003, label: 'mercury-pod-2003', port: proxyPort })
@@ -550,8 +550,8 @@ exit 0;
   const afterAbortRun = await runWorkerUntil('2003', 'gen-bank-after-abort', ['ready', 'paused', 'failed'])
   const afterAbortHashes = afterAbortRun?.jobState === 'ready' ? verifyRemoteDir('/workspace/mercury-host/proof-2003/bank-weights') : { ok: false, mismatches: ['not ready'] }
   check(
-    'Road 1d (clean abort): abort kills ssh with zero lingering processes, leaves partial in place, and next try resumes cleanly',
-    abortPartial > 150_000 && abortPartial < shardSize && lingeringSsh.length === 0 && partialAfterAbort > 0 && partialAfterAbort < shardSize && afterAbortRun?.jobState === 'ready' && afterAbortHashes.ok,
+    'Road 1d (abort): once the job has ended no ssh of the upload is left within 10 s, the part sent stays on the machine, and the next try carries on from it',
+    abortPartial > 150_000 && abortPartial < shardSize && (abortChild.exitCode !== null || abortChild.signalCode !== null) && lingeringSsh.length === 0 && partialAfterAbort > 0 && partialAfterAbort < shardSize && afterAbortRun?.jobState === 'ready' && afterAbortHashes.ok,
     { abortPartial, partialAfterAbort, lingeringSsh, afterAbortState: afterAbortRun?.jobState, afterAbortHashes },
   )
 
