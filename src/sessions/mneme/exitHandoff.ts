@@ -1,6 +1,6 @@
 import { agyOwnsTranscript } from '../../models/catalogue/utilityModel.js'
 import { getLastCacheSafeParams } from '../../crew/agents/forkedAgent.js'
-import { isUnattendedRun } from '../../screen/cockpit/runtimePosture.js'
+import { isUnattendedRun } from '../../engine/posture/runtimePosture.js'
 import type { NonNullableUsage } from '../../engine/request-parts/emptyUsage.js'
 import { askForHandoff, handoffAsked, handoffNotice, inThousands, type AskRunner } from './handoffAsk.js'
 import { ledgerEntryOf } from './ledger.js'

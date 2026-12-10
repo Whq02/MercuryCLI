@@ -2,26 +2,40 @@ import type { Tool } from '../../tools/kit/tool.js'
 import type { ToolView, ToolViewTarget } from './contract.js'
 import { apolloReviewToolView } from './apolloReview.js'
 import { asepriteToolView } from './aseprite.js'
+import { askAdvisorToolView } from './askAdvisor.js'
+import { askUserQuestionToolView } from './askUserQuestion.js'
 import { astEditToolView } from './astEdit.js'
 import { astSearchToolView } from './astSearch.js'
 import { bashToolView } from './bash.js'
+import { blenderToolView } from './blender.js'
 import { browserToolView } from './browser.js'
+import { changeSetToolView } from './changeSet.js'
 import { checkpointToolView } from './checkpoint.js'
+import { computerToolView } from './computer.js'
+import { contextLeftToolView } from './contextLeft.js'
+import { copyeditToolView } from './copyedit.js'
 import { crewBoardToolView } from './crewBoard.js'
+import { crewmateToolView } from './crewmate.js'
 import { cronCreateToolView, cronDeleteToolView, cronListToolView } from './cron.js'
 import { debugToolView } from './debug.js'
+import { documentToolView } from './document.js'
 import { editToolView } from './edit.js'
 import { enterWorktreeToolView } from './enterWorktree.js'
+import { evalToolView } from './eval.js'
 import { exitWorktreeToolView } from './exitWorktree.js'
 import { gitToolView } from './git.js'
 import { globToolView } from './glob.js'
+import { godotToolView } from './godot.js'
 import { grepToolView } from './grep.js'
 import { inspectToolView } from './inspect.js'
+import { jevEvalToolView } from './jevEval.js'
 import { journalToolView } from './journal.js'
 import { journeyToolView } from './journey.js'
 import { launchToolView } from './launch.js'
 import { listMcpResourcesToolView } from './listMcpResources.js'
+import { lspToolViews } from './lsp.js'
 import { mcpToolView } from './mcp.js'
+import { mcpAuthToolViewOf } from './mcpAuth.js'
 import {
   correctToolView,
   recallToolView,
@@ -34,16 +48,24 @@ import { powershellToolView } from './powershell.js'
 import { readMcpResourceToolView } from './readMcpResource.js'
 import { readToolView } from './read.js'
 import { recordConventionToolView } from './recordConvention.js'
+import { resumeCrewmateToolView } from './resumeCrewmate.js'
 import { rewindToolView } from './rewind.js'
 import { scheduleWakeupToolView } from './scheduleWakeup.js'
 import { serviceToolView } from './service.js'
+import { skillToolView } from './skill.js'
 import { sleepToolView } from './sleep.js'
 import { structureToolView } from './structure.js'
 import { structuredOutputToolView } from './structuredOutput.js'
+import { taskCreateToolView } from './taskCreate.js'
+import { taskGetToolView } from './taskGet.js'
+import { taskListToolView } from './taskList.js'
 import { taskStopToolView } from './taskStop.js'
+import { taskUpdateToolView } from './taskUpdate.js'
 import { testToolView } from './test.js'
 import { testingPermissionToolView } from './testingPermission.js'
+import { toolSearchToolView } from './toolSearch.js'
 import { transactionToolView } from './transaction.js'
+import { unityToolView } from './unity.js'
 import { videoToolView } from './video.js'
 import { webFetchToolView } from './webFetch.js'
 import { providerSearchToolView, webSearchToolView } from './webSearch.js'
@@ -119,6 +141,27 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   videoToolView,
   apolloReviewToolView,
   astSearchToolView,
+  taskCreateToolView,
+  taskGetToolView,
+  taskListToolView,
+  taskUpdateToolView,
+  toolSearchToolView,
+  documentToolView,
+  evalToolView,
+  contextLeftToolView,
+  askAdvisorToolView,
+  jevEvalToolView,
+  copyeditToolView,
+  blenderToolView,
+  godotToolView,
+  unityToolView,
+  computerToolView,
+  resumeCrewmateToolView,
+  changeSetToolView,
+  askUserQuestionToolView,
+  ...lspToolViews,
+  skillToolView,
+  crewmateToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
@@ -148,6 +191,8 @@ function findSpecialToolView(target: string | ToolViewTarget): ToolView | undefi
   const name = typeof target === 'string' ? target : target.name
   const lower = name.toLowerCase()
   if (lower === 'crewboard') return crewBoardToolView
+  const mcpAuthView = typeof target === 'string' ? undefined : mcpAuthToolViewOf(target)
+  if (mcpAuthView !== undefined) return mcpAuthView
   if (
     (typeof target === 'object' && target !== null && target.isMcp === true) ||
     lower === 'mcp' ||

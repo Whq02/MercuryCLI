@@ -12,14 +12,10 @@ import { resolveVulcanClient, type VulcanResult } from '../../integrations/vulca
 import { fileHistoryEnabled, fileHistoryTrackEdit } from '../engines/change-transaction/fileHistory.js'
 import { vulcanLiteMode } from '../../integrations/vulcan/vulcanGates.js'
 import { VULCAN_STEP_WALL_MS_PER_FRAME, vulcanOp, vulcanCategories } from '../../integrations/vulcan-optable/optable.generated.js'
-import { GODOT_TOOL_NAME, getGodotToolDescription } from './prompt.js'
-import {
-  formatBridgeResult,
-  renderBridgeToolResultMessage,
-  renderBridgeToolUseErrorMessage,
-  renderBridgeToolUseMessage,
-  summarizeBridgeArgs,
-} from '../kit/bridgeToolRows.js'
+import { getGodotToolDescription } from './prompt.js'
+import { formatBridgeResult, summarizeBridgeArgs } from '../kit/bridgeText.js'
+import { GODOT_TOOL_META } from '../kit/meta/godot.js'
+import { GODOT_TOOL_NAME } from '../kit/names/godot.js'
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -191,7 +187,7 @@ export const GodotTool = buildTool({
   async prompt() {
     return getGodotToolDescription()
   },
-  userFacingName: () => 'Godot',
+  userFacingName: GODOT_TOOL_META.userFacingName,
   shouldDefer: true,
   get inputSchema(): SchemaType {
     return inputSchema()
@@ -199,9 +195,7 @@ export const GodotTool = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly(input: Input) {
-    return vulcanOp(input.op)?.cls === 'read'
-  },
+  isReadOnly: GODOT_TOOL_META.isReadOnly,
   async checkPermissions(input: Input) {
     const spec = vulcanOp(input.op)
     if (!spec || spec.cls === 'read') {
@@ -274,9 +268,6 @@ export const GodotTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage: renderBridgeToolUseMessage,
-  renderToolUseErrorMessage: renderBridgeToolUseErrorMessage,
-  renderToolResultMessage: renderBridgeToolResultMessage,
   extractSearchText({ result }) {
     return result ?? ''
   },

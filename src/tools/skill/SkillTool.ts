@@ -28,7 +28,7 @@ import { resolveSkillModelOverride } from '../../models/catalogue/engineModel.js
 import { getRuleByContentsForToolName } from '../../permissions/rules/permissionDoor.js'
 import { suggestionForExactCommand } from '../../permissions/rules/shellRuleMatching.js'
 import { ruleSentence } from '../../permissions/rules/ruleReason.js'
-import { recordSkillUsage } from '../../screen/suggestions/skillUsage.js'
+import { recordSkillUsage } from '../../integrations/skills/skillUsage.js'
 import { createAgentId } from '../../platform/primitives/uuid.js'
 import { runCrewmate } from '../crewmate/runCrewmate.js'
 import { evaluateLaunchAuthority } from '../../daemon/switchboard/launchAuthority.js'
@@ -37,14 +37,8 @@ import { GLOB_TOOL_NAME } from '../glob/prompt.js'
 import { GREP_TOOL_NAME } from '../grep/prompt.js'
 import { getToolUseIDFromParentMessage, tagMessagesWithToolUseID } from '../kit/toolUseIds.js'
 import { SKILL_TOOL_NAME } from '../kit/names/skill.js'
+import { SKILL_TOOL_META } from '../kit/meta/skill.js'
 import { getPrompt } from './prompt.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolUseRejectedMessage,
-} from './rows.js'
 import { processPromptSlashCommand } from '../../engine/user-input/processSlashCommand.js'
 import type { PermissionUpdate } from '../../permissions/rules/permissions.js'
 
@@ -420,7 +414,9 @@ async function runInlineSkill(
 }
 
 export const SkillTool: Tool<InputSchema, Output, SkillToolProgress> = buildTool({
-  name: SKILL_TOOL_NAME,
+  name: SKILL_TOOL_META.name,
+  userFacingName: SKILL_TOOL_META.userFacingName,
+  isReadOnly: SKILL_TOOL_META.isReadOnly,
   searchHint: 'invoke a slash-command skill by name',
   maxResultSizeChars: 100_000,
   get inputSchema(): InputSchema {
@@ -591,9 +587,4 @@ export const SkillTool: Tool<InputSchema, Output, SkillToolProgress> = buildTool
       content: `Launching skill: ${output.commandName}`,
     }
   },
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolUseRejectedMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
 } satisfies ToolDef<InputSchema, Output, SkillToolProgress>)

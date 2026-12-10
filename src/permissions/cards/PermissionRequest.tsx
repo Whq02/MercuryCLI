@@ -14,17 +14,17 @@ import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
 import { MONITOR_TOOL_NAME } from '../../tools/kit/names/monitor.js'
 import { POWERSHELL_TOOL_NAME } from '../../tools/kit/names/powershell.js'
 import { WEB_FETCH_TOOL_NAME } from '../../tools/kit/names/webFetch.js'
-import { ChangeSetTool } from '../../tools/change-set/ChangeSetTool.js'
+import { CHANGESET_TOOL_NAME } from '../../tools/kit/names/changeSet.js'
 import { EDIT_TOOL_NAME } from '../../tools/kit/names/edit.js'
 import { WRITE_TOOL_NAME } from '../../tools/kit/names/write.js'
 import { READ_TOOL_NAME } from '../../tools/kit/names/read.js'
 import { GLOB_TOOL_NAME } from '../../tools/kit/names/glob.js'
 import { GREP_TOOL_NAME } from '../../tools/kit/names/grep.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../../tools/kit/names/notebookEdit.js'
-import { SkillTool } from '../../tools/skill/SkillTool.js'
+import { SKILL_TOOL_NAME } from '../../tools/kit/names/skill.js'
 import { BROWSER_TOOL_NAME } from '../../tools/kit/names/browser.js'
 import { APOLLO_REVIEW_TOOL_NAME } from '../../tools/kit/names/apolloReview.js'
-import { AskUserQuestionTool } from '../../tools/ask-question/AskUserQuestionTool.js'
+import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/kit/names/askUserQuestion.js'
 import { RECORD_CONVENTION_TOOL_NAME } from '../../tools/kit/names/recordConvention.js'
 import { GIT_TOOL_NAME } from '../../tools/kit/names/git.js'
 import { CORRECT_TOOL_NAME, RETAIN_TOOL_NAME } from '../../tools/kit/names/memory.js'
@@ -48,7 +48,7 @@ import { SkillPermissionRequest } from './skill/SkillPermissionRequest.js'
 import { WebFetchPermissionRequest } from './web-fetch/WebFetchPermissionRequest.js'
 import { BrowserPermissionRequest } from './browser/BrowserPermissionRequest.js'
 import { ComputerPermissionRequest } from './computer/ComputerPermissionRequest.js'
-import { COMPUTER_TOOL_NAME } from '../../integrations/desktop/toolName.js'
+import { COMPUTER_TOOL_NAME } from '../../tools/kit/names/computer.js'
 import { Box, Text } from '../../screen/themedRenderer.js'
 import { truncateToLines } from '../../platform/text/strings.js'
 import { ConsentBodyText } from './ConsentBodyText.js'
@@ -175,7 +175,7 @@ export function PermissionRequest(props: PermissionRequestProps): React.ReactNod
       onReject()
       toolUseConfirm.onReject()
     },
-    toolUseConfirm.tool !== AskUserQuestionTool,
+    toolUseConfirm.tool.name !== ASK_USER_QUESTION_TOOL_NAME,
   )
   const tool = toolUseConfirm.tool
   const key = toolUseConfirm.toolUseID
@@ -183,7 +183,7 @@ export function PermissionRequest(props: PermissionRequestProps): React.ReactNod
   if (mediaKind) return <MediaPermissionRequest key={key} {...props} kind={mediaKind} />
 
   if (tool.name === EDIT_TOOL_NAME) return <FileEditPermissionRequest key={key} {...props} />
-  if (tool === ChangeSetTool) return <ChangeSetPermissionRequest key={key} {...props} />
+  if (tool.name === CHANGESET_TOOL_NAME) return <ChangeSetPermissionRequest key={key} {...props} />
   if (tool.name === WRITE_TOOL_NAME) return <FileWritePermissionRequest key={key} {...props} />
   if (tool.name === BASH_TOOL_NAME) return <BashPermissionRequest key={key} {...props} />
   if (tool.name === MONITOR_TOOL_NAME) return <MonitorPermissionRequest key={key} {...props} />
@@ -196,8 +196,8 @@ export function PermissionRequest(props: PermissionRequestProps): React.ReactNod
   if ((tool.name === CORRECT_TOOL_NAME || tool.name === RETAIN_TOOL_NAME) && isMemoryRuleCard(toolUseConfirm)) return <MemoryRulePermissionRequest key={key} {...props} />
   if (tool.name === GIT_TOOL_NAME) return <GitPermissionRequest key={key} {...props} />
   if (tool.name === APOLLO_REVIEW_TOOL_NAME) return <ApolloReviewPermissionRequest key={key} {...props} />
-  if (tool === SkillTool) return <SkillPermissionRequest key={key} {...props} />
-  if (tool === AskUserQuestionTool) {
+  if (tool.name === SKILL_TOOL_NAME) return <SkillPermissionRequest key={key} {...props} />
+  if (tool.name === ASK_USER_QUESTION_TOOL_NAME) {
     return <QuestionPermissionRequest key={key} {...props} />
   }
   if (tool.name === GLOB_TOOL_NAME || tool.name === GREP_TOOL_NAME || tool.name === READ_TOOL_NAME) {

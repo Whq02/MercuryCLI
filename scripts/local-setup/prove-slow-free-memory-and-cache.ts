@@ -134,7 +134,7 @@ function standInExecFile(...call) {
       ? VM_STAT
       : file === 'osascript' && argv.some(arg => String(arg).includes('recommendedMaxWorkingSetSize'))
         ? \`\${5461 * 1024 ** 2} Apple M1\\n\`
-        : file === 'sysctl'
+        : file === 'sysctl' || file === '/usr/sbin/sysctl'
           ? ''
           : undefined
   if (answer !== undefined) {

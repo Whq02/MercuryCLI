@@ -1,7 +1,7 @@
 import { crewFrameJson, proseForCaller } from '../../engine/message-shapes/crewFrames.js'
 import { z } from 'zod/v4'
 import type { Tool, ToolDef } from '../../tools/kit/tool.js'
-import { boardLabelKey, boardReachWords, type BoardEvent, type BoardHost, type BoardModule, type BoardPost, type BoardPrincipal, type BoardRead, type BoardSeat, type BoardStore } from './contracts.js'
+import { boardLabelKey, type BoardEvent, type BoardHost, type BoardModule, type BoardPost, type BoardPrincipal, type BoardRead, type BoardSeat, type BoardStore } from './contracts.js'
 import { WHEEL_STEP_ROWS } from '../../screen/widgets/composerFloor.js'
 import { open } from './store.js'
 import { normalize } from './store/shared.js'
@@ -129,8 +129,6 @@ export function tool(host: BoardHost, store: () => BoardStore | null): Tool {
       if ('ok' in result && result.ok === false && result.reason?.startsWith('no seat named ')) return { type: 'tool_result', tool_use_id: toolUseId, content: proseForCaller(result.reason), is_error: true }
       return { type: 'tool_result', tool_use_id: toolUseId, content: crewFrameJson(result) }
     },
-    renderToolUseMessage(input) { return input.op },
-    renderToolResultMessage(result) { return 'reason' in result ? String(result.reason ?? '') : 'events' in result ? `${result.events.length} posts` : 'reach' in result && result.reach ? `Posted · ${boardReachWords(result.reach)}` : 'Posted' },
     extractSearchText(result) {
       if ('events' in result) return (result.events as BoardEvent[]).map(event => [event.authorName, event.team, event.kind, event.about, event.text].filter(Boolean).join(' ')).join('\n')
       return 'reason' in result ? String(result.reason ?? '') : ''

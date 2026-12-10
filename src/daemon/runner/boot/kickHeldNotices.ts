@@ -1,5 +1,5 @@
 import { getCommandQueue, subscribeToCommandQueue } from '../messageQueueManager.js'
-import { isHeldNotice, isOperatorLine } from '../../../screen/composer/input-core/command-queue.js'
+import { isHeldNotice, isOperatorLine } from '../../../engine/command-queue/commandQueue.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 
 function run(ports: RunnerPorts): BootMade<'heldNoticeWaits'> {

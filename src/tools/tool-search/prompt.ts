@@ -5,7 +5,7 @@ import type { Message } from '../../engine/message-shapes/message.js'
 import { deferralWireFormFor, type DeferralWireForm } from '../../models/roads/deferralWire.js'
 import { qualifiedIdSpaceOf } from '../../models/roads/idSpaces.js'
 import { localPromptProfileApplies } from '../../models/roads/localPromptProfile.js'
-import { isUnattendedRun } from '../../screen/cockpit/runtimePosture.js'
+import { isUnattendedRun } from '../../engine/posture/runtimePosture.js'
 import { TOOL_SEARCH_TOOL_NAME } from '../kit/names/toolSearch.js'
 import {
   isSaturnExemptEnabled,

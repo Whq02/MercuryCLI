@@ -11,10 +11,10 @@ import {
   type CommitKind,
   type PrAction,
 } from '../../tools/kit/gitOperationTracking.js'
-import { TOOL_SEARCH_TOOL_NAME } from '../../tools/tool-search/prompt.js'
+import { TOOL_SEARCH_TOOL_NAME } from '../../tools/kit/names/toolSearch.js'
 import { TASK_CREATE_TOOL_NAME } from '../../tools/kit/names/taskCreate.js'
-import { TASK_GET_TOOL_NAME } from '../../tools/task-get/constants.js'
-import { TASK_LIST_TOOL_NAME } from '../../tools/task-list/constants.js'
+import { TASK_GET_TOOL_NAME } from '../../tools/kit/names/taskGet.js'
+import { TASK_LIST_TOOL_NAME } from '../../tools/kit/names/taskList.js'
 import { TASK_UPDATE_TOOL_NAME } from '../../tools/kit/names/taskUpdate.js'
 import type {
   CollapsedReadSearchGroup,

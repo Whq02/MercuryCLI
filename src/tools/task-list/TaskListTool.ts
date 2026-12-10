@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getTaskListId, isTaskToolsEnabled, listTasks, TASK_STATUSES } from '../../engine/task-framework/tasks.js'
-import { TASK_LIST_TOOL_NAME } from './constants.js'
+import { TASK_LIST_TOOL_META } from '../kit/meta/taskList.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
 
 const inputSchema = lazySchema(() => z.strictObject({}))
@@ -40,14 +40,14 @@ async function rowsOfCurrentList(): Promise<Output> {
 }
 
 export const TaskListTool = buildTool({
-  name: TASK_LIST_TOOL_NAME,
+  name: TASK_LIST_TOOL_META.name,
   maxResultSizeChars: 100_000,
   shouldDefer: true,
   searchHint: 'list all tasks in the task list',
   isEnabled: () => isTaskToolsEnabled(),
-  isReadOnly: () => true,
+  isReadOnly: TASK_LIST_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
-  userFacingName: () => TASK_LIST_TOOL_NAME,
+  userFacingName: TASK_LIST_TOOL_META.userFacingName,
   get inputSchema(): InputSchema {
     return inputSchema()
   },
@@ -63,7 +63,6 @@ export const TaskListTool = buildTool({
   async call() {
     return { data: await rowsOfCurrentList() }
   },
-  renderToolUseMessage: () => null,
   mapToolResultToToolResultBlockParam(output, toolUseID) {
     return {
       tool_use_id: toolUseID,

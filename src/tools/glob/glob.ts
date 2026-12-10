@@ -5,41 +5,11 @@ import { resolveRelativePatternPrefix } from './globPrefix.js'
 
 import type { ToolPermissionContext } from '../kit/tool.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
-import { globSearchDepth, normalizeGlobPattern, resolveSearchGlob } from './globPattern.js'
+import { extractGlobBaseDirectory, globSearchDepth, normalizeGlobPattern, resolveSearchGlob } from './globPattern.js'
 import { getFileReadIgnorePatterns, normalizePatternsToPath, readDenialFilter } from '../../permissions/rules/filesystem.js'
-import { ensureDriveRootSeparator } from '../../platform/host-os/paths.js'
 import { getFsImplementation, safeResolvePath } from '../../platform/files/fsOperations.js'
 import { ripGrepAnswer } from '../../platform/shell/ripgrep.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-
-function lastSeparatorIndex(value: string): number {
-  const slashIndex = value.lastIndexOf('/')
-  if (sep === '/') return slashIndex
-  return Math.max(slashIndex, value.lastIndexOf(sep))
-}
-
-export function extractGlobBaseDirectory(pattern: string): { baseDir: string; relativePattern: string } {
-  const metaIndex = pattern.search(/[*?[{]/)
-  const staticPrefix = metaIndex === -1 ? pattern : pattern.slice(0, metaIndex)
-  const sepIndex = lastSeparatorIndex(staticPrefix)
-  if (sepIndex === -1) {
-    return {
-      baseDir: metaIndex === -1 ? dirname(pattern) : '',
-      relativePattern: pattern,
-    }
-  }
-  if (sepIndex === 0) {
-    return { baseDir: pattern.slice(0, 1), relativePattern: pattern.slice(1) }
-  }
-  return {
-    baseDir: fixDrive(pattern.slice(0, sepIndex)),
-    relativePattern: pattern.slice(sepIndex + 1),
-  }
-}
-
-function fixDrive(baseDir: string): string {
-  return ensureDriveRootSeparator(baseDir)
-}
 
 function envFlagDefaultOn(name: string): boolean {
   const raw = flagEnv(name)

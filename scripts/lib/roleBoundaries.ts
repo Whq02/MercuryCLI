@@ -42,7 +42,7 @@ export const FORBIDDEN_SUBTREES: Readonly<Record<RoleName, readonly string[]>> =
     'src/tools/computer/',
     'src/tools/browser/',
     'src/tools/godot/',
-    'src/tools/crewmate/CrewmateTool.tsx',
+    'src/tools/crewmate/CrewmateTool.ts',
     'src/screen/renderer/root.ts',
     'src/screen/renderer/screenInstance.tsx',
     'src/screen/chat/',

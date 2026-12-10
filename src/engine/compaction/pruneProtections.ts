@@ -1,5 +1,5 @@
 
-import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/ask-question/prompt.js'
+import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/kit/names/askUserQuestion.js'
 import { TOOL_SEARCH_TOOL_NAME } from '../../tools/kit/names/toolSearch.js'
 
 export const PROTECTED_TOOL_NAMES: ReadonlySet<string> = new Set([
