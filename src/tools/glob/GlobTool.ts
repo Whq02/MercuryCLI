@@ -3,24 +3,21 @@ import { isAbsolute } from 'node:path'
 
 import { z } from 'zod/v4'
 
-import { buildTool, type CanUseToolFn, type Tool, type ToolUseContext } from '../kit/tool.js'
-import type { AssistantMessage } from '../../engine/message-shapes/message.js'
+import type { Tool, ToolUseContext } from '../kit/tool.js'
+import { listedTool } from '../kit/listedTool.js'
 import { remoteSearchRoot } from '../../platform/remote-file-target/target.js'
 import { checkReadPermissionForTool, checkUncPathPermission } from '../../permissions/rules/filesystem.js'
 import { windowsPathNeedsPermission } from '../../permissions/rules/windowsPath.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { FILE_NOT_FOUND_CWD_NOTE } from '../../platform/files/file.js'
-import { glob, extractGlobBaseDirectory } from './glob.js'
-import { globSearchDepth, normalizeGlobPattern } from './globPattern.js'
+import { extractGlobBaseDirectory } from './globPattern.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { suggestPathUnderCwd } from '../../platform/files/file.js'
-import { NUL_PATH_MESSAGE, controlCharacterPathRefusal, expandPath, hasNulByte, toRelativePath } from '../../platform/files/path.js'
+import { NUL_PATH_MESSAGE, controlCharacterPathRefusal, expandPath, hasNulByte } from '../../platform/files/path.js'
 import { DESCRIPTION, GLOB_TOOL_NAME } from './prompt.js'
 import { GLOB_TOOL_META } from '../kit/meta/glob.js'
 
-
-const DEFAULT_RESULT_LIMIT = 100
 
 function ignoredPathsLine(ignored: number): string {
   return `· ${ignored.toLocaleString('en-US')} ${ignored === 1 ? 'path' : 'paths'} under ignore rules not listed`
@@ -56,7 +53,7 @@ const outputSchema = z.object({
   incomplete: z.string().optional(),
 })
 
-function searchRootFor(path?: string, pattern?: string): string {
+export function searchRootFor(path?: string, pattern?: string): string {
   if (path) return expandPath(path)
   if (pattern && isAbsolute(pattern)) {
     const { baseDir } = extractGlobBaseDirectory(pattern)
@@ -69,22 +66,8 @@ function globToolItself(): Tool {
   return GlobTool
 }
 
-function splitRemotePrefix(pattern: string): { within: string; remainder: string } {
-  const parts = normalizeGlobPattern(pattern).split('/')
-  let count = 0
-  while (count < parts.length - 1) {
-    const part = parts[count]!
-    if (part === '' || part === '.' || part === '..' || /[*?[\]{}\\]/.test(part)) break
-    count++
-  }
-  return {
-    within: parts.slice(0, count).join('/'),
-    remainder: parts.slice(count).join('/'),
-  }
-}
-
-export const GlobTool = buildTool({
-  name: GLOB_TOOL_META.name,
+export const GlobTool = listedTool({
+  name: GLOB_TOOL_NAME,
   maxResultSizeChars: 100_000,
   straightQuoteInputs: ['pattern', 'path'],
   inputSchema,
@@ -179,78 +162,6 @@ export const GlobTool = buildTool({
       throw error
     }
     return { result: true }
-  },
-  async call(
-    input: Input,
-    context: ToolUseContext,
-    canUseTool?: CanUseToolFn,
-    parentMessage?: AssistantMessage,
-  ): Promise<{ data: Output }> {
-    const start = Date.now()
-    const limit = context.globLimits?.maxResults ?? DEFAULT_RESULT_LIMIT
-    const remote = remoteSearchRoot(input.path, input.pattern)
-    if (remote !== null) {
-      const { within, remainder } = splitRemotePrefix(remote.pattern)
-      const bridge = await import('../../platform/remote-files/bridge.js')
-      const names = bridge.remoteSearchNames([remainder])
-      const depth = names === null ? 0 : (globSearchDepth([remainder]) ?? 0)
-      const mirror = await bridge.remoteMirror(
-        GLOB_TOOL_NAME,
-        remote.root,
-        context,
-        typeof canUseTool === 'function' && parentMessage !== undefined
-          ? path =>
-              canUseTool(
-                globToolItself(),
-                { pattern: remote.pattern, path },
-                context,
-                parentMessage,
-                `${context.toolUseId ?? 'glob'}-resolved`,
-              )
-          : null,
-        depth,
-        names,
-        within,
-      )
-      try {
-        const walked = await glob(
-          mirror.deeper ? remainder : remote.pattern,
-          mirror.dir,
-          { limit, offset: 0 },
-          context.abortController.signal,
-          mirror.rules,
-        )
-        const data: Output = mirror.rename({
-          durationMs: Date.now() - start,
-          numFiles: walked.files.length,
-          filenames: walked.files,
-          truncated: walked.truncated,
-          ...(walked.ignored > 0 ? { ignored: walked.ignored } : {}),
-          ...(walked.incomplete !== undefined ? { incomplete: walked.incomplete } : {}),
-        })
-        return { data }
-      } finally {
-        mirror.close()
-      }
-    }
-    const root = searchRootFor(input.path, input.pattern)
-    const { files, truncated, ignored, incomplete } = await glob(
-      input.pattern,
-      root,
-      { limit, offset: 0 },
-      context.abortController.signal,
-      context.getAppState().toolPermissionContext,
-    )
-    const filenames = files.map(file => toRelativePath(file))
-    const data: Output = {
-      durationMs: Date.now() - start,
-      numFiles: filenames.length,
-      filenames,
-      truncated,
-      ...(ignored > 0 ? { ignored } : {}),
-      ...(incomplete !== undefined ? { incomplete } : {}),
-    }
-    return { data }
   },
   extractSearchText(output: Output) {
     return output.filenames.join('\n')
