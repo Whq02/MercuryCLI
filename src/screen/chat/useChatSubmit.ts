@@ -11,7 +11,7 @@ import { interruptFocusedTurn } from './interruptKeys.js';
 import type { useMergedTools } from './useMergedTools.js';
 import { useSeatReceipts } from '../focused-session/useSeatReceipts.js';
 import type { useTheme } from '../themedRenderer.js';
-import { turnDoor } from '../../engine/turnDoor.js';
+import { noInProcessTurn } from '../../engine/turn-entry/startTurn.js';
 import { getFocusedSessionConnector, landingInFlight, subscribeFocusedSessionConnector } from '../../engine/connector/focusedConnector.js';
 import type { SessionLiveV1 } from '../../engine/connector/seatLive.js';
 import { useAppState, type useAppStateStore, type useSetAppState } from '../app-state/AppState.js';
@@ -100,7 +100,7 @@ export function useChatSubmitTools({ store, setAppState, addNotification, remove
           refreshTools: () => mergedTools,
           theme: themeName,
         },
-        startTurn: turnDoor,
+        startTurn: noInProcessTurn,
         abortController: controller,
         readFileState: getReadFileState(),
         discoveredSkillNames: new Set<string>(),

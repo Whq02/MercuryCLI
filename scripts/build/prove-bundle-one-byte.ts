@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { BUNDLE_FILES } from './bundleEntries.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -27,8 +27,11 @@ const STAMP_BEFORE = [
 ]
 const SOURCE_BYTES_HOOK = [
   "import { writeSync } from 'node:fs'",
+  "import { registerHooks } from 'node:module'",
   "import { getHeapCodeStatistics } from 'node:v8'",
-  "process.on('exit', () => writeSync(2, `\\nexternal_script_source_size=${getHeapCodeStatistics().external_script_source_size}\\n`))",
+  'const loaded = []',
+  'registerHooks({ load(url, context, next) { loaded.push(url); return next(url, context) } })',
+  "process.on('exit', () => writeSync(2, `\\nexternal_script_source_size=${getHeapCodeStatistics().external_script_source_size}\\nloaded_modules=${JSON.stringify(loaded)}\\n`))",
   '',
 ].join('\n')
 const FIX =
@@ -78,10 +81,12 @@ writeFileSync(join(scratch, 'source-bytes.mjs'), SOURCE_BYTES_HOOK)
 writeFileSync(join(scratch, 'empty.mjs'), '')
 const node = nodeBinPath()
 const env = { PATH: process.env.PATH ?? '', HOME: home, USERPROFILE: home, TERM: 'dumb', NO_COLOR: '1' }
-function run(args: string[]): { rc: number | null; out: string; err: string; held: number } {
+function run(args: string[]): { rc: number | null; out: string; err: string; held: number; loaded: string[] } {
   const r = spawnSync(node, args, { cwd: scratch, env, encoding: 'utf8', timeout: 60_000 })
   const held = /external_script_source_size=(\d+)/.exec(r.stderr ?? '')
-  return { rc: r.status, out: r.stdout ?? '', err: r.stderr ?? '', held: held ? Number(held[1]) : Number.NaN }
+  const urls = JSON.parse(/^loaded_modules=(.*)$/m.exec(r.stderr ?? '')?.[1] ?? '[]') as string[]
+  const loaded = urls.filter((url) => url.startsWith('file:')).map((url) => relative(OUT, fileURLToPath(url)).split(sep).join('/'))
+  return { rc: r.status, out: r.stdout ?? '', err: r.stderr ?? '', held: held ? Number(held[1]) : Number.NaN, loaded }
 }
 
 const version = /^Mercury (\S+)$/m.exec(run([BUNDLE, '--version']).out)?.[1]
@@ -100,19 +105,22 @@ check(
   drifted.slice(0, 5).join(', '),
 )
 
-const largest = topLevelFiles.filter((name) => name.startsWith('chunk-')).reduce((a, b) => (texts.get(a)!.length >= texts.get(b)!.length ? a : b))
-const chars = texts.get(largest)!.length
 const empty = run([`--import=${hook}`, join(scratch, 'empty.mjs')])
 const help = run([`--import=${hook}`, BUNDLE, '--help'])
 const held = help.held - empty.held
+const loaded = help.loaded.filter((name) => topLevelFiles.includes(name))
+const loadedChars = loaded.reduce((sum, name) => sum + texts.get(name)!.length, 0)
+const largest = loaded.reduce((a, b) => (texts.get(a)!.length >= texts.get(b)!.length ? a : b), BUNDLE_FILES.cli)
+const chars = texts.get(largest)!.length
 check('mercury --help runs and prints its usage', help.rc === 0 && /^mercury — an interactive session starts by default/m.test(help.out), help.err.slice(-300))
 check(
-  `mercury --help loads the largest chunk, ${largest} (${chars} characters): the run holds ${held} bytes of script source beyond an empty module`,
-  held >= chars,
+  `mercury --help loads ${loaded.length} of the build's files (${loadedChars} characters), the largest ${largest} (${chars} characters): the run holds ${held} bytes of script source beyond an empty module`,
+  largest.startsWith('chunk-') && held >= chars,
+  `loaded: ${loaded.join(', ')}`,
 )
 check(
-  `that is under two bytes per character of the largest chunk alone, so V8 keeps it one byte per character (${(held / chars).toFixed(2)} bytes per character)`,
-  held < 2 * chars,
+  `that is under one byte for each character it loaded and half a byte more for each character of the largest file, where that file at two bytes a character would add a whole byte for each, so V8 keeps it one byte per character (${(held / loadedChars).toFixed(2)} bytes per character loaded)`,
+  held < loadedChars + chars / 2,
 )
 const glyphs = [...new Set(help.out.match(/[^\x00-\x7f]/g) ?? [])]
 check(

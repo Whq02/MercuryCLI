@@ -1,5 +1,6 @@
 import type { AssistantMessage, Message } from '../../message-shapes/message.js'
 import type { ContentBlockParam } from '../../message-shapes/wire.js'
+import { noInProcessTurn } from '../../turn-entry/startTurn.js'
 import type { PermissionMode } from '../../../permissions/rules/permissions.js'
 import { decodeDecisionReasonFromWire } from '../../../permissions/rules/decisionReasonWire.js'
 import { getEmptyToolPermissionContext, type Tool, type ToolUseContext } from '../../../tools/kit/tool.js'
@@ -124,9 +125,7 @@ export class AsksPart {
         isNonInteractiveSession: false,
         agentDefinitions: { activeAgents: [], allAgents: [] },
       },
-      startTurn: () => {
-        throw new Error('a daemon-hosted session has no in-process turn loop')
-      },
+      startTurn: noInProcessTurn,
       abortController: new AbortController(),
       readFileState: createFileStateCacheWithSizeLimit(READ_FILE_STATE_CACHE_SIZE),
       getAppState: () => {
