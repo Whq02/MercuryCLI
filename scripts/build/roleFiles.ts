@@ -101,7 +101,8 @@ export function importsLeavingRoleFiles(root: string, src: string, roles: Readon
     for (const path of own) {
       for (const edge of edgesOf(path)) {
         if (edge.kind !== 'dynamic-import' || own.has(edge.to) || sideOf.has(edge.to)) continue
-        sideOf.set(edge.to, files.filter(([, held]) => held.has(edge.to)).map(([role]) => role).join('-') || 'beyond')
+        const holders = files.filter(([, held]) => held.has(edge.to)).map(([role]) => role).join('-') || 'beyond'
+        sideOf.set(edge.to, bringsReact(edge.to) ? `${holders}-drawn` : holders)
       }
     }
   }
