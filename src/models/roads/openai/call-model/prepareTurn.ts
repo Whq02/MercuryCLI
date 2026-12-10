@@ -48,7 +48,7 @@ import {
 } from '../../deferralProbe.js'
 import { openaiGatewayHost } from '../../deferralWire.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
-import { planToolPayload, renderAdmissionRecordsAsText, type ToolPayloadPlan } from '../../toolEconomy.js'
+import { planToolPayload, renderAdmissionRecordsAsText, toolsCarriedAcrossFold, type ToolPayloadPlan } from '../../toolEconomy.js'
 import { retireOlderScreenshots } from '../../../../integrations/desktop/screenshotRetention.js'
 import { fitImagesToRequestCap, type RequestImageFit } from '../../../../platform/images/imageResizer.js'
 import { stripThinkingFromIndex } from '../../../../engine/messages/apiFilters.js'
@@ -213,6 +213,8 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     ...(apiTools.length === 0 ? { cannotCarry: 'this request carries no tools' } : {}),
     report: options.onToolChoiceSettled,
   })
+  const carriedNames = new Set(nativeDeferral ? toolsCarriedAcrossFold(messages, plan.deferredNames)?.names : [])
+  const carriedTools = apiTools.filter(tool => carriedNames.has(tool.name))
   const buildRequest = (wireEffort: string | undefined) => fitWireImages(buildOpenaiResponsesRequest({
     model: modelId,
     ...systemText,
@@ -226,7 +228,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     ...(options.outputFormat ? { outputFormat: options.outputFormat } : {}),
     ...(options.nativeWebSearch ? { nativeWebSearch: options.nativeWebSearch } : {}),
     ...(options.nativeWebSearch && auth.account.kind === 'api-key' ? { maxBuiltInToolCalls: options.nativeWebSearch.maxUses } : {}),
-    ...(nativeDeferral ? { deferredToolNames: plan.deferredNames, toolSearch: true } : {}),
+    ...(nativeDeferral ? { deferredToolNames: plan.deferredNames, toolSearch: true, carriedTools } : {}),
     ...(toolChoice !== undefined ? { toolChoice } : {}),
   }), OPENAI_IMAGE_LIMITS).request
   let request = buildRequest(profile.wireEffort)

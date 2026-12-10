@@ -12,7 +12,7 @@ import {
   isToolReferenceBlock,
   isToolSearchEnabled,
 } from '../../engine/messages/toolSearch.js'
-import { deferralSearchIsServerSide, deferralWireFormFor, supportsToolDeferral, type DeferralWireForm, type DeferralWireVerdict } from './deferralWire.js'
+import { deferralSearchIsServerSide, deferralSurvivesFold, deferralWireFormFor, supportsToolDeferral, type DeferralWireForm, type DeferralWireVerdict } from './deferralWire.js'
 
 interface ToolPayloadPlanInput {
   model: string
@@ -241,7 +241,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
   if (latched !== undefined) {
     for (const name of latched.deferred) deferredNames.add(name)
   } else if (enabled) {
-    const carried = wire.form === 'block' || wire.form === 'gemini-native' ? new Set<string>() : boundaryAdmittedNames(messages)
+    const carried = deferralSurvivesFold(wire.form) ? new Set<string>() : boundaryAdmittedNames(messages)
     for (const t of tools) {
       if (defers(t) && !carried.has(t.name)) deferredNames.add(t.name)
     }
@@ -359,16 +359,25 @@ function boundaryAdmittedNames(messages: readonly Message[]): Set<string> {
   return names
 }
 
-export function readmitAcrossFold(messages: Message[], deferred: ReadonlySet<string>): Message[] {
+export function toolsCarriedAcrossFold(
+  messages: readonly Message[],
+  deferred: ReadonlySet<string>,
+): { names: string[]; summary: number; boundaryUuid: string } | undefined {
   const at = messages.findLastIndex(row => row.type === 'system' && row.subtype === 'compact_boundary')
   const boundary = messages[at]
-  if (boundary?.type !== 'system' || boundary.subtype !== 'compact_boundary') return messages
+  if (boundary?.type !== 'system' || boundary.subtype !== 'compact_boundary') return undefined
   const kept = new Set<string>(boundary.compactMetadata.preservedSegment?.keptUuids ?? [])
   const loaded = extractDiscoveredToolNames(messages.filter(row => kept.has(row.uuid)))
   const names = (boundary.compactMetadata.preCompactDiscoveredTools ?? []).filter(name => deferred.has(name) && !loaded.has(name))
   const summary = messages.findIndex((row, index) => index > at && row.type === 'user' && row.isCompactSummary === true)
-  if (names.length === 0 || summary === -1) return messages
-  const id = `toolu_fold_${boundary.uuid}`
+  return names.length === 0 || summary === -1 ? undefined : { names, summary, boundaryUuid: boundary.uuid }
+}
+
+export function readmitAcrossFold(messages: Message[], deferred: ReadonlySet<string>): Message[] {
+  const carried = toolsCarriedAcrossFold(messages, deferred)
+  if (carried === undefined) return messages
+  const { names, summary } = carried
+  const id = `toolu_fold_${carried.boundaryUuid}`
   return [
     ...messages.slice(0, summary + 1),
     createAssistantMessage({ content: [{ type: 'tool_use', id, name: TOOL_SEARCH_TOOL_NAME, input: { query: `select:${names.join(',')}` } }] }),
