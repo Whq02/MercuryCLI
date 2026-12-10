@@ -71,9 +71,21 @@ async function runBlocks(label: string, blocks: string[], launch: (index: number
         const result = await execute(cmd, args, c.cwd, c.env)
         const out = `${result.stdout}${result.stderr}`
         assert.equal(result.status, 0, out)
-        if (/maxTime: '2s'|max_time='2s'/.test(code)) assert.match(result.stdout, /^time_limit$/m, out)
-        if (/MercuryOutcomeError/.test(code)) { assert.match(out, /^blocked /m, out); assert(!existsSync(join(c.cwd, 'hello.txt')), 'the example did not grant itself write permission') }
-        if (/defineTool|define_tool/.test(code)) assert(c.api.requests.some(request => request.raw.includes('Hello') && request.raw.includes('tool_result')), 'the inline tool was never called')
+        if (/answer/.test(code) && !/MercuryOutcomeError/.test(code) && !/fixtureOutcomeRow|fixture_outcome_row/.test(code)) assert(result.stdout.includes(ANSWER), out)
+        if (/maxTime: '2s'|max_time='2s'/.test(code)) {
+          assert.match(result.stdout, /^Retry \d+ in \d+(?:\.\d+)? ms$/m, 'the rate-limited example prints retry progress')
+          assert.match(result.stdout, /^time_limit$/m, 'the time bound settles persistent 429 replies')
+          assert(c.api.messageRequests().length > 0, 'the example reached the scripted rate-limited model')
+        }
+        if (/MercuryOutcomeError/.test(code)) {
+          assert.match(out, /^blocked /m, 'the helper retains the non-completed outcome')
+          assert.match(out, /Write/, 'the error names the blocked tool')
+          assert.match(out, /--allowed-tools Write/, 'the error retains the grant guidance')
+          assert.match(out, /host that answers asks/, 'the error retains the host guidance')
+          assert(!existsSync(join(c.cwd, 'hello.txt')), 'the example did not grant itself write permission')
+          assert(c.api.requests.some(request => request.raw.includes('tool_result') && request.raw.includes('auto-denied')), 'the example exercised a real unanswered permission ask')
+        }
+        if (/defineTool|define_tool/.test(code)) assert(c.api.requests.some(request => request.raw.includes('Hello') && request.raw.includes('tool_result')), 'the inline tool was never called by the example agent')
         assert.deepEqual(readdirSync(c.temp), [], `block ${index + 1} left files in its temporary folder`)
       } catch (error) { failures.push(`${label} block ${index + 1}\n${error}`) } finally { await c.close() }
     }
