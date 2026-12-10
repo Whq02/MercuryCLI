@@ -1,7 +1,7 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { spawn, type ChildProcess } from 'node:child_process'
 import { CUT_LINE, readLines, readText } from './framing.js'
-import { capRows, endChild, missingCwd, track, unlimitedSignal } from './lifecycle.js'
+import { callListeners, capRows, endChild, missingCwd, track, unlimitedSignal } from './lifecycle.js'
 import { randomUUID } from 'node:crypto'
 import { argvOf, warmOptions, type RunOptions } from './client.js'
 import { MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryTimeoutError, MercuryUsageError, MercuryWireError, type RunExit } from './errors.js'
@@ -84,7 +84,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     const cwdProblem = missingCwd(options.cwd)
     this.child = spawn(argv.command, argv.args, { cwd: options.cwd, env: options.env ?? process.env, stdio: 'pipe', windowsHide: true })
     track(this.child)
-    readText(this.child.stderr!, s => { this.stderr += s; this.#emit('stderr', s); options.onStderr?.(s) })
+    readText(this.child.stderr!, s => { this.stderr += s; this.#emit('stderr', s); callListeners(options.onStderr && [options.onStderr], 'stderr', s) })
     this.child.stdin!.on('error', e => { if (!this.#closing) this.#fail(new MercuryConnectionError(`runner input failed: ${e.message}; reconnect before sending more requests`, null, { cause: e })) })
     this.child.stdout!.on('error', e => this.#fail(new MercuryConnectionError(`runner output failed: ${e.message}; reconnect before sending more requests`, null, { cause: e })))
     this.child.on('error', e => this.#fail(new MercurySpawnError(argv.command, cwdProblem ?? e)))
@@ -113,7 +113,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     return this
   }
   off(type: string, listener: (value: never) => void): this { this.#listeners.get(type)?.delete(listener as (value: unknown) => void); return this }
-  #emit(type: string, value: unknown): void { for (const fn of this.#listeners.get(type) ?? []) fn(value) }
+  #emit(type: string, value: unknown): void { callListeners(this.#listeners.get(type), type, value) }
   #write(value: unknown): void {
     if (this.#closing) throw new MercuryConnectionError('session is closing or closed; connect a new session before sending requests', null)
     if (this.#closed) throw this.#closed

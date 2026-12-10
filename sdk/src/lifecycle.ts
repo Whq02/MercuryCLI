@@ -1,10 +1,24 @@
 import type { ChildProcess } from 'node:child_process'
 import { setMaxListeners } from 'node:events'
 import { statSync } from 'node:fs'
+import { MercuryError } from './errors.js'
 import type { StreamRow } from './parse.js'
 
 const live = new Set<ChildProcess>()
 let hooked = false
+const SIDE_EVENTS = ['stderr', 'error', 'end']
+
+export function callListeners(listeners: Iterable<(payload: never) => void> | undefined, type: string, payload: unknown): void {
+  for (const listener of [...(listeners ?? [])]) {
+    try { (listener as (payload: unknown) => void)(payload) }
+    catch (error) {
+      if (error instanceof MercuryError && !SIDE_EVENTS.includes(type)) throw error
+      const raised = new MercuryError(`a listener for ${type} raised ${error instanceof Error ? error.constructor.name : typeof error}: ${error instanceof Error ? error.message : String(error)}`, null, { cause: error })
+      if (!SIDE_EVENTS.includes(type)) throw raised
+      process.emitWarning(raised)
+    }
+  }
+}
 
 export function unlimitedSignal(signal: AbortSignal | undefined): void {
   if (signal !== undefined) try { setMaxListeners(0, signal) } catch {}
