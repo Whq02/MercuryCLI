@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { MercuryError } from './errors.js'
 
 export const MANAGED_SHIM_FAMILY = 'mercury-managed-shim'
+export const GIT_BASH_COMMAND_FAMILY = 'mercury-managed-command'
 export const HOMEBREW_COMMANDS = ['/opt/homebrew/bin/mercury', '/usr/local/bin/mercury', '/home/linuxbrew/.linuxbrew/bin/mercury'] as const
 
 export function executableOf(executable: string | readonly string[] | undefined, env: NodeJS.ProcessEnv = process.env, cwd = process.cwd(), platform: string = process.platform): string[] {
@@ -19,6 +20,7 @@ export function executableOf(executable: string | readonly string[] | undefined,
   const onPath = (name: string): string | undefined => (variable('PATH') ?? '').split(win ? ';' : ':').filter(dir => dir !== '').flatMap(dir => spellings(name).map(spelling => resolve(cwd, dir, spelling))).find(runnable)
   const isShim = (path: string): boolean => /\.(cmd|bat|ps1)$/i.test(path)
   const isScript = (path: string): boolean => /\.(mjs|cjs|js)$/i.test(path)
+  const isManagedCommand = (source: string): boolean => source.includes(MANAGED_SHIM_FAMILY) || source.includes(GIT_BASH_COMMAND_FAMILY)
   const head = (path: string): string => { try { const fd = openSync(path, 'r'); try { const buffer = Buffer.alloc(8192); return buffer.toString('utf8', 0, readSync(fd, buffer, 0, buffer.length, 0)) } finally { closeSync(fd) } } catch { return '' } }
   const vendoredRuntime = (dir: string): string => join(dir, 'vendor', 'node', ...(win ? ['node.exe'] : ['bin', 'node']))
   const runtimeFor = (script: string): string => {
@@ -43,7 +45,7 @@ export function executableOf(executable: string | readonly string[] | undefined,
   const layout = `${join(versionsDir, 'current.txt')} must name a version directory under ${versionsDir} that holds mercury.mjs`
   const shim = (path: string): string[] => {
     const source = head(path)
-    if (source.includes(MANAGED_SHIM_FAMILY)) {
+    if (isManagedCommand(source)) {
       const bundle = managed()
       if (bundle) return bundle
       throw new MercuryError(`${path} is Mercury's managed command, but the install it points at was not found: ${layout}; run \`mercury install\` from an extracted release, or pass [node, script]`, null)
@@ -68,7 +70,7 @@ export function executableOf(executable: string | readonly string[] | undefined,
       return [runtimeFor(placed), placed]
     }
     const source = head(placed)
-    if (source.includes(MANAGED_SHIM_FAMILY)) return shim(placed)
+    if (isManagedCommand(source)) return shim(placed)
     return wrapped(source) ?? [/[\\/]/.test(path) ? placed : path]
   }
   if (command === 'mercury') {

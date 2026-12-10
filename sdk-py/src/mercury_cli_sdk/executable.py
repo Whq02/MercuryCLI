@@ -6,6 +6,7 @@ import sys
 from .errors import MercuryError
 
 MANAGED_SHIM_FAMILY = 'mercury-managed-shim'
+GIT_BASH_COMMAND_FAMILY = 'mercury-managed-command'
 HOMEBREW_COMMANDS = ('/opt/homebrew/bin/mercury', '/usr/local/bin/mercury', '/home/linuxbrew/.linuxbrew/bin/mercury')
 
 
@@ -28,6 +29,7 @@ def executable_of(executable: str | list[str] | None, env: dict[str, str] | None
         return next((candidate for entry in (variable('PATH') or '').split(';' if win else ':') if entry for candidate in (absolute(base / entry / spelling) for spelling in spellings(name)) if runnable(candidate)), None)
     def is_shim(path: str) -> bool: return path.lower().endswith(('.cmd', '.bat', '.ps1'))
     def is_script(path: str) -> bool: return path.lower().endswith(('.mjs', '.cjs', '.js'))
+    def is_managed_command(source: str) -> bool: return MANAGED_SHIM_FAMILY in source or GIT_BASH_COMMAND_FAMILY in source
     def head(path: Path) -> str:
         try:
             with open(path, 'rb') as handle: return handle.read(8192).decode('utf-8', errors='replace')
@@ -54,7 +56,7 @@ def executable_of(executable: str | list[str] | None, env: dict[str, str] | None
     layout = f'{versions_dir / "current.txt"} must name a version directory under {versions_dir} that holds mercury.mjs'
     def shim(path: Path) -> list[str]:
         source = head(path)
-        if MANAGED_SHIM_FAMILY in source:
+        if is_managed_command(source):
             bundle = managed()
             if bundle: return bundle
             raise MercuryError(f"{path} is Mercury's managed command, but the install it points at was not found: {layout}; run `mercury install` from an extracted release, or pass [node, script]")
@@ -76,7 +78,7 @@ def executable_of(executable: str | list[str] | None, env: dict[str, str] | None
             if not placed.is_file(): raise MercuryError(f'the executable is a JavaScript entry point that does not exist: {placed}')
             return [runtime_for(placed), str(placed)]
         source = head(placed)
-        if MANAGED_SHIM_FAMILY in source: return shim(placed)
+        if is_managed_command(source): return shim(placed)
         return wrapped(source) or [str(placed) if '/' in path or '\\' in path else path]
     if command == 'mercury':
         bundle = managed()
