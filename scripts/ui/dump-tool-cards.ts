@@ -71,7 +71,6 @@ export async function runToolCardDump(options: {
     const { UserToolErrorMessage } = await import('../../src/screen/messages/user-tool-result/UserToolErrorMessage.js')
     const { UserToolRejectMessage } = await import('../../src/screen/messages/user-tool-result/UserToolRejectMessage.js')
     const { verboseGroupView } = await import('../../src/screen/messages/collapsed-read-search/views.js')
-    const { BashModeProgress } = await import('../../src/engine/user-input/BashModeProgress.js')
     const { MessageResponse } = await import('../../src/tools/kit/MessageResponse.js')
     const { FileEditToolUseRejectedMessage } = await import('../../src/screen/tool-views/kit/FileEditToolUseRejectedMessage.js')
     const { EditDiff } = await import('../../src/screen/tool-views/kit/EditDiff.js')
@@ -582,8 +581,6 @@ export async function runToolCardDump(options: {
         ['UserToolErrorMessage(Grep,empty-array)', () => React.createElement(UserToolErrorMessage as any, { param: { type: 'tool_result', tool_use_id: 'tu-grep-1', is_error: true, content: [] }, tool: grepTool, tools: wrapperTools, progressMessagesForMessage: [], verbose: false }), [120]],
         ['UserToolErrorMessage(Grep,rejected-with-reason)', () => React.createElement(UserToolErrorMessage as any, { param: { type: 'tool_result', tool_use_id: 'tu-grep-1', is_error: true, content: STD_REJECTED_WITH_REASON }, tool: grepTool, tools: wrapperTools, progressMessagesForMessage: [], verbose: false }), [120]],
         ['UserToolRejectMessage(Grep)', () => React.createElement(UserToolRejectMessage as any, { input: { pattern: 'API_KEY', path: '/tmp/.env' }, tool: grepTool, tools: wrapperTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: false }), [120]],
-        ['BashModeProgress(waiting)', () => React.createElement(BashModeProgress as any, { input: 'ls -la', progress: null, verbose: false }), [120]],
-        ['BashModeProgress(running)', () => React.createElement(BashModeProgress as any, { input: 'ls -la', progress: { type: 'bash_progress', output: 'file.ts', fullOutput: 'file.ts', elapsedTimeSeconds: 1, totalLines: 1, totalBytes: 7 }, verbose: false }), [120]],
         ['MessageResponse(primitive-child)', () => React.createElement(MessageResponse as any, null, 'plain text child'), [120]],
         ['renderToolActivity(Grep)', () => renderToolActivity({ toolName: 'Grep', input: { pattern: 'findToolView', path: '/workspace/demo-repo/src' } } as any, allTools as any, getTheme('dark')), [120]],
         ['renderToolActivity(Glob)', () => renderToolActivity({ toolName: 'Glob', input: { pattern: 'src/**/*.tsx' } } as any, allTools as any, getTheme('dark')), [120]],

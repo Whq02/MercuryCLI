@@ -98,7 +98,6 @@ const COVERAGE_WRAPPERS: ReadonlySet<string> = new Set([
   'src/screen/messages/user-tool-result/UserToolRejectMessage.tsx',
   'src/screen/tasks/renderToolActivity.tsx',
   'src/screen/messages/collapsed-read-search/views.tsx',
-  'src/engine/user-input/BashModeProgress.tsx',
 ])
 
 function isCoverageTarget(file: string): boolean {
@@ -773,9 +772,6 @@ export function runToolCardCoverageGate(): {
           if (MIGRATED_PERMISSION_CARD_SET.has(file)) {
             forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end}`)
           }
-          if (file === 'src/engine/user-input/BashModeProgress.tsx' && (ex.start !== 43 || ex.end !== 43)) {
-            forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end}`)
-          }
         }
         let anyMissed = false
         for (let ln = ex.start; ln <= ex.end; ln++) {
@@ -864,7 +860,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/commands/hooks/hooks.tsx",
   "src/commands/sessions/sessions.tsx",
   "src/engine/tasks/local-agent/crewmateTask.tsx",
-  "src/engine/user-input/processBashCommand.tsx",
   "src/permissions/cards/FallbackPermissionRequest.tsx",
   "src/permissions/cards/PermissionRequest.tsx",
   "src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx",

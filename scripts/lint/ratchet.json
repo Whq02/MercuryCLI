@@ -27,7 +27,6 @@
     "src/commands/hooks/hooks.tsx",
     "src/commands/sessions/sessions.tsx",
     "src/engine/tasks/local-agent/crewmateTask.tsx",
-    "src/engine/user-input/processBashCommand.tsx",
     "src/permissions/cards/FallbackPermissionRequest.tsx",
     "src/permissions/cards/PermissionRequest.tsx",
     "src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx",
