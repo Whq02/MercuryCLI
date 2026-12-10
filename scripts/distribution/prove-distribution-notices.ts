@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { INLINED_CODE, SOURCE_LICENCES, sourceAttributionLines } from './sourceAttributions.ts'
+import { join, resolve } from 'node:path'
+import { BUNDLED_PACKAGES_FILE, licenceFileOf, licenceTextOf, normalizeLicenceText, readBundledPackages, type BundledPackage } from './bundledPackages.ts'
+import { INLINED_CODE, PACKAGE_LICENCES, SOURCE_LICENCES, sourceAttributionLines } from './sourceAttributions.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
+const OUT = resolve(ROOT, process.env.MERCURY_BUILD_OUTDIR ?? 'dist')
 let failures = 0
-const noticesFailHint = 'change THIRD_PARTY_NOTICES.md at the repository root through scripts/distribution/generate-third-party-notices.ts so it matches package.json, bun.lock and vendor/grammars.lock.json; the packager checks read scripts/release/package.mjs'
+const noticesFailHint = `change THIRD_PARTY_NOTICES.md at the repository root through scripts/distribution/generate-third-party-notices.ts, after bun run build.ts has written the module list of its bundles to dist/${BUNDLED_PACKAGES_FILE}, so it matches the bundles, package.json, the vendor lock receipts and vendor/grammars.lock.json; the packager checks read scripts/release/package.mjs`
 function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  ${ok ? '✓' : '✗'} ${label}${ok ? '' : `${detail ? ` — ${detail}` : ''} — ${noticesFailHint}`}`)
   if (!ok) failures++
@@ -21,25 +23,56 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
   dependencies?: Record<string, string>
   patchedDependencies?: Record<string, string>
 }
-const deps = new Set(Object.keys(pkg.dependencies ?? {}))
-
-const listed = new Map<string, string>()
-const section = notices.split('## Vendored tool payloads')[0]
-for (const m of section.matchAll(/^- \*\*(.+?)\*\* (\S+)/gm)) listed.set(m[1], m[2])
-
-const missing = [...deps].filter(d => !listed.has(d))
-const extra = [...listed.keys()].filter(d => !deps.has(d))
-check(`every runtime dependency listed (${deps.size})`, missing.length === 0, missing.join(', '))
-check('no stale packages listed', extra.length === 0, extra.join(', '))
-
-const versionDrift: string[] = []
-for (const [name, version] of listed) {
-  const p = join(ROOT, 'node_modules', name, 'package.json')
-  if (!existsSync(p)) continue
-  const installed = (JSON.parse(readFileSync(p, 'utf8')) as { version?: string }).version
-  if (installed && installed !== version) versionDrift.push(`${name}: listed ${version}, installed ${installed}`)
+let bundled: BundledPackage[] = []
+try {
+  bundled = readBundledPackages(OUT).packages
+} catch (error) {
+  check(`the build wrote the module list of its bundles to dist/${BUNDLED_PACKAGES_FILE}`, false, error instanceof Error ? error.message : String(error))
 }
-check('no version drift vs installed metadata', versionDrift.length === 0, versionDrift.slice(0, 5).join('; '))
+const bundledKeys = new Set(bundled.map(p => `${p.name}@${p.version}`))
+
+const section = notices.split('## Vendored tool payloads')[0]
+const listed = new Set([...section.matchAll(/^- \*\*(.+?)\*\* (\S+)/gm)].map(m => `${m[1]}@${m[2]}`))
+const missing = [...bundledKeys].filter(key => !listed.has(key))
+const extra = [...listed].filter(key => !bundledKeys.has(key))
+check(`the notices list every package with a module in a shipped bundle (${bundledKeys.size}, from dist/${BUNDLED_PACKAGES_FILE})`, bundledKeys.size > 0 && missing.length === 0, missing.join(', '))
+check('the notices list no package that no bundle carries', extra.length === 0, extra.join(', '))
+
+const unlicensed = bundled.filter(p => licenceTextOf(ROOT, p) === null)
+check('every bundled package has its own licence file or a hand entry in PACKAGE_LICENCES', unlicensed.length === 0, `${unlicensed.map(p => `${p.name}@${p.version} (${p.dir})`).join(', ')}; build.ts refuses to build these`)
+const textUnder = new Map<string, string>()
+{
+  let carriers: string[] = []
+  let fenced: string[] | null = null
+  for (const line of (notices.split('## Bundled runtime package licences')[1] ?? '').split('\n')) {
+    if (fenced !== null) {
+      if (line !== '```') fenced.push(line)
+      else {
+        for (const key of carriers) textUnder.set(key, fenced.join('\n'))
+        carriers = []
+        fenced = null
+      }
+    } else if (line === '```text') {
+      fenced = []
+    } else if (line.startsWith('### ')) {
+      const single = /^### (\S+) (\S+) — /.exec(line)
+      carriers = single !== null ? [`${single[1]}@${single[2]}`] : []
+    } else {
+      const listed = /^- \*\*(.+?)\*\* (\S+) /.exec(line)
+      if (listed !== null) carriers.push(`${listed[1]}@${listed[2]}`)
+    }
+  }
+}
+const untold = bundled.filter(p => {
+  const licence = licenceTextOf(ROOT, p)
+  return licence !== null && textUnder.get(`${p.name}@${p.version}`) !== normalizeLicenceText(licence.text)
+})
+check(`each bundled package is named over its own licence text, read from its licence file or its hand entry (${bundled.length})`, untold.length === 0, untold.map(p => `${p.name}@${p.version}`).join(', '))
+const staleHands = PACKAGE_LICENCES.filter(entry => {
+  const p = bundled.find(b => b.name === entry.name && b.version === entry.version)
+  return p === undefined || licenceFileOf(ROOT, p) !== null
+})
+check(`every hand entry names a bundled package that publishes no licence file (${PACKAGE_LICENCES.length})`, staleHands.length === 0, `${staleHands.map(entry => `${entry.name}@${entry.version}`).join(', ')}; drop these from PACKAGE_LICENCES in scripts/distribution/sourceAttributions.ts`)
 
 const patches = Object.entries(pkg.patchedDependencies ?? {})
 const unsaid = patches.filter(([target, file]) => {
@@ -92,7 +125,7 @@ for (const vendor of ['ripgrep', 'debugpy', 'pyright', 'js-debug', 'TypeScript c
 for (const code of INLINED_CODE) {
   const carrier = join(ROOT, 'node_modules', code.carrier, code.file)
   check(`${code.carrier}'s ${code.file} still carries ${code.project}'s code under its own credit, ${code.mark}`, existsSync(carrier) && readFileSync(carrier, 'utf8').includes(code.mark), `the package no longer carries it: drop ${code.project} from INLINED_CODE in scripts/distribution/sourceAttributions.ts`)
-  check(`${code.carrier} is a bundled runtime package, so ${code.project}'s code ships in the bundle`, listed.has(code.carrier))
+  check(`${code.carrier} is a bundled package, so ${code.project}'s code ships in the bundle`, bundled.some(p => p.name === code.carrier))
   const line = section.split('\n').find(l => l.startsWith(`- **${code.carrier}** `)) ?? ''
   check(`the notices name ${code.project} (${code.licence}, ${code.copyright}) on ${code.carrier}'s line and carry its licence text`, line.includes(`**${code.project}**`) && line.includes(code.copyright) && notices.includes(code.text))
 }
