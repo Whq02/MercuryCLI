@@ -2,8 +2,6 @@
 
 #[cfg(unix)]
 mod frame;
-#[cfg(any(target_os = "linux", test))]
-mod carried;
 mod json;
 #[cfg_attr(unix, path = "unix.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
