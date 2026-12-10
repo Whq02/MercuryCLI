@@ -1,4 +1,4 @@
-import { AST_BOUNDS, astLanguageNames } from '../engines/structure/astPatterns.js'
+import { AST_BOUNDS, astLanguageNames } from '../engines/structure/ast-patterns/languages.js'
 
 export { AST_SEARCH_TOOL_NAME } from '../kit/names/astSearch.js'
 
