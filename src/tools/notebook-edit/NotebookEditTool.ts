@@ -1,13 +1,12 @@
 import { extname, isAbsolute, resolve } from 'node:path'
 import { z } from 'zod/v4'
 
-import { buildTool, type ToolDef, type ToolEffect, type ToolUseContext, type ValidationResult } from '../kit/tool.js'
-import type { NotebookCell, NotebookCellType, NotebookContent } from '../kit/notebookShapes.js'
-import type { AssistantMessage } from '../../engine/message-shapes/message.js'
+import type { ToolUseContext, ValidationResult } from '../kit/tool.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import type { NotebookCell, NotebookContent } from '../kit/notebookShapes.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { isENOENT } from '../../platform/errors/errors.js'
-import { getCheckedFileModificationTime, getFileModificationTime, writeTextContent } from '../../platform/files/file.js'
-import { fileHistoryEnabled, fileHistoryTrackEdit } from '../engines/change-transaction/fileHistory.js'
+import { getCheckedFileModificationTime } from '../../platform/files/file.js'
 import { readFileSyncWithMetadata } from '../../platform/files/syncFileRead.js'
 import { safeParseJSON } from '../../platform/storage/json.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
@@ -17,12 +16,11 @@ import { checkWritePermissionForTool } from '../../permissions/rules/filesystem.
 import { EDIT_TOOL_NAME } from '../kit/names/edit.js'
 import { NOTEBOOK_EDIT_TOOL_META } from '../kit/meta/notebookEdit.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../kit/names/notebookEdit.js'
-import { notebookTextAfterEdit, sourceInCellShape } from './notebookText.js'
 import { DESCRIPTION, PROMPT } from './prompt.js'
 
 
 const EDIT_MODES = ['replace', 'insert', 'delete'] as const
-type EditMode = (typeof EDIT_MODES)[number]
+export type EditMode = (typeof EDIT_MODES)[number]
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -49,7 +47,7 @@ const inputSchema = lazySchema(() =>
   }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
-type Input = z.infer<InputSchema>
+export type Input = z.infer<InputSchema>
 
 const outputSchema = lazySchema(() =>
   z.object({
@@ -67,9 +65,9 @@ const outputSchema = lazySchema(() =>
 type OutputSchema = ReturnType<typeof outputSchema>
 export type Output = z.infer<OutputSchema>
 
-const DEFAULT_LANGUAGE = 'python'
+export const DEFAULT_LANGUAGE = 'python'
 
-function resolveNotebookPath(notebookPath: string): string {
+export function resolveNotebookPath(notebookPath: string): string {
   return isAbsolute(notebookPath) ? notebookPath : resolve(getCwd(), notebookPath)
 }
 
@@ -77,21 +75,11 @@ function isUncShaped(resolvedPath: string): boolean {
   return resolvedPath.startsWith('\\\\') || resolvedPath.startsWith('//')
 }
 
-function supportsCellIds(notebook: NotebookContent): boolean {
-  const major = notebook.nbformat ?? 0
-  const minor = notebook.nbformat_minor ?? 0
-  return major > 4 || (major === 4 && minor >= 5)
-}
-
-function notebookLanguage(notebook: NotebookContent): string {
-  return notebook.metadata?.language_info?.name ?? DEFAULT_LANGUAGE
-}
-
 function refuse(message: string, errorCode: number): ValidationResult {
   return { result: false, message, errorCode }
 }
 
-function cellRefusal(cells: NotebookCell[], cellId: string | undefined, editMode: EditMode | undefined): { message: string; errorCode: number } | null {
+export function cellRefusal(cells: NotebookCell[], cellId: string | undefined, editMode: EditMode | undefined): { message: string; errorCode: number } | null {
   if (!cellId) return editMode === 'insert' ? null : { message: 'cell_id is required for edit_mode=replace and edit_mode=delete.', errorCode: 7 }
   if (cells.some(cell => cell.id === cellId)) return null
   const index = parseCellId(cellId)
@@ -99,57 +87,18 @@ function cellRefusal(cells: NotebookCell[], cellId: string | undefined, editMode
   return index < 0 || index >= cells.length ? { message: `Cell index ${index} is out of range for this notebook.`, errorCode: 7 } : null
 }
 
-function effectFor(
-  outcome: 'succeeded' | 'failed',
-  startedAt: number,
-  changedPaths: string[],
-  evidence: string,
-): ToolEffect {
-  return {
-    outcome,
-    operation: 'notebook.edit',
-    changedPaths,
-    evidence,
-    startedAt,
-    completedAt: Date.now(),
-  }
-}
-
 function isNotebookContent(value: unknown): value is NotebookContent {
   return typeof value === 'object' && value !== null
 }
 
-function readNotebookContent(content: string, mutable = false): NotebookContent | null {
+export function readNotebookContent(content: string, mutable = false): NotebookContent | null {
   const parsed = safeParseJSON(content, false)
   if (!isNotebookContent(parsed)) return null
   return mutable ? structuredClone(parsed) : parsed
 }
 
-function failedCall(
-  input: Input,
-  resolvedPath: string,
-  startedAt: number,
-  error: string,
-  evidence: string = error,
-): { data: Output; effect: ToolEffect } {
-  return {
-    data: {
-      new_source: input.new_source,
-      cell_id: input.cell_id,
-      cell_type: input.cell_type ?? 'code',
-      language: DEFAULT_LANGUAGE,
-      edit_mode: 'replace',
-      error,
-      notebook_path: resolvedPath,
-      original_file: '',
-      updated_file: '',
-    },
-    effect: effectFor('failed', startedAt, [], evidence),
-  }
-}
-
-export const NotebookEditTool = buildTool({
-  name: NOTEBOOK_EDIT_TOOL_META.name,
+export const NotebookEditTool = listedTool({
+  name: NOTEBOOK_EDIT_TOOL_NAME,
   isReadOnly: NOTEBOOK_EDIT_TOOL_META.isReadOnly,
   userFacingName: NOTEBOOK_EDIT_TOOL_META.userFacingName,
   searchHint: 'edit Jupyter notebook .ipynb cells',
@@ -232,146 +181,6 @@ export const NotebookEditTool = buildTool({
 
     return { result: true }
   },
-  async call(
-    input: Input,
-    context: ToolUseContext,
-    _canUseTool,
-    parentMessage: AssistantMessage,
-  ): Promise<{ data: Output; effect: ToolEffect }> {
-    const startedAt = Date.now()
-    const resolvedPath = resolveNotebookPath(input.notebook_path)
-    if (fileHistoryEnabled()) {
-      await fileHistoryTrackEdit(
-        context.updateFileHistoryState,
-        resolvedPath,
-        parentMessage.uuid,
-      )
-    }
-
-    try {
-      const { content, encoding, lineEndings } = readFileSyncWithMetadata(resolvedPath)
-      const notebook = readNotebookContent(content, true)
-      if (notebook === null) {
-        return failedCall(
-          input,
-          resolvedPath,
-          startedAt,
-          'Notebook is not valid JSON.',
-          'notebook is not valid JSON',
-        )
-      }
-      if (!Array.isArray(notebook.cells)) {
-        notebook.cells = []
-      }
-
-      const editMode: EditMode = input.edit_mode ?? 'replace'
-      const refusal = cellRefusal(notebook.cells, input.cell_id, editMode)
-      if (refusal !== null) {
-        return failedCall(input, resolvedPath, startedAt, refusal.message)
-      }
-
-      const language = notebookLanguage(notebook)
-
-      let cellIndex: number
-      if (!input.cell_id) {
-        cellIndex = 0
-      } else {
-        const byId = notebook.cells.findIndex(cell => cell.id === input.cell_id)
-        if (byId !== -1) {
-          cellIndex = byId
-        } else {
-          const parsedIndex = parseCellId(input.cell_id)
-          cellIndex = parsedIndex ?? 0
-        }
-        if (editMode === 'insert') {
-          cellIndex += 1
-        }
-      }
-
-      let effectiveMode: EditMode = editMode
-      if (effectiveMode === 'replace' && cellIndex === notebook.cells.length) {
-        effectiveMode = 'insert'
-      }
-
-      const hasCellIds = supportsCellIds(notebook)
-      let resultCellId: string | undefined
-      if (hasCellIds) {
-        resultCellId =
-          effectiveMode === 'insert'
-            ? Math.random().toString(36).substring(2, 15)
-            : input.cell_id || undefined
-      }
-
-      if (effectiveMode === 'delete') {
-        notebook.cells.splice(cellIndex, 1)
-      } else if (effectiveMode === 'insert') {
-        const neighborShape =
-          cellIndex > 0
-            ? notebook.cells[cellIndex - 1]?.source
-            : notebook.cells[0]?.source
-        const cellType: NotebookCellType = input.cell_type ?? 'code'
-        const newCell: NotebookCell = {
-          cell_type: cellType,
-          ...(hasCellIds && resultCellId !== undefined ? { id: resultCellId } : {}),
-          source: sourceInCellShape(input.new_source, neighborShape),
-          metadata: {},
-          ...(cellType === 'code' ? { execution_count: null, outputs: [] } : {}),
-        }
-        notebook.cells.splice(cellIndex, 0, newCell)
-      } else {
-        const target = notebook.cells[cellIndex]!
-        target.source = sourceInCellShape(input.new_source, target.source)
-        if (input.cell_type !== undefined) {
-          target.cell_type = input.cell_type
-        }
-        if (target.cell_type === 'code') {
-          target.execution_count = null
-          target.outputs = []
-        } else if (target.cell_type === 'markdown') {
-          delete target.execution_count
-          delete target.outputs
-        }
-      }
-
-      const updatedFile = notebookTextAfterEdit(content, notebook, {
-        mode: effectiveMode,
-        index: cellIndex,
-      })
-      writeTextContent(resolvedPath, updatedFile, encoding, lineEndings)
-      context.readFileState.set(resolvedPath, {
-        content: updatedFile,
-        timestamp: getFileModificationTime(resolvedPath),
-        offset: undefined,
-        limit: undefined,
-      })
-
-      return {
-        data: {
-          new_source: input.new_source,
-          cell_id: resultCellId,
-          cell_type: input.cell_type ?? 'code',
-          language,
-          edit_mode: effectiveMode,
-          error: '',
-          notebook_path: resolvedPath,
-          original_file: content,
-          updated_file: updatedFile,
-        },
-        effect: effectFor(
-          'succeeded',
-          startedAt,
-          [resolvedPath],
-          `${effectiveMode} cell in ${input.notebook_path}`,
-        ),
-      }
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Unknown error occurred while editing notebook'
-      return failedCall(input, resolvedPath, startedAt, message)
-    }
-  },
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
     if (output.error) {
       return {
@@ -401,4 +210,4 @@ export const NotebookEditTool = buildTool({
       content,
     }
   },
-} satisfies ToolDef<InputSchema, Output>)
+} satisfies ListedToolDef<InputSchema, Output>)
