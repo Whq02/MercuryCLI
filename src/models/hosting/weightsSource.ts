@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { join, posix } from 'node:path'
+import { posix } from 'node:path'
 import type { LlmHostRoad } from '../llm-host/index.js'
 import { hostSetupEstimate } from '../../commands/llmhost/words.js'
 import { bankState, bootMinutes, bytesWords, shortFolder, sizeWords } from './bank.js'
@@ -13,7 +12,7 @@ import { resolvedWeightManifest } from './keptWeights.js'
 import type { HostRecipe } from './recipes.js'
 import type { HostOffer } from './runpod.js'
 import { sshArguments, type HostRunner, type SshTarget } from './ssh.js'
-import { hostDirectory } from './store.js'
+import { sendSecretOverSsh } from './sshSend.js'
 import { keptDiskPrice, readKeptVolume, vastVolumeBilling, type KeptVolume } from './volumes.js'
 import { vastBootMinutes } from './vastVolumes.js'
 import { vendorLabel, vendorResourceWord, type HostVendorId } from './vendors/client.js'
@@ -182,17 +181,10 @@ export async function downloadPrivateRepoForRental(source: WeightsSource & { kin
     try { await runner.run('ssh', [...args, 'rm -f ' + shQuote(tokenPath) + ' && test ! -e ' + shQuote(tokenPath)], AbortSignal.timeout(TOKEN_CLEANUP_MS), TOKEN_CLEANUP_MS); return undefined } catch (error) { return error ?? new Error('cleanup failed') }
   }
   mark('placing your Hugging Face sign-in on the machine')
-  await runner.run('ssh', [...args, 'mkdir -p ' + shQuote(base) + ' && chmod 700 ' + shQuote(base)], signal)
   let output = ''
   let failure: unknown
   try {
-    const temporary = mkdtempSync(join(hostDirectory(), 'hf-token-'))
-    try {
-      const local = join(temporary, 'token')
-      writeFileSync(local, token, { mode: 0o600 })
-      const transport = ['ssh', ...args.slice(0, -1)].map(shQuote).join(' ')
-      await runner.run('rsync', ['-a', '-e', transport, '--', local, (target.user ? target.user + '@' : '') + target.host + ':' + tokenPath], signal)
-    } finally { rmSync(temporary, { recursive: true, force: true }) }
+    await sendSecretOverSsh(target, tokenPath, token, runner, signal)
     mark('downloading from ' + source.repo + ' · ' + (source.bytes ? bytesWords(source.bytes) : sizeWords(recipe.weightsGb)) + ' · ' + hostSetupEstimate({ ...recipe, weightsGb: source.bytes ? source.bytes / 1e9 : recipe.weightsGb }).split(' · ').find(part => part.startsWith('downloads')))
     try {
       output = await runner.run('ssh', [...args, privateRepoDownloadCommand(source, recipe, directory, tokenPath, execution)], signal, keptRunMs(recipe))
