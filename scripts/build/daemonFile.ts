@@ -43,13 +43,20 @@ export function importsLeavingTheDaemonFile(root: string, src: string, entry: st
   const start = resolve(root, entry)
   const daemonFolder = resolve(src, 'daemon') + sep
   const bootFolder = dirname(start) + sep
-  const loadsInFile = (path: string): boolean => path.startsWith(daemonFolder) || path.startsWith(bootFolder)
+  const isTheDaemons = (path: string): boolean => path.startsWith(daemonFolder) || path.startsWith(bootFolder)
+  const loadedByTheDaemons = new Set<string>()
   const own = new Set<string>([start])
   const queue = [start]
   for (let at = 0; at < queue.length; at++) {
     const path = queue[at]!
     for (const edge of edgesOf(path)) {
-      if (edge.kind === 'dynamic-import' && !loadsInFile(path) && !edge.to.startsWith(daemonFolder)) continue
+      if (edge.kind === 'dynamic-import') {
+        if (!isTheDaemons(path) && !loadedByTheDaemons.has(path) && !edge.to.startsWith(daemonFolder)) continue
+        if (isTheDaemons(path) && !loadedByTheDaemons.has(edge.to)) {
+          loadedByTheDaemons.add(edge.to)
+          if (own.has(edge.to)) queue.push(edge.to)
+        }
+      }
       if (!own.has(edge.to)) {
         own.add(edge.to)
         queue.push(edge.to)
