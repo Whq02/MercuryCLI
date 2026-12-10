@@ -38,16 +38,16 @@ const runMercury = (args: string[], onSaid?: (out: string) => void): Promise<Run
     child.on('close', rc => resolve({ rc: rc ?? -1, out }))
   })
 
-const registeredServers = (): string[] => {
+type SavedConfig = { mcpServers?: Record<string, unknown>; projects?: Record<string, { mcpServers?: Record<string, unknown> }> }
+const savedConfig = (): SavedConfig => {
   try {
-    const cfg = JSON.parse(readFileSync(join(HOME, '.mercury.json'), 'utf8')) as {
-      mcpServers?: Record<string, unknown>
-    }
-    return Object.keys(cfg.mcpServers ?? {})
+    return JSON.parse(readFileSync(join(HOME, '.mercury.json'), 'utf8')) as SavedConfig
   } catch {
-    return []
+    return {}
   }
 }
+const registeredServers = (): string[] => Object.keys(savedConfig().mcpServers ?? {})
+const registeredProjectServers = (): string[] => Object.values(savedConfig().projects ?? {}).flatMap(project => Object.keys(project.mcpServers ?? {}))
 
 section('§1 SIXTEEN CONCURRENT ADDS')
 {
@@ -123,13 +123,22 @@ section('§4 A LOCK ANOTHER MERCURY HOLDS FOR LONGER THAN THE SAVE WAITS')
     clearInterval(keepHeld)
     rmSync(heldLock, { recursive: true, force: true })
   }
-  const res = await runMercury(['mcp', 'add', '--scope', 'user', 'srv_held', '--', 'echo', 'cmd_held'], out => {
-    if (/Added/i.test(out)) letGo()
-  })
-  const heldUntilTheAnswer = released && !taken
+  const answered = new Set<string>()
+  const heldAdd = (scope: 'user' | 'local'): Promise<Run> =>
+    runMercury(['mcp', 'add', '--scope', scope, `srv_held_${scope}`, '--', 'echo', `cmd_held_${scope}`], out => {
+      if (/Added/i.test(out)) answered.add(scope)
+      if (answered.size === 2) letGo()
+    })
+  const [user, local] = await Promise.all([heldAdd('user'), heldAdd('local')])
+  const heldUntilBothAnswered = released && !taken
   letGo()
-  check('the add answers while the other Mercury still holds the lock, and never takes the lock from it', heldUntilTheAnswer && res.rc === 0, `answered=${released} taken=${taken} rc=${res.rc} ${res.out.slice(-200)}`)
-  check('that reported add IS registered once the holder lets go (the save is kept, not dropped)', registeredServers().includes('srv_held'), `registered=${registeredServers().includes('srv_held')}`)
+  check(
+    'a user-scope and a local-scope add both answer while the other Mercury still holds the lock, and neither takes the lock from it',
+    heldUntilBothAnswered && user.rc === 0 && local.rc === 0,
+    `answered=${[...answered].join(',')} taken=${taken} rc=${user.rc},${local.rc} ${user.out.slice(-160)} ${local.out.slice(-160)}`,
+  )
+  check('the user-scope add IS registered once the holder lets go (the save is kept, not dropped)', registeredServers().includes('srv_held_user'), JSON.stringify(registeredServers().filter(name => name.startsWith('srv_held'))))
+  check('the local-scope add IS registered once the holder lets go (the save is kept, not dropped)', registeredProjectServers().includes('srv_held_local'), JSON.stringify(registeredProjectServers()))
 }
 
 rmSync(HOME, { recursive: true, force: true })

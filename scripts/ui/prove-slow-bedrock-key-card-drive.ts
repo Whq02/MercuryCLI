@@ -238,7 +238,7 @@ try {
   const health = await built('health', ['health', '--json'], { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY })
   const healthChecks = (JSON.parse(health.stdout) as { sections: Array<{ checks: Array<{ id: string; status: string; evidence?: string }> }> }).sections.flatMap(section => section.checks)
   const noTurnWarn = healthChecks.find(row => row.status === 'warn' && /no provider is signed in|no turn can run/i.test(String(row.evidence ?? '')))
-  const routesToBedrock = healthChecks.filter(row => /session routes to bedrock/i.test(String(row.evidence ?? '')))
+  const routesToBedrock = healthChecks.filter(row => /routes to (amazon )?bedrock/i.test(String(row.evidence ?? '')))
   check('with the variable alone, mercury health says no turn can run, and does not say the session routes to Amazon Bedrock', noTurnWarn !== undefined && routesToBedrock.length === 0, `${JSON.stringify({ noTurnWarn, routesToBedrock })} · signedInPresences in src/models/roads/providerUsage.ts, read by routedAuthFamily in src/platform/health/sections/auth.ts`)
   const keylessHome = join(ROOT, 'keyless-120x40')
   seedFirstRun(keylessHome, [CWD])

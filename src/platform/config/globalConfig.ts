@@ -219,7 +219,7 @@ export function noteConfigContentionRefusal(writer: string): void {
   configContentionRefusalCount++
   logError(
     new Error(
-      `${writer}: another instance held the config lock past the whole backoff ladder; the save was refused, not written lockless (refusals this session: ${configContentionRefusalCount})`,
+      `${writer}: another instance held the config lock past the whole backoff ladder; the save is kept for the next save or the exit, not written lockless (times this session: ${configContentionRefusalCount})`,
     ),
   )
 }
