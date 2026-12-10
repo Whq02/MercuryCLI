@@ -6,6 +6,7 @@ import { astEditToolView } from './astEdit.js'
 import { astSearchToolView } from './astSearch.js'
 import { bashToolView } from './bash.js'
 import { browserToolView } from './browser.js'
+import { changeSetToolView } from './changeSet.js'
 import { checkpointToolView } from './checkpoint.js'
 import { crewBoardToolView } from './crewBoard.js'
 import { cronCreateToolView, cronDeleteToolView, cronListToolView } from './cron.js'
@@ -121,6 +122,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   apolloReviewToolView,
   astSearchToolView,
   resumeCrewmateToolView,
+  changeSetToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

@@ -14,7 +14,7 @@ import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
 import { MONITOR_TOOL_NAME } from '../../tools/kit/names/monitor.js'
 import { POWERSHELL_TOOL_NAME } from '../../tools/kit/names/powershell.js'
 import { WEB_FETCH_TOOL_NAME } from '../../tools/kit/names/webFetch.js'
-import { ChangeSetTool } from '../../tools/change-set/ChangeSetTool.js'
+import { CHANGESET_TOOL_NAME } from '../../tools/kit/names/changeSet.js'
 import { EDIT_TOOL_NAME } from '../../tools/kit/names/edit.js'
 import { WRITE_TOOL_NAME } from '../../tools/kit/names/write.js'
 import { READ_TOOL_NAME } from '../../tools/kit/names/read.js'
@@ -183,7 +183,7 @@ export function PermissionRequest(props: PermissionRequestProps): React.ReactNod
   if (mediaKind) return <MediaPermissionRequest key={key} {...props} kind={mediaKind} />
 
   if (tool.name === EDIT_TOOL_NAME) return <FileEditPermissionRequest key={key} {...props} />
-  if (tool === ChangeSetTool) return <ChangeSetPermissionRequest key={key} {...props} />
+  if (tool.name === CHANGESET_TOOL_NAME) return <ChangeSetPermissionRequest key={key} {...props} />
   if (tool.name === WRITE_TOOL_NAME) return <FileWritePermissionRequest key={key} {...props} />
   if (tool.name === BASH_TOOL_NAME) return <BashPermissionRequest key={key} {...props} />
   if (tool.name === MONITOR_TOOL_NAME) return <MonitorPermissionRequest key={key} {...props} />
