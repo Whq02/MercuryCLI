@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -7,6 +7,14 @@ import { join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+
+if (process.platform !== 'win32') {
+  const probe = spawnSync('python3', ['-I', '-c', 'import ensurepip'], { encoding: 'utf8', timeout: 15_000 })
+  if (probe.status !== 0) {
+    console.log(`  [SKIP] hf download include: python3 ensurepip/venv is unavailable on this host (${(probe.stderr || probe.stdout || String(probe.error ?? '')).trim().split('\n')[0] ?? 'no ensurepip'})`)
+    process.exit(0)
+  }
+}
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
@@ -94,10 +102,13 @@ try {
 
   const dist = builtDist()
   const node = nodeBinPath()
+  const hostHome = process.env.HOME ?? ''
+  const pipCache = process.env.PIP_CACHE_DIR || [join(hostHome, 'Library', 'Caches', 'pip'), join(hostHome, '.cache', 'pip')].find(p => hostHome !== '' && existsSync(p))
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '',
     HOME: home,
     TMPDIR: tmpdir(),
+    ...(pipCache ? { PIP_CACHE_DIR: pipCache } : {}),
     MERCURY_CONFIG_DIR: config,
     MERCURY_CREDENTIAL_STORE: 'file',
     MERCURY_LOCAL_PROBE_TARGETS: 'none',

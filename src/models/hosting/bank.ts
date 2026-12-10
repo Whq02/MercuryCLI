@@ -321,7 +321,7 @@ export function bankDownloadPlan(recipe: HostRecipe): { revision?: string; inclu
   return { include: [] }
 }
 const sh = (value: string): string => "'" + value.replaceAll("'", "'\\''") + "'"
-export const hfVenvSteps = (own: string, venv: string): string[] => ['mkdir -p ' + sh(own), 'py=$(python3 -I -c ' + sh('import sys; print(sys.executable)') + ' 2>/dev/null | tail -n 1)', '[ -f "$py" ] && [ -x "$py" ] || py=python3', 'cd ' + sh(own), '[ -x ' + sh(venv + '/bin/python') + ' ] || "$py" -I -m venv ' + sh(venv)]
+export const hfVenvSteps = (own: string, venv: string): string[] => ['mkdir -p ' + sh(own), 'py=$(python3 -I -c ' + sh('import sys; print(sys.executable)') + ' 2>/dev/null | tail -n 1)', '[ -f "$py" ] && [ -x "$py" ] || py=python3', 'cd ' + sh(own), '[ -x ' + sh(venv + '/bin/pip') + ' ] || "$py" -I -m venv ' + sh(venv)]
 export function bankDownloadScript(recipe: HostRecipe, path: string, windows = hostScriptDialect() === 'powershell'): string {
   const plan = bankDownloadPlan(recipe)
   const home = homeDirectory()
@@ -330,7 +330,7 @@ export function bankDownloadScript(recipe: HostRecipe, path: string, windows = h
     const own = join(home, '.local', 'share', 'mercury-host')
     const venv = join(own, 'hf')
     const args = hfDownloadArgs({ model: recipe.model, revision: plan.revision, include: plan.include, localDir: path }).map(ps).join(' ')
-    return '[IO.Directory]::CreateDirectory(' + ps(own) + ') | Out-Null\n$py = ' + ps('python') + '\ntry { $found = & python -I -c ' + ps('import base64, sys; print(base64.b64encode(sys.executable.encode()).decode())') + ' | Select-Object -Last 1; if ($LASTEXITCODE -eq 0 -and $found) { $py = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($found)) } } catch { }\nSet-Location -LiteralPath ' + ps(own) + '\nif (-not (Test-Path -LiteralPath ' + ps(join(venv, 'Scripts', 'python.exe')) + ')) {\n  & $py -I -m venv ' + ps(venv) + '\n  if ($LASTEXITCODE -ne 0) { throw "python -m venv failed" }\n}\n' + hfVenvInstallPs(venv) + '\n& ' + ps(join(venv, 'Scripts', 'hf.exe')) + ' download ' + args + '\nif ($LASTEXITCODE -ne 0) { throw "download failed" }\n'
+    return '[IO.Directory]::CreateDirectory(' + ps(own) + ') | Out-Null\n$py = ' + ps('python') + '\ntry { $found = & python -I -c ' + ps('import base64, sys; print(base64.b64encode(sys.executable.encode()).decode())') + ' | Select-Object -Last 1; if ($LASTEXITCODE -eq 0 -and $found) { $py = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($found)) } } catch { }\nSet-Location -LiteralPath ' + ps(own) + '\nif (-not (Test-Path -LiteralPath ' + ps(join(venv, 'Scripts', 'pip.exe')) + ')) {\n  & $py -I -m venv ' + ps(venv) + '\n  if ($LASTEXITCODE -ne 0) { throw "python -m venv failed" }\n}\n' + hfVenvInstallPs(venv) + '\n& ' + ps(join(venv, 'Scripts', 'hf.exe')) + ' download ' + args + '\nif ($LASTEXITCODE -ne 0) { throw "download failed" }\n'
   }
   const own = resolve(home, '.local/share/mercury-host')
   const venv = join(own, 'hf')
