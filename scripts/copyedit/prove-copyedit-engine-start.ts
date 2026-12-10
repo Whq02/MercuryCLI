@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
-import { standInMachineEnv } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { searchPath } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const ENGINE = 'humanizer-iq2-xs-qat'
@@ -78,8 +79,7 @@ async function runOn(ramGib: number, metalMib: number, freeRamGib: number) {
   writeFileSync(join(bankModel, 'SHA256SUMS'), `${SHA256}  ${FILE}\n`)
   writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${FILE}`]: { path: bankModel, bytes: BYTES, verifiedAt: new Date().toISOString(), sha256: SHA256, check: 'manifest' } } }))
   writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-  chmodSync(join(bin, 'llama-server'), 0o755)
+  writeLlamaServerStandIn(bin, join(scratch, 'stand-in.mjs'))
   try {
     return await withFixtureRunner(
       [
@@ -103,8 +103,9 @@ async function runOn(ramGib: number, metalMib: number, freeRamGib: number) {
       {
         env: {
           HOME: home,
+          USERPROFILE: home,
           MERCURY_CONFIG_DIR: config,
-          PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`,
+          PATH: searchPath(bin, '/usr/bin', '/bin', dirname(nodeBinPath())),
           STAND_IN_CAPTURE: capture,
           ...standInMachineEnv({ kind: 'mac', ramGib, metalMib, freeRamGib, chip: 'Apple M1' }),
         },

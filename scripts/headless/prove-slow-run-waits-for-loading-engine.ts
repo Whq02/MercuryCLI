@@ -1,17 +1,14 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, realpathSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { skipProof } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
-
-const PROOF = 'headless/prove-slow-run-waits-for-loading-engine'
-if (process.platform === 'win32') skipProof(PROOF, "the stand-in llama-server is a POSIX shell script, and Mercury's engine looks for llama-server.exe on Windows")
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = join(REPO, 'dist', 'mercury.mjs')
@@ -90,8 +87,7 @@ const weights = openSync(join(blobs, GGUF_SHA256), 'w')
 ftruncateSync(weights, GGUF_BYTES)
 closeSync(weights)
 writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-writeFileSync(join(runtimeBin, 'llama-server'), `#!/bin/sh\nexec '${NODE}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-chmodSync(join(runtimeBin, 'llama-server'), 0o755)
+writeLlamaServerStandIn(runtimeBin, join(scratch, 'stand-in.mjs'))
 
 function freePort(): Promise<number> {
   return new Promise(resolve => {
@@ -106,6 +102,7 @@ function freePort(): Promise<number> {
 function envFor(port: number): Record<string, string> {
   return {
     HOME: home,
+    USERPROFILE: home,
     PATH: '/usr/bin:/bin',
     TERM: 'dumb',
     MERCURY_CONFIG_DIR: cfg,

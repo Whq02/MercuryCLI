@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
-import { standInMachineEnv, type StandInMachineSpec } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn, type StandInMachineSpec } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { searchPath } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const REPO = 'jialinyyzz/humanizer'
@@ -94,8 +95,7 @@ async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS]
   writeFileSync(join(bankModel, 'SHA256SUMS'), `${model.sha256}  ${model.file}\n`)
   writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${model.file}`]: { path: bankModel, bytes: model.bytes, verifiedAt: new Date().toISOString(), sha256: model.sha256, check: 'manifest' } } }))
   writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-  chmodSync(join(bin, 'llama-server'), 0o755)
+  writeLlamaServerStandIn(bin, join(scratch, 'stand-in.mjs'))
 
   try {
     let starts: string[][] = []
@@ -119,7 +119,7 @@ async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS]
         said = resultOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')), 'toolu_ce')
         starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as string[]) : []
       },
-      { env: { HOME: home, MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, ...standInMachineEnv(machine) } },
+      { env: { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, PATH: searchPath(bin, '/usr/bin', '/bin', dirname(nodeBinPath())), STAND_IN_CAPTURE: capture, ...standInMachineEnv(machine) } },
     )
     return { starts, useOut, said }
   } finally {
