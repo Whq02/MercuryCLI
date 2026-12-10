@@ -38,7 +38,11 @@ assert.ok(args.every((arg, i) => ['--root', ...modes].includes(arg) || args[i - 
 await mkdir(root, { recursive: true, mode: 0o700 })
 const delivered = shippedExtension('lightcraft', join(root, 'extension'))
 const { adapter, privateEnvironment } = await import(pathToFileURL(join(delivered, 'server/install.mjs')).href)
-const { planInstall, installPinned, checkInstall } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
+const { planInstall, installPinned, checkInstall, hostPlatform } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
+if (!adapter.pins[0]?.platforms[hostPlatform()]) {
+  console.log(`prove-slow-lightcraft-drive: [SKIP] ${adapter.title} has no release for ${hostPlatform()}`)
+  process.exit(0)
+}
 const dataDir = join(root, 'data')
 const env = { ...process.env, HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), XDG_CONFIG_HOME: join(root, 'config'), ...privateEnvironment(root) } as Record<string, string>
 await mkdir(env.HOME!, { recursive: true, mode: 0o700 })

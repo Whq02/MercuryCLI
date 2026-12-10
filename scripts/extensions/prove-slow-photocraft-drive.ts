@@ -26,7 +26,11 @@ const dirs = { data: join(scratch, 'data'), home: join(scratch, 'home'), config:
 for (const path of Object.values(dirs)) mkdirSync(path, { recursive: true, mode: 0o700 })
 const delivered = shippedExtension('photocraft', join(scratch, 'extension'))
 const { adapter } = await import(pathToFileURL(join(delivered, 'server/install.mjs')).href)
-const { installPinned, checkInstall, planInstall } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
+const { installPinned, checkInstall, planInstall, hostPlatform } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
+if (!adapter.pins[0]?.platforms[hostPlatform()]) {
+  console.log(`prove-slow-photocraft-drive: [SKIP] ${adapter.title} has no release for ${hostPlatform()}`)
+  process.exit(0)
+}
 const env = { ...process.env, HOME: dirs.home, USERPROFILE: dirs.home, XDG_CONFIG_HOME: dirs.config, XDG_STATE_HOME: dirs.config, APPDATA: dirs.config, LOCALAPPDATA: dirs.config, PHOTOCRAFT_CONFIG_DIR: dirs.config, TMPDIR: dirs.tmp, TMP: dirs.tmp, TEMP: dirs.tmp, MERCURY_CONFIG_DIR: join(scratch, 'mercury-config'), MERCURY_EXTENSION_DATA: dirs.data }
 const report: any = { platform: `${process.platform}-${process.arch}`, checks: [] }
 function passed(name: string, value?: unknown) { report.checks.push({ name, ...(value === undefined ? {} : { value }) }); console.log(`PASS ${name}${value === undefined ? '' : `: ${JSON.stringify(value)}`}`) }
