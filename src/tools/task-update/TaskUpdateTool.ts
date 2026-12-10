@@ -14,7 +14,8 @@ import {
   type TaskStatus,
   TASK_STATUSES,
 } from '../../engine/task-framework/tasks.js'
-import { DESCRIPTION, getPrompt, getVerificationNudgeNote, TASK_UPDATE_TOOL_NAME } from './prompt.js'
+import { TASK_UPDATE_TOOL_META } from '../kit/meta/taskUpdate.js'
+import { DESCRIPTION, getPrompt, getVerificationNudgeNote } from './prompt.js'
 
 const inputSchema = z.strictObject({
   taskId: z.string().describe('The id of the task to update'),
@@ -66,12 +67,12 @@ function needsVerificationNudge(tasks: Task[]): boolean {
 }
 
 export const TaskUpdateTool = buildTool({
-  name: TASK_UPDATE_TOOL_NAME,
-  userFacingName: () => TASK_UPDATE_TOOL_NAME,
+  name: TASK_UPDATE_TOOL_META.name,
+  userFacingName: TASK_UPDATE_TOOL_META.userFacingName,
   searchHint: 'update a task',
   shouldDefer: true,
   isConcurrencySafe: () => false,
-  isReadOnly: () => false,
+  isReadOnly: TASK_UPDATE_TOOL_META.isReadOnly,
   isEnabled: () => isTaskToolsEnabled(),
   maxResultSizeChars: 100_000,
   inputSchema,
@@ -229,10 +230,4 @@ export const TaskUpdateTool = buildTool({
       content,
     }
   },
-  renderToolUseMessage: () => null,
-  renderToolUseProgressMessage: () => null,
-  renderToolUseQueuedMessage: () => null,
-  renderToolUseRejectedMessage: () => null,
-  renderToolUseErrorMessage: () => null,
-  renderToolResultMessage: () => null,
 })

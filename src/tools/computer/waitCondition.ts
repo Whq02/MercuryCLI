@@ -1,8 +1,8 @@
 import type { DesktopApplication, DesktopTree } from '../../integrations/desktop/driver.js'
-import { addressWords, bearsPage, shownAddress, targetMatches, targetWords } from './fastRoad.js'
+import { addressWords, bearsPage, shownAddress, targetMatches } from './fastRoad.js'
 import { interactiveRole } from './screenMap.js'
 
-interface WaitCondition {
+export interface WaitCondition {
   role?: string
   name?: string
   text?: string
@@ -45,14 +45,6 @@ export function waitConditionRefusal(until: WaitCondition): string | null {
   if (kinds !== 1) return 'until takes one element, title, url, dialog or focus condition'
   if (until.gone && !element && until.dialog !== true) return 'until.gone needs an element target or dialog: true'
   return null
-}
-
-export function waitConditionWords(until: WaitCondition): string {
-  if (until.title !== undefined) return `title ${JSON.stringify(until.title)}`
-  if (until.url !== undefined) return `url ${JSON.stringify(until.url)}`
-  if (until.dialog === true) return until.gone ? 'dialog gone' : 'dialog open'
-  if (until.focus !== undefined) return `focus ${until.focus}`
-  return `${until.gone ? 'gone' : 'found'} ${targetWords(until)}`
 }
 
 function exposesContent(app: DesktopApplication, tree: DesktopTree): boolean {

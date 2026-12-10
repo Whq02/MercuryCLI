@@ -29,7 +29,7 @@ import {
   zoomedScreenOf,
 } from '../../../integrations/desktop/desktopSession.js'
 import { screenshotVisibleInContext } from '../../../integrations/desktop/screenshotRetention.js'
-import { COMPUTER_TOOL_NAME } from '../../../integrations/desktop/toolName.js'
+import { COMPUTER_TOOL_NAME } from '../../kit/names/computer.js'
 import type { AssistantMessage, Message } from '../../../engine/message-shapes/message.js'
 import { type ScreenMap, isPixelOutside, pointOfPixel, screenMapOfCapture, screenMapSizeWords } from '../screenMap.js'
 import { type CaptureRegion, regionRefusal, sameWindow, settledCapture, windowOnDisplay } from '../fastRoad.js'

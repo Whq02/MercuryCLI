@@ -35,6 +35,7 @@ export type StandInMachineSpec =
       freeRamGib: number
       metalMib?: number
       chip?: string
+      memoryPressureLevel?: number
     }
   | {
       kind: 'discrete'
@@ -66,6 +67,7 @@ export function standInMachineJson(spec: StandInMachineSpec): string {
       platform: 'darwin',
       ramBytes,
       availableRamBytes: Math.round(spec.freeRamGib * GIB),
+      ...(spec.memoryPressureLevel !== undefined ? { memoryPressureLevel: spec.memoryPressureLevel } : {}),
       chip,
       gpuState: 'present',
       gpu: {

@@ -19,14 +19,8 @@ import { evalAvailability } from '../engines/eval-kernels/interpreters.js'
 import { evalKernelManager } from '../engines/eval-kernels/kernelManager.js'
 import { makeEvalBridgeServer, type BridgeScreenshot } from '../engines/eval-kernels/evalBridge.js'
 import type { EvalToolProgress } from '../kit/toolProgress.js'
-import { EVAL_TOOL_NAME } from './constants.js'
+import { EVAL_TOOL_META } from '../kit/meta/eval.js'
 import { buildEvalPrompt, EVAL_DESCRIPTION, SAMPLE_PROMPT_LINES } from './prompt.js'
-import {
-  renderEvalProgressMessage,
-  renderEvalRejectedMessage,
-  renderEvalResultMessage,
-  renderEvalToolUseMessage,
-} from './rows.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 
@@ -95,7 +89,8 @@ function screenshotImageOf(
 }
 
 const evalToolDef = buildTool({
-  name: EVAL_TOOL_NAME,
+  name: EVAL_TOOL_META.name,
+  userFacingName: EVAL_TOOL_META.userFacingName,
   searchHint: 'run python or javascript in a persistent kernel with tool re-entry and samples',
   maxResultSizeChars: 80_000,
   get inputSchema(): InputSchema {
@@ -108,9 +103,7 @@ const evalToolDef = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly() {
-    return false
-  },
+  isReadOnly: EVAL_TOOL_META.isReadOnly,
   isDestructive() {
     return false
   },
@@ -137,9 +130,7 @@ const evalToolDef = buildTool({
     return `Runs one code cell in a retained Python or JavaScript runtime and returns its value, output and errors. State is kept per agent, language and working directory, and reaped after ${EVAL_IDLE_TTL_MS / 60_000} minutes idle; cells in one message run in order. Helpers inside a cell call session tools, launch a crewmate, run a model completion, read and write files and display rich output; their signatures arrive on first use.${samples}
 ${languages}`
   },
-  getActivityDescription(input?: Partial<EvalToolInput>) {
-    return input?.language ? `Running a ${input.language} cell` : 'Running an eval cell'
-  },
+  getActivityDescription: EVAL_TOOL_META.getActivityDescription,
   async call(input: EvalToolInput, context: ToolUseContext, canUseTool, _parent, onProgress) {
     assertLeasesAllowProgram(input.code, inlineScriptWriteTargets(input.code))
     const toolUseId = context.toolUseId ?? 'eval'
@@ -289,13 +280,6 @@ ${languages}`
       ],
     }
   },
-  isResultTruncated(output: EvalToolOutput) {
-    return output.stdout.truncated || output.stderr.truncated
-  },
-  renderToolUseMessage: renderEvalToolUseMessage,
-  renderToolUseProgressMessage: renderEvalProgressMessage,
-  renderToolUseRejectedMessage: renderEvalRejectedMessage,
-  renderToolResultMessage: renderEvalResultMessage,
 } satisfies ToolDef<InputSchema, EvalToolOutput, EvalToolProgress>)
 
 Object.defineProperty(evalToolDef, 'inputSchema', {

@@ -25,15 +25,11 @@ import {
 } from '../../integrations/blender-protocol/bridgeProtocol.js'
 import { locateBlender } from '../../integrations/blender-protocol/blenderProject.js'
 import { blenderBridgeEnabled, blenderBridgePort } from '../../integrations/blender-protocol/bridgeGates.js'
-import { BLENDER_TOOL_NAME, getBlenderToolDescription } from './prompt.js'
+import { getBlenderToolDescription } from './prompt.js'
 import { SHOWN_AT_MOST, SHOW_SHAPE_RULE, parseShowList, readShown, showTargets, stampShown, type ShowEntry, type ShownPart } from './show.js'
-import {
-  formatBridgeResult,
-  renderBridgeToolResultMessage,
-  renderBridgeToolUseErrorMessage,
-  renderBridgeToolUseMessage,
-  summarizeBridgeArgs,
-} from '../kit/bridgeToolRows.js'
+import { formatBridgeResult, summarizeBridgeArgs } from '../kit/bridgeText.js'
+import { BLENDER_TOOL_META } from '../kit/meta/blender.js'
+import { BLENDER_TOOL_NAME } from '../kit/names/blender.js'
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -360,7 +356,7 @@ export const BlenderTool = buildTool({
   async prompt() {
     return getBlenderToolDescription()
   },
-  userFacingName: () => 'Blender',
+  userFacingName: BLENDER_TOOL_META.userFacingName,
   shouldDefer: true,
   capability: {
     intents: [
@@ -388,9 +384,7 @@ export const BlenderTool = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly(input: Input) {
-    return blenderBridgeVerb(input.op)?.cls === 'read' || input.op === 'blender_status'
-  },
+  isReadOnly: BLENDER_TOOL_META.isReadOnly,
   async checkPermissions(input: Input, context) {
     const permission = context?.getAppState?.().toolPermissionContext
     if (permission !== undefined) {
@@ -497,9 +491,6 @@ export const BlenderTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage: renderBridgeToolUseMessage,
-  renderToolUseErrorMessage: renderBridgeToolUseErrorMessage,
-  renderToolResultMessage: renderBridgeToolResultMessage,
   extractSearchText({ result }) {
     return result ?? ''
   },

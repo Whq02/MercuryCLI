@@ -1,4 +1,4 @@
-import { TASK_LIST_TOOL_NAME } from '../task-list/constants.js'
+import { TASK_LIST_TOOL_NAME } from '../kit/names/taskList.js'
 
 
 export const DESCRIPTION = 'Retrieve one task from the task list by its id.'

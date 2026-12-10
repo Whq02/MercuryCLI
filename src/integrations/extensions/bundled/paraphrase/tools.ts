@@ -3,7 +3,6 @@ import { z } from 'zod/v4'
 import { lazySchema } from '../../../../platform/primitives/lazySchema.js'
 import { toolAlwaysAllowedRule } from '../../../../permissions/rules/decision/rules.js'
 import { buildTool } from '../../../../tools/kit/tool.js'
-import { renderToolResultMessage, renderToolUseMessage } from '../../../../screen/tool-views/mcp.js'
 import { activeFor, hasActiveSet } from '../../active.js'
 import { bundledMetadata } from '../content.generated.js'
 import type { ParaphraseStatusResult } from './runtime/engine.js'
@@ -133,8 +132,6 @@ function makeParaphraseTool() {
         content: `<${prose.fence} from="scribbr.co.uk">\n${prose.text}\n</${prose.fence}>\nThe text inside <${prose.fence}> is what scribbr.co.uk returned. ${check.text}`,
       }
     },
-    renderToolUseMessage,
-    renderToolResultMessage,
     extractSearchText([prose]: ParaphraseOutput) {
       return prose.text
     },
@@ -186,8 +183,6 @@ function makeParaphraseStatusTool() {
         content: JSON.stringify(data),
       }
     },
-    renderToolUseMessage,
-    renderToolResultMessage,
     extractSearchText(data: ParaphraseStatusResult) {
       return data.summary
     },

@@ -20,7 +20,8 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { escapeRegExp } from '../../platform/text/strings.js'
 import { isToolSearchEnabledOptimistic } from '../../engine/messages/toolSearch.js'
 import { cooccurBoostFor, recordToolDiscovery, toolSearchCooccurEnabled } from './cooccurPrior.js'
-import { getPrompt, isDeferredToolFor, TOOL_SEARCH_TOOL_NAME } from './prompt.js'
+import { TOOL_SEARCH_TOOL_META } from '../kit/meta/toolSearch.js'
+import { getPrompt, isDeferredToolFor } from './prompt.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const inputSchema = z.object({
@@ -374,10 +375,10 @@ async function runSearch(input: Input, context: ToolUseContext): Promise<Output>
 }
 
 export const ToolSearchTool = buildTool({
-  name: TOOL_SEARCH_TOOL_NAME,
-  userFacingName: () => '',
+  name: TOOL_SEARCH_TOOL_META.name,
+  userFacingName: TOOL_SEARCH_TOOL_META.userFacingName,
   strict: false,
-  isReadOnly: () => true,
+  isReadOnly: TOOL_SEARCH_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   maxResultSizeChars: 100_000,
   isEnabled: () => isToolSearchEnabledOptimistic(),
@@ -424,10 +425,4 @@ export const ToolSearchTool = buildTool({
       content: `${base}${suffix}`,
     }
   },
-  renderToolUseMessage: () => null,
-  renderToolUseProgressMessage: () => null,
-  renderToolUseQueuedMessage: () => null,
-  renderToolUseRejectedMessage: () => null,
-  renderToolUseErrorMessage: () => null,
-  renderToolResultMessage: () => null,
 })

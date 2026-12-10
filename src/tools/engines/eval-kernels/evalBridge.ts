@@ -16,7 +16,7 @@ export { oneShotCompletion }
 import { choiceSignOuts, runWithModelChoice } from '../../../models/roads/providerUsage.js'
 import { governorCeilings } from '../../../crew/capacity/governor.js'
 import { CREWMATE_TOOL_NAME } from '../../kit/names/crewmate.js'
-import { EVAL_TOOL_NAME } from '../../eval/constants.js'
+import { EVAL_TOOL_NAME } from '../../kit/names/eval.js'
 import { compileJsonSchema, formatSchemaIssues } from '../../../platform/json-schema/jsonSchemaEngine.js'
 import { extractJsonValue } from './jsonExtract.js'
 import type { BridgeServer, CellBudgetHooks } from './kernelManager.js'
@@ -26,7 +26,7 @@ import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import { handleSampleCall } from '../../../integrations/samples/bridge.js'
 import { rekeyScreenshot } from '../../../integrations/desktop/desktopSession.js'
-import { COMPUTER_TOOL_NAME } from '../../../integrations/desktop/toolName.js'
+import { COMPUTER_TOOL_NAME } from '../../kit/names/computer.js'
 import { PERSISTED_OUTPUT_CLOSING_TAG, PERSISTED_OUTPUT_TAG, readPersistedToolResult } from '../../../engine/tool-dispatch/toolResultStorage.js'
 
 const toolPayload = z.object({ name: z.string(), input: z.record(z.string(), z.unknown()).default({}) })
