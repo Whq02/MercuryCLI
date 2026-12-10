@@ -98,6 +98,12 @@ export function resolveCaptureDriver(
   return { kind: 'posix-pty', python, tempRoot: '/tmp', engine: 'scripts/ui/vshot.py' }
 }
 
+export function captureDriverOrExit(driver: CaptureDriver = resolveCaptureDriver()): AvailableCaptureDriver {
+  if (driver.kind !== 'unavailable') return driver
+  console.error(`${driver.reason}: ${driver.remedy}`)
+  process.exit(1)
+}
+
 type PosixPtyDriver = Extract<CaptureDriver, { kind: 'posix-pty' }>
 
 function noPosixPtyWords(driver: CaptureDriver): string {

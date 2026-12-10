@@ -5,16 +5,16 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { builtDist } from '../lib/builtProduct.ts'
-import { captureEngineEntry, posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { holdOpen, openCloudBox } from './cloudBox.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const FRAMES = process.argv[2] === '--frames' ? process.argv[3] : undefined
-const driver = posixCaptureDriverOrSkip('cloud grant pin')
+const driver = captureDriverOrExit()
 const dist = builtDist()
-const node = nodeBinPath()
+const node = resolveCaptureArgv0(nodeBinPath(), driver)
 const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[], graceMs?: number) => void }
 const ESC = '\x1b'
 const DOWN = `${ESC}[B`
