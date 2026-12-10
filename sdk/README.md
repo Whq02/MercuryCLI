@@ -29,6 +29,7 @@
 - **Node.js 22 or later.** The package is ES modules only: set `"type": "module"` in your `package.json` (`npm pkg set type=module`) or name your file `.mjs`. From a CommonJS file, load it with `await import('mercury-cli-sdk')`; `require('mercury-cli-sdk')` works from Node.js 22.12.
 - **TypeScript 5.2 or later with `@types/node`**, if you write TypeScript.
 - **Mercury CLI, installed and signed in.** The SDK finds your install and uses its configuration and credentials.
+- **On Linux, the `libatomic` library**: the package `libatomic1` on Debian and Ubuntu (`apt-get install libatomic1`), `libatomic` on Fedora and RHEL.
 
 ```sh
 curl -fsSL https://mercury-cli.ai/install | sh
@@ -413,6 +414,7 @@ Requests use the protocol's deadline unless `deadlineMs` overrides it; prompts a
 - **`ERR_REQUIRE_ESM`.** `require('mercury-cli-sdk')` needs Node.js 22.12 or later; on an earlier 22, use `await import('mercury-cli-sdk')`.
 - **`Cannot find type definition file for 'node'`.** The declarations use Node.js types: `npm install --save-dev @types/node`.
 - **`MercurySpawnError: could not start "mercury"`.** Mercury CLI is not installed, or not where the SDK looks. Run `mercury --version` in the environment your program runs in: a service or an editor can start it with another `PATH`. `MERCURY_BIN` or the `mercury` option names the executable outright.
+- **`MercuryExitError` with `libatomic.so.1: cannot open shared object file`.** Linux needs the `libatomic` library: `apt-get install libatomic1` on Debian and Ubuntu; the package is `libatomic` on Fedora and RHEL.
 - **Status `failed` with error class `auth`.** No provider is signed in. `mercury auth login` signs one in; `mercury auth status` shows it.
 - **Status `blocked`.** A tool asked for permission and nothing answered. Approve it at launch with `allowedTools`, or host the session with `connect` and answer in `onPermissionRequest`.
 - **The run waits and prints nothing.** It can be waiting through the CLI's retries of a rate limit. Bound it with `maxTime` and watch the `wait` rows, as in [Bound retries and show progress](#bound-retries-and-show-progress).

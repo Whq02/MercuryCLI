@@ -28,6 +28,7 @@
 
 - **Python 3.11 or later.** The package is typed (`py.typed`) and has no dependencies.
 - **Mercury CLI, installed and signed in.** The SDK finds your install and uses its configuration and credentials.
+- **On Linux, the `libatomic` library**: the package `libatomic1` on Debian and Ubuntu (`apt-get install libatomic1`), `libatomic` on Fedora and RHEL.
 
 ```sh
 curl -fsSL https://mercury-cli.ai/install | sh
@@ -447,6 +448,7 @@ Requests use the protocol's deadline unless `timeout` overrides it; prompts and 
 ## If it does not work
 
 - **`MercurySpawnError: could not start 'mercury'`.** Mercury CLI is not installed, or not where the SDK looks. Run `mercury --version` in the environment your program runs in: a service or an editor can start it with another `PATH`. `MERCURY_BIN` or the `mercury` option names the executable outright.
+- **`MercuryExitError` with `libatomic.so.1: cannot open shared object file`.** Linux needs the `libatomic` library: `apt-get install libatomic1` on Debian and Ubuntu; the package is `libatomic` on Fedora and RHEL.
 - **Status `failed` with error class `auth`.** No provider is signed in. `mercury auth login` signs one in; `mercury auth status` shows it.
 - **Status `blocked`.** A tool asked for permission and nothing answered. Approve it at launch with `allowed_tools`, or host the session with `connect` and answer in `on_permission_request`.
 - **The run waits and prints nothing.** It can be waiting through the CLI's retries of a rate limit. Bound it with `max_time` and watch the `wait` rows, as in [Bound retries and show progress](#bound-retries-and-show-progress).
