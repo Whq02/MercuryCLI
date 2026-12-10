@@ -12,6 +12,7 @@ import type { InputMode, QueuePriority } from '../../screen/composer/input-core/
 import type {
   AdvisorFactsV1,
   EditOutcomeRowV1,
+  LspFactsV1,
   McpRosterEntryV1,
   MissionCardFactV1,
   MissionRowV1,
@@ -69,6 +70,7 @@ export interface SessionFactsAnswerV1 {
   advisor?: AdvisorFactsV1
   swarm?: import('../../crew/board/contracts.js').BoardViewSnapshot
   editOutcomes?: EditOutcomeRowV1[]
+  lsp?: LspFactsV1
   buildTree?: string | null
   transcriptStoreFailing?: string
 }

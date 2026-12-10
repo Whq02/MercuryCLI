@@ -1,4 +1,4 @@
-import type { EditOutcomeRowV1, EngineConnectorV1 } from './types.js'
+import type { EditOutcomeRowV1, EngineConnectorV1, LspFactsV1 } from './types.js'
 import type { WorkCountsV1 } from './workCounts.js'
 import type { StreamingTailStore } from '../message-shapes/streamingTailStore.js'
 import type { RequestWaitV1 } from '../../models/roads/streamIdleBudget.js'
@@ -66,6 +66,7 @@ export interface SeatLiveExtensionV1 {
   sendingSinceMs?(): number | null
   transcriptStoreFailing?(): string | null
   editOutcomes?(): EditOutcomeRowV1[] | null
+  lspFacts?(): LspFactsV1 | null
 }
 
 export function hasSeatLive(

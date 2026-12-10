@@ -1,7 +1,6 @@
 import { getIsInteractive } from '../process-state/processState.js'
 import { armBackgroundDiscovery, registerBackgroundNode } from '../launchGraph.js'
 import { launchChat } from '../chatLauncher.js'
-import { initializeLspServerManager } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { clearBootAttempts } from '../../platform/substrate/bootBeacon.js'
 import { addBootNote } from '../../platform/substrate/bootNotes.js'
 import { recordInvocation } from '../../platform/substrate/invocationRecord.js'
@@ -245,9 +244,6 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
 }
 
 function registerBootBackgroundNodes(args: { sessionTitle: string | undefined }): void {
-  registerBackgroundNode('lsp-manager', async () => {
-    initializeLspServerManager()
-  })
   registerBackgroundNode('example-commands', async () => {
     await refreshExampleCommands()
   })
