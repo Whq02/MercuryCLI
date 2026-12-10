@@ -33,6 +33,22 @@ pub fn process_environment(pid: i32) -> ProcessEnvironmentAnswer {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[export(object, namespace = "tty")]
+pub struct ProcessArgumentsAnswer {
+    pub arguments: Option<Vec<String>>,
+    pub reason: Option<String>,
+}
+
+#[cfg(target_os = "macos")]
+#[export(namespace = "tty")]
+pub fn process_arguments(pid: i32) -> ProcessArgumentsAnswer {
+    match imp::arguments(pid) {
+        Ok(arguments) => ProcessArgumentsAnswer { arguments: Some(arguments), reason: None },
+        Err(reason) => ProcessArgumentsAnswer { arguments: None, reason: Some(reason) },
+    }
+}
+
 #[export(namespace = "tty")]
 pub fn adopt_orphans() -> Option<String> {
     imp::adopt_orphans().err()
@@ -73,7 +89,7 @@ mod imp {
         Ok((pid as i32, cred.cr_uid))
     }
 
-    pub fn environment(pid: i32) -> Result<Vec<String>, String> {
+    fn launch_block(pid: i32) -> Result<(usize, Vec<u8>), String> {
         let mut limit: libc::c_int = 0;
         let mut limit_size = std::mem::size_of::<libc::c_int>();
         let mut limit_name = [libc::CTL_KERN, libc::KERN_ARGMAX];
@@ -84,29 +100,56 @@ mod imp {
         let mut size = block.len();
         let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
         if unsafe { libc::sysctl(name.as_mut_ptr(), 3, block.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) } != 0 {
-            return Err(format!("the environment of process {pid} could not be read: {}", super::os_error()));
+            return Err(format!("the arguments and environment of process {pid} could not be read: {}", super::os_error()));
         }
         block.truncate(size);
         let count_size = std::mem::size_of::<libc::c_int>();
         if block.len() < count_size {
-            return Err(format!("the environment of process {pid} came back without its argument count"));
+            return Err(format!("the arguments and environment of process {pid} came back without the argument count"));
         }
-        let arguments = libc::c_int::from_ne_bytes(block[..count_size].try_into().map_err(|_| "the argument count could not be read".to_string())?);
-        let text = &block[count_size..];
-        let end_of = |from: usize| text[from..].iter().position(|byte| *byte == 0).map_or(text.len(), |at| from + at);
-        let mut at = end_of(0);
+        let count = libc::c_int::from_ne_bytes(block[..count_size].try_into().map_err(|_| "the argument count could not be read".to_string())?);
+        Ok((usize::try_from(count).map_err(|_| format!("process {pid} came back with the argument count {count}"))?, block.split_off(count_size)))
+    }
+
+    fn end_of(text: &[u8], from: usize) -> usize {
+        text[from..].iter().position(|byte| *byte == 0).map_or(text.len(), |at| from + at)
+    }
+
+    fn first_argument(text: &[u8]) -> usize {
+        let mut at = end_of(text, 0);
         while at < text.len() && text[at] == 0 {
             at += 1;
         }
-        for _ in 0..arguments {
-            at = (end_of(at) + 1).min(text.len());
+        at
+    }
+
+    pub fn arguments(pid: i32) -> Result<Vec<String>, String> {
+        let (count, text) = launch_block(pid)?;
+        let mut at = first_argument(&text);
+        let mut arguments = Vec::with_capacity(count);
+        for _ in 0..count {
+            if at >= text.len() {
+                return Err(format!("process {pid} holds fewer arguments than it counts"));
+            }
+            let end = end_of(&text, at);
+            arguments.push(String::from_utf8_lossy(&text[at..end]).into_owned());
+            at = end + 1;
+        }
+        Ok(arguments)
+    }
+
+    pub fn environment(pid: i32) -> Result<Vec<String>, String> {
+        let (count, text) = launch_block(pid)?;
+        let mut at = first_argument(&text);
+        for _ in 0..count {
+            at = (end_of(&text, at) + 1).min(text.len());
         }
         while at < text.len() && text[at] == 0 {
             at += 1;
         }
         let mut variables = Vec::new();
         while at < text.len() {
-            let end = end_of(at);
+            let end = end_of(&text, at);
             if end == at {
                 break;
             }
