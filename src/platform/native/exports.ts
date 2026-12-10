@@ -5,6 +5,11 @@ type Declared = { [Pack in 'tty' | 'embed' | 'desktop' | 'voice' | 'whisper']: r
 export const NATIVE_EXPORTS = {
   darwin: {
     tty: [
+      'jobAssign',
+      'jobCreate',
+      'jobOpen',
+      'jobProcesses',
+      'jobsHolding',
       'ownProcessGroup',
       'reclaimTerminal',
       'ttyForegroundGroup',
@@ -84,6 +89,11 @@ export const NATIVE_EXPORTS = {
   },
   linux: {
     tty: [
+      'jobAssign',
+      'jobCreate',
+      'jobOpen',
+      'jobProcesses',
+      'jobsHolding',
       'ownProcessGroup',
       'reclaimTerminal',
       'ttyForegroundGroup',
@@ -155,6 +165,11 @@ export const NATIVE_EXPORTS = {
   },
   win32: {
     tty: [
+      'jobAssign',
+      'jobCreate',
+      'jobOpen',
+      'jobProcesses',
+      'jobsHolding',
       'ownProcessGroup',
       'reclaimTerminal',
       'ttyForegroundGroup',

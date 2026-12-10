@@ -11,6 +11,7 @@ import { consumeDrainedCommands, replyMarkOf, selectDrainableCommands } from '..
 import type { RunEvent } from '../events.js'
 import { yieldStands } from './noToolReply.js'
 import type { IterationState, NextTurn, RunCtx, SettledDecision } from './turnState.js'
+import { appendTurnHistoryRow } from './turnHistory.js'
 
 const MAX_TURNS_CLOSING_TEXT =
   'The turn budget is spent: no further tool call will run. Answer in text only — what was done, what was found, and what remains.'
@@ -37,8 +38,7 @@ async function* drainQueuedCommands(run: RunCtx, iter: IterationState, toolUseCo
     try {
       for await (const row of getAttachmentMessages(null, toolUseContext, riding, history, run.querySource)) {
         if (row.attachment.type === 'queued_command' && row.attachment.source_uuid !== undefined) delivered.add(row.attachment.source_uuid)
-        yield run.emit({ kind: 'attachment', message: row })
-        iter.toolResults.push(row)
+        yield* appendTurnHistoryRow(iter.toolResults, row, run.emit)
         const mark = replyMarkOf(row)
         if (mark !== null) run.awaitingReply.push(mark)
       }
@@ -95,15 +95,16 @@ export async function* afterTools(run: RunCtx, iter: IterationState): AsyncGener
 
   const rewind = buildRewindRecordIfSettled([...iter.messagesForRequest, ...iter.assistantMessages, ...iter.toolResults], iter.toolUseBlocks, iter.toolResults)
   if (rewind !== null) {
-    yield emit({ kind: 'attachment', message: rewind })
-    iter.toolResults.push(rewind)
+    yield* appendTurnHistoryRow(iter.toolResults, rewind, emit)
   }
   if (iter.tracking?.folded === true) iter.tracking.turnCounter++
   yield* drainQueuedCommands(run, iter, iter.updatedToolUseContext)
 
-  const closingNote = pastBudget ? [createUserMessage({ content: MAX_TURNS_CLOSING_TEXT, isMeta: true })] : []
+  if (pastBudget) {
+    yield* appendTurnHistoryRow(iter.toolResults, createUserMessage({ content: MAX_TURNS_CLOSING_TEXT, isMeta: true }), emit)
+  }
   const next: NextTurn = {
-    messages: [...iter.messagesForRequest, ...iter.assistantMessages, ...iter.toolResults, ...closingNote],
+    messages: [...iter.messagesForRequest, ...iter.assistantMessages, ...iter.toolResults],
     toolUseContext: { ...refreshTurnTools(iter.updatedToolUseContext), callChain: iter.callChain },
     turnCount: nextTurnCount,
     transition: { reason: 'next_turn' },

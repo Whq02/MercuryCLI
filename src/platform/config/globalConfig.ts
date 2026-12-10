@@ -197,7 +197,7 @@ function saveGlobalConfigWithoutLock(
 export function saveGlobalConfig(
   updater: (currentConfig: GlobalConfig) => GlobalConfig,
 ): void {
-  saveGlobalConfigOutcome(updater)
+  if (saveGlobalConfigOutcome(updater)?.kind === 'locked') saveGlobalConfigDeferred(updater)
 }
 
 let globalConfigCache: { config: GlobalConfig | null; mtime: number } = {
@@ -219,7 +219,7 @@ export function noteConfigContentionRefusal(writer: string): void {
   configContentionRefusalCount++
   logError(
     new Error(
-      `${writer}: another instance held the config lock past the whole backoff ladder; the save was refused, not written lockless (refusals this session: ${configContentionRefusalCount})`,
+      `${writer}: another instance held the config lock past the whole backoff ladder; the save is kept for the next save or the exit, not written lockless (times this session: ${configContentionRefusalCount})`,
     ),
   )
 }
@@ -508,6 +508,8 @@ function backUpOutgoingConfig(file: string): void {
   }
 }
 
+const CONFIG_LOCK_STALE_MS = 3_000
+
 function lockConfigFile(file: string, waitForLock: boolean): () => void {
   const startedAt = Date.now()
   for (let attempt = 0; ; attempt++) {
@@ -515,6 +517,7 @@ function lockConfigFile(file: string, waitForLock: boolean): () => void {
       const release = lockfile.lockSync(file, {
         lockfilePath: `${file}.lock`,
         realpath: false,
+        stale: CONFIG_LOCK_STALE_MS,
         onCompromised: (err: Error) => {
           logForDebugging(`Config lock compromised: ${err}`, { level: 'error' })
         },

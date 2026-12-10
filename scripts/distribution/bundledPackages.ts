@@ -9,6 +9,7 @@ export type BundledPackage = { name: string; version: string; licence: string; h
 export type LicenceText = { from: 'file'; file: string; text: string } | { from: 'hand'; entry: PackageLicence; text: string }
 
 const LICENCE_FILE = /^(?:LICEN[CS]E|COPYING|COPYRIGHT)(?:[.-].*)?$/i
+const NOTICE_FILE = /^NOTICE(?:\.(?:txt|md))?$/i
 
 type PackageMeta = { name?: unknown; version?: unknown; license?: unknown; licenses?: unknown; homepage?: unknown; repository?: unknown }
 
@@ -78,6 +79,15 @@ export function licenceFileOf(root: string, pkg: Pick<BundledPackage, 'dir'>): s
   const dir = resolve(root, pkg.dir)
   if (!existsSync(dir)) return null
   return readdirSync(dir).filter(name => LICENCE_FILE.test(name) && statSync(join(dir, name)).isFile()).sort()[0] ?? null
+}
+
+export function noticeFilesOf(root: string, pkg: Pick<BundledPackage, 'dir'>): Array<{ file: string; text: string }> {
+  const dir = resolve(root, pkg.dir)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter(name => NOTICE_FILE.test(name) && statSync(join(dir, name)).isFile())
+    .sort()
+    .map(file => ({ file, text: readFileSync(join(dir, file), 'utf8') }))
 }
 
 export function handLicenceOf(pkg: Pick<BundledPackage, 'name' | 'version'>): PackageLicence | null {

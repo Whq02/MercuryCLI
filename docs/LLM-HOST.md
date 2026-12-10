@@ -137,7 +137,7 @@ provider's volume.
    the Bank table and on a model screen:
 
 - **`b` (`bank`):** after confirmation, starts a background job (`bank-<id>`)
-  that installs `huggingface_hub` in `~/.local/share/mercury-host/hf`, runs
+  that installs a pinned `huggingface_hub` in `~/.local/share/mercury-host/hf`, runs
   `hf download` for the recipe's revision and file list (passing your stored
   Hugging Face token in `HF_TOKEN` when signed in so gated repositories
   download), hashes every file in one streaming pass, writes `SHA256SUMS`,

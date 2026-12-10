@@ -30,7 +30,7 @@ export function cliChunksOf(manifest) {
   return chunks
 }
 
-const NATIVE_LAUNCHERS = {
+export const NATIVE_LAUNCHERS = {
   'windows-x64': 'mercury.exe',
   'windows-arm64': 'mercury.exe',
   'macos-arm64': 'mercury-native',
@@ -50,6 +50,7 @@ export function topAllowlist(target, floor, chunks = []) {
     ...chunks,
     'crew-board.mjs',
     'shell-parent-guard.mjs',
+    'session-job.mjs',
     'local-engine.mjs',
     'manifest.json',
     'vendor',
@@ -69,6 +70,7 @@ export function memberRole(name) {
   if (CLI_CHUNK_NAME.test(name)) return 'chunk'
   if (name === 'crew-board.mjs') return 'board'
   if (name === 'shell-parent-guard.mjs') return 'shell-guard'
+  if (name === 'session-job.mjs') return 'session-job'
   if (name === 'local-engine.mjs') return 'local-engine'
   if (name === 'manifest.json') return 'manifest'
   if (name === 'mercury' || name === 'mercury.cmd' || name === 'mercury.exe' || name === 'mercury-native') return 'launcher'

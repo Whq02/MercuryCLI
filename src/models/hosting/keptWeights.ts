@@ -12,6 +12,7 @@ import { HostTerminationUnconfirmed, hostJobReadOnly, type HostReadOnly } from '
 import { HostVendorHttpError } from './vendors/http.js'
 import type { HostVendor } from './vendors/vendor.js'
 import { downloadFailure, downloadWatchScript, keptDownloadMinutes, keptRunMs, type DownloadWatchOptions } from './download.js'
+import { HF_HUB_PIP_SPECS } from './hfCli.js'
 import { shQuote as quote } from './boxExecution.js'
 export { keptDownloadMinutes, keptStallWords } from './download.js'
 export { resolvedWeightManifest } from './bank.js'
@@ -195,7 +196,7 @@ export async function prepareKeptWeights(record: HostRecord, recipe: HostRecipe,
       downloading = true
       mark('downloading weights to kept disk')
       writeKeptVolume({ ...volume, state: 'preparing', verifiedSums: undefined, error: undefined, partialBytes: undefined, preparingPod: record.id })
-      const install = 'set -e; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv; python3 -m venv /workspace/mercury-weights-hf; /workspace/mercury-weights-hf/bin/pip install --upgrade huggingface_hub; '
+      const install = 'set -e; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv; python3 -m venv /workspace/mercury-weights-hf; /workspace/mercury-weights-hf/bin/pip install ' + HF_HUB_PIP_SPECS.map(quote).join(' ') + '; '
       output = await runner.run('ssh', [...sshArguments(target), install + '/workspace/mercury-weights-hf/bin/python -c ' + quote(weightCheckScript(manifest, directory, true, { progressPath, deadlineSeconds: keptDownloadMinutes(recipe) * 60 }))], signal, keptRunMs(recipe))
     }
     const line = output.split('\n').findLast(line => line.startsWith('MERCURY_WEIGHTS '))

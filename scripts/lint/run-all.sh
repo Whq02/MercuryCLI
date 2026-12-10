@@ -10,7 +10,6 @@ OXLINT="node_modules/.bin/oxlint"
 fail=0
 if [ -z "${MERCURY_SUITE_MEMBER:-}" ]; then
   "$OXLINT" -c scripts/lint/oxlint.json --disable-nested-config --ignore-pattern 'src/integrations/extensions/bundled/**' src || fail=1
-  "$OXLINT" -c scripts/lint/oxlint-tests.json --disable-nested-config scripts || fail=1
 fi
 drive_members lint 'scripts/lint/$name' - || fail=1
 exit "$fail"

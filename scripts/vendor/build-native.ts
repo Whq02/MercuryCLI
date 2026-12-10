@@ -40,6 +40,7 @@ import {
 import { buildNativeFacade, cmakeOffPlan, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeHindrance, nativeToolVersion, runInNativeWorkspace, sourcePathMaps, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
 import { NATIVE_ENGINE_NAMES, NATIVE_FILES, NATIVE_PACK_CRATES, nativeFileName, nativeGpuFor, type NativeFileSpec } from './nativeFiles.ts'
 import { peImports } from './peImports.ts'
+import { layRustStd, rustcRelease, rustStdUnrecorded } from './rustStd.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const WORKSPACE = join(ROOT, NATIVE_WORKSPACE_PATH)
@@ -56,7 +57,7 @@ type Engine = { name: string; version: string; licensePath: string | null; licen
 type Package = { id: string; name: string; version: string; license: string | null; license_file: string | null; manifest_path: string; repository: string | null }
 type Built = { state: 'built'; file: string; ids: Set<string>; typedefs: string; seconds: number }
 type Outcome = Built | { state: 'failed' } | { state: 'skipped' }
-type Metadata = { packages: Map<string, Package>; members: Set<string>; targetDirectory: string; host: string }
+type Metadata = { packages: Map<string, Package>; members: Set<string>; targetDirectory: string; host: string; rustc: string }
 type Tools = { cargo: string | null; cmake: string | null; targetInstalled: boolean }
 type Hindrance = { why: string; remedy: string }
 type Notice = { name: string; version: string; license: string; repository: string | null; licenseFiles: string[] }
@@ -156,6 +157,8 @@ function packInvalidReason(): string | null {
     if (entry.packs.includes('whisper') && manifest.packs.whisper?.gpu === 'vulkan' && (linked.imports.includes('vulkan-1.dll') || !linked.delayed.includes('vulkan-1.dll'))) return `${entry.file} must delay-load vulkan-1.dll and never import it, or it cannot load where no Vulkan driver is installed`
   }
   if (!existsSync(join(OUT, 'NOTICES.json'))) return 'NOTICES.json missing'
+  const std = rustStdUnrecorded(ROOT, OUT, (JSON.parse(readFileSync(join(OUT, 'NOTICES.json'), 'utf8')) as { crates?: Notice[] }).crates)
+  if (std !== null) return std
   const engine = manifest.packs.whisper?.engine
   if (engine && !existsSync(join(OUT, 'licenses', `${engine.name}-${engine.version}`, 'LICENSE'))) return `licence record missing for ${engine.name} ${engine.version}`
   if (engine && !existsSync(join(OUT, 'licenses', `${SILERO_VAD.name}-${SILERO_VAD.version}`, 'LICENSE'))) return `licence record missing for ${SILERO_VAD.name} ${SILERO_VAD.version}`
@@ -170,7 +173,9 @@ function packInvalidReason(): string | null {
 let metadata: Metadata | null = null
 function workspaceMetadata(): Metadata {
   if (metadata !== null) return metadata
-  const host = /host:\s*(\S+)/.exec(runInNativeWorkspace('rustc', ['-vV'], { capture: true }).stdout)?.[1] ?? 'host'
+  const rustcWords = runInNativeWorkspace('rustc', ['-vV'], { capture: true }).stdout
+  const host = /host:\s*(\S+)/.exec(rustcWords)?.[1] ?? 'host'
+  const rustc = rustcRelease(rustcWords) ?? fail(`rustc -vV names no release, so the pack cannot name the Rust standard library it links: ${rustcWords.trim().slice(0, 200)}`)
   const packages = new Map<string, Package>()
   const members = new Set<string>()
   let targetDirectory = join(WORKSPACE, 'target')
@@ -182,7 +187,7 @@ function workspaceMetadata(): Metadata {
     for (const id of meta.workspace_members) members.add(id)
     targetDirectory = meta.target_directory
   }
-  metadata = { packages, members, targetDirectory, host }
+  metadata = { packages, members, targetDirectory, host, rustc }
   return metadata
 }
 
@@ -298,7 +303,7 @@ function packRecords(packs: ReadonlySet<NativePack>, versionOf: (crate: string) 
 }
 
 function installPack(built: Array<{ spec: NativeFileSpec; outcome: Built }>, held: NativeManifest | null, cargo: string): void {
-  const { packages, members } = workspaceMetadata()
+  const { packages, members, rustc } = workspaceMetadata()
   const fresh = new Map(built.map(({ spec, outcome }) => [spec, outcome]))
   const carried = held === null ? [] : NATIVE_FILES.filter(spec => !fresh.has(spec) && unlisted(held, [spec]).length === 0)
   const ids = new Set(built.flatMap(({ outcome }) => [...outcome.ids]))
@@ -326,6 +331,9 @@ function installPack(built: Array<{ spec: NativeFileSpec; outcome: Built }>, hel
     crates.push({ name: pkg.name, version: pkg.version, license })
     notices.push({ name: pkg.name, version: pkg.version, license, repository: pkg.repository, licenseFiles: own ? [] : licenceRecords(pkg, license, join(tmp, 'licenses')) })
   }
+  const std = layRustStd(ROOT, rustc, join(tmp, 'licenses'))
+  crates.push({ name: std.name, version: std.version, license: std.license })
+  notices.push(std)
   const { records, engines } = packRecords(packs, crate => graph.find(p => p.name === crate && members.has(p.id))?.version ?? '0.0.0', engine, join(tmp, 'licenses'))
   if (held !== null && carried.length > 0) {
     const before = JSON.parse(readFileSync(join(OUT, 'NOTICES.json'), 'utf8')) as { engines: EngineNotice[]; crates: Notice[] }
