@@ -23,6 +23,7 @@ import { modelReply } from './turn/modelReply.js'
 import { noToolReply } from './turn/noToolReply.js'
 import { runToolCalls } from './turn/runToolCalls.js'
 import type { IterationState, RunCtx, SettledDecision, TurnState, TurnStep } from './turn/turnState.js'
+import { recordedHistoryFromSeed } from './turn/turnHistory.js'
 import { runAgentLoop } from './agent-loop.js'
 
 type ComposedPrompt = { systemPrompt: SystemPrompt; userContext: { [k: string]: string }; systemContext: { [k: string]: string } }
@@ -97,7 +98,7 @@ function createRunCtx(params: TurnParams, consumedCommandUuids: string[]): RunCt
 
 function firstTurnOf(params: TurnParams): TurnState {
   return {
-    messages: params.messages,
+    messages: recordedHistoryFromSeed(params.messages),
     toolUseContext: params.toolUseContext,
     turnCount: 1,
     transition: undefined,

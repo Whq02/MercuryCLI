@@ -2,7 +2,7 @@ import { writeSync } from 'node:fs'
 import { featureReached } from '../../platform/substrate/featureReached.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
-import { answersInRows, readSessionOption, type inspectSessionArgs } from '../sessionArgs.js'
+import { answersInRows, readSessionOption, startsASession, type inspectSessionArgs } from '../sessionArgs.js'
 
 async function configsOn(): Promise<void> {
   const { enableConfigs } = await import('../../platform/settings/config.js')
@@ -52,8 +52,8 @@ export async function dispatch(
     !invocation.runner &&
     readSessionOption(args, '--multiplex').present &&
     (readSessionOption(args, '-w').present || readSessionOption(args, '--worktree').present)
-  const startsASession = (invocation.command === undefined || /\s/.test(invocation.command)) && !invocation.outputRequest
-  const canPlayBeside = takesTheTerminalOver && startsASession && !multiplexedWorktree && !readSessionOption(args, '--draft').present
+  const opensASession = startsASession(invocation)
+  const canPlayBeside = takesTheTerminalOver && opensASession && !multiplexedWorktree && !readSessionOption(args, '--draft').present
   const playsBeside = canPlayBeside && splashLeft instanceof Promise ? splashLeft : undefined
   const settledSplash = playsBeside === undefined && splashLeft !== undefined ? await splashLeft : undefined
   if (flagEnv('MERCURY_ALT_HELD') === '1' && !takesTheTerminalOver) {
@@ -163,7 +163,7 @@ export async function dispatch(
   }
   if (readSessionOption(args, '--lean').present) stampFlagEnv('MERCURY_BARE', '1')
   let settleDepth: (() => Promise<void>) | undefined
-  if (startsASession) {
+  if (opensASession) {
     const input = await import('../earlyInput.js')
     if (playsBeside === undefined) settleDepth = input.startCapturingEarlyInput(true, settledSplash?.truecolor, settledSplash?.typed)
     else input.takeTerminalAfter(playsBeside)

@@ -1,6 +1,6 @@
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, rmSync, watch } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -11,7 +11,7 @@ import { closeWorkspace, openWorkspace, workspaceFor } from './workspace.js'
 import type { RunnerSpec } from './admission.js'
 export { runnerSpec } from './admission.js'
 import type { CloudRentalProgress, VastRentOptions } from './rental.js'
-import { hostDirectory } from '../store.js'
+import { hostDirectory, watchHostDirectory } from '../store.js'
 import { hostRunner, type HostRunner, type SshTarget } from '../ssh.js'
 import { remote, remoteOnceReached } from './transport.js'
 import { NetworkLimitError } from './vastNetworkWatch.js'
@@ -53,9 +53,15 @@ export function stoppedByOperator(id: string): boolean {
 }
 export function onOperatorStop(id: string, stop: () => void): () => void {
   const name = id + '.json'
-  const watcher = watch(directory(), (_event, file) => { if ((file === null || file === name) && stoppedByOperator(id)) stop() })
-  if (stoppedByOperator(id)) stop()
-  return () => watcher.close()
+  let told = false
+  const look = (file: string | null): void => {
+    if (told || (file !== null && file !== name) || !stoppedByOperator(id)) return
+    told = true
+    stop()
+  }
+  const close = watchHostDirectory(directory(), look)
+  look(null)
+  return close
 }
 export async function releaseRunnerRecord(id: string, reason: Reason, runner: HostRunner = hostRunner): Promise<void> {
   const record = readRunnerRecord(id)

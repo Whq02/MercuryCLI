@@ -271,6 +271,7 @@ function compareRecords(previous: PrefixRecord, current: PrefixRecord, lastThink
       if (original !== undefined && original.digest !== block.digest) {
         return { part: `${ordinal(block.messageIndex)}'s reasoning content changed`, path: `messages[${block.messageIndex}].content[${block.index}]` }
       }
+      if (original !== undefined && previous.dropped.has(`${block.messageIndex}:${block.index}`)) continue
       if (preceding !== undefined && preceding < priorThinking.length - 1) {
         const missing = priorThinking[preceding + 1]!
         return { part: `${ordinal(missing.messageIndex)}'s reasoning was removed before later reasoning`, path: `messages[${missing.messageIndex}].content[${missing.index}]` }

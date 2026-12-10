@@ -8,9 +8,11 @@ import { FOLDER_GONE, followRemoteLog } from '../../hosting/compute/follow.js'
 import { cloudChildEnv, remote, runnerSshArgs } from '../../hosting/compute/transport.js'
 import { publishRunnerGroup, publishRunnerPid } from '../../hosting/compute/workspace.js'
 import { sshArguments, sshProgram, type SshTarget } from '../../hosting/ssh.js'
+import { openRelayMux, type RunnerRuntime } from './relayMux.js'
+import type { RelayDoor } from './relayServer.js'
 
 const execSsh = promisify(execFile)
-export type RunnerPlace = { readonly id: string; readonly target: SshTarget; readonly workdir: string; readonly worktree: string }
+export type RunnerPlace = { readonly id: string; readonly target: SshTarget; readonly workdir: string; readonly worktree: string; readonly runtime?: RunnerRuntime }
 
 type RunnerLaunch = { readonly node: string; readonly libraries?: string; readonly entry: string; readonly model: string; readonly seconds: number; readonly capabilityFile: string; readonly promptFile: string }
 
@@ -101,8 +103,10 @@ rm -f "$d/capability"`, { signal, inputFile: launch.capabilityFile })
 
 type FollowHooks = { offset(): number; rows(lines: string[], bytes: number): void; waiting(words: string, waitMs: number): void; active?: () => boolean }
 
-export async function followRunner(place: RunnerPlace, relay: string, hooks: FollowHooks, signal: AbortSignal): Promise<number> {
+export async function followRunner(place: RunnerPlace, door: RelayDoor, hooks: FollowHooks, signal: AbortSignal): Promise<number> {
   const socket = relaySocketOf(place.workdir)
+  const runtime = place.runtime
+  if ('accept' in door && runtime === undefined) throw new Error(`Runner ${place.id} was started by a Mercury that kept no record of the Node it runs on, so this computer cannot carry its model calls. Stop it: mercury cloud down ${place.id}.`)
   const sshDir = mkdtempSync(join(tmpdir(), 'runner-ssh-'))
   const configFile = join(sshDir, 'config')
   try {
@@ -116,8 +120,11 @@ export async function followRunner(place: RunnerPlace, relay: string, hooks: Fol
         mode: { kind: 'lines', file: 'agent.rows', offset: hooks.offset, onLines: hooks.rows },
         prepare: async (strictTarget, attemptSignal) => {
           await remote(strictTarget, `test -d ${q(place.workdir)} || { echo ${FOLDER_GONE} >&2; exit 3; }; rm -f ${q(socket)}`, { signal: attemptSignal })
-          writeFileSync(configFile, await resolveRelaySshConfig(strictTarget, attemptSignal), { mode: 0o600 })
-          return relaySshArgs(strictTarget, configFile, socket, relay)
+          if ('socket' in door) {
+            writeFileSync(configFile, await resolveRelaySshConfig(strictTarget, attemptSignal), { mode: 0o600 })
+            return { sshArgs: relaySshArgs(strictTarget, configFile, socket, door.socket) }
+          }
+          return { sshArgs: runnerSshArgs(strictTarget), close: openRelayMux(strictTarget, socket, runtime!, door.accept).close }
         },
         onAttemptError: (said, notes) => {
           if (/remote port forwarding failed|administratively prohibited/i.test(said + notes)) {

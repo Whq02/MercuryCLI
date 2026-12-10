@@ -47,6 +47,7 @@ import { stampReply } from '../attachment-drain.js'
 import type { RunEvent } from '../events.js'
 import type { PrefixVerdict } from '../../../models/roads/anthropic/prefixLedger.js'
 import type { EventMint, IterationState, RunCtx } from './turnState.js'
+import { appendTurnHistoryRow, recordedAssistantReply } from './turnHistory.js'
 
 const responsesClassified = new Set<string>()
 const busyRecoveriesReceipted = new Set<string>()
@@ -95,9 +96,10 @@ function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: Event
     if (rewrite !== null && outcome.kind !== 'none' && outcome.lawful === null) outcome.part = rewrite.part
     const recordBehind = prefixVerdict?.behind ?? 0
     if (recordBehind > 0 && outcome.kind !== 'none' && outcome.lawful === null) outcome.behind = recordBehind
+    const turnOwning = isTurnOwningQuerySource(run.querySource)
     const dropNotice = describeThinkingDrops(drops, outcome, turnOrdinalOfWirePath(outcome.path, prefixVerdict?.wireMessageIds ?? [], iter.messagesForRequest))
     if (outcome.kind !== 'none') {
-      recordThinkingDropLedger(outcome, iter.currentModel, dropNotice)
+      if (turnOwning) recordThinkingDropLedger(outcome, iter.currentModel, dropNotice)
       logForDebugging(`preserved thinking: ${JSON.stringify(drops)}`, { level: 'warn' })
     }
     if (dropNotice !== null) {
@@ -106,7 +108,7 @@ function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: Event
       yield emit({ kind: 'notice', message: createThinkingNoteMessage(dropNotice, lawful ? 'info' : 'warning') })
     } else if (rewrite !== null && outcome.kind === 'none') {
       const rewriteNotice = describePrefixRewrite(rewrite.part, rewrite.path)
-      recordPrefixRewriteLedger(rewrite.part, rewrite.path, iter.currentModel, rewriteNotice)
+      if (turnOwning) recordPrefixRewriteLedger(rewrite.part, rewrite.path, iter.currentModel, rewriteNotice)
       if (takeRewriteNoticeOnce(String(ownerFromToolUseContext(toolUseContext)))) {
         yield emit({ kind: 'notice', message: createThinkingNoteMessage(rewriteNotice, 'warning') })
       }
@@ -114,9 +116,7 @@ function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: Event
     const dropped = marksFromDrops(drops, prefixVerdict?.wireMessageIds ?? [], strippedMarks)
     if (dropped.length > 0) {
       logForDebugging(`preserved thinking: ${dropped.length} dropped block(s) recorded as dropped; they stay on the wire as the API returned them (${dropped.map(mark => `${mark.messageId}#${mark.blockIndex}`).join(', ')})`)
-      const record = createDroppedThinkingAttachment(dropped)
-      yield emit({ kind: 'attachment', message: record })
-      iter.turnRecords.push(record)
+      yield* appendTurnHistoryRow(iter.turnRecords, createDroppedThinkingAttachment(dropped), emit)
     }
   }
 }
@@ -150,8 +150,20 @@ async function* settleReply(run: RunCtx, iter: IterationState, emit: EventMint, 
     message: yieldMessage,
     withheld: iter.streamChant !== undefined || isWithheldMaxOutputTokens(message) || (overflowSignalOf(message) !== null && overflowLadderArmed(run.querySource)),
   })
-  iter.assistantMessages.push(message)
-  yield* classifyDroppedThinking(run, iter, emit, settling, message)
+  iter.assistantMessages.push(recordedAssistantReply(message))
+  const calls = message.message.content.filter((block): block is ToolUseBlock => block.type === 'tool_use')
+  if (calls.length === 0) return
+  iter.toolUseBlocks.push(...calls)
+  iter.needsFollowUp = true
+  if (iter.closingTurn) return
+  for (const block of calls) iter.early.offer(block, message, iter.toolUseBlocks.indexOf(block))
+}
+
+async function* settleAttemptRecords(run: RunCtx, iter: IterationState, emit: EventMint, settling: ReplySettling): AsyncGenerator<RunEvent> {
+  const { toolUseContext } = iter
+  const primary = iter.assistantMessages.find(message => message.isApiErrorMessage !== true)
+  if (primary === undefined) return
+  yield* classifyDroppedThinking(run, iter, emit, settling, primary)
   if (toolUseContext.rosterOwner === undefined) {
     const record = await boundPrefixRecordToEmit(
       String(rosterOwnerFromToolUseContext(toolUseContext)),
@@ -162,16 +174,9 @@ async function* settleReply(run: RunCtx, iter: IterationState, emit: EventMint, 
         : { rosterOnly: false },
     )
     if (record !== null) {
-      yield emit({ kind: 'attachment', message: record })
-      iter.turnRecords.push(record)
+      yield* appendTurnHistoryRow(iter.turnRecords, record, emit)
     }
   }
-  const calls = message.message.content.filter((block): block is ToolUseBlock => block.type === 'tool_use')
-  if (calls.length === 0) return
-  iter.toolUseBlocks.push(...calls)
-  iter.needsFollowUp = true
-  if (iter.closingTurn) return
-  for (const block of calls) iter.early.offer(block, message, iter.toolUseBlocks.indexOf(block))
 }
 
 function boundGaugeOf(iter: IterationState): RequestGaugeView | undefined {
@@ -322,5 +327,6 @@ export async function* readStream(run: RunCtx, iter: IterationState, emit: Event
     }
   }
 
+  yield* settleAttemptRecords(run, iter, emit, settling)
   yield* steps.receipts(iter, emit, settling.settleGauge)
 }

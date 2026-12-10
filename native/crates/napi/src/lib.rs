@@ -9,6 +9,8 @@ extern crate mercury_voice;
 #[cfg(feature = "whisper")]
 extern crate mercury_whisper;
 
+#[cfg(feature = "tty")]
+mod job;
 #[cfg(feature = "probe")]
 mod probe;
 mod stamp;

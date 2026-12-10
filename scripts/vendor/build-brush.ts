@@ -15,6 +15,7 @@ import {
   type BrushCargoBuildManifest,
 } from '../../src/platform/shell/brushPack.ts'
 import { RELEASE_TARGETS, buildPlatformOf, isReleaseTarget } from '../../src/platform/update-channel/releaseTarget.ts'
+import { layRustStd, rustcRelease, rustStdUnrecorded } from './rustStd.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK_PATH = join(ROOT, 'vendor', 'brush.lock.json')
@@ -124,6 +125,8 @@ function packInvalidReason(lock: Lock, entry: LockBuildEntry, dir: string, platf
   if (tree.fileCount !== m.fileCount) return `file count drifted: ${tree.fileCount} on disk vs ${m.fileCount} in the manifest`
   if (tree.treeDigest !== m.treeDigest) return 'treeDigest mismatch (pack content drifted)'
   if (!existsSync(join(dir, 'NOTICES.json'))) return 'NOTICES.json missing'
+  const std = rustStdUnrecorded(ROOT, dir, (JSON.parse(readFileSync(join(dir, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; version: string; license: string; licenseFiles?: string[] }> }).crates)
+  if (std !== null) return std
   const licenses = join(dir, 'licenses')
   if (!existsSync(licenses) || readdirSync(licenses).length === 0) return 'licenses/ missing or empty'
   return null
@@ -205,6 +208,8 @@ function installPack(cargo: string, lock: Lock, entry: LockBuildEntry, installRo
   const binary = brushBinaryFor(platform)
   const built = join(installRoot, 'bin', binary)
   if (!existsSync(built)) fail(`cargo reported success but ${built} is absent`)
+  const rustcWords = run('rustc', ['-vV'], { capture: true }).stdout
+  const rustc = rustcRelease(rustcWords) ?? fail(`rustc -vV names no release, so the pack cannot name the Rust standard library it links: ${rustcWords.trim().slice(0, 200)}`)
   const srcDir = patchedSource ?? registryFind('src', `${entry.crate}-${entry.crateVersion}`)
   if (srcDir === null) fail(`cargo's registry under ${cargoHome()} holds no unpacked source for ${entry.crate} ${entry.crateVersion} — the licence inventory cannot be laid, so the pack is not installed`)
   const tmp = `${outDir}.tmp-${process.pid}`
@@ -234,6 +239,8 @@ function installPack(cargo: string, lock: Lock, entry: LockBuildEntry, installRo
     if (pkg.name === entry.crate && pkg.version === entry.crateVersion) ownLicenseFiles.push(...files.map(f => `licenses/${pkg.name}-${pkg.version}/${f}`))
     notices.push({ name: pkg.name, version: pkg.version, license, repository: pkg.repository, licenseFiles: files })
   }
+  notices.push(layRustStd(ROOT, rustc, join(tmp, 'licenses')))
+  notices.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
   writeFileSync(join(tmp, 'NOTICES.json'), JSON.stringify({ pack: BRUSH_PACK_NAME, source: 'cargo-build', platform, crate: entry.crate, crateVersion: entry.crateVersion, crates: notices }, null, 2) + '\n')
   const tree = brushPackTreeDigest(tmp)
   const manifest: BrushCargoBuildManifest = {

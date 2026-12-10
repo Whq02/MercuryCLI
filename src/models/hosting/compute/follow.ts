@@ -90,6 +90,8 @@ type FollowMode =
       readonly onData: (stream: 'stdout' | 'stderr', text: string, bytes: number) => void
     }
 
+type FollowAttempt = { readonly sshArgs: string[]; readonly close?: () => void }
+
 type FollowSpec = {
   readonly id: string
   readonly target: SshTarget
@@ -98,7 +100,7 @@ type FollowSpec = {
   readonly exitFile: string
   readonly mode: FollowMode
   readonly ensureStarted?: string
-  readonly prepare?: (strictTarget: SshTarget, signal: AbortSignal) => Promise<string[]>
+  readonly prepare?: (strictTarget: SshTarget, signal: AbortSignal) => Promise<FollowAttempt>
   readonly onAttemptError?: (said: string, notes: string) => void
 }
 
@@ -256,8 +258,8 @@ export async function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, sign
     let said = ''
     const parser = spec.mode.kind === 'streams' ? createStreamFrameParser(spec.mode.onData, ready) : undefined
     try {
-      const sshArgs = spec.prepare ? await spec.prepare(strictTarget, signal) : runnerSshArgs(strictTarget)
-      const session = await execute('ssh', [...sshArgs, buildFollowScript(spec)], {
+      const attempt: FollowAttempt = spec.prepare ? await spec.prepare(strictTarget, signal) : { sshArgs: runnerSshArgs(strictTarget) }
+      const session = await execute('ssh', [...attempt.sshArgs, buildFollowScript(spec)], {
         signal,
         ...(parser !== undefined ? { onStdout: chunk => parser.push(chunk) } : {}),
         log: (stream, text) => {
@@ -273,7 +275,7 @@ export async function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, sign
             if (lines.length > 0) spec.mode.onLines(lines, lines.reduce((bytes, line) => bytes + Buffer.byteLength(line) + 1, 0))
           }
         },
-      })
+      }).finally(() => attempt.close?.())
       const ended = parser === undefined ? exit : parser.exit()
       if (ended !== undefined) {
         parser?.flush()

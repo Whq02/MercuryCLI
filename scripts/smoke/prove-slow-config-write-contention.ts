@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -23,28 +23,31 @@ if (!existsSync(DIST)) {
 const HOME = mkdtempSync(join(tmpdir(), 'config-contention-'))
 
 type Run = { rc: number; out: string }
-const runMercury = (args: string[]): Promise<Run> =>
+const runMercury = (args: string[], onSaid?: (out: string) => void): Promise<Run> =>
   new Promise(resolve => {
     const child = spawn('node', [DIST, ...args], {
       env: { ...process.env, MERCURY_CONFIG_DIR: HOME },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let out = ''
-    child.stdout.on('data', d => (out += String(d)))
+    child.stdout.on('data', d => {
+      out += String(d)
+      onSaid?.(out)
+    })
     child.stderr.on('data', d => (out += String(d)))
     child.on('close', rc => resolve({ rc: rc ?? -1, out }))
   })
 
-const registeredServers = (): string[] => {
+type SavedConfig = { mcpServers?: Record<string, unknown>; projects?: Record<string, { mcpServers?: Record<string, unknown> }> }
+const savedConfig = (): SavedConfig => {
   try {
-    const cfg = JSON.parse(readFileSync(join(HOME, '.mercury.json'), 'utf8')) as {
-      mcpServers?: Record<string, unknown>
-    }
-    return Object.keys(cfg.mcpServers ?? {})
+    return JSON.parse(readFileSync(join(HOME, '.mercury.json'), 'utf8')) as SavedConfig
   } catch {
-    return []
+    return {}
   }
 }
+const registeredServers = (): string[] => Object.keys(savedConfig().mcpServers ?? {})
+const registeredProjectServers = (): string[] => Object.values(savedConfig().projects ?? {}).flatMap(project => Object.keys(project.mcpServers ?? {}))
 
 section('§1 SIXTEEN CONCURRENT ADDS')
 {
@@ -86,6 +89,56 @@ section('§2 THE REMOVE/ADD RACE')
     after.has('srv_17') && after.has('srv_18') && after.has('srv_19'),
     JSON.stringify([...after].filter(n => /^srv_1[789]$/.test(n))),
   )
+}
+
+section('§3 A LOCK LEFT BEHIND BY A MERCURY THAT WAS KILLED MID-WRITE')
+{
+  const orphanLock = join(HOME, '.mercury.json.lock')
+  mkdirSync(orphanLock, { recursive: true })
+  const res = await runMercury(['mcp', 'add', '--scope', 'user', 'srv_orphan', '--', 'echo', 'cmd_orphan'])
+  check('the add after the left-behind lock reports added', res.rc === 0 && /Added/i.test(res.out), `rc=${res.rc} ${res.out.slice(-200)}`)
+  check(
+    'that reported add IS registered, and the left-behind lock is gone',
+    registeredServers().includes('srv_orphan') && !existsSync(orphanLock),
+    `registered=${registeredServers().includes('srv_orphan')} lockLeft=${existsSync(orphanLock)}`,
+  )
+}
+
+section('§4 A LOCK ANOTHER MERCURY HOLDS FOR LONGER THAN THE SAVE WAITS')
+{
+  const heldLock = join(HOME, '.mercury.json.lock')
+  mkdirSync(heldLock, { recursive: true })
+  let taken = false
+  let released = false
+  const keepHeld = setInterval(() => {
+    try {
+      utimesSync(heldLock, new Date(), new Date())
+    } catch {
+      taken = true
+    }
+  }, 500)
+  const letGo = (): void => {
+    if (released) return
+    released = true
+    clearInterval(keepHeld)
+    rmSync(heldLock, { recursive: true, force: true })
+  }
+  const answered = new Set<string>()
+  const heldAdd = (scope: 'user' | 'local'): Promise<Run> =>
+    runMercury(['mcp', 'add', '--scope', scope, `srv_held_${scope}`, '--', 'echo', `cmd_held_${scope}`], out => {
+      if (/Added/i.test(out)) answered.add(scope)
+      if (answered.size === 2) letGo()
+    })
+  const [user, local] = await Promise.all([heldAdd('user'), heldAdd('local')])
+  const heldUntilBothAnswered = released && !taken
+  letGo()
+  check(
+    'a user-scope and a local-scope add both answer while the other Mercury still holds the lock, and neither takes the lock from it',
+    heldUntilBothAnswered && user.rc === 0 && local.rc === 0,
+    `answered=${[...answered].join(',')} taken=${taken} rc=${user.rc},${local.rc} ${user.out.slice(-160)} ${local.out.slice(-160)}`,
+  )
+  check('the user-scope add IS registered once the holder lets go (the save is kept, not dropped)', registeredServers().includes('srv_held_user'), JSON.stringify(registeredServers().filter(name => name.startsWith('srv_held'))))
+  check('the local-scope add IS registered once the holder lets go (the save is kept, not dropped)', registeredProjectServers().includes('srv_held_local'), JSON.stringify(registeredProjectServers()))
 }
 
 rmSync(HOME, { recursive: true, force: true })

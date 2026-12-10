@@ -24,12 +24,12 @@ import { projectLocalPath } from '../../project-local/paths.js'
 import { getInitialSettings, getRelativeSettingsFilePathForSource, getSettingsFilePathForSource } from '../../settings/settings.js'
 import { sleep } from '../../async/sleep.js'
 import { isInITerm2, isInsideTmuxSync } from '../../environment/terminalDetection.js'
-import { canCloneHere, carryEntries, cloneIntoWorktree, cloneRefusedBetween, discardSetAside, recordWorktreeClones, returnWorktreeFromAside, setWorktreeAside, sweepSetAside, worktreeHoldsClones, type HeldBack } from './worktreeClone.js'
+import { canCloneHere, carryEntries, cloneIntoWorktree, cloneRefusedBetween, discardSetAside, recordWorktreeClones, recordWorktreeJunctions, releaseWorktreeLinks, removeWorktreeFolder, returnWorktreeFromAside, setWorktreeAside, sweepSetAside, worktreeHoldsClones, type HeldBack } from './worktreeClone.js'
 import { readWorktreeBaseline, readWorktreeTarget, resolveWorktreeAdminDir, writeWorktreeBaseline, writeWorktreeSpawnTree, writeWorktreeTarget } from './baseline.js'
 import { deltaBlocksSettlement, readWorktreeDelta, worktreeRemovalSafe } from './delta.js'
 import { runGit } from './git.js'
 import { getCurrentWorktreeSession, restoreWorktreeSession, type WorktreeSession } from './session.js'
-import { getErrnoCode } from '../../errors/errors.js'
+import { errorMessage, getErrnoCode } from '../../errors/errors.js'
 import { passedOver, passedOverAs } from '../../errors/passedOver.js'
 import { hostEnv } from '../../environment/hostEnv.js'
 
@@ -179,12 +179,12 @@ async function createOrResumeWorktreeNow(repoRoot: string, slug: string, options
   if (useSparse) {
     const sparse = await runGit(['sparse-checkout', 'set', '--cone', ...sparsePaths], worktreePath)
     if (sparse.code !== 0) {
-      await runGit(['worktree', 'remove', '--force', worktreePath], repoRoot)
+      await removeWorktreeTree(worktreePath, repoRoot)
       throw new Error(`git sparse-checkout failed: ${sparse.stderr.trim()}`)
     }
     const checkout = await runGit(['checkout', 'HEAD'], worktreePath)
     if (checkout.code !== 0) {
-      await runGit(['worktree', 'remove', '--force', worktreePath], repoRoot)
+      await removeWorktreeTree(worktreePath, repoRoot)
       throw new Error(`git checkout failed in the sparse worktree: ${checkout.stderr.trim()}`)
     }
   }
@@ -493,8 +493,19 @@ async function copyDirectoryWithHoldback(sourceRoot: string, source: string, tar
   }
 }
 
+async function linkedByJunction(source: string, target: string): Promise<boolean> {
+  try {
+    await symlink(source, target, 'junction')
+    return true
+  } catch (error) {
+    logForDebugging(`worktree junction refused for ${target} (${getErrnoCode(error) ?? String(error)}); the folder is copied`, { level: 'warn' })
+    return false
+  }
+}
+
 async function linkCheckoutDirectories(sourceRoot: string, worktreePath: string, relPaths: readonly string[], heldUnder: () => Promise<((root: string) => HeldBack) | undefined>): Promise<string[]> {
   const placed: string[] = []
+  const junctions: string[] = []
   for (const relPath of relPaths) {
     if (containsPathTraversal(relPath)) {
       logForDebugging(`worktree symlink entry skipped (path traversal): ${relPath}`, { level: 'warn' })
@@ -531,12 +542,18 @@ async function linkCheckoutDirectories(sourceRoot: string, worktreePath: string,
       const code = getErrnoCode(error)
       if (code === 'ENOENT' || code === 'EEXIST') continue
       if (symlinkDeniedByPrivilege(error)) {
+        if (process.platform === 'win32' && (await linkedByJunction(source, target))) {
+          placed.push(relPath)
+          junctions.push(segments.join('/'))
+          continue
+        }
         if (await copyDirectoryWithHoldback(sourceRoot, source, target, relPath, heldUnder)) placed.push(relPath)
         continue
       }
       logForDebugging(`worktree symlink failed for ${relPath}: ${code ?? String(error)}`, { level: 'warn' })
     }
   }
+  recordWorktreeJunctions(worktreePath, junctions)
   return placed
 }
 
@@ -778,6 +795,11 @@ export async function keepWorktree(): Promise<void> {
 }
 
 async function removeWorktreeTree(worktreePath: string, cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  try {
+    releaseWorktreeLinks(worktreePath)
+  } catch (error) {
+    return { code: 1, stdout: '', stderr: errorMessage(error) }
+  }
   const aside = worktreeHoldsClones(worktreePath) ? setWorktreeAside(worktreePath) : null
   if (aside !== null) {
     const dropped = await runGit(['worktree', 'remove', '--force', worktreePath], cwd)
@@ -787,7 +809,25 @@ async function removeWorktreeTree(worktreePath: string, cwd: string): Promise<{ 
     }
     returnWorktreeFromAside(aside, worktreePath)
   }
-  return runGit(['worktree', 'remove', '--force', worktreePath], cwd)
+  const removed = await runGit(['worktree', 'remove', '--force', worktreePath], cwd)
+  if (removed.code !== 0 || process.platform !== 'win32') return removed
+  const left = await removeWhatGitLeft(worktreePath)
+  return left === undefined ? removed : { code: 1, stdout: removed.stdout, stderr: left }
+}
+
+async function removeWhatGitLeft(worktreePath: string): Promise<string | undefined> {
+  try {
+    await lstat(worktreePath)
+  } catch (error) {
+    if (getErrnoCode(error) === 'ENOENT') return undefined
+    return `git removed the worktree, and ${worktreePath} could not be checked for what it left: ${errorMessage(error)}`
+  }
+  try {
+    await removeWorktreeFolder(worktreePath)
+    return undefined
+  } catch (error) {
+    return `git removed the worktree, and what it left at ${worktreePath} could not be removed: ${errorMessage(error)}`
+  }
 }
 
 export async function cleanupWorktree(): Promise<void> {
@@ -1082,10 +1122,10 @@ async function sweepAdoptingSiblings(home: string, effectiveCutoffMs: number): P
     try {
       const info = await lstat(siblingPath)
       if (info.mtimeMs >= effectiveCutoffMs) continue
-      await rm(siblingPath, { recursive: true, force: true })
+      await removeWorktreeFolder(siblingPath)
       swept++
     } catch (error) {
-      passedOver(error)
+      logForDebugging(`worktree janitor keeps ${siblingPath}: ${errorMessage(error)}`, { level: 'warn' })
     }
   }
   return swept
@@ -1136,10 +1176,10 @@ export async function cleanupStaleCrewmateWorktrees(cutoffDate: Date): Promise<n
 
     if (registryAvailable && !candidate.registered && (await isDisownedWorktree(candidate.path))) {
       try {
-        await rm(candidate.path, { recursive: true, force: true })
+        await removeWorktreeFolder(candidate.path)
         removed++
       } catch (error) {
-        passedOver(error)
+        logForDebugging(`worktree janitor keeps ${candidate.path}: ${errorMessage(error)}`, { level: 'warn' })
       }
       continue
     }

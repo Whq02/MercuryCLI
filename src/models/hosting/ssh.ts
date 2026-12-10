@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync
 import { homedir } from 'node:os'
 import { delimiter, join, posix, resolve } from 'node:path'
 import { createServer } from 'node:net'
+import type { Writable } from 'node:stream'
 import { sleep } from '../../platform/async/sleep.js'
 import { pollUntil, withDeadline } from '../../platform/async/deadline.js'
 import { hostDirectory, podKnownHostsFile } from './store.js'
@@ -11,14 +12,18 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { recipeFits, type HostRecipe } from './recipes.js'
 
 import { downloadFailure, hostDownloadScript } from './download.js'
+import { hfDownloadArgs } from './hfCli.js'
 import { hostEngineOomWords, type HostEngineDeathFacts } from '../../commands/llmhost/words.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { endProcessTree } from '../../platform/processes/processGroup.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { parseBankSums } from './boxBank.js'
+import { collectLocalBankFiles, sendFilesOverSsh } from './sshSend.js'
 export interface SshTarget { host: string; user?: string; key?: string; port?: number; pinnedHostsFile?: string; extraKnownHostsFile?: string; strictHostKey?: boolean }
+export type HostRunnerStdin = string | Uint8Array | ((stdin: Writable, signal: AbortSignal) => Promise<void>)
 export interface HostRunner {
-  run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string | undefined>, onStop?: () => void, outputChars?: number): Promise<string>
+  run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string | undefined>, onStop?: () => void, outputChars?: number, stdin?: HostRunnerStdin): Promise<string>
   tunnel(args: string[]): { stop(): void; failed(): string | undefined }
 }
 const tunnels = new Map<string, ReturnType<HostRunner['tunnel']>>()
@@ -72,29 +77,52 @@ export const SSH_SAID_NOTHING = 'the connection to the machine was lost, and ssh
 export const sshSaidNothing = (command: string, code: number | null, said: string): boolean => command === 'ssh' && code === 255 && said.trim() === ''
 process.once('exit', () => { for (const child of children) child.kill() })
 export const hostRunner: HostRunner = {
-  run(command, args, signal, timeoutMs = 30_000, env, onStop, outputChars = 12000) {
+  run(command, args, signal, timeoutMs = 30_000, env, onStop, outputChars = 12000, stdin) {
     return new Promise((resolve, reject) => {
       if (signal.aborted) { reject(new Error('Stopped')); return }
       const childEnv: NodeJS.ProcessEnv = { ...subprocessEnv(), ...env }
       if (command === 'powershell.exe') for (const key of Object.keys(childEnv)) if (key.toUpperCase() === 'PSMODULEPATH') delete childEnv[key]
-      const child = spawn(sshProgram(command), args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: childEnv })
+      const child = spawn(sshProgram(command), args, { stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, env: childEnv })
       children.add(child)
       let output = ''
       let answer = ''
       let settled = false
       let stopping = false
+      let stdinBroken = false
       const grace = new AbortController()
-      const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(answer) }
+      const stdinAbort = new AbortController()
+      const finish = (error?: Error): void => { if (settled) return; settled = true; stopTimeout(timer); grace.abort(); stdinAbort.abort(); signal.removeEventListener('abort', abort); children.delete(child); if (error) reject(error); else resolve(answer) }
       const ended = (code: number | null): void => { if (!stopping) finish(code === 0 ? undefined : new Error(command + ' exited ' + code + '. ' + (sshSaidNothing(command, code, output) ? SSH_SAID_NOTHING : powershellErrorWords(output).slice(-2000)))) }
-      const stop = (reason: Error): void => { if (stopping) return; stopping = true; onStop?.(); void withDeadline(child.exitCode === null && child.signalCode === null ? endProcessTree(child, 'SIGTERM').catch(passedOver) : Promise.resolve(), TREE_END_WAIT_MS, () => undefined, { unref: true }).then(() => finish(reason)) }
+      const stop = (reason: Error): void => { if (stopping) return; stopping = true; stdinAbort.abort(); if (child.stdin && !child.stdin.destroyed) child.stdin.destroy(); onStop?.(); void withDeadline(child.exitCode === null && child.signalCode === null ? endProcessTree(child, 'SIGTERM').catch(passedOver) : Promise.resolve(), TREE_END_WAIT_MS, () => undefined, { unref: true }).then(() => finish(reason)) }
       const abort = (): void => stop(new Error('Stopped'))
       const timer = startTimeout(() => stop(new Error(command + ' timed out. ' + powershellErrorWords(output).slice(-2000))), timeoutMs)
       signal.addEventListener('abort', abort, { once: true })
-      child.stdout.on('data', data => { answer = (answer + String(data)).slice(-outputChars); output = (output + String(data)).slice(-outputChars) })
-      child.stderr.on('data', data => { output = (output + String(data)).slice(-outputChars) })
+      if (stdin !== undefined && child.stdin) {
+        const pipe = child.stdin
+        pipe.on('error', (error: NodeJS.ErrnoException) => {
+          stdinBroken = true
+          stdinAbort.abort()
+          if (error.code !== 'EPIPE' && error.code !== 'ERR_STREAM_DESTROYED') stop(error)
+        })
+        const feed = typeof stdin === 'function'
+          ? () => stdin(pipe, stdinAbort.signal)
+          : () => new Promise<void>((done, fail) => { pipe.end(stdin, (error?: Error | null) => error ? fail(error) : done()) })
+        void Promise.resolve().then(feed).then(
+          () => { if (!pipe.writableEnded && !pipe.destroyed) pipe.end() },
+          (error: unknown) => {
+            const err = error instanceof Error ? error : new Error(String(error))
+            if (stdinBroken || child.exitCode !== null || child.signalCode !== null || stopping || settled) return
+            const code = (err as NodeJS.ErrnoException).code
+            if (code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED' || err.name === 'AbortError') return
+            stop(err)
+          },
+        )
+      }
+      child.stdout!.on('data', data => { answer = (answer + String(data)).slice(-outputChars); output = (output + String(data)).slice(-outputChars) })
+      child.stderr!.on('data', data => { output = (output + String(data)).slice(-outputChars) })
       child.on('error', error => finish(error))
       child.on('close', ended)
-      child.on('exit', code => { void sleep(EXIT_OUTPUT_GRACE_MS, grace.signal).then(() => { if (settled) return; logForDebugging(command + ' exited and its output had not ended after ' + EXIT_OUTPUT_GRACE_MS + ' ms (a process it started holds the pipe) · settled with what was read'); ended(code) }) })
+      child.on('exit', code => { stdinAbort.abort(); void sleep(EXIT_OUTPUT_GRACE_MS, grace.signal).then(() => { if (settled) return; logForDebugging(command + ' exited and its output had not ended after ' + EXIT_OUTPUT_GRACE_MS + ' ms (a process it started holds the pipe) · settled with what was read'); ended(code) }) })
     })
   },
   tunnel(args) {
@@ -255,10 +283,24 @@ export async function startHostEngine(target: SshTarget, recipe: HostRecipe, run
       const files = existsSync(indexPath) ? Object.values((JSON.parse(readFileSync(indexPath, 'utf8')) as { weight_map: Record<string, string> }).weight_map) : ['model.safetensors']
       for (const file of new Set(files)) if (!/^[a-zA-Z0-9_.-]+$/.test(file) || !existsSync(join(local, file)) || statSync(join(local, file)).size === 0) throw new Error('A weight shard is missing from the bank folder.')
     }
-    await runner.run('ssh', [...args, 'mkdir -p ' + quote(dir + '/weights')], signal)
-    const remote = (target.user ? target.user + '@' : '') + target.host + ':' + dir + '/weights/'
-    const transport = ['ssh', ...args.slice(0, -1)].map(quote).join(' ')
-    await runner.run('rsync', ['-a', '-e', transport, '--', local + '/', remote], signal, 12 * 3600_000)
+    const allFiles = collectLocalBankFiles(local)
+    const sumsPath = join(local, 'SHA256SUMS')
+    let checksums: { text: string; sums: Map<string, string> } | undefined
+    if (existsSync(sumsPath)) {
+      const text = readFileSync(sumsPath, 'utf8')
+      const sums = parseBankSums(text)
+      if (sums.size > 0 && [...sums.keys()].every(file => allFiles.includes(file))) checksums = { text, sums }
+    }
+    await sendFilesOverSsh({
+      target,
+      runner,
+      signal,
+      localRoot: local,
+      remoteRoot: dir + '/weights',
+      files: checksums ? allFiles.filter(file => file !== 'SHA256SUMS') : allFiles,
+      timeoutMs: 12 * 3600_000,
+      ...(checksums ? { checksums } : {}),
+    })
   }
   for (const write of hostRecipeFileWrites(recipe, dir)) await runner.run('ssh', [...args, write], signal)
   const probe = 'if command -v llama-server >/dev/null 2>&1; then echo MERCURY_PREBUILT_ENGINE yes; fi'
@@ -283,7 +325,7 @@ export function hostEngineScript(recipe: HostRecipe, dir: string, run: { prebuil
   const engine = (recipe.engine === 'llamacpp'
     ? [prebuilt ? 'llama-server' : '/workspace/mercury-host/llama.cpp/build/bin/llama-server', '--model', (keptWeights ?? dir + '/weights') + '/' + recipe.weightFile, ...(recipe.mmproj ? ['--mmproj', (keptWeights ?? dir + '/weights') + '/' + recipe.mmproj] : []), ...(recipe.chatTemplateFile ? ['--jinja', '--chat-template-file', (keptWeights ?? dir + '/weights') + '/' + recipe.chatTemplateFile] : []), '--alias', recipe.model + ':' + posix.dirname(recipe.weightFile!), ...recipe.flags, '--host', host, '--port', '30000']
     : [...(recipe.engine === 'vllm' ? ['vllm', 'serve', model] : ['sglang', 'serve', '--model-path', model]), ...(localWeights ? ['--served-model-name', recipe.model] : []), ...recipe.flags, ...distributed, '--host', host, '--port', '30000']).map(quote).join(' ')
-  const download = keptWeights ? "echo 'MERCURY_STEP weights kept · verified · download skipped'" : bank ? 'true' : recipe.engine === 'llamacpp' ? (prebuilt ? 'hf download ' : '/workspace/mercury-host/hf/bin/hf download ') + quote(recipe.model) + ' --include ' + [recipe.include!, ...(recipe.mmproj ? [recipe.mmproj] : []), ...(recipe.chatTemplateFile ? [recipe.chatTemplateFile] : [])].map(quote).join(' ') + ' --local-dir ' + quote(dir + '/weights') : 'hf download ' + quote(recipe.model) + (localWeights ? ' --local-dir ' + quote(dir + '/weights') : '')
+  const download = keptWeights ? "echo 'MERCURY_STEP weights kept · verified · download skipped'" : bank ? 'true' : recipe.engine === 'llamacpp' ? (prebuilt ? 'hf download ' : '/workspace/mercury-host/hf/bin/hf download ') + hfDownloadArgs({ model: recipe.model, include: [recipe.include!, ...(recipe.mmproj ? [recipe.mmproj] : []), ...(recipe.chatTemplateFile ? [recipe.chatTemplateFile] : [])], localDir: dir + '/weights' }).map(quote).join(' ') : 'hf download ' + hfDownloadArgs({ model: recipe.model, ...(localWeights ? { localDir: dir + '/weights' } : {}) }).map(quote).join(' ')
   const guardedDownload = bank || keptWeights ? download : 'python3 -c ' + quote(hostDownloadScript(download, dir + '/weights', recipe))
   const install = prebuilt ? undefined : recipe.install?.replace(' && cmake ', " && echo 'MERCURY_STEP building llama.cpp' && cmake ")
   const imagePath = pod ? 'if test -r /proc/1/environ; then image_path="$(tr \'\\0\' \'\\n\' < /proc/1/environ | sed -n \'s/^PATH=//p\')"; if test -n "$image_path"; then export PATH="$image_path:$PATH"; fi; fi\n' : ''

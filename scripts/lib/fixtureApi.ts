@@ -136,7 +136,7 @@ type ScriptedTurnBody =
   | { kind: 'error'; status: number; errorType: string; message: string; headers?: Record<string, string> }
   | { kind: 'hang'; deltas: string[] }
   | { kind: 'paced'; deltas: string[]; gapMs: number; stopReason?: string; startDelayMs?: number; settleDelayMs?: number; gate?: Promise<void>; usage?: FixtureUsage }
-  | { kind: 'die'; deltas: string[]; settled?: Array<string | { thinking: string }>; gapMs?: number }
+  | { kind: 'die'; deltas: string[]; settled?: Array<string | { thinking: string }>; gapMs?: number; inputTransformations?: unknown[] }
   | {
       kind: 'paced_tool_use'
       preDeltas: string[]
@@ -827,7 +827,7 @@ export async function startFixtureApi(
         const settled = turn.settled ?? []
         const dying = settled.length
         const opening = [
-          messageStart(`msg_fixture_${msgSeq}`),
+          messageStart(`msg_fixture_${msgSeq}`, undefined, turn.inputTransformations),
           ...settled.flatMap((block, index) =>
             typeof block === 'string'
               ? [

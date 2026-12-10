@@ -66,6 +66,10 @@ export function inspectSessionArgs(args: readonly string[]): { command?: string;
   }
 }
 
+export function startsASession(invocation: ReturnType<typeof inspectSessionArgs>): boolean {
+  return (invocation.command === undefined || /\s/.test(invocation.command)) && !invocation.outputRequest
+}
+
 export function answersInRows(invocation: ReturnType<typeof inspectSessionArgs>): boolean {
   return (
     invocation.command === 'run' &&
