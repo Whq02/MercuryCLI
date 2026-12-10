@@ -23,6 +23,7 @@ import { journalToolView } from './journal.js'
 import { journeyToolView } from './journey.js'
 import { launchToolView } from './launch.js'
 import { listMcpResourcesToolView } from './listMcpResources.js'
+import { lspToolViews } from './lsp.js'
 import { mcpToolView } from './mcp.js'
 import {
   correctToolView,
@@ -125,6 +126,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   resumeCrewmateToolView,
   changeSetToolView,
   askUserQuestionToolView,
+  ...lspToolViews,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

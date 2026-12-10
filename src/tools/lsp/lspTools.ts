@@ -4,7 +4,7 @@ import { basename, extname, resolve as resolvePath, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod/v4'
-import { buildTool, type Tool, type ToolEffect, type ToolUseContext } from '../kit/tool.js'
+import { buildTool, type Tool, type ToolDef, type ToolEffect, type ToolUseContext } from '../kit/tool.js'
 import { getInitializationStatus, getLspServerManager, isLspToolMounted, waitForInitialization } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { claimDiagnosticsLook } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
@@ -25,8 +25,8 @@ import { changeViewSearchText } from '../structure/StructureTool.js'
 import { runMercuryLspOp, type MercuryLspOpInput, type MercuryLspOpOutput } from './mercuryOps.js'
 import { readLocationSourceLines, boundWorkspaceSymbols, formatDocumentSymbolResult, formatFindReferencesResult, formatGoToDefinitionResult, formatHoverResult, formatIncomingCallsResult, formatOutgoingCallsResult, formatWorkspaceSymbolResult, uriToPath, type DocumentSymbol, type HoverResult, type IncomingCall, type Location, type Locationish, type OutgoingCall, type SymbolInformation } from './formatters.js'
 import { LSP_DESCRIPTIONS, LSP_SEARCH_HINTS, type LspToolName } from '../kit/names/lsp.js'
+import { LSP_TOOL_METAS, lspEngineOperation, lspWrites } from '../kit/meta/lsp.js'
 import { LSP_INPUT_JSON_SCHEMAS, lspInputSchema, readArguments, readArgumentError, type LspInput } from './schemas.js'
-import { renderToolResultMessage, renderToolUseErrorMessage, renderToolUseMessage } from './rows.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const MAX_ANALYZABLE_FILE_BYTES = 10_000_000
@@ -118,24 +118,12 @@ function refusalWords(name: LspToolName, input: LspInput, refused: { count: numb
   return `Not tried: this ${what} call failed ${refused.count} times in a row with nothing it depends on changed (last: ${refused.summary}). It will be sent again once ${refusalSubject(input)}, or after ${retryTimeWords(refused.retryAt)}. Until then, ${meanwhile}`
 }
 
-function engineOperation(name: LspToolName, input: LspInput): string {
-  switch (name) {
-    case 'LspRead': return input.operation === 'diagnostics' && input.paths?.length ? 'workspaceDiagnostics' : input.operation ?? ''
-    case 'LspRename': return 'rename'
-    case 'LspMoveSymbol': return 'moveSymbol'
-    case 'LspMoveFile': return 'pathRename'
-    case 'LspCodeAction': return 'codeActions'
-    case 'LspFormat': return input.organizeImports === true ? 'organizeImports' : input.line !== undefined ? 'formatRange' : 'formatDocument'
-    case 'LspRequest': return 'rawRequest'
-  }
-}
-
 async function runLspToolCall(name: LspToolName, input: LspInput, tool: Tool, context: ToolUseContext, messageId: UUID | undefined, requestWritePermission?: (path: string) => Promise<boolean>): Promise<Settled> {
   if (getInitializationStatus().status === 'pending') await waitForInitialization()
   const situation = await lspCallSituation(callTargets(input), getLspServerManager())
   const key = lspCallKey(name === 'LspRead' ? input.operation ?? '' : name, input)
   const refused = lspCallRefusal(key, situation)
-  const operation = engineOperation(name, input)
+  const operation = lspEngineOperation(name, input)
   if (refused) {
     const result = refusalWords(name, input, refused)
     return { data: { operation: name === 'LspRead' ? input.operation! : operation, result, filePath: input.filePath ?? '', outcome: 'failed' }, effect: makeEffect(operation, 'failed', result, Date.now(), { details: { refused: true } }) }
@@ -743,18 +731,19 @@ const STRAIGHT_QUOTES: Record<LspToolName, string[]> = { LspRead: ['filePath', '
 
 function makeLspTool(name: LspToolName): Tool {
   const scoped = (input: LspInput): LspInput => name === 'LspRead' ? readArguments(input) : input
-  const writes = (input?: LspInput): boolean => name === 'LspRequest' || (name !== 'LspRead' && input?.apply === true)
+  const writes = (input?: LspInput): boolean => lspWrites(name, input)
+  const meta = LSP_TOOL_METAS[name]
   const tool: Tool = buildTool({
     name, isLsp: true, shouldDefer: true,
     straightQuoteInputs: STRAIGHT_QUOTES[name], maxResultSizeChars: 100_000,
     inputSchema: lspInputSchema(name), inputJSONSchema: LSP_INPUT_JSON_SCHEMAS[name], outputSchema,
     searchHint: LSP_SEARCH_HINTS[name],
     isEnabled: isLspToolMounted,
-    isReadOnly: (input: LspInput) => !writes(input),
+    isReadOnly: meta.isReadOnly,
     isConcurrencySafe: (input: LspInput) => !writes(input),
-    userFacingName: () => name,
-    getToolUseSummary: (input?: LspInput) => name === 'LspRead' ? input?.operation ?? null : engineOperation(name, input ?? {}),
-    getActivityDescription: (input?: LspInput) => `Running ${name === 'LspRead' ? input?.operation ?? 'a language-server question' : name}`,
+    userFacingName: meta.userFacingName,
+    getToolUseSummary: meta.getToolUseSummary,
+    getActivityDescription: meta.getActivityDescription,
     getPath: (input?: LspInput) => input?.filePath || getCwd(),
     description: async () => LSP_DESCRIPTIONS[name],
     prompt: async () => LSP_DESCRIPTIONS[name],
@@ -790,11 +779,7 @@ function makeLspTool(name: LspToolName): Tool {
     },
     mapToolResultToToolResultBlockParam: (data: Output, toolUseID: string) => ({ tool_use_id: toolUseID, type: 'tool_result' as const, content: data.result }),
     extractSearchText: (data: Output) => data.changeView ? `${data.result}\n${changeViewSearchText(data.changeView)}` : data.result,
-    renderToolUseMessage: (input: LspInput, options) => renderToolUseMessage({ ...input, operation: engineOperation(name, input) }, options),
-    renderToolResultMessage,
-    renderToolUseRejectedMessage: () => null,
-    renderToolUseErrorMessage: (result, options) => renderToolUseErrorMessage(result, options, name),
-  })
+  } satisfies ToolDef)
   return tool
 }
 
