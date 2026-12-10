@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { join, sep } from 'node:path'
 
 import { memoize } from 'lodash-es'
@@ -15,15 +15,17 @@ export function defaultMercuryHome(): string {
   return join(homedir(), '.mercury')
 }
 
-export const getMercuryHome = memoize((): string => {
-  const resolved =
-    flagEnv('MERCURY_CONFIG_DIR') || flagEnv('MERCURY_HOME') || defaultMercuryHome()
-  return canonicalHomeSpelling(resolved)
-}, () =>
+const homeFrom = (configDir: string | undefined, home: string | undefined, userHome: string): string => canonicalHomeSpelling(configDir || home || join(userHome, '.mercury'))
+
+export const getMercuryHome = memoize((): string => homeFrom(flagEnv('MERCURY_CONFIG_DIR'), flagEnv('MERCURY_HOME'), homedir()), () =>
   JSON.stringify([
     flagEnv('MERCURY_CONFIG_DIR') ?? null,
     flagEnv('MERCURY_HOME') ?? null,
   ]))
+
+export function mercuryHomeIn(env: Readonly<Record<string, string | undefined>>): string {
+  return homeFrom(flagEnv('MERCURY_CONFIG_DIR', env), flagEnv('MERCURY_HOME', env), env.HOME || userInfo().homedir)
+}
 
 export function canonicalHomeSpelling(raw: string, platform: string = process.platform): string {
   return canonicalHomePathSpelling(raw, platform)

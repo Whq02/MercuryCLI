@@ -298,7 +298,6 @@ interface ToolMembers<TInput, TOutput, TProgress extends ToolProgressData> {
   loadInFullOnCloud?: boolean
   searchHint?: string
   searchKeywords?: readonly string[]
-  userFacingNameBackgroundColor?(input?: any): string | undefined
   description(
     input?: any,
     options?: {
@@ -346,17 +345,6 @@ interface ToolMembers<TInput, TOutput, TProgress extends ToolProgressData> {
   capability?: ToolCapability
   getToolUseSummary?(input?: any): string | null
   getActivityDescription?(input?: any): string | null
-  isResultTruncated?(output: TOutput): boolean
-  renderToolUseMessage?(input?: any, options?: any): React.ReactNode | string | null
-  renderToolUseProgressMessage?(progress?: any, options?: any): React.ReactNode
-  renderToolUseQueuedMessage?(input?: any, options?: any): React.ReactNode
-  renderToolUseRejectedMessage?(input?: any, options?: any): React.ReactNode
-  renderToolUseErrorMessage?(error?: any, options?: any): React.ReactNode
-  renderToolResultMessage?(output?: any, progressMessages?: any, options?: any): React.ReactNode
-  renderGroupedToolUse?(...args: any[]): React.ReactNode
-  renderToolUseTag?(input?: any, options?: any): React.ReactNode | string | null
-  settledToolUseHead?(input?: any, output?: any): SettledToolUseHead | null
-  renderCompactSummary?(...args: any[]): React.ReactNode
   isMcp?: boolean
   mcpInfo?: McpToolInfo
   isLsp?: boolean
@@ -384,12 +372,6 @@ export type ToolDefaults = {
   isDestructive(input?: any): boolean
   checkPermissions(input?: any, context?: ToolUseContext): Promise<PermissionResult>
   userFacingName(input?: any): string
-  renderToolUseMessage(input?: any, options?: any): React.ReactNode | string | null
-  renderToolUseProgressMessage(progress?: any, options?: any): React.ReactNode
-  renderToolUseQueuedMessage(input?: any, options?: any): React.ReactNode
-  renderToolUseRejectedMessage(input?: any, options?: any): React.ReactNode
-  renderToolUseErrorMessage(error?: any, options?: any): React.ReactNode
-  renderToolResultMessage(output?: any, progressMessages?: any, options?: any): React.ReactNode
 }
 
 export type Tool<
@@ -404,10 +386,6 @@ export type Tool<
   isReadOnly(input: any): boolean
   checkPermissions(input: any, context: ToolUseContext): Promise<PermissionResult>
   userFacingName(input?: Partial<TInput>): string
-  renderToolUseMessage(input?: any, options?: any): React.ReactNode | string | null
-  renderToolUseRejectedMessage(input?: any, options?: any): React.ReactNode
-  renderToolResultMessage(output?: any, progressMessages?: any, options?: any): React.ReactNode
-  renderToolUseErrorMessage(error?: any, options?: any): React.ReactNode
   prompt(options?: {
     getToolPermissionContext?: () => Promise<ToolPermissionContext>
     tools?: Tools
@@ -444,22 +422,6 @@ export type ToolCall<
 
 type ToolInputOf<T> = T extends ZodType ? ZodOutput<T> : T
 
-const defaultRenderToolUseMessage = () => null
-const defaultRenderToolUseProgressMessage = () => null
-const defaultRenderToolUseQueuedMessage = () => null
-const defaultRenderToolUseRejectedMessage = () => null
-const defaultRenderToolUseErrorMessage = () => null
-const defaultRenderToolResultMessage = () => null
-
-export const DEFAULT_TOOL_RENDERERS = {
-  renderToolUseMessage: defaultRenderToolUseMessage,
-  renderToolUseProgressMessage: defaultRenderToolUseProgressMessage,
-  renderToolUseQueuedMessage: defaultRenderToolUseQueuedMessage,
-  renderToolUseRejectedMessage: defaultRenderToolUseRejectedMessage,
-  renderToolUseErrorMessage: defaultRenderToolUseErrorMessage,
-  renderToolResultMessage: defaultRenderToolResultMessage,
-} as const
-
 export const DEFAULT_TOOL_IS_ENABLED = (): boolean => true
 
 export function buildTool<D extends ToolDef<any, any, any>>(def: D): D & ToolDefaults {
@@ -470,7 +432,6 @@ export function buildTool<D extends ToolDef<any, any, any>>(def: D): D & ToolDef
     isDestructive: () => false,
     checkPermissions: input => Promise.resolve({ behavior: 'allow', updatedInput: input }),
     userFacingName: () => def.name,
-    ...DEFAULT_TOOL_RENDERERS,
     ...def,
   }
 }

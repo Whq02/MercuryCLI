@@ -19,6 +19,20 @@ pub fn peer_process(fd: i32) -> PeerProcessAnswer {
     }
 }
 
+#[export(object, namespace = "tty")]
+pub struct ProcessEnvironmentAnswer {
+    pub variables: Option<Vec<String>>,
+    pub reason: Option<String>,
+}
+
+#[export(namespace = "tty")]
+pub fn process_environment(pid: i32) -> ProcessEnvironmentAnswer {
+    match imp::environment(pid) {
+        Ok(variables) => ProcessEnvironmentAnswer { variables: Some(variables), reason: None },
+        Err(reason) => ProcessEnvironmentAnswer { variables: None, reason: Some(reason) },
+    }
+}
+
 #[export(namespace = "tty")]
 pub fn adopt_orphans() -> Option<String> {
     imp::adopt_orphans().err()
@@ -59,6 +73,49 @@ mod imp {
         Ok((pid as i32, cred.cr_uid))
     }
 
+    pub fn environment(pid: i32) -> Result<Vec<String>, String> {
+        let mut limit: libc::c_int = 0;
+        let mut limit_size = std::mem::size_of::<libc::c_int>();
+        let mut limit_name = [libc::CTL_KERN, libc::KERN_ARGMAX];
+        if unsafe { libc::sysctl(limit_name.as_mut_ptr(), 2, (&raw mut limit).cast(), &mut limit_size, std::ptr::null_mut(), 0) } != 0 || limit <= 0 {
+            return Err(format!("the size of a process's arguments could not be read: {}", super::os_error()));
+        }
+        let mut block = vec![0u8; limit as usize];
+        let mut size = block.len();
+        let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+        if unsafe { libc::sysctl(name.as_mut_ptr(), 3, block.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) } != 0 {
+            return Err(format!("the environment of process {pid} could not be read: {}", super::os_error()));
+        }
+        block.truncate(size);
+        let count_size = std::mem::size_of::<libc::c_int>();
+        if block.len() < count_size {
+            return Err(format!("the environment of process {pid} came back without its argument count"));
+        }
+        let arguments = libc::c_int::from_ne_bytes(block[..count_size].try_into().map_err(|_| "the argument count could not be read".to_string())?);
+        let text = &block[count_size..];
+        let end_of = |from: usize| text[from..].iter().position(|byte| *byte == 0).map_or(text.len(), |at| from + at);
+        let mut at = end_of(0);
+        while at < text.len() && text[at] == 0 {
+            at += 1;
+        }
+        for _ in 0..arguments {
+            at = (end_of(at) + 1).min(text.len());
+        }
+        while at < text.len() && text[at] == 0 {
+            at += 1;
+        }
+        let mut variables = Vec::new();
+        while at < text.len() {
+            let end = end_of(at);
+            if end == at {
+                break;
+            }
+            variables.push(String::from_utf8_lossy(&text[at..end]).into_owned());
+            at = end + 1;
+        }
+        Ok(variables)
+    }
+
     pub fn started_at_ms(pid: i32) -> Result<f64, String> {
         let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
@@ -82,6 +139,11 @@ mod imp {
     pub fn peer(fd: i32) -> Result<(i32, u32), String> {
         let cred: libc::ucred = super::option(fd, libc::SOL_SOCKET, libc::SO_PEERCRED)?;
         Ok((cred.pid, cred.uid))
+    }
+
+    pub fn environment(pid: i32) -> Result<Vec<String>, String> {
+        let block = std::fs::read(format!("/proc/{pid}/environ")).map_err(|error| format!("the environment of process {pid} could not be read: {error}"))?;
+        Ok(block.split(|byte| *byte == 0).filter(|variable| !variable.is_empty()).map(|variable| String::from_utf8_lossy(variable).into_owned()).collect())
     }
 
     pub fn started_at_ms(pid: i32) -> Result<f64, String> {

@@ -7,10 +7,10 @@ function check(label: string, cond: boolean, detail = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
 }
 
-console.log('── tool-view boundary contract (the registry, stripped dynamic views, no drawing left on a tool that has a view) ──')
+console.log('── tool-view contract (the registry, the views of tools made at run time) ──')
 const result = await checkToolViewContract()
 check(
-  `every registered view resolves, stripped dynamic views draw, and no tool with a view draws for itself (${result.checkedViews} view(s))`,
+  `every registered view resolves to its declared tool under its name, and a tool made at run time is drawn (${result.checkedViews} view(s))`,
   result.failures.length === 0,
   result.failures.join('; '),
 )

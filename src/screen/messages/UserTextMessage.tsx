@@ -17,7 +17,7 @@ import {
 } from '../../engine/messages/messages.js'
 import { advisorBlockOf, isAdvisorOrigin, isBuildNoticeOrigin, isMonitorText, isSaturnOrigin, noticeOfText, ROW_SECOND_CLOCK_GAP_MS, saturnBlockOf, wrappedNoticeBlocks } from '../../engine/message-shapes/noticeRows.js'
 import { InterruptedByUser } from './InterruptedByUser.js'
-import { MessageResponse } from '../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js'
 import { UserCrewmateNotificationMessage } from './UserCrewmateNotificationMessage.js'
 import { UserBashInputMessage } from './UserBashInputMessage.js'
 import { UserBashOutputMessage } from './UserBashOutputMessage.js'

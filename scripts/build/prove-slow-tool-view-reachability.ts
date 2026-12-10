@@ -7,10 +7,10 @@ function check(label: string, cond: boolean, detail = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
 }
 
-console.log('── tool-view module-graph reachability (single multi-entry Bun.build) ──')
+console.log('── what loading the tool list loads (import statements, one Bun.build) ──')
 const reach = await checkToolViewReachability()
 check(
-  `module-graph reachability proofs across ${reach.graphChecked} entrypoints (single multi-entry Bun.build)`,
+  `loading the tool list loads no tool view and no permission card (${reach.modulesLoaded} modules)`,
   reach.failures.length === 0,
   reach.failures.join('; '),
 )
