@@ -461,7 +461,8 @@ export type SessionFactsResult = {
       authorName?: string
       team?: string
       captain?: true
-      authorRole?: 'peer' | 'owner' | 'system'
+      authorRole?: 'peer' | 'owner' | 'system' | 'cloud'
+      target?: string
       channel?: {
         kind: 'general'
       } | {
@@ -474,6 +475,9 @@ export type SessionFactsResult = {
         name: string
         team?: string
         captain?: true
+        cloud?: {
+          target: string
+        }
         state?: 'parked' | 'running'
         wait?: {
           eventId: string
@@ -768,6 +772,9 @@ export type SessionFactsResult = {
       name: string
       team?: string
       captain?: true
+      cloud?: {
+        target: string
+      }
       state?: 'parked' | 'running'
       wait?: {
         eventId: string
@@ -824,6 +831,19 @@ export type SessionFactsResult = {
     outcome: string
     count: number
   }>
+  lsp?: {
+    manager: 'failed'
+    error: string
+  } | {
+    manager: 'pending' | 'success' | 'not-started'
+    servers: Array<{
+      name: string
+      state: 'running' | 'error' | 'stopped' | 'starting' | 'stopping'
+      error?: string
+      restarts: number
+      generation: number
+    }>
+  }
   build_tree?: null | string
   transcript_store_failing?: string
 }
@@ -1050,6 +1070,16 @@ export interface MethodParams {
   elicitation_id?: string
   schema?: Record<string, unknown>
   title?: string
+}
+  "cloud_seat/ask": {
+  card: {
+    title: string
+    subtitle: string
+    lines: string[]
+    yesLabel: string
+    cancelLabel: string
+    legend: string
+  }
 }
   "fs/read_text_file": {
   path: string
@@ -1282,6 +1312,15 @@ export interface MethodResults {
   action: 'accept' | 'decline' | 'cancel'
   content?: Record<string, unknown>
 }
+  "cloud_seat/ask": {
+  outcome: 'approved'
+} | {
+  outcome: 'declined'
+  reason: string
+} | {
+  outcome: 'no-screen'
+  reason: string
+}
   "fs/read_text_file": {
   content: string
 }
@@ -1324,7 +1363,7 @@ export type ParamsOf<M extends MethodName> = MethodParams[M]
 export type ResultOf<M extends MethodName> = MethodResults[M]
 export type HostRequestName = "initialize" | "session/claim" | "project/query" | "session/facts" | "session/set_model" | "session/set_effort" | "session/set_mode" | "session/set_spawn_switch" | "mcp/action" | "mcp/tools" | "session/set_kit" | "session/rewind" | "session/file_restore" | "session/pause_gate" | "session/board_post" | "session/quiesce" | "session/leave" | "queue/add" | "queue/withdraw" | "turn/interrupt" | "agent/stop" | "agent/resume" | "shell/background" | "session/send_now" | "schedule/roster"
 export type HostNotificationName = "credentials/changed" | "extensions/changed" | "$/cancel_request"
-export type RunnerRequestName = "schedule/edit" | "permission/request" | "elicitation/request" | "fs/read_text_file" | "fs/write_text_file" | "terminal/create" | "terminal/output" | "terminal/wait_for_exit" | "terminal/kill" | "terminal/release"
+export type RunnerRequestName = "schedule/edit" | "permission/request" | "elicitation/request" | "cloud_seat/ask" | "fs/read_text_file" | "fs/write_text_file" | "terminal/create" | "terminal/output" | "terminal/wait_for_exit" | "terminal/kill" | "terminal/release"
 export type RunnerNotificationName = "$/cancel_request" | "row" | "session/applied" | "elicitation/complete"
 export type MethodSchema = { from: string; kind: string; scope: string; deadlineMs: number | null; capability?: string; params: JsonSchema; result: JsonSchema }
 export const METHODS: Record<MethodName, MethodSchema> = {
@@ -3430,6 +3469,102 @@ export const METHODS: Record<MethodName, MethodSchema> = {
       },
       "required": [
         "action"
+      ]
+    }
+  },
+  "cloud_seat/ask": {
+    "from": "runner",
+    "kind": "request",
+    "scope": "none",
+    "deadlineMs": null,
+    "params": {
+      "type": "object",
+      "properties": {
+        "card": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "subtitle": {
+              "type": "string"
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "yesLabel": {
+              "type": "string"
+            },
+            "cancelLabel": {
+              "type": "string"
+            },
+            "legend": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "subtitle",
+            "lines",
+            "yesLabel",
+            "cancelLabel",
+            "legend"
+          ]
+        }
+      },
+      "required": [
+        "card"
+      ]
+    },
+    "result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "const": "approved"
+            }
+          },
+          "required": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "const": "declined"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "const": "no-screen"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "reason"
+          ]
+        }
       ]
     }
   },
