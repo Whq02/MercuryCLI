@@ -35,8 +35,6 @@ function isUnreadableRow(path: string): boolean {
   return path.endsWith(UNREADABLE_ROW_SENTINEL)
 }
 
-export { cutToWidth }
-
 function readFolder(root: string, dir: string): TreeEntry[] {
   try {
     const entries: TreeEntry[] = []

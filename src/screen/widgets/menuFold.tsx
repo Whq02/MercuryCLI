@@ -25,6 +25,19 @@ export function cutToWidth(text: string, width: number): string {
   return out
 }
 
+export function wholeToWidth(text: string, width: number): string {
+  if (displayWidth(text) <= width) return text
+  for (const gap of [' · ', ' ']) {
+    const parts = text.split(gap)
+    while (parts.length > 1) {
+      parts.pop()
+      const head = parts.join(gap)
+      if (displayWidth(head) <= width) return head
+    }
+  }
+  return cutToWidth(text, width)
+}
+
 export function MenuFilterLine({
   focused,
   text,
