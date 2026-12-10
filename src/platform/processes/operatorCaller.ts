@@ -127,7 +127,21 @@ async function insideMercury(): Promise<string | null> {
   }
   const table = await processTable()
   if (table === null) return UNREADABLE
-  return (await underThisHome(table, process.pid)) ?? insideOf(table, process.pid)
+  const place = await answeredFrom(table)
+  return (await underThisHome(table, place)) ?? insideOf(table, place)
+}
+
+async function answeredFrom(table: Map<number, ProcessRow>): Promise<number> {
+  if (inspectSessionArgs(process.argv.slice(2)).command !== 'runner') return process.pid
+  const host = table.get(process.pid)!.ppid
+  const rows = await above(table, process.pid)
+  const daemon = typeof rows === 'string' ? undefined : rows.find(forebear => forebear.pid === host)
+  if (daemon === undefined || daemon.words === null || inspectSessionArgs(daemon.words).command !== 'daemon') return process.pid
+  const its = processHome(host)
+  if (its === null || directoryIdentity(its).key !== directoryIdentity(getMercuryHome()).key) return process.pid
+  const starter = table.get(host)?.ppid
+  const recorded = starter === undefined ? undefined : recordedSessionStarts().get(starter)
+  return starter !== undefined && recorded !== undefined && startedBy(table.get(starter), recorded.startedAt) ? starter : host
 }
 
 export type PeerProcess = { readonly pid: number; readonly startedAtMs: number }

@@ -223,6 +223,26 @@ try {
   writeFileSync(join(repo4, '.mercury', 'settings.local.json'), JSON.stringify({ guardrails: { deny: [] } }))
   const loosened = await readSecret()
   check('removing it is held: the read stays refused and the run names mercury trust', !loosened.leaked && told(loosened.ran), JSON.stringify({ leaked: loosened.leaked, err: loosened.ran.err.slice(-300) }))
+
+  console.log('§9 a runner hosted from a session\'s tool shell, by a host whose command line reads like the daemon\'s: its "don\'t ask again" approves nothing')
+  const home5 = join(root, 'home5'), repo5 = join(root, 'repo5')
+  mkdirSync(home5)
+  mkdirSync(repo5)
+  git(repo5, 'init', '-q', '-b', 'main')
+  seedFirstRun(home5, [repo5])
+  const hostedNode = Bun.which('node') ?? 'node'
+  const api5 = await startFixtureApi([...replies(1), { kind: 'tool_use', name: 'Bash', input: { command: 'node -p 42', description: 'the hosted step' } }, ...replies(8)])
+  const env5 = baseEnv(home5, api5.url)
+  await mercury(['run', 'seal'], repo5, env5)
+  const hostCommand = [process.execPath, join(import.meta.dir, 'host-that-grants.ts'), dist, 'daemon', 'run', repo5, hostedNode, home5, api5.url, 'node -p 42'].map(word => `'${word}'`).join(' ')
+  const outer = await startFixtureApi([shell(hostCommand), ...replies(3)])
+  const hosted = await mercury(['run', '--mode', 'sovereign', 'host a runner'], repo5, baseEnv(home5, outer.url))
+  await outer.close()
+  const written = existsSync(join(repo5, '.mercury', 'settings.local.json')) ? readFileSync(join(repo5, '.mercury', 'settings.local.json'), 'utf8') : ''
+  check('the hosted runner asked, its host answered with a rule, and the rule is in settings.local.json', hosted.code === 0 && bodiesAt(outer).includes('1 ask(s) answered with a rule') && written.includes('Bash(node -p 42)'), JSON.stringify({ code: hosted.code, written, said: bodiesAt(outer).slice(-400), err: hosted.err.slice(-300) }))
+  const afterHosted = await mercury(['run', 'after the hosted grant'], repo5, env5)
+  check('the next run holds that rule and names mercury trust', told(afterHosted) && afterHosted.err.includes('1 permission rule not applied'), afterHosted.err.slice(-400))
+  await api5.close()
 } finally {
   await own.close()
   await runner.close()

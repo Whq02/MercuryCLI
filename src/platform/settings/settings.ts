@@ -647,14 +647,7 @@ export function updateSettingsForSource(
     const text = `${jsonStringify(stored, null, 2)}\n`
     markInternalWrite(writePath)
     durableAtomicPublishSync(writePath, text)
-    if (byOperator) {
-      recordOperatorWrite(writePath, before, text, approved => {
-        const approvedBase = safeParseJSON(stripBOM(approved ?? '{}'), false)
-        const rebased = isRecord(approvedBase) ? approvedBase : {}
-        applyWriteMerge(rebased, patch)
-        return `${jsonStringify(rebased, null, 2)}\n`
-      })
-    }
+    if (byOperator) recordOperatorWrite(writePath, before, text)
     resetSettingsCache()
     if (source === 'localSettings') void addFileGlobRuleToGitignore(getRelativeSettingsFilePathForSource('localSettings'))
     return { error: null }
