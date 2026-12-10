@@ -137,14 +137,7 @@ ${[3, 2, 1].map(depth => `    ${depth}) _mercury_banner_red='\\033[${STATIC_BANN
 export function posixLauncher(p) {
   const words = posixRefusals(p)
   return `#!/bin/sh
-# Mercury launcher — self-locating, argument-forwarding. Runs on the Node
-# runtime beside it (vendor/node — every release archive carries one), or on
-# MERCURY_NODE / a PATH node inside ${p.label} (${p.range}).
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-# ── the runtime (three rungs, first hit wins): MERCURY_NODE (an explicit
-# binary) · the vendored runtime beside the bundle · a PATH node. No rung is
-# silent: a pinned-but-missing MERCURY_NODE refuses here, and the rung picked
-# is checked against the FULL supported range below.
 node_missing() {
 ${shEcho(words.nodeMissing, '  ', { dir: '$dir' })}
   exit 1
@@ -173,9 +166,6 @@ if [ ! -f "$dir/mercury.mjs" ]; then
 ${shEcho(words.bundleMissing, '  ', { dir: '$dir' })}
   exit 1
 fi
-# ── the bare-boot decision (computed once; the provenance line and the enter
-# screen share it): a subcommand verb as the first argument, any leading-dash
-# first argument, or a print/help/version flag anywhere boots straight.
 MERCURY_TAKEOVER=1
 case "\${1:-}" in
   ${SPLASH_SKIP_VERBS.join('|')}) MERCURY_TAKEOVER=0 ;;
@@ -186,11 +176,6 @@ for _mercury_arg in "$@"; do
     ${SPLASH_SKIP_FLAGS.join('|')}) MERCURY_TAKEOVER=0 ;;
   esac
 done
-# ── the enter screen (interactive TTY boots only) ───────────────────────────
-# Verbs, flags and piped/redirected stdio boot straight (the bare-boot
-# decision above) — the enter screen never breaks scripted use.
-# MERCURY_NO_BANNER=1 / MERCURY_SPLASH=off skip it; MERCURY_SPLASH=static
-# keeps the one-line wordmark.
 MERCURY_SA_ENTER=none
 if [ "$MERCURY_TAKEOVER" = "1" ] && [ -t 0 ] && [ -t 1 ] \\
    && [ "\${MERCURY_NO_BANNER:-0}" != "1" ] && [ "\${MERCURY_SPLASH:-}" != "off" ]; then
@@ -198,62 +183,27 @@ if [ "$MERCURY_TAKEOVER" = "1" ] && [ -t 0 ] && [ -t 1 ] \\
   else MERCURY_SA_ENTER=wordmark
   fi
 fi
-# ── artifact provenance (LANE LW: bare interactive boots; warn-only, never a gate)
-# The shipped verifier prints ONE stderr line when the payload is unsigned,
-# tampered, or signed by a key outside the trusted roster — and nothing when
-# signed. It always exits 0, and \`|| true\` holds even a crash harmless: a
-# provenance verdict may never cost a boot. Verbs (install, update, health),
-# flags (--version, --help) and piped/scripted boots skip it — ONE line per
-# session, never one per launcher run inside an install — and \`mercury
-# health\` carries the full record. The enter screen runs the same verifier
-# beside the launch and says its line as it leaves, so this launcher starts
-# no Node before the runtime on that boot.
 if [ "$MERCURY_TAKEOVER" = "1" ] && [ "$MERCURY_SA_ENTER" != "screen" ] && [ -t 0 ] && [ -t 2 ] && [ -f "$dir/verify-artifact.mjs" ]; then
   "$node_bin" "$dir/verify-artifact.mjs" --launcher || true
 fi
-# ── the config home (three rungs — runtime + splash resolve identically) ────
 if [ -n "\${MERCURY_CONFIG_DIR:-}" ]; then MERCURY_SA_HOME="$MERCURY_CONFIG_DIR"
 elif [ -n "\${MERCURY_HOME:-}" ]; then MERCURY_SA_HOME="$MERCURY_HOME"
 elif [ -n "\${HOME:-}" ]; then MERCURY_SA_HOME="$HOME/.mercury"
 else MERCURY_SA_HOME=""
 fi
-# ── compile cache: V8 code cache for the bundle parse ───────────────
-# Must be in the ENVIRONMENT before node compiles the entry — an in-process
-# call cannot cover the already-compiled main module (~0.7s parse of a 20MB
-# bundle on the field HDD host). Node creates the dir and silently disables
-# on failure; an operator's own NODE_COMPILE_CACHE wins, and
-# NODE_DISABLE_COMPILE_CACHE opts out entirely. Covers the splash run too.
 if [ "\${1:-}" = "install" ]; then for _mercury_arg in "$@"; do case "$_mercury_arg" in --) break ;; --dry-run) NODE_DISABLE_COMPILE_CACHE=1; export NODE_DISABLE_COMPILE_CACHE; break ;; esac; done; fi
 if [ -n "$MERCURY_SA_HOME" ] && [ -z "\${NODE_COMPILE_CACHE:-}" ] && [ -z "\${NODE_DISABLE_COMPILE_CACHE:-}" ]; then
   NODE_COMPILE_CACHE="$MERCURY_SA_HOME/compile-cache"
   export NODE_COMPILE_CACHE
 fi
 if [ "$MERCURY_SA_ENTER" = "screen" ]; then
-  #mint THIS launch's opaque id — env-down only, never parsed back.
-  # The splash embeds it in the receipt; the runtime consumes only its own,
-  # so simultaneous launches sharing one home stay isolated.
   MERCURY_LAUNCH_ID="posix-$$-$(date +%s 2>/dev/null || echo 0)"
   export MERCURY_LAUNCH_ID
-  # THE ENTER SCREEN RUNS BESIDE THE RUNTIME: the runtime starts the
-  # splash as its own child and loads while it plays, touching the
-  # terminal only after the splash has exited. It reads the exit code
-  # itself (0 handoff+HELD · 20 handoff+RESTORED · 130 cancel · else
-  # abnormal), so this launcher parses nothing.
   MERCURY_SPLASH_DELEGATED=1
   export MERCURY_SPLASH_DELEGATED
 elif [ "$MERCURY_SA_ENTER" = "wordmark" ]; then
 ${staticWordmark()}
 fi
-# ONE PROCESS: exec replaces this shell with the runtime, so the pid a
-# script that started it holds IS the runtime's. A child instead meant
-# TERM/KILL/INT to this pid died with the shell and orphaned the run (it
-# finished the turn, billed the calls, wrote its rows after the caller had
-# moved on), and ctrl+z stopped only the child while the shell kept the
-# foreground group — the terminal was dead until an outside kill -CONT.
-# The runtime's own exit paths (its signal handlers, its crash exits, its
-# failsafe timer) restore the terminal modes; the shell's post-child heal
-# covered only a SIGKILL, where no process remains to write restore bytes
-# in either shape.
 exec "$node_bin" ${UI_HEAP_ARG} "$dir/mercury.mjs" "$@"
 `
 }
@@ -263,16 +213,6 @@ export function cmdLauncher(p) {
 setlocal\r
 set "NoDefaultCurrentDirectoryInExePath=1"\r
 set "DIR=%~dp0"\r
-rem The native launcher beside this script takes the whole launch when it can\r
-rem start. This script makes a new empty folder for it and names the folder;\r
-rem the launcher's first act is to create the file \"started\" in it, and it\r
-rem goes no further when it cannot. A launcher that an application-control\r
-rem policy refuses leaves no such file: the launch goes on below, as it did\r
-rem before there was one, and an empty file in TEMP named for the launcher's\r
-rem size and folder keeps later starts from trying it again. Delete that\r
-rem file to have it tried once more. %RANDOM% repeats across starts in the\r
-rem same second, so a folder name that is taken is tried again under the\r
-rem next number.\r
 if not exist "%DIR%mercury.exe" goto :script_road\r
 if not defined TEMP goto :script_road\r
 set "NATIVE_AT=%DIR%"\r
@@ -306,22 +246,8 @@ del "%MERCURY_SA_STARTED%\\started" 2>nul\r
 rmdir "%MERCURY_SA_STARTED%" 2>nul\r
 exit /b %NATIVE_EXIT%\r
 :script_road\r
-rem Console UTF-8: Mercury's frame delivery writes raw UTF-8 to the console\r
-rem fd, decoded under the console codepage — the CP437/850 legacy default\r
-rem garbles every box-drawing glyph (\`ΓöÇ\` mojibake). chcp 65001 sets BOTH\r
-rem input+output codepages. Deliberately not restored here (locale-proof\r
-rem batch parsing of chcp output is not worth the risk; a new console tab\r
-rem starts at the profile codepage anyway) — the runtime seam restores only\r
-rem what IT changes. On success the PRESET marker tells the runtime seam to\r
-rem skip even its query spawn (one less chcp.com per boot).\r
 chcp 65001 >nul 2>nul\r
 if not errorlevel 1 set "MERCURY_WIN32_UTF8_PRESET=1"\r
-rem ── the runtime (three rungs, first hit wins): MERCURY_NODE (an explicit\r
-rem binary) · the vendored runtime beside the bundle (${VENDORED_RUNTIME_WIN32})\r
-rem · a PATH node. Sequential top-level ifs only: a path with parentheses\r
-rem inside a parenthesized block would abort the batch. No rung is silent —\r
-rem a pinned-but-missing MERCURY_NODE refuses, and the rung picked is\r
-rem checked against the FULL supported range below.\r
 set "NODEBIN="\r
 if defined MERCURY_NODE set "NODEBIN=%MERCURY_NODE%"\r
 if defined NODEBIN if not exist "%NODEBIN%" goto :node_missing\r
@@ -329,27 +255,9 @@ if not defined NODEBIN if exist "%DIR%${VENDORED_RUNTIME_WIN32}" set "NODEBIN=%D
 if not defined NODEBIN where node >nul 2>nul\r
 if not defined NODEBIN if not errorlevel 1 set "NODEBIN=node"\r
 if not defined NODEBIN goto :node_missing\r
-rem ONE probe: version + interactivity in a single node start.\r
-rem stdout is captured, so the interactivity verdict reads STDIN — a\r
-rem user-redirected stdout is caught by the splash's own out.isTTY\r
-rem self-guard (exit 0, silent). User args still ride BEHIND the --\r
-rem terminator — else node consumes --version/-p/-h as ITS OWN flags and the\r
-rem skip-flag law inverts.\r
-rem the capture is a TEMP FILE, not a for /f over the\r
-rem command — the old form re-parsed raw %%* through cmd a SECOND time\r
-rem inside the for-command (with\r
-rem USER argv as the payload). The probe line forwards argv exactly like\r
-rem the boot line does, and the for /f reads only OUR probe's own\r
-rem single-line digits-and-dots output back from the file.\r
 set "NODEV="\r
 set "NODETTY="\r
 set "NODEDRY="\r
-rem %RANDOM% is time-seeded per process — two same-second launches collide;\r
-rem the %TIME% tail (colon-stripped, path-safe) discriminates them. TEMP\r
-rem unset/unwritable ⇒ the file never appears and the probe falls to a\r
-rem STRAIGHT boot below (the in-bundle entry gate owns the version refusal\r
-rem there); an ancient node that runs-but-prints-garbage still leaves a\r
-rem file, so the clean version refusal is preserved.\r
 set "MERCURY_PROBE_OUT=%TEMP%\\mercury-probe-%RANDOM%-%TIME::=%.txt"\r
 if not defined TEMP set "MERCURY_PROBE_OUT=%DIR%mercury-probe-%RANDOM%-%TIME::=%.txt"\r
 "%NODEBIN%" -e "${SPLASH_VERSION_TTY_PROBE_JS}" >"%MERCURY_PROBE_OUT%" 2>nul -- %*\r
@@ -364,35 +272,14 @@ if not exist "%DIR%mercury.mjs" (\r
   echo mercury: mercury.mjs is missing beside this launcher 1>&2\r
   exit /b 1\r
 )\r
-rem ── the bare-boot decision (computed once; the provenance line and the\r
-rem enter screen share it): the probe folded the TTY, dash and flag laws\r
-rem into NODETTY; a subcommand verb as the first argument boots straight too.\r
 set "MERCURY_TAKEOVER=1"\r
 for %%v in (${SPLASH_SKIP_VERBS.join(' ')}) do if "%~1"=="%%v" set "MERCURY_TAKEOVER=0"\r
 if not "%NODETTY%"=="1" set "MERCURY_TAKEOVER=0"\r
-rem ── artifact provenance (LANE LW: bare interactive boots; warn-only, no gate)\r
-rem One stderr line on unsigned/tampered/unknown-key, silence when signed;\r
-rem the errorlevel is deliberately never consulted — a provenance verdict\r
-rem (or a verifier crash) can never cost a boot. Verbs, flags and piped/\r
-rem scripted boots skip it (the bare-boot decision above) — ONE line per\r
-rem session, never one per launcher run inside an install — so automation\r
-rem stays byte-clean.\r
 if "%MERCURY_TAKEOVER%"=="1" if exist "%DIR%verify-artifact.mjs" "%NODEBIN%" "%DIR%verify-artifact.mjs" --launcher\r
-rem ── the config home (three rungs — runtime + splash resolve identically) ──\r
 set "MERCURY_SA_HOME="\r
 if defined MERCURY_CONFIG_DIR set "MERCURY_SA_HOME=%MERCURY_CONFIG_DIR%"\r
 if not defined MERCURY_SA_HOME if defined MERCURY_HOME set "MERCURY_SA_HOME=%MERCURY_HOME%"\r
 if not defined MERCURY_SA_HOME set "MERCURY_SA_HOME=%USERPROFILE%\\.mercury"\r
-rem ── compile cache: V8 code cache for the bundle parse ─────────────\r
-rem Must be in the environment BEFORE node compiles the entry (~0.7s parse\r
-rem of the 20MB bundle on the field HDD host). Node creates the dir and\r
-rem silently disables on failure; an operator's own NODE_COMPILE_CACHE wins,\r
-rem NODE_DISABLE_COMPILE_CACHE opts out. Covers the splash run too.\r
-rem THE WIN32 PATH BOUND (TASK-017 S2): a cache dir past 200 chars makes\r
-rem node's cache machinery SPIN at one core with no output (TASK-014\r
-rem w1-f15-01) — and the env form runs BEFORE any Mercury JS, so the\r
-rem in-process guard (compileCachePath.ts, same 200 + \\\\?\\ opt-out)\r
-rem cannot cover a launcher boot. Over the bound: skip the cache, boot on.\r
 if "%NODEDRY%"=="1" set "NODE_DISABLE_COMPILE_CACHE=1"\r
 set "MERCURY_SA_CACHE=%MERCURY_SA_HOME%\\compile-cache"\r
 set "MERCURY_SA_CACHE_OVER="\r
@@ -401,34 +288,14 @@ if "%MERCURY_SA_CACHE:~0,4%"=="\\\\?\\" set "MERCURY_SA_CACHE_OVER="\r
 if not defined MERCURY_SA_CACHE_OVER if not defined NODE_COMPILE_CACHE if not defined NODE_DISABLE_COMPILE_CACHE set "NODE_COMPILE_CACHE=%MERCURY_SA_CACHE%"\r
 set "MERCURY_SA_CACHE="\r
 set "MERCURY_SA_CACHE_OVER="\r
-rem ── the enter screen (interactive TTY boots only) ──────────────────────────\r
-rem Verbs, flags and piped stdio boot straight (the bare-boot decision\r
-rem above). The splash self-guards non-TTY too — every gap stays safe.\r
 if not "%MERCURY_TAKEOVER%"=="1" goto :boot\r
 if not exist "%DIR%splash.mjs" goto :boot\r
 if "%MERCURY_NO_BANNER%"=="1" goto :boot\r
 if "%MERCURY_SPLASH%"=="off" goto :boot\r
 if "%MERCURY_SPLASH%"=="static" goto :boot\r
-rem LH-01: mint THIS launch's opaque id — env-down only, never parsed back\r
-rem by any shell. %RANDOM% is time-seeded per process (same-second launches\r
-rem collide), so the %TIME% centiseconds tail discriminates. The splash\r
-rem embeds it in the receipt; the runtime consumes only its own.\r
 set "MERCURY_LAUNCH_ID=cmd-%RANDOM%%RANDOM%-%TIME::=%"\r
 "%NODEBIN%" "%DIR%splash.mjs"\r
 set "MERCURY_SA_EXIT=%errorlevel%"\r
-rem THE EXIT-CODE HANDOVER: this block parses NOTHING\r
-rem the splash writes. A set /p read of a plain-text receipt here fails —\r
-rem against the LF-only receipt the first read swallowed the WHOLE file\r
-rem into a multi-line %%MERCURY_SA_ACT%%, whose first \`if "%%...%%"\`\r
-rem expansion was a malformed command: cmd ABORTED THE BATCH, node never\r
-rem started, and the held alt-screen stranded the operator on the splash\r
-rem frame (every Windows interactive boot). Numeric compares only now —\r
-rem no batch line ever expands product-written data. Action/dir ride\r
-rem splash-action.json to the RUNTIME consumer (MERCURY_SPLASH_HANDOFF=1).\r
-rem   0 = handoff, screen HELD: set the alt-held marker (MERCURY_FULLSCREEN not 0)\r
-rem   20 = handoff, screen RESTORED (inline mode): boot, no marker\r
-rem   130 = cancel (Ctrl-C / idle): stand down, boot nothing\r
-rem   else = abnormal splash death: heal the terminal, boot plain\r
 if "%MERCURY_SA_EXIT%"=="130" exit /b 0\r
 if "%MERCURY_SA_EXIT%"=="0" goto :sa_handoff\r
 if "%MERCURY_SA_EXIT%"=="20" goto :sa_handoff\r
@@ -440,25 +307,13 @@ if "%MERCURY_SA_EXIT%"=="0" if not "%MERCURY_FULLSCREEN%"=="0" set "MERCURY_ALT_
 :boot\r
 "%NODEBIN%" ${UI_HEAP_ARG} "%DIR%mercury.mjs" %*\r
 set "RT_EXIT=%errorlevel%"\r
-rem post-child heal (FN-002 F1, field T4): a killed/crashed runtime cannot\r
-rem restore terminal modes — the launcher is the only cover. TTY-gated\r
-rem (%NODETTY%) so piped/redirected runs stay byte-clean (UI-114); skipped\r
-rem on exit 0 (a clean exit restored its own modes); exit code preserved.\r
-rem Focus tracking (?1004l) is re-reset AFTER ?1049l: on win32 a reset before\r
-rem the alt-screen exit lands on the alt buffer, so 1004 stays armed on the\r
-rem main buffer and focus flips spew ^[[I/^[[O at the dead prompt (TASK-005 L4).\r
 if "%NODETTY%"=="1" if not "%RT_EXIT%"=="0" "%NODEBIN%" -e "process.stdout.isTTY&&process.stdout.write('\\x1b[?2026l\\x1b[0m\\x1b[?1000l\\x1b[?1002l\\x1b[?1003l\\x1b[?1006l\\x1b[?1004l\\x1b[?2004l\\x1b[?1007l\\x1b[?1049l\\x1b[?1004l\\x1b[?25h\\x1b]111\\x07')" 2>nul\r
 exit /b %RT_EXIT%\r
 :node_unsupported\r
-rem the range's < and > must be caret-escaped INSIDE the echo — unescaped\r
-rem they are parsed as redirects and the refusal never prints (it also\r
-rem planted a stray '=24.11.0' file beside the cwd).\r
 echo mercury: ${p.label} ^(${p.range.replace(/([<>])/g, '^$1')}^) is required, found %NODEV% 1>&2\r
 echo          install a current Node ${p.major}.x from https://nodejs.org, point MERCURY_NODE at one, or re-extract the release archive for its vendored runtime 1>&2\r
 exit /b 1\r
 :node_missing\r
-rem No rung answered. Neither MERCURY_NODE nor the launcher directory is\r
-rem echoed: a value with cmd metacharacters would run inside the echo.\r
 echo mercury: no usable Node runtime - none of the three rungs answered: 1>&2\r
 echo          1. MERCURY_NODE is unset, or names no existing file ^(point it at a Node ${p.major}.x binary to choose one explicitly^) 1>&2\r
 echo          2. no vendored runtime beside this launcher at ${VENDORED_RUNTIME_WIN32} ^(re-extract the release archive intact - it carries one^) 1>&2\r
@@ -468,49 +323,19 @@ exit /b 1\r
 }
 
 export function ps1Launcher(p) {
-  return `# Mercury launcher (PowerShell) - needs ${p.label} (${p.range})
-$dir = $PSScriptRoot
-# PS-01: launcher-owned environment keys are a REVERSIBLE
-# transaction. Invoked from an interactive PowerShell session this script
-# runs in the CALLER'S runspace — markers left behind would make a later
-# splash-skipping run inherit a stale held-screen claim and unrelated node
-# runs inherit Mercury's compile-cache location. Snapshot here, restore in
-# the finally below on EVERY outcome (ready, cancel, refusal, child error).
-# Console encodings stay deliberately unrestored (the
-# rule: the runtime seam restores only what IT changes).
+  return `$dir = $PSScriptRoot
 $mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath','MERCURY_SA_STARTED')
 $mercuryEnvSnapshot = @{}
 foreach ($k in $mercuryOwnedEnv) { $mercuryEnvSnapshot[$k] = [Environment]::GetEnvironmentVariable($k) }
 try {
 $env:NoDefaultCurrentDirectoryInExePath = '1'
-# The launcher marker: argv reached this script through PowerShell's own
-# parameter binder, which drops the first -- (the end-of-parameters token)
-# before any script sees it, so the runtime's option-boundary hint can say
-# the true PowerShell form. Restored with the other owned keys below.
 $env:MERCURY_LAUNCHER = 'ps1'
-# Console UTF-8: raw UTF-8 frame bytes decode under the console codepage —
-# set BOTH encodings (SetConsoleCP + SetConsoleOutputCP equivalent). Never
-# restored here; the runtime seam restores only what IT changes. The PRESET
-# marker lets the runtime seam skip even its chcp query spawn.
 try {
   [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
   [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
   $OutputEncoding = New-Object System.Text.UTF8Encoding $false
   $env:MERCURY_WIN32_UTF8_PRESET = '1'
 } catch { }
-# The native launcher beside this script takes the whole launch when it can
-# start. This script makes a new empty folder for it and names the folder; the
-# launcher's first act is to create the file "started" in it, and it goes no
-# further when it cannot. A launcher that an application-control policy
-# refuses leaves no such file: the launch goes on below, as it did before
-# there was one, and an empty file in TEMP named for the launcher's size and
-# folder keeps later starts from trying it again. Delete that file to have it
-# tried once more. The folder is named by a new GUID and is used only when
-# nothing was there; afterwards this script removes "started" and the folder
-# if it is empty, and nothing else. Input piped inside a PowerShell session
-# can be read again for the road below. The redirected stdin of a script
-# started with -File can be read once, so with it this script goes straight
-# on below.
 $nativeLauncher = Join-Path $dir 'mercury.exe'
 $nativeRereadable = (-not $MyInvocation.ExpectingInput -or $input -is [ICloneable]) -and
     -not $ExecutionContext.SessionState.PSVariable.GetValue('mercuryShimReadOnce', $false)
@@ -540,10 +365,6 @@ if ($env:TEMP -and $nativeRereadable -and (Test-Path -LiteralPath $nativeLaunche
     $input.Reset()
   }
 }
-# -- the runtime (three rungs, first hit wins): MERCURY_NODE (an explicit
-# binary) - the vendored runtime beside the bundle (${VENDORED_RUNTIME_WIN32}) -
-# a PATH node. No rung is silent: a pinned-but-missing MERCURY_NODE refuses,
-# and the rung picked is checked against the FULL supported range below.
 $nodeBin = $null
 if ($env:MERCURY_NODE) {
   if (Test-Path -LiteralPath $env:MERCURY_NODE -PathType Leaf) { $nodeBin = $env:MERCURY_NODE }
@@ -563,29 +384,15 @@ if ($nodev -match '^(\\d+)\\.(\\d+)\\.(\\d+)$') {
 }
 if (-not $nodeOk) { Write-Error "mercury: ${p.label} (${p.range}) is required (found v$nodev at $nodeBin) - install a current Node ${p.major}.x from https://nodejs.org, point MERCURY_NODE at one, or re-extract the release archive for its vendored runtime"; exit 1 }
 if (-not (Test-Path (Join-Path $dir 'mercury.mjs'))) { Write-Error "mercury: mercury.mjs missing beside this launcher"; exit 1 }
-# -- the config home (three rungs -- runtime + splash resolve identically) --
 $saHome = if ($env:MERCURY_CONFIG_DIR) { $env:MERCURY_CONFIG_DIR }
   elseif ($env:MERCURY_HOME) { $env:MERCURY_HOME }
   else { Join-Path $HOME '.mercury' }
-# -- compile cache: V8 code cache for the bundle parse --
-# Must be in the environment BEFORE node compiles the entry (~0.7s parse of
-# the 20MB bundle on the field HDD host). Node creates the dir and silently
-# disables on failure; an operator's own NODE_COMPILE_CACHE wins,
-# NODE_DISABLE_COMPILE_CACHE opts out. Covers the splash run too.
-# THE WIN32 PATH BOUND (TASK-017 S2): past 200 chars node's cache machinery
-# spins at one core with no output (TASK-014 w1-f15-01), and the env form
-# runs before any Mercury JS — the in-process guard (compileCachePath.ts,
-# same 200 + \\\\?\\ opt-out) cannot cover a launcher boot. Over the bound:
-# skip the cache, boot on.
 if ($args.Count -gt 0 -and [string]$args[0] -ceq 'install' -and $args -ccontains '--dry-run') { $env:NODE_DISABLE_COMPILE_CACHE = '1' }
 $saCache = Join-Path $saHome 'compile-cache'
 if (-not $env:NODE_COMPILE_CACHE -and -not $env:NODE_DISABLE_COMPILE_CACHE -and
     ($saCache.Length -le 200 -or $saCache.StartsWith('\\\\?\\'))) {
   $env:NODE_COMPILE_CACHE = $saCache
 }
-# -- the enter screen (interactive TTY boots only) --
-# Verbs, flags and redirected stdio boot straight; the splash self-guards
-# non-TTY too. Case-sensitive matching mirrors the binary's arg parser.
 $takeover = $true
 $skipVerbs = @(${SPLASH_SKIP_VERBS.map(v => `'${v}'`).join(',')})
 $skipFlags = @(${SPLASH_SKIP_FLAGS.map(f => `'${f}'`).join(',')})
@@ -594,12 +401,6 @@ if ($args.Count -gt 0 -and ([string]$args[0]).StartsWith('-')) { $takeover = $fa
 foreach ($mercuryArg in $args) { if ($skipFlags -ccontains [string]$mercuryArg) { $takeover = $false } }
 $interactive = $false
 try { $interactive = (-not [Console]::IsInputRedirected) -and (-not [Console]::IsOutputRedirected) -and (-not $MyInvocation.ExpectingInput) } catch { }
-# -- artifact provenance (LANE LW: bare interactive boots; warn-only, never a gate)
-# One stderr line on unsigned/tampered/unknown-key, silence when signed; the
-# exit code is deliberately never consulted and a crash is swallowed — a
-# provenance verdict can never cost a boot. Verbs, flags and non-interactive
-# runs skip it (the bare-boot decision above) — ONE line per session, never
-# one per launcher run inside an install.
 if ($takeover -and $interactive -and (Test-Path (Join-Path $dir 'verify-artifact.mjs'))) {
   try { & $nodeBin (Join-Path $dir 'verify-artifact.mjs') --launcher } catch { }
 }
@@ -607,18 +408,9 @@ $splashPath = Join-Path $dir 'splash.mjs'
 $splashMode = if ($env:MERCURY_SPLASH) { $env:MERCURY_SPLASH } else { '' }
 $noBanner = if ($env:MERCURY_NO_BANNER) { $env:MERCURY_NO_BANNER } else { '' }
 if ($takeover -and $interactive -and (Test-Path $splashPath) -and ($noBanner -ne '1') -and ($splashMode -ne 'off') -and ($splashMode -ne 'static')) {
-  #mint THIS launch's opaque id — env-down only, never parsed back.
-  # The splash embeds it in the receipt; the runtime consumes only its own.
   $env:MERCURY_LAUNCH_ID = "ps-$PID-$(Get-Random)"
   & $nodeBin $splashPath
   $saExit = $LASTEXITCODE
-  # THE EXIT-CODE HANDOVER: this launcher parses NOTHING
-  # the splash writes — a cmd reader of the receipt file can abort its whole
-  # batch parsing it, so all three launchers read the exit code alone.
-  # Numeric branches only; action/dir ride splash-action.json to the RUNTIME
-  # consumer (armed by MERCURY_SPLASH_HANDOFF=1).
-  #   0 handoff+HELD (alt-held marker) - 20 handoff+RESTORED (no marker) -
-  #   130 cancel (stand down) - else abnormal (heal + plain boot).
   if ($saExit -eq 130) { exit 0 }
   if (($saExit -eq 0) -or ($saExit -eq 20)) {
     $env:MERCURY_SPLASH_HANDOFF = '1'
@@ -629,17 +421,11 @@ if ($takeover -and $interactive -and (Test-Path $splashPath) -and ($noBanner -ne
 }
 if ($MyInvocation.ExpectingInput) { $input | & $nodeBin ${UI_HEAP_ARG} (Join-Path $dir 'mercury.mjs') @args } else { & $nodeBin ${UI_HEAP_ARG} (Join-Path $dir 'mercury.mjs') @args }
 $rtExit = $LASTEXITCODE
-# post-child heal: TTY-gated, abnormal-exit only, code preserved. Focus
-# tracking (?1004l) is re-reset AFTER ?1049l: on win32 a reset written before
-# the alt-screen exit lands on the alt buffer, so 1004 stays armed on the main
-# buffer and focus flips spew ^[[I/^[[O at the dead prompt (field TASK-005 L4).
 if ((-not [Console]::IsOutputRedirected) -and ($rtExit -ne 0)) {
   & $nodeBin -e "process.stdout.isTTY&&process.stdout.write('\\x1b[?2026l\\x1b[0m\\x1b[?1000l\\x1b[?1002l\\x1b[?1003l\\x1b[?1006l\\x1b[?1004l\\x1b[?2004l\\x1b[?1007l\\x1b[?1049l\\x1b[?1004l\\x1b[?25h\\x1b]111\\x07')" 2>$null
 }
 exit $rtExit
 } finally {
-  # PS-01: restore every launcher-owned key to its pre-call existence+value —
-  # the child received its env at spawn; the CALLER's session stays clean.
   foreach ($k in $mercuryOwnedEnv) {
     if ($null -eq $mercuryEnvSnapshot[$k]) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
     else { [Environment]::SetEnvironmentVariable($k, $mercuryEnvSnapshot[$k]) }

@@ -698,13 +698,7 @@ export function shimContent(isWindows: boolean): string {
     return [
       '@echo off',
       `rem ${SHIM_MARKER} — the stable Mercury command.`,
-      'rem Written by `mercury install`; updates switch versions\\current.txt,',
-      'rem never this file. Manual recovery: edit current.txt (one line).',
       'setlocal',
-      'rem the root mirrors the runtime resolution exactly: MERCURY_VERSIONS_DIR',
-      'rem pins the versions root; else the config home resolves',
-      'rem MERCURY_CONFIG_DIR > MERCURY_HOME > ~/.mercury, and the root is',
-      'rem <home>\\versions.',
       'set "MROOT="',
       'if defined MERCURY_VERSIONS_DIR set "MROOT=%MERCURY_VERSIONS_DIR%"',
       'if defined MROOT goto haveroot',
@@ -718,13 +712,6 @@ export function shimContent(isWindows: boolean): string {
       '  echo mercury: no managed install at %MROOT% — run `mercury install` from an extracted release archive 1>&2',
       '  exit /b 1',
       ')',
-      'rem VP-01: current.txt is the ONE hand-editable recovery',
-      'rem file, so it crosses into command construction under the recorded class',
-      'rem law: FIRST LINE ONLY (for /f never carries an embedded newline into',
-      'rem %MVER% the way set /p could), then an existence check that turns',
-      'rem any malformed pointer into a concise refusal instead of a batch',
-      'rem parse abort. Blank leading lines are skipped by for /f — recovery-',
-      'rem friendly. A pointer that names no installed version fails plainly.',
       'set "MBOM=\uFEFF"',
       'set "MVER="',
       'for /f "usebackq delims=" %%v in ("%MROOT%\\current.txt") do if not defined MVER (set "MLINE=%%v" & call :pick)',
@@ -732,15 +719,7 @@ export function shimContent(isWindows: boolean): string {
       '  echo mercury: %MROOT%\\current.txt is empty — run `mercury update`, or set it to an installed version directory name 1>&2',
       '  exit /b 1',
       ')',
-      'rem FC-021: the pointer is a version directory NAME, never a path.',
-      'rem Quotes are STRIPPED first (a quoted pointer aborted the parser raw);',
-      'rem then any separator or dot-dot refuses BEFORE the call — a pointer',
-      'rem of ..\\outside\\evil executed a launcher outside the versions root.',
-      'rem Substring tests only; the refusal never echoes the content.',
       'set "MVER=%MVER:"=%"',
-      'rem FC-055: trailing spaces on the pointer made the shim refuse a',
-      'rem version update --status called healthy — the status read trims,',
-      'rem the batch read kept them. Trim trailing spaces/tabs to agree.',
       ':trimver',
       'if "%MVER:~-1%"==" " set "MVER=%MVER:~0,-1%" & goto trimver',
       'if "%MVER:~-1%"=="\t" set "MVER=%MVER:~0,-1%" & goto trimver',
@@ -755,8 +734,6 @@ export function shimContent(isWindows: boolean): string {
       '  echo mercury: current.txt must hold a version directory name, not a path — edit it to an installed version directory name 1>&2',
       '  exit /b 1',
       ')',
-      'rem the refusal deliberately does NOT echo the pointer content — a',
-      'rem hand-edited value could carry cmd metacharacters into the echo.',
       'if not exist "%MROOT%\\%MVER%\\mercury.cmd" (',
       '  echo mercury: current.txt does not name an installed version under %MROOT% — edit it to an installed version directory name 1>&2',
       '  exit /b 1',
@@ -781,12 +758,6 @@ export function shimContent(isWindows: boolean): string {
   }
   return `#!/bin/sh
 # ${SHIM_MARKER} — the stable Mercury command.
-# Written by \`mercury install\`; updates and rollbacks switch
-# <versions>/current.txt, never this file. Manual recovery: edit
-# current.txt (one line: the active version directory name).
-# The root mirrors the runtime resolution exactly: MERCURY_VERSIONS_DIR pins
-# the versions root; else the config home resolves MERCURY_CONFIG_DIR >
-# MERCURY_HOME > ~/.mercury, and the root is <home>/versions.
 if [ -n "\${MERCURY_VERSIONS_DIR:-}" ]; then root="$MERCURY_VERSIONS_DIR"
 else
   if [ -n "\${MERCURY_CONFIG_DIR:-}" ]; then home="$MERCURY_CONFIG_DIR"
@@ -811,32 +782,19 @@ while IFS= read -r line || [ -n "$line" ]; do
   if [ -n "$line" ]; then ver="$line"; break; fi
 done < "$root/current.txt"
 if [ -z "$ver" ]; then
-  # D1: single-quoted segment keeps the backticks LITERAL — an interpolated
-  # \`mercury update\` EXECUTED as command substitution and recursed the
-  # shim unboundedly (2,373 frames in the field probe).
   echo "mercury: $root/current.txt is empty — run "'\`mercury update\`'", or set it to an installed version directory name" >&2
   exit 1
 fi
-# FC-021 parity: the pointer is a version directory NAME, never a path — a
-# separator or dot-dot walked the exec outside the versions root (confirmed
-# live: ../outside/evil executed). Refuse before any path is built; the
-# refusal never echoes the content (the recorded metacharacter law).
 case "$ver" in
   */*|*\\*|*..*|*'"'*)
     echo "mercury: current.txt must hold a version directory name, not a path — edit it to an installed version directory name" >&2
     exit 1
     ;;
 esac
-# D3: the version-dir guard (parity with the cmd shim's plain refusal —
-# an unguarded exec died raw with 'No such file', exit 127).
 if [ ! -f "$root/$ver/mercury.cmd" ] && [ ! -f "$root/$ver/mercury" ]; then
   echo "mercury: current.txt does not name an installed version under $root — edit it to an installed version directory name" >&2
   exit 1
 fi
-# 5.1b (LN-07): ONE delegation text serves the POSIX shim AND the win32
-# git-bash facade — the versioned cmd launcher wins where it exists (MSYS
-# bridges .cmd through cmd.exe, preserving args/exit/Ctrl-C), else the
-# POSIX launcher. No second version selection anywhere.
 if [ -f "$root/$ver/mercury.cmd" ] && [ -f "$root/$ver/mercury.mjs" ]; then
   road=cmd
   case "\${1:-}" in
