@@ -37,13 +37,7 @@ import {
 import { findPythonProjectRoot } from '../../integrations/ide/pythonProject.js'
 import { buildCargoTestDebugPlan, buildGoTestDebugPlan, buildNodeRunnerDebugShim } from '../../integrations/ide/testDebugPlans.js'
 import type { ToolCallProgress } from '../kit/tool.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  userFacingName,
-} from './rows.js'
+import { TEST_TOOL_META } from '../kit/meta/test.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isDirectory } from '../../platform/files/syncFileRead.js'
 import { noteObservedTestRun } from '../../crew/agent-results/observedLedger.js'
@@ -706,7 +700,7 @@ export const TestTool = buildTool({
   async prompt() {
     return `Runs project tests from framework records, returning argv, counts, failures (name, file, line), diagnostics and a record at mercury://test/run/<id> (mercury://test/latest and mercury://test/failures track the newest; overflow output becomes an artifact ref). discover lists node ids or manifest runner profiles; rerunFailed reruns the latest failures; debug stops on one test's first line and leaves the debugger session open; report reads a record. Exit-code/record disagreements appear in verdictNote; matching zero tests returns zero counts (neither pass nor failure).`
   },
-  userFacingName,
+  userFacingName: TEST_TOOL_META.userFacingName,
   shouldDefer: true,
   straightQuoteInputs: ['path', 'file'],
   get inputSchema(): SchemaType {
@@ -715,9 +709,7 @@ export const TestTool = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly(input: Input) {
-    return input?.op === 'report'
-  },
+  isReadOnly: TEST_TOOL_META.isReadOnly,
   async checkPermissions(input: Input) {
     if (input.op === 'report') {
       return { behavior: 'allow' as const, updatedInput: input }
@@ -810,10 +802,6 @@ export const TestTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolUseProgressMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result
   },

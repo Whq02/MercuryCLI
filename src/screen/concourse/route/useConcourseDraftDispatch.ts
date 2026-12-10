@@ -8,7 +8,6 @@ import { dispatchSeedInputs, readConcourseSeedOverrides, writeConcourseDraft } f
 import type { ConcourseSnapshotV1, ControlNoteState } from '../contracts.js';
 import { concourseWaitCopy } from '../contracts.js';
 import { thisMercuryCommand } from '../../../platform/update-channel/installPath.js';
-import { pollUntil } from '../../../platform/async/deadline.js';
 import { startTimeout } from '../../../platform/async/timers.js';
 
 export function useConcourseDraftDispatch({
@@ -175,36 +174,20 @@ export function useConcourseDraftDispatch({
       }
       noteControl('strip:composer', { state: 'pending', reason: 'starting the daemon…' })
       void (async () => {
-        const { spawnOwnedDaemon } = await import('../../../daemon/control/ownedDaemon.js')
-        const { daemonControlRpc } = await import('../../../daemon/control/controlSocket.js')
-        const pid = spawnOwnedDaemon(getCwd(), { label: 'concourse' })
-        if (pid === undefined) {
-          noteControl('strip:composer', {
-            state: 'failed',
-            reason: 'the daemon did not start (see .mercury/daemon/daemon.log)',
-            next: `run \`${thisMercuryCommand()} daemon\` yourself · your draft is kept`,
-          })
-          return
-        }
-        let tries = 0
-        const ready = await pollUntil(
-          async () => {
-            const probe = await daemonControlRpc({ op: 'concourseList' }, { timeoutMs: 500 })
-            if (probe.ok || probe.code !== 'ENOCONN') return true
-            tries += 1
-            return tries >= 40 ? false : undefined
+        const { ensureOwnedDaemonWithOutcome } = await import('../../../daemon/switchboard/ensureDaemon.js')
+        const ensured = await ensureOwnedDaemonWithOutcome({
+          allowRetry: true,
+          onWait: status => {
+            noteControl('strip:composer', { state: 'pending', reason: status.line })
           },
-          250,
-          Infinity,
-          () => false,
-        )
-        if (ready) {
+        })
+        if (ensured.ok) {
           submitDraft(offer.draft)
           return
         }
         noteControl('strip:composer', {
           state: 'failed',
-          reason: 'the daemon started but never answered (see .mercury/daemon/daemon.log)',
+          reason: ensured.reason,
           next: '↵ retries · your draft is kept',
         })
       })()

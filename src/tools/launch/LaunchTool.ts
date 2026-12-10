@@ -25,13 +25,7 @@ import { pythonTestsEnabled } from '../../integrations/ide/pythonTests.js'
 import { runPreLaunchTask, type PreLaunchTask } from '../../integrations/ide/launchTasks.js'
 import { DebugTool, runDebugLaunch, type Input as DebugInput, type OpResult as DebugResult } from '../debug/DebugTool.js'
 import { TestTool, runTestOperation, type Input as TestInput } from '../test/TestTool.js'
-import { renderToolUseProgressMessage } from '../test/rows.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  userFacingName,
-} from './rows.js'
+import { LAUNCH_TOOL_META } from '../kit/meta/launch.js'
 
 const OPS = ['list', 'inspect', 'debug', 'run', 'test', 'build', 'last'] as const
 
@@ -249,7 +243,7 @@ async function routeLine(p: LaunchProfile, route: Route, context: ToolUseContext
     const next = route.tool === 'Debug' || route.input.op === 'debug' ? 'Debug' : 'Test'
     const tool = findToolByName(tools, next)
     if (tool) {
-      const { buildSchemaNotSentHint } = await import('../../engine/tool-dispatch/toolExecution.js')
+      const { buildSchemaNotSentHint } = await import('../../engine/tool-dispatch/schemaNotSentHint.js')
       if (buildSchemaNotSentHint(tool, context.messages, tools, context.options.engineModel) !== null) {
         line += `; load ${next} first: ToolSearch "select:${next}"`
       }
@@ -416,7 +410,7 @@ export const LaunchTool = buildTool({
   async prompt() {
     return `Lists and runs the project's launch profiles: .vscode/launch.json configurations, the detected Python tests and a rerun of their last failures, CMake presets, Godot scenes, package.json, Cargo.toml and go.mod test and build scripts, and Unity and Blender headless recipes (printed, never run). A profile's id (lp-…) follows its content, so a changed source gives a new id. list returns every profile and the skipped launch.json configurations with why; inspect returns a profile's payload, origin, dropped fields and the call it runs as; debug starts it under its debugger in a debugger session that replaces a live session of the same name, with breakpoints from file and lines; run starts it without a debugger, and a program still running after 15 s stays in a debugger session; test runs its tests; build runs its CMake configure and build or the runner's build script; last returns this session's last Launch action. debug and test return the run's own result with the call it ran as.`
   },
-  userFacingName,
+  userFacingName: LAUNCH_TOOL_META.userFacingName,
   shouldDefer: true,
   straightQuoteInputs: ['file'],
   get inputSchema(): SchemaType {
@@ -425,9 +419,7 @@ export const LaunchTool = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly(input: Input) {
-    return input?.op === 'list' || input?.op === 'inspect' || input?.op === 'last'
-  },
+  isReadOnly: LAUNCH_TOOL_META.isReadOnly,
   async checkPermissions(input: Input, context: ToolUseContext) {
     if (input.op === 'list' || input.op === 'inspect' || input.op === 'last') {
       return { behavior: 'allow' as const, updatedInput: input }
@@ -498,10 +490,6 @@ export const LaunchTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolUseProgressMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result
   },

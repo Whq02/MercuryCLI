@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../kit/tool.js'
 import { cronToHuman } from '../../daemon/saturn/cron.js'
 import { detectSecrets } from '../../platform/secrets/detectSecrets.js'
-import { saturnSecretProseRefusal } from '../../daemon/saturn/saturn.js'
+import { saturnSecretProseRefusal } from '../../daemon/saturn/secretRefusal.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { wakeDelaySpelling } from '../../engine/message-shapes/noticeRows.js'
 import {
@@ -20,7 +20,7 @@ import {
   WAKEUP_MAX_DELAY_SECONDS,
   WAKEUP_MIN_DELAY_SECONDS,
 } from './prompt.js'
-import { renderWakeupResultMessage, renderWakeupToolUseMessage } from './rows.js'
+import { SCHEDULE_WAKEUP_TOOL_META } from '../kit/meta/scheduleWakeup.js'
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -76,6 +76,8 @@ function buildOneShotCron(fireAtMs: number): string {
 
 export const ScheduleWakeupTool = buildTool({
   name: SCHEDULE_WAKEUP_TOOL_NAME,
+  userFacingName: SCHEDULE_WAKEUP_TOOL_META.userFacingName,
+  isReadOnly: SCHEDULE_WAKEUP_TOOL_META.isReadOnly,
   searchHint: 'schedule your own next wake after a short delay',
   maxResultSizeChars: 100_000,
   shouldDefer: true,
@@ -143,6 +145,4 @@ export const ScheduleWakeupTool = buildTool({
       content: `Wake armed in ~${output.delaySeconds}s (${output.humanSchedule}). ${where} Call ${SCHEDULE_WAKEUP_TOOL_NAME} again from the fired prompt to continue a self-paced loop.`,
     }
   },
-  renderToolUseMessage: renderWakeupToolUseMessage,
-  renderToolResultMessage: renderWakeupResultMessage,
 } satisfies ToolDef<InputSchema, WakeupOutput>)

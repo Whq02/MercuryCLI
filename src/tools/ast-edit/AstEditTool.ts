@@ -59,13 +59,7 @@ import { clipWithEllipsis, plural } from '../../platform/text/strings.js'
 import { syncServersAfterWrite } from '../lsp/mercuryOps.js'
 import { AST_GLOB_FIELD, AST_PATH_FIELD, AST_PATTERN_FIELD, astLanguageField } from '../ast-search/prompt.js'
 import { AST_EDIT_TOOL_NAME, getAstEditDescription } from './prompt.js'
-import {
-  getToolUseSummary,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
-} from './rows.js'
+import { AST_EDIT_TOOL_META } from '../kit/meta/astEdit.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 
@@ -477,22 +471,13 @@ export const AstEditTool = buildTool({
   isEnabled() {
     return structurePolyglotEnabled() && resolveGrammarEngineDir().state === 'ok'
   },
-  isReadOnly(input: Input) {
-    return input?.apply !== true
-  },
+  isReadOnly: AST_EDIT_TOOL_META.isReadOnly,
   isConcurrencySafe(input: Input) {
     return input?.apply !== true
   },
-  userFacingName: () => 'Structural edit',
-  getToolUseSummary,
-  getActivityDescription(input: Partial<Input> | undefined): string {
-    if (input?.rules?.length) {
-      const count = `${input.rules.length} ${plural(input.rules.length, 'rule')}`
-      return input.apply ? `Rewriting ${count}` : `Planning ${count}`
-    }
-    if (!input?.pattern) return 'Structural edit'
-    return input.apply ? `Rewriting ${input.pattern}` : `Planning a rewrite of ${input.pattern}`
-  },
+  userFacingName: AST_EDIT_TOOL_META.userFacingName,
+  getToolUseSummary: AST_EDIT_TOOL_META.getToolUseSummary,
+  getActivityDescription: AST_EDIT_TOOL_META.getActivityDescription,
   getPath(input: Partial<Input> | undefined): string {
     return input?.path || getCwd()
   },
@@ -636,9 +621,5 @@ export const AstEditTool = buildTool({
   extractSearchText(data: Output): string {
     return data.text
   },
-  renderToolUseMessage,
-  renderToolResultMessage,
-  renderToolUseRejectedMessage,
-  renderToolUseErrorMessage,
 })
 

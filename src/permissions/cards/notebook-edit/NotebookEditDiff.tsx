@@ -119,9 +119,10 @@ export function NotebookEditDiff({
     })
   }, [mode, notebook, highlightPath, oldSource, new_source])
 
-  const displayPath = verbose
-    ? notebook_path
-    : relative(getFocusedSessionConnector().workspace().cwd, notebook_path)
+  const displayPath =
+    verbose || notebook_path === ''
+      ? notebook_path
+      : relative(getFocusedSessionConnector().workspace().cwd, notebook_path)
   const actionLabel =
     mode === 'insert'
       ? 'Insert new cell'

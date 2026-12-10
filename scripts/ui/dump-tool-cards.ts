@@ -71,15 +71,26 @@ export async function runToolCardDump(options: {
     const { UserToolErrorMessage } = await import('../../src/screen/messages/user-tool-result/UserToolErrorMessage.js')
     const { UserToolRejectMessage } = await import('../../src/screen/messages/user-tool-result/UserToolRejectMessage.js')
     const { verboseGroupView } = await import('../../src/screen/messages/collapsed-read-search/views.js')
-    const { BashModeProgress } = await import('../../src/engine/user-input/BashModeProgress.js')
     const { MessageResponse } = await import('../../src/tools/kit/MessageResponse.js')
     const { FileEditToolUseRejectedMessage } = await import('../../src/screen/tool-views/kit/FileEditToolUseRejectedMessage.js')
     const { EditDiff } = await import('../../src/screen/tool-views/kit/EditDiff.js')
+    const { setIsInteractive, getIsInteractive } = await import('../../src/boot/process-state/processState.js')
+    const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.js')
+    const { noSessionConnector } = await import('../../src/engine/connector/noSessionConnector.js')
     const { getTaskOutputDir } = await import('../../src/engine/task-framework/diskOutput.js')
     const { findToolForRender } = await import('../../src/tools/mcp/absentToolShim.js')
     const { MCPTool } = await import('../../src/tools/mcp/MCPTool.js')
     const { getTheme } = await import('../../src/screen/theme/theme.js')
-
+    const baseConnector = noSessionConnector()
+    const fixedWorkspace = { ...baseConnector.workspace(), cwd: '/workspace/demo-repo', originalCwd: '/workspace/demo-repo' }
+    const fixedConnector = new Proxy(baseConnector, {
+      get(target, prop) {
+        if (prop === 'workspace') return () => fixedWorkspace
+        const value = Reflect.get(target, prop, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    setFocusedSessionConnector(fixedConnector)
     let viewMethodOfFn: ((tool: unknown, key: string) => unknown) | undefined
     let viewUserFacingNameFn: ((tool: unknown, input?: unknown) => string) | undefined
     let findRegisteredToolViewFn: ((name: string) => unknown) | undefined
@@ -381,15 +392,35 @@ export async function runToolCardDump(options: {
         getAppState: () => getDefaultAppState(),
         setAppState: () => {},
       }
-      const makeConfirm = (tool: Record<string, unknown>, input: Record<string, unknown>, id: string) => ({
+      const makeConfirm = (
+        tool: Record<string, unknown>,
+        input: Record<string, unknown>,
+        id: string,
+        extra?: {
+          suggestions?: unknown[]
+          decisionReason?: Record<string, unknown>
+          crewmate?: string
+          debug?: boolean
+          cwd?: string
+        },
+      ) => ({
         tool,
         input,
         toolUseID: id,
         description: `${String(tool.name)} permission check`,
         assistantMessage: { type: 'assistant', uuid: `a-${id}`, message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name: String(tool.name), input }] } },
-        permissionResult: { behavior: 'ask', message: 'Allow this tool?' },
+        permissionResult: {
+          behavior: 'ask',
+          message: 'Allow this tool?',
+          ...(extra?.suggestions ? { suggestions: extra.suggestions } : {}),
+          ...(extra?.decisionReason ? { decisionReason: extra.decisionReason } : {}),
+        },
         permissionPromptStartTimeMs: 0,
-        toolUseContext: fakeContext,
+        toolUseContext: extra?.debug
+          ? { ...fakeContext, options: { ...fakeContext.options, debug: true } }
+          : fakeContext,
+        ...(extra?.crewmate ? { crewmate: extra.crewmate } : {}),
+        ...(extra?.cwd ? { cwd: extra.cwd } : {}),
         onUserInteraction: () => {},
         onAbort: () => {},
         onAllow: () => {},
@@ -434,15 +465,21 @@ export async function runToolCardDump(options: {
         resolvedHookCounts: new Map(),
       }
 
-      const cases: Array<[string, () => React.ReactNode, number[], number?]> = []
+      const cases: Array<[string, () => React.ReactNode, number[], number?, (() => Promise<void>)?]> = []
       const grepTool = byName.get('Grep')!
       const globTool = byName.get('Glob')!
       const readTool = byName.get('Read')!
       const editTool = byName.get('Edit')!
       const writeTool = byName.get('Write')!
       const nbEditTool = byName.get('NotebookEdit')!
+      const bashTool = byName.get('Bash')!
+      const monitorTool = byName.get('Monitor')!
+      const psTool = byName.get('PowerShell')!
       const taskOutPath = join(getTaskOutputDir(), 'task123.output')
-
+      const sedMatchCmd = `sed -i '' 's/v1 = 1/v1 = 100/g' ${liveScratchFile}`
+      const sedNomatchCmd = `sed -i '' 's/NO_SUCH_TOKEN/x/g' ${liveScratchFile}`
+      const sedMissCmd = `sed -i '' 's/a/b/g' ${join(dumpHome, 'missing-sed.ts')}`
+      const sedUnprevCmd = `sed -i '' 's/[unclosed/x/g' ${liveScratchFile}`
       cases.push(
         ['AssistantToolUseMessage(Read,crewmate-output)', () => React.createElement(AssistantToolUseMessage as any, { param: { type: 'tool_use', id: 'tu-read-task', name: 'Read', input: { file_path: taskOutPath } }, tools: wrapperTools, lookups: emptyLookups, inProgressToolUseIDs: new Set(), verbose: false, isTranscriptMode: false, inProgressToolCallCount: 0 }), [120]],
         ['Read.getToolUseSummary(crewmate-output)', () => String((resolveMember(readTool, 'getToolUseSummary') as ((i: unknown) => string | null))?.({ file_path: taskOutPath }) ?? ''), [120]],
@@ -487,6 +524,45 @@ export async function runToolCardDump(options: {
         ['PermissionRequest(NotebookEdit,insert)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-1', new_source: 'new_cell = True', cell_type: 'code', edit_mode: 'insert' }, 'pr-nb-ins'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(NotebookEdit,delete)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-2', new_source: '', cell_type: 'markdown', edit_mode: 'delete' }, 'pr-nb-del'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(NotebookEdit,invalid-input)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, {}, 'pr-nb-bad'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['Bash.renderToolUseMessage(fullscreen-comment-short)', () => {
+          const prevInteractive = getIsInteractive()
+          const prevFs = process.env.MERCURY_FULLSCREEN
+          setIsInteractive(true)
+          process.env.MERCURY_FULLSCREEN = '1'
+          try {
+            return (resolveMember(bashTool, 'renderToolUseMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.({ command: '# Build project\ncargo build --release' }, { verbose: false }) ?? null
+          } finally {
+            setIsInteractive(prevInteractive)
+            if (prevFs === undefined) delete process.env.MERCURY_FULLSCREEN
+            else process.env.MERCURY_FULLSCREEN = prevFs
+          }
+        }, [120]],
+        ['Bash.renderToolUseMessage(fullscreen-comment-long)', () => {
+          const prevInteractive = getIsInteractive()
+          const prevFs = process.env.MERCURY_FULLSCREEN
+          setIsInteractive(true)
+          process.env.MERCURY_FULLSCREEN = '1'
+          try {
+            return (resolveMember(bashTool, 'renderToolUseMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.({ command: `# ${'Build release artifacts '.repeat(12)}\ncargo build` }, { verbose: false }) ?? null
+          } finally {
+            setIsInteractive(prevInteractive)
+            if (prevFs === undefined) delete process.env.MERCURY_FULLSCREEN
+            else process.env.MERCURY_FULLSCREEN = prevFs
+          }
+        }, [120]],
+        ['PermissionRequest(Bash,sed-match)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(bashTool, { command: sedMatchCmd }, 'pr-bash-sed-match'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120], undefined, async () => { await parseForSecurity(sedMatchCmd) }],
+        ['PermissionRequest(Bash,sed-nomatch)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(bashTool, { command: sedNomatchCmd }, 'pr-bash-sed-nomatch'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120], undefined, async () => { await parseForSecurity(sedNomatchCmd) }],
+        ['PermissionRequest(Bash,sed-missing)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(bashTool, { command: sedMissCmd }, 'pr-bash-sed-miss'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120], undefined, async () => { await parseForSecurity(sedMissCmd) }],
+        ['PermissionRequest(Bash,sed-unpreviewable)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(bashTool, { command: sedUnprevCmd }, 'pr-bash-sed-unprev'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120], undefined, async () => { await parseForSecurity(sedUnprevCmd) }],
+        ['PermissionRequest(Bash,editable-prefix-suggestion)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(bashTool, { command: 'npm test -- --watch', cwd: 'packages/app' }, 'pr-bash-edit-sug', { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test *' }], behavior: 'allow', destination: 'localSettings' }], crewmate: 'scout-1', debug: true }), toolUseContext: { ...fakeContext, options: { ...fakeContext.options, debug: true } }, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Bash,compound-prefix-static)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(bashTool, { command: 'ls && npm run build' }, 'pr-bash-comp', { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm run build *' }], behavior: 'allow', destination: 'localSettings' }] }), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Bash,subcommand-single-rule)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(bashTool, { command: 'git status && npm run lint' }, 'pr-bash-sub-1', { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm run lint *' }], behavior: 'allow', destination: 'localSettings' }], decisionReason: { type: 'subcommandResults', reasons: [] } }), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Bash,multi-rule-label-redirect)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(bashTool, { command: 'echo hi > out.txt && npm test' }, 'pr-bash-multi', { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'echo hi > out.txt' }, { toolName: 'Bash', ruleContent: 'npm test *' }], behavior: 'allow', destination: 'localSettings' }], decisionReason: { type: 'subcommandResults', reasons: [] } }), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Bash,single-word-first-prefix)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(bashTool, { command: 'echo hello' }, 'pr-bash-1word', { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'echo *' }], behavior: 'allow', destination: 'localSettings' }] }), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(Monitor,non-string-cmd)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(monitorTool, { command: 42 as unknown as string, description: 'Watch status' }, 'pr-mon-bad', { crewmate: 'mon-1' }), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(PowerShell,editable-suggestion)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(psTool, { command: 'Invoke-Expression "Get-Process"', description: 'Inspect processes' }, 'pr-ps-sug', { suggestions: [{ type: 'addRules', rules: [{ toolName: 'PowerShell', ruleContent: 'Invoke-Expression *' }], behavior: 'allow', destination: 'localSettings' }], crewmate: 'ps-1', debug: true }), toolUseContext: { ...fakeContext, options: { ...fakeContext.options, debug: true } }, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(PowerShell,mixed-suggestion-label)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(psTool, { command: 'Invoke-Expression "dir"', description: 'List dir' }, 'pr-ps-dir', { suggestions: [{ type: 'addRules', rules: [{ toolName: 'PowerShell', ruleContent: 'Get-Process *' }], behavior: 'allow', destination: 'localSettings' }, { type: 'addDirectories', directories: ['/tmp/ps-demo'], destination: 'session' }] }), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
+        ['PermissionRequest(WebFetch,no-url)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(byName.get('WebFetch')!, { prompt: 'Summarize' }, 'pr-webfetch-nourl'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Grep)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'pr-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(Glob)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(globTool, { pattern: '**/*.env', path: '/tmp/secret' }, 'pr-glob'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['FallbackPermissionRequest(Grep)', () => React.createElement(FallbackPermissionRequest as any, { toolUseConfirm: makeConfirm(grepTool, { pattern: 'API_KEY', path: '/tmp/.env' }, 'fb-grep'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
@@ -506,8 +582,6 @@ export async function runToolCardDump(options: {
         ['UserToolErrorMessage(Grep,empty-array)', () => React.createElement(UserToolErrorMessage as any, { param: { type: 'tool_result', tool_use_id: 'tu-grep-1', is_error: true, content: [] }, tool: grepTool, tools: wrapperTools, progressMessagesForMessage: [], verbose: false }), [120]],
         ['UserToolErrorMessage(Grep,rejected-with-reason)', () => React.createElement(UserToolErrorMessage as any, { param: { type: 'tool_result', tool_use_id: 'tu-grep-1', is_error: true, content: STD_REJECTED_WITH_REASON }, tool: grepTool, tools: wrapperTools, progressMessagesForMessage: [], verbose: false }), [120]],
         ['UserToolRejectMessage(Grep)', () => React.createElement(UserToolRejectMessage as any, { input: { pattern: 'API_KEY', path: '/tmp/.env' }, tool: grepTool, tools: wrapperTools, lookups: emptyLookups, progressMessagesForMessage: [], verbose: false }), [120]],
-        ['BashModeProgress(waiting)', () => React.createElement(BashModeProgress as any, { input: 'ls -la', progress: null, verbose: false }), [120]],
-        ['BashModeProgress(running)', () => React.createElement(BashModeProgress as any, { input: 'ls -la', progress: { type: 'bash_progress', output: 'file.ts', fullOutput: 'file.ts', elapsedTimeSeconds: 1, totalLines: 1, totalBytes: 7 }, verbose: false }), [120]],
         ['MessageResponse(primitive-child)', () => React.createElement(MessageResponse as any, null, 'plain text child'), [120]],
         ['renderToolActivity(Grep)', () => renderToolActivity({ toolName: 'Grep', input: { pattern: 'findToolView', path: '/workspace/demo-repo/src' } } as any, allTools as any, getTheme('dark')), [120]],
         ['renderToolActivity(Glob)', () => renderToolActivity({ toolName: 'Glob', input: { pattern: 'src/**/*.tsx' } } as any, allTools as any, getTheme('dark')), [120]],
@@ -602,7 +676,8 @@ export async function runToolCardDump(options: {
         ])
       }
 
-      for (const [label, fn, colsList, rows] of cases) {
+      for (const [label, fn, colsList, rows, prepare] of cases) {
+        if (prepare) await prepare()
         for (const cols of colsList) {
           try {
             const text = await renderNode(fn(), cols, rows)
@@ -667,6 +742,11 @@ export async function runToolCardDump(options: {
     )
     return { toolCount: selected.length, errorCount: fatalErrors.length, fatalErrors, hashes }
   } finally {
+    try {
+      const { releaseFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.js')
+      releaseFocusedSessionConnector()
+    } catch {
+    }
     if (prevConfigDir === undefined) delete process.env.MERCURY_CONFIG_DIR
     else process.env.MERCURY_CONFIG_DIR = prevConfigDir
     if (prevHome === undefined) delete process.env.HOME
