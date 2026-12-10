@@ -444,8 +444,17 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Anchor drifted' }],
   },
   Git: {
-    inputs: [{ label: 'status', value: { op: 'status' } }],
-    outputs: [{ label: 'ok', value: { op: 'status', branch: 'main', clean: true, summary: 'clean on main' } }],
+    inputs: [
+      { label: 'status', value: { op: 'status' } },
+      { label: 'diff', value: { op: 'diff', scope: 'staged' } },
+      { label: 'show', value: { op: 'show', sha: '1234567890abcdef' } },
+      { label: 'resolve-regions', value: { op: 'resolve', resolutions: [{ region: 'r1', take: 'ours' }] } },
+    ],
+    outputs: [
+      { label: 'ok', value: { op: 'status', outcome: 'succeeded', result: 'clean on main' } },
+      { label: 'plan-long', value: { op: 'plan', outcome: 'succeeded', result: Array.from({ length: 16 }, (_, i) => `file ${i + 1}`).join('\n') } },
+      { label: 'apply-ok', value: { op: 'apply', outcome: 'succeeded', result: 'applied 1 commit' } },
+    ],
     errors: [{ label: 'plain', value: 'Not a git repository' }],
   },
   Journey: {
@@ -461,8 +470,21 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Journey step failed' }],
   },
   Browser: {
-    inputs: [{ label: 'status', value: { op: 'status' } }, { label: 'open', value: { op: 'open', url: 'https://example.com' } }],
-    outputs: [{ label: 'ok', value: { op: 'status', tabs: [], summary: 'Browser ready' } }],
+    inputs: [
+      { label: 'status', value: { op: 'status' } },
+      { label: 'open', value: { op: 'open', url: 'https://example.com', tab: 'tab-1' } },
+      { label: 'click-xy', value: { op: 'click', x: 100, y: 200 } },
+      { label: 'type', value: { op: 'type', text: 'hello world', selector: '#q', enter: true } },
+      { label: 'waitFor', value: { op: 'waitFor', text: 'Done' } },
+      { label: 'extract', value: { op: 'extract', mode: 'text', selector: 'main' } },
+      { label: 'viewport', value: { op: 'viewport', width: 1280, height: 720, emulation: { reducedMotion: 'reduce' } } },
+      { label: 'upload', value: { op: 'upload', selector: 'input[type=file]', files: ['a.png', 'b.png', 'c.png', 'd.png'] } },
+      { label: 'provision', value: { op: 'provision' } },
+    ],
+    outputs: [
+      { label: 'ok', value: { op: 'status', outcome: 'succeeded', result: 'Browser ready' } },
+      { label: 'long', value: { op: 'console', outcome: 'succeeded', result: Array.from({ length: 14 }, (_, i) => `console ${i + 1}`).join('\n') } },
+    ],
     errors: [{ label: 'plain', value: 'Browser unavailable' }],
   },
   Computer: {
@@ -520,8 +542,16 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Interrupted' }],
   },
   CronCreate: {
-    inputs: [{ label: 'delay', value: { delayMinutes: 10, prompt: 'Check CI' } }],
-    outputs: [{ label: 'ok', value: { submitted: true, humanSchedule: 'in 10 minutes', recurring: false, note: 'Scheduled', id: 'c1' } }],
+    inputs: [
+      { label: 'delay', value: { delayMinutes: 10, prompt: 'Check CI' } },
+      { label: 'cron', value: { cron: '*/15 * * * *', prompt: 'A very long prompt that exceeds the sixty character header limit so it gets truncated neatly' } },
+      { label: 'at', value: { at: '2026-12-10T10:00', prompt: 'Standup reminder' } },
+    ],
+    outputs: [
+      { label: 'ok', value: { submitted: true, humanSchedule: 'in 10 minutes', recurring: false, note: 'Scheduled', id: 'c1', title: 'CI check' } },
+      { label: 'scheduled', value: { submitted: true, state: 'scheduled', humanSchedule: 'every 15 minutes', recurring: true, note: 'Scheduled', id: 'c2', title: 'CI poll', nextFireLocal: '10:15' } },
+      { label: 'queued', value: { submitted: true, state: 'queued', humanSchedule: 'at 10:00', recurring: false, note: 'Queued' } },
+    ],
     errors: [{ label: 'plain', value: 'Invalid schedule' }],
   },
   CronDelete: {
@@ -531,7 +561,11 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   },
   CronList: {
     inputs: [{ label: 'empty', value: {} }],
-    outputs: [{ label: 'ok', value: { schedules: [{ id: 'c1', when: 'in 10m', kind: 'fire', nextFireMs: 600000, title: 'Check CI' }], rosterKnown: true } }],
+    outputs: [
+      { label: 'ok', value: { schedules: [{ id: 'c1', when: 'in 10m', kind: 'fire', nextFireMs: 600000, title: 'Check CI' }], rosterKnown: true } },
+      { label: 'unknown', value: { schedules: [], rosterKnown: false } },
+      { label: 'empty', value: { schedules: [], rosterKnown: true } },
+    ],
     errors: [{ label: 'plain', value: 'Daemon offline' }],
   },
   ScheduleWakeup: {
@@ -551,30 +585,67 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   },
   RecordConvention: {
     inputs: [{ label: 'rule', value: { rule: 'Always keep tool views under src/screen/tool-views/' } }],
-    outputs: [{ label: 'ok', value: { action: 'recorded', path: 'MERCURY.md', detail: 'Recorded convention' } }],
+    outputs: [
+      { label: 'ok', value: { action: 'recorded', path: 'MERCURY.md', detail: 'Recorded convention' } },
+      { label: 'updated', value: { action: 'updated', path: 'MERCURY.md', detail: 'Merged convention' } },
+      { label: 'unchanged', value: { action: 'already-recorded', detail: 'Rule already recorded' } },
+    ],
     errors: [{ label: 'plain', value: 'Write refused' }],
   },
   Retain: {
     inputs: [{ label: 'item', value: { items: [{ content: 'Prefer zstd bundled assets for large JSON', topic: 'project' }] } }],
-    outputs: [{ label: 'ok', value: { stored: 1, refused: 0, outcomes: [{ index: 0, status: 'stored', id: 'f1', topic: 'project' }] } }],
+    outputs: [
+      { label: 'ok', value: { stored: 1, refused: 0, outcomes: [{ index: 0, status: 'stored', id: 'f1', topic: 'project' }] } },
+      {
+        label: 'refused-conflict',
+        value: {
+          stored: 0,
+          refused: 1,
+          shelf: { landed: true },
+          outcomes: [
+            {
+              index: 0,
+              status: 'refused',
+              conflict: { entry: { id: 'seq:1', kind: 'rule', text: 'Never commit secrets' } },
+            },
+          ],
+        },
+      },
+    ],
     errors: [{ label: 'plain', value: 'Memory store unavailable' }],
   },
   Recall: {
     inputs: [{ label: 'query', value: { query: 'bundled assets' } }],
     outputs: [
-      { label: 'pointers', value: { kind: 'pointers', pointers: [{ id: 'f1', topic: 'project', summary: 'Prefer zstd bundled assets', score: 0.9 }], total: 1 } },
+      { label: 'pointers', value: { kind: 'pointers', pointers: [{ id: 'f1', kind: 'fact', title: 'Prefer zstd bundled assets' }], total: 1 } },
       { label: 'record', value: { kind: 'record', id: 'f1', found: true, text: 'Prefer zstd bundled assets' } },
     ],
     errors: [{ label: 'plain', value: 'Memory store unavailable' }],
   },
   Reflect: {
     inputs: [{ label: 'query', value: { query: 'bundle architecture' } }],
-    outputs: [{ label: 'ok', value: { synthesis: 'Bundle splits by role', citations: ['f1'] } }],
+    outputs: [
+      { label: 'degraded', value: { mode: 'degraded', degradedReason: 'no synthesis model' } },
+      { label: 'synthesis', value: { mode: 'synthesis', answer: 'Bundle splits by role', citedIds: ['seq:1', 'seq:2'] } },
+    ],
     errors: [{ label: 'plain', value: 'Memory store unavailable' }],
   },
   Correct: {
     inputs: [{ label: 'supersede', value: { op: 'supersede', id: 'f1', content: 'Updated note', reason: 'newer measurement' } }],
-    outputs: [{ label: 'ok', value: { op: 'supersede', id: 'f1', ok: true } }],
+    outputs: [
+      { label: 'ok', value: { op: 'supersede', ok: true, targetSeq: 1, newSeq: 2 } },
+      { label: 'draft', value: { op: 'retract', ok: true, draft: true, targetId: 'pending:1', newId: null } },
+      { label: 'kept', value: { op: 'supersede', ok: false, code: 'user-kept-rule' } },
+      {
+        label: 'refused',
+        value: {
+          op: 'supersede',
+          ok: false,
+          code: 'conflict',
+          conflict: { entry: { id: 'seq:1', kind: 'rule', text: 'Keep views pure' } },
+        },
+      },
+    ],
     errors: [{ label: 'plain', value: 'Fact not found' }],
   },
   ListMcpResources: {
@@ -662,8 +733,16 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Blender bridge offline' }],
   },
   Aseprite: {
-    inputs: [{ label: 'status', value: { op: 'status' } }],
-    outputs: [{ label: 'ok', value: { op: 'status', summary: 'Aseprite ready' } }],
+    inputs: [
+      { label: 'status', value: { op: 'status' } },
+      { label: 'create', value: { op: 'create', file: 'hero.aseprite', output: 'hero.aseprite', width: 32, height: 32, colorMode: 'rgb' } },
+      { label: 'export', value: { op: 'export', file: 'hero.aseprite', output: 'sheet.png', sheetType: 'packed', dataOutput: 'sheet.json', scale: 2, tag: 'walk' } },
+      { label: 'run-script', value: { op: 'run-script', source: 'app.alert("a very long lua script line that is over sixty characters long for truncation check")' } },
+    ],
+    outputs: [
+      { label: 'ok', value: { op: 'status', result: 'Aseprite ready' } },
+      { label: 'long', value: { op: 'info', result: Array.from({ length: 16 }, (_, i) => `layer ${i + 1}`).join('\n') } },
+    ],
     errors: [{ label: 'plain', value: 'Aseprite not installed' }],
   },
   Copyedit: {

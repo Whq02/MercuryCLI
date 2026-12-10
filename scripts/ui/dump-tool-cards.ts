@@ -640,7 +640,195 @@ export async function runToolCardDump(options: {
           [120],
         ])
       }
-
+      const gitTool = byName.get('Git')
+      if (gitTool) {
+        cases.push(
+          [
+            'PermissionRequest(Git,apply-preview)',
+            () =>
+              React.createElement(PermissionRequest as any, {
+                toolUseConfirm: makeConfirm(
+                  gitTool,
+                  {
+                    op: 'apply',
+                    planId: 'gp-1',
+                    preview: {
+                      groups: [
+                        { files: ['src/a.ts'], message: 'First commit\nBody detail', hunks: { 'src/a.ts': ['h1', 'h2'] } },
+                        { files: ['src/b.ts'], message: 'Second commit' },
+                      ],
+                      exclusions: ['README.md'],
+                    },
+                  },
+                  'pr-git-preview',
+                ),
+                toolUseContext: fakeContext,
+                onDone: () => {},
+                onReject: () => {},
+                verbose: false,
+              }),
+            [120],
+          ],
+          [
+            'PermissionRequest(Git,apply-preview-no-exclusions)',
+            () =>
+              React.createElement(PermissionRequest as any, {
+                toolUseConfirm: makeConfirm(
+                  gitTool,
+                  {
+                    op: 'apply',
+                    planId: 'gp-2',
+                    preview: {
+                      groups: [{ files: ['src/a.ts'], message: 'Single commit' }],
+                      exclusions: [],
+                    },
+                  },
+                  'pr-git-preview-single',
+                ),
+                toolUseContext: fakeContext,
+                onDone: () => {},
+                onReject: () => {},
+                verbose: false,
+              }),
+            [120],
+          ],
+          [
+            'Git.renderToolUseMessage(resolve-preview)',
+            () =>
+              (resolveMember(gitTool, 'renderToolUseMessage') as ((i: unknown, o: unknown) => React.ReactNode))?.(
+                { op: 'resolve', resolutions: [{ region: 'r1', take: 'ours' }], resolutionPreview: '{"r1":"ok"}' },
+                { verbose: false },
+              ) ?? null,
+            [120],
+          ],
+        )
+      }
+      const browserTool = byName.get('Browser')
+      if (browserTool) {
+        cases.push(
+          [
+            'PermissionRequest(Browser,provision)',
+            () =>
+              React.createElement(PermissionRequest as any, {
+                toolUseConfirm: makeConfirm(browserTool, { op: 'provision' }, 'pr-browser-prov', {
+                  decisionReason: { type: 'other', reason: 'Downloads Chromium 130\nInto ~/.mercury/cache' },
+                }),
+                toolUseContext: fakeContext,
+                onDone: () => {},
+                onReject: () => {},
+                verbose: false,
+              }),
+            [120],
+          ],
+          [
+            'PermissionRequest(Browser,attach)',
+            () =>
+              React.createElement(PermissionRequest as any, {
+                toolUseConfirm: makeConfirm(browserTool, { op: 'attach', endpoint: 'ws://127.0.0.1:9222' }, 'pr-browser-attach'),
+                toolUseContext: fakeContext,
+                onDone: () => {},
+                onReject: () => {},
+                verbose: false,
+              }),
+            [120],
+          ],
+          [
+            'PermissionRequest(Browser,open-origin)',
+            () =>
+              React.createElement(PermissionRequest as any, {
+                toolUseConfirm: makeConfirm(browserTool, { op: 'open', url: 'https://example.com/app' }, 'pr-browser-open-origin', {
+                  suggestions: [
+                    {
+                      type: 'addRules',
+                      rules: [{ toolName: 'Browser', ruleContent: 'origin:https://example.com' }],
+                      behavior: 'allow',
+                      destination: 'localSettings',
+                    },
+                  ],
+                }),
+                toolUseContext: fakeContext,
+                onDone: () => {},
+                onReject: () => {},
+                verbose: false,
+              }),
+            [120],
+          ],
+          [
+            'PermissionRequest(Browser,crossing-origin)',
+            () =>
+              React.createElement(PermissionRequest as any, {
+                toolUseConfirm: makeConfirm(browserTool, { op: 'click', selector: '#go' }, 'pr-browser-crossing', {
+                  decisionReason: { type: 'safetyCheck', reason: 'Page reached by navigation to https://other.example' },
+                  suggestions: [
+                    {
+                      type: 'addRules',
+                      rules: [{ toolName: 'Browser', ruleContent: 'origin:https://other.example' }],
+                      behavior: 'allow',
+                      destination: 'localSettings',
+                    },
+                  ],
+                }),
+                toolUseContext: fakeContext,
+                onDone: () => {},
+                onReject: () => {},
+                verbose: false,
+              }),
+            [120],
+          ],
+          [
+            'PermissionRequest(Browser,null-use)',
+            () =>
+              React.createElement(PermissionRequest as any, {
+                toolUseConfirm: makeConfirm(browserTool, {}, 'pr-browser-empty'),
+                toolUseContext: fakeContext,
+                onDone: () => {},
+                onReject: () => {},
+                verbose: false,
+              }),
+            [120],
+          ],
+        )
+      }
+      const recordConvTool = byName.get('RecordConvention')
+      if (recordConvTool) {
+        cases.push([
+          'PermissionRequest(RecordConvention,empty-refusal)',
+          () =>
+            React.createElement(PermissionRequest as any, {
+              toolUseConfirm: makeConfirm(recordConvTool, { rule: '   ' }, 'pr-rec-empty'),
+              toolUseContext: fakeContext,
+              onDone: () => {},
+              onReject: () => {},
+              verbose: false,
+            }),
+          [120],
+        ])
+      }
+      const correctTool = byName.get('Correct')
+      if (correctTool) {
+        cases.push([
+          'PermissionRequest(Correct,memory-rule-card)',
+          () =>
+            React.createElement(PermissionRequest as any, {
+              toolUseConfirm: makeConfirm(correctTool, { op: 'supersede', id: 'seq:1', content: 'Updated rule' }, 'pr-mem-rule', {
+                decisionReason: { type: 'safetyCheck', reason: 'Correct asks to change seq 1: "Keep views pure"' },
+              }),
+              toolUseContext: fakeContext,
+              onDone: () => {},
+              onReject: () => {},
+              verbose: false,
+            }),
+          [120],
+        ])
+      }
+      const cronCreateTool = byName.get('CronCreate')
+      if (cronCreateTool) {
+        cases.push([
+          'CronCreate.renderToolUseMessage(empty)',
+          () => (resolveMember(cronCreateTool, 'renderToolUseMessage') as ((i: unknown) => React.ReactNode))?.({}) ?? null,
+          [120],
+        ])
+      }
       const crewmateTool = byName.get('Crewmate')
       if (crewmateTool && typeof crewmateTool.renderGroupedToolUse === 'function') {
         const mkProgress = (toolName: string, input: Record<string, unknown>) => ({
