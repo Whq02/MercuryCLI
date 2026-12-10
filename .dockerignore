@@ -12,6 +12,8 @@
 !docs/templates
 !scripts/build/bundleEntries.ts
 !scripts/build/cliChunks.ts
+!scripts/distribution/bundledPackages.ts
+!scripts/distribution/sourceAttributions.ts
 !scripts/lib
 !scripts/vendor
 !vendor/*.lock.json
@@ -20,3 +22,4 @@
 !vendor/grammar-licences
 !vendor/libatomic-licences
 !sdk/src
+!sdk/LICENSE
