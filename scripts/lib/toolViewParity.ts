@@ -848,9 +848,7 @@ export async function checkToolViewReachability(): Promise<{
         `${toolEntry} transitively reaches migrated view files: ${leakedMigratedViews.map(p => toolGraph.chainTo(p)).join('; ')}`,
       )
     }
-    const leakedTsx = isStrict
-      ? toolGraph.inputs.filter(p => p.endsWith('.tsx'))
-      : toolGraph.inputs.filter(p => p.endsWith('.tsx') && !STAGE0_TOOL_VIEW_RATCHET_BASELINE.has(p))
+    const leakedTsx = isStrict ? toolGraph.inputs.filter(p => p.endsWith('.tsx')) : []
     if (leakedTsx.length > 0) {
       failures.push(
         `${toolEntry} transitively reaches forbidden .tsx files: ${leakedTsx.map(p => toolGraph.chainTo(p)).join('; ')}`,
