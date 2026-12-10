@@ -143,12 +143,3 @@ export async function awaitContextWindowSource(model: string, wait: ContextWindo
   }
   return declaredRouteOf(model) !== 'local'
 }
-
-export async function warmContextWindowSources(): Promise<void> {
-  try {
-    const { refreshLocalDiscovery } = await import('../../models/roads/local/localDiscovery.js')
-    await refreshLocalDiscovery()
-  } catch (error) {
-    passedOver(error)
-  }
-}
