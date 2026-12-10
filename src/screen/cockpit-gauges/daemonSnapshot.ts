@@ -3,13 +3,14 @@ import { daemonControlRpc, daemonStatePath } from '../../daemon/control/controlS
 import { MERCURY_DAEMON_PROTO } from '../../daemon/control/protocol.js'
 import { isSaturnSchedulingEnabled } from '../../tools/kit/names/cron.js'
 import { thisMercuryCommand } from '../../platform/update-channel/installPath.js'
+import { nixInstallRoot } from '../../platform/update-channel/nixInstallRoot.js'
 import { type Snapshot } from '../cockpit/types.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 function versionNoteFor(rec: { proto?: unknown }): string {
   if (typeof rec.proto !== 'number') return ' · pre-handshake build — /daemon restart when ready'
   if (rec.proto === MERCURY_DAEMON_PROTO) return ''
-  return ` · protocol v${rec.proto} (this Mercury speaks v${MERCURY_DAEMON_PROTO}) — /daemon restart when ready`
+  return ` · protocol v${rec.proto} (this Mercury speaks v${MERCURY_DAEMON_PROTO}) — ${nixInstallRoot() === null ? '/daemon restart when ready' : '`mercury daemon stop` ends it'}`
 }
 
 function pidAlive(pid: number): boolean {

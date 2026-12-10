@@ -22,6 +22,8 @@ The four package systems are `x86_64-linux`, `aarch64-linux`, `x86_64-darwin` an
 
 Update the flake input in the configuration that installs Mercury, then apply that configuration. For a profile installation, `nix profile list` shows the entry's name; use `nix profile upgrade <name>` to update it, or `nix profile remove <name>` to remove it. Rollback belongs to the profile's or configuration's generations.
 
+A Mercury daemon that was running during the upgrade keeps the version it was started from and goes on serving. Run `mercury daemon stop` once after the upgrade; the next Mercury window starts the daemon of the version the profile now provides. Until then `mercury daemon status`, `mercury health` and the window's own line name that command.
+
 From a release containing Nix ownership support, `mercury update` and `mercury update --check` answer `this Mercury was installed by Nix; update the flake input or the profile that provides it`. They run no package-manager command, ask nothing and download nothing. `--status` reports Nix ownership; `--rollback` gives the existing package-manager guidance instead of changing Mercury's managed versions. `mercury install`, including `--uninstall`, leaves the Nix package and any co-resident managed installation alone. Startup does not create a managed launcher ahead of the profile's command.
 
 ## Flake integrations

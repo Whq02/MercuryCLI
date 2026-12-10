@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { hostLauncher } from '../lib/hostLauncher.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -117,11 +119,66 @@ try {
     for (const deadline = Date.now() + 15_000; Date.now() < deadline && daemon.exitCode === null && daemon.signalCode === null; await Bun.sleep(100));
     if (daemon.exitCode === null && daemon.signalCode === null) daemon.kill('SIGKILL')
   }
+}
+
+console.log('\nafter an upgrade made by Nix, with the daemon of the version before it still alive')
+const OLD = { version: '0.0.1', proto: 1, buildTree: 'feedfacecafe' }
+const OLD_WORDS = `came back unchanged 14s ago (still v${OLD.version}, protocol ${OLD.proto}): a restart runs this same build — deploy a new build first`
+const old = join(scratch, 'old')
+mkdirSync(old)
+const plane = join(old, 'control.sock')
+const stand = spawn(nodeBinPath(), ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'ignore' })
+const heard: string[] = []
+const server = net.createServer(conn => conn.setEncoding('utf8').once('data', text => {
+  const { op } = JSON.parse(String(text).trim()) as { op: string }
+  heard.push(op)
+  const answer = op === 'ping'
+    ? { ok: true, op, version: OLD.version, proto: OLD.proto }
+    : op === 'hello'
+      ? { ok: true, op, proto: OLD.proto, minProto: 1, ready: true, version: OLD.version, buildTree: OLD.buildTree, pid: stand.pid, startedAt: Date.now() - 60_000, ownerPid: null, foreground: false, live: 0, liveSessions: 0, warm: 0, restartArmed: false, predecessorPids: [] }
+      : op === 'restart-when-idle'
+        ? { ok: true, op, state: 'refused', live: 0, detail: OLD_WORDS }
+        : { ok: false, code: 'EUNKNOWN', error: `unknown op ${op}` }
+  conn.end(`${JSON.stringify(answer)}\n`)
+}))
+try {
+  await new Promise<void>(listening => server.listen(plane, listening))
+  writeFileSync(join(old, 'daemon.json'), JSON.stringify({ pid: stand.pid, version: OLD.version, startedAt: Date.now() - 60_000, dir: project, controlSock: plane, proto: OLD.proto, buildTree: OLD.buildTree }))
+  writeFileSync(join(old, 'control.key'), 'k'.repeat(64), { mode: 0o600 })
+  const besideIt = (program: string[], args: string[]): Promise<string> => new Promise(done => {
+    const child = spawn(program[0]!, [...program.slice(1), ...args], { cwd: project, env: { ...env, MERCURY_DAEMON_DIR: old }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', text => (out += String(text)))
+    child.stderr.on('data', text => (out += String(text)))
+    child.on('close', () => done(out))
+  })
+  const wayOut = '`mercury daemon stop` ends it, and the next Mercury window starts its own daemon'
+  const status = await besideIt([command], ['daemon', 'status'])
+  check('mercury daemon status, asked through the profile, says how a person moves on: mercury daemon stop', status.includes(`daemon v${OLD.version}`) && status.includes(wayOut) && !status.includes('restart pending'), status.slice(0, 700))
+  const health = await besideIt([command], ['health', '--json'])
+  const rows = texts(JSON.parse(health.slice(health.indexOf('{'))))
+  const ofIt = rows.filter(row => row.includes(`v${OLD.version}`))
+  check('health says the same of that daemon, and promises no restart', ofIt.some(row => row.startsWith(`daemon v${OLD.version} — `) && row.endsWith(wayOut)) && !ofIt.some(row => row.includes('/daemon restart')), ofIt.join(' | ').slice(0, 900))
+  const restart = await besideIt([command], ['daemon', 'restart'])
+  check('mercury daemon restart, which that daemon answers with its own words, ends on the same way out', restart.includes(`daemon v${OLD.version} — `) && restart.includes(wayOut), restart.slice(0, 700))
+  console.log(`    daemon status reads: ${status.split('\n').find(line => line.includes(wayOut))?.trim() ?? 'no such line'}`)
+  console.log(`    health reads: ${ofIt.join(' | ')}`)
+  console.log(`    daemon restart reads: ${restart.trim()}`)
+  check('none of the three names a build to deploy', ![status, restart, ...rows].some(text => text.includes('deploy a new build')))
+  const direct = [nodeBinPath(), join(DIST, 'mercury.mjs')]
+  const directStatus = await besideIt(direct, ['daemon', 'status'])
+  check('the same daemon asked by a Mercury that Nix did not install still reads restart pending', directStatus.includes(`daemon v${OLD.version}`) && directStatus.includes('restart pending') && !directStatus.includes(wayOut), directStatus.slice(0, 700))
+  const directRestart = await besideIt(direct, ['daemon', 'restart'])
+  check('and its mercury daemon restart still ends on the daemon\'s own words', directRestart.includes(OLD_WORDS) && !directRestart.includes(wayOut), directRestart.slice(0, 700))
+  check('the stand-in daemon was never asked to stop', heard.includes('hello') && heard.filter(op => op === 'restart-when-idle').length === 2 && !heard.includes('shutdown'), heard.join(' '))
+} finally {
+  server.close()
+  stand.kill()
   removeScratch(scratch)
 }
 
 console.log('\n============================================================')
-if (failures === 0) console.log(' ✅ THROUGH A NIX PROFILE, MERCURY NAMES THE PROFILE\'S PATH')
+if (failures === 0) console.log(' ✅ THROUGH A NIX PROFILE, MERCURY NAMES THE PROFILE\'S PATH AND SAYS HOW TO LEAVE AN OLDER DAEMON')
 else console.log(` ❌ ${failures} NIX PROFILE CHECK(S) FAILED`)
 console.log('============================================================')
 process.exit(failures === 0 ? 0 : 1)

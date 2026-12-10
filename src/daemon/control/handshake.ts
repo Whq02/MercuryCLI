@@ -3,6 +3,7 @@ import { flagPair } from '../../platform/substrate/flagRegistry.js'
 import { describeArtifactIdentity } from '../../platform/product/artifactIdentity.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { comparePrivateVersions, parsePrivateVersion } from '../../platform/update-channel/channelCore.js'
+import { nixInstallRoot } from '../../platform/update-channel/nixInstallRoot.js'
 import {
   currentVersion,
   daemonControlRpc,
@@ -19,6 +20,7 @@ export interface ClientVersionFacts {
   proto: number
   version: string
   buildTree: string | null
+  nix: boolean
 }
 
 export interface DaemonVersionFacts {
@@ -104,7 +106,7 @@ export function clientVersionFacts(override?: Partial<ClientVersionFacts>): Clie
     } catch {
       buildTree = null
     }
-    clientMemo = { proto: MERCURY_DAEMON_PROTO, version, buildTree }
+    clientMemo = { proto: MERCURY_DAEMON_PROTO, version, buildTree, nix: nixInstallRoot() !== null }
   }
   return override ? { ...clientMemo, ...override } : clientMemo
 }
@@ -214,12 +216,19 @@ export function untilFinished(live: number): string {
   return live === 1 ? 'until it finishes' : 'until they finish'
 }
 
+export const NIX_DAEMON_WAY_OUT = 'a restart runs that same build · `mercury daemon stop` ends it, and the next Mercury window starts its own daemon'
+
+function onlyAStopMovesIt(v: DaemonHandshakeVerdict): boolean {
+  return v.client.nix && v.heal === 'restart-when-idle' && v.daemon !== null && !v.daemon.foreground
+}
+
 export function honestLine(v: DaemonHandshakeVerdict): string | null {
   const d = v.daemon
   if (d === null) return null
   if (v.state === 'rebuilt') {
     if (v.heal === 'reopen') return reopenLine(v)
     if (v.heal === 'operator') return `${rebuiltWho(v)} — build order unknown; ${REBUILT_UNTIL} · /daemon shows the builds`
+    if (onlyAStopMovesIt(v)) return `${rebuiltWho(v)} — ${NIX_DAEMON_WAY_OUT}`
     if (v.healState === 'refused') return `${rebuiltWho(v)} — ${REBUILT_UNTIL} · ${v.healDetail ?? 'it cannot restart itself'}`
     if (v.healState === 'armed' && v.live > 0) return `${rebuiltWho(v)} running with ${liveNoun(v)} — ${REBUILT_UNTIL} · /daemon restart when ready`
     return null
@@ -233,6 +242,7 @@ export function honestLine(v: DaemonHandshakeVerdict): string | null {
         : `daemon v${d.version} (newer than this Mercury v${v.client.version})`
       : `daemon v${d.version}`
   const wait = v.state === 'newer' ? "this Mercury's features wait until it restarts" : 'new features wait until it restarts'
+  if (onlyAStopMovesIt(v)) return `${who} — ${NIX_DAEMON_WAY_OUT}`
   if (v.healState === 'refused') return `${who} — ${wait} · ${v.healDetail ?? 'it cannot restart itself'}`
   if (v.healState === 'restarting') return null
   if (v.live > 0) return `${who} running with ${liveNoun(v)} — ${wait} · /daemon restart when ready`
@@ -316,6 +326,7 @@ export function daemonBuildStatusWords(v: DaemonHandshakeVerdict | null): string
 function healWords(v: DaemonHandshakeVerdict): string {
   if (v.heal === 'reopen') return `this Mercury is not the installed build — ${REOPEN_WORDS}`
   if (v.state === 'rebuilt' && v.heal === 'operator') return `build order unknown; ${REBUILT_UNTIL} · /daemon shows the builds`
+  if (onlyAStopMovesIt(v)) return NIX_DAEMON_WAY_OUT
   switch (v.healState) {
     case 'restarting':
       return 'idle-restarted'
@@ -635,7 +646,7 @@ export async function restartDaemon(opts: {
     if (reply.detail !== undefined) return { state: 'armed', line: `restart armed — ${reply.detail}` }
     return { state: 'armed', line: `restart armed — daemon v${d.version} restarts when its ${liveNoun({ live: reply.live, liveSessions: Math.min(first.liveSessions, reply.live) })} ${finishVerb(reply.live)}` }
   }
-  if (reply.state === 'refused') return { state: 'refused', line: `daemon v${d.version} — ${reply.detail ?? 'restart refused'}` }
+  if (reply.state === 'refused') return { state: 'refused', line: `daemon v${d.version} — ${onlyAStopMovesIt(first) ? NIX_DAEMON_WAY_OUT : reply.detail ?? 'restart refused'}` }
   const oldPid = d.pid
   const back = await waitForHandshake(v => v.daemon !== null && v.daemon.pid !== oldPid && v.state !== 'starting', opts)
   return back
