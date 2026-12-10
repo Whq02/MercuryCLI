@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { holdingRunner } from '../host-os/peerMembership.js'
+import { getMercuryHome } from '../environment/envUtils.js'
+import { directoryIdentity } from '../../daemon/control/directoryIdentity.js'
+import { processHome } from './peerProcess.js'
+import { SHELL_PARENT_GUARD } from '../shell/parentGuard.js'
+import { inspectSessionArgs } from '../../boot/sessionArgs.js'
 import { sessionJobsHolding, sessionOfJob } from './sessionJob.js'
 
 const ANCESTOR_DEPTH = 64
@@ -61,7 +66,7 @@ function forebears(table: Map<number, ProcessRow>, from = process.pid): number[]
 
 const startedBy = (row: ProcessRow | undefined, recordedAt: number): boolean => row !== undefined && row.startedAt !== null && row.startedAt <= recordedAt + START_CLOCK_SLACK_MS
 
-async function insideOf(table: Map<number, ProcessRow>, pid: number, helpersOfHome: () => Promise<ReadonlySet<number>>): Promise<string | null> {
+function insideOf(table: Map<number, ProcessRow>, pid: number): string | null {
   const chain = forebears(table, pid)
   const sessions = recordedSessionStarts()
   for (const forebear of chain) {
@@ -80,9 +85,7 @@ async function insideOf(table: Map<number, ProcessRow>, pid: number, helpersOfHo
     const row = table.get(leader)
     if (row === undefined || row.startedAt === null || startedBy(row, recorded.at)) return `it was started from Mercury tool shell ${leader}`
   }
-  const helpers = await helpersOfHome()
-  const helper = chain.find(forebear => helpers.has(forebear))
-  return helper === undefined ? null : `it runs under Mercury's background service ${helper}`
+  return null
 }
 
 async function insideMercury(): Promise<string | null> {
@@ -91,26 +94,21 @@ async function insideMercury(): Promise<string | null> {
   if (jobs !== null) return jobs[0] === undefined ? null : `it runs under Mercury session ${sessionOfJob(jobs[0])}`
   const table = await processTable()
   if (table === null) return UNREADABLE
-  return insideOf(table, process.pid, async () => {
-    const { helperPidsOfHome } = await import('../../daemon/control/status.js')
-    return new Set(await helperPidsOfHome())
-  })
+  return (await underThisHome(table, process.pid)) ?? insideOf(table, process.pid)
 }
 
 export type PeerProcess = { readonly pid: number; readonly startedAtMs: number }
 export type PeerVerdict = { readonly inside: string | null; readonly session: string | null }
 
-export type PeerJudge = { readonly helpers: ReadonlySet<number>; readonly runnerSession: (pid: number) => string | undefined }
-
-export async function judgePeer(peer: PeerProcess, judge: PeerJudge): Promise<PeerVerdict> {
+export async function judgePeer(peer: PeerProcess, runnerSession: (pid: number) => string | undefined): Promise<PeerVerdict> {
   const table = await processTable()
   if (table === null) return { inside: UNREADABLE, session: null }
   const row = table.get(peer.pid)
   if (row === undefined) return { inside: `process ${peer.pid} ended before it could be told apart from a Mercury session`, session: null }
   if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return { inside: `process ${peer.pid} is not the process that connected: its number now names another process`, session: null }
-  const held = holdingRunner()(peer.pid, forebears(table, peer.pid), judge.runnerSession)
+  const held = holdingRunner()(peer.pid, forebears(table, peer.pid), runnerSession)
   if (held !== undefined) return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
-  return { inside: await insideOf(table, peer.pid, async () => judge.helpers), session: null }
+  return { inside: (await underThisHome(table, peer.pid)) ?? insideOf(table, peer.pid), session: null }
 }
 
 function sessionIn(table: Map<number, ProcessRow>, pid: number): string | null {
@@ -189,20 +187,47 @@ export async function processArgv(pid: number): Promise<readonly string[] | null
   return (await argvsOf([pid])).get(pid) ?? null
 }
 
-export async function hostRefusal(host: PeerProcess): Promise<string | null> {
-  if (process.argv[1] === undefined) return 'this window cannot name its own program'
+type Above = { readonly pid: number; readonly argv: readonly string[]; readonly words: readonly string[] | null }
+
+async function above(table: Map<number, ProcessRow>, pid: number): Promise<readonly Above[] | string> {
+  if (process.argv[1] === undefined) return 'this process cannot name its own program'
   const program = basename(process.argv[1])
+  const row = table.get(pid)!
+  const leaders = [row.group, row.session].filter((leader): leader is number => leader !== null && leader !== pid && table.has(leader))
+  const pids = [...new Set([...forebears(table, pid), ...leaders.flatMap(leader => [leader, ...forebears(table, leader)])])]
+  const argvs = await argvsOf(pids)
+  const unread = pids.find(forebear => !argvs.has(forebear))
+  if (unread !== undefined) return `the command line of process ${unread}, which it runs under, could not be read`
+  return pids.map(forebear => {
+    const argv = argvs.get(forebear)!
+    const at = argv.findIndex(word => basename(word) === program)
+    return { pid: forebear, argv, words: at < 0 ? null : argv.slice(at + 1) }
+  })
+}
+
+export async function hostRefusal(host: PeerProcess): Promise<string | null> {
   const table = await processTable()
   if (table === null) return 'the system’s list of processes could not be read'
   const row = table.get(host.pid)
   if (row === undefined || row.startedAt === null || Math.abs(row.startedAt - host.startedAtMs) > START_CLOCK_SLACK_MS) return `process ${host.pid} ended, or its number now names another process`
-  const leaders = [row.group, row.session].filter((leader): leader is number => leader !== null && leader !== host.pid && table.has(leader))
-  const above = [...new Set([...forebears(table, host.pid), ...leaders.flatMap(leader => [leader, ...forebears(table, leader)])])]
-  const argvs = await argvsOf(above)
-  for (const pid of above) {
-    const argv = argvs.get(pid)
-    if (argv === undefined) return `the command line of process ${pid}, which it runs under, could not be read`
-    if (argv.some(word => basename(word) === program)) return `it runs under another Mercury command, process ${pid}`
+  const rows = await above(table, host.pid)
+  if (typeof rows === 'string') return rows
+  const mercury = rows.find(forebear => forebear.words !== null)
+  return mercury === undefined ? null : `it runs under another Mercury command, process ${mercury.pid}`
+}
+
+const SESSION_COMMANDS: ReadonlySet<string | undefined> = new Set(['run', 'runner', 'daemon'])
+
+async function underThisHome(table: Map<number, ProcessRow>, pid: number): Promise<string | null> {
+  const rows = await above(table, pid)
+  if (typeof rows === 'string') return `${rows}, so it cannot be told apart from a Mercury session`
+  const home = directoryIdentity(getMercuryHome()).key
+  const shellParents = new Set(rows.filter(forebear => forebear.argv.includes(SHELL_PARENT_GUARD)).map(guard => table.get(guard.pid)?.ppid))
+  for (const forebear of rows) {
+    if (forebear.words === null || !(shellParents.has(forebear.pid) || SESSION_COMMANDS.has(inspectSessionArgs(forebear.words).command))) continue
+    const its = forebear.pid === process.pid ? getMercuryHome() : processHome(forebear.pid)
+    if (its === null) return `the home of Mercury command ${forebear.pid}, which it runs under, could not be read, so it cannot be told apart from a Mercury session`
+    if (directoryIdentity(its).key === home) return `it runs under Mercury command ${forebear.pid} of this home`
   }
   return null
 }
