@@ -29,7 +29,6 @@ import { refuseUsageLimit } from './call-model/faultRefusal.js'
 import { busyPrefix, effortOnWire, withEffort, type AttemptFault } from './call-model/turnState.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 
-export { toBridgeMessages } from './call-model/bridgeMessages.js'
 export { imagesSupportedForModel } from './call-model/images.js'
 
 export async function* openaiCallModel(params: CallModelParams): CallModelStream {

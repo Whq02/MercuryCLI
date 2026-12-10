@@ -24,7 +24,7 @@ const VOCABULARY = 'src/engine/rows/vocabulary.ts'
 const PERMISSIONS = 'src/permissions/rules/permissions.ts'
 const EFFORT = 'src/models/effort/effortLadder.ts'
 const MAIN = 'src/boot/main.tsx'
-const MAIN_SOURCES = [MAIN, 'src/boot/main/rootOptions.ts', 'src/boot/main/cli.ts', 'src/boot/main/sessionDoors.ts', 'src/boot/main/subcommands.ts']
+const MAIN_SOURCES = [MAIN, 'src/boot/main/rootOptions.ts', 'src/boot/main/cli.ts', 'src/boot/main/sessionDoors.ts', 'src/commands/verbs/subcommands.ts']
 const GENERATOR = 'scripts/sdk/generate.ts'
 const ROW = {
   assets: 'sdk/src/rows.ts sdk/src/door.ts sdk/src/wire.ts sdk-py/src/mercury_cli_sdk/generated.py sdk/README.md sdk-py/README.md',

@@ -45,7 +45,7 @@ export function verbSurfaceFromSource(mainSource, cliSource) {
   return { commands, fastPath }
 }
 
-const VERB_SOURCES = ['src/boot/main.tsx', 'src/boot/main/sessionDoors.ts', 'src/boot/main/subcommands.ts']
+const VERB_SOURCES = ['src/boot/main.tsx', 'src/boot/main/sessionDoors.ts', 'src/commands/verbs/subcommands.ts']
 const FAST_PATH_SOURCES = ['src/boot/entrypoints/cli.tsx', 'src/boot/entrypoints/dispatch.ts']
 export const POLICY_SOURCES = [...VERB_SOURCES, ...FAST_PATH_SOURCES]
 
