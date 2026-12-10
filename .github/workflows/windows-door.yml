@@ -117,6 +117,10 @@ jobs:
         run: |
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           $log = "$env:DOOR_LOGS/plain-verbs.log"
+          $marked = Start-Process node -ArgumentList '-e', 'setTimeout(Object,60000)', 'door-keeper-control' -NoNewWindow -PassThru
+          $shown = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*door-keeper-control*' }).Count
+          Stop-Process -Id $marked.Id
+          "the process list shows the command line of a process started here: $($shown -gt 0)" | Tee-Object -FilePath $log -Append
           $keepers = { @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*--hold-session-job*' }) }
           $before = @((& $keepers).ProcessId)
           foreach ($verb in 'health --json', 'sessions list', 'auth status') {
@@ -132,7 +136,7 @@ jobs:
           } while ((Get-Date) -lt $until)
           "processes with --hold-session-job left: $($left.Count)" | Tee-Object -FilePath $log -Append
           $left | ForEach-Object { "  pid $($_.ProcessId) $($_.CommandLine)" } | Tee-Object -FilePath $log -Append
-          if ($left.Count -gt 0) { exit 1 }
+          if ($shown -eq 0 -or $left.Count -gt 0) { exit 1 }
           exit 0
 
       - name: A run turn and a daemon stop leave no process of their home
@@ -237,6 +241,22 @@ jobs:
         run: |
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           bun run scripts/journey/prove-slow-wire-prefix-holds.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/wire-prefix-holds.log"
+
+      - name: A window through the capture driver (control door)
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          MERCURY_VSHOT_BUDGET_SCALE: '2'
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          bun run scripts/switchboard/prove-slow-control-door.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/control-door.log"
+
+      - name: A window through the capture driver (cloud grant pin)
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        timeout-minutes: 6
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          bun run scripts/host/prove-slow-cloud-grant-pin.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/cloud-grant-pin.log"
 
       - name: Upload the logs
         if: ${{ always() && steps.dist.outcome == 'success' }}
