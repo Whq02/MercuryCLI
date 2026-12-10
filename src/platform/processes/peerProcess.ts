@@ -15,8 +15,6 @@ export function peerRoad(platform: NodeJS.Platform = process.platform): PeerRoad
   return Object.hasOwn(PEER_ROADS, platform) ? PEER_ROADS[platform as keyof typeof PEER_ROADS] : 'none'
 }
 
-export const WINDOWS_PEER_WORDS = 'On Windows Mercury cannot yet tell which process is on the other end of a connection, so any process of this user that holds the control key may act for the operator'
-
 let reader: PeerReader | string | undefined
 
 function peerReader(): PeerReader | string {
@@ -29,14 +27,14 @@ function peerReader(): PeerReader | string {
   return (reader = read)
 }
 
-export function peerReadingFault(): { status: 'ok' | 'warn' | 'fail'; words: string } {
-  if (peerRoad() === 'key-only') return { status: 'warn', words: WINDOWS_PEER_WORDS }
-  const read = peerReader()
-  return typeof read === 'string' ? { status: 'fail', words: `${read}, so the daemon takes no verb that acts for the operator from any process` } : { status: 'ok', words: 'the daemon reads the process on the other end of each control connection from the system and refuses a verb that acts for the operator to a process inside a Mercury session' }
+export function peerReadingFault(): { status: 'ok' | 'fail'; words: string } {
+  const pipe = peerRoad() === 'key-only' ? loadNativePack('tty') : undefined
+  const fault = pipe === undefined ? peerReader() : pipe.state === 'ok' ? undefined : `Mercury's native pack could not be loaded: ${pipe.note}`
+  return typeof fault === 'string' ? { status: 'fail', words: `${fault}, so the daemon takes no verb that acts for the operator from any process` } : { status: 'ok', words: 'the daemon reads the process on the other end of each control connection from the system and refuses a verb that acts for the operator to a process inside a Mercury session' }
 }
 
 export function readPeerProcess(sock: net.Socket): PeerRead {
-  if (peerRoad() === 'key-only') return { unread: WINDOWS_PEER_WORDS }
+  if (peerRoad() === 'key-only') return { unread: 'on Windows a connection Node took itself does not name the process on its other end' }
   const read = peerReader()
   if (typeof read === 'string') return { unread: read }
   const fd = (sock as unknown as { _handle?: { fd?: unknown } })._handle?.fd

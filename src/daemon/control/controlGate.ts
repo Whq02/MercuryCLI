@@ -1,4 +1,4 @@
-import { peerRoad, type PeerRead } from '../../platform/processes/peerProcess.js'
+import type { PeerRead } from '../../platform/processes/peerProcess.js'
 import { judgePeer, processCommand, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { isOutsideReportOrigin, type OutsideReportOrigin } from '../../engine/message-shapes/outsideReport.js'
 import { SESSION_VERBS, type DaemonCaller, type DaemonOp, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
@@ -11,7 +11,7 @@ export type GateNeeds = {
   readonly gatedHostOf: (raw: Record<string, unknown>) => number | null
 }
 
-export type GatePassage = { readonly pid: number; readonly session: string | null } | 'unread' | null
+export type GatePassage = { readonly pid: number; readonly session: string | null } | null
 export type GateVerdict =
   | { readonly admit: true; readonly passage: GatePassage }
   | { readonly admit: false; readonly code: 'EAUTH' | 'EOPERATOR'; readonly error: string }
@@ -60,7 +60,6 @@ export async function gateControlRequest(needs: GateNeeds, peer: PeerRead, op: s
   if (caller === 'keyholder') return unjudged
   const host = needs.gatedHostOf(raw)
   if (host !== null) return { admit: false, code: 'EREDIRECT', host, error: `this session runs on an earlier Mercury daemon (process ${host}), which takes this from your terminal directly: restart Mercury in this terminal, and the session and its asks stay as they are` }
-  if (peerRoad() === 'key-only') return { admit: true, passage: 'unread' }
   const verb = op === CONTROL_OP && typeof raw.action === 'string' ? `\`${raw.action}\`` : `\`${op}\``
   const remedy = caller === 'operator-or-own-session-report' ? FROM_A_SESSION : AT_THE_SCREEN
   if ('unread' in peer) return refusal(verb, `${peer.unread}, so it cannot be told apart from a Mercury session`, remedy)
@@ -95,7 +94,6 @@ export async function sessionOfProcess(needs: GateNeeds, peer: PeerProcess): Pro
 export async function stampedReport(origin: OutsideReportOrigin, passage: GatePassage): Promise<OutsideReportOrigin> {
   const { sentBy: _written, ...claimed } = origin
   if (passage === null) return claimed
-  if (passage === 'unread') return { ...claimed, sentBy: 'a process the daemon could not read' }
   const command = ((await processCommand(passage.pid)) ?? 'a process').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 120)
   return { ...claimed, sentBy: passage.session === null ? `${command}, process ${passage.pid}` : `${command}, process ${passage.pid} of this session` }
 }

@@ -5,14 +5,12 @@ import { startInterval } from '../../platform/async/timers.js'
 
 let beat: ReturnType<typeof setInterval> | null = null
 
-function screenPresenceFrame(pid: number = process.pid): { op: 'screen-presence'; clientPid: number; clientKind: 'screen' } {
-  return { op: 'screen-presence', clientPid: pid, clientKind: 'screen' }
-}
+const SCREEN_PRESENCE_FRAME = { op: 'screen-presence', clientKind: 'screen' } as const
 
 async function sendScreenPresence(): Promise<void> {
   try {
     const { daemonControlRpc } = await import('../control/controlSocket.js')
-    await daemonControlRpc(screenPresenceFrame(), { timeoutMs: 1_000, protoRetry: false })
+    await daemonControlRpc(SCREEN_PRESENCE_FRAME, { timeoutMs: 1_000, protoRetry: false })
   } catch (err) {
     logForDebugging(`[screen-presence] beat not delivered: ${err instanceof Error ? err.message : String(err)}`)
   }
