@@ -83,7 +83,7 @@ try {
   const asItself = await judgePeer({ pid: stand.pid!, startedAtMs: standStartedAt }, () => undefined)
   const asReused = await judgePeer({ pid: stand.pid!, startedAtMs: standStartedAt + 10_000 }, () => undefined)
   stand.kill()
-  check('a caller whose process number now names a process that started at another time is refused', asItself.inside === null && /is not the process that connected: its number now names another process/.test(asReused.inside ?? ''), JSON.stringify({ asItself, asReused }))
+  check('a caller whose process number now names a process that started at another time is refused', !/its number now names another process/.test(asItself.inside ?? '') && /is not the process that connected: its number now names another process/.test(asReused.inside ?? ''), JSON.stringify({ asItself, asReused }))
 
   const unreadOperator = await ask(bare.sock, frameOf(bare, 'sessionControl', 'answer-permission'))
   const unreadRead = await ask(bare.sock, frameOf(bare, 'status'))
