@@ -1,13 +1,11 @@
-import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
+import { listedCheck, listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { jevKeyPresence } from '../../models/jev/jevKey.js'
 import { readJevSettings } from '../../models/jev/jevSetting.js'
 import { jevAgentIdentity } from '../../models/jev/jevStatus.js'
-import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
 import { JEV_EVAL_TOOL_META } from '../kit/meta/jevEval.js'
 import { JEV_EVAL_TOOL_NAME } from '../kit/names/jevEval.js'
 import { JEV_EVAL_MAX_RESULT_CHARS } from './constants.js'
-import { jevEvalFileOf } from './jevEvalEvidence.js'
-import { type JevEvalInput, type JevEvalInputSchema, jevEvalInputSchema } from './jevEvalSchema.js'
+import { type JevEvalInputSchema, jevEvalInputSchema } from './jevEvalSchema.js'
 import { JEV_EVAL_DESCRIPTION, JEV_EVAL_PROMPT, JEV_EVAL_SEARCH_HINT } from './prompt.js'
 
 export interface JevEvalOutput {
@@ -20,13 +18,6 @@ export function jevEvalEnabled(): boolean {
   if (!settings.enabled) return false
   if (!jevKeyPresence().present) return false
   return settings.subagents || jevAgentIdentity() === undefined
-}
-
-function jevEvalFilePaths(input: Pick<JevEvalInput, 'evidence'>): string[] {
-  return (input.evidence ?? []).flatMap(item => {
-    const file = jevEvalFileOf(item)
-    return file === undefined ? [] : [file.path]
-  })
 }
 
 export const JevEvalTool = listedTool({
@@ -63,14 +54,7 @@ export const JevEvalTool = listedTool({
   interruptBehavior() {
     return 'cancel' as const
   },
-  async checkPermissions(input, context) {
-    const permissionContext = context.getAppState().toolPermissionContext
-    for (const path of jevEvalFilePaths(input)) {
-      const decision = checkReadPermissionForTool({ name: JEV_EVAL_TOOL_NAME, getPath: () => path }, input, permissionContext)
-      if (decision.behavior !== 'allow') return decision
-    }
-    return { behavior: 'allow', updatedInput: input }
-  },
+  checkPermissions: listedCheck(JEV_EVAL_TOOL_NAME, 'checkPermissions'),
   async description() {
     return JEV_EVAL_DESCRIPTION
   },

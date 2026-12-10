@@ -1,6 +1,6 @@
 import { z } from 'zod/v4'
-import { stringInputField, type ToolInputJSONSchema, type ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
+import { stringInputField, type ToolInputJSONSchema } from '../kit/tool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { settleShellRecord } from '../../platform/shell/shellRecord.js'
 import { bashToolAvailable } from '../../platform/shell/windowsShellRoad.js'
 import { BASH_TOOL_NAME } from '../kit/names/bash.js'
@@ -10,12 +10,10 @@ import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { settleLoginFiles } from '../../platform/shell/shellExec.js'
 import { describeCommandDescription, describeMaxOutputChars, describeRunInBackground, describeTimeout, getSimplePrompt } from './prompt.js'
 import { prepareBashReadOnly } from './readOnlyValidation.js'
-import { bashToolHasPermission } from './bashPermissions.js'
 import { parseForSecurity } from '../../permissions/rules/decision/commandAnalysis.js'
-import { maxOutputCharsField, refuseMaxOutputChars } from './maxOutputChars.js'
+import { maxOutputCharsField } from './maxOutputChars.js'
 import { BASH_TOOL_META } from '../kit/meta/bash.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
-import { controlCharacterPathRefusal } from '../../platform/files/path.js'
 import { mapResultToBlock } from './resultBlock.js'
 const PERSIST_THRESHOLD_CHARS = 30_000
 
@@ -96,9 +94,6 @@ function matchGlob(pattern: string, text: string): boolean {
   return new RegExp(`^${body}$`).test(text)
 }
 
-
-const EMPTY_COMMAND_REFUSAL = 'Nothing to run: the command is empty. Pass the command to execute.'
-
 function getBashInputJSONSchema(): ToolInputJSONSchema {
   const converted = z.toJSONSchema(modelInputSchema())
   if (!BACKGROUND_TASKS_DISABLED) return converted
@@ -135,9 +130,7 @@ export const BashTool = listedTool({
   },
   isReadOnly: BASH_TOOL_META.isReadOnly,
   isConcurrencySafe: BASH_TOOL_META.isReadOnly,
-  async checkPermissions(input: BashToolInput, context: ToolUseContext) {
-    return bashToolHasPermission(input, context.getAppState().toolPermissionContext)
-  },
+  checkPermissions: listedCheck(BASH_TOOL_NAME, 'checkPermissions'),
   preparePermissionMatcher,
   async description(input?: Partial<BashToolInput>) {
     return input?.description ?? 'Run a shell command'
@@ -148,20 +141,7 @@ export const BashTool = listedTool({
   },
   getToolUseSummary: BASH_TOOL_META.getToolUseSummary,
   getActivityDescription: BASH_TOOL_META.getActivityDescription,
-  async validateInput(input: BashToolInput) {
-    const cwdRefusal = controlCharacterPathRefusal(input.cwd)
-    if (cwdRefusal !== null) {
-      return { result: false, message: cwdRefusal, errorCode: 1 }
-    }
-    if (input.command.trim() === '') {
-      return { result: false, message: EMPTY_COMMAND_REFUSAL, errorCode: 1 }
-    }
-    const budgetRefusal = refuseMaxOutputChars(input.max_output_chars)
-    if (budgetRefusal !== undefined) {
-      return { result: false, message: budgetRefusal, errorCode: 2 }
-    }
-    return { result: true }
-  },
+  validateInput: listedCheck(BASH_TOOL_NAME, 'validateInput'),
   mapToolResultToToolResultBlockParam: mapResultToBlock,
   extractSearchText(output: Out) {
     return output.stderr ? `${output.stdout}\n${output.stderr}` : output.stdout

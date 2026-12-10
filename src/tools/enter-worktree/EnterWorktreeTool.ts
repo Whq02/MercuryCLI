@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { listedTool } from '../kit/listedTool.js'
 import { errorMessage } from '../../platform/errors/errors.js'
-import { validateWorktreeSlug } from '../../platform/git/worktree/worktree.js'
+import { validateWorktreeSlug } from '../../platform/git/worktree/worktreeSlug.js'
 import { ENTER_WORKTREE_TOOL_NAME } from './constants.js'
 import { getEnterWorktreeToolPrompt } from './prompt.js'
 import { ENTER_WORKTREE_TOOL_META } from '../kit/meta/enterWorktree.js'

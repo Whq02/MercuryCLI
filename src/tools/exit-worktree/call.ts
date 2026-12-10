@@ -1,5 +1,5 @@
 import type { z } from 'zod/v4'
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks } from '../kit/tool.js'
 import {
   getOriginalCwd,
   getProjectRoot,
@@ -12,9 +12,9 @@ import { regroundGitWatch } from '../../platform/git/gitFilesystem.js'
 import { refreshHooksSnapshot } from '../../integrations/event-hooks/hooksConfigSnapshot.js'
 import { setCwd } from '../../platform/shell/shellExec.js'
 import { plural } from '../../platform/text/strings.js'
-import { cleanupWorktree, getCurrentWorktreeSession, keepWorktree } from '../../platform/git/worktree/worktree.js'
+import { cleanupWorktree, getCurrentWorktreeSession, keepWorktree, type WorktreeSession } from '../../platform/git/worktree/worktree.js'
 import { foldLeftIn, foldLeftWords, foldReconcilerOf, foldVerdictLine, foldWaitingWords, foldWithSettings, sessionLeaseDoor, type FoldVerdict } from '../../crew/fold/door.js'
-import { type inputSchema, type Output, NO_SESSION_MESSAGE, countWorktreeChanges } from './ExitWorktreeTool.js'
+import type { inputSchema, Output } from './ExitWorktreeTool.js'
 
 function restoreOriginalDirectory(originalCwd: string, projectRootWasOriginal: boolean): void {
   setCwd(originalCwd)
@@ -113,3 +113,73 @@ export const exitWorktreeCall: ToolCall<z.infer<typeof inputSchema>, Output> = a
   }
   return { data }
 }
+
+const NO_SESSION_MESSAGE =
+  'No active worktree session — this call is a no-op. ExitWorktree only ends a session created by the EnterWorktree tool in the CURRENT session; it will not touch manually-created worktrees or worktrees from a previous session. No filesystem changes were made.'
+
+type WorktreeChangeCounts = {
+  uncommittedFiles: number
+  unmergedCommits: number
+}
+
+async function countWorktreeChanges(session: WorktreeSession): Promise<WorktreeChangeCounts | null> {
+  const statusResult = await execFileNoThrow('git', ['-C', session.worktreePath, 'status', '--porcelain'])
+  if (statusResult.code !== 0) return null
+  if (!session.originalHeadCommit) return null
+  const commitsResult = await execFileNoThrow('git', [
+    '-C',
+    session.worktreePath,
+    'rev-list',
+    '--count',
+    `${session.originalHeadCommit}..HEAD`,
+  ])
+  if (commitsResult.code !== 0) return null
+  const uncommittedFiles = statusResult.stdout
+    .split(/\r?\n/)
+    .filter(line => line.trim() !== '').length
+  const parsedCommits = Number.parseInt(commitsResult.stdout.trim(), 10)
+  const unmergedCommits = Number.isFinite(parsedCommits) ? parsedCommits : 0
+  return { uncommittedFiles, unmergedCommits }
+}
+
+export const exitWorktreeChecks = {
+  async validateInput(input) {
+    const session = getCurrentWorktreeSession()
+    if (!session) {
+      return { result: false, message: NO_SESSION_MESSAGE, errorCode: 1 }
+    }
+    if (input.action === 'keep' || input.action === 'merge' || input.discard_changes === true) {
+      return { result: true }
+    }
+    const counts = await countWorktreeChanges(session)
+    if (counts === null) {
+      return {
+        result: false,
+        message:
+          `Could not verify the state of the worktree at ${session.worktreePath} — refusing to remove it without explicit confirmation. ` +
+          'Either re-invoke with discard_changes: true after confirming with the user, or use action: "keep" to preserve it.',
+        errorCode: 3,
+      }
+    }
+    if (counts.uncommittedFiles > 0 || counts.unmergedCommits > 0) {
+      const parts: string[] = []
+      if (counts.uncommittedFiles > 0) {
+        parts.push(`${counts.uncommittedFiles} uncommitted ${plural(counts.uncommittedFiles, 'file')}`)
+      }
+      if (counts.unmergedCommits > 0) {
+        const branchLabel = session.worktreeBranch
+          ? `on branch ${session.worktreeBranch}`
+          : 'on the worktree branch'
+        parts.push(`${counts.unmergedCommits} unmerged ${plural(counts.unmergedCommits, 'commit')} ${branchLabel}`)
+      }
+      return {
+        result: false,
+        message:
+          `The worktree has ${parts.join(' and ')}. Removing it will discard this work permanently. ` +
+          'Confirm with the user first, then re-invoke with discard_changes: true — or use action: "keep" to preserve the worktree.',
+        errorCode: 2,
+      }
+    }
+    return { result: true }
+  },
+} satisfies ToolChecks

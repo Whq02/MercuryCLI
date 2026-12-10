@@ -1,4 +1,4 @@
-import type { ToolCall, ToolEffectOutcome } from '../kit/tool.js'
+import type { ToolCall, ToolEffectOutcome, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import {
   MAIN_TAB,
   activeSession,
@@ -32,9 +32,10 @@ import {
 import { type LiveSession, pageWhere } from './ops/page.js'
 import { downloadAct, downloadSought, namedTransfers, transferWords } from './ops/downloads.js'
 import { firstRequestWords, popupWords } from './ops/settle.js'
-import { sentByEmulation } from './ops/permissions.js'
+import { sentByEmulation, checkBrowserPermissions } from './ops/permissions.js'
 import { runOp } from './ops/ops.js'
 import { actOriginGate } from './ops/targets.js'
+import { validateBrowserInput } from './ops/validate.js'
 
 export const browserCall: ToolCall<Input, Output> = async (asked, context) => {
   const input = downloadAct(asked)
@@ -163,3 +164,12 @@ export const browserCall: ToolCall<Input, Output> = async (asked, context) => {
     },
   }
 }
+
+export const browserChecks = {
+  checkPermissions(asked: Input, context: ToolUseContext) {
+    return checkBrowserPermissions(asked, context)
+  },
+  validateInput(asked: Input) {
+    return validateBrowserInput(asked)
+  },
+} satisfies ToolChecks<Input>

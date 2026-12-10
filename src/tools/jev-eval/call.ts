@@ -1,4 +1,4 @@
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks } from '../kit/tool.js'
 import { jevSystemOne } from '../../models/jev/jevClient.js'
 import type { JevRoad, JevStatus, JevWireFailureKind } from '../../models/jev/jevContract.js'
 import { resolveJevApiKey } from '../../models/jev/jevKey.js'
@@ -20,6 +20,9 @@ import {
 import type { JevEvalInput, JevEvalKind } from './jevEvalSchema.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import type { JevEvalOutput } from './JevEvalTool.js'
+import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
+import { JEV_EVAL_TOOL_NAME } from '../kit/names/jevEval.js'
+import { jevEvalFileOf } from './jevEvalEvidence.js'
 
 function unavailable(status: JevStatus, road: JevRoad = readJevSettings().road): JevEvalOutput {
   return { status: status.kind, text: jevEvalUnavailableText(status, takeJevNotice(status.kind, road)) }
@@ -94,3 +97,21 @@ async function jevEvalAnswer(input: JevEvalInput, signal?: AbortSignal): Promise
 export const jevEvalCall: ToolCall<JevEvalInput, JevEvalOutput> = async (input, context) => {
   return { data: await jevEvalAnswer(input, context.abortController.signal) }
 }
+
+function jevEvalFilePaths(input: Pick<JevEvalInput, 'evidence'>): string[] {
+  return (input.evidence ?? []).flatMap(item => {
+    const file = jevEvalFileOf(item)
+    return file === undefined ? [] : [file.path]
+  })
+}
+
+export const jevEvalChecks = {
+  async checkPermissions(input, context) {
+    const permissionContext = context.getAppState().toolPermissionContext
+    for (const path of jevEvalFilePaths(input)) {
+      const decision = checkReadPermissionForTool({ name: JEV_EVAL_TOOL_NAME, getPath: () => path }, input, permissionContext)
+      if (decision.behavior !== 'allow') return decision
+    }
+    return { behavior: 'allow', updatedInput: input }
+  },
+} satisfies ToolChecks

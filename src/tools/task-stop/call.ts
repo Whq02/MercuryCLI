@@ -9,10 +9,16 @@ import {
   stoppedWhilePausedWords,
   type FinishedCrewmate,
   type FinishedShell,
+  bareMissWords,
+  resolveStopTargetId,
 } from '../../engine/tasks/stopTask.js'
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolUseContext, ValidationResult } from '../kit/tool.js'
 import { settledStopSentence } from './stopSettlement.js'
-import { type Input, type Output, targetIdOf, isFinishedShellRow, isFinishedCrewmateRow, childStopRefusal } from './TaskStopTool.js'
+import type { Output, InputSchema } from './TaskStopTool.js'
+import type { z } from 'zod/v4'
+import { isCrewmateTask } from '../../engine/tasks/local-agent/crewmateTask.js'
+import { isLocalShellTask, type LocalShellTaskState } from '../../engine/tasks/local-shell/shellTaskState.js'
+import { isTerminalTaskStatus, type TaskStateBase } from '../../engine/tasks/taskBase.js'
 
 function alreadyFinishedOutput(shell: FinishedShell): Output {
   return {
@@ -118,3 +124,68 @@ export const taskStopCall: ToolCall<Input, Output> = async (input, context) => {
     },
   }
 }
+
+type Input = z.infer<InputSchema>
+
+function taskIdOf(input: Partial<Input> | undefined): string | undefined {
+  return input?.task_id ?? input?.shell_id
+}
+
+function targetIdOf(input: Partial<Input> | undefined, context: ToolUseContext): string | undefined {
+  const raw = taskIdOf(input)
+  return raw === undefined ? undefined : resolveStopTargetId(raw, context.getAppState())
+}
+
+function isFinishedShellRow(task: unknown): task is LocalShellTaskState {
+  return isLocalShellTask(task) && isTerminalTaskStatus(task.status)
+}
+
+function isFinishedCrewmateRow(task: unknown): task is TaskStateBase & { type: 'local_agent' } {
+  return isCrewmateTask(task) && isTerminalTaskStatus(task.status)
+}
+
+function childStopRefusal(context: ToolUseContext, task: unknown): string | null {
+  if (context.agentId === undefined) return null
+  return isLocalShellTask(task) && task.agentId === context.agentId
+    ? null
+    : 'A crewmate can stop only its own background command.'
+}
+
+export const taskStopChecks = {
+  async validateInput(input: Input, context: ToolUseContext): Promise<ValidationResult> {
+    const taskId = targetIdOf(input, context)
+    if (!taskId) {
+      return {
+        result: false,
+        message: 'Either task_id or shell_id is required.',
+        errorCode: 1,
+      }
+    }
+    const task = context.getAppState().tasks?.[taskId]
+    const refusal = childStopRefusal(context, task)
+    if (refusal !== null) {
+      return {
+        result: false,
+        message: refusal,
+        errorCode: 4,
+      }
+    }
+    if (!task) {
+      const onDisk = await finishedTaskOnDisk(taskId)
+      if (onDisk !== null) return { result: true }
+      return {
+        result: false,
+        message: bareMissWords(taskId),
+        errorCode: 1,
+      }
+    }
+    if (task.status !== 'running' && !isFinishedShellRow(task) && !isFinishedCrewmateRow(task)) {
+      return {
+        result: false,
+        message: `Task ${taskId} is not running (status: ${task.status})`,
+        errorCode: 3,
+      }
+    }
+    return { result: true }
+  },
+} satisfies ToolChecks<Input>

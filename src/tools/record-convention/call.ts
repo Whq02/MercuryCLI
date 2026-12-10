@@ -1,13 +1,15 @@
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks } from '../kit/tool.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import {
   captureProjectInstruction,
   describeCaptureResult,
   resolveCaptureTargetPath,
   type CaptureResult,
+  planProjectInstruction,
 } from '../../sessions/instructions/projectInstructionWriter.js'
 import { RECORD_CONVENTION_TOOL_NAME } from './prompt.js'
 import { type RecordConventionOutput, UNANSWERED_ASK, type CallInput } from './RecordConventionTool.js'
+import { checkWritePermissionForTool, leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
 
 function toOutput(result: CaptureResult): RecordConventionOutput {
   return {
@@ -53,3 +55,19 @@ export const recordConventionCall: ToolCall<CallInput, RecordConventionOutput> =
     },
   }
 }
+
+export const recordConventionChecks = {
+  async checkPermissions(input, context) {
+    const plan = planProjectInstruction({ cwd: getCwd(), rule: input.rule, replaces: input.replaces })
+    const leased = plan.write ? leaseDenialForWrite([plan.path]) : null
+    if (leased !== null) return leased
+    return checkWritePermissionForTool(
+      {
+        name: RECORD_CONVENTION_TOOL_NAME,
+        getPath: () => resolveCaptureTargetPath(getCwd()),
+      },
+      input,
+      context.getAppState().toolPermissionContext,
+    )
+  },
+} satisfies ToolChecks

@@ -1,7 +1,7 @@
 import type { z } from 'zod/v4'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { askAdvisor } from '../../models/advisor/askAdvisor.js'
-import type { ToolCall, ToolUseContext } from '../kit/tool.js'
+import type { ToolCall, ToolUseContext, ToolChecks } from '../kit/tool.js'
 import type { InputSchema, AskAdvisorOutput } from './AskAdvisorTool.js'
 
 function askAdvisorAgentId(context: Pick<ToolUseContext, 'agentId'>): string {
@@ -22,3 +22,9 @@ async function askAdvisorAnswer(question: string, context: ToolUseContext): Prom
 export const askAdvisorCall: ToolCall<z.infer<InputSchema>, AskAdvisorOutput> = async (input, context) => {
   return { data: await askAdvisorAnswer(input.question, context) }
 }
+
+export const askAdvisorChecks = {
+  async checkPermissions(input) {
+    return { behavior: 'allow' as const, updatedInput: input }
+  },
+} satisfies ToolChecks

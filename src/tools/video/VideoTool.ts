@@ -1,15 +1,11 @@
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { z } from 'zod/v4'
-import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
-import { listedTool } from '../kit/listedTool.js'
-import { getCwd } from '../../platform/files/cwd.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { modelReceivesImageBlocks } from '../../models/facts/capabilities.js'
-import { prepareVideo } from '../../integrations/media-video/generate.js'
 import { videoToolEnabled } from '../../integrations/media-video/registry.js'
-import type { VideoInput, VideoOutput } from '../../integrations/video-shapes/types.js'
+import type { VideoOutput } from '../../integrations/video-shapes/types.js'
 import { VIDEO_TOOL_META } from '../kit/meta/video.js'
 import { VIDEO_TOOL_NAME } from '../kit/names/video.js'
 import { VIDEO_PROMPT } from './prompt.js'
@@ -57,24 +53,8 @@ export const VideoTool = listedTool({
   isConcurrencySafe: () => false,
   isOpenWorld: () => true,
   interruptBehavior: () => 'cancel',
-  async validateInput(input: VideoInput) {
-    try { await prepareVideo(input, getCwd()); return { result: true as const } }
-    catch (error) { return { result: false as const, message: (error as Error).message } }
-  },
-  async checkPermissions(input: VideoInput) {
-    try {
-      const plan = await prepareVideo(input, getCwd())
-      const leased = leaseDenialForWrite([join(plan.outputDir, 'video.mp4')])
-      if (leased !== null) return leased
-      return {
-        behavior: 'ask' as const,
-        message: `Generate a billable video with ${plan.selection.name} (${plan.selection.model}) at ${plan.selection.baseUrl}?\nPrompt: ${input.prompt}\nSend references: ${plan.references.map(reference => `${reference.path} (${reference.role})`).join(', ') || 'none'}\nOutput: ${plan.job.duration}s, ${plan.job.resolution}, ${plan.job.ratio} → ${plan.outputDir}${input.callback_url ? `\nSend task callbacks to: ${input.callback_url}` : ''}`,
-        updatedInput: { ...input, provider: plan.selection.name },
-      }
-    } catch (error) {
-      return { behavior: 'deny' as const, message: (error as Error).message, decisionReason: { type: 'other' as const, reason: (error as Error).message } }
-    }
-  },
+  validateInput: listedCheck(VIDEO_TOOL_NAME, 'validateInput'),
+  checkPermissions: listedCheck(VIDEO_TOOL_NAME, 'checkPermissions'),
   mapToolResultToToolResultBlockParam(output: Output, toolUseId: string) {
     let result = output.result
     if (output.inlinePath && modelReceivesImageBlocks(getEngineModel())) {

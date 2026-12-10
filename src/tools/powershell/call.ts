@@ -1,4 +1,4 @@
-import type { ToolCall, ToolUseContext } from '../kit/tool.js'
+import type { ToolCall, ToolUseContext, ToolChecks } from '../kit/tool.js'
 import { exec, resolveShellCwd } from '../../platform/shell/shellExec.js'
 import { sessionEnvNoticeForResult } from '../kit/sessionEnvNotice.js'
 import type { ExecResult } from '../../platform/shell/shellProcess.js'
@@ -30,7 +30,7 @@ import {
   resizeShellImageOutput,
   stripEmptyLines,
 } from '../../platform/shell/shellOutput.js'
-import { readMaxOutputChars } from '../shell/maxOutputChars.js'
+import { readMaxOutputChars, refuseMaxOutputChars } from '../shell/maxOutputChars.js'
 import type { PowerShellProgress } from '../kit/toolProgress.js'
 import { mkdir, stat, truncate, writeFile } from 'node:fs/promises'
 import { createShellResultRedactor } from '../../platform/secrets/redactSecrets.js'
@@ -48,7 +48,15 @@ import { resolveToCanonical } from './readOnlyValidation.js'
 import { pinnedCommandAnalysis } from '../../permissions/rules/decision/commandAnalysis.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import type { ShellCommand } from '../../platform/shell/shellProcess.js'
-import { BACKGROUND_TASKS_DISABLED, type PowerShellToolInput, type Out } from './PowerShellTool.js'
+import type { PowerShellToolInput, Out } from './PowerShellTool.js'
+import { flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { getPlatform } from '../../platform/environment/platform.js'
+import { powershellToolHasPermission } from './powershellPermissions.js'
+import { existsSync } from 'node:fs'
+import { controlCharacterPathRefusal } from '../../platform/files/path.js'
+import { pinnedGitBash } from '../../platform/files/windowsPaths.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 const QUIET_WINDOW_MS = 2_000
 const SOFT_TIMEOUT_MS = 30_000
@@ -528,3 +536,83 @@ export const powerShellCall: ToolCall<PowerShellToolInput, Out, PowerShellProgre
     setToolJSX?.(null)
   }
 }
+
+const SLEEP_THRESHOLD_SECONDS = 2
+
+function detectBlockedSleepPattern(command: string): string | null {
+  const trimmed = command.trim()
+  const firstStatement = (trimmed.split(/[;|&\r\n]/)[0] ?? '').trim()
+  const match = firstStatement.match(/^(?:start-sleep|sleep)(?:\s+(?:-s(?:econds)?)?\s*)?(\d+(?:\.\d+)?)\s*$/i)
+  if (!match) return null
+  const seconds = parseFloat(match[1] as string)
+  if (seconds < SLEEP_THRESHOLD_SECONDS) return null
+  const remainder = trimmed.slice(firstStatement.length).trim()
+  return remainder
+    ? `A leading Start-Sleep of ${seconds}s (followed by "${remainder}") was blocked.`
+    : `A standalone Start-Sleep of ${seconds}s was blocked.`
+}
+
+const detectSleep = detectBlockedSleepPattern
+const BACKGROUND_TASKS_DISABLED = false
+
+const SLEEP_REFUSAL_HINT = 'Blocked: use the Monitor tool with an until-loop to wait for a condition (Monitor runs bash), or run_in_background to wait on a command you already started. Do not chain shorter sleeps to defeat this block.'
+
+function sleepGatePreconditions(input: PowerShellToolInput): boolean {
+  if (BACKGROUND_TASKS_DISABLED || input.run_in_background) return false
+  return isGitBashAvailable()
+}
+
+let gitBashProbe: { key: string; available: boolean } | null = null
+
+function isGitBashAvailable(): boolean {
+  if (getPlatform() !== 'windows') return true
+  const probeKey = `${hostEnv().PATH ?? ''}\u0000${flagEnv('MERCURY_GIT_BASH_PATH') ?? ''}`
+  if (gitBashProbe !== null && gitBashProbe.key === probeKey) {
+    return gitBashProbe.available
+  }
+  const available = scanForGitBash()
+  gitBashProbe = { key: probeKey, available }
+  return available
+}
+
+function scanForGitBash(): boolean {
+  if (pinnedGitBash() !== null) return true
+  const dirs = (hostEnv().PATH ?? '').split(';').filter(Boolean)
+  const candidates = [
+    ...dirs.map(d => join(d, 'git.exe')),
+    'C:\\Program Files\\Git\\cmd\\git.exe',
+    'C:\\Program Files (x86)\\Git\\cmd\\git.exe',
+  ]
+  for (const gitExe of candidates) {
+    try {
+      if (existsSync(gitExe)) {
+        const bash = join(gitExe.replace(/cmd[\\/]git\.exe$/i, ''), 'bin', 'bash.exe')
+        if (existsSync(bash)) return true
+      }
+    } catch (error) { passedOver(error) }
+  }
+  return false
+}
+
+export const powerShellChecks = {
+  checkPermissions(input: PowerShellToolInput, context: ToolUseContext) {
+    return powershellToolHasPermission(input, context)
+  },
+  async validateInput(input: PowerShellToolInput) {
+    const cwdRefusal = controlCharacterPathRefusal(input.cwd)
+    if (cwdRefusal !== null) {
+      return { result: false, message: cwdRefusal, errorCode: 1 }
+    }
+    if (sleepGatePreconditions(input)) {
+      const blocked = detectSleep(input.command)
+      if (blocked !== null) {
+        return { result: false, message: `${blocked}\n${SLEEP_REFUSAL_HINT}`, errorCode: 10 }
+      }
+    }
+    const maxOutputRefusal = refuseMaxOutputChars(input.max_output_chars)
+    if (maxOutputRefusal !== undefined) {
+      return { result: false, message: maxOutputRefusal, errorCode: 2 }
+    }
+    return { result: true }
+  },
+} satisfies ToolChecks<PowerShellToolInput>

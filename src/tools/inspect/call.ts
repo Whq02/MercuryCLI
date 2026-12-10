@@ -1,8 +1,10 @@
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import { resolveResource } from '../../integrations/resources/registry.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import type { Input, Output } from './InspectTool.js'
+import { type Input, type Output, INSPECT_TOOL_NAME } from './InspectTool.js'
+import { MERCURY_REF_SCHEME } from '../../integrations/resources/contracts.js'
+import { referenceReadDecision } from '../../integrations/resources/referencePaths.js'
 
 export const inspectCall: ToolCall<Input, Output> = async (input, context) => {
   const startedAt = Date.now()
@@ -64,3 +66,20 @@ export const inspectCall: ToolCall<Input, Output> = async (input, context) => {
     },
   }
 }
+
+export const inspectChecks = {
+  async checkPermissions(input: Input, context: ToolUseContext) {
+    const judged = await referenceReadDecision(INSPECT_TOOL_NAME, input.ref, input, context.getAppState().toolPermissionContext, getCwd())
+    return judged ?? { behavior: 'allow' as const, updatedInput: input }
+  },
+  async validateInput(input: Input) {
+    if (!input.ref.startsWith(MERCURY_REF_SCHEME)) {
+      return {
+        result: false as const,
+        message: `ref must start with ${MERCURY_REF_SCHEME} (got '${input.ref.slice(0, 40)}')`,
+        errorCode: 1,
+      }
+    }
+    return { result: true as const }
+  },
+} satisfies ToolChecks<Input>

@@ -1,5 +1,5 @@
 import type { z } from 'zod/v4'
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolPermissionContext } from '../kit/tool.js'
 import { assertShownShellLeases } from '../shell/leaseTargets.js'
 import { spawnShellTask } from '../../engine/tasks/local-shell/shellTask.js'
 import { stopTask } from '../../engine/tasks/stopTask.js'
@@ -13,6 +13,8 @@ import { monitorNoticeBlock } from './watchReceipts.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { startImmediate, startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { DEFAULT_TIMEOUT_MS, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, type InputSchema, type Output } from './MonitorTool.js'
+import { shellCommandHasPermission } from '../shell/bashPermissions.js'
+import { MONITOR_TOOL_NAME } from '../kit/names/monitor.js'
 
 const RATE_BURST = 20
 const RATE_REFILL_PER_SEC = 10
@@ -185,3 +187,26 @@ export const monitorCall: ToolCall<z.infer<InputSchema>, Output> = async (input,
     },
   }
 }
+
+export const monitorChecks = {
+  async checkPermissions(input, context) {
+    const permissionContext: ToolPermissionContext = context.getAppState().toolPermissionContext
+    const result = await shellCommandHasPermission(
+      MONITOR_TOOL_NAME,
+      { command: input.command },
+      permissionContext,
+    )
+    if (result.behavior !== 'allow') return result
+    const approvedCommand =
+      typeof result.updatedInput?.command === 'string'
+        ? result.updatedInput.command
+        : input.command
+    return {
+      ...result,
+      updatedInput: {
+        ...input,
+        command: approvedCommand,
+      },
+    }
+  },
+} satisfies ToolChecks

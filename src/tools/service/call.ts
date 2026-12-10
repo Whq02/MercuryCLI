@@ -1,6 +1,6 @@
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import { assertShownShellLeases } from '../shell/leaseTargets.js'
-import { noteServiceInput, serviceInputKey } from '../../permissions/rules/serviceInputHistory.js'
+import { noteServiceInput, serviceInputKey, serviceInputAsSent } from '../../permissions/rules/serviceInputHistory.js'
 import {
   describeCondition,
   type ReadinessCondition,
@@ -29,6 +29,11 @@ import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { clampWait } from '../kit/waitCeiling.js'
 import { WAIT_DEFAULT_MS, WAIT_MIN_MS, WAIT_MAX_MS, INPUT_WAIT_DEFAULT_MS, INPUT_WAIT_MIN_MS, INPUT_WAIT_MAX_MS, type Input, type Output, MUTATING_OPS, runOf } from './ServiceTool.js'
+import { startedCommandVerdict } from '../shell/bashPermissions.js'
+import { startedProgramIsShell } from '../shell/denyRuleReach.js'
+import { evalCodePermission } from '../../permissions/rules/shellProtectedPaths.js'
+import { shellCommandText } from '../../permissions/rules/decision/commandAnalysis.js'
+import { startedCommandText } from '../../platform/shell/bash/ast.js'
 
 function describeRecord(r: ServiceRecord): string {
   const lines = [
@@ -249,3 +254,60 @@ export const serviceCall: ToolCall<Input, Output> = async (input, context) => {
     },
   }
 }
+
+function startedUnderEnvironment(started: string, env: Record<string, string> | undefined): string[] {
+  const entries = Object.entries(env ?? {})
+  if (entries.length === 0) return []
+  const readings = [`${entries.map(([name, value]) => `${name}=${shellCommandText([value])}`).join(' ')} ${started}`]
+  const home = env?.HOME
+  if (home !== undefined && home !== '') {
+    const moved = started.replace(/(^|[\s'"=:(])~(?=$|[/\s'"])/g, (_, before: string) => `${before}${home}`).replace(/\$\{HOME\}|\$HOME\b/g, home)
+    if (moved !== started) readings.push(moved)
+  }
+  return readings
+}
+
+export const serviceChecks = {
+  async checkPermissions(input: Input, context: ToolUseContext) {
+    if (input.op === 'start' || input.op === 'restart') {
+      const own = {
+        behavior: 'ask' as const,
+        message: `Service ${input.op}: ${input.name ?? '?'}${input.command ? ` — ${input.command} ${(input.args ?? []).join(' ')}` : ''}`,
+      }
+      const spec = input.op === 'start' ? input : input.name === undefined ? undefined : readRecord(getOriginalCwd(), input.name)?.spec
+      const started = spec === undefined ? undefined : startedCommandText(spec.command, spec.args)
+      if (started === undefined) return own
+      const folder = spec?.cwd
+      const readings = [started, ...startedUnderEnvironment(started, spec?.env)]
+      return startedCommandVerdict(readings.map(command => (folder === undefined ? { command } : { command, cwd: folder })), context, own)
+    }
+    if (input.op === 'input') {
+      const own = {
+        behavior: 'ask' as const,
+        message: `Service input → ${input.name ?? '?'}: ${input.mode === 'eof' ? '(end of input)' : (input.text?.slice(0, 80) ?? '')}`,
+      }
+      if (input.mode === 'eof' || input.text === undefined || input.text.trim() === '') return own
+      const record = input.name === undefined ? null : readRecord(getOriginalCwd(), input.name)
+      const folder = record?.spec.cwd
+      const shell = record === null || startedProgramIsShell(record.spec.command, record.spec.args)
+      const code = shell ? null : await evalCodePermission(input.text, folder ?? getCwd())
+      if (code !== null) return code
+      const sent = input.name === undefined ? input.text : await serviceInputAsSent(serviceInputKey(getOriginalCwd(), input.name), input.text, runOf(record))
+      const readings = [...new Set([input.text, sent])].flatMap(text => [text, ...startedUnderEnvironment(text, record?.spec.env)])
+      return startedCommandVerdict(readings.map(command => (folder === undefined ? { command } : { command, cwd: folder })), context, own, shell)
+    }
+    return { behavior: 'allow' as const, updatedInput: input }
+  },
+  async validateInput(input: Input) {
+    if (input.op !== 'list' && !input.name) {
+      return { result: false as const, message: `${input.op} requires name`, errorCode: 1 }
+    }
+    if (input.op === 'start' && !input.command) {
+      return { result: false as const, message: 'start requires command', errorCode: 1 }
+    }
+    if (input.op === 'input' && input.text === undefined && input.mode !== 'eof') {
+      return { result: false as const, message: 'input requires text', errorCode: 1 }
+    }
+    return { result: true as const }
+  },
+} satisfies ToolChecks<Input>

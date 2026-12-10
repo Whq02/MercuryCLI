@@ -1,8 +1,118 @@
-import type { ToolCall } from '../kit/tool.js'
-import type { Input, Output } from './call/schema.js'
+import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
+import { type Input, type Output, ACT_ACTIONS, ASK_ACTIONS, refuse, tableRefusal } from './call/schema.js'
 import { computerAnswer } from './call/call.js'
 import { ComputerTool } from './ComputerTool.js'
+import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
+import { getEngineModel } from '../../models/catalogue/engineModel.js'
+import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
+import { suggestionForExactCommand } from '../../permissions/rules/shellRuleMatching.js'
+import { ruleSentence } from '../../permissions/rules/ruleReason.js'
+import { resolveDesktopDriver } from '../../integrations/desktop/resolveDriver.js'
+import { appApproved, desktopPostureRefusal, markCheckedActAsked, noteCheckedActApp, noteTurnHome, screenOf, turnKeyOf } from '../../integrations/desktop/desktopSession.js'
+import { readComputerGrant } from '../../integrations/desktop/computerGrant.js'
+import { savedComputerAccess } from '../../integrations/desktop/computerAccess.js'
+import { resolveComputerAccess } from '../../platform/substrate/startupMenu.js'
+import { modeBypassesPermissions } from '../../permissions/rules/permissionMode.js'
+import { getSessionId } from '../../boot/process-state/processState.js'
+import { COMPUTER_TOOL_NAME } from '../kit/names/computer.js'
+import { permissionAction } from '../kit/meta/computer.js'
+import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
+import type { PermissionDecision, ToolPermissionContext } from '../../permissions/rules/permissions.js'
+import { challengeAction, challengeVerdict, isPlanRefusal, ownTerminalRefusal, planOf } from './call/plan.js'
+import { actDetail, faultText } from './call/act.js'
+import { denied, routeRefusal, ruleFor, ruleVerdict } from './call/shot.js'
 
 export const computerCall: ToolCall<Input, Output> = (input, context, canUseTool, parentAssistantMessage) => {
   return computerAnswer(ComputerTool, input, context, canUseTool, parentAssistantMessage)
 }
+
+export const computerChecks = {
+  async checkPermissions(input: Input, context: ToolUseContext) {
+    const posture = desktopPostureRefusal(context)
+    if (posture !== null && !context.agentId) return denied(posture, 'desktop session policy')
+    if (input.action === 'read' && input.clipboard === true) {
+      const permissionContext = context.getAppState?.()?.toolPermissionContext as ToolPermissionContext | undefined
+      const rule = ruleFor(permissionContext, 'clipboard')
+      if (rule?.ruleBehavior === 'deny') return denied(ruleSentence('Reading the clipboard', 'deny', rule), 'clipboard carries a deny rule')
+      if (rule?.ruleBehavior === 'allow') return { behavior: 'allow' as const, updatedInput: input }
+      return { behavior: 'ask' as const, message: 'Computer read clipboard — read the clipboard text', decisionReason: { type: 'safetyCheck' as const, reason: 'Clipboard text needs separate consent', operatorOnly: true }, suggestions: suggestionForExactCommand(COMPUTER_TOOL_NAME, 'clipboard') }
+    }
+    if (!ASK_ACTIONS.has(permissionAction(input))) return { behavior: 'allow' as const, updatedInput: input }
+    const owner = ownerFromToolUseContext((context ?? {}) as { owner?: OwnerKey; agentId?: string })
+    const resolution = resolveDesktopDriver()
+    if (resolution.state !== 'ok') return { behavior: 'allow' as const, updatedInput: input }
+    const driver = resolution.driver
+    const front = await driver.frontmostApplication()
+    if (!front.ok) {
+      return denied(
+        `Computer ${input.action} refused: the application in front could not be read — ${front.error.note}`,
+        'the application in front is unknown',
+      )
+    }
+    let app = front.value
+    const home = noteTurnHome(owner, turnKeyOf(context), { identity: app.identity, name: app.name })
+    if (input.action === 'focusApp') {
+      if (!driver.findApplication) return denied('focusApp is unavailable in this desktop driver', 'application lookup unavailable')
+      const target = await driver.findApplication(input.focusApp!.name)
+      if (!target.ok) return denied(faultText('focusApp', target.error), 'application not found')
+      app = target.value
+    }
+    const plan = planOf(owner, context, input)
+    if (isPlanRefusal(plan)) return denied(plan.refusal, 'the act has no screenshot frame')
+    const terminal = permissionAction(input) === 'tree' || input.action === 'focusApp' ? null : await ownTerminalRefusal(driver, input, app, plan)
+    if (terminal !== null) return denied(terminal, 'the own-terminal guard refused the act')
+    const permissionContext = (context as Partial<ToolUseContext> | undefined)?.getAppState?.()
+      ?.toolPermissionContext as ToolPermissionContext | undefined
+    const content = `app:${app.identity}`
+    const ruled = ruleVerdict(permissionContext, content)
+    if (ruled === 'deny') {
+      return denied(ruleSentence(`Driving ${app.name} (${app.identity})`, 'deny', ruleFor(permissionContext, content)!), `${content} carries a deny rule`)
+    }
+    noteCheckedActApp(owner, input.action, { identity: app.identity, name: app.name }, false, front.value)
+    const asked = (decision: PermissionDecision): PermissionDecision => {
+      if (decision.behavior === 'ask') markCheckedActAsked(owner)
+      return decision
+    }
+    const challenge = (viaGrant: boolean): PermissionDecision => {
+      if (input.captcha !== true || !ACT_ACTIONS.has(input.action)) return { behavior: 'allow' as const, updatedInput: input }
+      const verdict = challengeVerdict(input, app, context)
+      if (verdict.verdict === 'deny') return denied(`Computer ${input.action} not done: ${verdict.text}`, 'captcha carries a deny rule')
+      noteCheckedActApp(owner, challengeAction(input.action), { identity: app.identity, name: app.name }, viaGrant, front.value)
+      return verdict.verdict === 'allow' ? { behavior: 'allow' as const, updatedInput: input } : asked(verdict.decision)
+    }
+    if (ruled === 'allow' || (ruled === null && appApproved(owner, app.identity))) return challenge(false)
+    const access = resolveComputerAccess(savedComputerAccess(), permissionContext !== undefined && modeBypassesPermissions(permissionContext.mode))
+    const opened = access.value === 'full' || (access.value === 'permissive' && home.identity === app.identity)
+    if (ruled === null && (opened || readComputerGrant(String(getSessionId())) !== null)) {
+      noteCheckedActApp(owner, input.action, { identity: app.identity, name: app.name }, true, front.value)
+      return challenge(true)
+    }
+    return asked({
+      behavior: 'ask' as const,
+      message: `Computer ${input.action}${actDetail(input)} in ${app.name} (${app.identity}) — the first act this session (${permissionAction(input) === 'tree' ? 'reads its accessibility tree: the controls with their titles, values and frames' : input.action === 'focusApp' ? 'brings this application to the front' : 'drives your mouse and keyboard'})`,
+      decisionReason: {
+        type: 'safetyCheck' as const,
+        reason: `${app.name} (${app.identity}) is in front of the operator's screen; the first act of the session needs the operator's own consent`,
+        operatorOnly: true,
+      },
+      suggestions: suggestionForExactCommand(COMPUTER_TOOL_NAME, content),
+    })
+  },
+  async validateInput(input: Input, context: ToolUseContext) {
+    if (!flagEnabled('MERCURY_COMPUTER_USE')) {
+      return refuse("the Computer tool is off — MERCURY_COMPUTER_USE=0 in this session's environment removes it; unset it before the session starts")
+    }
+    const posture = desktopPostureRefusal(context)
+    if (posture !== null && context.agentId) return refuse(posture)
+    const model = context?.options?.engineModel ?? getEngineModel()
+    const route = await routeRefusal(model, context.abortController?.signal)
+    if (route !== null) return refuse(route)
+    const resolution = resolveDesktopDriver()
+    if (resolution.state === 'unavailable') {
+      return refuse(`no desktop driver: ${resolution.note}${resolution.remedy ? ` — ${resolution.remedy}` : ''}`)
+    }
+    const table = tableRefusal(input, screenOf(ownerFromToolUseContext((context ?? {}) as { owner?: OwnerKey; agentId?: string })) !== null)
+    if (table !== null) return refuse(table)
+    return { result: true as const }
+  },
+} satisfies ToolChecks<Input>
