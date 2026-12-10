@@ -1,9 +1,9 @@
 import { z } from 'zod/v4'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { buildTool } from '../kit/tool.js'
-import { renderToolResultMessage, renderToolUseMessage } from '../mcp/rows.js'
+import { COPYEDIT_TOOL_META } from '../kit/meta/copyedit.js'
 import { copyeditChecks, copyeditCompared } from './check.js'
-import { COPYEDIT_DESCRIPTION, COPYEDIT_TOOL_NAME, getCopyeditPrompt } from './prompt.js'
+import { COPYEDIT_DESCRIPTION, getCopyeditPrompt } from './prompt.js'
 import { copyeditRewrite } from './session.js'
 
 const inputSchema = lazySchema(() =>
@@ -28,7 +28,8 @@ function checkLine(draft: string, prose: string): string {
 }
 
 export const CopyeditTool = buildTool({
-  name: COPYEDIT_TOOL_NAME,
+  name: COPYEDIT_TOOL_META.name,
+  userFacingName: COPYEDIT_TOOL_META.userFacingName,
   get searchHint() {
     return 'copyedit humanise humanize rewrite page copy prose paragraphs so they sound less like AI, more natural, more human'
   },
@@ -51,9 +52,7 @@ export const CopyeditTool = buildTool({
   get inputSchema(): SchemaType {
     return inputSchema()
   },
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: COPYEDIT_TOOL_META.isReadOnly,
   interruptBehavior() {
     return 'cancel' as const
   },
@@ -79,8 +78,6 @@ export const CopyeditTool = buildTool({
       content: `<prose>\n${prose.text}\n</prose>\n${check.text}`,
     }
   },
-  renderToolUseMessage,
-  renderToolResultMessage,
   extractSearchText([prose]: Output) {
     return prose.text
   },

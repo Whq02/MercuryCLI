@@ -9,6 +9,7 @@ import { bashToolView } from './bash.js'
 import { browserToolView } from './browser.js'
 import { checkpointToolView } from './checkpoint.js'
 import { contextLeftToolView } from './contextLeft.js'
+import { copyeditToolView } from './copyedit.js'
 import { crewBoardToolView } from './crewBoard.js'
 import { cronCreateToolView, cronDeleteToolView, cronListToolView } from './cron.js'
 import { debugToolView } from './debug.js'
@@ -125,6 +126,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   contextLeftToolView,
   askAdvisorToolView,
   jevEvalToolView,
+  copyeditToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

@@ -1,5 +1,3 @@
-export const COPYEDIT_TOOL_NAME = 'Copyedit' as const
-
 export const COPYEDIT_DESCRIPTION = 'Runs one piece of user-facing prose through the Copyedit engine the user picked and returns it rewritten to read as a person wrote it'
 
 export function getCopyeditPrompt(): string {
