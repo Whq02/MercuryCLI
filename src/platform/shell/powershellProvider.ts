@@ -87,7 +87,7 @@ export function createPowerShellProvider(shellPath: string): ShellProvider {
       if (process.platform === 'win32') {
         overrides.MSYS2_ARG_CONV_EXCL = '*'
         overrides.MSYS_NO_PATHCONV = '1'
-        if ((await getPowerShellEdition()) === 'desktop') {
+        if (getPowerShellEdition() === 'desktop') {
           const env = hostEnv()
           const programFiles = env.ProgramFiles || 'C:\\Program Files'
           const systemRoot = env.SystemRoot || 'C:\\Windows'

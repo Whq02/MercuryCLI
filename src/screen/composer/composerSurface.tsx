@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react'
 import type { Command } from '../../commands/catalogue/commands.js'
-import type { Notification } from '../notifications/notifications.js'
+import type { Notification } from '../../engine/notifications/notificationQueue.js'
 import type { useHistorySearch } from './history-search/useHistorySearch.js'
 import { Box, Text } from '../themedRenderer.js'
 import type { AppState } from '../app-state/AppState.js'

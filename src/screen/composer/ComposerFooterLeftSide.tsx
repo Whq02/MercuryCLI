@@ -34,7 +34,7 @@ import { crewmateLive, useViewedCrewmate } from '../tasks/useCrewmateView.js'
 import { BASH_MODE_CHARACTER } from './inputModes.js'
 import { ExitChordNotice } from './ExitChordNotice.js'
 import { noticeBlockRows, noticeRowBlock, noticeRowDetail, noticeRowText, noticeRowWayOut } from './Notifications.js'
-import { standsUntilRemoved } from '../notifications/notifications.js'
+import { standsUntilRemoved } from '../../engine/notifications/notificationQueue.js'
 import type { InputMode } from './input-core/textInput.js'
 import { footerClusterOf } from './footerLeftSideView.js'
 const XTERMJS_HOSTS = new Set(['vscode', 'cursor', 'windsurf', 'codium', 'antigravity'])

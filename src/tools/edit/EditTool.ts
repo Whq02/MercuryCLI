@@ -1,4 +1,5 @@
-import { buildTool, type ToolUseContext } from '../kit/tool.js'
+import type { Tool, ToolUseContext } from '../kit/tool.js'
+import { listedTool } from '../kit/listedTool.js'
 import { isRemotePath, remoteIdentity } from '../../platform/remote-file-target/target.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { hasControlCharacter } from '../../platform/files/path.js'
@@ -13,7 +14,6 @@ import { areFileEditsInputsEquivalent, locateActualString } from './call/editMat
 import { EDIT_RESULT_CLOSE, editResultHead } from './editResult.js'
 import { HUNK_SPAN_ELISION, type Output, type FarHeld, hasText, editMode } from './call/fileFacts.js'
 import { validateEditInput } from './call/validate.js'
-import { editFileCall, type EditToolSelf } from './call/call.js'
 export { isFullReadEntry } from './call/fileFacts.js'
 export { readKnowledgeRefusal } from './call/readKnowledge.js'
 export { matchExactEdit, linesOfHunks } from './call/exactMatch.js'
@@ -23,12 +23,12 @@ export type { Output }
 export const APPLIED_NO_REREAD_NOTE =
   'The change is applied and its lines count as read (a failed call would have errored); no Read is needed before the next edit.'
 
-function editToolItself(): EditToolSelf {
+function editToolItself(): Tool {
   return EditTool
 }
 
-export const EditTool = buildTool({
-  name: EDIT_TOOL_META.name,
+export const EditTool = listedTool({
+  name: EDIT_TOOL_NAME,
   strict: true,
   keepEmptyInputs: ['old_string', 'new_string'],
   straightQuoteInputs: ['file_path'],
@@ -118,9 +118,6 @@ export const EditTool = buildTool({
   },
   validateInput(input: FileEditInput, context: ToolUseContext, held?: FarHeld) {
     return validateEditInput(input, context, held)
-  },
-  call(input: FileEditInput, context: ToolUseContext, canUseTool, parentAssistantMessage) {
-    return editFileCall(input, context, canUseTool, parentAssistantMessage, editToolItself)
   },
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
     if (output.noChange !== undefined) {

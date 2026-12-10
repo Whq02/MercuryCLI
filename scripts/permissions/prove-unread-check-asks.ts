@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { FIXTURE_MODEL, fixtureCli } from '../lib/builtProduct.ts'
@@ -19,10 +19,12 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail} — ${FIX}`}`)
 }
 
-const roads = ['unstartable', 'absent', 'vanished'] as const
-type Road = (typeof roads)[number]
-const why: Record<Road, RegExp> = { unstartable: /PowerShell could not be started: spawn (\S+ )?E[A-Z]+/, absent: /No PowerShell executable could be found/, vanished: /PowerShell could not be started: spawn \S+ ENOENT/ }
-const unstartablePwsh = process.platform === 'win32' ? '' : '#!/no/such/interpreter\n'
+const windows = process.platform === 'win32'
+type Road = 'unstartable' | 'absent' | 'vanished'
+const roads: Road[] = windows ? ['unstartable', 'vanished'] : ['unstartable', 'absent', 'vanished']
+const NONE_STARTS = /No PowerShell executable could be found/
+const why: Record<Road, RegExp> = { unstartable: NONE_STARTS, absent: NONE_STARTS, vanished: /PowerShell could not be started: spawn \S+ ENOENT/ }
+const unstartablePwsh = windows ? '' : '#!/no/such/interpreter\n'
 const spellings = [
   String.raw`Copy-Item source -Destination "$env:USERPROFILE\.ssh\config"`,
   String.raw`Set-Content -Path "$env:USERPROFILE\.aws\config" -Value x`,
@@ -44,7 +46,7 @@ function resultOf(requests: Array<{ body: unknown }>, id: string): string {
   return ''
 }
 
-function setupWorld(tag: string, withPwsh: boolean) {
+function setupWorld(tag: string, pwsh: 'unstartable' | 'starts' | null) {
   const dir = join(scratch, tag)
   const bin = join(dir, 'bin')
   const project = join(dir, 'project')
@@ -53,8 +55,10 @@ function setupWorld(tag: string, withPwsh: boolean) {
   for (const path of [bin, join(project, 'secret'), join(home, '.ssh'), join(home, '.aws'), config]) mkdirSync(path, { recursive: true })
   writeFileSync(join(project, 'secret', 'keys.txt'), 'fixture\n')
   writeFileSync(join(config, 'settings.json'), JSON.stringify({ guardrails: { allow: ['PowerShell'], deny: ['Read(secret/**)', 'Edit(secret/**)'] } }))
-  if (withPwsh) writeFileSync(join(bin, pwshName), unstartablePwsh, { mode: 0o755 })
-  const env = { MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1', PATH: withPwsh ? [bin, nodeDir, '/usr/bin', '/bin'].join(delimiter) : [bin, nodeDir].join(delimiter) }
+  if (pwsh === 'unstartable') writeFileSync(join(bin, pwshName), unstartablePwsh, { mode: 0o755 })
+  if (pwsh === 'starts' && windows) copyFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe'), join(bin, pwshName))
+  if (pwsh === 'starts' && !windows) writeFileSync(join(bin, pwshName), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const env = { MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_USE_POWERSHELL_TOOL: '1', PATH: pwsh !== null ? [bin, nodeDir, '/usr/bin', '/bin'].join(delimiter) : [bin, nodeDir].join(delimiter) }
   return { bin, project, home, config, env }
 }
 
@@ -63,32 +67,27 @@ async function runPromptless(env: Record<string, string>): Promise<string> {
   return resultOf(run.api.messageRequests(), 'toolu_promptless')
 }
 
+const opened = (world: ReturnType<typeof setupWorld>) => ({ cwd: world.project, argv: ['--allow-sovereign'], env: { ...world.env, HOME: world.home, USERPROFILE: world.home, MERCURY_CONFIG_DIR: world.config } })
+const firstCall = { mode: 'sovereign', calls: [shell('Get-ChildItem')] }
+
 try {
-  const present = setupWorld('present', true)
-  const unstartablePromptless = await runPromptless(present.env)
-  const presentVerdicts = await toolVerdicts(
-    [
-      { mode: 'sovereign', calls: [shell('Get-ChildItem')] },
-      ...modes.map(mode => ({ mode, calls: asking })),
-      { mode: modes[0], calls: () => { rmSync(join(present.bin, pwshName), { force: true }); return asking } },
-      ...modes.slice(1).map(mode => ({ mode, calls: asking })),
-    ],
-    { cwd: present.project, argv: ['--allow-sovereign'], env: { ...present.env, HOME: present.home, USERPROFILE: present.home, MERCURY_CONFIG_DIR: present.config } },
-  )
-  const absent = setupWorld('absent', false)
-  const absentPromptless = await runPromptless(absent.env)
-  const absentVerdicts = await toolVerdicts(
-    [{ mode: 'sovereign', calls: [shell('Get-ChildItem')] }, ...modes.map(mode => ({ mode, calls: asking }))],
-    { cwd: absent.project, argv: ['--allow-sovereign'], env: { ...absent.env, HOME: absent.home, USERPROFILE: absent.home, MERCURY_CONFIG_DIR: absent.config } },
-  )
-  const driven: Record<Road, [ToolVerdict[][], string]> = {
-    unstartable: [presentVerdicts.slice(0, 1 + modes.length), unstartablePromptless],
-    absent: [absentVerdicts, absentPromptless],
-    vanished: [[presentVerdicts[0]!, ...presentVerdicts.slice(1 + modes.length)], ''],
+  const unstartable = setupWorld('unstartable', 'unstartable')
+  const unstartablePromptless = await runPromptless(unstartable.env)
+  const unstartableVerdicts = await toolVerdicts([firstCall, ...modes.map(mode => ({ mode, calls: asking }))], opened(unstartable))
+  const vanishing = setupWorld('vanished', 'starts')
+  const vanishedVerdicts = await toolVerdicts([firstCall, ...modes.map((mode, m) => ({ mode, calls: m === 0 ? () => { rmSync(join(vanishing.bin, pwshName), { force: true }); return asking } : asking }))], opened(vanishing))
+  const absent = windows ? null : setupWorld('absent', null)
+  const driven: Partial<Record<Road, [ToolVerdict[][], string]>> = {
+    unstartable: [unstartableVerdicts, unstartablePromptless],
+    vanished: [vanishedVerdicts, ''],
+    ...(absent === null ? {} : { absent: [await toolVerdicts([firstCall, ...modes.map(mode => ({ mode, calls: asking }))], opened(absent)), await runPromptless(absent.env)] as [ToolVerdict[][], string] }),
   }
+  const meets: Record<Road, string> = { unstartable: 'a pwsh on PATH that cannot start, and no other that starts', absent: 'a PATH with no PowerShell', vanished: 'a pwsh that starts but answers nothing a parser reads' }
   for (const road of roads) {
-    const [[first, ...prompted], promptless] = driven[road]
-    check(`${road}: the first PowerShell call meets ${road === 'absent' ? 'a PATH with no PowerShell' : 'a pwsh on PATH that cannot start'}, and asks because it could not be checked`, UNCHECKED.test(first![0]!.asked ?? '') && why[road === 'absent' ? 'absent' : 'unstartable'].test(first![0]!.asked ?? ''), JSON.stringify(first![0]))
+    const [[first, ...prompted], promptless] = driven[road]!
+    const passedOver = windows && road === 'unstartable'
+    if (passedOver) check('unstartable: a pwsh on PATH that cannot start is passed over, and the PowerShell that starts runs the first call', first![0]!.asked === null && !first![0]!.refused && JSON.stringify(first![0]).includes('Directory'), JSON.stringify(first![0]).slice(0, 300))
+    else check(`${road}: the first PowerShell call meets ${meets[road]}, and asks because it could not be checked`, UNCHECKED.test(first![0]!.asked ?? '') && (road === 'vanished' || why[road].test(first![0]!.asked ?? '')), JSON.stringify(first![0]))
     for (const [m, mode] of modes.entries()) {
       for (const [c, command] of spellings.entries()) {
         const verdict = prompted[m]![c]!
@@ -99,9 +98,11 @@ try {
         check(`${road} · ${mode}, PowerShell allowed tool-wide and secret/** denied: the deny rule is not passed over: ${command}`, verdict.asked !== null || verdict.refused, JSON.stringify(verdict).slice(0, 300))
       }
       const plain = prompted[m]!.at(-1)!
-      check(`${road} · ${mode}, PowerShell allowed tool-wide: a command no floor could read asks, answered by no rule and no mode, and says why (${road === 'vanished' ? 'the pwsh is gone before its start' : road}): Get-ChildItem`, UNCHECKED.test(plain.asked ?? '') && why[road].test(plain.asked ?? ''), JSON.stringify(plain).slice(0, 300))
+      if (passedOver) check(`unstartable · ${mode}, PowerShell allowed tool-wide: Get-ChildItem is checked by the PowerShell that starts and runs`, plain.asked === null && !plain.refused, JSON.stringify(plain).slice(0, 300))
+      else check(`${road} · ${mode}, PowerShell allowed tool-wide: a command no floor could read asks, answered by no rule and no mode, and says why (${road === 'vanished' ? 'the pwsh is gone before its start' : road}): Get-ChildItem`, UNCHECKED.test(plain.asked ?? '') && why[road].test(plain.asked ?? ''), JSON.stringify(plain).slice(0, 300))
     }
-    if (road !== 'vanished') check(`${road} · a headless run in sovereign mode with nobody to ask, PowerShell allowed tool-wide: refused, and the words say the command could not be checked and why`, UNCHECKED.test(promptless) && why[road].test(promptless), promptless.slice(0, 300))
+    if (passedOver) check('unstartable · a headless run in sovereign mode, PowerShell allowed tool-wide: the PowerShell that starts runs Get-ChildItem', !UNCHECKED.test(promptless) && !promptless.includes('tool_use_error'), promptless.slice(0, 300))
+    else if (road !== 'vanished') check(`${road} · a headless run in sovereign mode with nobody to ask, PowerShell allowed tool-wide: refused, and the words say the command could not be checked and why`, UNCHECKED.test(promptless) && why[road].test(promptless), promptless.slice(0, 300))
   }
 } finally {
   removeScratch(scratch)

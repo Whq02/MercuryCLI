@@ -1,4 +1,4 @@
-import { fork, spawnSync } from 'node:child_process'
+import { fork, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -18,21 +18,21 @@ if (mode === '--owner') {
   mkdirSync(directory, { recursive: true })
   const child = fork(processScript, [], { execPath: node, execArgv: [], stdio: ['pipe', 'ignore', 'pipe', 'ipc'], env: { ...process.env, HOME: home, USERPROFILE: home } })
   let begun = 0, reply: any, started = false
+  const say = (record: object, then?: () => void): void => { process.stdout.write(JSON.stringify(record) + '\n', then) }
   child.stderr?.on('data', chunk => process.stderr.write(chunk))
   child.on('message', (message: any) => {
     if (message.started && !started) {
       started = true
       begun = performance.now()
-      process.send?.({ started: true, pid: child.pid })
+      say({ started: true, pid: child.pid }, scenario === 'exit' ? () => process.exit(0) : undefined)
       if (scenario === 'cancel') child.kill('SIGKILL')
       else if (scenario === 'disconnect') child.disconnect()
-      else if (scenario === 'exit') process.exit(0)
     } else if (message.result || message.error) reply = message
   })
   child.once('exit', code => {
     child.stdin?.destroy()
     child.stderr?.destroy()
-    process.send?.({ ended: true, code, elapsed: performance.now() - begun, reply }, () => process.exit(started ? 0 : 1))
+    say({ ended: true, code, elapsed: performance.now() - begun, reply }, () => process.exit(started ? 0 : 1))
   })
   child.send({ pack, directory, query: scenario === 'success' ? '.' : 'until(false; .)', offset: 0, limit: 100, raw: false, compact: true })
   child.stdin!.end('{}')
@@ -50,11 +50,12 @@ if (mode === '--owner') {
     for (const scenario of ['success', 'cancel', 'disconnect', 'exit', 'killed']) {
       const home = realpathSync(mkdtempSync(join(base, 'query-life-')))
       let childPid: number | undefined, received: any, started = false, childGone: Promise<number> | undefined
-      const owner = fork(script, ['--owner', scenario], { execPath: node, execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { ...process.env, HOME: home, USERPROFILE: home, READ_QUERY_HOME: home } })
+      const owner = spawn(node, [script, '--owner', scenario], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: home, USERPROFILE: home, READ_QUERY_HOME: home } })
       let stderr = ''
+      let said = ''
       owner.once('error', cause => cannotStart(node, cause))
       owner.stderr?.on('data', chunk => { stderr += String(chunk) })
-      owner.on('message', (message: any) => {
+      const hear = (message: any): void => {
         if (message.started) {
           started = true
           childPid = message.pid
@@ -63,6 +64,13 @@ if (mode === '--owner') {
           if (scenario === 'killed') owner.kill('SIGKILL')
         }
         if (message.ended) received = message
+      }
+      owner.stdout?.on('data', chunk => {
+        said += String(chunk)
+        for (let at = said.indexOf('\n'); at >= 0; at = said.indexOf('\n')) {
+          hear(JSON.parse(said.slice(0, at)))
+          said = said.slice(at + 1)
+        }
       })
       await new Promise<void>(resolve => owner.once('close', () => resolve()))
       const goneAfter = childGone === undefined ? undefined : await childGone

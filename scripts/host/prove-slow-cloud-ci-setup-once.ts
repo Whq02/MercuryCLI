@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { openCloudBox } from './cloudBox.ts'
+import { openCloudBox, proofMark } from './cloudBox.ts'
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
@@ -10,6 +10,9 @@ const check = (label: string, ok: boolean, detail: unknown): void => {
 type Row = { type: string; shard?: number; code?: number; stream?: string; text?: string; reason?: string; runner?: string }
 const rowsOf = (out: string): Row[] => out.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line) as Row)
 
+const SETUP_RUNS = proofMark('setup-runs')
+const SETUP_FAIL_RUNS = proofMark('setup-fail-runs')
+const SHARDS_RAN = proofMark('shards-ran')
 const box = openCloudBox('cloud ci setup once', {})
 try {
   const repo = join(box.work, 'repo')
@@ -18,14 +21,14 @@ try {
   const ok = await box.mercury(
     ...ci,
     '--setup',
-    'echo ran >> /tmp/setup-runs; printf built-once > built.txt; echo setup-ready',
+    `echo ran >> ${SETUP_RUNS}; printf built-once > built.txt; echo setup-ready`,
     '--',
     'sh',
     '-c',
     'test "$(cat built.txt)" = built-once; printf "s%s" "$CI_SHARD_INDEX" > "shard-$CI_SHARD_INDEX.out"; echo "shard=$CI_SHARD_INDEX/$CI_SHARD_TOTAL"',
   )
   const okRows = rowsOf(ok.stdout)
-  const setupCount = (await box.sh('wc -l < /tmp/setup-runs 2>/dev/null || echo 0')).trim()
+  const setupCount = (await box.sh(`wc -l < ${SETUP_RUNS} 2>/dev/null || echo 0`)).trim()
   const setupStartIdx = okRows.findIndex(row => row.type === 'setup-start')
   const setupVerdictIdx = okRows.findIndex(row => row.type === 'setup-verdict')
   const firstShardStartIdx = okRows.findIndex(row => row.type === 'start')
@@ -49,15 +52,15 @@ try {
   const broke = await box.mercury(
     ...ci,
     '--setup',
-    'echo fail >> /tmp/setup-fail-runs; echo setup-broke >&2; exit 7',
+    `echo fail >> ${SETUP_FAIL_RUNS}; echo setup-broke >&2; exit 7`,
     '--',
     'sh',
     '-c',
-    'echo shard-ran >> /tmp/shards-ran',
+    `echo shard-ran >> ${SHARDS_RAN}`,
   )
   const brokeRows = rowsOf(broke.stdout)
-  const failCount = (await box.sh('wc -l < /tmp/setup-fail-runs 2>/dev/null || echo 0')).trim()
-  const shardsRan = (await box.sh('test -e /tmp/shards-ran && echo yes || echo no')).trim()
+  const failCount = (await box.sh(`wc -l < ${SETUP_FAIL_RUNS} 2>/dev/null || echo 0`)).trim()
+  const shardsRan = (await box.sh(`test -e ${SHARDS_RAN} && echo yes || echo no`)).trim()
   const brokeVerdicts = brokeRows.filter(row => row.type === 'setup-verdict')
   check(
     'a failing --setup runs once, fails the run with its own setup-verdict row (exit 7), starts zero shards, and finishes failed',

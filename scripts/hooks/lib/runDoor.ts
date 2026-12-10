@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { spawnCuttable, spawnDirect } from '../../lib/cutRun.ts'
 import { startFixtureApi, type CapturedRequest, type ScriptedTurn } from '../../lib/fixtureApi.ts'
 
 export type Row = Record<string, unknown>
@@ -76,47 +76,40 @@ export async function runDoor(paths: { home: string; cwd: string }, scene: RunDo
   const fixture = await startFixtureApi(scene.turns)
   writeFileSync(join(paths.home, 'settings.json'), JSON.stringify({ events: { hooks: scene.hooks } }))
   scene.beforeRun?.(paths)
-  let stdout = ''
-  let stderr = ''
-  const started = Date.now()
-  const child = spawn('node', [dist, 'run', '--format', 'rows', ...(scene.args ?? []), scene.prompt ?? 'a fixture prompt'], {
-    cwd: paths.cwd,
-    env: {
-      ...process.env,
-      MERCURY_CONFIG_DIR: paths.home,
-      MERCURY_CREDENTIAL_STORE: 'file',
-      ANTHROPIC_API_KEY: 'proof-key-ci-gate-not-a-real-key',
-      ANTHROPIC_BASE_URL: fixture.url,
-      MERCURY_LOCAL_PROBE_TARGETS: 'none',
-      MERCURY_TRUST_DIALOG_ACCEPTED: '1',
-      ...(scene.env ?? {}),
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  child.stdout.on('data', bytes => { stdout += String(bytes) })
-  child.stderr.on('data', bytes => { stderr += String(bytes) })
-  const guard = setTimeout(() => { child.kill('SIGKILL') }, scene.timeoutMs ?? 90_000)
-  const poke = scene.signalAfterMs ? setTimeout(() => { child.kill(scene.signalAfterMs!.signal) }, scene.signalAfterMs.ms) : undefined
+  const args = [dist, 'run', '--format', 'rows', ...(scene.args ?? []), scene.prompt ?? 'a fixture prompt']
+  const env = {
+    ...process.env,
+    MERCURY_CONFIG_DIR: paths.home,
+    MERCURY_CREDENTIAL_STORE: 'file',
+    ANTHROPIC_API_KEY: 'proof-key-ci-gate-not-a-real-key',
+    ANTHROPIC_BASE_URL: fixture.url,
+    MERCURY_LOCAL_PROBE_TARGETS: 'none',
+    MERCURY_TRUST_DIALOG_ACCEPTED: '1',
+    ...(scene.env ?? {}),
+  }
+  const cuts = [scene.signalAfterMs, scene.signalWhen, scene.signalAfterRequest].some(road => road !== undefined && road.signal !== 'SIGKILL')
+  const door = (cuts ? spawnCuttable : spawnDirect)('node', args, { cwd: paths.cwd, env })
+  const guard = setTimeout(() => { door.cut('SIGKILL') }, scene.timeoutMs ?? 90_000)
+  const poke = scene.signalAfterMs ? setTimeout(() => { door.cut(scene.signalAfterMs!.signal) }, scene.signalAfterMs.ms) : undefined
   const watch = scene.signalWhen ? setInterval(() => {
     if (!scene.signalWhen!.ready()) return
     clearInterval(watch)
-    child.kill(scene.signalWhen!.signal)
+    door.cut(scene.signalWhen!.signal)
   }, scene.signalWhen.pollMs ?? 50) : undefined
   let afterRequest: ReturnType<typeof setTimeout> | undefined
   let closed = false
   if (scene.signalAfterRequest) {
     const { request, delayMs, signal } = scene.signalAfterRequest
     void fixture.messageRequestStarted(request).then(() => {
-      if (!closed) afterRequest = setTimeout(() => { child.kill(signal) }, delayMs ?? 0)
+      if (!closed) afterRequest = setTimeout(() => { door.cut(signal) }, delayMs ?? 0)
     })
   }
-  const code = await new Promise<number | null>(resolve => child.once('close', resolve))
+  const { code, stdout, stderr, tookMs } = await door.done
   closed = true
   clearTimeout(guard)
   if (poke) clearTimeout(poke)
   if (watch) clearInterval(watch)
   if (afterRequest) clearTimeout(afterRequest)
-  const tookMs = Date.now() - started
   const requests = fixture.messageRequests().length
   await fixture.close()
   const rows: Row[] = stdout.trim().split('\n').filter(Boolean).map(line => {

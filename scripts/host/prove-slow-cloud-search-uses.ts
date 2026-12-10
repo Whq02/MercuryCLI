@@ -1,11 +1,11 @@
 import { createServer } from 'node:http'
-import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
+import { anthropicReply, holdOpen, openCloudBox, proofMark, rowsOf, until } from './cloudBox.ts'
 
 const CLAUDE = 'claude-opus-4-8'
 const GPT = 'gpt-5.5'
 const MOST_USES = 8
 const FEE_USD = 0.01
-const GO = '/tmp/proof-go'
+const GO = proofMark('go')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {

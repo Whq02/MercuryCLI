@@ -15,7 +15,7 @@ import type { FileHistoryState } from '../../sessions/transcripts/fileHistory.js
 import type { SessionHooksState } from '../../integrations/event-hooks/sessionHooks.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { shouldEnableThinkingByDefault } from '../../models/effort/thinking.js'
-import type { Notification } from '../notifications/notifications.js'
+import type { Notification } from '../../engine/notifications/notificationQueue.js'
 import type { ElicitationRequestEvent } from '../../integrations/mcp/elicitationHandler.js'
 import type { ServerResource } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import type { RosterEntry, Health } from '../../integrations/extensions/types.js'

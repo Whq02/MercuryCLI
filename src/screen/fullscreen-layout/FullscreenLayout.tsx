@@ -24,7 +24,7 @@ import { commandPopupClaim, subscribeCommandPopup } from '../cockpit/commandPopu
 import { SettingsPopupSlot } from '../overlays/SettingsPopupSlot.js'
 import { useViewedCrewmate } from '../tasks/useCrewmateView.js'
 import { AppStoreContext, useAppStateMaybeOutsideOfProvider } from '../app-state/AppState.js'
-import { enqueueNotification } from '../notifications/notifications.js'
+import { enqueueNotification } from '../../engine/notifications/notificationQueue.js'
 import type { Message as WireMessage, NormalizedMessage } from '../../engine/message-shapes/message.js'
 import { isNullRenderingAttachment, isNullRenderingSystemRow } from '../messages/nullRenderingAttachments.js'
 import type { UnseenDivider } from './panes.js'

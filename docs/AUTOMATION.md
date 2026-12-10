@@ -206,7 +206,9 @@ be written still prints its outcome and exits `1`. A command line the parser can
 whatever the format; a refusal Mercury composes prints one `refused` outcome
 row first. SIGINT, SIGTERM and SIGHUP exit 130,
 143 and 129 after the interrupted turn's outcome is flushed, and a shell tool
-still running ends with the run. A one-shot run has no host to
+still running ends with the run. On Windows, Ctrl+Break (SIGBREAK) does the
+same and exits 149; it is the signal a host can send a run it started in its
+own process group (`CTRL_BREAK_EVENT`). A one-shot run has no host to
 answer interactive permission asks: a refused tool call is listed in `denials`,
 and when the refusal was an ask nobody could answer (a run with no host in a
 mode that asks, `--mode dontAsk`, or a host's ask that expired) and no later

@@ -13,8 +13,10 @@ let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : `: ${detail}`}`); if (!ok) failures++ }
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'rule-paths-')))
+const windows = process.platform === 'win32'
+const slashed = (path: string): string => path.replaceAll('\\', '/')
 
-async function readUnder(rule: (secret: string) => string): Promise<{ read: boolean; stderr: string }> {
+async function readUnder(rule: (secret: string) => string): Promise<{ read: boolean; stderr: string; secret: string }> {
   const scene = realpathSync(mkdtempSync(join(root, 'scene-')))
   const home = join(scene, 'home'), project = join(scene, 'project')
   mkdirSync(home)
@@ -34,7 +36,7 @@ async function readUnder(rule: (secret: string) => string): Promise<{ read: bool
   })
   const read = JSON.stringify(api.messageRequests().map(request => request.body)).includes('SECRET_MARKER_93')
   await api.close()
-  return { read, stderr }
+  return { read, stderr, secret }
 }
 
 try {
@@ -44,13 +46,23 @@ try {
     ['Read(/secret.txt), read from the project folder', () => 'Read(/secret.txt)'],
     ['Read(//<absolute path>)', secret => `Read(/${secret})`],
     ['Read(**/secret.txt)', () => 'Read(**/secret.txt)'],
+    ...(windows ? [['Read(//C:/<absolute path>), the spelling the start note gives on Windows', (secret: string) => `Read(//${slashed(secret)})`] as [string, (secret: string) => string]] : []),
   ]
   for (const [spelling, rule] of refusing) {
     const outcome = await readUnder(rule)
     check(`a project deny rule written ${spelling} refuses a Read of secret.txt at the project root`, !outcome.read, outcome.stderr.slice(-300))
   }
-  const misread = await readUnder(secret => `Read(${secret})`)
-  check('a deny rule that writes an absolute path with one slash is named at start, with the spelling that reaches that path', misread.stderr.includes('Read(/') && misread.stderr.includes('secret.txt') && misread.stderr.includes('write Read(//'), misread.stderr.slice(-400))
+  const misreads: Array<[string, (secret: string) => string, (secret: string) => string]> = windows
+    ? [
+        ["as Git Bash spells it (/c/…)", secret => `Read(/${secret[0]!.toLowerCase()}${slashed(secret.slice(2))})`, secret => `Read(//${slashed(secret)})`],
+        ['without its drive', secret => `Read(${slashed(secret.slice(2))})`, secret => `Read(/${slashed(secret.slice(2))})`],
+      ]
+    : [['as it is', secret => `Read(${secret})`, secret => `Read(/${secret})`]]
+  for (const [how, rule, reaching] of misreads) {
+    const misread = await readUnder(rule)
+    const suggested = /write (Read\([^)]*\))/.exec(misread.stderr)?.[1]
+    check(`a deny rule that writes an absolute path ${how} with one slash is named at start, with the spelling that reaches that path`, misread.stderr.includes(rule(misread.secret)) && suggested === reaching(misread.secret), misread.stderr.slice(-400))
+  }
 } finally {
   rmSync(root, { recursive: true, force: true })
 }

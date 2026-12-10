@@ -2,11 +2,11 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
-import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
+import { anthropicReply, holdOpen, openCloudBox, proofMark, rowsOf, until } from './cloudBox.ts'
 
 const MODEL = 'claude-opus-4-8'
 const CAP_PX = 3000
-const GO = '/tmp/proof-go'
+const GO = proofMark('go')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {

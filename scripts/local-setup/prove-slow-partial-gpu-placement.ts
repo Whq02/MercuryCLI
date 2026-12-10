@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 import { spawn, type ChildProcess } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
-import { standInMachineEnv, type StandInMachineSpec } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn, type StandInMachineSpec } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { searchPath } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const DIST = resolve(process.env.MERCURY_DIST ?? 'dist/mercury.mjs')
@@ -61,11 +62,13 @@ function seedHfStub(hfRoot: string, model: typeof QWEN2B): void {
 
 function writeLiveStandInLlama(dir: string, opts: { deviceLine: string; capture: string; offloadedLine?: string; projectedMib?: number; totalMib?: number; freeMib?: number; targetMib?: number }): void {
   const script = join(dir, 'stand-in.mjs')
-  const bin = join(dir, 'llama-server')
+  writeFileSync(join(dir, 'stand-in.json'), JSON.stringify({ targetMib: 205, projectedMib: 1420, totalMib: 2047, freeMib: 1660, ...opts }))
   writeFileSync(
     script,
-    `import { appendFileSync } from 'node:fs'
+    `import { appendFileSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { dirname, join } from 'node:path'
+const given = JSON.parse(readFileSync(join(dirname(process.argv[1]), 'stand-in.json'), 'utf8'))
 const args = process.argv.slice(2)
 const after = name => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
 if (args.includes('--version')) {
@@ -78,22 +81,22 @@ if (args.includes('--help')) {
 }
 if (args.includes('--list-devices')) {
   console.log('Available devices:')
-  console.log(${JSON.stringify(`  ${opts.deviceLine}`)})
+  console.log('  ' + given.deviceLine)
   process.exit(0)
 }
 if (args.includes('-lv')) {
-  const target = Number(after('--fit-target') ?? ${opts.targetMib ?? 205})
-  const proj = ${opts.projectedMib ?? 1420}
-  const total = ${opts.totalMib ?? 2047}
-  const free = ${opts.freeMib ?? 1660}
+  const target = Number(after('--fit-target') ?? given.targetMib)
+  const proj = given.projectedMib
+  const total = given.totalMib
+  const free = given.freeMib
   console.error('memory breakdown [MiB]')
   console.error(\`| - CUDA0 (NVIDIA GeForce GTX 965M) | \${total} = \${free} + (0 + 0 + 0) |\`)
   console.error(\`projected to use \${proj} MiB of device memory vs. \${free} MiB of free device memory\`)
   console.error(\`will leave \${Math.max(0, free - proj)} >= \${target} MiB of free device memory\`)
   process.exit(0)
 }
-appendFileSync(${JSON.stringify(opts.capture)}, JSON.stringify(args) + '\\n')
-${opts.offloadedLine ? `console.error(${JSON.stringify(opts.offloadedLine)})` : ''}
+appendFileSync(given.capture, JSON.stringify(args) + '\\n')
+if (given.offloadedLine) console.error(given.offloadedLine)
 const port = Number(after('--port') ?? 8080)
 const ctx = Number(after('--ctx-size') ?? after('-c') ?? 32768)
 const modelPath = after('--model') ?? after('-m') ?? ''
@@ -112,8 +115,7 @@ server.listen(port, '127.0.0.1')
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0))
 `,
   )
-  writeFileSync(bin, `#!/bin/sh\nexec '${nodeBinPath()}' '${script}' "$@"\n`)
-  chmodSync(bin, 0o755)
+  writeLlamaServerStandIn(dir, script)
 }
 
 async function runServeAndHealth(dir: string, hfRoot: string, repo: string, context: number, standIn: StandInMachineSpec, deviceLine: string, offloadedLine?: string) {
@@ -129,9 +131,11 @@ async function runServeAndHealth(dir: string, hfRoot: string, repo: string, cont
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     HOME: home,
+    USERPROFILE: home,
+    LOCALAPPDATA: join(home, 'AppData', 'Local'),
     MERCURY_CONFIG_DIR: cfg,
     HF_HUB_CACHE: hfRoot,
-    PATH: `${bin}:${dirname(nodeBinPath())}:/usr/bin:/bin`,
+    PATH: searchPath(bin, dirname(nodeBinPath()), '/usr/bin', '/bin'),
     ...standInMachineEnv(standIn),
   }
   delete env.MERCURY_HOME
@@ -243,8 +247,9 @@ try {
     {
       env: {
         HOME: ceHome,
+        USERPROFILE: ceHome,
         MERCURY_CONFIG_DIR: ceCfg,
-        PATH: `${ceBin}:/usr/bin:/bin:${dirname(nodeBinPath())}`,
+        PATH: searchPath(ceBin, '/usr/bin', '/bin', dirname(nodeBinPath())),
         ...standInMachineEnv({ kind: 'discrete', platform: 'win32', ramGib: 16, freeRamGib: 12, gpuName: 'NVIDIA GeForce RTX 3060 Laptop GPU', vramGib: 6 }),
       },
     },

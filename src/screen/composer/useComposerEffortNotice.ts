@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { usePublish } from '../effects/effects.js'
-import type { Notification } from '../notifications/notifications.js'
+import type { Notification } from '../../engine/notifications/notificationQueue.js'
 import type { AppState } from '../app-state/AppState.js'
 import { composerEffortNotice } from './composerEffortNotice.js'
 

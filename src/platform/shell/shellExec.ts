@@ -22,7 +22,7 @@ import { getSessionEnvVars } from '../environment/sessionEnvVars.js'
 import { createBashShellProvider } from './bashProvider.js'
 import { createEngineCommandProvider, perCommandEngineBinary, resolveShellEngine, runEngineCommand, resolveEngineSessionCeiling } from './engineSession.js'
 import { getInitialSettings } from '../settings/settings.js'
-import { getCachedPowerShellPath } from './powershellDetection.js'
+import { powerShellPath } from './powershellDetection.js'
 import { createPowerShellProvider } from './powershellProvider.js'
 import type { ShellProvider, ShellType } from './shellProvider.js'
 import type { ClosingPlace, FrameHandOver } from './shellProvider.js'
@@ -59,7 +59,7 @@ export async function settleLoginFiles(): Promise<void> {
 }
 
 const getPsProvider = memoize(async (): Promise<ShellProvider> => {
-  const path = await getCachedPowerShellPath()
+  const path = powerShellPath()
   if (!path) throw new Error('PowerShell is not available on this system')
   return createPowerShellProvider(path)
 })

@@ -7,7 +7,7 @@ import { registerStructuredOutputGuard } from '../../permissions/guards/structur
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
 import { declaredRouteOf } from '../../models/roads/routeLaw.js'
 import { STRUCTURED_OUTPUT_TOOL_NAME } from '../../tools/kit/names/structuredOutput.js'
-import { getSchemaBoundStructuredOutputTool } from '../../tools/structured-output/StructuredOutputTool.js'
+import { getSchemaBoundStructuredOutputTool } from '../../tools/structured-output/schemaBound.js'
 import { createAbortController } from '../../platform/async/abortController.js'
 import { createCombinedAbortSignal } from '../../platform/async/combinedAbortSignal.js'
 import { errorMessage } from '../../platform/errors/errors.js'

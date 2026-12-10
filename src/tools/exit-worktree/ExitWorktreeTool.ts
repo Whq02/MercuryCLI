@@ -1,31 +1,16 @@
 import { z } from 'zod/v4'
 
-import { buildTool } from '../kit/tool.js'
-import {
-  getOriginalCwd,
-  getProjectRoot,
-  setOriginalCwd,
-  setProjectRoot,
-} from '../../boot/process-state/processState.js'
-import { clearInstructionFileCaches } from '../../sessions/instructions/instructionFiles.js'
+import { listedTool } from '../kit/listedTool.js'
 import { execFileNoThrow } from '../../platform/processes/execFileNoThrow.js'
-import { regroundGitWatch } from '../../platform/git/gitFilesystem.js'
-import { refreshHooksSnapshot } from '../../integrations/event-hooks/hooksConfigSnapshot.js'
-import { setCwd } from '../../platform/shell/shellExec.js'
 import { plural } from '../../platform/text/strings.js'
-import {
-  cleanupWorktree,
-  getCurrentWorktreeSession,
-  keepWorktree,
-  type WorktreeSession,
-} from '../../platform/git/worktree/worktree.js'
-import { foldLeftIn, foldLeftWords, foldReconcilerOf, foldVerdictLine, foldWaitingWords, foldWithSettings, sessionLeaseDoor, type FoldVerdict } from '../../crew/fold/door.js'
+import { getCurrentWorktreeSession, type WorktreeSession } from '../../platform/git/worktree/worktree.js'
+import type { FoldVerdict } from '../../crew/fold/door.js'
 import { EXIT_WORKTREE_TOOL_NAME } from './constants.js'
 import { getExitWorktreeToolPrompt } from './prompt.js'
 import { EXIT_WORKTREE_TOOL_META } from '../kit/meta/exitWorktree.js'
 
 
-const inputSchema = z.strictObject({
+export const inputSchema = z.strictObject({
   action: z.enum(['keep', 'remove', 'merge']),
   discard_changes: z
     .boolean()
@@ -48,7 +33,7 @@ export type Output = {
   message: string
 }
 
-const NO_SESSION_MESSAGE =
+export const NO_SESSION_MESSAGE =
   'No active worktree session — this call is a no-op. ExitWorktree only ends a session created by the EnterWorktree tool in the CURRENT session; it will not touch manually-created worktrees or worktrees from a previous session. No filesystem changes were made.'
 
 const outputSchema = z.object({
@@ -69,7 +54,7 @@ type WorktreeChangeCounts = {
   unmergedCommits: number
 }
 
-async function countWorktreeChanges(session: WorktreeSession): Promise<WorktreeChangeCounts | null> {
+export async function countWorktreeChanges(session: WorktreeSession): Promise<WorktreeChangeCounts | null> {
   const statusResult = await execFileNoThrow('git', ['-C', session.worktreePath, 'status', '--porcelain'])
   if (statusResult.code !== 0) return null
   if (!session.originalHeadCommit) return null
@@ -89,18 +74,7 @@ async function countWorktreeChanges(session: WorktreeSession): Promise<WorktreeC
   return { uncommittedFiles, unmergedCommits }
 }
 
-function restoreOriginalDirectory(originalCwd: string, projectRootWasOriginal: boolean): void {
-  setCwd(originalCwd)
-  setOriginalCwd(originalCwd)
-  regroundGitWatch()
-  if (projectRootWasOriginal) {
-    setProjectRoot(originalCwd)
-    refreshHooksSnapshot()
-  }
-  clearInstructionFileCaches()
-}
-
-export const ExitWorktreeTool = buildTool({
+export const ExitWorktreeTool = listedTool({
   name: EXIT_WORKTREE_TOOL_NAME,
   shouldDefer: true,
   maxResultSizeChars: 100_000,
@@ -158,92 +132,6 @@ export const ExitWorktreeTool = buildTool({
       }
     }
     return { result: true }
-  },
-  async call(input, context, canUseTool, parentMessage) {
-    const session = getCurrentWorktreeSession()
-    if (!session) {
-      throw new Error(NO_SESSION_MESSAGE)
-    }
-    const projectRootWasOriginal = getProjectRoot() === getOriginalCwd()
-    if (input.action === 'keep') {
-      await keepWorktree()
-      restoreOriginalDirectory(session.originalCwd, projectRootWasOriginal)
-      let message = `Exited the worktree. Your work is preserved at ${session.worktreePath}${session.worktreeBranch ? ` on branch ${session.worktreeBranch}` : ''}. The session is back in ${session.originalCwd}.`
-      if (session.tmuxSessionName) {
-        message += ` The tmux session "${session.tmuxSessionName}" is still running — reattach with: tmux attach -t ${session.tmuxSessionName}`
-      }
-      const data: Output = {
-        action: 'keep',
-        originalCwd: session.originalCwd,
-        worktreePath: session.worktreePath,
-        ...(session.worktreeBranch !== undefined ? { worktreeBranch: session.worktreeBranch } : {}),
-        ...(session.tmuxSessionName !== undefined ? { tmuxSessionName: session.tmuxSessionName } : {}),
-        message,
-      }
-      return { data }
-    }
-    if (input.action === 'merge') {
-      let verdict: FoldVerdict
-      try {
-        verdict = await foldWithSettings(
-          {
-            worktreePath: session.worktreePath,
-            name: session.worktreeName,
-            ...(session.originalBranch !== undefined ? { target: session.originalBranch } : {}),
-          },
-          { reconcile: foldReconcilerOf(context, canUseTool, parentMessage), leases: sessionLeaseDoor(), signal: context.abortController.signal, onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)) },
-        )
-      } finally {
-        context.onSeatWait?.(null)
-      }
-      const landed = verdict.status === 'landed'
-      const left = landed ? await foldLeftIn(session.worktreePath, verdict) : null
-      const emptied = left !== null && left.files.length + left.commits === 0
-      if (emptied) {
-        if (session.tmuxSessionName) await execFileNoThrow('tmux', ['kill-session', '-t', session.tmuxSessionName])
-        await cleanupWorktree()
-        restoreOriginalDirectory(session.originalCwd, projectRootWasOriginal)
-      }
-      const stays = `The session stays in the worktree at ${session.worktreePath}.`
-      const kept = left === null ? 'The worktree could not be read after the fold, so it is kept' : foldLeftWords(left, verdict.target ?? 'its target')
-      const where = emptied ? `The worktree is removed and the session is back in ${session.originalCwd}.` : landed ? `${kept}. ${stays}` : stays
-      const data: Output = {
-        action: 'merge',
-        originalCwd: session.originalCwd,
-        worktreePath: session.worktreePath,
-        ...(session.worktreeBranch !== undefined ? { worktreeBranch: session.worktreeBranch } : {}),
-        verdict,
-        ...(landed && !emptied ? { worktreeKept: true } : {}),
-        message: `${foldVerdictLine(verdict)}\n${where}`,
-      }
-      return { data }
-    }
-    const counts = (await countWorktreeChanges(session)) ?? { uncommittedFiles: 0, unmergedCommits: 0 }
-    if (session.tmuxSessionName) {
-      await execFileNoThrow('tmux', ['kill-session', '-t', session.tmuxSessionName])
-    }
-    await cleanupWorktree()
-    restoreOriginalDirectory(session.originalCwd, projectRootWasOriginal)
-    const discardParts: string[] = []
-    if (counts.unmergedCommits > 0) {
-      discardParts.push(`${counts.unmergedCommits} ${plural(counts.unmergedCommits, 'commit')}`)
-    }
-    if (counts.uncommittedFiles > 0) {
-      discardParts.push(`${counts.uncommittedFiles} uncommitted ${plural(counts.uncommittedFiles, 'file')}`)
-    }
-    const branchClause = session.worktreeBranch ? ` (branch ${session.worktreeBranch})` : ''
-    const discardClause = discardParts.length > 0 ? `, discarding ${discardParts.join(' and ')}` : ''
-    const message = `Exited and removed the worktree at ${session.worktreePath}${branchClause}${discardClause}. The session is back in ${session.originalCwd}.`
-    const data: Output = {
-      action: 'remove',
-      originalCwd: session.originalCwd,
-      worktreePath: session.worktreePath,
-      ...(session.worktreeBranch !== undefined ? { worktreeBranch: session.worktreeBranch } : {}),
-      discardedFiles: counts.uncommittedFiles,
-      discardedCommits: counts.unmergedCommits,
-      message,
-    }
-    return { data }
   },
   mapToolResultToToolResultBlockParam(output, toolUseID) {
     return {

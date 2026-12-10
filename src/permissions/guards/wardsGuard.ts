@@ -2,7 +2,7 @@
 import { resolveProjectConfigPath } from '../../platform/settings/projectConfig.js'
 import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, sep } from 'node:path'
-import { enqueueNotification } from '../../screen/notifications/notifications.js'
+import { enqueueNotification } from '../../engine/notifications/notificationQueue.js'
 import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { untrustedWorkspaceHeadless } from '../../platform/config/trust.js'
 import { getCwd } from '../../platform/files/cwd.js'

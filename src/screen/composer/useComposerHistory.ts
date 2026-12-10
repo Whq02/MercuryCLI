@@ -1,6 +1,6 @@
 import type React from 'react'
 import { useCallback, useMemo } from 'react'
-import type { Notification } from '../notifications/notifications.js'
+import type { Notification } from '../../engine/notifications/notificationQueue.js'
 import { useArrowKeyHistory } from './useArrowKeyHistory.js'
 import type { useInputUndo } from './useInputUndo.js'
 import * as pendingInput from './input-core/pending-input.js'

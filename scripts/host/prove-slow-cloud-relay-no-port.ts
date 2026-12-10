@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { anthropicReply, openCloudBox, rowsOf, until } from './cloudBox.ts'
+import { anthropicReply, openCloudBox, proofMark, rowsOf, until } from './cloudBox.ts'
 
 const MODEL = 'claude-opus-4-8'
-const MARK = `/tmp/cloud-relay-no-port-${process.pid}`
+const MARK = proofMark('relayed')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
