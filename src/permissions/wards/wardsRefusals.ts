@@ -66,7 +66,7 @@ const MENTIONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w.-])(crontab)(?![\w.-])/i, 'cron-persist'],
   [/(?<![\w.-])(systemctl)(?![\w.-])|(systemd\/(?:system|user))|(\/etc\/init\.d)/i, 'systemd-persist'],
   [/(?<![\w.-])(launchctl)(?![\w.-])|(Library\/Launch(?:Agents|Daemons))|(\.config\/autostart)/i, 'autostart-persist'],
-  [/(?<![\w.-])(nohup|setsid|disown)(?![\w.-])/i, 'self-daemonize'],
+  [/(?<![\w.-])(nohup|setsid|disown|schtasks|wmic|register-scheduledtask|register-scheduledjob)(?:\.exe)?(?![\w.-])|(win32_process)[^\n]*\bcreate\b|\bcreate\b[^\n]*(win32_process)/i, 'self-daemonize'],
   [/(?<![\w.-])(npx|bunx|dlx)(?![\w.-])/i, 'npm-exec-yes'],
   [/(\.git\/(?:hooks|config))/i, 'git-internals-write'],
   [/(core\.hookspath)/i, 'git-hooks-path'],
@@ -712,6 +712,17 @@ function formatWard(layer: Layer): boolean {
   return program === 'format' && argv.slice(1).some(word => /^[A-Za-z]:$/.test(word))
 }
 
+function brokeredStart(layer: Layer): boolean {
+  const { program, argv } = layer
+  const words = argv.slice(1).map(word => word.toLowerCase().replace(/^(?:\/\/?|--?)/, '-'))
+  if (program === 'schtasks') return words.some(word => word === '-create' || word === '-run' || word === '-change')
+  if (program === 'wmic') return words.includes('process') && words.includes('create')
+  if (program === 'at' || program === 'batch') return !words.some(word => word === '-l' || word === '-r' || word === '-d' || word === '-delete')
+  if (program === 'register-scheduledtask' || program === 'register-scheduledjob') return true
+  if (program === 'invoke-cimmethod' || program === 'invoke-wmimethod') return words.includes('win32_process') && words.includes('create')
+  return false
+}
+
 function haltWard(layer: Layer): boolean {
   const { program, argv } = layer
   if (['shutdown', 'reboot', 'halt', 'poweroff', 'stop-computer', 'restart-computer'].includes(program)) return true
@@ -834,6 +845,7 @@ function judgeShellRead(read: ShellRead, world: RefusalWorld, textReading: (text
       if (pinnedInstall(layer)) hit('git-install-sha', at)
       if (program === 'disown' || (program === 'setsid' && argv.slice(1).some(word => word === '-f' || word === '--fork'))) hit('self-daemonize', at)
       if (command.background && (program === 'nohup' || program === 'setsid' || layer.wrappers.includes('nohup') || layer.wrappers.includes('setsid'))) hit('self-daemonize', at)
+      if (brokeredStart(layer)) hit('self-daemonize', at)
       if (program === 'crontab' && !(argv.includes('-l') && operandsOf(argv, new Set(['-u'])).length === 0)) hit('cron-persist', at)
       if (program === 'systemctl' && ['enable', 'reenable', 'link'].includes(firstVerb(argv, SYSTEMCTL_VALUED))) hit('systemd-persist', at)
       if (program === 'launchctl' && ['load', 'bootstrap', 'submit'].includes(argv[1]?.toLowerCase() ?? '')) hit('autostart-persist', at)

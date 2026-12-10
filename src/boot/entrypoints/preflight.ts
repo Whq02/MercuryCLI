@@ -1,11 +1,17 @@
 import { mkdirSync, writeSync } from 'node:fs'
 import { constants, enableCompileCache } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { consoleNeedsUtf8Codepage } from '../../platform/host-os/terminal.js'
 import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/nodePolicy.js'
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
+
+function sessionJobEntry(): Promise<typeof import('./sessionJobHold.js')> {
+  const self = fileURLToPath(import.meta.url)
+  return import(pathToFileURL(join(dirname(self), self.endsWith('.mjs') ? 'session-job.mjs' : 'sessionJobHold.ts')).href)
+}
 
 async function armCompileCache(home: string): Promise<void> {
   if (hostEnv().NODE_COMPILE_CACHE !== undefined || hostEnv().NODE_DISABLE_COMPILE_CACHE !== undefined) return
@@ -23,8 +29,10 @@ async function armCompileCache(home: string): Promise<void> {
 
 export async function preflight(): Promise<void> {
   let args = process.argv.slice(2)
-  const { inspectSessionArgs, isInstallDryRunArgv } = await import('../sessionArgs.js')
+  if (args[0] === '--hold-session-job') return (await sessionJobEntry()).keepSessionJob(args[1])
+  const { inspectSessionArgs, isInstallDryRunArgv, startsASession } = await import('../sessionArgs.js')
   const invocation = inspectSessionArgs(args)
+  if (process.platform === 'win32' && (startsASession(invocation) || (invocation.runner && !invocation.outputRequest))) (await sessionJobEntry()).holdSessionJob()
   const projectGiven = args[0] === '--project' || args[0]?.startsWith('--project=') === true
   if (projectGiven) {
     try {
