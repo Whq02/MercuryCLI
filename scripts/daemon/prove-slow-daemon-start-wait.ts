@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { captureEngineEntry, resolveCaptureArgv0, resolveCaptureDriver, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
+import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
@@ -17,11 +17,7 @@ if (!existsSync(DIST)) {
   process.exit(1)
 }
 
-const driver = resolveCaptureDriver()
-if (driver.kind === 'unavailable') {
-  console.error(`${driver.reason}: ${driver.remedy}`)
-  process.exit(1)
-}
+const driver = captureDriverOrExit()
 const ENGINE = captureEngineEntry(driver, REPO)
 const PYTHON = driver.python
 const NODE = resolveCaptureArgv0(nodeBinPath(), driver)
