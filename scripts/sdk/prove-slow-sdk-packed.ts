@@ -97,7 +97,7 @@ async function runBlocks(label: string, blocks: string[], launch: (index: number
 try {
   const excluded = (p: string) => /[\\/](dist|node_modules|__pycache__)([\\/]|$)/.test(p)
   for (const dir of ['sdk', 'sdk-py']) cpSync(join(root, dir), join(scratch, dir), { recursive: true, filter: p => !excluded(p) })
-  const pkg = JSON.parse(readFileSync(join(scratch, 'sdk/package.json'), 'utf8')) as { name: string; version: string; files: string[]; scripts: { build: string } }
+  const pkg = JSON.parse(readFileSync(join(scratch, 'sdk/package.json'), 'utf8')) as { name: string; version: string; files: string[]; scripts: { build: string }; repository: { url: string; directory: string } }
   const tsReadme = readFileSync(join(root, 'sdk/README.md'), 'utf8')
   const pyReadme = readFileSync(join(root, 'sdk-py/README.md'), 'utf8')
 
@@ -128,6 +128,11 @@ try {
   const expected = ['package.json', ...pkg.files.flatMap(entry => statSync(join(scratch, 'sdk', entry)).isDirectory() ? filesBelow(join(scratch, 'sdk', entry)).map(name => `${entry}/${name}`) : [entry])].sort()
   assert.deepEqual(filesBelow(shipped), expected, 'the tarball holds package.json and what "files" names, nothing else')
   assert.equal(readFileSync(join(shipped, 'README.md'), 'utf8'), tsReadme)
+  const entryOf = (changelog: string): string => /\n## ([^\n]+)\n([\s\S]*?)(?=\n## |$)/.exec(changelog)?.slice(1).join('\n') ?? ''
+  const tsEntry = entryOf(readFileSync(join(shipped, 'CHANGELOG.md'), 'utf8'))
+  assert.match(tsEntry, new RegExp(`^${pkg.version.replaceAll('.', '\\.')}\\n[\\s\\S]*^Built and tested with Mercury \\d+\\.\\d+\\.\\d+\\S*\\.$`, 'm'), 'the changelog in the tarball opens with the package version and names the Mercury it was built and tested with')
+  assert(tsReadme.includes(`${pkg.repository.url.replace(/\.git$/, '')}/blob/main/${pkg.repository.directory}/CHANGELOG.md`), 'sdk/README.md links the changelog by its absolute address')
+  console.log(`PASS the tarball holds package.json and what "files" names, ${expected.length} files; its changelog opens with ${pkg.version} and names the Mercury that release was built and tested with`)
   const consumer = (name: string, manifest: object): string => {
     const dir = join(scratch, name)
     mkdirSync(join(dir, 'node_modules'), { recursive: true })
@@ -226,10 +231,13 @@ print(json.dumps({'stored':[i.filename for i in z.infolist() if i.compress_type!
   assert(wheelFacts.head.includes(`Version: ${pkg.version}`), 'the wheel and the npm package carry one version')
   const pages = Object.fromEntries(projectUrls) as Record<string, string>
   const manifest = JSON.parse(readFileSync(join(shipped, 'package.json'), 'utf8')) as { homepage: string; bugs: { url: string }; repository: { url: string } }
+  assert(pyReadme.includes(pages.Changelog!), 'sdk-py/README.md links the changelog by the address the wheel metadata names')
   assert.deepEqual([pages.Homepage, pages.Issues, pages.Repository], [manifest.homepage, manifest.bugs.url, manifest.repository.url.replace(/\.git$/, '')], 'the npm page and the PyPI page name the same homepage, issue tracker and repository')
 
   command(PYTHON, ['-I', '-S', '-c', `import tarfile;tarfile.open(${JSON.stringify(join(scratch, 'artifacts', sdist))}).extractall(${JSON.stringify(join(scratch, 'sdist'))},**({'filter':'data'} if hasattr(tarfile,'data_filter') else {}))`])
   const unpackedSdist = join(scratch, 'sdist', readdirSync(join(scratch, 'sdist'))[0]!)
+  assert.equal(entryOf(readFileSync(join(unpackedSdist, 'CHANGELOG.md'), 'utf8')).split('\n')[0], pkg.version, 'the changelog in the sdist opens with the package version')
+  assert.match(entryOf(readFileSync(join(unpackedSdist, 'CHANGELOG.md'), 'utf8')), /^Built and tested with Mercury \d+\.\d+\.\d+\S*\.$/m, 'the changelog in the sdist names the Mercury the release was built and tested with')
   command(PYTHON, ['-I', '-S', join(unpackedSdist, 'build_backend.py'), join(scratch, 'from-sdist')])
   const venvPython = (name: string, base = PYTHON): string => { command(base, ['-m', 'venv', '--without-pip', join(scratch, name)]); return join(scratch, name, win ? 'Scripts/python.exe' : 'bin/python') }
   const python = venvPython('venv')

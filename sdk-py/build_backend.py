@@ -70,7 +70,7 @@ def build_sdist(sdist_directory, config_settings=None):
     dest = Path(sdist_directory)
     dest.mkdir(parents=True, exist_ok=True)
     filename = STEM + '.tar.gz'
-    files = [ROOT / n for n in ('pyproject.toml', 'build_backend.py', 'README.md', 'LICENSE')]
+    files = [ROOT / n for n in ('pyproject.toml', 'build_backend.py', 'README.md', 'CHANGELOG.md', 'LICENSE')]
     files += [p for p in sorted((ROOT / 'src').rglob('*')) if p.is_file() and (p.suffix == '.py' or p.name == 'py.typed')]
     with tarfile.open(dest / filename, 'w:gz') as archive:
         for p in files:

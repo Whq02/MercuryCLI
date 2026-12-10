@@ -449,6 +449,8 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
 - On Windows, the `mercury` command file that Mercury 1.1.6 writes for Git Bash (`%LOCALAPPDATA%\Mercury\bin\mercury`), given as the `mercury` option or in `MERCURY_BIN`, resolves to the managed install.
 
+Every release, and the Mercury it was built and tested with, is in the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk/CHANGELOG.md).
+
 ## Licence
 
 Licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) (`Apache-2.0`); the package carries the text in its `LICENSE` file. The Mercury CLI is licensed under the same licence.
