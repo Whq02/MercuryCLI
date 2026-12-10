@@ -6,9 +6,9 @@ import {
   BROWSER_PROTOCOL_TIMEOUT_MS,
   CONSOLE_RING_CAP,
   NAVIGATION_CAP_MS,
-  browserSessionCap,
-} from '../../integrations/browser/browserSession.js'
-import { EMULATION_FIELD_WORDS } from '../../integrations/browser/browserEmulation.js'
+} from '../../integrations/browser/session/shapes.js'
+import { browserSessionCap } from '../../integrations/browser/session/sessionCap.js'
+import { EMULATION_FIELD_WORDS } from '../../integrations/browser/emulationWords.js'
 import { ATTACH_OP } from '../../integrations/browser/browserWords.js'
 import { BROWSER_TOOL_META } from '../kit/meta/browser.js'
 import { BROWSER_TOOL_NAME } from '../kit/names/browser.js'

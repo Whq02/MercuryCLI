@@ -268,9 +268,6 @@ export async function showSetupScreens(
       clearCommandMemoizationCaches()
       if (commands !== undefined) commands.splice(0, commands.length, ...await getCommands(cwd))
     }
-    registerBackgroundNode('setup:prefetch-system-context', async () => {
-      await import('../engine/system-prompt/systemPromptParts.js')
-    })
     const { errors } = getSettingsWithAllErrors()
     if (errors.length === 0) {
       await handleProjectMcpServerApprovals(root)

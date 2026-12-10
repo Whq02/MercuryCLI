@@ -1,5 +1,6 @@
 import { Command as CommanderCommand, Option } from 'commander'
-import { failCli, INTERACTIVE_BOOT_OPTIONS, RUN_OUTPUT_OPTIONS, type RootOptions } from './cli.js'
+import { INTERACTIVE_BOOT_OPTIONS, RUN_OUTPUT_OPTIONS, type RootOptions } from './cli.js'
+import { registerMcpServerVerb } from '../../commands/verbs/subcommands.js'
 
 async function defaultAction(prompt: string | undefined, opts: RootOptions): Promise<void> {
   const { defaultAction: act } = await import('./defaultAction.js')
@@ -33,25 +34,6 @@ export function registerSessionDoors(program: CommanderCommand, sessionOptions: 
     runnerCommand.addOption(option.long === '--resume' ? headlessResumeOption : option)
   }
 
-  const mcpServerCommand = program.command('mcp-server')
-    .description('Serve Mercury tools over MCP (stdio or authenticated HTTP)')
-    .addOption(new Option('--transport <transport>', 'stdio or HTTP').choices(['stdio', 'http']).default('stdio'))
-    .option('--bind <address>', 'HTTP listen address (default: 127.0.0.1)')
-    .option('--port <port>', 'HTTP listen port (default: 8787)', Number)
-    .option('--token-file <file>', 'Read client tokens and their reach from a private JSON file')
-    .option('--client <name>', 'Choose the stdio client named in the token file')
-    .option('--lead <session-id>', 'The session addressed by lead')
-    .addOption(new Option('--max-mode <mode>', 'Permission ceiling for client-owned sessions').choices(['default', 'dontAsk', 'implement', 'sovereign', 'flow', 'apollo']))
-    .option('--origin <url>', 'Allow this HTTPS tunnel origin')
-    .action(async (options, command) => {
-      const { mcpServerCli } = await import('../../commands/verbs/mcpServer.js')
-      const session = sessionOptions(command)
-      try {
-        await mcpServerCli({ ...options, transport: options.transport as 'stdio' | 'http', model: session.model, effort: session.effort, allowSovereign: session.allowSovereign })
-      } catch (error) { failCli(error instanceof Error ? error.message : String(error)) }
-    })
-  for (const option of program.options) {
-    if (['--model', '--effort', '--allow-sovereign'].includes(option.long ?? '')) mcpServerCommand.addOption(option)
-  }
+  registerMcpServerVerb(program, sessionOptions)
   return runCommand
 }
