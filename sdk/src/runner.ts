@@ -87,7 +87,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     readText(this.child.stderr!, s => { this.stderr += s; this.#emit('stderr', s); callListeners(options.onStderr && [options.onStderr], 'stderr', s) })
     this.child.stdin!.on('error', e => { if (!this.#closing) this.#fail(new MercuryConnectionError(`runner input failed: ${e.message}; reconnect before sending more requests`, null, { cause: e })) })
     this.child.stdout!.on('error', e => this.#fail(new MercuryConnectionError(`runner output failed: ${e.message}; reconnect before sending more requests`, null, { cause: e })))
-    this.child.on('error', e => this.#fail(new MercurySpawnError(argv.command, cwdProblem ?? e)))
+    this.child.on('error', e => this.#fail(new MercurySpawnError(argv.command, cwdProblem ?? e, options.env)))
     readLines(this.child.stdout!, (line, whole) => { if (!this.#closed) void this.#read(line, whole).catch(e => this.#fail(e)) }, error => this.#fail(error))
     this.child.stdout!.once('end', () => {
       if (!this.#closed && !this.#closing) this.#eofTimer = setTimeout(() => this.#fail(new MercuryConnectionError('runner output closed while the process was still running; reconnect before sending more requests', null)), 100)

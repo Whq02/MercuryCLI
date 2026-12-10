@@ -441,7 +441,7 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
     const exit: RunExit = { code, signal, stderr: this.#stderr }
     if (this.#error === null && this.#outcomeRow === null && this.#spawnFailure === undefined && this.#interruptSent && (signal === 'SIGINT' || code === 130)) this.#deliver(interruptedOutcome(this.rows, this.#startedAt))
     if (this.#error === null) {
-      if (this.#spawnFailure !== undefined && this.#outcomeRow === null) this.#error = new MercurySpawnError(this.command, this.#spawnFailure)
+      if (this.#spawnFailure !== undefined && this.#outcomeRow === null) this.#error = new MercurySpawnError(this.command, this.#spawnFailure, this.options.env)
       else if (this.#outcomeRow !== null && this.#outcomeRow.status === 'refused') this.#error = new MercuryRefusal(this.#outcomeRow, exit)
       else if (this.#outcomeRow === null && code === 2) this.#error = new MercuryUsageError(exit)
       else if (this.#outcomeRow === null) this.#error = new MercuryExitError(exit, 'run', this.#streaming && this.#sent === 0 && this.rows.length === 0 ? 'no input row was sent before stdin was closed' : this.#cut ? CUT_LINE : undefined)

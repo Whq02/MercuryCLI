@@ -292,7 +292,7 @@ async def spawn(args: list[str], options: RunOptions) -> asyncio.subprocess.Proc
     try:
         child = await asyncio.create_subprocess_exec(*args, cwd=options.cwd, env=child_env(options.env), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=MAX_LINE_BYTES)
     except OSError as error:
-        raise MercurySpawnError(args[0], error) from error
+        raise MercurySpawnError(args[0], error, options.env) from error
     track(child)
     return child
 
