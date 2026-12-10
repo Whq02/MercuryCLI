@@ -12,7 +12,8 @@ import type {
   DesktopTreeElement,
 } from '../../../integrations/desktop/driver.js'
 import { isKeyChordRefusal, parseKeyChord } from '../keyChord.js'
-import { bearsPage, contains, readObservation, targetWords, withOrdinal } from '../fastRoad.js'
+import { bearsPage, contains, readObservation, withOrdinal } from '../fastRoad.js'
+import { scrollsAtCentre, targetWords } from '../../kit/meta/computer.js'
 import { dialogCounts, dialogKey } from '../waitCondition.js'
 import {
   FIELD_VALUE_CHARS,
@@ -28,7 +29,6 @@ import {
   TREE_LIMIT_CAP,
   WAIT_CAP_MS,
   clamp,
-  scrollsAtCentre,
 } from './schema.js'
 import type { ActPlan } from './plan.js'
 

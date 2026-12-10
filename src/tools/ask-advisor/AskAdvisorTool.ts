@@ -5,7 +5,8 @@ import { askAdvisor } from '../../models/advisor/askAdvisor.js'
 import { advisorEnabled } from '../../models/advisor/advisorSettings.js'
 import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { ASK_ADVISOR_MAX_RESULT_CHARS, ASK_ADVISOR_SEARCH_HINT, ASK_ADVISOR_TOOL_NAME } from './constants.js'
+import { ASK_ADVISOR_TOOL_META } from '../kit/meta/askAdvisor.js'
+import { ASK_ADVISOR_MAX_RESULT_CHARS, ASK_ADVISOR_SEARCH_HINT } from './constants.js'
 import { ASK_ADVISOR_DESCRIPTION, ASK_ADVISOR_PROMPT } from './prompt.js'
 
 const inputSchema = lazySchema(() =>
@@ -37,7 +38,7 @@ async function askAdvisorCall(question: string, context: ToolUseContext): Promis
 }
 
 export const AskAdvisorTool = buildTool({
-  name: ASK_ADVISOR_TOOL_NAME,
+  name: ASK_ADVISOR_TOOL_META.name,
   searchHint: ASK_ADVISOR_SEARCH_HINT,
   shouldDefer: true,
   maxResultSizeChars: ASK_ADVISOR_MAX_RESULT_CHARS,
@@ -59,9 +60,7 @@ export const AskAdvisorTool = buildTool({
   isEnabled() {
     return advisorEnabled()
   },
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: ASK_ADVISOR_TOOL_META.isReadOnly,
   isConcurrencySafe() {
     return true
   },
@@ -80,18 +79,8 @@ export const AskAdvisorTool = buildTool({
   async prompt() {
     return ASK_ADVISOR_PROMPT
   },
-  userFacingName() {
-    return ASK_ADVISOR_TOOL_NAME
-  },
-  getActivityDescription(input) {
-    return typeof input?.question === 'string' && input.question !== '' ? `Asking the advisor: ${input.question.slice(0, 80)}` : 'Asking the advisor'
-  },
-  renderToolUseMessage(input) {
-    return typeof input?.question === 'string' ? input.question : ''
-  },
-  renderToolResultMessage(output: AskAdvisorOutput | undefined) {
-    return typeof output?.text === 'string' ? output.text : ''
-  },
+  userFacingName: ASK_ADVISOR_TOOL_META.userFacingName,
+  getActivityDescription: ASK_ADVISOR_TOOL_META.getActivityDescription,
   extractSearchText(output: AskAdvisorOutput) {
     return typeof output?.text === 'string' ? output.text : ''
   },

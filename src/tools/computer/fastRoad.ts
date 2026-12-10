@@ -5,6 +5,7 @@ import { pollUntil } from '../../platform/async/deadline.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { boundsOfPixels, pixelOfPoint, type ScreenMap } from './screenMap.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { targetWords } from '../kit/meta/computer.js'
 export interface ElementTarget {
   role?: string
   name?: string
@@ -31,10 +32,6 @@ export function treeWalkOf(tree: DesktopTree, limits: DesktopTreeLimits, started
 export function walkStopWords(tree: DesktopTree, walk: TreeWalk): string {
   const bound = tree.reason ?? (walk.elements >= walk.count ? `the ${walk.count} elements a walk reads at most, unlisted ones included` : `depth ${walk.depth}, the deepest a walk reads, unlisted levels included`)
   return `${bound} · walk: ${walk.elements} elements, depth ${walk.deepest}, ${walk.ms} ms`
-}
-
-export function targetWords(target: ElementTarget): string {
-  return [target.role, target.name === undefined ? undefined : JSON.stringify(target.name), target.text === undefined ? undefined : `text=${JSON.stringify(target.text)}`, target.nth === undefined ? undefined : `nth=${target.nth}`].filter(Boolean).join(' ')
 }
 
 function roleMatches(role: string, wanted: string): boolean {

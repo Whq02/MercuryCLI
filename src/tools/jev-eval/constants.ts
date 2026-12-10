@@ -1,6 +1,3 @@
-import { JEV_TOOL_NAME } from '../../models/jev/jevContract.js'
-
-export const JEV_EVAL_TOOL_NAME = JEV_TOOL_NAME
 export const JEV_EVAL_ESCAPE_OPTION = 'none'
 export const JEV_EVAL_ESCAPE_MEANS = 'None of the listed options fits'
 export const JEV_EVAL_MAX_RESULT_CHARS = 20_000

@@ -1,17 +1,12 @@
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import React from 'react'
-import { FallbackToolUseErrorMessage } from '../kit/FallbackToolUseErrorMessage.js'
-import { FAINT } from '../../screen/theme/mercuryPalette.js'
-import { WithCardTone } from '../../screen/widgets/toolCardGrammar.js'
-import { Box, Text } from '../../screen/themedRenderer.js'
-import type { Input, Output } from './ComputerTool.js'
-import { scrollsAtCentre, settledInput } from './call/schema.js'
-import { targetWords } from './fastRoad.js'
-import { waitConditionWords } from './waitCondition.js'
-
-export function userFacingName(): string {
-  return 'Computer'
-}
+import { FallbackToolUseErrorMessage } from './kit/FallbackToolUseErrorMessage.js'
+import { FAINT } from '../theme/mercuryPalette.js'
+import { WithCardTone } from '../widgets/toolCardGrammar.js'
+import { Box, Text } from '../themedRenderer.js'
+import type { Input, Output } from '../../tools/computer/ComputerTool.js'
+import { COMPUTER_TOOL_META, scrollsAtCentre, settledInput, targetWords, waitConditionWords } from '../../tools/kit/meta/computer.js'
+import type { ToolView } from './contract.js'
 
 const clip = (text: string, cap: number): string => (text.length > cap ? `${text.slice(0, cap)}…` : text)
 
@@ -19,7 +14,7 @@ function startWords(input: Input): string {
   return input.target ? targetWords(input.target) : input.ref !== undefined ? `ref ${input.ref}` : `(${input.x}, ${input.y})`
 }
 
-export function renderToolUseMessage(given: Partial<Input>, _opts: { verbose: boolean }): React.ReactNode {
+function renderToolUseMessage(given: Partial<Input>, _opts: { verbose: boolean }): React.ReactNode {
   if (!given.action) return null
   const { input } = settledInput({ ...given, action: given.action })
   const parts: string[] = [input.action]
@@ -78,14 +73,14 @@ export function renderToolUseMessage(given: Partial<Input>, _opts: { verbose: bo
   return parts.filter(Boolean).join(' ')
 }
 
-export function renderToolUseErrorMessage(
+function renderToolUseErrorMessage(
   result: ToolResultBlockParam['content'],
   { verbose }: { verbose: boolean },
 ): React.ReactNode {
   return <FallbackToolUseErrorMessage result={result} verbose={verbose} />
 }
 
-export function renderToolResultMessage(
+function renderToolResultMessage(
   output: Output,
   _progressMessages: unknown[],
   { verbose }: { verbose: boolean },
@@ -113,4 +108,12 @@ export function renderToolResultMessage(
       )}
     </WithCardTone>
   )
+}
+
+export const computerToolView: ToolView<Input, Output> = {
+  name: COMPUTER_TOOL_META.name,
+  userFacingName: COMPUTER_TOOL_META.userFacingName,
+  renderToolUseMessage,
+  renderToolUseErrorMessage,
+  renderToolResultMessage,
 }

@@ -12,14 +12,10 @@ import { parseUnityTestResults, unityRunToRecord } from '../../integrations/ide/
 import { getUnityBridgeClient, unityBridgeHint } from '../../integrations/unity/bridgeClient.js'
 import { unityBridgeVerb, unityBridgeVerbNames } from '../../integrations/unity-protocol/bridgeProtocol.js'
 import { unityBridgePort } from '../../integrations/unity-protocol/bridgeGates.js'
-import { UNITY_TOOL_NAME, getUnityToolDescription } from './prompt.js'
-import {
-  formatBridgeResult,
-  renderBridgeToolResultMessage,
-  renderBridgeToolUseErrorMessage,
-  renderBridgeToolUseMessage,
-  summarizeBridgeArgs,
-} from '../kit/bridgeToolRows.js'
+import { getUnityToolDescription } from './prompt.js'
+import { formatBridgeResult, summarizeBridgeArgs } from '../kit/bridgeText.js'
+import { UNITY_TOOL_META } from '../kit/meta/unity.js'
+import { UNITY_TOOL_NAME } from '../kit/names/unity.js'
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -151,7 +147,7 @@ export const UnityTool = buildTool({
   async prompt() {
     return getUnityToolDescription()
   },
-  userFacingName: () => 'Unity',
+  userFacingName: UNITY_TOOL_META.userFacingName,
   shouldDefer: true,
   capability: {
     intents: [
@@ -173,9 +169,7 @@ export const UnityTool = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly(input: Input) {
-    return unityBridgeVerb(input.op)?.cls === 'read' || input.op === 'unity_status'
-  },
+  isReadOnly: UNITY_TOOL_META.isReadOnly,
   async checkPermissions(input: Input) {
     if (LOCAL_MUTATES.has(input.op)) {
       const root = findUnityProjectRoot()
@@ -232,9 +226,6 @@ export const UnityTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage: renderBridgeToolUseMessage,
-  renderToolUseErrorMessage: renderBridgeToolUseErrorMessage,
-  renderToolResultMessage: renderBridgeToolResultMessage,
   extractSearchText({ result }) {
     return result ?? ''
   },
