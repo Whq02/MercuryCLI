@@ -16,7 +16,7 @@ export { oneShotCompletion }
 import { choiceSignOuts, runWithModelChoice } from '../../../models/roads/providerUsage.js'
 import { governorCeilings } from '../../../crew/capacity/governor.js'
 import { CREWMATE_TOOL_NAME } from '../../kit/names/crewmate.js'
-import { EVAL_TOOL_NAME } from '../../eval/constants.js'
+import { EVAL_TOOL_NAME } from '../../kit/names/eval.js'
 import { compileJsonSchema, formatSchemaIssues } from '../../../platform/json-schema/jsonSchemaEngine.js'
 import { extractJsonValue } from './jsonExtract.js'
 import type { BridgeServer, CellBudgetHooks } from './kernelManager.js'

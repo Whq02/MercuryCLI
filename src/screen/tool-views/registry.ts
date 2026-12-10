@@ -13,6 +13,7 @@ import { debugToolView } from './debug.js'
 import { documentToolView } from './document.js'
 import { editToolView } from './edit.js'
 import { enterWorktreeToolView } from './enterWorktree.js'
+import { evalToolView } from './eval.js'
 import { exitWorktreeToolView } from './exitWorktree.js'
 import { gitToolView } from './git.js'
 import { globToolView } from './glob.js'
@@ -131,6 +132,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   taskUpdateToolView,
   toolSearchToolView,
   documentToolView,
+  evalToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
