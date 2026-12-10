@@ -12,7 +12,6 @@ import {
 } from '../../../platform/text/frontmatterParser.js'
 import { extractDescriptionFromMarkdown, parseSlashCommandToolsFromFrontmatter } from '../../../platform/settings/markdownConfigLoader.js'
 import { parseUserSpecifiedModel } from '../../../models/catalogue/engineModel.js'
-import { executeShellCommandsInPrompt } from '../../../engine/tool-dispatch/promptShellExecution.js'
 import { activeFor, type ActiveExtension } from '../active.js'
 import { substituteOptionsInCommand, substituteOptionsInContent, substituteRootAndData } from '../options.js'
 import { baseDirLine } from '../../skills/baseDirLine.js'
@@ -111,6 +110,7 @@ function buildCommand(input: BuildInput): Command {
             }
           },
         }
+        const { executeShellCommandsInPrompt } = await import('../../../engine/tool-dispatch/promptShellExecution.js')
         text = await executeShellCommandsInPrompt(text, executorContext, `/${name}`, shell)
       }
       return [{ type: 'text' as const, text }]

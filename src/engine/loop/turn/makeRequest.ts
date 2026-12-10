@@ -1,16 +1,14 @@
 import { LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../message-shapes/messageTags.js'
 import { openTurnWaitClock } from '../../../models/roads/streamFaultPolicy.js'
 import { resetSessionEnvNoticeOnFold } from '../../../tools/kit/sessionEnvNotice.js'
+import { AUTO_FOLD_THRASH_MESSAGE, rapidRefillPauseText, type AutoFoldTrackingState } from '../../compaction/autoFold.js'
 import {
-  AUTO_FOLD_THRASH_MESSAGE,
   calculateTokenWarningState,
   chosenBelowModel,
   getBlockingLimit,
   getModelBlockingLimit,
   isAutoFoldEnabled,
-  rapidRefillPauseText,
-  type AutoFoldTrackingState,
-} from '../../compaction/autoFold.js'
+} from '../../compaction-window/autoFoldWindow.js'
 import { holdAt, workingWindow } from '../../compaction/windowHold.js'
 import {
   decideOverflowRecovery,

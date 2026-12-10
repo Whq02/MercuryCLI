@@ -53,7 +53,7 @@ try {
   const afterForgetting = await ci()
   check('the command it names works: after it the next start connects and saves the new key', afterForgetting.status === 0 && JSON.stringify(lease(afterForgetting)?.hostKeySaved) === JSON.stringify({ host: '127.0.0.1', port, key: second }), { out: (afterForgetting.stdout + afterForgetting.stderr).slice(0, 600) })
 } finally {
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud host key: the first connection to a machine names the key it saved, and a changed key stops a start in Mercury\'s own words with the way out' : `❌ cloud host key: ${failures} check(s) failed`)

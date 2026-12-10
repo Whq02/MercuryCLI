@@ -71,7 +71,7 @@ try {
 } finally {
   for (const socket of open) socket.destroy()
   door.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud connects again: a connection ssh could not make is tried again for a bounded time while a runner is opened, and a session that had started is never run twice' : `❌ cloud connects again: ${failures} check(s) failed`)

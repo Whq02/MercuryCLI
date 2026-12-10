@@ -45,7 +45,7 @@ type CloudBox = {
   asRunner(runner: string, bodies: string[]): Promise<Answer[]>
   ledger(runner: string): { calls: number; spentUsd: number }
   sh(command: string): Promise<string>
-  close(): void
+  close(): Promise<void>
 }
 
 export const until = async (what: string, ready: () => boolean, ms = 120_000): Promise<void> => {
@@ -132,13 +132,26 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   const record = <Kept>(runner: string, kind: 'json' | 'relay'): Kept => JSON.parse(readFileSync(join(config, 'host', 'runners', `${runner}.${kind}`), 'utf8')) as Kept
   let started = false
   const sshTo = remote === null ? [] : ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', `UserKnownHostsFile=${join(config, 'host', 'known_hosts')}`, '-i', remote.key, '-p', remote.port, `${remote.user}@${remote.host}`]
-  const close = (): void => {
+  const children = new Set<{ end(): void; exited: Promise<unknown> }>()
+  const hold = (end: () => void, exited: Promise<unknown>): void => {
+    const child = { end, exited }
+    children.add(child)
+    void exited.then(() => children.delete(child))
+  }
+  const remove = (): void => {
     if (started) spawnSync('docker', ['rm', '-f', box], { stdio: 'ignore' })
     if (remote !== null) spawnSync('ssh', [...sshTo, `rm -f ${proofMark('*')}`], { stdio: 'ignore', timeout: 30_000 })
     rmSync(work, { recursive: true, force: true })
   }
+  const close = async (): Promise<void> => {
+    const live = [...children]
+    for (const child of live) child.end()
+    await Promise.all(live.map(child => child.exited))
+    remove()
+  }
   const ran = (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }, input: string): Promise<Ran> => new Promise(done => {
     const child = spawn(command, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] })
+    hold(() => child.kill('SIGKILL'), new Promise(exited => child.once('exit', exited)))
     let stdout = '', stderr = ''
     child.stdout.setEncoding('utf8').on('data', (text: string) => { stdout += text })
     child.stderr.setEncoding('utf8').on('data', (text: string) => { stderr += text })
@@ -181,7 +194,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
     if (added.status !== 0) throw new Error(`mercury host add failed: ${added.stdout}${added.stderr}`)
     writeFileSync(join(config, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'auto' }, ...settings }))
   } catch (error) {
-    close()
+    remove()
     throw error
   }
   return {
@@ -193,6 +206,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
     atTerminal: async (cwd, typed, ...args) => {
       let stdout = ''
       const child = Bun.spawn([node, dist, ...args], { cwd, env, terminal: { cols: 400, rows: 50, data: (_terminal: unknown, bytes: Uint8Array) => { stdout += Buffer.from(bytes).toString('utf8') } } })
+      hold(() => child.kill('SIGKILL'), child.exited)
       const timer = setTimeout(() => child.kill('SIGKILL'), 120_000)
       child.terminal!.write(typed)
       const status = await child.exited
@@ -203,6 +217,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
     agent: (flags, task) => {
       const rows: Row[] = [], stray: string[] = []
       const child = spawn(node, [dist, 'cloud', 'agent', '--target', `box:${HOST}`, ...flags, '--max-seconds', '600', '--', task], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      hold(() => child.kill('SIGKILL'), new Promise(exited => child.once('exit', exited)))
       let out = '', err = ''
       child.stdout.setEncoding('utf8').on('data', (text: string) => {
         out += text

@@ -46,7 +46,7 @@ import { RETAIN_TOOL_NAME } from '../../tools/kit/names/memory.js'
 import { getRuntimePostureSection, isUnattendedRun } from '../posture/runtimePosture.js'
 import { listCapabilityKills } from '../../permissions/rules/capabilityGate.js'
 import { isMcpPolicyActive } from '../../integrations/mcp-shapes/toolPolicy.js'
-import { isAutoFoldEnabled } from '../compaction/autoFold.js'
+import { isAutoFoldEnabled } from '../compaction-window/autoFoldWindow.js'
 import {
   LOCAL_CREWMATE_NOTES,
   LOCAL_POSTURE_WORDS,

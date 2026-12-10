@@ -84,7 +84,7 @@ try {
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud image over the cap: this computer decodes no image a runner sends, an image over the request’s limit is refused in words, and the runner’s own sized images pass' : `❌ cloud image over the cap: ${failures} check(s) failed`)

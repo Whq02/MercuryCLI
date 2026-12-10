@@ -210,7 +210,7 @@ export async function openLaneWorld(label: string, sessionId: string, files: Rec
   lspManager.initializeLspServerManager()
   await lspManager.waitForInitialization()
   const mcp = await import(join(REPO, 'src/integrations/mcp/client.ts'))
-  const { mercuryServerConfig, MERCURY_SERVER_NAME } = await import(join(REPO, 'src/integrations/mcp/mercuryServer.ts'))
+  const { mercuryServerConfig, MERCURY_SERVER_NAME } = await import(join(REPO, 'src/integrations/mcp/mercuryServerConfig.ts'))
   const serverRef = { ...mercuryServerConfig()[MERCURY_SERVER_NAME], scope: 'dynamic' }
   const connection = await mcp.connectToServer(MERCURY_SERVER_NAME, serverRef)
   const leaseTools = connection.type === 'connected' ? await mcp.fetchToolsForClient(connection) : []

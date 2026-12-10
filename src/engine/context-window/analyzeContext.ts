@@ -9,11 +9,7 @@ import {
   countTokensViaHaikuFallback,
   roughTokenCountEstimation,
 } from '../../models/facts/tokenEstimation.js'
-import {
-  getAutoFoldThreshold,
-  isAutoFoldEnabled,
-  MANUAL_FOLD_BUFFER_TOKENS,
-} from '../compaction/autoFold.js'
+import { getAutoFoldThreshold, isAutoFoldEnabled, MANUAL_FOLD_BUFFER_TOKENS } from '../compaction-window/autoFoldWindow.js'
 import { pruneMessages } from '../compaction/pruneToolResults.js'
 import { knownFoldLine } from '../compaction/windowHold.js'
 import { getSdkBetas } from '../../boot/process-state/processState.js'

@@ -373,7 +373,7 @@ try {
   await stopDaemon()
   reapDaemonFoldersSync([config])
   await fixture.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud grant pin: a window binds a grant to the daemon that hosts its session only when no Mercury command but a window runs above that daemon, judged by the process table alone' : `❌ cloud grant pin: ${failures} check(s) failed`)

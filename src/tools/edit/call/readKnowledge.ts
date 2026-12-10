@@ -155,23 +155,22 @@ export function knowledgeBeforeWrite(
   return coalesceLineRanges(ranges)
 }
 
-export function noMatchWords(
+export function noMatchWordsOf(
   context: ToolUseContext,
   expandedPath: string,
   displayPath: string,
-  currentContent: string,
   expectedAnchor: string | undefined,
-  oldString: string,
-  newString: string,
-): string {
-  try {
-    const owner = ownerFromToolUseContext(context)
-    const read = knowledgeBeforeWrite(context, expandedPath, displayPath, currentContent, expectedAnchor, fileGeneration(expandedPath), seenLinesOf(owner, expandedPath))
-    const hint = noMatchHint({ content: currentContent, oldString, newString, read, path: expandedPath })
-    return hint === '' ? '' : `\n${hint}`
-  } catch (error) {
-    passedOver(error)
-    return ''
+): (currentContent: string, oldString: string, newString: string) => string {
+  return (currentContent, oldString, newString) => {
+    try {
+      const owner = ownerFromToolUseContext(context)
+      const read = knowledgeBeforeWrite(context, expandedPath, displayPath, currentContent, expectedAnchor, fileGeneration(expandedPath), seenLinesOf(owner, expandedPath))
+      const hint = noMatchHint({ content: currentContent, oldString, newString, read, path: expandedPath })
+      return hint === '' ? '' : `\n${hint}`
+    } catch (error) {
+      passedOver(error)
+      return ''
+    }
   }
 }
 

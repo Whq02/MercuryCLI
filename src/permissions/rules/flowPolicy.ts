@@ -1,7 +1,8 @@
 import type { Tool, ToolPermissionContext } from '../../tools/kit/tool.js'
 import type { PermissionUpdate } from './permissions.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { flowAskFor, flowAskSentence, type FlowAsk } from './flowLaw.js'
+import { flowAskSentence, type FlowAsk } from './flowAsk.js'
+import { flowAskFor } from './flowLaw.js'
 import type { PermissionAskDecision, PermissionDecision, PermissionDecisionReason } from './permissionResult.js'
 
 type FlowFloor = 'ask-rule' | 'safety' | 'interaction' | 'ask-ceiling' | 'hook'

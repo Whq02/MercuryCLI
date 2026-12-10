@@ -168,7 +168,7 @@ try {
     }
   }
 } finally {
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud settings: mercury cloud takes --config as mercury run does, and reads its settings once, so a change made while a runner is followed moves none of its model calls' : `❌ cloud settings: ${failures} check(s) failed`)

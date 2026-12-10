@@ -304,7 +304,7 @@ try {
   check('with the box stopped, choosing CI again grants nothing and says the machine does not answer; the earlier grant stands as it was', unreachable.includes('box:proof · no answer from 127.0.0.1 port') && unreachable.includes('nothing was granted · fix it and choose CI again') && unreachable.includes('0 of 1 run left'), frame('unreachable'))
 } finally {
   await fixture.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud panel: the CI row grants the session one bounded action that nothing the model runs makes or widens, and the Agent row starts an agent on his Enter' : `❌ cloud panel: ${failures} check(s) failed`)
