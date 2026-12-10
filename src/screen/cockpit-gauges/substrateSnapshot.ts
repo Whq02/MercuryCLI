@@ -1,6 +1,6 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { isMcpPolicyActive, describeMcpPolicy } from '../../integrations/mcp-shapes/toolPolicy.js'
-import { isMercuryServerEnabled } from '../../integrations/mcp/mercuryServer.js'
+import { isMercuryServerEnabled } from '../../integrations/mcp/mercuryServerName.js'
 import { isSaturnSchedulingEnabled } from '../../tools/kit/names/cron.js'
 import { isMercurySubstrateProfileOn } from '../../platform/settings/config.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../../platform/environment/envUtils.js'
