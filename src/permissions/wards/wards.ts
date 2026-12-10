@@ -51,6 +51,7 @@ export type WardVerdict =
       sources?: string
       check?: string | null
       unread?: string
+      said?: string
     }
 
 export type ResolvedPath = {
@@ -373,6 +374,7 @@ export const REFUSAL_WARDS: readonly WardRule[] = [
     '\\bRemove-Item\\b[^\\n;|&]*-Recurse[^\\n;|&]*\\s["\']?[A-Za-z]:\\\\?["\']?(?:\\s|$)',
   ] },
   { name: 'no-other-user-delete', scope: 'bash', otherUserHome: true, outsideStartingFolderOnly: true, teach: "A delete inside another user's home (C:\\Users\\<name>, /Users/<name>, /home/<name>) never runs from a session, whatever the permission mode: those files are theirs, not the project's. Delete inside the starting folder, your own home, a worktree or a scratch directory; if that folder really must go, say so in your reply and let its owner remove it.", refusal: true, skipCommentLines: false, patterns: [] },
+  { name: 'no-linked-folder-delete', scope: 'bash', teach: "A delete that reaches through a link in this worktree deletes what the link points to, outside the worktree: a worktree's dependency folders are links to the main checkout's, so `rm -rf node_modules/` here empties the main checkout's own. It never runs from a session, whatever the permission mode.", refusal: true, skipCommentLines: false, patterns: [] },
 ]
 
 function shellDialectOf(pending: PendingToolCall): ShellDialect {
@@ -1189,7 +1191,7 @@ export function buildWardDenial(
         : ` The commit gate refuses the drift; its check: ${verdict.check}.`)
   return (
     `Ward '${verdict.rule.name}' blocked this ${toolName} call — matched ` +
-    `"${verdict.excerpt}" (${where}). ${WARD_BEFORE_ASK_SENTENCE} ${verdict.rule.teach}${road} ${closing}`
+    `"${verdict.excerpt}" (${where}). ${WARD_BEFORE_ASK_SENTENCE} ${verdict.said === undefined ? '' : `${verdict.said} `}${verdict.rule.teach}${road} ${closing}`
   )
 }
 
