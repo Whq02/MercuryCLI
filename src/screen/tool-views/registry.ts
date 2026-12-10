@@ -10,6 +10,7 @@ import { checkpointToolView } from './checkpoint.js'
 import { crewBoardToolView } from './crewBoard.js'
 import { cronCreateToolView, cronDeleteToolView, cronListToolView } from './cron.js'
 import { debugToolView } from './debug.js'
+import { documentToolView } from './document.js'
 import { editToolView } from './edit.js'
 import { enterWorktreeToolView } from './enterWorktree.js'
 import { exitWorktreeToolView } from './exitWorktree.js'
@@ -129,6 +130,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   taskListToolView,
   taskUpdateToolView,
   toolSearchToolView,
+  documentToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
