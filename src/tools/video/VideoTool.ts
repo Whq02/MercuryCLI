@@ -1,18 +1,17 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
-import { writeUnderLease } from '../../crew/leases/door.js'
 import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
-import { buildTool, type ToolUseContext } from '../kit/tool.js'
+import { listedTool } from '../kit/listedTool.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { modelReceivesImageBlocks } from '../../models/facts/capabilities.js'
-import { readImageWithTokenBudget } from '../read/ReadTool.js'
-import { generateVideo, prepareVideo, projectVideoPath } from '../../integrations/media-video/generate.js'
+import { prepareVideo } from '../../integrations/media-video/generate.js'
 import { videoToolEnabled } from '../../integrations/media-video/registry.js'
 import type { VideoInput, VideoOutput } from '../../integrations/video-shapes/types.js'
 import { VIDEO_TOOL_META } from '../kit/meta/video.js'
+import { VIDEO_TOOL_NAME } from '../kit/names/video.js'
 import { VIDEO_PROMPT } from './prompt.js'
 
 const aspect = () => z.enum(['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'])
@@ -33,10 +32,10 @@ const inputSchema = lazySchema(() => z.strictObject({
   timeoutSeconds: z.number().int().min(1).max(2_147_483).optional().describe('Local wait deadline in s (default 1200; local cancel does not stop vendor job)'),
 }))
 
-type Output = VideoOutput & { inlinePath?: string; inlineMediaType?: string }
+export type Output = VideoOutput & { inlinePath?: string; inlineMediaType?: string }
 
-export const VideoTool = buildTool({
-  name: VIDEO_TOOL_META.name,
+export const VideoTool = listedTool({
+  name: VIDEO_TOOL_NAME,
   userFacingName: VIDEO_TOOL_META.userFacingName,
   inputSchema: inputSchema(),
   searchHint: 'generate AI video from prompt images clips audio MiniMax H3 save MP4 frame',
@@ -75,31 +74,6 @@ export const VideoTool = buildTool({
     } catch (error) {
       return { behavior: 'deny' as const, message: (error as Error).message, decisionReason: { type: 'other' as const, reason: (error as Error).message } }
     }
-  },
-  async call(input: VideoInput, context: ToolUseContext) {
-    const startedAt = Date.now()
-    const project = getCwd()
-    const data: Output = await generateVideo(input, project, context.abortController.signal)
-    if (data.framePath && modelReceivesImageBlocks(context.options.engineModel)) {
-      try {
-        const image = await readImageWithTokenBudget(data.framePath)
-        data.inlinePath = `${data.framePath}.inline`
-        data.inlineMediaType = image.file.type
-        await projectVideoPath(project, data.inlinePath)
-        const inlinePath = data.inlinePath
-        writeUnderLease([inlinePath], () => writeFileSync(inlinePath, Buffer.from(image.file.base64, 'base64'), { flag: 'wx', mode: 0o600 }))
-      } catch {
-        delete data.inlinePath
-        delete data.inlineMediaType
-        data.result += '\nPreview could not be prepared for the model; open the saved frame.'
-      }
-    }
-    return { data, effect: {
-      operation: 'video.generate', outcome: data.outcome,
-      changedPaths: [data.path, data.framePath, data.inlinePath].filter((path): path is string => !!path),
-      evidence: data.result, startedAt, completedAt: Date.now(),
-      details: { jobId: data.jobId, duration: data.duration, usage: data.usage },
-    } }
   },
   mapToolResultToToolResultBlockParam(output: Output, toolUseId: string) {
     let result = output.result
