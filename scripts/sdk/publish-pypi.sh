@@ -8,6 +8,8 @@ case "${1:-}" in '') ;; --push) push=true ;; *) echo 'usage: publish-pypi.sh [--
 [ "$#" -le 1 ] || exit 2
 floor="$(sed -n 's/^requires-python = ">=\([0-9][0-9.]*\)"$/\1/p' "$package/pyproject.toml")"
 [ -n "$floor" ] || { echo "publish-pypi.sh: $package/pyproject.toml declares no requires-python floor" >&2; exit 1; }
+version="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$package/pyproject.toml")"
+[ -n "$version" ] || { echo "publish-pypi.sh: $package/pyproject.toml declares no version" >&2; exit 1; }
 at_floor() {
   command -v "$1" >/dev/null 2>&1 && "$1" -c "import sys; sys.exit(sys.version_info[:2] < tuple(map(int, '$floor'.split('.'))))" >/dev/null 2>&1
 }
@@ -37,7 +39,8 @@ rm -rf "$package/dist"
 import datetime, json, pathlib, sys, tomllib, urllib.error, urllib.request, zipfile
 package = pathlib.Path(sys.argv[1])
 p = tomllib.loads((package / 'pyproject.toml').read_text(encoding='utf-8'))['project']
-assert p['name'] == 'mercury-cli-sdk' and p['version'] == '0.3.0'
+assert p['name'] == 'mercury-cli-sdk'
+stem = f"{p['name'].replace('-', '_')}-{p['version']}"
 try:
     response = urllib.request.urlopen('https://pypi.org/pypi/mercury-cli-sdk/json')
 except urllib.error.HTTPError as error:
@@ -48,15 +51,19 @@ else:
         metadata = json.load(response)
     if p['version'] in metadata.get('releases', {}):
         raise SystemExit(f"{p['name']} {p['version']} is already published on PyPI.")
-wheel = package / 'dist/mercury_cli_sdk-0.3.0-py3-none-any.whl'
+wheel = package / 'dist' / f'{stem}-py3-none-any.whl'
 with zipfile.ZipFile(wheel) as z:
     for name in z.namelist(): print(name)
-for name in ('mercury_cli_sdk-0.3.0-py3-none-any.whl', 'mercury_cli_sdk-0.3.0.tar.gz'):
+sys.path.insert(0, str(wheel))
+import mercury_cli_sdk
+if mercury_cli_sdk.__version__ != p['version']:
+    raise SystemExit(f"the built wheel reports version {mercury_cli_sdk.__version__} and pyproject.toml says {p['version']}")
+for name in (f'{stem}-py3-none-any.whl', f'{stem}.tar.gz'):
     f = package / 'dist' / name
     print(f'{f.name}: {f.stat().st_size} bytes')
 PY
 if $push; then
-  "$py" -m twine upload --repository pypi "$package/dist/mercury_cli_sdk-0.3.0-py3-none-any.whl" "$package/dist/mercury_cli_sdk-0.3.0.tar.gz"
+  "$py" -m twine upload --repository pypi "$package/dist/mercury_cli_sdk-$version-py3-none-any.whl" "$package/dist/mercury_cli_sdk-$version.tar.gz"
 else
-  printf '\nDRY RUN: would publish mercury-cli-sdk 0.3.0 wheel and sdist to PyPI; nothing uploaded.\n'
+  printf '\nDRY RUN: would publish mercury-cli-sdk %s wheel and sdist to PyPI; nothing uploaded.\n' "$version"
 fi

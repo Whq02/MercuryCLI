@@ -87,7 +87,9 @@ const command = (cmd: string, args: string[], cwd: string, env = process.env) =>
 try {
   for (const dir of ['sdk', 'sdk-py']) cpSync(join(root, dir), join(scratch, dir), { recursive: true, filter: path => !/[\\/](dist|node_modules|__pycache__)([\\/]|$)/.test(path) })
   const pkg = JSON.parse(readFileSync(join(scratch, 'sdk/package.json'), 'utf8'))
-  assert.equal(pkg.name, 'mercury-cli-sdk'); assert.equal(pkg.version, '0.3.0'); assert.equal(pkg.license, 'Apache-2.0'); assert.notEqual(pkg.private, true)
+  assert.equal(pkg.name, 'mercury-cli-sdk'); assert.equal(pkg.license, 'Apache-2.0'); assert.notEqual(pkg.private, true)
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/)
+  assert.equal(/^version = "([^"]+)"$/m.exec(readFileSync(join(scratch, 'sdk-py/pyproject.toml'), 'utf8'))?.[1], pkg.version, 'sdk/package.json and sdk-py/pyproject.toml carry one version')
   assert.equal(Object.keys(pkg.dependencies ?? {}).length, 0)
   assert(pkg.exports['./testing'].types, 'sdk/package.json exports["./testing"] missing types entry')
   symlinkSync(join(root, 'node_modules'), join(scratch, 'sdk/node_modules'), 'junction')
@@ -108,7 +110,7 @@ try {
   assert.equal(pythonRetryable.split(' ', 1)[0], retryableClasses, 'the Python package treats the same classes as retryable')
   const pythonDocClasses = /\(([^)]*)\)/.exec(pythonRetryable.slice(retryableClasses.length))?.[1]?.split(/,\s*|\s+or\s+/).map(word => word.trim()).filter(Boolean).sort() ?? []
   assert.deepEqual(pythonDocClasses, JSON.parse(retryableClasses), `the is_retryable_outcome docstring names the same classes: ${pythonRetryable}`)
-  const loaded = command('node', ['--input-type=module', '-e', `import {run,connect,ROW_TYPES} from ${JSON.stringify(pathToFileURL(join(scratch, 'sdk/dist/index.js')).href)}; if(typeof run!=='function'||typeof connect!=='function'||!ROW_TYPES.length)process.exit(1)`], scratch)
+  const loaded = command('node', ['--input-type=module', '-e', `import {run,connect,ROW_TYPES,VERSION} from ${JSON.stringify(pathToFileURL(join(scratch, 'sdk/dist/index.js')).href)}; if(typeof run!=='function'||typeof connect!=='function'||!ROW_TYPES.length||VERSION!==${JSON.stringify(pkg.version)})process.exit(1)`], scratch)
   for (const name of readdirSync(join(scratch, 'sdk/src')).filter(n => n.endsWith('.ts'))) {
     assert(readdirSync(join(scratch, 'sdk/dist')).includes(name.replace('.ts', '.d.ts')), `sdk/dist missing declaration file for sdk/src/${name}`)
     const declaration = ts.createSourceFile(name, readFileSync(join(scratch, 'sdk/dist', name.replace('.ts', '.d.ts')), 'utf8'), ts.ScriptTarget.Latest, true)
@@ -155,7 +157,7 @@ try {
   console.log('PASS a strict TypeScript consumer of the whole public surface compiles under Node16, NodeNext and Bundler with exactOptionalPropertyTypes')
   command(PYTHON, ['-I', '-S', join(scratch, 'sdk-py/build_backend.py'), join(scratch, 'artifacts')], scratch)
   const wheel = readdirSync(join(scratch, 'artifacts')).find(f => f.endsWith('.whl'))!
-  command(PYTHON, ['-I', '-S', '-c', `import sys,zipfile;from typing import NotRequired;sys.path.insert(0,${JSON.stringify(join(scratch, 'artifacts', wheel))});import mercury_cli_sdk as s;assert s.__version__=='0.3.0';assert len(s.ROW_SCHEMAS)==25;assert callable(s.connect_sync);assert s.is_row_type('session') and not s.is_row_type('nope');assert s.is_input_row_type('prompt') and not s.is_input_row_type('session');assert s.is_outcome({'type':'outcome'}) and s.is_session_row({'type':'session'}) and s.turn_opened({'type':'turn','state':'started'}) and s.turn_waiting({'type':'turn','state':'waiting'}) and s.main_thread_step({'type':'step'});assert s.outcome_failed({'status':'failed'}) and s.outcome_error_text({'status':'failed','error':{'message':'m'}})=='m';assert s.define_tool('t','d',{'q':str,'n':NotRequired[int]},lambda _:'ok').input_schema['required']==['q'];z=zipfile.ZipFile(sys.path[0]);assert 'mercury_cli_sdk/py.typed' in z.namelist();assert b'Requires-Dist:' not in z.read('mercury_cli_sdk-0.3.0.dist-info/METADATA')`], scratch)
+  command(PYTHON, ['-I', '-S', '-c', `import sys,zipfile;from typing import NotRequired;sys.path.insert(0,${JSON.stringify(join(scratch, 'artifacts', wheel))});import mercury_cli_sdk as s;assert s.__version__==${JSON.stringify(pkg.version)};assert len(s.ROW_SCHEMAS)==25;assert callable(s.connect_sync);assert s.is_row_type('session') and not s.is_row_type('nope');assert s.is_input_row_type('prompt') and not s.is_input_row_type('session');assert s.is_outcome({'type':'outcome'}) and s.is_session_row({'type':'session'}) and s.turn_opened({'type':'turn','state':'started'}) and s.turn_waiting({'type':'turn','state':'waiting'}) and s.main_thread_step({'type':'step'});assert s.outcome_failed({'status':'failed'}) and s.outcome_error_text({'status':'failed','error':{'message':'m'}})=='m';assert s.define_tool('t','d',{'q':str,'n':NotRequired[int]},lambda _:'ok').input_schema['required']==['q'];z=zipfile.ZipFile(sys.path[0]);assert 'mercury_cli_sdk/py.typed' in z.namelist();assert b'Requires-Dist:' not in z.read('mercury_cli_sdk-${pkg.version}.dist-info/METADATA')`], scratch)
   const installed = join(scratch, 'installed')
   command(PYTHON, ['-I', '-S', '-c', `import zipfile;zipfile.ZipFile(${JSON.stringify(join(scratch, 'artifacts', wheel))}).extractall(${JSON.stringify(installed)})`], scratch)
   writeFileSync(join(scratch, 'pyrightconfig.json'), JSON.stringify({ extraPaths: [installed], include: ['outcome_types.py'], pythonVersion: '3.11', typeCheckingMode: 'strict' }))
@@ -164,7 +166,7 @@ try {
   const sdist = readdirSync(join(scratch, 'artifacts')).find(f => f.endsWith('.tar.gz'))!
   mkdirSync(join(scratch, 'unpack'))
   command(PYTHON, ['-I', '-S', '-c', `import tarfile;tarfile.open(${JSON.stringify(join(scratch, 'artifacts', sdist))}).extractall(${JSON.stringify(join(scratch, 'unpack'))},**({'filter':'data'} if hasattr(tarfile,'data_filter') else {}))`], scratch)
-  command(PYTHON, ['-I', '-S', join(scratch, 'unpack/mercury_cli_sdk-0.3.0/build_backend.py'), join(scratch, 'rebuilt')], scratch)
+  command(PYTHON, ['-I', '-S', join(scratch, `unpack/mercury_cli_sdk-${pkg.version}/build_backend.py`), join(scratch, 'rebuilt')], scratch)
   assert.deepEqual(readFileSync(join(scratch, 'artifacts', wheel)), readFileSync(join(scratch, 'rebuilt', wheel)))
   assert(!loaded.includes('error'), `built sdk/dist/index.js printed error during Node smoke import: ${loaded.slice(0, 200)}`)
   console.log('PASS clean-copy TypeScript build; dependency-free Node import; Python stdlib-only wheel, sdist and identical rebuild; py.typed')

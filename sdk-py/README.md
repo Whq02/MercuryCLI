@@ -1,6 +1,6 @@
 # Mercury CLI SDK
 
-`mercury-cli-sdk` 0.3.0 is a zero-runtime-dependency Python client for [Mercury CLI](https://mercury-cli.ai). It starts the installed `mercury` as a child process: `run()` and `run_sync()` drive one headless run, `connect()` and `connect_sync()` host a session and answer its permission asks, and `mercury_cli_sdk.testing` replays recorded rows without a CLI or a model. The package is Apache-2.0 and versioned separately from the CLI.
+`mercury-cli-sdk` is a zero-runtime-dependency Python client for [Mercury CLI](https://mercury-cli.ai). It starts the installed `mercury` as a child process: `run()` and `run_sync()` drive one headless run, `connect()` and `connect_sync()` host a session and answer its permission asks, and `mercury_cli_sdk.testing` replays recorded rows without a CLI or a model. The package is Apache-2.0 and versioned separately from the CLI.
 
 ## Contents
 
