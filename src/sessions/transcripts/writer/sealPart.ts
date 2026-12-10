@@ -98,6 +98,7 @@ export async function sealHistoryPart(file: string, line: string, boundary: Merc
   const index = openSync(staging, 'wx', 0o600)
   const metadata = new Map<string, Range>()
   const preservedMeta = new Map<string, Range>()
+  const fileSnapshots = new Map<string, Range>()
   const nodes = new Map<string, ChainRow>()
   const segments: Array<Segment & { at: number }> = []
   const folds: number[] = []
@@ -129,7 +130,8 @@ export async function sealHistoryPart(file: string, line: string, boundary: Merc
         missing?.delete(id)
         if (payload.kind === 'session-meta') {
           if (sticky.has(payload.metaKind)) metadata.set(JSON.stringify([payload.metaKind, payload.metaKind === 'summary' ? payload.fields.leafUuid : record.sessionId]), range)
-          else if (segment && (payload.metaKind === 'file-history-snapshot' || payload.metaKind === 'attribution-snapshot')) preservedMeta.set(JSON.stringify([payload.metaKind, payload.fields.messageId]), range)
+          else if (segment && payload.metaKind === 'file-history-snapshot') fileSnapshots.set(String(payload.fields.messageId), range)
+          else if (segment && payload.metaKind === 'attribution-snapshot') preservedMeta.set(JSON.stringify([payload.metaKind, payload.fields.messageId]), range)
           else if (segment && payload.metaKind === 'content-replacement') preservedMeta.set(id, range)
         } else if (segment) {
           nodes.set(id, { ...range, parent: record.parentId, originalParent: record.parentId, row: mirror !== null || payload.kind === 'attachment', note: sideNote(shown), virtual: virtualNote(shown) })
@@ -166,6 +168,11 @@ export async function sealHistoryPart(file: string, line: string, boundary: Merc
     const keptUuids = segment?.keptUuids?.filter(id => nodes.get(id)?.row)
     const carry = [...metadata.values(), ...(!keptUuids || keptUuids.length ? preservedMeta.values() : [])]
     if (selected) carry.sort((a, b) => a.at - b.at)
+    const keep = (id: string, row: ChainRow): void => {
+      carry.push(row)
+      const snapshot = fileSnapshots.get(id)
+      if (snapshot) carry.push(snapshot)
+    }
     if (segment?.keptUuids && keptUuids && missing) {
       if (!await alreadyArchived(head, missing)) return false
       if (keptUuids.length !== segment.keptUuids.length && boundary.payload.kind === 'boundary') {
@@ -180,7 +187,7 @@ export async function sealHistoryPart(file: string, line: string, boundary: Merc
       for (const id of lineOf(keptUuids, Infinity)) {
         const row = nodes.get(id)!
         if (row.originalParent !== parent) row.relinkTo = parent
-        carry.push(row)
+        keep(id, row)
         parent = id
       }
     } else if (segment) {
@@ -190,7 +197,7 @@ export async function sealHistoryPart(file: string, line: string, boundary: Merc
         const row: ChainRow | undefined = id === undefined ? undefined : nodes.get(id)
         if (!row || !id || seen.has(id)) return false
         if (id !== segment.headUuid && row.parent !== row.originalParent) row.relinkTo = row.parent
-        carry.push(row)
+        keep(id, row)
         if (id === segment.headUuid) break
         seen.add(id)
         id = row.parent
