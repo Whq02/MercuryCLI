@@ -61,6 +61,9 @@ function run(ports: RunnerPorts): BootMade<never> {
   process.on('SIGINT', () => {
     void settleOnSignal(130)
   })
+  process.on('SIGBREAK', () => {
+    void settleOnSignal(149)
+  })
   process.on('SIGTERM', () => {
     void settleOnSignal(143, hostCutWords())
   })

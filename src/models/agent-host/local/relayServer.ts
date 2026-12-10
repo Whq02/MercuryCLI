@@ -506,7 +506,14 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     void answered.finally(() => answering.delete(answered))
   }))
   const folder = process.platform === 'win32' ? undefined : mkdtempSync(join(tmpdir(), 'mercury-relay-'))
-  let door: RelayDoor = { accept: stream => { server.emit('connection', stream) } }
+  const accepted = new Set<Duplex>()
+  let door: RelayDoor = {
+    accept: stream => {
+      accepted.add(stream)
+      stream.once('close', () => accepted.delete(stream))
+      server.emit('connection', stream)
+    },
+  }
   if (folder !== undefined) {
     const socket = join(folder, 'relay.sock')
     try {
@@ -526,6 +533,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     calls: () => calls,
     close: async () => {
       server.closeAllConnections()
+      for (const stream of accepted) stream.destroy()
       if (server.listening) {
         server.close()
         await once(server, 'close')

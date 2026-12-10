@@ -4,7 +4,7 @@ import { memoizeWithLRU } from '../../async/memoize.js'
 import { logForDebugging } from '../../logs/debugLog.js'
 import { errorMessage, toError } from '../../errors/errors.js'
 import { isRecord } from '../../primitives/isRecord.js'
-import { getCachedPowerShellPath } from '../powershellDetection.js'
+import { powerShellPath } from '../powershellDetection.js'
 import { commandByteBudget } from '../../host-os/spawn.js'
 
 
@@ -530,7 +530,7 @@ const parseImpl = async (command: string): Promise<ParsedPowerShellCommand> => {
       `Command is ${byteLength} bytes; the maximum is ${maxCommandLength} bytes.`,
     )
   }
-  const pwshPath = await getCachedPowerShellPath()
+  const pwshPath = powerShellPath()
   if (!pwshPath) {
     return invalidResult(command, 'NoPowerShell', 'No PowerShell executable could be found.')
   }

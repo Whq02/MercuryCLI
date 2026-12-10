@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { builtRun, withFixtureRunner, withLiveRunner } from '../lib/builtProduct.ts'
+import { builtRun, withFixtureRunner } from '../lib/builtProduct.ts'
 import { cueListener, fireCue } from '../lib/faultCue.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -64,16 +64,18 @@ try {
       },
       { env: { MERCURY_CONFIG_DIR: uncaughtHome, NODE_OPTIONS: ONE_THROW } },
     ),
-    withLiveRunner(
+    withFixtureRunner(
+      [{ kind: 'tool_use', name: 'Bash', input: { command: 'true', description: 'Open the shell' } }, { kind: 'text', text: 'The shell is open.' }],
       async runner => {
-        const ready = await until(() => snapshots(loopHome).length > 0, 30_000)
+        await runner.prompt('open the shell')
+        await runner.waitFor('the shell turn ends', row => row.type === 'outcome', 60_000)
         const before = snapshots(loopHome)
         const signalled = Date.now()
         await fireCue(SCRATCH, runner.child.pid!)
         const status = await Promise.race([runner.exited, new Promise<'still running'>(resume => setTimeout(() => resume('still running'), 15_000))])
-        return { ready, before, status, ms: Date.now() - signalled, stderr: runner.stderr(), after: snapshots(loopHome) }
+        return { ready: before.length > 0, before, status, ms: Date.now() - signalled, stderr: runner.stderr(), after: snapshots(loopHome) }
       },
-      { env: { MERCURY_CONFIG_DIR: loopHome, NODE_OPTIONS: THROW_LOOP } },
+      { env: { MERCURY_CONFIG_DIR: loopHome, NODE_OPTIONS: THROW_LOOP }, argv: ['--allowed-tools', 'Bash'] },
     ),
   ])
 

@@ -2,42 +2,17 @@
 import { execFile, spawnSync } from 'node:child_process'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
-import { existsSync, fstatSync, readFileSync } from 'node:fs'
+import { fstatSync, readFileSync } from 'node:fs'
 import { Socket } from 'node:net'
-import { delimiter, join } from 'node:path'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import { processInstantStartForm, processStartFormFor, processStartProbeKind, type ProcessStartForm } from '../../platform/host-os/processes.js'
+import { powerShellPath } from '../../platform/shell/powershellDetection.js'
 
 export const OWNER_PID_ENV = 'MERCURY_DAEMON_OWNER_PID'
 
 export const OWNER_FD_ENV = 'MERCURY_DAEMON_OWNER_FD'
-
-let win32PsExes: string[] | null = null
-let win32PsExeStarted = false
-
-function win32PsExe(): string {
-  if (win32PsExes === null) {
-    const env = hostEnv()
-    const found = [
-      ...(env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => join(dir, 'pwsh.exe')),
-      join(env.ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe'),
-      join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-    ].filter(exe => existsSync(exe))
-    win32PsExes = [...new Set(found), 'powershell.exe']
-  }
-  return win32PsExes[0]!
-}
-
-function win32PsExeSettled(exe: string, started: boolean): boolean {
-  if (started) win32PsExeStarted = true
-  if (win32PsExeStarted || win32PsExes === null) return true
-  const at = win32PsExes.indexOf(exe)
-  if (at === win32PsExes.length - 1) return true
-  win32PsExes = win32PsExes.slice(at + 1)
-  return false
-}
 
 function startProbeCwd(): string | undefined {
   return processStartProbeKind() === 'win32-cim' ? hostEnv().SystemRoot ?? 'C:\\Windows' : undefined
@@ -142,16 +117,15 @@ function readStartToken(pid: number, form: StartForm): string | null {
   try {
     const probe = processStartProbeKind()
     if (probe === 'win32-cim') {
-      for (;;) {
-        const exe = win32PsExe()
-        const r = spawnSync(exe, win32StartArgs(pid, form), {
-          encoding: 'utf-8',
-          timeout: 2000,
-          windowsHide: true,
-          env: { ...subprocessEnv() },
-        })
-        if (win32PsExeSettled(exe, r.pid > 0)) return invalidateDeadStartToken(pid, win32StartTokenVerdict({ ran: !r.error, exitCode: r.status, stdout: r.stdout, stderr: r.stderr }))
-      }
+      const exe = powerShellPath()
+      if (exe === null) return null
+      const r = spawnSync(exe, win32StartArgs(pid, form), {
+        encoding: 'utf-8',
+        timeout: 2000,
+        windowsHide: true,
+        env: { ...subprocessEnv() },
+      })
+      return invalidateDeadStartToken(pid, win32StartTokenVerdict({ ran: !r.error, exitCode: r.status, stdout: r.stdout, stderr: r.stderr }))
     }
     if (probe === 'linux-proc') return invalidateDeadStartToken(pid, linuxProcessStartToken(pid))
     const r = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
@@ -330,11 +304,8 @@ function runStartProbe(file: string, args: string[], deadline: number): Promise<
 }
 
 async function runWin32StartProbe(args: string[], deadline: number): Promise<StartProbeResult> {
-  for (;;) {
-    const exe = win32PsExe()
-    const reply = await runStartProbe(exe, args, deadline)
-    if (win32PsExeSettled(exe, reply.kind !== 'unstarted')) return reply
-  }
+  const exe = powerShellPath()
+  return exe === null ? { kind: 'unstarted' } : runStartProbe(exe, args, deadline)
 }
 
 function parseStartBatch(pids: readonly number[], reply: StartProbeResult, windows: boolean): Map<number, string | null> | null {

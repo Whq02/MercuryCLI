@@ -1,13 +1,15 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
-import { standInMachineEnv } from '../lib/localFitFixture.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
+import { standInMachineEnv, writeLlamaServerStandIn } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { searchPath } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const DIST = resolve(process.env.MERCURY_DIST ?? 'dist/mercury.mjs')
@@ -54,11 +56,13 @@ function seedHfStub(hfRoot: string, model: typeof QWEN2B): void {
 
 function writeStandInLlama(dir: string, capture: string): void {
   const script = join(dir, 'stand-in.mjs')
-  const bin = join(dir, 'llama-server')
+  writeFileSync(join(dir, 'stand-in.json'), JSON.stringify({ capture }))
   writeFileSync(
     script,
-    `import { appendFileSync } from 'node:fs'
+    `import { appendFileSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { dirname, join } from 'node:path'
+const { capture } = JSON.parse(readFileSync(join(dirname(process.argv[1]), 'stand-in.json'), 'utf8'))
 const args = process.argv.slice(2)
 const after = name => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
 if (args.includes('--version')) {
@@ -77,7 +81,7 @@ if (args.includes('--list-devices')) {
 if (args.includes('-lv')) {
   process.exit(1)
 }
-appendFileSync(${JSON.stringify(capture)}, JSON.stringify(args) + '\\n')
+appendFileSync(capture, JSON.stringify(args) + '\\n')
 if (args.includes('-m')) {
   const port = Number(after('--port') ?? 8080)
   const server = createServer((req, res) => {
@@ -98,8 +102,7 @@ if (args.includes('-m')) {
 }
 `,
   )
-  writeFileSync(bin, `#!/bin/sh\nexec '${nodeBinPath()}' '${script}' "$@"\n`)
-  chmodSync(bin, 0o755)
+  writeLlamaServerStandIn(dir, script)
 }
 
 function makeDarwinVmStatPreload(spec: { freeGib: number; inactiveGib: number; speculativeGib: number; purgeableGib: number; fileBackedGib: number; activeGib: number }): string {
@@ -187,9 +190,11 @@ try {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       HOME: home,
+      USERPROFILE: home,
+      LOCALAPPDATA: join(home, 'AppData', 'Local'),
       MERCURY_CONFIG_DIR: cfg,
       HF_HUB_CACHE: hfRoot,
-      PATH: `${bin}:${dirname(nodeBinPath())}:/usr/bin:/bin`,
+      PATH: searchPath(bin, dirname(nodeBinPath()), '/usr/bin', '/bin'),
       ...standInMachineEnv({ kind: 'mac', ramGib: 8, metalMib: 5461, freeRamGib, chip: 'Apple M1' }),
     }
     delete env.MERCURY_HOME
@@ -252,19 +257,22 @@ try {
     return { said, starts }
   }
 
-  const swapAir = await copyeditWithVmStat('air-anon-inactive', { freeGib: 0.15, inactiveGib: 1.60, speculativeGib: 0.05, purgeableGib: 0.05, fileBackedGib: 0.80, activeGib: 1.05 })
-  check(
-    'macOS no-swap measure excludes anonymous inactive pages (reports 1.0 GiB free, not 1.8/1.9 GiB wide)',
-    swapAir.starts.length === 0 && swapAir.said.includes('1.0 GiB is free right now'),
-    `starts=${swapAir.starts.length} said=${swapAir.said.slice(0, 300)}`,
-  )
-
-  const warmCacheAir = await copyeditWithVmStat('air-warm-filecache', { freeGib: 1.0, inactiveGib: 4.0, speculativeGib: 0.2, purgeableGib: 0.2, fileBackedGib: 4.0, activeGib: 0.6 })
-  check(
-    'macOS no-swap measure still counts reclaimable file-backed cache + purgeable (5.2 GiB free starts Copyedit)',
-    warmCacheAir.starts.length === 1 && warmCacheAir.said.includes('<prose>'),
-    `starts=${warmCacheAir.starts.length} said=${warmCacheAir.said.slice(0, 300)}`,
-  )
+  if (process.platform === 'win32') noteProofSkip('local-setup/prove-slow-free-memory-and-cache, its macOS vm_stat legs', 'they make the whole product believe it runs on macOS, and that product starts a llama-server named without .exe, which Windows cannot start; the vm_stat reading is proven on macOS')
+  else {
+    const swapAir = await copyeditWithVmStat('air-anon-inactive', { freeGib: 0.15, inactiveGib: 1.60, speculativeGib: 0.05, purgeableGib: 0.05, fileBackedGib: 0.80, activeGib: 1.05 })
+    check(
+      'macOS no-swap measure excludes anonymous inactive pages (reports 1.0 GiB free, not 1.8/1.9 GiB wide)',
+      swapAir.starts.length === 0 && swapAir.said.includes('1.0 GiB is free right now'),
+      `starts=${swapAir.starts.length} said=${swapAir.said.slice(0, 300)}`,
+    )
+  
+    const warmCacheAir = await copyeditWithVmStat('air-warm-filecache', { freeGib: 1.0, inactiveGib: 4.0, speculativeGib: 0.2, purgeableGib: 0.2, fileBackedGib: 4.0, activeGib: 0.6 })
+    check(
+      'macOS no-swap measure still counts reclaimable file-backed cache + purgeable (5.2 GiB free starts Copyedit)',
+      warmCacheAir.starts.length === 1 && warmCacheAir.said.includes('<prose>'),
+      `starts=${warmCacheAir.starts.length} said=${warmCacheAir.said.slice(0, 300)}`,
+    )
+  }
 } finally {
   removeScratch(scratch)
 }

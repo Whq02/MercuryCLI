@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { client, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
+import { spawnCuttable } from '../lib/cutRun.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
@@ -323,16 +324,12 @@ try {
     const ends = join(scratch, 'interrupted', 'turn-ends.jsonl')
     writeFileSync(join(arena.home, 'settings.json'), JSON.stringify({ events: { hooks: { 'turn.end': [{ name: 'end facts', run: `cat >> '${ends}'` }] } } }))
     try {
-      const child = spawn(nodeBin!, [DIST, 'run', 'CUT-PROMPT then interrupted.', '--model', MODEL, '--format', 'rows'], { cwd: arena.cwd, env: arena.env })
-      let stdout = ''
-      child.stdout.on('data', chunk => (stdout += String(chunk)))
-      child.stderr.on('data', () => {})
-      const killer = setTimeout(() => child.kill('SIGKILL'), 90_000)
-      const gone = new Promise<number | null>(done => child.on('close', exit => done(exit)))
-      await Promise.race([retried, gone])
+      const run = spawnCuttable(nodeBin!, [DIST, 'run', 'CUT-PROMPT then interrupted.', '--model', MODEL, '--format', 'rows'], { cwd: arena.cwd, env: arena.env })
+      const killer = setTimeout(() => run.cut('SIGKILL'), 90_000)
+      await Promise.race([retried, run.done])
       await new Promise(done => setTimeout(done, 300))
-      child.kill('SIGINT')
-      const exit = await gone
+      run.cut('SIGINT')
+      const { code: exit, stdout } = await run.done
       clearTimeout(killer)
       ;(heldRetry as ServerResponse | null)?.destroy()
       const rows = rowsOf(stdout)

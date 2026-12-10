@@ -145,9 +145,10 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
     child.stdin.end(input)
   })
   const onBox = async (script: string, args: string[], input: string): Promise<string> => {
+    const argv = ['sh', '-c', script, 'sh', ...args]
     const { status, stdout, stderr } = remote === null
-      ? await ran('docker', ['exec', '-i', '-u', 'ci', box, 'sh', '-c', script, ...args], { cwd: work, env: process.env }, input)
-      : await ran('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', `UserKnownHostsFile=${join(config, 'host', 'known_hosts')}`, '-i', remote.key, '-p', remote.port, `${remote.user}@${remote.host}`, ['sh', '-c', script, 'sh', ...args].map(shellWord).join(' ')], { cwd: work, env: process.env }, input)
+      ? await ran('docker', ['exec', '-i', '-u', 'ci', box, ...argv], { cwd: work, env: process.env }, input)
+      : await ran('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', `UserKnownHostsFile=${join(config, 'host', 'known_hosts')}`, '-i', remote.key, '-p', remote.port, `${remote.user}@${remote.host}`, argv.map(shellWord).join(' ')], { cwd: work, env: process.env }, input)
     if (status !== 0) throw new Error(`on the box, exit ${status}: ${stderr.slice(-600)}`)
     return stdout
   }
@@ -233,7 +234,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
     asRunner: async (runner, bodies) => {
       const socketPath = `${record<{ workdir: string }>(runner, 'json').workdir}/relay.sock`
       const { capability } = record<{ capability: string }>(runner, 'relay')
-      const answers = JSON.parse(await onBox('node=$(ls -d "$HOME"/.cache/mercury-runner/node-*/ | head -n 1); LD_LIBRARY_PATH="${node}lib" exec "${node}bin/node" -e "$0"', [POST_FROM_THE_BOX], JSON.stringify({ socketPath, capability, bodies }))) as { status: number; text: string }[]
+      const answers = JSON.parse(await onBox('node=$(ls -d "$HOME"/.cache/mercury-runner/node-*/ | head -n 1); LD_LIBRARY_PATH="${node}lib" exec "${node}bin/node" -e "$1"', [POST_FROM_THE_BOX], JSON.stringify({ socketPath, capability, bodies }))) as { status: number; text: string }[]
       return answers.map(answer => ({ ...answer, frames: answer.status === 0 ? [] : answer.text.split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as Row) }))
     },
   }

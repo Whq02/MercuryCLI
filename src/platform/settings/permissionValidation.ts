@@ -207,9 +207,13 @@ export function permissionRuleRoot(settingsPath: string): string {
 export function absolutePathWrittenAsRooted(rule: string, settingsPath: string): string | null {
   const shape = /^([^(]+)\((\/[^/].*)\)$/s.exec(rule)
   if (shape === null || !isFilePatternTool(shape[1]!.trim())) return null
-  const first = shape[2]!.split('/')[1]!
+  const parts = shape[2]!.split('/')
+  const first = parts[1]!
   if (/[*?[\]{}]/.test(first)) return null
   const root = permissionRuleRoot(settingsPath)
-  if (existsSync(join(root, first)) || !existsSync(`/${first}`)) return null
-  return `Permission rule "${rule}" reads its path from ${root}, which holds nothing named ${first}. For the absolute path ${shape[2]}, write ${shape[1]!.trim()}(/${shape[2]})`
+  if (existsSync(join(root, first))) return null
+  const drive = process.platform === 'win32' && /^[a-z]$/i.test(first) && parts[2] !== undefined ? `${first.toUpperCase()}:/${parts.slice(2).join('/')}` : null
+  if (!existsSync(drive === null ? `/${first}` : `${first}:/${parts[2]}`)) return null
+  const absolute = drive ?? shape[2]!
+  return `Permission rule "${rule}" reads its path from ${root}, which holds nothing named ${first}. For the absolute path ${absolute}, write ${shape[1]!.trim()}(/${drive === null ? absolute : `/${drive}`})`
 }
