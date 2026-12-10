@@ -21,7 +21,6 @@ import {
   continuableStreamFaultTextOf,
   endsWithEmptyReplyRecoveryNudge,
   isContinuableStreamFaultMessage,
-  REASONING_CUT_MARKER,
   reasoningOnlyNoticeLine,
   reasoningOnlyRecoveryNudge,
   streamFaultFactsOf,
@@ -81,7 +80,7 @@ import {
   decideToolCallRefusalRecovery,
 } from './judgements.js'
 import { trimChantedIteration, type EventMint, type IterationState, type NextTurn, type RunCtx, type SettledDecision, type TurnDecision } from './turnState.js'
-import { appendTurnHistoryRow, appendTurnHistoryRows, emitStopHookRow, recordedAssistantReply, type RecordedHistoryRow } from './turnHistory.js'
+import { appendTurnHistoryRow, appendTurnHistoryRows, emitStopHookRow, type RecordedHistoryRow } from './turnHistory.js'
 
 const OUTPUT_LIMIT_RECOVERY_TEXT =
   'The reply hit the output ceiling. Carry on from exactly where it stopped — no recap, no apology — in smaller pieces.'
@@ -177,7 +176,7 @@ function pausedReplyOf(assistantMessages: readonly AssistantMessage[]): Assistan
   return Array.isArray(reply.message.content) && reply.message.content.length > 0 ? reply : null
 }
 
-type ReasoningOnlyTurn = { reply: AssistantMessage; maxTokens: boolean }
+type ReasoningOnlyTurn = { maxTokens: boolean }
 
 function reasoningOnlyTurnOf(
   assistantMessages: readonly AssistantMessage[],
@@ -198,18 +197,11 @@ function reasoningOnlyTurnOf(
   const stamped = replies.some(m => (m as { reasoningOnly?: boolean }).reasoningOnly === true)
   if (!(stamped || (thought && silent))) return null
   if (blocks.some(block => block.type === 'tool_use') || reply.message.stop_reason === 'tool_use') return null
-  const maxTokens = isWithheldMaxOutputTokens(last) || reply.message.stop_reason === 'max_tokens'
-  return { reply, maxTokens }
+  return { maxTokens: isWithheldMaxOutputTokens(last) || reply.message.stop_reason === 'max_tokens' }
 }
 
 function outputLimitWords(ceiling: number): string {
   return ceiling % 1000 === 0 ? `${ceiling / 1000}k` : String(ceiling)
-}
-
-function withReasoningCutMarker(reply: AssistantMessage): AssistantMessage {
-  const content = Array.isArray(reply.message.content) ? reply.message.content : []
-  const marker = { type: 'text' as const, text: REASONING_CUT_MARKER, citations: null }
-  return { ...reply, message: { ...reply.message, content: [...content, marker] as AssistantMessage['message']['content'] } }
 }
 
 function decideMaxOutputTokensRecovery(input: {
@@ -370,11 +362,8 @@ async function* reasoningOnlyRecovery(run: RunCtx, iter: IterationState, reply: 
     const fewerWords = capped && decision.attempt === REASONING_CUT_RECOVERY_LIMIT
     const action = !capped ? 'asked it once to say its reply or call the tool it meant' : fewerWords ? 'continuing, asking for fewer words' : 'continuing'
     yield noticeOf(decision.attempt > 1, action)
-    const replies = assistantMessages
-      .filter(m => m.isApiErrorMessage !== true)
-      .map(m => (capped && m === reasoningOnly.reply ? recordedAssistantReply(withReasoningCutMarker(m)) : m))
     const nudge = createUserMessage({ content: reasoningOnlyRecoveryNudge(fewerWords), isMeta: true })
-    const nextMessages: RecordedHistoryRow[] = [...messagesForRequest, ...replies]
+    const nextMessages: RecordedHistoryRow[] = [...messagesForRequest, ...assistantMessages.filter(m => m.isApiErrorMessage !== true)]
     yield* appendTurnHistoryRow(nextMessages, nudge, emit)
     const next: NextTurn = {
       messages: nextMessages,

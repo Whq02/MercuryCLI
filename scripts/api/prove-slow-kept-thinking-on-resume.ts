@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/engine/loop/turn/turnHistory.ts src/engine/loop/turn/noToolReply.ts src/engine/loop/turn/afterTools.ts src/engine/loop/turn/makeRequest.ts src/engine/loop/turn/readStream.ts src/engine/loop/turn/runToolCalls.ts src/engine/turn-entry/stopHooks.ts src/models/roads/anthropic/prefixLedger.ts src/models/roads/anthropic/thinkingBinding.ts scripts/lib/fixtureApi.ts scripts/lib/turnHistoryContract.ts
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -356,6 +355,66 @@ section('Leg 2 (Class 4): all noToolReply recovery nudges by name + resume')
   }
 }
 
+section('Leg 2c: a reply cut at the output ceiling while still thinking, continued twice, then resumed')
+{
+  const dir = mkdtempSync(join(tmpdir(), 'kept-thinking-cut-'))
+  const config = join(dir, 'config')
+  const project = join(dir, 'project')
+  mkdirSync(project)
+  writeFileSync(join(project, 'README.md'), '# fixture\n')
+  seedFirstRun(config, [project])
+  const fixture = await startFixtureApi(
+    [
+      { kind: 'stream', blocks: [{ type: 'thinking', deltas: ['cut reasoning one'] }], gapMs: 1, stopReason: 'max_tokens', model: MODEL },
+      { kind: 'text', text: '', stopReason: 'max_tokens', thinking: 'cut reasoning two', model: MODEL },
+      { kind: 'text', text: 'CUT-CONTINUED', stopReason: 'end_turn', thinking: 'cut settled reasoning', model: MODEL },
+      { kind: 'text', text: 'CUT-RESUMED', stopReason: 'end_turn', thinking: 'cut resumed reasoning', model: MODEL },
+      handoffTurn(),
+      handoffTurn(),
+    ],
+    { bindingCheck: true },
+  )
+  const env = baseEnv(dir, config, fixture.url)
+  try {
+    const first = await runCli(['run', '--sovereign', '--model', MODEL, '--format', 'rows', 'Think it through and answer.'], project, env)
+    const sid = sessionIdFromRows(first.stdout)
+    const liveCount = mainReqs(fixture.messageRequests()).length
+    check(
+      'cut: a reply cut at the ceiling while thinking is continued, twice, to its answer',
+      first.code === 0 && liveCount === 3 && sid !== null && first.stdout.includes('CUT-CONTINUED'),
+      JSON.stringify({ code: first.code, liveCount, sid, stderr: first.stderr.slice(-300) }),
+    )
+    if (sid !== null) {
+      const resumed = await runCli(['run', '--sovereign', '--model', MODEL, '--resume', sid, '--format', 'rows', 'Follow up after resume.'], project, env)
+      check('cut: resumed run exits 0', resumed.code === 0, resumed.stderr.slice(-300))
+    }
+    const all = mainReqs(fixture.messageRequests())
+    const lastLive = all[liveCount - 1]
+    const firstResumed = all[liveCount]
+    const cutReplies = (lastLive?.messages ?? []).filter(row => row.role === 'assistant').map(row => (Array.isArray(row.content) ? (row.content as Array<{ type?: string; thinking?: string; text?: string }>) : []))
+    check(
+      'cut: the live continuation carries both cut replies, each as its reasoning followed by one line that says the output ran out',
+      cutReplies.length === 2 &&
+        cutReplies.every(blocks => blocks.length === 2 && blocks[0]?.type === 'thinking' && blocks[1]?.type === 'text' && (blocks[1].text ?? '').trim() !== '') &&
+        cutReplies[0]?.[0]?.thinking === 'cut reasoning one' &&
+        cutReplies[1]?.[0]?.thinking === 'cut reasoning two' &&
+        cutReplies[0]?.[1]?.text === cutReplies[1]?.[1]?.text,
+      JSON.stringify(cutReplies).slice(0, 600),
+    )
+    const diff = lastLive && firstResumed ? prefixDiff(lastLive, firstResumed) : `missing requests (${liveCount} / ${all.length})`
+    check('cut: resumed request matches live prefix byte for byte', diff === null, diff ?? '')
+    check(
+      'cut: resumed request keeps both cut reasonings and the settled one (3 thinking blocks)',
+      lastLive !== undefined && firstResumed !== undefined && thinkingBlocksOf(lastLive) === 2 && thinkingBlocksOf(firstResumed) === 3,
+      JSON.stringify({ live: lastLive ? thinkingBlocksOf(lastLive) : 0, resumed: firstResumed ? thinkingBlocksOf(firstResumed) : 0 }),
+    )
+    const ledger = readLedger(config)
+    check('cut: preserved-thinking ledger records nothing (0 drops, no rewrite)', ledger === null, JSON.stringify(ledger))
+  } finally {
+    await fixture.close()
+    removeScratch(dir)
+  }
+}
 section('Leg 2b (Class 4 tool-loop rows): inline refusal, checkpoint/rewind, drained queue, max_turns closing')
 {
   {
