@@ -12,7 +12,7 @@ import weakref
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Callable, AsyncIterable, AsyncIterator, Literal, Generic, Sequence, TypedDict, TypeVar, Unpack, cast, overload
 from .errors import MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryUsageError, MercuryWireError, RunExit
-from .generated import InputRow, OutcomeRow, SessionRow, TypedOutcome, MAX_LINE_BYTES, PermissionMode, EffortLevel, InputBlock
+from .generated import InputRow, OutcomeRow, SessionRow, TypedOutcome, MAX_LINE_BYTES, PermissionMode, EffortLevel, InputBlock, PromptRowOptions, ShellRowOptions, NoteRowOptions
 from .framing import CUT_GRACE, CUT_LINE, read_lines
 from .executable import executable_of
 from .structured import StructuredSchema, schema_object, validate_outcome
@@ -505,13 +505,16 @@ class MercuryRun(Settles):
             self._sent += 1
         except OSError as error: raise MercuryError(str(error), self._settled['exit'][1] if 'exit' in self._settled else None) from error
 
-    async def send_prompt(self, content: PromptContent, **options: Any) -> None:
+    async def send_prompt(self, content: PromptContent, **options: Unpack[PromptRowOptions]) -> None:
+        """Write a prompt row; the keywords are its optional fields (``id``, ``priority``, ``schema``, ``sent_at``, ``origin``)."""
         await self.send(cast(InputRow, {**options, 'type': 'prompt', 'content': content if isinstance(content, str) else list(content)}))
 
-    async def send_shell(self, command: str, **options: Any) -> None:
+    async def send_shell(self, command: str, **options: Unpack[ShellRowOptions]) -> None:
+        """Write a shell row; the keywords are its optional fields (``id``, ``priority``, ``sent_at``, ``origin``)."""
         await self.send(cast(InputRow, {**options, 'type': 'shell', 'command': command}))
 
-    async def send_note(self, to: str, content: str, **options: Any) -> None:
+    async def send_note(self, to: str, content: str, **options: Unpack[NoteRowOptions]) -> None:
+        """Write a note row to an agent of the run; the keyword is its optional ``id``."""
         await self.send(cast(InputRow, {**options, 'type': 'note', 'to': to, 'content': content}))
 
     def close_input(self) -> None:

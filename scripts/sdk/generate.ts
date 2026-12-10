@@ -456,6 +456,14 @@ for (const [, entry] of named) {
   const t = pyType(entry.schema, entry.typeName, true)
   if (t !== entry.typeName) { py.push(`${entry.typeName}: TypeAlias = ${t}`, ''); pyNames.push(entry.typeName) }
 }
+for (const type of listValues.INPUT_ROW_TYPES) {
+  const entry = named.get(inputSchemas.get(type)!)!
+  const required = new Set((entry.schema.required ?? []) as string[])
+  const name = `${entry.typeName}Options`
+  const fields = Object.entries(entry.schema.properties as Record<string, Schema>).filter(([key]) => !required.has(key)).map(([key, value]) => `    ${JSON.stringify(key)}: ${JSON.stringify(`NotRequired[${pyType(value, entry.typeName + key.replace(/[^a-z0-9]/gi, '_').replace(/^./, c => c.toUpperCase()))}]`)},`)
+  py.push(`${name} = TypedDict(${JSON.stringify(name)}, {`, ...fields, '})', '')
+  pyNames.push(name)
+}
 for (const [method, spec] of Object.entries(methodSchemas)) {
   const prefix = method.replace(/[^a-z0-9]+/gi, '_').split('_').filter(Boolean).map(s => s[0]!.toUpperCase() + s.slice(1)).join('')
   for (const [suffix, schema] of [['Params', spec.params], ['Result', resultShapes[method] ?? spec.result]] as const) {
@@ -473,7 +481,7 @@ const pyData = { ROWS_SCHEMA: rowsSchema, ...listValues, OUTCOME_EXIT_CODES: exi
 py.push(`MethodSchema = TypedDict('MethodSchema', {'from': str, 'kind': str, 'scope': str, 'deadlineMs': int | None, 'capability': NotRequired[str], 'params': dict[str, Any], 'result': dict[str, Any]})`, '')
 pyNames.push('MethodSchema')
 for (const [name, value] of Object.entries(pyData)) {
-  const annotation = name === 'METHODS' ? 'dict[str, MethodSchema]' : typeof value === 'number' ? 'int' : Array.isArray(value) ? (value.every(v => typeof v === 'string') ? 'list[str]' : 'list[dict[str, Any]]') : name === 'OUTCOME_EXIT_CODES' ? 'dict[str, int]' : 'dict[str, Any]'
+  const annotation = name === 'METHODS' ? 'dict[str, MethodSchema]' : name === 'RUNNER_PROTOCOL' ? `Literal[${value}]` : typeof value === 'number' ? 'int' : Array.isArray(value) ? (value.every(v => typeof v === 'string') ? 'list[str]' : 'list[dict[str, Any]]') : name === 'OUTCOME_EXIT_CODES' ? 'dict[str, int]' : 'dict[str, Any]'
   py.push(`${name}: ${annotation} = json.loads(${JSON.stringify(JSON.stringify(value))})`)
 }
 for (const [name, values] of Object.entries({ RowType: listValues.ROW_TYPES, PartialRowType: listValues.PARTIAL_ROW_TYPES, InputRowType: listValues.INPUT_ROW_TYPES, OutcomeStatus: listValues.OUTCOME_STATUSES, StopWord: listValues.STOP_WORDS, ErrorClass: listValues.ERROR_CLASSES, PermissionMode: permissions.PERMISSION_MODES, EffortLevel: effort.EFFORT_LEVELS, RunFormat: formatOption.choices! })) {
@@ -489,18 +497,16 @@ for (const [alias, side, kind] of [['HostRequestName', 'host', 'request'], ['Hos
 py.push('', 'class DefaultTimeout: pass', 'DEFAULT_TIMEOUT = DefaultTimeout()', '', '', 'class TypedRequests:')
 const optionalParams = (method: string): boolean => ((methodSchemas[method]!.params.required as string[] | undefined) ?? []).length === 0
 for (const method of methodsOf('host', 'request')) py.push('    @overload', `    async def request(self, method: Literal[${pyLit(method)}], params: ${pyPrefix(method)}Params${optionalParams(method) ? ' | None = None' : ''}, *, timeout: float | None | DefaultTimeout = ...) -> ${pyPrefix(method)}Result: ...`)
-py.push('    @overload', '    async def request(self, method: str, params: Any = None, *, timeout: float | None | DefaultTimeout = ...) -> Any: ...')
 py.push('    async def request(self, method: str, params: Any = None, *, timeout: float | None | DefaultTimeout = DEFAULT_TIMEOUT) -> Any:', '        return await self._request(method, params, timeout=timeout)', '')
 for (const method of methodsOf('host', 'notification')) py.push('    @overload', `    async def notify(self, method: Literal[${pyLit(method)}], params: ${pyPrefix(method)}Params${optionalParams(method) ? ' | None = None' : ''}) -> None: ...`)
-py.push('    @overload', '    async def notify(self, method: str, params: Any = None) -> None: ...')
 py.push('    async def notify(self, method: str, params: Any = None) -> None:', '        await self._notify(method, params)', '')
 py.push('    async def _request(self, method: str, params: Any, *, timeout: float | None | DefaultTimeout) -> Any:', '        raise NotImplementedError', '')
 py.push('    async def _notify(self, method: str, params: Any) -> None:', '        raise NotImplementedError', '')
 py.push('', 'class TypedSyncRequests:', '    def __init__(self, request: Callable[..., Any], notify: Callable[..., None]):', '        self._sync_request = request', '        self._sync_notify = notify', '')
 for (const method of methodsOf('host', 'request')) py.push('    @overload', '    def request(self, method: Literal[' + pyLit(method) + '], params: ' + pyPrefix(method) + 'Params' + (optionalParams(method) ? ' | None = None' : '') + ', *, timeout: float | None | DefaultTimeout = ...) -> ' + pyPrefix(method) + 'Result: ...')
-py.push('    @overload', '    def request(self, method: str, params: Any = None, *, timeout: float | None | DefaultTimeout = ...) -> Any: ...', '    def request(self, method: str, params: Any = None, *, timeout: float | None | DefaultTimeout = DEFAULT_TIMEOUT) -> Any:', '        return self._sync_request(method, params, timeout=timeout)', '')
+py.push('    def request(self, method: str, params: Any = None, *, timeout: float | None | DefaultTimeout = DEFAULT_TIMEOUT) -> Any:', '        return self._sync_request(method, params, timeout=timeout)', '')
 for (const method of methodsOf('host', 'notification')) py.push('    @overload', '    def notify(self, method: Literal[' + pyLit(method) + '], params: ' + pyPrefix(method) + 'Params' + (optionalParams(method) ? ' | None = None' : '') + ') -> None: ...')
-py.push('    @overload', '    def notify(self, method: str, params: Any = None) -> None: ...', '    def notify(self, method: str, params: Any = None) -> None:', '        self._sync_notify(method, params)', '')
+py.push('    def notify(self, method: str, params: Any = None) -> None:', '        self._sync_notify(method, params)', '')
 pyNames.push('DefaultTimeout', 'DEFAULT_TIMEOUT', 'TypedRequests', 'TypedSyncRequests')
 py.push(`__all__ = ${JSON.stringify([...pyNames, ...Object.keys(pyData)])}`, '')
 
