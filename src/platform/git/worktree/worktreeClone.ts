@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { appendFileSync, constants, existsSync, lstatSync, lutimesSync, readdirSync, readFileSync, renameSync, type Dirent } from 'node:fs'
+import { appendFileSync, constants, existsSync, lstatSync, lutimesSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, type Dirent } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, readdir, readlink, realpath, rename, rm, stat, symlink, unlink, utimes } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
@@ -8,6 +8,7 @@ import { logForDebugging } from '../../logs/debugLog.js'
 import { execFileNoThrowWithCwd } from '../../processes/execFileNoThrow.js'
 import { subprocessEnv } from '../../processes/subprocessEnv.js'
 import { passedOver } from '../../errors/passedOver.js'
+import { getErrnoCode } from '../../errors/errors.js'
 import { hostEnv } from '../../environment/hostEnv.js'
 import { armInactivityDeadline, isDeadlineExceeded } from '../../async/deadline.js'
 
@@ -680,6 +681,7 @@ export async function carryEntries(relPaths: readonly string[], checkoutRoot: st
 }
 
 const CLONES_FILENAME = 'WORKTREE_CLONES'
+const JUNCTIONS_FILENAME = 'WORKTREE_JUNCTIONS'
 const DISCARD_SCRIPT = [
   "const fs = require('node:fs')",
   "const path = require('node:path')",
@@ -731,6 +733,70 @@ export function worktreeHoldsClones(worktreePath: string): boolean {
   return adminDir !== null && existsSync(join(adminDir, CLONES_FILENAME))
 }
 
+export function recordWorktreeJunctions(worktreePath: string, relPaths: readonly string[]): void {
+  const adminDir = worktreeAdminDir(worktreePath)
+  if (adminDir === null || relPaths.length === 0) return
+  try {
+    appendFileSync(join(adminDir, JUNCTIONS_FILENAME), relPaths.map(relPath => `${relPath}\n`).join(''))
+  } catch (error) {
+    logForDebugging(`worktree junctions: the record of the junctions ${worktreePath} holds was not written: ${String(error)}`, { level: 'warn' })
+  }
+}
+
+function linksUnder(folder: string): string[] {
+  const links: string[] = []
+  const walk = (dir: string): void => {
+    let entries: Dirent[]
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch (error) {
+      if (getErrnoCode(error) === 'ENOENT') return
+      throw new Error(`${dir} could not be read for the junctions in it (${getErrnoCode(error) ?? String(error)}), so the worktree ${folder} is left in place`, { cause: error })
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name)
+      if (entry.isSymbolicLink()) links.push(path)
+      else if (entry.isDirectory()) walk(path)
+    }
+  }
+  walk(folder)
+  return links
+}
+
+function junctionsIn(folder: string): string[] {
+  const adminDir = worktreeAdminDir(folder)
+  if (adminDir !== null) {
+    try {
+      return readFileSync(join(adminDir, JUNCTIONS_FILENAME), 'utf8').split('\n').filter(relPath => relPath !== '').map(relPath => join(folder, ...relPath.split('/')))
+    } catch (error) {
+      if (getErrnoCode(error) !== 'ENOENT') throw new Error(`the record of the junctions in the worktree ${folder} could not be read (${getErrnoCode(error) ?? String(error)}), so the worktree is left in place`, { cause: error })
+    }
+  }
+  return linksUnder(folder)
+}
+
+export function releaseWorktreeLinks(folder: string): void {
+  if (process.platform !== 'win32') return
+  for (const junction of junctionsIn(folder)) {
+    try {
+      if (lstatSync(junction).isSymbolicLink()) unlinkSync(junction)
+    } catch (error) {
+      if (getErrnoCode(error) === 'ENOENT') continue
+      throw new Error(`${junction} is a link to the main checkout's folder and could not be unlinked (${getErrnoCode(error) ?? String(error)}), so the worktree is left in place rather than removed through it`, { cause: error })
+    }
+  }
+}
+
+export async function removeWorktreeFolder(folder: string): Promise<void> {
+  releaseWorktreeLinks(folder)
+  await rm(folder, { recursive: true, force: true })
+}
+
+export function removeWorktreeFolderSync(folder: string): void {
+  releaseWorktreeLinks(folder)
+  rmSync(folder, { recursive: true, force: true })
+}
+
 function isWorktreeDebris(path: string): boolean {
   const name = basename(path)
   return DEBRIS_NAME.test(name) && basename(dirname(path)) === DEBRIS_HOME
@@ -758,6 +824,12 @@ export function returnWorktreeFromAside(aside: string, worktreePath: string): vo
 
 export function discardSetAside(aside: string): void {
   if (!isWorktreeDebris(aside)) return
+  try {
+    releaseWorktreeLinks(aside)
+  } catch (error) {
+    logForDebugging(`worktree clone: ${aside} is kept: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })
+    return
+  }
   const inProcess = (): void => {
     void rm(aside, { recursive: true, force: true }).catch(passedOver)
   }
