@@ -1,0 +1,838 @@
+{
+  "package": "mercury-cli-sdk",
+  "version": "0.2.0",
+  "wheel_sha256": "f2fef7d25c665424aee8a2f4bfdd9b7c36294e61f4199d73ea48c0ee561d5373",
+  "union_members": [
+    {
+      "name": "HookEndingChoice0",
+      "required": [
+        "exit_code",
+        "status"
+      ],
+      "constants": {
+        "status": [
+          "ok"
+        ],
+        "exit_code": [
+          "0"
+        ]
+      }
+    },
+    {
+      "name": "HookEndingChoice1",
+      "required": [
+        "class",
+        "exit_code",
+        "status"
+      ],
+      "constants": {
+        "status": [
+          "failed"
+        ],
+        "class": [
+          "answer",
+          "cancelled",
+          "exit",
+          "spawn",
+          "timed_out"
+        ]
+      }
+    },
+    {
+      "name": "InputBlockChoice0",
+      "required": [
+        "text",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "InputBlockChoice1",
+      "required": [
+        "data",
+        "media_type",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "image"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultUsageLimit_warningChoice1",
+      "required": [
+        "provider",
+        "text"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "SessionFactsResultQueueItemOriginChoice0",
+      "required": [
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "human"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultQueueItemOriginChoice1",
+      "required": [
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "task-notification"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultQueueItemOriginChoice2",
+      "required": [
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "build-behind"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultQueueItemOriginChoice3",
+      "required": [
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "coordinator"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultQueueItemOriginChoice4",
+      "required": [
+        "kind",
+        "server"
+      ],
+      "constants": {
+        "kind": [
+          "channel"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultQueueItemOriginChoice5",
+      "required": [
+        "fire",
+        "firedAt",
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "saturn"
+        ],
+        "fire": [
+          "cron",
+          "wake"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultQueueItemOriginChoice6",
+      "required": [
+        "at",
+        "kind",
+        "minutes",
+        "model"
+      ],
+      "constants": {
+        "kind": [
+          "advisor"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultQueueItemOriginChoice7",
+      "required": [
+        "command",
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "screen-command"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultQueueItemOriginChoice8",
+      "required": [
+        "kind",
+        "sender",
+        "via"
+      ],
+      "constants": {
+        "kind": [
+          "outside-report"
+        ],
+        "via": [
+          "mcp-server"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultMission_cardChoice1Outcome",
+      "required": [
+        "met_at",
+        "reason",
+        "turns"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "SessionFactsResultMission_cardChoice1",
+      "required": [
+        "goal",
+        "iterations",
+        "next_step",
+        "set_at",
+        "state",
+        "updated_at"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "SessionFactsResultBoxLockChoice1HoldersItem",
+      "required": [
+        "alive",
+        "label",
+        "pid",
+        "since",
+        "slot"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "SessionFactsResultBoxLockChoice1WaitersItem",
+      "required": [
+        "label",
+        "waited_s"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "SessionFactsResultBoxLockChoice1",
+      "required": [
+        "dir",
+        "holders",
+        "waiters"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "SessionFactsResultSwarmEventsItemLifecycleChoice0",
+      "required": [
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "done",
+          "joined",
+          "launched"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmEventsItemLifecycleChoice1",
+      "required": [
+        "event",
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "parked"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmEventsItemChannelChoice0",
+      "required": [
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "general"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmEventsItemChannelChoice1",
+      "required": [
+        "kind",
+        "target"
+      ],
+      "constants": {
+        "kind": [
+          "team",
+          "whisper"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateChoice0",
+      "required": [
+        "agent",
+        "kind",
+        "name"
+      ],
+      "constants": {
+        "kind": [
+          "seat"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateChoice1",
+      "required": [
+        "kind",
+        "subject"
+      ],
+      "constants": {
+        "kind": [
+          "about"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateChoice2",
+      "required": [
+        "kind",
+        "value"
+      ],
+      "constants": {
+        "kind": [
+          "kind"
+        ],
+        "value": [
+          "answer",
+          "ask",
+          "blocker",
+          "correction",
+          "result"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateChoice3",
+      "required": [
+        "kind",
+        "team"
+      ],
+      "constants": {
+        "kind": [
+          "team"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmSeatsItemWaitPredicateChoice0",
+      "required": [
+        "agent",
+        "kind",
+        "name"
+      ],
+      "constants": {
+        "kind": [
+          "seat"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmSeatsItemWaitPredicateChoice1",
+      "required": [
+        "kind",
+        "subject"
+      ],
+      "constants": {
+        "kind": [
+          "about"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmSeatsItemWaitPredicateChoice2",
+      "required": [
+        "kind",
+        "value"
+      ],
+      "constants": {
+        "kind": [
+          "kind"
+        ],
+        "value": [
+          "answer",
+          "ask",
+          "blocker",
+          "correction",
+          "result"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmSeatsItemWaitPredicateChoice3",
+      "required": [
+        "kind",
+        "team"
+      ],
+      "constants": {
+        "kind": [
+          "team"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmChatFilterChoice0",
+      "required": [
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "all"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmChatFilterChoice1",
+      "required": [
+        "kind"
+      ],
+      "constants": {
+        "kind": [
+          "main"
+        ]
+      }
+    },
+    {
+      "name": "SessionFactsResultSwarmChatFilterChoice2",
+      "required": [
+        "kind",
+        "team"
+      ],
+      "constants": {
+        "kind": [
+          "team"
+        ]
+      }
+    },
+    {
+      "name": "SessionFileRestoreParamsChoice0",
+      "required": [
+        "action",
+        "file_path",
+        "user_message_id"
+      ],
+      "constants": {
+        "action": [
+          "restore"
+        ]
+      }
+    },
+    {
+      "name": "SessionFileRestoreParamsChoice1",
+      "required": [
+        "action",
+        "user_message_id"
+      ],
+      "constants": {
+        "action": [
+          "undo"
+        ]
+      }
+    },
+    {
+      "name": "SessionBoardPostResultChoice0",
+      "required": [
+        "address",
+        "event_id",
+        "ok",
+        "recipients",
+        "replay",
+        "seq"
+      ],
+      "constants": {
+        "ok": [
+          "True"
+        ]
+      }
+    },
+    {
+      "name": "SessionBoardPostResultChoice1",
+      "required": [
+        "ok",
+        "reason"
+      ],
+      "constants": {
+        "ok": [
+          "False"
+        ]
+      }
+    },
+    {
+      "name": "QueueAddResultChoice0",
+      "required": [
+        "accepted"
+      ],
+      "constants": {
+        "accepted": [
+          "True"
+        ]
+      }
+    },
+    {
+      "name": "QueueAddResultChoice1",
+      "required": [
+        "accepted",
+        "reason"
+      ],
+      "constants": {
+        "accepted": [
+          "False"
+        ],
+        "reason": [
+          "duplicate"
+        ]
+      }
+    },
+    {
+      "name": "QueueWithdrawResultChoice0",
+      "required": [
+        "text",
+        "withdrawn"
+      ],
+      "constants": {
+        "withdrawn": [
+          "True"
+        ]
+      }
+    },
+    {
+      "name": "QueueWithdrawResultChoice1",
+      "required": [
+        "reason",
+        "withdrawn"
+      ],
+      "constants": {
+        "withdrawn": [
+          "False"
+        ],
+        "reason": [
+          "taken",
+          "unknown"
+        ]
+      }
+    },
+    {
+      "name": "AgentResumeResultChoice0",
+      "required": [
+        "agent_id",
+        "queued"
+      ],
+      "constants": {
+        "queued": [
+          "True"
+        ]
+      }
+    },
+    {
+      "name": "AgentResumeResultChoice1",
+      "required": [
+        "agent_id",
+        "output_file"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "PermissionRequestParamsSuggestionsItemChoice0RulesItem",
+      "required": [
+        "toolName"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "PermissionRequestParamsSuggestionsItemChoice0",
+      "required": [
+        "behavior",
+        "destination",
+        "rules",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "addRules"
+        ],
+        "behavior": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "destination": [
+          "cliArg",
+          "localSettings",
+          "projectSettings",
+          "session",
+          "userSettings"
+        ]
+      }
+    },
+    {
+      "name": "PermissionRequestParamsSuggestionsItemChoice1RulesItem",
+      "required": [
+        "toolName"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "PermissionRequestParamsSuggestionsItemChoice1",
+      "required": [
+        "behavior",
+        "destination",
+        "rules",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "replaceRules"
+        ],
+        "behavior": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "destination": [
+          "cliArg",
+          "localSettings",
+          "projectSettings",
+          "session",
+          "userSettings"
+        ]
+      }
+    },
+    {
+      "name": "PermissionRequestParamsSuggestionsItemChoice2RulesItem",
+      "required": [
+        "toolName"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "PermissionRequestParamsSuggestionsItemChoice2",
+      "required": [
+        "behavior",
+        "destination",
+        "rules",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "removeRules"
+        ],
+        "behavior": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "destination": [
+          "cliArg",
+          "localSettings",
+          "projectSettings",
+          "session",
+          "userSettings"
+        ]
+      }
+    },
+    {
+      "name": "PermissionRequestParamsSuggestionsItemChoice3",
+      "required": [
+        "destination",
+        "mode",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "setMode"
+        ],
+        "mode": [
+          "default",
+          "dontAsk",
+          "implement",
+          "sovereign"
+        ],
+        "destination": [
+          "cliArg",
+          "localSettings",
+          "projectSettings",
+          "session",
+          "userSettings"
+        ]
+      }
+    },
+    {
+      "name": "PermissionRequestResultChoice0RulesItemChoice0RulesItem",
+      "required": [
+        "toolName"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "PermissionRequestResultChoice0RulesItemChoice0",
+      "required": [
+        "behavior",
+        "destination",
+        "rules",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "addRules"
+        ],
+        "behavior": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "destination": [
+          "cliArg",
+          "localSettings",
+          "projectSettings",
+          "session",
+          "userSettings"
+        ]
+      }
+    },
+    {
+      "name": "PermissionRequestResultChoice0RulesItemChoice1RulesItem",
+      "required": [
+        "toolName"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "PermissionRequestResultChoice0RulesItemChoice1",
+      "required": [
+        "behavior",
+        "destination",
+        "rules",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "replaceRules"
+        ],
+        "behavior": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "destination": [
+          "cliArg",
+          "localSettings",
+          "projectSettings",
+          "session",
+          "userSettings"
+        ]
+      }
+    },
+    {
+      "name": "PermissionRequestResultChoice0RulesItemChoice2RulesItem",
+      "required": [
+        "toolName"
+      ],
+      "constants": {}
+    },
+    {
+      "name": "PermissionRequestResultChoice0RulesItemChoice2",
+      "required": [
+        "behavior",
+        "destination",
+        "rules",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "removeRules"
+        ],
+        "behavior": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "destination": [
+          "cliArg",
+          "localSettings",
+          "projectSettings",
+          "session",
+          "userSettings"
+        ]
+      }
+    },
+    {
+      "name": "PermissionRequestResultChoice0RulesItemChoice3",
+      "required": [
+        "destination",
+        "mode",
+        "type"
+      ],
+      "constants": {
+        "type": [
+          "setMode"
+        ],
+        "mode": [
+          "default",
+          "dontAsk",
+          "implement",
+          "sovereign"
+        ],
+        "destination": [
+          "cliArg",
+          "localSettings",
+          "projectSettings",
+          "session",
+          "userSettings"
+        ]
+      }
+    },
+    {
+      "name": "PermissionRequestResultChoice0",
+      "required": [
+        "outcome"
+      ],
+      "constants": {
+        "outcome": [
+          "allow"
+        ]
+      }
+    },
+    {
+      "name": "PermissionRequestResultChoice1",
+      "required": [
+        "outcome"
+      ],
+      "constants": {
+        "outcome": [
+          "deny"
+        ]
+      }
+    },
+    {
+      "name": "TerminalOutputResultExit_statusChoice0",
+      "required": [],
+      "constants": {}
+    }
+  ]
+}

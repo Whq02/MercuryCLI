@@ -42,7 +42,9 @@ Built and tested with Mercury 1.1.6.
 
 ### Renamed union members
 
-| 0.2 name | 0.3 name |
+Every numbered union member name of 0.2.0, and the name that holds the same shape in 0.3.0.
+
+| 0.2.0 name | 0.3.0 name |
 | --- | --- |
 | `HookEndingChoice0` | `HookEndingOk` |
 | `HookEndingChoice1` | `HookEndingFailed` |
@@ -52,11 +54,12 @@ Built and tested with Mercury 1.1.6.
 | `SessionFactsResultQueueItemOriginChoice0` | `SessionFactsResultQueueItemOriginHuman` |
 | `SessionFactsResultQueueItemOriginChoice1` | `SessionFactsResultQueueItemOriginTaskNotification` |
 | `SessionFactsResultQueueItemOriginChoice2` | `SessionFactsResultQueueItemOriginBuildBehind` |
-| `SessionFactsResultQueueItemOriginChoice3` | `SessionFactsResultQueueItemOriginChannel` |
-| `SessionFactsResultQueueItemOriginChoice4` | `SessionFactsResultQueueItemOriginSaturn` |
-| `SessionFactsResultQueueItemOriginChoice5` | `SessionFactsResultQueueItemOriginAdvisor` |
-| `SessionFactsResultQueueItemOriginChoice6` | `SessionFactsResultQueueItemOriginScreenCommand` |
-| `SessionFactsResultQueueItemOriginChoice7` | `SessionFactsResultQueueItemOriginOutsideReportMcpServer` |
+| `SessionFactsResultQueueItemOriginChoice3` | removed with the kind `coordinator` |
+| `SessionFactsResultQueueItemOriginChoice4` | `SessionFactsResultQueueItemOriginChannel` |
+| `SessionFactsResultQueueItemOriginChoice5` | `SessionFactsResultQueueItemOriginSaturn` |
+| `SessionFactsResultQueueItemOriginChoice6` | `SessionFactsResultQueueItemOriginAdvisor` |
+| `SessionFactsResultQueueItemOriginChoice7` | `SessionFactsResultQueueItemOriginScreenCommand` |
+| `SessionFactsResultQueueItemOriginChoice8` | `SessionFactsResultQueueItemOriginOutsideReportMcpServer` |
 | `SessionFactsResultMission_cardChoice1Outcome` | `SessionFactsResultMission_cardOutcome` |
 | `SessionFactsResultMission_cardChoice1` | `SessionFactsResultMission_card` |
 | `SessionFactsResultBoxLockChoice1HoldersItem` | `SessionFactsResultBoxLockHoldersItem` |
@@ -70,36 +73,6 @@ Built and tested with Mercury 1.1.6.
 | `SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateChoice1` | `SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateAbout` |
 | `SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateChoice2` | `SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateKind` |
 | `SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateChoice3` | `SessionFactsResultSwarmEventsItemRecipientsItemWaitPredicateTeam` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice0FilesItemSymbolsItem` | `SessionFactsResultSwarmEventsItemPayloadsItemChangedSymbolsDeclaredFilesItemSymbolsItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice0FilesItem` | `SessionFactsResultSwarmEventsItemPayloadsItemChangedSymbolsDeclaredFilesItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice0` | `SessionFactsResultSwarmEventsItemPayloadsItemChangedSymbolsDeclared` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice1FilesItemSymbolsItem` | `SessionFactsResultSwarmEventsItemPayloadsItemChangedSymbolsObservedFilesItemSymbolsItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice1FilesItem` | `SessionFactsResultSwarmEventsItemPayloadsItemChangedSymbolsObservedFilesItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice1` | `SessionFactsResultSwarmEventsItemPayloadsItemChangedSymbolsObserved` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice2FailuresItem` | `SessionFactsResultSwarmEventsItemPayloadsItemTestResultsDeclaredFailuresItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice2` | `SessionFactsResultSwarmEventsItemPayloadsItemTestResultsDeclared` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice3FailuresItem` | `SessionFactsResultSwarmEventsItemPayloadsItemTestResultsObservedFailuresItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice3` | `SessionFactsResultSwarmEventsItemPayloadsItemTestResultsObserved` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice4ErrorsItem` | `SessionFactsResultSwarmEventsItemPayloadsItemDiagnosticsDeclaredErrorsItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice4` | `SessionFactsResultSwarmEventsItemPayloadsItemDiagnosticsDeclared` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice5ErrorsItem` | `SessionFactsResultSwarmEventsItemPayloadsItemDiagnosticsObservedErrorsItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice5` | `SessionFactsResultSwarmEventsItemPayloadsItemDiagnosticsObserved` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice6` | `SessionFactsResultSwarmEventsItemPayloadsItemLeaseHandoffDeclared` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice7` | `SessionFactsResultSwarmEventsItemPayloadsItemLeaseHandoffObserved` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice8ConflictsItem` | `SessionFactsResultSwarmEventsItemPayloadsItemMergeVerdictDeclaredConflictsItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice8Verification` | `SessionFactsResultSwarmEventsItemPayloadsItemMergeVerdictDeclaredVerification` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice8Reconciler` | `SessionFactsResultSwarmEventsItemPayloadsItemMergeVerdictDeclaredReconciler` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice8` | `SessionFactsResultSwarmEventsItemPayloadsItemMergeVerdictDeclared` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice9ConflictsItem` | `SessionFactsResultSwarmEventsItemPayloadsItemMergeVerdictObservedConflictsItem` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice9Verification` | `SessionFactsResultSwarmEventsItemPayloadsItemMergeVerdictObservedVerification` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice9Reconciler` | `SessionFactsResultSwarmEventsItemPayloadsItemMergeVerdictObservedReconciler` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice9` | `SessionFactsResultSwarmEventsItemPayloadsItemMergeVerdictObserved` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice10CitationsItemChoice0` | `SessionFactsResultSwarmEventsItemPayloadsItemCitedSourceDeclaredCitationsItemPathLineRangeSha256Text` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice10CitationsItemChoice1` | `SessionFactsResultSwarmEventsItemPayloadsItemCitedSourceDeclaredCitationsItemPathLineRangeUnresolved` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice10` | `SessionFactsResultSwarmEventsItemPayloadsItemCitedSourceDeclared` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice11CitationsItemChoice0` | `SessionFactsResultSwarmEventsItemPayloadsItemCitedSourceObservedCitationsItemPathLineRangeSha256Text` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice11CitationsItemChoice1` | `SessionFactsResultSwarmEventsItemPayloadsItemCitedSourceObservedCitationsItemPathLineRangeUnresolved` |
-| `SessionFactsResultSwarmEventsItemPayloadsItemChoice11` | `SessionFactsResultSwarmEventsItemPayloadsItemCitedSourceObserved` |
 | `SessionFactsResultSwarmSeatsItemWaitPredicateChoice0` | `SessionFactsResultSwarmSeatsItemWaitPredicateSeat` |
 | `SessionFactsResultSwarmSeatsItemWaitPredicateChoice1` | `SessionFactsResultSwarmSeatsItemWaitPredicateAbout` |
 | `SessionFactsResultSwarmSeatsItemWaitPredicateChoice2` | `SessionFactsResultSwarmSeatsItemWaitPredicateKind` |
@@ -107,9 +80,6 @@ Built and tested with Mercury 1.1.6.
 | `SessionFactsResultSwarmChatFilterChoice0` | `SessionFactsResultSwarmChatFilterAll` |
 | `SessionFactsResultSwarmChatFilterChoice1` | `SessionFactsResultSwarmChatFilterMain` |
 | `SessionFactsResultSwarmChatFilterChoice2` | `SessionFactsResultSwarmChatFilterTeam` |
-| `SessionFactsResultLspChoice0` | `SessionFactsResultLspFailed` |
-| `SessionFactsResultLspChoice1ServersItem` | `SessionFactsResultLspPendingServersItem` |
-| `SessionFactsResultLspChoice1` | `SessionFactsResultLspPending` |
 | `SessionFileRestoreParamsChoice0` | `SessionFileRestoreParamsRestore` |
 | `SessionFileRestoreParamsChoice1` | `SessionFileRestoreParamsUndo` |
 | `SessionBoardPostResultChoice0` | `SessionBoardPostResultOk` |
@@ -136,9 +106,6 @@ Built and tested with Mercury 1.1.6.
 | `PermissionRequestResultChoice0RulesItemChoice3` | `PermissionRequestResultAllowRulesItemSetMode` |
 | `PermissionRequestResultChoice0` | `PermissionRequestResultAllow` |
 | `PermissionRequestResultChoice1` | `PermissionRequestResultDeny` |
-| `CloudSeatAskResultChoice0` | `CloudSeatAskResultApproved` |
-| `CloudSeatAskResultChoice1` | `CloudSeatAskResultDeclined` |
-| `CloudSeatAskResultChoice2` | `CloudSeatAskResultNoScreen` |
 | `TerminalOutputResultExit_statusChoice0` | `TerminalOutputResultExit_status` |
 
 ## 0.2.0

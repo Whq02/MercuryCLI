@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { python3Candidates } from '../lib/python3.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -16,6 +17,26 @@ const guard = setTimeout(() => { console.error('FAIL the packed-package proof ti
 const win = process.platform === 'win32'
 const tsc = join(root, 'node_modules/typescript/bin/tsc')
 const builtCli = join(root, 'dist/mercury.mjs')
+const UNION_MEMBERS_PROBE = String.raw`import importlib, json, re, typing
+import mercury_cli_sdk as sdk
+generated = importlib.import_module('mercury_cli_sdk.generated')
+def text(annotation):
+    if isinstance(annotation, str): return annotation
+    if isinstance(annotation, typing.ForwardRef): return annotation.__forward_arg__
+    return str(annotation).replace('typing.', '').replace('typing_extensions.', '')
+out = {}
+for name in sdk.__all__:
+    obj = getattr(generated, name, None)
+    if not (isinstance(obj, type) and issubclass(obj, dict) and hasattr(obj, '__annotations__')): continue
+    constants = {}
+    for key, annotation in obj.__annotations__.items():
+        words = text(annotation)
+        if words.startswith('NotRequired['): continue
+        values = [part.strip().strip('"\'') for inner in re.findall(r'Literal\[([^\]]*)\]', words) for part in inner.split(',')]
+        if values and re.fullmatch(r'(Literal\[[^\]]*\]\s*\|?\s*)+', words): constants[key] = sorted(values)
+    out[name] = {'fields': sorted(obj.__annotations__), 'constants': constants}
+print(json.dumps(out))
+`
 
 function command(cmd: string, args: string[], cwd = scratch, env: NodeJS.ProcessEnv = process.env): string {
   const result = spawnSync(cmd, args, { cwd, env: { ...env, PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8', timeout: 180000 })
@@ -322,6 +343,25 @@ asyncio.run(main())
   assert.deepEqual(errorRowsOf(pyReadme).sort(), [...pyErrors.exported].sort(), 'the Errors table of sdk-py/README.md has one row for each error class the installed wheel exports')
   assert.deepEqual([...pyErrors.exported].sort(), [...tsErrors.exported].sort(), 'the two languages export the same error classes')
   console.log(`PASS the ${tsErrors.exported.length} error classes each package exports are each raised by driving the installed package, and each README's Errors table has exactly those rows`)
+
+  const published = JSON.parse(readFileSync(join(root, 'scripts/sdk/python-names-0.2.0.json'), 'utf8')) as { version: string; union_members: Array<{ name: string; required: string[]; constants: Record<string, string[]> }> }
+  const members = JSON.parse(command(python, ['-c', UNION_MEMBERS_PROBE])) as Record<string, { fields: string[]; constants: Record<string, string[]> }>
+  const renamed = [...(/\n### Renamed union members\n([\s\S]*?)\n## /.exec(readFileSync(join(unpackedSdist, 'CHANGELOG.md'), 'utf8'))?.[1] ?? '').matchAll(/^\| `(\w+)` \| (?:`(\w+)`|removed[^|]*) \|$/gm)].map(match => ({ was: match[1]!, is: match[2] }))
+  assert.deepEqual(renamed.map(row => row.was), published.union_members.map(member => member.name), `the changelog's table has one row for each numbered union member name the published ${published.version} wheel exports`)
+  for (const row of renamed) {
+    const member = published.union_members.find(candidate => candidate.name === row.was)!
+    if (row.is === undefined) {
+      const union = row.was.slice(0, row.was.lastIndexOf('Choice'))
+      assert(Object.keys(member.constants).length > 0 && !Object.entries(members).some(([name, shape]) => name.startsWith(union) && isDeepStrictEqual(shape.constants, member.constants)), `${row.was} is told as removed, and no member of its union holds its constants now`)
+      continue
+    }
+    const shape = members[row.is]
+    assert(shape, `${row.is}, the new name of ${row.was}, is a name the installed package exports`)
+    assert.deepEqual(shape.constants, member.constants, `${row.was} and ${row.is} hold the same required constants`)
+    assert.deepEqual(member.required.filter(field => !shape.fields.includes(field)), [], `${row.is} has every required field ${row.was} had`)
+  }
+  assert.deepEqual(Object.keys(members).filter(name => /Choice\d/.test(name)), [], 'no numbered union member name is left in the installed package')
+  console.log(`PASS the Python changelog's table names each of the ${renamed.length} numbered union member names the published ${published.version} wheel exports, and each new name is exported by the installed package and holds the same required constants`)
 
   const pyQuick = quickstartOf(pyReadme, 'python')
   assert.equal(pyQuick.run[0], 'python')
