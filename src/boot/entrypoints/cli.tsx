@@ -32,8 +32,8 @@ async function main(): Promise<void> {
     const entry = process.argv[1]
     if (args.length === 1 && args[0] === '--version' && entry && basename(dirname(entry)) === MACRO.VERSION && existsSync(join(dirname(entry), '..', '.update.lock', 'pid'))) {
       try {
-        const { warmDuringActivationSmoke } = await (await import('./app.js')).loadInstallLayout()
-        warmDuringActivationSmoke(entry, MACRO.VERSION)
+        const { settleActivationSmoke } = await (await import('./app.js')).loadInstallLayout()
+        settleActivationSmoke(entry, MACRO.VERSION)
       } catch (error) {
         passedOver(error)
       }

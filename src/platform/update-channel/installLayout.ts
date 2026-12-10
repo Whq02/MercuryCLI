@@ -26,7 +26,6 @@ import { errorMessage } from '../errors/errors.js'
 import { logError } from '../logs/errorLog.js'
 import { hostOrWin32PathModule, samePathCase, stripExtendedLengthPrefixForPlatform } from '../host-os/paths.js'
 import { stripExtendedLengthPrefix } from '../files/windowsPaths.js'
-import { NODE_SUPPORT } from '../node-runtime/nodePolicy.js'
 import { TEARDOWN_SUITE } from '../../screen/renderer/root/teardown.js'
 import {
   BUNDLE_MEMBER_NAMES,
@@ -381,8 +380,7 @@ export function acquireUpdateLock(roots: LayoutRoots): LockResult {
   return { state: 'held', byPid: null }
 }
 
-function activeInstallSmoke(entry: string, version: string): { payload: string; holder: number } | null {
-  const roots = resolveLayoutRoots()
+function activeInstallSmoke(entry: string, version: string, roots: LayoutRoots = resolveLayoutRoots()): { payload: string; holder: number } | null {
   const payload = join(roots.versionsDir, version)
   if (!samePathCase(join(payload, 'mercury.mjs'), stripExtendedLengthPrefix(entry))) return null
   const lock = join(roots.versionsDir, '.update.lock')
@@ -393,10 +391,15 @@ function activeInstallSmoke(entry: string, version: string): { payload: string; 
   return holder !== null && readCurrentVersion(roots) === version ? { payload, holder } : null
 }
 
-export function warmDuringActivationSmoke(entry: string, version: string): void {
-  if (hostEnv().NODE_DISABLE_COMPILE_CACHE !== undefined) return
-  const active = activeInstallSmoke(entry, version)
-  if (!active || active.holder !== process.ppid || hasInstalledBytecode(active.payload)) return
+export function settleActivationSmoke(entry: string, version: string, roots: LayoutRoots = resolveLayoutRoots()): void {
+  const active = activeInstallSmoke(entry, version, roots)
+  if (!active || active.holder !== process.ppid) return
+  try {
+    writeGitBashCommand(roots)
+  } catch (error) {
+    passedOver(error)
+  }
+  if (hostEnv().NODE_DISABLE_COMPILE_CACHE !== undefined || hasInstalledBytecode(active.payload)) return
   execFileSync(process.execPath, [entry, '--prewarm-install-cache'], {
     stdio: 'ignore', windowsHide: true, timeout: 15_000, killSignal: 'SIGKILL', env: subprocessEnv(),
   })
@@ -692,9 +695,17 @@ export function pruneSupersededVersions(roots: LayoutRoots, live: string | reado
 
 const SHIM_MARKER_FAMILY = 'mercury-managed-shim'
 const SHIM_MARKER = `${SHIM_MARKER_FAMILY} v4`
+const GIT_BASH_MARKER_FAMILY = 'mercury-managed-command'
+const GIT_BASH_MARKER = `${GIT_BASH_MARKER_FAMILY} v1`
 
-export function shimContent(isWindows: boolean): string {
-  if (isWindows) {
+type ShimKind = 'cmd' | 'powershell' | 'git-bash' | 'posix'
+
+function isManagedCommand(text: string): boolean {
+  return text.includes(SHIM_MARKER_FAMILY) || text.includes(GIT_BASH_MARKER_FAMILY)
+}
+
+function shimContent(kind: Exclude<ShimKind, 'powershell'>): string {
+  if (kind === 'cmd') {
     return [
       '@echo off',
       `rem ${SHIM_MARKER} — the stable Mercury command.`,
@@ -757,7 +768,7 @@ export function shimContent(isWindows: boolean): string {
     ].join('\r\n') + '\r\n'
   }
   return `#!/bin/sh
-# ${SHIM_MARKER} — the stable Mercury command.
+# ${kind === 'git-bash' ? GIT_BASH_MARKER : SHIM_MARKER} — the stable Mercury command.
 if [ -n "\${MERCURY_VERSIONS_DIR:-}" ]; then root="$MERCURY_VERSIONS_DIR"
 else
   if [ -n "\${MERCURY_CONFIG_DIR:-}" ]; then home="$MERCURY_CONFIG_DIR"
@@ -816,9 +827,9 @@ if [ -f "$root/$ver/mercury.cmd" ] && [ -f "$root/$ver/mercury.mjs" ]; then
     dir="$root/$ver"
     node_missing() {
       echo "mercury: no usable Node runtime — none of the three rungs answered:" >&2
-      echo "         1. MERCURY_NODE is unset, or names no executable file (point it at a Node ${NODE_SUPPORT.major}.x binary to choose one explicitly)" >&2
+      echo "         1. MERCURY_NODE is unset, or names no executable file (point it at a Node binary to choose one explicitly)" >&2
       echo "         2. no vendored runtime at $dir/vendor/node/node.exe (re-extract the release archive intact — it carries one)" >&2
-      echo "         3. no 'node' on PATH (install ${NODE_SUPPORT.label}, ${NODE_SUPPORT.range}, from https://nodejs.org)" >&2
+      echo "         3. no 'node' on PATH" >&2
       exit 1
     }
     node_bin=""
@@ -831,17 +842,6 @@ if [ -f "$root/$ver/mercury.cmd" ] && [ -f "$root/$ver/mercury.mjs" ]; then
     else
       node_missing
     fi
-    node_unsupported() {
-      echo "mercury: ${NODE_SUPPORT.label} (${NODE_SUPPORT.range}) is required (found $("$node_bin" -v 2>/dev/null || echo none) at $node_bin)" >&2
-      echo "         install a current Node ${NODE_SUPPORT.major}.x from https://nodejs.org, point MERCURY_NODE at one, or re-extract the release archive for its vendored runtime" >&2
-      exit 1
-    }
-    nodev=$("$node_bin" -e 'process.stdout.write(process.versions.node)' 2>/dev/null)
-    case "$nodev" in ${NODE_SUPPORT.major}.*) ;; *) node_unsupported ;; esac
-    case "$nodev" in *-*) node_unsupported ;; esac
-    nodemin=\${nodev#*.}; nodemin=\${nodemin%%.*}
-    case "$nodemin" in ''|*[!0-9]*) node_unsupported ;; esac
-    [ "$nodemin" -ge ${NODE_SUPPORT.minimum.split('.')[1]} ] || node_unsupported
     chcp.com 65001 >/dev/null 2>&1 && export MERCURY_WIN32_UTF8_PRESET=1
     if [ -n "\${home:-}" ] && [ -z "\${NODE_COMPILE_CACHE:-}" ] && [ -z "\${NODE_DISABLE_COMPILE_CACHE:-}" ] && command -v cygpath >/dev/null 2>&1; then
       cache="$(cygpath -w "$home/compile-cache" 2>/dev/null)"
@@ -873,7 +873,28 @@ export interface ShimSetOutcome {
   complete: boolean
 }
 
+function clearReplacedCommand(path: string): void {
+  try {
+    rmSync(`${path}.replaced`, { force: true })
+  } catch (error) {
+    passedOver(error)
+  }
+}
+
+function replaceHeldCommand(tmp: string, path: string): void {
+  const aside = `${path}.replaced`
+  renameSync(path, aside)
+  try {
+    renameSync(tmp, path)
+  } catch (error) {
+    renameSync(aside, path)
+    throw error
+  }
+  clearReplacedCommand(path)
+}
+
 function writeOneShim(path: string, desired: string, executable: boolean, isWindows: boolean, opts: { force?: boolean }): ShimOutcome {
+  if (isWindows) clearReplacedCommand(path)
   let existing: string | null = null
   try {
     existing = readFileSync(path, 'utf8')
@@ -887,7 +908,7 @@ function writeOneShim(path: string, desired: string, executable: boolean, isWind
   let replaced: 'nothing' | 'managed-shim' | 'foreign-file' = 'nothing'
   let backupPath: string | undefined
   if (existing !== null) {
-    const managed = existing.includes(SHIM_MARKER_FAMILY)
+    const managed = isManagedCommand(existing)
     if (!managed && !opts.force) {
       return {
         state: 'refused-foreign',
@@ -904,15 +925,24 @@ function writeOneShim(path: string, desired: string, executable: boolean, isWind
   const tmp = `${path}.tmp.${process.pid}`
   writeFileSync(tmp, desired)
   if (executable) chmodSync(tmp, 0o755)
-  renameWithRetry(tmp, path, 'shim-rename', isWindows)
+  try {
+    renameWithRetry(tmp, path, 'shim-rename', isWindows)
+  } catch (error) {
+    if (!isWindows || existing === null || !isHeldFileErrnoCode((error as NodeJS.ErrnoException).code)) throw error
+    replaceHeldCommand(tmp, path)
+  }
   return { state: 'written', path, replaced, backupPath }
 }
 
-function shimMemberContent(path: string, isWindows: boolean): { text: string; executable: boolean } {
-  const isCmd = path.toLowerCase().endsWith('.cmd')
-  if (isWindows && isCmd) return { text: shimContent(true), executable: false }
-  if (isWindows && path.toLowerCase().endsWith('.ps1')) return { text: powershellEntryContent(), executable: false }
-  return { text: shimContent(false), executable: true }
+function shimKindOf(path: string, isWindows: boolean): ShimKind {
+  if (!isWindows) return 'posix'
+  const name = path.toLowerCase()
+  return name.endsWith('.cmd') ? 'cmd' : name.endsWith('.ps1') ? 'powershell' : 'git-bash'
+}
+
+function shimMemberContent(kind: ShimKind): { text: string; executable: boolean } {
+  if (kind === 'powershell') return { text: powershellEntryContent(), executable: false }
+  return { text: shimContent(kind), executable: kind !== 'cmd' }
 }
 
 export function powershellEntryContent(): string {
@@ -959,7 +989,7 @@ export function writeShimSet(roots: LayoutRoots, opts: ShimWriteOptions = {}): S
   mkdirSync(roots.binDir, { recursive: true })
   const members: ShimOutcome[] = []
   for (const path of shimSetPathsOf(roots)) {
-    const { text, executable } = shimMemberContent(path, roots.isWindows)
+    const { text, executable } = shimMemberContent(shimKindOf(path, roots.isWindows))
     members.push(writeOneShim(path, text, executable, roots.isWindows, opts))
   }
   if (roots.isWindows && members.some(member => member.state === 'written')) {
@@ -967,6 +997,14 @@ export function writeShimSet(roots: LayoutRoots, opts: ShimWriteOptions = {}): S
     if (notice.length > 0) (opts.onNotice ?? (lines => console.error(lines.join('\n'))))(notice)
   }
   return { members, complete: members.every(m => m.state === 'written' || m.state === 'current') }
+}
+
+function writeGitBashCommand(roots: LayoutRoots): void {
+  const paths = shimSetPathsOf(roots).filter(path => shimKindOf(path, roots.isWindows) === 'git-bash')
+  if (paths.length === 0) return
+  mkdirSync(roots.binDir, { recursive: true })
+  const { text, executable } = shimMemberContent('git-bash')
+  for (const path of paths) writeOneShim(path, text, executable, roots.isWindows, {})
 }
 
 export function writeShim(roots: LayoutRoots, opts: { force?: boolean } = {}): ShimOutcome & { set: ShimSetOutcome } {
@@ -978,7 +1016,7 @@ export function writeShim(roots: LayoutRoots, opts: { force?: boolean } = {}): S
 export function shimStatus(roots: LayoutRoots): 'absent' | 'managed' | 'foreign' {
   try {
     const existing = readFileSync(roots.shimPath, 'utf8')
-    return existing.includes(SHIM_MARKER_FAMILY) ? 'managed' : 'foreign'
+    return isManagedCommand(existing) ? 'managed' : 'foreign'
   } catch (error) {
     passedOver(error)
     return 'absent'
@@ -988,7 +1026,7 @@ export function shimStatus(roots: LayoutRoots): 'absent' | 'managed' | 'foreign'
 export function shimStatusStrict(roots: LayoutRoots): 'absent' | 'managed' | 'foreign' {
   try {
     const existing = readFileSync(roots.shimPath, 'utf8')
-    return existing.includes(SHIM_MARKER_FAMILY) ? 'managed' : 'foreign'
+    return isManagedCommand(existing) ? 'managed' : 'foreign'
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'absent'
     throw error
@@ -1154,7 +1192,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
   const preservedForeign: string[] = []
   for (const path of shimSetPathsOf(roots)) {
     try {
-      if (readFileSync(path, 'utf8').includes(SHIM_MARKER_FAMILY)) ownSet.push(path)
+      if (isManagedCommand(readFileSync(path, 'utf8'))) ownSet.push(path)
       else preservedForeign.push(path)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
