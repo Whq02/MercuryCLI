@@ -1,7 +1,7 @@
 
 import { RUNNER_ARGV_TOKEN_MAX, refuseRunnerArgv } from '../switchboard/runnerArgv.js'
 import { validateUuid } from '../../platform/primitives/uuid.js'
-import net from 'node:net'
+import type net from 'node:net'
 import { existsSync, readFileSync } from 'node:fs'
 import { readdir, rename, symlink, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
@@ -38,7 +38,8 @@ import {
 import { SESSION_VERBS, type DaemonOpFor, type SessionControlAction, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { gateControlRequest, isServedOp, sessionOfProcess, stampedReport, type GateNeeds } from './controlGate.js'
-import { readPeerProcess, type PeerRead } from '../../platform/processes/peerProcess.js'
+import type { PeerRead } from '../../platform/processes/peerProcess.js'
+import { controlDoor } from './controlDoor.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
 import { validateSessionKit, validateSessionKitEdit, type SessionKitEditV1, type SessionKitV1 } from '../session-seat/sessionKit.js'
@@ -336,7 +337,7 @@ export async function startControlServer(
   const conns = new Set<net.Socket>()
   const leases = new Map<net.Socket, LeaseClient>()
 
-  const server = net.createServer(sock => {
+  const door = controlDoor(sockPath, (sock, peer) => {
     sock.on('error', () => sock.destroy())
     sock.setTimeout(30_000, () => sock.destroy())
     conns.add(sock)
@@ -344,8 +345,6 @@ export async function startControlServer(
       conns.delete(sock)
       leases.delete(sock)
     })
-
-    const peer = readPeerProcess(sock)
 
     readControlFrame(
       sock,
@@ -375,60 +374,35 @@ export async function startControlServer(
     )
   })
 
-  server.on('error', (err: NodeJS.ErrnoException) => {
-    logForDebugging(`[daemon] control server error: ${err}`)
-  })
-
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(sockPath, () => {
-      server.removeListener('error', reject)
-      logForDebugging(`[daemon] control server listening at ${sockPath}`)
-      resolve()
-    })
-  })
+  await door.open()
+  logForDebugging(`[daemon] control server listening at ${sockPath}`)
 
   await publishSocket()
 
   return {
-    close: () =>
-      new Promise<void>(resolve => {
-        for (const c of conns) c.destroy()
-        server.close(() => {
-          if (ownsControlPlaneSync()) void removeStaleSocket(planePath)
-          resolve()
-        })
-      }),
-    rebind: () => {
+    close: async () => {
+      for (const c of conns) c.destroy()
+      await door.shut()
+      if (ownsControlPlaneSync()) void removeStaleSocket(planePath)
+    },
+    rebind: async () => {
       if (sockPath !== planePath && existsSync(sockPath) && ownsControlPlaneSync()) return publishSocket()
-      return new Promise<void>(resolve => {
-        for (const c of conns) c.destroy()
-        server.close(() => {
-          const refusal = ownsControlPlaneSync() ? null : planeTakeRefusal()
-          if (refusal !== null && sockPath === planePath) {
-            logForDebugging(`[daemon] rebind aborted — ${refusal}`)
-            resolve()
-            return
-          }
-          const listenFailed = (err: Error): void => {
-            logForDebugging(`[daemon] rebind listen failed (next beat retries): ${err}`)
-            resolve()
-          }
-          server.once('error', listenFailed)
-          void removeStaleSocket(sockPath)
-            .then(() => {
-              server.listen(sockPath, () => {
-                server.removeListener('error', listenFailed)
-                logForDebugging(`[daemon] control server re-bound at ${sockPath} (self-heal)`)
-                if (refusal !== null) {
-                  resolve()
-                  return
-                }
-                void publishSocket().catch(error => logForDebugging(`[daemon] control socket publication failed: ${error}`)).finally(resolve)
-              })
-            })
-        })
-      })
+      for (const c of conns) c.destroy()
+      await door.shut()
+      const refusal = ownsControlPlaneSync() ? null : planeTakeRefusal()
+      if (refusal !== null && sockPath === planePath) {
+        logForDebugging(`[daemon] rebind aborted — ${refusal}`)
+        return
+      }
+      await removeStaleSocket(sockPath)
+      try {
+        await door.open()
+      } catch (err) {
+        logForDebugging(`[daemon] rebind listen failed (next beat retries): ${err}`)
+        return
+      }
+      logForDebugging(`[daemon] control server re-bound at ${sockPath} (self-heal)`)
+      if (refusal === null) await publishSocket().catch(error => logForDebugging(`[daemon] control socket publication failed: ${error}`))
     },
     leaseCount: () => leases.size,
   }
@@ -800,7 +774,7 @@ async function routeControlRequest(
 
     case SESSION_VERBS.screenPresence.daemon.op: {
       const kind = clientPresenceKindOf(raw.clientKind)
-      const pid = verdict.passage === 'unread' ? (typeof raw.clientPid === 'number' ? raw.clientPid : undefined) : verdict.passage?.pid
+      const pid = verdict.passage?.pid
       if (kind === undefined || pid === undefined) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'screen-presence needs clientKind screen or client' })
       noteClientPresence(pid, kind)
       return answer(sock, { ok: true, op: SESSION_VERBS.screenPresence.daemon.op })

@@ -207,6 +207,18 @@ export declare namespace tty {
     startedAtMs?: number
     reason?: string
   }
+  export function pipeClose(server: number): string | null
+  export interface PipePeer {
+    fd?: number
+    pid?: number
+    createdMs?: number
+    reason?: string
+  }
+  export function pipeServe(name: string, onPeer: (peer: tty.PipePeer) => void): tty.PipeServerAnswer
+  export interface PipeServerAnswer {
+    server?: number
+    reason?: string
+  }
   export function processEnvironment(pid: number): tty.ProcessEnvironmentAnswer
   export interface ProcessEnvironmentAnswer {
     variables?: Array<string>

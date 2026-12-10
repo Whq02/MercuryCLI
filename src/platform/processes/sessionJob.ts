@@ -1,5 +1,5 @@
 import { loadNativePack } from '../native/loader.js'
-import { ownSessionJob, sessionJobPrefix } from './sessionJobName.js'
+import { ownSessionJob, sessionJobMaker, sessionJobPrefix, type SessionJobMaker } from './sessionJobName.js'
 
 export { ownSessionJob, sessionOfJob } from './sessionJobName.js'
 
@@ -12,4 +12,20 @@ export function sessionJobsHolding(pid: number): SessionJobs {
   if (found.reason !== undefined) return { reason: found.reason }
   const own = pid === process.pid ? ownSessionJob() : undefined
   return { names: found.names.filter(name => name !== own) }
+}
+
+const MADE_CLOCK_SLACK_MS = 2000
+
+export type SessionMakers = { makers: number[] } | { reason: string }
+
+export function sessionMakersAbove(peer: { readonly pid: number; readonly startedAtMs: number }): SessionMakers {
+  const jobs = sessionJobsHolding(peer.pid)
+  if ('reason' in jobs) return jobs
+  const above: SessionJobMaker[] = []
+  for (const name of jobs.names) {
+    const maker = sessionJobMaker(name)
+    if (maker === null) return { reason: `the job ${name} holds it and does not name the command that made it` }
+    if (maker.pid !== peer.pid || peer.startedAtMs > maker.madeAtMs + MADE_CLOCK_SLACK_MS) above.push(maker)
+  }
+  return { makers: above.sort((a, b) => b.madeAtMs - a.madeAtMs).map(maker => maker.pid) }
 }
