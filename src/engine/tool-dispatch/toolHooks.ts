@@ -10,7 +10,7 @@ import { hooksSettingsUnreadErrors } from '../../integrations/event-hooks/hooksC
 import { hooksFor } from '../../integrations/event-hooks/matching.js'
 import type { HookScope } from '../../integrations/event-hooks/sessionHooks.js'
 import { modeBypassesPermissions } from '../../permissions/rules/permissionMode.js'
-import { checkRuleBasedPermissions } from '../../permissions/rules/permissionDoor.js'
+import { checkRuleBasedPermissions } from '../../permissions/rules/decision/decisionDoor.js'
 import { getRuleBehaviorDescription } from '../../permissions/rules/permissionResult.js'
 
 export type HookPermissionOutcome = {

@@ -12,7 +12,7 @@ import { fireHooks, type HookFireResult } from '../../integrations/event-hooks/f
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { UNANSWERED_ASK_REJECT_MESSAGE, turnCutOf } from '../../engine/message-shapes/rejectionText.js'
 import { encodeDecisionReasonForWire } from '../../permissions/rules/decisionReasonWire.js'
-import { hasPermissionsToUseTool } from '../../permissions/rules/permissionDoor.js'
+import { hasPermissionsToUseTool } from '../../permissions/rules/decision/decisionDoor.js'
 import { applyPermissionUpdates, persistPermissionUpdates } from '../../permissions/rules/permissionUpdate.js'
 import { askExpiredCause, askLimitMs, unansweredAskRefusal } from '../../permissions/rules/askClock.js'
 import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'

@@ -24,7 +24,7 @@ import type { FileEditInput } from '../schema.js'
 import { applyEditToFile, locateActualString, preserveQuoteStyleForFile } from './editMatching.js'
 import { findSection, planAppend, planSectionEdit } from '../sectionEdit.js'
 import { ONE_GIB, type FarHeld, type EditMode, tooLargeToEdit, decodeFileBuffer, notFoundSuggestionSentence, staleAtValidation, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
-import { carriedWhereReadIsFree, linesOfMatches, noMatchWords, readKnowledge, readKnowledgeRefusal } from './readKnowledge.js'
+import { carriedWhereReadIsFree, linesOfMatches, noMatchWordsOf, readKnowledge, readKnowledgeRefusal } from './readKnowledge.js'
 import { notUniqueRefusal, IDENTICAL_EDIT_MESSAGE, notFoundMessage, withoutReadPrefixes, linesOfHunks } from './exactMatch.js'
 
 function pathShapeVerdict(input: FileEditInput, context: ToolUseContext) {
@@ -344,7 +344,7 @@ export async function validateEditInput(input: FileEditInput, context: ToolUseCo
   }
   if (knowledge !== null && knowledge.verdict === 'refused') {
     const words = located !== null && located.kind === 'none' && !knowledge.unread
-      ? noMatchWords(context, expandedPath, input.file_path, currentContent, input.expected_anchor, oldString, newString)
+      ? noMatchWordsOf(context, expandedPath, input.file_path, input.expected_anchor)(currentContent, oldString, newString)
       : ''
     return {
       result: false as const,
@@ -413,7 +413,7 @@ export async function validateEditInput(input: FileEditInput, context: ToolUseCo
     return {
       result: false as const,
       behavior: 'ask' as const,
-      message: notFoundMessage(currentContent, oldString, newString, { context, expandedPath, displayPath: input.file_path, expectedAnchor: input.expected_anchor }),
+      message: notFoundMessage(currentContent, oldString, newString, noMatchWordsOf(context, expandedPath, input.file_path, input.expected_anchor)),
       errorCode: 8,
       meta: { isPathAbsolute: String(isAbsolute(input.file_path)) },
     }

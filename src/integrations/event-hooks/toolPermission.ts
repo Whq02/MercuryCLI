@@ -1,4 +1,4 @@
-import type { hasPermissionsToUseTool } from '../../permissions/rules/permissionDoor.js'
+import type { hasPermissionsToUseTool } from '../../permissions/rules/decision/decisionDoor.js'
 
 type DecidesToolPermission = typeof hasPermissionsToUseTool
 

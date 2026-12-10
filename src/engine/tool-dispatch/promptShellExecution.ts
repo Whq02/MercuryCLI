@@ -9,7 +9,7 @@ import { MalformedCommandError, ShellError } from '../../platform/errors/errors.
 import { errorMessage } from '../../platform/errors/errors.js'
 import type { FrontmatterShell } from '../../platform/text/frontmatterParser.js'
 import { createAssistantMessage } from '../messages/messages.js'
-import { hasPermissionsToUseTool } from '../../permissions/rules/permissionDoor.js'
+import { hasPermissionsToUseTool } from '../../permissions/rules/decision/decisionDoor.js'
 import { isPowerShellToolEnabled } from '../../tools/kit/shellTools.js'
 import { processToolResultBlock } from './toolResultStorage.js'
 import { exactOperatorAllows } from '../../permissions/rules/permissionSetup.js'
