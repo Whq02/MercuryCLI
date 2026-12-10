@@ -2,11 +2,14 @@ import type { Tool } from '../../tools/kit/tool.js'
 import type { ToolView, ToolViewTarget } from './contract.js'
 import { apolloReviewToolView } from './apolloReview.js'
 import { asepriteToolView } from './aseprite.js'
+import { askAdvisorToolView } from './askAdvisor.js'
 import { astEditToolView } from './astEdit.js'
 import { astSearchToolView } from './astSearch.js'
 import { bashToolView } from './bash.js'
 import { browserToolView } from './browser.js'
 import { checkpointToolView } from './checkpoint.js'
+import { contextLeftToolView } from './contextLeft.js'
+import { copyeditToolView } from './copyedit.js'
 import { crewBoardToolView } from './crewBoard.js'
 import { cronCreateToolView, cronDeleteToolView, cronListToolView } from './cron.js'
 import { debugToolView } from './debug.js'
@@ -19,6 +22,7 @@ import { gitToolView } from './git.js'
 import { globToolView } from './glob.js'
 import { grepToolView } from './grep.js'
 import { inspectToolView } from './inspect.js'
+import { jevEvalToolView } from './jevEval.js'
 import { journalToolView } from './journal.js'
 import { journeyToolView } from './journey.js'
 import { launchToolView } from './launch.js'
@@ -134,6 +138,10 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   toolSearchToolView,
   documentToolView,
   evalToolView,
+  contextLeftToolView,
+  askAdvisorToolView,
+  jevEvalToolView,
+  copyeditToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
