@@ -6,7 +6,9 @@ const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json']
 
 type Edge = { kind: 'import-statement' | 'require-call' | 'dynamic-import'; spec: string; to: string }
 
-export function daemonFileSet(root: string, src: string, entry: string): { own: Set<string>; leaving: Record<string, string[]> } {
+export type ImportsLeaving = Readonly<Record<string, Readonly<Record<string, string>>>>
+
+export function importsLeavingTheDaemonFile(root: string, src: string, entry: string): ImportsLeaving {
   const parsers = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Transpiler({ loader: 'tsx' }) }
   const name = (path: string): string => relative(root, path).split(sep).join('/')
   const isFile = (path: string): boolean => {
@@ -54,13 +56,11 @@ export function daemonFileSet(root: string, src: string, entry: string): { own: 
       }
     }
   }
-  const leaving: Record<string, string[]> = {}
+  const leaving: Record<string, Record<string, string>> = {}
   for (const path of own) {
     for (const edge of edgesOf(path)) {
-      if (edge.kind !== 'dynamic-import' || own.has(edge.to)) continue
-      const specs = (leaving[name(path)] ??= [])
-      if (!specs.includes(edge.spec)) specs.push(edge.spec)
+      if (edge.kind === 'dynamic-import' && !own.has(edge.to)) (leaving[name(path)] ??= {})[edge.spec] = edge.to
     }
   }
-  return { own: new Set([...own].map(name)), leaving }
+  return leaving
 }

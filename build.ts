@@ -5,8 +5,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { promisify } from 'node:util';
-import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS, DAEMON_FILE_ROOT } from './scripts/build/bundleEntries.ts';
-import { daemonFileSet } from './scripts/build/daemonFile.ts';
+import { BUNDLE_ENTRIES, BUNDLE_FILES } from './scripts/build/bundleEntries.ts';
 import { ENTRY_URL_BINDING, beyondAscii, entryUrlBanner, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
 import { BUNDLED_PACKAGES_FILE, bundledInventoryText, bundledPackages, licenceTextOf, shippedModulesOf, type BuildMetafile } from './scripts/distribution/bundledPackages.ts';
@@ -117,9 +116,7 @@ const { bundledTexts, vendorBundledAssets } = await import('./scripts/vendor/bun
 const BUNDLED_TEXTS = bundledTexts(ROOT);
 
 async function buildBundles() {
-  const splitPoints: Record<string, readonly string[]> = { ...BUNDLE_SPLIT_POINTS };
-  for (const [file, specs] of Object.entries(daemonFileSet(ROOT, SRC, DAEMON_FILE_ROOT).leaving)) splitPoints[file] = [...new Set([...(splitPoints[file] ?? []), ...specs])];
-  const lazyImports = inFileLazyImports(ROOT, SRC, splitPoints);
+  const lazyImports = inFileLazyImports(ROOT, SRC);
   const { vendorDocumentLibraries } = await import('./scripts/vendor/documentLibraries.ts');
   const [boardResult, guardResult, sessionJobResult, engineResult, result, verifier, documentLibraries] = await Promise.all([
     Bun.build({
