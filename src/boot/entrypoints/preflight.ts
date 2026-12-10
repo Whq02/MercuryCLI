@@ -8,7 +8,7 @@ import { consoleNeedsUtf8Codepage } from '../../platform/host-os/terminal.js'
 import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/nodePolicy.js'
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
 
-const STARTS_NOTHING = new Set(['auth', 'cloud', 'health', 'help', 'host', 'models', 'roster', 'sessions', 'trust', 'usage', 'version'])
+const STARTS_NOTHING = new Set(['auth', 'cloud', 'health', 'help', 'host', 'install', 'models', 'roster', 'sessions', 'trust', 'usage', 'version'])
 const OWN_DOOR_VERBS = new Set(['acp', 'cloud', 'daemon', 'host'])
 
 function sessionJobEntry(): Promise<typeof import('./sessionJobHold.js')> {
