@@ -46,7 +46,7 @@ def _kind_of(value: Any) -> str:
 
 
 def schema_problem(schema: Any, at: str = 'schema') -> str | None:
-    """The first reason ``schema`` is not a JSON Schema the package can read (an unknown ``type``, non-object ``properties`` and the other keywords the reader indexes into), or None."""
+    """The first reason ``schema`` is not a JSON Schema the package can read (an unknown ``type``, non-object ``properties`` and the other keywords the reader indexes into), or None; a member schema may be a boolean and ``items`` a list of schemas."""
     if not isinstance(schema, Mapping): return f'not a JSON schema — {at} must be an object (found {_kind_of(schema)})'
     types = [] if 'type' not in schema else schema['type'] if isinstance(schema['type'], list) else [schema['type']]
     for type_ in types:
@@ -59,19 +59,24 @@ def schema_problem(schema: Any, at: str = 'schema') -> str | None:
         if not isinstance(name, str): return f'not a JSON schema — {at}.required[{index}] must be a string (found {_kind_of(name)})'
     if 'properties' in schema and not isinstance(schema['properties'], Mapping): return f'not a JSON schema — {at}.properties must be an object of schemas (found {_kind_of(schema["properties"])})'
     if 'additionalProperties' in schema and not isinstance(schema['additionalProperties'], (bool, Mapping)): return f'not a JSON schema — {at}.additionalProperties must be a boolean or a schema (found {_kind_of(schema["additionalProperties"])})'
+    def member(inner: Any, place: str) -> str | None:
+        return None if isinstance(inner, bool) else schema_problem(inner, place)
     for key, inner in schema.get('properties', {}).items():
-        problem = schema_problem(inner, f'{at}.properties.{key}')
+        problem = member(inner, f'{at}.properties.{key}')
+        if problem: return problem
+    for index, inner in enumerate(schema['items'] if isinstance(schema.get('items'), list) else []):
+        problem = member(inner, f'{at}.items[{index}]')
         if problem: return problem
     for key in ('items', 'propertyNames'):
-        if key in schema:
-            problem = schema_problem(schema[key], f'{at}.{key}')
+        if key in schema and not (key == 'items' and isinstance(schema['items'], list)):
+            problem = member(schema[key], f'{at}.{key}')
             if problem: return problem
     if isinstance(schema.get('additionalProperties'), Mapping):
         problem = schema_problem(schema['additionalProperties'], f'{at}.additionalProperties')
         if problem: return problem
     for key in ('oneOf', 'anyOf'):
         for index, option in enumerate(schema.get(key, [])):
-            problem = schema_problem(option, f'{at}.{key}[{index}]')
+            problem = member(option, f'{at}.{key}[{index}]')
             if problem: return problem
     return None
 

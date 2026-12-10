@@ -81,7 +81,8 @@ def _unlisted_variant(union: list[Mapping[str, Any]], value: Any) -> bool:
     return all(_type_word(option['properties'][field]['const']) == _type_word(tag) and not _same(option['properties'][field]['const'], tag) for option in union)
 
 
-def _check(schema: Mapping[str, Any], value: Any, path: str, received: bool) -> list[Issue]:
+def _check(schema: Any, value: Any, path: str, received: bool) -> list[Issue]:
+    if not isinstance(schema, Mapping): return []
     union = schema.get('oneOf', schema.get('anyOf'))
     if union is not None:
         attempts = [_check(option, value, path, received) for option in union]
@@ -108,7 +109,8 @@ def _check(schema: Mapping[str, Any], value: Any, path: str, received: bool) -> 
         if 'minimum' in schema and value < schema['minimum']: issues.append(Issue(path, f'expected at least {_json(schema["minimum"])}, found {_json(value)}'))
         if 'maximum' in schema and value > schema['maximum']: issues.append(Issue(path, f'expected at most {_json(schema["maximum"])}, found {_json(value)}'))
     if isinstance(value, list) and 'items' in schema:
-        for index, item in enumerate(value): issues.extend(_check(schema['items'], item, f'{path}[{index}]', received))
+        items = schema['items']
+        for index, item in enumerate(value): issues.extend(_check((items[index] if index < len(items) else None) if isinstance(items, list) else items, item, f'{path}[{index}]', received))
     if isinstance(value, dict) and any(key in schema for key in ('properties', 'required', 'additionalProperties', 'propertyNames')):
         properties = schema.get('properties', {})
         def at(key: str) -> str: return f'{path}.{key}' if path else key

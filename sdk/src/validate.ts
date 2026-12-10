@@ -1,6 +1,7 @@
 import type { JsonSchema } from './rows.js'
 
 export type Issue = { path: string; message: string }
+export type AnyJsonSchema = object
 
 const typeWord = (value: unknown): string => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value)
 
@@ -33,7 +34,10 @@ function unlistedVariant(union: readonly JsonSchema[], value: unknown): boolean 
   return union.every(option => typeof option.properties![field]!.const === typeof tag && option.properties![field]!.const !== tag)
 }
 
-function check(schema: JsonSchema, value: unknown, path: string, issues: Issue[], received: boolean): Issue[] {
+const readable = (schema: unknown): schema is JsonSchema => schema !== null && typeof schema === 'object' && !Array.isArray(schema)
+
+function check(schema: unknown, value: unknown, path: string, issues: Issue[], received: boolean): Issue[] {
+  if (!readable(schema)) return issues
   const union = schema.oneOf ?? schema.anyOf
   if (union !== undefined) {
     const attempts = union.map(option => check(option, value, path, [], received))
@@ -70,7 +74,8 @@ function check(schema: JsonSchema, value: unknown, path: string, issues: Issue[]
     if (schema.maximum !== undefined && value > schema.maximum) issues.push({ path, message: `expected at most ${schema.maximum}, found ${value}` })
   }
   if (Array.isArray(value) && schema.items !== undefined) {
-    value.forEach((item, index) => check(schema.items!, item, `${path}[${index}]`, issues, received))
+    const items: unknown = schema.items
+    value.forEach((item, index) => check(Array.isArray(items) ? items[index] : items, item, `${path}[${index}]`, issues, received))
   }
   if (value !== null && typeof value === 'object' && !Array.isArray(value) && (schema.properties !== undefined || schema.required !== undefined || schema.additionalProperties !== undefined || schema.propertyNames !== undefined)) {
     const record = value as Record<string, unknown>
@@ -96,7 +101,7 @@ function check(schema: JsonSchema, value: unknown, path: string, issues: Issue[]
   return issues
 }
 
-export function validate(schema: JsonSchema, value: unknown, path = '', issues: Issue[] = []): Issue[] {
+export function validate(schema: AnyJsonSchema, value: unknown, path = '', issues: Issue[] = []): Issue[] {
   return check(schema, value, path, issues, false)
 }
 
