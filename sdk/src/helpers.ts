@@ -2,16 +2,83 @@
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import type { EffortLevel, PermissionMode } from './door.js'
+import { EFFORT_LEVELS, PERMISSION_MODES, type EffortLevel, type PermissionMode } from './door.js'
+import { MercuryError } from './errors.js'
 import type { InputBlock } from './rows.js'
 import type { RunOptions } from './client.js'
+import { schemaProblem } from './structured.js'
 import type { ResultOf } from './wire.js'
-import { validate, type AnyJsonSchema } from './validate.js'
+import { validate, type AnyJsonSchema, type Issue } from './validate.js'
 import { VERSION } from './version.js'
 
-export type AgentDefinition = { description: string; prompt: string; model?: string; effort?: EffortLevel | number; tools?: string[]; disallowedTools?: string[]; permissionMode?: PermissionMode; instructionProfile?: 'auto' | 'native'; mcpServers?: unknown[]; hooks?: unknown; maxTurns?: number; skills?: string[]; initialPrompt?: string; standingRule?: string; memory?: 'user' | 'project' | 'local'; background?: boolean; isolation?: 'worktree' }
+export type AgentDefinition = { description: string; prompt: string; model?: string; effort?: EffortLevel | number; tools?: string[]; disallowedTools?: string[]; permissionMode?: PermissionMode; instructionProfile?: 'auto' | 'native'; mcpServers?: unknown[]; hooks?: unknown; maxTurns?: number; skills?: string[]; initialPrompt?: string; standingRule?: string; memory?: 'user' | 'project' | 'local'; background?: boolean; isolation?: 'worktree'; outputSchema?: AnyJsonSchema | string; schemaMode?: 'permissive' | 'strict' }
+
+const AGENT_SCHEMA = {
+  type: 'object',
+  properties: {
+    description: { type: 'string' },
+    prompt: { type: 'string' },
+    model: { type: 'string' },
+    effort: { type: ['string', 'integer'] },
+    tools: { type: 'array', items: { type: 'string' } },
+    disallowedTools: { type: 'array', items: { type: 'string' } },
+    permissionMode: { type: 'string', enum: PERMISSION_MODES },
+    instructionProfile: { type: 'string', enum: ['auto', 'native'] },
+    mcpServers: { type: 'array', items: { type: ['string', 'object'] } },
+    maxTurns: { type: 'integer', minimum: 1 },
+    skills: { type: 'array', items: { type: 'string' } },
+    initialPrompt: { type: 'string' },
+    standingRule: { type: 'string' },
+    memory: { type: 'string', enum: ['user', 'project', 'local'] },
+    background: { type: 'boolean' },
+    isolation: { type: 'string', enum: ['worktree'] },
+    outputSchema: { type: ['object', 'string'] },
+    schemaMode: { type: 'string', enum: ['permissive', 'strict'] },
+  },
+}
+const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+function agentProblems(definition: unknown, at: string): Issue[] {
+  const issues = validate(AGENT_SCHEMA, definition, at)
+  if (!isObject(definition)) return issues
+  const place = (key: string): string => (at === '' ? key : `${at}.${key}`)
+  const keys = Object.keys(definition)
+  for (const key of ['description', 'prompt']) if (definition[key] === undefined) issues.push({ path: place(key), message: `required (the definition has ${keys.length > 0 ? `the keys ${keys.join(', ')}` : 'no keys'})` })
+  for (const key of ['description', 'prompt', 'model']) {
+    const text = definition[key]
+    if (typeof text === 'string' && text.trim() === '') issues.push({ path: place(key), message: 'expected text, found a blank string' })
+  }
+  const effort = definition.effort
+  if (typeof effort === 'string' && !(EFFORT_LEVELS as readonly string[]).includes(effort)) issues.push({ path: place('effort'), message: `expected one of ${EFFORT_LEVELS.map(level => JSON.stringify(level)).join(', ')} or a whole number, found ${JSON.stringify(effort)}` })
+  const given = definition.outputSchema
+  if (typeof given === 'string' || isObject(given)) {
+    let schema: unknown = given
+    let problem: string | undefined
+    if (typeof given === 'string') {
+      try { schema = JSON.parse(given) }
+      catch (error) { problem = `expected a JSON Schema object or one written as JSON text, and the text given does not parse (${error instanceof Error ? error.message : String(error)})` }
+    }
+    problem ??= schemaProblem(schema)
+    if (problem !== undefined) issues.push({ path: place('outputSchema'), message: problem })
+  }
+  return issues
+}
+
+function agentRefusal(issues: readonly Issue[]): string | undefined {
+  if (issues.length === 0) return undefined
+  return `an agent definition is not valid: ${issues.slice(0, 3).map(issue => `${issue.path}: ${issue.message}`).join('; ')}${issues.length > 3 ? `; and ${issues.length - 3} more` : ''}`
+}
+
+export function readAgentDefs(agentDefs: unknown): Record<string, AgentDefinition> {
+  const shape = validate({ type: 'object' }, agentDefs, 'agentDefs')
+  const words = agentRefusal(shape.length > 0 ? shape : Object.entries(agentDefs as Record<string, unknown>).flatMap(([name, definition]) => agentProblems(definition, `agentDefs.${name}`)))
+  if (words !== undefined) throw new MercuryError(words, null)
+  return agentDefs as Record<string, AgentDefinition>
+}
+
 export function defineAgent(definition: AgentDefinition): AgentDefinition {
-  if (!definition.description.trim() || !definition.prompt.trim()) throw new Error('an agent needs description and prompt')
+  const words = agentRefusal(agentProblems(definition, ''))
+  if (words !== undefined) throw new Error(words)
   return { ...definition }
 }
 export type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
@@ -74,11 +141,7 @@ export type ToolServer = Awaited<ReturnType<typeof serveTools>>
 export function withTools<T extends RunOptions>(options: T, server: ToolServer): T {
   const names = (options.tools ?? []).map(tool => `mcp__sdk-tools__${tool.name}`)
   const allowedTools = options.autoAllowTools === false ? options.allowedTools : [...new Set([...(options.allowedTools ?? []), ...names])]
-  const agentDefs = options.agentDefs === undefined ? undefined : Object.fromEntries(Object.entries(options.agentDefs).map(([name, definition]) => {
-    if (options.autoAllowTools === false || typeof definition !== 'object' || definition === null) return [name, definition]
-    const agent = definition as Record<string, unknown>
-    return [name, Array.isArray(agent.tools) ? { ...agent, tools: [...new Set([...agent.tools, ...names])] } : { ...agent }]
-  }))
+  const agentDefs = options.agentDefs === undefined ? undefined : Object.fromEntries(Object.entries(readAgentDefs(options.agentDefs)).map(([name, agent]) => [name, options.autoAllowTools !== false && agent.tools ? { ...agent, tools: [...new Set([...agent.tools, ...names])] } : agent]))
   return { ...options, mcp: [...(options.mcp ?? []), server.mcp], allowedTools, agentDefs }
 }
 

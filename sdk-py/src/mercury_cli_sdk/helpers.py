@@ -13,8 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Annotated, Any, Awaitable, Callable, Literal, Mapping, NotRequired, Required, TypedDict, Union, get_args, get_origin, get_type_hints, is_typeddict, cast
 from types import UnionType
 from .errors import MercuryError
-from .parse import validate
-from .generated import InputBlockImage, InputBlockText, PermissionMode, EffortLevel, PermissionRequestResultAllow, PermissionRequestResultDeny
+from .parse import Issue, validate
+from .generated import EFFORT_LEVELS, PERMISSION_MODES, InputBlockImage, InputBlockText, PermissionMode, EffortLevel, PermissionRequestResultAllow, PermissionRequestResultDeny
+from .structured import schema_problem
 from .version import __version__
 
 
@@ -27,21 +28,86 @@ class AgentDefinition(TypedDict):
     tools: NotRequired[list[str]]
     disallowedTools: NotRequired[list[str]]
     permissionMode: NotRequired[PermissionMode]
-    instructionProfile: NotRequired[str]
+    instructionProfile: NotRequired[Literal['auto', 'native']]
     mcpServers: NotRequired[list[Any]]
     hooks: NotRequired[Any]
     maxTurns: NotRequired[int]
     skills: NotRequired[list[str]]
     initialPrompt: NotRequired[str]
     standingRule: NotRequired[str]
-    memory: NotRequired[str]
+    memory: NotRequired[Literal['user', 'project', 'local']]
     background: NotRequired[bool]
-    isolation: NotRequired[str]
+    isolation: NotRequired[Literal['worktree']]
+    outputSchema: NotRequired[dict[str, Any] | str]
+    schemaMode: NotRequired[Literal['permissive', 'strict']]
+
+
+_AGENT_SCHEMA: dict[str, Any] = {
+    'type': 'object',
+    'properties': {
+        'description': {'type': 'string'},
+        'prompt': {'type': 'string'},
+        'model': {'type': 'string'},
+        'effort': {'type': ['string', 'integer']},
+        'tools': {'type': 'array', 'items': {'type': 'string'}},
+        'disallowedTools': {'type': 'array', 'items': {'type': 'string'}},
+        'permissionMode': {'type': 'string', 'enum': PERMISSION_MODES},
+        'instructionProfile': {'type': 'string', 'enum': ['auto', 'native']},
+        'mcpServers': {'type': 'array', 'items': {'type': ['string', 'object']}},
+        'maxTurns': {'type': 'integer', 'minimum': 1},
+        'skills': {'type': 'array', 'items': {'type': 'string'}},
+        'initialPrompt': {'type': 'string'},
+        'standingRule': {'type': 'string'},
+        'memory': {'type': 'string', 'enum': ['user', 'project', 'local']},
+        'background': {'type': 'boolean'},
+        'isolation': {'type': 'string', 'enum': ['worktree']},
+        'outputSchema': {'type': ['object', 'string']},
+        'schemaMode': {'type': 'string', 'enum': ['permissive', 'strict']},
+    },
+}
+
+
+def _agent_problems(definition: Any, at: str) -> list[Issue]:
+    issues = validate(_AGENT_SCHEMA, definition, at)
+    if not isinstance(definition, dict): return issues
+    agent = cast(dict[str, Any], definition)
+    def place(key: str) -> str: return key if at == '' else f'{at}.{key}'
+    for key in ('description', 'prompt'):
+        if key not in agent: issues.append(Issue(place(key), f"required (the definition has {'the keys ' + ', '.join(map(str, agent)) if agent else 'no keys'})"))
+    for key in ('description', 'prompt', 'model'):
+        text = agent.get(key)
+        if isinstance(text, str) and text.strip() == '': issues.append(Issue(place(key), 'expected text, found a blank string'))
+    effort = agent.get('effort')
+    if isinstance(effort, str) and effort not in EFFORT_LEVELS: issues.append(Issue(place('effort'), f"expected one of {', '.join(json.dumps(level) for level in EFFORT_LEVELS)} or a whole number, found {json.dumps(effort)}"))
+    given = agent.get('outputSchema')
+    if isinstance(given, (str, dict)):
+        schema: Any = given
+        problem: str | None = None
+        if isinstance(given, str):
+            try: schema = json.loads(given)
+            except ValueError as error: problem = f'expected a JSON Schema object or one written as JSON text, and the text given does not parse ({error})'
+        if problem is None: problem = schema_problem(schema)
+        if problem is not None: issues.append(Issue(place('outputSchema'), problem))
+    return issues
+
+
+def _agent_refusal(issues: list[Issue]) -> str | None:
+    if not issues: return None
+    return 'an agent definition is not valid: ' + '; '.join(f'{issue.path}: {issue.message}' for issue in issues[:3]) + (f'; and {len(issues) - 3} more' if len(issues) > 3 else '')
+
+
+def read_agent_defs(agent_defs: Any) -> dict[str, AgentDefinition]:
+    """Return ``agent_defs`` when every definition in it is valid; raise ``MercuryError`` naming the definition and the key otherwise."""
+    shape = validate({'type': 'object'}, agent_defs, 'agent_defs')
+    words = _agent_refusal(shape or [issue for name, definition in cast(dict[str, Any], agent_defs).items() for issue in _agent_problems(definition, f'agent_defs.{name}')])
+    if words is not None: raise MercuryError(words)
+    return cast(dict[str, AgentDefinition], agent_defs)
 
 
 def define_agent(definition: AgentDefinition) -> AgentDefinition:
-    """Check an inline agent definition has a description and a prompt and return a copy."""
-    if not definition['description'].strip() or not definition['prompt'].strip(): raise ValueError('an agent needs description and prompt')
+    """Check an inline agent definition (a description, a prompt, and the types of the keys the package knows) and return a copy."""
+    words = _agent_refusal(_agent_problems(definition, ''))
+    if words is not None: raise ValueError(words)
     return definition.copy()
 
 

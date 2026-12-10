@@ -535,14 +535,13 @@ async def connect(*, warm: bool = False, checkpoints: bool = True, timeout: floa
     if warm and (opts.session_id or opts.resume or opts.continue_ or opts.fork): raise MercuryError('warm cannot be combined with session identity options')
     if warm: opts = warm_options(opts)
     if opts.schema is not None and not isinstance(opts.schema, StructuredSchema): opts = replace(opts, schema=schema_object(opts.schema, opts.cwd))
-    opts, tools = await prepare_tools(opts)
-    args = argv_of(replace(opts, partial=False, prompt=None, input=None, stdin=None), 'runner')
     callbacks: dict[str, HostHandler] = dict(handlers or {})
     if on_permission_request: callbacks['permission/request'] = on_permission_request
     if on_elicitation: callbacks['elicitation/request'] = on_elicitation
     if on_read_text_file: callbacks['fs/read_text_file'] = on_read_text_file
     if on_write_text_file: callbacks['fs/write_text_file'] = on_write_text_file
-    try: child = await spawn(args, opts)
+    opts, tools = await prepare_tools(opts)
+    try: child = await spawn(argv_of(replace(opts, partial=False, prompt=None, input=None, stdin=None), 'runner'), opts)
     except BaseException:
         if tools: await tools.close()
         raise

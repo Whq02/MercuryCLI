@@ -3,7 +3,7 @@
 import { CUT_GRACE_MS, CUT_LINE, readLines, readText } from './framing.js'
 import { executableOf } from './executable.js'
 import { StructuredSchema, schemaObject, validateOutcome, type OutputSchema } from './structured.js'
-import { serveTools, withTools, type ToolDefinition, type ToolServer } from './helpers.js'
+import { readAgentDefs, serveTools, withTools, type AgentDefinition, type ToolDefinition, type ToolServer } from './helpers.js'
 import { callListeners, capRows, endChild, missingCwd, track, unlimitedSignal } from './lifecycle.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { EffortLevel, PermissionMode } from './door.js'
@@ -25,7 +25,7 @@ export interface RunOptions<T = unknown> {
   autoAllowTools?: boolean
   prompt?: string | readonly InputBlock[] | AsyncIterable<string | InputRow>
   input?: 'rows'
-  agentDefs?: Record<string, unknown>
+  agentDefs?: Record<string, AgentDefinition>
   maxTime?: string
   stdin?: string
   mercury?: string | readonly string[]
@@ -96,7 +96,7 @@ export function argvOf(options: RunOptions, door: 'run' | 'runner' = 'run'): Run
   value('--effort', options.effort)
   value('--backup-model', options.backupModel)
   value('--agent', options.agent)
-  value('--agent-defs', json(options.agentDefs))
+  value('--agent-defs', options.agentDefs === undefined ? undefined : JSON.stringify(readAgentDefs(options.agentDefs)))
   value('--max-time', options.maxTime)
   value('--input', options.prompt !== undefined && typeof options.prompt !== 'string' ? 'rows' : options.input)
   value('--mode', options.mode)
