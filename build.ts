@@ -717,7 +717,7 @@ let nodeMeta: { version: string; platform: string; license: string; archiveSha25
   const vendorManifestPath = extractedDir ? resolve(extractedDir, '.vendor-manifest.json') : null;
   if (!forceNo && packPlatform && extractedDir && vendorManifestPath && statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
     try {
-      const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { version: string; license: string; platforms: Record<string, { sha256: string }>; libraries: Record<string, { platforms: Record<string, { sha256: string } | undefined> }> };
+      const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { version: string; license: string; platforms: Record<string, { sha256: string; binary?: { sha256: string } }>; libraries: Record<string, { platforms: Record<string, { sha256: string } | undefined> }> };
       const vman = JSON.parse(readFileSync(vendorManifestPath, 'utf8')) as { version: string; platform: string; archiveSha256: string; binary: string };
       const pinned = lock.platforms[packPlatform];
       const binary = runtimeBinaryFor(packPlatform);
@@ -727,6 +727,8 @@ let nodeMeta: { version: string; platform: string; license: string; archiveSha25
         cpSync(extractedDir, nodeDest, { recursive: true });
         const shipped = resolve(nodeDest, ...binary.split('/'));
         if (process.platform !== 'win32') chmodSync(shipped, 0o755);
+        const binarySha256 = createHash('sha256').update(readFileSync(shipped)).digest('hex');
+        if (pinned.binary !== undefined && binarySha256 !== pinned.binary.sha256) throw new Error(`${binary} in the node cache does not match vendor/node.lock.json`);
         nodeVendored = true;
         nodeMeta = {
           version: lock.version,
@@ -734,7 +736,7 @@ let nodeMeta: { version: string; platform: string; license: string; archiveSha25
           license: lock.license,
           archiveSha256: pinned.sha256,
           binary,
-          binarySha256: createHash('sha256').update(readFileSync(shipped)).digest('hex'),
+          binarySha256,
           libraries: Object.entries(lock.libraries).flatMap(([path, library]) => {
             const pinned = library.platforms[packPlatform];
             if (pinned === undefined) return [];
