@@ -70,6 +70,7 @@ writeFileSync(
   JSON.stringify({
     theme: 'dark',
     hasCompletedOnboarding: true,
+    showCritter: true,
     projects: { [workspace]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
   }),
 )
