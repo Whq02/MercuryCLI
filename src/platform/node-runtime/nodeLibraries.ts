@@ -1,3 +1,7 @@
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { RUNTIME_PACK_PATH } from '../update-channel/vendoredRuntime.js'
+
 const LOADER_PATH = 'LD_LIBRARY_PATH'
 const CARRIED = 'MERCURY_NODE_LIBRARIES'
 
@@ -7,6 +11,16 @@ function withoutEntry(value: string | undefined, entry: string): string | undefi
   if (at === -1) return value
   parts.splice(at, 1)
   return parts.length === 0 ? undefined : parts.join(':')
+}
+
+export function adoptNodeLibraries(env: NodeJS.ProcessEnv = process.env, execPath: string = process.execPath): void {
+  const carried = env[CARRIED]
+  if (!carried || !execPath.endsWith(`/${RUNTIME_PACK_PATH}/bin/node`)) return
+  const own = join(dirname(dirname(execPath)), 'lib')
+  if (own === carried || !existsSync(own)) return
+  const kept = withoutEntry(env[LOADER_PATH], carried)
+  env[LOADER_PATH] = kept === undefined ? own : `${kept}:${own}`
+  env[CARRIED] = own
 }
 
 export function withoutNodeLibraries(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

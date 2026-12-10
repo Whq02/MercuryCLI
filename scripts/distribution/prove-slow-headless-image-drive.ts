@@ -151,14 +151,14 @@ try {
     await api.close()
   }
 
-  console.log('\nin that image, which has no libatomic.so.1 of the system\'s, the native launcher the Linux archives ship starts the vendored Node and sets no loader path')
+  console.log('\nin that image, which has no libatomic.so.1 of the system\'s, the native launcher the Linux archives ship starts the vendored Node and a command sees the loader path the person had')
   const launcher = hostLauncher('linux-x64')
   if (launcher.state !== 'built') throw new Error(launcher.skip)
   const released = ['--platform', PLATFORM, '-v', `${launcher.path}:/opt/mercury/mercury:ro`]
   const launched = await dockerRun(['run', '--rm', ...released, '--entrypoint', '/opt/mercury/mercury', TAG, '--help'])
   check('the native launcher starts it: mercury --help prints its usage', launched.code === 0 && launched.out.startsWith('Usage: mercury'), JSON.stringify(launched))
   const planted = await dockerRun(['run', '--rm', ...released, '--entrypoint', 'sh', TAG, '-c', 'mkdir -p /tmp/planted && cd /tmp/planted && printf x > libm.so.6 && printf x > libatomic.so.1 && /opt/mercury/mercury --help && mercury --help'])
-  check('a libm.so.6 and a libatomic.so.1 planted in the start folder are not loaded, through the launcher or by the Node started alone: the Node names its pack\'s lib folder and no other', planted.code === 0 && planted.out.split('Usage: mercury').length === 3, JSON.stringify(planted))
+  check('a libm.so.6 and a libatomic.so.1 planted in the start folder are not loaded, through the launcher or by the Node started alone: the Node names its pack\'s lib folder and no other, and the loader path the launcher sets has no empty part', planted.code === 0 && planted.out.split('Usage: mercury').length === 3, JSON.stringify(planted))
 
   const shown = 'env | grep -E "^(LD_LIBRARY_PATH|MERCURY_NODE_LIBRARIES)=" || echo "no loader path"'
   const envTurns: ScriptedTurn[] = [
