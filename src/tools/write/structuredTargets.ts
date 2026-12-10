@@ -1,5 +1,4 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -14,9 +13,8 @@ import { countLinesChanged, getPatchForDisplay, getPatchFromContents } from '../
 import { isENOENT } from '../../platform/errors/errors.js'
 import { getFileModificationTime } from '../../platform/files/file.js'
 import { cacheKeys, type FileState } from '../../platform/files/fileStateCache.js'
-import { checkReadPermissionForTool, getMercuryTempDir } from '../../permissions/rules/filesystem.js'
+import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
 import { formatFileSize } from '../../platform/text/format.js'
-import { expandPath } from '../../platform/files/path.js'
 import type { ToolUseContext } from '../kit/tool.js'
 import { modifiedSinceReadMessage, otherLiveSessionsClause, unreadExistingWriteMessage, UNREAD_EXISTING_FILE_NOTE } from '../edit/otherSession.js'
 import { buildEditedLines } from '../edit/editResult.js'
@@ -58,6 +56,7 @@ export {
 }
 import type { Output as FileWriteOutput } from './WriteTool.js'
 import { checkIntroducedParseError } from './parseCheck.js'
+import { PREVIOUS_ROW_INLINE_CHARS, previousRowArtifact } from './rowRewind.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const LOC_SIG = 0x04034b50
@@ -81,11 +80,6 @@ function normalizeNewlines(text: string): string {
   return text.replaceAll('\r\n', '\n')
 }
 
-export function expandStructuredTargetPath(rawPath: string): string {
-  const target = parseStructuredWriteTarget(rawPath)
-  return target ? target.canonicalPath : expandPath(rawPath)
-}
-
 function hostIsRegularFile(hostPath: string): boolean | null {
   try {
     return statSync(hostPath).isFile()
@@ -93,11 +87,6 @@ function hostIsRegularFile(hostPath: string): boolean | null {
     if (isENOENT(error)) return null
     throw error
   }
-}
-
-const PREVIOUS_ROW_INLINE_CHARS = 4000
-function previousRowArtifact(text: string): string {
-  return join(getMercuryTempDir(), 'query-results', `sqlite-row-${createHash('sha256').update(text).digest('hex').slice(0, 16)}`, 'row.json')
 }
 
 function keepPreviousRow(state: SqliteRowState): void {
@@ -108,13 +97,6 @@ function keepPreviousRow(state: SqliteRowState): void {
   mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 })
   const fields = Object.entries(state.row).map(([name, value]) => `${JSON.stringify(name)}:${typeof value === 'bigint' ? String(value) : value instanceof Uint8Array ? JSON.stringify({ blob: Buffer.from(value).toString('base64'), bytes: value.byteLength }) : typeof value === 'number' && !Number.isFinite(value) ? JSON.stringify({ float: String(value) }) : JSON.stringify(value)}`)
   writeFileSync(file, `{${fields.join(',')}}\n`, { mode: 0o600 })
-}
-
-export function sqliteRowRewindNote(previous: string | null): string {
-  if (previous === null || previous === '') return 'Not checkpointed: a rewind will not remove this row.'
-  const file = previousRowArtifact(previous)
-  if (previous.length > PREVIOUS_ROW_INLINE_CHARS || existsSync(file)) return `${SQLITE_ROW_NOT_CHECKPOINTED} The row was ${previous.length.toLocaleString('en-US')} characters: kept whole at ${file}.`
-  return `${SQLITE_ROW_NOT_CHECKPOINTED} The row was:\n${previous.trimEnd()}`
 }
 
 export function sqliteRowReadRefusal(target: StructuredWriteTarget, input: Record<string, unknown> | undefined, context: ToolUseContext): Refusal | null {

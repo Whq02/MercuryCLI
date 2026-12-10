@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, constants, copyFileSync, fstatSync, mkdirSync, mkdtempSync, read, rmSync, type Stats } from 'node:fs'
 import { join } from 'node:path'
-import { getMercuryTempDir } from '../../permissions/rules/filesystem.js'
+import { getMercuryTempDir } from '../../platform/files/mercuryTempDir.js'
 import { openRegularFileSync } from './regularFile.js'
 import { ensureToolResultsDir, getToolResultPath } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { formatReadQueryTarget, jsonQueryName } from './readQueryTarget.js'
