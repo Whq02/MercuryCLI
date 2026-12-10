@@ -215,38 +215,40 @@ async function startWindow(home: string): Promise<number> {
   return child.pid
 }
 
-type ChunkRow = { file: string; startsWith?: string[]; holdsReact?: boolean }
+type ChunkRow = { file: string; atStartOf?: string[]; inFileOf?: string[]; holdsReact?: boolean }
 const chunkRows = (JSON.parse(readFileSync(join(DIST, 'manifest.json'), 'utf8')) as { chunks?: ChunkRow[] }).chunks ?? []
-const roles = [...new Set(chunkRows.flatMap(row => row.startsWith ?? []))].sort()
-const startOf = (role: string): Set<string> => new Set([BUNDLE_FILES.cli, ...chunkRows.filter(row => row.startsWith?.includes(role)).map(row => row.file)])
+const cliFiles = new Set([BUNDLE_FILES.cli, ...chunkRows.map(row => row.file)])
+const roles = [...new Set(chunkRows.flatMap(row => row.inFileOf ?? []))].sort()
+const atStartOf = (role: string): Set<string> => new Set([BUNDLE_FILES.cli, ...chunkRows.filter(row => row.atStartOf?.includes(role)).map(row => row.file)])
+const inFileOf = (role: string): Set<string> => new Set([BUNDLE_FILES.cli, ...chunkRows.filter(row => row.inFileOf?.includes(role)).map(row => row.file)])
 const holdsReact = new Set(chunkRows.filter(row => row.holdsReact === true).map(row => row.file))
 const starters: Record<string, (home: string) => Promise<number>> =
   process.platform === 'win32'
     ? (noteProofSkip('prove-slow-role-module-boundaries', 'Bun.spawn terminal PTY is POSIX-only; the daemon and the runner are started on win32'), { daemon: startDaemon, runner: startRunner })
     : { daemon: startDaemon, runner: startRunner, window: startWindow }
-const draws = new Set(['window'])
 const verbRole: Record<string, string> = { daemon: 'daemon', runner: 'runner' }
 
 check(
-  `dist/manifest.json lists what each role's start loads by import statements (${roles.map(role => `${role} ${startOf(role).size}`).join(', ')}) and the ${holdsReact.size} file(s) that hold React`,
+  `dist/manifest.json lists each role's files, at its start by import statements and with the side modules it holds (${roles.map(role => `${role} ${atStartOf(role).size} and ${inFileOf(role).size}`).join(', ')}), and the ${holdsReact.size} file(s) that hold React`,
   roles.length > 0 && holdsReact.size > 0 && roles.every(role => starters[role] !== undefined || process.platform === 'win32'),
   `roles in the manifest: ${roles.join(', ') || 'none'}; this proof starts ${Object.keys(starters).join(', ')}`,
-  'build.ts writes startsWith and holdsReact on each chunk row from ROLE_FILES (scripts/build/bundleEntries.ts); rebuild with bun run build.ts, and give a new role its start in this proof',
+  'build.ts writes atStartOf, inFileOf and holdsReact on each chunk row from ROLE_FILES (scripts/build/bundleEntries.ts); rebuild with bun run build.ts, and give a new role its start in this proof',
 )
 
-function judge(who: string, role: string, files: ReadonlySet<string>): void {
-  const listed = startOf(role)
-  const beyond = [...files].filter(file => !listed.has(file)).sort()
-  const from = (file: string): string => [...files].filter(other => readFileSync(join(DIST, other), 'utf8').includes(`"./${file}"`)).join(' and ') || 'no loaded file'
+function judge(who: string, role: string, loaded: ReadonlySet<string>): void {
+  const files = [...loaded].filter(file => cliFiles.has(file))
+  const held = inFileOf(role)
+  const beyond = files.filter(file => !held.has(file)).sort()
+  const from = (file: string): string => files.filter(other => readFileSync(join(DIST, other), 'utf8').includes(`"./${file}"`)).join(' and ') || 'no loaded file'
   check(
-    `${who} loads ${files.size} of the ${listed.size} files the build lists for a ${role}'s start, and none beyond them`,
-    files.size > 0 && beyond.length === 0,
+    `${who} loads ${files.length} of the CLI's files, ${files.filter(file => !atStartOf(role).has(file)).length} of them past the ${atStartOf(role).size} its entry loads by import statements, and none outside the ${held.size} of a ${role}'s file`,
+    files.length > 0 && beyond.length === 0,
     beyond.slice(0, 6).map(file => `${file} (named in ${from(file)})`).join('; ') + (beyond.length > 6 ? ` (+${beyond.length - 6} more)` : ''),
-    `an import() this start runs leaves the ${role}'s file and loads a side module with everything its kind reaches; make it an import statement, or settle whose file its target is in with ROLE_FILES in scripts/build/bundleEntries.ts`,
+    `an import() it ran has its target outside the ${role}'s file, so it loaded a side module of another role with everything that side reaches; make the import a statement, or settle whose file the target is in with ROLE_FILES in scripts/build/bundleEntries.ts`,
   )
-  if (draws.has(role)) return
-  const drawn = [...files].filter(file => holdsReact.has(file)).sort()
-  check(`no file ${who} loads holds React`, drawn.length === 0, drawn.join(', '), `only a window draws; scripts/build/roleFiles.ts keeps a target that reaches React out of a ${role}'s file, so one of them reached it by an import statement or a require()`)
+  if (holdsReact.size > 0 && [...held].some(file => holdsReact.has(file))) return
+  const drawn = files.filter(file => holdsReact.has(file)).sort()
+  check(`no file ${who} loads holds React`, drawn.length === 0, drawn.join(', '), `only a role whose file holds React draws; scripts/build/roleFiles.ts keeps a target that reaches React out of a ${role}'s file`)
 }
 
 for (const role of roles) {
