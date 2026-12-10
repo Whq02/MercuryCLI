@@ -393,7 +393,7 @@ try {
     fixture.url,
     [
       { ...GATE, awaitText: 'New Session', data: '\r' },
-      { ...GATE, awaitText: 'Type a prompt', awaitSettleTicks: 4, data: '', mark: 'compact_off' },
+      { ...GATE, awaitText: 'Mercury · ready', awaitSettleTicks: 4, data: '', mark: 'compact_off' },
       { ...GATE, awaitText: 'Type a prompt', data: '/critter on' },
       { ...GATE, awaitText: '/critter on', data: '\r' },
       { ...GATE, awaitText: 'critter on — shown in the working band', awaitSettleTicks: 6, data: '', mark: 'compact_on' },
