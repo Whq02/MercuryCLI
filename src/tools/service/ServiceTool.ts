@@ -38,11 +38,7 @@ import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { semanticNumber } from '../kit/semanticNumber.js'
 import { clampWait } from '../kit/waitCeiling.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-} from './rows.js'
+import { SERVICE_TOOL_META } from '../kit/meta/service.js'
 
 const SERVICE_TOOL_NAME = 'Service' as const
 
@@ -329,16 +325,9 @@ export const ServiceTool = buildTool({
   async prompt() {
     return 'Manage named long-running project processes and their readiness, logs and input. Returns current state and cursored output from one ordered stdout/stderr log; wait reports readiness or unmet conditions.'
   },
-  userFacingName() {
-    return 'Service'
-  },
-  getToolUseSummary(input?: Partial<Input>) {
-    if (!input?.op) return null
-    return `${input.op}${input.name ? ` ${input.name}` : ''}`
-  },
-  isReadOnly(input: Input) {
-    return !MUTATING_OPS.has(input.op)
-  },
+  userFacingName: SERVICE_TOOL_META.userFacingName,
+  getToolUseSummary: SERVICE_TOOL_META.getToolUseSummary,
+  isReadOnly: SERVICE_TOOL_META.isReadOnly,
   isConcurrencySafe(input: Input) {
     return !MUTATING_OPS.has(input.op)
   },
@@ -387,9 +376,6 @@ export const ServiceTool = buildTool({
   get inputSchema(): SchemaType {
     return inputSchema()
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result
   },

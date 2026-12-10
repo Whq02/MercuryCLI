@@ -22,6 +22,7 @@ import { operatorPauseGate, pauseGateKeyOf, pauseGateModelWords, pauseGateSeatOf
 import { acquireModelPermit, releaseModelPermitByCall } from '../../../crew/capacity/governor.js'
 import { refreshGovernorCeilings } from '../../../crew/capacity/composeCeilings.js'
 import type { EventMint, IterationState, RunCtx } from './turnState.js'
+import { appendTurnHistoryRow } from './turnHistory.js'
 
 const streamEndsReceipted = new Set<string>()
 const effortAdjustmentsReceipted = new Set<string>()
@@ -145,9 +146,11 @@ export function* streamReceipts(iter: IterationState, emit: EventMint, settleGau
     const leftOut = takeImagesLeftOutReceipt(owner)
     if (leftOut !== null && !imagesLeftOutMarked(iter.messagesForRequest)) {
       yield emit({ kind: 'notice', message: createSystemMessage(imagesLeftOutNoticeLine(leftOut), 'warning') })
-      const record = createAttachmentMessage({ type: 'images_left_out', count: leftOut.count, images: leftOut.images, sidePx: leftOut.sidePx })
-      yield emit({ kind: 'attachment', message: record })
-      iter.turnRecords.push(record)
+      yield* appendTurnHistoryRow(
+        iter.turnRecords,
+        createAttachmentMessage({ type: 'images_left_out', count: leftOut.count, images: leftOut.images, sidePx: leftOut.sidePx }),
+        emit,
+      )
     }
   }
 }

@@ -33,11 +33,52 @@ const MIGRATED_READ_ONLY_EXPECTATIONS: Readonly<Record<string, Array<{ input: Re
   PowerShell: [{ input: { command: 'Remove-Item foo.txt' }, expected: false }],
   Monitor: [{ input: { command: 'tail -f app.log', description: 'logs' }, expected: false }],
   TaskStop: [{ input: { task_id: 'b1' }, expected: false }],
+  WebFetch: [{ input: { url: 'https://example.com', prompt: 'summary' }, expected: true }],
+  WebSearch: [{ input: { query: 'mercury cli' }, expected: true }],
+  ProviderSearch: [{ input: { query: 'mercury cli' }, expected: true }],
+  ListMcpResources: [{ input: { server: 'docs' }, expected: true }],
+  ReadMcpResource: [{ input: { server: 'docs', uri: 'docs://index' }, expected: true }],
+  EnterWorktree: [{ input: { name: 'demo' }, expected: false }],
+  ExitWorktree: [{ input: { action: 'keep' }, expected: false }],
+  ScheduleWakeup: [{ input: { delaySeconds: 60, prompt: 'check status' }, expected: false }],
+  Debug: [
+    { input: { op: 'status' }, expected: true },
+    { input: { op: 'launch', program: '/workspace/demo-repo/src/index.ts' }, expected: false },
+  ],
+  Test: [
+    { input: { op: 'report' }, expected: true },
+    { input: { op: 'run', path: 'tests/unit.test.ts' }, expected: false },
+  ],
+  Launch: [
+    { input: { op: 'list' }, expected: true },
+    { input: { op: 'run', profile: 'dev' }, expected: false },
+  ],
+  Service: [
+    { input: { op: 'list' }, expected: true },
+    { input: { op: 'start', name: 'api', command: 'node' }, expected: false },
+  ],
+  Inspect: [{ input: { ref: 'mercury://seat' }, expected: true }],
+  Journey: [
+    { input: { op: 'list' }, expected: true },
+    { input: { op: 'run', objective: 'check', steps: [] }, expected: false },
+  ],
+  Transaction: [
+    { input: { op: 'status' }, expected: true },
+    { input: { op: 'finish', verdict: 'completed' }, expected: false },
+  ],
+  Journal: [{ input: { entry: 'note' }, expected: false }],
+  Structure: [
+    { input: { op: 'query', select: 'function' }, expected: true },
+    { input: { op: 'apply', previewId: 'sp-1' }, expected: false },
+  ],
+  AstEdit: [
+    { input: { pattern: 'a($X)', rewrite: 'b($X)', apply: false }, expected: true },
+    { input: { pattern: 'a($X)', rewrite: 'b($X)', apply: true }, expected: false },
+  ],
 }
 
 const MIGRATED_TOOL_DIRS_RE =
-  /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop)\//
-
+  /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop|web-fetch|web-search|list-mcp-resources|read-mcp-resource|enter-worktree|exit-worktree|schedule-wakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|ast-edit)\//
 const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx',
   'src/permissions/cards/file-edit/FileEditPermissionRequest.tsx',
@@ -51,12 +92,13 @@ const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/powershell/PowerShellPermissionRequest.tsx',
   'src/permissions/cards/powershell/powershellAskOptions.tsx',
   'src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx',
+  'src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx',
 ]
 
 const MIGRATED_PERMISSION_CARD_SET: ReadonlySet<string> = new Set(MIGRATED_PERMISSION_CARDS)
 
 const MIGRATED_VIEW_FILES_RE =
-  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
+  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop|webFetch|webSearch|listMcpResources|readMcpResource|enterWorktree|exitWorktree|scheduleWakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|astEdit)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
 const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
   'src/screen/cockpit/critterData.ts',
   'src/screen/cockpit/uiClock.ts',
@@ -304,15 +346,32 @@ export async function checkToolViewContract(): Promise<{
   const { PowerShellTool } = await import('../../src/tools/powershell/PowerShellTool.js')
   const { MonitorTool } = await import('../../src/tools/monitor/MonitorTool.js')
   const { TaskStopTool } = await import('../../src/tools/task-stop/TaskStopTool.js')
+  const { WebFetchTool } = await import('../../src/tools/web-fetch/WebFetchTool.js')
+  const { WebSearchTool } = await import('../../src/tools/web-search/WebSearchTool.js')
+  const { ProviderSearchTool } = await import('../../src/tools/web-search/ProviderSearchTool.js')
+  const { ListMcpResourcesTool } = await import('../../src/tools/list-mcp-resources/ListMcpResourcesTool.js')
+  const { ReadMcpResourceTool } = await import('../../src/tools/read-mcp-resource/ReadMcpResourceTool.js')
+  const { EnterWorktreeTool } = await import('../../src/tools/enter-worktree/EnterWorktreeTool.js')
+  const { ExitWorktreeTool } = await import('../../src/tools/exit-worktree/ExitWorktreeTool.js')
+  const { ScheduleWakeupTool } = await import('../../src/tools/schedule-wakeup/ScheduleWakeupTool.js')
+  const { DebugTool } = await import('../../src/tools/debug/DebugTool.js')
+  const { TestTool } = await import('../../src/tools/test/TestTool.js')
+  const { LaunchTool } = await import('../../src/tools/launch/LaunchTool.js')
+  const { ServiceTool } = await import('../../src/tools/service/ServiceTool.js')
+  const { InspectTool } = await import('../../src/tools/inspect/InspectTool.js')
+  const { JourneyTool } = await import('../../src/tools/journey/JourneyTool.js')
+  const { TransactionTool } = await import('../../src/tools/transaction/TransactionTool.js')
+  const { JournalTool } = await import('../../src/tools/journal/JournalTool.js')
+  const { StructureTool } = await import('../../src/tools/structure/StructureTool.js')
+  const { AstEditTool } = await import('../../src/tools/ast-edit/AstEditTool.js')
 
   const failures: string[] = []
   const declaredByName = new Map(getAllDeclaredTools().map(tool => [tool.name, tool]))
   const views = registeredToolViews()
 
-  if (views.length < 10) {
-    failures.push(`expected at least 10 registered tool views, got ${views.length}`)
+  if (views.length < 28) {
+    failures.push(`expected at least 28 registered tool views, got ${views.length}`)
   }
-
   for (const [label, fn] of [
     ['duplicate exact view name', () => buildToolViewIndex([grepToolView, { name: 'Grep' }])],
     ['case-folded view collision', () => buildToolViewIndex([grepToolView, { name: 'grep' }])],
@@ -473,6 +532,24 @@ export async function checkToolViewContract(): Promise<{
     ['PowerShellTool', PowerShellTool, 'PowerShell'],
     ['MonitorTool', MonitorTool, 'Monitor'],
     ['TaskStopTool', TaskStopTool, 'Stop Task'],
+    ['WebFetchTool', WebFetchTool, 'Fetch'],
+    ['WebSearchTool', WebSearchTool, 'Web Search'],
+    ['ProviderSearchTool', ProviderSearchTool, 'Provider Search'],
+    ['ListMcpResourcesTool', ListMcpResourcesTool, 'listMcpResources'],
+    ['ReadMcpResourceTool', ReadMcpResourceTool, 'readMcpResource'],
+    ['EnterWorktreeTool', EnterWorktreeTool, 'Creating worktree'],
+    ['ExitWorktreeTool', ExitWorktreeTool, 'exiting worktree'],
+    ['ScheduleWakeupTool', ScheduleWakeupTool, 'ScheduleWakeup'],
+    ['DebugTool', DebugTool, 'Debug'],
+    ['TestTool', TestTool, 'Test'],
+    ['LaunchTool', LaunchTool, 'Launch'],
+    ['ServiceTool', ServiceTool, 'Service'],
+    ['InspectTool', InspectTool, 'Inspect'],
+    ['JourneyTool', JourneyTool, 'Journey'],
+    ['TransactionTool', TransactionTool, 'Transaction'],
+    ['JournalTool', JournalTool, 'Journal'],
+    ['StructureTool', StructureTool, 'Structure'],
+    ['AstEditTool', AstEditTool, 'Structural edit'],
   ] as const) {
     for (const [key, sentinel] of Object.entries(DEFAULT_TOOL_RENDERERS)) {
       if ((tool as Record<string, unknown>)[key] !== sentinel) {
@@ -501,6 +578,17 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/grep/GrepTool.ts',
     'src/tools/glob/GlobTool.ts',
     'src/tools/notebook-edit/NotebookEditTool.ts',
+    'src/tools/list-mcp-resources/ListMcpResourcesTool.ts',
+    'src/tools/read-mcp-resource/ReadMcpResourceTool.ts',
+    'src/tools/enter-worktree/EnterWorktreeTool.ts',
+    'src/tools/exit-worktree/ExitWorktreeTool.ts',
+    'src/tools/schedule-wakeup/ScheduleWakeupTool.ts',
+    'src/tools/debug/DebugTool.ts',
+    'src/tools/test/TestTool.ts',
+    'src/tools/service/ServiceTool.ts',
+    'src/tools/journey/JourneyTool.ts',
+    'src/tools/journal/JournalTool.ts',
+    'src/tools/structure/StructureTool.ts',
   ] as const
   const ratchetedTools = [
     'src/tools/read/ReadTool.ts',
@@ -510,6 +598,13 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/powershell/PowerShellTool.ts',
     'src/tools/monitor/MonitorTool.ts',
     'src/tools/task-stop/TaskStopTool.ts',
+    'src/tools/web-fetch/WebFetchTool.ts',
+    'src/tools/web-search/WebSearchTool.ts',
+    'src/tools/web-search/ProviderSearchTool.ts',
+    'src/tools/launch/LaunchTool.ts',
+    'src/tools/inspect/InspectTool.ts',
+    'src/tools/transaction/TransactionTool.ts',
+    'src/tools/ast-edit/AstEditTool.ts',
   ] as const
   const cardEntries = [
     ...MIGRATED_PERMISSION_CARDS,
@@ -614,6 +709,51 @@ export async function checkToolViewReachability(): Promise<{
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
       'src/screen/messages/savedCloseNote.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/web-fetch/WebFetchTool.ts': [
+      'src/screen/cockpit-gauges/quota.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+    ],
+    'src/tools/web-search/WebSearchTool.ts': [
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+    ],
+    'src/tools/web-search/ProviderSearchTool.ts': [
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+    ],
+    'src/tools/launch/LaunchTool.ts': [
+      'src/screen/cockpit/runtimePosture.ts',
+    ],
+    'src/tools/inspect/InspectTool.ts': [
+      'src/screen/cockpit-gauges/quota.ts',
+      'src/screen/cockpit/gitSnapshot.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/cockpit/types.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+      'src/screen/messages/savedCloseNote.ts',
+    ],
+    'src/tools/transaction/TransactionTool.ts': [
+      'src/screen/cockpit-gauges/quota.ts',
+      'src/screen/cockpit/gitSnapshot.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/cockpit/types.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+      'src/screen/messages/savedCloseNote.ts',
+    ],
+    'src/tools/ast-edit/AstEditTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
       'src/screen/prompt-suggestion/speculation.ts',
     ],
   }
@@ -843,6 +983,23 @@ export const MIGRATED_TOOL_VIEW_PREFIXES: readonly string[] = [
   'src/tools/powershell/',
   'src/tools/monitor/',
   'src/tools/task-stop/',
+  'src/tools/web-fetch/',
+  'src/tools/web-search/',
+  'src/tools/list-mcp-resources/',
+  'src/tools/read-mcp-resource/',
+  'src/tools/enter-worktree/',
+  'src/tools/exit-worktree/',
+  'src/tools/schedule-wakeup/',
+  'src/tools/debug/',
+  'src/tools/test/',
+  'src/tools/launch/',
+  'src/tools/service/',
+  'src/tools/inspect/',
+  'src/tools/journey/',
+  'src/tools/transaction/',
+  'src/tools/journal/',
+  'src/tools/structure/',
+  'src/tools/ast-edit/',
   'src/screen/tool-views/',
   'src/tools/kit/meta/',
   ...MIGRATED_PERMISSION_CARDS,
@@ -871,9 +1028,7 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/permissions/cards/change-set/ChangeSetPermissionRequest.tsx",
   "src/permissions/cards/computer/ComputerPermissionRequest.tsx",
   "src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx",
-  "src/permissions/cards/rule-manager/PermissionRuleInput.tsx",
   "src/permissions/cards/skill/SkillPermissionRequest.tsx",
-  "src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx",
   "src/screen/agents/ColorPicker.tsx",
   "src/screen/agents/ToolSelector.tsx",
   "src/screen/agents/studio/AgentStudio.tsx",
@@ -885,7 +1040,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/screen/boot-face/agents/face.ts",
   "src/screen/boot-face/agents/useAgentDefinitions.ts",
   "src/screen/chat/ChatKeys.tsx",
-  "src/screen/chat/MercuryTurnRollup.tsx",
   "src/screen/chat/interruptKeys.ts",
   "src/screen/chat/useChatTools.ts",
   "src/screen/cockpit-gauges/daemonSnapshot.ts",
@@ -920,7 +1074,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/apollo-review/rows.tsx",
   "src/tools/aseprite/rows.tsx",
   "src/tools/ask-question/AskUserQuestionTool.tsx",
-  "src/tools/ast-edit/rows.tsx",
   "src/tools/ast-search/rows.tsx",
   "src/tools/browser/rows.tsx",
   "src/tools/change-set/rows.tsx",
@@ -934,14 +1087,8 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/crewmate/crewmateDoctrine.ts",
   "src/tools/crewmate/rows.tsx",
   "src/tools/cron/rows.tsx",
-  "src/tools/debug/rows.tsx",
-  "src/tools/enter-worktree/rows.tsx",
   "src/tools/eval/rows.tsx",
-  "src/tools/exit-worktree/rows.tsx",
   "src/tools/git/rows.tsx",
-  "src/tools/inspect/rows.tsx",
-  "src/tools/journal/rows.tsx",
-  "src/tools/journey/rows.tsx",
   "src/tools/kit/FallbackToolUseErrorMessage.tsx",
   "src/tools/kit/FallbackToolUseRejectedMessage.tsx",
   "src/tools/kit/FilePathLink.tsx",
@@ -950,29 +1097,19 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/kit/bridgeToolRows.tsx",
   "src/tools/kit/toolResultSummary.ts",
   "src/tools/kit/useMergedTools.ts",
-  "src/tools/launch/rows.tsx",
-  "src/tools/list-mcp-resources/rows.tsx",
   "src/tools/lsp/rows.tsx",
   "src/tools/mcp/rows.tsx",
   "src/tools/memory/rows.tsx",
-  "src/tools/read-mcp-resource/rows.tsx",
   "src/tools/record-convention/rows.tsx",
   "src/tools/resume-crewmate/rows.tsx",
   "src/tools/rewind/RewindTool.tsx",
-  "src/tools/schedule-wakeup/rows.tsx",
-  "src/tools/service/rows.tsx",
   "src/tools/skill/SkillTool.ts",
   "src/tools/skill/rows.tsx",
   "src/tools/sleep/SleepTool.tsx",
   "src/tools/sleep/newInputWatch.ts",
-  "src/tools/structure/rows.tsx",
   "src/tools/structured-output/StructuredOutputTool.ts",
-  "src/tools/test/rows.tsx",
   "src/tools/testing-permission/TestingPermissionTool.tsx",
   "src/tools/tool-search/prompt.ts",
-  "src/tools/transaction/rows.tsx",
   "src/tools/video/VideoTool.tsx",
-  "src/tools/video/VideoToolResult.tsx",
-  "src/tools/web-fetch/rows.tsx",
-  "src/tools/web-search/rows.tsx"
+  "src/tools/video/VideoToolResult.tsx"
 ])

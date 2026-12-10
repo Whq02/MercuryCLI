@@ -8,10 +8,12 @@ import { sleep } from '../../../platform/async/sleep.js'
 import { shQuote as q } from '../../hosting/boxExecution.js'
 import { cloudChildEnv, execute, remote, runnerSshArgs, stripTerminalControls } from '../../hosting/compute/transport.js'
 import { publishRunnerPid } from '../../hosting/compute/workspace.js'
-import { sshArguments, type SshTarget } from '../../hosting/ssh.js'
+import { sshArguments, sshProgram, type SshTarget } from '../../hosting/ssh.js'
+import { openRelayMux, type RunnerRuntime } from './relayMux.js'
+import type { RelayDoor } from './relayServer.js'
 
 const execSsh = promisify(execFile)
-export type RunnerPlace = { readonly id: string; readonly target: SshTarget; readonly workdir: string; readonly worktree: string }
+export type RunnerPlace = { readonly id: string; readonly target: SshTarget; readonly workdir: string; readonly worktree: string; readonly runtime?: RunnerRuntime }
 
 type RunnerLaunch = { readonly node: string; readonly libraries?: string; readonly entry: string; readonly model: string; readonly seconds: number; readonly capabilityFile: string; readonly promptFile: string }
 
@@ -67,7 +69,7 @@ function filterRelaySshConfig(resolved: string): string {
 }
 
 async function resolveRelaySshConfig(target: SshTarget, signal: AbortSignal): Promise<string> {
-  const { stdout } = await execSsh('ssh', ['-G', ...runnerSshArgs(target)], {
+  const { stdout } = await execSsh(sshProgram('ssh'), ['-G', ...runnerSshArgs(target)], {
     signal,
     encoding: 'utf8',
     maxBuffer: 1024 * 1024,
@@ -119,10 +121,12 @@ emit
 
 type FollowHooks = { offset(): number; rows(lines: string[], bytes: number): void; waiting(words: string, waitMs: number): void; active?: () => boolean }
 
-export async function followRunner(place: RunnerPlace, relay: string, hooks: FollowHooks, signal: AbortSignal): Promise<number> {
+export async function followRunner(place: RunnerPlace, door: RelayDoor, hooks: FollowHooks, signal: AbortSignal): Promise<number> {
   const socket = relaySocketOf(place.workdir)
   const strictTarget: SshTarget = { ...place.target, strictHostKey: true }
   const down = { code: 'SSH_DOWN', words: 'the runner cannot be reached over SSH' }
+  const runtime = place.runtime
+  if ('accept' in door && runtime === undefined) throw new Error(`Runner ${place.id} was started by a Mercury that kept no record of the Node it runs on, so this computer cannot carry its model calls. Stop it: mercury cloud down ${place.id}.`)
   const sshDir = mkdtempSync(join(tmpdir(), 'runner-ssh-'))
   const configFile = join(sshDir, 'config')
   let ladder: ReconnectLadder | undefined
@@ -137,8 +141,16 @@ export async function followRunner(place: RunnerPlace, relay: string, hooks: Fol
       let said = ''
       try {
         await remote(strictTarget, `test -d ${q(place.workdir)} || { echo ${FOLDER_GONE} >&2; exit 3; }; rm -f ${q(socket)}`, { signal })
-        writeFileSync(configFile, await resolveRelaySshConfig(strictTarget, signal), { mode: 0o600 })
-        const session = await execute('ssh', [...relaySshArgs(strictTarget, configFile, socket, relay), followScript(place.id, place.workdir, hooks.offset())], {
+        let mux: { close(): void } | undefined
+        let sshArgs: string[]
+        if ('socket' in door) {
+          writeFileSync(configFile, await resolveRelaySshConfig(strictTarget, signal), { mode: 0o600 })
+          sshArgs = relaySshArgs(strictTarget, configFile, socket, door.socket)
+        } else {
+          mux = openRelayMux(strictTarget, socket, runtime!, door.accept)
+          sshArgs = runnerSshArgs(strictTarget)
+        }
+        const session = await execute('ssh', [...sshArgs, followScript(place.id, place.workdir, hooks.offset())], {
           signal,
           log: (stream, text) => {
             if (stream === 'stderr') {
@@ -151,7 +163,7 @@ export async function followRunner(place: RunnerPlace, relay: string, hooks: Fol
             partial = lines.pop() ?? ''
             if (lines.length > 0) hooks.rows(lines, lines.reduce((bytes, line) => bytes + Buffer.byteLength(line) + 1, 0))
           },
-        })
+        }).finally(() => mux?.close())
         if (exit !== undefined) return exit
         said = session.stderr.trim()
       } catch (error) {

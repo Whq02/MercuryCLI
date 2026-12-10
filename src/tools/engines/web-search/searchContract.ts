@@ -1,47 +1,21 @@
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export type SearchTier = 'native' | 'keyed' | 'keyless'
+import {
+  SEARCH_BACKEND_IDS,
+  searchBackendLabel,
+  viaChip,
+  viaLine,
+  type SearchBackendId,
+  type SearchTier,
+} from '../../kit/meta/webSearch.js'
 
-export const SEARCH_BACKEND_IDS = [
-  'anthropic-native',
-  'openai-native',
-  'brave',
-  'tavily',
-  'perplexity',
-  'duckduckgo',
-  'duckduckgo-lite',
-  'stackexchange',
-  'npm',
-  'pypi',
-  'crates',
-  'github',
-  'hackernews',
-  'wikipedia',
-  'searxng',
-] as const
-
-export type SearchBackendId = (typeof SEARCH_BACKEND_IDS)[number]
-
-const SEARCH_BACKEND_LABELS: Record<SearchBackendId, string> = {
-  'anthropic-native': 'Anthropic web search',
-  'openai-native': 'OpenAI web search',
-  brave: 'Brave Search',
-  tavily: 'Tavily',
-  perplexity: 'Perplexity',
-  duckduckgo: 'DuckDuckGo',
-  'duckduckgo-lite': 'DuckDuckGo (lite)',
-  stackexchange: 'Stack Exchange',
-  npm: 'npm',
-  pypi: 'PyPI',
-  crates: 'crates.io',
-  github: 'GitHub code search',
-  hackernews: 'Hacker News (Algolia)',
-  wikipedia: 'Wikipedia',
-  searxng: 'SearXNG',
-}
-
-export function searchBackendLabel(id: SearchBackendId): string {
-  return SEARCH_BACKEND_LABELS[id]
+export {
+  SEARCH_BACKEND_IDS,
+  searchBackendLabel,
+  viaChip,
+  viaLine,
+  type SearchBackendId,
+  type SearchTier,
 }
 
 export const SEARCH_SOURCE_TYPES = ['provider', 'brave', 'tavily', 'perplexity', 'stackexchange', 'npm', 'pypi', 'crates', 'github', 'hackernews', 'wikipedia', 'searxng', 'duckduckgo'] as const
@@ -167,14 +141,6 @@ export const KEYED_DOOR_COMMANDS = 'BRAVE_API_KEY · TAVILY_API_KEY'
 export const KEYED_DOOR_FREE_TIER = 'both offer a free tier'
 
 export const KEYED_DOOR_REMEDY = `a Brave or Tavily key lifts the keyless door's rate limit — ${KEYED_DOOR_COMMANDS} (${KEYED_DOOR_FREE_TIER})`
-
-export function viaLine(via: SearchBackendId, tier: SearchTier): string {
-  return `via ${searchBackendLabel(via)} (${tier})`
-}
-
-export function viaChip(via: SearchBackendId, tier: SearchTier): string {
-  return viaLine(via, tier)
-}
 
 export function failureLine(failure: SearchFailure): string {
   const who = failure.via === 'none' ? 'Web search' : searchBackendLabel(failure.via)

@@ -25,11 +25,12 @@ import type { BudgetGuard } from '../budget-guard.js'
 import type { TurnWaitClock } from '../../../models/roads/streamFaultPolicy.js'
 import type { createEventMint, RunEvent } from '../events.js'
 import type { TurnParams } from '../turn-machine.js'
+import { recordedAssistantReply, type RecordedHistoryRow } from './turnHistory.js'
 
 export type EventMint = ReturnType<typeof createEventMint>
 
 export type TurnState = {
-  messages: Message[]
+  messages: RecordedHistoryRow[]
   toolUseContext: ToolUseContext
   turnCount: number
   transition: Continue | undefined
@@ -76,7 +77,7 @@ export type IterationState = {
   state: TurnState
   turnId: string
   requestPlan: RequestContextPlan
-  messagesForRequest: Message[]
+  messagesForRequest: RecordedHistoryRow[]
   toolUseContext: ToolUseContext
   callChain: ToolCallChain
   tracking: AutoFoldTrackingState | undefined
@@ -84,9 +85,9 @@ export type IterationState = {
   appState: ReturnType<ToolUseContext['getAppState']>
   currentModel: string
   maxOutputTokensOverride: number | undefined
-  assistantMessages: AssistantMessage[]
-  toolResults: (UserMessage | AttachmentMessage)[]
-  turnRecords: AttachmentMessage[]
+  assistantMessages: RecordedHistoryRow<AssistantMessage>[]
+  toolResults: RecordedHistoryRow<UserMessage | AttachmentMessage>[]
+  turnRecords: RecordedHistoryRow<AttachmentMessage>[]
   toolUseBlocks: ToolUseBlock[]
   needsFollowUp: boolean
   closingTurn: boolean
@@ -116,7 +117,7 @@ export type RequestDecision = { kind: 'go_on'; iter: IterationState } | SettledD
 export type TurnStep = (run: RunCtx, iter: IterationState) => AsyncGenerator<RunEvent, TurnDecision>
 
 export function* trimChantedIteration(iter: IterationState, detection: ChantDetection, emit: EventMint): Generator<RunEvent> {
-  const cleaned = trimChantedReplyMessages(iter.assistantMessages, detection)
+  const cleaned = trimChantedReplyMessages(iter.assistantMessages, detection).map(recordedAssistantReply)
   for (const message of iter.assistantMessages) {
     if (!cleaned.includes(message)) yield emit({ kind: 'assistant_retracted', message })
   }

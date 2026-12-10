@@ -7,7 +7,7 @@ import { useKeybinding } from '../../../screen/keys/useKeybinding.js'
 import { useExitChord } from '../../../screen/keys/useExitChord.js'
 import { useTerminalSize } from '../../../screen/fullscreen-layout/useTerminalSize.js'
 import { BASH_TOOL_NAME } from '../../../tools/kit/names/bash.js'
-import { WebFetchTool } from '../../../tools/web-fetch/WebFetchTool.js'
+import { WEB_FETCH_TOOL_NAME } from '../../../tools/kit/names/webFetch.js'
 import {
   permissionRuleValueFromString,
   permissionRuleValueToString,
@@ -36,7 +36,7 @@ export function PermissionRuleInput({
     onSubmit(permissionRuleValueFromString(value))
   }
 
-  const webFetchExample = permissionRuleValueToString({ toolName: WebFetchTool.name })
+  const webFetchExample = permissionRuleValueToString({ toolName: WEB_FETCH_TOOL_NAME })
   const bashExample = permissionRuleValueToString({
     toolName: BASH_TOOL_NAME,
     ruleContent: 'ls *',

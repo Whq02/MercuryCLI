@@ -104,7 +104,7 @@ for (const chunk of CLI_CHUNKS) {
   if (createHash('sha256').update(readFileSync(built)).digest('hex') !== chunk.sha256) fail(`dist/${chunk.file} is not the file dist/manifest.json records — run bun run build.ts first`)
   cpSync(built, join(pkgDir, chunk.file))
 }
-for (const sibling of ['crew-board.mjs', 'shell-parent-guard.mjs', 'local-engine.mjs']) {
+for (const sibling of ['crew-board.mjs', 'shell-parent-guard.mjs', 'session-job.mjs', 'local-engine.mjs']) {
   if (!existsSync(join(dist, sibling))) fail(`dist/${sibling} missing — run bun run build.ts first`)
   cpSync(join(dist, sibling), join(pkgDir, sibling))
 }

@@ -6,6 +6,11 @@ export const NATIVE_EXPORTS = {
   darwin: {
     tty: [
       'adoptOrphans',
+      'jobAssign',
+      'jobCreate',
+      'jobOpen',
+      'jobProcesses',
+      'jobsHolding',
       'ownProcessGroup',
       'peerProcess',
       'reapChild',
@@ -88,6 +93,11 @@ export const NATIVE_EXPORTS = {
   linux: {
     tty: [
       'adoptOrphans',
+      'jobAssign',
+      'jobCreate',
+      'jobOpen',
+      'jobProcesses',
+      'jobsHolding',
       'ownProcessGroup',
       'peerProcess',
       'reapChild',
@@ -161,6 +171,11 @@ export const NATIVE_EXPORTS = {
   },
   win32: {
     tty: [
+      'jobAssign',
+      'jobCreate',
+      'jobOpen',
+      'jobProcesses',
+      'jobsHolding',
       'ownProcessGroup',
       'reclaimTerminal',
       'ttyForegroundGroup',

@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { hostname, networkInterfaces } from 'node:os'
-import { posix } from 'node:path'
+import { dirname, isAbsolute, join, posix, relative } from 'node:path'
 import { REFUSAL_WARDS, countWardWork, evaluateWards, ownHomeNames, shellTextOutsideFileHeredocs, wardHomes, type PendingToolCall, type ResolvedPath, type WardVerdict, type WardWork } from './wards.js'
 import { UNREAD_PART, absolutePath, layersOf, printedBy, programOf, readShellCommands, readShellCommandsFromText, stdinProgram, wordKnown, type Layer, type ReadCommand, type ReadWorld, type ShellRead } from './wardsShellRead.js'
 import { oldFolderReturn } from '../rules/decision/commandAnalysis.js'
@@ -27,10 +27,11 @@ type RefusalWorld = ReadWorld & {
   startingFolder: string | undefined
   resolvePath: ((path: string) => ResolvedPath) | undefined
   toolName: string
+  folder: string
   standing?: ReadonlyMap<ReadCommand, string>
 }
 
-type Hit = { ward: string; at: number; excerpt: string; line: number; unread?: string }
+type Hit = { ward: string; at: number; excerpt: string; line: number; unread?: string; said?: string }
 
 const READ_DEADLINE_MS = 2500
 const WARD_ORDER = [...new Set(REFUSAL_WARDS.map(rule => rule.name))]
@@ -66,7 +67,7 @@ const MENTIONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w.-])(crontab)(?![\w.-])/i, 'cron-persist'],
   [/(?<![\w.-])(systemctl)(?![\w.-])|(systemd\/(?:system|user))|(\/etc\/init\.d)/i, 'systemd-persist'],
   [/(Library\/Launch(?:Agents|Daemons))|(\.config\/autostart)/i, 'autostart-persist'],
-  [/(?<![\w.-])(launchctl|osascript|systemd-run|tmux)(?![\w.-])/i, 'brokered-start'],
+  [/(?<![\w.-])(launchctl|osascript|systemd-run|tmux|schtasks|wmic|register-scheduledtask|register-scheduledjob)(?:\.exe)?(?![\w.-])|(win32_process)[^\n]*\bcreate\b|\bcreate\b[^\n]*(win32_process)/i, 'brokered-start'],
   [/(?<![\w.-])(nohup|setsid|disown)(?![\w.-])/i, 'self-daemonize'],
   [/(?<![\w.-])(npx|bunx|dlx)(?![\w.-])/i, 'npm-exec-yes'],
   [/(\.git\/(?:hooks|config))/i, 'git-internals-write'],
@@ -329,6 +330,122 @@ function deleteOf(layer: Layer, command: ReadCommand, commands: readonly ReadCom
   }
   if (command.dialect === 'powershell' && command.handed !== undefined && layer.argv === command.argv) operands.push(command.handed)
   return { recursive, preview, operands }
+}
+
+type DeleteKind = 'posix' | 'powershell' | 'cmd'
+type LinkReach = { link: string; source: string }
+
+const LINK_WILDCARD: Readonly<Record<DeleteKind, RegExp>> = { posix: /[*?[]/, powershell: /[*?[]/, cmd: /[*?]/ }
+const LINK_FOLLOWERS = new Set(['-H', '-L', '-follow'])
+const WILDCARD_NAME_CAP = 4096
+
+function linkedWorktreeOf(world: RefusalWorld): string | undefined {
+  if (world.resolvePath === undefined || world.startingFolder === undefined) return undefined
+  for (let folder = world.startingFolder; ; folder = dirname(folder)) {
+    try {
+      return lstatSync(join(folder, '.git')).isFile() ? folder : undefined
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        passedOver(error)
+        return undefined
+      }
+    }
+    if (dirname(folder) === folder) return undefined
+  }
+}
+
+function realOf(path: string, world: RefusalWorld): string | undefined {
+  try {
+    return world.resolvePath?.(path).path
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
+function within(path: string, folder: string, world: RefusalWorld): boolean {
+  const slashed = (text: string): string => {
+    const plain = wardNormalizedSlashedPath(text, world.platform).replace(/\/+$/, '')
+    return folds(world) ? folded(plain) : plain
+  }
+  const base = slashed(folder)
+  const at = slashed(path)
+  return at === base || at.startsWith(`${base}/`)
+}
+
+function wildcardNames(folder: string, pattern: string, kind: DeleteKind, work?: WardWork): string[] {
+  let names: string[]
+  try {
+    names = readdirSync(folder).slice(0, WILDCARD_NAME_CAP)
+  } catch (error) {
+    passedOver(error)
+    return []
+  }
+  if (work) countWardWork(work, 'steps', names.length)
+  let source = ''
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i]!
+    const close = c === '[' && kind !== 'cmd' ? pattern.indexOf(']', i + 2) : -1
+    if (c === '*') source += '.*'
+    else if (c === '?') source += '.'
+    else if (close !== -1) {
+      const body = pattern.slice(i + 1, close).replace(/\\/g, '\\\\')
+      source += `[${body.startsWith('!') ? `^${body.slice(1)}` : body}]`
+      i = close
+    } else source += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  }
+  const matcher = new RegExp(`^${source}$`, kind === 'posix' ? 's' : 'is')
+  return names.filter(name => matcher.test(name) && (kind !== 'posix' || !name.startsWith('.') || pattern.startsWith('.')))
+}
+
+function linkReachedBy(word: string, kind: DeleteKind, followLast: boolean, base: string | undefined, worktree: string, world: RefusalWorld, work?: WardWork): LinkReach | undefined {
+  if (word === '' || word.includes(UNREAD_PART)) return undefined
+  const windows = world.platform === 'win32'
+  const own = kind === 'posix' && base !== undefined ? word.replace(/^\$\{?PWD\}?(?=$|\/)/, base) : word
+  const text = windows ? wardExpandMsysDrivePrefix(own.replace(/^\\\\[?.]\\/, ''), world.platform) : own
+  const drive = windows ? /^[A-Za-z]:(?=[\\/]|$)/.exec(text)?.[0] : undefined
+  if (windows && drive === undefined && /^[\\/]/.test(text)) return undefined
+  const start = drive !== undefined ? `${drive}\\` : !windows && text.startsWith('/') ? '/' : base
+  if (start === undefined) return undefined
+  const steps = (drive !== undefined ? text.slice(2) : text).split(windows ? /[\\/]/ : '/').filter(step => step !== '')
+  let current = realOf(start, world)
+  for (const [at, step] of steps.entries()) {
+    if (current === undefined || (at === steps.length - 1 && !followLast)) return undefined
+    if (step === '.') continue
+    if (step === '..') {
+      current = dirname(current)
+      continue
+    }
+    const wild = LINK_WILDCARD[kind].test(step)
+    for (const name of wild ? wildcardNames(current, step, kind, work) : [step]) {
+      if (work) countWardWork(work, 'realpathCalls')
+      const next = realOf(join(current, name), world)
+      if (next !== undefined && within(current, worktree, world) && !within(next, worktree, world)) return { link: join(current, name), source: next }
+    }
+    if (wild) return undefined
+    current = realOf(join(current, step), world)
+  }
+  return undefined
+}
+
+function trailingSlash(word: string, world: RefusalWorld): boolean {
+  return world.platform === 'win32' ? /[\\/]$/.test(word) : word.endsWith('/')
+}
+
+function deleteFollowsLast(program: string, kind: DeleteKind, recursive: boolean, word: string, world: RefusalWorld): boolean {
+  if (kind === 'powershell') return false
+  if (kind === 'cmd') return program === 'del' || program === 'erase' || (recursive && trailingSlash(word, world))
+  return recursive && trailingSlash(word, world)
+}
+
+function linkedSaid(reach: LinkReach, kind: DeleteKind, base: string | undefined, world: RefusalWorld): string {
+  const from = base === undefined ? undefined : realOf(base, world)
+  const near = from === undefined ? reach.link : relative(from, reach.link)
+  const spelled = near === '' || isAbsolute(near) ? reach.link : near
+  const name = kind === 'posix' ? spelled.replace(/\\/g, '/') : spelled
+  const quoted = /[\s'"`$&|;<>()]/.test(name) ? (kind === 'cmd' ? `"${name}"` : `'${name}'`) : name
+  const remedy = kind === 'powershell' ? `\`(Get-Item ${quoted}).Delete()\`` : kind === 'cmd' ? `\`rmdir ${quoted}\`, no /s` : `\`rm ${quoted}\`, no slash`
+  return `\`${name}\` here is a link to \`${reach.source}\`; to give this worktree its own, remove the link (${remedy}) and install.`
 }
 
 function operandsOf(argv: string[], valued: ReadonlySet<string> = new Set()): string[] {
@@ -760,7 +877,12 @@ function brokeredStartWard(layer: Layer): boolean {
     const detachedStart = flags.some(flag => /^-[dD]m/.test(flag)) || (flags.some(flag => /^-[dD]$/.test(flag)) && flags.includes('-m'))
     return detachedStart || argv.some((word, at) => word === '-X' && SCREEN_STARTS.has(abbreviated(argv[at + 1] ?? '', SCREEN_COMMANDS) ?? ''))
   }
-  if (program === 'at') return !argv.slice(1).some(word => ['-l', '-r', '-d', '-c'].includes(word))
+  const words = argv.slice(1).map(word => word.toLowerCase().replace(/^(?:\/\/?|--?)/, '-'))
+  if (program === 'at') return !words.some(word => ['-l', '-r', '-d', '-c', '-delete'].includes(word))
+  if (program === 'schtasks') return words.some(word => word === '-create' || word === '-run' || word === '-change')
+  if (program === 'wmic') return words.includes('process') && words.includes('create')
+  if (program === 'register-scheduledtask' || program === 'register-scheduledjob') return true
+  if (program === 'invoke-cimmethod' || program === 'invoke-wmimethod') return words.includes('win32_process') && words.includes('create')
   if (program === 'batch' || program === 'systemd-run' || LINUX_TERMINALS.has(program)) return true
   if (program === 'launchctl') return LAUNCHD_STARTS.has(argv[1]?.toLowerCase() ?? '')
   if ((program === 'kitty' || program === 'kitten') && argv[1] === '@') return true
@@ -830,6 +952,23 @@ function judgeShellRead(read: ShellRead, world: RefusalWorld, textReading: (text
   const fetches = (at: number): boolean => layered[at]!.some(layer => FETCHERS.has(layer.program)) || /\.Download(?:String|File)\(/i.test(read.commands[at]!.text)
   const fetchers = read.commands.map((_command, at) => at).filter(fetches)
   const confirmers = read.commands.map((_command, at) => at).filter(at => layered[at]!.some(layer => layer.program === 'yes'))
+  const fromCmd = new Set<ReadCommand>()
+  for (const [at, layers] of layered.entries()) {
+    const shell = layers.find(layer => layer.program === 'cmd')
+    const run = shell?.argv.findIndex(word => /^\/\/?[ck]$/i.test(word)) ?? -1
+    if (shell === undefined || run === -1) continue
+    const script = shell.argv.slice(run + 1).join(' ')
+    for (let next = at + 1; next < read.commands.length && script.includes(read.commands[next]!.text.trim()); next++) fromCmd.add(read.commands[next]!)
+  }
+  let worktree: string | null | undefined
+  const linked = (at: number, word: string, kind: DeleteKind, followLast: boolean): void => {
+    if (worktree === undefined) worktree = linkedWorktreeOf(world) ?? null
+    if (worktree === null) return
+    const command = read.commands[at]!
+    const base = world.standing?.get(command) ?? command.cwd ?? world.cwd ?? world.folder
+    const reach = linkReachedBy(word, kind, followLast, base, worktree, world, work)
+    if (reach !== undefined) hits.push({ ward: 'no-linked-folder-delete', at, excerpt: command.text.replace(/\s+/g, ' ').slice(0, 80), line: command.line, said: linkedSaid(reach, kind, base, world) })
+  }
 
   for (const [at, command] of read.commands.entries()) {
     if (work) countWardWork(work, 'steps')
@@ -894,6 +1033,7 @@ function judgeShellRead(read: ShellRead, world: RefusalWorld, textReading: (text
         if (argv.includes('-delete')) {
           if (!narrowed && roots.some(root => rootNamed(root, command, world) !== null)) hit('no-root-recursive-delete', at)
           if (roots.some(root => otherUserNamed(root, command, world))) hit('no-other-user-delete', at)
+          for (const root of roots) linked(at, root, 'posix', trailingSlash(root, world) || argv.some(word => LINK_FOLLOWERS.has(word)))
         }
       }
       if (program === 'rsync' && argv.some(word => /^--del(?:ete(?:-[a-z]+)?)?$/.test(word))) {
@@ -911,6 +1051,11 @@ function judgeShellRead(read: ShellRead, world: RefusalWorld, textReading: (text
         const found = layer.findRoots !== undefined && layer.argv !== command.argv
         if (removal.recursive && !(found && narrowed) && removal.operands.some(word => rootNamed(word, command, world) !== null)) hit('no-root-recursive-delete', at)
         if (removal.operands.some(word => otherUserNamed(word, command, world))) hit('no-other-user-delete', at)
+        const kind: DeleteKind = fromCmd.has(command) ? 'cmd' : command.dialect === 'powershell' ? 'powershell' : 'posix'
+        for (const word of removal.operands) {
+          if (kind === 'posix' && /(?:^|[\\/])\.\.?[\\/]*$/.test(word)) continue
+          linked(at, word, kind, deleteFollowsLast(program, kind, removal.recursive, word, world))
+        }
         for (const [earlier, lister] of read.commands.entries()) {
           if (!sharesEarlierStage(lister, command)) continue
           const listing = layered[earlier]!.find(listed => LISTERS.has(listed.program) || listed.program === 'find')
@@ -920,6 +1065,8 @@ function judgeShellRead(read: ShellRead, world: RefusalWorld, textReading: (text
           const listed = deep && listing.program !== 'find' && named.length === 0 ? ['.'] : named
           if (deep && listing.program !== 'find' && listed.some(word => rootNamed(word, lister, world, true) !== null)) hit('no-root-recursive-delete', at)
           if (listed.some(word => otherUserNamed(word, lister, world))) hit('no-other-user-delete', at)
+          const enumerates = (word: string): boolean => (listing.program === 'find' ? trailingSlash(word, world) || listing.argv.some(flag => LINK_FOLLOWERS.has(flag)) : lister.dialect === 'powershell')
+          for (const word of named) linked(earlier, word, lister.dialect === 'powershell' ? 'powershell' : 'posix', enumerates(word))
         }
       }
       const runsInput = stdinProgram(layer) || (command.dialect === 'powershell' && (program === 'invoke-expression' || program === 'iex'))
@@ -948,7 +1095,7 @@ function verdictOf(found: Hit | undefined, toolName: string): WardVerdict {
   if (found === undefined) return { allow: true }
   const rule = REFUSAL_WARDS.find(candidate => candidate.name === found.ward && candidate.scope === 'bash')
   if (rule === undefined) return { allow: true }
-  return { allow: false, rule, excerpt: found.excerpt, line: found.line, target: toolName, ...(found.unread === undefined ? {} : { unread: found.unread }) }
+  return { allow: false, rule, excerpt: found.excerpt, line: found.line, target: toolName, ...(found.unread === undefined ? {} : { unread: found.unread }), ...(found.said === undefined ? {} : { said: found.said }) }
 }
 
 function worldOf(pending: PendingToolCall, cwd: string): RefusalWorld {
@@ -970,6 +1117,7 @@ function worldOf(pending: PendingToolCall, cwd: string): RefusalWorld {
     startingFolder: pending.startingFolder,
     resolvePath: pending.resolvePath,
     toolName: pending.toolName,
+    folder: cwd,
   }
 }
 

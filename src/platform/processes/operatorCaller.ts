@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { holdingRunner } from '../host-os/peerMembership.js'
+import { sessionJobsHolding, sessionOfJob } from './sessionJob.js'
 
 const ANCESTOR_DEPTH = 64
 const READ_TIMEOUT_MS = 5000
@@ -86,6 +87,8 @@ async function insideOf(table: Map<number, ProcessRow>, pid: number, helpersOfHo
 
 async function insideMercury(): Promise<string | null> {
   if (toolShellStamped()) return 'it runs in a Mercury tool shell or hook'
+  const jobs = sessionJobsHolding(process.pid)
+  if (jobs !== null) return jobs[0] === undefined ? null : `it runs under Mercury session ${sessionOfJob(jobs[0])}`
   const table = await processTable()
   if (table === null) return UNREADABLE
   return insideOf(table, process.pid, async () => {
@@ -133,6 +136,12 @@ function sessionIn(table: Map<number, ProcessRow>, pid: number): string | null {
 }
 
 async function sessionOfProcess(pid: number): Promise<string | null> {
+  const jobs = sessionJobsHolding(pid)
+  if (jobs !== null) {
+    const sessions = recordedSessionStarts()
+    const holders = jobs.flatMap(job => sessions.get(sessionOfJob(job) ?? 0) ?? [])
+    return holders.sort((a, b) => b.startedAt - a.startedAt)[0]?.sessionId ?? null
+  }
   const table = await processTable()
   return table === null || !table.has(pid) ? null : sessionIn(table, pid)
 }

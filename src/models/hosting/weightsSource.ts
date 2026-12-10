@@ -1,18 +1,18 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { join, posix } from 'node:path'
+import { posix } from 'node:path'
 import type { LlmHostRoad } from '../llm-host/index.js'
 import { hostSetupEstimate } from '../../commands/llmhost/words.js'
 import { bankState, bootMinutes, bytesWords, shortFolder, sizeWords } from './bank.js'
 import { shQuote } from './boxExecution.js'
 import { downloadFailure, downloadWatchScript, keptDownloadMinutes, keptRunMs } from './download.js'
 import { fetchHuggingFaceRepo, huggingFaceHubBase, huggingFaceTokenRead, huggingFaceTokenUnreadWords } from './hfRecipes.js'
+import { HF_HUB_PIP_SPECS } from './hfCli.js'
 import { bankUploadEstimate, bankUploadPreference } from './keepSafe.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { resolvedWeightManifest } from './keptWeights.js'
 import type { HostRecipe } from './recipes.js'
 import type { HostOffer } from './runpod.js'
 import { sshArguments, type HostRunner, type SshTarget } from './ssh.js'
-import { hostDirectory } from './store.js'
+import { sendSecretOverSsh } from './sshSend.js'
 import { keptDiskPrice, readKeptVolume, vastVolumeBilling, type KeptVolume } from './volumes.js'
 import { vastBootMinutes } from './vastVolumes.js'
 import { vendorLabel, vendorResourceWord, type HostVendorId } from './vendors/client.js'
@@ -163,7 +163,7 @@ print('MERCURY_PRIVATE_WEIGHTS ' + json.dumps({'repo': ${JSON.stringify(source.r
 }
 function privateRepoDownloadCommand(source: WeightsSource & { kind: 'private-repo' }, recipe: HostRecipe, directory: string, tokenPath: string, execution: { docker: boolean; pod: boolean }): string {
   const venv = '/workspace/mercury-weights-hf'
-  const python = 'if python3 -c ' + shQuote('import huggingface_hub') + ' >/dev/null 2>&1; then py=python3; else py=' + shQuote(venv + '/bin/python') + '; if ! test -x "$py"; then if ! python3 -m venv ' + shQuote(venv) + '; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv && python3 -m venv ' + shQuote(venv) + '; fi; fi; ' + shQuote(venv + '/bin/pip') + ' install --upgrade huggingface_hub; fi\n'
+  const python = 'if python3 -c ' + shQuote('import huggingface_hub') + ' >/dev/null 2>&1; then py=python3; else py=' + shQuote(venv + '/bin/python') + '; if ! test -x "$py"; then if ! python3 -m venv ' + shQuote(venv) + '; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv && python3 -m venv ' + shQuote(venv) + '; fi; fi; ' + shQuote(venv + '/bin/pip') + ' install ' + HF_HUB_PIP_SPECS.map(shQuote).join(' ') + '; fi\n'
   const script = 'set -e\n' + (execution.pod ? imagePath : '') + python + '"$py" -c ' + shQuote(privateRepoDownloadScript(source, recipe, directory, tokenPath)) + '\n'
   return execution.docker && !execution.pod ? 'docker run --rm -v /workspace:/workspace -e HF_HOME=/workspace/huggingface --entrypoint bash ' + shQuote(recipe.image) + ' -c ' + shQuote(script) : script
 }
@@ -181,17 +181,10 @@ export async function downloadPrivateRepoForRental(source: WeightsSource & { kin
     try { await runner.run('ssh', [...args, 'rm -f ' + shQuote(tokenPath) + ' && test ! -e ' + shQuote(tokenPath)], AbortSignal.timeout(TOKEN_CLEANUP_MS), TOKEN_CLEANUP_MS); return undefined } catch (error) { return error ?? new Error('cleanup failed') }
   }
   mark('placing your Hugging Face sign-in on the machine')
-  await runner.run('ssh', [...args, 'mkdir -p ' + shQuote(base) + ' && chmod 700 ' + shQuote(base)], signal)
   let output = ''
   let failure: unknown
   try {
-    const temporary = mkdtempSync(join(hostDirectory(), 'hf-token-'))
-    try {
-      const local = join(temporary, 'token')
-      writeFileSync(local, token, { mode: 0o600 })
-      const transport = ['ssh', ...args.slice(0, -1)].map(shQuote).join(' ')
-      await runner.run('rsync', ['-a', '-e', transport, '--', local, (target.user ? target.user + '@' : '') + target.host + ':' + tokenPath], signal)
-    } finally { rmSync(temporary, { recursive: true, force: true }) }
+    await sendSecretOverSsh(target, tokenPath, token, runner, signal)
     mark('downloading from ' + source.repo + ' · ' + (source.bytes ? bytesWords(source.bytes) : sizeWords(recipe.weightsGb)) + ' · ' + hostSetupEstimate({ ...recipe, weightsGb: source.bytes ? source.bytes / 1e9 : recipe.weightsGb }).split(' · ').find(part => part.startsWith('downloads')))
     try {
       output = await runner.run('ssh', [...args, privateRepoDownloadCommand(source, recipe, directory, tokenPath, execution)], signal, keptRunMs(recipe))

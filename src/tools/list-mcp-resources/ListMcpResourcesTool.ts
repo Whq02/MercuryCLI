@@ -3,9 +3,8 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolUseContext } from '../kit/tool.js'
 import type { ServerResource } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { logMCPError } from '../../platform/logs/errorLog.js'
-import { isOutputLineTruncated } from '../kit/truncatedOutput.js'
 import { DESCRIPTION, LIST_MCP_RESOURCES_TOOL_NAME, PROMPT } from './prompt.js'
-import { renderToolResultMessage, renderToolUseMessage } from './rows.js'
+import { LIST_MCP_RESOURCES_TOOL_META } from '../kit/meta/listMcpResources.js'
 import { mcpClientForTools } from '../../integrations/mcp/client/forTools.js'
 import { getDenyRuleForMcpServer } from '../../permissions/rules/decision/rules.js'
 import { mcpServerDenyDecision } from '../../permissions/rules/ruleReason.js'
@@ -34,10 +33,10 @@ const outputSchema = z.array(
 
 export const ListMcpResourcesTool = buildTool({
   name: LIST_MCP_RESOURCES_TOOL_NAME,
-  userFacingName: () => 'listMcpResources',
+  userFacingName: LIST_MCP_RESOURCES_TOOL_META.userFacingName,
   searchHint: 'list resources exposed by connected MCP servers',
   shouldDefer: true,
-  isReadOnly: () => true,
+  isReadOnly: LIST_MCP_RESOURCES_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   maxResultSizeChars: 100_000,
   inputSchema,
@@ -48,17 +47,8 @@ export const ListMcpResourcesTool = buildTool({
   async prompt() {
     return PROMPT
   },
-  getToolUseSummary(input?: Partial<Input>) {
-    return input?.server ?? 'all servers'
-  },
-  getActivityDescription(input?: Partial<Input>) {
-    return input?.server ? `Listing resources from ${input.server}` : 'Listing MCP resources'
-  },
-  isResultTruncated(output: Output) {
-    return isOutputLineTruncated(JSON.stringify(output, null, 2))
-  },
-  renderToolUseMessage,
-  renderToolResultMessage,
+  getToolUseSummary: LIST_MCP_RESOURCES_TOOL_META.getToolUseSummary,
+  getActivityDescription: LIST_MCP_RESOURCES_TOOL_META.getActivityDescription,
   async checkPermissions(input: Input, context: ToolUseContext) {
     if (input.server !== undefined) {
       const denied = mcpServerDenyDecision(

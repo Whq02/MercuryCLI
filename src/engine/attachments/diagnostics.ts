@@ -4,7 +4,7 @@ import { pullWrittenFiles } from '../../integrations/lsp/publishedDiagnostics.js
 import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import type { OwnerKey } from '../run-owner/ownerKey.js'
 import { toolMatchesName, type ToolUseContext } from '../../tools/kit/tool.js'
-import { AST_EDIT_TOOL_NAME } from '../../tools/ast-edit/prompt.js'
+import { AST_EDIT_TOOL_NAME } from '../../tools/kit/names/astEdit.js'
 import { CHANGESET_TOOL_NAME } from '../../tools/change-set/ChangeSetTool.js'
 import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
 import { EDIT_TOOL_NAME } from '../../tools/kit/names/edit.js'

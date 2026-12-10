@@ -180,6 +180,23 @@ export declare namespace embed {
 
 export declare namespace tty {
   export function adoptOrphans(): string | null
+  export interface JobAnswer {
+    job?: number
+    reason?: string
+  }
+  export function jobAssign(job: number, pid: number): string | null
+  export function jobCreate(name: string | undefined | null, killOnClose: boolean): tty.JobAnswer
+  export interface JobNamesAnswer {
+    names: Array<string>
+    reason?: string
+  }
+  export function jobOpen(name: string): tty.JobAnswer
+  export function jobProcesses(job: number): tty.JobProcessesAnswer
+  export interface JobProcessesAnswer {
+    processes?: number
+    reason?: string
+  }
+  export function jobsHolding(pid: number, prefix: string): tty.JobNamesAnswer
   export function ownProcessGroup(): tty.ProcessGroupAnswer
   export function peerProcess(fd: number): tty.PeerProcessAnswer
   export interface PeerProcessAnswer {

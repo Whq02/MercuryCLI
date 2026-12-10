@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { existsSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -9,7 +9,7 @@ import { gitInitRefusal, projectScopePathspec } from '../../platform/files/proje
 import { daemonDir } from '../control/controlSocket.js'
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
 import { gitArgs, gitArgsAsync } from '../../platform/git/spawnArgs.js'
-import { discardSetAside, setWorktreeAside, sweepSetAside, worktreeHoldsClones } from '../../platform/git/worktree/worktreeClone.js'
+import { discardSetAside, releaseWorktreeLinks, removeWorktreeFolder, removeWorktreeFolderSync, setWorktreeAside, sweepSetAside, worktreeHoldsClones } from '../../platform/git/worktree/worktreeClone.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -212,7 +212,7 @@ export async function ensureWorkerWorktree(
       continue
     }
     try {
-      rmSync(candidate, { recursive: true, force: true })
+      await removeWorktreeFolder(candidate)
     } catch (err) {
       return { ok: false, code: 'worktree-create-failed', error: `partial worktree unremovable: ${err}` }
     }
@@ -364,6 +364,7 @@ type WorktreeReapOutcome =
   | { outcome: 'reaped' }
   | { outcome: 'noop' }
   | { outcome: 'retained'; files: string[]; committedAhead?: number }
+  | { outcome: 'held'; reason: string }
 
 export function reapWorkerWorktree(
   workspaceId: string,
@@ -393,12 +394,18 @@ export function reapWorkerWorktree(
     logForDebugging(`[concourse/worktrees] RETAINED ${runnerId}: authored work present (${dirt.files.slice(0, 5).join(', ')}${dirt.files.length > 5 ? ', …' : ''})`)
     return { outcome: 'retained', files: dirt.files }
   }
+  try {
+    releaseWorktreeLinks(path)
+  } catch (error) {
+    logForDebugging(`[concourse/worktrees] reap of ${runnerId} keeps its worktree: ${errorMessage(error)}`, { level: 'warn' })
+    return { outcome: 'held', reason: errorMessage(error) }
+  }
   const aside = worktreeHoldsClones(path) ? setWorktreeAside(path) : null
   const remove = git(workspaceId, 'worktree', 'remove', '--force', path)
   if (aside !== null) discardSetAside(aside)
-  else if (!remove.ok) {
+  else if (!remove.ok || (process.platform === 'win32' && existsSync(path))) {
     try {
-      rmSync(path, { recursive: true, force: true })
+      removeWorktreeFolderSync(path)
     } catch (err) {
       logForDebugging(`[concourse/worktrees] reap of ${runnerId} could not remove dir: ${err}`)
     }

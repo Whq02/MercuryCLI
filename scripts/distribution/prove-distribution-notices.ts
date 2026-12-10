@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { BUNDLED_PACKAGES_FILE, licenceFileOf, licenceTextOf, normalizeLicenceText, readBundledPackages, type BundledPackage } from './bundledPackages.ts'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { NATIVE_LAUNCHERS } from '../release/payloadContract.mjs'
+import { RUST_STD, rustBuiltFiles, rustStdTexts, rustStdUnrecorded } from '../vendor/rustStd.ts'
+import { BUNDLED_PACKAGES_FILE, licenceFileOf, licenceTextOf, normalizeLicenceText, noticeFilesOf, readBundledPackages, type BundledPackage } from './bundledPackages.ts'
 import { INLINED_CODE, PACKAGE_LICENCES, SOURCE_LICENCES, sourceAttributionLines } from './sourceAttributions.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -11,6 +13,43 @@ const noticesFailHint = `change THIRD_PARTY_NOTICES.md at the repository root th
 function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  ${ok ? '✓' : '✗'} ${label}${ok ? '' : `${detail ? ` — ${detail}` : ''} — ${noticesFailHint}`}`)
   if (!ok) failures++
+}
+
+function sectionOf(text: string, heading: string): string {
+  const found: string[] = []
+  let fenced = false
+  let inside = false
+  for (const line of text.split('\n')) {
+    if (!fenced && line.startsWith('## ')) {
+      if (inside) break
+      inside = line.startsWith(heading)
+    }
+    if (fenced) fenced = line !== '```'
+    else if (line === '```text') fenced = true
+    if (inside) found.push(line)
+  }
+  return found.join('\n')
+}
+
+function fencedOf(section: string): Array<{ headings: string[]; text: string }> {
+  const found: Array<{ headings: string[]; text: string }> = []
+  let headings: string[] = []
+  let fenced: string[] | null = null
+  for (const line of section.split('\n')) {
+    if (fenced !== null) {
+      if (line !== '```') fenced.push(line)
+      else {
+        found.push({ headings, text: fenced.join('\n') })
+        headings = []
+        fenced = null
+      }
+    } else if (line === '```text') {
+      fenced = []
+    } else if (line.startsWith('### ')) {
+      headings.push(line.slice(4))
+    }
+  }
+  return found
 }
 
 console.log('signature notices — third-party inventory coverage')
@@ -98,6 +137,56 @@ check('each patch changes files of its own package and holds no marker of the in
 
 for (const vendor of ['ripgrep', 'debugpy', 'pyright', 'js-debug', 'TypeScript compiler', 'tree-sitter', 'tree-sitter-wasms', 'Node.js runtime', 'native library', 'voice capture', 'on-device transcriber', 'shell engine pack', 'bash pack', 'Whisper speech models']) {
   check(`vendor payload named: ${vendor}`, notices.includes(vendor))
+}
+{
+  const vendored = sectionOf(notices, '## Vendored tool payloads')
+  const lineOf = (name: string): string => vendored.split('\n').find(line => line.startsWith(`- **${name}** `)) ?? ''
+  const downloads = readdirSync(OUT)
+    .filter(name => name.endsWith('.mjs'))
+    .flatMap(name => [...readFileSync(join(OUT, name), 'utf8').matchAll(/https:\/\/github\.com\/ggml-org\/llama\.cpp\/releases\/download\/(b\d+)\/([\w.+-]+)/g)].map(m => ({ build: m[1]!, file: m[2]! })))
+  const builds = [...new Set(downloads.map(download => download.build))].sort()
+  const llama = lineOf('llama.cpp')
+  const unnamedBuilds = builds.filter(build => !llama.startsWith(`- **llama.cpp** ${build} `))
+  check(`the notices name each llama.cpp release the built bundles download, at its build, with its licence (${builds.join(', ') || 'none found in dist/*.mjs'})`, builds.length > 0 && unnamedBuilds.length === 0 && llama.includes('MIT') && llama.includes('https://github.com/ggml-org/llama.cpp'), llama === '' ? 'no llama.cpp line under the vendored payloads' : unnamedBuilds.join(', '))
+  const cuda = [...new Set(downloads.filter(download => download.file.startsWith('cudart-')).map(download => /cuda-([\d.]+)/.exec(download.file)?.[1] ?? download.file))].sort()
+  const nvidia = lineOf('NVIDIA CUDA runtime')
+  const unnamedCuda = cuda.filter(version => !nvidia.includes(version))
+  check(`the notices name NVIDIA's CUDA runtime, which the CUDA builds download beside llama.cpp, with whose licence it is and where its terms are, for each CUDA version (${cuda.join(', ') || 'none downloaded'})`, cuda.length === 0 || (nvidia.includes('NVIDIA Corporation') && nvidia.includes('https://docs.nvidia.com/cuda/eula/') && unnamedCuda.length === 0), nvidia === '' ? 'no NVIDIA CUDA runtime line under the vendored payloads' : unnamedCuda.join(', '))
+  const adapters = JSON.parse(readFileSync(join(ROOT, 'vendor', 'dap-adapters.lock.json'), 'utf8')) as Record<string, { title: string; version: string; license: string; repository: string }>
+  for (const pin of Object.values(adapters)) {
+    const line = lineOf(pin.title)
+    check(`the notices name ${pin.title} ${pin.version}, which a debug session downloads, with its licence, as vendor/dap-adapters.lock.json pins it`, line.startsWith(`- **${pin.title}** ${pin.version} `) && line.includes(pin.license) && line.includes(pin.repository), line === '' ? `no ${pin.title} line under the vendored payloads` : line.slice(0, 160))
+  }
+}
+{
+  const section = sectionOf(notices, `## ${RUST_STD.name}`)
+  const texts = fencedOf(section).map(({ text }) => text)
+  const untold = rustStdTexts(ROOT).filter(({ text }) => !texts.includes(normalizeLicenceText(text)))
+  check(`the notices name the ${RUST_STD.name} (${RUST_STD.license}) over both its licence texts, letter for letter as ${RUST_STD.licenseDir} holds them`, section.includes(`- **${RUST_STD.name}** `) && section.includes(RUST_STD.license) && untold.length === 0, section === '' ? `no ## ${RUST_STD.name} section` : `lacking ${untold.map(({ file }) => file).join(', ')}`)
+  const launchers = [...new Set(Object.values(NATIVE_LAUNCHERS) as string[])].sort()
+  const unnamedLaunchers = launchers.filter(file => !section.includes(`\`${file}\``))
+  check(`the ${RUST_STD.name} section names each archive's launcher, which cargo builds (${launchers.join(', ')})`, unnamedLaunchers.length === 0, unnamedLaunchers.join(', '))
+  const built = rustBuiltFiles(OUT)
+  const payloadOf = (path: string): string => (path.startsWith('vendor/') ? `dist/vendor/${path.split('/')[1]}/` : `dist/${path}`)
+  const payloads = [...new Set(built.map(payloadOf))]
+  const unnamedPayloads = payloads.filter(payload => !section.includes(`\`${payload}\``))
+  check(`the ${RUST_STD.name} section names every payload with a file built from Rust (${built.length} files in ${payloads.join(', ') || 'no payload of this build'})`, unnamedPayloads.length === 0, unnamedPayloads.map(payload => `${payload}: ${built.filter(path => payloadOf(path) === payload).join(', ')}`).join('; '))
+  const inventories = [...new Set(built.map(path => dirname(path)))].filter(dir => existsSync(join(OUT, dir, 'NOTICES.json')))
+  const unrecorded = inventories.flatMap(dir => {
+    const why = rustStdUnrecorded(ROOT, join(OUT, dir), (JSON.parse(readFileSync(join(OUT, dir, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; version: string; license: string; licenseFiles?: string[] }> }).crates)
+    return why === null ? [] : [`dist/${dir}: ${why}`]
+  })
+  check(`each NOTICES.json beside a file built from Rust names the ${RUST_STD.name} beside its crates, with both licence texts under licenses/ (${inventories.map(dir => `dist/${dir}`).join(', ') || 'none in this build'})`, unrecorded.length === 0, `${unrecorded.join('; ')}; rebuild that pack (bun run scripts/vendor/build-native.ts, or scripts/vendor/build-brush.ts for the shell engine), then bun run build.ts`)
+}
+{
+  const preserved = new Map(fencedOf(sectionOf(notices, '## Preserved NOTICE files')).flatMap(({ headings, text }) => headings.map(heading => {
+    const head = /^(\S+) (\S+) — (\S+)$/.exec(heading)
+    return [head === null ? heading : `${head[1]}@${head[2]} ${head[3]}`, text] as [string, string]
+  })))
+  const held = new Map(bundled.flatMap(p => noticeFilesOf(ROOT, p).map(({ file, text }) => [`${p.name}@${p.version} ${file}`, normalizeLicenceText(text)] as [string, string])))
+  const unpreserved = [...held].filter(([key, text]) => preserved.get(key) !== text).map(([key]) => key)
+  const foreign = [...preserved.keys()].filter(key => !held.has(key))
+  check(`the Preserved NOTICE files section reproduces exactly the NOTICE files the bundled packages hold, verbatim (${held.size})`, unpreserved.length === 0 && foreign.length === 0, [...unpreserved.map(key => `not reproduced: ${key}`), ...foreign.map(key => `no bundled package holds: ${key}`)].join(', '))
 }
 {
   const glPath = join(ROOT, 'vendor', 'grammars.lock.json')

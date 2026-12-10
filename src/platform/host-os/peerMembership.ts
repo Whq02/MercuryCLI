@@ -1,3 +1,5 @@
+import { sessionJobsHolding, sessionOfJob } from '../processes/sessionJob.js'
+
 export type RunnerHolding = { readonly runner: number; readonly session: string }
 export type HoldingRead = (pid: number, forebears: readonly number[], runnerSession: (pid: number) => string | undefined) => RunnerHolding | undefined
 
@@ -9,7 +11,16 @@ const byAncestry: HoldingRead = (_pid, forebears, runnerSession) => {
   return undefined
 }
 
-const HOLDING_READS: Readonly<Record<'darwin' | 'linux' | 'win32', HoldingRead>> = { darwin: byAncestry, linux: byAncestry, win32: byAncestry }
+const byJob: HoldingRead = (pid, _forebears, runnerSession) => {
+  for (const job of sessionJobsHolding(pid) ?? []) {
+    const runner = sessionOfJob(job)
+    const session = runner === null ? undefined : runnerSession(runner)
+    if (runner !== null && session !== undefined) return { runner, session }
+  }
+  return undefined
+}
+
+const HOLDING_READS: Readonly<Record<'darwin' | 'linux' | 'win32', HoldingRead>> = { darwin: byAncestry, linux: byAncestry, win32: byJob }
 
 export function holdingRunner(platform: NodeJS.Platform = process.platform): HoldingRead {
   return Object.hasOwn(HOLDING_READS, platform) ? HOLDING_READS[platform as keyof typeof HOLDING_READS] : byAncestry

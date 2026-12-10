@@ -1,0 +1,67 @@
+import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
+import React from 'react'
+import { FallbackToolUseErrorMessage } from './kit/FallbackToolUseErrorMessage.js'
+import { FAINT } from '../theme/mercuryPalette.js'
+import { WithCardTone } from '../widgets/toolCardGrammar.js'
+import { Box, Text } from '../themedRenderer.js'
+import { LAUNCH_TOOL_META } from '../../tools/kit/meta/launch.js'
+import type { Input, Output } from '../../tools/launch/LaunchTool.js'
+import { renderTestToolUseProgressMessage } from './test.js'
+import type { ToolView } from './contract.js'
+
+function renderToolUseMessage(
+  input: Partial<Input>,
+  _opts: { verbose: boolean },
+): React.ReactNode {
+  if (!input.op) return null
+  const parts: string[] = [input.op]
+  if (input.profile) parts.push(input.profile)
+  if (input.session && input.session !== 'launch') parts.push(`[${input.session}]`)
+  return parts.join(' ')
+}
+
+function renderToolUseErrorMessage(
+  result: ToolResultBlockParam['content'],
+  { verbose }: { verbose: boolean },
+): React.ReactNode {
+  return <FallbackToolUseErrorMessage result={result} verbose={verbose} />
+}
+
+function renderToolResultMessage(
+  output: Output,
+  _progressMessages: unknown[],
+  { verbose }: { verbose: boolean },
+): React.ReactNode {
+  const lines = (output.result ?? '').split('\n')
+  const shown = verbose ? lines : lines.slice(0, 12)
+  return (
+    <WithCardTone state={output.outcome}>
+      {({ glyph, tone }) => (
+        <Box flexDirection="column">
+          <Text>
+            <Text color={tone}>{glyph} </Text>
+            <Text color={FAINT}>{output.op}</Text>
+            <Text color={tone}> {output.outcome ?? ''}</Text>
+          </Text>
+          {shown.map((line, i) => (
+            <Text key={i} wrap="truncate-end">
+              {line || ' '}
+            </Text>
+          ))}
+          {!verbose && lines.length > shown.length ? (
+            <Text dimColor>… +{lines.length - shown.length} lines (ctrl+o expands)</Text>
+          ) : null}
+        </Box>
+      )}
+    </WithCardTone>
+  )
+}
+
+export const launchToolView: ToolView<Input, Output> = {
+  name: LAUNCH_TOOL_META.name,
+  userFacingName: LAUNCH_TOOL_META.userFacingName,
+  renderToolUseMessage,
+  renderToolUseProgressMessage: renderTestToolUseProgressMessage,
+  renderToolUseErrorMessage,
+  renderToolResultMessage,
+}
