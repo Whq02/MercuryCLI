@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import { shQuote as q } from '../boxExecution.js'
 import { hostRunner, type SshTarget } from '../ssh.js'
 import { hostDirectory } from '../store.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import { sealProjectSettings } from '../../../platform/settings/projectConsent.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
-import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox, stoppedByOperator } from './lease.js'
+import { onOperatorStop, openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox, stoppedByOperator } from './lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from './rental.js'
 import { publishRunnerGroup, publishRunnerPid } from './workspace.js'
 import { failedRow, runnerEventWriter } from './events.js'
@@ -149,19 +150,17 @@ function stepEnsureStarted(
   inner: string,
   envSetup?: { readonly cachedir: string; readonly homeSubdir: string },
 ): string {
-  const stepDir = 'step-' + stepName
-  const outFile = stepDir + '/out'
-  const errFile = stepDir + '/err'
-  const exitPart = stepDir + '/.exit.part'
-  const exitFile = stepDir + '/exit'
-  const groupName = 'group-' + stepName
-  const runGroupName = 'group-' + stepName + '-run'
+  const stepDir = runner.workdir + '/step-' + stepName
+  const out = q(stepDir + '/out'), err = q(stepDir + '/err')
+  const settle = `printf '%s\\n' "$code" > ${q(stepDir + '/.exit.part')} && mv -f ${q(stepDir + '/.exit.part')} ${q(stepDir + '/exit')}`
   const expires = Math.max(1, Math.ceil((Date.parse(runner.expiresAt) - Date.now()) / 1000))
-  const guardedInner = `${publishRunnerGroup(runner.workdir, runGroupName)}; ${inner}`
-  const leader = `${publishRunnerPid(runner.workdir, groupName)}; code=0; timeout -k 2 ${expires} sh -ec ${q(guardedInner)} >> ${q(runner.workdir + '/' + outFile)} 2>> ${q(runner.workdir + '/' + errFile)} || code=$?; printf '%s\\n' "$code" > ${q(runner.workdir + '/' + exitPart)} && mv -f ${q(runner.workdir + '/' + exitPart)} ${q(runner.workdir + '/' + exitFile)}`
-  const dirs = envSetup === undefined ? '' : `cache=${envSetup.cachedir}; home=${q(runner.workdir + '/' + envSetup.homeSubdir)}; mkdir -p "$cache" "$home"; export cache home; `
-  return `if mkdir -m 700 ${q(stepDir)} 2>/dev/null; then login=$(umask); umask 077; : > ${q(outFile)}; : > ${q(errFile)}; ${dirs}export MERCURY_RUNNER_ID=${runner.id}; umask "$login"; nohup setsid sh -ec ${q(leader)} </dev/null >/dev/null 2>&1 & fi`
+  const run = `${publishRunnerGroup(runner.workdir, 'group-' + stepName + '-run')}; ${inner}`
+  const leader = `code=1; if (${publishRunnerPid(runner.workdir, 'group-' + stepName)}); then code=0; timeout -k 2 ${expires} sh -ec ${q(run)} >> ${out} 2>> ${err} || code=$?; fi; ${settle}`
+  const folders = envSetup === undefined ? '' : ` && cache=${envSetup.cachedir} && home=${q(runner.workdir + '/' + envSetup.homeSubdir)} && mkdir -p "$cache" "$home" 2>> ${err} && export cache home`
+  return `if mkdir -m 700 ${q(stepDir)} 2>/dev/null; then login=$(umask); umask 077; if : > ${out} && : > ${err}${folders}; then export MERCURY_RUNNER_ID=${runner.id}; umask "$login"; nohup setsid sh -ec ${q(leader)} </dev/null >/dev/null 2>&1 & else umask "$login"; code=1; ${settle}; fi; fi`
 }
+
+const OFFSETS_SAVED_EVERY_MS = 1000
 
 async function runCiSteps(
   runner: CiRunnerContext,
@@ -171,6 +170,12 @@ async function runCiSteps(
 ): Promise<number> {
   const detachController = new AbortController()
   const stepSignal = AbortSignal.any([signal, detachController.signal])
+  let offsetsSavedAt = Date.now()
+  const received = (): void => {
+    if (Date.now() - offsetsSavedAt < OFFSETS_SAVED_EVERY_MS) return
+    offsetsSavedAt = Date.now()
+    saveCi(runner.id, record)
+  }
   const active = (): boolean => {
     try {
       const current = readRunnerRecord(runner.id)
@@ -198,24 +203,28 @@ async function runCiSteps(
             kind: 'streams',
             outFile: stepDir + '/out',
             errFile: stepDir + '/err',
+            leaderPidFile: 'group-' + stepName,
             offsets: () => ({ out: state.outOffset, err: state.errOffset }),
             onData: (stream, text, bytes) => {
               if (stream === 'stdout') state.outOffset += bytes
               else state.errOffset += bytes
-              saveCi(runner.id, record)
               emitOutput(stream, text)
+              received()
             },
           },
         },
         {
           active,
           waiting: (words, waitMs) => { event({ type: 'reconnecting', ...waitingMeta, words, waitMs }) },
+          connected: () => { event({ type: 'reconnected', ...waitingMeta }) },
         },
         stepSignal,
       )
     } catch (error) {
       if (error instanceof RunnerLost && !detachController.signal.aborted) detachController.abort(error)
       throw error
+    } finally {
+      saveCi(runner.id, record)
     }
   }
 
@@ -309,7 +318,9 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
   let lost: RunnerLost | undefined
   let networkError: NetworkLimitError | undefined
   let releaseFollower: (() => Promise<void>) | undefined
+  let stopWatch: (() => void) | undefined
   try {
+    stopWatch = onOperatorStop(lease.id, () => { void lease.release('operator').catch(passedOver) })
     releaseFollower = await acquireRunnerFollower(lease.id, 'ci')
     return await lease.active(async () => {
       writer = runnerEventWriter(lease.id)
@@ -353,6 +364,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
     event(failedRow(error))
     throw error
   } finally {
+    stopWatch?.()
     try {
       if (lost === undefined) {
         const down = stoppedByOperator(lease.id)
@@ -378,7 +390,11 @@ export async function attachCloudCi(id: string, io: Pick<CiIo, 'signal' | 'write
   if (preLease.status !== 'running' || preLease.target === undefined) throw new Error(`Runner ${id} is ${preLease.status}; mercury cloud ls lists the runners that still run.`)
   if (!existsSync(ciRecordPath(id))) throw new Error(`Runner ${id} has no command state saved from this computer to follow; mercury cloud logs ${id} shows its log.`)
   const releaseFollower = await acquireRunnerFollower(id, 'attach')
+  const stopped = new AbortController()
+  const signal = AbortSignal.any([io.signal, stopped.signal])
+  let stopWatch: (() => void) | undefined
   try {
+    stopWatch = onOperatorStop(id, () => { stopped.abort() })
     const lease = readRunnerRecord(id)
     if (lease.status !== 'running' || lease.target === undefined) throw new Error(`Runner ${id} is ${lease.status}; mercury cloud ls lists the runners that still run.`)
     if (!existsSync(ciRecordPath(id))) throw new Error(`Runner ${id} has no command state saved from this computer to follow; mercury cloud logs ${id} shows its log.`)
@@ -389,36 +405,40 @@ export async function attachCloudCi(id: string, io: Pick<CiIo, 'signal' | 'write
       writer.append(line)
       io.write(line + '\n')
     }
-    try {
-      const completed = Array.from({ length: record.shards }, (_, s) => record.shardSteps[s]?.code !== undefined).filter(Boolean).length
-      event({ type: 'attached', kind: 'ci', shards: record.shards, completed })
-      let code: number
-      try {
-        code = await runCiSteps({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, expiresAt: lease.expiresAt }, record, event, io.signal)
-      } catch (error) {
-        if (io.signal.aborted) {
-          if (stoppedByOperator(id)) {
-            event({ type: 'finished', reason: 'operator' })
-            return 1
-          }
-          throw error
-        }
-        if (error instanceof RunnerLost) {
-          event({ type: 'detached', words: detachedWords(lease.vendor, id, error), expiresAt: lease.expiresAt })
-          return 1
-        }
-        throw error
-      }
-      const reason: 'completed' | 'failed' = code === 0 ? 'completed' : 'failed'
+    const ended = async (reason: 'completed' | 'failed'): Promise<void> => {
       await releaseRunnerRecord(id, reason)
       forgetCloudCi(id)
       const elapsedMs = Date.now() - Date.parse(lease.startedAt)
       event({ type: 'finished', reason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
+    }
+    try {
+      const codes = Array.from({ length: record.shards }, (_, shard) => record.shardSteps[shard]?.code)
+      event({ type: 'attached', kind: 'ci', shards: record.shards, completed: codes.filter(code => code !== undefined).length, passed: codes.filter(code => code === 0).length, running: Object.values(record.shardSteps).filter(step => step.started === true && step.code === undefined).length })
+      let code: number
+      try {
+        code = await runCiSteps({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, expiresAt: lease.expiresAt }, record, event, signal)
+      } catch (error) {
+        if (stoppedByOperator(id)) {
+          forgetCloudCi(id)
+          event({ type: 'finished', reason: 'operator' })
+          return 1
+        }
+        if (signal.aborted) throw error
+        if (error instanceof RunnerLost) {
+          event({ type: 'detached', words: detachedWords(lease.vendor, id, error), expiresAt: lease.expiresAt })
+          return 1
+        }
+        event(failedRow(error))
+        await ended('failed').catch(passedOver)
+        throw error
+      }
+      await ended(code === 0 ? 'completed' : 'failed')
       return code
     } finally {
       writer.close()
     }
   } finally {
+    stopWatch?.()
     await releaseFollower()
   }
 }

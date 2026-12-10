@@ -31,7 +31,7 @@ Hugging Face is not a target: it has model endpoints, no shell. Mercury rents on
 
 ## `mercury cloud ci`
 
-`mercury cloud ci --target box:NAME -- bun test` sends the current commit plus tracked changes, runs the command, and prints `log` and `verdict` rows. Each build, `--setup` and shard runs detached on the machine and writes its output and exit code there, so a dropped SSH connection reconnects from the byte it stopped at and never turns into a shard verdict. `--shards N` starts the same command N times, each with `CI_SHARD_INDEX` and `CI_SHARD_TOTAL`: the command itself must use them to take its part, or every part runs everything. It uses the repo's devcontainer or Dockerfile when the machine has the tool, `--image IMAGE` when named, and `--runtime bare-ssh` to run on the machine itself (on `vast`, always on the machine itself). Untracked files are never sent. `--cache-volume NAME` keeps dependency caches on an existing Modal volume.
+`mercury cloud ci --target box:NAME -- bun test` sends the current commit plus tracked changes, runs the command, and prints `log` and `verdict` rows. A `verdict` is the exit status the command left on the machine, never the way an SSH session ended. `--shards N` starts the same command N times, each with `CI_SHARD_INDEX` and `CI_SHARD_TOTAL`: the command itself must use them to take its part, or every part runs everything. It uses the repo's devcontainer or Dockerfile when the machine has the tool, `--image IMAGE` when named, and `--runtime bare-ssh` to run on the machine itself (on `vast`, always on the machine itself). Untracked files are never sent. `--cache-volume NAME` keeps dependency caches on an existing Modal volume.
 
 ## `mercury cloud agent`
 
@@ -47,7 +47,7 @@ Hugging Face is not a target: it has model endpoints, no shell. Mercury rents on
 ## Inspect, reattach, stop
 
 - `mercury cloud ls` lists runners and their state. `mercury cloud logs <runner> --from N` prints the saved log; its last row, `cursor`, gives the next `N`.
-- For both `ci` (build, `--setup` and each shard) and `agent`, a dropped SSH connection reconnects by itself (`reconnecting` rows) and resumes from the exact byte it stopped at without re-running the step or faking an exit 255 verdict. After the recovery budget (about twenty minutes by default) without the machine, the command emits `detached`, exits 1 and tears nothing down. A box runner goes on until `--max-seconds` (default 3600). A Modal sandbox nobody is connected to is stopped by Modal after `--idle-seconds` (default 300), so by then it is usually gone and for an agent only the fetched commits remain. A detached Vast.ai runner keeps billing until `--max-seconds` or `mercury cloud down <runner>`, and `mercury cloud ls` shows it. While the runner still runs, also after the starting process detached or died, `mercury cloud attach <runner>` follows either a `ci` or `agent` runner again from where the log stopped, finishes its verdicts (or fetches commits) and ends it cleanly; Ctrl-C during `attach` leaves it running.
+- A dropped connection reconnects by itself, for `ci` and `agent` alike (`reconnecting` rows; `ci` adds `reconnected`): what runs on the machine goes on and the output continues from the byte where it stopped, so a `reconnecting` row is no failure and nothing needs starting again. After twenty minutes without the machine the command exits 1 with a `detached` row and tears nothing down. A box runner goes on until `--max-seconds` (default 3600). A Modal sandbox nobody is connected to is stopped by Modal after `--idle-seconds` (default 300), so by then it is usually gone. A Vast.ai machine goes on billing until `--max-seconds` passes or `mercury cloud down <runner>`; tell the operator so when you see `detached` on one. While the runner still runs, also after the starting process died, `mercury cloud attach <runner>` follows a `ci` run or an agent again from where the log stopped and ends it as the first command would have; Ctrl-C there leaves it running.
 - `mercury cloud down <runner>` stops it now. A state of `unconfirmed` means the teardown did not answer: check the provider before renting again.
 
 ## When it fails
@@ -62,5 +62,6 @@ Hugging Face is not a target: it has model endpoints, no shell. Mercury rents on
 | `has made its … model calls` or `has spent $…` | The budget is used. Start again with a larger `--max-calls` or `--model-budget`. |
 | `is outside this cloud runner’s models` | Start again with `--also-model`. |
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
+| `ended without leaving its exit status` | The machine restarted or killed the command with Mercury's own process around it. That part has no verdict: start the run again. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |
 | `Connect a Modal token` | The operator attaches it in `/cloud`, under MODAL. |

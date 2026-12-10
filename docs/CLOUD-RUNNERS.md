@@ -154,13 +154,23 @@ The output is JSON rows: rental progress rows while a rented machine opens
 `vast-checking-identity`, `vast-installing-tools`, or Modal's
 `image-build-start` and `image-build-done`), then `lease`, `runtime`, optional
 `build`, optional `setup-start`/`setup`/`setup-verdict`, `start`, `log`,
-`verdict` for each part with its own exit code from the machine, `reconnecting`
-when an SSH connection drops, and `finished` (or `detached` when this computer
-gave up reaching the machine). The command exits 0 only when every part did; a
-lost SSH connection is never reported as a part's exit code. When something
-other than the command ends the start or the run, a `failed` row carries its
-words before `finished`; a start that opened no runner writes that row alone.
-The same words follow as a plain line.
+`verdict` for each part with its exit code, and `finished`. The command exits
+0 only when every part did. When something other than the command ends the
+start or the run, a `failed` row carries its words before `finished`; a start
+that opened no runner writes that row alone. The same words follow as a plain
+line.
+
+Each part (the image build, the setup step, each shard) runs on the machine
+apart from the SSH session that follows it: its output goes to files there,
+and its exit status is written there when it ends. A `verdict` is that
+status, read from the machine, and never the way an SSH session ended; a
+command that itself exits 255 has the verdict 255. When the connection is
+lost, a `reconnecting` row says so (with the part's `shard`, or `step` for the
+build and the setup), the command goes on running, and a `reconnected` row
+follows once the output continues from the byte where it stopped: no line
+twice, none missing, nothing run again. See
+[Follow, reattach, stop](#follow-reattach-stop) for what happens when the
+machine stays out of reach.
 
 ## `mercury cloud agent`
 
@@ -361,22 +371,27 @@ A session that never opens `/cloud` carries nothing for it.
 - Mercury's own SSH sessions leave a machine's login banner and SSH's
   warnings out of a runner's log and out of what it tells you. When SSH ends
   a connection without a word, the log says the connection was lost.
-- For both `ci` (build, `--setup` and each shard) and `agent`, a dropped SSH
-  connection reconnects by itself (`reconnecting` rows) and continues from the
-  exact byte it stopped at, without re-running the step or turning a lost
-  connection into an exit 255 verdict. After the recovery budget (about twenty
-  minutes by default) without the machine, the command emits `detached`, exits
-  1 and tears nothing down. A runner on a box goes on until `--max-seconds`
-  (default 3600). A Modal sandbox nobody is connected to is stopped by Modal
-  after `--idle-seconds` (default 300), so by then it is usually gone and for
-  an agent only the fetched commits remain. A detached Vast.ai runner keeps
-  billing until `--max-seconds` or `mercury cloud down <runner>`, and
-  `mercury cloud ls` shows it.
-- While a `ci` or `agent` runner still runs, also after the command that
-  started it detached or died, `mercury cloud attach <runner>` follows it again
-  from where the log stopped, finishes its verdicts (or fetches an agent's
-  commits) and ends the run cleanly when it finishes. Ctrl-C during `attach`
-  leaves the runner running.
+- A dropped connection reconnects by itself and continues where it stopped,
+  for `ci` and for `agent` alike. This computer's network going away for a
+  minute, as Wi-Fi does, costs nothing: what runs on the machine goes on, and
+  the output picks up at the byte where it stopped. SSH calls a connection
+  that has gone silent lost after 45 seconds; the first try to reconnect comes
+  5 seconds later, and the tries then space out to one a minute.
+- After twenty minutes without the machine (the recovery budget of the
+  `patience` setting) the command writes a `detached` row, exits 1 and tears
+  nothing down. What was running goes on. On a box it runs until the runner's
+  time limit, `--max-seconds` (default 3600). A Modal sandbox nobody is
+  connected to is stopped by Modal after `--idle-seconds` (default 300), so by
+  then it is usually gone, and of an agent only the fetched commits remain. A
+  Vast.ai machine goes on billing until `--max-seconds` passes or you run
+  `mercury cloud down <runner>`; `mercury cloud ls` lists it as running until
+  then.
+- While the runner still runs, also after the command that started it died,
+  `mercury cloud attach <runner>` follows it again from where its log stopped
+  and ends it as the first command would have. For a `ci` runner that means
+  each part's verdict, the parts that had not started yet, and then the same
+  teardown; for an agent, its commits fetched. Ctrl-C during `attach` leaves
+  the runner running.
 - `mercury cloud down <runner>` stops a runner now. A state of `unconfirmed`
   means the teardown did not answer: check the provider before renting again.
 
@@ -398,5 +413,6 @@ A session that never opens `/cloud` carries nothing for it.
 | `sizes no image for a cloud runner` | A call carried an image larger than the model allows a side. The agent's tools size their images on the machine before sending, and this computer does not. Start the agent again. |
 | `is outside this cloud runner’s models` | Start again with `--also-model`. |
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
+| `ended without leaving its exit status` | The machine restarted, or something on it killed the command together with Mercury's own process around it. That part has no verdict. Start the run again. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |
 | `Connect a Modal token` | Attach it in `/cloud`, under `MODAL`. |

@@ -14,9 +14,13 @@ import { publishRunnerPid } from './workspace.js'
 const STEADY_MS = 15_000
 export const FOLDER_GONE = 'runner-folder-gone'
 const SUPERSEDED = 'runner-follow-superseded'
+const STEP_LOST = 'runner-step-lost'
+const STREAM_READY = 'mercury-follow-1'
+const STREAM_LINE_MAX = 64 * 1024
 export class RunnerLost extends Error {}
+class FollowStreamError extends Error {}
 
-export type FollowerKind = 'agent' | 'ci' | 'attach'
+type FollowerKind = 'agent' | 'ci' | 'attach'
 
 const followerLockPath = (id: string): string => join(hostDirectory(), 'runners', id + '.follower.lock')
 
@@ -55,7 +59,7 @@ export async function stopRunnerFollower(id: string): Promise<void> {
   if (!holder || holder.pid === process.pid) return
   const token = holder.procStart ? await getProcessStartTokenAsync(holder.pid, holder.procStart) : undefined
   if (!holderAlive(holder, 'assume-dead', token)) return
-  try { process.kill(holder.pid, 'SIGTERM') } catch { return }
+  if (process.platform !== 'win32') try { process.kill(holder.pid, 'SIGTERM') } catch { return }
   for (let i = 0; i < 50; i++) {
     const live = holder.procStart ? await getProcessStartTokenAsync(holder.pid, holder.procStart) : undefined
     if (!holderAlive(holder, 'assume-dead', live)) return
@@ -81,6 +85,7 @@ export type FollowMode =
       readonly kind: 'streams'
       readonly outFile: string
       readonly errFile: string
+      readonly leaderPidFile: string
       readonly offsets: () => { out: number; err: number }
       readonly onData: (stream: 'stdout' | 'stderr', text: string, bytes: number) => void
     }
@@ -99,6 +104,7 @@ export type FollowSpec = {
 
 export type FollowHooks = {
   readonly waiting: (words: string, waitMs: number) => void
+  readonly connected?: () => void
   readonly active?: () => boolean
 }
 
@@ -116,8 +122,10 @@ function completeUtf8PrefixLength(buf: Buffer): number {
   return len - leadAt < need ? leadAt : len
 }
 
-function createStreamFrameParser(onData: (stream: 'stdout' | 'stderr', text: string, bytes: number) => void): { push(chunk: Buffer): void; flush(): void } {
-  let header = Buffer.alloc(0)
+function createStreamFrameParser(onData: (stream: 'stdout' | 'stderr', text: string, bytes: number) => void, onReady: () => void): { push(chunk: Buffer): void; flush(): void; exit(): number | undefined } {
+  let header: Buffer = Buffer.alloc(0)
+  let ready = false
+  let exit: number | undefined
   let stream: 'stdout' | 'stderr' | null = null
   let remaining = 0
   const tail: Record<'stdout' | 'stderr', Buffer> = { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }
@@ -132,21 +140,31 @@ function createStreamFrameParser(onData: (stream: 'stdout' | 'stderr', text: str
   return {
     push(chunk: Buffer): void {
       let pos = 0
-      while (pos < chunk.length) {
+      while (pos < chunk.length && exit === undefined) {
         if (stream === null) {
           const nl = chunk.indexOf(0x0a, pos)
-          if (nl < 0) {
-            header = Buffer.concat([header, chunk.subarray(pos)])
+          const piece = chunk.subarray(pos, nl < 0 ? chunk.length : nl)
+          header = header.length > 0 ? Buffer.concat([header, piece]) : piece
+          if (header.length > STREAM_LINE_MAX) throw new FollowStreamError('The machine sent a line Mercury’s follower does not know, longer than any it writes; the run was not followed further.')
+          if (nl < 0) return
+          pos = nl + 1
+          const line = header.toString('latin1')
+          header = Buffer.alloc(0)
+          if (!ready) {
+            ready = line.endsWith(STREAM_READY)
+            if (ready) onReady()
+            continue
+          }
+          const frame = /^([OEX]) (\d{1,15})$/.exec(line)
+          if (!frame) throw new FollowStreamError(`The machine sent a line Mercury’s follower does not know (${stripTerminalControls(line.slice(0, 80))}); the run was not followed further.`)
+          const size = Number(frame[2])
+          if (frame[1] === 'X') {
+            if (size > 255) throw new FollowStreamError(`The machine reported an exit status no command can have (${size}); the run was not followed further.`)
+            exit = size
             return
           }
-          const line = (header.length > 0 ? Buffer.concat([header, chunk.subarray(pos, nl)]) : chunk.subarray(pos, nl)).toString('ascii')
-          header = Buffer.alloc(0)
-          pos = nl + 1
-          const match = /^([OE]) (\d+)$/.exec(line)
-          if (!match) throw new Error(`Unexpected runner stream header: ${stripTerminalControls(line.slice(0, 80))}`)
-          const size = Number(match[2])
           if (size === 0) continue
-          stream = match[1] === 'O' ? 'stdout' : 'stderr'
+          stream = frame[1] === 'O' ? 'stdout' : 'stderr'
           remaining = size
           continue
         }
@@ -165,6 +183,7 @@ function createStreamFrameParser(onData: (stream: 'stdout' | 'stderr', text: str
         }
       }
     },
+    exit: () => exit,
   }
 }
 
@@ -190,23 +209,29 @@ emit
     const f2 = q(spec.mode.errFile)
     const ef = q(spec.exitFile)
     const pf = q(spec.pidFile)
+    const leader = q(spec.mode.leaderPidFile)
     const { out, err } = spec.mode.offsets()
     inner = `set -eu; cd ${q(spec.workdir)} 2>/dev/null || { echo ${FOLDER_GONE} >&2; exit 3; }
 ${start}${pid}
 f1=${f1}; f2=${f2}; ef=${ef}
-i=0; while [ $i -lt 40 ] && { [ ! -f "$f1" ] || [ ! -f "$f2" ]; }; do [ -d ${q(spec.workdir)} ] || { echo ${FOLDER_GONE} >&2; exit 3; }; sleep 0.05 2>/dev/null || sleep 1; i=$((i + 1)); done
-o1=${out}; o2=${err}
+o1=${out}; o2=${err}; turns=0
 emit() {
   size=$(wc -c < "$f1")
   if [ "$size" -gt "$o1" ]; then n=$((size - o1)); printf 'O %d\\n' "$n"; tail -c +$((o1 + 1)) "$f1" | head -c "$n"; o1=$size; fi
   size=$(wc -c < "$f2")
   if [ "$size" -gt "$o2" ]; then n=$((size - o2)); printf 'E %d\\n' "$n"; tail -c +$((o2 + 1)) "$f2" | head -c "$n"; o2=$size; fi
 }
-while [ -f "$f1" ] && [ -f "$f2" ] && [ ! -f "$ef" ] && [ "$(cat ${pf} 2>/dev/null)" = "$$" ]; do emit; sleep 0.2 2>/dev/null || sleep 1; done
+alive() { p=$(cat ${leader} 2>/dev/null) || p=; case $p in ''|*[!0-9]*) [ "$turns" -lt 50 ];; *) kill -0 "$p" 2>/dev/null;; esac; }
+echo ${STREAM_READY}
+while [ -f "$f1" ] && [ -f "$f2" ] && [ ! -f "$ef" ] && [ "$(cat ${pf} 2>/dev/null)" = "$$" ]; do
+  emit; turns=$((turns + 1))
+  if [ $((turns % 25)) -eq 0 ] && ! alive && [ ! -f "$ef" ]; then echo ${STEP_LOST} >&2; exit 5; fi
+  sleep 0.2 2>/dev/null || sleep 1
+done
 [ -f "$f1" ] && [ -f "$f2" ] || { echo ${FOLDER_GONE} >&2; exit 3; }
 if [ ! -f "$ef" ] && [ "$(cat ${pf} 2>/dev/null)" != "$$" ]; then echo ${SUPERSEDED} >&2; exit 4; fi
 emit
-[ -f "$ef" ] && echo "runner-exit $(cat "$ef")" >&2`
+printf 'X %s\\n' "$(cat "$ef")"`
   }
   return `MERCURY_RUNNER_ID=${spec.id} sh -ec ${q(`(setsid sh -ec ${q(inner)})`)}`
 }
@@ -215,6 +240,12 @@ export async function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, sign
   const strictTarget: SshTarget = { ...spec.target, strictHostKey: true }
   const down = { code: 'SSH_DOWN', words: 'the runner cannot be reached over SSH' }
   let ladder: ReconnectLadder | undefined
+  let waited = false
+  const ready = (): void => {
+    if (!waited) return
+    waited = false
+    hooks.connected?.()
+  }
   for (;;) {
     signal.throwIfAborted()
     if (hooks.active && !hooks.active()) throw new Error(`Runner ${spec.id} was taken down.`)
@@ -223,7 +254,7 @@ export async function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, sign
     let notes = ''
     let exit: number | undefined
     let said = ''
-    const parser = spec.mode.kind === 'streams' ? createStreamFrameParser(spec.mode.onData) : undefined
+    const parser = spec.mode.kind === 'streams' ? createStreamFrameParser(spec.mode.onData, ready) : undefined
     try {
       const sshArgs = spec.prepare ? await spec.prepare(strictTarget, signal) : runnerSshArgs(strictTarget)
       const session = await execute('ssh', [...sshArgs, buildFollowScript(spec)], {
@@ -243,13 +274,15 @@ export async function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, sign
           }
         },
       })
-      if (exit !== undefined) {
+      const ended = parser === undefined ? exit : parser.exit()
+      if (ended !== undefined) {
         parser?.flush()
-        return exit
+        return ended
       }
       said = session.stderr.trim() || (sshSaidNothing('ssh', session.code, session.stderr) ? SSH_SAID_NOTHING : '')
     } catch (error) {
       signal.throwIfAborted()
+      if (error instanceof FollowStreamError) throw error
       said = error instanceof Error ? error.message : String(error)
     }
     if (hooks.active && !hooks.active()) throw new Error(`Runner ${spec.id} was taken down.`)
@@ -257,10 +290,12 @@ export async function followRemoteLog(spec: FollowSpec, hooks: FollowHooks, sign
     spec.onAttemptError?.(said, notes)
     if ((said + notes).includes(SUPERSEDED)) throw new Error(`Another terminal is following runner ${spec.id} now, so this one stopped following. The runner goes on there: mercury cloud ls shows it, mercury cloud down ${spec.id} stops it.`)
     if ((said + notes).includes(FOLDER_GONE)) throw new Error(`The runner’s folder ${spec.workdir} is gone: its time limit passed or it was taken down.`)
+    if ((said + notes).includes(STEP_LOST)) throw new Error('The command on the machine ended without leaving its exit status: the machine restarted, or something there killed Mercury’s own process around it. It has no verdict.')
     if (Date.now() - started > STEADY_MS) ladder = undefined
     ladder ??= openReconnectLadder(Date.now(), down)
     const wait = nextReconnect(ladder, down, Date.now())
     if (wait.waitMs <= 0) throw new RunnerLost(`${outageCauseWords(down)} after ${ladder.reconnects} reconnects (${said.split('\n').at(-1) ?? 'no words from ssh'})`)
+    waited = true
     hooks.waiting(said.split('\n').at(-1) ?? '', wait.waitMs)
     await sleep(wait.waitMs, signal)
   }

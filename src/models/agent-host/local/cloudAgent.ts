@@ -3,12 +3,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { errorMessage } from '../../../platform/errors/errors.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { getEngineModel, parseUserSpecifiedModel } from '../../catalogue/engineModel.js'
 import { isChooseAModel } from '../../facts/chooseAModel.js'
 import { failedRow, runnerEventWriter } from '../../hosting/compute/events.js'
 import { acquireRunnerFollower, detachedWords, stopRunnerFollower } from '../../hosting/compute/follow.js'
-import { openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox, stoppedByOperator } from '../../hosting/compute/lease.js'
+import { onOperatorStop, openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox, stoppedByOperator } from '../../hosting/compute/lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from '../../hosting/compute/rental.js'
 import { syncCommit } from '../../hosting/compute/sync.js'
 import { checked } from '../../hosting/compute/transport.js'
@@ -261,6 +262,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
   let lost: RunnerLost | undefined
   let networkError: NetworkLimitError | undefined
   let releaseFollower: (() => Promise<void>) | undefined
+  const stopWatch = onOperatorStop(lease.id, () => { void lease.release('operator').catch(passedOver) })
   const scratch = mkdtempSync(join(tmpdir(), 'runner-launch-'))
   try {
     releaseFollower = await acquireRunnerFollower(lease.id, 'agent')
@@ -306,6 +308,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
     lost = error
     return 1
   } finally {
+    stopWatch()
     rmSync(scratch, { recursive: true, force: true })
     try {
       if (lost === undefined) {
@@ -332,6 +335,9 @@ export async function attachCloudAgent(id: string, io: AgentIo): Promise<number>
   if (preLease.status !== 'running' || preLease.target === undefined) throw new Error(`Runner ${id} is ${preLease.status}; mercury cloud ls lists the runners that still run.`)
   if (!existsSync(recordPath(id))) throw new Error(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
   const releaseFollower = await acquireRunnerFollower(id, 'attach')
+  const stopped = new AbortController()
+  const stopWatch = onOperatorStop(id, () => { stopped.abort() })
+  const signal = AbortSignal.any([io.signal, stopped.signal])
   try {
     const lease = readRunnerRecord(id)
     if (lease.status !== 'running' || lease.target === undefined) throw new Error(`Runner ${id} is ${lease.status}; mercury cloud ls lists the runners that still run.`)
@@ -345,8 +351,8 @@ export async function attachCloudAgent(id: string, io: AgentIo): Promise<number>
     }
     try {
       event({ type: 'attached', offset: record.offset, calls: record.calls, spentUsd: record.spentUsd })
-      const followed = await follow({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree: record.worktree }, record, event, io.signal).catch((error: unknown) => {
-        if (io.signal.aborted) {
+      const followed = await follow({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, worktree: record.worktree }, record, event, signal).catch((error: unknown) => {
+        if (signal.aborted) {
           try { if (readRunnerRecord(id).reason === 'operator') return null } catch {}
         }
         throw error instanceof RunnerLost ? new Error(lostWords(lease.vendor, id, error)) : error
@@ -364,6 +370,7 @@ export async function attachCloudAgent(id: string, io: AgentIo): Promise<number>
       writer.close()
     }
   } finally {
+    stopWatch()
     await releaseFollower()
   }
 }
