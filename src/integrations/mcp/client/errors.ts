@@ -2,26 +2,6 @@ import { ProtocolError, SdkError, SdkErrorCode } from '../../mcp-shapes/sdk.js'
 import { deepestErrorDetail, isStaleSocketCode } from '../../../engine/request-parts/transportEvidence.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 
-export class McpAuthError extends Error {
-  constructor(
-    public readonly serverName: string,
-    message: string,
-  ) {
-    super(message)
-    this.name = 'McpAuthError'
-  }
-}
-
-export class McpToolCallError extends Error {
-  constructor(
-    message: string,
-    public readonly mcpMeta?: Record<string, unknown>,
-  ) {
-    super(message)
-    this.name = 'McpToolCallError'
-  }
-}
-
 export class McpSessionExpiredError extends Error {
   constructor(serverName: string) {
     super(`MCP session for ${serverName} expired`)

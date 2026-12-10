@@ -46,7 +46,7 @@ try {
   const agentRows = rowsOf(agent.stdout)
   check('an agent whose build cannot be put on the machine: lease, failed with the machine\'s words, finished', agent.status === 1 && JSON.stringify(agentRows.map(row => row.type)) === JSON.stringify(['lease', 'failed', 'finished']) && /^ssh exited 1: mkdir: cannot create directory .*Permission denied$/.test(agentRows[1]!.words ?? '') && agentRows[2]!.reason === 'failed', { code: agent.status, out: agent.stdout, err: agent.stderr.slice(-300) })
 } finally {
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud failure row: what ended a start or a run is in a row a program can read, kept in the runner\'s log, and a person is told it once' : `❌ cloud failure row: ${failures} check(s) failed`)

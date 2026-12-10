@@ -49,7 +49,6 @@ import { APIUserAbortError } from '../request-parts/sdkErrors.js'
 import { calculateTokenWarningState, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, getBlockingLimit, getEffectiveContextWindowSize, getModelFoldThreshold, isAutoFoldEnabled, SUMMARY_RESERVE_MAX_WINDOW_DIVISOR, thresholdOverridden, windowHolding } from '../compaction-window/autoFoldWindow.js'
 import { workingWindow, type WindowHolder } from './windowHold.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-export { MANUAL_FOLD_BUFFER_TOKENS, autoFoldWindowIsInputLimit, resolveAutoFoldWindow, getEffectiveContextWindowSize, getTurnReserveTokens, getAutoFoldThreshold, autoFoldDisabledReason, isAutoFoldEnabled, foldSettingsText, chosenBelowModel, getBlockingLimit, getModelBlockingLimit, getModelFoldThreshold, blockingLimitAt, windowHolding, calculateTokenWarningState } from '../compaction-window/autoFoldWindow.js'
 
 
 void notifyFold

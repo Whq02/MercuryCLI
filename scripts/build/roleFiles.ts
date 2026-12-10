@@ -7,7 +7,7 @@ const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json']
 
 type Edge = { kind: 'import-statement' | 'require-call' | 'dynamic-import'; spec: string; to: string }
 
-export type RoleFile = { readonly entry: string; readonly folders: readonly string[]; readonly draws?: true }
+export type RoleFile = { readonly entry: string; readonly folders: readonly string[]; readonly loads: readonly string[]; readonly draws?: true }
 
 export type ImportsLeaving = Readonly<Record<string, Readonly<Record<string, { readonly side: string; readonly id: string }>>>>
 
@@ -71,8 +71,12 @@ export function importsLeavingRoleFiles(root: string, src: string, roles: Readon
   }
   const fileOf = (role: RoleFile): Set<string> => {
     const start = resolve(root, role.entry)
-    const folders = role.folders.map(folder => resolve(root, folder) + sep)
-    const isTheRoles = (path: string): boolean => folders.some(folder => path.startsWith(folder))
+    const under = (folders: readonly string[]): ((path: string) => boolean) => {
+      const roots = folders.map(folder => resolve(root, folder) + sep)
+      return path => roots.some(folder => path.startsWith(folder))
+    }
+    const isTheRoles = under(role.folders)
+    const loadsInFile = under(role.loads)
     const loadedByTheRoles = new Set<string>()
     const own = new Set<string>([start])
     const queue = [start]
@@ -80,9 +84,9 @@ export function importsLeavingRoleFiles(root: string, src: string, roles: Readon
       const path = queue[at]!
       for (const edge of edgesOf(path)) {
         if (edge.kind === 'dynamic-import') {
-          if (!isTheRoles(path) && !loadedByTheRoles.has(path) && !isTheRoles(edge.to)) continue
+          if (!loadsInFile(path) && !loadedByTheRoles.has(path) && !isTheRoles(edge.to)) continue
           if (role.draws !== true && bringsReact(edge.to)) continue
-          if (isTheRoles(path) && !loadedByTheRoles.has(edge.to)) {
+          if (loadsInFile(path) && !loadedByTheRoles.has(edge.to)) {
             loadedByTheRoles.add(edge.to)
             if (own.has(edge.to)) queue.push(edge.to)
           }

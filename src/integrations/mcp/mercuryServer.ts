@@ -1,9 +1,8 @@
-import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
+import { MERCURY_SERVER_NAME } from './mercuryServerConfig.js'
 import { serveStdio, type CallToolResult, type Transport } from '../mcp-shapes/sdk.js'
 import { z } from 'zod/v4'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logMCPDebug } from '../../platform/logs/errorLog.js'
-import type { McpServerConfig } from '../mcp-shapes/mcpServerRecords.js'
 import { renderTui } from './renderTuiTool.js'
 import { getOriginalCwd, getSessionProjectDir } from '../../boot/process-state/processState.js'
 import { getStartingCwd } from '../../platform/files/cwd.js'
@@ -64,29 +63,6 @@ async function handoffAnnounced(actor: LeaseHolder, from: LeaseHolder, to: Lease
   const { announceObservedPayloads } = await import('../../crew/agent-results/announce.js')
   const giver = (await boardSeatOf(from.agentId))?.name ?? from.agentId
   return announceObservedPayloads({ fromAgent: from.agentId, toAgent: to.agentId, postedBy: actor.agentId, text: `Lease handoff from ${giver} to ${to.seat ?? to.agentId}: ${paths.join(', ')}`, payloads }).board
-}
-
-export const MERCURY_SERVER_NAME = 'mercury'
-
-const MERCURY_SERVER_ENV = 'MERCURY_COORDINATION_MCP'
-
-export function isMercuryServerEnabled(): boolean {
-  return flagEnabled(MERCURY_SERVER_ENV)
-}
-
-export function isMercuryServer(name: string): boolean {
-  return name === MERCURY_SERVER_NAME
-}
-
-export function mercuryServerConfig(): Record<string, McpServerConfig> {
-  if (!isMercuryServerEnabled()) return {}
-  return {
-    [MERCURY_SERVER_NAME]: {
-      type: 'stdio',
-      command: process.execPath,
-      args: ['--mercury-server-noop'],
-    },
-  }
 }
 
 function textResult(text: string): CallToolResult {

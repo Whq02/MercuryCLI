@@ -51,7 +51,7 @@ try {
   check('the cache folder on the machine is named by 24 random hex digits and not by a hash of this computer\'s path to the repository', /^[0-9a-f]{24}$/.test(first.cache ?? '') && first.cache !== pathHash && !first.said.includes(pathHash), { cache: first.cache, pathHash })
   check('the name is the repository\'s: a second run and a run from another work tree of it find the first run\'s cache, and another repository gets another folder', again.cache === first.cache && again.said.includes('kept') && fromWorktree.cache === first.cache && fromWorktree.said.includes('kept') && /^[0-9a-f]{24}$/.test(elsewhere.cache ?? '') && elsewhere.cache !== first.cache && !elsewhere.said.includes('kept'), { first: first.cache, again, fromWorktree, elsewhere })
 } finally {
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud ci sends the commit: a submodule goes as its pinned commit id whatever the repository\'s config says, and the cache folder on the machine is named by a random id kept for the repository' : `❌ cloud ci sends the commit: ${failures} check(s) failed`)

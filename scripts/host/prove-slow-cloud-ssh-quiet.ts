@@ -68,7 +68,7 @@ try {
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud ssh quiet: a machine\'s banner and ssh\'s own warnings stay out of a runner\'s log and out of Mercury\'s words, and what ends a connection is still told' : `❌ cloud ssh quiet: ${failures} check(s) failed`)

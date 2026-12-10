@@ -11,7 +11,8 @@ import {
   NEAR_WINDOW_SHARE,
 } from '../requests/overflowSignal.js'
 import { tokenCountWithEstimation } from '../context-window/contextTokenCount.js'
-import { askingCrewmateName, autoFoldDisabledReason, autoFoldWindowIsInputLimit, FOLD_PAUSED_KEY, foldBreakerText, foldSettingsText, getModelFoldThreshold, rapidRefillPauseText, windowHolding, type AutoFoldTrackingState } from './autoFold.js'
+import { askingCrewmateName, FOLD_PAUSED_KEY, foldBreakerText, rapidRefillPauseText, type AutoFoldTrackingState } from './autoFold.js'
+import { autoFoldDisabledReason, autoFoldWindowIsInputLimit, foldSettingsText, getModelFoldThreshold, windowHolding } from '../compaction-window/autoFoldWindow.js'
 import { knownFoldLine, overWindowFacts, type OverWindowFacts } from './windowHold.js'
 import { FOLD_WINDOW_REFUSAL_KEY, foldRemedyIsHeadless } from './foldConversation.js'
 import { foldBreakerAllows } from './foldPolicy.js'

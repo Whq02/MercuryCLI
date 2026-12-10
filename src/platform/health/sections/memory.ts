@@ -94,7 +94,7 @@ export function memoryChecks(): CheckSpec[] {
       id: 'context',
       label: 'Context & resume',
       run: async () => {
-        const { foldSettingsText } = await import('../../../engine/compaction/autoFold.js')
+        const { foldSettingsText } = await import('../../../engine/compaction-window/autoFoldWindow.js')
         const usage = getLiveContextUsage()
         const arms = [
           foldSettingsText(),

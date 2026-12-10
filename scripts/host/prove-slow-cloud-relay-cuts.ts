@@ -82,8 +82,6 @@ const relayCarriers = (workdir: string): number[] => {
 
 const box = openCloudBox('cloud relay cuts', { ANTHROPIC_API_KEY: 'proof-key-relay-cuts-not-a-real-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(provider.address() as { port: number }).port}` })
 const run = box.agent(['--model-budget', '20', '--model', MODEL], 'Wait.')
-let running = true
-void run.ended.then(() => { running = false })
 try {
   await until('the runner to start', () => rowsOf(run, 'started').length > 0, 600_000)
   const runner = String(rowsOf(run, 'started')[0]!.runner)
@@ -145,14 +143,10 @@ try {
   const ended = await Promise.race([run.ended, new Promise<null>(done => setTimeout(() => done(null), 120_000))])
   check('an agent killed mid-call on the runner stops its paid model call (the upstream request closes), and the run ends with a finished row', agentClosedMs !== undefined && ended !== null && rowsOf(ended, 'finished').length === 1, { agentClosedMs, ended: ended === null ? 'still running' : { code: ended.code, tail: ended.rows.slice(-3), err: ended.err.slice(-400) } })
 } finally {
-  if (running) {
-    process.kill(run.pid, 'SIGKILL')
-    await run.ended
-  }
   provider.closeAllConnections()
   provider.close()
   await box.sh(`pkill -9 -f proof-relay-[c]lient-; rm -f ${GO}; true`).catch(() => undefined)
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud relay cuts: a model call the relay carries stops upstream when its client, the agent or the ssh carrying the relay dies, and the follower opens the relay again' : `❌ cloud relay cuts: ${failures} check(s) failed`)
