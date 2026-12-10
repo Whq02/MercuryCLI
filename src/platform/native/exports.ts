@@ -17,6 +17,7 @@ export const NATIVE_EXPORTS = {
       'peerProcess',
       'pipeClose',
       'pipeServe',
+      'processArguments',
       'processEnvironment',
       'reapChild',
       'reclaimTerminal',

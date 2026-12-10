@@ -5,7 +5,7 @@ import { execFileNoThrow } from './execFileNoThrow.js'
 import { heldByJob, runnerAbove } from '../host-os/peerMembership.js'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { directoryIdentity } from '../../daemon/control/directoryIdentity.js'
-import { processHome } from './peerProcess.js'
+import { processArguments, processHome } from './peerProcess.js'
 import { SHELL_PARENT_GUARD } from '../shell/parentGuard.js'
 import { powerShellPath } from '../shell/powershellDetection.js'
 import { inspectSessionArgs } from '../../boot/sessionArgs.js'
@@ -185,7 +185,7 @@ async function argvsOf(pids: readonly number[]): Promise<Map<number, readonly st
   const read = await execFileNoThrow('ps', ['-ww', '-o', 'pid=,args=', '-p', pids.join(',')], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
   for (const line of read.stdout.split('\n')) {
     const [pid, ...argv] = wordsOf(line)
-    if (pid !== undefined && pids.includes(Number(pid))) argvs.set(Number(pid), argv)
+    if (pid !== undefined && pids.includes(Number(pid))) argvs.set(Number(pid), processArguments(Number(pid)) ?? argv)
   }
   return argvs
 }

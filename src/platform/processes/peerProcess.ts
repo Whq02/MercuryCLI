@@ -46,6 +46,11 @@ export function readPeerProcess(sock: net.Socket): PeerRead {
   return { pid: answer.pid, startedAtMs: answer.startedAtMs }
 }
 
+export function processArguments(pid: number): readonly string[] | null {
+  const load = loadNativePack('tty')
+  return (load.state === 'ok' ? load.addon.processArguments?.(pid).arguments : undefined) ?? null
+}
+
 export function processHome(pid: number): string | null {
   const load = loadNativePack('tty')
   const variables = load.state === 'ok' ? load.addon.processEnvironment?.(pid).variables : undefined
