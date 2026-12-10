@@ -27,7 +27,7 @@ import { createUserMessage } from '../message-shapes/factories.js'
 import { mergeAssistantMessages, mergeUserMessages, mergeUserMessagesAndToolResults, isToolResultMessage } from './merge.js'
 import { isTurnCutText } from '../message-shapes/turnCut.js'
 import { pairConversationMessages } from '../message-shapes/resultPairing.js'
-import { dropEmptyTextBlocks, filterOrphanedThinkingOnlyMessages, filterTrailingThinkingFromLastAssistant, filterWhitespaceOnlyAssistantMessages, ensureNonEmptyAssistantContent, sanitizeErrorToolResultContent } from './apiFilters.js'
+import { dropEmptyTextBlocks, filterOrphanedThinkingOnlyMessages, filterTrailingThinkingFromLastAssistant, filterWhitespaceOnlyAssistantMessages, ensureNonEmptyAssistantContent, markRepliesCutWhileThinking, sanitizeErrorToolResultContent } from './apiFilters.js'
 import { stripToolReferenceBlocksFromUserMessage, stripUnavailableToolReferencesFromUserMessage, withToolReferenceTurnBoundary } from './apiViewRows.js'
 import { isToolSearchEnabledOptimistic } from './toolSearch.js'
 import { normalizeToolInputForAPI } from './apiSystemAndToolSchema.js'
@@ -355,7 +355,8 @@ export function requestConversationPlan(
   geometry: 'anthropic' | 'family' = 'anthropic',
 ): RequestConversationPlan {
   const anthropic = geometry === 'anthropic'
-  const plan = anthropic ? planApiConversation([...messages], tools) : planFamilyConversation(messages, tools)
+  const stored = markRepliesCutWhileThinking([...messages])
+  const plan = anthropic ? planApiConversation(stored, tools) : planFamilyConversation(stored, tools)
   const prepared = anthropic
     ? finishApiContent(projectForAnthropic(plan, tools))
     : pairConversationMessages(stripImagesRefusedByStamp(projectForFamily(plan)).filter(row => !isSyntheticApiErrorMessage(row)), 'split')
