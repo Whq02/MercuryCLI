@@ -63,44 +63,44 @@ run_system_steps() {
     command -v strip >/dev/null 2>&1 || pkgs+=(binutils)
   fi
   if [ "${#pkgs[@]}" -gt 0 ]; then
-    say "step 1/9: installing system packages (${pkgs[*]})"
-    as_root apt-get -o DPkg::Lock::Timeout=120 update -q >/dev/null || die "step 1/9 (apt-get update)"
-    as_root env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -q "${pkgs[@]}" >/dev/null || die "step 1/9 (apt-get install ${pkgs[*]})"
+    say "step 1/10: installing system packages (${pkgs[*]})"
+    as_root apt-get -o DPkg::Lock::Timeout=120 update -q >/dev/null || die "step 1/10 (apt-get update)"
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -q "${pkgs[@]}" >/dev/null || die "step 1/10 (apt-get install ${pkgs[*]})"
   else
-    say "step 1/9: system packages already present"
+    say "step 1/10: system packages already present"
   fi
 
   if /usr/bin/python3 -c 'import pyte, PIL, pytest; assert hasattr(pyte, "Screen")' 2>/dev/null \
     && command -v ruff >/dev/null 2>&1 && [ "$(ruff --version 2>/dev/null)" = "ruff 0.15.22" ]; then
-    say "step 2/9: python tools already present (pyte, pillow, ruff 0.15.22, pytest)"
+    say "step 2/10: python tools already present (pyte, pillow, ruff 0.15.22, pytest)"
   else
-    say "step 2/9: installing python tools (pyte, pillow, ruff==0.15.22, pytest)"
+    say "step 2/10: installing python tools (pyte, pillow, ruff==0.15.22, pytest)"
     /usr/bin/python3 -m pip install --break-system-packages -q pyte pillow ruff==0.15.22 pytest >/dev/null 2>&1 \
       || as_root /usr/bin/python3 -m pip install --break-system-packages -q pyte pillow ruff==0.15.22 pytest >/dev/null \
-      || die "step 2/9 (pip install pyte pillow ruff==0.15.22 pytest)"
+      || die "step 2/10 (pip install pyte pillow ruff==0.15.22 pytest)"
   fi
 
   local want_node
   want_node="$(tr -d '[:space:]' < "$repo/.node-version")"
   if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 && [ "$(node --version)" = "v$want_node" ]; then
-    say "step 3/9: node v$want_node and npm already present"
+    say "step 3/10: node v$want_node and npm already present"
   else
-    say "step 3/9: installing Node.js v$want_node (with npm) for linux-$node_arch"
+    say "step 3/10: installing Node.js v$want_node (with npm) for linux-$node_arch"
     local node_dir="/usr/local/node-$want_node"
     if [ ! -x "$node_dir/bin/node" ] || [ ! -x "$node_dir/bin/npm" ]; then
       local tmp_tar="/tmp/node-v${want_node}-$$.tar.xz"
       curl -fsSL "https://nodejs.org/dist/v${want_node}/node-v${want_node}-linux-${node_arch}.tar.xz" -o "$tmp_tar" \
-        || die "step 3/9 (download node v$want_node)"
+        || die "step 3/10 (download node v$want_node)"
       as_root rm -rf "$node_dir"
       as_root mkdir -p "$node_dir"
-      as_root tar -xJf "$tmp_tar" -C "$node_dir" --strip-components=1 || { rm -f "$tmp_tar"; die "step 3/9 (extract node v$want_node)"; }
+      as_root tar -xJf "$tmp_tar" -C "$node_dir" --strip-components=1 || { rm -f "$tmp_tar"; die "step 3/10 (extract node v$want_node)"; }
       rm -f "$tmp_tar"
     fi
     link_system_bin "$node_dir/bin/node" node
     link_system_bin "$node_dir/bin/npm" npm
     link_system_bin "$node_dir/bin/npx" npx
     export PATH="$node_dir/bin:$PATH"
-    [ "$(node --version)" = "v$want_node" ] && command -v npm >/dev/null 2>&1 || die "step 3/9 (verify node v$want_node + npm)"
+    [ "$(node --version)" = "v$want_node" ] && command -v npm >/dev/null 2>&1 || die "step 3/10 (verify node v$want_node + npm)"
   fi
 
   local want_bun="1.4.4"
@@ -114,10 +114,10 @@ run_system_steps() {
       ln -sf "$(command -v bun)" "$HOME/.bun/bin/bun"
     fi
     link_system_bin "$(command -v bun)" bun
-    say "step 4/9: bun $want_bun already present at $(command -v bun)"
+    say "step 4/10: bun $want_bun already present at $(command -v bun)"
   else
-    say "step 4/9: installing bun $want_bun"
-    curl -fsSL https://bun.sh/install | bash -s "bun-v$want_bun" >/dev/null 2>&1 || die "step 4/9 (install bun $want_bun)"
+    say "step 4/10: installing bun $want_bun"
+    curl -fsSL https://bun.sh/install | bash -s "bun-v$want_bun" >/dev/null 2>&1 || die "step 4/10 (install bun $want_bun)"
     local installed_bun="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
     if [ "$(id -u)" -eq 0 ] && [ -d /usr/local/bun ]; then
       chmod -R a+rX /usr/local/bun 2>/dev/null || true
@@ -125,7 +125,7 @@ run_system_steps() {
     link_system_bin "$installed_bun" bun
     mkdir -p "$HOME/.bun/bin"
     ln -sf "$installed_bun" "$HOME/.bun/bin/bun"
-    [ "$(bun --version)" = "$want_bun" ] || die "step 4/9 (verify bun $want_bun)"
+    [ "$(bun --version)" = "$want_bun" ] || die "step 4/10 (verify bun $want_bun)"
   fi
 
   if [ "$(id -u)" -eq 0 ] && [ -z "${RUSTUP_HOME:-}" ]; then
@@ -134,8 +134,8 @@ run_system_steps() {
   fi
   export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.cargo/bin:$PATH"
   if ! command -v rustup >/dev/null 2>&1; then
-    say "step 5/9: installing rustup minimal toolchain"
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path >/dev/null 2>&1 || die "step 5/9 (install rustup)"
+    say "step 5/10: installing rustup minimal toolchain"
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path >/dev/null 2>&1 || die "step 5/10 (install rustup)"
   fi
   for b in cargo rustc rustup; do
     if [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/$b" ]; then
@@ -144,10 +144,10 @@ run_system_steps() {
   done
   local musl_target="${arch_raw}-unknown-linux-musl"
   if rustup target list --installed | grep -qx "$musl_target"; then
-    say "step 5/9: rust target $musl_target already installed"
+    say "step 5/10: rust target $musl_target already installed"
   else
-    say "step 5/9: adding rust target $musl_target"
-    rustup target add "$musl_target" >/dev/null 2>&1 || die "step 5/9 (rustup target add $musl_target)"
+    say "step 5/10: adding rust target $musl_target"
+    rustup target add "$musl_target" >/dev/null 2>&1 || die "step 5/10 (rustup target add $musl_target)"
   fi
   if [ "$(id -u)" -eq 0 ] && [ -d /usr/local/rustup ]; then
     chmod -R a+rX /usr/local/rustup /usr/local/cargo 2>/dev/null || true
@@ -155,14 +155,14 @@ run_system_steps() {
 
   if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
     if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "0" ]; then
-      say "step 6/9: kernel.apparmor_restrict_unprivileged_userns already 0"
+      say "step 6/10: kernel.apparmor_restrict_unprivileged_userns already 0"
     elif as_root sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1; then
-      say "step 6/9: set kernel.apparmor_restrict_unprivileged_userns=0"
+      say "step 6/10: set kernel.apparmor_restrict_unprivileged_userns=0"
     else
-      say "step 6/9: kernel.apparmor_restrict_unprivileged_userns read-only in container (continuing)"
+      say "step 6/10: kernel.apparmor_restrict_unprivileged_userns read-only in container (continuing)"
     fi
   else
-    say "step 6/9: no apparmor_restrict_unprivileged_userns sysctl on this kernel (skipping)"
+    say "step 6/10: no apparmor_restrict_unprivileged_userns sysctl on this kernel (skipping)"
   fi
 }
 
@@ -179,21 +179,24 @@ fi
 
 export PATH="$HOME/.bun/bin:$HOME/.cargo/bin:/usr/local/bin:$PATH"
 
-say "step 7/9: installing dependencies (bun install --frozen-lockfile)"
-bun install --frozen-lockfile >/dev/null || die "step 7/9 (bun install --frozen-lockfile)"
+say "step 7/10: installing dependencies (bun install --frozen-lockfile)"
+bun install --frozen-lockfile >/dev/null || die "step 7/10 (bun install --frozen-lockfile)"
 
-say "step 8/9: fetching hash-verified vendor packs"
+say "step 8/10: fetching hash-verified vendor packs"
 for pack in pyright debugpy grammars js-debug brush python pdfjs json-query node; do
-  bun run "scripts/vendor/fetch-${pack}.ts" >/dev/null || die "step 8/9 (fetch-${pack}.ts)"
+  bun run "scripts/vendor/fetch-${pack}.ts" >/dev/null || die "step 8/10 (fetch-${pack}.ts)"
 done
 
 if [ "$docker_ready" -eq 1 ]; then
-  say "step 9/9: ensuring bash pack via pinned Docker builder"
-  bun run scripts/vendor/build-bash.ts || die "step 9/9 (build-bash.ts)"
+  say "step 9/10: ensuring bash pack via pinned Docker builder"
+  bun run scripts/vendor/build-bash.ts || die "step 9/10 (build-bash.ts)"
 else
-  say "step 9/9: ensuring bash pack via --native static musl build (no Docker daemon)"
-  bun run scripts/vendor/build-bash.ts --native || die "step 9/9 (build-bash.ts --native)"
+  say "step 9/10: ensuring bash pack via --native static musl build (no Docker daemon)"
+  bun run scripts/vendor/build-bash.ts --native || die "step 9/10 (build-bash.ts --native)"
 fi
-bun run scripts/vendor/build-bash.ts --check || die "step 9/9 (build-bash.ts --check)"
+bun run scripts/vendor/build-bash.ts --check || die "step 9/10 (build-bash.ts --check)"
+
+say "step 10/10: building the native packs"
+bun run scripts/vendor/build-native.ts --pack embed || die "step 10/10 (build-native.ts --pack embed)"
 
 say "done: node $(node --version), npm $(npm --version), bun $(bun --version), $(cargo --version)"
