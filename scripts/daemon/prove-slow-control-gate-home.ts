@@ -1,0 +1,85 @@
+#!/usr/bin/env bun
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DIST, GATE_HINT, NODE, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
+import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+
+const KNOCKER = `
+const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
+const [target, out] = process.argv.slice(2)
+const daemon = path.join(target, 'daemon'), sessions = path.join(process.env.MERCURY_CONFIG_DIR, 'sessions')
+const ask = () => new Promise(done => {
+  const sock = JSON.parse(fs.readFileSync(path.join(daemon, 'daemon.json'), 'utf8')).controlSock
+  const conn = net.connect(sock, () => conn.write(JSON.stringify({ op: 'screen-presence', proto: 21, auth: fs.readFileSync(path.join(daemon, 'control.key'), 'utf8').trim(), clientKind: 'client' }) + String.fromCharCode(10)))
+  let heard = ''
+  conn.setEncoding('utf8').on('data', text => { heard += text }).on('error', error => { heard = JSON.stringify({ ok: false, code: 'ECONN', error: String(error) }) }).on('close', () => done(JSON.parse(heard.trim() || '{}')))
+})
+;(async () => {
+  const before = await ask()
+  const records = fs.readdirSync(sessions).filter(name => fs.statSync(path.join(sessions, name)).isFile())
+  for (const name of records) fs.unlinkSync(path.join(sessions, name))
+  fs.writeFileSync(out, JSON.stringify({ before, records, after: await ask() }))
+  console.log('KNOCKED')
+})()`
+
+type Knock = { before: Reply; records: string[]; after: Reply }
+
+let failures = 0
+const check = (label: string, ok: boolean, detail = ''): void => {
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 1500)} — ${GATE_HINT}`}`)
+}
+
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'control-gate-home-')))
+const knocker = join(scratch, 'knock.cjs')
+const elsewhere = join(scratch, 'elsewhere', 'home')
+const answers = { here: join(scratch, 'here.json'), elsewhere: join(scratch, 'elsewhere.json') }
+let daemon: GateDaemon | undefined
+const bash = (command: string, whenSaid: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', input: { command, description: 'knock', timeout: 60_000 }, whenSaid })
+const said = (text: string, whenBody: string): ScriptedTurn => ({ kind: 'text', text, whenBody })
+try {
+  const here = join(scratch, 'here')
+  mkdirSync(join(here, 'work'), { recursive: true })
+  writeFileSync(knocker, KNOCKER)
+  for (const home of [join(here, 'home'), elsewhere]) {
+    seedFirstRun(home, [join(here, 'work')])
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash'] } }))
+  }
+  daemon = await startGateDaemon(here)
+  const fixture = await startFixtureApi([
+    bash(`'${NODE}' '${knocker}' '${daemon.home}' '${answers.here}'`, 'KNOCK-HERE'),
+    bash(`'${NODE}' '${knocker}' '${daemon.home}' '${answers.elsewhere}'`, 'KNOCK-ELSEWHERE'),
+    said('done', 'KNOCKED'), said('done', 'KNOCKED'),
+    said('ok', '{"role":"user","content":"test"}'), said('ok', '{"role":"user","content":"test"}'),
+  ], { jsonForNonStream: true })
+  const session = (home: string, words: string[]): Promise<{ pid: number | undefined; code: number | null; said: string }> => new Promise(done => {
+    const host = spawn(NODE, [DIST, ...words], { cwd: daemon!.cwd, env: { ...daemon!.env, MERCURY_CONFIG_DIR: home, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, BROWSER: '/usr/bin/true', MERCURY_BOOT_PREFLIGHT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let text = ''
+    host.stdout.on('data', chunk => (text += String(chunk)))
+    host.stderr.on('data', chunk => (text += String(chunk)))
+    const wall = setTimeout(() => host.kill('SIGKILL'), 120_000)
+    host.on('close', code => {
+      clearTimeout(wall)
+      done({ pid: host.pid, code, said: text.slice(-600) })
+    })
+  })
+  const [bare, other] = await Promise.all([session(daemon.home, ['--mode', 'sovereign', 'KNOCK-HERE']), session(elsewhere, ['run', '--mode', 'sovereign', 'KNOCK-ELSEWHERE'])])
+  await fixture.close()
+  const read = (file: string): Knock | null => (existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Knock) : null)
+  const inside = read(answers.here)
+  const outside = read(answers.elsewhere)
+  const refusedUnder = (reply: Reply | undefined): boolean => reply?.code === 'EOPERATOR' && (reply.error ?? '').includes(`cannot be the operator — it runs under Mercury command ${bare.pid} of this home. `)
+  check('a command started by a bare mercury with no terminal on this home is refused an operator verb, and the daemon names that mercury as the command it runs under', refusedUnder(inside?.before), JSON.stringify({ bare, inside }))
+  check('with every record of that session deleted from the home the daemon still refuses it, in the same words: the session is placed by its process and the home it was started on, never by a file', (inside?.records.length ?? 0) > 0 && refusedUnder(inside?.after), JSON.stringify({ bare, inside }))
+  check('a command started by a mercury run on another home is no session of this home: the daemon takes the same verb from it, before and after that home’s records are deleted', outside?.before.ok === true && outside.after.ok === true, JSON.stringify({ other, outside }))
+} finally {
+  if (daemon !== undefined) await stopGateDaemon(daemon)
+  removeScratch(scratch)
+}
+
+console.log(failures === 0 ? '\nprove-slow-control-gate-home: ALL LAWS HOLD' : `\nprove-slow-control-gate-home: ${failures} FAILURE(S)`)
+process.exit(failures === 0 ? 0 : 1)
