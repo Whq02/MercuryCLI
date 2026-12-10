@@ -48,17 +48,22 @@ export function readSessionOptionValues(args: readonly string[], name: string): 
   return values
 }
 
-export function inspectSessionArgs(args: readonly string[]): { command?: string; format?: string; input?: string; runner: boolean; outputRequest: boolean } {
+export function inspectSessionArgs(args: readonly string[]): { command?: string; commandAt?: number; format?: string; input?: string; runner: boolean; outputRequest: boolean } {
   let command: string | undefined
+  let commandAt: number | undefined
   let outputRequest = false
   for (const i of optionIndexes(args)) {
     const token = args[i]!
     const flag = token.split('=', 1)[0]!
     if (['--help', '-h', '--version', '-v', '-V'].includes(flag)) outputRequest = true
-    if (!token.startsWith('-') && command === undefined) command = token
+    if (!token.startsWith('-') && command === undefined) {
+      command = token
+      commandAt = i
+    }
   }
   return {
     command,
+    commandAt,
     format: readSessionOption(args, '--format').value,
     input: readSessionOption(args, '--input').value,
     runner: command === 'run' || command === 'runner',

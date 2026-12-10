@@ -106,6 +106,13 @@ check(`the running row answered within the bound${answeredMs !== null ? ` (${ans
 check('`daemon status` exits 0 when it answers', statusRc === 0, `exit ${statusRc}; daemonStatusCmd in src/daemon/control/main.ts must not set a non-zero exit code when the daemon answers`)
 const rowPid = Number(RUNNING_ROW.exec(statusText)?.[1] ?? NaN)
 check('the running row names the pid the bundle just started', rowPid === daemonPid, `row pid ${rowPid}, started pid ${daemonPid}; the pid printed by formatMercuryDaemonStatus in src/daemon/control/status.ts must be the process that daemon run started`)
+const flagged = bundle('--model', 'claude-opus-5-5', 'daemon', 'status')
+check('a root flag before the verb changes nothing: `--model … daemon status` answers the same running row', flagged.rc === 0 && Number(RUNNING_ROW.exec(flagged.text)?.[1] ?? NaN) === daemonPid, `exit ${flagged.rc}: ${firstLine(flagged.text)}; the verb is found after root flags in src/boot/entrypoints/preflight.ts (OWN_DOOR_VERBS)`)
+for (const verb of ['host', 'cloud']) {
+  const plain = bundle(verb, 'list')
+  const after = bundle('--model', 'claude-opus-5-5', verb, 'list')
+  check(`\`--model … ${verb} list\` answers what \`${verb} list\` answers`, after.rc === plain.rc && after.text === plain.text, `plain exit ${plain.rc}: ${firstLine(plain.text)} · flagged exit ${after.rc}: ${firstLine(after.text)}; the verb is found after root flags in src/boot/entrypoints/preflight.ts (OWN_DOOR_VERBS)`)
+}
 check('the daemon still runs after it answered', exitCode === null && alive(daemonPid), `exit ${exitCode}, pid ${daemonPid}; the daemon quit after answering status, read ${logPath} for why`)
 
 section(`§4 \`daemon stop\` is acknowledged and the daemon leaves within ${STOP_BOUND_MS / 1000}s`)
