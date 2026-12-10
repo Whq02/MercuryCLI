@@ -3,7 +3,7 @@ import type { AttachmentMessage, Message } from '../message-shapes/message.js'
 import type { ApiUsage } from '../message-shapes/wire.js'
 import type { Attachment } from '../attachment-shapes/attachmentTypes.js'
 import { createAttachmentMessage } from '../attachments/turnAttachments.js'
-import { deferralWireFormFor } from '../../models/roads/deferralWire.js'
+import { deferralSurvivesFold, deferralWireFormFor } from '../../models/roads/deferralWire.js'
 import { conversationRosterKey } from '../../models/roads/toolEconomy.js'
 import { carriesRecordedWhole, staticCompositionChanged } from '../system-prompt/recordedComposition.js'
 
@@ -69,8 +69,7 @@ export function carryFoldPrefix(source: readonly Message[], landing: readonly Me
     return { receipt: { version: 1, state: 'unavailable', beforeKey: null, afterKey, beforeHash: null, afterHash: null, messagePrefixPreserved: false, summary: foldCacheUsage(usage) } }
   }
   const before = previous.attachment
-  const form = deferralWireFormFor(model).form
-  const keepDeferredOnFold = form === 'block' || form === 'gemini-native'
+  const keepDeferredOnFold = deferralSurvivesFold(deferralWireFormFor(model).form)
   const flipped: string[] = []
   const deferredNow: string[] = []
   const roster = before.roster.map(mark => {

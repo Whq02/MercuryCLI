@@ -194,6 +194,12 @@ export function deferralSearchIsServerSide(form: DeferralWireForm): boolean {
   return SERVER_SEARCH_FORMS.has(form)
 }
 
+const FOLD_KEEPS_DEFERRED_FORMS: ReadonlySet<DeferralWireForm> = new Set<DeferralWireForm>(['block', 'gemini-native', 'openai-native'])
+
+export function deferralSurvivesFold(form: DeferralWireForm): boolean {
+  return FOLD_KEEPS_DEFERRED_FORMS.has(form)
+}
+
 export function supportsToolDeferral(model: string, form: DeferralWireForm = deferralWireFormFor(model).form): boolean {
   if (form !== 'text') return true
   const verdict = classifyModelRoute(model)

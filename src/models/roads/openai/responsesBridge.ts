@@ -357,6 +357,7 @@ interface BuildOpenaiRequestInput {
   nativeWebSearch?: NativeWebSearchRequest
   deferredToolNames?: ReadonlySet<string>
   toolSearch?: boolean
+  carriedTools?: readonly ApiShapedTool[]
   maxOutputTokens?: number
   maxBuiltInToolCalls?: number
   toolChoice?: OpenaiResponsesRequest['tool_choice']
@@ -405,6 +406,9 @@ export function buildOpenaiResponsesRequest(
     } else {
       leading.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: wrapInSystemReminder(wellFormed(i.sessionText)) }] })
     }
+  }
+  if (i.carriedTools && i.carriedTools.length > 0) {
+    leading.push({ type: 'additional_tools', role: 'developer', tools: mapToolsToOpenai(i.carriedTools) })
   }
   const input: OpenaiInputItem[] = leading.length > 0 ? [...leading, ...turns] : turns
   return {
