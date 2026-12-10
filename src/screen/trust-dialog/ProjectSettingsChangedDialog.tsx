@@ -8,12 +8,14 @@ import { escapeControlCharacters } from '../../platform/text/hiddenCodePoints.js
 import type { ConsentChange } from '../../platform/settings/projectConsent.js'
 
 const CHOICES = ['Use these settings', 'Keep the approved settings'] as const
+const USE = 0
+const KEEP = 1
 
 export function ProjectSettingsChangedDialog({ folder, changes, onDone }: { folder: string; changes: readonly ConsentChange[]; onDone(approved: boolean): void }): React.ReactNode {
   const tokens = useMercuryTokens()
   const { rows } = useTerminalSize()
   const pastOpenEvent = useOpenEventGate()
-  const [cursor, setCursor] = useState<number | null>(null)
+  const [cursor, setCursor] = useState(KEEP)
   const lines = changes.flatMap(change => change.rows)
   const fits = lines.length + CHOICES.length + 4 <= rows
   useInput((_input, key, event) => {
@@ -25,10 +27,10 @@ export function ProjectSettingsChangedDialog({ folder, changes, onDone }: { fold
     if (!fits) return
     if (key.upArrow || key.downArrow) {
       event.stopImmediatePropagation()
-      setCursor(at => (at === null ? (key.downArrow ? 0 : CHOICES.length - 1) : Math.max(0, Math.min(CHOICES.length - 1, at + (key.downArrow ? 1 : -1)))))
+      setCursor(key.downArrow ? KEEP : USE)
     } else if (key.return) {
       event.stopImmediatePropagation()
-      if (pastOpenEvent() && cursor !== null) onDone(cursor === 0)
+      if (pastOpenEvent()) onDone(cursor === USE)
     }
   })
   return (
