@@ -77,7 +77,7 @@ export const isMainThread = (row: StreamRow): boolean => row.parent_call_id === 
 export const outcomeFailed = (row: OutcomeRow): boolean => row.status !== 'completed'
 export const outcomeErrorText = (row: OutcomeRow): string | undefined => row.error?.message
 
-const RETRYABLE_ERROR_CLASSES: ReadonlySet<string> = new Set<string>(['rate_limit', 'server', 'idle_timeout', 'cut', 'model'])
+const RETRYABLE_ERROR_CLASSES: ReadonlySet<string> = new Set<string>(['rate_limit', 'server', 'idle_timeout', 'cut'])
 
 export const isRetryableOutcome = (row: OutcomeRow): boolean => row.status === 'failed' && row.error !== undefined && RETRYABLE_ERROR_CLASSES.has(row.error.class)
 
