@@ -1,22 +1,12 @@
 import { z } from 'zod/v4'
 import { changeViewSearchText } from '../structure/StructureTool.js'
 import type { ToolEffectOutcome } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
-import {
-  ANCHOR_PATCH_TEACHING,
-  anchorPatchEnabled,
-  parseAnchorPatch,
-} from '../engines/change-transaction/anchorPatch.js'
+import { ANCHOR_PATCH_TEACHING, anchorPatchEnabled } from '../engines/change-transaction/anchorPatch.js'
 import { CHANGESET_BOUNDS } from '../engines/change-transaction/changeSetContracts.js'
-import { getChangeSetPlan } from '../engines/change-transaction/changeSetStore.js'
-import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { controlCharacterPathRefusal, expandPath } from '../../platform/files/path.js'
 import { semanticBoolean } from '../kit/semanticBoolean.js'
-import { checkWritePermissionForTool, checkUncPathPermission } from '../../permissions/rules/filesystem.js'
-import type { PermissionDecision } from '../../permissions/rules/permissionResult.js'
-import { reasonForRule, refusalWithReason, ruleWords } from '../../permissions/rules/ruleReason.js'
 import { CHANGESET_TOOL_META } from '../kit/meta/changeSet.js'
 import { CHANGESET_TOOL_NAME } from '../kit/names/changeSet.js'
 
@@ -106,11 +96,6 @@ export type Output = {
 }
 
 
-export const pathShim = {
-  name: CHANGESET_TOOL_NAME,
-  getPath: (i: { file_path: string }) => i.file_path,
-}
-
 export const ChangeSetTool = listedTool({
   name: CHANGESET_TOOL_NAME,
   searchHint:
@@ -154,120 +139,8 @@ export const ChangeSetTool = listedTool({
     return false
   },
   isReadOnly: CHANGESET_TOOL_META.isReadOnly,
-  async validateInput(input: Input) {
-    for (const change of input.changes ?? []) {
-      const pathRefusal = controlCharacterPathRefusal(change.file_path) ?? controlCharacterPathRefusal(change.new_path)
-      if (pathRefusal !== null) return { result: false as const, message: pathRefusal, errorCode: 1 }
-    }
-    if (input.op === 'preview') {
-      const hasChanges = input.changes != null && input.changes.length > 0
-      const hasPatch = input.patch != null && input.patch.length > 0
-      if (hasChanges === hasPatch) {
-        return { result: false as const, behavior: 'ask' as const, message: 'preview takes one of changes (one member per file) or patch (the dialect string).', errorCode: 1 }
-      }
-      if (input.plan_id !== undefined) {
-        return { result: false as const, behavior: 'ask' as const, message: 'preview takes changes/patch, not plan_id — plans are minted BY preview.', errorCode: 1 }
-      }
-    }
-    if (input.op === 'apply') {
-      const hasChanges = input.changes != null && input.changes.length > 0
-      const hasPatch = typeof input.patch === 'string' && input.patch.length > 0
-      const hasPlan = typeof input.plan_id === 'string' && input.plan_id.trim().length > 0
-      const given = [hasChanges, hasPatch, hasPlan].filter(Boolean).length
-      if (given !== 1) {
-        const present = [hasChanges && 'changes', hasPatch && 'patch', hasPlan && 'plan_id'].filter(Boolean) as string[]
-        const carried =
-          present.length === 0
-            ? 'this call provided none of them (empty values count as absent)'
-            : `this call provided ${present.join(' and ')}`
-        return {
-          result: false as const,
-          behavior: 'ask' as const,
-          message: `apply takes one of changes (the fast path), patch (the dialect string), or plan_id (a previewed plan); got ${carried}.`,
-          errorCode: 1,
-        }
-      }
-    }
-    if ((input.op === 'status' || input.op === 'discard') && input.patch !== undefined) {
-      return { result: false as const, behavior: 'ask' as const, message: `${input.op} takes plan_id only.`, errorCode: 1 }
-    }
-    if ((input.op === 'status' || input.op === 'discard') && !input.plan_id) {
-      return { result: false as const, behavior: 'ask' as const, message: `${input.op} requires plan_id.`, errorCode: 1 }
-    }
-    if ((input.op === 'status' || input.op === 'discard') && input.changes !== undefined) {
-      return { result: false as const, behavior: 'ask' as const, message: `${input.op} takes plan_id only.`, errorCode: 1 }
-    }
-    return { result: true as const }
-  },
-  async checkPermissions(input: Input, context): Promise<PermissionDecision> {
-    const remotePaths = input.changes?.flatMap(change => (change.new_path !== undefined ? [change.file_path, change.new_path] : [change.file_path])) ?? []
-    if (input.patch) {
-      const parsed = parseAnchorPatch(input.patch)
-      if (parsed.ok) for (const section of parsed.sections) {
-        remotePaths.push(section.path)
-        for (const op of section.ops) if (op.kind === 'move-to') remotePaths.push(op.newPath)
-      }
-    }
-    if (input.plan_id) {
-      const plan = getChangeSetPlan(ownerFromToolUseContext(context), input.plan_id)
-      remotePaths.push(...(plan?.changedPaths ?? []))
-    }
-    for (const path of remotePaths) {
-      const remote = checkUncPathPermission(path, context.getAppState().toolPermissionContext, 'edit')
-      if (remote && remote.behavior !== 'allow') return remote
-    }
-    if (input.op !== 'apply') {
-      return { behavior: 'allow', updatedInput: input }
-    }
-    const permCtx = context.getAppState().toolPermissionContext
-    let paths: string[]
-    if (input.patch !== undefined) {
-      const parsed = parseAnchorPatch(input.patch)
-      if (!parsed.ok) {
-        return { behavior: 'allow', updatedInput: input }
-      }
-      const set = new Set<string>()
-      for (const section of parsed.sections) {
-        set.add(expandPath(section.path))
-        for (const op of section.ops) {
-          if (op.kind === 'move-to') set.add(expandPath(op.newPath))
-        }
-      }
-      paths = [...set]
-    } else if (input.changes !== undefined) {
-      paths = [...new Set(input.changes.flatMap(c => (c.new_path !== undefined ? [expandPath(c.file_path), expandPath(c.new_path)] : [expandPath(c.file_path)])))]
-    } else {
-      const owner = ownerFromToolUseContext(context)
-      const plan = input.plan_id ? getChangeSetPlan(owner, input.plan_id) : undefined
-      paths = plan?.changedPaths ?? []
-    }
-    if (paths.length === 0) {
-      return { behavior: 'allow', updatedInput: input }
-    }
-    let needsAsk = false
-    let safetyAsk: Extract<PermissionDecision, { behavior: 'ask' }> | undefined
-    for (const p of new Set([...paths, ...remotePaths])) {
-      const decision = checkWritePermissionForTool(pathShim, { file_path: p }, permCtx)
-      if (decision.behavior === 'deny') {
-        return {
-          ...decision,
-          message: decision.decisionReason.type === 'rule'
-            ? refusalWithReason(`Editing ${p} is denied by ${ruleWords(decision.decisionReason.rule)} — a denied path refuses the whole change set (zero writes).`, reasonForRule(permCtx, decision.decisionReason.rule))
-            : `${decision.message} A denied path refuses the whole change set (zero writes).`,
-        }
-      }
-      if (decision.behavior !== 'allow') needsAsk = true
-      if (decision.behavior === 'ask' && decision.decisionReason?.type === 'safetyCheck') safetyAsk ??= decision
-    }
-    if (needsAsk) {
-      return {
-        behavior: 'ask',
-        ...(safetyAsk ? { decisionReason: safetyAsk.decisionReason } : {}),
-        message: `Apply this change set (${paths.length} file${paths.length === 1 ? '' : 's'})? One decision covers every path; any denied path means zero writes.${safetyAsk ? ' ' + safetyAsk.message : ''}`,
-      }
-    }
-    return { behavior: 'allow', updatedInput: input }
-  },
+  validateInput: listedCheck(CHANGESET_TOOL_NAME, 'validateInput'),
+  checkPermissions: listedCheck(CHANGESET_TOOL_NAME, 'checkPermissions'),
   inputsEquivalent(a: Input, b: Input) {
     return (
       a.op === b.op &&

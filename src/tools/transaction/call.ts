@@ -1,4 +1,4 @@
-import type { ToolCall, ToolUseContext } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import {
   completionGapsFor, finishTransaction, getTransaction, isCheckStep, lastLandedChangeIndex,
   latestTransaction, openTransactionIdFor, type TxRecord, type TxStep,
@@ -8,6 +8,8 @@ import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import type { Input, Output } from './TransactionTool.js'
+import { type PermissionDecision } from '../../permissions/rules/permissionResult.js'
+import { checkUncPathPermission } from '../../permissions/rules/filesystem.js'
 
 function refLine(id: string): string {
   return `mercury://ide/transaction/${id}`
@@ -107,3 +109,26 @@ export const transactionCall: ToolCall<Input, Output> = async (input, context) =
       evidence: output.result.split('\n')[0]?.slice(0, 200) ?? '', startedAt, completedAt: Date.now() },
   }
 }
+
+export const transactionChecks = {
+  async validateInput(input: Input) {
+    if (input.op === 'finish' && input.verdict == null) {
+      return { result: false as const,
+        message: 'finish requires verdict: "completed" | "failed" | "abandoned".', errorCode: 1 }
+    }
+    return { result: true as const }
+  },
+  async checkPermissions(input: Input, context: ToolUseContext): Promise<PermissionDecision> {
+    const from = getCwd()
+    const permissionContext = context.getAppState().toolPermissionContext
+    const remote = checkUncPathPermission(from, permissionContext)
+    if (remote && remote.behavior !== 'allow') return remote
+    const id = openTransactionIdFor(from)
+    const record = id ? getTransaction(id, from) : txJournalFor(from) ?? latestTransaction(from)
+    if (record) {
+      const remote = checkUncPathPermission(record.projectRoot, permissionContext)
+      if (remote && remote.behavior !== 'allow') return remote
+    }
+    return { behavior: 'allow', updatedInput: input }
+  },
+} satisfies ToolChecks<Input>
