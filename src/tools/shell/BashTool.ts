@@ -1049,13 +1049,6 @@ async function* runForegroundCommand(args: ForegroundRunArgs): AsyncGenerator<Ba
         ) {
           backgroundHintShown = true
           ensureForegroundRegistered()
-          setToolJSX({
-            jsx: null,
-            backgroundHint: { onBackground: requestUserBackground },
-            shouldHideComposer: false,
-            shouldContinueAnimation: true,
-            showSpinner: true,
-          })
         }
         const latestNow = getLatest()
         const elapsedMs = Date.now() - launchedAt

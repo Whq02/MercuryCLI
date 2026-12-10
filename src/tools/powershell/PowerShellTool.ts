@@ -554,13 +554,6 @@ async function* executePowerShell(
             context.toolUseId,
           )
         }
-        setToolJSX({
-          jsx: null,
-          backgroundHint: { onBackground: wakeProgress },
-          shouldHideComposer: false,
-          shouldContinueAnimation: true,
-          showSpinner: true,
-        })
       }
 
       const elapsedTimeSeconds = Math.floor(elapsedMs / 1000)
