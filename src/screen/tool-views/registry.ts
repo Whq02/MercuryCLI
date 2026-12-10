@@ -9,6 +9,7 @@ import { bashToolView } from './bash.js'
 import { blenderToolView } from './blender.js'
 import { browserToolView } from './browser.js'
 import { checkpointToolView } from './checkpoint.js'
+import { computerToolView } from './computer.js'
 import { contextLeftToolView } from './contextLeft.js'
 import { copyeditToolView } from './copyedit.js'
 import { crewBoardToolView } from './crewBoard.js'
@@ -133,6 +134,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   blenderToolView,
   godotToolView,
   unityToolView,
+  computerToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

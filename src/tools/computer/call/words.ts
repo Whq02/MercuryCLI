@@ -9,7 +9,8 @@ import {
   TREE_UNANSWERED_REASON,
 } from '../../../integrations/desktop/driver.js'
 import { type DesktopOutline, type ScreenMap, addTreeRef, outlineRowWords, pixelOfPoint, pixelOnScreen, resolveTreeRef, treeRefChanged } from '../screenMap.js'
-import { type ElementTarget, type HeldTarget, type TreeWalk, candidateWords, pageContentNote, targetElement, targetWords, walkStopWords } from '../fastRoad.js'
+import { type ElementTarget, type HeldTarget, type TreeWalk, candidateWords, pageContentNote, targetElement, walkStopWords } from '../fastRoad.js'
+import { TREE_READS, targetWords } from '../../kit/meta/computer.js'
 import {
   FIELD_VALUE_CHARS,
   type Input,
@@ -17,7 +18,6 @@ import {
   TREE_DEPTH_DEFAULT,
   TREE_LIMIT_CAP,
   TREE_LIMIT_DEFAULT,
-  TREE_READS,
 } from './schema.js'
 
 export const REF_CHANGED = 'its row or the rows around it changed since the tree was read — read the tree again'
