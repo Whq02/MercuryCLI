@@ -19,7 +19,8 @@ import {
   ERROR_MESSAGE_USER_ABORT,
 } from '../../engine/compaction/foldConversation.js'
 import { manualFoldDisplayText, shouldEnrichForLiveDisplay } from '../../engine/compaction/manualReceipt.js'
-import { foldModelFor, getAutoFoldThreshold } from '../../engine/compaction/autoFold.js'
+import { foldModelFor } from '../../engine/compaction/autoFold.js'
+import { getAutoFoldThreshold } from '../../engine/compaction-window/autoFoldWindow.js'
 import { awaitContextWindowSource } from '../../engine/context-window/contextWindowWarmup.js'
 import { tokenCountWithEstimation } from '../../engine/context-window/contextTokenCount.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
