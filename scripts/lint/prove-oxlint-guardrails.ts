@@ -309,7 +309,7 @@ try {
     const turnGoodHits = turnRun.diagnostics.filter(d => d.code === 'mercury(turn-history-through-append)' && d.filename?.endsWith('goodTurn.ts'))
     check(
       'turn-history-through-append refuses direct turnRecords.push, hook_message/attachment emit, and un-appended messages: [...] rows naming appendTurnHistoryRow',
-      turnBadHits.length === 5 && turnBadHits.every(d => d.message.includes('appendTurnHistoryRow')),
+      turnBadHits.length === 5 && turnBadHits.every(d => (d.message ?? '').includes('appendTurnHistoryRow')),
       JSON.stringify(turnBadHits),
     )
     check('turn-history-through-append passes appendTurnHistoryRow and terminal max_turns_reached', turnGoodHits.length === 0, JSON.stringify(turnGoodHits))

@@ -40,9 +40,6 @@ function toolUpdateEvent(message: Message, emit: EventMint): RunEvent {
       message,
     })
   }
-  if (message.type === 'attachment') {
-    return emit({ kind: 'attachment', message })
-  }
   return emit({ kind: 'notice', message })
 }
 
