@@ -21,7 +21,8 @@ import {
 import { pullBack, pullBackRef, type PulledAdvisories, type PulledCommit } from '../../models/agent-host/local/pullBack.js'
 import { stageRunnerPayload } from '../../models/agent-host/local/payload.js'
 import { startModelRelay } from '../../models/agent-host/local/relayServer.js'
-import { followRunner, launchRunner, RunnerLost, type RunnerPlace } from '../../models/agent-host/local/runnerSession.js'
+import { followRunner, launchRunner, type RunnerPlace } from '../../models/agent-host/local/runnerSession.js'
+import { RunnerLost } from '../../models/hosting/compute/follow.js'
 import { remoteCloudSeatBrief } from '../../models/agent-host/remote/relayBoard.js'
 import { runnerEventWriter } from '../../models/hosting/compute/events.js'
 import { markRunnerStopping, openRunnerLease, readRunnerRecord, runnerSpec, savedRunnerBox, type RunnerLease } from '../../models/hosting/compute/lease.js'
@@ -470,7 +471,7 @@ async function startCloudSeatRun(args: {
       const committing = new Set<string>()
       try {
         exitCode = await activeLease.active(async () => {
-          const code = await followRunner(place, activeRelay.address, {
+          const code = await followRunner(place, activeRelay.door, {
             offset: () => offset,
             active: () => !seatController.signal.aborted && isLeaseRunning(leaseId),
             waiting: (words, waitMs) => {

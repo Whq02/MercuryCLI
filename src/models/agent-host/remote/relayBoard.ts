@@ -225,12 +225,5 @@ export function remoteBoardTool(buildTool: typeof import('../../../tools/kit/too
     mapToolResultToToolResultBlockParam(result, toolUseId) {
       return { type: 'tool_result', tool_use_id: toolUseId, content: crewFrameJson(result) }
     },
-    renderToolUseMessage(input) { return input.op },
-    renderToolResultMessage(result) {
-      if (!result || typeof result !== 'object') return 'Done'
-      if ('reason' in result && typeof result.reason === 'string') return result.reason
-      if ('events' in result && Array.isArray(result.events)) return `${result.events.length} posts`
-      return 'Posted'
-    },
   } satisfies ToolDef<typeof remoteBoardInputSchema>)
 }
