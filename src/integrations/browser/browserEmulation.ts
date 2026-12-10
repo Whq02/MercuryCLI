@@ -3,8 +3,8 @@ import { resolveBrowserSecret } from './browserSecrets.js'
 import { driverVersion, originOf, pageKitOf, presentToFrames, type PageIdentity, type PageKit } from './browserSession.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { keysOf } from '../../platform/primitives/entriesOf.js'
+import { NETWORK_PRESETS } from './emulationWords.js'
 
-const NETWORK_PRESETS = { slow3g: 'Slow 3G', fast3g: 'Fast 3G', slow4g: 'Slow 4G', fast4g: 'Fast 4G' } as const
 type NetworkPreset = keyof typeof NETWORK_PRESETS
 interface NetworkNumbers {
   download: number
@@ -76,8 +76,6 @@ const FIELD_SHAPES: Record<RequestName | 'reset', string> = {
   reset: 'true',
 }
 const REQUEST_NAMES = keysOf(FIELD_SHAPES)
-
-export const EMULATION_FIELD_WORDS = `device (a name from devices), userAgent, mobile, touch, landscape, timezone, locale, cpuSlowdown, network (${Object.keys(NETWORK_PRESETS).join(', ')} or {download, upload, latency} in bytes/s and ms), offline, geolocation {latitude, longitude, accuracy}, colorScheme (dark, light, no-preference), reducedMotion, headers (every request, including other origins), credentials {username, password or secret (a registered name)}, reset`
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const isRecord = (value: unknown): value is Record<string, unknown> =>

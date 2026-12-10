@@ -5,7 +5,6 @@ import type { Browser as DriverBrowser, LaunchOptions, Page } from 'puppeteer-co
 import puppeteerPkg from 'puppeteer-core/package.json' with { type: 'json' }
 import { endProcessTree, win32TaskkillCommand } from '../../../platform/processes/processGroup.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { parseOwnerKey, type OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import { registerOwnerScopedStore } from '../../../engine/run-owner/ownerLifecycle.js'
 import { OwnerScopedStore } from '../../../engine/run-owner/ownerScopedStore.js'
@@ -260,13 +259,6 @@ export function installExitHook(): void {
 
 export async function disposeBrowserOwner(owner: OwnerKey): Promise<void> {
   await ownerStates.disposeAsync(owner)
-}
-
-export function browserSessionCap(): number | null {
-  const raw = flagEnv('MERCURY_BROWSER_MAX_SESSIONS')
-  if (raw === undefined || raw.trim() === '') return null
-  const parsed = Number.parseInt(raw, 10)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
 }
 
 export function liveBrowserSessionCensus(): Array<{ owner: OwnerKey; lane: string; url: string | null }> {
