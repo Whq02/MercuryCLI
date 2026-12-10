@@ -5,7 +5,7 @@ import { z } from 'zod/v4'
 
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { buildTool, type ToolEffectOutcome, type ToolUseContext } from '../kit/tool.js'
-import type { InlineChangeViewData } from '../kit/InlineChangeView.js'
+import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { runVerbatimTextCommit } from '../engines/change-transaction/changeSetCommit.js'
 import { changeTransactionEnabled } from '../engines/change-transaction/contracts.js'

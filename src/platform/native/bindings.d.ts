@@ -205,6 +205,11 @@ export declare namespace tty {
     startedAtMs?: number
     reason?: string
   }
+  export function processEnvironment(pid: number): tty.ProcessEnvironmentAnswer
+  export interface ProcessEnvironmentAnswer {
+    variables?: Array<string>
+    reason?: string
+  }
   export interface ProcessGroupAnswer {
     pgid?: number
     reason?: string

@@ -8,7 +8,7 @@ import { startTimeout, stopTimeout } from '../async/timers.js'
 import { canReraiseOwnSignal, msysSignalExitCode } from '../host-os/processes.js'
 import { withNodeLibraries, withoutNodeLibraries } from '../node-runtime/nodeLibraries.js'
 
-const SHELL_PARENT_GUARD = '--tool-shell-parent'
+export const SHELL_PARENT_GUARD = '--tool-shell-parent'
 const SHELL_PARENT_GUARD_BUNDLE = 'shell-parent-guard.mjs'
 
 type ShellLaunch = { file: string; args: string[]; detached?: boolean; windowsVerbatimArguments?: boolean }

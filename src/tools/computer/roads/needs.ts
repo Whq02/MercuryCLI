@@ -22,7 +22,6 @@ export type ComputerAnswer = { data: Output; effect: ToolEffect }
 
 export type ComputerDoor = {
   checkPermissions(input: Input, context: ToolUseContext): Promise<PermissionDecision>
-  call(input: Input, context: ToolUseContext, canUseTool?: CanUseToolFn, parentAssistantMessage?: AssistantMessage): Promise<ComputerAnswer>
 } & Tool
 
 export type FocusDriver = DesktopDriver & Required<Pick<DesktopDriver, 'findApplication' | 'activateApplication'>>

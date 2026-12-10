@@ -23,7 +23,7 @@ export type DumpRunResult = {
   toolCount: number
   errorCount: number
   fatalErrors: string[]
-  hashes: Record<string, { bytes: number; sha256: string; source: string }>
+  hashes: Record<string, { bytes: number; sha256: string }>
 }
 
 export async function runToolCardDump(options: {
@@ -71,7 +71,7 @@ export async function runToolCardDump(options: {
     const { UserToolErrorMessage } = await import('../../src/screen/messages/user-tool-result/UserToolErrorMessage.js')
     const { UserToolRejectMessage } = await import('../../src/screen/messages/user-tool-result/UserToolRejectMessage.js')
     const { verboseGroupView } = await import('../../src/screen/messages/collapsed-read-search/views.js')
-    const { MessageResponse } = await import('../../src/tools/kit/MessageResponse.js')
+    const { MessageResponse } = await import('../../src/screen/tool-views/kit/MessageResponse.js')
     const { FileEditToolUseRejectedMessage } = await import('../../src/screen/tool-views/kit/FileEditToolUseRejectedMessage.js')
     const { EditDiff } = await import('../../src/screen/tool-views/kit/EditDiff.js')
     const { setIsInteractive, getIsInteractive } = await import('../../src/boot/process-state/processState.js')
@@ -91,16 +91,9 @@ export async function runToolCardDump(options: {
       },
     })
     setFocusedSessionConnector(fixedConnector)
-    let viewMethodOfFn: ((tool: unknown, key: string) => unknown) | undefined
-    let viewUserFacingNameFn: ((tool: unknown, input?: unknown) => string) | undefined
-    let findRegisteredToolViewFn: ((name: string) => unknown) | undefined
-    try {
-      const regPath = resolve(SCRIPT_DIR, '../../src/screen/tool-views/registry.ts')
-      const reg = await import(regPath)
-      if (typeof reg.viewMethodOf === 'function') viewMethodOfFn = reg.viewMethodOf
-      if (typeof reg.viewUserFacingName === 'function') viewUserFacingNameFn = reg.viewUserFacingName
-      if (typeof reg.findRegisteredToolView === 'function') findRegisteredToolViewFn = reg.findRegisteredToolView
-    } catch {
+    const { viewMethodOf, viewUserFacingName } = (await import(resolve(SCRIPT_DIR, '../../src/screen/tool-views/registry.ts'))) as {
+      viewMethodOf: (tool: unknown, key: string) => unknown
+      viewUserFacingName: (tool: unknown, input?: unknown) => string
     }
 
     const bashSedFixture = TOOL_CARD_FIXTURES.Bash?.inputs.find(i => i.label === 'sed-inplace')
@@ -135,11 +128,8 @@ export async function runToolCardDump(options: {
     }
 
     function resolveMember(tool: Record<string, unknown>, key: string): unknown {
-      if (key === 'userFacingName' && viewUserFacingNameFn) {
-        return (input?: unknown) => viewUserFacingNameFn!(tool, input)
-      }
-      if (viewMethodOfFn) return viewMethodOfFn(tool, key) ?? tool[key]
-      return tool[key]
+      if (key === 'userFacingName') return (input?: unknown) => viewUserFacingName(tool, input)
+      return viewMethodOf(tool, key)
     }
 
     async function dumpTool(tool: Record<string, unknown>, allTools: Array<Record<string, unknown>>): Promise<string> {
@@ -947,7 +937,7 @@ export async function runToolCardDump(options: {
       }
     }
     const selected = options.onlyTools ? allTools.filter(t => options.onlyTools!.has(String(t.name))) : allTools
-    const hashes: Record<string, { bytes: number; sha256: string; source: string }> = {}
+    const hashes: Record<string, { bytes: number; sha256: string }> = {}
 
     await runWithCwdOverride('/workspace/demo-repo', async () => {
       for (const tool of selected) {
@@ -957,7 +947,6 @@ export async function runToolCardDump(options: {
         hashes[name] = {
           bytes: Buffer.byteLength(text),
           sha256: createHash('sha256').update(text).digest('hex'),
-          source: findRegisteredToolViewFn?.(name) ? 'registry' : 'tool',
         }
       }
       if (!options.onlyTools) {
@@ -966,7 +955,6 @@ export async function runToolCardDump(options: {
         hashes['_wrappers'] = {
           bytes: Buffer.byteLength(wrappers),
           sha256: createHash('sha256').update(wrappers).digest('hex'),
-          source: 'wrappers',
         }
       }
     })
