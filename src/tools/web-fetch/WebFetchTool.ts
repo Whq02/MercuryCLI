@@ -18,7 +18,7 @@ import type { PermissionResult, PermissionRule } from '../../permissions/rules/p
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { isPreapprovedHost } from './preapproved.js'
 import { getPrompt, WEB_FETCH_TOOL_NAME } from './prompt.js'
-import { getToolUseSummary, renderToolResultMessage, renderToolUseMessage, renderToolUseProgressMessage } from './rows.js'
+import { WEB_FETCH_TOOL_META } from '../kit/meta/webFetch.js'
 import { applyPromptToMarkdown, getURLMarkdownContent, isPreapprovedUrl } from './fetchContent.js'
 import { pageSlice } from './pageBudget.js'
 import { normaliseForMatch } from '../../platform/text/normaliseForMatch.js'
@@ -192,11 +192,11 @@ async function fetchSingle(
 
 export const WebFetchTool = buildTool({
   name: WEB_FETCH_TOOL_NAME,
-  userFacingName: () => 'Fetch',
+  userFacingName: WEB_FETCH_TOOL_META.userFacingName,
   searchHint: 'fetch public pages as text or saved documents',
   searchKeywords: ['fetches', 'extracts', 'content', 'URL'],
   shouldDefer: true,
-  isReadOnly: () => true,
+  isReadOnly: WEB_FETCH_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   maxResultSizeChars: 140_000,
   inputSchema,
@@ -214,11 +214,8 @@ export const WebFetchTool = buildTool({
   async prompt() {
     return getPrompt()
   },
-  getToolUseSummary,
-  getActivityDescription(input?: Partial<Input>) {
-    const summary = getToolUseSummary(input)
-    return summary ? `Fetching ${summary}` : 'Fetching a web page'
-  },
+  getToolUseSummary: WEB_FETCH_TOOL_META.getToolUseSummary,
+  getActivityDescription: WEB_FETCH_TOOL_META.getActivityDescription,
   validateInput(input: Input): ValidationResult {
     const parsed = inputSchema.safeParse(input)
     if (!parsed.success) {
@@ -408,10 +405,4 @@ export const WebFetchTool = buildTool({
   extractSearchText(output: Output) {
     return output.result
   },
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolResultMessage,
-  renderToolUseQueuedMessage: () => null,
-  renderToolUseRejectedMessage: () => null,
-  renderToolUseErrorMessage: () => null,
 })

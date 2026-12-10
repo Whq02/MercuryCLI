@@ -1027,6 +1027,30 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     },
     {
       "start": 200,
+      "end": 206,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 208,
+      "end": 211,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 213,
+      "end": 227,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 229,
+      "end": 230,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 232,
       "end": 234,
       "kind": "unrenderable",
       "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
@@ -1911,6 +1935,30 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     },
     {
       "start": 118,
+      "end": 124,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 126,
+      "end": 129,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 131,
+      "end": 136,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 138,
+      "end": 148,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
+    },
+    {
+      "start": 150,
       "end": 152,
       "kind": "unrenderable",
       "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
@@ -2094,22 +2142,16 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
   ],
   "src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx": [
     {
-      "start": 16,
-      "end": 23,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
-    },
-    {
-      "start": 59,
-      "end": 85,
+      "start": 19,
+      "end": 27,
       "kind": "unrenderable",
-      "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
+      "reason": "Interactive domainRuleContent() helper invoked only inside handleSelect(yes-dont-ask-domain)"
     },
     {
-      "start": 104,
-      "end": 104,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
+      "start": 61,
+      "end": 90,
+      "kind": "unrenderable",
+      "reason": "Interactive Select onChange handleSelect callback (requires user selection event)"
     }
   ],
   "src/screen/messages/AssistantToolUseMessage.tsx": [
@@ -2542,6 +2584,14 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Truncated-context fallback in loadDiff() when scanForContext() returns truncated or empty"
     }
   ],
+  "src/screen/tool-views/astEdit.tsx": [
+    {
+      "start": 32,
+      "end": 32,
+      "kind": "unrenderable",
+      "reason": "Defensive null branch when rules[0].pattern is undefined (unreachable under Zod schema requiring string pattern on every rule)"
+    }
+  ],
   "src/screen/tool-views/kit/InlineChangeView.tsx": [
     {
       "start": 57,
@@ -2556,18 +2606,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
     {
-      "start": 69,
-      "end": 71,
-      "kind": "unmigrated",
-      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
-    },
-    {
-      "start": 76,
-      "end": 89,
-      "kind": "unmigrated",
-      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
-    },
-    {
       "start": 91,
       "end": 116,
       "kind": "unmigrated",
@@ -2576,24 +2614,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 119,
       "end": 132,
-      "kind": "unmigrated",
-      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
-    },
-    {
-      "start": 136,
-      "end": 154,
-      "kind": "unmigrated",
-      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
-    },
-    {
-      "start": 156,
-      "end": 157,
-      "kind": "unmigrated",
-      "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
-    },
-    {
-      "start": 159,
-      "end": 162,
       "kind": "unmigrated",
       "reason": "Stage-0 accepted shared-kit deferral: full diff/plan rendering exercised when ChangeSet/AstEdit migrate in Stage 1"
     },
@@ -2678,44 +2698,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 63,
       "end": 63,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/ast-edit/rows.tsx": [
-    {
-      "start": 32,
-      "end": 37,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 47,
-      "end": 61,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 80,
-      "end": 85,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 93,
-      "end": 96,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 106,
-      "end": 106,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 125,
-      "end": 125,
       "kind": "unmigrated",
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
@@ -3086,50 +3068,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
-  "src/tools/debug/rows.tsx": [
-    {
-      "start": 25,
-      "end": 25,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 28,
-      "end": 29,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 32,
-      "end": 32,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 35,
-      "end": 35,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 38,
-      "end": 38,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 41,
-      "end": 41,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 78,
-      "end": 78,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
   "src/tools/eval/rows.tsx": [
     {
       "start": 34,
@@ -3156,14 +3094,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
-  "src/tools/exit-worktree/rows.tsx": [
-    {
-      "start": 18,
-      "end": 24,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
   "src/tools/git/rows.tsx": [
     {
       "start": 27,
@@ -3174,46 +3104,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 74,
       "end": 74,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/inspect/rows.tsx": [
-    {
-      "start": 47,
-      "end": 47,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/journal/rows.tsx": [
-    {
-      "start": 15,
-      "end": 15,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/journey/rows.tsx": [
-    {
-      "start": 55,
-      "end": 55,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/launch/rows.tsx": [
-    {
-      "start": 54,
-      "end": 54,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/list-mcp-resources/rows.tsx": [
-    {
-      "start": 25,
-      "end": 28,
       "kind": "unmigrated",
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
@@ -3324,14 +3214,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
-  "src/tools/read-mcp-resource/rows.tsx": [
-    {
-      "start": 25,
-      "end": 28,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
   "src/tools/record-convention/rows.tsx": [
     {
       "start": 25,
@@ -3348,14 +3230,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
-  "src/tools/service/rows.tsx": [
-    {
-      "start": 57,
-      "end": 57,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
   "src/tools/skill/rows.tsx": [
     {
       "start": 75,
@@ -3366,92 +3240,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
     {
       "start": 126,
       "end": 126,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/structure/rows.tsx": [
-    {
-      "start": 58,
-      "end": 58,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 77,
-      "end": 77,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/test/rows.tsx": [
-    {
-      "start": 33,
-      "end": 36,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 64,
-      "end": 69,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 78,
-      "end": 78,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/transaction/rows.tsx": [
-    {
-      "start": 66,
-      "end": 66,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/web-search/rows.tsx": [
-    {
-      "start": 28,
-      "end": 31,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 33,
-      "end": 37,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 40,
-      "end": 40,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 48,
-      "end": 48,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 61,
-      "end": 62,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 67,
-      "end": 67,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 87,
-      "end": 93,
       "kind": "unmigrated",
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }

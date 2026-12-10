@@ -27,7 +27,7 @@ import {
   resolveAdapter,
 } from '../../integrations/debugger/dapClient.js'
 import { DEBUG_TOOL_NAME, DEBUG_WIRE_DESCRIPTION, getDebugToolDescription } from './prompt.js'
-import { renderToolResultMessage, renderToolUseErrorMessage, renderToolUseMessage, userFacingName } from './rows.js'
+import { DEBUG_TOOL_META } from '../kit/meta/debug.js'
 import * as path from 'node:path'
 import { existsSync } from 'node:fs'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
@@ -650,7 +650,7 @@ export const DebugTool = buildTool({
   async prompt() {
     return getDebugToolDescription()
   },
-  userFacingName,
+  userFacingName: DEBUG_TOOL_META.userFacingName,
   shouldDefer: true,
   shellCommandOf: (input: unknown) => {
     const call = input as Partial<Input> | null
@@ -662,9 +662,7 @@ export const DebugTool = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly(input: Input) {
-    return INSPECT_OPS.has(input.op)
-  },
+  isReadOnly: DEBUG_TOOL_META.isReadOnly,
   async checkPermissions(input: Input, context: ToolUseContext) {
     const approvalNeeded = (message: string) => ({ behavior: 'passthrough' as const, message, decisionReason: { type: 'other' as const, reason: message } })
     if (input.op === 'launch') {
@@ -796,9 +794,6 @@ export const DebugTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result ?? ''
   },

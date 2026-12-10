@@ -4,12 +4,10 @@ import { buildTool, type ToolDef, type ToolUseContext, type ValidationResult } f
 import { performWebSearch } from '../engines/web-search/searchDoor.js'
 import { mapSearchResult, outputSchema, type Output } from './searchOutput.js'
 export type { Output } from './searchOutput.js'
-import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
 import type { WebSearchProgress } from '../kit/toolProgress.js'
 import { suggestionForExactCommand } from '../../permissions/rules/shellRuleMatching.js'
-import { truncate } from '../../platform/text/format.js'
 import { getWebSearchPrompt, SEARCH_QUERY_FIELD, WEB_SEARCH_TOOL_NAME } from './prompt.js'
-import { getToolUseSummary, renderToolResultMessage, renderToolUseMessage, renderToolUseProgressMessage } from './rows.js'
+import { WEB_SEARCH_TOOL_META } from '../kit/meta/webSearch.js'
 
 const inputSchema = z.strictObject({
   query: z.string().min(2).describe(SEARCH_QUERY_FIELD),
@@ -40,26 +38,18 @@ export const WebSearchTool = buildTool({
   shouldDefer: true,
   inputSchema,
   outputSchema,
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: WEB_SEARCH_TOOL_META.isReadOnly,
   isConcurrencySafe() {
     return true
   },
-  userFacingName() {
-    return 'Web Search'
-  },
+  userFacingName: WEB_SEARCH_TOOL_META.userFacingName,
   async description(input?: Partial<Input>) {
     return `Mercury wants to search the web for: ${input?.query ?? ''}`
   },
   async prompt() {
     return getWebSearchPrompt()
   },
-  getActivityDescription(input?: Partial<Input>) {
-    return input?.query
-      ? `Searching for ${truncate(input.query, TOOL_SUMMARY_MAX_LENGTH)}`
-      : 'Searching the web'
-  },
+  getActivityDescription: WEB_SEARCH_TOOL_META.getActivityDescription,
   validateInput: validateSearchInput,
   async checkPermissions() {
     return {
@@ -107,17 +97,5 @@ export const WebSearchTool = buildTool({
   extractSearchText() {
     return ''
   },
-  getToolUseSummary,
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolResultMessage,
-  renderToolUseQueuedMessage() {
-    return null
-  },
-  renderToolUseRejectedMessage() {
-    return null
-  },
-  renderToolUseErrorMessage() {
-    return null
-  },
+  getToolUseSummary: WEB_SEARCH_TOOL_META.getToolUseSummary,
 } satisfies ToolDef<typeof inputSchema, Output, WebSearchProgress>)

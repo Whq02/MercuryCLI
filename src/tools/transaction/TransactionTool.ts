@@ -11,7 +11,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import type { PermissionDecision } from '../../permissions/rules/permissionResult.js'
 import { checkUncPathPermission } from '../../permissions/rules/filesystem.js'
-import { renderToolResultMessage, renderToolUseErrorMessage, renderToolUseMessage, userFacingName } from './rows.js'
+import { TRANSACTION_TOOL_META } from '../kit/meta/transaction.js'
 
 const TRANSACTION_TOOL_NAME = 'Transaction'
 const OPS = ['status', 'finish'] as const
@@ -120,10 +120,10 @@ export const TransactionTool = buildTool({
   async prompt() {
     return `Shows or closes the record Mercury keeps of the work in this project: every change a tool lands and every check that runs — tests, builds, type checks and lints — is recorded as it happens, nothing is written to it by hand, and a record starts with the first change after the last finish; where the project has no test or build setup, reading each changed file back in full counts as the check. status returns what changed, which checks ran after the last change and whether "completed" can land now. finish closes and saves the record with its verdict: "completed" lands only when the newest check after the last change passed and no later change attempt failed or ended indeterminate, and the record stays open otherwise; "failed" and "abandoned" always land.`
   },
-  userFacingName,
+  userFacingName: TRANSACTION_TOOL_META.userFacingName,
   get inputSchema(): SchemaType { return inputSchema() },
   isConcurrencySafe() { return false },
-  isReadOnly(input: Input) { return input.op === 'status' },
+  isReadOnly: TRANSACTION_TOOL_META.isReadOnly,
   async validateInput(input: Input) {
     if (input.op === 'finish' && input.verdict == null) {
       return { result: false as const,
@@ -165,8 +165,5 @@ export const TransactionTool = buildTool({
   mapToolResultToToolResultBlockParam(output: Output, toolUseId: string) {
     return { tool_use_id: toolUseId, type: 'tool_result' as const, content: output.result }
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText(output: Output) { return output.result ?? '' },
 })
