@@ -23,7 +23,6 @@ import {
   parseSlashCommandToolsFromFrontmatter,
 } from '../../platform/settings/markdownConfigLoader.js'
 import { parseArgumentNames, substituteArguments } from '../extensions/load/argumentSubstitution.js'
-import { executeShellCommandsInPrompt } from '../../engine/tool-dispatch/promptShellExecution.js'
 import {
   PROJECT_CONFIG_DIR_NAMES,
   projectConfigCandidatePaths,
@@ -280,6 +279,7 @@ function createSkillCommand(options: {
           fields.allowedTools.length > 0
             ? wrapContextForSkillSelfAuth(context, fields.allowedTools)
             : context
+        const { executeShellCommandsInPrompt } = await import('../../engine/tool-dispatch/promptShellExecution.js')
         content = await executeShellCommandsInPrompt(content, execContext, `/${name}`, fields.shell)
       }
       return [{ type: 'text', text: content }]

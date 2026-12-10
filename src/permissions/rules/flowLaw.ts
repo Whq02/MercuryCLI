@@ -26,9 +26,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { readWorldUsesWindowsForms } from '../../platform/host-os/commandForms.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
-
-type FlowItem = 1 | 2 | 3 | 4
-export type FlowAsk = { item: FlowItem; subject: string; why: string }
+import type { FlowAsk } from './flowAsk.js'
 
 type PublishEntry = { commands: readonly string[]; forms: readonly string[]; why: string; when?: (args: readonly string[]) => boolean }
 
@@ -137,10 +135,6 @@ const SHELLS = /^(?:ba|z|da|k|fi|c|tc)?sh$/
 const RUNNERS = new Set(['npx', 'bunx', 'pnpx', 'uvx'])
 const SKIP_KEYWORDS = new Set(['elif', 'if', 'while', 'until', '{', '}', '(', ')', '!'])
 const FLOW_WRAPPERS = new Set(['time', 'builtin', 'command', 'exec', 'nohup', 'coproc', 'env', 'nice', 'ionice', 'timeout', 'caffeinate', 'chronic', 'unbuffer', 'stdbuf', 'xargs'])
-
-export function flowAskSentence(ask: FlowAsk): string {
-  return `Flow asks before ${ask.subject}: ${ask.why}.`
-}
 
 function cut(text: string, max = 72): string {
   const flat = text.replace(/\s+/g, ' ').trim()

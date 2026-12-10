@@ -1,20 +1,12 @@
-import type { Tool, ToolPermissionContext, ToolUseContext } from '../../tools/kit/tool.js'
-import type { AssistantMessage } from '../../engine/message-shapes/message.js'
-import type {
-  PermissionAskDecision, PermissionDenyDecision, PermissionDecision,
-  PermissionRule, PermissionRuleSource, PermissionUpdate,
-} from './permissions.js'
-import { logForDebugging } from '../../platform/logs/debugLog.js'
+import type { ToolPermissionContext } from '../../tools/kit/tool.js'
+import type { PermissionRule, PermissionRuleSource, PermissionUpdate } from './permissions.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 import { applyPermissionUpdate, applyPermissionUpdates } from './permissionUpdate.js'
 import { noteAllowRulesOfSettingsChange } from './lateAllowRules.js'
-import { decideRuleBasedPermissions } from './decision/engine.js'
-import { decideToolPermissionWithModes } from './decision/wrapper.js'
 import {
   deletePermissionRuleFromSettings, shouldAllowManagedPermissionRulesOnly,
   type PermissionRuleFromEditableSettings,
 } from './permissionsLoader.js'
-import { tellHooksHowAToolIsPermitted } from '../../integrations/event-hooks/toolPermission.js'
 
 const diskRuleSources = ['userSettings', 'projectSettings', 'localSettings'] as const
 const deletionPolicy: Partial<Record<PermissionRuleSource, 'disk' | 'locked'>> = {
@@ -90,37 +82,6 @@ export async function deletePermissionRule({
     deletePermissionRuleFromSettings(rule as PermissionRuleFromEditableSettings)
   }
   setToolPermissionContext(next)
-}
-
-export async function hasPermissionsToUseTool(
-  tool: Tool,
-  input: Record<string, unknown>,
-  context: ToolUseContext,
-  assistantMessage: AssistantMessage,
-  toolUseID: string,
-): Promise<PermissionDecision> {
-  const { decision, engineTrace, wrapper } = await decideToolPermissionWithModes(
-    tool,
-    input,
-    context,
-    assistantMessage,
-    toolUseID,
-  )
-  logForDebugging(
-    `permission decision for ${tool.name}: ${decision.behavior} — ${JSON.stringify({ engine: engineTrace, wrapper })}`,
-  )
-  return decision
-}
-
-tellHooksHowAToolIsPermitted(hasPermissionsToUseTool)
-
-export async function checkRuleBasedPermissions(
-  tool: Tool,
-  input: Record<string, unknown>,
-  context: ToolUseContext,
-): Promise<PermissionAskDecision | PermissionDenyDecision | null> {
-  const { decision } = await decideRuleBasedPermissions(tool, input, context)
-  return decision
 }
 
 export {

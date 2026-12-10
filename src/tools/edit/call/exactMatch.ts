@@ -1,4 +1,3 @@
-import type { ToolUseContext } from '../../kit/tool.js'
 import type { ChangeSetMemberEdit, ExactEditOutcome } from '../../engines/change-transaction/changeSetContracts.js'
 import type { EditHunkInput } from '../../engines/change-transaction/hunks.js'
 import { lineCountOfText as lineCountOf } from '../../engines/change-transaction/seenLines.js'
@@ -6,7 +5,6 @@ import type { FileEditInput } from '../schema.js'
 import { editSearchString, locateActualString, preserveQuoteStyleCandidates, stripSequentialReadPrefixes, type ActualMatchOutcome } from './editMatching.js'
 import { matchRangesOf, notUniqueMessage, spellNamedRanges } from '../editResult.js'
 import { coalesceLineRanges, type LineRange } from '../readThrough.js'
-import { noMatchWords } from './readKnowledge.js'
 
 type NotUniqueRefusal = { result: false; behavior: 'ask'; message: string; errorCode: 9; meta: Record<string, string> }
 
@@ -37,21 +35,21 @@ export function notUniqueRefusal(
 
 export const IDENTICAL_EDIT_MESSAGE = 'old_string and new_string are identical — there is no edit to apply.'
 
-type NoMatchReads = { context: ToolUseContext; expandedPath: string; displayPath: string; expectedAnchor: string | undefined }
+type NoMatchWords = (currentContent: string, oldString: string, newString: string) => string
 
-export function notFoundMessage(currentContent: string, oldString: string, newString: string, reads: NoMatchReads | undefined): string {
+export function notFoundMessage(currentContent: string, oldString: string, newString: string, noMatchWords: NoMatchWords | undefined): string {
   const composedElsewhere = oldString !== '' && currentContent.normalize('NFC').includes(oldString.normalize('NFC'))
   const hint = composedElsewhere
     ? ' The file spells this text with another Unicode composition of the same letters (accents stored as separate combining marks, or the reverse) — a Read of the lines carries the file\'s own spelling; copy old_string from it.'
     : ''
-  const words = reads === undefined ? '' : noMatchWords(reads.context, reads.expandedPath, reads.displayPath, currentContent, reads.expectedAnchor, oldString, newString)
+  const words = noMatchWords === undefined ? '' : noMatchWords(currentContent, oldString, newString)
   return `The old_string was not found in the file.${hint}${words}\nString: ${oldString}`
 }
 
 export function matchExactEdit(
   content: string,
   edit: ChangeSetMemberEdit,
-  reads?: NoMatchReads,
+  noMatchWords?: NoMatchWords,
   prose?: (firstLine: string) => boolean,
 ): ExactEditOutcome {
   let oldString: string
@@ -68,7 +66,7 @@ export function matchExactEdit(
     const notUnique = notUniqueRefusal(content, oldString, edit.replace_all === true, located)
     if (notUnique !== null) return { ok: false, message: notUnique.message }
   }
-  if (located.kind !== 'found') return { ok: false, message: notFoundMessage(content, oldString, newString, reads) }
+  if (located.kind !== 'found') return { ok: false, message: notFoundMessage(content, oldString, newString, noMatchWords) }
   const { exact, styled } = preserveQuoteStyleCandidates(oldString, located.actual, newString)
   const replacement = exact !== styled && prose?.(content.split('\n', 1)[0] ?? '') === true ? styled : exact
   return { ok: true, actual: located.actual, replacement, search: editSearchString(content, located.actual, replacement) }

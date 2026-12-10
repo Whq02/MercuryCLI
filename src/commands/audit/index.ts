@@ -5,7 +5,6 @@ import { parseSlashCommandToolsFromFrontmatter } from '../../platform/settings/m
 import { parseFrontmatter } from '../../platform/text/frontmatterParser.js'
 import { applyPermissionUpdate } from '../../permissions/rules/permissionUpdate.js'
 import { permissionRuleValueFromString } from '../../permissions/rules/permissionRuleParser.js'
-import { executeShellCommandsInPrompt } from '../../engine/tool-dispatch/promptShellExecution.js'
 
 const DESCRIPTION = 'Analyze the changes on this branch for security risks'
 
@@ -161,6 +160,7 @@ async function buildAuditPrompt(
     ...context,
     getAppState: () => ({ ...baseState, toolPermissionContext: overlaidPermissions }),
   }
+  const { executeShellCommandsInPrompt } = await import('../../engine/tool-dispatch/promptShellExecution.js')
   const text = await executeShellCommandsInPrompt(content, overlaidContext, 'audit')
   return [{ type: 'text', text }]
 }
