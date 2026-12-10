@@ -56,6 +56,7 @@ const turnsFor = (code: string) => (cwd: string): ScriptedTurn[] =>
   /MercuryOutcomeError/.test(code) ? [{ kind: 'tool_use', name: 'Write', input: { file_path: join(cwd, 'hello.txt'), content: 'Hello\n' } }, ...answers(1)]
   : /maxTime: '2s'|max_time='2s'/.test(code) ? Array.from({ length: 100 }, () => ({ kind: 'error' as const, status: 429, errorType: 'rate_limit_error', message: 'Fixture capacity reached.', headers: { 'retry-after': '0' } }))
   : /defineTool|define_tool/.test(code) ? [{ kind: 'tool_use', name: 'mcp__sdk-tools__greeting', input: {} }, ...answers(1)]
+  : /AskUserQuestion/.test(code) ? [{ kind: 'tool_use', name: 'AskUserQuestion', input: { questions: [{ question: 'Which database?', header: 'Database', options: [{ label: 'SQLite', description: 'One file' }, { label: 'Postgres', description: 'A server' }], multiSelect: false }] } }, ...answers(1)]
   : answers(8)
 
 async function runBlocks(label: string, blocks: string[], launch: (index: number) => [string, string[]]): Promise<void> {
@@ -86,6 +87,7 @@ async function runBlocks(label: string, blocks: string[], launch: (index: number
           assert(c.api.requests.some(request => request.raw.includes('tool_result') && request.raw.includes('auto-denied')), 'the example exercised a real unanswered permission ask')
         }
         if (/defineTool|define_tool/.test(code)) assert(c.api.requests.some(request => request.raw.includes('Hello') && request.raw.includes('tool_result')), 'the inline tool was never called by the example agent')
+        if (/AskUserQuestion/.test(code)) assert(c.api.requests.some(request => request.raw.includes('tool_result') && request.raw.includes('User has answered your questions')), 'the host answered the question the model asked, and the model read the answer')
         assert.deepEqual(readdirSync(c.temp), [], `block ${index + 1} left files in its temporary folder`)
       } catch (error) { failures.push(`${label} block ${index + 1}\n${error}`) } finally { await c.close() }
     }

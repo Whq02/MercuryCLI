@@ -68,7 +68,7 @@ The answer streams as it is written. When the turn does not complete, the last l
 
 In a TypeScript project the same lines go in `quickstart.ts`. Node.js 24 and later run it directly (`node quickstart.ts`); on Node.js 22, compile it with `tsc` first.
 
-`run()` returns an async row iterator with typed listeners. Its `session`, `outcome` and `exit` are promises; `rows` retains received rows. Use one consumption style: listeners or `for await`. Whole blocks arrive as `text`; `partial: true` also streams `text_delta`. `outcome` settles after the process exits and owned tool servers close. With inline tools, `ready` resolves once the server and child have started; inspect `child` and `args` after that promise.
+`run()` returns an async row iterator with typed listeners. Its `session`, `outcome` and `exit` are promises; `rows` retains received rows. Use one consumption style: listeners or `for await`. Leaving `for await` does not stop the run: call `interrupt()` or `close()`. Whole blocks arrive as `text`; `partial: true` also streams `text_delta`. `outcome` settles after the process exits and owned tool servers close. With inline tools, `ready` resolves once the server and child have started; inspect `child` and `args` after that promise.
 
 ## Bound retries and show progress
 
@@ -106,6 +106,8 @@ try {
 } finally { await session.close() }
 ```
 
+`connect({ partial: true })` streams `text_delta` rows on a session too. Every outcome carries `cost_usd`, `usage` and `models` for its turn; `(await session.facts()).usage` is the session's total.
+
 ### Queue, steer and withdraw
 
 `prompt` awaits its own correlated turn. Only one prompt wait may be active; `steer(content, { id?, schema? })` queues priority `now` and `followUp(content, { id?, schema? })` queues `later`. `sendPrompt`, `sendShell` and `sendNote` expose ids and all priorities; `withdraw(id)` removes queued input, and a `prompt` waiting on it rejects with `MercuryError('prompt: withdrawn')`.
@@ -113,6 +115,12 @@ try {
 ### Cancel a wait or end a turn
 
 `prompt(content, { signal })` cancels the wait, not the turn; `interrupt()` ends the turn. `connect({ signal })` cancels a boot that never answers and closes the session once connected when the signal aborts.
+
+### Limits on a session
+
+On `connect`, `maxTime` is the lifetime of the session from its start, the time between prompts included; once it has passed, every turn ends `time_limit`. To bound one turn use `prompt(content, { timeoutMs, interruptOnAbort: true })`. `budgetUsd` on `connect` is the session's total, and `maxTurns` is per prompt.
+
+A session keeps every row it receives in `rows` unless `maxRows` is set; with it the oldest rows are dropped and the `session` row is kept. A host that runs for long sets `maxRows` or calls `clearRows()`.
 
 ### A prompt sent while a turn is running
 
@@ -130,6 +138,26 @@ Typed `request(method, params, { signal, deadlineMs })` and `notify` cover proto
 ### Host callbacks
 
 `onPermissionRequest` and `onElicitation` receive `{ id, signal }`; absent handlers deny and decline respectively. `onReadTextFile` and `onWriteTextFile` route native file tools to host buffers and infer their capabilities. The equivalent `handlers` entries work too. Supplying all five `terminal/*` handlers infers terminal support; partial terminal sets do not. Explicit `capabilities` override inference.
+
+### A question from the model
+
+When the model asks a question, the ask arrives on `onPermissionRequest` with `tool_name: 'AskUserQuestion'` and the questions in `input.questions` (each with `question`, `header`, `options[].label` and `multiSelect`). Answer by allowing it with `input.answers`, a map from each question's text to the chosen label; the model then reads that its questions were answered. `onElicitation` is a different thing: a form or an address an MCP server asks for.
+
+```ts
+import { connect, allowPermission, denyPermission } from 'mercury-cli-sdk'
+
+const session = await connect({
+  onPermissionRequest: ask => {
+    if (ask.tool_name !== 'AskUserQuestion') return denyPermission('Read-only host')
+    const questions = ask.input.questions as Array<{ question: string; options: Array<{ label: string }> }>
+    const answers = Object.fromEntries(questions.map(question => [question.question, question.options[0]!.label]))
+    return allowPermission({ input: { ...ask.input, answers } })
+  },
+})
+try {
+  console.log((await session.prompt('Set up the database')).answer)
+} finally { await session.close() }
+```
 
 ### File checkpoints
 
@@ -267,7 +295,7 @@ A completed `structured` is decoded by the descriptor and read once more by the 
 
 ## Launch options
 
-`RunOptions` includes `replayTo`, `restoreFiles`, `worktree`, `reasoningMode`, `briefFile`, `briefAddFile` and `debug`. `argvOf` previews flags; `extraArgs` passes additional flags.
+`RunOptions` includes `replayTo`, `restoreFiles`, `worktree`, `reasoningMode`, `briefFile`, `briefAddFile` and `debug`. `argvOf` previews flags; `extraArgs` passes additional flags. `env` replaces the child's environment; spread the host's to keep `PATH` and `HOME`: `env: { ...process.env, MY_VAR: '1' }`.
 
 ## How the SDK finds Mercury
 

@@ -85,7 +85,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`run()` returns an async row iterator with listeners. Its `session`, `outcome` and `exit` are awaitable; `rows` retains received rows. Whole blocks arrive as `text`; `partial=True` also streams `text_delta`. `outcome` settles after the process exits and owned tool servers close. `run_sync` returns `RunResult(outcome, rows, exit)`. `connect_sync` returns a typed `SyncSession` with the same control methods and blocking row iteration. Use it as a context manager; host callbacks run on its background loop and must not call the synchronous wrapper recursively.
+`run()` returns an async row iterator with listeners. Its `session`, `outcome` and `exit` are awaitable; `rows` retains received rows. Leaving `async for` does not stop the run: call `interrupt()` or `close()`. Whole blocks arrive as `text`; `partial=True` also streams `text_delta`. `outcome` settles after the process exits and owned tool servers close. `run_sync` returns `RunResult(outcome, rows, exit)`. `connect_sync` returns a typed `SyncSession` with the same control methods and blocking row iteration. Use it as a context manager; host callbacks run on its background loop and must not call the synchronous wrapper recursively.
 
 ## Bound retries and show progress
 
@@ -125,6 +125,8 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+`connect(partial=True)` streams `text_delta` rows on a session too. Every outcome carries `cost_usd`, `usage` and `models` for its turn; `(await session.facts())['usage']` is the session's total.
+
 ### Queue, steer and withdraw
 
 `prompt` awaits its own correlated turn. Only one prompt wait may be active; `steer(content, id=..., schema=...)` queues priority `now` and `follow_up(content, id=..., schema=...)` queues `later`; both keyword options are optional. `send_prompt`, `send_shell` and `send_note` expose ids and all priorities; `withdraw(id)` removes queued input, and a `prompt` waiting on it raises `MercuryError('prompt: withdrawn')`.
@@ -132,6 +134,12 @@ asyncio.run(main())
 ### Cancel a wait or end a turn
 
 Cancelling the awaiting task cancels the wait, not the turn; `interrupt()` ends the turn. `connect(timeout=seconds)` bounds a boot that never answers; cancelling the awaiting task ends the child too.
+
+### Limits on a session
+
+On `connect`, `max_time` is the lifetime of the session from its start, the time between prompts included; once it has passed, every turn ends `time_limit`. To bound one turn use `prompt(content, timeout=seconds, interrupt_on_cancel=True)`. `budget_usd` on `connect` is the session's total, and `max_turns` is per prompt.
+
+A session keeps every row it receives in `rows` unless `max_rows` is set; with it the oldest rows are dropped and the `session` row is kept. A host that runs for long sets `max_rows` or calls `clear_rows()`.
 
 ### A prompt sent while a turn is running
 
@@ -149,6 +157,27 @@ Typed `request(method, params, timeout=seconds)` and `notify` cover protocol 1, 
 ### Host callbacks
 
 `on_permission_request` and `on_elicitation` receive `RequestContext` with `id` and a `cancelled` event; absent handlers deny and decline respectively. `on_read_text_file` and `on_write_text_file` route native file tools to host buffers and infer their capabilities. The equivalent `handlers` entries work too. Supplying all five `terminal/*` handlers infers terminal support; partial terminal sets do not. Explicit `capabilities` override inference.
+
+### A question from the model
+
+When the model asks a question, the ask arrives on `on_permission_request` with `tool_name: 'AskUserQuestion'` and the questions in `input.questions` (each with `question`, `header`, `options[].label` and `multiSelect`). Answer by allowing it with `input.answers`, a map from each question's text to the chosen label; the model then reads that its questions were answered. `on_elicitation` is a different thing: a form or an address an MCP server asks for.
+
+```python
+import asyncio
+from typing import Any
+from mercury_cli_sdk import PermissionRequestParams, PermissionRequestResult, RequestContext, allow_permission, connect, deny_permission
+
+def answer(ask: PermissionRequestParams, context: RequestContext) -> PermissionRequestResult:
+    if ask['tool_name'] != 'AskUserQuestion': return deny_permission('Read-only host')
+    questions: list[dict[str, Any]] = ask['input']['questions']
+    answers = {question['question']: question['options'][0]['label'] for question in questions}
+    return allow_permission(input={**ask['input'], 'answers': answers})
+
+async def main() -> None:
+    async with await connect(on_permission_request=answer) as session:
+        print((await session.prompt('Set up the database')).get('answer'))
+asyncio.run(main())
+```
 
 ### File checkpoints
 
@@ -291,7 +320,7 @@ A completed `structured` is decoded by the descriptor and read once more by the 
 
 ## Launch options
 
-`RunOptions` includes `replay_to`, `restore_files`, `worktree`, `reasoning_mode`, `brief_file`, `brief_add_file` and `debug`. The keyword options of `run`, `run_sync`, `connect`, `connect_sync` and `prewarm` are typed by `RunKwargs` and `ConnectKwargs`, so a type checker reports a wrong name or value. `argv_of` previews flags; `extra_args` passes additional flags.
+`RunOptions` includes `replay_to`, `restore_files`, `worktree`, `reasoning_mode`, `brief_file`, `brief_add_file` and `debug`. The keyword options of `run`, `run_sync`, `connect`, `connect_sync` and `prewarm` are typed by `RunKwargs` and `ConnectKwargs`, so a type checker reports a wrong name or value. `argv_of` previews flags; `extra_args` passes additional flags. `env` replaces the child's environment; spread the host's to keep `PATH` and `HOME`: `env={**os.environ, 'MY_VAR': '1'}`.
 
 ## How the SDK finds Mercury
 
