@@ -12,11 +12,7 @@ import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { referenceReadDecision } from '../../integrations/resources/referencePaths.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-} from './rows.js'
+import { INSPECT_TOOL_META } from '../kit/meta/inspect.js'
 
 const INSPECT_TOOL_NAME = 'Inspect' as const
 
@@ -64,15 +60,9 @@ Kinds: ${await kindsLine()}.
 models — mercury://models lists reachable models live; mercury://models/known lists this build's pin tables, not reachability.
 seat — mercury://seat gives this turn's model, effort, posture and session engine history with switch times.`
   },
-  userFacingName() {
-    return 'Inspect'
-  },
-  getToolUseSummary(input?: Partial<Input>) {
-    return input?.ref ?? null
-  },
-  isReadOnly() {
-    return true
-  },
+  userFacingName: INSPECT_TOOL_META.userFacingName,
+  getToolUseSummary: INSPECT_TOOL_META.getToolUseSummary,
+  isReadOnly: INSPECT_TOOL_META.isReadOnly,
   isConcurrencySafe() {
     return true
   },
@@ -93,9 +83,6 @@ seat — mercury://seat gives this turn's model, effort, posture and session eng
   get inputSchema(): SchemaType {
     return inputSchema()
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result ?? ''
   },

@@ -10,9 +10,8 @@ import { useTerminalSize } from '../../../screen/fullscreen-layout/useTerminalSi
 import { Select } from '../../../screen/select/Select.js'
 import { useKeybinding } from '../../../screen/keys/useKeybinding.js'
 import { resolveThemeName } from '../resolveThemeName.js'
-import { PowerShellTool } from '../../../tools/powershell/PowerShellTool.js'
 import { POWERSHELL_TOOL_NAME } from '../../../tools/kit/names/powershell.js'
-import { isAllowlistedCommand } from '../../../tools/powershell/readOnlyValidation.js'
+import { isAllowlistedCommand } from '../../../platform/shell/powershell/readOnlyValidation.js'
 import { getCompoundCommandPrefixesStatic } from '../../rules/shell-commands/staticPrefix.js'
 import { shouldShowAlwaysAllowOptions } from '../../rules/permissionsLoader.js'
 import type { Message } from '../../../engine/message-shapes/message.js'
@@ -38,7 +37,7 @@ export function PowerShellPermissionRequest({
   onDone,
   onReject,
 }: PermissionRequestProps): React.ReactNode {
-  const { command }: PowerShellCardInput = PowerShellTool.inputSchema.parse(toolUseConfirm.input)
+  const { command }: PowerShellCardInput = (toolUseConfirm.tool.inputSchema as { parse: (v: unknown) => PowerShellCardInput }).parse(toolUseConfirm.input)
   const description = toolUseConfirm.description
 
   usePermissionRequestLogging(toolUseConfirm)

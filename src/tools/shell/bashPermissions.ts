@@ -16,7 +16,6 @@ import { createPermissionRequestMessage } from '../../permissions/rules/decision
 import { getRuleByContentsForToolName } from '../../permissions/rules/decision/rules.js'
 import { permissionRuleValueFromString, permissionRuleValueToString } from '../../permissions/rules/permissionRuleParser.js'
 import {
-  knownShellCommandPrefix,
   suggestionForExactCommand,
   suggestionForPrefix,
 } from '../../permissions/rules/shellRuleMatching.js'
@@ -63,7 +62,7 @@ import { shellLeaseDenial } from './leaseTargets.js'
 import { gitArgs, gitSubcommandIndex } from '../../platform/git/spawnArgs.js'
 import { isCurrentDirectoryBareGitRepo } from '../../platform/git/git.js'
 import { posix as posixPath } from 'node:path'
-import { stripLeadingSafeEnvVars } from '../../permissions/rules/safeWrappers.js'
+import { suggestedCommandPrefix } from '../../platform/shell/bash/prefix.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { refusalWithReason } from '../../permissions/rules/ruleReason.js'
 
@@ -80,25 +79,7 @@ type BashInput = {
 }
 
 
-function suggestedCommandPrefix(command: string): string | null {
-  let current = command.trim()
-  for (;;) {
-    const next = stripLeadingSafeEnvVars(current).trim()
-    if (next === current) break
-    current = next
-  }
-  return knownShellCommandPrefix(current)
-}
-
-export function getSimpleCommandPrefix(command: string): string | null {
-  const prefix = suggestedCommandPrefix(command)
-  return prefix !== null && prefix.includes(' ') ? prefix : null
-}
-
-export function getFirstWordPrefix(command: string): string | null {
-  const prefix = suggestedCommandPrefix(command)
-  return prefix !== null && !prefix.includes(' ') ? prefix : null
-}
+export { getFirstWordPrefix, getSimpleCommandPrefix } from '../../platform/shell/bash/prefix.js'
 
 function normalizedWords(command: string): string[][] {
   const parsed = preparedSecurityParse(command)
