@@ -5,7 +5,7 @@ import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
 
 const DEFAULTS_SOURCE = 'https://developers.openai.com/api/docs/guides/prompt-caching (read 2026-12-09)'
 const DEFAULTS_QUOTE = 'Organizations _without_ Zero Data Retention enabled default to `24h`. Organizations _with_ Zero Data Retention enabled default to `in_memory`.'
-const WHERE = `the OpenAI Responses request is built by buildOpenaiResponsesRequest in src/models/roads/openai/openaiWire.ts, called from src/models/roads/openai/call-model/prepareTurn.ts; Mercury sends no cache-lifetime field, so the organization's own default applies: "${DEFAULTS_QUOTE}" (${DEFAULTS_SOURCE})`
+const WHERE = `the OpenAI Responses request is built by buildOpenaiResponsesRequest in src/models/roads/openai/responsesBridge.ts, called from src/models/roads/openai/call-model/prepareTurn.ts; Mercury sends neither prompt_cache_retention nor prompt_cache_options, so on GPT-5.5 and earlier the organization's own default applies: "${DEFAULTS_QUOTE}" (${DEFAULTS_SOURCE}); on GPT-5.6 and later the lifetime is the 30-minute default, or the ttl openaiSystemText.ts puts on the prefix breakpoint when routing.openai.promptCacheTtl is 12h`
 const MODELS = ['gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.2', 'gpt-4.1', 'gpt-5.6-sol', 'gpt-6-sol']
 
 let failures = 0

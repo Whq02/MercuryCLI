@@ -13,7 +13,7 @@ import { hostRunner } from '../lib/runnerHost.ts'
 const MODEL = 'gpt-6-sol'
 const CARRIED = 'ContextLeft'
 const WHERE =
-  'on the OpenAI Responses road with hosted tool_search, carryFoldPrefix in src/engine/compaction/cacheEpoch.ts and planToolPayload in src/models/roads/toolEconomy.ts must keep loaded deferred tools deferred in tools, and prepareTurn.ts / responsesBridge.ts must carry them across the fold as a developer additional_tools input item'
+  'on the OpenAI Responses road with hosted tool_search, carryFoldPrefix in src/engine/compaction/cacheEpoch.ts and planToolPayload in src/models/roads/toolEconomy.ts must keep loaded deferred tools deferred in tools, and prepareTurn.ts / responsesBridge.ts must carry them across the fold as a developer additional_tools input item after the leading messages openaiSystemText.ts decides'
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -23,7 +23,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 
 type Tool = { type?: string; name?: string; defer_loading?: boolean; description?: string; parameters?: unknown; strict?: boolean }
 type InputItem = { type?: string; role?: string; call_id?: string; output?: unknown; tools?: Tool[]; content?: unknown }
-type Body = { model?: string; instructions?: string; tools?: Tool[]; input?: InputItem[] }
+type Body = { model?: string; tools?: Tool[]; input?: InputItem[] }
 
 const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value) ?? 'undefined').digest('hex').slice(0, 12)
 const sse = (events: unknown[]): Response =>
@@ -238,7 +238,11 @@ console.log('\nopenai-native: hosted tool_search across a compaction')
     const [req1, req2, postFold1, postFold2, turn2] = main as [Body, Body, Body, Body, Body]
     check('openai-native: before the fold, tools carry hosted tool_search and ContextLeft is deferred', hasHostedSearch(req1) && isDeferredOnWire(req1, CARRIED) && isDeferredOnWire(req2, CARRIED), JSON.stringify({ hosted: hasHostedSearch(req1), deferred1: isDeferredOnWire(req1, CARRIED), deferred2: isDeferredOnWire(req2, CARRIED) }))
     check('openai-native: across the fold, tools stay byte-for-byte identical with ContextLeft still deferred', hash(postFold1.tools) === hash(req2.tools) && isDeferredOnWire(postFold1, CARRIED), JSON.stringify({ beforeHash: hash(req2.tools), afterHash: hash(postFold1.tools), deferredAfter: isDeferredOnWire(postFold1, CARRIED), fullAfter: isListedFullOnWire(postFold1, CARRIED) }))
-    check('openai-native: across the fold, instructions stay byte-for-byte identical', postFold1.instructions === req2.instructions, JSON.stringify({ before: hash(req2.instructions), after: hash(postFold1.instructions) }))
+    check(
+      'openai-native: across the fold, the first developer message stays byte-for-byte identical, its prompt_cache_breakpoint with it',
+      postFold1.input?.[0]?.role === 'developer' && JSON.stringify(postFold1.input[0]).includes('"prompt_cache_breakpoint":{"mode":"explicit"}') && hash(postFold1.input[0]) === hash(req2.input?.[0]),
+      JSON.stringify({ role0: postFold1.input?.[0]?.role, before: hash(req2.input?.[0]), after: hash(postFold1.input?.[0]) }),
+    )
     const added1 = additionalToolsOf(postFold1)
     const carriedDef = added1[0]?.item.tools?.find(tool => tool.type === 'function' && tool.name === CARRIED)
     check(
@@ -250,7 +254,7 @@ console.log('\nopenai-native: hosted tool_search across a compaction')
     const leadingAfter = (postFold1.input ?? []).slice(0, Math.max(at, 0))
     const leadingBefore = (req2.input ?? []).slice(0, Math.max(at, 0))
     check(
-      'openai-native: the item follows the leading messages, which are byte-for-byte those sent before the fold, and is exactly type, role and tools',
+      'openai-native: the item follows the leading messages, which are byte-for-byte those sent before the fold, and is exactly type, role and tools, with no prompt_cache_breakpoint',
       at > 0 &&
         leadingAfter.every(item => item.type === 'message') &&
         hash(leadingAfter) === hash(leadingBefore) &&

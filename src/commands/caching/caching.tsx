@@ -15,6 +15,7 @@ import {
 } from '../../platform/substrate/startupMenu.js'
 import { flagSpellings } from '../../platform/substrate/flagRegistry.js'
 import { CACHE_COST } from '../../platform/cache-clock/cacheClockCore.js'
+import { getInitialSettings } from '../../platform/settings/settings.js'
 import { providerDisplayName, type CallModelRoute } from '../../models/roads/routeLaw.js'
 import { DEEPSEEK_DISPLAY_PINS } from '../../models/facts/pins/deepseekPins.js'
 import { KIMI_DISPLAY_PINS } from '../../models/facts/pins/kimiPins.js'
@@ -81,9 +82,11 @@ function familyRows(): FamilyCachingRow[] {
     {
       route: 'openai',
       lines: [
-        'automatic for prompts ≥1,024 tokens — no code changes, nothing to adjust',
-        "GPT-5.6+: 30m TTL by default — prompt_cache_options.ttl also offers '12h', not asked for",
-        'cached input 0.1× (GPT-6.1/6.2: 0.05×) · GPT-5.6+ cache writes 1.25× (observed 2026-11-17)',
+        'automatic for prompts ≥1,024 tokens — no code changes',
+        getInitialSettings().routing?.openai?.promptCacheTtl === '12h'
+          ? 'GPT-5.6+ with an API key: shared prefix marked, kept 12h (routing.openai.promptCacheTtl) · writes 2.5×'
+          : 'GPT-5.6+ with an API key: shared prefix marked, kept 30m · routing.openai.promptCacheTtl 12h keeps it 12h',
+        'cached input 0.1× (GPT-6.1/6.2: 0.05×) · GPT-5.6+ cache writes 1.25× for 30m, 2.5× for 12h (observed 2026-12-10)',
       ],
     },
     {

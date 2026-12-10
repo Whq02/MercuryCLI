@@ -194,7 +194,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
 
   const contract = resolveBehaviourContract([...systemPrompt])
   const promptCacheTtl = getInitialSettings().routing?.openai?.promptCacheTtl ?? '30m'
-  const systemText = openaiSystemText(contract, modelId, auth.account.kind, promptCacheTtl)
+  const systemText = () => openaiSystemText(contract, modelId, auth.account.kind, promptCacheTtl)
   const promptCacheKey = mintCacheDomainKey({
     providerScope: `openai:${auth.account.kind}`,
     servedModel: modelId,
@@ -217,7 +217,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   const carriedTools = apiTools.filter(tool => carriedNames.has(tool.name))
   const buildRequest = (wireEffort: string | undefined) => fitWireImages(buildOpenaiResponsesRequest({
     model: modelId,
-    ...systemText,
+    ...systemText(),
     messages: bridge.rows,
     tools: apiTools,
     ...(wireEffort ? { reasoningEffort: wireEffort } : {}),
@@ -234,7 +234,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   let request = buildRequest(profile.wireEffort)
 
   recordPromptState({
-    system: [{ text: systemText.developer ?? request.instructions ?? '' }],
+    system: [{ text: systemText().developer ?? request.instructions ?? '' }],
     toolSchemas: apiTools,
     querySource: options.querySource,
     model: modelId,
