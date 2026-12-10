@@ -29,6 +29,7 @@ type ModelCosts = {
   outputTokens: number
   promptCacheWriteTokens: number
   promptCacheReadTokens: number
+  longWritePerInput?: number
   webSearchRequests: number
 }
 
@@ -41,6 +42,7 @@ export interface ResolvedModelPricing {
 
 const WEB_SEARCH_PER_REQUEST = 0.01
 const OPENAI_WEB_SEARCH_TOOL_PER_CALL = 0.01
+const OPENAI_12H_WRITE_PER_INPUT = 2.5
 
 function tierFromInputOutput(input: number, output: number): ModelCosts {
   return {
@@ -254,8 +256,9 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
   anthropic: (model, promptTokens) => firstPartyPricing(model, promptTokens),
   openai: (model, promptTokens, startedAtMs) => {
     const pin = gptDisplayPin(model)
-    const tier = pin === undefined ? undefined : engineTier(gptPriceTierFor(pin, promptTokens, utcDayOf(startedAtMs)))
-    return recorded(tier === undefined ? undefined : { ...tier, webSearchRequests: OPENAI_WEB_SEARCH_TOOL_PER_CALL })
+    const price = pin === undefined ? undefined : gptPriceTierFor(pin, promptTokens, utcDayOf(startedAtMs))
+    const tier = engineTier(price)
+    return recorded(tier === undefined ? undefined : { ...tier, ...(price?.cacheWritePerMtok !== undefined ? { longWritePerInput: OPENAI_12H_WRITE_PER_INPUT } : {}), webSearchRequests: OPENAI_WEB_SEARCH_TOOL_PER_CALL })
   },
   zai: model => recorded(engineTier(glmPricePin(model))),
   moonshot: model => recorded(engineTier(kimiDisplayPin(model))),
@@ -337,13 +340,13 @@ export function calculateUSDCost(resolvedModel: string, usage: UsageLike): numbe
   const output = usageCount(usage.output_tokens)
   const reads = usageCount(usage.cache_read_input_tokens)
   const writes = usageCount(usage.cache_creation_input_tokens)
-  const hour = Math.min(writes, usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
+  const longWrites = Math.min(writes, usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
   const searches = usageCount(usage.server_tool_use?.web_search_requests)
   const costs = getModelCosts(resolvedModel, { promptTokens: input + reads + writes, startedAtMs: usage.request_started_at_ms })
-  const hourPrice = operatorModelFacts(resolvedModel)?.prices?.cacheWrite ?? 2 * costs.inputTokens
+  const longWritePrice = operatorModelFacts(resolvedModel)?.prices?.cacheWrite ?? (costs.longWritePerInput ?? 2) * costs.inputTokens
   return input * costs.inputTokens / 1_000_000 +
     output * costs.outputTokens / 1_000_000 +
     reads * costs.promptCacheReadTokens / 1_000_000 +
-    (writes - hour) * costs.promptCacheWriteTokens / 1_000_000 +
-    hour * hourPrice / 1_000_000 + searches * costs.webSearchRequests
+    (writes - longWrites) * costs.promptCacheWriteTokens / 1_000_000 +
+    longWrites * longWritePrice / 1_000_000 + searches * costs.webSearchRequests
 }
