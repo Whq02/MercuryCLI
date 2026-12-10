@@ -645,6 +645,7 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
           conflict: { entry: { id: 'seq:1', kind: 'rule', text: 'Keep views pure' } },
         },
       },
+      { label: 'refused-no-conflict', value: { op: 'supersede', ok: false, code: 'not-found' } },
     ],
     errors: [{ label: 'plain', value: 'Fact not found' }],
   },

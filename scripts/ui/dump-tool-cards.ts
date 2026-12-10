@@ -776,6 +776,27 @@ export async function runToolCardDump(options: {
             [120],
           ],
           [
+            'PermissionRequest(Browser,click-origin-noscope)',
+            () =>
+              React.createElement(PermissionRequest as any, {
+                toolUseConfirm: makeConfirm(browserTool, { op: 'click', selector: '#ok' }, 'pr-browser-click-origin', {
+                  suggestions: [
+                    {
+                      type: 'addRules',
+                      rules: [{ toolName: 'Browser', ruleContent: 'origin:https://example.com' }],
+                      behavior: 'allow',
+                      destination: 'localSettings',
+                    },
+                  ],
+                }),
+                toolUseContext: fakeContext,
+                onDone: () => {},
+                onReject: () => {},
+                verbose: false,
+              }),
+            [120],
+          ],
+          [
             'PermissionRequest(Browser,null-use)',
             () =>
               React.createElement(PermissionRequest as any, {
