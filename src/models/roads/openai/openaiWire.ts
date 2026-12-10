@@ -1,6 +1,7 @@
 
 import type { ResponsesNamedToolChoice } from '../toolRules.js'
 import type { StreamCutForensicsV1 } from './streamCutForensics.js'
+import { requestCarriesCacheBreakpoint } from './openaiCacheBreakpoint.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { captureRejectedOpenaiRequest } from '../../../engine/requests/dumpPrompts.js'
 import { getOwnerContext } from '../../../engine/run-owner/ownerContext.js'
@@ -449,6 +450,9 @@ function isSelfRecovering4xx(
       return rec?.type === 'reasoning' && typeof rec.encrypted_content === 'string'
     })
   ) {
+    return true
+  }
+  if (/prompt_cache_breakpoint/.test(wireMessage) && requestCarriesCacheBreakpoint(request)) {
     return true
   }
   if (

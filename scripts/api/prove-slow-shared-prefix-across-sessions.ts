@@ -39,9 +39,73 @@ function prefixLeaks(text: string, sessionId: string): string[] {
   return hits
 }
 
-type Captured = { road: string; tag: string; sessionId: string; path: string; body: Record<string, unknown>; cacheRead: number; cacheWrite: number }
+type Captured = { road: string; tag: string; sessionId: string; path: string; body: Record<string, unknown>; cacheRead: number; cacheWrite: number; readAt?: string }
 const captured: Captured[] = []
 const cacheStore = new Map<string, number>()
+
+const OPENAI_CACHE_PAGE = 'https://developers.openai.com/api/docs/guides/prompt-caching (read 2026-12-10), GPT-5.6 and later'
+const OPENAI_MIN_CACHEABLE_TOKENS = 1024
+type ResponsesItem = { type?: string; role?: string; content?: Array<Record<string, unknown>> }
+type ResponsesBoundary = { at: 'explicit breakpoint' | 'message ending' | 'initial developer messages'; key: string; tokens: number; ttl?: string }
+
+function responsesBoundaries(road: string, body: Record<string, unknown>): { writes: ResponsesBoundary[]; lookups: ResponsesBoundary[]; input: number } {
+  const items = Array.isArray(body.input) ? (body.input as ResponsesItem[]) : []
+  const prefix = createHash('sha256').update(JSON.stringify([road, body.model ?? '', body.instructions ?? '', body.tools ?? []]))
+  let tokens = estTok(body.instructions ?? '') + estTok(body.tools ?? [])
+  const explicit: ResponsesBoundary[] = []
+  const endings: ResponsesBoundary[] = []
+  let developerBlock: ResponsesBoundary | undefined
+  let leading = true
+  items.forEach((item, index) => {
+    const isMessage = item.type === 'message' && Array.isArray(item.content)
+    if (isMessage) {
+      prefix.update(JSON.stringify([item.type, item.role]))
+      for (const block of item.content!) {
+        const { prompt_cache_breakpoint: mark, ...sent } = block as { prompt_cache_breakpoint?: { mode?: string; ttl?: string } }
+        prefix.update(JSON.stringify(sent))
+        tokens += estTok(sent)
+        if (mark?.mode === 'explicit') explicit.push({ at: 'explicit breakpoint', key: prefix.copy().digest('hex'), tokens, ttl: mark.ttl ?? '30m' })
+      }
+    } else {
+      prefix.update(JSON.stringify(item))
+      tokens += estTok(item)
+    }
+    const ending = (at: ResponsesBoundary['at']): ResponsesBoundary => ({ at, key: prefix.copy().digest('hex'), tokens, ttl: '30m' })
+    const next = items[index + 1]
+    const developer = isMessage && item.role === 'developer'
+    if (leading && developer && !(next?.type === 'message' && next.role === 'developer')) {
+      developerBlock = ending('initial developer messages')
+      endings.push(developerBlock)
+    }
+    if (!developer) leading = false
+    if (isMessage && item.role === 'user') endings.push(ending('message ending'))
+    if (item.type === 'function_call_output' && next?.type !== 'function_call_output') endings.push(ending('message ending'))
+  })
+  const implicit = endings.at(-1)
+  const cacheable = (boundary: ResponsesBoundary | undefined): boundary is ResponsesBoundary => boundary !== undefined && boundary.tokens >= OPENAI_MIN_CACHEABLE_TOKENS
+  return {
+    writes: [...explicit, implicit].filter(cacheable),
+    lookups: [...explicit.slice(0, 2), ...explicit.slice(-50), implicit, ...endings.slice(-21, -1), developerBlock].filter(cacheable),
+    input: tokens,
+  }
+}
+
+function responsesCacheTurn(store: Map<string, number>, road: string, body: Record<string, unknown>): { read: number; readAt: string; write: number; write12h: number; input: number } {
+  const { writes, lookups, input } = responsesBoundaries(road, body)
+  const hit = lookups.filter(boundary => store.has(boundary.key)).sort((a, b) => b.tokens - a.tokens)[0]
+  const read = hit?.tokens ?? 0
+  const fresh = writes.filter(boundary => !store.has(boundary.key))
+  for (const boundary of fresh) store.set(boundary.key, boundary.tokens)
+  const beyondRead = (boundaries: ResponsesBoundary[]): number => Math.max(0, ...boundaries.map(boundary => boundary.tokens - read))
+  const write = beyondRead(fresh)
+  return { read, readAt: hit?.at ?? '', write, write12h: Math.min(write, beyondRead(fresh.filter(boundary => boundary.ttl === '12h'))), input }
+}
+
+function withoutBreakpoints(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutBreakpoints)
+  if (value === null || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'prompt_cache_breakpoint').map(([key, inner]) => [key, withoutBreakpoints(inner)]))
+}
 let currentRoad = ''
 let currentTag = ''
 
@@ -124,14 +188,8 @@ const server = Bun.serve({
     }
 
     if (path.endsWith('/responses')) {
-      const prefixObj = { road: currentRoad, tools: body.tools ?? [], instructions: body.instructions ?? '' }
-      const key = sha(prefixObj)
-      const tokens = estTok(body.tools ?? []) + estTok(body.instructions ?? '')
-      const hit = cacheStore.has(key)
-      const cacheRead = hit ? cacheStore.get(key)! : 0
-      const cacheWrite = hit ? 0 : tokens
-      if (!hit) cacheStore.set(key, tokens)
-      captured.push({ road: currentRoad, tag: currentTag, sessionId: '', path, body, cacheRead, cacheWrite })
+      const cache = responsesCacheTurn(cacheStore, currentRoad, body)
+      captured.push({ road: currentRoad, tag: currentTag, sessionId: '', path, body, cacheRead: cache.read, cacheWrite: cache.write, readAt: cache.readAt })
       const id = `resp_${randomUUID()}`
       const isSummary = raw.includes('Produce the summary now.')
       const isReadTrigger = currentRoad === 'openai-fold' && !isSummary && captured.filter(c => c.road === 'openai-fold').length === 1
@@ -147,7 +205,7 @@ const server = Bun.serve({
             { type: 'response.created', response: { id, model: body.model } },
             { type: 'response.output_text.delta', delta: isSummary ? 'Where Work Stands: folded README read.' : 'OK' },
             { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: isSummary ? 'Where Work Stands: folded README read.' : 'OK' }] } },
-            { type: 'response.completed', response: { id, model: body.model, usage: { input_tokens: tokens + 200, output_tokens: 4, input_tokens_details: { cached_tokens: cacheRead } } } },
+            { type: 'response.completed', response: { id, model: body.model, usage: { input_tokens: cache.input, output_tokens: 4, input_tokens_details: { cached_tokens: cache.read, cache_write_tokens: cache.write, cache_write_tokens_details: { ttl_30m_tokens: cache.write - cache.write12h, ttl_12h_tokens: cache.write12h } } } } },
           ]
       return new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
@@ -307,15 +365,21 @@ try {
     const res1 = rows.find(r => r.tag === 'resume1')
     const res2 = rows.find(r => r.tag === 'resume2')
     if (s1 && s2 && res1 && res2) {
-      const i1 = String(s1.body.instructions ?? '')
-      const i2 = String(s2.body.instructions ?? '')
-      check('openai-key: tools and instructions are byte-identical across sessions', sha(s1.body.tools) === sha(s2.body.tools) && i1 === i2 && i1.length > 0, JSON.stringify({ toolsEq: sha(s1.body.tools) === sha(s2.body.tools), i1Hash: sha(i1), i2Hash: sha(i2) }))
-      check('openai-key: second session first request reads the cached prefix (cached_tokens > 0)', s2.cacheRead > 0 && s2.cacheWrite === 0, JSON.stringify({ cacheRead: s2.cacheRead, cacheWrite: s2.cacheWrite }))
+      type WireItem = { role?: string; content?: Array<{ text?: string; prompt_cache_breakpoint?: unknown }> }
+      const input1 = (s1.body.input as WireItem[]) ?? []
+      const input2 = (s2.body.input as WireItem[]) ?? []
+      const i1 = input1[0]?.role === 'developer' ? String(input1[0].content?.[0]?.text ?? '') : ''
+      const i2 = input2[0]?.role === 'developer' ? String(input2[0].content?.[0]?.text ?? '') : ''
+      check('openai-key: tools and the first developer message, marked { mode: explicit }, are byte-identical across sessions', sha(s1.body.tools) === sha(s2.body.tools) && sha(input1[0]) === sha(input2[0]) && i1.length > 0 && JSON.stringify(input2[0]?.content?.[0]?.prompt_cache_breakpoint) === '{"mode":"explicit"}', JSON.stringify({ toolsEq: sha(s1.body.tools) === sha(s2.body.tools), d1: sha(input1[0]), d2: sha(input2[0]), mark: input2[0]?.content?.[0]?.prompt_cache_breakpoint ?? null }))
+      check('openai-key: second session first request reads the cached prefix (cached_tokens > 0)', s2.cacheRead > 0 && s2.readAt === 'explicit breakpoint', JSON.stringify({ cacheRead: s2.cacheRead, readAt: s2.readAt, cacheWrite: s2.cacheWrite }))
+      const unmarked = new Map<string, number>()
+      responsesCacheTurn(unmarked, 'unmarked', withoutBreakpoints(s1.body) as Record<string, unknown>)
+      const control = responsesCacheTurn(unmarked, 'unmarked', withoutBreakpoints(s2.body) as Record<string, unknown>)
+      check('openai-key: the same two requests without the breakpoint read nothing, so the read is the breakpoint\'s', control.read === 0, `${JSON.stringify(control)} — ${OPENAI_CACHE_PAGE}: a prefix is written where an explicit breakpoint ends it and at the latest user message or tool result, and read only at one of the request's own boundaries`)
       const leaks = [...prefixLeaks(i1, s1.sessionId), ...prefixLeaks(i2, s2.sessionId)]
-      check('openai-key: instructions carry rules (Runtime posture, gitRules, Working directory) and zero session facts', leaks.length === 0 && i2.indexOf('Working directory:') > 0 && i2.includes('# Runtime posture') && i2.includes('gitRules:'), JSON.stringify({ leaks, wdAt: i2.indexOf('Working directory:'), hasPosture: i2.includes('# Runtime posture'), hasGitRules: i2.includes('gitRules:') }))
-      const input2 = (s2.body.input as Array<{ role?: string; content?: Array<{ text?: string }> }>) ?? []
-      const dev0Text = input2[0]?.role === 'developer' ? String(input2[0].content?.[0]?.text ?? '') : ''
-      check('openai-key: session facts ride in input[0] with role: developer (not user)', input2[0]?.role === 'developer' && dev0Text.includes('# Lineage') && dev0Text.includes('Scratchpad directory:') && dev0Text.includes('Add between-openai'), JSON.stringify({ role0: input2[0]?.role, head: dev0Text.slice(0, 120) }))
+      check('openai-key: the marked developer message carries rules (Runtime posture, gitRules, Working directory) and zero session facts', leaks.length === 0 && i2.indexOf('Working directory:') > 0 && i2.includes('# Runtime posture') && i2.includes('gitRules:'), JSON.stringify({ leaks, wdAt: i2.indexOf('Working directory:'), hasPosture: i2.includes('# Runtime posture'), hasGitRules: i2.includes('gitRules:') }))
+      const factsText = input2[1]?.role === 'developer' ? String(input2[1].content?.[0]?.text ?? '') : ''
+      check('openai-key: session facts ride unmarked in input[1] with role: developer (not user)', input2[1]?.role === 'developer' && input2[1].content?.[0]?.prompt_cache_breakpoint === undefined && factsText.includes('# Lineage') && factsText.includes('Scratchpad directory:') && factsText.includes('Add between-openai'), JSON.stringify({ role1: input2[1]?.role, head: factsText.slice(0, 120) }))
       const res1Wire = JSON.stringify(res1.body)
       const res2Wire = JSON.stringify(res2.body)
       check('openai-key: resuming s1 sends # Lineage and Scratchpad directory exactly once with s1 id', countOccurrences(res1Wire, '# Lineage') === 1 && countOccurrences(res1Wire, 'Scratchpad directory:') === 1 && res1Wire.includes(r1.sessionId), JSON.stringify({ lineage: countOccurrences(res1Wire, '# Lineage'), scratch: countOccurrences(res1Wire, 'Scratchpad directory:') }))
@@ -394,8 +458,8 @@ try {
     if (oReq && gReq) {
       const oWire = JSON.stringify(oReq)
       const gWire = JSON.stringify(gReq)
-      const oInput = (oReq.input as Array<{ role?: string }>) ?? []
-      check('road-switch: OpenAI carries session facts exactly once in developer role after switching from Anthropic', oInput[0]?.role === 'developer' && countOccurrences(oWire, '# Lineage') === 1 && countOccurrences(oWire, 'Scratchpad directory:') === 1, JSON.stringify({ role0: oInput[0]?.role, lineage: countOccurrences(oWire, '# Lineage'), scratch: countOccurrences(oWire, 'Scratchpad directory:') }))
+      const oFacts = ((oReq.input as Array<{ role?: string }>) ?? []).find(item => JSON.stringify(item).includes('# Lineage'))
+      check('road-switch: OpenAI carries session facts exactly once in developer role after switching from Anthropic', oFacts?.role === 'developer' && countOccurrences(oWire, '# Lineage') === 1 && countOccurrences(oWire, 'Scratchpad directory:') === 1, JSON.stringify({ factsRole: oFacts?.role, lineage: countOccurrences(oWire, '# Lineage'), scratch: countOccurrences(oWire, 'Scratchpad directory:') }))
       check('road-switch: Gemini carries session facts exactly once after switching from OpenAI', countOccurrences(gWire, '# Lineage') === 1 && countOccurrences(gWire, 'Scratchpad directory:') === 1, JSON.stringify({ lineage: countOccurrences(gWire, '# Lineage'), scratch: countOccurrences(gWire, 'Scratchpad directory:') }))
     }
   }
@@ -440,12 +504,15 @@ try {
       await runner.stop()
     }
     const foldReqs = captured.filter(r => r.road === 'openai-fold' && !JSON.stringify(r.body).includes('Produce the summary now.'))
-    const postFold = foldReqs.at(-1)?.body
-    if (postFold) {
+    const afterFold = foldReqs.at(-1)
+    const postFold = afterFold?.body
+    if (afterFold && postFold) {
       const wire = JSON.stringify(postFold)
       const input = (postFold.input as Array<{ role?: string; content?: Array<{ text?: string }> }>) ?? []
+      const facts = input.find(item => JSON.stringify(item).includes('# Lineage'))
       const firstUserText = JSON.stringify(input.find(item => item.role === 'user') ?? {})
-      check('openai-fold: after compaction, developer session block appears exactly once and first user message is the fold summary', foldReqs.length >= 2 && input[0]?.role === 'developer' && countOccurrences(wire, '# Lineage') === 1 && countOccurrences(wire, 'Scratchpad directory:') === 1 && firstUserText.includes('context window turned over'), JSON.stringify({ reqs: foldReqs.length, role0: input[0]?.role, lineage: countOccurrences(wire, '# Lineage'), scratch: countOccurrences(wire, 'Scratchpad directory:'), summary: firstUserText.includes('context window turned over') }))
+      check('openai-fold: after compaction, developer session block appears exactly once and first user message is the fold summary', foldReqs.length >= 2 && facts?.role === 'developer' && countOccurrences(wire, '# Lineage') === 1 && countOccurrences(wire, 'Scratchpad directory:') === 1 && firstUserText.includes('context window turned over'), JSON.stringify({ reqs: foldReqs.length, factsRole: facts?.role, lineage: countOccurrences(wire, '# Lineage'), scratch: countOccurrences(wire, 'Scratchpad directory:'), summary: firstUserText.includes('context window turned over') }))
+      check('openai-fold: the first request after the compaction reads the shared prefix where its breakpoint ends it', foldReqs.length >= 2 && afterFold.cacheRead > 0 && afterFold.readAt === 'explicit breakpoint', JSON.stringify({ reqs: foldReqs.length, cacheRead: afterFold.cacheRead, readAt: afterFold.readAt }))
     }
   }
 } finally {

@@ -67,8 +67,8 @@ export const roads: Road[] = [
         sse({ type: 'response.completed', response: { id: `resp_${n}`, usage: { input_tokens: spent.input, output_tokens: 12, input_tokens_details: { cached_tokens: spent.cached } } } }),
       ].join('')
     },
-    head: body => [['instructions', body.instructions], ['tools', body.tools]],
-    rows: body => list(body.input),
+    head: body => [['instructions', body.instructions], ['tools', body.tools], ['developer', list(body.input)[0]]],
+    rows: body => list(body.input).slice(1),
     toolNames: body => named(body.tools),
   },
   {

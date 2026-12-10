@@ -240,7 +240,7 @@ export const SettingsSchema = lazySchema(() => {
       openai: z.object({
         transport: z.enum(['http', 'websocket']).optional(),
         promptCacheTtl: z.enum(['30m', '12h']).optional(),
-      }).optional().describe('The OpenAI API-key road: transport http (the default) posts every request while websocket keeps one connection per conversation and falls back to http on a fault; promptCacheTtl defaults to 30m (automatic caching) and 12h opts into an explicit 12-hour prefix breakpoint on GPT-5.6+ API-key requests (2.5x write rate, shared across sessions)'),
+      }).optional().describe('The OpenAI API-key road: transport http (the default) posts every request while websocket keeps one connection per conversation and falls back to http on a fault; promptCacheTtl is how long OpenAI keeps the shared prefix Mercury marks on GPT-5.6+ API-key requests, 30m (the default, 1.25x write rate) or 12h (2.5x write rate)'),
     }).passthrough().optional(),
     apollo: z.object({ preflightQuestions: z.number().int().min(1).max(20).optional() }).optional().describe('Apollo Mode: pre-flight interview poll budget (default 7)'),
     fold: z.object({

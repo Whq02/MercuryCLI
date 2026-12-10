@@ -111,7 +111,7 @@ try {
     const bytes = (value: unknown) => Buffer.byteLength(normalize(JSON.stringify(value)), 'utf8')
     const tools = body.tools as Array<Record<string, any>>
     const eager = tools.filter(tool => tool.defer_loading !== true)
-    const system = route === 'anthropic' ? body.system.map((block: any) => block.text).join('') : body.instructions
+    const system = route === 'anthropic' ? body.system.map((block: any) => block.text).join('') : body.input[0].content[0].text
     const messages = route === 'anthropic' ? body.messages : body.input
     const reminderTexts = messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : []).map((block: any) => block.text).filter((text: unknown) => typeof text === 'string' && text.startsWith('<system-reminder>'))
     const systemBytes = Buffer.byteLength(normalize(system), 'utf8')
