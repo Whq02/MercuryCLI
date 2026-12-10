@@ -14,6 +14,7 @@ import { getPlatform } from '../../platform/environment/platform.js'
 import { getInitialSettings, getSettingsForSource } from '../../platform/settings/settings.js'
 import { pendingProjectChanges } from '../../platform/settings/projectConsent.js'
 import { escapeControlCharacters } from '../../platform/text/hiddenCodePoints.js'
+import { isCritterShown } from '../widgets/sessionAccent.js'
 import type { Tip, TipContext } from './types.js'
 import { getSessionsSinceLastShown } from './tipHistory.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -90,6 +91,16 @@ const GENERAL_TIPS: Tip[] = [
     },
     async isRelevant() {
       return true
+    },
+  },
+  {
+    id: 'critter-on',
+    cooldownSessions: 10,
+    async content() {
+      return '/critter on for a friend to watch over your agents.'
+    },
+    async isRelevant() {
+      return !isCritterShown()
     },
   },
   {
