@@ -15,10 +15,11 @@ Run `/copyedit`. The panel shows this machine's memory and how much of it a
 model can use, whether Copyedit is on, and the engines as rows. Each row gives
 the file's size on disk, the memory it needs once loaded, whether it fits this
 machine, and whether the file is downloaded, in the Bank but not yet checked,
-or not downloaded. One row is marked as the best fit. When the row under the
-cursor fits this machine but needs more memory than is free right now, the
-line under it says what the engine needs and what is free right now, read the
-way the engine's start reads it.
+or not downloaded. One row is marked as the best fit. A row that fits this
+machine but needs more memory than is free right now reads `free 3.7 GiB` (what
+to free) where it would read `fits`, and under the cursor the line below it
+says what the engine needs, what is free right now, read the way the engine's
+start reads it, and that the start is refused until that much is free.
 
 Use the arrow keys and Enter. Enter on a row picks it:
 
@@ -272,7 +273,10 @@ Each refusal is one sentence that says what to do:
 - The engine's file is not downloaded, or is in the Bank unchecked: press
   Enter on its row in `/copyedit`.
 - The engine does not fit this machine, or the memory free right now: pick a
-  smaller engine, or close other apps and run it again.
+  smaller engine, or close other apps and run it again. No engine is started
+  and the text stays as written.
+- macOS reports critical memory pressure: run it again when the pressure has
+  eased.
 - llama.cpp is not installed: install it (`brew install llama.cpp` on macOS,
   `winget install llama.cpp` on Windows).
 - The installed llama.cpp is older than the engine needs: the sentence gives
