@@ -5,6 +5,7 @@ import type { ModelSetting } from '../../models/catalogue/engineModel.js'
 import type { InputMode } from '../../screen/composer/input-core/textInput.js'
 import type { PastedContent } from '../../platform/config/schema.js'
 import type { MCPServerConnection } from '../../integrations/mcp-shapes/mcpServerRecords.js'
+import type { LspServerState } from '../../integrations/lsp/types.js'
 import type { ContentBlockParam } from '../message-shapes/wire.js'
 import type { CrewmateWaitV1 } from '../tasks/local-agent/crewmateWait.js'
 import type { CrewmatePauseV1 } from '../tasks/local-agent/crewmatePause.js'
@@ -171,6 +172,18 @@ export type EditOutcomeRowV1 = {
   outcome: string
   count: number
 }
+
+export type LspServerFactV1 = {
+  name: string
+  state: LspServerState
+  error?: string
+  restarts: number
+  generation: number
+}
+
+export type LspFactsV1 =
+  | { manager: 'failed'; error: string }
+  | { manager: 'not-started' | 'pending' | 'success'; servers: LspServerFactV1[] }
 
 export type JevFactsV1 = {
   road?: 'official' | 'openrouter'

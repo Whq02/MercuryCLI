@@ -2,7 +2,7 @@ import { mercuryLspEnabled } from '../../../../integrations/lsp/mercuryLsp.js'
 import { mercuryLspServersInvalidNote, probeBuiltinTsServer, projectCompilerEvidence } from '../../../../integrations/lsp/builtinServers.js'
 import { compileDbRemedy, mercuryLspCppEnabled, probeBuiltinClangd, probeCompileDb } from '../../../../integrations/lsp/clangdLane.js'
 import { probeGodotEditorReachable, probeGodotLane } from '../../../../integrations/lsp/godotLane.js'
-import { getInitializationStatus, getLspServerManager } from '../../../../integrations/lsp/serverManagerLifecycle.js'
+import { sessionLspFacts } from '../../../../integrations/lsp/lspFacts.js'
 import { flagAsSet, type CheckSpec } from '../../healthReport.js'
 
 export function lspCheck(): CheckSpec {
@@ -53,22 +53,21 @@ export function lspCheck(): CheckSpec {
       }
       const lanes = laneSegments.join(' · ')
       const invalidEnv = mercuryLspServersInvalidNote()
-      const init = getInitializationStatus()
-      if (init.status === 'failed') {
+      const facts = sessionLspFacts()
+      if (facts.manager === 'failed') {
         return {
           status: 'fail',
-          evidence: `manager init failed: ${init.error.message.slice(0, 120)}`,
+          evidence: `manager init failed: ${facts.error.slice(0, 120)}`,
           fix: 'Check extension language-server configs / MERCURY_LSP_SERVERS JSON; /extensions reload re-inits.',
         }
       }
-      if (init.status === 'not-started' || init.status === 'pending') {
+      if (facts.manager === 'not-started' || facts.manager === 'pending') {
         return {
           status: invalidEnv ? 'warn' : 'info',
-          evidence: `${invalidEnv ? `${invalidEnv} · ` : ''}bridge armed · ${tsEvidence} · ${lanes} · manager ${init.status} (probe: builtinServers.probeBuiltinTsServer)`,
+          evidence: `${invalidEnv ? `${invalidEnv} · ` : ''}bridge armed · ${tsEvidence} · ${lanes} · manager ${facts.manager} (probe: builtinServers.probeBuiltinTsServer)`,
         }
       }
-      const manager = getLspServerManager()
-      const servers = manager ? [...manager.getAllServers().values()] : []
+      const servers = facts.servers
       if (servers.length === 0) {
         return {
           status: invalidEnv ? 'warn' : 'info',
@@ -83,7 +82,7 @@ export function lspCheck(): CheckSpec {
       if (errored.length > 0) {
         return {
           status: 'warn',
-          evidence: `${invalidEnv ? `${invalidEnv} · ` : ''}${roster} — ${errored[0]!.name}: ${errored[0]!.lastError?.message.slice(0, 100) ?? 'error'}`,
+          evidence: `${invalidEnv ? `${invalidEnv} · ` : ''}${roster} — ${errored[0]!.name}: ${errored[0]!.error?.slice(0, 100) ?? 'error'}`,
           fix: 'Server errored; it restarts on next use up to maxRestarts. MERCURY_LSP_DEBUG=1 for sidecar stderr.',
           link: '/trace',
         }

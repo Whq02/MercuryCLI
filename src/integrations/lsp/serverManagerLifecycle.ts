@@ -72,12 +72,6 @@ export async function waitForInitialization(): Promise<void> {
   }
 }
 
-export function isLspToolMounted(): boolean {
-  if (initState === 'failed') return false
-  if (instance === undefined) return false
-  return instance.getAllServers().size > 0
-}
-
 export function reinitializeLspServerManager(): Promise<LSPShutdownResult | undefined> {
   if (restartPromise !== undefined) return restartPromise
   if (initState === 'not-started') return Promise.resolve(undefined)

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { appendFileSync, readFileSync } from 'node:fs'
-import http from 'node:http'
 import http2 from 'node:http2'
 import { join } from 'node:path'
 
@@ -10,10 +9,9 @@ const argAfter = flag => {
 }
 const dir = argAfter('--dir')
 const plan = (argAfter('--plan') ?? 'full').split(',')
-const tls = process.argv.includes('--tls')
 const handoffMark = argAfter('--handoff-mark')
 if (!dir) {
-  console.error('usage: streamCutFixture.mjs --dir <dir> --plan rst,full [--tls]')
+  console.error('usage: streamCutFixture.mjs --dir <dir> --plan rst,full')
   process.exit(2)
 }
 const seenFile = join(dir, 'seen.jsonl')
@@ -104,14 +102,9 @@ function onH2Stream(stream, headers) {
   })
 }
 
-let server
-if (tls) {
-  server = http2.createSecureServer({ key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')), allowHTTP1: true })
-  server.on('stream', onH2Stream)
-  server.on('request', onH1Request)
-} else {
-  server = http.createServer(onH1Request)
-}
+const server = http2.createSecureServer({ key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')), allowHTTP1: true })
+server.on('stream', onH2Stream)
+server.on('request', onH1Request)
 server.listen(0, '127.0.0.1', () => {
   console.log(`PORT ${server.address().port}`)
 })

@@ -646,18 +646,15 @@ export async function probeDurableTransaction(): Promise<CheckResult> {
 }
 
 export async function probeLspLiveLane(): Promise<CheckResult> {
-  const { getLspServerManager, getInitializationStatus } = await import(
-    '../../integrations/lsp/serverManagerLifecycle.js'
-  )
-  const init = getInitializationStatus()
-  const manager = getLspServerManager()
-  if (init.status !== 'success' || !manager) {
+  const { sessionLspFacts } = await import('../../integrations/lsp/lspFacts.js')
+  const facts = sessionLspFacts()
+  if (facts.manager !== 'success') {
     return {
       status: 'info',
-      evidence: `live lane not exercised — manager ${init.status} in this process (deep functional coverage: the deterministic engine probe above; live coverage: run /health deep inside an interactive session with a language server)`,
+      evidence: `live lane not exercised — manager ${facts.manager} (deep functional coverage: the deterministic engine probe above; live coverage: run /health deep inside an interactive session with a language server)`,
     }
   }
-  const servers = [...manager.getAllServers().values()].filter(s => s.state === 'running')
+  const servers = facts.servers.filter(s => s.state === 'running')
   if (servers.length === 0) {
     return {
       status: 'info',
@@ -667,7 +664,7 @@ export async function probeLspLiveLane(): Promise<CheckResult> {
   const server = servers[0]!
   return {
     status: 'ok',
-    evidence: `live lane running: ${server.name} generation ${server.generation} — real operations flow through this process (typed effects since slice 4)`,
+    evidence: `live lane running: ${server.name} generation ${server.generation} — real operations flow through it (typed effects since slice 4)`,
   }
 }
 

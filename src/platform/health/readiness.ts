@@ -19,8 +19,7 @@ import { latestTransaction, listTransactions, ideLoopEnabled, type TxRecord } fr
 import { projectPythonDebugAdapter, selectPythonInterpreter } from '../../integrations/ide/pythonProject.js'
 import { latestRun } from '../../integrations/ide/pythonTests.js'
 import { compileDbRemedy, mercuryLspCppEnabled, probeBuiltinClangd, probeCompileDb } from '../../integrations/lsp/clangdLane.js'
-import type { LSPServerInstance } from '../../integrations/lsp/LSPServerInstance.js'
-import { getInitializationStatus, getLspServerManager } from '../../integrations/lsp/serverManagerLifecycle.js'
+import { sessionLspFacts } from '../../integrations/lsp/lspFacts.js'
 import { mercuryLspEnabled } from '../../integrations/lsp/mercuryLsp.js'
 import { mercuryLspPythonEnabled, probeBuiltinPyright } from '../../integrations/lsp/pyrightLane.js'
 import { probeRuff } from '../../integrations/lsp/ruffLane.js'
@@ -395,21 +394,21 @@ function lspLaneRecords(): ReadinessRecord[] {
     return records
   }
 
-  const status = getInitializationStatus()
-  if (status.status === 'failed') {
+  const facts = sessionLspFacts()
+  if (facts.manager === 'failed') {
     records.push({
       id: 'lane:lsp',
       kind: 'lane',
       label: 'LSP bridge',
       state: 'failed',
-      detail: `manager initialization failed: ${collapseAndClip(messageOf(status.error), 160)}`,
+      detail: `manager initialization failed: ${collapseAndClip(facts.error, 160)}`,
       remedy: 'reload extensions (re-initializes the manager) or relaunch',
       source: 'LSP manager',
       lastCheckedAt: Date.now(),
     })
     return records
   }
-  if (status.status === 'pending') {
+  if (facts.manager === 'pending') {
     records.push({
       id: 'lane:lsp',
       kind: 'lane',
@@ -421,21 +420,21 @@ function lspLaneRecords(): ReadinessRecord[] {
     })
     return records
   }
-  if (status.status === 'not-started') {
+  if (facts.manager === 'not-started') {
     records.push({
       id: 'lane:lsp',
       kind: 'lane',
       label: 'LSP bridge',
       state: 'configured',
-      detail: 'manager never initialized in this process (bare/headless run)',
+      detail: 'manager not initialized (no session here, or a bare run)',
       source: 'LSP manager',
       lastCheckedAt: Date.now(),
     })
     return records
   }
 
-  const servers = getLspServerManager()?.getAllServers() ?? new Map<string, LSPServerInstance>()
-  if (servers.size === 0) {
+  const servers = facts.servers
+  if (servers.length === 0) {
     records.push({
       id: 'lane:lsp',
       kind: 'lane',
@@ -449,7 +448,7 @@ function lspLaneRecords(): ReadinessRecord[] {
   }
 
   let running = 0
-  for (const server of servers.values()) {
+  for (const server of servers) {
     if (server.state === 'running') running++
   }
   records.push({
@@ -457,12 +456,12 @@ function lspLaneRecords(): ReadinessRecord[] {
     kind: 'lane',
     label: 'LSP bridge',
     state: 'ready',
-    detail: `initialized — ${running}/${servers.size} server(s) running in this process`,
+    detail: `initialized — ${running}/${servers.length} server(s) running`,
     source: 'LSP manager',
     lastCheckedAt: Date.now(),
   })
 
-  for (const server of servers.values()) {
+  for (const server of servers) {
     const base = {
       id: `lane:lsp:${server.name}`,
       kind: 'lane' as const,
@@ -471,14 +470,14 @@ function lspLaneRecords(): ReadinessRecord[] {
       lastCheckedAt: Date.now(),
     }
     if (server.state === 'running') {
-      records.push({ ...base, state: 'ready', detail: 'running in this process' })
+      records.push({ ...base, state: 'ready', detail: 'running' })
     } else if (server.state === 'starting') {
       records.push({ ...base, state: 'starting', detail: 'server launch in flight' })
     } else if (server.state === 'error') {
       records.push({
         ...base,
         state: 'failed',
-        detail: `server errored${server.lastError ? `: ${collapseAndClip(messageOf(server.lastError), 120)}` : ''} (${server.restartCount} restart(s))`,
+        detail: `server errored${server.error !== undefined ? `: ${collapseAndClip(server.error, 120)}` : ''} (${server.restarts} restart(s))`,
         remedy: 'reload extensions to re-initialize, or fix the server binary/config it names',
       })
     } else {
