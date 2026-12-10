@@ -2,6 +2,7 @@ import { statfsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { bytesWords } from '../../../models/hosting/bank.js'
 import { gibWords, tokensWords } from '../../../models/local-server/localServerMemory.js'
+import { freeMemoryGapWords } from '../../../models/local-fit/index.js'
 import { localServerName } from '../../../models/roads/local/localCatalogue.js'
 import { cachedLocalModels, type LocalModelRecord } from '../../../models/roads/local/localDiscovery.js'
 import { isLoopbackUrl } from '../../../models/roads/privacyLevel.js'
@@ -147,7 +148,7 @@ const holdsWords = (window: number | undefined): string[] => (window !== undefin
 const machineWords = (platform: NodeJS.Platform): string => (platform === 'darwin' ? 'this Mac' : 'this machine')
 
 function tightWords(act: { needBytes: number; freeBytes: number; offers: readonly string[]; holds?: number }, platform: NodeJS.Platform): string {
-  return [`${gibWords(act.needBytes)} needed · ${gibWords(act.freeBytes)} free on ${machineWords(platform)}`, ...holdsWords(act.holds), ...act.offers].join(' · ')
+  return [`${gibWords(act.needBytes)} needed · ${gibWords(act.freeBytes)} free on ${machineWords(platform)} · ${freeMemoryGapWords(act.needBytes, act.freeBytes)}`, ...holdsWords(act.holds), ...act.offers].join(' · ')
 }
 
 function refusedStripWords(refusal: EngineRefusal, row: EngineModelRow, window: number, usableGib: number): string {

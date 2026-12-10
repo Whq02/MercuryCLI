@@ -220,7 +220,7 @@ const GIVE_UP_WORDS_AFTER_QUIET_MS = 300_000
 
 export function requestWaitLine(wait: RequestWaitV1, compact = false, quietMs = 0): string {
   if (wait.kind === 'retry') {
-    if (wait.reconnecting) return `${wait.silentMs === undefined ? 'connection dropped' : `no tokens for ${streamSilenceDuration(wait.silentMs)}`} · reconnecting (${wait.attempt} of ${wait.of})`
+    if (wait.reconnecting) return `${wait.silentMs === undefined ? 'connection dropped' : `no tokens for ${streamSilenceDuration(wait.silentMs)}`} · reconnecting (attempt ${wait.attempt} of ${wait.of} · Esc ends)`
     const delay = wait.delayMs > 0 ? ` · in ${seconds(wait.delayMs)}` : ''
     if (outageCauseWordsOf(wait.reason) !== undefined) return `reconnecting — reconnect ${wait.attempt} of ${wait.of} after ${wait.reason}${delay}`
     return `retrying — attempt ${wait.attempt} of ${wait.of} after ${wait.reason}${delay}`

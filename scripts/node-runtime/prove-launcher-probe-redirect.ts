@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // @ts-ignore -- untyped .mjs module
 import { cmdLauncher, parseEnginesNode, ps1Launcher } from '../release/launcherTemplates.mjs'
@@ -42,14 +43,25 @@ check('exactly one probe line', lines.filter(l => l.includes('"%NODEBIN%" -e') &
 console.log('\n── the heal after a failed child: into the console only, never into redirected output ──')
 const RESET = '\x1b[?1049l\x1b[?1004l\x1b[?25h'
 const healFix = 'the post-child heal line in scripts/release/launcherTemplates.mjs must write only when its own stdout is a terminal (process.stdout.isTTY): the launcher\'s gate cannot see a redirect made on the one call'
+const writtenInConsole = async (program: string): Promise<string> => {
+  const scratch = mkdtempSync(join(tmpdir(), 'launcher-heal-'))
+  const written = join(scratch, 'written')
+  try {
+    const watched = `const fs = require('node:fs'); const write = process.stdout.write.bind(process.stdout); process.stdout.write = (chunk, ...rest) => { fs.appendFileSync(${JSON.stringify(written)}, String(chunk)); return write(chunk, ...rest) }; ${program}`
+    const child = Bun.spawn([process.execPath, '-e', watched], { terminal: { cols: 80, rows: 24, data() {} } })
+    await child.exited
+    return existsSync(written) ? readFileSync(written, 'utf8') : ''
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
 for (const [name, text] of [['cmd', cmd], ['ps1', ps1Launcher(parseEnginesNode(pkg.engines?.node)) as string]] as const) {
   const program = /-e "(process\.stdout\.[^"]*\?1004l\\x1b\[\?2004l[^"]*)"/.exec(text)?.[1] ?? ''
   check(`${name}: the launcher carries one heal program for a child that ended badly`, program !== '', healFix)
   const redirected = spawnSync(process.execPath, ['-e', program], { encoding: 'utf8' })
   check(`${name}: with stdout redirected (mercury health --json > file) the heal writes nothing`, redirected.status === 0 && redirected.stdout === '', `${JSON.stringify(redirected.stdout)} — ${healFix}`)
-  const console_ = spawnSync('python3', ['-c', 'import pty, sys\npty.spawn(sys.argv[1:])', process.execPath, '-e', program], { encoding: 'utf8' })
-  if (console_.status === null || console_.error) console.log(`  [SKIP] ${name}: no python3 pty on this machine — the console leg is not run`)
-  else check(`${name}: with stdout a terminal the heal still writes its reset`, console_.stdout.includes(RESET), `${JSON.stringify(console_.stdout)} — ${healFix}`)
+  const inConsole = await writtenInConsole(program)
+  check(`${name}: with stdout a terminal the heal still writes its reset`, inConsole.includes(RESET), `${JSON.stringify(inConsole)} — ${healFix}`)
 }
 
 if (failures > 0) {

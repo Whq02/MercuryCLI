@@ -17,6 +17,7 @@ import {
 } from '../openaiAccounts.js'
 import { type EffortAdjustedV1 } from '../../../effort/effort.js'
 import { streamIdleTimeoutMsForRoute, typedStreamEndOf } from '../../streamIdleBudget.js'
+import { classifyStreamArrival } from '../../streamFaultPolicy.js'
 import { type BusyRetryLadder } from '../../busyRetry.js'
 import { isTemporaryStreamFault } from '../../temporaryStreamError.js'
 import {
@@ -43,7 +44,7 @@ import { settleAttemptUsage } from './attemptSettle.js'
 export type AttemptOutcome =
   | { kind: 'done' }
   | { kind: 'cancelled' }
-  | { kind: 'fault'; fault: OpenaiFault; retryEligible: boolean }
+  | { kind: 'fault'; fault: OpenaiFault; retryEligible: boolean; discardPartial?: boolean }
 
 export type OpenaiAttemptCtx = {
   _eventsForTesting?: AsyncIterable<OpenaiStreamEvent>
@@ -173,11 +174,7 @@ export async function* streamOneOpenaiAttempt(ctx: OpenaiAttemptCtx): AsyncGener
     if (blocks.open?.kind === 'text' && blocks.open.value.length > 0) yield* closeOpenBlock()
     return { kind: 'cancelled' }
   }
-  const nothingYielded = !w.messageStarted && minted.length === 0
   const retryTemporary = fault !== undefined && isTemporaryStreamFault(fault) && (finish?.toolCalls.length ?? 0) === 0
-  if (fault && nothingYielded && (!finish || retryTemporary)) {
-    return { kind: 'fault', fault, retryEligible: true }
-  }
   const typedEnd =
     fault !== undefined && !finish && !retryTemporary && !MODEL_NOT_FOUND_CODE.test(fault.code)
       ? typedStreamEndOf({
@@ -190,12 +187,34 @@ export async function* streamOneOpenaiAttempt(ctx: OpenaiAttemptCtx): AsyncGener
           silentMs: streamIdleTimeoutMsForRoute('openai'),
         })
       : null
+  const settledFaultCalls = settledOnFault.filter(item => item.type === 'function_call')
+  const arrival = classifyStreamArrival({
+    visibleTextStarted: w.visibleTextStarted,
+    settledToolCalls: (finish?.toolCalls.length ?? 0) + settledFaultCalls.length,
+    typedEnd,
+  })
+  if (fault && arrival === 'nothing-visible' && (!finish || retryTemporary)) {
+    if (w.messageStarted) {
+      if (blocks.open) yield streamEvent({ type: 'content_block_stop', index: blocks.index })
+      yield streamEvent({ type: 'message_stop' })
+    }
+    return { kind: 'fault', fault, retryEligible: true, discardPartial: w.messageStarted }
+  }
 
   yield* ensureMessageStart()
   yield* closeOpenBlock()
   yield* emitLeadingNotes()
 
-  const completed = finish?.toolCalls ?? []
+  const completed: OpenaiCompletedToolCall[] =
+    finish !== undefined
+      ? finish.toolCalls
+      : settledFaultCalls.map(item => ({
+          ...(item.id !== undefined ? { itemId: item.id } : {}),
+          callId: item.call_id,
+          name: item.name,
+          argumentsRaw: item.arguments,
+          malformed: false,
+        }))
   const accepted: Array<{ call: OpenaiCompletedToolCall; input: Record<string, unknown> }> = []
   const refused: RefusedToolCall[] = []
   const answered: Array<{ call: OpenaiCompletedToolCall; refusal: RefusedToolCall }> = []
@@ -303,7 +322,7 @@ export async function* streamOneOpenaiAttempt(ctx: OpenaiAttemptCtx): AsyncGener
 
   if (fault && MODEL_NOT_FOUND_CODE.test(fault.code)) return { kind: 'fault', fault, retryEligible: false }
   if (fault && retryTemporary) return { kind: 'fault', fault, retryEligible: true }
-  if (fault && typedEnd === null) {
+  if (fault && typedEnd === null && accepted.length === 0 && answered.length === 0) {
     const faultRow = apiErrorMessage(
       streamFaultAfterPartialText(auth.account.label, fault.code, fault.message),
       undefined,

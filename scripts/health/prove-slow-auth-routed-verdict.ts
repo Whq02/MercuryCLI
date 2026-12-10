@@ -114,13 +114,18 @@ section('§2 engine-routed with the engine credential MISSING: warn, caution, ex
   check('verdict caution, exit 0 (a missing sign-in never reads as a broken install)', r.status === 0 && String(r.json?.verdict ?? '') === 'caution', `status=${r.status} verdict=${String(r.json?.verdict)}; ${HEALTH_AUTH_HINT}, so a missing sign-in is warn and not fail`)
 }
 
-section('§3 anthropic-routed with no credential anywhere: warn, not signed in, exit 0')
+section('§3 no credential anywhere warns on auth-sign-in, not auth-anthropic; explicit Anthropic pin warns on auth-anthropic')
 {
   const r = run(['health', '--json'], {})
+  const signInRow = rowOf(r.json, 'auth-sign-in')
   const anthropicRow = rowOf(r.json, 'auth-anthropic')
-  check('anthropic-routed with no credential: the anthropic row reads warn and says not signed in', anthropicRow?.status === 'warn' && (anthropicRow.evidence ?? '').startsWith('not signed in'), `${JSON.stringify(anthropicRow)}; ${HEALTH_AUTH_HINT}`)
-  check('its fix names /logins', ((anthropicRow as { fix?: string } | undefined)?.fix ?? '').includes('/logins'), `${JSON.stringify(anthropicRow)}; ${HEALTH_AUTH_HINT}`)
+  check('no credential anywhere: auth-sign-in reads warn saying no provider is signed in', signInRow?.status === 'warn' && (signInRow.evidence ?? '').includes('no provider is signed in'), `${JSON.stringify(signInRow)}; ${HEALTH_AUTH_HINT}`)
+  check('no credential anywhere: unconfigured auth-anthropic reads info, not warn', anthropicRow?.status === 'info' && (anthropicRow.evidence ?? '').startsWith('absent'), `${JSON.stringify(anthropicRow)}; ${HEALTH_AUTH_HINT}`)
+  check('its fix names /logins', ((signInRow as { fix?: string } | undefined)?.fix ?? '').includes('/logins'), `${JSON.stringify(signInRow)}; ${HEALTH_AUTH_HINT}`)
   check('…and the report exits 0 with verdict caution, never fault', r.status === 0 && String(r.json?.verdict ?? '') === 'caution', `status=${r.status} verdict=${String(r.json?.verdict)}; ${HEALTH_AUTH_HINT}, so a missing sign-in is warn and not fail`)
+  const pinnedAnthropic = run(['health', '--json'], { MERCURY_MODEL: 'claude-opus-5-5' })
+  const pinnedAnthropicRow = rowOf(pinnedAnthropic.json, 'auth-anthropic')
+  check('explicit Anthropic pin with no credential: auth-anthropic reads warn and says not signed in', pinnedAnthropicRow?.status === 'warn' && (pinnedAnthropicRow.evidence ?? '').startsWith('not signed in'), `${JSON.stringify(pinnedAnthropicRow)}; ${HEALTH_AUTH_HINT}`)
   const localRow = rowOf(r.json, 'auth-local') as (HealthCheck & { fix?: string }) | undefined
   const localLane = ((r.json?.readiness ?? []) as Array<{ id: string; state: string; remedy?: string }>).find(row => row.id === 'engine:backend:local-chat')
   check("with no local server the local row's fix is the local road, /localsetup, and no account", localRow?.status === 'info' && localRow.fix === '/localsetup sets one up (Ollama, LM Studio, vLLM, llama.cpp).', `${JSON.stringify(localRow)}; ${HEALTH_AUTH_HINT}: the local row's fix is LOCAL_SETUP_WORDS of src/models/roads/local/localAccounts.ts`)

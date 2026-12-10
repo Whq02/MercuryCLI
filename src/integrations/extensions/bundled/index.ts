@@ -67,6 +67,10 @@ function craftPlatform(): string {
   return vendorPlatformTag()
 }
 
+export const bundledNoReleaseDefect = (key: string, platform: string): string => `server ${key}: no release for ${platform}`
+
+export const isBundledNoReleaseDefect = (reason: string): boolean => /^server [^:]+: no release for \S+$/.test(reason)
+
 export function bundledReleaseMissingFor(root: string, name: string, files: { exists: (path: string) => boolean; read: (path: string) => string }): string | null {
   const lock = join(root, 'server', `${name}.lock.json`)
   if (!files.exists(lock)) return null

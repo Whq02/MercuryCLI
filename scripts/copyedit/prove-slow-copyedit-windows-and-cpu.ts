@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
-import { chmodSync, closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
-import { standInMachineEnv, type StandInMachineSpec } from '../lib/localFitFixture.ts'
+import { standInMachineEnv, writeLlamaServerStandIn, type StandInMachineSpec } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { searchPath } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const REPO = 'jialinyyzz/humanizer'
@@ -94,8 +95,7 @@ async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS]
   writeFileSync(join(bankModel, 'SHA256SUMS'), `${model.sha256}  ${model.file}\n`)
   writeFileSync(join(config, 'host', 'bank.json'), JSON.stringify({ models: { [`${REPO}\n${model.file}`]: { path: bankModel, bytes: model.bytes, verifiedAt: new Date().toISOString(), sha256: model.sha256, check: 'manifest' } } }))
   writeFileSync(join(scratch, 'stand-in.mjs'), STAND_IN)
-  writeFileSync(join(bin, 'llama-server'), `#!/bin/sh\nexec '${nodeBinPath()}' '${join(scratch, 'stand-in.mjs')}' "$@"\n`)
-  chmodSync(join(bin, 'llama-server'), 0o755)
+  writeLlamaServerStandIn(bin, join(scratch, 'stand-in.mjs'))
 
   try {
     let starts: string[][] = []
@@ -119,7 +119,7 @@ async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS]
         said = resultOf(api.messageRequests().filter(request => !request.path.includes('count_tokens')), 'toolu_ce')
         starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as string[]) : []
       },
-      { env: { HOME: home, MERCURY_CONFIG_DIR: config, PATH: `${bin}:/usr/bin:/bin:${dirname(nodeBinPath())}`, STAND_IN_CAPTURE: capture, ...standInMachineEnv(machine) } },
+      { env: { HOME: home, USERPROFILE: home, MERCURY_CONFIG_DIR: config, PATH: searchPath(bin, '/usr/bin', '/bin', dirname(nodeBinPath())), STAND_IN_CAPTURE: capture, ...standInMachineEnv(machine) } },
     )
     return { starts, useOut, said }
   } finally {
@@ -127,15 +127,18 @@ async function runCase(name: string, model: (typeof MODELS)[keyof typeof MODELS]
   }
 }
 
-const [win6Q3, win6Iq2, win8Q4, linuxCpu] = await Promise.all([
+const [win2Iq2, win6Q3, win6Iq2, win8Q4, linuxCpu] = await Promise.all([
+  runCase('win2-iq2', MODELS.iq2, { kind: 'discrete', platform: 'win32', ramGib: 16, freeRamGib: 12, gpuName: 'NVIDIA GeForce GTX 965M', vramGib: 2047 / 1024, freeVramGib: 1660 / 1024 }),
   runCase('win6-q3', MODELS.q3, { kind: 'discrete', platform: 'win32', ramGib: 16, freeRamGib: 12, gpuName: 'NVIDIA GeForce RTX 3060 Laptop GPU', vramGib: 6 }),
   runCase('win6-iq2', MODELS.iq2, { kind: 'discrete', platform: 'win32', ramGib: 16, freeRamGib: 12, gpuName: 'NVIDIA GeForce RTX 3060 Laptop GPU', vramGib: 6 }),
   runCase('win8-q4', MODELS.q4, { kind: 'discrete', platform: 'win32', ramGib: 16, freeRamGib: 12, gpuName: 'NVIDIA GeForce RTX 4060 Laptop GPU', vramGib: 8 }),
   runCase('linux-cpu', MODELS.iq2, { kind: 'cpu', platform: 'linux', ramGib: 16, freeRamGib: 12 }),
 ])
-check('Windows 16 GB + 6 GB GPU runs Humanizer Q3-QAT (6.2 GiB > 5.4 GiB VRAM) on CPU with -ngl 0 --no-repack', win6Q3.starts.length === 1 && win6Q3.starts[0]!.includes('-ngl') && win6Q3.starts[0]!.includes('0'), `starts=${JSON.stringify(win6Q3.starts)} use=${win6Q3.useOut.slice(-300)} said=${win6Q3.said.slice(0, 200)}`)
-check('Windows 16 GB + 6 GB GPU keeps Humanizer IQ2_XS-QAT (4.7 GiB <= 5.4 GiB VRAM) on GPU without -ngl 0', win6Iq2.starts.length === 1 && !win6Iq2.starts[0]!.includes('-ngl'), `starts=${JSON.stringify(win6Iq2.starts)} use=${win6Iq2.useOut.slice(-300)} said=${win6Iq2.said.slice(0, 200)}`)
-check('Windows 16 GB + 8 GB GPU runs Humanizer Q4_K_M (8.1 GiB > 7.2 GiB VRAM) on CPU with -ngl 0 --no-repack', win8Q4.starts.length === 1 && win8Q4.starts[0]!.includes('-ngl') && win8Q4.starts[0]!.includes('0'), `starts=${JSON.stringify(win8Q4.starts)} use=${win8Q4.useOut.slice(-300)} said=${win8Q4.said.slice(0, 200)}`)
+const flagOf = (argv: readonly string[], name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined)
+check('Windows 16 GB + 2 GB GPU runs Humanizer IQ2_XS-QAT (only 33% fits card) on CPU with -ngl 0 --no-repack', win2Iq2.starts.length === 1 && win2Iq2.starts[0]!.includes('-ngl') && win2Iq2.starts[0]!.includes('0'), `starts=${JSON.stringify(win2Iq2.starts)} use=${win2Iq2.useOut.slice(-300)} said=${win2Iq2.said.slice(0, 200)}`)
+check('Windows 16 GB + 6 GB GPU runs Humanizer Q3-QAT (5.85 GiB vs 5.4 GiB card) partly on GPU with --fit on --fit-target 614', win6Q3.starts.length === 1 && flagOf(win6Q3.starts[0]!, '--fit') === 'on' && flagOf(win6Q3.starts[0]!, '--fit-target') === '614' && !win6Q3.starts[0]!.includes('-ngl'), `starts=${JSON.stringify(win6Q3.starts)} use=${win6Q3.useOut.slice(-300)} said=${win6Q3.said.slice(0, 200)}`)
+check('Windows 16 GB + 6 GB GPU keeps Humanizer IQ2_XS-QAT (4.27 GiB <= 5.4 GiB VRAM) whole on GPU with --n-gpu-layers all', win6Iq2.starts.length === 1 && flagOf(win6Iq2.starts[0]!, '--n-gpu-layers') === 'all', `starts=${JSON.stringify(win6Iq2.starts)} use=${win6Iq2.useOut.slice(-300)} said=${win6Iq2.said.slice(0, 200)}`)
+check('Windows 16 GB + 8 GB GPU runs Humanizer Q4_K_M (7.74 GiB vs 7.2 GiB card) partly on GPU with --fit on --fit-target 819', win8Q4.starts.length === 1 && flagOf(win8Q4.starts[0]!, '--fit') === 'on' && flagOf(win8Q4.starts[0]!, '--fit-target') === '819' && !win8Q4.starts[0]!.includes('-ngl'), `starts=${JSON.stringify(win8Q4.starts)} use=${win8Q4.useOut.slice(-300)} said=${win8Q4.said.slice(0, 200)}`)
 check('Linux 16 GB CPU-only box passes -ngl 0 --no-repack when starting Copyedit', linuxCpu.starts.length === 1 && linuxCpu.starts[0]!.includes('-ngl') && linuxCpu.starts[0]!.includes('0'), `starts=${JSON.stringify(linuxCpu.starts)} use=${linuxCpu.useOut.slice(-300)} said=${linuxCpu.said.slice(0, 200)}`)
 
 console.log(`copyedit windows GPU & CPU-only: ${failures} failed`)

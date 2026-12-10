@@ -3,10 +3,9 @@ import { closeSync, mkdtempSync, openSync, readSync, rmSync, statSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { conventionsForProfile } from '../../../sessions/instructions/compositionOrder.js'
 import { shQuote as q } from '../../hosting/boxExecution.js'
-import { checked, remote } from '../../hosting/compute/transport.js'
+import { checked, cloudChildEnv, remote } from '../../hosting/compute/transport.js'
 import type { SshTarget } from '../../hosting/ssh.js'
 const runGit = promisify(execFile)
 
@@ -74,7 +73,7 @@ async function gitRaw(repo: string, args: string[], signal: AbortSignal, maxBuff
     signal,
     encoding: 'buffer',
     maxBuffer,
-    env: { PATH: hostEnv().PATH, HOME: hostEnv().HOME, USERPROFILE: hostEnv().USERPROFILE, SystemRoot: hostEnv().SystemRoot, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+    env: { ...cloudChildEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
   })
   return stdout
 }

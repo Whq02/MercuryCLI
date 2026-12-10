@@ -39,21 +39,24 @@ import { errorMessage } from '../../../platform/errors/errors.js'
 import { fitImagesToRequestCap, manyImageLimitStatedIn } from '../../../platform/images/imageResizer.js'
 import { captureAPIRequest } from '../../../platform/logs/errorLog.js'
 import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
-import { createAssistantAPIErrorMessage, createUserMessage } from '../../../engine/messages/messages.js'
+import { createAssistantAPIErrorMessage, createSystemAPIErrorMessage, createUserMessage } from '../../../engine/messages/messages.js'
 import { toolToAPISchema } from '../../../engine/messages/apiSystemAndToolSchema.js'
 import { agyOwnsTranscript, labelCallFor, utilityCallFor } from '../../catalogue/utilityModel.js'
 import type { SystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
 import { API_ERROR_MESSAGE_PREFIX, getErrorMessageIfRefusal, malformedStreamFrameText } from '../../../engine/requests/apiErrorRows.js'
 import { EMPTY_USAGE } from '../../../engine/requests/apiCallLogging.js'
 import { CannotRetryError, FallbackTriggeredError, is529Error, retryEmptyStream } from '../../../engine/requests/withRetry.js'
+import { reconnectScale } from '../../../engine/requests/reconnectLadder.js'
+import { sleep } from '../../../platform/async/sleep.js'
 import type { HeldBusyRetryWait } from '../busyRetry.js'
-import { emptyStreamSpentWords } from '../emptyStreamRetry.js'
+import { EMPTY_STREAM_TRIES, emptyStreamSpentWords } from '../emptyStreamRetry.js'
 import { captureSignInRequest, observeSignInResponse } from '../signInRefusal.js'
 import { toolCallRefusalNote } from '../toolCallGate.js'
 import { planToolPayload } from '../toolEconomy.js'
 import { safeParseJSON } from '../../../platform/storage/json.js'
 import type { RefusedToolCall } from '../../../engine/message-shapes/message.js'
-import type { RequestWaitV1 } from '../streamIdleBudget.js'
+import { requestWaitLine, streamReconnectSpentLine, streamReconnectWait, type RequestWaitV1 } from '../streamIdleBudget.js'
+import { classifyStreamArrival, classifyStreamFault, nextStreamCutStep, openAfterHeadersCutLadder, openTurnWaitClock, roadStreamFaultPolicy, type ClassifiedFaultInput, type TurnWaitClock } from '../streamFaultPolicy.js'
 import { captureModelRefusalRequest, type ModelRefusalRequest } from './modelRefusal.js'
 import { anthropicEffortWireFact } from './requestParams.js'
 import type { StrictToolAsk, ToolChoiceVerdict } from '../toolRules.js'
@@ -107,6 +110,7 @@ export type Options = {
   onWait?: (wait: RequestWaitV1 | null) => void
   onStreamActivity?: (atMs: number) => void
   onStreamingFallback?: () => void
+  waitClock?: TurnWaitClock
   addNotification?: (notif: Notification) => void
   callReference?: ModelCallReference
 }
@@ -197,6 +201,9 @@ async function prepareCall(
     preFirstEventStreamRetryUsed: false,
     streamCutRetryUsed: false,
     emptyStreamEnds: 0,
+    emptyHadInvisible: false,
+    afterHeadersLadder: undefined,
+    waitClock: options.waitClock ?? openTurnWaitClock(),
     settledNormally: false,
   }
   const resolvedModel = options.model
@@ -533,12 +540,81 @@ async function* runStreamPass(
       }
       const cut = transportCutOf(streamingError)
 
+      const policy = roadStreamFaultPolicy('anthropic')
+      const hasVisibleText = keepsTheReply(ctx.messages, ctx.newMessages, ctx.contentBlocks, ctx.stoppedBlockIndices)
+      const arrival = classifyStreamArrival({
+        visibleTextStarted: hasVisibleText,
+        settledToolCalls: pass.streamedToolUse ? 1 : 0,
+        typedEnd: null,
+      })
+      const hasInvisibleBlocks =
+        arrival === 'nothing-visible' &&
+        (ctx.contentBlocks.some(block => block !== undefined) || ctx.newMessages.length > 0)
+      const anthropicFault: ClassifiedFaultInput = pass.streamIdleAborted
+        ? {
+            kind: 'timeout',
+            code: watch.streamIdleWatchdog.fired()?.noBytes ? 'silent-after-headers' : 'idle-timeout',
+            retryable: true,
+            silentMs: watch.streamIdleWatchdog.fired()?.silentMs ?? watch.STREAM_IDLE_TIMEOUT_MS,
+          }
+        : cut !== null
+          ? { kind: 'truncated-stream', code: 'read-failed', retryable: true }
+          : streamingError instanceof Error && streamingError.message === NO_EVENTS_MESSAGE
+            ? { kind: 'truncated-stream', code: 'no-finish', retryable: true }
+            : spokenByProvider(streamingError)
+              ? { kind: 'api-error', code: 'api-error', retryable: false }
+              : { kind: 'unknown-stream-error', code: 'unknown', retryable: true }
+      const classified = classifyStreamFault(anthropicFault, policy)
+
+      if (!ctx.signal.aborted && arrival === 'settled-tool-calls' && policy.settledToolsOnCut === 'keep') {
+        yield* watch.settleTypedEnd(
+          pass.streamIdleAborted
+            ? {
+                reason: 'silent-after-last-item',
+                provider: 'Anthropic',
+                silentMs: watch.streamIdleWatchdog.fired()?.silentMs ?? watch.STREAM_IDLE_TIMEOUT_MS,
+              }
+            : { reason: 'closed-after-last-item', provider: 'Anthropic' },
+          'tool_use',
+        )
+        return 'done'
+      }
+
       if (
-        !pass.sawFirstStreamEvent &&
+        arrival === 'nothing-visible' &&
+        (!pass.sawFirstStreamEvent || hasInvisibleBlocks) &&
         !pass.streamIdleAborted &&
         !ctx.signal.aborted &&
-        !spokenByProvider(streamingError)
+        classified.kind === 'after-headers-cut'
       ) {
+        resetApiConnectionPool()
+        if (hasInvisibleBlocks) ctx.options.onStreamingFallback?.()
+        const ladder = call.afterHeadersLadder ?? openAfterHeadersCutLadder(reconnectScale())
+        call.afterHeadersLadder = ladder
+        const step = nextStreamCutStep(ladder, call.waitClock)
+        if (step === null) {
+          throw new Error(streamReconnectSpentLine('Anthropic', watch.streamIdleWatchdog.fired()?.silentMs))
+        }
+        const wait = streamReconnectWait(step.attempt, step.of, step.waitMs)
+        const notice = createSystemAPIErrorMessage(Object.assign(new Error(requestWaitLine(wait)), { streamWait: wait }), step.waitMs, step.attempt, step.of)
+        ctx.options.onWait?.(wait)
+        yield notice
+        await sleep(step.waitMs, ctx.signal)
+        if (ctx.signal.aborted) {
+          ctx.options.onWait?.(null)
+          throw new APIUserAbortError()
+        }
+        return 'continue'
+      }
+
+      if (
+        arrival === 'nothing-visible' &&
+        (!pass.sawFirstStreamEvent || hasInvisibleBlocks) &&
+        !pass.streamIdleAborted &&
+        !ctx.signal.aborted &&
+        classified.kind === 'empty-eof'
+      ) {
+        call.emptyHadInvisible = call.emptyHadInvisible || hasInvisibleBlocks
         const detail =
           cut?.code ??
           (streamingError instanceof Error && streamingError.message === NO_EVENTS_MESSAGE
@@ -550,7 +626,12 @@ async function* runStreamPass(
           cause: streamingError,
           log: '',
           signal: ctx.signal,
-          whilePaused: resetApiConnectionPool,
+          clock: call.waitClock,
+          ...(hasInvisibleBlocks ? { hadInvisibleEvents: true } : {}),
+          whilePaused: () => {
+            resetApiConnectionPool()
+            if (hasInvisibleBlocks) ctx.options.onStreamingFallback?.()
+          },
           ...(ctx.options.onWait !== undefined ? { onWait: ctx.options.onWait } : {}),
         })
         if (emptyOutcome === 'cancelled') {
@@ -559,12 +640,13 @@ async function* runStreamPass(
         if (emptyOutcome === 'again') {
           return 'continue'
         }
-        const spent = emptyStreamSpentWords('Anthropic', Date.now() - ctx.startIncludingRetries)
+        if (hasInvisibleBlocks) ctx.options.onStreamingFallback?.()
+        const spent = emptyStreamSpentWords('Anthropic', Date.now() - ctx.startIncludingRetries, EMPTY_STREAM_TRIES, call.emptyHadInvisible)
         logForDebugging(`${spent} (${detail})`, { level: 'error' })
         throw new Error(`${spent} — ${detail}; try again shortly`)
       }
 
-      if (!ctx.signal.aborted && keepsTheReply(ctx.messages, ctx.newMessages, ctx.contentBlocks, ctx.stoppedBlockIndices)) {
+      if (!ctx.signal.aborted && policy.afterVisible === 'continue' && keepsTheReply(ctx.messages, ctx.newMessages, ctx.contentBlocks, ctx.stoppedBlockIndices, cut !== null)) {
         yield* ctx.yieldAbortedPartialText()
         yield keptReplyRow(call, pass, cut, watch.streamIdleWatchdog.fired()?.silentMs ?? watch.STREAM_IDLE_TIMEOUT_MS)
         return 'done'
@@ -620,6 +702,7 @@ async function* runStreamPass(
           signal: ctx.signal,
           initialConsecutive529Errors: is529Error(streamingError) ? 1 : 0,
           querySource: ctx.options.querySource,
+          clock: call.waitClock,
           ...(ctx.heldWaitDoor !== undefined ? { onHeldWait: ctx.heldWaitDoor } : {}),
         },
         ctx.paramsFromContext,
@@ -706,6 +789,7 @@ async function* callCore(
             fallbackModel: options.fallbackModel,
             thinkingConfig,
             signal,
+            clock: call.waitClock,
             ...(ctx.heldWaitDoor !== undefined ? { onHeldWait: ctx.heldWaitDoor } : {}),
             ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
           },

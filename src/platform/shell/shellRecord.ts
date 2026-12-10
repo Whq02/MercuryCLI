@@ -66,6 +66,8 @@ function questionEnvironment(): NodeJS.ProcessEnv {
   return env
 }
 
+const activeProbeEnders = new Set<() => void>()
+
 export function startedBashVersion(path: string, limitMs: number = START_PROBE_TIMEOUT_MS): Promise<string | null> {
   return new Promise(resolve => {
     try {
@@ -89,6 +91,7 @@ export function startedBashVersion(path: string, limitMs: number = START_PROBE_T
         open = false
         if (askedNow === path) askedNow = null
         if (version === null) whyNoAnswer.set(path, why)
+        activeProbeEnders.delete(abortProbe)
         process.removeListener('exit', endWithThisProcess)
         resolve(version)
       }
@@ -97,6 +100,8 @@ export function startedBashVersion(path: string, limitMs: number = START_PROBE_T
         end()
         answer(null, why)
       }
+      const abortProbe = (): void => unanswered('probe cancelled')
+      activeProbeEnders.add(abortProbe)
       process.once('exit', endWithThisProcess)
       asked.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         said += chunk
@@ -292,8 +297,22 @@ async function shellRecordIfAny(): Promise<ShellRecord | null> {
   }
 }
 
-export async function settleShellRecord(): Promise<void> {
-  await shellRecordIfAny()
+function abortActiveShellProbes(): void {
+  for (const abort of [...activeProbeEnders]) abort()
+}
+
+export async function settleShellRecord(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    abortActiveShellProbes()
+    return
+  }
+  const onAbort = (): void => abortActiveShellProbes()
+  signal?.addEventListener('abort', onAbort, { once: true })
+  try {
+    await shellRecordIfAny()
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+  }
 }
 
 export async function shellLineWords(): Promise<string> {
@@ -421,8 +440,17 @@ function shellRowOf(record: ShellRecord | null, absent: LoginFilesAbsence | null
   return { status: 'warn', evidence: describeShellRecord(record), ...fix }
 }
 
-export async function shellRow(waitMs: number = SHELL_ROW_WAITS_MS): Promise<ShellRow> {
-  const settled = await withDeadline(shellRecordIfAny().then(record => ({ record })), waitMs, () => null)
+export async function shellRow(waitMs: number = SHELL_ROW_WAITS_MS, signal?: AbortSignal): Promise<ShellRow> {
+  const onAbort = (): void => abortActiveShellProbes()
+  signal?.addEventListener('abort', onAbort, { once: true })
+  let settled: { record: ShellRecord | null } | null
+  try {
+    settled = await withDeadline(shellRecordIfAny().then(record => ({ record })), waitMs, () => null, {
+      ...(signal !== undefined ? { signal, onAbort: () => { abortActiveShellProbes(); return null } } : {}),
+    })
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+  }
   if (settled === null) {
     return {
       status: 'warn',

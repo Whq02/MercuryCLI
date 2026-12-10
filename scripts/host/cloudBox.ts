@@ -123,7 +123,8 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   const fixture = join(FIXTURES, machine.fixture)
   const image = `mercury-${machine.fixture}:${createHash('sha256').update(readFileSync(join(fixture, 'Dockerfile'))).update(readFileSync(join(fixture, 'serve.sh'))).digest('hex').slice(0, 12)}`
   const box = `mercury-cloud-proof-${randomUUID().slice(0, 8)}`
-  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/true', TERM: 'dumb', ...providers }
+  const windowsBase = process.platform === 'win32' ? Object.fromEntries(['SystemRoot', 'SystemDrive', 'windir', 'ProgramData', 'ComSpec', 'PATHEXT'].map(name => [name, process.env[name]])) : {}
+  const env = { ...windowsBase, PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/true', TERM: 'dumb', ...providers }
   const build = (JSON.parse(readFileSync(join(dirname(dist), 'manifest.json'), 'utf8')) as { buildTree: string }).buildTree.slice(0, 12)
   const record = <Kept>(runner: string, kind: 'json' | 'relay'): Kept => JSON.parse(readFileSync(join(config, 'host', 'runners', `${runner}.${kind}`), 'utf8')) as Kept
   let started = false

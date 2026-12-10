@@ -47,7 +47,7 @@ export function runtimeCheck(): CheckSpec {
   return {
     id: 'runtime',
     label: 'Node & ripgrep',
-    run: async () => {
+    run: async probeCtx => {
       const rt = nodeRuntimeProjection(process.versions.node)
       const { runningRuntime } = await import('../../../update-channel/updateService.js')
       const { runtimeLine } = await import('../../../update-channel/vendoredRuntime.js')
@@ -56,7 +56,7 @@ export function runtimeCheck(): CheckSpec {
         rt.verdict === 'supported'
           ? `${runtimeLine(which)}${which.source === 'vendored' ? '' : ` · supported — ${rt.label} (${rt.range})`}`
           : `${runtimeLine(which)} ${rt.verdict.toUpperCase()} — supported: ${rt.label} (${rt.range})`
-      await warmRipgrepStatus()
+      await warmRipgrepStatus(probeCtx?.signal)
       const rg = getRipgrepStatus()
       const rgPresent = rg.present
       const evidence = `${nodePart} · ripgrep ${rg.mode} @ ${basename(rg.path)} ${rgPresent ? 'present' : 'MISSING'}${rg.working === false ? ' · probe FAILED' : ''}`
@@ -84,7 +84,7 @@ export function shellCheck(): CheckSpec {
     id: 'shell',
     label: 'Bash tool shell',
     timeoutMs: 30_000,
-    run: async () => (await SHELL_READS.shellRecord()).shellRow(),
+    run: async probeCtx => (await SHELL_READS.shellRecord()).shellRow(undefined, probeCtx?.signal),
   }
 }
 
@@ -146,8 +146,8 @@ export function resourcesCheck(): CheckSpec {
   return {
     id: 'resources',
     label: 'Device headroom',
-    run: async () => {
-      const { availableB, source } = await deviceHeadroom()
+    run: async probeCtx => {
+      const { availableB, source } = await deviceHeadroom(probeCtx?.signal)
       const cores = Math.max(1, cpus().length)
       const loadKnown = loadAverageSupported()
       const load1 = loadavg()[0] ?? 0

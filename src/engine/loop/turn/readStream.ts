@@ -116,7 +116,7 @@ function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: Event
       logForDebugging(`preserved thinking: ${dropped.length} dropped block(s) recorded as dropped; they stay on the wire as the API returned them (${dropped.map(mark => `${mark.messageId}#${mark.blockIndex}`).join(', ')})`)
       const record = createDroppedThinkingAttachment(dropped)
       yield emit({ kind: 'attachment', message: record })
-      iter.thinkingRecords.push(record)
+      iter.turnRecords.push(record)
     }
   }
 }
@@ -161,7 +161,10 @@ async function* settleReply(run: RunCtx, iter: IterationState, emit: EventMint, 
         ? { rosterOnly: true, context: { userContext: run.userContext, systemContext: run.systemContext } }
         : { rosterOnly: false },
     )
-    if (record !== null) yield emit({ kind: 'attachment', message: record })
+    if (record !== null) {
+      yield emit({ kind: 'attachment', message: record })
+      iter.turnRecords.push(record)
+    }
   }
   const calls = message.message.content.filter((block): block is ToolUseBlock => block.type === 'tool_use')
   if (calls.length === 0) return
@@ -252,6 +255,24 @@ export async function* readStream(run: RunCtx, iter: IterationState, emit: Event
   }
 
   let restarted = false
+  let activeStreamMessageId: string | null = null
+  let activeStreamEmittedDelta = false
+  function* retractDiscardedAttempt(): Generator<RunEvent> {
+    restarted = false
+    const retractedIds = new Set<string>()
+    for (const settled of iter.assistantMessages) {
+      if (settled.inReplyTo !== undefined && settled.inReplyTo.length > 0) iter.replyTo.unshift(...settled.inReplyTo)
+      if (typeof settled.message.id === 'string') retractedIds.add(settled.message.id)
+      yield emit({ kind: 'assistant_retracted', message: settled })
+    }
+    if (activeStreamMessageId !== null && activeStreamEmittedDelta && !retractedIds.has(activeStreamMessageId)) {
+      yield emit({ kind: 'stream_retracted', messageId: activeStreamMessageId })
+    }
+    activeStreamMessageId = null
+    activeStreamEmittedDelta = false
+    iter.needsFollowUp = resetForRetry(iter).needsFollowUp
+    chantWatch = new StreamChantWatch()
+  }
   const stream = steps.open({
     ownerKey,
     sent,
@@ -267,19 +288,19 @@ export async function* readStream(run: RunCtx, iter: IterationState, emit: Event
     for await (const item of stream) {
       if (item.type === 'stream_event' || (item.type === 'assistant' && item.isApiErrorMessage !== true)) reachedTheRoad()
       if (restarted) {
-        restarted = false
-        for (const settled of iter.assistantMessages) {
-          if (settled.inReplyTo !== undefined && settled.inReplyTo.length > 0) iter.replyTo.unshift(...settled.inReplyTo)
-          yield emit({ kind: 'assistant_retracted', message: settled })
-        }
-        iter.needsFollowUp = resetForRetry(iter).needsFollowUp
-        chantWatch = new StreamChantWatch()
+        yield* retractDiscardedAttempt()
       }
       if (item.type === 'assistant') {
         yield* settleReply(run, iter, emit, settling, item, backfillCloneForYield(item, findTool))
         continue
       }
       if (item.type === 'stream_event') {
+        if (item.event.type === 'message_start') {
+          activeStreamMessageId = item.event.message.id ?? null
+          activeStreamEmittedDelta = false
+        } else if (item.event.type === 'content_block_start' || item.event.type === 'content_block_delta') {
+          activeStreamEmittedDelta = true
+        }
         if (iter.streamChant !== undefined) continue
         const chant = chantWatch.feed(item.event)
         if (chant !== null) {
@@ -289,6 +310,9 @@ export async function* readStream(run: RunCtx, iter: IterationState, emit: Event
         }
       }
       yield emit({ kind: 'stream_delta', callId, raw: backfillCloneForYield(item, findTool) })
+    }
+    if (restarted) {
+      yield* retractDiscardedAttempt()
     }
   } finally {
     for (const [source, shown] of settling.projectedReplies) {

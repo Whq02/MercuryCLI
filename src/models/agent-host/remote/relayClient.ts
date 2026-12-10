@@ -26,6 +26,7 @@ async function relayCallOf(params: CallModelParams): Promise<RelayCall> {
     fetchOverride: _fetchOverride,
     addNotification: _addNotification,
     fallbackModel: _fallbackModel,
+    waitClock: _waitClock,
     onWait,
     onStreamActivity,
     onStreamingFallback,

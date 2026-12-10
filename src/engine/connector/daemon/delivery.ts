@@ -138,9 +138,10 @@ export class DeliveryPart {
       if (refusal !== null) {
         return settle('failed', `the session could not resume — ${refusal} · ↵ again retries`)
       }
-      const { ensureOwnedDaemon } = await import('../../../daemon/switchboard/ensureDaemon.js')
-      if (!(await ensureOwnedDaemon())) {
-        return settle('failed', 'the daemon that hosts sessions did not start — ↵ again starts it and retries')
+      const { ensureOwnedDaemonWithOutcome } = await import('../../../daemon/switchboard/ensureDaemon.js')
+      const ensured = await ensureOwnedDaemonWithOutcome({ allowRetry: true })
+      if (!ensured.ok) {
+        return settle('failed', `${ensured.reason} — ↵ again retries`)
       }
       this.needs.assertSeat()
       if (answering !== null) {

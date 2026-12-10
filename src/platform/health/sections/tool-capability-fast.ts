@@ -9,9 +9,9 @@ function skillsRefusedCheck(): CheckSpec {
   }
 }
 
-async function settleCatalogueGates(): Promise<void> {
+async function settleCatalogueGates(signal?: AbortSignal): Promise<void> {
   const [{ settleDapAdapterProbes }, { primeEvalAvailability }] = await Promise.all([import('../../../integrations/debugger/dapClient.js'), import('../../../tools/engines/eval-kernels/interpreters.js')])
-  await Promise.all([settleDapAdapterProbes(), primeEvalAvailability(getCwd())])
+  await Promise.all([settleDapAdapterProbes(signal), primeEvalAvailability(getCwd(), signal)])
 }
 
 export function toolCapabilityFastChecks(): CheckSpec[] {
@@ -20,9 +20,9 @@ export function toolCapabilityFastChecks(): CheckSpec[] {
     {
       id: 'capability-census',
       label: 'Capability census',
-      run: async () => {
+      run: async probeCtx => {
         const { auditOffCapableTools, buildToolCensus, censusGapLines, CENSUS_NO_REASON, CENSUS_VERSION } = await import('../../../permissions/capability-census/census.js')
-        await settleCatalogueGates()
+        await settleCatalogueGates(probeCtx?.signal)
         const c = buildToolCensus()
         const audit = auditOffCapableTools()
         const s = c.summary
@@ -55,9 +55,9 @@ export function toolCapabilityFastChecks(): CheckSpec[] {
     {
       id: 'tools-withheld',
       label: 'Tools withheld',
-      run: async () => {
+      run: async probeCtx => {
         const [{ withheldTools, withheldToolsLine }, { settleDapAdapterProbes }] = await Promise.all([import('../../../engine/tool-dispatch/withheldTools.js'), import('../../../integrations/debugger/dapClient.js')])
-        await settleDapAdapterProbes()
+        await settleDapAdapterProbes(probeCtx?.signal)
         const list = withheldTools()
         if (list.length === 0) return { status: 'ok' as const, evidence: withheldToolsLine(list) }
         const remedies = list.filter(w => w.remedy !== undefined).map(w => `${w.tool}: ${w.remedy}`)
@@ -72,9 +72,9 @@ export function toolCapabilityFastChecks(): CheckSpec[] {
     {
       id: 'capability-integrations',
       label: 'Lifecycle integrations',
-      run: async () => {
+      run: async probeCtx => {
         const { buildToolCensus } = await import('../../../permissions/capability-census/census.js')
-        await settleCatalogueGates()
+        await settleCatalogueGates(probeCtx?.signal)
         const s = buildToolCensus().summary
         return {
           status: 'ok' as const,
@@ -88,10 +88,10 @@ export function toolCapabilityFastChecks(): CheckSpec[] {
     {
       id: 'capability-search',
       label: 'Capability search',
-      run: async () => {
+      run: async probeCtx => {
         const { getAllBaseTools } = await import('../../../tools/kit/toolList.js')
         const { searchToolsWithKeywords } = await import('../../../tools/tool-search/ToolSearchTool.js')
-        await settleCatalogueGates()
+        await settleCatalogueGates(probeCtx?.signal)
         const tools = getAllBaseTools()
         const deferred = tools.filter(t => t.shouldDefer === true)
         if (!tools.some(t => t.name === 'Git')) {

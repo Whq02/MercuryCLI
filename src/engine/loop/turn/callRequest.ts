@@ -98,6 +98,7 @@ export function openCall(run: RunCtx, iter: IterationState, call: CallTerms & { 
       toolChoice: iter.closingTurn ? { type: 'none' } : undefined,
       strictTool: options.strictTool,
       onStreamingFallback: sending.onStreamingFallback,
+      waitClock: iter.waitClock,
       onWait: (wait: RequestWaitV1 | null) => toolUseContext.setSDKStatus?.({ wait }),
       onStreamActivity: (atMs: number) => {
         toolUseContext.setSDKStatus?.({ streamActivity: atMs })

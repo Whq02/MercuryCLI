@@ -227,6 +227,7 @@ export function streamPassRetries(
       querySource: options.querySource,
       ...(heldWaitDoor !== undefined ? { onHeldWait: heldWaitDoor } : {}),
       ...(options.requestGate !== undefined ? { gate: options.requestGate } : {}),
+      clock: call.waitClock,
       healClientContract: isAnthropicSignInRoad(),
     },
   )

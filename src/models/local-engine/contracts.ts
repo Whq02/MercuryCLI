@@ -1,3 +1,4 @@
+import type { LocalPlacement } from '../local-fit/index.js'
 import type { EngineBackend, EngineKv } from './server/models.js'
 
 type EngineModelState = 'serving' | 'loading' | 'on-disk' | 'not-pulled'
@@ -16,11 +17,18 @@ export type EngineFit = {
   neededGib: number
   availableGib: number
   memoryGib: number
+  baseMemoryGib: number
+  promptCacheGib: number
   backend: EngineBackend
+  placement: LocalPlacement
+  fitTargetMib?: number
+  gpuAllocatedGib?: number
   kv: EngineKv
   parts: EngineFitParts
   tight?: true
   cpuFallback?: true
+  estimatedGpu?: true
+  contextAllowanceMib?: number
 }
 
 export type EngineLadderRung = { window: number; fit: EngineFit }
@@ -63,6 +71,7 @@ export type EngineServed = {
   startedAt: string
   promptCacheGib: number
   backend?: EngineBackend
+  placement?: LocalPlacement
   kv?: EngineKv
 }
 

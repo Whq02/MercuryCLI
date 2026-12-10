@@ -16,7 +16,7 @@ export function permissionPostureCheck(): CheckSpec {
       if (!posture) {
         if (envArmedNow) {
           return {
-            status: 'warn',
+            status: 'info',
             evidence:
               "sovereign mode is armed by the Boot Menu's Sovereign mode row (standing consent) but NO posture record exists yet for this project — the record is written by an interactive boot in the project's own folder",
             fix: `Open Mercury interactively once in this project (${getProjectPathForConfig()}) — its boot records the permission composition; an interactive Mercury open in another folder records that folder's.`,

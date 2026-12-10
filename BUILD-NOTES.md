@@ -56,6 +56,14 @@ A successful build writes, under `dist/`:
   cache miss, never a false hit), written only on success. Consumers: the
   health check's build-fresh row and the gate's dist cache. Best-effort: a
   non-git checkout gets no stamp.
+- `bundled-packages.json` — the packages the bundles carry: every package
+  with a module in the module list (Bun's metafile) of the builds above, of
+  the splash pair and of the launcher packed with a vendor payload, each with
+  its version, licence identifier, folder and the bundles that carry it. The
+  build fails, naming the package, when one has neither a licence file of
+  its own nor a hand entry in `PACKAGE_LICENCES`
+  (`scripts/distribution/sourceAttributions.ts`). Removed at build start; it
+  does not ship, and `THIRD_PARTY_NOTICES.md` is generated from it.
 - `vendor/…` — the vendored payloads (below).
 
 ## Runtime contract — three truths, never one number
@@ -453,10 +461,13 @@ compiler API and the vendored language-server sidecar. `bun run lint` runs the
 
 `bun install` resolves cleanly; `bun.lock` is the resolution authority and
 every specifier is a version or bounded range. `THIRD_PARTY_NOTICES.md` is
-the generated per-package inventory — regenerate after any dependency
-change (`bun run scripts/distribution/generate-third-party-notices.ts`, or
-`bun run version:sync`); a drift check holds it exactly equal to
-`package.json`'s dependencies.
+the generated per-package inventory — regenerate it after a build whenever a
+dependency, a vendor payload or what the bundles import changes (`bun run
+build.ts && bun scripts/distribution/generate-third-party-notices.ts`, or
+`bun run version:sync` after a build); a drift check
+(`scripts/distribution/prove-distribution-notices.ts`) holds its package
+list exactly equal to `dist/bundled-packages.json`, and the packager refuses
+an archive whose `NOTICES.md` misses a package the bundles carry.
 
 Pins with a reason visible in the source:
 
