@@ -1,16 +1,7 @@
 import { z } from 'zod/v4'
-import type { ToolEffectOutcome, ToolUseContext } from '../kit/tool.js'
-import { listedTool } from '../kit/listedTool.js'
-import {
-  getTransaction,
-  latestTransaction,
-  openTransactionIdFor,
-} from '../../integrations/ide/ideTransaction.js'
-import { txJournalFor } from '../../integrations/ide/txAutoCapture.js'
-import { getCwd } from '../../platform/files/cwd.js'
+import type { ToolEffectOutcome } from '../kit/tool.js'
+import { listedCheck, listedTool } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import type { PermissionDecision } from '../../permissions/rules/permissionResult.js'
-import { checkUncPathPermission } from '../../permissions/rules/filesystem.js'
 import { TRANSACTION_TOOL_META } from '../kit/meta/transaction.js'
 import { TRANSACTION_TOOL_NAME } from '../kit/names/transaction.js'
 
@@ -44,26 +35,8 @@ export const TransactionTool = listedTool({
   get inputSchema(): SchemaType { return inputSchema() },
   isConcurrencySafe() { return false },
   isReadOnly: TRANSACTION_TOOL_META.isReadOnly,
-  async validateInput(input: Input) {
-    if (input.op === 'finish' && input.verdict == null) {
-      return { result: false as const,
-        message: 'finish requires verdict: "completed" | "failed" | "abandoned".', errorCode: 1 }
-    }
-    return { result: true as const }
-  },
-  async checkPermissions(input: Input, context: ToolUseContext): Promise<PermissionDecision> {
-    const from = getCwd()
-    const permissionContext = context.getAppState().toolPermissionContext
-    const remote = checkUncPathPermission(from, permissionContext)
-    if (remote && remote.behavior !== 'allow') return remote
-    const id = openTransactionIdFor(from)
-    const record = id ? getTransaction(id, from) : txJournalFor(from) ?? latestTransaction(from)
-    if (record) {
-      const remote = checkUncPathPermission(record.projectRoot, permissionContext)
-      if (remote && remote.behavior !== 'allow') return remote
-    }
-    return { behavior: 'allow', updatedInput: input }
-  },
+  validateInput: listedCheck(TRANSACTION_TOOL_NAME, 'validateInput'),
+  checkPermissions: listedCheck(TRANSACTION_TOOL_NAME, 'checkPermissions'),
   mapToolResultToToolResultBlockParam(output: Output, toolUseId: string) {
     return { tool_use_id: toolUseId, type: 'tool_result' as const, content: output.result }
   },

@@ -1,7 +1,7 @@
 import type { UUID } from 'node:crypto'
 
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import type { ToolCall, ToolEffectOutcome } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolEffectOutcome } from '../kit/tool.js'
 import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
 import { runVerbatimTextCommit } from '../engines/change-transaction/changeSetCommit.js'
 import { changeTransactionEnabled } from '../engines/change-transaction/contracts.js'
@@ -28,8 +28,36 @@ import { fileHistoryEnabled, fileHistoryTrackEdit } from '../engines/change-tran
 import { checkWritePermissionForTool, isLeaseDenial } from '../../permissions/rules/filesystem.js'
 import { clipWithEllipsis, plural } from '../../platform/text/strings.js'
 import { syncServersAfterWrite } from '../lsp/mercuryOps.js'
-import { pathShim, planFor, type Input, type Output } from './AstEditTool.js'
+import { AstEditTool, type Input, type Output } from './AstEditTool.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { AST_EDIT_TOOL_NAME } from './prompt.js'
+import { FILE_NOT_FOUND_CWD_NOTE } from '../../platform/files/file.js'
+import { GRAMMAR_PACK_REMEDY } from '../engines/structure/astPatterns.js'
+import { type PermissionDecision } from '../../permissions/rules/permissionResult.js'
+import { type ToolUseContext } from '../kit/tool.js'
+import { astLanguageNames } from '../engines/structure/astPatterns.js'
+import { availableAstLanguages } from '../engines/structure/astPatterns.js'
+import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
+import { controlCharacterPathRefusal } from '../../platform/files/path.js'
+import { expandPath } from '../../platform/files/path.js'
+import { findSimilarFile } from '../../platform/files/file.js'
+import { getResolvedWorkingDirPaths } from '../../permissions/rules/filesystem.js'
+import { isAstRefusal } from '../engines/structure/astPatterns.js'
+import { isENOENT } from '../../platform/errors/errors.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { matchingRuleForInput } from '../../permissions/rules/filesystem.js'
+import { mercurySecretPath } from '../../permissions/rules/protectedPaths.js'
+import { patternErrorText } from '../engines/structure/astPatterns.js'
+import { patternRefusedEverywhere } from '../engines/structure/astPatterns.js'
+import { planAstRewrite } from '../engines/structure/astPatterns.js'
+import { reasonForRule } from '../../permissions/rules/ruleReason.js'
+import { refusalWithReason } from '../../permissions/rules/ruleReason.js'
+import { resolveAstLanguage } from '../engines/structure/astPatterns.js'
+import { resolveAstScope } from '../engines/structure/astPatterns.js'
+import { ruleMatcherFor } from '../../permissions/rules/filesystem.js'
+import { ruleWords } from '../../permissions/rules/ruleReason.js'
+import { stat } from 'node:fs/promises'
+import { suggestPathUnderCwd } from '../../platform/files/file.js'
 
 function changeViewOf(plan: AstRewritePlan, state: 'proposed' | 'applied'): InlineChangeViewData {
   return {
@@ -99,6 +127,46 @@ function dryRunText(scope: AstScope, plan: AstRewritePlan): string {
   lines.push('', `plan: ${plan.token} — write these changes with apply: true, plan: "${plan.token}" (refused if any of these files changes first).`)
   lines.push(...renderSearchTrailer(scope, plan.search), ...renderLeftOut(plan.leftOut))
   return lines.join('\n')
+}
+
+const EXCLUSIVE_FORMS_MESSAGE =
+  'Pass either pattern and rewrite for one rule, or a non-empty rules array of { pattern, rewrite } pairs, never both.'
+
+const pathShim = {
+  name: AST_EDIT_TOOL_NAME,
+  getPath: (i: { file_path: string }) => i.file_path,
+}
+
+function scopeFor(input: Input, context: ToolUseContext): AstScope {
+  const permCtx = context.getAppState().toolPermissionContext
+  let denyRules = ruleMatcherFor(permCtx, 'read', 'deny')
+  if (denyRules !== null) denyRules = ruleMatcherFor(permCtx, 'read', 'deny', getResolvedWorkingDirPaths(getCwd()))
+  const scope = resolveAstScope({
+    ...(input.path !== undefined && { path: expandPath(input.path) }),
+    ...(input.glob !== undefined && { glob: input.glob }),
+    ...(input.lang !== undefined && { lang: input.lang }),
+    cwd: getCwd(),
+    trackLinks: denyRules !== null,
+    readable: (abs, throughLink) => mercurySecretPath(abs) === null && (denyRules !== null
+      ? denyRules(abs).length === 0 && (!throughLink || checkReadPermissionForTool(pathShim, { file_path: abs }, permCtx).behavior !== 'deny')
+      : matchingRuleForInput(abs, permCtx, 'read', 'deny') === null),
+  })
+  if (isAstRefusal(scope)) throw new Error(scope.refused)
+  scope.display = input.path === undefined || input.path === '' ? '.' : input.path
+  return scope
+}
+
+async function planFor(input: Input, context: ToolUseContext): Promise<{ scope: AstScope; plan: AstRewritePlan }> {
+  const scope = scopeFor(input, context)
+  const plan = await planAstRewrite(scope, {
+    ...(input.rules !== undefined ? { rules: input.rules } : { pattern: input.pattern ?? '', rewrite: input.rewrite ?? '' }),
+    signal: context.abortController.signal,
+  })
+  if (isAstRefusal(plan)) throw new Error(plan.refused)
+  if (input.rules === undefined && patternRefusedEverywhere(scope, plan.search)) {
+    throw new Error(patternErrorText(input.pattern ?? '', plan.search))
+  }
+  return { scope, plan }
 }
 
 export const astEditCall: ToolCall<Input, Output> = async (input, context, _canUseTool, parentMessage) => {
@@ -313,3 +381,131 @@ export const astEditCall: ToolCall<Input, Output> = async (input, context, _canU
     },
   }
 }
+
+export const astEditChecks = {
+  async validateInput(input: Input) {
+    const pathRefusal = controlCharacterPathRefusal(input.path)
+    if (pathRefusal !== null) return { result: false as const, message: pathRefusal, errorCode: 1 }
+    if (input.rules !== undefined) {
+      if (input.rules.length === 0 || input.pattern !== undefined || (input.rewrite !== undefined && input.rewrite !== '')) {
+        return { result: false as const, message: EXCLUSIVE_FORMS_MESSAGE, errorCode: 1 }
+      }
+      for (let i = 0; i < input.rules.length; i++) {
+        if (input.rules[i]!.pattern.trim() === '') {
+          return {
+            result: false as const,
+            message: `Rule ${i}: pattern is empty — give a structural pattern such as "oldName($$$ARGS)".`,
+            errorCode: 1,
+          }
+        }
+      }
+    } else {
+      if (input.pattern === undefined || input.rewrite === undefined) {
+        return { result: false as const, message: EXCLUSIVE_FORMS_MESSAGE, errorCode: 1 }
+      }
+      if (input.pattern.trim() === '') {
+        return { result: false as const, message: 'pattern is empty — give a structural pattern such as "oldName($$$ARGS)".', errorCode: 1 }
+      }
+    }
+    if (input.lang !== undefined && input.lang.trim() !== '') {
+      const resolved = resolveAstLanguage(input.lang)
+      if (!resolved) {
+        return {
+          result: false as const,
+          message: `Unknown language "${input.lang}". Supported languages: ${astLanguageNames().join(', ')}. Omit lang to detect the language per file from its extension.`,
+          errorCode: 2,
+        }
+      }
+      if (!availableAstLanguages().some(l => l.name === resolved.name)) {
+        return {
+          result: false as const,
+          message: `lang "${input.lang}" routes to ${resolved.name}, but this build does not carry the ${resolved.name} grammar: ${GRAMMAR_PACK_REMEDY}. Languages this build carries: ${astLanguageNames().join(', ')}.`,
+          errorCode: 2,
+        }
+      }
+    }
+    if (input.apply === true && (input.plan === undefined || input.plan.trim() === '')) {
+      return {
+        result: false as const,
+        message: 'apply: true needs plan — run the dry run first (the same call without apply), read the diff, then use the plan token it returned as plan.',
+        errorCode: 3,
+      }
+    }
+    if (input.apply !== true && input.plan !== undefined && input.plan.trim() !== '') {
+      return {
+        result: false as const,
+        message: 'plan accompanies apply: true — omit it for a dry run, or use apply: true to write that plan.',
+        errorCode: 4,
+      }
+    }
+    if (input.path !== undefined) {
+      const expanded = expandPath(input.path)
+      if (input.path.startsWith('\\\\') || input.path.startsWith('//')) {
+        return { result: true as const }
+      }
+      try {
+        await stat(expanded)
+      } catch (err) {
+        if (!isENOENT(err)) throw err
+        let suggestion: string | undefined
+        try {
+          suggestion = await suggestPathUnderCwd(expanded)
+        } catch {
+          suggestion = undefined
+        }
+        if (suggestion === undefined) suggestion = findSimilarFile(expanded)
+        return {
+          result: false as const,
+          message: `Path does not exist: ${input.path}. ${FILE_NOT_FOUND_CWD_NOTE} ${getCwd()}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
+          errorCode: 5,
+        }
+      }
+    }
+    return { result: true as const }
+  },
+  async checkPermissions(input: Input, context): Promise<PermissionDecision> {
+    const permCtx = context.getAppState().toolPermissionContext
+    if (input.apply !== true) {
+      return checkReadPermissionForTool(AstEditTool, input, permCtx) as PermissionDecision
+    }
+    let planned: { scope: AstScope; plan: AstRewritePlan }
+    try {
+      planned = await planFor(input, context)
+    } catch (error) {
+      logForDebugging(`AstEdit: the rewrite could not be planned for the permission check (${error instanceof Error ? error.message : String(error)}), so the call goes on and its own planning answers`)
+      passedOver(error)
+      return { behavior: 'allow', updatedInput: input } as PermissionDecision
+    }
+    const targets = planned.plan.files
+    if (targets.length === 0 || input.plan?.trim() !== planned.plan.token) {
+      return { behavior: 'allow', updatedInput: input } as PermissionDecision
+    }
+    let needsAsk = false
+    let safetyAsk: Extract<PermissionDecision, { behavior: 'ask' }> | undefined
+    for (const f of targets) {
+      const decision = checkWritePermissionForTool(pathShim, { file_path: f.abs }, permCtx)
+      if (decision.behavior === 'deny') {
+        return {
+          ...decision,
+          message: decision.decisionReason.type === 'rule'
+            ? refusalWithReason(`Editing ${f.rel} is denied by ${ruleWords(decision.decisionReason.rule)} — a denied file refuses the whole structural edit (zero writes).`, reasonForRule(permCtx, decision.decisionReason.rule))
+            : `${decision.message} A denied file refuses the whole structural edit (zero writes).`,
+        } as PermissionDecision
+      }
+      if (decision.behavior !== 'allow') needsAsk = true
+      if (decision.behavior === 'ask' && decision.decisionReason?.type === 'safetyCheck') safetyAsk ??= decision
+    }
+    if (needsAsk) {
+      const shown = targets.slice(0, 3).map(f => f.rel).join(', ')
+      const more = targets.length > 3 ? ` and ${targets.length - 3} more` : ''
+      return {
+        behavior: 'ask',
+        ...(safetyAsk ? { decisionReason: safetyAsk.decisionReason } : {}),
+        message: input.rules
+          ? `Rewrite ${planned.plan.matchCount} ${plural(planned.plan.matchCount, 'match', 'matches')} across ${input.rules.length} ${plural(input.rules.length, 'rule')} in ${targets.length} ${plural(targets.length, 'file')} (${shown}${more})? One decision covers every file; a denied file means zero writes.${safetyAsk ? ' ' + safetyAsk.message : ''}`
+          : `Rewrite ${planned.plan.matchCount} ${plural(planned.plan.matchCount, 'match', 'matches')} of ${JSON.stringify(input.pattern)} in ${targets.length} ${plural(targets.length, 'file')} (${shown}${more})? One decision covers every file; a denied file means zero writes.${safetyAsk ? ' ' + safetyAsk.message : ''}`,
+      } as PermissionDecision
+    }
+    return { behavior: 'allow', updatedInput: input } as PermissionDecision
+  },
+} satisfies ToolChecks<Input>

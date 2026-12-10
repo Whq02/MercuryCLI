@@ -1,4 +1,4 @@
-import type { ToolCall, ToolEffectOutcome, ToolUseContext } from '../kit/tool.js'
+import type { ToolCall, ToolChecks, ToolEffectOutcome, ToolUseContext } from '../kit/tool.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import type { StructurePreview, StructureQuery, StructureTransform } from '../engines/structure/contracts.js'
@@ -64,6 +64,10 @@ function transformFrom(input: Input): StructureTransform | { error: string } {
 
 import { listQueries } from '../engines/structure/store.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
+import { STRUCTURE_SELECTS } from '../engines/structure/contracts.js'
+import { controlCharacterPathRefusal } from '../../platform/files/path.js'
+import { leaseDenialForWrite } from '../../permissions/rules/filesystem.js'
+import { structureEnabled } from '../engines/structure/contracts.js'
 function latestQueryId(owner: OwnerKey): string | null {
   const all = listQueries(owner)
   return all.length > 0 ? all[all.length - 1]!.id : null
@@ -226,6 +230,8 @@ async function runOp(
   }
 }
 
+const SELECT_LANE_EXTS = ['.js', '.jsx', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.tsx']
+
 export const structureCall: ToolCall<Input, Output> = async (input, context) => {
   const startedAt = Date.now()
   let op: { result: string; outcome: ToolEffectOutcome; changedPaths?: string[]; previewId?: string; changeView?: ChangeViewData }
@@ -254,3 +260,49 @@ export const structureCall: ToolCall<Input, Output> = async (input, context) => 
     },
   }
 }
+
+export const structureChecks = {
+  async checkPermissions(input: Input, context: ToolUseContext) {
+    if (input.op !== 'apply') {
+      return { behavior: 'allow' as const, updatedInput: input }
+    }
+    const preview = input.previewId ? getPreview(ownerFromToolUseContext(context), input.previewId) : undefined
+    const leased = preview === undefined ? null : leaseDenialForWrite(preview.files.map(file => path.join(preview.root, file.file)))
+    if (leased !== null) return leased
+    const message = `Structure apply${input.previewId ? ` ${input.previewId}` : ''} (writes the previewed multi-file transformation)`
+    return { behavior: 'passthrough' as const, message, decisionReason: { type: 'other' as const, reason: message } }
+  },
+  async validateInput(input: Input, context: ToolUseContext) {
+    for (const file of input.files ?? []) {
+      const pathRefusal = controlCharacterPathRefusal(file)
+      if (pathRefusal !== null) return { result: false as const, message: pathRefusal, errorCode: 1 }
+    }
+    if (!structureEnabled()) {
+      return { result: false as const, message: 'the structural plane is disabled (MERCURY_STRUCTURE=0)', errorCode: 1 }
+    }
+    if (input.op === 'query' && !input.select) {
+      return { result: false as const, message: `query requires select: ${STRUCTURE_SELECTS.join(' · ')}`, errorCode: 1 }
+    }
+    if (input.op === 'query' && input.files?.length && input.files.every(glob => {
+      const extension = /(\.[A-Za-z0-9]+)$/.exec(glob)?.[1]?.toLowerCase()
+      return extension !== undefined && !SELECT_LANE_EXTS.includes(extension)
+    })) {
+      const searchOffered = context.options.tools.some(tool => tool.name === 'AstSearch')
+      return {
+        result: false as const,
+        message: `Structure reads only .js .jsx .mjs .cjs .ts .mts .cts .tsx files, and every files glob here ends in another extension (${input.files.join(', ')})${searchOffered ? '. For another language call AstSearch with lang; a symbol by name is its declaration: {"pattern": "def process_order($$$ARGS): $$$BODY", "lang": "python"}.' : '; this session offers no structural search for other languages.'}`,
+        errorCode: 1,
+      }
+    }
+    if (input.op === 'preview' && !input.action) {
+      return { result: false as const, message: 'preview requires action: replace · rename · remove · insert-before · insert-after · replace-import · replace-callee · set-value', errorCode: 1 }
+    }
+    if (input.op === 'apply' && !input.previewId) {
+      return { result: false as const, message: 'apply requires previewId — the sp-… id a preview returned', errorCode: 1 }
+    }
+    if (input.op === 'explain' && !input.matchId) {
+      return { result: false as const, message: 'explain requires matchId — an sm-… id from a query result', errorCode: 1 }
+    }
+    return { result: true as const }
+  },
+} satisfies ToolChecks<Input>
