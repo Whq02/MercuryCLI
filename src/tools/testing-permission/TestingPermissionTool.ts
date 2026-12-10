@@ -1,11 +1,13 @@
 import { z } from 'zod'
 
-import { buildTool } from '../kit/tool.js'
+import { listedTool } from '../kit/listedTool.js'
 import { TESTING_PERMISSION_TOOL_NAME } from '../kit/names/testingPermission.js'
 import { TESTING_PERMISSION_TOOL_META } from '../kit/meta/testingPermission.js'
 const inputSchema = z.strictObject({})
 
-export const TestingPermissionTool = buildTool({
+export type Input = z.infer<typeof inputSchema>
+
+export const TestingPermissionTool = listedTool({
   name: TESTING_PERMISSION_TOOL_NAME,
   inputSchema,
   maxResultSizeChars: 100_000,
@@ -19,9 +21,6 @@ export const TestingPermissionTool = buildTool({
   checkPermissions: async () => ({
     behavior: 'ask' as const,
     message: 'Run the testing permission tool?',
-  }),
-  call: async () => ({
-    data: `${TESTING_PERMISSION_TOOL_NAME} executed successfully`,
   }),
   mapToolResultToToolResultBlockParam(output: string, toolUseID: string) {
     return {

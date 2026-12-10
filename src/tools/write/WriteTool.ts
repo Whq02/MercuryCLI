@@ -1,4 +1,5 @@
-import { buildTool, type Tool, type ToolUseContext } from '../kit/tool.js'
+import type { Tool, ToolUseContext } from '../kit/tool.js'
+import { listedTool } from '../kit/listedTool.js'
 import { mintFileAnchor } from '../engines/change-transaction/snapshotAnchor.js'
 import { isRemotePath, remoteIdentity } from '../../platform/remote-file-target/target.js'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -22,7 +23,6 @@ import {
 } from './structuredTargets.js'
 import { WRITE_TOOL_NAME, getWriteToolDescription } from '../kit/names/write.js'
 import { WRITE_TOOL_META } from '../kit/meta/write.js'
-import { writeFileCall } from './call/call.js'
 import { inputSchema, outputSchema, type Input, type Output } from './call/schema.js'
 
 export type { FileWriteInput, Output } from './call/schema.js'
@@ -31,8 +31,8 @@ function writeToolItself(): Tool {
   return WriteTool
 }
 
-export const WriteTool = buildTool({
-  name: WRITE_TOOL_META.name,
+export const WriteTool = listedTool({
+  name: WRITE_TOOL_NAME,
   strict: true,
   straightQuoteInputs: ['file_path'],
   maxResultSizeChars: 100_000,
@@ -145,9 +145,6 @@ export const WriteTool = buildTool({
       return { result: true }
     }
     return { result: true }
-  },
-  call(input: Input, context: ToolUseContext, canUseTool, parentAssistantMessage) {
-    return writeFileCall(input, context, canUseTool, parentAssistantMessage, writeToolItself)
   },
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
     if (output.type === 'not-found') {
