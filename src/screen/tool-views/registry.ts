@@ -24,6 +24,7 @@ import { journeyToolView } from './journey.js'
 import { launchToolView } from './launch.js'
 import { listMcpResourcesToolView } from './listMcpResources.js'
 import { mcpToolView } from './mcp.js'
+import { mcpAuthToolViewOf } from './mcpAuth.js'
 import {
   correctToolView,
   recallToolView,
@@ -162,6 +163,8 @@ function findSpecialToolView(target: string | ToolViewTarget): ToolView | undefi
   const name = typeof target === 'string' ? target : target.name
   const lower = name.toLowerCase()
   if (lower === 'crewboard') return crewBoardToolView
+  const mcpAuthView = typeof target === 'string' ? undefined : mcpAuthToolViewOf(target)
+  if (mcpAuthView !== undefined) return mcpAuthView
   if (
     (typeof target === 'object' && target !== null && target.isMcp === true) ||
     lower === 'mcp' ||
