@@ -1,11 +1,11 @@
 import { unlink } from 'fs/promises'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { acquireDaemonLock, currentVersion } from '../control/controlSocket.js'
+import { acquireDaemonLock, currentVersion, predecessorSockPath } from '../control/controlSocket.js'
 import { daemonHomeStands } from '../control/daemonHome.js'
-import { forwardFrame, predecessorSockPath } from '../control/handover.js'
+import { forwardFrame } from '../control/handover.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import { lockHeldByLivePidSync } from '../control/planeRecords.js'
-import { MERCURY_DAEMON_PROTO } from '../control/protocol.js'
+import { MERCURY_DAEMON_PROTO, OPERATOR_GATE_PROTO } from '../control/protocol.js'
 import { helperPidSocketsOnDisk } from '../control/status.js'
 import type { periodicArmer } from './periodic.js'
 import { successorRuntime } from './restart.js'
@@ -27,7 +27,7 @@ export function armHandoverBeats(state: DaemonRunState, { handoverPredecessor, a
     const idleReads = new Map<number, number>()
     let sweepInflight = false
     const predecessors = state.handover
-    const askIdlePredecessorsToLeave = async (): Promise<void> => {
+    const askPreGatePredecessorsToLeave = async (): Promise<void> => {
       if (sweepInflight || state.planeServedByOther !== null || successorRuntime() !== null) return
       sweepInflight = true
       try {
@@ -40,7 +40,7 @@ export function armHandoverBeats(state: DaemonRunState, { handoverPredecessor, a
             continue
           }
           const reply = await forwardFrame(predecessorSockPath(pid), JSON.stringify({ op: 'hello', proto: MERCURY_DAEMON_PROTO, clientVersion: currentVersion(), clientBuildTree: bootBuildTree }), 1500)
-          if (!reply.ok || reply.op !== 'hello' || reply.pid !== pid || reply.live > 0 || !isProcessAlive(pid)) {
+          if (!reply.ok || reply.op !== 'hello' || reply.pid !== pid || reply.proto >= OPERATOR_GATE_PROTO || reply.live > 0 || !isProcessAlive(pid)) {
             idleReads.delete(pid)
             continue
           }
@@ -49,7 +49,7 @@ export function armHandoverBeats(state: DaemonRunState, { handoverPredecessor, a
           const holdsLock = state.daemonLock === null && lockHeldByLivePidSync() === pid
           if (reads < (holdsLock ? 1 : IDLE_PREDECESSOR_READS)) continue
           idleReads.delete(pid)
-          console.error(`[daemon] the daemon this one took over from (pid ${pid}, v${reply.version}) holds no live session and has not left on its own — asking it to leave`)
+          console.error(`[daemon] the daemon this one took over from (pid ${pid}, v${reply.version}) predates the operator gate, holds no live session and has not left on its own — asking it to leave`)
           await forwardFrame(predecessorSockPath(pid), JSON.stringify({ op: 'shutdown', reapWorkers: false, forwarded: true }), 3000).catch(passedOverAs(undefined))
         }
       } finally {
@@ -57,9 +57,9 @@ export function armHandoverBeats(state: DaemonRunState, { handoverPredecessor, a
       }
     }
     const sweepNow = (): void => {
-      void askIdlePredecessorsToLeave().catch(e => logForDebugging(`[daemon] the idle-predecessor sweep failed (the next beat retries): ${e}`))
+      void askPreGatePredecessorsToLeave().catch(e => logForDebugging(`[daemon] the pre-gate predecessor sweep failed (the next beat retries): ${e}`))
     }
-    armPeriodic('the idle-predecessor sweep', sweepNow)
+    armPeriodic('the pre-gate predecessor sweep', sweepNow)
     startTimeout(sweepNow, FIRST_IDLE_SWEEP_MS).unref?.()
   }
   if (handoverPredecessor !== null && state.daemonLock === null) {

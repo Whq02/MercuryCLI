@@ -9,7 +9,7 @@ type ReapedWorker = {
 export type HaltResult = {
   tasksStopped: string[]
   tasksFailed: string[]
-  daemon: { ok: boolean; reaped?: number; workers?: ReapedWorker[]; reason?: string }
+  daemon: { ok: boolean; reaped?: number; workers?: ReapedWorker[]; reason?: string; stayed?: readonly string[] }
 }
 
 type LooseTask = { id: string; status: string }
@@ -50,5 +50,6 @@ export function summarizeHalt(r: HaltResult): string {
   } else {
     parts.push(`daemon: ${r.daemon.reason ?? 'not running'}`)
   }
+  parts.push(...(r.daemon.stayed ?? []))
   return parts.join(' · ')
 }

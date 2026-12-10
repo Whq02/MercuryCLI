@@ -20,7 +20,7 @@ const PERIODIC = [
   { name: 'the plane heal floor', everyMs: PLANE_HEAL_FLOOR_MS, holdsTheProcess: false, stoppedBy: 'stopPlaneHeal' },
   { name: 'the armed-restart beat', everyMs: ARMED_RESTART_BEAT_MS, holdsTheProcess: false, stoppedBy: 'stopArmedBeat' },
   { name: 'the sessionless beat', everyMs: SESSIONLESS_EXIT_BEAT_MS, holdsTheProcess: false, stoppedBy: 'stopSessionlessBeat' },
-  { name: 'the idle-predecessor sweep', everyMs: SESSIONLESS_EXIT_BEAT_MS, holdsTheProcess: false, stoppedBy: 'stopSessionlessBeat' },
+  { name: 'the pre-gate predecessor sweep', everyMs: SESSIONLESS_EXIT_BEAT_MS, holdsTheProcess: false, stoppedBy: 'stopSessionlessBeat' },
   { name: 'the handover lock beat', everyMs: HANDOVER_LOCK_BEAT_MS, holdsTheProcess: false, stoppedBy: 'stopLockBeat' },
   { name: 'the reconcile tick', everyMs: RECONCILE_TICK_MS, holdsTheProcess: false, stoppedBy: null },
   { name: 'the keep-alive', everyMs: 1 << 30, holdsTheProcess: true, stoppedBy: null },
