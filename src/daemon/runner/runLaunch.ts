@@ -1,4 +1,4 @@
-import { getSessionId, setHeadlessOneShot, setSessionPersistenceDisabled } from '../process-state/processState.js'
+import { getSessionId, setHeadlessOneShot, setSessionPersistenceDisabled } from '../../boot/process-state/processState.js'
 import { sessionSeatCommandTable } from '../../commands/catalogue/commands.js'
 import { mercuryLspEnabled } from '../../integrations/lsp/mercuryLsp.js'
 import { fetchAnthropicConnectorsIfEligible } from '../../integrations/mcp/anthropicConnectors.js'
@@ -32,9 +32,9 @@ import { getMercuryHome, isBareMode } from '../../platform/environment/envUtils.
 import { runSessionStartHooks } from '../../daemon/runner/sessionStart.js'
 import type { HookResultMessage } from '../../engine/message-shapes/message.js'
 import { modeBypassesPermissions, type PermissionMode } from '../../permissions/rules/permissionMode.js'
-import { profileCheckpoint } from '../startupProfiler.js'
+import { profileCheckpoint } from '../../boot/startupProfiler.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
-import { getSessionProjectDir } from '../process-state/processState.js'
+import { getSessionProjectDir } from '../../boot/process-state/processState.js'
 import { gracefulShutdown, isShuttingDown } from '../../platform/processes/gracefulShutdown.js'
 import { getDefaultAppState } from '../../screen/app-state/AppStateStore.js'
 import { createStore } from '../../platform/primitives/store.js'
@@ -42,7 +42,7 @@ import { onChangeAppState } from '../../screen/app-state/onChangeAppState.js'
 import type { AppState } from '../../screen/app-state/AppStateStore.js'
 import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import type { Store } from '../../platform/primitives/store.js'
-import { applyMergedConfigEnv, typedString, writeErr, type RootOptions } from './cli.js'
+import { applyMergedConfigEnv, typedString, writeErr, type RootOptions } from '../../boot/main/cli.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 
@@ -149,7 +149,7 @@ async function initializeRunLsp(): Promise<void> {
 
 async function startRunBackground(): Promise<void> {
   if (isBareMode()) return
-  const [{ startDeferredPrefetches }, { startBackgroundHousekeeping }] = await Promise.all([import('./deferredPrefetches.js'), import('../../platform/housekeeping/backgroundHousekeeping.js')])
+  const [{ startDeferredPrefetches }, { startBackgroundHousekeeping }] = await Promise.all([import('../../boot/main/deferredPrefetches.js'), import('../../platform/housekeeping/backgroundHousekeeping.js')])
   startDeferredPrefetches()
   startBackgroundHousekeeping()
 }
@@ -261,7 +261,7 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
 
   if (Array.isArray(opts.providerPreview) && opts.providerPreview.length > 0) {
     const { filterAllowedSdkBetas } = await import('../../models/facts/capabilities.js')
-    const { setSdkBetas } = await import('../process-state/processState.js')
+    const { setSdkBetas } = await import('../../boot/process-state/processState.js')
     setSdkBetas(filterAllowedSdkBetas(opts.providerPreview.filter((beta): beta is string => typeof beta === 'string')))
   }
 

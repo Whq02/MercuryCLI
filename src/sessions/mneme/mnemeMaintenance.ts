@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { bufferTokens, readBuffer, readConsumingRows } from './mnemeBuffer.js'
+import { handoverIfDue } from './mnemeHandover.js'
 import {
   CONSOLIDATE_AGE_MS,
   CONSOLIDATE_TOKENS,
@@ -235,10 +236,12 @@ export function scheduleMnemeMaintenance(trigger: MnemeMaintenanceTrigger): void
   const delay = trigger === 'boot' ? 3000 : 500
   startTimeout(() => {
     if (trigger === 'boot') {
-      void import('./mnemeHandover.js')
-        .then(m => m.handoverIfDue())
-        .catch(e => logForDebugging(`memory intake failed: ${String(e)}`))
-        .finally(() => void runDueMaintenance(trigger))
+      try {
+        handoverIfDue()
+      } catch (e) {
+        logForDebugging(`memory intake failed: ${String(e)}`)
+      }
+      void runDueMaintenance(trigger)
       return
     }
     void runDueMaintenance(trigger)
