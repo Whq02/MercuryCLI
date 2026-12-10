@@ -52,7 +52,7 @@ import { buildPostFoldMessages, ERROR_MESSAGE_USER_ABORT } from '../../compactio
 import { toolToAPISchema } from '../../messages/apiSystemAndToolSchema.js'
 import { declaredRouteOf } from '../../../models/roads/callModelRouter.js'
 import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../../run-owner/resolveOwner.js'
-import { appendTurnHistoryRow, appendTurnHistoryRows } from './turnHistory.js'
+import { appendTurnHistoryRow, appendTurnHistoryRows, recordedHistoryFromSeed, type RecordedHistoryRow } from './turnHistory.js'
 import { planToolPayloadUnseeded, toolsOnTheWire } from '../../../models/roads/toolEconomy.js'
 import { localPromptFitRefusal, localPromptFits } from '../../../models/roads/local/localCallModel.js'
 import { countToolDefinitionTokens, TOOL_TOKEN_COUNT_OVERHEAD } from '../../context-window/analyzeContext.js'
@@ -68,15 +68,15 @@ type AutoFolded = Awaited<ReturnType<TurnLoopDeps['autoFold']>>
 
 type PlannedContext = {
   requestPlan: RequestContextPlan
-  messagesForRequest: Message[]
+  messagesForRequest: RecordedHistoryRow[]
   prunedTokensFreed: number
-  turnRecords: AttachmentMessage[]
+  turnRecords: RecordedHistoryRow<AttachmentMessage>[]
   fullSystemPrompt: SystemPrompt
 }
 
 type FoldedContext = {
   kind: 'go_on'
-  messagesForRequest: Message[]
+  messagesForRequest: RecordedHistoryRow[]
   tracking: AutoFoldTrackingState | undefined
   overflowEpisode: OverflowEpisode
   fullSystemPrompt: SystemPrompt
@@ -151,7 +151,7 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
     'apply',
   )
 
-  let messagesForRequest = requestPlan.messages
+  let messagesForRequest = recordedHistoryFromSeed(requestPlan.messages)
   const pruned = requestPlan.reductions.pressurePruned
   const prunedTokensFreed = requestPlan.gauge !== undefined ? 0 : Math.max(0, pruned?.tokensSaved ?? 0)
   if ((pruned?.cleared ?? 0) + requestPlan.reductions.timeBasedCleared > 0) {
@@ -173,16 +173,16 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
     const contextRows = digested.answer.contexts.map(text => createHookContextMessage(text))
     if (hookRows.length > 0 || contextRows.length > 0) {
       messagesForRequest = [...messagesForRequest]
-      yield* appendTurnHistoryRows(messagesForRequest, hookRows, emit)
-      yield* appendTurnHistoryRows(messagesForRequest, contextRows, emit)
+      yield* appendTurnHistoryRows(messagesForRequest, hookRows, 'digest_hook_attachment', emit)
+      yield* appendTurnHistoryRows(messagesForRequest, contextRows, 'digest_hook_context', emit)
     }
   }
 
   const known = deadThinkingMarks(messages)
   const fresh = (requestPlan.reductions.deadThinkingMarks ?? []).filter(mark => known.get(mark.messageId)?.has(mark.blockIndex) !== true)
-  const turnRecords: AttachmentMessage[] = []
+  const turnRecords: RecordedHistoryRow<AttachmentMessage>[] = []
   if (fresh.length > 0) {
-    yield* appendTurnHistoryRow(turnRecords, createDeadThinkingAttachment(fresh), emit)
+    yield* appendTurnHistoryRow(turnRecords, createDeadThinkingAttachment(fresh), 'dead_thinking', emit)
   }
 
   if (pendingOverflow?.rung === 'prune') {
@@ -322,7 +322,7 @@ async function* foldContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
     }
     for (const row of foldCommandNoticeRows(consumedCommands, output)) yield emit({ kind: 'notice', message: row })
     resetSessionEnvNoticeOnFold()
-    view = [...postFold, ...carried]
+    view = recordedHistoryFromSeed([...postFold, ...carried])
     overflowEpisode = { pruned: opened.overflowEpisode.pruned, folded: true }
     if (run.params.recompose !== undefined) {
       const composed = await run.params.recompose()

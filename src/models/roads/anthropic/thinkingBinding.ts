@@ -919,6 +919,13 @@ function preservedThinkingFreshHealth(ledger: ThinkingDropLedger, sessionId: str
     if (last.lawful === 'account-switch') {
       const switches = ledger.session?.accountSwitches ?? 1
       const whereSession = ledger.session?.id === sessionId ? 'in this session' : ledger.session?.id ? `in session ${ledger.session.id.slice(0, 8)}` : 'on this machine'
+      const unexpectedDrops = typeof ledger.session?.drops === 'number' ? ledger.session.drops : 0
+      if (unexpectedDrops > 0) {
+        return {
+          status: 'info',
+          evidence: `your sign-in or account changed ${switches} ${switches === 1 ? 'time' : 'times'} ${whereSession} (reasoning from before each change cannot be sent to the new one; last ${last.at}, model ${last.model}), and ${unexpectedDrops} earlier unexpected ${unexpectedDrops === 1 ? 'drop was' : 'drops were'} also recorded ${whereSession}${typeof ledger.session?.notice === 'string' && ledger.session.notice.length > 0 ? ` · last cause: ${ledger.session.notice}` : ''}`,
+        }
+      }
       return {
         status: 'info',
         evidence: `your sign-in or account changed ${switches} ${switches === 1 ? 'time' : 'times'} ${whereSession}; reasoning from before each change cannot be sent to the new one — nothing to do (last ${last.at}, model ${last.model})`,

@@ -365,11 +365,17 @@ try {
       turnBad,
       [
         "const nudge = createUserMessage({ content: 'go', isMeta: true })",
-        'const next = { messages: [...prev, nudge, createUserMessage({ content: "x", isMeta: true })] }',
-        "function* f(emit: any, row: any, turnRecords: any[]) {",
+        'const next = { messages: [...prev, nudge, createUserMessage({ content: "x", isMeta: true }), ...[nudge]] }',
+        "function* f(emit: any, row: any, turnRecords: any[], nextMessages: any[], iter: any) {",
         "  turnRecords.push(row)",
+        "  nextMessages.push(nudge)",
+        "  iter.toolResults.push(row)",
+        "  nextMessages.concat([row])",
+        "  yield* runStopHookGate(gen, [], emit)",
+        "  const forged = row as RecordedHistoryRow",
         "  yield emit({ kind: 'hook_message', message: row })",
         "  yield emit({ kind: 'attachment', message: row })",
+        '  void forged',
         '}',
         'void next; void f',
         '',
@@ -381,7 +387,7 @@ try {
       [
         "function* f(emit: any, target: any[], row: any) {",
         "  const nudge = createUserMessage({ content: 'go', isMeta: true })",
-        '  yield* appendTurnHistoryRow(target, nudge, emit)',
+        "  yield* appendTurnHistoryRow(target, nudge, 'announced_step_nudge', emit)",
         "  yield emit({ kind: 'attachment', message: createAttachmentMessage({ type: 'max_turns_reached', maxTurns: 1, turnCount: 1 }) })",
         '  return { messages: [...target] }',
         '}',
@@ -393,8 +399,8 @@ try {
     const turnBadHits = turnRun.diagnostics.filter(d => d.code === 'mercury(turn-history-through-append)' && d.filename?.endsWith('badTurn.ts'))
     const turnGoodHits = turnRun.diagnostics.filter(d => d.code === 'mercury(turn-history-through-append)' && d.filename?.endsWith('goodTurn.ts'))
     check(
-      'turn-history-through-append refuses direct turnRecords.push, hook_message/attachment emit, and un-appended messages: [...] rows naming appendTurnHistoryRow',
-      turnBadHits.length === 5 && turnBadHits.every(d => (d.message ?? '').includes('appendTurnHistoryRow')),
+      'turn-history-through-append refuses direct history mutations (k1/k3 push/concat), throwaway [] targets (k2), RecordedHistoryRow casts, hook_message/attachment emit, and bare messages: [...] rows',
+      turnBadHits.length === 11 && turnBadHits.every(d => (d.message ?? '').includes('appendTurnHistoryRow')),
       JSON.stringify(turnBadHits),
     )
     check('turn-history-through-append passes appendTurnHistoryRow and terminal max_turns_reached', turnGoodHits.length === 0, JSON.stringify(turnGoodHits))

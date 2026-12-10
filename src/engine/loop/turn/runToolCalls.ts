@@ -5,7 +5,6 @@ import {
 } from '../../../models/roads/toolCallGate.js'
 import {
   createUserMessage,
-  normalizeMessagesForAPI,
 } from '../../messages/messages.js'
 import { createAttachmentMessage } from '../../attachments/attachments.js'
 import { runTools } from '../../tool-dispatch/toolOrchestration.js'
@@ -13,7 +12,7 @@ import { turnCutResultText, type TurnCut } from '../../message-shapes/rejectionT
 import type { Terminal } from '../../turn-entry/transitions.js'
 import type { RunEvent } from '../events.js'
 import type { EventMint, IterationState, RunCtx, TurnDecision } from './turnState.js'
-import { appendTurnHistoryRow } from './turnHistory.js'
+import { appendSettledToolResults, appendTurnHistoryRow } from './turnHistory.js'
 import { emitSyntheticSettlements } from './streamModel.js'
 
 const MAX_TURNS_CUT: TurnCut = { kind: 'cut', detail: 'the turn budget was spent' }
@@ -79,13 +78,10 @@ export async function* runToolCalls(run: RunCtx, iter: IterationState): AsyncGen
     if (message === undefined) continue
     if (message.type === 'attachment') {
       if (message.attachment.type === 'hook' && message.attachment.outcome === 'stop') shouldPreventContinuation = true
-      yield* appendTurnHistoryRow(iter.toolResults, message, emit)
+      yield* appendTurnHistoryRow(iter.toolResults, message, 'tool_attachment', emit)
       continue
     }
-    yield toolUpdateEvent(message, emit)
-    for (const row of normalizeMessagesForAPI([message], tools)) {
-      if (row.type === 'user') iter.toolResults.push(row)
-    }
+    yield* appendSettledToolResults(iter.toolResults, message, tools, toolUpdateEvent(message, emit))
   }
 
   settleMemoryWriteRefusals(run.pendingMemoryWrites, iter.toolUseBlocks.filter(block => !iter.answeredRefusalIds.has(block.id)))
@@ -94,6 +90,7 @@ export async function* runToolCalls(run: RunCtx, iter: IterationState): AsyncGen
     yield* appendTurnHistoryRow(
       iter.toolResults,
       createUserMessage({ content: toolCallRefusalCorrection(iter.refusedToolCalls), isMeta: true }),
+      'tool_call_refusal_inline',
       emit,
     )
   }

@@ -669,25 +669,29 @@ export default {
     'turn-history-through-append': {
       createOnce(context) {
         const TURN_HISTORY_MSG =
-          'Every user or attachment row joining a turn history must go through appendTurnHistoryRow / appendTurnHistoryRows / emitStopHookRow in src/engine/loop/turn/turnHistory.ts so live wire history and persisted transcript never diverge.'
-        const ROW_CTORS = new Set([
-          'createUserMessage',
-          'createHookContextMessage',
-          'createAttachmentMessage',
-          'createSettleGuardWarning',
-          'createDeadThinkingAttachment',
-          'createDroppedThinkingAttachment',
-        ])
+          'Every user or attachment row joining a turn history must go through appendTurnHistoryRow / appendTurnHistoryRows / emitStopHookRow / appendSettledToolResults in src/engine/loop/turn/turnHistory.ts so live wire history and persisted transcript never diverge.'
         const TERMINAL_ATTACHMENT_TYPES = new Set(['max_turns_reached', 'loop_stopped'])
         const TERMINAL_ATTACHMENT_VARS = new Set(['loopStoppedRecord'])
+        const HISTORY_ARRAY_NAMES = new Set([
+          'turnRecords',
+          'toolResults',
+          'messagesForRequest',
+          'nextMessages',
+          'candidate',
+          'messages',
+          'history',
+          'view',
+        ])
+        const MUTATING_METHODS = new Set(['push', 'unshift', 'splice', 'concat'])
+        const DOOR_TARGET_ARG_INDEX = new Map([
+          ['appendTurnHistoryRow', 0],
+          ['appendTurnHistoryRows', 0],
+          ['emitStopHookRow', 0],
+          ['appendSettledToolResults', 0],
+          ['runStopHookGate', 1],
+        ])
         let inTurnLoop = false
-        let localRowVars = new Set()
-        let appendedVars = new Set()
-        const isRowCtorCall = (expr) =>
-          expr &&
-          expr.type === 'CallExpression' &&
-          expr.callee?.type === 'Identifier' &&
-          ROW_CTORS.has(expr.callee.name)
+        let normalizedPath = ''
         const isTerminalAttachmentArg = (expr) => {
           if (!expr) return false
           if (expr.type === 'Identifier' && TERMINAL_ATTACHMENT_VARS.has(expr.name)) return true
@@ -701,32 +705,54 @@ export default {
           }
           return false
         }
+        const checkTypeAssertion = (node) => {
+          const ann = node.typeAnnotation
+          const text = ann ? context.sourceCode.getText(ann) : ''
+          if (text.includes('RecordedHistoryRow') || text.includes('RECORDED_ROW_BRAND')) {
+            context.report({ node, message: `Casting to RecordedHistoryRow bypasses the turn-history door. ${TURN_HISTORY_MSG}` })
+          }
+        }
         return {
           before() {
-            const normalized = context.filename.replaceAll('\\', '/')
-            inTurnLoop = normalized.includes('/src/engine/loop/turn/') && !normalized.endsWith('/src/engine/loop/turn/turnHistory.ts')
-            localRowVars = new Set()
-            appendedVars = new Set()
+            normalizedPath = context.filename.replaceAll('\\', '/')
+            inTurnLoop = normalizedPath.includes('/src/engine/loop/turn/') && !normalizedPath.endsWith('/src/engine/loop/turn/turnHistory.ts')
             return inTurnLoop
           },
-          VariableDeclarator(node) {
-            if (node.id?.type === 'Identifier' && isRowCtorCall(node.init)) {
-              localRowVars.add(node.id.name)
-            }
+          TSAsExpression(node) {
+            checkTypeAssertion(node)
+          },
+          TSTypeAssertion(node) {
+            checkTypeAssertion(node)
           },
           CallExpression(node) {
-            if (
-              node.callee?.type === 'Identifier' &&
-              (node.callee.name === 'appendTurnHistoryRow' || node.callee.name === 'appendTurnHistoryRows' || node.callee.name === 'emitStopHookRow')
-            ) {
-              const rowArg = node.arguments?.[1]
-              if (rowArg?.type === 'Identifier') appendedVars.add(rowArg.name)
-              return
+            if (node.callee?.type === 'Identifier') {
+              const name = node.callee.name
+              if (name === 'recordedHistoryFromSeed' && !normalizedPath.endsWith('/src/engine/loop/turn/makeRequest.ts')) {
+                context.report({ node, message: `recordedHistoryFromSeed is restricted to turn entry and compaction in makeRequest.ts. ${TURN_HISTORY_MSG}` })
+                return
+              }
+              if (
+                name === 'recordedAssistantReply' &&
+                !normalizedPath.endsWith('/src/engine/loop/turn/readStream.ts') &&
+                !normalizedPath.endsWith('/src/engine/loop/turn/turnState.ts') &&
+                !normalizedPath.endsWith('/src/engine/loop/turn/noToolReply.ts')
+              ) {
+                context.report({ node, message: `recordedAssistantReply is restricted to settled assistant replies. ${TURN_HISTORY_MSG}` })
+                return
+              }
+              if (DOOR_TARGET_ARG_INDEX.has(name)) {
+                const argIdx = DOOR_TARGET_ARG_INDEX.get(name)
+                const targetArg = node.arguments?.[argIdx]
+                if (targetArg?.type === 'ArrayExpression') {
+                  context.report({ node: targetArg, message: `Passing a throwaway array literal to ${name} drops rows from live history. ${TURN_HISTORY_MSG}` })
+                }
+                return
+              }
             }
             if (
               node.callee?.type === 'MemberExpression' &&
               node.callee.property?.type === 'Identifier' &&
-              node.callee.property.name === 'push'
+              MUTATING_METHODS.has(node.callee.property.name)
             ) {
               const obj = node.callee.object
               const targetName =
@@ -735,8 +761,11 @@ export default {
                   : obj?.type === 'MemberExpression' && obj.property?.type === 'Identifier'
                     ? obj.property.name
                     : null
-              if (targetName === 'turnRecords') {
-                context.report({ node, message: `Direct push to turnRecords bypasses transcript yield. ${TURN_HISTORY_MSG}` })
+              if (targetName !== null && HISTORY_ARRAY_NAMES.has(targetName)) {
+                context.report({
+                  node,
+                  message: `Direct ${targetName}.${node.callee.property.name}(...) bypasses the turn-history door. ${TURN_HISTORY_MSG}`,
+                })
                 return
               }
             }
@@ -764,10 +793,10 @@ export default {
             if (node.key?.type !== 'Identifier' || node.key.name !== 'messages' || node.value?.type !== 'ArrayExpression') return
             for (const el of node.value.elements) {
               if (!el) continue
-              if (isRowCtorCall(el)) {
-                context.report({ node: el, message: `Inline row constructor in messages: [...] was never yielded to the transcript. ${TURN_HISTORY_MSG}` })
-              } else if (el.type === 'Identifier' && localRowVars.has(el.name) && !appendedVars.has(el.name)) {
-                context.report({ node: el, message: `Row variable '${el.name}' in messages: [...] was not added through appendTurnHistoryRow. ${TURN_HISTORY_MSG}` })
+              if (el.type !== 'SpreadElement') {
+                context.report({ node: el, message: `Bare element in messages: [...] bypasses appendTurnHistoryRow. ${TURN_HISTORY_MSG}` })
+              } else if (el.argument?.type === 'ArrayExpression') {
+                context.report({ node: el, message: `Spreading an inline array literal into messages: [...] bypasses appendTurnHistoryRow. ${TURN_HISTORY_MSG}` })
               }
             }
           },

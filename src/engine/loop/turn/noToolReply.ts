@@ -81,7 +81,7 @@ import {
   decideToolCallRefusalRecovery,
 } from './judgements.js'
 import { trimChantedIteration, type EventMint, type IterationState, type NextTurn, type RunCtx, type SettledDecision, type TurnDecision } from './turnState.js'
-import { appendTurnHistoryRow, appendTurnHistoryRows, emitStopHookRow } from './turnHistory.js'
+import { appendTurnHistoryRow, appendTurnHistoryRows, emitStopHookRow, recordedAssistantReply, type RecordedHistoryRow } from './turnHistory.js'
 
 const OUTPUT_LIMIT_RECOVERY_TEXT =
   'The reply hit the output ceiling. Carry on from exactly where it stopped — no recap, no apology — in smaller pieces.'
@@ -138,7 +138,7 @@ const EMPTY_STOP_HOOK_RESULT: StopHookGateResult = {
 
 async function* runStopHookGate(
   gen: ReturnType<typeof handleStopHooks>,
-  historyTarget: Message[],
+  historyTarget: IterationState['toolResults'],
   emit: EventMint,
 ): AsyncGenerator<RunEvent, StopHookGateResult> {
   let result: StopHookGateResult
@@ -269,7 +269,7 @@ async function* overflowRecovery(run: RunCtx, iter: IterationState, reply: NoToo
   const overflow = overflowSignalOf(reply.lastMessage)
   if (overflow === null || !overflowLadderArmed(querySource)) return undefined
 
-  const candidate: Message[] = [...messagesForRequest, ...assistantMessages.filter(m => m.isApiErrorMessage !== true)]
+  const candidate: RecordedHistoryRow[] = [...messagesForRequest, ...assistantMessages.filter(m => m.isApiErrorMessage !== true)]
   const signal = measureOverflow(overflow, candidate, toolUseContext.options.engineModel)
   const decision = decideOverflowRecovery({
     episode: overflowEpisode,
@@ -372,10 +372,10 @@ async function* reasoningOnlyRecovery(run: RunCtx, iter: IterationState, reply: 
     yield noticeOf(decision.attempt > 1, action)
     const replies = assistantMessages
       .filter(m => m.isApiErrorMessage !== true)
-      .map(m => (capped && m === reasoningOnly.reply ? withReasoningCutMarker(m) : m))
+      .map(m => (capped && m === reasoningOnly.reply ? recordedAssistantReply(withReasoningCutMarker(m)) : m))
     const nudge = createUserMessage({ content: reasoningOnlyRecoveryNudge(fewerWords), isMeta: true })
-    const nextMessages: Message[] = [...messagesForRequest, ...replies]
-    yield* appendTurnHistoryRow(nextMessages, nudge, emit)
+    const nextMessages: RecordedHistoryRow[] = [...messagesForRequest, ...replies]
+    yield* appendTurnHistoryRow(nextMessages, nudge, 'reasoning_only_recovery', emit)
     const next: NextTurn = {
       messages: nextMessages,
       toolUseContext,
@@ -416,8 +416,8 @@ async function* maxOutputTokensRecovery(run: RunCtx, iter: IterationState, reply
   })
   if (decision.kind === 'nudge') {
     const nudge = createUserMessage({ content: OUTPUT_LIMIT_RECOVERY_TEXT, isMeta: true })
-    const nextMessages: Message[] = [...messagesForRequest, ...assistantMessages]
-    yield* appendTurnHistoryRow(nextMessages, nudge, emit)
+    const nextMessages: RecordedHistoryRow[] = [...messagesForRequest, ...assistantMessages]
+    yield* appendTurnHistoryRow(nextMessages, nudge, 'max_output_tokens_recovery', emit)
     const next: NextTurn = {
       messages: nextMessages,
       toolUseContext,
@@ -478,8 +478,8 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
         content: streamFaultRecoveryContent(replyTextOf(assistantMessages)),
         isMeta: true,
       })
-      const nextMessages: Message[] = [...messagesForRequest, ...assistantMessages.filter(m => m.isApiErrorMessage !== true)]
-      yield* appendTurnHistoryRow(nextMessages, recoveryMessage, emit)
+      const nextMessages: RecordedHistoryRow[] = [...messagesForRequest, ...assistantMessages.filter(m => m.isApiErrorMessage !== true)]
+      yield* appendTurnHistoryRow(nextMessages, recoveryMessage, 'stream_fault_recovery', emit)
       const next: NextTurn = {
         messages: nextMessages,
         toolUseContext,
@@ -540,9 +540,9 @@ async function* emptyReplyRetry(run: RunCtx, iter: IterationState, reply: NoTool
         content: EMPTY_REPLY_RECOVERY_NUDGE,
         isMeta: true,
       })
-      const nextMessages: Message[] = [...messagesForRequest]
+      const nextMessages: RecordedHistoryRow[] = [...messagesForRequest]
       if (!endsWithEmptyReplyRecoveryNudge(nextMessages)) {
-        yield* appendTurnHistoryRow(nextMessages, nudge, emit)
+        yield* appendTurnHistoryRow(nextMessages, nudge, 'empty_reply_retry', emit)
       }
       const next: NextTurn = {
         messages: nextMessages,
@@ -587,8 +587,8 @@ async function* toolCallRefusalRecovery(run: RunCtx, iter: IterationState, reply
     })
     run.holdMemoryWriteRefusals(iter.allRefusedToolCalls)
     const correction = createUserMessage({ content: toolCallRefusalCorrection(refusedToolCalls), isMeta: true })
-    const nextMessages: Message[] = [...messagesForRequest, ...assistantMessages]
-    yield* appendTurnHistoryRow(nextMessages, correction, emit)
+    const nextMessages: RecordedHistoryRow[] = [...messagesForRequest, ...assistantMessages]
+    yield* appendTurnHistoryRow(nextMessages, correction, 'tool_call_refusal_recovery', emit)
     const next: NextTurn = {
       messages: nextMessages,
       toolUseContext,
@@ -641,8 +641,8 @@ async function* chantRecovery(run: RunCtx, iter: IterationState, reply: NoToolRe
         ),
       })
       const nudge = createUserMessage({ content: chantNudgeText(chant), isMeta: true })
-      const nextMessages: Message[] = [...messagesForRequest, ...replyMessages]
-      yield* appendTurnHistoryRow(nextMessages, nudge, emit)
+      const nextMessages: RecordedHistoryRow[] = [...messagesForRequest, ...replyMessages]
+      yield* appendTurnHistoryRow(nextMessages, nudge, 'chant_recovery', emit)
       const next: NextTurn = {
         messages: nextMessages,
         toolUseContext,
@@ -744,11 +744,11 @@ async function* announcedStepNudge(run: RunCtx, iter: IterationState, reply: NoT
     if (run.announcedStepNudges < ANNOUNCED_STEP_NUDGE_LIMIT) {
       run.announcedStepNudges++
       yield emit({ kind: 'notice', message: createSystemMessage(ANNOUNCED_STEP_NOTICE, 'warning') })
-      const nextMessages: Message[] = [
+      const nextMessages: RecordedHistoryRow[] = [
         ...messagesForRequest,
         ...assistantMessages.filter(m => m.isApiErrorMessage !== true),
       ]
-      yield* appendTurnHistoryRow(nextMessages, createUserMessage({ content: ANNOUNCED_STEP_NUDGE, isMeta: true }), emit)
+      yield* appendTurnHistoryRow(nextMessages, createUserMessage({ content: ANNOUNCED_STEP_NUDGE, isMeta: true }), 'announced_step_nudge', emit)
       const next: NextTurn = {
         ...state,
         messages: nextMessages,
@@ -830,7 +830,7 @@ async function* checkpointSettleGuard(run: RunCtx, iter: IterationState, reply: 
     if (liveCheckpoint !== null) {
       run.checkpointSettleWarned = true
       const warning = createSettleGuardWarning(liveCheckpoint)
-      yield* appendTurnHistoryRow(iter.toolResults, warning, emit)
+      yield* appendTurnHistoryRow(iter.toolResults, warning, 'checkpoint_settle_guard', emit)
       const next: NextTurn = {
         messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults],
         toolUseContext,
@@ -856,7 +856,7 @@ async function* queuedMessage(run: RunCtx, iter: IterationState, reply: NoToolRe
   const { turnCount } = iter.state
   const queued = getSwarmAttachments(toolUseContext, [...messagesForRequest, ...assistantMessages, ...iter.toolResults], true).map(attachment => createAttachmentMessage(attachment))
   if (queued.length > 0) {
-    yield* appendTurnHistoryRows(iter.toolResults, queued, emit)
+    yield* appendTurnHistoryRows(iter.toolResults, queued, 'queued_message', emit)
     const next: NextTurn = {
       messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults],
       toolUseContext,
