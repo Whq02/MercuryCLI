@@ -1,6 +1,6 @@
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, watch } from 'node:fs'
 import { join } from 'node:path'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -50,6 +50,12 @@ export function markRunnerStopping(id: string, reason: Reason): void {
 }
 export function stoppedByOperator(id: string): boolean {
   try { return readRunnerRecord(id).reason === 'operator' } catch { return false }
+}
+export function onOperatorStop(id: string, stop: () => void): () => void {
+  const name = id + '.json'
+  const watcher = watch(directory(), (_event, file) => { if ((file === null || file === name) && stoppedByOperator(id)) stop() })
+  if (stoppedByOperator(id)) stop()
+  return () => watcher.close()
 }
 export async function releaseRunnerRecord(id: string, reason: Reason, runner: HostRunner = hostRunner): Promise<void> {
   const record = readRunnerRecord(id)

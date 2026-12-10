@@ -6,14 +6,14 @@ import { promisify } from 'node:util'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { shQuote } from '../boxExecution.js'
 import type { RunnerLease } from './lease.js'
-import { checked, remote } from './transport.js'
+import { checked, cloudChildEnv, remote } from './transport.js'
 
 const readConfig = promisify(execFile)
-const CONFIG_FILE_ENV = ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_NOSYSTEM'] as const
+const CONFIG_FILE_ENV = ['XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_NOSYSTEM'] as const
 
 async function checkoutLineEndings(repo: string, signal: AbortSignal): Promise<string[]> {
   const host = hostEnv()
-  const env: NodeJS.ProcessEnv = { PATH: host.PATH, SystemRoot: host.SystemRoot, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
+  const env: NodeJS.ProcessEnv = { ...cloudChildEnv(), GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
   for (const name of CONFIG_FILE_ENV) if (host[name] !== undefined) env[name] = host[name]
   const settings: string[] = []
   for (const key of ['core.autocrlf', 'core.eol']) {
