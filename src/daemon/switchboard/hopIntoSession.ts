@@ -229,8 +229,9 @@ async function admitResumedSession(
   const refusal = (async (): Promise<string | null> => {
     let won: LaunchWonV1 | null = null
     try {
-      const { ensureOwnedDaemon } = await import('./ensureDaemon.js')
-      if (!(await ensureOwnedDaemon())) return 'the daemon did not start'
+      const { ensureOwnedDaemonWithOutcome } = await import('./ensureDaemon.js')
+      const ensured = await ensureOwnedDaemonWithOutcome({ allowRetry: true })
+      if (!ensured.ok) return ensured.reason
       const { daemonControlRpc } = await import('../control/controlSocket.js')
       const worn = peekWornPresetKit()
       const admit = async (): Promise<Record<string, unknown>> => {

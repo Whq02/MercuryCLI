@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { getCwd } from '../../platform/files/cwd.js';
+import { passedOver } from '../../platform/errors/passedOver.js';
+import { useLoad } from '../effects/effects.js';
 import { useInput } from '../themedRenderer.js';
 import { bootMenuAsks, fmtAge, WORD_W } from '../../../assets/splash/splash-core.mjs';
 import { isProjectSession } from '../session-chooser/sessionFilter.js';
@@ -451,6 +453,24 @@ export function BootResumeScreen({ onClose, fullScene, model: given, initialScop
   const wordGlow = useGreetingShimmer(rampStops, WORD_W);
   const mainModel = useEngineModel();
 
+  const [daemonWaitLine, setDaemonWaitLine] = useState<string | null>(null);
+  useLoad(signal => {
+    let unsubscribe = (): void => {};
+    void import('../../daemon/switchboard/ensureDaemon.js')
+      .then(m => {
+        if (signal.aborted) return;
+        const sync = (): void => {
+          if (!signal.aborted) setDaemonWaitLine(m.currentDaemonStartWait()?.line ?? null);
+        };
+        sync();
+        unsubscribe = m.subscribeDaemonStartWait(sync);
+      })
+      .catch(passedOver);
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
   const menuM = useMemo(() => {
     const environment = bootEnvironment(mainModel, getCwd());
     const entries: ResumeEntry[] = [
@@ -461,6 +481,7 @@ export function BootResumeScreen({ onClose, fullScene, model: given, initialScop
     const entryIndexOf = (i: number): number =>
       i < flat.length ? i : i + (scope === 'project' && elsewhereCount > 0 ? 1 : 0);
     const statusRight =
+      daemonWaitLine ??
       list.note ??
       readNotice ??
       resumeStatusLine({
@@ -512,7 +533,7 @@ export function BootResumeScreen({ onClose, fullScene, model: given, initialScop
       ...(pruneOverride ?? {}),
       asking: prune === null ? null : pruneAskingOf(prune),
     };
-  }, [flat, elsewhereCount, pendingMore, readNotice, loading, scope, selected, selectable.length, list.selectedIndex, list.note, prune, mainModel, wordGlow?.peakCell, wordGlow?.gainLevel]);
+  }, [flat, elsewhereCount, pendingMore, readNotice, loading, scope, selected, selectable.length, list.selectedIndex, list.note, daemonWaitLine, prune, mainModel, wordGlow?.peakCell, wordGlow?.gainLevel]);
 
   const composition = useBootComposition(core, columns, rows, menuM);
 
