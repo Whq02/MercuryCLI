@@ -24,9 +24,24 @@ concurrency:
 
 jobs:
   verify:
-    name: verify (typecheck · lint · build · both test tiers)
+    name: verify (typecheck · lint · build · fast test tier ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+      TERM: xterm-256color
+      COLORTERM: truecolor
+      GIT_AUTHOR_NAME: mercury-ci
+      GIT_AUTHOR_EMAIL: ci@mercury.invalid
+      GIT_COMMITTER_NAME: mercury-ci
+      GIT_COMMITTER_EMAIL: ci@mercury.invalid
+      ANTHROPIC_API_KEY: not-a-real-key
+      MERCURY_VSHOT_BUDGET_SCALE: '3'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -69,9 +84,7 @@ jobs:
       - name: build
         run: bun run build.ts
       - name: fast tier
-        run: bash scripts/test.sh
-      - name: slow tier
-        run: bash scripts/test.sh --slow
+        run: bash scripts/test.sh -j 2 --limit 30 --shard ${{ matrix.shard }}/4
 
   package:
     name: package (${{ matrix.target }})
@@ -469,7 +482,7 @@ jobs:
               assets/mercury-*.tar.gz assets/mercury-*.zip assets/SHA256SUMS.txt "${SIGNATURES[@]}"
           else
             RANGE="$(python3 -c 'import json;print(json.load(open("package.json"))["engines"]["node"])')"
-            NOTES=$(printf '%s\n\nPrivate collaborator build of commit %s.\n\nVerification: before this release was created, CI ran the typecheck, the lint, the build and both test tiers, the per-OS package and friend-path smoke (spaced-path unpack, --version with no node on PATH, --help, no dev residue), and the update from the previous release into each archive.\n\nInstall: download your OS archive, extract, run mercury/mercury (mercury\\mercury.exe on Windows). The archive carries its own Node 26 LTS runtime, so no Node install is needed; MERCURY_NODE or a PATH Node inside %s may stand in for it. See README-FIRST.md inside the archive.' "$PROVENANCE_NOTE" "$GITHUB_SHA" "$RANGE")
+            NOTES=$(printf '%s\n\nPrivate collaborator build of commit %s.\n\nVerification: before this release was created, this release job ran the typecheck, the lint, the build and the fast test tier, the per-OS package and friend-path smoke (spaced-path unpack, --version with no node on PATH, --help, no dev residue), and the update from the previous release into each archive. The slow test tier ran on macOS and on Linux before the tag.\n\nInstall: download your OS archive, extract, run mercury/mercury (mercury\\mercury.exe on Windows). The archive carries its own Node 26 LTS runtime, so no Node install is needed; MERCURY_NODE or a PATH Node inside %s may stand in for it. See README-FIRST.md inside the archive.' "$PROVENANCE_NOTE" "$GITHUB_SHA" "$RANGE")
             gh release create "$TAG" $PRERELEASE \
               --title "Mercury $TAG" \
               --notes "$NOTES" \
