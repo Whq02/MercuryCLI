@@ -49,11 +49,16 @@ export interface OpenaiWebSearchTool {
   filters?: { allowed_domains: string[] }
 }
 
+export interface OpenaiPromptCacheBreakpoint {
+  mode: 'explicit'
+  ttl?: '30m' | '12h'
+}
+
 export interface OpenaiMessageItem {
   type: 'message'
   role: 'user' | 'assistant' | 'system' | 'developer'
   content: Array<
-    | { type: 'input_text'; text: string }
+    | { type: 'input_text'; text: string; prompt_cache_breakpoint?: OpenaiPromptCacheBreakpoint }
     | { type: 'output_text'; text: string }
     | { type: 'input_image'; image_url: string; detail?: 'low' | 'high' | 'auto' }
     | { type: 'input_file'; filename: string; file_data: string }
