@@ -18,14 +18,20 @@ export function runProbeOutput(file: string, args: string[]): Promise<string | u
 export function parseDarwinVmStat(text: string): number | undefined {
   const page = Number(/page size of (\d+) bytes/.exec(text)?.[1])
   if (!Number.isFinite(page) || page <= 0) return undefined
-  const required = ['free', 'inactive'].map(name => Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)?.[1]))
-  if (required.some(value => !Number.isFinite(value))) return undefined
-  const optional = ['speculative', 'purgeable'].map(name => {
-    const match = new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)
-    const n = match ? Number(match[1]) : 0
-    return Number.isFinite(n) ? n : 0
-  })
-  return [...required, ...optional].reduce((sum, value) => sum + value, 0) * page
+  const readCount = (label: string): number | undefined => {
+    const match = new RegExp(`${label}:\\s+(\\d+)`).exec(text)
+    if (!match) return undefined
+    const n = Number(match[1])
+    return Number.isFinite(n) && n >= 0 ? n : undefined
+  }
+  const free = readCount('Pages free')
+  if (free === undefined) return undefined
+  const inactive = readCount('Pages inactive')
+  const speculative = readCount('Pages speculative') ?? 0
+  const purgeable = readCount('Pages purgeable') ?? 0
+  const fileBacked = readCount('File-backed pages')
+  const reclaimableFile = fileBacked !== undefined ? (inactive !== undefined ? Math.min(inactive + speculative, fileBacked) : fileBacked) : speculative
+  return (free + purgeable + reclaimableFile) * page
 }
 
 export function parseLinuxMemAvailable(text: string | undefined): number | undefined {

@@ -14,7 +14,8 @@ import type {
   ProgressMessage,
 } from '../../engine/message-shapes/message.js'
 import type { Tools } from '../kit/tool.js'
-import { safeSearchOrReadClassification, safeUserFacingName } from '../kit/tool.js'
+import { safeSearchOrReadClassification } from '../kit/tool.js'
+import { viewMethodOf, viewUserFacingName } from '../../screen/tool-views/registry.js'
 import { buildNestedLookups } from '../../engine/messages/messages.js'
 import { formatTokens } from '../../platform/text/format.js'
 import { getTokenCountFromUsage } from '../../engine/context-window/contextTokenCount.js'
@@ -744,11 +745,12 @@ function summarizeLastTool(
   const lastCall = completedCalls.at(-1) ?? allToolUses.at(-1)
   if (!lastCall) return null
   const tool = tools.find(t => t.name === lastCall.name)
-  const name = tool ? safeUserFacingName(tool, lastCall.input) : lastCall.name
+  const name = tool ? viewUserFacingName(tool, lastCall.input) : lastCall.name
   let summary: string | null = null
-  if (tool?.getToolUseSummary) {
+  const getSummary = viewMethodOf(tool, 'getToolUseSummary')
+  if (getSummary) {
     try {
-      summary = tool.getToolUseSummary(lastCall.input)
+      summary = getSummary(lastCall.input)
     } catch (error) {
       passedOver(error)
     }

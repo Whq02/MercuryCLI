@@ -16,8 +16,8 @@ import { ChangeSetTool } from '../../tools/change-set/ChangeSetTool.js'
 import { EditTool } from '../../tools/edit/EditTool.js'
 import { WriteTool } from '../../tools/write/WriteTool.js'
 import { ReadTool } from '../../tools/read/ReadTool.js'
-import { GlobTool } from '../../tools/glob/GlobTool.js'
-import { GrepTool } from '../../tools/grep/GrepTool.js'
+import { GLOB_TOOL_NAME } from '../../tools/kit/names/glob.js'
+import { GREP_TOOL_NAME } from '../../tools/kit/names/grep.js'
 import { NotebookEditTool } from '../../tools/notebook-edit/NotebookEditTool.js'
 import { SkillTool } from '../../tools/skill/SkillTool.js'
 import { WebFetchTool } from '../../tools/web-fetch/WebFetchTool.js'
@@ -200,7 +200,7 @@ export function PermissionRequest(props: PermissionRequestProps): React.ReactNod
   if (tool === AskUserQuestionTool) {
     return <QuestionPermissionRequest key={key} {...props} />
   }
-  if (tool === GlobTool || tool === GrepTool || tool === ReadTool) {
+  if (tool.name === GLOB_TOOL_NAME || tool.name === GREP_TOOL_NAME || tool === ReadTool) {
     return <FilesystemPermissionRequest key={key} {...props} />
   }
   return <FallbackPermissionRequest key={key} {...props} />

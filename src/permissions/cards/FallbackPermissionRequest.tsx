@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useMemo } from 'react'
 import { Box, Text } from '../../screen/themedRenderer.js'
+import { viewMethodOf, viewUserFacingName } from '../../screen/tool-views/registry.js'
 import { resolveThemeName } from './resolveThemeName.js'
 import { DEBUG_TOOL_NAME } from '../../tools/kit/names/debug.js'
 import { EVAL_TOOL_NAME } from '../../tools/eval/constants.js'
@@ -49,7 +50,7 @@ export function FallbackPermissionRequest({
 }): React.ReactNode {
   usePermissionRequestLogging(toolUseConfirm, screen)
 
-  const rawName = toolUseConfirm.tool.userFacingName(toolUseConfirm.input)
+  const rawName = viewUserFacingName(toolUseConfirm.tool, toolUseConfirm.input)
   const isMcp = rawName.endsWith(MCP_SUFFIX)
   const displayName = isMcp ? rawName.slice(0, -MCP_SUFFIX.length) : rawName
 
@@ -111,10 +112,11 @@ export function FallbackPermissionRequest({
 
   let bodyRows: React.ReactNode = body
   if (body === undefined) {
-    const useMessage = toolUseConfirm.tool.renderToolUseMessage(toolUseConfirm.input, {
-      theme: resolveThemeName(),
-      verbose: true,
-    })
+    const useMessage =
+      viewMethodOf(toolUseConfirm.tool, 'renderToolUseMessage')?.(toolUseConfirm.input, {
+        theme: resolveThemeName(),
+        verbose: true,
+      }) ?? null
     const suffix = isMcp ? <Text dimColor>{MCP_SUFFIX}</Text> : undefined
     const started = sentOrStarted(
       toolUseConfirm.tool,

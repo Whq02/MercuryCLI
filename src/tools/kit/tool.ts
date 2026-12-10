@@ -429,6 +429,22 @@ export type CanUseToolFn<
 
 type ToolInputOf<T> = T extends ZodType ? ZodOutput<T> : T
 
+const defaultRenderToolUseMessage = () => null
+const defaultRenderToolUseProgressMessage = () => null
+const defaultRenderToolUseQueuedMessage = () => null
+const defaultRenderToolUseRejectedMessage = () => null
+const defaultRenderToolUseErrorMessage = () => null
+const defaultRenderToolResultMessage = () => null
+
+export const DEFAULT_TOOL_RENDERERS = {
+  renderToolUseMessage: defaultRenderToolUseMessage,
+  renderToolUseProgressMessage: defaultRenderToolUseProgressMessage,
+  renderToolUseQueuedMessage: defaultRenderToolUseQueuedMessage,
+  renderToolUseRejectedMessage: defaultRenderToolUseRejectedMessage,
+  renderToolUseErrorMessage: defaultRenderToolUseErrorMessage,
+  renderToolResultMessage: defaultRenderToolResultMessage,
+} as const
+
 export const DEFAULT_TOOL_IS_ENABLED = (): boolean => true
 
 export function buildTool<D extends ToolDef<any, any, any>>(def: D): D & ToolDefaults {
@@ -439,12 +455,7 @@ export function buildTool<D extends ToolDef<any, any, any>>(def: D): D & ToolDef
     isDestructive: () => false,
     checkPermissions: input => Promise.resolve({ behavior: 'allow', updatedInput: input }),
     userFacingName: () => def.name,
-    renderToolUseMessage: () => null,
-    renderToolUseProgressMessage: () => null,
-    renderToolUseQueuedMessage: () => null,
-    renderToolUseRejectedMessage: () => null,
-    renderToolUseErrorMessage: () => null,
-    renderToolResultMessage: () => null,
+    ...DEFAULT_TOOL_RENDERERS,
     ...def,
   }
 }

@@ -169,6 +169,12 @@ const RELEASE_NOTES = releaseNotesFor(VERSION, ROOT)
 if (!RELEASE_NOTES) fail(`docs/releases/${VERSION}.md carries no ## What changed section — author the release notes there before packaging`)
 
 const NOTICES = stageNotices(pkgDir)
+{
+  const inventory = join(dist, 'bundled-packages.json')
+  if (!existsSync(inventory)) fail('dist/bundled-packages.json missing — bun run build.ts writes the module list of the bundles there')
+  const unnamed = JSON.parse(readFileSync(inventory, 'utf8')).packages.filter(pkg => !NOTICES.includes(`- **${pkg.name}** ${pkg.version}`))
+  if (unnamed.length > 0) fail(`NOTICES.md does not name ${unnamed.map(pkg => `${pkg.name}@${pkg.version}`).join(', ')}, which the bundles carry — run bun scripts/distribution/generate-third-party-notices.ts after the build`)
+}
 cpSync(preparedLauncher(ROOT, TARGET), join(pkgDir, nativeLauncherFor(TARGET)))
 if (TARGET.startsWith('macos-')) writeFileSync(join(pkgDir, 'mercury'), posixLauncher(NODE_POLICY))
 if (IS_WIN) {

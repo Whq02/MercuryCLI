@@ -8,6 +8,8 @@ import { promisify } from 'node:util';
 import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS } from './scripts/build/bundleEntries.ts';
 import { ENTRY_URL_BINDING, beyondAscii, entryUrlBanner, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
+import { BUNDLED_PACKAGES_FILE, bundledInventoryText, bundledPackages, licenceTextOf, shippedModulesOf, type BuildMetafile } from './scripts/distribution/bundledPackages.ts';
+import { VENDOR_PACK_LAUNCHER } from './src/platform/archive/vendorPack.ts';
 
 const ROOT = import.meta.dir;
 const SRC = resolve(ROOT, 'src');
@@ -122,6 +124,7 @@ async function buildBundles() {
       naming: BUNDLE_FILES.board,
       target: 'node',
       format: 'esm',
+      metafile: true,
       minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
     }),
     Bun.build({
@@ -129,6 +132,7 @@ async function buildBundles() {
       naming: BUNDLE_FILES.guard,
       target: 'node',
       format: 'esm',
+      metafile: true,
       minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
     }),
     Bun.build({
@@ -136,6 +140,7 @@ async function buildBundles() {
       naming: BUNDLE_FILES.engine,
       target: 'node',
       format: 'esm',
+      metafile: true,
       minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
       define: {
         MACRO: JSON.stringify(MACRO),
@@ -149,6 +154,7 @@ async function buildBundles() {
       splitting: true,
       target: 'node',
       format: 'esm',
+      metafile: true,
       sourcemap: 'none',
       minify:
         process.env.MERCURY_BUILD_MINIFY === 'oracle'
@@ -181,6 +187,7 @@ async function buildBundles() {
       naming: BUNDLE_FILES.verifier,
       target: 'node',
       format: 'esm',
+      metafile: true,
       sourcemap: 'none',
       minify:
         process.env.MERCURY_BUILD_MINIFY === 'oracle'
@@ -363,7 +370,14 @@ async function buildBundles() {
   }
   assertAscii(BUNDLE_FILES.verifier, stamped);
   writeFileSync(path, stamped);
-  return { cliFiles, cliLoadedAtStart, documentLibraries, warnings: result.logs.map(log => String(log).split('\n')[0]) };
+  const shipped = [
+    { bundle: BUNDLE_FILES.board, modules: shippedModulesOf(boardResult.metafile as BuildMetafile) },
+    { bundle: BUNDLE_FILES.guard, modules: shippedModulesOf(guardResult.metafile as BuildMetafile) },
+    { bundle: BUNDLE_FILES.engine, modules: shippedModulesOf(engineResult.metafile as BuildMetafile) },
+    { bundle: BUNDLE_FILES.cli, modules: shippedModulesOf(result.metafile as BuildMetafile) },
+    { bundle: BUNDLE_FILES.verifier, modules: shippedModulesOf(verifier.metafile as BuildMetafile) },
+  ];
+  return { cliFiles, cliLoadedAtStart, documentLibraries, shipped, warnings: result.logs.map(log => String(log).split('\n')[0]) };
 }
 
 if (!isMainThread) {
@@ -389,6 +403,7 @@ if (CROSS) console.log(`CROSS BUILD: shipping for ${SHIP_KEY} (${SHIP_RELEASE}) 
 rmSync(resolve(OUT, 'manifest.json'), { force: true });
 rmSync(resolve(OUT, 'verify-artifact.mjs'), { force: true });
 rmSync(resolve(OUT, '.build-tree'), { force: true });
+rmSync(resolve(OUT, BUNDLED_PACKAGES_FILE), { force: true });
 
 function buildInWorker(): Promise<Awaited<ReturnType<typeof buildBundles>>> {
   return new Promise((done, fail) => {
@@ -582,6 +597,7 @@ let debugpyMeta: { version: string; wheel: string; sha256: string } | null = nul
 const pyrightRelPath = 'vendor/pyright';
 let pyrightVendored = false;
 let pyrightMeta: { version: string; tarball: string; sha512: string } | null = null;
+let pyrightLauncherModules: string[] = [];
 {
   const pyrightDest = resolve(OUT, pyrightRelPath);
   rmSync(pyrightDest, { recursive: true, force: true });
@@ -596,7 +612,7 @@ let pyrightMeta: { version: string; tarball: string; sha512: string } | null = n
       if (vman.version === lock.version && vman.tarballSha512 === lock.sha512 && statSync(resolve(extractedDir, lock.serverEntry), { throwIfNoEntry: false })?.isFile()) {
         const { cpSync } = await import('node:fs');
         cpSync(extractedDir, pyrightDest, { recursive: true });
-        await packVendorTree(pyrightDest, 'pyright', { launcher: true });
+        pyrightLauncherModules = (await packVendorTree(pyrightDest, 'pyright', { launcher: true })).launcherModules;
         pyrightVendored = true;
         pyrightMeta = { version: lock.version, tarball: lock.tarball, sha512: lock.sha512 };
         console.log(`VENDORED pyright ${lock.version} (pinned npm tarball, sha512-verified cache)\n  -> ${pyrightDest}`);
@@ -1292,7 +1308,7 @@ let grammarPackMissing: string[] = [];
   }
 }
 
-const [{ cliFiles, cliLoadedAtStart, documentLibraries, warnings }, buildTree] = await pending;
+const [{ cliFiles, cliLoadedAtStart, documentLibraries, shipped, warnings }, buildTree] = await pending;
 {
   const lock = JSON.parse(readFileSync(resolve(ROOT, 'vendor', 'node.lock.json'), 'utf8')) as { libraries: Record<string, { name: string; licenseDir: string; licenseFiles: Record<string, string> }> };
   for (const library of Object.values(lock.libraries)) {
@@ -1320,6 +1336,27 @@ for (const member of SPLASH_PAIR) {
     process.exit(1);
   }
   writeFileSync(resolve(OUT, member.name), settledSplash);
+}
+
+{
+  const splashGraph = await Bun.build({ entrypoints: [SPLASH_PAIR[0].src], target: 'node', format: 'esm', metafile: true });
+  if (!splashGraph.success) {
+    console.error(`BUILD FAILED: the module list of the enter screen could not be read: ${splashGraph.logs.map(String).join('; ')}`);
+    process.exit(1);
+  }
+  const builds = [
+    ...shipped,
+    { bundle: SPLASH_PAIR[0].name, modules: shippedModulesOf(splashGraph.metafile as BuildMetafile) },
+    ...(pyrightVendored ? [{ bundle: `${pyrightRelPath}/${VENDOR_PACK_LAUNCHER}`, modules: pyrightLauncherModules }] : []),
+  ];
+  const packages = bundledPackages(ROOT, builds);
+  const unlicensed = packages.filter((pkg) => licenceTextOf(ROOT, pkg) === null);
+  if (unlicensed.length > 0) {
+    console.error(`BUILD FAILED: ${unlicensed.map((pkg) => `${pkg.name}@${pkg.version} (${pkg.dir}, in ${pkg.bundles.join(', ')})`).join('; ')} ${unlicensed.length === 1 ? 'ships' : 'ship'} in the bundles with no licence file in the package and no hand entry in PACKAGE_LICENCES in scripts/distribution/sourceAttributions.ts. Add the entry: the licence, the copyright lines, the licence text and where that text comes from.`);
+    process.exit(1);
+  }
+  writeFileSync(resolve(OUT, BUNDLED_PACKAGES_FILE), bundledInventoryText(builds.map((build) => build.bundle), packages));
+  console.log(`BUNDLED ${packages.length} packages, each with its licence text\n  -> ${resolve(OUT, BUNDLED_PACKAGES_FILE)}`);
 }
 
 {

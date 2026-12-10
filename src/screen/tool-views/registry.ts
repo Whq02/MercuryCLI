@@ -1,0 +1,124 @@
+import type { Tool } from '../../tools/kit/tool.js'
+import type { ToolView, ToolViewTarget } from './contract.js'
+import { crewBoardToolView } from './crewBoard.js'
+import { globToolView } from './glob.js'
+import { grepToolView } from './grep.js'
+import { mcpToolView } from './mcp.js'
+
+export function buildToolViewIndex(views: readonly ToolView[]): {
+  exact: ReadonlyMap<string, ToolView>
+  folded: ReadonlyMap<string, ToolView>
+} {
+  const exact = new Map<string, ToolView>()
+  const folded = new Map<string, ToolView>()
+  for (const view of views) {
+    const keys = [view.name, ...(view.aliases ?? [])]
+    for (const key of keys) {
+      if (exact.has(key)) {
+        throw new Error(`Duplicate ToolView key "${key}" (conflicts with "${exact.get(key)!.name}")`)
+      }
+      const lower = key.toLowerCase()
+      if (folded.has(lower)) {
+        throw new Error(`Case-folded ToolView key collision "${key}" (conflicts with "${folded.get(lower)!.name}")`)
+      }
+      exact.set(key, view)
+      folded.set(lower, view)
+    }
+  }
+  return { exact, folded }
+}
+
+const REGISTERED_VIEWS: readonly ToolView[] = [
+  grepToolView,
+  globToolView,
+]
+
+const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
+
+export const TOOL_VIEWS: ReadonlyMap<string, ToolView> = TOOL_VIEW_INDEX.exact
+
+export function registeredToolViews(): readonly ToolView[] {
+  return REGISTERED_VIEWS
+}
+
+export function findRegisteredToolView(name: string): ToolView | undefined {
+  return TOOL_VIEW_INDEX.exact.get(name) ?? TOOL_VIEW_INDEX.folded.get(name.toLowerCase())
+}
+
+function makeGenericView(target: string | ToolViewTarget): ToolView {
+  const name = typeof target === 'string' ? target : target.name
+  const fallbackTarget: ToolViewTarget = typeof target === 'string' ? { name } : target
+  return {
+    ...mcpToolView,
+    name,
+    userFacingName(input?: unknown, tool?: ToolViewTarget): string {
+      return mcpToolView.userFacingName!(input, tool ?? fallbackTarget)
+    },
+  }
+}
+
+function findSpecialToolView(target: string | ToolViewTarget): ToolView | undefined {
+  const name = typeof target === 'string' ? target : target.name
+  const lower = name.toLowerCase()
+  if (lower === 'crewboard') return crewBoardToolView
+  if (
+    (typeof target === 'object' && target !== null && target.isMcp === true) ||
+    lower === 'mcp' ||
+    lower === 'paraphrase' ||
+    lower === 'paraphrasestatus'
+  ) {
+    return makeGenericView(target)
+  }
+  return undefined
+}
+
+export function findToolView(target: string | ToolViewTarget): ToolView {
+  const name = typeof target === 'string' ? target : target.name
+  return findRegisteredToolView(name) ?? findSpecialToolView(target) ?? makeGenericView(target)
+}
+
+function legacyToolFallback<K extends keyof ToolView>(
+  tool: Tool,
+  key: K,
+): ToolView[K] | undefined {
+  return (tool as unknown as ToolView)[key]
+}
+
+export function viewMethodOf<K extends keyof ToolView>(
+  tool: Tool | undefined,
+  key: K,
+): ToolView[K] | undefined {
+  if (!tool) return undefined
+  const registered = findRegisteredToolView(tool.name)
+  if (registered) return registered[key]
+  const special = findSpecialToolView(tool)
+  if (special) return special[key]
+  return legacyToolFallback(tool, key)
+}
+
+export function viewUserFacingName(
+  tool: Tool | undefined,
+  input?: unknown,
+  fallback?: string,
+): string {
+  if (!tool) return fallback ?? ''
+  const view = findToolView(tool)
+  if (typeof view.userFacingName === 'function') {
+    try {
+      const value = view.userFacingName(input as never, tool)
+      if (typeof value === 'string') return value
+    } catch {
+      return fallback ?? tool.name
+    }
+  }
+  const legacy = legacyToolFallback(tool, 'userFacingName')
+  if (typeof legacy === 'function') {
+    try {
+      const value = legacy(input as never)
+      if (typeof value === 'string') return value
+    } catch {
+      return fallback ?? tool.name
+    }
+  }
+  return fallback ?? tool.name
+}

@@ -78,7 +78,7 @@ export function NotebookEditDiff({
 
   useLoad(signal => {
     setLoaded(prev => (prev === null ? prev : null))
-    fs.readFile(notebook_path, 'utf8')
+    return fs.readFile(notebook_path, 'utf8')
       .then(raw => {
         if (signal.aborted) return
         const parsed = safeParseJSON(raw, false)

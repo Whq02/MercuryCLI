@@ -14,6 +14,7 @@ import {
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { ToolRowLead, toolRowStateOf } from './ToolRowLead.js'
 import { TranscriptNameplate } from './TranscriptNameplate.js'
+import { viewMethodOf } from '../tool-views/registry.js'
 
 export function GroupedToolUseContent({
   message,
@@ -38,7 +39,8 @@ export function GroupedToolUseContent({
   useEphemeralProgressVersion(memberIds)
 
   const tool = findToolByName(tools, message.toolName)
-  if (!tool?.renderGroupedToolUse) {
+  const renderGrouped = viewMethodOf(tool, 'renderGroupedToolUse')
+  if (!renderGrouped) {
     return null
   }
 
@@ -67,7 +69,7 @@ export function GroupedToolUseContent({
     ]
   })
 
-  const content = tool.renderGroupedToolUse(items, {
+  const content = renderGrouped(items, {
     tools,
     shouldAnimate,
     message,
