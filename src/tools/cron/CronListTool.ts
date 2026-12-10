@@ -1,9 +1,8 @@
 import { z } from 'zod/v4'
 
-import { buildTool, type Tool, type ToolDef } from '../kit/tool.js'
+import type { Tool } from '../kit/tool.js'
+import { listedTool, type ListedToolDef } from '../kit/listedTool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { sessionScheduleRoster, sessionScheduleRosterPushedAtMs } from '../../daemon/saturn/sessionScheduleBridge.js'
-import type { SaturnFactsRowV1 } from '../../daemon/saturn/saturn.js'
 import {
   buildCronListPrompt,
   CRON_CREATE_TOOL_NAME,
@@ -36,17 +35,11 @@ const outputSchema = lazySchema(() =>
 type OutputSchema = ReturnType<typeof outputSchema>
 export type ListOutput = z.infer<OutputSchema>
 
-const PAST_FIRE_GRACE_MS = 60_000
-
-function pastDueFireRow(row: Pick<SaturnFactsRowV1, 'kind' | 'nextFireMs' | 'paused'>, nowMs: number): boolean {
-  return row.kind === 'fire' && row.paused !== true && row.nextFireMs !== null && row.nextFireMs < nowMs - PAST_FIRE_GRACE_MS
-}
-
 function rosterPushedWords(pushedAtMs: number | undefined): string {
   return pushedAtMs === undefined ? '' : ` Roster as the daemon pushed it at ${new Date(pushedAtMs).toISOString()}.`
 }
 
-export const CronListTool: Tool<InputSchema, ListOutput> = buildTool({
+export const CronListTool: Tool<InputSchema, ListOutput> = listedTool({
   name: CRON_LIST_TOOL_NAME,
   userFacingName: CRON_LIST_TOOL_META.userFacingName,
   searchHint: 'list the active schedules',
@@ -66,38 +59,6 @@ export const CronListTool: Tool<InputSchema, ListOutput> = buildTool({
   },
   async prompt() {
     return buildCronListPrompt()
-  },
-  async call() {
-    const roster = sessionScheduleRoster()
-    const pushedAtMs = sessionScheduleRosterPushedAtMs()
-    const nowMs = Date.now()
-    if (roster === null) {
-      return { data: { schedules: [], rosterKnown: false } }
-    }
-    let pastDueHidden = 0
-    const schedules: ListOutput['schedules'] = []
-    for (const row of roster) {
-      if (pastDueFireRow(row, nowMs)) {
-        pastDueHidden += 1
-        continue
-      }
-      schedules.push({
-        id: row.id,
-        when: row.when,
-        kind: row.kind,
-        nextFireMs: row.nextFireMs,
-        ...(row.paused === true ? { paused: true } : {}),
-        ...(row.title !== undefined ? { title: row.title } : {}),
-      })
-    }
-    return {
-      data: {
-        schedules,
-        rosterKnown: true,
-        ...(pushedAtMs !== null ? { pushedAtMs } : {}),
-        ...(pastDueHidden > 0 ? { pastDueHidden } : {}),
-      },
-    }
   },
   mapToolResultToToolResultBlockParam(output: ListOutput, toolUseID: string) {
     if (!output.rosterKnown) {
@@ -137,4 +98,4 @@ export const CronListTool: Tool<InputSchema, ListOutput> = buildTool({
       content: `${lines.join('\n')}${footer}`,
     }
   },
-} satisfies ToolDef<InputSchema, ListOutput>)
+} satisfies ListedToolDef<InputSchema, ListOutput>)

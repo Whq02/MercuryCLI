@@ -1,7 +1,7 @@
 import { existsSync, globSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { toPosixSeparators } from '../../platform/host-os/paths.js'
+import { ensureDriveRootSeparator, toPosixSeparators } from '../../platform/host-os/paths.js'
 
 export function normalizeGlobPattern(pattern: string, platform: NodeJS.Platform = process.platform): string {
   return toPosixSeparators(pattern, platform)
@@ -75,4 +75,29 @@ export function globSearchDepth(patterns: readonly string[]): number | undefined
     }
     return depth
   }))
+}
+
+function lastSeparatorIndex(value: string): number {
+  const slashIndex = value.lastIndexOf('/')
+  if (sep === '/') return slashIndex
+  return Math.max(slashIndex, value.lastIndexOf(sep))
+}
+
+export function extractGlobBaseDirectory(pattern: string): { baseDir: string; relativePattern: string } {
+  const metaIndex = pattern.search(/[*?[{]/)
+  const staticPrefix = metaIndex === -1 ? pattern : pattern.slice(0, metaIndex)
+  const sepIndex = lastSeparatorIndex(staticPrefix)
+  if (sepIndex === -1) {
+    return {
+      baseDir: metaIndex === -1 ? dirname(pattern) : '',
+      relativePattern: pattern,
+    }
+  }
+  if (sepIndex === 0) {
+    return { baseDir: pattern.slice(0, 1), relativePattern: pattern.slice(1) }
+  }
+  return {
+    baseDir: ensureDriveRootSeparator(pattern.slice(0, sepIndex)),
+    relativePattern: pattern.slice(sepIndex + 1),
+  }
 }

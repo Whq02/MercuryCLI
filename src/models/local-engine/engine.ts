@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
-import { readLocalMachine } from '../local-fit/index.js'
+import { readLocalMachineHardware } from '../local-fit/index.js'
 import { readEngineMachine, type EngineMachine, type EngineVerdicts, type MachineIo } from './fit.js'
 import { hfCacheRoot } from './hfCache.js'
 import { ENGINE_BUNDLE, ENGINE_FLAG, llamaCppWords } from './server/identity.js'
@@ -48,10 +48,9 @@ export type LocalEngine = {
 }
 
 async function systemEngineGpu(io: Pick<EngineIo, 'platform' | 'ramBytes'>): Promise<EngineGpu | undefined> {
-  const machine = await readLocalMachine({
+  const machine = await readLocalMachineHardware({
     ...(io.platform !== undefined ? { platform: io.platform } : {}),
     ...(io.ramBytes !== undefined ? { ramBytes: io.ramBytes } : {}),
-    readAvailableRam: false,
   })
   if (machine.gpu === undefined) return undefined
   return {

@@ -82,7 +82,7 @@ try {
       const said = resultOf(api.messageRequests().filter(r => !r.path.includes('count_tokens')), 'toolu_gap')
       const starts = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean) : []
       check('/copyedit use shows the free-memory hint and gap (free 2.8 GiB more) when live free memory is short', used.includes('Copyedit is on with') && used.includes('free 2.8 GiB more') && used.includes('close other apps before a rewrite'), used.slice(0, 400))
-      check('Copyedit refusal names the shortfall (free 2.8 GiB more) without starting llama-server', starts.length === 0 && said.includes('free 2.8 GiB more'), said.slice(0, 400))
+      check('Copyedit refusal names the shortfall (free 2.8 GiB more), says the start is refused until that much is free, and starts no llama-server', starts.length === 0 && said.includes('free 2.8 GiB more') && said.includes('the start is refused until that much is free') && !said.includes('<prose>'), said.slice(0, 400))
     },
     {
       env: {

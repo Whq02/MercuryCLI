@@ -110,9 +110,11 @@ function standInExecFile(...call) {
         ? \`\${USABLE_BYTES} Apple M1\\n\`
         : file === 'sysctl' && (argv.includes('iogpu.wired_limit_mb') || argv.includes('machdep.cpu.brand_string'))
           ? ''
-          : file === 'nvidia-smi'
-            ? ''
-            : undefined
+          : file === '/usr/sbin/sysctl' && argv.includes('kern.memorystatus_vm_pressure_level')
+            ? '1\\n'
+            : file === 'nvidia-smi'
+              ? ''
+              : undefined
   if (answer !== undefined) {
     if (typeof done === 'function') process.nextTick(() => done(null, answer, ''))
     return undefined

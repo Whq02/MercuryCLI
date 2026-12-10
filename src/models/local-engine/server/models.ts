@@ -1,5 +1,5 @@
 import type { GgufSource } from '../hfCache.js'
-import { discreteGpuOf, discreteGpuRoomBytes, evaluateLocalFit, LOCAL_FIT_CPU_SHARE, localMachineFrom, unifiedGpuOf, type LocalFitLoad, type LocalPlacement } from '../../local-fit/index.js'
+import { discreteGpuOf, discreteGpuRoomBytes, evaluateLocalFit, LOCAL_FIT_CPU_SHARE, localMachineFrom, unifiedGpuOf, type LocalFitLoad, type LocalPlacement, type LocalStartNeed } from '../../local-fit/index.js'
 import { llamaProjectionRefuses, type LlamaProjection } from './projection.js'
 
 export const GIB = 1024 ** 3
@@ -39,6 +39,10 @@ export type EnginePlacement = { backend: EngineBackend; placement: LocalPlacemen
 export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
 
 export const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
+
+export function engineStartNeed(placed: Pick<EnginePlacement, 'fits' | 'backend' | 'placement' | 'baseMemoryBytes'>): LocalStartNeed {
+  return { needBytes: placed.baseMemoryBytes, onDiscreteCard: placed.fits && onCard(placed.backend) && placed.placement !== 'gpu-cpu' }
+}
 
 export function cardRoomBytes(gpu: Pick<EngineGpu, 'totalBytes' | 'freeBytes' | 'contextAllowanceBytes'>): number {
   return discreteGpuRoomBytes(gpu.totalBytes, gpu.freeBytes, gpu.contextAllowanceBytes)

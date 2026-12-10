@@ -405,6 +405,18 @@ export type CanUseToolFn<
   forceDecision?: PermissionDecision,
 ) => Promise<PermissionDecision>
 
+export type ToolCall<
+  TInput = any,
+  TOutput = any,
+  TProgress extends ToolProgressData = ToolProgressData,
+> = (
+  input: TInput,
+  context: ToolUseContext,
+  canUseTool: CanUseToolFn,
+  parentAssistantMessage: AssistantMessage,
+  onProgress?: ToolCallProgress<TProgress>,
+) => Promise<ToolResult<TOutput>>
+
 type ToolInputOf<T> = T extends ZodType ? ZodOutput<T> : T
 
 export const DEFAULT_TOOL_IS_ENABLED = (): boolean => true

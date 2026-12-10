@@ -18,7 +18,7 @@ import { stripTerminalControls } from '../../../platform/text/strings.js'
 import { listCrewmateMetadata } from '../../../sessions/transcripts/paths.js'
 import { PANEL_GRACE_MS } from '../../task-framework/taskRegistry.js'
 import { notifyTasksUpdated } from '../../task-framework/tasks.js'
-import { RESTART_CARRY_ROW_PREFIX } from '../../../screen/composer/input-core/command-queue.js'
+import { RESTART_CARRY_ROW_PREFIX } from '../../command-queue/commandQueue.js'
 import { CREWMATE_STOP_BY_OPERATOR, crewmateStopReasonOf, enqueueCrewmateNotification, type CrewmateTaskState } from './crewmateTask.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 

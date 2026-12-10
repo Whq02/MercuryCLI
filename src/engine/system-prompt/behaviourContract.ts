@@ -129,7 +129,7 @@ const SECTION_OWNERS: ReadonlyMap<string, string> = new Map([
   ['dynamic:memory', 'src/sessions/mneme/mnemeFrontPage.ts'],
   ['dynamic:memory_at_start', 'src/sessions/mneme/entryKnapsack.ts'],
   ['dynamic:harness_map', 'src/screen/cockpit-gauges/harnessMap.ts'],
-  ['dynamic:runtime_posture', 'src/screen/cockpit/runtimePosture.ts'],
+  ['dynamic:runtime_posture', 'src/engine/posture/runtimePosture.ts'],
   ['mode:mode-apollo', 'src/engine/system-prompt/apolloMode.ts'],
   ['mode:mode-vulcan', 'src/integrations/vulcan/vulcanGates.ts'],
 ])

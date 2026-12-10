@@ -1,5 +1,5 @@
 import type { GraphicsDrivers } from '../local-engine/server/identity.js'
-import { readLocalMachine, runProbeOutput } from '../local-fit/index.js'
+import { readLocalMachineHardware, runProbeOutput } from '../local-fit/index.js'
 
 type AcceleratorUsableSource = 'metal' | 'wired-limit' | 'seventy-percent' | 'cuda'
 
@@ -51,11 +51,10 @@ export async function readGlibcVersion(io: Pick<AcceleratorIo, 'run'> = {}): Pro
 }
 
 export async function readAcceleratorTruth(io: AcceleratorIo = {}): Promise<AcceleratorTruth> {
-  const machine = await readLocalMachine({
+  const machine = await readLocalMachineHardware({
     ...(io.platform !== undefined ? { platform: io.platform } : {}),
     ...(io.ramBytes !== undefined ? { ramBytes: io.ramBytes } : {}),
     ...(io.run !== undefined ? { run: io.run } : {}),
-    readAvailableRam: false,
   })
   if (machine.gpu !== undefined) {
     if (machine.gpu.kind === 'unified') {
