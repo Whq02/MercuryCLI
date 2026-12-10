@@ -9,6 +9,7 @@ import type { ToolUseBlock } from '../../engine/message-shapes/wire.js'
 
 import { CREWMATE_TOOL_NAME } from '../../tools/kit/names/crewmate.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
+import { viewMethodOf } from '../tool-views/registry.js'
 
 type MessageWithoutProgress = Exclude<NormalizedMessage, { type: 'progress' }>
 
@@ -36,7 +37,7 @@ export function applyGrouping(
   if (verbose) return { messages }
   let names = groupedToolNamesByTools.get(tools)
   if (!names) {
-    names = new Set(tools.filter(tool => typeof tool.renderGroupedToolUse === 'function').map(tool => tool.name))
+    names = new Set(tools.filter(tool => typeof viewMethodOf(tool, 'renderGroupedToolUse') === 'function').map(tool => tool.name))
     groupedToolNamesByTools.set(tools, names)
   }
   const results = new Map<string, NormalizedUserMessage>()

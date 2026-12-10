@@ -18,7 +18,7 @@ export function MediaPermissionRequest(props: PermissionRequestProps & { kind: M
     const detail = tool.mcpInfo?.toolName === 'pipeline_run'
       ? readMediaPipelineDetails(input, project)
       : readMediaGenerationDetails(props.kind, input, project)
-    void detail.then(
+    return detail.then(
       text => { if (!signal.aborted) setDetail(text) },
       error => { if (!signal.aborted) setDetail(String(error instanceof Error ? error.message : error)) },
     )

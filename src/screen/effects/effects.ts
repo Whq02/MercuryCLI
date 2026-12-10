@@ -8,6 +8,28 @@ import {
 type Undo = () => void
 type UndoableEffect = () => Undo | undefined
 type LivedEffect = (signal: AbortSignal) => void | Undo
+type LoadEffect = (signal: AbortSignal) => void | Undo | Promise<unknown>
+
+let pendingLoads = 0
+const loadIdleListeners = new Set<() => void>()
+
+export function pendingLoadCount(): number {
+  return pendingLoads
+}
+
+export function onLoadsIdle(listener: () => void): () => void {
+  loadIdleListeners.add(listener)
+  return () => {
+    loadIdleListeners.delete(listener)
+  }
+}
+
+function notifyLoadsIdle(): void {
+  if (pendingLoads !== 0) return
+  for (const listener of [...loadIdleListeners]) {
+    listener()
+  }
+}
 
 function lived(effect: LivedEffect): EffectCallback {
   return () => {
@@ -28,8 +50,33 @@ export function useTimer(start: LivedEffect, deps?: DependencyList): void {
   useEffect(lived(start), deps)
 }
 
-export function useLoad(load: LivedEffect, deps?: DependencyList): void {
-  useEffect(lived(load), deps)
+export function useLoad(load: LoadEffect, deps?: DependencyList): void {
+  useEffect(() => {
+    const life = new AbortController()
+    const result = load(life.signal)
+    let tracked = false
+    let settled = false
+    const finish = (): void => {
+      if (!tracked || settled) return
+      settled = true
+      pendingLoads = Math.max(0, pendingLoads - 1)
+      notifyLoadsIdle()
+    }
+    if (
+      result !== null &&
+      typeof result === 'object' &&
+      typeof (result as PromiseLike<unknown>).then === 'function'
+    ) {
+      tracked = true
+      pendingLoads++
+      void Promise.resolve(result).finally(finish)
+    }
+    return () => {
+      life.abort()
+      finish()
+      if (typeof result === 'function') result()
+    }
+  }, deps)
 }
 
 export function useSubscription(

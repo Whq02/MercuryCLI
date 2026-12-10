@@ -1,6 +1,5 @@
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
-
-export const GREP_TOOL_NAME = 'Grep'
+export { GREP_TOOL_NAME } from '../kit/names/grep.js'
 
 let rankedMode: boolean | undefined
 

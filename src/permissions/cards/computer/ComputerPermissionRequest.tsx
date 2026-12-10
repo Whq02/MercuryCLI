@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useMemo } from 'react'
 import { Box, Text } from '../../../screen/themedRenderer.js'
+import { viewMethodOf } from '../../../screen/tool-views/registry.js'
 import { Select } from '../../../screen/select/Select.js'
 import { COMPUTER_TOOL_NAME, peekCheckedActApp, type DesktopJudgedApp } from '../../../integrations/desktop/desktopSession.js'
 import { sessionComputerGrant, timedComputerGrant, writeComputerGrant, type ComputerGrantRecord } from '../../../integrations/desktop/computerGrant.js'
@@ -165,10 +166,11 @@ export function ComputerPermissionRequest({
     onDone()
   }
 
-  const useMessage = toolUseConfirm.tool.renderToolUseMessage(toolUseConfirm.input, {
-    theme: resolveThemeName(),
-    verbose,
-  })
+  const useMessage =
+    viewMethodOf(toolUseConfirm.tool, 'renderToolUseMessage')?.(toolUseConfirm.input, {
+      theme: resolveThemeName(),
+      verbose,
+    }) ?? null
 
   return (
     <PermissionDialog title="Computer" crewmate={toolUseConfirm.crewmate}>

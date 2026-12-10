@@ -9,7 +9,8 @@ import type { MessageLookups } from '../../../engine/messages/lookups.js'
 import { getTheme } from '../../theme/theme.js'
 import { useTheme } from '../../theme/ThemeProvider.js'
 import { useTerminalSize } from '../../fullscreen-layout/useTerminalSize.js'
-import { FallbackToolUseRejectedMessage } from '../../../tools/kit/FallbackToolUseRejectedMessage.js'
+import { FallbackToolUseRejectedMessage } from '../../tool-views/kit/FallbackToolUseRejectedMessage.js'
+import { viewMethodOf } from '../../tool-views/registry.js'
 
 export function UserToolRejectMessage({
   input,
@@ -31,14 +32,15 @@ export function UserToolRejectMessage({
 }): React.ReactNode {
   const [themeName] = useTheme()
   const { columns } = useTerminalSize()
-  if (!tool.renderToolUseRejectedMessage) {
+  const renderRejected = viewMethodOf(tool, 'renderToolUseRejectedMessage')
+  if (!renderRejected) {
     return <FallbackToolUseRejectedMessage />
   }
   const parsed = tool.inputSchema.safeParse(input)
   if (!parsed.success) {
     return <FallbackToolUseRejectedMessage />
   }
-  const rendered = tool.renderToolUseRejectedMessage(parsed.data, {
+  const rendered = renderRejected(parsed.data, {
     columns,
     width: columns,
     progressMessagesForMessage: filterToolProgressMessages(progressMessagesForMessage),
