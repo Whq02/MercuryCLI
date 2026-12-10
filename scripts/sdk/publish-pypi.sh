@@ -37,7 +37,7 @@ rm -rf "$package/dist"
 import datetime, json, pathlib, sys, tomllib, urllib.error, urllib.request, zipfile
 package = pathlib.Path(sys.argv[1])
 p = tomllib.loads((package / 'pyproject.toml').read_text(encoding='utf-8'))['project']
-assert p['name'] == 'mercury-cli-sdk' and p['version'] == '0.2.0'
+assert p['name'] == 'mercury-cli-sdk' and p['version'] == '0.3.0'
 try:
     response = urllib.request.urlopen('https://pypi.org/pypi/mercury-cli-sdk/json')
 except urllib.error.HTTPError as error:
@@ -48,15 +48,15 @@ else:
         metadata = json.load(response)
     if p['version'] in metadata.get('releases', {}):
         raise SystemExit(f"{p['name']} {p['version']} is already published on PyPI.")
-wheel = package / 'dist/mercury_cli_sdk-0.2.0-py3-none-any.whl'
+wheel = package / 'dist/mercury_cli_sdk-0.3.0-py3-none-any.whl'
 with zipfile.ZipFile(wheel) as z:
     for name in z.namelist(): print(name)
-for name in ('mercury_cli_sdk-0.2.0-py3-none-any.whl', 'mercury_cli_sdk-0.2.0.tar.gz'):
+for name in ('mercury_cli_sdk-0.3.0-py3-none-any.whl', 'mercury_cli_sdk-0.3.0.tar.gz'):
     f = package / 'dist' / name
     print(f'{f.name}: {f.stat().st_size} bytes')
 PY
 if $push; then
-  "$py" -m twine upload --repository pypi "$package/dist/mercury_cli_sdk-0.2.0-py3-none-any.whl" "$package/dist/mercury_cli_sdk-0.2.0.tar.gz"
+  "$py" -m twine upload --repository pypi "$package/dist/mercury_cli_sdk-0.3.0-py3-none-any.whl" "$package/dist/mercury_cli_sdk-0.3.0.tar.gz"
 else
-  printf '\nDRY RUN: would publish mercury-cli-sdk 0.2.0 wheel and sdist to PyPI; nothing uploaded.\n'
+  printf '\nDRY RUN: would publish mercury-cli-sdk 0.3.0 wheel and sdist to PyPI; nothing uploaded.\n'
 fi
