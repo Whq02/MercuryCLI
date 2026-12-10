@@ -1,5 +1,5 @@
 import { LLAMACPP_RELEASE } from '../local-engine/server/identity.js'
-import { hfHubPipInstallArgsSh } from './hfCli.js'
+import { HF_HUB_PIP_SPECS } from './hfCli.js'
 
 type HostRecipeVerificationKind = 'measured' | 'documented' | 'community' | 'unverified'
 
@@ -64,7 +64,7 @@ const pythonInstall = 'python3 -m venv /workspace/mercury-host/venv && /workspac
 export const LLAMACPP_ENGINE_SHA = LLAMACPP_RELEASE.commit
 export const LLAMACPP_ENGINE_IMAGE = 'ghcr.io/whq02/mercury-llamacpp@sha256:6a3433cdaaf5c18e6092f8a2c4b5b5e08fc385e81f5ecd7d6f57d7301ccf495f'
 const llamaImageSource = 'https://github.com/users/Whq02/packages/container/mercury-llamacpp/1729910454?tag=cuda13-' + LLAMACPP_ENGINE_SHA.slice(0, 7)
-const llamaInstall = 'export PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/cuda/bin/nvcc && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y pciutils build-essential cmake curl libcurl4-openssl-dev git python3-venv && python3 -m venv /workspace/mercury-host/hf && /workspace/mercury-host/hf/bin/pip ' + hfHubPipInstallArgsSh() + ' && if ! test -d /workspace/mercury-host/llama.cpp; then git clone https://github.com/ggml-org/llama.cpp /workspace/mercury-host/llama.cpp; fi && git -C /workspace/mercury-host/llama.cpp checkout ' + LLAMACPP_ENGINE_SHA + ' && cmake /workspace/mercury-host/llama.cpp -B /workspace/mercury-host/llama.cpp/build -DBUILD_SHARED_LIBS=OFF -DGGML_CUDA=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n 1 | tr -d .)" && cmake --build /workspace/mercury-host/llama.cpp/build --config Release -j --target llama-server'
+const llamaInstall = 'export PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/cuda/bin/nvcc && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y pciutils build-essential cmake curl libcurl4-openssl-dev git python3-venv && python3 -m venv /workspace/mercury-host/hf && /workspace/mercury-host/hf/bin/pip install ' + HF_HUB_PIP_SPECS.map(spec => '"' + spec + '"').join(' ') + ' && if ! test -d /workspace/mercury-host/llama.cpp; then git clone https://github.com/ggml-org/llama.cpp /workspace/mercury-host/llama.cpp; fi && git -C /workspace/mercury-host/llama.cpp checkout ' + LLAMACPP_ENGINE_SHA + ' && cmake /workspace/mercury-host/llama.cpp -B /workspace/mercury-host/llama.cpp/build -DBUILD_SHARED_LIBS=OFF -DGGML_CUDA=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n 1 | tr -d .)" && cmake --build /workspace/mercury-host/llama.cpp/build --config Release -j --target llama-server'
 
 function withPrefixCaching(recipes: readonly HostRecipe[]): HostRecipe[] {
   return recipes.map(recipe => {

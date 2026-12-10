@@ -214,7 +214,7 @@ downloaded or hashed, or that sits in another Bank folder, is hashed once on
 its first pick; nothing is downloaded.
 
 A download uses the Bank's Hugging Face downloader, which needs Python 3: it
-installs the `huggingface_hub` package from PyPI into Mercury's own folder
+installs a pinned `huggingface_hub` package from PyPI into Mercury's own folder
 `~/.local/share/mercury-host/hf` and runs its `hf download`, pinned to the
 repository revision and the one file. The download uses the Python your
 project folder picks, as a version manager such as pyenv or asdf reads it

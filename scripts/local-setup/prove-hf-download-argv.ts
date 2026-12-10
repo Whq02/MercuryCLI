@@ -91,10 +91,6 @@ fi
 if [ "$1" = "-I" ] && [ "$2" = "-m" ] && [ "$3" = "venv" ]; then
   venv="$4"
   mkdir -p "$venv/bin"
-  cat > "$venv/bin/python" <<'PY'
-#!/bin/sh
-exit 1
-PY
   cat > "$venv/bin/pip" <<'PIP'
 #!/bin/sh
 exec ${JSON.stringify(node)} ${JSON.stringify(recorder)} pip "$@"
@@ -103,7 +99,7 @@ PIP
 #!/bin/sh
 exec ${JSON.stringify(node)} ${JSON.stringify(recorder)} hf "$@"
 HF
-  chmod +x "$venv/bin/python" "$venv/bin/pip" "$venv/bin/hf"
+  chmod +x "$venv/bin/pip" "$venv/bin/hf"
   exit 0
 fi
 exit 1
@@ -194,8 +190,8 @@ exit 1
   )
   const pipArgs = c1.pipCalls[0] ?? []
   check(
-    'pip install pins huggingface_hub==2.2.0 (Python >=3.10) and ==1.8.0 (Python <3.10) with no unpinned spec',
-    pipArgs.includes('huggingface_hub==2.2.0; python_version >= "3.10"') && pipArgs.includes('huggingface_hub==1.8.0; python_version < "3.10"') && !pipArgs.includes('huggingface_hub'),
+    'pip installs one pinned huggingface_hub per Python line and nothing unpinned',
+    JSON.stringify(pipArgs) === JSON.stringify(['install', "huggingface_hub==2.2.0; python_version >= '3.10'", "huggingface_hub==1.8.0; python_version < '3.10'"]),
     { pipArgs },
   )
 

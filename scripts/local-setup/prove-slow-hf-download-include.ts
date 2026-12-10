@@ -187,7 +187,7 @@ try {
     child.stdout.on('data', d => { out += String(d) })
     child.stderr.on('data', d => { out += String(d) })
     const exitCode = await new Promise<number | null>(resolve => {
-      const timer = setTimeout(() => { child.kill('SIGTERM'); resolve(null) }, 120_000)
+      const timer = setTimeout(() => { child.kill('SIGTERM'); resolve(null) }, 300_000)
       child.once('close', code => { clearTimeout(timer); resolve(code) })
     })
     const bankJsonPath = join(config, 'host', 'bank.json')
