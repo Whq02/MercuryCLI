@@ -513,7 +513,7 @@ export type PromptRow = z.infer<ReturnType<typeof PromptRowSchema>>
 export const ShellRowSchema = lazySchema(() => z.object({ type: z.literal('shell'), command: z.string(), ...inputStamp }))
 export type ShellRow = z.infer<ReturnType<typeof ShellRowSchema>>
 export const NoteRowSchema = lazySchema(() => z.object({ type: z.literal('note'), to: z.string(), content: z.string(), id: z.string().optional() }))
-export const OutsideReportRowSchema = lazySchema(() => z.object({ type: z.literal('outside-report'), content: z.string().min(1), sender: z.string().min(1).max(200), id: z.string().optional() }))
+export const OutsideReportRowSchema = lazySchema(() => z.object({ type: z.literal('outside-report'), content: z.string().min(1), sender: z.string().min(1).max(200), sent_by: z.string().min(1).max(200).optional(), id: z.string().optional() }))
 export const InputRowSchema = lazySchema(() => z.discriminatedUnion('type', [PromptRowSchema(), ShellRowSchema(), NoteRowSchema(), OutsideReportRowSchema()]))
 export type InputRow = z.infer<ReturnType<typeof InputRowSchema>>
 
