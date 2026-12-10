@@ -3,12 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { anthropicReply, openCloudBox, rowsOf } from './cloudBox.ts'
+import { anthropicReply, openCloudBox, proofMark, rowsOf } from './cloudBox.ts'
 
 const MODEL = 'claude-opus-4-8'
 const RULE = `canary-instruction-${randomUUID()}`
 const VALUE = `canary-setting-${randomUUID()}`
-const MARKS = `/tmp/cloud-instructions-${randomUUID().slice(0, 8)}`
+const MARKS = proofMark('instructions')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {

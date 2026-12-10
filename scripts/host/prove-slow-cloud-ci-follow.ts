@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
-import { openCloudBox, until } from './cloudBox.ts'
+import { openCloudBox, proofMark, until } from './cloudBox.ts'
 
 type Row = { type: string; runner?: string; shard?: number; step?: string; text?: string; code?: number; words?: string; reason?: string }
 type Ended = { code: number | null; rows: Row[]; said: string }
@@ -86,7 +86,7 @@ const ci = (flags: string[], script: string, env?: Record<string, string>, targe
 const verdicts = (ended: Ended): string => JSON.stringify(ended.rows.filter(row => row.type === 'verdict').map(row => [row.shard, row.code]).sort())
 const record = (runner: string): { status: string; reason?: string } => JSON.parse(readFileSync(join(config, 'host', 'runners', `${runner}.json`), 'utf8')) as { status: string; reason?: string }
 const kept = (runner: string, file: 'ci' | 'follower.lock'): boolean => existsSync(join(config, 'host', 'runners', `${runner}.${file}`))
-const tag = `/tmp/ci-follow-${process.pid}`
+const tag = proofMark('ci-follow')
 
 try {
   const added = await box.mercuryIn(box.work, 'host', 'add', 'gated', '--ssh', '127.0.0.1', '--port', String((door.address() as { port: number }).port), '--user', machine.user, '--key', machine.key, '--os', 'linux')
@@ -173,7 +173,6 @@ try {
     lost.code === 1 && verdicts(lost) === '[]' && lost.rows.some(row => row.type === 'failed' && (row.words ?? '').includes('ended without leaving its exit status')) && lost.rows.at(-1)?.reason === 'failed',
     { code: lost.code, tail: lost.rows.slice(-3), said: lost.said.slice(-400) })
 } finally {
-  await onBox(`rm -f ${tag}-*`).catch(() => undefined)
   cutDoor()
   door.close()
   await box.close()

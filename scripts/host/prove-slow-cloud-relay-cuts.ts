@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createServer, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
-import { anthropicReply, holdOpen, openCloudBox, rowsOf, until } from './cloudBox.ts'
+import { anthropicReply, holdOpen, openCloudBox, proofMark, rowsOf, until } from './cloudBox.ts'
 
 const MODEL = 'claude-opus-4-8'
-const GO = `/tmp/cloud-relay-cuts-go-${process.pid}`
+const GO = proofMark('go')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
@@ -145,7 +145,7 @@ try {
 } finally {
   provider.closeAllConnections()
   provider.close()
-  await box.sh(`pkill -9 -f proof-relay-[c]lient-; rm -f ${GO}; true`).catch(() => undefined)
+  await box.sh('pkill -9 -f proof-relay-[c]lient-; true').catch(() => undefined)
   await box.close()
 }
 

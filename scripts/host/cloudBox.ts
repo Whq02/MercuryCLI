@@ -106,7 +106,7 @@ function remoteMachine(): RemoteMachine | null {
 const shellWord = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`
 
 const RUN = randomUUID().slice(0, 8)
-export const proofMark = (name: string): string => `/tmp/mercury-proof-${RUN}-${name}`
+export const proofMark = (name: string): string => `/tmp/proof-${RUN}-${name}`
 
 export function openCloudBox(label: string, providers: Record<string, string>, settings: Row = {}, machine: Machine = { fixture: 'cloud-sshd', runs: [] }): CloudBox {
   const remote = remoteMachine()
@@ -140,7 +140,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   }
   const remove = (): void => {
     if (started) spawnSync('docker', ['rm', '-f', box], { stdio: 'ignore' })
-    if (remote !== null) spawnSync('ssh', [...sshTo, `rm -f ${proofMark('*')}`], { stdio: 'ignore', timeout: 30_000 })
+    if (remote !== null) spawnSync('ssh', [...sshTo, `rm -rf ${proofMark('*')}`], { stdio: 'ignore', timeout: 30_000 })
     rmSync(work, { recursive: true, force: true })
   }
   const close = async (): Promise<void> => {
