@@ -140,6 +140,7 @@ async function buildBundles() {
       naming: BUNDLE_FILES.sessionJob,
       target: 'node',
       format: 'esm',
+      metafile: true,
       minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
     }),
     Bun.build({
@@ -381,6 +382,7 @@ async function buildBundles() {
   const shipped = [
     { bundle: BUNDLE_FILES.board, modules: shippedModulesOf(boardResult.metafile as BuildMetafile) },
     { bundle: BUNDLE_FILES.guard, modules: shippedModulesOf(guardResult.metafile as BuildMetafile) },
+    { bundle: BUNDLE_FILES.sessionJob, modules: shippedModulesOf(sessionJobResult.metafile as BuildMetafile) },
     { bundle: BUNDLE_FILES.engine, modules: shippedModulesOf(engineResult.metafile as BuildMetafile) },
     { bundle: BUNDLE_FILES.cli, modules: shippedModulesOf(result.metafile as BuildMetafile) },
     { bundle: BUNDLE_FILES.verifier, modules: shippedModulesOf(verifier.metafile as BuildMetafile) },

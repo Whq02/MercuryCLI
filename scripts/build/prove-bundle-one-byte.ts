@@ -11,7 +11,7 @@ import { removeScratch } from '../lib/removeScratch.ts'
 const ROOT = resolve(import.meta.dir, '..', '..')
 const OUT = resolve(ROOT, process.env.MERCURY_BUILD_OUTDIR ?? 'dist')
 const BUNDLE = resolve(OUT, BUNDLE_FILES.cli)
-const UNSTAMPED: string[] = [BUNDLE_FILES.board, BUNDLE_FILES.guard, BUNDLE_FILES.engine, 'splash.mjs', 'splash-core.mjs']
+const UNSTAMPED: string[] = [BUNDLE_FILES.board, BUNDLE_FILES.guard, BUNDLE_FILES.sessionJob, BUNDLE_FILES.engine, 'splash.mjs', 'splash-core.mjs']
 const VENDORED_THIRD_PARTY = [
   'vendor/pdfjs/legacy/build/pdf.mjs',
   'vendor/pdfjs/legacy/build/pdf.worker.mjs',
