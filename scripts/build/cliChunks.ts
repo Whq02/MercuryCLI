@@ -253,7 +253,7 @@ export function bindingsThroughOneExport(files: readonly CliFile[], banner: stri
       const localOf = new Map(chunk.exported.map(pair => [pair.right, pair.left]))
       const functions: string[] = []
       for (let at = 0; at < own.length; at += CELLS_A_FUNCTION) {
-        functions.push(`i=>{switch(i){${own.slice(at, at + CELLS_A_FUNCTION).map((exportName, cell) => `case ${cell}:return ${localOf.get(exportName)};`).join('')}}}`)
+        functions.push(`${chunk.stem}i=>{switch(${chunk.stem}i){${own.slice(at, at + CELLS_A_FUNCTION).map((exportName, cell) => `case ${cell}:return ${localOf.get(exportName)};`).join('')}}}`)
       }
       const stillByName = chunk.exported.filter(pair => keptByName.has(file.name) || !own.includes(pair.right) || (readByName.get(file.name)?.has(pair.right) ?? false))
       if (stillByName.some(pair => pair.right === CELLS)) throw new Error(`${file.name} exports a binding named ${CELLS}, the name ${where} gives the one export; give either another name.`)
