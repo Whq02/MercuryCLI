@@ -140,6 +140,7 @@ export interface OpenaiUsage {
   outputTokens: number
   cachedInputTokens?: number
   cacheWriteInputTokens?: number
+  cacheWrite12hInputTokens?: number
   reasoningOutputTokens?: number
 }
 
@@ -607,15 +608,23 @@ function parseReasoningItem(item: Record<string, unknown>): OpenaiReasoningItem 
 function parseUsage(usage: Record<string, unknown>): OpenaiUsage {
   const inputDetails = asRecord(usage.input_tokens_details)
   const outputDetails = asRecord(usage.output_tokens_details)
+  const writeDetails = asRecord(inputDetails?.cache_write_tokens_details)
+  const written30m = typeof writeDetails?.ttl_30m_tokens === 'number' ? writeDetails.ttl_30m_tokens : undefined
+  const written12h = typeof writeDetails?.ttl_12h_tokens === 'number' ? writeDetails.ttl_12h_tokens : undefined
+  const written =
+    typeof inputDetails?.cache_write_tokens === 'number'
+      ? inputDetails.cache_write_tokens
+      : written30m !== undefined || written12h !== undefined
+        ? (written30m ?? 0) + (written12h ?? 0)
+        : undefined
   return {
     inputTokens: typeof usage.input_tokens === 'number' ? usage.input_tokens : 0,
     outputTokens: typeof usage.output_tokens === 'number' ? usage.output_tokens : 0,
     ...(typeof inputDetails?.cached_tokens === 'number'
       ? { cachedInputTokens: inputDetails.cached_tokens }
       : {}),
-    ...(typeof inputDetails?.cache_write_tokens === 'number'
-      ? { cacheWriteInputTokens: inputDetails.cache_write_tokens }
-      : {}),
+    ...(written !== undefined ? { cacheWriteInputTokens: written } : {}),
+    ...(written12h !== undefined ? { cacheWrite12hInputTokens: written12h } : {}),
     ...(typeof outputDetails?.reasoning_tokens === 'number'
       ? { reasoningOutputTokens: outputDetails.reasoning_tokens }
       : {}),
