@@ -1,9 +1,9 @@
 import { featureReached } from '../../platform/substrate/featureReached.js'
 import { z } from 'zod/v4'
 
-import type { Tool, ToolUseContext } from '../kit/tool.js'
+import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
+import { mcpAuthInfo, mcpAuthToolMeta } from '../kit/meta/mcpAuth.js'
 import { performMCPOAuthFlow } from '../../integrations/mcp/auth.js'
-import { buildMcpToolName } from '../../integrations/mcp-shapes/mcpToolNames.js'
 import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import {
   excludeCommandsByServer,
@@ -29,10 +29,7 @@ function transportDescription(config: ScopedMcpServerConfig): string {
   return url ? `${type} transport at ${url}` : `${type} transport`
 }
 
-export function createMcpAuthTool(
-  serverName: string,
-  config: ScopedMcpServerConfig,
-): Tool<typeof emptyInputSchema, McpAuthOutput> {
+export function createMcpAuthTool(serverName: string, config: ScopedMcpServerConfig) {
   const descriptionText = [
     `The MCP server "${serverName}" (${transportDescription(config)}) is installed but requires authentication before its tools can be used.`,
     'Calling this tool starts the OAuth flow and returns an authorization URL to share with the user.',
@@ -78,24 +75,21 @@ export function createMcpAuthTool(
     }
   }
 
-  return {
-    name: buildMcpToolName(serverName, 'authenticate'),
+  const meta = mcpAuthToolMeta(serverName)
+  return buildTool({
+    name: meta.name,
     isMcp: true,
-    mcpInfo: { serverName, toolName: 'authenticate' },
+    mcpInfo: mcpAuthInfo(serverName),
     inputSchema: emptyInputSchema,
     maxResultSizeChars: 10_000,
     isEnabled: () => true,
     isConcurrencySafe: () => false,
-    isReadOnly: () => false,
+    isReadOnly: meta.isReadOnly,
     isDestructive: () => false,
-    userFacingName: () => `${serverName} authenticate (MCP)`,
+    userFacingName: meta.userFacingName,
     description: async () => descriptionText,
     prompt: async () => descriptionText,
     checkPermissions: async input => ({ behavior: 'allow', updatedInput: input }),
-    renderToolUseMessage: () => `authenticate the ${serverName} MCP server`,
-    renderToolUseRejectedMessage: () => null,
-    renderToolResultMessage: () => null,
-    renderToolUseErrorMessage: () => null,
     mapToolResultToToolResultBlockParam: (output, toolUseID) => ({
       tool_use_id: toolUseID,
       type: 'tool_result',
@@ -162,5 +156,5 @@ export function createMcpAuthTool(
         }
       }
     },
-  }
+  } satisfies ToolDef<typeof emptyInputSchema, McpAuthOutput>)
 }

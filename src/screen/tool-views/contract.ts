@@ -7,6 +7,7 @@ export interface ToolViewTarget {
   readonly name: string
   readonly aliases?: readonly string[]
   readonly isMcp?: boolean
+  readonly mcpInfo?: { readonly serverName: string; readonly signIn?: boolean }
   readonly userFacingName?: (input?: any) => string
 }
 

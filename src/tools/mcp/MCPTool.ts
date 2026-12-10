@@ -2,9 +2,8 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../kit/tool.js'
 import type { MCPProgress } from '../kit/toolProgress.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { isOutputLineTruncated } from '../kit/truncatedOutput.js'
+import { MCP_TOOL_NAME } from '../kit/names/mcp.js'
 import { DESCRIPTION, PROMPT } from './prompt.js'
-import { renderToolResultMessage, renderToolUseMessage, renderToolUseProgressMessage } from './rows.js'
 
 export const inputSchema = lazySchema(() => z.looseObject({}))
 const outputSchema = lazySchema(() => z.string().describe('The MCP call\'s pass-through result text'))
@@ -14,15 +13,9 @@ async function requireClone(): Promise<never> {
   throw new Error('MCP tool shell was called directly — the client must clone it per discovered tool')
 }
 
-const presentation = {
-  renderToolResultMessage, renderToolUseMessage, renderToolUseProgressMessage,
-  isResultTruncated: (output: Output) => isOutputLineTruncated(output),
-  mapToolResultToToolResultBlockParam: (content: Output, tool_use_id: string) => ({ type: 'tool_result' as const, tool_use_id, content }),
-}
-
 export const MCPTool = buildTool({
-  name: 'mcp',
-  userFacingName: () => 'mcp',
+  name: MCP_TOOL_NAME,
+  userFacingName: () => MCP_TOOL_NAME,
   isMcp: true,
   isOpenWorld: () => false,
   maxResultSizeChars: 100_000,
@@ -32,7 +25,7 @@ export const MCPTool = buildTool({
   get outputSchema() {
     return outputSchema()
   },
-  ...presentation,
+  mapToolResultToToolResultBlockParam: (content: Output, tool_use_id: string) => ({ type: 'tool_result' as const, tool_use_id, content }),
   async description() {
     return DESCRIPTION
   },
