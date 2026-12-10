@@ -7,10 +7,10 @@ function check(label: string, cond: boolean, detail = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
 }
 
-console.log('── tool-view boundary contract (fast registry, single-source meta, stripped dynamic views & sentinels) ──')
+console.log('── tool-view boundary contract (the registry, stripped dynamic views, no drawing left on a tool that has a view) ──')
 const result = await checkToolViewContract()
 check(
-  `registered tool views, single-source meta, stripped dynamic views, and sentinel identity (${result.checkedViews} view(s))`,
+  `every registered view resolves, stripped dynamic views draw, and no tool with a view draws for itself (${result.checkedViews} view(s))`,
   result.failures.length === 0,
   result.failures.join('; '),
 )

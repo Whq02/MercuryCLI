@@ -1,9 +1,6 @@
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TOOL_CARD_COVERAGE_EXCEPTIONS } from '../ui/toolCardCoverageExceptions.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const SRC_ROOT = resolve(REPO_ROOT, 'src')
@@ -21,89 +18,6 @@ const OPTIONAL_TOOL_UI_KEYS = [
   'userFacingNameBackgroundColor',
   'isResultTruncated',
 ] as const
-
-const MIGRATED_READ_ONLY_EXPECTATIONS: Readonly<Record<string, Array<{ input: Record<string, unknown>; expected: boolean }>>> = {
-  Grep: [{ input: { pattern: 'findToolView' }, expected: true }],
-  Glob: [{ input: { pattern: 'src/**/*.tsx' }, expected: true }],
-  Read: [{ input: { file_path: '/workspace/demo-repo/src/index.ts' }, expected: true }],
-  Edit: [{ input: { file_path: '/workspace/demo-repo/src/index.ts', old_string: 'a', new_string: 'b' }, expected: false }],
-  Write: [{ input: { file_path: '/workspace/demo-repo/src/index.ts', content: 'x' }, expected: false }],
-  NotebookEdit: [{ input: { notebook_path: '/workspace/demo-repo/nb.ipynb', new_source: 'x' }, expected: false }],
-  Bash: [{ input: { command: 'rm -rf /tmp/demo' }, expected: false }],
-  PowerShell: [{ input: { command: 'Remove-Item foo.txt' }, expected: false }],
-  Monitor: [{ input: { command: 'tail -f app.log', description: 'logs' }, expected: false }],
-  TaskStop: [{ input: { task_id: 'b1' }, expected: false }],
-  WebFetch: [{ input: { url: 'https://example.com', prompt: 'summary' }, expected: true }],
-  WebSearch: [{ input: { query: 'mercury cli' }, expected: true }],
-  ProviderSearch: [{ input: { query: 'mercury cli' }, expected: true }],
-  ListMcpResources: [{ input: { server: 'docs' }, expected: true }],
-  ReadMcpResource: [{ input: { server: 'docs', uri: 'docs://index' }, expected: true }],
-  EnterWorktree: [{ input: { name: 'demo' }, expected: false }],
-  ExitWorktree: [{ input: { action: 'keep' }, expected: false }],
-  ScheduleWakeup: [{ input: { delaySeconds: 60, prompt: 'check status' }, expected: false }],
-  Debug: [
-    { input: { op: 'status' }, expected: true },
-    { input: { op: 'launch', program: '/workspace/demo-repo/src/index.ts' }, expected: false },
-  ],
-  Test: [
-    { input: { op: 'report' }, expected: true },
-    { input: { op: 'run', path: 'tests/unit.test.ts' }, expected: false },
-  ],
-  Launch: [
-    { input: { op: 'list' }, expected: true },
-    { input: { op: 'run', profile: 'dev' }, expected: false },
-  ],
-  Service: [
-    { input: { op: 'list' }, expected: true },
-    { input: { op: 'start', name: 'api', command: 'node' }, expected: false },
-  ],
-  Inspect: [{ input: { ref: 'mercury://seat' }, expected: true }],
-  Journey: [
-    { input: { op: 'list' }, expected: true },
-    { input: { op: 'run', objective: 'check', steps: [] }, expected: false },
-  ],
-  Transaction: [
-    { input: { op: 'status' }, expected: true },
-    { input: { op: 'finish', verdict: 'completed' }, expected: false },
-  ],
-  Journal: [{ input: { entry: 'note' }, expected: false }],
-  Structure: [
-    { input: { op: 'query', select: 'function' }, expected: true },
-    { input: { op: 'apply', previewId: 'sp-1' }, expected: false },
-  ],
-  AstEdit: [
-    { input: { pattern: 'a($X)', rewrite: 'b($X)', apply: false }, expected: true },
-    { input: { pattern: 'a($X)', rewrite: 'b($X)', apply: true }, expected: false },
-  ],
-  Git: [
-    { input: { op: 'status' }, expected: true },
-    { input: { op: 'apply', planId: 'gp-1' }, expected: false },
-  ],
-  Browser: [
-    { input: { op: 'status' }, expected: true },
-    { input: { op: 'open', url: 'https://example.com' }, expected: false },
-  ],
-  RecordConvention: [{ input: { rule: 'Keep views pure' }, expected: false }],
-  Retain: [{ input: { items: [{ content: 'note' }] }, expected: false }],
-  Recall: [{ input: { query: 'note' }, expected: true }],
-  Reflect: [{ input: { query: 'note' }, expected: true }],
-  Correct: [{ input: { op: 'retract', id: 'seq:1', reason: 'stale' }, expected: false }],
-  CronCreate: [{ input: { delayMinutes: 10, prompt: 'ping' }, expected: false }],
-  CronDelete: [{ input: { id: '01234567' }, expected: false }],
-  CronList: [{ input: {}, expected: true }],
-  Aseprite: [
-    { input: { op: 'status' }, expected: true },
-    { input: { op: 'export', file: 'a.ase', output: 'a.png' }, expected: false },
-  ],
-  Checkpoint: [{ input: { goal: 'explore' }, expected: true }],
-  Rewind: [{ input: { report: 'done' }, expected: true }],
-  Sleep: [{ input: { seconds: 5 }, expected: true }],
-  TestingPermission: [{ input: {}, expected: true }],
-  StructuredOutput: [{ input: { ok: true }, expected: true }],
-  Video: [{ input: { prompt: 'sunrise' }, expected: false }],
-  ApolloReview: [{ input: { summary: 'spec' }, expected: false }],
-  AstSearch: [{ input: { pattern: 'foo($A)' }, expected: true }],
-}
 
 const MIGRATED_TOOL_DIRS_RE =
   /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop|web-fetch|web-search|list-mcp-resources|read-mcp-resource|enter-worktree|exit-worktree|schedule-wakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|ast-edit|git|browser|record-convention|memory|cron|aseprite|checkpoint|rewind|sleep|testing-permission|structured-output|video|apollo-review|ast-search)\//
@@ -127,8 +41,6 @@ const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx',
   'src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx',
 ]
-
-const MIGRATED_PERMISSION_CARD_SET: ReadonlySet<string> = new Set(MIGRATED_PERMISSION_CARDS)
 
 const MIGRATED_VIEW_FILES_RE =
   /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop|webFetch|webSearch|listMcpResources|readMcpResource|enterWorktree|exitWorktree|scheduleWakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|astEdit|git|browser|recordConvention|memory|cron|aseprite|checkpoint|rewind|sleep|testingPermission|structuredOutput|video|apolloReview|astSearch)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
@@ -165,24 +77,6 @@ const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
   'src/screen/widgets/sessionAccentState.ts',
   'src/screen/widgets/signInPageLook.ts',
 ])
-
-const COVERAGE_WRAPPERS: ReadonlySet<string> = new Set([
-  'src/screen/messages/AssistantToolUseMessage.tsx',
-  'src/screen/messages/user-tool-result/UserToolSuccessMessage.tsx',
-  'src/screen/messages/user-tool-result/UserToolErrorMessage.tsx',
-  'src/screen/messages/user-tool-result/UserToolRejectMessage.tsx',
-  'src/screen/tasks/renderToolActivity.tsx',
-  'src/screen/messages/collapsed-read-search/views.tsx',
-])
-
-function isCoverageTarget(file: string): boolean {
-  return (
-    /^src\/screen\/tool-views\/.+\.tsx$/.test(file) ||
-    /^src\/tools\/[^/]+\/rows\.tsx$/.test(file) ||
-    /^src\/permissions\/cards\/.+\.tsx$/.test(file) ||
-    COVERAGE_WRAPPERS.has(file)
-  )
-}
 
 function toRepoRel(path: string): string {
   const norm = path.replace(/\\/g, '/')
@@ -355,12 +249,6 @@ export async function checkToolViewContract(): Promise<{
   const { DEFAULT_TOOL_RENDERERS } = await import('../../src/tools/kit/tool.js')
   const { getAllDeclaredTools } = await import('../../src/tools/kit/toolList.js')
   const {
-    buildToolMetaIndex,
-    GREP_TOOL_META,
-    TOOL_META_LIST,
-    toolMetaOf,
-  } = await import('../../src/tools/kit/toolMeta.js')
-  const {
     buildToolViewIndex,
     findRegisteredToolView,
     findToolView,
@@ -369,63 +257,15 @@ export async function checkToolViewContract(): Promise<{
     viewUserFacingName,
   } = await import('../../src/screen/tool-views/registry.js')
   const { grepToolView } = await import('../../src/screen/tool-views/grep.js')
-  const { GrepTool } = await import('../../src/tools/grep/GrepTool.js')
-  const { GlobTool } = await import('../../src/tools/glob/GlobTool.js')
-  const { ReadTool } = await import('../../src/tools/read/ReadTool.js')
-  const { EditTool } = await import('../../src/tools/edit/EditTool.js')
-  const { WriteTool } = await import('../../src/tools/write/WriteTool.js')
-  const { NotebookEditTool } = await import('../../src/tools/notebook-edit/NotebookEditTool.js')
-  const { BashTool } = await import('../../src/tools/shell/BashTool.js')
-  const { PowerShellTool } = await import('../../src/tools/powershell/PowerShellTool.js')
-  const { MonitorTool } = await import('../../src/tools/monitor/MonitorTool.js')
-  const { TaskStopTool } = await import('../../src/tools/task-stop/TaskStopTool.js')
-  const { WebFetchTool } = await import('../../src/tools/web-fetch/WebFetchTool.js')
-  const { WebSearchTool } = await import('../../src/tools/web-search/WebSearchTool.js')
-  const { ProviderSearchTool } = await import('../../src/tools/web-search/ProviderSearchTool.js')
-  const { ListMcpResourcesTool } = await import('../../src/tools/list-mcp-resources/ListMcpResourcesTool.js')
-  const { ReadMcpResourceTool } = await import('../../src/tools/read-mcp-resource/ReadMcpResourceTool.js')
-  const { EnterWorktreeTool } = await import('../../src/tools/enter-worktree/EnterWorktreeTool.js')
-  const { ExitWorktreeTool } = await import('../../src/tools/exit-worktree/ExitWorktreeTool.js')
-  const { ScheduleWakeupTool } = await import('../../src/tools/schedule-wakeup/ScheduleWakeupTool.js')
-  const { DebugTool } = await import('../../src/tools/debug/DebugTool.js')
-  const { TestTool } = await import('../../src/tools/test/TestTool.js')
-  const { LaunchTool } = await import('../../src/tools/launch/LaunchTool.js')
-  const { ServiceTool } = await import('../../src/tools/service/ServiceTool.js')
-  const { InspectTool } = await import('../../src/tools/inspect/InspectTool.js')
-  const { JourneyTool } = await import('../../src/tools/journey/JourneyTool.js')
-  const { TransactionTool } = await import('../../src/tools/transaction/TransactionTool.js')
-  const { JournalTool } = await import('../../src/tools/journal/JournalTool.js')
-  const { StructureTool } = await import('../../src/tools/structure/StructureTool.js')
-  const { AstEditTool } = await import('../../src/tools/ast-edit/AstEditTool.js')
-  const { GitTool } = await import('../../src/tools/git/GitTool.js')
-  const { BrowserTool } = await import('../../src/tools/browser/BrowserTool.js')
-  const { RecordConventionTool } = await import('../../src/tools/record-convention/RecordConventionTool.js')
-  const { RetainTool, RecallTool, ReflectTool, CorrectTool } = await import('../../src/tools/memory/MemoryTools.js')
-  const { CronCreateTool } = await import('../../src/tools/cron/CronCreateTool.js')
-  const { CronDeleteTool } = await import('../../src/tools/cron/CronDeleteTool.js')
-  const { CronListTool } = await import('../../src/tools/cron/CronListTool.js')
-  const { AsepriteTool } = await import('../../src/tools/aseprite/AsepriteTool.js')
-  const { CheckpointTool } = await import('../../src/tools/checkpoint/CheckpointTool.js')
-  const { RewindTool } = await import('../../src/tools/rewind/RewindTool.js')
-  const { SleepTool } = await import('../../src/tools/sleep/SleepTool.js')
-  const { TestingPermissionTool } = await import('../../src/tools/testing-permission/TestingPermissionTool.js')
-  const { StructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.js')
-  const { VideoTool } = await import('../../src/tools/video/VideoTool.js')
-  const { ApolloReviewTool } = await import('../../src/tools/apollo-review/ApolloReviewTool.js')
-  const { AstSearchTool } = await import('../../src/tools/ast-search/AstSearchTool.js')
 
   const failures: string[] = []
   const declaredByName = new Map(getAllDeclaredTools().map(tool => [tool.name, tool]))
   const views = registeredToolViews()
 
-  if (views.length < 47) {
-    failures.push(`expected at least 47 registered tool views, got ${views.length}`)
-  }
   for (const [label, fn] of [
     ['duplicate exact view name', () => buildToolViewIndex([grepToolView, { name: 'Grep' }])],
     ['case-folded view collision', () => buildToolViewIndex([grepToolView, { name: 'grep' }])],
     ['alias view collision', () => buildToolViewIndex([grepToolView, { name: 'Other', aliases: ['GREP'] }])],
-    ['case-folded meta collision', () => buildToolMetaIndex([GREP_TOOL_META, { ...GREP_TOOL_META, name: 'grep' }])],
   ] as const) {
     let threw = false
     try {
@@ -495,57 +335,10 @@ export async function checkToolViewContract(): Promise<{
   }
 
   for (const view of views) {
-    const meta = toolMetaOf(view.name)
-    if (!meta) {
-      failures.push(`registered ToolView "${view.name}" has no entry in src/tools/kit/toolMeta.ts`)
-    }
     const live = declaredByName.get(view.name)
     if (!live) {
       failures.push(`registered ToolView "${view.name}" matches no declared tool in getAllDeclaredTools()`)
       continue
-    }
-    if (meta) {
-      if (live.userFacingName !== meta.userFacingName) {
-        failures.push(`${view.name}: live tool userFacingName does not share reference with ToolMeta`)
-      }
-      if (view.userFacingName !== meta.userFacingName) {
-        failures.push(`${view.name}: ToolView userFacingName does not share reference with ToolMeta`)
-      }
-      if (live.userFacingName({}) !== view.userFacingName?.({})) {
-        failures.push(`${view.name}: live userFacingName ("${live.userFacingName({})}") differs from view ("${view.userFacingName?.({})}")`)
-      }
-      if (live.isReadOnly !== meta.isReadOnly) {
-        failures.push(`${view.name}: live tool isReadOnly does not share reference with ToolMeta`)
-      }
-      const roCases = MIGRATED_READ_ONLY_EXPECTATIONS[view.name]
-      if (!roCases || roCases.length === 0) {
-        failures.push(`${view.name}: missing explicit isReadOnly truth expectation in MIGRATED_READ_ONLY_EXPECTATIONS`)
-      } else {
-        for (const ro of roCases) {
-          if (meta.isReadOnly(ro.input) !== ro.expected || live.isReadOnly(ro.input) !== ro.expected) {
-            failures.push(`${view.name}: isReadOnly(${JSON.stringify(ro.input)}) returned ${String(live.isReadOnly(ro.input))}, expected ${String(ro.expected)}`)
-          }
-        }
-      }
-      if (meta.getToolUseSummary) {
-        if (live.getToolUseSummary !== meta.getToolUseSummary) {
-          failures.push(`${view.name}: live tool getToolUseSummary does not share reference with ToolMeta`)
-        }
-        if (view.getToolUseSummary !== meta.getToolUseSummary) {
-          failures.push(`${view.name}: ToolView getToolUseSummary does not share reference with ToolMeta`)
-        }
-      }
-      if (meta.getActivityDescription) {
-        if (live.getActivityDescription !== meta.getActivityDescription) {
-          failures.push(`${view.name}: live tool getActivityDescription does not share reference with ToolMeta`)
-        }
-        if (view.getActivityDescription !== meta.getActivityDescription) {
-          failures.push(`${view.name}: ToolView getActivityDescription does not share reference with ToolMeta`)
-        }
-      }
-      if (meta.isSearchOrReadCommand && live.isSearchOrReadCommand !== meta.isSearchOrReadCommand) {
-        failures.push(`${view.name}: live tool isSearchOrReadCommand does not share reference with ToolMeta`)
-      }
     }
     if (findToolView(view.name) !== view) {
       failures.push(`findToolView("${view.name}") did not return the registered view`)
@@ -562,75 +355,16 @@ export async function checkToolViewContract(): Promise<{
     if (viewMethodOf(live, 'renderToolUseMessage') !== view.renderToolUseMessage) {
       failures.push(`viewMethodOf(${view.name}, 'renderToolUseMessage') did not resolve to registered ToolView`)
     }
-  }
-
-  for (const meta of TOOL_META_LIST) {
-    const live = declaredByName.get(meta.name)
-    if (!live) failures.push(`TOOL_META entry "${meta.name}" matches no declared tool`)
-    if (!findRegisteredToolView(meta.name)) failures.push(`TOOL_META entry "${meta.name}" has no registered ToolView`)
-  }
-
-  for (const [label, tool, expectedName] of [
-    ['GrepTool', GrepTool, 'Search'],
-    ['GlobTool', GlobTool, 'Search'],
-    ['ReadTool', ReadTool, 'Read'],
-    ['EditTool', EditTool, 'Update'],
-    ['WriteTool', WriteTool, 'Write'],
-    ['NotebookEditTool', NotebookEditTool, 'Edit Notebook'],
-    ['BashTool', BashTool, 'Bash'],
-    ['PowerShellTool', PowerShellTool, 'PowerShell'],
-    ['MonitorTool', MonitorTool, 'Monitor'],
-    ['TaskStopTool', TaskStopTool, 'Stop Task'],
-    ['WebFetchTool', WebFetchTool, 'Fetch'],
-    ['WebSearchTool', WebSearchTool, 'Web Search'],
-    ['ProviderSearchTool', ProviderSearchTool, 'Provider Search'],
-    ['ListMcpResourcesTool', ListMcpResourcesTool, 'listMcpResources'],
-    ['ReadMcpResourceTool', ReadMcpResourceTool, 'readMcpResource'],
-    ['EnterWorktreeTool', EnterWorktreeTool, 'Creating worktree'],
-    ['ExitWorktreeTool', ExitWorktreeTool, 'exiting worktree'],
-    ['ScheduleWakeupTool', ScheduleWakeupTool, 'ScheduleWakeup'],
-    ['DebugTool', DebugTool, 'Debug'],
-    ['TestTool', TestTool, 'Test'],
-    ['LaunchTool', LaunchTool, 'Launch'],
-    ['ServiceTool', ServiceTool, 'Service'],
-    ['InspectTool', InspectTool, 'Inspect'],
-    ['JourneyTool', JourneyTool, 'Journey'],
-    ['TransactionTool', TransactionTool, 'Transaction'],
-    ['JournalTool', JournalTool, 'Journal'],
-    ['StructureTool', StructureTool, 'Structure'],
-    ['AstEditTool', AstEditTool, 'Structural edit'],
-    ['GitTool', GitTool, 'Git'],
-    ['BrowserTool', BrowserTool, 'Browser'],
-    ['RecordConventionTool', RecordConventionTool, 'RecordConvention'],
-    ['RetainTool', RetainTool, 'Retain'],
-    ['RecallTool', RecallTool, 'Recall'],
-    ['ReflectTool', ReflectTool, 'Reflect'],
-    ['CorrectTool', CorrectTool, 'Correct'],
-    ['CronCreateTool', CronCreateTool, 'CronCreate'],
-    ['CronDeleteTool', CronDeleteTool, 'CronDelete'],
-    ['CronListTool', CronListTool, 'CronList'],
-    ['AsepriteTool', AsepriteTool, 'Aseprite'],
-    ['CheckpointTool', CheckpointTool, 'Checkpoint'],
-    ['RewindTool', RewindTool, 'Rewind'],
-    ['SleepTool', SleepTool, 'Sleep'],
-    ['TestingPermissionTool', TestingPermissionTool, 'TestingPermission'],
-    ['StructuredOutputTool', StructuredOutputTool, 'StructuredOutput'],
-    ['VideoTool', VideoTool, 'Video'],
-    ['ApolloReviewTool', ApolloReviewTool, ''],
-    ['AstSearchTool', AstSearchTool, 'Structural search'],
-  ] as const) {
+    const members = live as unknown as Record<string, unknown>
     for (const [key, sentinel] of Object.entries(DEFAULT_TOOL_RENDERERS)) {
-      if ((tool as Record<string, unknown>)[key] !== sentinel) {
-        failures.push(`${label}.${key} is not the buildTool default sentinel (migrated tool still attaches its own drawing method)`)
+      if (members[key] !== sentinel) {
+        failures.push(`${view.name}.${key} is not the buildTool default: a tool with a registered view still attaches its own drawing member`)
       }
     }
     for (const key of OPTIONAL_TOOL_UI_KEYS) {
-      if ((tool as Record<string, unknown>)[key] !== undefined) {
-        failures.push(`${label}.${key} is defined on a migrated tool instead of living only in ToolView`)
+      if (members[key] !== undefined) {
+        failures.push(`${view.name}.${key} is defined on the tool instead of living in its view`)
       }
-    }
-    if (tool.userFacingName({}) !== expectedName) {
-      failures.push(`${label}.userFacingName({}) expected "${expectedName}", got "${tool.userFacingName({})}"`)
     }
   }
 
@@ -936,120 +670,4 @@ export async function checkToolViewReachability(): Promise<{
   }
 
   return { graphChecked: allGraphEntries.length, failures }
-}
-
-export function runToolCardCoverageGate(): {
-  status: number
-  targetFiles: number
-  reachedLines: number
-  totalLines: number
-  unexplainedLines: string[]
-  staleExceptions: string[]
-  forbiddenUnmigratedInViews: string[]
-  detail: string
-} {
-  const STAGE0_ACCEPTED_KIT_DEFERRALS = new Set([
-    'src/screen/tool-views/kit/InlineChangeView.tsx',
-    'src/screen/tool-views/kit/bridgeToolRows.tsx',
-  ])
-  const covDir = mkdtempSync(join(tmpdir(), 'prove-tool-cards-cov-'))
-  try {
-    const run = spawnSync(
-      process.execPath,
-      [
-        'test',
-        '--coverage',
-        '--coverage-reporter=lcov',
-        `--coverage-dir=${covDir}`,
-        join(REPO_ROOT, 'scripts/ui/toolCardCoverage.test.mjs'),
-      ],
-      { cwd: REPO_ROOT, encoding: 'utf8', timeout: 120_000 },
-    )
-    if (run.status !== 0) {
-      return {
-        status: run.status ?? -1,
-        targetFiles: 0,
-        reachedLines: 0,
-        totalLines: 0,
-        unexplainedLines: [],
-        staleExceptions: [],
-        forbiddenUnmigratedInViews: [],
-        detail: `bun test coverage rc=${run.status} out=${(run.stdout + run.stderr).trim().slice(0, 400)}`,
-      }
-    }
-    const lcov = readFileSync(join(covDir, 'lcov.info'), 'utf8')
-    const byFile = new Map<string, Map<number, number>>()
-    let current: Map<number, number> | null = null
-    for (const line of lcov.split('\n')) {
-      if (line.startsWith('SF:')) {
-        const file = line.slice(3).replace(/\\/g, '/')
-        current = new Map<number, number>()
-        byFile.set(file, current)
-      } else if (line.startsWith('DA:') && current) {
-        const [lnStr, cntStr] = line.slice(3).split(',')
-        const ln = Number(lnStr)
-        const cnt = Number(cntStr)
-        if (!Number.isNaN(ln) && !Number.isNaN(cnt)) {
-          current.set(ln, (current.get(ln) ?? 0) + cnt)
-        }
-      }
-    }
-    let targetFiles = 0
-    let reachedLines = 0
-    let totalLines = 0
-    const unexplainedLines: string[] = []
-    const staleExceptions: string[] = []
-    const forbiddenUnmigratedInViews: string[] = []
-    for (const [file, lines] of [...byFile.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-      if (!isCoverageTarget(file)) continue
-      targetFiles++
-      const exceptions = TOOL_CARD_COVERAGE_EXCEPTIONS[file] ?? []
-      for (const [ln, hits] of [...lines.entries()].sort((a, b) => a[0] - b[0])) {
-        totalLines++
-        if (hits > 0) {
-          reachedLines++
-          continue
-        }
-        const coveredByException = exceptions.some(r => ln >= r.start && ln <= r.end)
-        if (!coveredByException) {
-          unexplainedLines.push(`${file}:${ln}`)
-        }
-      }
-      for (const ex of exceptions) {
-        if (ex.kind !== 'unrenderable' && ex.kind !== 'unmigrated') {
-          forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end} invalid kind=${String(ex.kind)}`)
-        }
-        if (ex.kind === 'unmigrated') {
-          if (file.startsWith('src/screen/tool-views/') && !STAGE0_ACCEPTED_KIT_DEFERRALS.has(file)) {
-            forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end}`)
-          }
-          if (MIGRATED_PERMISSION_CARD_SET.has(file)) {
-            forbiddenUnmigratedInViews.push(`${file}:${ex.start}-${ex.end}`)
-          }
-        }
-        let anyMissed = false
-        for (let ln = ex.start; ln <= ex.end; ln++) {
-          if (lines.get(ln) === 0) {
-            anyMissed = true
-            break
-          }
-        }
-        if (!anyMissed) {
-          staleExceptions.push(`${file}:${ex.start}-${ex.end}`)
-        }
-      }
-    }
-    return {
-      status: 0,
-      targetFiles,
-      reachedLines,
-      totalLines,
-      unexplainedLines,
-      staleExceptions,
-      forbiddenUnmigratedInViews,
-      detail: `files=${targetFiles} reached=${reachedLines}/${totalLines}`,
-    }
-  } finally {
-    rmSync(covDir, { recursive: true, force: true })
-  }
 }

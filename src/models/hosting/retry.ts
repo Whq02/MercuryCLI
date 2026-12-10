@@ -21,6 +21,10 @@ const networkError = (error: unknown): boolean => {
   const code = (error as NodeJS.ErrnoException).code
   return Boolean(code && /^(ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET)$/.test(code)) || error instanceof TypeError && /fetch failed|network|connection/i.test(error.message) || error.cause !== undefined && networkError(error.cause)
 }
+export function hostReadUnanswered(error: unknown): boolean {
+  const http = httpError(error)
+  return http ? http.status === 429 || (http.status >= 500 && http.status <= 599) : networkError(error)
+}
 const duration = (ms: number): string => ms >= 60_000 ? Math.round(ms / 60_000) + ' min' : Math.max(1, Math.round(ms / 1000)) + ' s'
 const counted = (failure: ReadFailure): string => [...failure.counts].map(([kind, count]) => kind + ' ×' + count).join(', ')
 export function hostReadFailureWords(error: unknown): string | undefined {
@@ -38,8 +42,8 @@ export async function hostScreenRead<T>(read: () => Promise<T>, signal: AbortSig
     signal.throwIfAborted()
     try { return await read() } catch (error) {
       signal.throwIfAborted()
+      if (attempt >= 2 || !hostReadUnanswered(error)) throw error
       const http = httpError(error)
-      if (attempt >= 2 || (http ? http.status !== 429 && (http.status < 500 || http.status > 599) : !networkError(error))) throw error
       const wait = Math.max(http?.status === 429 ? 5000 : 250 * 2 ** attempt, (http?.retryAfterSeconds ?? 0) * 1000)
       await sleep(wait, signal, { throwOnAbort: true })
     }
@@ -76,8 +80,8 @@ export function hostJobReadOnly(options: HostReadRetryOptions): HostReadOnly {
         } catch (error) {
           options.signal.throwIfAborted()
           if (controller.signal.aborted) { last ??= error; if (!counts.size) counts.set('network error', 1); exhausted() }
+          if (!hostReadUnanswered(error)) throw error
           const http = httpError(error)
-          if (http ? http.status !== 429 && (http.status < 500 || http.status > 599) : !networkError(error)) throw error
           last = error
           attempt++
           const kind = http ? 'HTTP ' + http.status : 'network error'
