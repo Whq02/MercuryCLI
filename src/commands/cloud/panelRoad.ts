@@ -21,7 +21,7 @@ import { callerInsideMercury } from '../../platform/processes/operatorCaller.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { formatDuration } from '../../platform/text/format.js'
-import { ciGrantOf, grantCi, vastOffer, withdrawCiGrant, type CiGrant } from './grant.js'
+import { ciGrantOf, grantCi, grantHost, vastOffer, withdrawCiGrant, type CiGrant } from './grant.js'
 import { cloudCommand } from './index.js'
 import { approxMoney, cloudLogLines, inferRunnerKind, readRelayLedger, reasonWords, resolveTarget, shortCause, type CloudStream } from './presentation.js'
 import { CLOUD_WORDS as words } from './words.js'
@@ -304,7 +304,9 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       'STOP · a run under RUNNERS here, or with mercury cloud down <runner> · the grant ends with this session, or when you take it back here',
     ], willRun: 'Nothing is rented now. A run starts when you ask for one in the chat.', rows: [{ value: 'grant', label: `Grant ${plural(runs, 'run')} on ${machine.target}` }, { value: 'cancel', label: 'Cancel' }] })
     if (granted !== 'grant') return ''
-    const grant: CiGrant = { session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.vast?.maxHourlyUsd === undefined ? {} : { vast: { ...(machine.vast.askId === undefined ? {} : { askId: machine.vast.askId }), maxHourlyUsd: machine.vast.maxHourlyUsd, ...(machine.vast.maxNetworkUsd === undefined ? {} : { maxNetworkUsd: machine.vast.maxNetworkUsd }) } }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
+    const pinned = await grantHost(session)
+    if ('refused' in pinned) return `${pinned.refused} · nothing was granted`
+    const grant: CiGrant = { ...pinned, session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.vast?.maxHourlyUsd === undefined ? {} : { vast: { ...(machine.vast.askId === undefined ? {} : { askId: machine.vast.askId }), maxHourlyUsd: machine.vast.maxHourlyUsd, ...(machine.vast.maxNetworkUsd === undefined ? {} : { maxNetworkUsd: machine.vast.maxNetworkUsd }) } }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
     await grantCi(grant, (args, io) => cloudCommand(args, { ...io, mode: 'auto' }))
     const receipt = await connector.sendWords(`${renderCloudCiSkill(saved.profile, { target: machine.target })}\n${words.ready(machine.target, runs)}`, { metaFrom: { command: 'cloud' } })
     return { ok: true, words: `CI is set up for this session on ${machine.target} · ${plural(runs, 'run')} · ${receipt.state === 'refused' ? 'the session did not take the note (' + receipt.detail + '): tell it to run mercury cloud ci' : 'ask for a run in the chat'}` }

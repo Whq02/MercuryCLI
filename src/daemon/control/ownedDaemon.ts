@@ -66,7 +66,7 @@ function decideDaemonReap(facts: {
 async function shutdownOwnedDaemonGracefully(
   pid: number,
   opts?: {
-    rpc?: (req: { op: 'shutdown'; reapWorkers: boolean }, o: { timeoutMs: number }) => Promise<unknown>
+    rpc?: (timeoutMs: number) => Promise<{ reply: { ok?: unknown; op?: unknown }; stayed: readonly string[] }>
     alive?: (pid: number) => boolean
     waitMs?: number
   },
@@ -75,13 +75,14 @@ async function shutdownOwnedDaemonGracefully(
   const waitMs = opts?.waitMs ?? DAEMON_GRACEFUL_WAIT_MS
   const rpc =
     opts?.rpc ??
-    (async (req, o) => {
-      const { daemonControlRpc } = await import('./controlSocket.js')
-      return daemonControlRpc(req, o)
+    (async timeoutMs => {
+      const { stopEveryDaemon } = await import('./stopDaemons.js')
+      return stopEveryDaemon(timeoutMs)
     })
   try {
-    const reply = (await rpc({ op: 'shutdown', reapWorkers: true }, { timeoutMs: Math.min(waitMs, 2000) })) as { ok?: unknown; op?: unknown } | null | undefined
-    if (reply?.ok === true && reply.op === 'shutdown') return 'asked'
+    const { reply, stayed } = await rpc(Math.min(waitMs, 2000))
+    for (const line of stayed) console.error(`[daemon] ${line}`)
+    if (reply.ok === true && reply.op === 'shutdown') return 'asked'
   } catch (error) {
     passedOver(error)
   }
@@ -164,6 +165,9 @@ export function adoptOwnedDaemonPid(pid: number): void {
 }
 
 let ownedSpawnLabelThisProcess: string | null = null
+const livingSpawned = new Set<number>()
+
+export const spawnedDaemonLives = (pid: number): boolean => livingSpawned.has(pid)
 
 let envKeptAuthAtSpawn = false
 let freshSigninRestartAsked = false
@@ -431,18 +435,21 @@ export function spawnOwnedDaemonHandle(
       }
     }
     child.unref()
-    if (child.pid === undefined) {
+    const pid = child.pid
+    if (pid === undefined) {
       return { ok: false, refusal: 'spawn-error', detail: `could not start the daemon process (${node})`, logPath }
     }
-    logForDebugging(`[${label}] spawnOwnedDaemon: spawned detached daemon (pid ${child.pid}) for ${projectDir}`)
+    livingSpawned.add(pid)
+    child.once('exit', () => livingSpawned.delete(pid))
+    logForDebugging(`[${label}] spawnOwnedDaemon: spawned detached daemon (pid ${pid}) for ${projectDir}`)
     ownedSpawnLabelThisProcess = label
     if (!opts?.persist && shouldReapAutoStartedDaemon(flagEnv('MERCURY_DAEMON_PERSIST'))) {
-      reapDaemonOnSessionExit(child.pid)
+      reapDaemonOnSessionExit(pid)
     }
     return {
       ok: true,
       handle: {
-        pid: child.pid,
+        pid,
         logPath,
         logOffset,
         exited,

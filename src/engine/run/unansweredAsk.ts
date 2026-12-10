@@ -1,6 +1,6 @@
 import type { PermissionDecision } from '../../permissions/rules/permissions.js'
 import type { ErrorClass } from '../rows/vocabulary.js'
-import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/ask-question/prompt.js'
+import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/kit/names/askUserQuestion.js'
 
 export function askNobodyAnswered(decision: PermissionDecision | undefined): boolean {
   if (decision === undefined) return false

@@ -287,7 +287,7 @@ export function hasNoticeFold(row: { type?: string; subtype?: string; lifecycle?
 }
 
 export function noticePlate(block: NoticeBlock, rowStamp?: string): string {
-  if (block.kind === 'outside-report') return outsideReportHeading(block.origin.sender)
+  if (block.kind === 'outside-report') return outsideReportHeading(block.origin)
   if (block.kind === 'task') return block.plate
   if (block.kind === 'crew-board') return `[Crewboard] ${block.name} · ${block.postKind} · ${block.lines.join(' ')}`.replace(/[\r\n]+/g, ' ')
   if (block.kind === 'notice') return PLAIN_NOTICE_WORD

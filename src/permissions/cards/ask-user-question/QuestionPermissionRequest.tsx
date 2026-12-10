@@ -31,7 +31,7 @@ import type {
   InterviewQuestion,
   InterviewQuestionState,
 } from '../../../tools/engines/interview/contracts.js'
-import { AskUserQuestionTool } from '../../../tools/ask-question/AskUserQuestionTool.js'
+import type { Input } from '../../../tools/ask-question/AskUserQuestionTool.js'
 import { type CliHighlight, getCliHighlightPromise } from '../../../screen/highlighted-code/cliHighlight.js'
 import type { PastedContent } from '../../../platform/settings/config.js'
 import type { ImageDimensions } from '../../../platform/images/imageResizer.js'
@@ -251,7 +251,7 @@ function QuestionPermissionRequestBody(
   props: PermissionRequestProps & { highlight: CliHighlight | null },
 ): React.ReactNode {
   const { toolUseConfirm, onDone, onReject, highlight } = props
-  const parsed = AskUserQuestionTool.inputSchema.parse(toolUseConfirm.input)
+  const parsed = (toolUseConfirm.tool.inputSchema as { parse: (value: unknown) => Input }).parse(toolUseConfirm.input)
   const { rows: terminalRows } = useTerminalSize()
   const [theme] = useTheme()
 

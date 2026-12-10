@@ -67,7 +67,7 @@ jobs:
           path: |
             ~/.bun/install/cache
             vendor
-          key: setup-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/*.lock.json', 'scripts/vendor/**') }}
+          key: setup-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/*.lock.json', 'scripts/vendor/**', 'native/**') }}
       - name: Install
         run: bash scripts/ci/linux-verify-setup.sh
       - name: Build

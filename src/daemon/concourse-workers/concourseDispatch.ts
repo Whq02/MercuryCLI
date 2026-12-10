@@ -509,7 +509,7 @@ function envelopeDigestOf(req: ConcourseDispatchRequest, version: 1 | 2 = 2): st
 export async function buildConcoursePromptRow(prompt: string, extras?: ConcoursePromptExtras, groundNote?: string): Promise<InputRow> {
   const note = groundNote !== undefined && groundNote.length > 0 && extras?.mode !== 'bash' ? groundNote : undefined
   const id = extras?.identity !== undefined && UUID_REGEX.test(extras.identity) ? extras.identity : randomUUID()
-  if (isOutsideReportOrigin(extras?.origin)) return { type: 'outside-report', sender: extras.origin.sender, content: prompt, id }
+  if (isOutsideReportOrigin(extras?.origin)) return { type: 'outside-report', sender: extras.origin.sender, ...(extras.origin.sentBy === undefined ? {} : { sent_by: extras.origin.sentBy }), content: prompt, id }
   if (extras?.mode === 'task-notification' && extras.agentId !== undefined) {
     return { type: 'note', to: extras.agentId, content: prompt, id }
   }

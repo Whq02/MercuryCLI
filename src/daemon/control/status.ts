@@ -5,6 +5,8 @@ import {
   currentVersion,
   daemonControlRpc,
   daemonStatePath,
+  predecessorSockPath,
+  predecessorSockPidOf,
   readDaemonState,
 } from './controlSocket.js'
 interface FireOutcomeSummary {
@@ -18,7 +20,7 @@ interface FireOutcomeSummary {
 import { daemonHandshakeEvidence, handshakeDaemon, type DaemonHandshakeVerdict } from './handshake.js'
 import { MERCURY_DAEMON_PROTO, type WireRosterEntry, type WireStatus } from './protocol.js'
 import { GLYPH } from '../../screen/theme/glyphs.js'
-import { forwardFrame, predecessorSockPath, predecessorSockPidOf } from './handover.js'
+import { forwardFrame } from './handover.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'

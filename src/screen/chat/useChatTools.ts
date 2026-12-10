@@ -5,7 +5,7 @@ import { commandsAfterLastReload, onExtensionsReloaded } from '../../integration
 import { useMcpConnectionNotices } from '../notifications/useMcpConnectionNotices.js';
 import { useApiKeyVerification } from '../../models/sign-in/credentials/useApiKeyVerification.js';
 import { useMergedCommands } from '../../commands/catalogue/useMergedCommands.js';
-import { useMergedTools } from '../../tools/kit/useMergedTools.js';
+import { useMergedTools } from './useMergedTools.js';
 import { useAppState } from '../app-state/AppState.js';
 import type { Tool } from '../../tools/kit/tool.js';
 import { publishMcpConnections } from '../cockpit-gauges/mcpGauge.js';
