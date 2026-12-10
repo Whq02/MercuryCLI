@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { z } from 'zod/v4'
@@ -7,10 +7,10 @@ import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import type { LlmHostRoad, LlmHostResult } from '../llm-host/index.js'
 import { bankCandidates, bankFiles, bankFree, bankModelFolder, bankState, bytesWords, shortFolder, verifyBank } from './bank.js'
 import { parseBankSums } from './boxBank.js'
-import { shQuote } from './boxExecution.js'
 import type { HostRecipe } from './recipes.js'
 import { hostDirectory } from './store.js'
-import { sshArguments, type HostRunner, type SshTarget } from './ssh.js'
+import type { HostRunner, SshTarget } from './ssh.js'
+import { sendFilesOverSsh } from './sshSend.js'
 import { volumeModel } from './volumes.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
@@ -108,24 +108,42 @@ export async function uploadBankForRental(recipe: HostRecipe, vendor: string, ta
   const source = await bankSource(recipe, folder, signal)
   await verifyBank(recipe, folder, signal, progress)
   const remote = '/workspace/mercury-host/' + recipe.id + '/bank-weights'
-  const args = sshArguments(target)
-  await runner.run('ssh', [...args, 'mkdir -p ' + shQuote(remote)], signal)
-  const temporary = mkdtempSync(join(hostDirectory(), 'bank-transfer-'))
-  const list = join(temporary, 'files')
-  writeFileSync(list, [...source.sums.keys()].join('\n') + '\n', { mode: 0o600 })
-  const transport = ['ssh', ...args.slice(0, -1)].map(shQuote).join(' ')
   const at = Date.now()
-  const mark = (): void => progress('uploading your bank to the rented machine · ' + bytesWords(source.bytes) + ' · ' + Math.floor((Date.now() - at) / 60_000) + ' min elapsed · ' + bankUploadEstimate(recipe))
+  let transferred = 0
+  let sent = 0
+  let verifying = false
+  const rateWords = (): string => {
+    const elapsedSec = (Date.now() - at) / 1000
+    if (sent <= 0 || elapsedSec <= 0) return bankUploadEstimate(recipe)
+    const bps = sent / elapsedSec
+    return (bps / 1e6).toFixed(1) + ' MB/s (' + (bps * 8 / 1e6).toFixed(1) + ' Mbps)'
+  }
+  const mark = (): void => {
+    if (verifying) return
+    const rate = rateWords()
+    progress('uploading your bank to the rented machine · ' + bytesWords(transferred) + ' of ' + bytesWords(source.bytes) + (rate ? ' · ' + rate : '') + ' · ' + Math.floor((Date.now() - at) / 60_000) + ' min elapsed')
+  }
   mark()
   const timer = startInterval(() => { if (!signal.aborted) try { mark() } catch (error) { passedOver(error) } }, 30_000)
   try {
-    await runner.run('rsync', ['-a', '--files-from=' + list, '-e', transport, '--', source.path + '/', (target.user ? target.user + '@' : '') + target.host + ':' + remote + '/'], signal, Math.max(12 * 3600_000, bankUploadBudget(recipe)))
-    const elapsed = Math.max(1, Date.now() - at)
-    progress('verifying the uploaded bank on the rented machine')
-    await runner.run('ssh', [...args, 'printf %s ' + shQuote(source.text) + ' > ' + shQuote(remote + '/SHA256SUMS') + ' && cd ' + shQuote(remote) + ' && sha256sum -c SHA256SUMS'], signal, Math.max(12 * 3600_000, bankUploadBudget(recipe)))
-    rememberBankUpload(recipe, { ...preference, folder, bytesPerSecond: source.bytes * 1000 / elapsed, source: 'transfer', measuredAt: new Date().toISOString() })
+    const result = await sendFilesOverSsh({
+      target,
+      runner,
+      signal,
+      localRoot: source.path,
+      remoteRoot: remote,
+      files: [...source.sums.keys()],
+      timeoutMs: Math.max(12 * 3600_000, bankUploadBudget(recipe)),
+      checksums: { text: source.text, sums: source.sums },
+      onProgress: stats => { transferred = stats.transferredBytes; sent = stats.sentBytes },
+      onVerify: () => { verifying = true; progress('verifying the uploaded bank on the rented machine') },
+      onRetry: files => { verifying = false; progress('re-sending ' + files.length + ' bank ' + (files.length === 1 ? 'file' : 'files') + ' whose checksum disagreed') },
+    })
+    if (result.sentBytes > 0) {
+      rememberBankUpload(recipe, { ...preference, folder, bytesPerSecond: result.bytesPerSecond, source: 'transfer', measuredAt: new Date().toISOString() })
+    }
     return remote
-  } finally { stopInterval(timer); rmSync(temporary, { recursive: true, force: true }) }
+  } finally { stopInterval(timer) }
 }
 export async function keepSafeDoor(recipe: HostRecipe, folder: string, ask: Parameters<LlmHostRoad>[0], emit: Parameters<LlmHostRoad>[1], signal: AbortSignal, mirror: () => Promise<LlmHostResult | undefined>): Promise<LlmHostResult | undefined> {
   const state = bankState(recipe, folder)

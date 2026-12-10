@@ -651,5 +651,36 @@ export default {
         }
       },
     },
+    'no-host-rsync': {
+      createOnce(context) {
+        const HOST_RSYNC_RE = /\brsync\b/i
+        const HOST_RSYNC_MSG = 'Do not invoke or reference rsync under src/models/hosting/: use sendFilesOverSsh or sendSecretOverSsh in src/models/hosting/sshSend.ts instead.'
+        return {
+          before() {
+            const normalized = context.filename.replaceAll('\\', '/')
+            if (!normalized.includes('/src/models/hosting/')) return false
+            return HOST_RSYNC_RE.test(context.sourceCode.text)
+          },
+          Literal(node) {
+            if (typeof node.value === 'string' && HOST_RSYNC_RE.test(node.value)) {
+              context.report({ node, message: HOST_RSYNC_MSG })
+            } else if (node.regex && HOST_RSYNC_RE.test(node.regex.pattern)) {
+              context.report({ node, message: HOST_RSYNC_MSG })
+            }
+          },
+          TemplateLiteral(node) {
+            const joined = node.quasis.map(q => q.value.cooked ?? q.value.raw ?? '').join(' ')
+            if (HOST_RSYNC_RE.test(joined)) {
+              context.report({ node, message: HOST_RSYNC_MSG })
+            }
+          },
+          Identifier(node) {
+            if (HOST_RSYNC_RE.test(node.name)) {
+              context.report({ node, message: HOST_RSYNC_MSG })
+            }
+          },
+        }
+      },
+    },
   },
 }

@@ -355,6 +355,19 @@ try {
     check('shared-prefix-section-class refuses leaky_scratch declared as project and names it', prefixBadHits.length === 1 && (prefixBadHits[0]?.message ?? '').includes('leaky_scratch'), JSON.stringify(prefixBadHits))
     check('shared-prefix-section-class passes ok_scratch declared as session', prefixGoodHits.length === 0, JSON.stringify(prefixGoodHits))
 
+    const hostSrcRoot = join(work, 'src')
+    const hostBadDir = join(hostSrcRoot, 'models', 'hosting')
+    mkdirSync(hostBadDir, { recursive: true })
+    const hostRsyncBad = join(hostBadDir, 'bad-rsync.ts')
+    writeFileSync(hostRsyncBad, "export const send = (run: (c: string) => void): void => run('rsync')\n")
+    const hostRsyncOther = join(work, 'other-rsync.ts')
+    writeFileSync(hostRsyncOther, "export const ward = 'rsync --delete'\n")
+    const hostRsyncRun = runOxlint(CONFIG_PATH, [hostRsyncBad, hostRsyncOther])
+    const hostRsyncBadHits = hostRsyncRun.diagnostics.filter(d => d.code === 'mercury(no-host-rsync)' && d.filename?.endsWith('bad-rsync.ts'))
+    const hostRsyncOtherHits = hostRsyncRun.diagnostics.filter(d => d.code === 'mercury(no-host-rsync)' && d.filename?.endsWith('other-rsync.ts'))
+    check('no-host-rsync refuses rsync under src/models/hosting/ and names sshSend.ts', hostRsyncBadHits.length === 1 && (hostRsyncBadHits[0]?.message ?? '').includes('sshSend.ts'), JSON.stringify(hostRsyncBadHits))
+    check('no-host-rsync allows rsync references outside src/models/hosting/ (e.g. wards)', hostRsyncOtherHits.length === 0, JSON.stringify(hostRsyncOtherHits))
+
     const treeRun = runOxlint(CONFIG_PATH, ['src'])
     check(
       `full src/ lint passes with 0 violations (${treeRun.ms} ms)`,
