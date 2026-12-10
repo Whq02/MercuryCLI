@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -24,6 +24,12 @@ const publicKeySpkiB64 = keys.publicKey.export({ type: 'spki', format: 'der' }).
 const roster = [{ keyId: owner.keyIdOf(publicKeySpkiB64), publicKeySpkiB64, label: 'ephemeral release fixture' }]
 const privateKey = keys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
 const hash = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex')
+const shippedGrammar = readdirSync(join(root, 'dist/vendor/treesitter')).find(name => name.startsWith('tree-sitter-'))
+if (shippedGrammar === undefined) {
+  console.log(`[FAIL] the built tree ships no grammar under ${join(root, 'dist/vendor/treesitter')} — run bun run build.ts in ${root}, then run this proof again`)
+  process.exit(1)
+}
+const uncompressedGrammar = 'tree-sitter-json.wasm'
 let checks = 0
 let failures = 0
 function check(name: string, ok: boolean, detail = ''): void {
@@ -41,12 +47,13 @@ function fixture(name: string, change: string = ''): { archives: string; sums: s
     const payload = join(stage, 'mercury')
     mkdirSync(join(payload, 'vendor/node/bin'), { recursive: true })
     mkdirSync(join(payload, 'vendor/treesitter'), { recursive: true })
-    for (const member of ['mercury.mjs', 'mercury', 'LICENSE.md', 'NOTICE', 'NOTICES.md', 'vendor/node/bin/node', 'vendor/treesitter/tree-sitter-json.wasm']) writeFileSync(join(payload, member), `fixture ${member}\n`)
+    const grammar = `vendor/treesitter/${change === 'uncompressed-grammar' ? uncompressedGrammar : shippedGrammar}`
+    for (const member of ['mercury.mjs', 'mercury', 'LICENSE.md', 'NOTICE', 'NOTICES.md', 'vendor/node/bin/node', grammar]) writeFileSync(join(payload, member), `fixture ${member}\n`)
     writeFileSync(join(payload, 'verify-artifact.mjs'), `import { verifyPayloadDir as verify } from ${JSON.stringify(pathToFileURL(ownerPath).href)}; export const verifyPayloadDir = (dir, options) => verify(dir, { ...options, roster: ${JSON.stringify(roster)} });\n`)
     const first = target === targets[0]
     const signedVersion = first && change === 'version' ? '9.9.8' : version
     const signedTarget = first && change === 'target' ? 'windows-x64' : target
-    if (first && change === 'missing-grammar') rmSync(join(payload, 'vendor/treesitter/tree-sitter-json.wasm'))
+    if (first && change === 'missing-grammar') rmSync(join(payload, grammar))
     const manifest: any = { schema: 2, name: 'mercury', version: signedVersion, bundle: 'mercury.mjs', target: { release: signedTarget } }
     writeFileSync(join(payload, 'manifest.json'), JSON.stringify(manifest))
     manifest.releaseLayout = releaseLayoutSection(payload, target, readCompatFloor())
@@ -76,6 +83,10 @@ try {
   await refreshNixReleasePins({ ...good, version, owner, check: true })
   check('the check mode verifies the release and writes nothing', readFileSync(good.out, 'utf8') === before)
   check('the generated table is deterministic and holds no local path', before === JSON.stringify(releasePins(version, readFileSync(good.sums, 'utf8'), owner.archiveNameFor), null, 2) + '\n' && !before.includes(scratch))
+  const uncompressed = fixture('uncompressed-grammar', 'uncompressed-grammar')
+  let refusal = ''
+  try { await refreshNixReleasePins({ ...uncompressed, version, owner }) } catch (error) { refusal = String(error) }
+  check('a release whose grammars are uncompressed .wasm files is read too', refusal === '', refusal)
   for (const [name, needle] of [['unsigned', 'not signed'], ['version', 'signed identity'], ['target', 'signed identity'], ['tampered', 'not signed'], ['missing-member', 'member'], ['missing-grammar', 'grammars'], ['checksum', 'SHA-256 mismatch'], ['missing-archive', 'missing finalized archive'], ['missing-system', 'has no'], ['duplicate', 'repeats'], ['malformed-sum', 'malformed row'], ['unsigned-name', 'has no']] as const) {
     const f = fixture(name, name)
     const text = readFileSync(f.sums, 'utf8')

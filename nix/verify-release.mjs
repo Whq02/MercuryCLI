@@ -19,7 +19,7 @@ export async function verifyRelease(payload, version, target) {
     if (!existsSync(join(payload, name))) throw new Error(`release member ${name} is missing`)
   }
   if (!existsSync(join(payload, 'vendor/node/bin/node'))) throw new Error('the bundled Node runtime is missing')
-  const grammars = readdirSync(join(payload, 'vendor/treesitter')).filter(name => name.startsWith('tree-sitter-') && name.endsWith('.wasm'))
+  const grammars = readdirSync(join(payload, 'vendor/treesitter')).filter(name => /^tree-sitter-.+\.wasm(\.zst)?$/.test(name))
   if (grammars.length === 0) throw new Error('the bundled structural grammars are missing')
   return { version, target, keyId: checked.verdict.keyId, grammars: grammars.length }
 }
