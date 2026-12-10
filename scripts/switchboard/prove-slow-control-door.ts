@@ -80,7 +80,11 @@ const pending = () => {
   if (!ask || state().pid === first) return log({ verb: 'no-handover' })
   const plane = state().controlSock
   const frame = { op: 'sessionControl', proto: 21, auth: fs.readFileSync(path.join(daemon, 'control.key'), 'utf8').trim(), action: 'answer-permission', by: 'screen', allow: true, ...ask }
-  const redirect = await raw(plane, frame)
+  let redirect = await raw(plane, frame)
+  while (redirect.host === undefined && redirect.ok !== true && Date.now() < end) {
+    await new Promise(r => setTimeout(r, 100))
+    redirect = await raw(plane, frame)
+  }
   log({ verb: 'plane', reply: redirect })
   const held = plane + '.' + redirect.host
   log({ verb: 'followed', reply: await raw(held, frame) })

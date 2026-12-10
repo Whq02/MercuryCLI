@@ -233,12 +233,13 @@ const ARM_SENDS = [
   { atTick: 40, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
   { atTick: 90, minTick: 20, awaitText: '? for shortcuts', data: `${ARM_TURN}\r` },
   { atTick: 150, minTick: 30, awaitText: 'esc interrupts', awaitSettleTicks: 2, data: `/goal ${GOAL}\r` },
+  { requireAwait: true, awaitText: 'Goal set', data: '', mark: 'goal-set' },
 ]
 
 function stageA(world: World, label: string): { armedSessionId: string | null } {
   section(`${label} — stage A: arm on a fresh boot; the armed card lands`)
   const grid = drive(world, 'arm', [], ARM_SENDS, ['Goal set'], 200)
-  check('the arm confirmation painted', grid.includes('Goal set'), grid.slice(-400), 'the /goal command (src/commands/mission/mission-jsx.tsx) must finish with Goal set: <goal>; if the grid never left the boot face, read the [vshot arm] line above')
+  check('the arm confirmation painted', markText(world, 'arm', 'goal-set').includes('Goal set'), grid.slice(-400), 'the /goal command (src/commands/mission/mission-jsx.tsx) must finish with Goal set: <goal>; if the grid never left the boot face, read the [vshot arm] line above')
   const cards = readCards(world)
   const armed = cards.filter(c => c.state === 'armed')
   check('exactly one ARMED card on disk', armed.length === 1, JSON.stringify(cards), 'setActiveMission in src/permissions/guards/mission.ts must write one card with state armed under projects/<cwd>/missions in the config home')
