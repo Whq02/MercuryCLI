@@ -1,19 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { connect, createServer, type Server, type Socket } from 'node:net'
+import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { composeCloudCiArgs, loadSavedCiProfile, summarizeCloudCiRun } from '../../integrations/skills/cloudCiSkill.js'
 import { prepareVastRental, type VastRentSpec } from '../../models/hosting/compute/rental.js'
 import { hostDirectory } from '../../models/hosting/store.js'
 import { errorMessage } from '../../platform/errors/errors.js'
-import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { daemonControlRpc } from '../../daemon/control/controlSocket.js'
 import { spawnedDaemonLives } from '../../daemon/control/ownedDaemon.js'
 import { hostRefusal, processArgv, type PeerProcess } from '../../platform/processes/operatorCaller.js'
-import { peerRoad, readPeerProcess } from '../../platform/processes/peerProcess.js'
+import { peerDoor, type PeerDoor } from '../../platform/processes/peerDoor.js'
+import { peerRoad, type PeerRead } from '../../platform/processes/peerProcess.js'
 import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
@@ -35,11 +35,9 @@ export type CiGrant = {
 }
 
 type StartCi = (args: string[], io: { cwd: string; signal: AbortSignal; write(line: string): void; print(text: string): void }) => Promise<number>
-type Held = { grant: CiGrant; server: Server; folder?: string }
+type Held = { grant: CiGrant; door: PeerDoor; folder?: string }
 type Frame = { say: string } | { exit: number }
 
-const ASKER_WAIT_MS = 5000
-const ASKER_LINE_MAX = 64
 const SAID_MAX = 1500
 const held = new Map<string, Held>()
 let swept = false
@@ -58,7 +56,7 @@ export function withdrawCiGrant(session: string): void {
   const entry = held.get(session)
   if (entry === undefined) return
   held.delete(session)
-  entry.server.close()
+  void entry.door.shut()
   rmSync(addressFile(session), { force: true })
   if (entry.folder !== undefined) rmSync(entry.folder, { recursive: true, force: true })
 }
@@ -67,17 +65,17 @@ export async function grantCi(grant: CiGrant, start: StartCi): Promise<void> {
   withdrawCiGrant(grant.session)
   const folder = process.platform === 'win32' ? undefined : mkdtempSync(join(tmpdir(), 'mercury-cloud-'))
   const address = folder === undefined ? `\\\\.\\pipe\\mercury-cloud-${randomUUID()}` : join(folder, 'grant.sock')
-  const server = createServer(socket => { void answer(grant, start, socket) })
+  const door = peerDoor(address, (socket, peer) => { void answer(grant, start, socket, peer) })
   try {
-    await new Promise<void>((listening, failed) => { server.once('error', failed); server.listen(address, listening) })
+    await door.open()
     mkdirSync(dirname(addressFile(grant.session)), { recursive: true, mode: 0o700 })
     publishAtomicSync(addressFile(grant.session), address + '\n', { mode: 0o600 })
   } catch (error) {
-    server.close()
+    void door.shut()
     if (folder !== undefined) rmSync(folder, { recursive: true, force: true })
     throw error
   }
-  held.set(grant.session, { grant, server, ...(folder === undefined ? {} : { folder }) })
+  held.set(grant.session, { grant, door, ...(folder === undefined ? {} : { folder }) })
   if (swept) return
   swept = true
   registerCleanup(async () => { for (const session of [...held.keys()]) withdrawCiGrant(session) })
@@ -125,7 +123,7 @@ function looksLikeBareCi(argv: readonly string[] | null): boolean {
 }
 
 export async function grantHost(session: string): Promise<{ host?: PeerProcess } | { refused: string }> {
-  if (peerRoad() === 'key-only') return {}
+  if (peerRoad() === 'pipe') return {}
   const focused = await daemonControlRpc({ op: 'sessionControl', action: 'focus', sessionId: session, by: `operator:${process.pid}` }, { timeoutMs: 10_000, knowHost: true })
   const host = focused.answeredBy
   if (!focused.ok || host === undefined) return { refused: words.hostUnknown }
@@ -136,7 +134,7 @@ export async function grantHost(session: string): Promise<{ host?: PeerProcess }
 
 async function asksForSession(asker: PeerProcess, grant: CiGrant): Promise<string | undefined> {
   const host = grant.host
-  if (host === undefined && peerRoad() !== 'key-only') return words.hostUnknown
+  if (host === undefined && peerRoad() !== 'pipe') return words.hostUnknown
   const placed = await daemonControlRpc({ op: 'process-session', pid: asker.pid, startedAtMs: asker.startedAtMs, sessionId: grant.session }, { timeoutMs: 10_000, ...(host === undefined ? {} : { host }) })
   if (!placed.ok && (placed.code === 'EHOST' || placed.code === 'ENOCONN')) {
     withdrawCiGrant(grant.session)
@@ -145,36 +143,15 @@ async function asksForSession(asker: PeerProcess, grant: CiGrant): Promise<strin
   return placed.ok && placed.op === 'process-session' && placed.session === grant.session && looksLikeBareCi(await processArgv(asker.pid)) ? undefined : words.notThisSession
 }
 
-function askerOf(socket: Socket): Promise<PeerProcess | null> {
-  return new Promise(resolve => {
-    let text = ''
-    const timer = startTimeout(() => resolve(null), ASKER_WAIT_MS)
-    const heard = (chunk: string): void => {
-      text += chunk
-      const end = text.indexOf('\n')
-      if (end < 0 && text.length <= ASKER_LINE_MAX) return
-      socket.off('data', heard)
-      stopTimeout(timer)
-      const said = /^\{"pid":([1-9][0-9]*),"startedAtMs":([1-9][0-9]*)\}$/.exec(text.slice(0, Math.max(0, end)))
-      resolve(said === null ? null : { pid: Number(said[1]), startedAtMs: Number(said[2]) })
-    }
-    socket.setEncoding('utf8')
-    socket.on('data', heard)
-    socket.on('close', () => { stopTimeout(timer); resolve(null) })
-  })
-}
-
-async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<void> {
+async function answer(grant: CiGrant, start: StartCi, socket: Socket, peer: PeerRead): Promise<void> {
   const send = (frame: Frame): void => { if (!socket.destroyed) socket.write(JSON.stringify(frame) + '\n') }
   const stop = new AbortController()
   socket.on('error', () => stop.abort(new Error('cancelled')))
   socket.on('close', () => stop.abort(new Error('cancelled')))
+  socket.resume()
   let code = 1
-  const peer = readPeerProcess(socket)
   try {
-    const written = await askerOf(socket)
-    const asker = 'unread' in peer ? (peerRoad() === 'key-only' ? written : null) : peer
-    const placement = asker === null ? words.notThisSession : await asksForSession(asker, grant)
+    const placement = 'unread' in peer ? words.notThisSession : await asksForSession(peer, grant)
     if (placement !== undefined) { send({ say: placement }); return }
     const refused = refusal(grant)
     if (refused !== undefined) { send({ say: refused }); return }
@@ -217,7 +194,7 @@ export function askGrantedCi(session: string, print: (text: string) => void): Pr
     let pending = ''
     let address: string
     try { address = readFileSync(addressFile(session), 'utf8').trim() } catch { print(words.noGrant); done(1); return }
-    const socket = connect(address, () => { socket.write(JSON.stringify({ pid: process.pid, startedAtMs: Math.round(performance.timeOrigin) }) + '\n') })
+    const socket = connect(address)
     socket.setEncoding('utf8')
     socket.on('data', (text: string) => {
       const lines = (pending + text).split('\n')

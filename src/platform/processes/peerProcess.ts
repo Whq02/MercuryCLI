@@ -8,7 +8,7 @@ export type PeerRead = { readonly pid: number; readonly startedAtMs: number } | 
 type PeerReading = { pid?: number; uid?: number; startedAtMs?: number; reason?: string }
 type PeerReader = (fd: number) => PeerReading
 
-const PEER_ROADS = { darwin: 'kernel', linux: 'kernel', win32: 'key-only' } as const satisfies Partial<Record<NodeJS.Platform, 'kernel' | 'key-only'>>
+const PEER_ROADS = { darwin: 'kernel', linux: 'kernel', win32: 'pipe' } as const satisfies Partial<Record<NodeJS.Platform, 'kernel' | 'pipe'>>
 type PeerRoad = (typeof PEER_ROADS)[keyof typeof PEER_ROADS] | 'none'
 
 export function peerRoad(platform: NodeJS.Platform = process.platform): PeerRoad {
@@ -28,13 +28,13 @@ function peerReader(): PeerReader | string {
 }
 
 export function peerReadingFault(): { status: 'ok' | 'fail'; words: string } {
-  const pipe = peerRoad() === 'key-only' ? loadNativePack('tty') : undefined
+  const pipe = peerRoad() === 'pipe' ? loadNativePack('tty') : undefined
   const fault = pipe === undefined ? peerReader() : pipe.state === 'ok' ? undefined : `Mercury's native pack could not be loaded: ${pipe.note}`
   return typeof fault === 'string' ? { status: 'fail', words: `${fault}, so the daemon takes no verb that acts for the operator from any process` } : { status: 'ok', words: 'the daemon reads the process on the other end of each control connection from the system and refuses a verb that acts for the operator to a process inside a Mercury session' }
 }
 
 export function readPeerProcess(sock: net.Socket): PeerRead {
-  if (peerRoad() === 'key-only') return { unread: 'on Windows a connection Node took itself does not name the process on its other end' }
+  if (peerRoad() === 'pipe') return { unread: 'on Windows a connection Node took itself does not name the process on its other end' }
   const read = peerReader()
   if (typeof read === 'string') return { unread: read }
   const fd = (sock as unknown as { _handle?: { fd?: unknown } })._handle?.fd

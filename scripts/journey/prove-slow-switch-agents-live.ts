@@ -33,6 +33,8 @@ const FIXTURE_API_KEY = 'fixture-key-000'
 const FABLE = 'claude-fable-5-1'
 const OPUS = 'claude-opus-5'
 const INSPECT_BOUND_MS = 5_000
+const SEAT_HOLD_MS = vshotBudgetMs(280_000)
+const SEAT_CALL_MS = SEAT_HOLD_MS + 20_000
 const ENDED_RUN = 'The previous run ended before this call returned a result; whether the call started or finished is not known.'
 
 type Route = 'launch' | 'launch-ack' | 'continue' | 'inspect-ack' | 'seat' | 'seat-ack' | 'side'
@@ -217,7 +219,7 @@ async function startFixture(port: number, home: string, opts: { killAfterLaunchM
           break
         }
         case 'seat':
-          blocks = [{ type: 'tool_use', name: 'Bash', input: { command: 'sleep 280', description: 'hold the seat', timeout: 300_000 } }]
+          blocks = [{ type: 'tool_use', name: 'Bash', input: { command: `sleep ${SEAT_HOLD_MS / 1000}`, description: 'hold the seat', timeout: SEAT_CALL_MS } }]
           usage = { input: 900, output: 40 }
           break
         case 'seat-ack':
@@ -314,6 +316,7 @@ function driveEnv(home: string, fixtureBase: string): Record<string, string> {
     MERCURY_LIVE_GLYPHS: '0',
     MERCURY_TURN_RECEIPT: '0',
     MERCURY_OASIS_BG: '0',
+    MERCURY_SHELL_MAX_TIMEOUT_MS: String(SEAT_CALL_MS),
   }
 }
 

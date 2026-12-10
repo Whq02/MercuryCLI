@@ -94,7 +94,7 @@ net.createServer(client => {
 })`
 const ASKER = `
 require('node:module').runMain = () => {}
-const socket = require('node:net').connect(process.env.GRANT_ADDRESS, () => socket.write(JSON.stringify({ pid: process.pid, startedAtMs: Math.round(performance.timeOrigin) }) + String.fromCharCode(10)))
+const socket = require('node:net').connect(process.env.GRANT_ADDRESS)
 let heard = ''
 socket.setEncoding('utf8').on('data', text => { heard += text }).on('error', error => { heard += String(error) }).on('close', () => { process.stdout.write(heard); process.exit(0) })`
 const HIJACK = `

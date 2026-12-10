@@ -9,7 +9,7 @@ const driver = posixPtyDriverOrSkip('agent-resume-visibility')
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-const { runPulseArena } = await import('./lib/pulseArena.ts')
+const { anchoredOffset, runPulseArena } = await import('./lib/pulseArena.ts')
 const { checker } = await import('../engine-durability/harness.ts')
 type ScriptedTurn = import('../lib/fixtureApi.ts').ScriptedTurn
 
@@ -80,7 +80,7 @@ t.section("§2 words typed at main while a crewmate runs are the session's own t
       },
       preText: 'Spawning the probe agent.',
     },
-    { kind: 'paced', deltas: Array.from({ length: 12 }, (_, i) => `count ${i + 1}. `), gapMs: 800, whenSaid: 'Count to three slowly.' },
+    { kind: 'paced', deltas: Array.from({ length: 12 }, (_, i) => `count ${i + 1}. `), gapMs: S(800), whenSaid: 'Count to three slowly.' },
     { kind: 'text', text: 'Probe launched.', whenBody: 'spawn the probe' },
     { kind: 'text', text: 'Taking your steer into account.', whenBody: 'steer the count gently' },
     { kind: 'text', text: 'Settled.', whenBody: 'spawn the probe' },
@@ -106,7 +106,7 @@ t.section("§2 words typed at main while a crewmate runs are the session's own t
   })
   sendsDue(run, 6)
 
-  const offsets = Array.from({ length: 50 }, (_, i) => String(S(6000 + i * 300)))
+  const offsets = Array.from({ length: 50 }, (_, i) => String(anchoredOffset(run, S(6000 + i * 300))))
   const grab = spawnSync(
     driver.python,
     [SCREENGRAB, run.paths.drive, '120', '40', ...offsets, '-1'],
@@ -188,7 +188,7 @@ t.section('§3 one composer, one draft: the draft rides the view swap into eithe
   const agentPaced: ScriptedTurn = {
     kind: 'paced',
     deltas: Array.from({ length: 26 }, (_, i) => `working segment ${i + 1}. `),
-    gapMs: 900,
+    gapMs: S(900),
     whenSaid: 'Work quietly.',
   }
   const turns: ScriptedTurn[] = [
@@ -231,7 +231,7 @@ t.section('§3 one composer, one draft: the draft rides the view swap into eithe
   sendsDue(run, 7)
 
   const offsets: string[] = []
-  for (let ms = S(6000); ms <= S(25500); ms += S(250)) offsets.push(String(ms))
+  for (let ms = S(6000); ms <= S(25500); ms += S(250)) offsets.push(String(anchoredOffset(run, ms)))
   const grab = spawnSync(
     driver.python,
     [SCREENGRAB, run.paths.drive, '120', '40', ...offsets, '-1'],
