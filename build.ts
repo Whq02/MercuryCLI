@@ -118,7 +118,7 @@ const BUNDLED_TEXTS = bundledTexts(ROOT);
 async function buildBundles() {
   const lazyImports = inFileLazyImports(ROOT, SRC, BUNDLE_SPLIT_POINTS);
   const { vendorDocumentLibraries } = await import('./scripts/vendor/documentLibraries.ts');
-  const [boardResult, guardResult, engineResult, result, verifier, documentLibraries] = await Promise.all([
+  const [boardResult, guardResult, sessionJobResult, engineResult, result, verifier, documentLibraries] = await Promise.all([
     Bun.build({
       entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.board)],
       naming: BUNDLE_FILES.board,
@@ -133,6 +133,13 @@ async function buildBundles() {
       target: 'node',
       format: 'esm',
       metafile: true,
+      minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
+    }),
+    Bun.build({
+      entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.sessionJob)],
+      naming: BUNDLE_FILES.sessionJob,
+      target: 'node',
+      format: 'esm',
       minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
     }),
     Bun.build({
@@ -276,6 +283,7 @@ async function buildBundles() {
   for (const [name, builtOne] of [
     [BUNDLE_FILES.board, boardResult],
     [BUNDLE_FILES.guard, guardResult],
+    [BUNDLE_FILES.sessionJob, sessionJobResult],
     [BUNDLE_FILES.engine, engineResult],
   ] as const) {
     const settledOne = settledCliSource(name, neutralOf(name, await builtOne.outputs[0]!.text()));

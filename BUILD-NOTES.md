@@ -42,6 +42,10 @@ A successful build writes, under `dist/`:
   the product boots the guard from this bundle when it sits beside
   `mercury.mjs`, and from `mercury.mjs` itself otherwise (the same code, a
   far slower start: the whole product bundle loads for each shell).
+- `session-job.mjs` — a session's process job on Windows, a small bundle from
+  `src/boot/entrypoints/sessionJobHold.ts`. A session loads it before it starts
+  anything, so it joins its own job without waiting for the product bundle;
+  run from source, the entry module itself is loaded.
 - `crew-board.mjs` — the crew board bundle from
   `src/crew/board/implementation.ts`.
 - `local-engine.mjs` — the bundle of Mercury's local engine from
