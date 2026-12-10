@@ -5,7 +5,7 @@ import { setMessageCursor } from '../messages/messageCursorStore.js';
 import { ScreenInstanceContext } from '../renderer/elements/ScreenInstanceContext.js';
 import type { ScrollBoxHandle } from '../renderer/elements/ScrollBox.js';
 import type { Message } from '../../engine/message-shapes/message.js';
-import { isHumanTurn } from './messagePredicates.js';
+import { isHumanTurn } from '../../engine/message-shapes/messagePredicates.js';
 
 export type ScrollRestore = { gap: number; sticky: boolean };
 

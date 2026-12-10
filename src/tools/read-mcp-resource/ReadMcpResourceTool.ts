@@ -4,9 +4,8 @@ import { z } from 'zod/v4'
 import { buildTool, type Tool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getBinaryBlobSavedMessage, persistBinaryContent } from '../../integrations/mcp/mcpOutputStorage.js'
-import { isOutputLineTruncated } from '../kit/truncatedOutput.js'
 import { DESCRIPTION, PROMPT, READ_MCP_RESOURCE_TOOL_NAME } from './prompt.js'
-import { renderToolResultMessage, renderToolUseMessage, userFacingName } from './rows.js'
+import { READ_MCP_RESOURCE_TOOL_META } from '../kit/meta/readMcpResource.js'
 import { mcpClientForTools } from '../../integrations/mcp/client/forTools.js'
 import { mcpServerDenyDecision } from '../../permissions/rules/ruleReason.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -95,7 +94,8 @@ export const ReadMcpResourceTool: Tool<InputSchema, Output> = buildTool({
   get outputSchema(): OutputSchema {
     return outputSchema()
   },
-  isReadOnly: () => true,
+  userFacingName: READ_MCP_RESOURCE_TOOL_META.userFacingName,
+  isReadOnly: READ_MCP_RESOURCE_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   async description() {
     return DESCRIPTION
@@ -152,10 +152,4 @@ export const ReadMcpResourceTool: Tool<InputSchema, Output> = buildTool({
       return ''
     }
   },
-  isResultTruncated(output: Output): boolean {
-    return isOutputLineTruncated(JSON.stringify(output, null, 2))
-  },
-  userFacingName,
-  renderToolUseMessage,
-  renderToolResultMessage,
 } satisfies ToolDef<InputSchema, Output>)

@@ -11,15 +11,15 @@ import { useTerminalSize } from '../../../screen/fullscreen-layout/useTerminalSi
 import { Select } from '../../../screen/select/Select.js'
 import { useKeybinding } from '../../../screen/keys/useKeybinding.js'
 import { resolveThemeName } from '../resolveThemeName.js'
-import { BashTool } from '../../../tools/shell/BashTool.js'
 import { BASH_TOOL_NAME } from '../../../tools/kit/names/bash.js'
+import { BASH_TOOL_META } from '../../../tools/kit/meta/bash.js'
+import { getDestructiveCommandWarning } from '../../rules/shell-commands/destructiveCommandWarning.js'
+import { parseSedEditCommand } from '../../../platform/shell/bash/sedEditParser.js'
 import {
+  getCompoundCommandPrefixesStatic,
   getFirstWordPrefix,
   getSimpleCommandPrefix,
-} from '../../../tools/shell/bashPermissions.js'
-import { getDestructiveCommandWarning } from '../../rules/shell-commands/destructiveCommandWarning.js'
-import { parseSedEditCommand } from '../../../tools/shell/sedEditParser.js'
-import { getCompoundCommandPrefixesStatic } from '../../../platform/shell/bash/prefix.js'
+} from '../../../platform/shell/bash/prefix.js'
 import { shouldShowAlwaysAllowOptions } from '../../rules/permissionsLoader.js'
 import { expandPath, toTildePath } from '../../../platform/files/path.js'
 import { getFocusedWorkspaceCwd, getFocusedWorkspaceOriginalCwd, useFocusedWorkspaceCwd, useFocusedWorkspaceOriginalCwd } from '../../../screen/focused-session/useFocusedWorkspaceCwd.js'
@@ -82,8 +82,7 @@ function seedEditablePrefix(
 
 export function BashPermissionRequest(props: PermissionRequestProps): React.ReactNode {
   const { toolUseConfirm } = props
-  const input = BashTool.inputSchema.parse(toolUseConfirm.input) as BashCardInput
-
+  const input = (toolUseConfirm.tool.inputSchema as { parse: (v: unknown) => unknown }).parse(toolUseConfirm.input) as BashCardInput
   const sedEditInfo = parseSedEditCommand(input.command)
   if (sedEditInfo !== null) {
     const shellCwd = toolUseConfirm.cwd ?? (input.cwd === undefined ? getFocusedWorkspaceCwd() : resolve(getFocusedWorkspaceOriginalCwd(), input.cwd))
@@ -156,8 +155,9 @@ function ShellPermissionRequest(
   useLoad(signal => {
     if (decisionReason?.type === 'subcommandResults') return
     const isReadOnly = (subcommand: string): boolean => {
-      const parsed = BashTool.inputSchema.safeParse({ command: subcommand })
-      return parsed.success ? BashTool.isReadOnly(parsed.data) : false
+      const schema = toolUseConfirm.tool.inputSchema as { safeParse: (v: unknown) => { success: boolean; data?: Record<string, unknown> } }
+      const parsed = schema.safeParse({ command: subcommand })
+      return parsed.success ? BASH_TOOL_META.isReadOnly(parsed.data) : false
     }
     return getCompoundCommandPrefixesStatic(command, isReadOnly)
       .then(prefixes => {

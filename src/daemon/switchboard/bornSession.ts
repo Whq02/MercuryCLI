@@ -22,9 +22,6 @@ interface BirthRequest {
   vacatingSessionId?: string
 }
 
-const DAEMON_DID_NOT_START =
-  'the daemon that hosts sessions did not become ready — ↵ retries; if it keeps waiting, `mercury daemon stop` clears a daemon that holds the pipe but never answers'
-
 export function bornSession(req: BirthRequest): Promise<BirthOutcome> {
   return withLanding(birth(req))
 }
@@ -150,8 +147,9 @@ async function birth(req: BirthRequest): Promise<BirthOutcome> {
   armLandingWords({ model: model ?? null, effort, permissionMode: facts.permissionMode })
   emitFocusedSessionConnectorChanged()
   try {
-    const { ensureOwnedDaemon } = await import('./ensureDaemon.js')
-    if (!(await ensureOwnedDaemon())) return { ok: false, reason: DAEMON_DID_NOT_START }
+    const { ensureOwnedDaemonWithOutcome } = await import('./ensureDaemon.js')
+    const ensured = await ensureOwnedDaemonWithOutcome({ allowRetry: true })
+    if (!ensured.ok) return { ok: false, reason: `${ensured.reason} — ↵ retries` }
     const title = req.title !== undefined ? (req.title === null || req.title.trim() === '' ? null : req.title.trim()) : takeBootTitle()
     const worn = takeWornPresetKit()
     return await admitAndEnter(req, { model, title, effort, worn, facts, fallbackNote: born.receipt })
