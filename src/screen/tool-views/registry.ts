@@ -2,6 +2,7 @@ import type { Tool } from '../../tools/kit/tool.js'
 import type { ToolView, ToolViewTarget } from './contract.js'
 import { apolloReviewToolView } from './apolloReview.js'
 import { asepriteToolView } from './aseprite.js'
+import { askAdvisorToolView } from './askAdvisor.js'
 import { astEditToolView } from './astEdit.js'
 import { astSearchToolView } from './astSearch.js'
 import { bashToolView } from './bash.js'
@@ -121,6 +122,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   apolloReviewToolView,
   astSearchToolView,
   contextLeftToolView,
+  askAdvisorToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
