@@ -26,12 +26,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 99,
       "kind": "unrenderable",
       "reason": "Interactive keyboard/selection/allow-reject handler or hook effect callback"
-    },
-    {
-      "start": 113,
-      "end": 115,
-      "kind": "unmigrated",
-      "reason": "Permission-card JSX or alternate rule-scope/tool-input rendering branch not yet driven by static dump fixtures"
     }
   ],
   "src/permissions/cards/ask-user-question/askUserQuestionParts.tsx": [
@@ -2518,52 +2512,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "end": 138,
       "kind": "unrenderable",
       "reason": "Defensive fallback after SLACK_PERMALINK non-empty capture group ([A-Z0-9]+) — unreachable at runtime"
-    }
-  ],
-  "src/tools/apollo-review/rows.tsx": [
-    {
-      "start": 40,
-      "end": 50,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 65,
-      "end": 69,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 98,
-      "end": 99,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 101,
-      "end": 101,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 105,
-      "end": 106,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 108,
-      "end": 108,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    }
-  ],
-  "src/tools/ast-search/rows.tsx": [
-    {
-      "start": 74,
-      "end": 76,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     }
   ],
   "src/tools/change-set/rows.tsx": [

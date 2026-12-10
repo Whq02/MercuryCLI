@@ -271,7 +271,9 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
       { label: 'spec-null-use-by-design', value: { summary: 'Split tool views cleanly', blockers: [], specFiles: ['docs/spec.md'] }, allowNullUse: true },
     ],
     outputs: [
-      { label: 'approved', value: { summary: 'Split tool views cleanly', blockers: [], specFiles: ['docs/spec.md'], buildStarted: true, buildMode: 'default', buildModeTitle: 'Build' } },
+      { label: 'approved', value: { summary: 'Split tool views cleanly', blockers: [], specFiles: ['docs/spec.md'], runNote: 'npm run dev', buildStarted: true, buildMode: 'default', buildModeTitle: 'Build' } },
+      { label: 'blockers', value: { summary: 'Spec needs clarification', blockers: ['Missing auth choice', 'Unclear target OS'], specFiles: ['docs/spec.md'], buildStarted: false } },
+      { label: 'continue', value: { summary: 'Still interviewing', blockers: [], specFiles: [], buildStarted: false, interviewContinues: true } },
     ],
     errors: [{ label: 'plain', value: 'Review declined' }],
   },
@@ -400,9 +402,20 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Parse error' }],
   },
   AstSearch: {
-    inputs: [{ label: 'pattern', value: { pattern: 'findToolView($A)', path: STD_CWD } }],
-    outputs: [{ label: 'matches', value: { mode: 'matches', pattern: 'findToolView($A)', scope: STD_CWD, text: 'src/a.ts:10: findToolView(x)', matchCount: 2, fileCount: 1, filesSearched: 10, shown: 2, offset: 0, truncated: false, capped: false, parseFailures: 0 } }],
-    errors: [{ label: 'plain', value: 'Invalid AST pattern' }],
+    inputs: [
+      { label: 'pattern', value: { pattern: 'findToolView($A)', path: STD_CWD } },
+      { label: 'count', value: { pattern: 'findToolView($A)', glob: '*.ts', lang: 'ts', mode: 'count' } },
+    ],
+    outputs: [
+      { label: 'matches', value: { mode: 'matches', pattern: 'findToolView($A)', scope: STD_CWD, text: 'src/a.ts:10: findToolView(x)', matchCount: 2, fileCount: 1, filesSearched: 10, shown: 2, offset: 0, truncated: false, capped: false, parseFailures: 0 } },
+      { label: 'capped', value: { mode: 'count', pattern: 'findToolView($A)', scope: STD_CWD, text: '100 matches', matchCount: 100, fileCount: 5, filesSearched: 50, shown: 100, offset: 0, truncated: true, capped: true, parseFailures: 0 } },
+    ],
+    errors: [
+      { label: 'plain', value: 'Invalid AST pattern' },
+      { label: 'not-found', value: '<tool_use_error>Path does not exist: missing.ts. (current working directory: /workspace/demo-repo)</tool_use_error>' },
+      { label: 'parse', value: '<tool_use_error>The pattern could not be parsed</tool_use_error>' },
+      { label: 'other', value: '<tool_use_error>Unexpected structural search failure</tool_use_error>' },
+    ],
   },
   AstEdit: {
     inputs: [
@@ -514,7 +527,10 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Checkpoint failed' }],
   },
   Rewind: {
-    inputs: [{ label: 'report', value: { report: 'Rewinding to checkpoint' } }],
+    inputs: [
+      { label: 'report', value: { report: 'Rewinding to checkpoint' } },
+      { label: 'long', value: { report: 'A very long handoff report that definitely exceeds the eighty character header limit so truncation is covered' } },
+    ],
     outputs: [{ label: 'ok', value: { message: 'Rewound', goal: 'Before refactor', abandonedMessages: 4 } }],
     errors: [{ label: 'plain', value: 'No active checkpoint' }],
   },
@@ -537,8 +553,15 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Seat not found' }],
   },
   Sleep: {
-    inputs: [{ label: '5s', value: { seconds: 5 } }],
-    outputs: [{ label: 'slept', value: { message: 'Slept 5s', slept_seconds: 5, interrupted: false } }],
+    inputs: [
+      { label: '5s', value: { seconds: 5 } },
+      { label: 'clamped', value: { seconds: 99999 } },
+    ],
+    outputs: [
+      { label: 'slept', value: { message: 'Slept 5s', slept_seconds: 5, interrupted: false } },
+      { label: 'interrupted', value: { message: 'Sleep interrupted after 2s', slept_seconds: 2, interrupted: true } },
+      { label: 'settled-early', value: { message: 'Returned after 2s — the tracked work you were waiting on finished. Mercury tracks crewmate tasks and your own background commands for you; their completion arrives on its own, so a wait never needs to run its full duration to poll one.', slept_seconds: 2, interrupted: false } },
+    ],
     errors: [{ label: 'plain', value: 'Interrupted' }],
   },
   CronCreate: {
@@ -715,7 +738,10 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
   },
   Video: {
     inputs: [{ label: 'gen', value: { prompt: 'A calm mountain lake at sunrise', duration: 4 } }],
-    outputs: [{ label: 'ok', value: { result: 'Generated 4s video\nSaved to /tmp/out.mp4' } }],
+    outputs: [
+      { label: 'ok', value: { outcome: 'succeeded', result: 'Generated 4s video\nSaved to /tmp/out.mp4' } },
+      { label: 'with-frame', value: { outcome: 'succeeded', result: 'Generated 4s video', framePath: '/workspace/demo-repo/videos/frame.png' } },
+    ],
     errors: [{ label: 'plain', value: 'Video provider unavailable' }],
   },
   Godot: {
@@ -810,7 +836,11 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     errors: [{ label: 'plain', value: 'Task list unavailable' }],
   },
   StructuredOutput: {
-    inputs: [{ label: 'payload', value: { outcome: 'done' } }],
+    inputs: [
+      { label: 'payload', value: { outcome: 'done' } },
+      { label: 'empty', value: {} },
+      { label: 'many', value: { a: 1, b: 2, c: 3, d: 4 } },
+    ],
     outputs: [{ label: 'ok', value: 'Structured output recorded' }],
     errors: [{ label: 'plain', value: 'Invalid schema' }],
   },

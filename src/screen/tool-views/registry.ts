@@ -1,9 +1,12 @@
 import type { Tool } from '../../tools/kit/tool.js'
 import type { ToolView, ToolViewTarget } from './contract.js'
+import { apolloReviewToolView } from './apolloReview.js'
 import { asepriteToolView } from './aseprite.js'
 import { astEditToolView } from './astEdit.js'
+import { astSearchToolView } from './astSearch.js'
 import { bashToolView } from './bash.js'
 import { browserToolView } from './browser.js'
+import { checkpointToolView } from './checkpoint.js'
 import { crewBoardToolView } from './crewBoard.js'
 import { cronCreateToolView, cronDeleteToolView, cronListToolView } from './cron.js'
 import { debugToolView } from './debug.js'
@@ -31,12 +34,17 @@ import { powershellToolView } from './powershell.js'
 import { readMcpResourceToolView } from './readMcpResource.js'
 import { readToolView } from './read.js'
 import { recordConventionToolView } from './recordConvention.js'
+import { rewindToolView } from './rewind.js'
 import { scheduleWakeupToolView } from './scheduleWakeup.js'
 import { serviceToolView } from './service.js'
+import { sleepToolView } from './sleep.js'
 import { structureToolView } from './structure.js'
+import { structuredOutputToolView } from './structuredOutput.js'
 import { taskStopToolView } from './taskStop.js'
 import { testToolView } from './test.js'
+import { testingPermissionToolView } from './testingPermission.js'
 import { transactionToolView } from './transaction.js'
+import { videoToolView } from './video.js'
 import { webFetchToolView } from './webFetch.js'
 import { providerSearchToolView, webSearchToolView } from './webSearch.js'
 import { writeToolView } from './write.js'
@@ -103,6 +111,14 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   cronDeleteToolView,
   cronListToolView,
   asepriteToolView,
+  checkpointToolView,
+  rewindToolView,
+  sleepToolView,
+  testingPermissionToolView,
+  structuredOutputToolView,
+  videoToolView,
+  apolloReviewToolView,
+  astSearchToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

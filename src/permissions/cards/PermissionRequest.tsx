@@ -23,7 +23,7 @@ import { GREP_TOOL_NAME } from '../../tools/kit/names/grep.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../../tools/kit/names/notebookEdit.js'
 import { SkillTool } from '../../tools/skill/SkillTool.js'
 import { BROWSER_TOOL_NAME } from '../../tools/kit/names/browser.js'
-import { ApolloReviewTool } from '../../tools/apollo-review/ApolloReviewTool.js'
+import { APOLLO_REVIEW_TOOL_NAME } from '../../tools/kit/names/apolloReview.js'
 import { AskUserQuestionTool } from '../../tools/ask-question/AskUserQuestionTool.js'
 import { RECORD_CONVENTION_TOOL_NAME } from '../../tools/kit/names/recordConvention.js'
 import { GIT_TOOL_NAME } from '../../tools/kit/names/git.js'
@@ -195,7 +195,7 @@ export function PermissionRequest(props: PermissionRequestProps): React.ReactNod
   if (tool.name === RECORD_CONVENTION_TOOL_NAME) return <RecordConventionPermissionRequest key={key} {...props} />
   if ((tool.name === CORRECT_TOOL_NAME || tool.name === RETAIN_TOOL_NAME) && isMemoryRuleCard(toolUseConfirm)) return <MemoryRulePermissionRequest key={key} {...props} />
   if (tool.name === GIT_TOOL_NAME) return <GitPermissionRequest key={key} {...props} />
-  if (tool === ApolloReviewTool) return <ApolloReviewPermissionRequest key={key} {...props} />
+  if (tool.name === APOLLO_REVIEW_TOOL_NAME) return <ApolloReviewPermissionRequest key={key} {...props} />
   if (tool === SkillTool) return <SkillPermissionRequest key={key} {...props} />
   if (tool === AskUserQuestionTool) {
     return <QuestionPermissionRequest key={key} {...props} />

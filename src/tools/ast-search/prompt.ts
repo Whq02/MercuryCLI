@@ -1,6 +1,6 @@
 import { AST_BOUNDS, astLanguageNames } from '../engines/structure/astPatterns.js'
 
-export const AST_SEARCH_TOOL_NAME = 'AstSearch'
+export { AST_SEARCH_TOOL_NAME } from '../kit/names/astSearch.js'
 
 export const AST_PATTERN_FIELD =
   'One complete node written as code in the target language: a fragment that is not standalone goes inside its container, and a declaration carries every part it has (a declared return type as ": $_" in TypeScript, " -> $_" in Python). $NAME matches one node and captures it; $$$NAME matches zero or more siblings and captures them; $_ and $$$ match without capturing. Names are uppercase letters, digits and underscores, a repeated name must match identical code, and spacing, line breaks and comments never matter.'

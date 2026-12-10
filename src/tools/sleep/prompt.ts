@@ -1,6 +1,6 @@
 import { TICK_TAG } from '../../engine/message-shapes/messageTags.js'
 
-export const SLEEP_TOOL_NAME = 'Sleep'
+export { SLEEP_TOOL_NAME } from '../kit/names/sleep.js'
 
 export const DESCRIPTION = 'Waits for a specified duration.'
 

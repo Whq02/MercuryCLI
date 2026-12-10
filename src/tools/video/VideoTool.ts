@@ -9,12 +9,11 @@ import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { modelReceivesImageBlocks } from '../../models/facts/capabilities.js'
 import { readImageWithTokenBudget } from '../read/ReadTool.js'
-import { FallbackToolUseErrorMessage } from '../kit/FallbackToolUseErrorMessage.js'
 import { generateVideo, prepareVideo, projectVideoPath } from '../../integrations/media-video/generate.js'
 import { videoToolEnabled } from '../../integrations/media-video/registry.js'
 import type { VideoInput, VideoOutput } from '../../integrations/video-shapes/types.js'
+import { VIDEO_TOOL_META } from '../kit/meta/video.js'
 import { VIDEO_PROMPT } from './prompt.js'
-import { VideoToolResult } from './VideoToolResult.js'
 
 const aspect = () => z.enum(['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'])
 const inputSchema = lazySchema(() => z.strictObject({
@@ -37,7 +36,8 @@ const inputSchema = lazySchema(() => z.strictObject({
 type Output = VideoOutput & { inlinePath?: string; inlineMediaType?: string }
 
 export const VideoTool = buildTool({
-  name: 'Video',
+  name: VIDEO_TOOL_META.name,
+  userFacingName: VIDEO_TOOL_META.userFacingName,
   inputSchema: inputSchema(),
   searchHint: 'generate AI video from prompt images clips audio MiniMax H3 save MP4 frame',
   shouldDefer: true,
@@ -54,7 +54,7 @@ export const VideoTool = buildTool({
   async description() { return 'Generate a billable video through the configured provider and save the MP4 and optional preview frame inside the project' },
   async prompt() { return VIDEO_PROMPT },
   isEnabled: videoToolEnabled,
-  isReadOnly: () => false,
+  isReadOnly: VIDEO_TOOL_META.isReadOnly,
   isConcurrencySafe: () => false,
   isOpenWorld: () => true,
   interruptBehavior: () => 'cancel',
@@ -116,8 +116,5 @@ export const VideoTool = buildTool({
     }
     return { type: 'tool_result' as const, tool_use_id: toolUseId, content: result, is_error: output.outcome !== 'succeeded' }
   },
-  renderToolUseMessage(input: Partial<VideoInput>) { return input.prompt ?? 'Generate video' },
-  renderToolUseErrorMessage(result: Parameters<typeof FallbackToolUseErrorMessage>[0]['result'], options: { verbose: boolean }) { return <FallbackToolUseErrorMessage result={result} verbose={options.verbose} /> },
-  renderToolResultMessage(output: Output) { return <VideoToolResult output={output} /> },
   extractSearchText(output: Output) { return output.result },
 })

@@ -2,8 +2,10 @@ import type { Message, UserMessage } from '../message-shapes/message.js'
 import { shellDirectoryLeftByCd } from '../../platform/files/cwd.js'
 import { createUserMessage } from '../message-shapes/factories.js'
 
-export const CHECKPOINT_TOOL_NAME = 'Checkpoint'
-export const REWIND_TOOL_NAME = 'Rewind'
+import { CHECKPOINT_TOOL_NAME } from '../../tools/kit/names/checkpoint.js'
+import { REWIND_TOOL_NAME } from '../../tools/kit/names/rewind.js'
+
+export { CHECKPOINT_TOOL_NAME, REWIND_TOOL_NAME }
 
 const REWIND_RECORD_TAG = 'mercury-rewind-record'
 

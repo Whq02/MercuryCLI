@@ -1,15 +1,16 @@
 import * as React from 'react'
-
-import { FallbackToolUseErrorMessage, ShortErrorLine } from '../kit/FallbackToolUseErrorMessage.js'
+import { FallbackToolUseErrorMessage, ShortErrorLine } from './kit/FallbackToolUseErrorMessage.js'
 import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js'
-import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
-import { Text } from '../../screen/themedRenderer.js'
+import { Text } from '../themedRenderer.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { FILE_NOT_FOUND_CWD_NOTE } from '../../platform/files/file.js'
-import { truncate } from '../../platform/text/format.js'
-import { extractTag } from '../../engine/messages/messages.js'
-import { SearchResultSummary } from '../../screen/tool-views/kit/SearchResultSummary.js'
-
+import { extractTag } from '../../engine/message-shapes/text.js'
+import { SearchResultSummary } from './kit/SearchResultSummary.js'
+import {
+  AST_SEARCH_TOOL_META,
+  type AstSearchMetaInput,
+} from '../../tools/kit/meta/astSearch.js'
+import type { ToolView } from './contract.js'
 
 type RenderOutput = {
   mode: 'matches' | 'count'
@@ -21,14 +22,7 @@ type RenderOutput = {
   capped: boolean
 }
 
-type RenderInput = { pattern?: string; path?: string; glob?: string; lang?: string; mode?: string }
-
-export function getToolUseSummary(input: RenderInput | undefined): string | null {
-  if (!input?.pattern) return null
-  return truncate(input.pattern, TOOL_SUMMARY_MAX_LENGTH)
-}
-
-export function renderToolUseMessage(input: RenderInput, _options: { verbose: boolean }): React.ReactNode {
+function renderToolUseMessage(input: Partial<AstSearchMetaInput>, _options: { verbose: boolean }): React.ReactNode {
   if (!input.pattern) return null
   const where = [input.path, input.glob, input.lang].filter(Boolean).join(' ')
   return (
@@ -40,7 +34,7 @@ export function renderToolUseMessage(input: RenderInput, _options: { verbose: bo
   )
 }
 
-export function renderToolResultMessage(
+function renderToolResultMessage(
   output: RenderOutput,
   _progressMessages: unknown,
   { verbose, isTranscriptMode }: { verbose: boolean; isTranscriptMode?: boolean },
@@ -59,12 +53,12 @@ export function renderToolResultMessage(
   )
 }
 
-export function isResultTruncated(output: RenderOutput | undefined): boolean {
+function isResultTruncated(output: RenderOutput | undefined): boolean {
   if (!output) return false
   return output.matchCount > 0 && Boolean(output.text)
 }
 
-export function renderToolUseErrorMessage(
+function renderToolUseErrorMessage(
   result: ToolResultBlockParam['content'],
   { verbose }: { verbose: boolean },
 ): React.ReactNode {
@@ -77,4 +71,15 @@ export function renderToolUseErrorMessage(
     }
   }
   return <FallbackToolUseErrorMessage result={result} verbose={verbose} />
+}
+
+export const astSearchToolView: ToolView<AstSearchMetaInput, RenderOutput> = {
+  name: AST_SEARCH_TOOL_META.name,
+  userFacingName: AST_SEARCH_TOOL_META.userFacingName,
+  getToolUseSummary: AST_SEARCH_TOOL_META.getToolUseSummary,
+  getActivityDescription: AST_SEARCH_TOOL_META.getActivityDescription,
+  renderToolUseMessage,
+  renderToolResultMessage,
+  isResultTruncated,
+  renderToolUseErrorMessage,
 }

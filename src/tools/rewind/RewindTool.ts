@@ -4,9 +4,7 @@ import { buildTool, type ToolDef } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { contextOnlyTraits, refusal } from '../checkpoint/contextOnlyTool.js'
 import { DESCRIPTION, REWIND_TOOL_NAME, REWIND_TOOL_PROMPT } from './prompt.js'
-
-const HEADER_CHARS = 80
-
+import { REWIND_TOOL_META } from '../kit/meta/rewind.js'
 const inputSchema = lazySchema(() =>
   z.strictObject({
     report: z.string().describe('Non-empty handoff surviving the rewind: findings, decisions, exact paths, next steps.'),
@@ -32,13 +30,12 @@ const accepted = (abandoned: number): string =>
   `Rewind accepted — applies at the end of this turn. The next model call sees the pre-exploration context ` +
   `(${abandoned} message(s) leave the model context; the operator's transcript keeps them; files/git untouched).`
 
-const headerOf = (report: string): string => (report.length > HEADER_CHARS ? `${report.slice(0, HEADER_CHARS - 3)}…` : report)
-
 export const RewindTool = buildTool({
   ...contextOnlyTraits(),
   name: REWIND_TOOL_NAME,
   searchHint: 'rewind context to the checkpoint, carry a report back',
-  userFacingName: () => 'Rewind',
+  userFacingName: REWIND_TOOL_META.userFacingName,
+  isReadOnly: REWIND_TOOL_META.isReadOnly,
   get inputSchema(): InputSchema {
     return inputSchema()
   },
@@ -51,8 +48,7 @@ export const RewindTool = buildTool({
   async prompt() {
     return REWIND_TOOL_PROMPT
   },
-  getActivityDescription: () => 'Rewinding to the checkpoint',
-  renderToolUseMessage: input => headerOf(input?.report ?? ''),
+  getActivityDescription: REWIND_TOOL_META.getActivityDescription,
   async call({ report }, context) {
     if (report.trim() === '') throw emptyReport()
     const messages = context.messages ?? []

@@ -1,16 +1,14 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
-import { sleep } from '../../../platform/async/sleep.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
-import { acquirePidLock, holderAlive, releasePidLock, type PidLockHolder } from '../../../platform/substrate/pidLock.js'
 import { getEngineModel, parseUserSpecifiedModel } from '../../catalogue/engineModel.js'
 import { isChooseAModel } from '../../facts/chooseAModel.js'
 import { failedRow, runnerEventWriter } from '../../hosting/compute/events.js'
+import { acquireRunnerFollower, detachedWords, RunnerLost } from '../../hosting/compute/follow.js'
 import { onOperatorStop, openRunnerLease, readRunnerRecord, releaseRunnerRecord, runnerSpec, savedRunnerBox, stoppedByOperator } from '../../hosting/compute/lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from '../../hosting/compute/rental.js'
 import { syncCommit } from '../../hosting/compute/sync.js'
@@ -24,7 +22,7 @@ import { modelPricingBasis } from '../../usage/modelCost.js'
 import { stageRunnerPayload } from './payload.js'
 import { pullBack, pullBackRef, type PulledAdvisories, type PulledCommit } from './pullBack.js'
 import { startModelRelay } from './relayServer.js'
-import { followRunner, launchRunner, RunnerLost, type RunnerPlace } from './runnerSession.js'
+import { followRunner, launchRunner, type RunnerPlace } from './runnerSession.js'
 import type { RunnerRuntime } from './relayMux.js'
 
 export type AgentPlan = {
@@ -70,53 +68,7 @@ const DEFAULT_MAX_CALLS = 1000
 const USAGE = 'Use cloud agent --target TARGET --model-budget USD [--model MODEL] [--also-model MODEL,…] [--max-calls N] [--cap-usd USD] [--max-seconds N] [--idle-seconds N] [--cache-volume NAME] -- TASK.'
 
 const recordPath = (id: string): string => join(hostDirectory(), 'runners', id + '.relay')
-const followerLockPath = (id: string): string => join(hostDirectory(), 'runners', id + '.follower.lock')
 const save = (id: string, record: AgentRecord): void => { publishAtomicSync(recordPath(id), JSON.stringify(record) + '\n', { mode: 0o600 }) }
-
-type FollowerKind = 'agent' | 'attach'
-
-function readFollowerKind(path: string): FollowerKind | undefined {
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as { kind?: unknown }
-    return parsed.kind === 'agent' || parsed.kind === 'attach' ? parsed.kind : undefined
-  } catch { return undefined }
-}
-
-async function acquireFollower(id: string, kind: FollowerKind): Promise<() => Promise<void>> {
-  const path = followerLockPath(id)
-  const owner = randomUUID()
-  const claim = await acquirePidLock(path, owner, { liveness: 'assume-alive', extra: { kind } })
-  if (!claim.held) {
-    const holderKind = readFollowerKind(path)
-    const pid = claim.by?.pid ? ` (PID ${claim.by.pid})` : ''
-    if (holderKind === 'agent') {
-      throw new Error(`The terminal that started runner ${id} is still following it${pid}, and a runner has one follower, so this one did not attach. Its lines so far: mercury cloud logs ${id}. Stop it: mercury cloud down ${id}. Ctrl+C in that terminal ends the agent.`)
-    }
-    throw new Error(`Another mercury cloud attach is following runner ${id}${pid}, and a runner has one follower, so this one did not attach. Its lines so far: mercury cloud logs ${id}. To follow here, press Ctrl+C there first; the agent goes on.`)
-  }
-  return async () => { await releasePidLock(path, owner) }
-}
-
-export async function stopCloudAgentFollower(id: string): Promise<void> {
-  const path = followerLockPath(id)
-  if (!existsSync(path)) return
-  let holder: PidLockHolder | null = null
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<PidLockHolder>
-    if (typeof parsed.pid === 'number' && typeof parsed.owner === 'string') {
-      holder = { owner: parsed.owner, pid: parsed.pid, acquiredAt: typeof parsed.acquiredAt === 'number' ? parsed.acquiredAt : 0, ...(typeof parsed.procStart === 'string' ? { procStart: parsed.procStart } : {}) }
-    }
-  } catch { return }
-  if (!holder || holder.pid === process.pid) return
-  const token = holder.procStart ? await getProcessStartTokenAsync(holder.pid, holder.procStart) : undefined
-  if (!holderAlive(holder, 'assume-dead', token)) return
-  if (process.platform !== 'win32') try { process.kill(holder.pid, 'SIGTERM') } catch { return }
-  for (let i = 0; i < 50; i++) {
-    const live = holder.procStart ? await getProcessStartTokenAsync(holder.pid, holder.procStart) : undefined
-    if (!holderAlive(holder, 'assume-dead', live)) return
-    await sleep(100)
-  }
-}
 
 export function forgetCloudAgent(id: string): void {
   rmSync(recordPath(id), { force: true })
@@ -168,10 +120,7 @@ function returnAdvisories(source: PulledAdvisories): PulledAdvisories & { warnin
   return Object.keys(found).length > 0 ? { ...found, warning: 'these run or steer on this computer once merged; read them first' } : {}
 }
 function lostWords(vendor: 'box' | 'modal' | 'vast', id: string, lost: RunnerLost): string {
-  const kept = `Commits fetched so far are at ${pullBackRef(id)}.`
-  if (vendor === 'modal') return `${lost.message}. If the sandbox still runs, mercury cloud attach ${id} follows it again; Modal stops a sandbox nobody is connected to after --idle-seconds, so it may already be gone. ${kept}`
-  if (vendor === 'vast') return `${lost.message}. If the Vast.ai instance still runs, it keeps billing until Mercury destroys it (mercury cloud down ${id}) or your balance runs out; mercury cloud attach ${id} follows it again. ${kept}`
-  return `${lost.message}. The runner goes on until its time limit; mercury cloud attach ${id} follows it again. ${kept}`
+  return detachedWords(vendor, id, lost, `Commits fetched so far are at ${pullBackRef(id)}.`)
 }
 
 async function follow(place: RunnerPlace, record: AgentRecord, event: (row: object) => void, signal: AbortSignal): Promise<Followed> {
@@ -316,7 +265,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
   const stopWatch = onOperatorStop(lease.id, () => { void lease.release('operator').catch(passedOver) })
   const scratch = mkdtempSync(join(tmpdir(), 'runner-launch-'))
   try {
-    releaseFollower = await acquireFollower(lease.id, 'agent')
+    releaseFollower = await acquireRunnerFollower(lease.id, 'agent')
     return await lease.active(async () => {
       bindWarnings(words => { event({ type: 'warning', words }) })
       event({
@@ -385,7 +334,7 @@ export async function attachCloudAgent(id: string, io: AgentIo): Promise<number>
   const preLease = readRunnerRecord(id)
   if (preLease.status !== 'running' || preLease.target === undefined) throw new Error(`Runner ${id} is ${preLease.status}; mercury cloud ls lists the runners that still run.`)
   if (!existsSync(recordPath(id))) throw new Error(`Runner ${id} has no agent started from this computer to follow; mercury cloud logs ${id} shows its log.`)
-  const releaseFollower = await acquireFollower(id, 'attach')
+  const releaseFollower = await acquireRunnerFollower(id, 'attach')
   const stopped = new AbortController()
   const stopWatch = onOperatorStop(id, () => { stopped.abort() })
   const signal = AbortSignal.any([io.signal, stopped.signal])

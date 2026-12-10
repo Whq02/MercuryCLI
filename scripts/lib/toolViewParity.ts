@@ -9,7 +9,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const SRC_ROOT = resolve(REPO_ROOT, 'src')
 
 const ALLOWED_TOOL_LEAVES_RE =
-  /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolErrorReason|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress|pathPrefix|readResolvedNames|sqliteRowTarget)(?:\.[cm]?[jt]sx?)?$/
+  /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolErrorReason|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress|pathPrefix|readResolvedNames|sqliteRowTarget|waitCeiling)(?:\.[cm]?[jt]sx?)?$/
 
 const REACT_OR_YOGA_SPEC_RE = /^(?:react|react-reconciler|ink|yoga)(?:\/|$|-)/
 
@@ -95,10 +95,18 @@ const MIGRATED_READ_ONLY_EXPECTATIONS: Readonly<Record<string, Array<{ input: Re
     { input: { op: 'status' }, expected: true },
     { input: { op: 'export', file: 'a.ase', output: 'a.png' }, expected: false },
   ],
+  Checkpoint: [{ input: { goal: 'explore' }, expected: true }],
+  Rewind: [{ input: { report: 'done' }, expected: true }],
+  Sleep: [{ input: { seconds: 5 }, expected: true }],
+  TestingPermission: [{ input: {}, expected: true }],
+  StructuredOutput: [{ input: { ok: true }, expected: true }],
+  Video: [{ input: { prompt: 'sunrise' }, expected: false }],
+  ApolloReview: [{ input: { summary: 'spec' }, expected: false }],
+  AstSearch: [{ input: { pattern: 'foo($A)' }, expected: true }],
 }
 
 const MIGRATED_TOOL_DIRS_RE =
-  /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop|web-fetch|web-search|list-mcp-resources|read-mcp-resource|enter-worktree|exit-worktree|schedule-wakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|ast-edit|git|browser|record-convention|memory|cron|aseprite)\//
+  /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop|web-fetch|web-search|list-mcp-resources|read-mcp-resource|enter-worktree|exit-worktree|schedule-wakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|ast-edit|git|browser|record-convention|memory|cron|aseprite|checkpoint|rewind|sleep|testing-permission|structured-output|video|apollo-review|ast-search)\//
 const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx',
   'src/permissions/cards/file-edit/FileEditPermissionRequest.tsx',
@@ -117,12 +125,13 @@ const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/browser/BrowserPermissionRequest.tsx',
   'src/permissions/cards/record-convention/RecordConventionPermissionRequest.tsx',
   'src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx',
+  'src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx',
 ]
 
 const MIGRATED_PERMISSION_CARD_SET: ReadonlySet<string> = new Set(MIGRATED_PERMISSION_CARDS)
 
 const MIGRATED_VIEW_FILES_RE =
-  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop|webFetch|webSearch|listMcpResources|readMcpResource|enterWorktree|exitWorktree|scheduleWakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|astEdit|git|browser|recordConvention|memory|cron|aseprite)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
+  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop|webFetch|webSearch|listMcpResources|readMcpResource|enterWorktree|exitWorktree|scheduleWakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|astEdit|git|browser|recordConvention|memory|cron|aseprite|checkpoint|rewind|sleep|testingPermission|structuredOutput|video|apolloReview|astSearch)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
 const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
   'src/screen/cockpit/critterData.ts',
   'src/screen/cockpit/uiClock.ts',
@@ -396,13 +405,21 @@ export async function checkToolViewContract(): Promise<{
   const { CronDeleteTool } = await import('../../src/tools/cron/CronDeleteTool.js')
   const { CronListTool } = await import('../../src/tools/cron/CronListTool.js')
   const { AsepriteTool } = await import('../../src/tools/aseprite/AsepriteTool.js')
+  const { CheckpointTool } = await import('../../src/tools/checkpoint/CheckpointTool.js')
+  const { RewindTool } = await import('../../src/tools/rewind/RewindTool.js')
+  const { SleepTool } = await import('../../src/tools/sleep/SleepTool.js')
+  const { TestingPermissionTool } = await import('../../src/tools/testing-permission/TestingPermissionTool.js')
+  const { StructuredOutputTool } = await import('../../src/tools/structured-output/StructuredOutputTool.js')
+  const { VideoTool } = await import('../../src/tools/video/VideoTool.js')
+  const { ApolloReviewTool } = await import('../../src/tools/apollo-review/ApolloReviewTool.js')
+  const { AstSearchTool } = await import('../../src/tools/ast-search/AstSearchTool.js')
 
   const failures: string[] = []
   const declaredByName = new Map(getAllDeclaredTools().map(tool => [tool.name, tool]))
   const views = registeredToolViews()
 
-  if (views.length < 39) {
-    failures.push(`expected at least 39 registered tool views, got ${views.length}`)
+  if (views.length < 47) {
+    failures.push(`expected at least 47 registered tool views, got ${views.length}`)
   }
   for (const [label, fn] of [
     ['duplicate exact view name', () => buildToolViewIndex([grepToolView, { name: 'Grep' }])],
@@ -593,6 +610,14 @@ export async function checkToolViewContract(): Promise<{
     ['CronDeleteTool', CronDeleteTool, 'CronDelete'],
     ['CronListTool', CronListTool, 'CronList'],
     ['AsepriteTool', AsepriteTool, 'Aseprite'],
+    ['CheckpointTool', CheckpointTool, 'Checkpoint'],
+    ['RewindTool', RewindTool, 'Rewind'],
+    ['SleepTool', SleepTool, 'Sleep'],
+    ['TestingPermissionTool', TestingPermissionTool, 'TestingPermission'],
+    ['StructuredOutputTool', StructuredOutputTool, 'StructuredOutput'],
+    ['VideoTool', VideoTool, 'Video'],
+    ['ApolloReviewTool', ApolloReviewTool, ''],
+    ['AstSearchTool', AstSearchTool, 'Structural search'],
   ] as const) {
     for (const [key, sentinel] of Object.entries(DEFAULT_TOOL_RENDERERS)) {
       if ((tool as Record<string, unknown>)[key] !== sentinel) {
@@ -638,6 +663,12 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/cron/CronDeleteTool.ts',
     'src/tools/cron/CronListTool.ts',
     'src/tools/aseprite/AsepriteTool.ts',
+    'src/tools/checkpoint/CheckpointTool.ts',
+    'src/tools/rewind/RewindTool.ts',
+    'src/tools/testing-permission/TestingPermissionTool.ts',
+    'src/tools/structured-output/StructuredOutputTool.ts',
+    'src/tools/apollo-review/ApolloReviewTool.ts',
+    'src/tools/ast-search/AstSearchTool.ts',
   ] as const
   const ratchetedTools = [
     'src/tools/read/ReadTool.ts',
@@ -656,6 +687,8 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/ast-edit/AstEditTool.ts',
     'src/tools/browser/BrowserTool.ts',
     'src/tools/memory/MemoryTools.ts',
+    'src/tools/sleep/SleepTool.ts',
+    'src/tools/video/VideoTool.ts',
   ] as const
   const cardEntries = [
     ...MIGRATED_PERMISSION_CARDS,
@@ -823,6 +856,21 @@ export async function checkToolViewReachability(): Promise<{
       'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
+    ],
+    'src/tools/sleep/SleepTool.ts': [
+      'src/screen/cockpit/runtimePosture.ts',
+    ],
+    'src/tools/video/VideoTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit-gauges/quota.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/cockpit/gitSnapshot.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/cockpit/types.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+      'src/screen/messages/savedCloseNote.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
     ],
   }
 
