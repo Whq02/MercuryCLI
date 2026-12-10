@@ -1,5 +1,5 @@
-import { ASK_ADVISOR_TOOL_NAME } from '../../ask-advisor/constants.js'
-import { COMPUTER_TOOL_NAME } from '../../../integrations/desktop/toolName.js'
+import { ASK_ADVISOR_TOOL_NAME } from '../../kit/names/askAdvisor.js'
+import { COMPUTER_TOOL_NAME } from '../../kit/names/computer.js'
 import { CREW_BOARD_TOOL_NAME } from '../../kit/names/crewBoard.js'
 import type { InstructionProfile } from '../../../sessions/instruction-contracts/contracts.js'
 import { createChildContext } from '../../../crew/agents/forkedAgent.js'

@@ -70,7 +70,7 @@ import { getEmptyToolPermissionContext } from '../kit/tool.js'
 import { EDIT_TOOL_NAME } from '../kit/names/edit.js'
 import { WRITE_TOOL_NAME } from '../kit/names/write.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../kit/names/notebookEdit.js'
-import { JEV_TOOL_NAME } from '../../models/jev/jevContract.js'
+import { JEV_EVAL_TOOL_NAME } from '../kit/names/jevEval.js'
 import { readJevSettings } from '../../models/jev/jevSetting.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -104,7 +104,7 @@ export function filterToolsForCrewmate(args: {
   return tools.filter(tool => {
     if (tool.name.startsWith(MCP_TOOL_PREFIX)) return true
     if (ALL_CREWMATE_DISALLOWED_TOOLS.has(tool.name)) return false
-    if (tool.name === JEV_TOOL_NAME && !jevAllowed) return false
+    if (tool.name === JEV_EVAL_TOOL_NAME && !jevAllowed) return false
     return true
   })
 }

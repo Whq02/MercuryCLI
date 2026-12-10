@@ -3,7 +3,8 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
 import { type ContextFillView, contextFillView } from '../../engine/context-window/contextFill.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { CONTEXT_LEFT_MAX_RESULT_CHARS, CONTEXT_LEFT_TOOL_NAME } from './constants.js'
+import { CONTEXT_LEFT_TOOL_META } from '../kit/meta/contextLeft.js'
+import { CONTEXT_LEFT_MAX_RESULT_CHARS } from './constants.js'
 import { CONTEXT_LEFT_DESCRIPTION, CONTEXT_LEFT_PROMPT, CONTEXT_LEFT_SEARCH_HINT } from './prompt.js'
 
 const inputSchema = lazySchema(() => z.strictObject({}))
@@ -99,7 +100,7 @@ function contextLeftOutput(view: ContextFillView): ContextLeftOutput {
 }
 
 export const ContextLeftTool = buildTool({
-  name: CONTEXT_LEFT_TOOL_NAME,
+  name: CONTEXT_LEFT_TOOL_META.name,
   searchHint: CONTEXT_LEFT_SEARCH_HINT,
   shouldDefer: true,
   maxResultSizeChars: CONTEXT_LEFT_MAX_RESULT_CHARS,
@@ -117,9 +118,7 @@ export const ContextLeftTool = buildTool({
   get inputSchema(): InputSchema {
     return inputSchema()
   },
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: CONTEXT_LEFT_TOOL_META.isReadOnly,
   isConcurrencySafe() {
     return true
   },
@@ -132,15 +131,8 @@ export const ContextLeftTool = buildTool({
   async prompt() {
     return CONTEXT_LEFT_PROMPT
   },
-  getActivityDescription() {
-    return 'Measuring the context window'
-  },
-  renderToolUseMessage() {
-    return null
-  },
-  renderToolResultMessage(output: ContextLeftOutput | undefined) {
-    return typeof output?.text === 'string' ? output.text : ''
-  },
+  userFacingName: CONTEXT_LEFT_TOOL_META.userFacingName,
+  getActivityDescription: CONTEXT_LEFT_TOOL_META.getActivityDescription,
   extractSearchText(output: ContextLeftOutput) {
     return typeof output?.text === 'string' ? output.text : ''
   },

@@ -20,8 +20,8 @@ import { computerAccessPinnedToAsk, savedComputerAccess } from '../../integratio
 import { resolveComputerAccess } from '../../platform/substrate/startupMenu.js'
 import { modeBypassesPermissions } from '../../permissions/rules/permissionMode.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
-import { COMPUTER_TOOL_NAME } from '../../integrations/desktop/toolName.js'
-import { renderToolResultMessage, renderToolUseErrorMessage, renderToolUseMessage, userFacingName } from './rows.js'
+import { COMPUTER_TOOL_NAME } from '../kit/names/computer.js'
+import { COMPUTER_TOOL_META, FACT_ACTIONS, permissionAction } from '../kit/meta/computer.js'
 import { imageResultBlock } from '../browser/BrowserTool.js'
 import { COMPUTER_PROMPT } from './prompt.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
@@ -31,15 +31,12 @@ import {
   ACTIONS,
   ACT_ACTIONS,
   ASK_ACTIONS,
-  FACT_ACTIONS,
   type Input,
   type Output,
-  READ_ACTIONS,
   type SchemaType,
   computerToolEnabled,
   inputSchema,
   modelInputSchema,
-  permissionAction,
   refuse,
   tableRefusal,
 } from './call/schema.js'
@@ -48,7 +45,6 @@ import { actDetail, faultText } from './call/act.js'
 import { denied, routeRefusal, ruleFor, ruleVerdict } from './call/shot.js'
 import { computerCall } from './call/call.js'
 
-export { COMPUTER_TOOL_NAME }
 export { computerToolEnabled, HOLD_CAP_MS, TREE_DEPTH_CAP, TREE_DEPTH_DEFAULT, TREE_LIMIT_CAP, TREE_LIMIT_DEFAULT, TYPE_TEXT_CAP } from './call/schema.js'
 export type { Input, Output } from './call/schema.js'
 
@@ -81,7 +77,7 @@ export const ComputerTool = buildTool({
   async prompt() {
     return COMPUTER_PROMPT
   },
-  userFacingName,
+  userFacingName: COMPUTER_TOOL_META.userFacingName,
   shouldDefer: true,
   get inputSchema(): SchemaType {
     return inputSchema()
@@ -95,9 +91,7 @@ export const ComputerTool = buildTool({
   isConcurrencySafe(input: Input) {
     return FACT_ACTIONS.has(input?.action)
   },
-  isReadOnly(input: Input) {
-    return input?.action !== 'sequence' && READ_ACTIONS.has(input ? permissionAction(input) : '')
-  },
+  isReadOnly: COMPUTER_TOOL_META.isReadOnly,
   requiresUserInteraction() {
     return computerAccessPinnedToAsk()
   },
@@ -196,9 +190,6 @@ export const ComputerTool = buildTool({
     return computerCall(ComputerTool, input, context, canUseTool, parentAssistantMessage)
   },
   mapToolResultToToolResultBlockParam: imageResultBlock,
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result
   },

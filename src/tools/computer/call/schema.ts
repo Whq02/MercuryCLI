@@ -9,6 +9,7 @@ import type { DesktopModifier } from '../../../integrations/desktop/driver.js'
 import { KEY_CHORD_VOCABULARY, isAppSwitchChord, isKeyChordRefusal, parseKeyChord } from '../keyChord.js'
 import type { ScreenMap } from '../screenMap.js'
 import { waitConditionRefusal } from '../waitCondition.js'
+import { ACTION_FIELDS, TREE_READS, scrollsAtCentre, settledInput } from '../../kit/meta/computer.js'
 import type { ActPlan } from './plan.js'
 
 export const ACTIONS = [
@@ -35,7 +36,6 @@ export const ACTIONS = [
   'fill',
   'fields',
 ] as const
-type ComputerAction = (typeof ACTIONS)[number]
 
 export const ACT_ACTIONS: ReadonlySet<string> = new Set([
   'click',
@@ -52,10 +52,7 @@ export const ACT_ACTIONS: ReadonlySet<string> = new Set([
 ])
 export const ASK_ACTIONS: ReadonlySet<string> = new Set([...ACT_ACTIONS, 'tree', 'focusApp'])
 export const POINT_ACTIONS: ReadonlySet<string> = new Set(['click', 'doubleClick', 'rightClick', 'move', 'drag', 'scroll', 'file'])
-export const READ_ACTIONS: ReadonlySet<string> = new Set(['screenshot', 'wait', 'cursor', 'displays', 'frontmost', 'tree'])
-export const FACT_ACTIONS: ReadonlySet<string> = new Set(['cursor', 'displays', 'frontmost'])
 const CONTENT_ACTIONS: ReadonlySet<string> = new Set(['screenshot', 'tree', 'find', 'read', 'fields'])
-export const TREE_READS: ReadonlySet<string> = new Set(['tree', 'find', 'fields'])
 export const FIELD_ROLES = /^(AX)?(TextField|TextArea|SearchField|SecureTextField|ComboBox|PopUpButton|MenuButton|CheckBox|RadioButton|Slider|DateField|TimeField|Incrementor|ToggleButton)(?:$| \()/i
 
 export function carriesScreenContent(input: Input, image: boolean): boolean {
@@ -193,78 +190,12 @@ export type Output = {
   screen?: ScreenMap
 }
 
-const ACT_FIELDS = ['settleMs', 'capture', 'region', 'label', 'verify']
-const TARGET_FIELDS = ['target', 'ref', 'depth', 'limit']
-const ACTION_FIELDS: Readonly<Record<ComputerAction, readonly string[]>> = {
-  screenshot: ['display', 'label', 'region', 'full', 'pixels', 'scale'],
-  click: ['x', 'y', 'modifiers', 'count', ...TARGET_FIELDS, ...ACT_FIELDS],
-  doubleClick: ['x', 'y', 'modifiers', ...TARGET_FIELDS, ...ACT_FIELDS],
-  rightClick: ['x', 'y', 'modifiers', ...TARGET_FIELDS, ...ACT_FIELDS],
-  move: ['x', 'y', ...TARGET_FIELDS, ...ACT_FIELDS],
-  drag: ['x', 'y', 'toX', 'toY', 'toTarget', 'modifiers', ...TARGET_FIELDS, ...ACT_FIELDS],
-  scroll: ['x', 'y', 'dx', 'dy', 'modifiers', ...TARGET_FIELDS, ...ACT_FIELDS],
-  type: ['text', ...ACT_FIELDS],
-  key: ['key', ...ACT_FIELDS],
-  hold: ['key', 'durationMs', ...ACT_FIELDS],
-  wait: ['durationMs', 'until', 'depth', 'limit', 'scope', 'capture', 'region', 'scale', 'label', 'full'],
-  cursor: [],
-  displays: [],
-  frontmost: [],
-  read: ['target', 'ref', 'clipboard', 'depth', 'limit'],
-  focusApp: ['focusApp', 'capture', 'settleMs', 'label', 'full'],
-  tree: ['depth', 'limit', 'scope', 'pixels', 'root', 'all', 'points'],
-  find: ['target', 'depth', 'limit', 'scope', 'root', 'all', 'points'],
-  sequence: ['steps', 'settleMs', 'capture', 'region', 'scale', 'label', 'full'],
-  file: ['x', 'y', 'path', 'durationMs', ...TARGET_FIELDS, ...ACT_FIELDS],
-  fill: ['text', ...TARGET_FIELDS, ...ACT_FIELDS],
-  fields: ['depth', 'limit', 'scope', 'root', 'all', 'points'],
-}
-
-export function permissionAction(input: Input): ComputerAction {
-  return input.action === 'read' || input.action === 'find' || input.action === 'fields' || (input.action === 'wait' && input.until !== undefined) ? 'tree' : input.action
-}
-
 export function typesKeys(input: Input, plan: ActPlan): boolean {
   return input.action === 'type' || input.action === 'hold' || input.action === 'fill' || input.action === 'file' || (input.action === 'key' && !(plan.chord !== null && isAppSwitchChord(plan.chord)))
 }
 
 export function usesScreenshotPixels(step: Input): boolean {
   return (step.x !== undefined && step.y !== undefined) || (step.toX !== undefined && step.toY !== undefined) || step.region !== undefined || scrollsAtCentre(step)
-}
-
-export function scrollsAtCentre(input: Input): boolean {
-  return input.action === 'scroll' && input.x === undefined && input.y === undefined && input.target === undefined && input.ref === undefined
-}
-
-export function settledInput(given: Input): { input: Input; ignored: string[] } {
-  const action = given.action
-  const input: Input = { ...given }
-  const named = (['role', 'name', 'text'] as const).filter(key => given[key] !== undefined)
-  if (action === 'find' && named.length > 0 && named.every(key => given.target?.[key] === undefined || given.target[key] === given[key])) {
-    input.target = { ...given.target }
-    for (const key of named) {
-      input.target[key] = given[key]
-      delete input[key]
-    }
-  }
-  const ignored: string[] = []
-  if (!READ_ACTIONS.has(action) && !TREE_READS.has(action) && action !== 'read') return { input, ignored }
-  const taken = ACTION_FIELDS[action]
-  const walks = action !== 'screenshot' && !FACT_ACTIONS.has(action) && (action !== 'wait' || input.until !== undefined)
-  const waitCaptures = input.capture === true || (input.until !== undefined && input.capture !== false)
-  for (const field of ['capture', 'full', 'pixels', 'scale', 'label', 'settleMs', 'verify', 'clipboard', 'depth', 'limit', 'scope', 'all', 'points'] as const) {
-    if (input[field] === undefined) continue
-    const unused =
-      field === 'label' && action === 'wait' ? !waitCaptures
-      : field === 'clipboard' ? input.clipboard === false && !taken.includes(field)
-      : field === 'depth' || field === 'limit' ? !walks
-      : field === 'scope' || field === 'all' || field === 'points' ? !walks && !taken.includes(field)
-      : !taken.includes(field)
-    if (!unused) continue
-    delete input[field]
-    ignored.push(field)
-  }
-  return { input, ignored }
 }
 
 export function ignoredWords(action: string, ignored: readonly string[]): string {
