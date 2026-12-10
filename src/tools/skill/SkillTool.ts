@@ -28,7 +28,7 @@ import { resolveSkillModelOverride } from '../../models/catalogue/engineModel.js
 import { getRuleByContentsForToolName } from '../../permissions/rules/permissionDoor.js'
 import { suggestionForExactCommand } from '../../permissions/rules/shellRuleMatching.js'
 import { ruleSentence } from '../../permissions/rules/ruleReason.js'
-import { recordSkillUsage } from '../../screen/suggestions/skillUsage.js'
+import { recordSkillUsage } from '../../integrations/skills/skillUsage.js'
 import { createAgentId } from '../../platform/primitives/uuid.js'
 import { runCrewmate } from '../crewmate/runCrewmate.js'
 import { evaluateLaunchAuthority } from '../../daemon/switchboard/launchAuthority.js'

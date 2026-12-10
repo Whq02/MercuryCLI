@@ -1,6 +1,6 @@
 import { agyOwnsTranscript } from '../../models/catalogue/utilityModel.js'
 import type { ToolUseContext } from '../../tools/kit/tool.js'
-import { beginQueuedFold } from '../../screen/composer/input-core/command-queue.js'
+import { beginQueuedFold } from '../command-queue/commandQueue.js'
 import type { AssistantMessage, Message } from '../message-shapes/message.js'
 import { isMercurySubstrateProfileOn } from '../../platform/config/derived.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'

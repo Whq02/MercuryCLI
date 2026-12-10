@@ -18,4 +18,4 @@ export {
   markDraining,
   resetCommandQueue,
   isSlashCommand,
-} from '../../screen/composer/input-core/command-queue.js'
+} from '../../engine/command-queue/commandQueue.js'
