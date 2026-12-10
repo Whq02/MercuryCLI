@@ -86,6 +86,102 @@ const docs = {
   fixtureOutcomeRow: 'Build a valid fixture OutcomeRow with optional field overrides.',
   fixtureTurn: 'Build a correlated fixture [TurnRow, OutcomeRow] pair.',
 }
+const signalled = 'Returns whether the signal was sent.'
+const errorName = 'The class name, for logs and for matching without instanceof.'
+const members = {
+  MercuryRun: {
+    command: 'The executable that was started.',
+    args: 'The arguments it was started with.',
+    rows: 'Every row received so far, in order; maxRows caps it and clearRows() empties it.',
+    outcome: 'Resolves with the final outcome row once the process has exited and owned tool servers have closed; rejects with a MercuryError when the run ends without one.',
+    session: 'Resolves with the session row, the first row of the run.',
+    exit: 'Resolves with how the process ended: its exit code or signal, and what it wrote to standard error.',
+    ready: 'Resolves once the process, and the inline tool server when tools are given, has started.',
+    child: 'The child process; read it after ready.',
+    constructor: 'Start mercury run for these options; run(options) is the usual way in.',
+    on: 'Listen for rows of one type, for every row (row), for standard error chunks (stderr), for the error that ends the run (error) or for its end (end).',
+    off: 'Remove a listener added with on().',
+    send: 'Write one input row (prompt, shell or note) to a run started with input: rows.',
+    sendPrompt: 'Send a prompt, text or blocks, to a run started with input: rows.',
+    sendShell: 'Send a shell command to a run started with input: rows.',
+    sendNote: 'Send a note to an agent of a run started with input: rows.',
+    closeInput: 'End the input stream of a run started with input: rows; the run finishes what it was sent and exits.',
+    interrupt: 'Interrupt the run with SIGINT; the running turn settles as an interrupted outcome. ' + signalled,
+    terminate: 'Send SIGTERM to the child; await exit afterwards. ' + signalled,
+    kill: 'Send SIGKILL to the child; await exit afterwards. ' + signalled,
+    close: 'End stdin and wait for the child to exit, terminating it after five seconds and killing it after ten.',
+    clearRows: 'Empty the retained rows and the unread buffered rows; listeners and the running turn are untouched.',
+    '[Symbol.asyncDispose]': 'close(), so that await using closes the run.',
+    error: 'The error that ended the run, or null.',
+    stderr: 'What the child has written to standard error so far.',
+    '[Symbol.asyncIterator]': 'Iterate the rows as they arrive; leaving the loop does not stop the run.',
+  },
+  MercurySession: {
+    child: 'The runner process.',
+    exit: 'Resolves with how the runner process ended: its exit code or signal, and what it wrote to standard error.',
+    rows: 'Every row received so far, in order; maxRows caps it and clearRows() empties it.',
+    initialized: 'The answer to initialize: the protocol, the runner and its version, the session id, and what the runner does about file checkpoints.',
+    sessionId: 'The session id, or null on a warm runner until claim() succeeds.',
+    fileCheckpoints: 'Whether the runner captures file checkpoints and why (capture and source), from the initialize answer; undefined from a runner older than the feature.',
+    runnerVersion: 'The Mercury version of the connected runner.',
+    supports: 'Which version-gated requests the connected runner honours (perTurnSchema, fileCheckpoints).',
+    stderr: 'What the runner has written to standard error so far.',
+    lastPromptId: 'The user-message id of the last accepted prompt input; pass it to rewind().',
+    constructor: 'Start mercury runner for these options; connect(options) is the usual way in and also completes initialize.',
+    on: 'Listen for rows of one type, for every row (row), for standard error chunks (stderr), for the error that ends the session (error) or for notifications the package does not know (notification).',
+    off: 'Remove a listener added with on().',
+    request: 'Send any host request of the protocol, typed by its method name; signal cancels the wait and deadlineMs overrides the protocol deadline (null waits without limit).',
+    notify: 'Send a host notification of the protocol, typed by its method name.',
+    '[Symbol.asyncIterator]': 'Iterate the rows of the session as they arrive; close() ends the iteration.',
+    send: 'Queue one input row (prompt, shell or note); the answer says whether it was accepted or is a duplicate of an id already taken.',
+    sendPrompt: 'Queue a prompt with any id, priority and schema, without waiting for its turn.',
+    steer: 'Queue a prompt at priority now; options take an id and a schema.',
+    followUp: 'Queue a prompt at priority later; options take an id and a schema.',
+    sendShell: 'Queue a shell command for the session to run.',
+    sendNote: 'Queue a note to an agent of the session.',
+    withdraw: 'Recall a queued input row by its id; a prompt() waiting on it rejects.',
+    interrupt: 'End the running turn, which settles as an interrupted outcome; hard: true also stops background shells.',
+    facts: 'Read the session as it stands: model, usage and cost, permission mode, workspace, queue, MCP servers and file checkpoints.',
+    setModel: 'Change the model; at says whether it applied now or applies when the running turn ends.',
+    setEffort: 'Change the reasoning effort; at says whether it applied now or applies when the running turn ends.',
+    setMode: 'Change the permission mode at once, during a turn included.',
+    setKit: 'Apply a kit, the kit object of the runner, to the session; the answer lists what connected, what disconnected and each error.',
+    rewind: 'Restore the files, the conversation or both to a user message; dry_run: true previews what would change.',
+    stopAgent: 'Stop a running agent by its id, with an optional note.',
+    resumeAgent: 'Resume a stopped agent by its id, with an optional note.',
+    mcpTools: 'List the tools of one MCP server of the session.',
+    mcpAction: 'Ask one MCP server of the session to authenticate, reconnect or cancel-auth; the answer is applied or refused.',
+    pauseGate: 'Close or open the pause gate of the session; the answer carries paused, parked and changed.',
+    quiesce: 'Take the session through a quiesce in steps (prepare, commit, cancel) under a token of yours; the answer names the phase.',
+    leave: 'Write the handoff note of the session; call it when no turn is running, before close().',
+    setSpawnSwitch: 'Turn subagents or workflows on or off for the session; at says whether it applied now or applies when the running turn ends.',
+    backgroundShell: 'Move the shell command running in the main conversation to the background; refused when none is running.',
+    sendNow: 'Release the input queued behind the running turn into that turn at once.',
+    notifyCredentialsChanged: 'Tell the runner that stored credentials changed.',
+    claim: 'Give a warm runner its session identity (session_id, and optionally model, effort, mode and resume); prompts are accepted after it.',
+    prompt: 'Send a prompt and wait for the outcome of its own turn; timeoutMs bounds the wait, signal cancels it, interruptOnAbort ends the turn with it, and schema shapes this turn.',
+    clearRows: 'Empty the retained rows and the unread buffered rows; listeners and the running turn are untouched.',
+    close: 'End stdin and wait for the runner to exit, terminating it after five seconds and killing it after ten; pending requests and iterators settle.',
+    '[Symbol.asyncDispose]': 'close(), so that await using closes the session.',
+  },
+  MercuryError: {
+    name: errorName,
+    code: 'The JSON-RPC error code, when the runner answered a request with an error.',
+    data: 'The data the runner sent with that error.',
+    exit: 'How the process ended, when the error follows its exit; null otherwise.',
+    constructor: 'An error of the package with its message and, when known, how the process ended.',
+  },
+  MercuryTimeoutError: { name: errorName, method: 'What was waited for: initialize, prompt or the request method.', timeoutMs: 'The limit that passed, in milliseconds.', constructor: 'A wait for method that passed timeoutMs.' },
+  MercuryConnectionError: { name: errorName },
+  MercuryOutcomeError: { name: errorName, outcome: 'The outcome row that did not complete.', errorClass: 'The class of its error (auth, rate_limit, server and the like), when the outcome carries one.', detail: 'The detail lines of the error of the outcome, as the CLI wrote them.', constructor: 'The error assertCompleted raises for this outcome.' },
+  MercuryRefusal: { name: errorName, outcome: 'The refused outcome row, or null when a request was refused.', errorClass: 'The class of the refusal.', detail: 'The detail lines of the error of the outcome, as the CLI wrote them.', constructor: 'A refusal from an outcome row or from a refused request.' },
+  MercuryUsageError: { name: errorName, door: 'Which door refused the command line: run or runner.', constructor: 'The refusal of a command line, from how the process ended.' },
+  MercuryExitError: { name: errorName, door: 'Which door ended early: run or runner.', constructor: 'An early end of the process, from how it ended.' },
+  MercurySpawnError: { name: errorName, command: 'The executable that could not be started.', constructor: 'A failure to start command.' },
+  MercuryWireError: { name: errorName, line: 'The line that was received, or the params that were to be sent, as text.', reason: 'Why it was not accepted.', rowType: 'The row type or method it claimed to be.', issues: 'Each path and what was wrong there.', constructor: 'A line or params the package does not accept.' },
+  MercurySchemaError: { name: errorName, issues: 'Each path and what was wrong there.', outcome: 'The raw outcome row when its structured value does not match; null when the schema itself was refused.', constructor: 'A schema refusal or a structured value that does not match.' },
+  StructuredSchema: { jsonSchema: 'The JSON Schema sent to Mercury.', decode: 'Turns the validated structured value into T.', constructor: 'Pair a JSON Schema with a decoder; structuredSchema(jsonSchema, decode) is the usual way in.' },
+}
 const dir = path.resolve(process.argv[2] ?? 'dist')
 const lead = '/' + '** '
 const nl = '\n'
@@ -94,6 +190,7 @@ for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.d.ts'))) {
   const p = path.join(dir, file)
   const text = fs.readFileSync(p, 'utf8')
   if (text.includes(lead)) continue
+  let scope
   const lines = text.split(nl).flatMap(line => {
     if (file === 'index.d.ts' && (line.startsWith('export {') || line.startsWith('export type {'))) {
       const t = line.startsWith('export type ')
@@ -107,9 +204,14 @@ for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.d.ts'))) {
       })
     }
     const hit = prefixes.find(pr => line.startsWith(pr))
-    if (!hit) return [line]
-    const name = line.slice(hit.length).split(/[^A-Za-z0-9_]/)[0]
-    return docs[name] ? [lead + docs[name] + ' */', line] : [line]
+    if (hit) {
+      const name = line.slice(hit.length).split(/[^A-Za-z0-9_]/)[0]
+      scope = line.trimEnd().endsWith('{') ? members[name] : undefined
+      return docs[name] ? [lead + docs[name] + ' */', line] : [line]
+    }
+    if (line.startsWith('}')) scope = undefined
+    const member = scope && /^ {4}(?:(?:readonly|static|get|set) )*(\[[\w.]+\]|[A-Za-z_$][\w$]*)/.exec(line)?.[1]
+    return member && Object.hasOwn(scope, member) ? ['    ' + lead + scope[member] + ' */', line] : [line]
   })
   fs.writeFileSync(p, lines.join(nl))
 }

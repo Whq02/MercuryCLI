@@ -25,6 +25,7 @@ Built and tested with Mercury 1.1.6.
 ### Documentation
 
 - The README opens with what a caller needs before starting, the install line and a Quickstart that names its file and the line that runs it. Errors are a table of when each is raised and what to do, and a list says what to check when a first run does not work.
+- Every public member of the run and session classes and of the error classes carries a line an editor shows on hover.
 
 ## 0.2.0
 

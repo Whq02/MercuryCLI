@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import ts from 'typescript'
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -135,6 +136,22 @@ try {
   assert.match(tsEntry, new RegExp(`^${pkg.version.replaceAll('.', '\\.')}\\n[\\s\\S]*^Built and tested with Mercury \\d+\\.\\d+\\.\\d+\\S*\\.$`, 'm'), 'the changelog in the tarball opens with the package version and names the Mercury it was built and tested with')
   assert(tsReadme.includes(`${pkg.repository.url.replace(/\.git$/, '')}/blob/main/${pkg.repository.directory}/CHANGELOG.md`), 'sdk/README.md links the changelog by its absolute address')
   console.log(`PASS the tarball holds package.json and what "files" names, ${expected.length} files; its changelog opens with ${pkg.version} and names the Mercury that release was built and tested with`)
+  const declarations = ts.createProgram([join(shipped, 'dist/index.d.ts')], {})
+  const checker = declarations.getTypeChecker()
+  const undocumented: string[] = []
+  let documented = 0
+  for (const exported of checker.getExportsOfModule(checker.getSymbolAtLocation(declarations.getSourceFile(join(shipped, 'dist/index.d.ts'))!)!)) {
+    const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported
+    for (const declaration of symbol.declarations?.filter(ts.isClassDeclaration) ?? []) {
+      for (const member of declaration.members) {
+        if ((member.name !== undefined && ts.isPrivateIdentifier(member.name)) || ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Private) continue
+        if (ts.getJSDocCommentsAndTags(member).length > 0) documented++
+        else undocumented.push(`${exported.name}.${member.name?.getText() ?? 'constructor'}`)
+      }
+    }
+  }
+  assert.deepEqual(undocumented, [], 'every public member of every class the packed package exports carries a line an editor shows on hover')
+  console.log(`PASS the ${documented} public members of the classes the packed package exports each carry a line an editor shows on hover`)
   const consumer = (name: string, manifest: object): string => {
     const dir = join(scratch, name)
     mkdirSync(join(dir, 'node_modules'), { recursive: true })
