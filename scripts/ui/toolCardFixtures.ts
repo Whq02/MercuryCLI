@@ -560,6 +560,7 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     outputs: [
       { label: 'slept', value: { message: 'Slept 5s', slept_seconds: 5, interrupted: false } },
       { label: 'interrupted', value: { message: 'Sleep interrupted after 2s', slept_seconds: 2, interrupted: true } },
+      { label: 'settled-early', value: { message: 'Returned after 2s — the tracked work you were waiting on finished. Mercury tracks crewmate tasks and your own background commands for you; their completion arrives on its own, so a wait never needs to run its full duration to poll one.', slept_seconds: 2, interrupted: false } },
     ],
     errors: [{ label: 'plain', value: 'Interrupted' }],
   },
