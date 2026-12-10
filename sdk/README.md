@@ -479,7 +479,8 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
 - A listener that throws fails that run or session with `MercuryError('a listener for <type> raised …')`; in 0.2 it was an uncaught exception in the host (`run`) or the caller's own error (`connect`). A `stderr`, `end` or `error` listener that throws is a process warning and the run goes on.
 - `isRetryableOutcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
-- `StructuredSchema#jsonSchema` is typed `object` (the exported `AnyJsonSchema`), no longer `JsonSchema`; code that read `schema.jsonSchema.properties` needs a cast.
+- `StructuredSchema#jsonSchema` and `ToolDefinition#inputSchema` are typed `object` (the exported `AnyJsonSchema`), no longer `JsonSchema`; code that read `.properties` on either needs a cast.
+- `rowOf` and `parseRow` read a row as the package itself reads it: a member of a known kind that they do not list passes. To hold a recorded row strictly, use `validate(ROW_SCHEMAS[type], row)`.
 - On Windows, the `mercury` command file that Mercury 1.1.6 writes for Git Bash (`%LOCALAPPDATA%\Mercury\bin\mercury`), given as the `mercury` option or in `MERCURY_BIN`, resolves to the managed install.
 
 Every release, and the Mercury it was built and tested with, is in the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk/CHANGELOG.md).

@@ -19,6 +19,8 @@ Built and tested with Mercury 1.1.6.
 - `send_prompt`, `send_shell`, `send_note` and `interrupt` take typed keywords, the optional fields of their row or params (`id`, `priority`, `schema`, `sent_at`, `origin`; `hard`, `op_id`, `turn_id`), on the session, the synchronous session and the run: a misspelt keyword is a checker error, and at run time it raises `TypeError` with nothing sent (`send_prompt() got an unexpected keyword argument 'priorty'. Did you mean 'priority'?`), as `run` and `connect` do; 0.2 sent it and the runner dropped it. A field of a newer Mercury that this package does not list is still sent with `send({...})`, which takes the whole row. `session.request` and `session.notify` take the methods the wire has; an unknown name is a checker error.
 - The `mode` of `rewind` is `Literal['code', 'conversation', 'both']` and `RUNNER_PROTOCOL` is `Literal[1]`: a `str` variable passed as `mode` needs narrowing.
 - `is_retryable_outcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
+- `row_of` and `parse_row` read a row as the package itself reads it: a member of a known kind that they do not list passes. To hold a recorded row strictly, use `validate(ROW_SCHEMAS[type], row)`.
+- The words of `Issue.message` carry the value found (`expected string, found number`); code that matched the earlier words needs the new ones.
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
 
 ### Added
