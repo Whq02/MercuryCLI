@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Box } from '../../../screen/themedRenderer.js'
-import { RULE_CARD_KEEP } from '../../../tools/memory/ruleCard.js'
+import { RULE_CARD_KEEP } from '../../../tools/kit/names/memory.js'
 import { ConsentBodyText } from '../ConsentBodyText.js'
 import { PermissionDialog } from '../PermissionDialog.js'
 import { PermissionPrompt, type PermissionPromptOption } from '../PermissionPrompt.js'

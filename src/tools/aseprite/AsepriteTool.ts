@@ -16,12 +16,7 @@ import {
 } from '../../integrations/aseprite/asepriteApp.js'
 import { ASEPRITE_TOOL_NAME, getAsepriteToolDescription } from './prompt.js'
 import { SPRITE_CREATE_LUA, SPRITE_PROBE_LUA } from './luaScripts.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  userFacingName,
-} from './rows.js'
+import { ASEPRITE_TOOL_META } from '../kit/meta/aseprite.js'
 
 import { ART_OPS, artAsk, artFields, artInputError, isArtOp, isArtRead, runArt, type ArtResult } from './art.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
@@ -442,7 +437,7 @@ export const AsepriteTool = buildTool({
   async prompt() {
     return getAsepriteToolDescription()
   },
-  userFacingName,
+  userFacingName: ASEPRITE_TOOL_META.userFacingName,
   shouldDefer: true,
   straightQuoteInputs: ['file', 'output', 'dataOutput'],
   get inputSchema(): SchemaType {
@@ -451,9 +446,7 @@ export const AsepriteTool = buildTool({
   isConcurrencySafe(input: Input) {
     return input.op === 'status' || input.op === 'info' || isArtRead(input.op)
   },
-  isReadOnly(input: Input) {
-    return input.op === 'status' || input.op === 'info' || isArtRead(input.op)
-  },
+  isReadOnly: ASEPRITE_TOOL_META.isReadOnly,
   async checkPermissions(input: Input, context) {
     if (isArtOp(input.op)) {
       const error = artInputError(input)
@@ -535,9 +528,6 @@ export const AsepriteTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result ?? ''
   },

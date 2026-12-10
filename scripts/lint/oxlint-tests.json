@@ -1,9 +1,0 @@
-{
-  "jsPlugins": ["./mercury-plugin.mjs"],
-  "categories": {
-    "correctness": "off"
-  },
-  "rules": {
-    "mercury/no-source-in-tests": "error"
-  }
-}

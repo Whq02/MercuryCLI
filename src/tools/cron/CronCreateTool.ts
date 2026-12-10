@@ -16,9 +16,10 @@ import {
   submitSessionScheduleEdit,
   type ScheduleEditAnswer,
 } from '../../daemon/saturn/sessionScheduleBridge.js'
-import { cleanSaturnTitle, SATURN_SCHEDULE_CAP, SATURN_PROMPT_CAP, SATURN_TITLE_SHAPE, saturnSecretProseRefusal, saturnTitleRefusal, type ScheduleOpRequestV1 } from '../../daemon/saturn/saturn.js'
+import type { ScheduleOpRequestV1 } from '../../daemon/saturn/saturn.js'
+import { cleanSaturnTitle, SATURN_SCHEDULE_CAP, SATURN_PROMPT_CAP, SATURN_TITLE_SHAPE, saturnSecretProseRefusal, saturnTitleRefusal } from '../../daemon/saturn/secretRefusal.js'
 import { buildCronCreateDescription, buildCronCreatePrompt, CRON_CREATE_TOOL_NAME, cronToolsMountable } from './prompt.js'
-import { renderCreateResultMessage, renderCreateToolUseMessage } from './rows.js'
+import { CRON_CREATE_TOOL_META } from '../kit/meta/cron.js'
 import { createLocalTime, resolveCreateTime } from './createTime.js'
 import { createResultText, scheduleQueued, scheduleRefusal, scheduleUnconfirmed, scheduleWarnings } from './createAnswer.js'
 import { withDeadline } from '../../platform/async/deadline.js'
@@ -88,6 +89,8 @@ async function askSchedule(edit: ScheduleOpRequestV1, signal: AbortSignal | unde
 
 export const CronCreateTool: Tool<InputSchema, CreateOutput> = buildTool({
   name: CRON_CREATE_TOOL_NAME,
+  userFacingName: CRON_CREATE_TOOL_META.userFacingName,
+  isReadOnly: CRON_CREATE_TOOL_META.isReadOnly,
   searchHint: 'schedule a prompt once (after a delay or at a time) or repeating on cron; answers id and fire time',
   shouldDefer: true,
   maxResultSizeChars: 100_000,
@@ -254,6 +257,4 @@ export const CronCreateTool: Tool<InputSchema, CreateOutput> = buildTool({
       content: createResultText(output),
     }
   },
-  renderToolUseMessage: renderCreateToolUseMessage,
-  renderToolResultMessage: renderCreateResultMessage,
 } satisfies ToolDef<InputSchema, CreateOutput>)
