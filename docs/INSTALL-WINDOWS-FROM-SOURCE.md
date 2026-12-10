@@ -411,9 +411,9 @@ straight into the chat. Inside the chat, shift+← walks back to the Session
 Manager and the home screen at any time; with `--chat` (or the Session Manager
 switched off) shift+← goes to the home screen directly.
 
-A source build started this way paints the launch splash first (the
-circuit-trace animation before the home screen), just as a release
-install's `mercury` launcher does: the build copies the splash beside
+A source build started this way paints the enter screen first (one band of
+white light that sweeps across the screen while Mercury loads), just as a
+release install's `mercury` launcher does: the build copies the splash beside
 `dist\mercury.mjs`, and a bare `node dist\mercury.mjs` runs it before the
 home screen. `$env:MERCURY_SPLASH = "off"` skips it on both roads; a start with any
 argument (a prompt, `--continue`, a verb) goes straight to its destination.

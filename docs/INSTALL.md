@@ -50,8 +50,12 @@ access. You can safely rerun an installation command.
 ### Installation paths
 
 Release versions live under the config home at `~/.mercury/versions/<version>`
-(`%USERPROFILE%\.mercury\versions` on Windows). The `mercury` command is
-installed in `~/.local/bin` on macOS and Linux, or
+(`%USERPROFILE%\.mercury\versions` on Windows). The large files of a release
+are kept once in `~/.mercury/store`, and each version that carries one shares
+it from there where the file system can share a file, so two versions do not
+hold two copies. The store is Mercury's own: an update drops what no kept
+version uses, and `mercury install --uninstall` removes it with the versions.
+The `mercury` command is installed in `~/.local/bin` on macOS and Linux, or
 `%LOCALAPPDATA%\Mercury\bin` on Windows.
 
 `mercury install` adds the command's directory to PATH once: a guarded line
