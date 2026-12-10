@@ -5,7 +5,7 @@ import { getFocusedSessionConnector, subscribeThroughFocused } from '../../engin
 import { hasSeatLive } from '../../engine/connector/seatLive.js'
 import { FOLD_ROW_HEAD, foldBarCells, foldRowVisible, foldRowWords, isFoldLandingRow, type FoldStatusV1 } from '../../engine/compaction/foldStatus.js'
 import { formatTokens } from '../../platform/text/format.js'
-import { MessageResponse } from '../../tools/kit/MessageResponse.js'
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js'
 import { WorkingGlyph } from '../widgets/LiveGlyphs.js'
 import { GLYPH } from '../theme/glyphs.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'

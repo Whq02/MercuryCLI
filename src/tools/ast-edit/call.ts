@@ -2,7 +2,7 @@ import type { UUID } from 'node:crypto'
 
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import type { ToolCall, ToolEffectOutcome } from '../kit/tool.js'
-import type { InlineChangeViewData } from '../kit/InlineChangeView.js'
+import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
 import { runVerbatimTextCommit } from '../engines/change-transaction/changeSetCommit.js'
 import { changeTransactionEnabled } from '../engines/change-transaction/contracts.js'
 import { dropSeenLines } from '../engines/change-transaction/seenLines.js'

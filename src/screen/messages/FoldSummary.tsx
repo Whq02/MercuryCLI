@@ -5,7 +5,7 @@ import type { NormalizedUserMessage } from '../../engine/message-shapes/message.
 import { getUserMessageText } from '../../engine/messages/messages.js';
 import { ConfigurableShortcutHint } from '../keys/ConfigurableShortcutHint.js';
 import { MercuryFoldSummary } from './MercuryFoldSummary.js';
-import { MessageResponse } from '../../tools/kit/MessageResponse.js';
+import { MessageResponse } from '../tool-views/kit/MessageResponse.js';
 type Props = {
   message: NormalizedUserMessage;
   screen: Screen;

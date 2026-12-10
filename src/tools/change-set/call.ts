@@ -3,7 +3,7 @@ import type { UUID } from 'node:crypto'
 import { relative } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import type { ChangeIntentProjection, ToolCall, ToolEffectOutcome, ToolUseContext } from '../kit/tool.js'
-import type { InlineChangeViewData } from '../kit/InlineChangeView.js'
+import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
 import { anchorPatchEnabled, parseAnchorPatch } from '../engines/change-transaction/anchorPatch.js'
 import { lowerAnchorPatch, type LoweredPatch } from '../engines/change-transaction/anchorPatchLower.js'
 import {

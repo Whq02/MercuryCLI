@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { changeViewSearchText } from '../structure/StructureTool.js'
 import type { ToolEffectOutcome } from '../kit/tool.js'
 import { listedTool } from '../kit/listedTool.js'
-import type { InlineChangeViewData } from '../kit/InlineChangeView.js'
+import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
 import {
   ANCHOR_PATCH_TEACHING,
   anchorPatchEnabled,

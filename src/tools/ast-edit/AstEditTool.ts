@@ -4,7 +4,7 @@ import { z } from 'zod/v4'
 
 import type { ToolUseContext } from '../kit/tool.js'
 import { listedTool } from '../kit/listedTool.js'
-import type { InlineChangeViewData } from '../kit/InlineChangeView.js'
+import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
 import { structurePolyglotEnabled } from '../engines/structure/contracts.js'
 import { resolveGrammarEngineDir } from '../../platform/grammars/grammarFacility.js'
 import {
