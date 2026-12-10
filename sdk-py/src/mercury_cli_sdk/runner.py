@@ -15,7 +15,7 @@ from .support import RunnerSupport, runner_support, unsupported_feature
 
 T = TypeVar('T')
 from .helpers import ToolServer
-from .parse import Issue, PromptContent, StreamRow, cap_queue, cap_rows, clear_queue, row_of, input_row_of, validate
+from .parse import Issue, PromptContent, StreamRow, cap_queue, cap_rows, clear_queue, row_of, input_row_of, validate, validate_received
 from .version import __version__
 
 
@@ -158,7 +158,7 @@ class MercurySession(Settles, TypedRequests):
             if not spec or spec['kind'] != 'request' or spec['from'] == 'host':
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32601, 'message': f'unknown host method {method}'}})
                 return
-            issues = validate(spec['params'], message.get('params', {}))
+            issues = validate_received(spec['params'], message.get('params', {}))
             if issues:
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32602, 'message': 'invalid request params', 'data': [{'path': i.path, 'message': i.message} for i in issues]}})
                 return
@@ -199,7 +199,7 @@ class MercurySession(Settles, TypedRequests):
                 if isinstance(method, str) and 'id' not in message and method != 'row':
                     spec = METHODS.get(method)
                     if spec:
-                        issues = validate(spec['params'], message.get('params', {}))
+                        issues = validate_received(spec['params'], message.get('params', {}))
                         if spec['kind'] != 'notification' or spec['from'] == 'host' or issues: raise MercuryWireError(line, 'invalid', method, issues)
                 if 'method' in message and 'id' in message and (type(id) is not int or id <= 0): raise MercuryWireError(line, 'invalid', method)
                 params: dict[str, Any] = message['params'] if isinstance(message.get('params'), dict) else {}
@@ -222,7 +222,7 @@ class MercurySession(Settles, TypedRequests):
                         future.set_exception(MercuryRefusal(None, rpc=e) if e['code'] == RPC_REFUSED else schema_refusal(e) or MercuryError(e['message'], code=e['code'], data=e.get('data')))
                     else:
                         result = message.get('result')
-                        issues = validate(METHODS[sent]['result'], result)
+                        issues = validate_received(METHODS[sent]['result'], result)
                         if issues: future.set_exception(MercuryWireError(line, 'invalid', sent, issues))
                         else: future.set_result(result)
                 elif method == '$/cancel_request' and 'id' not in message:

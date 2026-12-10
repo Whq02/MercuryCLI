@@ -1,6 +1,6 @@
 import { INPUT_ROW_SCHEMAS, INPUT_ROW_TYPES, PARTIAL_ROW_TYPES, ROW_SCHEMAS, ROW_TYPES, ROWS_SCHEMA, type InputRow, type InputRowType, type OutcomeRow, type PartialRowType, type Row, type RowType, type SessionRow, type StepRow, type TurnRow } from './rows.js'
 import { MercuryOutcomeError, MercuryRefusal } from './errors.js'
-import { validate, type Issue } from './validate.js'
+import { validate, validateReceived, type Issue } from './validate.js'
 
 export type UnknownRow = { type: 'unknown_row'; original_type: string; session_id?: string; turn?: number; raw: Record<string, unknown>; seq?: number; timestamp?: string; parent_call_id?: string }
 export type StreamRow = Row | UnknownRow
@@ -15,7 +15,7 @@ const INPUT_TYPE_SET: ReadonlySet<string> = new Set<string>(INPUT_ROW_TYPES)
 export const isRowType = (type: string): type is RowType | PartialRowType => ROW_TYPE_SET.has(type)
 export const isInputRowType = (type: string): type is InputRowType => INPUT_TYPE_SET.has(type)
 
-export function rowOf(value: unknown): RowRead {
+function readRow(value: unknown, received: boolean): RowRead {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return { ok: false, reason: 'not_an_object', issues: [] }
   const record = value as Record<string, unknown>
   if (typeof record.type !== 'string') return { ok: false, reason: 'no_type', issues: [] }
@@ -27,9 +27,17 @@ export function rowOf(value: unknown): RowRead {
     return { ok: true, row }
   }
   if ((type === 'session' || type === 'outcome') && record.schema !== ROWS_SCHEMA) return { ok: false, reason: 'schema_mismatch', type, schema: record.schema, issues: [] }
-  const issues = validate(ROW_SCHEMAS[type], record)
+  const issues = received ? validateReceived(ROW_SCHEMAS[type], record) : validate(ROW_SCHEMAS[type], record)
   if (issues.length > 0) return { ok: false, reason: 'invalid', type, issues }
   return { ok: true, row: record as unknown as Row }
+}
+
+export function rowOf(value: unknown): RowRead {
+  return readRow(value, true)
+}
+
+export function strictRowOf(value: unknown): RowRead {
+  return readRow(value, false)
 }
 
 export function parseRow(line: string): RowRead {

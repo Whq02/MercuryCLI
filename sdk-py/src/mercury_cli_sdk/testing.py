@@ -7,7 +7,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Mapping, NotRequired, Sequence, TypedDict
 from .generated import METHODS, ROW_SCHEMAS, OUTCOME_EXIT_CODES, OutcomeRow, SessionRow, TurnRow
-from .parse import row_of, validate
+from .parse import strict_row_of, validate
 from typing import cast
 
 
@@ -169,7 +169,7 @@ def _validate_fixture(fixture: Fixture) -> None:
     def message(value: Mapping[str, Any]) -> None:
         if not isinstance(value, Mapping): raise ValueError('invalid fixture message')
         if 'type' in value:
-            read = row_of(dict(value))
+            read = strict_row_of(dict(value))
             if not read.ok: raise ValueError(f'invalid fixture row: {read.issues}')
             return
         method = value.get('method')

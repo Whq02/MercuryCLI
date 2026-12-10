@@ -8,7 +8,7 @@ import { MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal,
 import { inputRowOf, rowOf, type StreamRow } from './parse.js'
 import type { InputRow, OutcomeRow, PromptRow, ShellRow, NoteRow } from './rows.js'
 import { METHODS, RUNNER_PROTOCOL, RPC_REFUSED, type HostRequestName, type HostNotificationName, type RunnerRequestName, type MethodName, type ParamsOf, type ResultOf } from './wire.js'
-import { validate } from './validate.js'
+import { validate, validateReceived } from './validate.js'
 import { VERSION } from './version.js'
 import { MercurySchemaError, StructuredSchema, schemaObject, schemaProblem, schemaRefusal, validateOutcome, type OutputSchema } from './structured.js'
 import { serveTools, withTools, type ToolServer } from './helpers.js'
@@ -183,7 +183,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
         e.code = msg.error.code; e.data = msg.error.data
         pending.reject(e)
       } else {
-        const issues = validate(METHODS[pending.method].result, msg.result)
+        const issues = validateReceived(METHODS[pending.method].result, msg.result)
         if (issues.length) pending.reject(new MercuryWireError(line, 'invalid', pending.method, issues, null))
         else pending.resolve(msg.result)
       }
@@ -192,7 +192,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     if (msg.id === undefined && msg.method !== 'row') {
       const spec = METHODS[msg.method as MethodName]
       if (spec) {
-        const issues = validate(spec.params, msg.params ?? {})
+        const issues = validateReceived(spec.params, msg.params ?? {})
         if (spec.kind !== 'notification' || spec.from === 'host' || issues.length) throw new MercuryWireError(line, 'invalid', msg.method, issues, null)
       }
     }
@@ -232,7 +232,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     this.#asks.set(msg.id, controller)
     try {
       if (!spec || spec.kind !== 'request' || spec.from === 'host') { this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `unknown host method ${method}` } }); return }
-      const issues = validate(spec.params, msg.params)
+      const issues = validateReceived(spec.params, msg.params)
       if (issues.length) { this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid request params', data: issues } }); return }
       const handler = this.#handlers[method] as ((p: unknown, ctx: RequestContext) => unknown) | undefined
       if (!handler && method !== 'permission/request' && method !== 'elicitation/request') { this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `no handler for ${method}` } }); return }

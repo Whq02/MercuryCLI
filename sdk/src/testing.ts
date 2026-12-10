@@ -4,7 +4,7 @@ import { ROW_SCHEMAS, OUTCOME_EXIT_CODES, type JsonSchema, type SessionRow, type
 import { createServer, type Socket } from 'node:net'
 import { createInterface } from 'node:readline'
 import { randomBytes } from 'node:crypto'
-import { rowOf, type StreamRow } from './parse.js'
+import { strictRowOf, type StreamRow } from './parse.js'
 import { METHODS, type MethodName } from './wire.js'
 import { validate } from './validate.js'
 
@@ -78,7 +78,7 @@ export function fixtureTurn(overrides: Partial<OutcomeRow> = {}, promptId = 'fix
 function validateFixture(fixture: Fixture): void {
   const message = (value: FixtureMessage | StreamRow): void => {
     if (!value || typeof value !== 'object') throw new Error('invalid fixture message')
-    if ('type' in value) { const parsed = rowOf(value); if (!parsed.ok) throw new Error('invalid fixture row: ' + JSON.stringify(parsed)); return }
+    if ('type' in value) { const parsed = strictRowOf(value); if (!parsed.ok) throw new Error('invalid fixture row: ' + JSON.stringify(parsed)); return }
     const method = value.method as MethodName
     const spec = METHODS[method]
     if (value.jsonrpc !== '2.0' || !spec) throw new Error('invalid fixture message')
