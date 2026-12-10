@@ -842,6 +842,31 @@ export async function runToolCardDump(options: {
           [120],
         ])
       }
+      const apolloTool = byName.get('ApolloReview')
+      if (apolloTool) {
+        cases.push([
+          'PermissionRequest(ApolloReview,overflow-summary)',
+          () =>
+            React.createElement(PermissionRequest as any, {
+              toolUseConfirm: makeConfirm(
+                apolloTool,
+                {
+                  summary: Array.from({ length: 30 }, (_, i) => `Spec detail line ${i + 1}: describing architecture and deliverables`).join('\n'),
+                  blockers: [],
+                  specFiles: ['docs/spec.md'],
+                  runNote: 'npm run dev',
+                },
+                'pr-apollo-overflow',
+              ),
+              toolUseContext: fakeContext,
+              onDone: () => {},
+              onReject: () => {},
+              verbose: false,
+            }),
+          [120],
+          16,
+        ])
+      }
       const cronCreateTool = byName.get('CronCreate')
       if (cronCreateTool) {
         cases.push([
