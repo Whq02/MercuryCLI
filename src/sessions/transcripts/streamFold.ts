@@ -19,6 +19,16 @@ function hasPreviousPartMetadata(bytes: Buffer): boolean {
   return false
 }
 
+const FILE_SNAPSHOT_OF = Buffer.from('"metaKind":"file-history-snapshot","fields":{"messageId":"')
+
+function fileSnapshotMessage(bytes: Buffer): string | null {
+  const at = bytes.subarray(0, 1024).indexOf(FILE_SNAPSHOT_OF)
+  if (at < 0) return null
+  const from = at + FILE_SNAPSHOT_OF.length
+  const end = bytes.subarray(from, from + 64).indexOf(34)
+  return end > 0 ? bytes.toString('latin1', from, from + end) : null
+}
+
 export async function streamFold(path: string, fold: TranscriptFoldState, start: number, end: number, ino: number, plan: boolean, prune: boolean, committedOnly = false, accepts?: (e: Entry) => boolean) {
   const accounting = { malformed: 0, invalid: 0, totalLines: 0 }
   let refusal: string | null = null, firstIssue = '', firstParsed = true, offset = end, pruned = false, rejectedParent = false
@@ -45,6 +55,7 @@ export async function streamFold(path: string, fold: TranscriptFoldState, start:
     if (st.ino !== ino || st.size < end) throw new Error(`History changed during the read: ${path}`)
     let rows: IndexedLine[] = []
     const meta: IndexedLine[] = []
+    const fileSnapshots = new Map<IndexedLine, string>()
     let snapshot: IndexedLine | null = null
     const read = bufferedRangesFromFd(fd, end, path)
     for (const bytes of transcriptLineBytes(path, { start, end, opened: fd })) {
@@ -66,6 +77,8 @@ export async function streamFold(path: string, fold: TranscriptFoldState, start:
         else { rows = []; boundary = at; preserved = false; snapshot = null }
       }
       if (hasPreviousPartMetadata(bytes)) meta.push(row)
+      const message = row.id === null ? fileSnapshotMessage(bytes) : null
+      if (message !== null) fileSnapshots.set(row, message)
       rows.push(row)
     }
     if (plan) {
@@ -76,8 +89,12 @@ export async function streamFold(path: string, fold: TranscriptFoldState, start:
       }
       const selected = prune && !preserved && rows.reduce((n, r) => n + r.to - r.from, 0) > SKIP_BEFORE_FOLD_BOUNDARY_THRESHOLD ? selectBranchIds(rows, read) : null
       pruned = selected !== null
+      const loaded = new Set<string>()
+      for (const row of rows) if (row.id !== null) loaded.add(row.id)
       for (const row of rows) {
         if (selected && row.id !== null && !selected.has(row.id)) continue
+        const message = fileSnapshots.get(row)
+        if (message !== undefined && !loaded.has(message)) continue
         const bytes = read(row)
         decode(bytes, row.from === offset && offset !== end)
         budget += bytes.length
