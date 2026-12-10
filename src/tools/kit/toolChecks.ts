@@ -1,5 +1,6 @@
 export { astEditChecks as AstEdit } from '../ast-edit/call.js'
 export { astSearchChecks as AstSearch } from '../ast-search/call.js'
 export { changeSetChecks as ChangeSet } from '../change-set/call.js'
+export { skillChecks as Skill } from '../skill/call.js'
 export { structureChecks as Structure } from '../structure/call.js'
 export { transactionChecks as Transaction } from '../transaction/call.js'
