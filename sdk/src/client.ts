@@ -380,11 +380,13 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
   }
 
   #emit(type: string, payload: unknown): void {
-    try { callListeners(this.#listeners.get(type), type, payload) }
-    catch (error) {
-      if (!this.#settled) this.#fatal(error as MercuryError)
-      else this.#error ??= error as MercuryError
+    const failed = (error: MercuryError): void => {
+      if (!this.#settled) this.#fatal(error)
+      else if (!this.#done) this.#error ??= error
+      else process.emitWarning(error)
     }
+    try { callListeners(this.#listeners.get(type), type, payload, failed) }
+    catch (error) { failed(error as MercuryError) }
   }
 
   #fatal(error: MercuryError): void {

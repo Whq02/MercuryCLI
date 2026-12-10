@@ -110,7 +110,15 @@ class MercurySession(Settles, TypedRequests):
         return self
 
     def _emit(self, type: str, value: Any) -> None:
-        call_listeners(self._listeners, type, value)
+        call_listeners(self._listeners, type, value, self._listener_failed)
+
+    def _listener_failed(self, error: MercuryError) -> None:
+        if self._closed or self._closing:
+            logger.error('%s', error)
+            return
+        self._fail(error)
+        self._stdin.close()
+        self._ending = asyncio.ensure_future(end_child(self.child))
 
     def _tell(self, error: MercuryError) -> None:
         if self._listeners.get('error'): self._emit('error', error)

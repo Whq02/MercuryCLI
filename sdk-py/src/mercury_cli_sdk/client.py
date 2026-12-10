@@ -2,6 +2,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import codecs
+import inspect
 from datetime import datetime, timezone
 import json
 import logging
@@ -33,13 +34,35 @@ def refuse_unknown_keywords(method: str, known: type, given: Mapping[str, Any]) 
         raise TypeError(f"{method}() got an unexpected keyword argument '{key}'" + (f". Did you mean '{near[0]}'?" if near else ''))
 
 
-def call_listeners(listeners: dict[str, list[Listener]], type: str, value: Any) -> None:
+_awaited: set[asyncio.Future[Any]] = set()
+
+
+def _listener_error(type: str, error: BaseException) -> MercuryError:
+    if isinstance(error, MercuryError): return error
+    raised = MercuryError(f'a listener for {type} raised {error.__class__.__name__}: {error}')
+    raised.__cause__ = error
+    return raised
+
+
+def call_listeners(listeners: dict[str, list[Listener]], type: str, value: Any, later: Callable[[MercuryError], None] | None = None) -> None:
+    """Call each listener of ``type``; what one raises, or what an awaitable it returns raises once it has run, ends the run or session unless ``type`` is a side event, which is logged."""
+    def settled(awaited: asyncio.Future[Any]) -> None:
+        _awaited.discard(awaited)
+        error = None if awaited.cancelled() else awaited.exception()
+        if error is None: return
+        if type in SIDE_EVENTS or later is None: logger.error('a listener for %s raised', type, exc_info=error)
+        else: later(_listener_error(type, error))
     for listener in tuple(listeners.get(type, [])):
-        try: listener(value)
+        try:
+            returned = listener(value)
+            if inspect.isawaitable(returned):
+                awaited = asyncio.ensure_future(returned)
+                _awaited.add(awaited)
+                awaited.add_done_callback(settled)
         except Exception as error:
             if type in SIDE_EVENTS: logger.exception('a listener for %s raised', type)
             elif isinstance(error, MercuryError): raise
-            else: raise MercuryError(f'a listener for {type} raised {error.__class__.__name__}: {error}') from error
+            else: raise _listener_error(type, error)
 
 
 @dataclass
@@ -317,9 +340,7 @@ async def read_stderr(handle: Any) -> None:
         if not delivered: return
         handle.stderr += delivered
         handle._emit('stderr', delivered)
-        if handle.options.on_stderr is not None:
-            try: handle.options.on_stderr(delivered)
-            except Exception: logger.exception('the on_stderr callback raised')
+        if handle.options.on_stderr is not None: call_listeners({'stderr': [handle.options.on_stderr]}, 'stderr', delivered)
     while chunk := await handle._stderr.read(65536): deliver(decoder.decode(chunk))
     deliver(decoder.decode(b'', final=True), True)
 
@@ -408,7 +429,16 @@ class MercuryRun(Settles):
         return self
 
     def _emit(self, type: str, value: Any) -> None:
-        call_listeners(self._listeners, type, value)
+        call_listeners(self._listeners, type, value, self._listener_failed)
+
+    def _listener_failed(self, error: MercuryError) -> None:
+        if 'exit' in self._settled:
+            logger.error('%s', error)
+            return
+        if self.error is not None: return
+        self.error = error
+        self._stdin.close()
+        self._ending = asyncio.ensure_future(end_child(self.child))
 
     async def _watch_cancel(self, event: asyncio.Event) -> None:
         try:

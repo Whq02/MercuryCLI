@@ -116,7 +116,12 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     return this
   }
   off(type: string, listener: (value: never) => void): this { this.#listeners.get(type)?.delete(listener as (value: unknown) => void); return this }
-  #emit(type: string, value: unknown): void { callListeners(this.#listeners.get(type), type, value) }
+  #emit(type: string, value: unknown): void {
+    callListeners(this.#listeners.get(type), type, value, error => {
+      if (this.#closed) process.emitWarning(error)
+      else this.#fail(error)
+    })
+  }
   #tell(error: MercuryError): void {
     if ((this.#listeners.get('error')?.size ?? 0) > 0) this.#emit('error', error)
     else process.emitWarning(error)
