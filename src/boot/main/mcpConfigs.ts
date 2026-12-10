@@ -8,8 +8,7 @@ import {
   parseMcpConfig,
   parseMcpConfigFromFilePath,
 } from '../../integrations/mcp/serverConfigs.js'
-import { mercuryServerConfig } from '../../integrations/mcp/mercuryServer.js'
-import { isMercuryServerEnabled, MERCURY_SERVER_NAME } from '../../integrations/mcp/mercuryServerName.js'
+import { isMercuryServerEnabled, mercuryServerConfig, MERCURY_SERVER_NAME } from '../../integrations/mcp/mercuryServerConfig.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { isBareMode } from '../../platform/environment/envUtils.js'
 import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'

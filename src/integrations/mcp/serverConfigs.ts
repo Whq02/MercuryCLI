@@ -942,7 +942,7 @@ export async function addMcpConfig(
     throw new Error(`Invalid MCP server name "${name}": this name cannot be stored — choose another`)
   }
 
-  const mercury = await import('./mercuryServerName.js')
+  const mercury = await import('./mercuryServerConfig.js')
   if (mercury.isMercuryServerEnabled() && mercury.isMercuryServer(name)) {
     throw new Error(
       `"${name}" is reserved for Mercury's in-process MCP server (disable with MERCURY_COORDINATION_MCP=0)`,
