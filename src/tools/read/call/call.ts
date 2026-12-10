@@ -1,7 +1,8 @@
 import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
-import type { Tool, ToolUseContext, CanUseToolFn } from '../../kit/tool.js'
+import type { ToolResult, ToolUseContext, CanUseToolFn } from '../../kit/tool.js'
+import { ReadTool } from '../ReadTool.js'
 import { changeTransactionEnabled } from '../../engines/change-transaction/contracts.js'
 import { fileGeneration } from '../../engines/change-transaction/seenLines.js'
 import { mintFileAnchor } from '../../engines/change-transaction/snapshotAnchor.js'
@@ -48,7 +49,12 @@ import { readRangeElsewhere } from './source.js'
 import { readRemoteListing, readUrlTarget, readDirectoryTarget } from './callParts.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 
-export async function readFileCall(input: Input, context: ToolUseContext, canUseTool: CanUseToolFn | undefined, parentMessage: AssistantMessage | undefined, readToolItself: () => Tool) {
+export const readCall: (
+  input: Input,
+  context: ToolUseContext,
+  canUseTool?: CanUseToolFn,
+  parentMessage?: AssistantMessage,
+) => Promise<ToolResult<Output>> = async (input, context, canUseTool, parentMessage) => {
   const ownRead = parentMessage !== undefined
   const declaredLimits: FileReadingLimits =
     (context.fileReadingLimits as FileReadingLimits | undefined) ?? getDefaultFileReadingLimits()
@@ -94,7 +100,7 @@ export async function readFileCall(input: Input, context: ToolUseContext, canUse
         remoteInner === null ? remoteRangeSelector(input.file_path.trim()) : null,
         context,
         typeof canUseTool === 'function' && parentMessage !== undefined
-          ? path => canUseTool(readToolItself(), { ...input, file_path: path }, context, parentMessage, `${context.toolUseId ?? 'read'}-resolved`)
+          ? path => canUseTool(ReadTool, { ...input, file_path: path }, context, parentMessage, `${context.toolUseId ?? 'read'}-resolved`)
           : null,
         readTargetsEnabled(),
       )

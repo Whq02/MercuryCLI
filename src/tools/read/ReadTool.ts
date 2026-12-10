@@ -1,5 +1,5 @@
-import { buildTool, type CanUseToolFn, type Tool, type ToolUseContext } from '../kit/tool.js'
-import type { AssistantMessage } from '../../engine/message-shapes/message.js'
+import type { Tool, ToolUseContext } from '../kit/tool.js'
+import { listedTool } from '../kit/listedTool.js'
 import { isRemotePath, remoteIdentity } from '../../platform/remote-file-target/target.js'
 import { displayAddressedTarget } from '../../platform/files/file.js'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -18,7 +18,6 @@ import { classifyReadTarget, readTargetPromptLines, readTargetsEnabled } from '.
 import { inputSchema, type Input, outputSchema } from './call/schema.js'
 import { remoteAlso, splitPathRangeSelector } from './call/target.js'
 import { validateReadInput } from './call/validate.js'
-import { readFileCall } from './call/call.js'
 
 export type { Input, Output } from './call/schema.js'
 export { hasImageSignature } from './call/target.js'
@@ -29,8 +28,8 @@ import { mapToolResultToToolResultBlockParam } from './call/resultBlock.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 
-export const ReadTool = buildTool({
-  name: READ_TOOL_META.name,
+export const ReadTool = listedTool({
+  name: READ_TOOL_NAME,
   strict: true,
   isReadOnly: READ_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
@@ -137,14 +136,6 @@ export const ReadTool = buildTool({
   },
   validateInput(input: Input, context: ToolUseContext) {
     return validateReadInput(input, context)
-  },
-  call(
-    input: Input,
-    context: ToolUseContext,
-    canUseTool?: CanUseToolFn,
-    parentAssistantMessage?: AssistantMessage,
-  ) {
-    return readFileCall(input, context, canUseTool, parentAssistantMessage, readToolItself)
   },
 })
 
