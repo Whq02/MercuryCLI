@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import {
   isTypingActive,
   subscribeTypingActivity,
-} from '../cockpit/typingActivity.js'
+} from '../../boot/process-state/typingActivity.js'
 
 export function useTypingPause(): boolean {
   return useSyncExternalStore(

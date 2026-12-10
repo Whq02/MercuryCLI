@@ -4,7 +4,7 @@ import type { Command } from '../../commands/catalogue/commands.js'
 import { formatDescriptionWithSource, getCommandName } from '../../commands/catalogue/commands.js'
 import { requiresArgument } from '../../integrations/skills/argumentHint.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
-import { getSkillUsageScore } from './skillUsage.js'
+import { getSkillUsageScore } from '../../integrations/skills/skillUsage.js'
 
 
 type MidInputSlashCommand = {

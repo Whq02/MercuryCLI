@@ -1,6 +1,6 @@
 import memoize from 'lodash-es/memoize.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { isUnattendedRun } from '../../screen/cockpit/runtimePosture.js'
+import { isUnattendedRun } from '../posture/runtimePosture.js'
 
 import type { Tool, ToolPermissionContext, Tools } from '../../tools/kit/tool.js'
 import { toolMatchesName } from '../../tools/kit/tool.js'

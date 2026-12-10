@@ -1,6 +1,6 @@
 import type { StructuredPatchHunk } from 'diff'
 import { randomUUID } from 'node:crypto'
-import { enqueue } from '../composer/input-core/command-queue.js'
+import { enqueue } from '../../engine/command-queue/commandQueue.js'
 import { contentDigest } from '../../sessions/artifacts/anchors.js'
 import type {
   DiffBodyFile,

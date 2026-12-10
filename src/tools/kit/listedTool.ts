@@ -13,7 +13,7 @@ export type ListedToolDef<
 }
 
 export function listedTool<N extends keyof ToolCalls, D extends ListedToolDef<any, any, any>>(
-  def: D & { name: N },
+  def: D & { name: N } & { [K in Exclude<keyof D, keyof ListedToolDef<any, any, any>>]: never },
 ): Omit<D, 'call'> & ToolDefaults & { call: ToolCalls[N] } {
   const call: ToolCall = (...args) => import('./toolCalls.js').then(calls => (calls[def.name] as ToolCall)(...args))
   return buildTool({ ...def, call }) as Omit<D, 'call'> & ToolDefaults & { call: ToolCalls[N] }

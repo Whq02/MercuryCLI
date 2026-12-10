@@ -22,7 +22,7 @@ import { shutdownLspServerManager } from '../../integrations/lsp/serverManagerLi
 import { ConfigParseError, ConfigReadError } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { sendPassedOverToDebugLog } from '../../platform/errors/passedOverSink.js'
-import { isSessionMarkedNonInteractive } from '../../screen/cockpit/runtimePosture.js'
+import { isSessionMarkedNonInteractive } from '../../engine/posture/runtimePosture.js'
 import { profileCheckpoint } from '../startupProfiler.js'
 import { armScratchpadSweep, ensureScratchpadDir } from '../../platform/files/scratchpad.js'
 import { onSessionSwitch } from '../process-state/processState.js'

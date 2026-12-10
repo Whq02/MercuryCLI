@@ -3,7 +3,7 @@ import { withFixtureRunner } from '../lib/builtProduct.ts'
 import type { FixtureApi, ScriptedTurn } from '../lib/fixtureApi.ts'
 import type { HostedRunner } from '../lib/runnerHost.ts'
 
-const WHERE = 'the notice is built by permissionModeChangedReminder in src/screen/cockpit/runtimePosture.ts, held by the watchMode step in src/daemon/runner/boot/watchMode.ts and taken at a turn\'s begin by runTurn in src/daemon/runner/runnerTurn.ts'
+const WHERE = 'the notice is built by permissionModeChangedReminder in src/engine/posture/runtimePosture.ts, held by the watchMode step in src/daemon/runner/boot/watchMode.ts and taken at a turn\'s begin by runTurn in src/daemon/runner/runnerTurn.ts'
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++

@@ -7,7 +7,7 @@ import {
   landingInFlight,
   subscribeFocusedSessionConnector,
 } from '../../engine/connector/focusedConnector.js'
-import { enqueuePendingNotification } from '../../screen/composer/input-core/command-queue.js'
+import { enqueuePendingNotification } from '../../engine/command-queue/commandQueue.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import {
   claimContinuation,

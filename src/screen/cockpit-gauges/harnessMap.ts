@@ -5,7 +5,7 @@ import { mercuryUnityEnabled } from '../../integrations/unity-protocol/unityProj
 import { locateBlender, mercuryBlenderEnabled } from '../../integrations/blender-protocol/blenderProject.js'
 import { mercuryAsepriteEnabled } from '../../integrations/aseprite/asepriteApp.js'
 import { getVulcanHarnessMapLine } from '../../integrations/vulcan/vulcanGates.js'
-import { isSessionMarkedNonInteractive } from '../cockpit/runtimePosture.js'
+import { isSessionMarkedNonInteractive } from '../../engine/posture/runtimePosture.js'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { canAnswerAsks, getSessionKind } from '../../boot/process-state/processState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'

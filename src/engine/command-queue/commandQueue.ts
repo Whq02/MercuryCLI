@@ -1,20 +1,20 @@
-import { getSessionId } from '../../../boot/process-state/processState.js'
-import type { AppState } from '../../app-state/AppState.js'
+import { getSessionId } from '../../boot/process-state/processState.js'
+import type { AppState } from '../../screen/app-state/AppState.js'
 import type {
   QueueOperation,
   QueueOperationMessage,
-} from './messageQueueTypes.js'
+} from '../../screen/composer/input-core/messageQueueTypes.js'
 import type {
   QueuedCommand,
   QueuePriority,
-} from './textInput.js'
-import { extractTextContent } from '../../../engine/message-shapes/text.js'
-import { recordQueueOperation } from '../../../sessions/transcripts/sessionStorage.js'
-import { createSignal } from '../../../platform/async/signal.js'
-import { consumeNotices, queuedNoticeKeys, recordQueuedNotice, retireNotices } from '../../../sessions/notices/unreadLedger.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
-import { MAIN_LANE, parseOwnerKey, type OwnerKey } from '../../../engine/run-owner/ownerKey.js'
-import { parseSlashCommand } from '../../../commands/catalogue/slashCommandParsing.js'
+} from '../../screen/composer/input-core/textInput.js'
+import { extractTextContent } from '../message-shapes/text.js'
+import { recordQueueOperation } from '../../sessions/transcripts/sessionStorage.js'
+import { createSignal } from '../../platform/async/signal.js'
+import { consumeNotices, queuedNoticeKeys, recordQueuedNotice, retireNotices } from '../../sessions/notices/unreadLedger.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+import { MAIN_LANE, parseOwnerKey, type OwnerKey } from '../run-owner/ownerKey.js'
+import { parseSlashCommand } from '../../commands/catalogue/slashCommandParsing.js'
 
 export type SetAppState = (updater: (prevState: AppState) => AppState) => void
 

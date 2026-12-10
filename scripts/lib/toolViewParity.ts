@@ -47,7 +47,6 @@ const MIGRATED_VIEW_FILES_RE =
 const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
   'src/screen/cockpit/critterData.ts',
   'src/screen/cockpit/uiClock.ts',
-  'src/screen/composer/input-core/command-queue.ts',
   'src/screen/messages/displayTags.ts',
   'src/screen/renderer/cell-grid.ts',
   'src/screen/renderer/colorize.ts',
@@ -478,7 +477,6 @@ export async function checkToolViewReachability(): Promise<{
       'src/screen/cockpit-gauges/quota.ts',
       'src/screen/cockpit/crewmateWords.ts',
       'src/screen/cockpit/gitSnapshot.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/cockpit/types.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
@@ -488,7 +486,6 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/edit/EditTool.ts': [
       'src/screen/app-state/AppStateStore.ts',
       'src/screen/cockpit/crewmateWords.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
       'src/screen/prompt-suggestion/speculation.ts',
@@ -496,7 +493,6 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/write/WriteTool.ts': [
       'src/screen/app-state/AppStateStore.ts',
       'src/screen/cockpit/crewmateWords.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
       'src/screen/prompt-suggestion/speculation.ts',
@@ -514,7 +510,6 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/monitor/MonitorTool.ts': [
       'src/screen/app-state/AppStateStore.ts',
       'src/screen/cockpit/crewmateWords.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
       'src/screen/messages/savedCloseNote.ts',
@@ -523,7 +518,6 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/task-stop/TaskStopTool.ts': [
       'src/screen/app-state/AppStateStore.ts',
       'src/screen/cockpit/crewmateWords.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
       'src/screen/messages/savedCloseNote.ts',
@@ -531,27 +525,22 @@ export async function checkToolViewReachability(): Promise<{
     ],
     'src/tools/web-fetch/WebFetchTool.ts': [
       'src/screen/cockpit-gauges/quota.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
     ],
     'src/tools/web-search/WebSearchTool.ts': [
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
     ],
     'src/tools/web-search/ProviderSearchTool.ts': [
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
     ],
     'src/tools/launch/LaunchTool.ts': [
-      'src/screen/cockpit/runtimePosture.ts',
     ],
     'src/tools/inspect/InspectTool.ts': [
       'src/screen/cockpit-gauges/quota.ts',
       'src/screen/cockpit/gitSnapshot.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/cockpit/types.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
@@ -560,7 +549,6 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/transaction/TransactionTool.ts': [
       'src/screen/cockpit-gauges/quota.ts',
       'src/screen/cockpit/gitSnapshot.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/cockpit/types.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
@@ -569,7 +557,6 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/ast-edit/AstEditTool.ts': [
       'src/screen/app-state/AppStateStore.ts',
       'src/screen/cockpit/crewmateWords.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
       'src/screen/prompt-suggestion/speculation.ts',
@@ -579,7 +566,6 @@ export async function checkToolViewReachability(): Promise<{
       'src/screen/cockpit-gauges/quota.ts',
       'src/screen/cockpit/crewmateWords.ts',
       'src/screen/cockpit/gitSnapshot.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/cockpit/types.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
@@ -587,19 +573,16 @@ export async function checkToolViewReachability(): Promise<{
       'src/screen/prompt-suggestion/speculation.ts',
     ],
     'src/tools/memory/MemoryTools.ts': [
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
     ],
     'src/tools/sleep/SleepTool.ts': [
-      'src/screen/cockpit/runtimePosture.ts',
     ],
     'src/tools/video/VideoTool.ts': [
       'src/screen/app-state/AppStateStore.ts',
       'src/screen/cockpit-gauges/quota.ts',
       'src/screen/cockpit/crewmateWords.ts',
       'src/screen/cockpit/gitSnapshot.ts',
-      'src/screen/cockpit/runtimePosture.ts',
       'src/screen/cockpit/types.ts',
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
