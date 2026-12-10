@@ -6,6 +6,10 @@ export function publishRunnerPid(dir: string, name: string): string {
   const pending = q(dir + '/.' + name + '.part')
   return `echo $$ > ${pending} && mv -f ${pending} ${q(dir + '/' + name)} || exit 1`
 }
+export function publishRunnerGroup(dir: string, name: string): string {
+  const pending = q(dir + '/.' + name + '.part')
+  return `pg=$(sed 's/.*) //' /proc/self/stat | cut -d' ' -f3); echo "$pg" > ${pending} && mv -f ${pending} ${q(dir + '/' + name)} || exit 1`
+}
 export function closeWorkspace(id: string): string {
   const d = q(workspaceFor(id))
   return `set -eu; d=${d}; [ -d "$d" ] || exit 0

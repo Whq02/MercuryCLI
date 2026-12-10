@@ -55,10 +55,12 @@ try {
   await box.sh('mv "$HOME/.ssh/held" "$HOME/.ssh/authorized_keys"')
   check('a refused key is still told in words', denied.status === 1 && denied.stdout.includes('\nbox:proof · could not sign in · Permission denied (publickey) · nothing was started\n') && clean(denied.stdout), { out: denied.stdout })
 
-  const lost = await ci('--runtime', 'bare-ssh', '--', 'sh', '-c', 'echo started; for p in $(pgrep -u "$(id -u)" sshd); do kill -STOP "$p"; done; sleep 120')
-  const lostLogs = rowsOf(lost.stdout).filter(row => row.type === 'log').map(row => row.text)
-  await box.sh('pkill -CONT -u "$(id -u)" sshd; pkill -KILL -u "$(id -u)" -x sleep; true')
-  check('a command whose connection stops answering, where ssh itself ends with exit 255 and no word, is told as that in its log before its verdict', lost.status === 1 && JSON.stringify(lostLogs) === JSON.stringify(['started\n', 'exit 255: ssh lost its connection to the machine, or the command itself exited 255\n']) && rowsOf(lost.stdout).find(row => row.type === 'verdict')?.code === 255, { code: lost.status, out: lost.stdout.slice(-900), err: lost.stderr.slice(-300) })
+  const lost = await ci('--runtime', 'bare-ssh', '--', 'sh', '-c', 'echo started; for p in $(pgrep -u "$(id -u)" sshd); do kill -STOP "$p"; done; sleep 55; echo recovered')
+  const lostRows = rowsOf(lost.stdout)
+  const lostLogs = lostRows.filter(row => row.type === 'log').map(row => row.text)
+  const lostReconnecting = lostRows.filter(row => row.type === 'reconnecting')
+  await box.sh('pkill -CONT -u "$(id -u)" sshd; true')
+  check('a command whose connection stops answering, where ssh itself ends with exit 255 and no word, reports the lost connection in its reconnecting row, reconnects, and finishes with the command\'s own verdict', lost.status === 0 && lostReconnecting.some(row => row.words === 'the connection to the machine was lost, and ssh gave no reason') && lostLogs.join('') === 'started\nrecovered\n' && lostRows.find(row => row.type === 'verdict')?.code === 0, { code: lost.status, lostLogs, lostReconnecting, out: lost.stdout.slice(-900), err: lost.stderr.slice(-300) })
 
   sshd('AllowStreamLocalForwarding no')
   const agent = await box.mercury('cloud', 'agent', '--target', 'box:proof', '--model-budget', '1', '--model', MODEL, '--max-seconds', '600', '--', 'Say the word.')

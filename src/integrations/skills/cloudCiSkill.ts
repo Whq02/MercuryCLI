@@ -1519,6 +1519,7 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
   let elapsedMs = 0
   let estimatedComputeUsd = 0
   let hasFinished = false
+  let detachedWords: string | null = null
 
   type ShardAcc = {
     code: number | null
@@ -1589,6 +1590,9 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
         acc.code = typeof row['code'] === 'number' ? row['code'] : 1
         acc.wallMs = typeof row['wallMs'] === 'number' ? row['wallMs'] : 0
       }
+    } else if (type === 'detached') {
+      finishedReason = 'detached'
+      if (typeof row['words'] === 'string') detachedWords = clipLine(stripTerminalControls(row['words']).replace(/\s+/g, ' ').trim(), 400)
     } else if (type === 'finished') {
       hasFinished = true
       if (typeof row['reason'] === 'string') finishedReason = row['reason']
@@ -1600,9 +1604,11 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
   const orderedIndices = [...shards.keys()].sort((a, b) => a - b)
   const effectiveTotal = Math.max(totalShards, orderedIndices.length)
   const stoppedByOperator = hasFinished && finishedReason === 'operator'
+  const detached = hasFinished ? null : detachedWords
+  const cutShort = stoppedByOperator || detached !== null
   const failedIndices = orderedIndices.filter(idx => {
     const acc = shards.get(idx)!
-    return acc.code !== 0 && !(stoppedByOperator && acc.code === null)
+    return acc.code !== 0 && !(cutShort && acc.code === null)
   })
   const allPassed =
     hasFinished &&
@@ -1611,13 +1617,14 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
     orderedIndices.every(idx => shards.get(idx)!.code === 0)
 
   const headerParts = [
-    `CI ${allPassed ? 'passed' : stoppedByOperator ? 'stopped' : 'failed'}`,
+    `CI ${allPassed ? 'passed' : stoppedByOperator ? 'stopped' : detached !== null ? 'not followed to its end' : 'failed'}`,
     `(${[runnerId ?? 'runner', formatSeconds(elapsedMs), formatUsd(estimatedComputeUsd)].join(', ')})`,
     `· log: ${logPath}`,
   ]
   const lines: string[] = [headerParts.join(' ')]
+  if (detached !== null) lines.push(detached)
 
-  const fixedLines = 1 + orderedIndices.length
+  const fixedLines = lines.length + orderedIndices.length
   const detailBudget = Math.max(0, MAX_SUMMARY_LINES - fixedLines)
   const perFailedBudget =
     failedIndices.length > 0
@@ -1631,7 +1638,7 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
     const verdictWord = acc.code === null ? `incomplete (${finishedReason})` : passed ? 'pass (exit 0)' : `fail (exit ${acc.code})`
     lines.push(`shard ${idx + 1}/${effectiveTotal}: ${verdictWord}, ${formatSeconds(acc.wallMs)}, ${formatUsd(shardUsd)}`)
 
-    if (!passed && !(stoppedByOperator && acc.code === null) && perFailedBudget > 0) {
+    if (!passed && !(cutShort && acc.code === null) && perFailedBudget > 0) {
       let used = 0
       if (acc.failedTests.length > 0 && used < perFailedBudget) {
         lines.push(`  failed: ${acc.failedTests.join(', ')}`)

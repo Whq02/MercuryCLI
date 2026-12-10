@@ -158,7 +158,7 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
     }
     code = await start(['ci', ...args], { cwd: grant.repo, signal: stop.signal, write: line => keep(JSON.parse(line) as Record<string, unknown>), print: text => { said.push(text) } })
     const leased = rows.find(row => row.type === 'lease')
-    const ended = rows.find(row => row.type === 'finished')
+    const ended = rows.find(row => row.type === 'finished' || row.type === 'detached')
     const told = said.join('\n')
     send({ say: [...(ended === undefined ? [] : [summarizeCloudCiRun(rows, log)]), ...(ended?.reason === 'operator' ? [words.stopped(leased?.vendor)] : []), told.length > SAID_MAX ? told.slice(0, SAID_MAX) + '…' : told].filter(Boolean).join('\n') })
   } catch (error) {
