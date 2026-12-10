@@ -2,6 +2,7 @@ import { existsSync, writeFileSync } from 'node:fs'
 import { featureReached } from '../platform/substrate/featureReached.js'
 import { Command as CommanderCommand } from 'commander'
 import {
+  getIsInteractive,
   getSessionId,
   setClientType,
   setSessionExtensions,
@@ -222,7 +223,7 @@ async function run(): Promise<void> {
     stopTimeout(slowBootNote)
     await init()
     profileCheckpoint('preAction_after_init')
-    if (resolveTerminalExperience().terminalTitle.effective) {
+    if (actionCommand === program && getIsInteractive() && resolveTerminalExperience().terminalTitle.effective) {
       process.title = 'mercury'
     }
     initSinks()

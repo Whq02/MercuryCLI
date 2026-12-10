@@ -4,7 +4,7 @@ export type AcceptedInput =
   | { kind: 'prompt'; content: string | ContentBlockParam[]; schema?: Record<string, unknown>; id?: string; priority?: 'now' | 'next' | 'later'; sentAt?: string; origin?: unknown }
   | { kind: 'shell'; command: string; id?: string; priority?: 'now' | 'next' | 'later'; sentAt?: string; origin?: unknown }
   | { kind: 'note'; to: string; content: string; id?: string }
-  | { kind: 'outside-report'; sender: string; content: string; id?: string }
+  | { kind: 'outside-report'; sender: string; sentBy?: string; content: string; id?: string }
 export type InputVerdict = { accepted: true } | { accepted: false; reason: 'duplicate' }
 import type { QueuedCommand } from '../../screen/composer/input-core/textInput.js'
 import type { ParamsOf } from '../runner-wire/methods.js'
@@ -97,7 +97,7 @@ export async function acceptInput(input: AcceptedInput, ports: RunnerPorts): Pro
     enqueue({
       value: input.content,
       mode: 'task-notification',
-      origin: { kind: 'outside-report', sender: input.sender, via: 'mcp-server' },
+      origin: { kind: 'outside-report', sender: input.sender, via: 'mcp-server', ...(input.sentBy === undefined ? {} : { sentBy: input.sentBy }) },
       priority: 'next',
       ridesNextWords: true,
       skipSlashCommands: true,
@@ -154,7 +154,7 @@ export async function acceptInputRow(row: InputRow, ports: RunnerPorts): Promise
   if (empty !== null) throw invalidParams(SESSION_VERBS.sendWords.runner.name, [{ path: [row.type === 'shell' ? 'command' : 'content'], message: empty }])
   const schemaRefusal = promptSchemaRefusal(row)
   if (schemaRefusal !== null) throw invalidParams(SESSION_VERBS.sendWords.runner.name, [{ path: ['schema'], message: schemaRefusal }])
-  if (row.type === 'outside-report') return acceptInput({ kind: 'outside-report', sender: row.sender, content: row.content, ...(row.id !== undefined ? { id: row.id } : {}) })
+  if (row.type === 'outside-report') return acceptInput({ kind: 'outside-report', sender: row.sender, ...(row.sent_by !== undefined ? { sentBy: row.sent_by } : {}), content: row.content, ...(row.id !== undefined ? { id: row.id } : {}) })
   if (row.type === 'note') return acceptInput({ kind: 'note', to: row.to, content: row.content, ...(row.id !== undefined ? { id: row.id } : {}) })
   const stamp = {
     ...(row.id !== undefined ? { id: row.id } : {}),
