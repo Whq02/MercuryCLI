@@ -27,8 +27,8 @@
 ## Before you start
 
 - **Python 3.11 or later.** The package is typed (`py.typed`) and has no dependencies.
-- **Mercury CLI, installed and signed in.** The SDK finds your install and uses its configuration and credentials.
 - **On Linux, the `libatomic` library**: the package `libatomic1` on Debian and Ubuntu (`apt-get install libatomic1`), `libatomic` on Fedora and RHEL.
+- **Mercury CLI, installed and signed in.** The SDK finds your install and uses its configuration and credentials.
 
 ```sh
 curl -fsSL https://mercury-cli.ai/install | sh

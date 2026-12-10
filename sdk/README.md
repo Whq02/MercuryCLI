@@ -28,8 +28,8 @@
 
 - **Node.js 22 or later.** The package is ES modules only: set `"type": "module"` in your `package.json` (`npm pkg set type=module`) or name your file `.mjs`. From a CommonJS file, load it with `await import('mercury-cli-sdk')`; `require('mercury-cli-sdk')` works from Node.js 22.12.
 - **TypeScript 5.2 or later with `@types/node`**, if you write TypeScript.
-- **Mercury CLI, installed and signed in.** The SDK finds your install and uses its configuration and credentials.
 - **On Linux, the `libatomic` library**: the package `libatomic1` on Debian and Ubuntu (`apt-get install libatomic1`), `libatomic` on Fedora and RHEL.
+- **Mercury CLI, installed and signed in.** The SDK finds your install and uses its configuration and credentials.
 
 ```sh
 curl -fsSL https://mercury-cli.ai/install | sh
