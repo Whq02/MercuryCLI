@@ -7,9 +7,11 @@ export const NATIVE_EXPORTS = {
     tty: [
       'adoptOrphans',
       'jobAssign',
+      'jobAwaitAlone',
       'jobCreate',
       'jobOpen',
       'jobProcesses',
+      'jobQueryOnly',
       'jobsHolding',
       'ownProcessGroup',
       'peerProcess',
@@ -95,9 +97,11 @@ export const NATIVE_EXPORTS = {
     tty: [
       'adoptOrphans',
       'jobAssign',
+      'jobAwaitAlone',
       'jobCreate',
       'jobOpen',
       'jobProcesses',
+      'jobQueryOnly',
       'jobsHolding',
       'ownProcessGroup',
       'peerProcess',
@@ -174,9 +178,11 @@ export const NATIVE_EXPORTS = {
   win32: {
     tty: [
       'jobAssign',
+      'jobAwaitAlone',
       'jobCreate',
       'jobOpen',
       'jobProcesses',
+      'jobQueryOnly',
       'jobsHolding',
       'ownProcessGroup',
       'reclaimTerminal',

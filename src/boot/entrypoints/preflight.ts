@@ -8,6 +8,8 @@ import { consoleNeedsUtf8Codepage } from '../../platform/host-os/terminal.js'
 import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/nodePolicy.js'
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
 
+const STARTS_NOTHING = new Set(['trust', 'version', 'help'])
+
 function sessionJobEntry(): Promise<typeof import('./sessionJobHold.js')> {
   const self = fileURLToPath(import.meta.url)
   return import(pathToFileURL(join(dirname(self), self.endsWith('.mjs') ? 'session-job.mjs' : 'sessionJobHold.ts')).href)
@@ -29,10 +31,17 @@ async function armCompileCache(home: string): Promise<void> {
 
 export async function preflight(): Promise<void> {
   let args = process.argv.slice(2)
-  if (args[0] === '--hold-session-job') return (await sessionJobEntry()).keepSessionJob(args[1])
+  if (process.platform === 'win32' && args[0] === '--hold-session-job') return (await sessionJobEntry()).keepSessionJob(args[1])
   const { inspectSessionArgs, isInstallDryRunArgv, processDoorFlag, startsASession } = await import('../sessionArgs.js')
   const invocation = inspectSessionArgs(args)
-  if (process.platform === 'win32' && (startsASession(invocation) || (invocation.runner && !invocation.outputRequest))) (await sessionJobEntry()).holdSessionJob()
+  if (process.platform === 'win32' && !invocation.outputRequest && !STARTS_NOTHING.has(invocation.command ?? '')) {
+    const refused = (await sessionJobEntry()).holdSessionJob()
+    if (refused !== null) {
+      writeSync(2, `Mercury did not start: it could not put itself in a process job of its own (${refused}). On Windows that job is how mercury trust and the cloud's yes tell this session's tool shells from your own terminal.\n`)
+      process.exitCode = 1
+      return
+    }
+  }
   const projectGiven = args[0] === '--project' || args[0]?.startsWith('--project=') === true
   if (projectGiven) {
     try {

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'nod
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { getOriginalCwd } from '../../boot/process-state/processState.js'
+import { directoryIdentity } from '../../daemon/control/directoryIdentity.js'
 import { isConfigReadingAllowed } from '../config/globalConfig.js'
 import { checkHasTrustDialogAccepted, isPathTrusted } from '../config/trust.js'
 import { getMercuryHome } from '../environment/envUtils.js'
@@ -33,7 +34,7 @@ export type ConsentChange = { file: ConsentFile; path: string; digest: string; r
 
 const toldPending = new Map<string, string>()
 
-export function projectConsentFolder(home: string = getMercuryHome()): string {
+export function projectConsentFolder(home: string = directoryIdentity(getMercuryHome()).canonical): string {
   return join(home, 'project-consent')
 }
 

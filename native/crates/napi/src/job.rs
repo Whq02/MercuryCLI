@@ -41,6 +41,16 @@ pub fn job_assign(job: u32, pid: u32) -> Option<String> {
 }
 
 #[export(namespace = "tty")]
+pub fn job_query_only(job: u32) -> Option<String> {
+    imp::query_only(job).err()
+}
+
+#[export(namespace = "tty")]
+pub fn job_await_alone(job: u32) -> Option<String> {
+    imp::await_alone(job).err()
+}
+
+#[export(namespace = "tty")]
 pub fn job_processes(job: u32) -> JobProcessesAnswer {
     match imp::processes(job) {
         Ok(processes) => JobProcessesAnswer { processes: Some(processes), reason: None },
@@ -70,10 +80,19 @@ mod imp {
     const PROCESS_TERMINATE: u32 = 0x0001;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION: i32 = 1;
+    const JOB_OBJECT_BASIC_PROCESS_ID_LIST: i32 = 3;
     const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
     const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    const ERROR_FILE_NOT_FOUND: u32 = 2;
     const ERROR_ALREADY_EXISTS: u32 = 183;
     const STATUS_NO_MORE_ENTRIES: i32 = 0x8000_001A_u32 as i32;
+    const STATUS_BUFFER_TOO_SMALL: i32 = 0xC000_0023_u32 as i32;
+    const STATUS_BUFFER_OVERFLOW: i32 = 0x8000_0005_u32 as i32;
+    const ERROR_MORE_DATA: u32 = 234;
+    const MAXIMUM_WAIT_OBJECTS: usize = 64;
+    const WAIT_FAILED: u32 = 0xFFFF_FFFF;
+    const INFINITE: u32 = 0xFFFF_FFFF;
+    const LISTING_RETRY_MS: u32 = 100;
     const OWNER_QUERY_ONLY: &str = "D:P(A;;0x100004;;;OW)";
 
     #[repr(C)]
@@ -147,6 +166,9 @@ mod imp {
         fn IsProcessInJob(process: Handle, job: Handle, result: *mut i32) -> i32;
         fn QueryInformationJobObject(job: Handle, class: i32, info: *mut c_void, length: u32, returned: *mut u32) -> i32;
         fn GetCurrentProcess() -> Handle;
+        fn DuplicateHandle(source_process: Handle, source: Handle, target_process: Handle, target: *mut Handle, access: u32, inherit: i32, options: u32) -> i32;
+        fn WaitForMultipleObjects(count: u32, handles: *const Handle, all: i32, milliseconds: u32) -> u32;
+        fn Sleep(milliseconds: u32);
         fn GetCurrentProcessId() -> u32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
         fn CloseHandle(handle: Handle) -> i32;
@@ -260,6 +282,61 @@ mod imp {
         Ok(accounting.active_processes)
     }
 
+    pub fn query_only(id: u32) -> Result<(), String> {
+        let mut jobs = JOBS.lock().map_err(|_| "the job table is poisoned".to_string())?;
+        let slot = id.checked_sub(1).and_then(|at| jobs.get_mut(at as usize)).ok_or_else(|| format!("no job {id} is held here"))?;
+        let mut narrowed: Handle = std::ptr::null_mut();
+        let own = unsafe { GetCurrentProcess() };
+        if unsafe { DuplicateHandle(own, *slot as Handle, own, &mut narrowed, JOB_OBJECT_QUERY | SYNCHRONIZE, 0, 0) } == 0 {
+            return Err(failed("DuplicateHandle"));
+        }
+        unsafe { CloseHandle(*slot as Handle) };
+        *slot = narrowed as usize;
+        Ok(())
+    }
+
+    fn others(job: Handle) -> Result<Vec<u32>, String> {
+        let mut slots = 64usize;
+        loop {
+            let mut words = vec![0u64; 1 + slots];
+            let length = (words.len() * 8) as u32;
+            let read = unsafe { QueryInformationJobObject(job, JOB_OBJECT_BASIC_PROCESS_ID_LIST, words.as_mut_ptr().cast(), length, std::ptr::null_mut()) } != 0;
+            if !read && unsafe { GetLastError() } != ERROR_MORE_DATA {
+                return Err(failed("QueryInformationJobObject"));
+            }
+            let assigned = (words[0] & 0xFFFF_FFFF) as usize;
+            let listed = ((words[0] >> 32) as usize).min(slots);
+            if !read || assigned > listed {
+                slots = assigned.max(slots * 2);
+                continue;
+            }
+            let own = u64::from(unsafe { GetCurrentProcessId() });
+            return Ok(words[1..1 + listed].iter().copied().filter(|pid| *pid != own).map(|pid| pid as u32).collect());
+        }
+    }
+
+    pub fn await_alone(id: u32) -> Result<(), String> {
+        let job = held(id)?;
+        loop {
+            let pids = others(job)?;
+            if pids.is_empty() {
+                return Ok(());
+            }
+            let handles: Vec<Handle> = pids.iter().take(MAXIMUM_WAIT_OBJECTS).map(|pid| unsafe { OpenProcess(SYNCHRONIZE, 0, *pid) }).filter(|process| !process.is_null()).collect();
+            if handles.is_empty() {
+                unsafe { Sleep(LISTING_RETRY_MS) };
+                continue;
+            }
+            let waited = unsafe { WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, INFINITE) };
+            for process in &handles {
+                unsafe { CloseHandle(*process) };
+            }
+            if waited == WAIT_FAILED {
+                return Err(failed("WaitForMultipleObjects"));
+            }
+        }
+    }
+
     fn named_objects() -> Result<Vec<u16>, String> {
         let mut session = 0u32;
         if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0 {
@@ -291,11 +368,16 @@ mod imp {
         let mut context = 0u32;
         let mut restart = 1u8;
         let outcome = loop {
-            let status = unsafe { NtQueryDirectoryObject(directory, buffer.as_mut_ptr().cast(), (buffer.len() * 8) as u32, 1, restart, &mut context, std::ptr::null_mut()) };
-            restart = 0;
+            let mut needed = 0u32;
+            let status = unsafe { NtQueryDirectoryObject(directory, buffer.as_mut_ptr().cast(), (buffer.len() * 8) as u32, 1, restart, &mut context, &mut needed) };
             if status == STATUS_NO_MORE_ENTRIES {
                 break Ok(names);
             }
+            if (status == STATUS_BUFFER_TOO_SMALL || status == STATUS_BUFFER_OVERFLOW) && needed as usize > buffer.len() * 8 {
+                buffer = vec![0u64; (needed as usize).div_ceil(8)];
+                continue;
+            }
+            restart = 0;
             if status < 0 {
                 break Err(format!("NtQueryDirectoryObject failed with status {:#x}", status as u32));
             }
@@ -311,20 +393,31 @@ mod imp {
 
     pub fn holding(pid: u32, prefix: &str) -> Result<Vec<String>, String> {
         let (process, opened) = process_handle(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
-        let outcome = job_names(prefix).map(|names| {
-            names
-                .into_iter()
-                .filter(|name| {
-                    let job = unsafe { OpenJobObjectW(JOB_OBJECT_QUERY, 0, local(name).as_ptr()) };
-                    if job.is_null() {
-                        return false;
+        let outcome = job_names(prefix).and_then(|names| {
+            let mut inside = Vec::new();
+            let mut unread = None;
+            for name in names {
+                let job = unsafe { OpenJobObjectW(JOB_OBJECT_QUERY, 0, local(&name).as_ptr()) };
+                if job.is_null() {
+                    if unsafe { GetLastError() } != ERROR_FILE_NOT_FOUND {
+                        unread.get_or_insert_with(|| failed(&format!("opening the job {name}")));
                     }
-                    let mut inside = 0i32;
-                    let asked = unsafe { IsProcessInJob(process, job, &mut inside) } != 0;
-                    unsafe { CloseHandle(job) };
-                    asked && inside != 0
-                })
-                .collect()
+                    continue;
+                }
+                let mut held = 0i32;
+                let asked = unsafe { IsProcessInJob(process, job, &mut held) } != 0;
+                if !asked {
+                    unread.get_or_insert_with(|| failed(&format!("asking the job {name} about process {pid}")));
+                }
+                unsafe { CloseHandle(job) };
+                if asked && held != 0 {
+                    inside.push(name);
+                }
+            }
+            match unread {
+                Some(reason) if inside.is_empty() => Err(reason),
+                _ => Ok(inside),
+            }
         });
         if opened {
             unsafe { CloseHandle(process) };
@@ -350,6 +443,14 @@ mod imp {
     }
 
     pub fn processes(_job: u32) -> Result<u32, String> {
+        Err(UNSUPPORTED.to_string())
+    }
+
+    pub fn query_only(_job: u32) -> Result<(), String> {
+        Err(UNSUPPORTED.to_string())
+    }
+
+    pub fn await_alone(_job: u32) -> Result<(), String> {
         Err(UNSUPPORTED.to_string())
     }
 

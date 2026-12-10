@@ -1,7 +1,7 @@
 import { sessionJobsHolding, sessionOfJob } from '../processes/sessionJob.js'
 
 export type RunnerHolding = { readonly runner: number; readonly session: string }
-export type HoldingRead = (pid: number, forebears: readonly number[], runnerSession: (pid: number) => string | undefined) => RunnerHolding | undefined
+export type HoldingRead = (pid: number, forebears: readonly number[], runnerSession: (pid: number) => string | undefined) => RunnerHolding | { readonly unread: string } | undefined
 
 const byAncestry: HoldingRead = (_pid, forebears, runnerSession) => {
   for (const runner of forebears) {
@@ -12,7 +12,9 @@ const byAncestry: HoldingRead = (_pid, forebears, runnerSession) => {
 }
 
 const byJob: HoldingRead = (pid, _forebears, runnerSession) => {
-  for (const job of sessionJobsHolding(pid) ?? []) {
+  const jobs = sessionJobsHolding(pid)
+  if ('reason' in jobs) return { unread: jobs.reason }
+  for (const job of jobs.names) {
     const runner = sessionOfJob(job)
     const session = runner === null ? undefined : runnerSession(runner)
     if (runner !== null && session !== undefined) return { runner, session }

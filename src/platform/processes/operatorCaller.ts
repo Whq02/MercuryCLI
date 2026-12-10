@@ -90,8 +90,11 @@ function insideOf(table: Map<number, ProcessRow>, pid: number): string | null {
 
 async function insideMercury(): Promise<string | null> {
   if (toolShellStamped()) return 'it runs in a Mercury tool shell or hook'
-  const jobs = sessionJobsHolding(process.pid)
-  if (jobs !== null) return jobs[0] === undefined ? null : `it runs under Mercury session ${sessionOfJob(jobs[0])}`
+  if (process.platform === 'win32') {
+    const jobs = sessionJobsHolding(process.pid)
+    if ('reason' in jobs) return `whether it runs under a Mercury session cannot be told (${jobs.reason})`
+    return jobs.names[0] === undefined ? null : `it runs under Mercury session ${sessionOfJob(jobs.names[0])}`
+  }
   const table = await processTable()
   if (table === null) return UNREADABLE
   return (await underThisHome(table, process.pid)) ?? insideOf(table, process.pid)
@@ -107,7 +110,7 @@ export async function judgePeer(peer: PeerProcess, runnerSession: (pid: number) 
   if (row === undefined) return { inside: `process ${peer.pid} ended before it could be told apart from a Mercury session`, session: null }
   if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return { inside: `process ${peer.pid} is not the process that connected: its number now names another process`, session: null }
   const held = holdingRunner()(peer.pid, forebears(table, peer.pid), runnerSession)
-  if (held !== undefined) return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
+  if (held !== undefined) return 'unread' in held ? { inside: `whether it runs under a Mercury session cannot be told (${held.unread})`, session: null } : { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
   return { inside: (await underThisHome(table, peer.pid)) ?? insideOf(table, peer.pid), session: null }
 }
 
@@ -134,10 +137,11 @@ function sessionIn(table: Map<number, ProcessRow>, pid: number): string | null {
 }
 
 async function sessionOfProcess(pid: number): Promise<string | null> {
-  const jobs = sessionJobsHolding(pid)
-  if (jobs !== null) {
+  if (process.platform === 'win32') {
+    const jobs = sessionJobsHolding(pid)
+    if ('reason' in jobs) return null
     const sessions = recordedSessionStarts()
-    const holders = jobs.flatMap(job => sessions.get(sessionOfJob(job) ?? 0) ?? [])
+    const holders = jobs.names.flatMap(job => sessions.get(sessionOfJob(job) ?? 0) ?? [])
     return holders.sort((a, b) => b.startedAt - a.startedAt)[0]?.sessionId ?? null
   }
   const table = await processTable()

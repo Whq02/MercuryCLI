@@ -50,7 +50,7 @@ export function topAllowlist(target, floor, chunks = []) {
     ...chunks,
     'crew-board.mjs',
     'shell-parent-guard.mjs',
-    'session-job.mjs',
+    ...(isWin ? ['session-job.mjs'] : []),
     'local-engine.mjs',
     'manifest.json',
     'vendor',

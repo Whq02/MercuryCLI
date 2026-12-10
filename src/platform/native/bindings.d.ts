@@ -185,6 +185,7 @@ export declare namespace tty {
     reason?: string
   }
   export function jobAssign(job: number, pid: number): string | null
+  export function jobAwaitAlone(job: number): string | null
   export function jobCreate(name: string | undefined | null, killOnClose: boolean): tty.JobAnswer
   export interface JobNamesAnswer {
     names: Array<string>
@@ -196,6 +197,7 @@ export declare namespace tty {
     processes?: number
     reason?: string
   }
+  export function jobQueryOnly(job: number): string | null
   export function jobsHolding(pid: number, prefix: string): tty.JobNamesAnswer
   export function ownProcessGroup(): tty.ProcessGroupAnswer
   export function peerProcess(fd: number): tty.PeerProcessAnswer

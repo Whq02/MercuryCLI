@@ -8,7 +8,8 @@ import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { handOverSessionJob, ownSessionJob } from '../../platform/processes/sessionJob.js'
+import { gracefulShutdown } from '../../platform/processes/gracefulShutdown.js'
+import { ownSessionJob } from '../../platform/processes/sessionJob.js'
 import { recordToolShellsWith } from '../../platform/shell/parentGuard.js'
 
 type SessionKind = 'interactive' | 'headless'
@@ -47,15 +48,13 @@ async function patchOwnRecord(patch: Partial<SessionRecord>): Promise<void> {
   }
 }
 
-function holdOnWindows(): void {
-  const job = ownSessionJob()
-  if (job === undefined) logForDebugging("concurrentSessions: this session's tool shells are in no process job of its own", { level: 'warn' })
-  else registerCleanup(() => handOverSessionJob(job))
-}
-
 export async function registerSession(kind: SessionKind): Promise<boolean> {
+  if (process.platform === 'win32' && ownSessionJob() === undefined) {
+    process.stderr.write("This session holds no process job of its own, so it does not go on: on Windows that job is how mercury trust and the cloud's yes tell its tool shells from your own terminal.\n")
+    await gracefulShutdown(1)
+    return false
+  }
   registerCleanup(() => unlinkQuietly(recordPathOf(process.pid)))
-  if (process.platform === 'win32') holdOnWindows()
   recordToolShellsWith(noteToolShells)
   try {
     const dir = sessionsDir()
