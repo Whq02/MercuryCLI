@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Box, Text, type useInput } from '../../themedRenderer.js'
 import type { CommandResultDisplay } from '../../../commands/catalogue/commands.js'
-import type { useMergedTools } from '../../../tools/kit/useMergedTools.js'
+import type { useMergedTools } from '../../chat/useMergedTools.js'
 import type { AgentEstateEntry } from '../../../crew/agents/resolver.js'
 import {
   setAgentDisabled,
