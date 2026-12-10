@@ -11,7 +11,7 @@ import {
   CRON_LIST_TOOL_NAME,
   cronToolsMountable,
 } from './prompt.js'
-import { renderListResultMessage, renderListToolUseMessage } from './rows.js'
+import { CRON_LIST_TOOL_META } from '../kit/meta/cron.js'
 
 const inputSchema = lazySchema(() => z.strictObject({}))
 type InputSchema = ReturnType<typeof inputSchema>
@@ -48,11 +48,12 @@ function rosterPushedWords(pushedAtMs: number | undefined): string {
 
 export const CronListTool: Tool<InputSchema, ListOutput> = buildTool({
   name: CRON_LIST_TOOL_NAME,
+  userFacingName: CRON_LIST_TOOL_META.userFacingName,
   searchHint: 'list the active schedules',
   shouldDefer: true,
   maxResultSizeChars: 100_000,
   isEnabled: () => cronToolsMountable(),
-  isReadOnly: () => true,
+  isReadOnly: CRON_LIST_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   get inputSchema(): InputSchema {
     return inputSchema()
@@ -136,6 +137,4 @@ export const CronListTool: Tool<InputSchema, ListOutput> = buildTool({
       content: `${lines.join('\n')}${footer}`,
     }
   },
-  renderToolUseMessage: renderListToolUseMessage,
-  renderToolResultMessage: renderListResultMessage,
 } satisfies ToolDef<InputSchema, ListOutput>)

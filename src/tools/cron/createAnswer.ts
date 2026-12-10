@@ -1,4 +1,4 @@
-import { SATURN_SCHEDULE_CAP } from '../../daemon/saturn/saturn.js'
+import { SATURN_SCHEDULE_CAP } from '../../daemon/saturn/secretRefusal.js'
 import type { ScheduleEditAnswer } from '../../daemon/saturn/sessionScheduleBridge.js'
 import type { CreateOutput } from './CronCreateTool.js'
 import { createLocalTime, createUntil } from './createTime.js'

@@ -40,12 +40,7 @@ import {
   stageSelection,
   verifyPlan,
 } from '../../platform/git-graph/plan.js'
-import {
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  userFacingName,
-} from './rows.js'
+import { GIT_TOOL_META } from '../kit/meta/git.js'
 
 const OPS = [
   'status',
@@ -651,7 +646,7 @@ export const GitTool = buildTool({
   async prompt() {
     return `Inspect local repositories${repoHostDiscoveryEnabled() ? ' and hosted reviews/checks' : ''}; stage exact changes; preview/apply commit groups. Bounded records, stable hunk/plan ids. No fetch, push, history rewrite or worktree-content discard.`
   },
-  userFacingName,
+  userFacingName: GIT_TOOL_META.userFacingName,
   shouldDefer: true,
   straightQuoteInputs: ['paths', 'files', 'path', 'file', 'cwd'],
   get inputSchema(): SchemaType {
@@ -663,9 +658,7 @@ export const GitTool = buildTool({
   isConcurrencySafe(input: Input) {
     return !MUTATING_OPS.has(input?.op)
   },
-  isReadOnly(input: Input) {
-    return !MUTATING_OPS.has(input?.op)
-  },
+  isReadOnly: GIT_TOOL_META.isReadOnly,
   getPath(input: Input) {
     return namedFolder(input)
   },
@@ -829,9 +822,6 @@ export const GitTool = buildTool({
       content: output.result,
     }
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText({ result }) {
     return result
   },

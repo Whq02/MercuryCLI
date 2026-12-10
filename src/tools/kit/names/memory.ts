@@ -2,6 +2,7 @@ export const RETAIN_TOOL_NAME = 'Retain'
 export const RECALL_TOOL_NAME = 'Recall'
 export const REFLECT_TOOL_NAME = 'Reflect'
 export const CORRECT_TOOL_NAME = 'Correct'
+export const RULE_CARD_KEEP = 'keepRule'
 
 export const RETAIN_DESCRIPTION =
   'Store durable facts into project memory; a rule the user asks Mercury to remember about how to work with them is pinned in their words and on the shelf at once (a project convention about the code goes to the instruction file instead). Replacing a rule the user asked for puts a yes/no card to them first (under sovereign, no card). Per-item outcomes — a failed store is reported, never swallowed.'
