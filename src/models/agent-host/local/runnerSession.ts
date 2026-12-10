@@ -124,7 +124,8 @@ export async function followRunner(place: RunnerPlace, door: RelayDoor, hooks: F
             writeFileSync(configFile, await resolveRelaySshConfig(strictTarget, attemptSignal), { mode: 0o600 })
             return { sshArgs: relaySshArgs(strictTarget, configFile, socket, door.socket) }
           }
-          return { sshArgs: runnerSshArgs(strictTarget), close: openRelayMux(strictTarget, socket, runtime!, door.accept).close }
+          const mux = openRelayMux(strictTarget, socket, runtime!, door.accept)
+          return { sshArgs: runnerSshArgs(strictTarget), close: mux.close, ended: mux.ended }
         },
         onAttemptError: (said, notes) => {
           if (/remote port forwarding failed|administratively prohibited/i.test(said + notes)) {

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
-import { getCachedPowerShellPath } from '../../platform/shell/powershellDetection.js'
+import { powerShellPath } from '../../platform/shell/powershellDetection.js'
 import { foldPathCase } from '../../platform/host-os/paths.js'
 import { processStartProbeKind } from '../../platform/host-os/processes.js'
 
@@ -10,7 +10,7 @@ const READ_WAIT_MS = 4_000
 
 async function commandLineOf(pid: number, platform: NodeJS.Platform): Promise<string | null> {
   const cim = processStartProbeKind(platform) === 'win32-cim'
-  const file = cim ? (await getCachedPowerShellPath()) ?? 'powershell.exe' : 'ps'
+  const file = cim ? powerShellPath() ?? 'powershell.exe' : 'ps'
   return new Promise(done => {
     const args = cim
       ? ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`]

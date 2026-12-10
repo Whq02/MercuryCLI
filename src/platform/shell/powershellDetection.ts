@@ -1,7 +1,9 @@
-import { existsSync, statSync } from 'node:fs'
-import { realpathSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
+import { hostEnv } from '../environment/hostEnv.js'
 import { getPlatform } from '../environment/platform.js'
-import { which } from '../processes/which.js'
+import { whichSync } from '../processes/which.js'
 import { passedOver } from '../errors/passedOver.js'
 
 type PowerShellEdition = 'core' | 'desktop'
@@ -20,38 +22,53 @@ function isUnderSnap(path: string): boolean {
   return path.startsWith('/snap/') || resolveSymlink(path).startsWith('/snap/')
 }
 
-async function findPowerShell(): Promise<string | null> {
-  const pwsh = await which('pwsh')
-  if (pwsh) {
-    if (getPlatform() === 'linux' && isUnderSnap(pwsh)) {
-      for (const candidate of LINUX_NON_SNAP_CANDIDATES) {
-        if (!existsSync(candidate)) continue
-        try {
-          if (!statSync(candidate).isFile()) continue
-        } catch (error) {
-          passedOver(error)
-          continue
-        }
-        if (!isUnderSnap(candidate)) return candidate
-      }
-    }
-    return pwsh
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch (error) {
+    passedOver(error)
+    return false
   }
-  const powershell = await which('powershell')
-  return powershell ?? null
 }
 
-let cachedPowerShellPath: Promise<string | null> | null = null
-
-export function getCachedPowerShellPath(): Promise<string | null> {
-  if (cachedPowerShellPath === null) {
-    cachedPowerShellPath = findPowerShell()
+function candidates(): string[] {
+  if (getPlatform() === 'windows') {
+    const env = hostEnv()
+    const listed = [
+      ...(env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => join(dir, 'pwsh.exe')),
+      join(env.ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe'),
+      join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ]
+    return [...new Set(listed.filter(exe => existsSync(exe)))]
   }
-  return cachedPowerShellPath
+  const pwsh = whichSync('pwsh')
+  const powershell = whichSync('powershell')
+  const nonSnap = pwsh !== null && getPlatform() === 'linux' && isUnderSnap(pwsh) ? LINUX_NON_SNAP_CANDIDATES.filter(candidate => isFile(candidate) && !isUnderSnap(candidate)) : []
+  return [...nonSnap, ...(pwsh === null ? [] : [pwsh]), ...(powershell === null ? [] : [powershell])]
 }
 
-export async function getPowerShellEdition(): Promise<PowerShellEdition | null> {
-  const path = await getCachedPowerShellPath()
+function starts(exe: string): boolean {
+  try {
+    const child = spawn(exe, ['-NoProfile', '-NonInteractive', '-Command', 'exit'], { stdio: 'ignore', windowsHide: true })
+    child.on('error', passedOver)
+    if (child.pid === undefined) return false
+    child.kill()
+    return true
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
+}
+
+let found: string | null | undefined
+
+export function powerShellPath(): string | null {
+  if (found === undefined) found = candidates().find(starts) ?? null
+  return found
+}
+
+export function getPowerShellEdition(): PowerShellEdition | null {
+  const path = powerShellPath()
   if (path === null) return null
   const base = (path.split(/[\\/]/).pop() ?? '').toLowerCase().replace(/\.exe$/, '')
   return base === 'pwsh' ? 'core' : 'desktop'
