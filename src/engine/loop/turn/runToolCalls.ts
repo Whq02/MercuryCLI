@@ -13,6 +13,7 @@ import { turnCutResultText, type TurnCut } from '../../message-shapes/rejectionT
 import type { Terminal } from '../../turn-entry/transitions.js'
 import type { RunEvent } from '../events.js'
 import type { EventMint, IterationState, RunCtx, TurnDecision } from './turnState.js'
+import { appendTurnHistoryRow } from './turnHistory.js'
 import { emitSyntheticSettlements } from './streamModel.js'
 
 const MAX_TURNS_CUT: TurnCut = { kind: 'cut', detail: 'the turn budget was spent' }
@@ -79,12 +80,12 @@ export async function* runToolCalls(run: RunCtx, iter: IterationState): AsyncGen
     }
     updatedToolUseContext = { ...update.newContext, callChain: iter.callChain }
     if (message === undefined) continue
-    yield toolUpdateEvent(message, emit)
     if (message.type === 'attachment') {
       if (message.attachment.type === 'hook' && message.attachment.outcome === 'stop') shouldPreventContinuation = true
-      iter.toolResults.push(message)
+      yield* appendTurnHistoryRow(iter.toolResults, message, emit)
       continue
     }
+    yield toolUpdateEvent(message, emit)
     for (const row of normalizeMessagesForAPI([message], tools)) {
       if (row.type === 'user') iter.toolResults.push(row)
     }
@@ -93,9 +94,11 @@ export async function* runToolCalls(run: RunCtx, iter: IterationState): AsyncGen
   settleMemoryWriteRefusals(run.pendingMemoryWrites, iter.toolUseBlocks.filter(block => !iter.answeredRefusalIds.has(block.id)))
   run.holdMemoryWriteRefusals(iter.allRefusedToolCalls)
   if (iter.refusedToolCalls.length > 0) {
-    const correction = createUserMessage({ content: toolCallRefusalCorrection(iter.refusedToolCalls), isMeta: true })
-    yield emit({ kind: 'hook_message', message: correction })
-    iter.toolResults.push(correction)
+    yield* appendTurnHistoryRow(
+      iter.toolResults,
+      createUserMessage({ content: toolCallRefusalCorrection(iter.refusedToolCalls), isMeta: true }),
+      emit,
+    )
   }
 
   iter.shouldPreventContinuation = shouldPreventContinuation

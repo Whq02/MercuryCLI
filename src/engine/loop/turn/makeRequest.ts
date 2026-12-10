@@ -52,6 +52,7 @@ import { buildPostFoldMessages, ERROR_MESSAGE_USER_ABORT } from '../../compactio
 import { toolToAPISchema } from '../../messages/apiSystemAndToolSchema.js'
 import { declaredRouteOf } from '../../../models/roads/callModelRouter.js'
 import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../../run-owner/resolveOwner.js'
+import { appendTurnHistoryRow, appendTurnHistoryRows } from './turnHistory.js'
 import { planToolPayloadUnseeded, toolsOnTheWire } from '../../../models/roads/toolEconomy.js'
 import { localPromptFitRefusal, localPromptFits } from '../../../models/roads/local/localCallModel.js'
 import { countToolDefinitionTokens, TOOL_TOKEN_COUNT_OVERHEAD } from '../../context-window/analyzeContext.js'
@@ -168,9 +169,12 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
         toolUseContext,
       },
     )
-    for (const row of hookRowsOfResult(digested)) yield emit({ kind: 'attachment', message: createAttachmentMessage(row) })
-    if (digested.answer.contexts.length > 0) {
-      messagesForRequest = [...requestPlan.messages, ...digested.answer.contexts.map(text => createHookContextMessage(text))]
+    const hookRows = hookRowsOfResult(digested).map(row => createAttachmentMessage(row))
+    const contextRows = digested.answer.contexts.map(text => createHookContextMessage(text))
+    if (hookRows.length > 0 || contextRows.length > 0) {
+      messagesForRequest = [...messagesForRequest]
+      yield* appendTurnHistoryRows(messagesForRequest, hookRows, emit)
+      yield* appendTurnHistoryRows(messagesForRequest, contextRows, emit)
     }
   }
 
@@ -178,9 +182,7 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
   const fresh = (requestPlan.reductions.deadThinkingMarks ?? []).filter(mark => known.get(mark.messageId)?.has(mark.blockIndex) !== true)
   const turnRecords: AttachmentMessage[] = []
   if (fresh.length > 0) {
-    const record = createDeadThinkingAttachment(fresh)
-    yield emit({ kind: 'attachment', message: record })
-    turnRecords.push(record)
+    yield* appendTurnHistoryRow(turnRecords, createDeadThinkingAttachment(fresh), emit)
   }
 
   if (pendingOverflow?.rung === 'prune') {

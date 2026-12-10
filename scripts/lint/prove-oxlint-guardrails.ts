@@ -273,6 +273,47 @@ try {
     check('shared-prefix-section-class refuses leaky_scratch declared as project and names it', prefixBadHits.length === 1 && (prefixBadHits[0]?.message ?? '').includes('leaky_scratch'), JSON.stringify(prefixBadHits))
     check('shared-prefix-section-class passes ok_scratch declared as session', prefixGoodHits.length === 0, JSON.stringify(prefixGoodHits))
 
+    const turnDir = join(work, 'src', 'engine', 'loop', 'turn')
+    mkdirSync(turnDir, { recursive: true })
+    const turnBad = join(turnDir, 'badTurn.ts')
+    writeFileSync(
+      turnBad,
+      [
+        "const nudge = createUserMessage({ content: 'go', isMeta: true })",
+        'const next = { messages: [...prev, nudge, createUserMessage({ content: "x", isMeta: true })] }',
+        "function* f(emit: any, row: any, turnRecords: any[]) {",
+        "  turnRecords.push(row)",
+        "  yield emit({ kind: 'hook_message', message: row })",
+        "  yield emit({ kind: 'attachment', message: row })",
+        '}',
+        'void next; void f',
+        '',
+      ].join('\n'),
+    )
+    const turnGood = join(turnDir, 'goodTurn.ts')
+    writeFileSync(
+      turnGood,
+      [
+        "function* f(emit: any, target: any[], row: any) {",
+        "  const nudge = createUserMessage({ content: 'go', isMeta: true })",
+        '  yield* appendTurnHistoryRow(target, nudge, emit)',
+        "  yield emit({ kind: 'attachment', message: createAttachmentMessage({ type: 'max_turns_reached', maxTurns: 1, turnCount: 1 }) })",
+        '  return { messages: [...target] }',
+        '}',
+        'void f',
+        '',
+      ].join('\n'),
+    )
+    const turnRun = runOxlint(CONFIG_PATH, [turnBad, turnGood])
+    const turnBadHits = turnRun.diagnostics.filter(d => d.code === 'mercury(turn-history-through-append)' && d.filename?.endsWith('badTurn.ts'))
+    const turnGoodHits = turnRun.diagnostics.filter(d => d.code === 'mercury(turn-history-through-append)' && d.filename?.endsWith('goodTurn.ts'))
+    check(
+      'turn-history-through-append refuses direct turnRecords.push, hook_message/attachment emit, and un-appended messages: [...] rows naming appendTurnHistoryRow',
+      turnBadHits.length === 5 && turnBadHits.every(d => d.message.includes('appendTurnHistoryRow')),
+      JSON.stringify(turnBadHits),
+    )
+    check('turn-history-through-append passes appendTurnHistoryRow and terminal max_turns_reached', turnGoodHits.length === 0, JSON.stringify(turnGoodHits))
+
     const treeRun = runOxlint(CONFIG_PATH, ['src'])
     check(
       `full src/ lint passes with 0 violations (${treeRun.ms} ms)`,

@@ -81,6 +81,7 @@ import {
   decideToolCallRefusalRecovery,
 } from './judgements.js'
 import { trimChantedIteration, type EventMint, type IterationState, type NextTurn, type RunCtx, type SettledDecision, type TurnDecision } from './turnState.js'
+import { appendTurnHistoryRow, appendTurnHistoryRows, emitStopHookRow } from './turnHistory.js'
 
 const OUTPUT_LIMIT_RECOVERY_TEXT =
   'The reply hit the output ceiling. Carry on from exactly where it stopped — no recap, no apology — in smaller pieces.'
@@ -137,6 +138,7 @@ const EMPTY_STOP_HOOK_RESULT: StopHookGateResult = {
 
 async function* runStopHookGate(
   gen: ReturnType<typeof handleStopHooks>,
+  historyTarget: Message[],
   emit: EventMint,
 ): AsyncGenerator<RunEvent, StopHookGateResult> {
   let result: StopHookGateResult
@@ -147,7 +149,7 @@ async function* runStopHookGate(
         result = r.value
         break
       }
-      yield emit({ kind: 'hook_message', message: r.value })
+      yield* emitStopHookRow(historyTarget, r.value, emit)
     }
   } finally {
     await gen.return(EMPTY_STOP_HOOK_RESULT)
@@ -372,8 +374,10 @@ async function* reasoningOnlyRecovery(run: RunCtx, iter: IterationState, reply: 
       .filter(m => m.isApiErrorMessage !== true)
       .map(m => (capped && m === reasoningOnly.reply ? withReasoningCutMarker(m) : m))
     const nudge = createUserMessage({ content: reasoningOnlyRecoveryNudge(fewerWords), isMeta: true })
+    const nextMessages: Message[] = [...messagesForRequest, ...replies]
+    yield* appendTurnHistoryRow(nextMessages, nudge, emit)
     const next: NextTurn = {
-      messages: [...messagesForRequest, ...replies, nudge],
+      messages: nextMessages,
       toolUseContext,
       autoFoldTracking: tracking,
       maxOutputTokensRecoveryCount,
@@ -412,8 +416,10 @@ async function* maxOutputTokensRecovery(run: RunCtx, iter: IterationState, reply
   })
   if (decision.kind === 'nudge') {
     const nudge = createUserMessage({ content: OUTPUT_LIMIT_RECOVERY_TEXT, isMeta: true })
+    const nextMessages: Message[] = [...messagesForRequest, ...assistantMessages]
+    yield* appendTurnHistoryRow(nextMessages, nudge, emit)
     const next: NextTurn = {
-      messages: [...messagesForRequest, ...assistantMessages, nudge],
+      messages: nextMessages,
       toolUseContext,
       autoFoldTracking: tracking,
       maxOutputTokensRecoveryCount: decision.attempt,
@@ -472,8 +478,10 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
         content: streamFaultRecoveryContent(replyTextOf(assistantMessages)),
         isMeta: true,
       })
+      const nextMessages: Message[] = [...messagesForRequest, ...assistantMessages.filter(m => m.isApiErrorMessage !== true)]
+      yield* appendTurnHistoryRow(nextMessages, recoveryMessage, emit)
       const next: NextTurn = {
-        messages: [...messagesForRequest, ...assistantMessages.filter(m => m.isApiErrorMessage !== true), recoveryMessage],
+        messages: nextMessages,
         toolUseContext,
         autoFoldTracking: tracking,
         maxOutputTokensRecoveryCount,
@@ -532,8 +540,12 @@ async function* emptyReplyRetry(run: RunCtx, iter: IterationState, reply: NoTool
         content: EMPTY_REPLY_RECOVERY_NUDGE,
         isMeta: true,
       })
+      const nextMessages: Message[] = [...messagesForRequest]
+      if (!endsWithEmptyReplyRecoveryNudge(nextMessages)) {
+        yield* appendTurnHistoryRow(nextMessages, nudge, emit)
+      }
       const next: NextTurn = {
-        messages: endsWithEmptyReplyRecoveryNudge(messagesForRequest) ? messagesForRequest : [...messagesForRequest, nudge],
+        messages: nextMessages,
         toolUseContext,
         autoFoldTracking: tracking,
         maxOutputTokensRecoveryCount,
@@ -575,8 +587,10 @@ async function* toolCallRefusalRecovery(run: RunCtx, iter: IterationState, reply
     })
     run.holdMemoryWriteRefusals(iter.allRefusedToolCalls)
     const correction = createUserMessage({ content: toolCallRefusalCorrection(refusedToolCalls), isMeta: true })
+    const nextMessages: Message[] = [...messagesForRequest, ...assistantMessages]
+    yield* appendTurnHistoryRow(nextMessages, correction, emit)
     const next: NextTurn = {
-      messages: [...messagesForRequest, ...assistantMessages, correction],
+      messages: nextMessages,
       toolUseContext,
       autoFoldTracking: tracking,
       maxOutputTokensRecoveryCount,
@@ -627,8 +641,10 @@ async function* chantRecovery(run: RunCtx, iter: IterationState, reply: NoToolRe
         ),
       })
       const nudge = createUserMessage({ content: chantNudgeText(chant), isMeta: true })
+      const nextMessages: Message[] = [...messagesForRequest, ...replyMessages]
+      yield* appendTurnHistoryRow(nextMessages, nudge, emit)
       const next: NextTurn = {
-        messages: [...messagesForRequest, ...replyMessages, nudge],
+        messages: nextMessages,
         toolUseContext,
         autoFoldTracking: tracking,
         maxOutputTokensRecoveryCount,
@@ -728,13 +744,14 @@ async function* announcedStepNudge(run: RunCtx, iter: IterationState, reply: NoT
     if (run.announcedStepNudges < ANNOUNCED_STEP_NUDGE_LIMIT) {
       run.announcedStepNudges++
       yield emit({ kind: 'notice', message: createSystemMessage(ANNOUNCED_STEP_NOTICE, 'warning') })
+      const nextMessages: Message[] = [
+        ...messagesForRequest,
+        ...assistantMessages.filter(m => m.isApiErrorMessage !== true),
+      ]
+      yield* appendTurnHistoryRow(nextMessages, createUserMessage({ content: ANNOUNCED_STEP_NUDGE, isMeta: true }), emit)
       const next: NextTurn = {
         ...state,
-        messages: [
-          ...messagesForRequest,
-          ...assistantMessages.filter(m => m.isApiErrorMessage !== true),
-          createUserMessage({ content: ANNOUNCED_STEP_NUDGE, isMeta: true }),
-        ],
+        messages: nextMessages,
         toolUseContext,
         autoFoldTracking: tracking,
         stopHookActive: undefined,
@@ -765,6 +782,7 @@ async function* stopHooks(run: RunCtx, iter: IterationState, reply: NoToolReadin
       stopHookActive,
       said !== undefined ? { said, results: iter.toolResults } : undefined,
     ),
+    iter.toolResults,
     emit,
   )
 
@@ -774,12 +792,15 @@ async function* stopHooks(run: RunCtx, iter: IterationState, reply: NoToolReadin
   }
 
   if (stopHookResult.blockingErrors.length > 0) {
+    const seen = new Set(iter.toolResults.map(row => row.uuid))
+    for (const row of stopHookResult.blockingErrors) {
+      if (!seen.has(row.uuid)) yield* emitStopHookRow(iter.toolResults, row, emit)
+    }
     const next: NextTurn = {
       messages: [
         ...messagesForRequest,
         ...assistantMessages,
         ...iter.toolResults,
-        ...stopHookResult.blockingErrors,
       ],
       toolUseContext,
       autoFoldTracking: tracking,
@@ -809,9 +830,9 @@ async function* checkpointSettleGuard(run: RunCtx, iter: IterationState, reply: 
     if (liveCheckpoint !== null) {
       run.checkpointSettleWarned = true
       const warning = createSettleGuardWarning(liveCheckpoint)
-      yield emit({ kind: 'attachment', message: warning })
+      yield* appendTurnHistoryRow(iter.toolResults, warning, emit)
       const next: NextTurn = {
-        messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults, warning],
+        messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults],
         toolUseContext,
         autoFoldTracking: tracking,
         maxOutputTokensRecoveryCount: 0,
@@ -835,9 +856,9 @@ async function* queuedMessage(run: RunCtx, iter: IterationState, reply: NoToolRe
   const { turnCount } = iter.state
   const queued = getSwarmAttachments(toolUseContext, [...messagesForRequest, ...assistantMessages, ...iter.toolResults], true).map(attachment => createAttachmentMessage(attachment))
   if (queued.length > 0) {
-    for (const row of queued) yield emit({ kind: 'attachment', message: row })
+    yield* appendTurnHistoryRows(iter.toolResults, queued, emit)
     const next: NextTurn = {
-      messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults, ...queued],
+      messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults],
       toolUseContext,
       autoFoldTracking: tracking,
       turnCount: turnCount + 1,

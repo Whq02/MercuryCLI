@@ -47,6 +47,7 @@ import { stampReply } from '../attachment-drain.js'
 import type { RunEvent } from '../events.js'
 import type { PrefixVerdict } from '../../../models/roads/anthropic/prefixLedger.js'
 import type { EventMint, IterationState, RunCtx } from './turnState.js'
+import { appendTurnHistoryRow } from './turnHistory.js'
 
 const responsesClassified = new Set<string>()
 const busyRecoveriesReceipted = new Set<string>()
@@ -114,9 +115,7 @@ function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: Event
     const dropped = marksFromDrops(drops, prefixVerdict?.wireMessageIds ?? [], strippedMarks)
     if (dropped.length > 0) {
       logForDebugging(`preserved thinking: ${dropped.length} dropped block(s) recorded as dropped; they stay on the wire as the API returned them (${dropped.map(mark => `${mark.messageId}#${mark.blockIndex}`).join(', ')})`)
-      const record = createDroppedThinkingAttachment(dropped)
-      yield emit({ kind: 'attachment', message: record })
-      iter.turnRecords.push(record)
+      yield* appendTurnHistoryRow(iter.turnRecords, createDroppedThinkingAttachment(dropped), emit)
     }
   }
 }
@@ -162,8 +161,7 @@ async function* settleReply(run: RunCtx, iter: IterationState, emit: EventMint, 
         : { rosterOnly: false },
     )
     if (record !== null) {
-      yield emit({ kind: 'attachment', message: record })
-      iter.turnRecords.push(record)
+      yield* appendTurnHistoryRow(iter.turnRecords, record, emit)
     }
   }
   const calls = message.message.content.filter((block): block is ToolUseBlock => block.type === 'tool_use')
