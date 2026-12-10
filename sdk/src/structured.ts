@@ -17,6 +17,7 @@ export function schemaProblem(schema: unknown, at = 'schema'): string | undefine
   const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type]
   for (const type of types) if (typeof type !== 'string' || !SCHEMA_TYPES.includes(type)) return `not a JSON schema — ${at}.type must be ${SCHEMA_TYPES.join(', ')} or an array of them (found ${JSON.stringify(type)})`
   for (const key of ['enum', 'required', 'oneOf', 'anyOf']) if (schema[key] !== undefined && !Array.isArray(schema[key])) return `not a JSON schema — ${at}.${key} must be an array (found ${kindOf(schema[key])})`
+  for (const key of ['type', 'enum', 'oneOf', 'anyOf']) if (Array.isArray(schema[key]) && schema[key].length === 0) return `not a JSON schema — ${at}.${key} must hold at least one ${key === 'type' ? 'type' : key === 'enum' ? 'value' : 'schema'} (found an empty array)`
   for (const key of ['minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum']) if (schema[key] !== undefined && typeof schema[key] !== 'number') return `not a JSON schema — ${at}.${key} must be a number (found ${kindOf(schema[key])})`
   for (const [index, name] of ((schema.required as unknown[] | undefined) ?? []).entries()) if (typeof name !== 'string') return `not a JSON schema — ${at}.required[${index}] must be a string (found ${kindOf(name)})`
   if (schema.properties !== undefined && !isObject(schema.properties)) return `not a JSON schema — ${at}.properties must be an object of schemas (found ${kindOf(schema.properties)})`

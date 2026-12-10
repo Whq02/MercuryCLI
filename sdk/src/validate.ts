@@ -36,10 +36,21 @@ function unlistedVariant(union: readonly JsonSchema[], value: unknown): boolean 
 
 const readable = (schema: unknown): schema is JsonSchema => schema !== null && typeof schema === 'object' && !Array.isArray(schema)
 
+export function same(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (Array.isArray(left)) return Array.isArray(right) && left.length === right.length && left.every((item, index) => same(item, right[index]))
+  if (!readable(left) || !readable(right)) return false
+  const one = left as Record<string, unknown>
+  const other = right as Record<string, unknown>
+  const keys = Object.keys(one)
+  return keys.length === Object.keys(other).length && keys.every(key => Object.hasOwn(other, key) && same(one[key], other[key]))
+}
+
 function check(schema: unknown, value: unknown, path: string, issues: Issue[], received: boolean): Issue[] {
   if (!readable(schema)) return issues
   const union = schema.oneOf ?? schema.anyOf
   if (union !== undefined) {
+    if (union.length === 0) return issues
     const attempts = union.map(option => check(option, value, path, [], received))
     if (attempts.some(attempt => attempt.length === 0)) return issues
     if (received && unlistedVariant(union, value)) return issues
@@ -55,11 +66,11 @@ function check(schema: unknown, value: unknown, path: string, issues: Issue[], r
       return issues
     }
   }
-  if (schema.const !== undefined && value !== schema.const) {
+  if (schema.const !== undefined && !same(value, schema.const)) {
     issues.push({ path, message: `expected the constant ${JSON.stringify(schema.const)}, found ${JSON.stringify(value)}` })
     return issues
   }
-  if (schema.enum !== undefined && !(schema.enum as readonly unknown[]).includes(value) && !(received && schema.enum.every(member => typeof member === typeof value))) {
+  if (schema.enum !== undefined && !schema.enum.some(member => same(member, value)) && !(received && schema.enum.every(member => typeof member === typeof value))) {
     issues.push({ path, message: `expected one of ${schema.enum.map(item => JSON.stringify(item)).join(', ')}, found ${JSON.stringify(value)}` })
     return issues
   }
@@ -73,25 +84,29 @@ function check(schema: unknown, value: unknown, path: string, issues: Issue[], r
     if (schema.minimum !== undefined && value < schema.minimum) issues.push({ path, message: `expected at least ${schema.minimum}, found ${value}` })
     if (schema.maximum !== undefined && value > schema.maximum) issues.push({ path, message: `expected at most ${schema.maximum}, found ${value}` })
   }
-  if (Array.isArray(value) && schema.items !== undefined) {
-    const items: unknown = schema.items
-    value.forEach((item, index) => check(Array.isArray(items) ? items[index] : items, item, `${path}[${index}]`, issues, received))
+  const items: unknown = schema.items
+  const prefix: unknown = (schema as { prefixItems?: unknown }).prefixItems ?? items
+  if (Array.isArray(value) && (items !== undefined || prefix !== undefined)) {
+    const first = Array.isArray(prefix) ? prefix : []
+    const rest = Array.isArray(items) ? undefined : items
+    value.forEach((item, index) => check(index < first.length ? first[index] : rest, item, `${path}[${index}]`, issues, received))
   }
   if (value !== null && typeof value === 'object' && !Array.isArray(value) && (schema.properties !== undefined || schema.required !== undefined || schema.additionalProperties !== undefined || schema.propertyNames !== undefined)) {
     const record = value as Record<string, unknown>
     const properties = schema.properties ?? {}
+    const held = (key: string): unknown => (Object.hasOwn(record, key) ? record[key] : undefined)
     if (schema.propertyNames !== undefined) {
       for (const key of Object.keys(record)) check(schema.propertyNames, key, path ? `${path}.${key}` : key, issues, received)
     }
     for (const key of schema.required ?? []) {
-      if (record[key] === undefined) issues.push({ path: path ? `${path}.${key}` : key, message: 'required' })
+      if (held(key) === undefined) issues.push({ path: path ? `${path}.${key}` : key, message: 'required' })
     }
     for (const [key, inner] of Object.entries(properties)) {
-      if (record[key] !== undefined) check(inner, record[key], path ? `${path}.${key}` : key, issues, received)
+      if (held(key) !== undefined) check(inner, held(key), path ? `${path}.${key}` : key, issues, received)
     }
-    if (schema.additionalProperties !== undefined) {
+    if (schema.additionalProperties !== undefined && (schema as { patternProperties?: unknown }).patternProperties === undefined) {
       for (const key of Object.keys(record)) {
-        if (key in properties) continue
+        if (Object.hasOwn(properties, key)) continue
         const keyPath = path ? `${path}.${key}` : key
         if (schema.additionalProperties === false) issues.push({ path: keyPath, message: 'not a declared key' })
         else if (schema.additionalProperties !== true) check(schema.additionalProperties, record[key], keyPath, issues, received)

@@ -1,6 +1,8 @@
+import asyncio
+import json
 import sys
-from mercury_cli_sdk import MercurySchemaError, RunOptions, argv_of, schema_problem, validate, validate_outcome
-from mercury_cli_sdk.testing import fixture_outcome_row
+from mercury_cli_sdk import MercurySchemaError, RunOptions, argv_of, connect, run, schema_problem, validate, validate_outcome
+from mercury_cli_sdk.testing import fixture_outcome_row, start_fixture_server
 
 failures = []
 
@@ -39,6 +41,49 @@ def not_a_schema():
         else: raise AssertionError(f'{schema} reached the command line')
 
 
+def compared_by_value():
+    schema = {'type': 'object', 'properties': {'unit': {'enum': [{'unit': 'c'}, {'unit': 'f'}]}, 'pair': {'const': [1, 2]}}, 'required': ['unit']}
+    listed = validate(schema, {'unit': {'unit': 'c'}, 'pair': [1, 2]})
+    assert listed == [], f'a listed object and list are refused: {listed}'
+    unlisted = [issue.path for issue in validate(schema, {'unit': {'unit': 'k'}, 'pair': [2, 1]})]
+    assert unlisted == ['unit', 'pair'], f'issues at {unlisted}'
+    assert validate_outcome(fixture_outcome_row(structured={'unit': {'unit': 'f'}}), schema)['structured'] == {'unit': {'unit': 'f'}}
+
+
+def keywords_that_change_another():
+    patterned = validate({'type': 'object', 'patternProperties': {'^x-': {'type': 'string'}}, 'additionalProperties': False}, {'x-a': 'b'})
+    assert patterned == [], f'a key that a pattern declares is refused: {patterned}'
+    tuple_schema = {'type': 'array', 'prefixItems': [{'type': 'string'}, {'type': 'integer'}], 'items': {'type': 'boolean'}}
+    whole = validate(tuple_schema, ['a', 1, True, False])
+    assert whole == [], f'a tuple with the rest of its items is refused: {whole}'
+    wrong = [issue.path for issue in validate(tuple_schema, ['a', 'b', 3])]
+    assert wrong == ['[1]', '[2]'], f'issues at {wrong}'
+
+
+def empty_lists():
+    empty = (({'anyOf': []}, 'schema.anyOf'), ({'properties': {'a': {'oneOf': []}}}, 'schema.properties.a.oneOf'), ({'enum': []}, 'schema.enum'), ({'type': []}, 'schema.type'))
+    async def main():
+        for schema, at in empty:
+            problem = schema_problem(schema)
+            assert problem is not None and f'{at} must hold at least one' in problem, f'{json.dumps(schema)}: {problem}'
+            try: await run('x', schema=schema, mercury='mercury-not-installed-proof')
+            except MercurySchemaError: pass
+            else: raise AssertionError(f'{json.dumps(schema)} started a run')
+        async with await start_fixture_server({'methods': {'initialize': [{'result': {'protocol': 1, 'runner': {'version': 'fixture', 'pid': 1}, 'session_id': 's'}}]}}) as fixture:
+            async with await connect(mercury=fixture.mercury) as session:
+                for schema, _ in empty:
+                    try: await session.prompt('x', schema=schema, timeout=5)
+                    except MercurySchemaError: pass
+                    else: raise AssertionError(f'{json.dumps(schema)} was sent with a prompt')
+                assert [message.get('method') for message in fixture.received] == ['initialize'], fixture.received
+    asyncio.run(main())
+    assert validate({'anyOf': []}, 5) == []
+    assert validate({'properties': {'a': {'oneOf': []}}}, {'a': 5}) == []
+
+
 check('a tuple schema, a schema with boolean members and a described schema with references are schemas, are read past, and reach the command line', schemas_are_read)
 check('what is not a schema is still refused before anything is sent, with the place of the fault', not_a_schema)
+check('an object or a list under enum or const is compared by its value', compared_by_value)
+check('patternProperties beside additionalProperties false refuses no key, and prefixItems are read by position with items for the rest', keywords_that_change_another)
+check('an empty union, an empty enum and an empty list of types are refused as schemas before anything is sent, by run and by a prompt, and the reader steps over an empty union', empty_lists)
 if failures: sys.exit(1)

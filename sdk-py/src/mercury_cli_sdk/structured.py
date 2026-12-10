@@ -53,6 +53,8 @@ def schema_problem(schema: Any, at: str = 'schema') -> str | None:
         if not isinstance(type_, str) or type_ not in _SCHEMA_TYPES: return f'not a JSON schema — {at}.type must be {", ".join(_SCHEMA_TYPES)} or an array of them (found {json.dumps(type_)})'
     for key in ('enum', 'required', 'oneOf', 'anyOf'):
         if key in schema and not isinstance(schema[key], list): return f'not a JSON schema — {at}.{key} must be an array (found {_kind_of(schema[key])})'
+    for key, held in (('type', 'type'), ('enum', 'value'), ('oneOf', 'schema'), ('anyOf', 'schema')):
+        if schema.get(key) == []: return f'not a JSON schema — {at}.{key} must hold at least one {held} (found an empty array)'
     for key in ('minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'):
         if key in schema and (isinstance(schema[key], bool) or not isinstance(schema[key], (int, float))): return f'not a JSON schema — {at}.{key} must be a number (found {_kind_of(schema[key])})'
     for index, name in enumerate(schema.get('required', [])):

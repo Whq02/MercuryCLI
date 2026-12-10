@@ -85,6 +85,7 @@ def _check(schema: Any, value: Any, path: str, received: bool) -> list[Issue]:
     if not isinstance(schema, Mapping): return []
     union = schema.get('oneOf', schema.get('anyOf'))
     if union is not None:
+        if not union: return []
         attempts = [_check(option, value, path, received) for option in union]
         if any(not attempt for attempt in attempts): return []
         if received and _unlisted_variant(union, value): return []
@@ -108,9 +109,12 @@ def _check(schema: Any, value: Any, path: str, received: bool) -> list[Issue]:
         if 'exclusiveMaximum' in schema and value >= schema['exclusiveMaximum']: issues.append(Issue(path, 'number too large'))
         if 'minimum' in schema and value < schema['minimum']: issues.append(Issue(path, f'expected at least {_json(schema["minimum"])}, found {_json(value)}'))
         if 'maximum' in schema and value > schema['maximum']: issues.append(Issue(path, f'expected at most {_json(schema["maximum"])}, found {_json(value)}'))
-    if isinstance(value, list) and 'items' in schema:
-        items = schema['items']
-        for index, item in enumerate(value): issues.extend(_check((items[index] if index < len(items) else None) if isinstance(items, list) else items, item, f'{path}[{index}]', received))
+    if isinstance(value, list) and ('items' in schema or 'prefixItems' in schema):
+        items = schema.get('items')
+        prefix = schema.get('prefixItems', items)
+        first = prefix if isinstance(prefix, list) else []
+        rest = None if isinstance(items, list) else items
+        for index, item in enumerate(value): issues.extend(_check(first[index] if index < len(first) else rest, item, f'{path}[{index}]', received))
     if isinstance(value, dict) and any(key in schema for key in ('properties', 'required', 'additionalProperties', 'propertyNames')):
         properties = schema.get('properties', {})
         def at(key: str) -> str: return f'{path}.{key}' if path else key
@@ -120,7 +124,7 @@ def _check(schema: Any, value: Any, path: str, received: bool) -> list[Issue]:
             if key not in value: issues.append(Issue(at(key), 'required'))
         for key, inner in properties.items():
             if key in value: issues.extend(_check(inner, value[key], at(key), received))
-        if 'additionalProperties' in schema:
+        if 'additionalProperties' in schema and 'patternProperties' not in schema:
             extra = schema['additionalProperties']
             for key, item in value.items():
                 if key in properties: continue
