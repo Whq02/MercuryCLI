@@ -90,6 +90,7 @@ if [ "$1" = "-I" ] && [ "$2" = "-c" ]; then
 fi
 if [ "$1" = "-I" ] && [ "$2" = "-m" ] && [ "$3" = "venv" ]; then
   venv="$4"
+  [ "$venv" = "--clear" ] && venv="$5"
   mkdir -p "$venv/bin"
   cat > "$venv/bin/pip" <<'PIP'
 #!/bin/sh
