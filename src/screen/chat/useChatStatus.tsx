@@ -15,7 +15,8 @@ import { FOLD_ROW_HEAD } from '../../engine/compaction/foldStatus.js';
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js';
 import { hasSeatLive, IDLE_TURN_FACTS, type LiveTurnFactsV1, type SessionLiveV1 } from '../../engine/connector/seatLive.js';
 import type { EngineConnectorV1 } from '../../engine/connector/types.js';
-import { getTipToShowOnSpinner, recordShownTip } from '../tips/tipScheduler.js';
+import { tipPacing } from '../tips/tipScheduler.js';
+import type { TipContext } from '../tips/types.js';
 import { useAppState } from '../app-state/AppState.js';
 import type { AppState } from '../app-state/AppStateStore.js';
 import type { Message, ProgressMessage, UserMessage } from '../../engine/message-shapes/message.js';
@@ -186,17 +187,17 @@ export function useChatTurnEnd({
   focusedConnector: EngineConnectorV1;
   isLoading: boolean;
   setAppState: (updater: (prev: AppState) => AppState) => void;
-  themeName: NonNullable<Parameters<typeof getTipToShowOnSpinner>[0]>['theme'];
+  themeName: TipContext['theme'];
   getReadFileState: () => FileStateCache;
   seatPausedMsRef: { current: number };
   seatPauseStartRef: { current: number | null };
 }) {
-  const tipPickedThisTurnRef = useRef(false);
+  const [turnTip] = useState(() => tipPacing(Date.now()));
+  const runningTurnRef = useRef<number | null>(null);
+  const turnsStartedRef = useRef(0);
   const shellCommandsSeenRef = useRef(new Set<string>());
   const shellScanCursorRef = useRef(0);
-  const pickTurnTip = useCallback(() => {
-    if (tipPickedThisTurnRef.current) return;
-    tipPickedThisTurnRef.current = true;
+  const showTurnTip = useCallback((turn: number) => {
     const transcript = getFocusedSessionConnector().records();
     for (let i = shellScanCursorRef.current; i < transcript.length; i++) {
       const message = transcript[i]!;
@@ -206,19 +207,12 @@ export function useChatTurnEnd({
       if (command) shellCommandsSeenRef.current.add(command.trim());
     }
     shellScanCursorRef.current = transcript.length;
-    const theme = themeName;
-    void getTipToShowOnSpinner({ theme, readFileState: getReadFileState(), bashTools: new Set(shellCommandsSeenRef.current) })
-      .then(async tip => {
-        if (tip) {
-          const content = await tip.content({ theme });
-          setAppState(prev => ({ ...prev, spinnerTip: content }));
-          recordShownTip(tip);
-        } else {
-          setAppState(prev => (prev.spinnerTip === undefined ? prev : { ...prev, spinnerTip: undefined }));
-        }
-      })
-      .catch(passedOver);
-  }, [setAppState, themeName, getReadFileState]);
+    void turnTip(Date.now(), { theme: themeName, readFileState: getReadFileState(), bashTools: new Set(shellCommandsSeenRef.current) }, content => {
+      if (runningTurnRef.current !== turn) return false;
+      setAppState(prev => ({ ...prev, spinnerTip: content }));
+      return true;
+    }).catch(passedOver);
+  }, [turnTip, setAppState, themeName, getReadFileState]);
   const hasConnectorCompleted = hasLastTurnCompletedAtMs(focusedConnector);
   const connectorCompletedAt = hasConnectorCompleted ? focusedConnector.lastTurnCompletedAtMs() : null;
   const [turnEndState, setTurnEndState] = useState<{
@@ -262,10 +256,16 @@ export function useChatTurnEnd({
       handledCompletionSeqRef.current = turnEndState.completionSeq;
       seatPausedMsRef.current = 0;
       seatPauseStartRef.current = null;
-      pickTurnTip();
     }
-    if (isLoading) tipPickedThisTurnRef.current = false;
-  }, [turnEndState.completionSeq, isLoading, pickTurnTip]);
+    if (isLoading === (runningTurnRef.current !== null)) return;
+    if (isLoading) {
+      runningTurnRef.current = ++turnsStartedRef.current;
+      showTurnTip(runningTurnRef.current);
+    } else {
+      runningTurnRef.current = null;
+      setAppState(prev => (prev.spinnerTip === undefined ? prev : { ...prev, spinnerTip: undefined }));
+    }
+  }, [turnEndState.completionSeq, isLoading, showTurnTip, setAppState]);
   return { lastCompletedAt: turnEndState.lastCompletedAt };
 }
 
