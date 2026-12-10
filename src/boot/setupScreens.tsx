@@ -7,7 +7,6 @@ import { launcherAltHoldPending, releaseLauncherAltHoldNow } from '../screen/ren
 import { AlternateScreen } from '../screen/renderer/elements/AlternateScreen.js'
 import { isFullscreenEnvEnabled, isMouseTrackingEnabled } from '../screen/fullscreen-layout/fullscreen.js'
 import { GroundFill } from '../screen/widgets/GroundFill.js'
-import { setCritterShown } from '../screen/widgets/sessionAccent.js'
 import { syncOutputSupportedNow } from '../screen/renderer/terminal-session/capabilities.js'
 import {
   TerminalProfileCard,
@@ -69,15 +68,12 @@ import { hostEnv } from '../platform/environment/hostEnv.js'
 
 
 function completeOnboarding(): void {
-  const before = getGlobalConfig()
-  const newHome = before.hasCompletedOnboarding === undefined && before.showCritter === undefined
   saveGlobalConfig(current => ({
     ...current,
     hasCompletedOnboarding: true,
     lastOnboardingVersion:
       typeof MACRO !== 'undefined' && MACRO.VERSION ? MACRO.VERSION : 'unknown',
   }))
-  if (newHome) setCritterShown(false)
 }
 function keepTerminalCheckContinued(kind: string): void {
   saveGlobalConfig(current =>

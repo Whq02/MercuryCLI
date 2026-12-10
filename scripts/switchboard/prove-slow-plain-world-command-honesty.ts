@@ -38,6 +38,7 @@ writeFileSync(
   JSON.stringify({
     theme: 'dark',
     hasCompletedOnboarding: true,
+    showCritter: true,
     customApiKeyResponses: { approved: [API_KEY.slice(-20)] },
     projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
     switchboardCapacity: { askedAt: 0, allowed: true, recommendedSeats: 5 },
