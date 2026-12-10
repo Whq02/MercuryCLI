@@ -149,7 +149,7 @@ const result = await run({ prompt: 'Use greeting to say hello', tools: [greeting
 console.log(result.status, result.answer)
 ```
 
-Both APIs own the authenticated loopback MCP server for `tools`, close it on exit or failed startup, and merge it with `mcp`. Tool names `mcp__sdk-tools__<name>` are added to `allowedTools` and existing inline custom-agent `tools` allowlists without mutating your options. `autoAllowTools: false` keeps serving but leaves permission grants to you; explicit denials still apply. An unanswered headless ask produces `blocked`. `defineAgent` validates definitions passed in `agentDefs`. `serveTools(tools, name)` remains available for manually owned servers. Tool callbacks receive `{ signal }` for cooperative cancellation; keep the event loop running.
+Both APIs own the authenticated loopback MCP server for `tools`, close it on exit or failed startup, and merge it with `mcp`. Tool names `mcp__sdk-tools__<name>` are added to `allowedTools` and existing inline custom-agent `tools` allowlists without mutating your options. `autoAllowTools: false` keeps serving but leaves permission grants to you; explicit denials still apply. An unanswered headless ask produces `blocked`. `defineAgent` checks that a definition has a description and a prompt before you place it in `agentDefs`; an entry placed there without it reaches the CLI unchecked. `serveTools(tools, name)` remains available for manually owned servers. Tool callbacks receive `{ signal }` for cooperative cancellation; keep the event loop running.
 
 ## Inputs, output schemas and launch options
 

@@ -169,7 +169,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Both APIs own the authenticated loopback MCP server for `tools`, close it on exit or failed startup, and merge it with `mcp`. Tool names `mcp__sdk-tools__<name>` are added to `allowed_tools` and existing inline custom-agent `tools` allowlists without mutating your options. `auto_allow_tools=False` keeps serving but leaves permission grants to you; explicit denials still apply. An unanswered headless ask produces `blocked`. `define_agent` validates definitions passed in `agent_defs`. `serve_tools(tools, name)` remains available for manually owned servers. Tool callbacks may accept a second `ToolContext` with a `cancelled` event for cooperative cancellation; keep the event loop running. `define_tool` accepts JSON Schema, a mapping such as `{'query': str, 'limit': int}`, or a TypedDict with NotRequired, Required and Annotated descriptions.
+Both APIs own the authenticated loopback MCP server for `tools`, close it on exit or failed startup, and merge it with `mcp`. Tool names `mcp__sdk-tools__<name>` are added to `allowed_tools` and existing inline custom-agent `tools` allowlists without mutating your options. `auto_allow_tools=False` keeps serving but leaves permission grants to you; explicit denials still apply. An unanswered headless ask produces `blocked`. `define_agent` checks that a definition has a description and a prompt before you place it in `agent_defs`; an entry placed there without it reaches the CLI unchecked. `serve_tools(tools, name)` remains available for manually owned servers. Tool callbacks may accept a second `ToolContext` with a `cancelled` event for cooperative cancellation; keep the event loop running. `define_tool` accepts JSON Schema, a mapping such as `{'query': str, 'limit': int}`, or a TypedDict with NotRequired, Required and Annotated descriptions.
 
 ## Inputs, output schemas and launch options
 
@@ -190,7 +190,7 @@ async def main():
     rows = [fixture_session_row(), fixture_outcome_row(answer='ok')]
     async with await start_fixture_server({'rows': rows}) as fixture:
         task = await run('test', mercury=fixture.mercury)
-        assert (await task.outcome)['answer'] == 'ok'
+        assert (await task.outcome).get('answer') == 'ok'
 asyncio.run(main())
 ```
 
