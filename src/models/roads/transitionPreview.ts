@@ -21,7 +21,7 @@ import { autoFoldWindowIsInputLimit, blockingLimitAt, getModelBlockingLimit, res
 import { knownFoldLine } from '../../engine/compaction/windowHold.js'
 import { declaredRouteOf } from './routeLaw.js'
 
-import { toBridgeMessages } from './openai/openaiCallModel.js'
+import { toBridgeMessages } from './openai/call-model/bridgeMessages.js'
 
 const sha256Hex = (data: string): string =>
   createHash('sha256').update(data).digest('hex')
