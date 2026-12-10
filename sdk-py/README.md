@@ -423,6 +423,7 @@ Requests use the protocol's deadline unless `timeout` overrides it; prompts and 
 - **The run waits and prints nothing.** It can be waiting through the CLI's retries of a rate limit. Bound it with `max_time` and watch the `wait` rows, as in [Bound retries and show progress](#bound-retries-and-show-progress).
 - **`MercuryTimeoutError: initialize`.** The runner did not answer within 90 seconds. Check that `mercury --version` answers, then pass a longer `timeout`.
 - **`python -m pip` or `python -m venv` does not start.** [Install](#install) names the Windows launcher and the `ensurepip` remedy.
+- **Anything else.** [Reporting a problem](https://mercury-cli.ai/docs/reporting-a-problem/) says what to include; the issue tracker is [github.com/Whq02/MercuryCLI/issues](https://github.com/Whq02/MercuryCLI/issues).
 
 ## Signals and cleanup
 

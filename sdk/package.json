@@ -30,7 +30,13 @@
   },
   "keywords": [
     "mercury-cli",
-    "mercury"
+    "mercury",
+    "ai",
+    "agent",
+    "coding-agent",
+    "sdk",
+    "json-rpc",
+    "automation"
   ],
   "files": [
     "dist",
@@ -41,6 +47,9 @@
     "access": "public"
   },
   "homepage": "https://mercury-cli.ai",
+  "bugs": {
+    "url": "https://github.com/Whq02/MercuryCLI/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/Whq02/MercuryCLI.git",

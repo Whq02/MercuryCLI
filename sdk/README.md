@@ -390,6 +390,7 @@ Requests use the protocol's deadline unless `deadlineMs` overrides it; prompts a
 - **The run waits and prints nothing.** It can be waiting through the CLI's retries of a rate limit. Bound it with `maxTime` and watch the `wait` rows, as in [Bound retries and show progress](#bound-retries-and-show-progress).
 - **The program does not end.** A session is still open. Call `await session.close()` in `finally`, or declare the session with `await using`.
 - **`MercuryTimeoutError: initialize`.** The runner did not answer within 90 seconds. Check that `mercury --version` answers, then pass a longer `timeoutMs`.
+- **Anything else.** [Reporting a problem](https://mercury-cli.ai/docs/reporting-a-problem/) says what to include; the issue tracker is [github.com/Whq02/MercuryCLI/issues](https://github.com/Whq02/MercuryCLI/issues).
 
 ## Signals and cleanup
 

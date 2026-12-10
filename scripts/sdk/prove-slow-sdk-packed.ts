@@ -224,6 +224,9 @@ print(json.dumps({'stored':[i.filename for i in z.infolist() if i.compress_type!
   const projectUrls = wheelFacts.head.filter(line => line.startsWith('Project-URL: ')).map(line => line.slice('Project-URL: '.length).split(', '))
   assert(projectUrls.length > 0 && projectUrls.every(([, url]) => url!.startsWith('https://')), 'every project link in the wheel metadata is an absolute https address')
   assert(wheelFacts.head.includes(`Version: ${pkg.version}`), 'the wheel and the npm package carry one version')
+  const pages = Object.fromEntries(projectUrls) as Record<string, string>
+  const manifest = JSON.parse(readFileSync(join(shipped, 'package.json'), 'utf8')) as { homepage: string; bugs: { url: string }; repository: { url: string } }
+  assert.deepEqual([pages.Homepage, pages.Issues, pages.Repository], [manifest.homepage, manifest.bugs.url, manifest.repository.url.replace(/\.git$/, '')], 'the npm page and the PyPI page name the same homepage, issue tracker and repository')
 
   command(PYTHON, ['-I', '-S', '-c', `import tarfile;tarfile.open(${JSON.stringify(join(scratch, 'artifacts', sdist))}).extractall(${JSON.stringify(join(scratch, 'sdist'))},**({'filter':'data'} if hasattr(tarfile,'data_filter') else {}))`])
   const unpackedSdist = join(scratch, 'sdist', readdirSync(join(scratch, 'sdist'))[0]!)
@@ -234,7 +237,7 @@ print(json.dumps({'stored':[i.filename for i in z.infolist() if i.compress_type!
   command(python, ['-c', `import zipfile;zipfile.ZipFile(${JSON.stringify(join(scratch, 'from-sdist', wheel))}).extractall(${JSON.stringify(purelib)})`])
   const importedFrom = (interpreter: string): string => command(interpreter, ['-c', 'import mercury_cli_sdk as s,importlib.metadata as m;print(s.__version__,m.version("mercury-cli-sdk"),s.__file__)'], scratch).trim()
   assert.equal(importedFrom(python), `${pkg.version} ${pkg.version} ${join(purelib, 'mercury_cli_sdk', '__init__.py')}`)
-  console.log('PASS the wheel is deflated and carries the README and absolute project links; the wheel built from the unpacked sdist, placed in a venv made without pip, imports from site-packages at the package version')
+  console.log('PASS the wheel is deflated and carries the README and absolute project links, the same homepage, issue tracker and repository as the npm manifest; the wheel built from the unpacked sdist, placed in a venv made without pip, imports from site-packages at the package version')
 
   const pipEnv = { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: '1', PIP_NO_INPUT: '1' }
   const withPip = python3Candidates(root).find(candidate => spawnSync(candidate, ['-c', `import sys\nif sys.version_info[:2] < tuple(int(n) for n in sys.argv[1].split('.')): sys.exit(1)\nimport pip._internal.commands.install`, SDK_PYTHON_FLOOR], { encoding: 'utf8', timeout: 60000, env: pipEnv }).status === 0)

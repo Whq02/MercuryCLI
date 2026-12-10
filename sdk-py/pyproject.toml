@@ -11,7 +11,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-keywords = ["mercury-cli", "mercury"]
+keywords = ["mercury-cli", "mercury", "ai", "agent", "coding-agent", "sdk", "json-rpc", "automation"]
 dependencies = []
 classifiers = [
   "Development Status :: 4 - Beta",
@@ -29,4 +29,6 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://mercury-cli.ai"
+Documentation = "https://mercury-cli.ai/docs/sdk/"
 Repository = "https://github.com/Whq02/MercuryCLI"
+Issues = "https://github.com/Whq02/MercuryCLI/issues"
