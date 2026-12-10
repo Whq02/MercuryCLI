@@ -8,7 +8,7 @@ import { consoleNeedsUtf8Codepage } from '../../platform/host-os/terminal.js'
 import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/nodePolicy.js'
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
 
-const STARTS_NOTHING = new Set(['trust', 'version', 'help'])
+const STARTS_NOTHING = new Set(['auth', 'cloud', 'health', 'help', 'host', 'models', 'roster', 'sessions', 'trust', 'usage', 'version'])
 
 function sessionJobEntry(): Promise<typeof import('./sessionJobHold.js')> {
   const self = fileURLToPath(import.meta.url)
