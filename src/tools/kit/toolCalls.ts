@@ -1,1 +1,8 @@
+export { askAdvisorCall as AskAdvisor } from '../ask-advisor/call.js'
+export { blenderCall as Blender } from '../blender/call.js'
+export { contextLeftCall as ContextLeft } from '../context-left/call.js'
+export { copyeditCall as Copyedit } from '../copyedit/call.js'
 export { globCall as Glob } from '../glob/call.js'
+export { godotCall as Godot } from '../godot/call.js'
+export { jevEvalCall as JevEval } from '../jev-eval/call.js'
+export { unityCall as Unity } from '../unity/call.js'
