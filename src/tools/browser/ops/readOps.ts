@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Frame, Page } from 'puppeteer-core'
 import type { ToolEffectOutcome } from '../../kit/tool.js'
-import { readImageWithTokenBudget } from '../../read/ReadTool.js'
+import { readImageWithTokenBudget } from '../../read/call/image.js'
 import { imageDimensionsOfBase64 } from '../../../platform/images/imageResizer.js'
 import { modelReceivesImageBlocks } from '../../../models/facts/capabilities.js'
 import { getEngineModel } from '../../../models/catalogue/engineModel.js'

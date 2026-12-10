@@ -1,6 +1,6 @@
 import * as path from 'node:path'
 import { getCwd } from '../../platform/files/cwd.js'
-import type { readImageWithTokenBudget } from '../read/ReadTool.js'
+import type { readImageWithTokenBudget } from '../read/call/image.js'
 
 export const SHOWN_AT_MOST = 4
 
