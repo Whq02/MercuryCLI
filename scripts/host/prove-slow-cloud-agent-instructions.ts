@@ -62,7 +62,7 @@ try {
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
   rmSync(MARKS, { recursive: true, force: true })
 }
 

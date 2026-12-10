@@ -24,13 +24,7 @@ const rowsIn = (said: string): Row[] => said.split('\n').filter(line => line.sta
 const within = <T>(ms: number, ending: Promise<T>): Promise<T | 'still running'> => Promise.race([ending, new Promise<'still running'>(done => setTimeout(() => done('still running'), ms))])
 
 const box = openCloudBox('cloud down ends follower', { ANTHROPIC_API_KEY: 'proof-key-down-ends-follower-not-a-real-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(provider.address() as { port: number }).port}` })
-const running = new Map<number, Promise<unknown>>()
-const agent = (): ReturnType<typeof box.agent> => {
-  const run = box.agent(['--model-budget', '20', '--model', MODEL], 'Wait.')
-  running.set(run.pid, run.ended)
-  void run.ended.then(() => running.delete(run.pid))
-  return run
-}
+const agent = (): ReturnType<typeof box.agent> => box.agent(['--model-budget', '20', '--model', MODEL], 'Wait.')
 try {
   const lock = (runner: string): string => join(box.work, 'config', 'host', 'runners', `${runner}.follower.lock`)
   const lockKind = (runner: string): unknown => { try { return (JSON.parse(readFileSync(lock(runner), 'utf8')) as Row).kind } catch { return undefined } }
@@ -46,7 +40,6 @@ try {
   const heldByAgent = lockKind(runner)
   const downed = await box.mercury('cloud', 'down', runner)
   const ended = await within(90_000, run.ended)
-  if (ended === 'still running') process.kill(run.pid, 'SIGKILL')
   const last = ended === 'still running' ? undefined : ended.rows.at(-1)
   check('cloud down of a running agent says so, and the terminal that started it ends through its own cleanup: its last row is finished, reason operator, and no row says failed', downed.status === 0 && downed.stdout.includes(`Runner ${runner} is down.`) && last?.type === 'finished' && last.reason === 'operator' && !run.rows.some(row => row.type === 'failed'), { downed: downed.stdout + downed.stderr, ended: ended === 'still running' ? ended : { code: ended.code, tail: ended.rows.slice(-3), err: ended.err.slice(-400) } })
   check('and it lets go of the runner: the follower lock it held is gone', heldByAgent === 'agent' && !existsSync(lock(runner)), { heldByAgent, left: existsSync(lock(runner)) })
@@ -64,13 +57,9 @@ try {
   const attachedLast = attachedRows.at(-1)
   check('cloud down of a runner that cloud attach follows ends the attach through its own cleanup: its last row is finished, reason operator, and its follower lock is gone', downedAttached.status === 0 && attachedRows.some(row => row.type === 'attached') && attachedLast?.type === 'finished' && attachedLast.reason === 'operator' && !existsSync(lock(followed)), { downed: downedAttached.stdout + downedAttached.stderr, attached: attached === 'still running' ? attached : { code: attached.status, tail: attachedRows.slice(-3), err: attached.stderr.slice(-400) }, left: existsSync(lock(followed)) })
 } finally {
-  for (const [pid, ending] of running) {
-    process.kill(pid, 'SIGKILL')
-    await ending
-  }
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud down ends follower: the terminal that follows a runner ends through its own cleanup when the runner is put down, with its finished row written and its follower lock let go' : `❌ cloud down ends follower: ${failures} check(s) failed`)

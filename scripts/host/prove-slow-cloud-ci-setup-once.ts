@@ -99,7 +99,7 @@ try {
     { status: term.status, out: term.stdout },
   )
 } finally {
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud ci setup once: --setup runs once before parallel shards copy the tree and fails once with its own row when broken' : `❌ cloud ci setup once: ${failures} check(s) failed`)

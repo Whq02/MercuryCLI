@@ -89,7 +89,7 @@ try {
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud search uses: a relayed call reaches its provider with Mercury’s one search tool at eight uses on both roads, held and charged at the provider’s fee a search' : `❌ cloud search uses: ${failures} check(s) failed`)

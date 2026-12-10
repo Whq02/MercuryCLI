@@ -198,7 +198,7 @@ try {
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud budget holds: a call that carries a document is held at what its provider counts the document to weigh, or as the model’s whole window where nothing counts it, one that does not fit the budget is refused in words, and a reply is charged the usage its provider reported whatever stopped it' : `❌ cloud budget holds: ${failures} check(s) failed`)

@@ -97,7 +97,7 @@ cp /srv/cert.pem /usr/local/share/ca-certificates/proof.crt; update-ca-certifica
 } finally {
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }
 
 console.log(failures === 0 ? '✅ cloud node fetch: a machine that can downloads the pinned Node itself, only the pinned archive is used, and this computer sends it and says why when the machine cannot' : `❌ cloud node fetch: ${failures} check(s) failed`)
