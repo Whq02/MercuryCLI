@@ -25,6 +25,7 @@ function mapOpenaiUsageToAnthropic(usage: OpenaiUsage | undefined, webSearchRequ
   const total = usage?.inputTokens ?? 0
   const cached = usage?.cachedInputTokens ?? 0
   const written = usage?.cacheWriteInputTokens ?? 0
+  const written12h = Math.min(usage?.cacheWrite12hInputTokens ?? 0, written)
   return {
     ...EMPTY_USAGE,
     input_tokens: Math.max(0, total - cached - written),
@@ -32,6 +33,7 @@ function mapOpenaiUsageToAnthropic(usage: OpenaiUsage | undefined, webSearchRequ
     output_tokens_details: usage?.reasoningOutputTokens === undefined ? null : { thinking_tokens: usage.reasoningOutputTokens },
     cache_read_input_tokens: cached,
     cache_creation_input_tokens: written,
+    cache_creation: { ephemeral_5m_input_tokens: written - written12h, ephemeral_1h_input_tokens: written12h },
     server_tool_use: { ...EMPTY_USAGE.server_tool_use, web_search_requests: webSearchRequests },
   }
 }
