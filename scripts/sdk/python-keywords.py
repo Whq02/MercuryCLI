@@ -84,6 +84,44 @@ def keywords_reach_the_runner_from_synchronous_code():
     asyncio.run(main())
 
 
+def a_keyword_a_method_does_not_take_is_a_type_error():
+    def words(error):
+        assert type(error) is TypeError, f'{type(error).__name__}: {error}'
+        return str(error)
+    async def raised(call):
+        try: await call()
+        except Exception as error: return words(error)
+        raise AssertionError('a keyword the method does not take was taken')
+    def calls(mercury):
+        with connect_sync(mercury=mercury) as session:
+            for call, said in ((lambda: session.send_prompt('x', **{'priorty': 'now'}), "send_prompt() got an unexpected keyword argument 'priorty'. Did you mean 'priority'?"), (lambda: session.interrupt(**{'reason': 'x'}), "interrupt() got an unexpected keyword argument 'reason'")):
+                try: call()
+                except Exception as error: assert words(error) == said, error
+                else: raise AssertionError('the synchronous session took a keyword the method does not take')
+    async def rows():
+        return
+        yield
+    async def main():
+        async with await start_fixture_server({'methods': {'initialize': [{'result': INIT}] * 2}}) as fixture:
+            session = await connect(mercury=fixture.mercury)
+            assert await raised(lambda: session.send_prompt('x', **{'priorty': 'now'})) == "send_prompt() got an unexpected keyword argument 'priorty'. Did you mean 'priority'?"
+            assert await raised(lambda: session.send_shell('ls', **{'schema': {}})) == "send_shell() got an unexpected keyword argument 'schema'"
+            assert await raised(lambda: session.send_note('reviewer', 'hi', **{'priority': 'now'})) == "send_note() got an unexpected keyword argument 'priority'"
+            assert await raised(lambda: session.interrupt(**{'hard': True, 'reason': 'x'})) == "interrupt() got an unexpected keyword argument 'reason'"
+            await session.close()
+            await asyncio.to_thread(calls, fixture.mercury)
+            assert [message.get('method') for message in fixture.received] == ['initialize', 'initialize'], fixture.received
+        async with await start_fixture_server({'rows': [fixture_session_row(), fixture_outcome_row(answer='ok')], 'inputCount': 1}) as fixture:
+            task = await run(rows(), mercury=fixture.mercury)
+            assert await raised(lambda: task.send_prompt('x', **{'priorty': 'now'})) == "send_prompt() got an unexpected keyword argument 'priorty'. Did you mean 'priority'?"
+            assert await raised(lambda: task.send_shell('ls', **{'sent': 'now'})) == "send_shell() got an unexpected keyword argument 'sent'. Did you mean 'sent_at'?"
+            assert await raised(lambda: task.send_note('reviewer', 'hi', **{'origin': {'kind': 'human'}})) == "send_note() got an unexpected keyword argument 'origin'"
+            await task.send_prompt('x')
+            assert (await task.outcome).get('answer') == 'ok'
+            assert fixture.received == [{'type': 'prompt', 'content': 'x'}], fixture.received
+    asyncio.run(main())
+
+
 def a_value_a_keyword_does_not_take_is_refused_unsent():
     async def main():
         async with await start_fixture_server({'methods': {'initialize': [{'result': INIT}]}}) as fixture:
@@ -120,6 +158,7 @@ check('a run_sync that fails raises the error of the run alone, with no other er
 check('the keywords of send_prompt, send_shell, send_note, steer, follow_up and interrupt reach the runner as the fields they name', keywords_reach_the_runner)
 check('the keywords of a run\'s send_prompt, send_shell and send_note reach its input as the fields they name', keywords_reach_the_run)
 check('the keywords of the synchronous session reach the runner as the fields they name', keywords_reach_the_runner_from_synchronous_code)
+check('a keyword a send method or interrupt does not take raises TypeError with nothing sent, on the session, the synchronous session and the run', a_keyword_a_method_does_not_take_is_a_type_error)
 check('a value a keyword does not take is refused before anything is sent, with the keyword as the place', a_value_a_keyword_does_not_take_is_refused_unsent)
 check('a method the wire does not have is refused before anything is sent, in the async and the synchronous session', a_method_the_wire_does_not_have_is_refused_unsent)
 if failures: sys.exit(1)
