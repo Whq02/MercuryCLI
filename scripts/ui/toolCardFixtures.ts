@@ -238,7 +238,7 @@ export const TOOL_CARD_FIXTURES: Readonly<Record<string, ToolCardFixture>> = {
     ],
     outputs: [
       { label: 'hits', value: { query: 'Node 26 compile cache', results: ['Cached summary'], durationSeconds: 0.42, via: 'brave', tier: 'keyed' } },
-      { label: 'structured-cached-hint', value: { query: 'Node 26 compile cache', results: [{ tool_use_id: 'ws-1', content: [{ title: 'Node 26', url: 'https://nodejs.org' }] }], durationSeconds: 1.4, via: 'brave', tier: 'keyed', cached: true, hint: 'Try narrowing allowed_domains' } },
+      { label: 'structured-cached-hint', value: { query: 'Node 26 compile cache', results: [{ tool_use_id: 'ws-1', content: [{ title: 'Node 26', url: 'https://nodejs.org', snippet: 'Node 26 compile cache docs', source_type: 'brave' }] }], durationSeconds: 1.4, via: 'brave', tier: 'keyed', cached: true, hint: 'Try narrowing allowed_domains' } },
     ],
     errors: [{ label: 'plain', value: 'Search provider timed out' }],
     progress: [
