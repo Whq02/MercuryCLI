@@ -38,6 +38,7 @@ async function drive(cli: string, road: Road): Promise<{ seen: Seen[]; code: num
     .replaceAll(cwd.replace(/[^A-Za-z0-9]/g, '-'), '<cwd as a project name>')
     .replace(/Today's date is \d{4}-\d{2}-\d{2}\./g, "Today's date is <date>.")
     .replace(/(- (?:Platform|Shell|OS Version): )[^\\"]*/g, '$1<host>')
+    .replace(/cc_version=[^;"\\]*/g, 'cc_version=<version>')
   const sse = (events: Array<[string, unknown]>): string => events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('')
   const standIn = createServer((req, res) => {
     const chunks: Buffer[] = []
