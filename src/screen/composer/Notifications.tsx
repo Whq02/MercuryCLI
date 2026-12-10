@@ -15,7 +15,8 @@ import type { Message } from '../../engine/message-shapes/message.js'
 import type { VerificationStatus } from '../../models/sign-in/credentials/useApiKeyVerification.js'
 import { useAppState, type AppState } from '../app-state/AppState.js'
 import { useAnthropicLimits } from './anthropicLimitsHook.js'
-import { isNodeNotice, useNotifications, type Notification } from '../notifications/notifications.js'
+import { useNotifications } from '../notifications/notifications.js'
+import { isNodeNotice, type Notification } from '../../engine/notifications/notificationQueue.js'
 import {
   getApiKeyHelperElapsedMs,
   getConfiguredApiKeyHelper,

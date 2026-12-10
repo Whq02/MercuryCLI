@@ -1,7 +1,8 @@
 import { basename as nodePathBasename } from 'node:path';
 import { useRef, useState } from 'react';
 import { getOriginalCwd, getSessionId } from '../../boot/process-state/processState.js';
-import { splitWayOut, type useNotifications } from '../notifications/notifications.js';
+import type { useNotifications } from '../notifications/notifications.js';
+import { splitWayOut } from '../../engine/notifications/notificationQueue.js';
 import { useFpsMetrics } from '../frame-rate/fpsMetrics.js';
 import { useCostSummary } from '../../models/usage/useCostSummary.js';
 import { useClaim, useLoad, useMount, usePublish, useTimer } from '../effects/effects.js';
@@ -30,7 +31,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js';
 import { maybeGetTmuxMouseHint } from '../fullscreen-layout/fullscreen.js';
 import { mercuryBootPreflightEnabled, runAndRecordPreflight } from '../../platform/health/healthPreflight.js';
 import { recordBootInteractive } from '../../platform/observability/frictionStopwatch.js';
-import { useKickOffCheckAndDisableSovereignIfNeeded } from '../../permissions/rules/sovereignKillswitch.js';
+import { useKickOffCheckAndDisableSovereignIfNeeded } from './useSovereignKillswitch.js';
 import { clearedSessionAt } from '../../sessions/transcripts/clearedSessions.js';
 import { subscribeTranscriptLoadDegradation, transcriptLoadDegradation } from '../../sessions/transcripts/loading.js';
 import { subscribeTranscriptStoreHealth, transcriptStoreHealth } from '../../sessions/transcripts/writer.js';

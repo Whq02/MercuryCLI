@@ -17,7 +17,7 @@ import {
   type ThemeName,
   type ThemeSetting,
 } from './theme.js'
-import { currentStoredThemeSetting, initialThemeSetting } from './storedThemeSetting.js'
+import { initialThemeSetting } from './storedThemeSetting.js'
 
 type ThemeContextValue = {
   resolvedTheme: ThemeName
@@ -40,8 +40,6 @@ const DEFAULT_CONTEXT: ThemeContextValue = {
 }
 
 const ThemeContext = createContext<ThemeContextValue>(DEFAULT_CONTEXT)
-
-export { currentStoredThemeSetting }
 
 export function ThemeProvider({ children, initialState, onThemeSave }: {
   children?: React.ReactNode

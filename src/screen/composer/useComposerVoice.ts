@@ -1,6 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { useClaim, usePublish } from '../effects/effects.js'
-import type { Notification } from '../notifications/notifications.js'
+import type { Notification } from '../../engine/notifications/notificationQueue.js'
 import * as pendingInput from './input-core/pending-input.js'
 import type { Key } from '../renderer/events/input-event.js'
 import { holdToTalkKey, setHoldToTalkEditor } from '../../integrations/voice/holdToTalk.js'

@@ -1,7 +1,7 @@
 import type React from 'react'
 import { useCallback, useRef } from 'react'
 import * as pendingInput from './input-core/pending-input.js'
-import type { Notification } from '../notifications/notifications.js'
+import type { Notification } from '../../engine/notifications/notificationQueue.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { InputMode } from './input-core/textInput.js'
 import type { ImageDimensions } from '../../platform/images/imageResizer.js'

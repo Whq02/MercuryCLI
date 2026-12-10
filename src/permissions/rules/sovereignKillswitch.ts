@@ -1,10 +1,6 @@
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 import type { AppState } from '../../screen/app-state/AppStateStore.js'
-import { useRef } from 'react'
-import { useLoad } from '../../screen/effects/effects.js'
-import { getIsRemoteMode } from '../../boot/process-state/processState.js'
-import { enqueueNotification } from '../../screen/notifications/notifications.js'
-import { useAppState, useSetAppState } from '../../screen/app-state/AppState.js'
+import { enqueueNotification } from '../../engine/notifications/notificationQueue.js'
 import { modeBypassesPermissions } from './permissionMode.js'
 import {
   createSovereignDisabledContext,
@@ -41,18 +37,4 @@ export async function checkAndDisableSovereignIfNeeded(
       timeoutMs: 30_000,
     })
   }
-}
-
-export function useKickOffCheckAndDisableSovereignIfNeeded(): void {
-  const toolPermissionContext = useAppState(
-    state => state.toolPermissionContext as ToolPermissionContext,
-  )
-  const setAppState = useSetAppState()
-  const started = useRef(false)
-  useLoad(() => {
-    if (started.current) return
-    started.current = true
-    if (getIsRemoteMode()) return
-    void checkAndDisableSovereignIfNeeded(toolPermissionContext, setAppState)
-  }, [])
 }
