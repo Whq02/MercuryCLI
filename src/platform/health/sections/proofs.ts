@@ -92,14 +92,14 @@ export function proofsChecks(context: HealthContext): CheckSpec[] {
         }
         if (!python) {
           return {
-            status: 'warn',
+            status: 'info',
             evidence: `render-tui.ts ${existsSync(vshot) ? '+ vshot.py ' : ''}present at ${root} but no python on PATH — UI claims cannot be render-verified`,
             fix: 'Install Python 3, or point MERCURY_PYTHON at one — the PTY renderer needs it.',
           }
         }
         if ('missing' in runtime) {
           return {
-            status: 'warn',
+            status: 'info',
             evidence: `render pipeline present at ${root} · python at ${python} · ${runtime.missing} — the render_tui tool answers unavailable until bun is found`,
             fix: 'Install bun (~/.bun/bin/bun), put it on PATH, or point MERCURY_BUN at one — the render script runs under it.',
           }

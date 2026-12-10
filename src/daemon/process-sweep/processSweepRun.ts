@@ -244,16 +244,17 @@ export interface ProcessSweepDeps {
   collect?: (recordedPids: readonly number[]) => Promise<ProcessSweepTable>
   rpc?: (request: DaemonRequest) => Promise<DaemonReply>
   signal?: (pid: number, signal: NodeJS.Signals) => boolean
+  abortSignal?: AbortSignal
   sleep?: (ms: number) => Promise<void>
   record?: boolean
   bundle?: string
 }
 
-function platformCollector(waitMs: number, nowMs: number): (recordedPids: readonly number[]) => Promise<ProcessSweepTable> {
+function platformCollector(waitMs: number, nowMs: number, abortSignal?: AbortSignal): (recordedPids: readonly number[]) => Promise<ProcessSweepTable> {
   if (!posixProcessTableSupported()) {
     return async recordedPids => (await import('./processSweepWindows.js')).collectWindowsProcesses(recordedPids)
   }
-  return recordedPids => collectPosixProcessTable({ waitMs, recordedPids, nowMs })
+  return recordedPids => collectPosixProcessTable({ waitMs, recordedPids, nowMs, ...(abortSignal !== undefined ? { abortSignal } : {}) })
 }
 
 async function gather(deps: ProcessSweepDeps): Promise<{ table: ProcessSweepTable; records: ProcessSweepRecords }> {
@@ -275,7 +276,7 @@ async function gather(deps: ProcessSweepDeps): Promise<{ table: ProcessSweepTabl
   }
   for (const registration of registrations ?? []) recordedPids.add(registration.pid)
   const nowMs = (deps.nowMs ?? Date.now)()
-  const table = await (deps.collect ?? platformCollector(waitMs, nowMs))([...recordedPids])
+  const table = await (deps.collect ?? platformCollector(waitMs, nowMs, deps.abortSignal))([...recordedPids])
   const records: ProcessSweepRecords = {
     nowMs,
     platform: process.platform,

@@ -467,7 +467,7 @@ export function writeSyntheticSession(
         base({ parentUuid: '00000000-0000-4000-8000-000000000003', type: 'system', subtype: 'stream_cut',
           uuid: '00000000-0000-4000-8000-000000000006', isMeta: false, level: 'info', count: 1,
           road: 'OpenAI', sent: 'stream closed unexpectedly mid-response', code: 'server_error',
-          content: streamFaultNoticeLine(STREAM_FAULT_TEXT, 'asked the model to continue from where it stopped (continuation 1 of 1)'),
+          content: streamFaultNoticeLine(STREAM_FAULT_TEXT, 'asked the model to continue from where it stopped (continuation 1)'),
           timestamp: '2026-06-19T12:00:03.500Z' }),
         base({ parentUuid: '00000000-0000-4000-8000-000000000006', type: 'user',
           uuid: '00000000-0000-4000-8000-000000000004', isMeta: true,

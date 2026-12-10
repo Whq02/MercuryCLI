@@ -198,7 +198,7 @@ export function outageWaitWords(outage: OutageWaitFacts): string {
   return outage.leftMs <= 0 ? `${head}; the ${words} ends with this wait` : `${head}; ${retrySeconds(outage.leftMs)} of the ${words} left`
 }
 
-const RECONNECT_KNOB_WORDS = 'raise MERCURY_RECONNECT_BUDGET_MINUTES'
+const RECONNECT_KNOB_WORDS = 'raise patience in /config'
 
 export function outageSpentLine(facts: { cause: string; reconnects: number; capMs: number; elapsedMs?: number }, road: 'seat' | 'turn'): string {
   const detail = /\((.+)\)$/.exec(facts.cause)?.[1] ?? facts.cause

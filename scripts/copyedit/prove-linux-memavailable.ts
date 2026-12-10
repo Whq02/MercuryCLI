@@ -21,6 +21,9 @@ if (args.includes('--version')) {
   console.error('version: 13082 (build 13082, commit 5c28615)')
   process.exit(0)
 }
+if (args.includes('--help') || args.includes('--list-devices')) {
+  process.exit(0)
+}
 appendFileSync(process.env.STAND_IN_CAPTURE, JSON.stringify(args) + '\\n')
 const after = name => args[args.indexOf(name) + 1]
 const server = createServer((req, res) => {

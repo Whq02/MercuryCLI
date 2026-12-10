@@ -32,7 +32,8 @@ export function copyeditReadFailure(error: string): string {
 }
 
 export function copyeditMachineWords(facts: CopyeditFacts): string {
-  const gpu = facts.machine.gpuUsableBytes !== undefined && facts.machine.gpuUsableBytes !== facts.machine.usableBytes ? ` · ${gibWords(facts.machine.gpuUsableBytes)} GPU` : ''
+  const est = facts.machine.gpuEstimated === true ? ` est. (allows ${Math.round((facts.machine.gpuContextAllowanceBytes ?? 350 * 1024 ** 2) / (1024 ** 2))} MiB context)` : ''
+  const gpu = facts.machine.gpuUsableBytes !== undefined && facts.machine.gpuUsableBytes !== facts.machine.usableBytes ? ` · ${gibWords(facts.machine.gpuUsableBytes)} GPU${est}` : ''
   return `${gibWords(facts.machine.ramBytes)} memory${gpu} · ${gibWords(facts.machine.usableBytes)} for a model`
 }
 
@@ -57,12 +58,12 @@ export function copyeditLabelWidth(facts: CopyeditFacts): number {
 export function copyeditCells(facts: CopyeditFacts, row: CopyeditRowFacts, width: number): CopyeditCell[] {
   const sizes = facts.rows.map(candidate => bytesWords(candidate.row.bytes))
   const needs = facts.rows.map(candidate => `needs ${gibWords(candidate.fit.neededBytes)}`)
-  const fitText = (candidate: CopyeditRowFacts): string => (!candidate.fit.fits ? 'does not fit' : candidate.fit.onCpu ? 'CPU · slow' : 'fits')
+  const fitText = (candidate: CopyeditRowFacts): string => (!candidate.fit.fits ? 'does not fit' : candidate.fit.placement === 'gpu-cpu' ? 'GPU + CPU' : candidate.fit.onCpu ? 'CPU · slow' : 'fits')
   const widest = (words: readonly string[]): number => Math.max(...words.map(displayWidth)) + GAP
   const cells: Array<CopyeditCell & { key: string; width: number }> = [
     { key: 'size', text: bytesWords(row.row.bytes), tone: 'faint', width: widest(sizes) },
     { key: 'needs', text: `needs ${gibWords(row.fit.neededBytes)}`, tone: 'faint', width: widest(needs) },
-    { key: 'fit', text: fitText(row), tone: row.fit.fits && !row.fit.onCpu ? 'faint' : 'warn', width: widest(['does not fit', 'CPU · slow']) },
+    { key: 'fit', text: fitText(row), tone: row.fit.fits && row.fit.placement === 'gpu' ? 'faint' : 'warn', width: widest(['does not fit', 'CPU · slow', 'GPU + CPU']) },
     { key: 'state', text: STATE_WORDS[row.place.state], tone: 'faint', width: widest(Object.values(STATE_WORDS)) },
     { key: 'best', text: row.best ? 'best fit' : '', tone: 'info', width: displayWidth('best fit') },
   ]
@@ -79,7 +80,7 @@ function copyeditFolder(row: CopyeditRowFacts): string {
 
 export function copyeditCard(facts: CopyeditFacts, row: CopyeditRowFacts): string {
   if (!row.fit.fits) return `needs ${gibWords(row.fit.neededBytes)}, and this machine can give a model ${gibWords(facts.machine.usableBytes)}`
-  const cpuNote = row.fit.onCpu ? 'runs on the CPU (slow) · ' : ''
+  const cpuNote = row.fit.placement === 'gpu-cpu' ? 'runs partly on the GPU and partly on the CPU · ' : row.fit.onCpu ? 'runs on the CPU (slow) · ' : ''
   if (row.place.state === 'absent') return `${cpuNote}↵ downloads ${bytesWords(row.row.bytes)} to ${shortFolder(copyeditFolder(row))}, then turns Copyedit on`
   if (row.place.state === 'unchecked') return `${cpuNote}↵ checks the file, with no download, and turns Copyedit on if it is the engine's`
   return facts.on === row.row.id ? `${cpuNote}this session's engine` : `${cpuNote}↵ turns Copyedit on with this engine`

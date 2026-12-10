@@ -10,7 +10,8 @@ export function idePlaneFastCheck(devToolsSecurity?: () => string | null): Check
   return {
     id: 'ide-plane-fast',
     label: 'IDE plane',
-    run: async () => {
+    run: async probeCtx => {
+      const signal = probeCtx?.signal
       const { selectPythonInterpreterAsync, projectPythonDebuggerProvenanceAsync } = await import('../../../integrations/ide/pythonProject.js')
       const { probeBuiltinPyright } = await import('../../../integrations/lsp/pyrightLane.js')
       const { probeRuff } = await import('../../../integrations/lsp/ruffLane.js')
@@ -22,9 +23,9 @@ export function idePlaneFastCheck(devToolsSecurity?: () => string | null): Check
       const { darwinDebuggerAuthorisationHintAsync } = await import('../../../integrations/debugger/dapClient.js')
 
       const [py, debugpy, debugAuth] = await Promise.all([
-        selectPythonInterpreterAsync(),
-        projectPythonDebuggerProvenanceAsync(),
-        darwinDebuggerAuthorisationHintAsync(devToolsSecurity),
+        selectPythonInterpreterAsync(undefined, signal),
+        projectPythonDebuggerProvenanceAsync(undefined, signal),
+        darwinDebuggerAuthorisationHintAsync(devToolsSecurity, signal),
       ])
       const pyright = probeBuiltinPyright()
       const ruff = probeRuff()
@@ -46,7 +47,7 @@ export function idePlaneFastCheck(devToolsSecurity?: () => string | null): Check
       const planeLine = `latest transaction ${tx ? `${tx.id} [${tx.verdict}]` : '—'} · latest test run ${test ? `${test.id} (${test.counts.failed === 0 ? 'green' : `${test.counts.failed} failing`})` : '—'}`
       const healthy = py.state === 'ok' || clangd.available
       return {
-        status: healthy && debugAuth === null ? ('ok' as const) : ('warn' as const),
+        status: healthy && debugAuth === null ? ('ok' as const) : ('info' as const),
         evidence: debugAuth ? `${pyLine} · native debug authorisation OFF` : pyLine,
         detail: [cppLine, godotLine, planeLine].join('\n'),
         ...(py.state !== 'ok'

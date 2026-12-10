@@ -9,9 +9,10 @@ import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
 import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, cardRoomBytes, engineCheckpointOf, engineDrafterOf, onCard, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
 import { readStandInLocalMachine } from '../../local-fit/machine.js'
+import type { LocalPlacement } from '../../local-fit/evaluate.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
@@ -120,15 +121,22 @@ function readKeyFile(path: string): string[] {
 }
 
 type LlamaDraft = Pick<Extract<EngineDraft, { type: 'draft-mtp' }>, 'type' | 'depth'> | (Pick<Extract<EngineDraft, { type: 'draft-dflash2' }>, 'type' | 'depth'> & { file: string })
-type LlamaServe = { model: string; name: string; window: number; port: number; promptCacheGib: number; backend: EngineBackend; kv: EngineKv; draft?: LlamaDraft }
+type LlamaServe = { model: string; name: string; window: number; port: number; promptCacheGib: number; backend: EngineBackend; placement?: LocalPlacement; fitTargetMib?: number; kv: EngineKv; draft?: LlamaDraft }
 
 function llamaServerArgs(serve: LlamaServe): string[] {
+  const placement: LocalPlacement = serve.placement ?? (serve.backend === 'cpu' ? 'cpu' : 'gpu')
   const draft =
-    serve.draft === undefined
+    serve.draft === undefined || placement !== 'gpu'
       ? []
       : serve.draft.type === 'draft-mtp'
         ? ['--spec-type', serve.draft.type, '--spec-draft-n-max', String(serve.draft.depth), '--spec-draft-type-k', serve.kv, '--spec-draft-type-v', serve.kv]
         : ['-md', serve.draft.file, '--spec-type', serve.draft.type, '--spec-draft-n-max', String(serve.draft.depth)]
+  const offload =
+    placement === 'cpu'
+      ? ['--device', 'none']
+      : placement === 'gpu-cpu'
+        ? ['--fit', 'on', '--fit-target', String(serve.fitTargetMib ?? 1024), '--fit-ctx', String(serve.window)]
+        : ['--n-gpu-layers', 'all']
   return [
     '--model',
     serve.model,
@@ -150,7 +158,7 @@ function llamaServerArgs(serve: LlamaServe): string[] {
     '--cache-type-v',
     serve.kv,
     ...draft,
-    ...(serve.backend === 'cpu' ? ['--device', 'none'] : ['--n-gpu-layers', 'all']),
+    ...offload,
     '--cache-ram',
     String(Math.round(serve.promptCacheGib * 1024)),
     '--no-webui',
@@ -167,7 +175,16 @@ export function engineVerdicts(io: EngineVerdictIo) {
   const file = llamaProjectionsFile(io.configHome)
   const kept = readLlamaProjections(file)
   const argsOf = (point: EngineCheckpoint, line: EngineLine, seat: EngineSeat, port = 0): string[] =>
-    llamaServerArgs({ model: ggufPaths(io.root, point.gguf).snapshotFile, ...line, port, backend: seat.backend, kv: seat.kv, ...(seat.draft !== undefined ? { draft: seat.draft.type === 'draft-mtp' ? seat.draft : { ...seat.draft, file: ggufPaths(io.root, seat.draft.gguf).snapshotFile } } : {}) })
+    llamaServerArgs({
+      model: ggufPaths(io.root, point.gguf).snapshotFile,
+      ...line,
+      port,
+      backend: seat.backend,
+      ...(seat.placement !== undefined ? { placement: seat.placement } : {}),
+      ...(seat.fitTargetMib !== undefined ? { fitTargetMib: seat.fitTargetMib } : {}),
+      kv: seat.kv,
+      ...(seat.draft !== undefined ? { draft: seat.draft.type === 'draft-mtp' ? seat.draft : { ...seat.draft, file: ggufPaths(io.root, seat.draft.gguf).snapshotFile } } : {}),
+    })
   const keyOf = (point: EngineCheckpoint, line: EngineLine, seat: EngineSeat): string | undefined =>
     llamaProjectionKey({ path: io.llama.binary, ...(io.llama.build !== undefined ? { build: io.llama.build } : {}), ...(io.llama.commit !== undefined ? { commit: io.llama.commit } : {}) }, io.deviceBytes, [ggufPaths(io.root, point.gguf).snapshotFile, ...(seat.draft?.type === 'draft-dflash2' ? [ggufPaths(io.root, seat.draft.gguf).snapshotFile] : [])], argsOf(point, line, seat))
   return {
@@ -519,6 +536,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
         memory: { active: lastRss.bytes ?? 0 },
         version: ENGINE_VERSION,
         backend: fit.backend,
+        placement: fit.placement,
+        ...(offloadedLayers !== undefined ? { gpu_layers: offloadedLayers } : {}),
         ...(device !== undefined ? { device } : {}),
         served_by: ENGINE_SERVED_BY,
         pid: process.pid,
@@ -642,8 +661,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     if (said !== undefined && llamaProjectionRefuses(said)) refusedOnGpu = said
     return said
   }
-  const gpuWithRoom = gpu !== undefined && onCard(gpu.backend) ? { ...gpu, usableBytes: Math.min(gpu.usableBytes, cardRoomBytes(gpu)) } : gpu
-  const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? readStandInLocalMachine()?.ramBytes ?? totalmem(), gpuWithRoom, Number.isInteger(build) ? build : undefined, projected)
+  const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? readStandInLocalMachine()?.ramBytes ?? totalmem(), gpu, Number.isInteger(build) ? build : undefined, projected)
   const seated = async (): Promise<ReturnType<typeof admit>> => {
     let seat = admit()
     while (seat.line === undefined && seat.backend !== 'cpu' && projected(seat) === undefined) {
@@ -674,6 +692,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   const begun = Date.now()
   let lastRss: { at: number; bytes: number | undefined } = { at: 0, bytes: undefined }
   let lastChildLine = ''
+  let offloadedLayers: { offloaded: number; total: number } | undefined
   let served = args.window
 
   const launch = io.spawnImpl ?? spawn
@@ -684,6 +703,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
       const trimmed = line.trim()
       if (trimmed === '') continue
       lastChildLine = trimmed
+      const layers = /offloaded (\d+)\/(\d+) layers to GPU/i.exec(trimmed)
+      if (layers !== null) offloadedLayers = { offloaded: Number(layers[1]), total: Number(layers[2]) }
       say(`${ENGINE_CHILD_PREFIX}${trimmed}`)
     }
   }
@@ -722,6 +743,12 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   served = (await innerContext(innerPort)) ?? args.window
   await remembered
   state = 'ready'
-  say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${llamaCppWords(llama)} on ${fit.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[fit.backend]}; context: ${served}; prompt cache: ${args.promptCacheGib} GiB; loaded in ${((Date.now() - begun) / 1000).toFixed(1)}s)`)
+  const placedWords =
+    fit.placement === 'cpu'
+      ? 'the CPU'
+      : fit.placement === 'gpu-cpu'
+        ? `${ENGINE_BACKEND_WORDS[fit.backend]} + CPU${offloadedLayers !== undefined ? ` (${offloadedLayers.offloaded}/${offloadedLayers.total} layers on GPU)` : ''}`
+        : ENGINE_BACKEND_WORDS[fit.backend]
+  say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${llamaCppWords(llama)} on ${placedWords}; context: ${served}; prompt cache: ${args.promptCacheGib} GiB; loaded in ${((Date.now() - begun) / 1000).toFixed(1)}s)`)
   return new Promise<number>(() => undefined)
 }

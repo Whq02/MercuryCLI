@@ -188,10 +188,16 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     signal.throwIfAborted()
     const port = io.port ?? (await freePort())
     const file = copyeditFilePath(row, place.folder)
+    const offloadArgs =
+      fit.placement === 'cpu'
+        ? ['-ngl', '0', '--no-repack']
+        : fit.placement === 'gpu-cpu'
+          ? ['--fit', 'on', '--fit-target', String(fit.fitTargetMib ?? 1024), '--fit-ctx', String(COPYEDIT_WINDOW)]
+          : ['--n-gpu-layers', 'all']
     const spec: ServiceSpec = {
       name: SERVICE_PREFIX + String(getSessionId()).slice(0, 8).toLowerCase(),
       command: process.execPath,
-      args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, ...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...(fit.onCpu ? ['-ngl', '0', '--no-repack'] : ['--n-gpu-layers', 'all']), '--cache-ram', String(fit.promptCacheMib), '--host', '127.0.0.1', '--port', String(port)],
+      args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, ...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...offloadArgs, '--cache-ram', String(fit.promptCacheMib), '--host', '127.0.0.1', '--port', String(port)],
       cwd,
       lifecycle: 'session',
       readiness: [{ kind: 'tcp', port }],

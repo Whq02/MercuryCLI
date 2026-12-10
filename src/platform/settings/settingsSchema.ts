@@ -228,8 +228,8 @@ export const SettingsSchema = lazySchema(() => {
         quietStreamIdleSeconds: z.number().positive().optional(),
         fallbackCeilingSeconds: z.number().positive().optional(),
         recoveryBudgetMinutes: z.number().min(0).optional(),
-      }).describe('Custom patience: the stream-idle budget in seconds on the roads whose keep-alives feed the watchdog, the same budget on the silent roads, the non-streamed fallback ceiling in seconds, and the retry budget in minutes (0 = no budget); a missing number takes the normal one'),
-    ]).optional().describe('Stream idle patience: normal (a 6 min stream-idle budget where keep-alives feed the watchdog, 15 min on the silent roads, a 15 min non-streamed fallback ceiling, a 20 min retry budget), patient (every wait doubled), or the custom numbers; MERCURY_STREAM_IDLE_TIMEOUT_MS, MERCURY_API_TIMEOUT_MS and MERCURY_RECOVERY_BUDGET_MINUTES outrank it'),
+      }).describe('Custom patience: the stream-idle budget in seconds on the roads whose keep-alives feed the watchdog, the same budget on the silent roads, the non-streamed fallback ceiling in seconds, and the recovery budget in minutes from the first failure of a reply (0 = no budget); a missing number takes the normal one'),
+    ]).optional().describe('Stream idle patience: normal (a 6 min stream-idle budget where keep-alives feed the watchdog, 15 min on the silent roads, a 15 min non-streamed fallback ceiling, a 20 min recovery budget from the reply\'s first failure), patient (every wait doubled), or the custom numbers; MERCURY_STREAM_IDLE_TIMEOUT_MS, MERCURY_API_TIMEOUT_MS and MERCURY_RECOVERY_BUDGET_MINUTES outrank it'),
     routing: z.object({
       openrouter: z.object({
         dataCollection: z.enum(['allow', 'deny']).optional(),

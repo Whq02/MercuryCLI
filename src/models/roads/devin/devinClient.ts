@@ -4,6 +4,7 @@ import { getProductUserAgent } from '../requestHeaders.js'
 import { classifyCredentialWall } from '../credentialWall.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
+import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
 import {
   createStreamActivityRelay, createStreamIdleWatchdog, firstByteBudgetMs,
   firstByteTimeoutLine, streamIdleTimeoutMs, StreamIdleTimeoutError, streamIdleFaultWords,
@@ -23,7 +24,6 @@ import { ConnectFrameReader, connectFrame, connectStreamError, connectUnaryError
 import { decodeDevinChatResponse, devinUnaryRequest, encodeDevinChatRequest, type DevinTurn } from './devinCodec.js'
 
 const CHAT_PATH = '/exa.api_server_pb.ApiServerService/GetChatMessage'
-export const DEVIN_CUT_STREAM_POLICY = 'stop'
 const UNARY_TIMEOUT_MS = 30_000
 
 const CONNECT_CODES: Readonly<Record<string, { status: number; retried: boolean }>> = {
@@ -240,7 +240,7 @@ export async function* streamDevinChat(options: DevinStreamOptions): AsyncGenera
           ? { kind: 'timeout', code: SILENT_AFTER_HEADERS_CODE, silentMs: error.silentMs, message: silentAfterHeadersFaultWords(wait.model, error.silentMs, wait.promptTokens), retryable: true }
           : idle
             ? { kind: 'timeout', code: 'idle-timeout', silentMs: error.silentMs, message: streamIdleFaultWords(idleMs), retryable: true }
-            : { kind: headersReceived ? 'truncated-stream' : 'transport-error', code: headersReceived ? 'read-failed' : 'fetch-failed', message: safe(describeTransportFailure(error, options.url)), retryable: true, ...(outage !== null ? { outage } : {}) } }
+            : { kind: headersReceived ? 'truncated-stream' : 'transport-error', code: headersReceived ? 'read-failed' : 'fetch-failed', message: safe(describeTransportFailure(error, options.url)), retryable: headersReceived || !isPermanentFetchFailure(error), ...(outage !== null ? { outage } : {}) } }
   } finally {
     if (firstTimer) stopTimeout(firstTimer)
     options.firstByte?.onWait?.(null)

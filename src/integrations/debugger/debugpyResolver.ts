@@ -1,5 +1,6 @@
 
 import { execFile, spawnSync } from 'node:child_process'
+import { killChildOnAbort } from '../../platform/processes/processGroup.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs'
 import * as path from 'node:path'
@@ -148,6 +149,7 @@ export function defaultInterpreterCandidates(): string[] {
 interface ResolveOptions {
   candidates?: string[]
   exclusive?: boolean
+  signal?: AbortSignal
 }
 
 interface ProbeOutcome {
@@ -198,11 +200,12 @@ function probeInterpreter(interpreter: string, vendorRoot: string | null): Probe
   }
 }
 
-function probeInterpreterAsync(interpreter: string, vendorRoot: string | null): Promise<ProbeOutcome> {
+function probeInterpreterAsync(interpreter: string, vendorRoot: string | null, signal?: AbortSignal): Promise<ProbeOutcome> {
+  if (signal?.aborted) return Promise.resolve({ ok: false, detail: `${interpreter}: aborted` })
   const script = debugpyProbeScript(vendorRoot)
   return new Promise(resolve => {
     try {
-      execFile(
+      const child = execFile(
         interpreter,
         ['-c', script],
         {
@@ -223,6 +226,7 @@ function probeInterpreterAsync(interpreter: string, vendorRoot: string | null): 
           resolve(parseDebugpyProbe(interpreter, vendorRoot, true, stdout ?? '', stderr ?? '', 0))
         },
       )
+      killChildOnAbort(child, signal)
     } catch (e) {
       resolve({ ok: false, detail: `${interpreter}: ${e instanceof Error ? e.message : String(e)}` })
     }
@@ -364,8 +368,9 @@ export async function resolvePythonDebugAdapterAsync(opts?: ResolveOptions): Pro
       ? [opts.candidates[0]]
       : (opts?.candidates?.length ? opts.candidates : defaultInterpreterCandidates())
   const key = `${opts?.exclusive ? 'x:' : ''}${candidates.join(',')}::${vendorRoot ?? 'no-vendor'}::${bundled ?? 'no-python'}`
+  const signal = opts?.signal
   if (cache && cache.key === key && Date.now() - cache.at < CACHE_TTL_MS) return cache.result
-  if (inflight && inflight.key === key) return inflight.run
+  if (inflight && inflight.key === key && signal === undefined) return inflight.run
 
   const run = (async (): Promise<PythonAdapterResolution> => {
     const bundleState: PythonDebuggerProvenance['bundleState'] = vendorRoot ? 'vendored' : 'absent'
@@ -373,25 +378,26 @@ export async function resolvePythonDebugAdapterAsync(opts?: ResolveOptions): Pro
     let result: PythonAdapterResolution | null = null
     let firstCandidateProbe: ProbeOutcome | null = null
 
-    if (vendorRoot && bundled) {
+    if (vendorRoot && bundled && !signal?.aborted) {
       const firstCandidate = candidates[0]
       const [probe, prefetched] = await Promise.all([
-        probeInterpreterAsync(bundled, vendorRoot),
+        probeInterpreterAsync(bundled, vendorRoot, signal),
         firstCandidate !== undefined && firstCandidate !== bundled
-          ? probeInterpreterAsync(firstCandidate, vendorRoot)
+          ? probeInterpreterAsync(firstCandidate, vendorRoot, signal)
           : Promise.resolve(null),
       ])
       firstCandidateProbe = prefetched
       if (probe.ok) {
         let debuggee: { interpreter: string } | { refused: true } | null = null
         for (let i = 0; i < candidates.length; i++) {
+          if (signal?.aborted) break
           const interpreter = candidates[i]!
           const ok =
             i === 0 && firstCandidateProbe !== null
               ? firstCandidateProbe.ok
               : interpreter === bundled
                 ? true
-                : (await probeInterpreterAsync(interpreter, vendorRoot)).ok
+                : (await probeInterpreterAsync(interpreter, vendorRoot, signal)).ok
           if (ok) {
             debuggee = { interpreter }
             break
@@ -421,10 +427,10 @@ export async function resolvePythonDebugAdapterAsync(opts?: ResolveOptions): Pro
     }
 
     for (let i = 0; i < candidates.length; i++) {
-      if (result) break
+      if (result || signal?.aborted) break
       const interpreter = candidates[i]!
       if (vendorRoot) {
-        const probe = i === 0 && firstCandidateProbe !== null ? firstCandidateProbe : await probeInterpreterAsync(interpreter, vendorRoot)
+        const probe = i === 0 && firstCandidateProbe !== null ? firstCandidateProbe : await probeInterpreterAsync(interpreter, vendorRoot, signal)
         if (probe.ok) {
           result = {
             state: 'ok',
@@ -445,7 +451,7 @@ export async function resolvePythonDebugAdapterAsync(opts?: ResolveOptions): Pro
         }
         failures.push(probe.detail)
       }
-      const envProbe = await probeInterpreterAsync(interpreter, null)
+      const envProbe = await probeInterpreterAsync(interpreter, null, signal)
       if (envProbe.ok) {
         result = {
           state: 'ok',
@@ -469,15 +475,15 @@ export async function resolvePythonDebugAdapterAsync(opts?: ResolveOptions): Pro
 
     if (!result) result = unavailableAdapter(opts, candidates, bundleState, failures)
 
-    cache = { at: Date.now(), key, result }
+    if (!signal?.aborted) cache = { at: Date.now(), key, result }
     return result
   })()
 
-  inflight = { key, run }
+  if (signal === undefined) inflight = { key, run }
   try {
     return await run
   } finally {
-    if (inflight?.key === key) inflight = null
+    if (inflight?.run === run) inflight = null
   }
 }
 

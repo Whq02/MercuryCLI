@@ -73,7 +73,6 @@ import {
   EMPTY_REPLY_RECOVERY_LIMIT,
   PAUSE_TURN_CONTINUATION_LIMIT,
   REASONING_CUT_RECOVERY_LIMIT,
-  STREAM_FAULT_RECOVERY_LIMIT,
   TOOL_CALL_REFUSAL_RECOVERY_LIMIT,
   decideEmptyReplyRecovery,
   decidePauseTurnContinuation,
@@ -441,9 +440,19 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
   const { maxOutputTokensRecoveryCount, maxOutputTokensOverride, streamFaultRecoveryCount, toolCallRefusalRecoveryCount, turnCount } = iter.state
   const { lastMessage } = reply
   if (lastMessage && isContinuableStreamFaultMessage(lastMessage)) {
+    const addedText = replyTextOf(assistantMessages).trim()
+    const now = Date.now()
+    const waitClock = iter.waitClock
+    if (waitClock.startedAtMs === undefined) waitClock.startedAtMs = state.streamFaultStartedAtMs ?? now
+    const startedAtMs = waitClock.startedAtMs
+    const prevNoProgress = state.streamFaultNoProgressCount ?? 0
+    const noProgressStreak = streamFaultRecoveryCount === 0 ? 0 : addedText.length > 0 ? 0 : prevNoProgress + 1
     const decision = decideStreamFaultRecovery({
       continuableTail: true,
       recoveryCount: streamFaultRecoveryCount,
+      noProgressStreak,
+      budgetElapsedMs: Math.max(0, now - startedAtMs),
+      budgetCapMs: waitClock.capMs,
     })
     if (decision.kind === 'continue') {
       const faultText = continuableStreamFaultTextOf(lastMessage)
@@ -454,7 +463,7 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
           count: decision.attempt,
           content: streamFaultNoticeLine(
             faultText,
-            `asked the model to continue from where it stopped (continuation ${decision.attempt} of ${STREAM_FAULT_RECOVERY_LIMIT})`,
+            `asked the model to continue from where it stopped (continuation ${decision.attempt})`,
           ),
           ...(faultFacts === null ? {} : { road: faultFacts.provider, sent: faultFacts.message, code: faultFacts.code }),
         }),
@@ -471,6 +480,9 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
         lastOutputLimitReply: state.lastOutputLimitReply,
         maxOutputTokensOverride,
         streamFaultRecoveryCount: streamFaultRecoveryCount + 1,
+        streamFaultNoProgressCount: noProgressStreak,
+        streamFaultStartedAtMs: startedAtMs,
+        waitClock,
         toolCallRefusalRecoveryCount,
         stopHookActive: undefined,
         turnCount,
@@ -485,7 +497,9 @@ async function* streamFaultRecovery(run: RunCtx, iter: IterationState, reply: No
       message: createSystemMessage(
         streamFaultNoticeLine(
           continuableStreamFaultTextOf(lastMessage),
-          `stopped after ${streamFaultRecoveryCount} continuation${streamFaultRecoveryCount === 1 ? '' : 's'}; the reply so far stands`,
+          decision.why === 'budget'
+            ? `stopped after ${streamFaultRecoveryCount} continuation${streamFaultRecoveryCount === 1 ? '' : 's'} (patience budget spent); the reply so far stands`
+            : `stopped after ${streamFaultRecoveryCount} continuation${streamFaultRecoveryCount === 1 ? '' : 's'}; the reply so far stands`,
         ),
         'warning',
       ),

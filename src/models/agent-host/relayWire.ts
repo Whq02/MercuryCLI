@@ -11,7 +11,7 @@ type IsFunction<T> = NonNullable<T> extends (...args: never[]) => unknown ? true
 export type RelayCarriedCallback = 'onWait' | 'onStreamActivity' | 'onStreamingFallback' | 'onToolChoiceSettled'
 
 export type RelayCarriedOptions = {
-  [Key in keyof Options as IsFunction<Options[Key]> extends true ? never : Key extends 'agents' | 'mcpTools' | 'fallbackModel' | 'extraToolSchemas' | 'outputAllowance' | 'requestGate' ? never : Key]: Options[Key]
+  [Key in keyof Options as IsFunction<Options[Key]> extends true ? never : Key extends 'agents' | 'mcpTools' | 'fallbackModel' | 'extraToolSchemas' | 'outputAllowance' | 'requestGate' | 'waitClock' ? never : Key]: Options[Key]
 }
 
 export type NoFunctions<T> = { [Key in keyof T]: IsFunction<T[Key]> extends true ? never : T[Key] }
