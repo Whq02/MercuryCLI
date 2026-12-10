@@ -12,7 +12,7 @@ export const CLOUD_WORDS = {
   noGrant: 'This session has no cloud CI grant, so nothing was started. The operator opens /cloud and chooses the CI row; then run mercury cloud ci again.',
   notThisSession: 'This cloud CI grant is another Mercury session’s, so nothing was started. The operator opens /cloud in this session and chooses the CI row.',
   hostUnknown: 'This Mercury window does not know which daemon hosts this session, so nothing was started. The operator opens /cloud in this session and chooses the CI row again.',
-  hostInside: (why: string): string => `The daemon that hosts this session ${why}; restart it from a terminal of your own (\`mercury daemon restart\`), then grant again`,
+  hostInside: (why: string): string => `The daemon that hosts this session ${why}. Stop it from a terminal of your own (\`mercury daemon stop\`), send this session a prompt so this window starts its own, then grant again`,
   hostGone: 'The daemon that answered is not the one that hosts this session, or that daemon has ended, so nothing was started and this session’s CI grant is void. The operator opens /cloud and chooses the CI row again.',
   offForGrant: 'Cloud runners are off, so nothing was started. The operator turns them on in /cloud, under MODE.',
   profileGone: 'The project’s CI profile, .mercury/cloud-ci.json, is gone, so nothing was started. The operator chooses the CI row in /cloud to make it again.',

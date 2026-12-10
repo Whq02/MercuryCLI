@@ -1,6 +1,6 @@
 import { recordedSessionStarts, recordedToolShells } from '../../sessions/transcripts/concurrentSessions.js'
-import { readFileSync, realpathSync } from 'node:fs'
-import { basename, dirname, isAbsolute } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { holdingRunner } from '../host-os/peerMembership.js'
 
@@ -180,44 +180,30 @@ export async function processArgv(pid: number): Promise<readonly string[] | null
   return (await argvsOf([pid])).get(pid) ?? null
 }
 
-const SESSION_ROLES: ReadonlySet<string> = new Set(['runner', 'run', 'daemon'])
+const SESSION_ROLES = { run: 'a mercury run', runner: 'a session’s runner', daemon: 'a Mercury daemon' } as const
 
-const realPath = (path: string): string => {
-  try {
-    return realpathSync(path)
-  } catch {
-    return path
-  }
+function sessionRoleOf(argv: readonly string[], program: string): keyof typeof SESSION_ROLES | undefined {
+  const entry = argv.findIndex(word => basename(word) === program)
+  if (entry < 0) return undefined
+  return argv.slice(entry + 1).find((word): word is keyof typeof SESSION_ROLES => Object.hasOwn(SESSION_ROLES, word))
 }
-
-function sessionRoleIn(argv: readonly string[], bundle: { name: string; install: string }): string | undefined {
-  for (const [at, word] of argv.entries()) {
-    if (!isAbsolute(word) || basename(word) !== bundle.name) continue
-    const role = argv[at + 1]
-    if (role !== undefined && SESSION_ROLES.has(role) && dirname(dirname(realPath(word))) === bundle.install) return role
-  }
-  return undefined
-}
-
-export const sameProcess = (a: PeerProcess, b: PeerProcess): boolean => a.pid === b.pid && Math.abs(a.startedAtMs - b.startedAtMs) <= START_CLOCK_SLACK_MS
 
 export async function hostRefusal(host: PeerProcess): Promise<string | null> {
-  const entry = process.argv[1]
-  if (entry === undefined || !isAbsolute(entry)) return 'cannot be told apart from one started inside a session: this window cannot name its own program'
-  const own = realPath(entry)
-  const bundle = { name: basename(own), install: dirname(dirname(own)) }
+  const untold = 'cannot be told apart from one started inside a Mercury session'
+  if (process.argv[1] === undefined) return `${untold}: this window cannot name its own program`
+  const program = basename(process.argv[1])
   const table = await processTable()
-  if (table === null) return `cannot be told apart from one started inside a session: ${UNREADABLE}`
+  if (table === null) return `${untold}: ${UNREADABLE}`
   const row = table.get(host.pid)
-  if (row === undefined || row.startedAt === null || Math.abs(row.startedAt - host.startedAtMs) > START_CLOCK_SLACK_MS) return `cannot be told apart from one started inside a session: process ${host.pid} ended or its number now names another process`
+  if (row === undefined || row.startedAt === null || Math.abs(row.startedAt - host.startedAtMs) > START_CLOCK_SLACK_MS) return `${untold}: process ${host.pid} ended, or its number now names another process`
   const leaders = [row.group, row.session].filter((leader): leader is number => leader !== null && leader !== host.pid && table.has(leader))
   const above = [...new Set([...forebears(table, host.pid), ...leaders.flatMap(leader => [leader, ...forebears(table, leader)])])]
   const argvs = await argvsOf(above)
   for (const pid of above) {
     const argv = argvs.get(pid)
-    if (argv === undefined) return `cannot be told apart from one started inside a session: the command line of process ${pid}, which it runs under, could not be read`
-    const role = sessionRoleIn(argv, bundle)
-    if (role !== undefined) return `was started from inside a session: it runs under process ${pid}, Mercury’s ${role === 'run' ? 'mercury run' : role}`
+    if (argv === undefined) return `${untold}: the command line of process ${pid}, which it runs under, could not be read`
+    const role = sessionRoleOf(argv, program)
+    if (role !== undefined) return `runs under process ${pid}, ${SESSION_ROLES[role]}, so it was started from inside a Mercury session`
   }
   return null
 }

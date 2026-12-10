@@ -11,8 +11,8 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { daemonControlRpc } from '../../daemon/control/controlSocket.js'
-import { daemonSpawnedHere } from '../../daemon/control/ownedDaemon.js'
-import { hostRefusal, processArgv, sameProcess, type PeerProcess } from '../../platform/processes/operatorCaller.js'
+import { spawnedDaemonLives } from '../../daemon/control/ownedDaemon.js'
+import { hostRefusal, processArgv, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { peerRoad, readPeerProcess } from '../../platform/processes/peerProcess.js'
 import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
@@ -129,8 +129,7 @@ export async function grantHost(session: string): Promise<{ host?: PeerProcess }
   const focused = await daemonControlRpc({ op: 'sessionControl', action: 'focus', sessionId: session, by: `operator:${process.pid}` }, { timeoutMs: 10_000, knowHost: true })
   const host = focused.answeredBy
   if (!focused.ok || host === undefined) return { refused: words.hostUnknown }
-  const spawned = daemonSpawnedHere()
-  if (spawned !== undefined && sameProcess(spawned, host)) return { host }
+  if (spawnedDaemonLives(host.pid)) return { host }
   const refused = await hostRefusal(host)
   return refused === null ? { host } : { refused: words.hostInside(refused) }
 }

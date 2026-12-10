@@ -19,7 +19,6 @@ import { stampedTerminalPid, terminalStampsOf } from '../concourse-workers/recor
 import { flagEnv, flagPair, flagSpellings, stampFlagOnEnv } from '../../platform/substrate/flagRegistry.js'
 import { stampSpawnReceipt } from '../../platform/substrate/envStamps.js'
 import type { Socket } from 'node:net'
-import type { PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
@@ -166,9 +165,9 @@ export function adoptOwnedDaemonPid(pid: number): void {
 }
 
 let ownedSpawnLabelThisProcess: string | null = null
-let spawnedHere: SpawnedDaemonHandle | undefined
+const spawnedHere: SpawnedDaemonHandle[] = []
 
-export const daemonSpawnedHere = (): PeerProcess | undefined => spawnedHere?.exitNow() === null ? spawnedHere : undefined
+export const spawnedDaemonLives = (pid: number): boolean => spawnedHere.some(handle => handle.pid === pid && handle.exitNow() === null)
 
 let envKeptAuthAtSpawn = false
 let freshSigninRestartAsked = false
@@ -261,7 +260,6 @@ export interface DaemonSpawnExit {
 
 export interface SpawnedDaemonHandle {
   readonly pid: number
-  readonly startedAtMs: number
   readonly logPath: string
   readonly logOffset: number
   readonly exited: Promise<DaemonSpawnExit>
@@ -406,7 +404,6 @@ export function spawnOwnedDaemonHandle(
       stdio: ownerPipe ? ['ignore', outFd, outFd, 'pipe'] : ['ignore', outFd, outFd],
       env,
     })
-    const startedAtMs = Date.now()
     let exitState: DaemonSpawnExit | null = null
     let resolveExited: (exit: DaemonSpawnExit) => void = () => {}
     const exited = new Promise<DaemonSpawnExit>(resolve => {
@@ -446,9 +443,8 @@ export function spawnOwnedDaemonHandle(
     if (!opts?.persist && shouldReapAutoStartedDaemon(flagEnv('MERCURY_DAEMON_PERSIST'))) {
       reapDaemonOnSessionExit(child.pid)
     }
-    spawnedHere = {
+    const handle: SpawnedDaemonHandle = {
       pid: child.pid,
-      startedAtMs,
       logPath,
       logOffset,
       exited,
@@ -462,7 +458,8 @@ export function spawnOwnedDaemonHandle(
         }
       },
     }
-    return { ok: true, handle: spawnedHere }
+    spawnedHere.push(handle)
+    return { ok: true, handle }
   } catch (e) {
     logForDebugging(`[${label}] spawnOwnedDaemon: spawn failed: ${e}`)
     return { ok: false, refusal: 'spawn-error', detail: `could not start the daemon process (${errorMessage(e)})`, logPath }
