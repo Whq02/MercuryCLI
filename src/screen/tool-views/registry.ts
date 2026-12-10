@@ -1,12 +1,16 @@
 import type { Tool } from '../../tools/kit/tool.js'
 import type { ToolView, ToolViewTarget } from './contract.js'
+import { asepriteToolView } from './aseprite.js'
 import { astEditToolView } from './astEdit.js'
 import { bashToolView } from './bash.js'
+import { browserToolView } from './browser.js'
 import { crewBoardToolView } from './crewBoard.js'
+import { cronCreateToolView, cronDeleteToolView, cronListToolView } from './cron.js'
 import { debugToolView } from './debug.js'
 import { editToolView } from './edit.js'
 import { enterWorktreeToolView } from './enterWorktree.js'
 import { exitWorktreeToolView } from './exitWorktree.js'
+import { gitToolView } from './git.js'
 import { globToolView } from './glob.js'
 import { grepToolView } from './grep.js'
 import { inspectToolView } from './inspect.js'
@@ -15,11 +19,18 @@ import { journeyToolView } from './journey.js'
 import { launchToolView } from './launch.js'
 import { listMcpResourcesToolView } from './listMcpResources.js'
 import { mcpToolView } from './mcp.js'
+import {
+  correctToolView,
+  recallToolView,
+  reflectToolView,
+  retainToolView,
+} from './memory.js'
 import { monitorToolView } from './monitor.js'
 import { notebookEditToolView } from './notebookEdit.js'
 import { powershellToolView } from './powershell.js'
 import { readMcpResourceToolView } from './readMcpResource.js'
 import { readToolView } from './read.js'
+import { recordConventionToolView } from './recordConvention.js'
 import { scheduleWakeupToolView } from './scheduleWakeup.js'
 import { serviceToolView } from './service.js'
 import { structureToolView } from './structure.js'
@@ -81,6 +92,17 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   journalToolView,
   structureToolView,
   astEditToolView,
+  gitToolView,
+  browserToolView,
+  recordConventionToolView,
+  retainToolView,
+  recallToolView,
+  reflectToolView,
+  correctToolView,
+  cronCreateToolView,
+  cronDeleteToolView,
+  cronListToolView,
+  asepriteToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

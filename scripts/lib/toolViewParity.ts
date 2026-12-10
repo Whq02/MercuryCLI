@@ -75,10 +75,30 @@ const MIGRATED_READ_ONLY_EXPECTATIONS: Readonly<Record<string, Array<{ input: Re
     { input: { pattern: 'a($X)', rewrite: 'b($X)', apply: false }, expected: true },
     { input: { pattern: 'a($X)', rewrite: 'b($X)', apply: true }, expected: false },
   ],
+  Git: [
+    { input: { op: 'status' }, expected: true },
+    { input: { op: 'apply', planId: 'gp-1' }, expected: false },
+  ],
+  Browser: [
+    { input: { op: 'status' }, expected: true },
+    { input: { op: 'open', url: 'https://example.com' }, expected: false },
+  ],
+  RecordConvention: [{ input: { rule: 'Keep views pure' }, expected: false }],
+  Retain: [{ input: { items: [{ content: 'note' }] }, expected: false }],
+  Recall: [{ input: { query: 'note' }, expected: true }],
+  Reflect: [{ input: { query: 'note' }, expected: true }],
+  Correct: [{ input: { op: 'retract', id: 'seq:1', reason: 'stale' }, expected: false }],
+  CronCreate: [{ input: { delayMinutes: 10, prompt: 'ping' }, expected: false }],
+  CronDelete: [{ input: { id: '01234567' }, expected: false }],
+  CronList: [{ input: {}, expected: true }],
+  Aseprite: [
+    { input: { op: 'status' }, expected: true },
+    { input: { op: 'export', file: 'a.ase', output: 'a.png' }, expected: false },
+  ],
 }
 
 const MIGRATED_TOOL_DIRS_RE =
-  /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop|web-fetch|web-search|list-mcp-resources|read-mcp-resource|enter-worktree|exit-worktree|schedule-wakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|ast-edit)\//
+  /^src\/tools\/(?:grep|glob|read|edit|write|notebook-edit|shell|powershell|monitor|task-stop|web-fetch|web-search|list-mcp-resources|read-mcp-resource|enter-worktree|exit-worktree|schedule-wakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|ast-edit|git|browser|record-convention|memory|cron|aseprite)\//
 const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx',
   'src/permissions/cards/file-edit/FileEditPermissionRequest.tsx',
@@ -93,12 +113,16 @@ const MIGRATED_PERMISSION_CARDS: readonly string[] = [
   'src/permissions/cards/powershell/powershellAskOptions.tsx',
   'src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx',
   'src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx',
+  'src/permissions/cards/git/GitPermissionRequest.tsx',
+  'src/permissions/cards/browser/BrowserPermissionRequest.tsx',
+  'src/permissions/cards/record-convention/RecordConventionPermissionRequest.tsx',
+  'src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx',
 ]
 
 const MIGRATED_PERMISSION_CARD_SET: ReadonlySet<string> = new Set(MIGRATED_PERMISSION_CARDS)
 
 const MIGRATED_VIEW_FILES_RE =
-  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop|webFetch|webSearch|listMcpResources|readMcpResource|enterWorktree|exitWorktree|scheduleWakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|astEdit)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
+  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop|webFetch|webSearch|listMcpResources|readMcpResource|enterWorktree|exitWorktree|scheduleWakeup|debug|test|launch|service|inspect|journey|transaction|journal|structure|astEdit|git|browser|recordConvention|memory|cron|aseprite)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
 const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
   'src/screen/cockpit/critterData.ts',
   'src/screen/cockpit/uiClock.ts',
@@ -364,13 +388,21 @@ export async function checkToolViewContract(): Promise<{
   const { JournalTool } = await import('../../src/tools/journal/JournalTool.js')
   const { StructureTool } = await import('../../src/tools/structure/StructureTool.js')
   const { AstEditTool } = await import('../../src/tools/ast-edit/AstEditTool.js')
+  const { GitTool } = await import('../../src/tools/git/GitTool.js')
+  const { BrowserTool } = await import('../../src/tools/browser/BrowserTool.js')
+  const { RecordConventionTool } = await import('../../src/tools/record-convention/RecordConventionTool.js')
+  const { RetainTool, RecallTool, ReflectTool, CorrectTool } = await import('../../src/tools/memory/MemoryTools.js')
+  const { CronCreateTool } = await import('../../src/tools/cron/CronCreateTool.js')
+  const { CronDeleteTool } = await import('../../src/tools/cron/CronDeleteTool.js')
+  const { CronListTool } = await import('../../src/tools/cron/CronListTool.js')
+  const { AsepriteTool } = await import('../../src/tools/aseprite/AsepriteTool.js')
 
   const failures: string[] = []
   const declaredByName = new Map(getAllDeclaredTools().map(tool => [tool.name, tool]))
   const views = registeredToolViews()
 
-  if (views.length < 28) {
-    failures.push(`expected at least 28 registered tool views, got ${views.length}`)
+  if (views.length < 39) {
+    failures.push(`expected at least 39 registered tool views, got ${views.length}`)
   }
   for (const [label, fn] of [
     ['duplicate exact view name', () => buildToolViewIndex([grepToolView, { name: 'Grep' }])],
@@ -550,6 +582,17 @@ export async function checkToolViewContract(): Promise<{
     ['JournalTool', JournalTool, 'Journal'],
     ['StructureTool', StructureTool, 'Structure'],
     ['AstEditTool', AstEditTool, 'Structural edit'],
+    ['GitTool', GitTool, 'Git'],
+    ['BrowserTool', BrowserTool, 'Browser'],
+    ['RecordConventionTool', RecordConventionTool, 'RecordConvention'],
+    ['RetainTool', RetainTool, 'Retain'],
+    ['RecallTool', RecallTool, 'Recall'],
+    ['ReflectTool', ReflectTool, 'Reflect'],
+    ['CorrectTool', CorrectTool, 'Correct'],
+    ['CronCreateTool', CronCreateTool, 'CronCreate'],
+    ['CronDeleteTool', CronDeleteTool, 'CronDelete'],
+    ['CronListTool', CronListTool, 'CronList'],
+    ['AsepriteTool', AsepriteTool, 'Aseprite'],
   ] as const) {
     for (const [key, sentinel] of Object.entries(DEFAULT_TOOL_RENDERERS)) {
       if ((tool as Record<string, unknown>)[key] !== sentinel) {
@@ -589,6 +632,12 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/journey/JourneyTool.ts',
     'src/tools/journal/JournalTool.ts',
     'src/tools/structure/StructureTool.ts',
+    'src/tools/git/GitTool.ts',
+    'src/tools/record-convention/RecordConventionTool.ts',
+    'src/tools/cron/CronCreateTool.ts',
+    'src/tools/cron/CronDeleteTool.ts',
+    'src/tools/cron/CronListTool.ts',
+    'src/tools/aseprite/AsepriteTool.ts',
   ] as const
   const ratchetedTools = [
     'src/tools/read/ReadTool.ts',
@@ -605,6 +654,8 @@ export async function checkToolViewReachability(): Promise<{
     'src/tools/inspect/InspectTool.ts',
     'src/tools/transaction/TransactionTool.ts',
     'src/tools/ast-edit/AstEditTool.ts',
+    'src/tools/browser/BrowserTool.ts',
+    'src/tools/memory/MemoryTools.ts',
   ] as const
   const cardEntries = [
     ...MIGRATED_PERMISSION_CARDS,
@@ -755,6 +806,23 @@ export async function checkToolViewReachability(): Promise<{
       'src/screen/messages-list/chatRowOrder.ts',
       'src/screen/messages-list/streamToScreen.ts',
       'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/browser/BrowserTool.ts': [
+      'src/screen/app-state/AppStateStore.ts',
+      'src/screen/cockpit-gauges/quota.ts',
+      'src/screen/cockpit/crewmateWords.ts',
+      'src/screen/cockpit/gitSnapshot.ts',
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/cockpit/types.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
+      'src/screen/messages/savedCloseNote.ts',
+      'src/screen/prompt-suggestion/speculation.ts',
+    ],
+    'src/tools/memory/MemoryTools.ts': [
+      'src/screen/cockpit/runtimePosture.ts',
+      'src/screen/messages-list/chatRowOrder.ts',
+      'src/screen/messages-list/streamToScreen.ts',
     ],
   }
 
@@ -1000,6 +1068,12 @@ export const MIGRATED_TOOL_VIEW_PREFIXES: readonly string[] = [
   'src/tools/journal/',
   'src/tools/structure/',
   'src/tools/ast-edit/',
+  'src/tools/git/',
+  'src/tools/browser/',
+  'src/tools/record-convention/',
+  'src/tools/memory/',
+  'src/tools/cron/',
+  'src/tools/aseprite/',
   'src/screen/tool-views/',
   'src/tools/kit/meta/',
   ...MIGRATED_PERMISSION_CARDS,
@@ -1027,7 +1101,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/permissions/cards/ask-user-question/previewQuestionBody.tsx",
   "src/permissions/cards/change-set/ChangeSetPermissionRequest.tsx",
   "src/permissions/cards/computer/ComputerPermissionRequest.tsx",
-  "src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx",
   "src/permissions/cards/skill/SkillPermissionRequest.tsx",
   "src/screen/agents/ColorPicker.tsx",
   "src/screen/agents/ToolSelector.tsx",
@@ -1072,10 +1145,8 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/screen/tasks/CrewmateDetailDialog.tsx",
   "src/tools/apollo-review/ApolloReviewTool.tsx",
   "src/tools/apollo-review/rows.tsx",
-  "src/tools/aseprite/rows.tsx",
   "src/tools/ask-question/AskUserQuestionTool.tsx",
   "src/tools/ast-search/rows.tsx",
-  "src/tools/browser/rows.tsx",
   "src/tools/change-set/rows.tsx",
   "src/tools/checkpoint/CheckpointTool.tsx",
   "src/tools/checkpoint/contextOnlyTool.tsx",
@@ -1086,9 +1157,7 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/crewmate/call/call.ts",
   "src/tools/crewmate/crewmateDoctrine.ts",
   "src/tools/crewmate/rows.tsx",
-  "src/tools/cron/rows.tsx",
   "src/tools/eval/rows.tsx",
-  "src/tools/git/rows.tsx",
   "src/tools/kit/FallbackToolUseErrorMessage.tsx",
   "src/tools/kit/FallbackToolUseRejectedMessage.tsx",
   "src/tools/kit/FilePathLink.tsx",
@@ -1099,8 +1168,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/kit/useMergedTools.ts",
   "src/tools/lsp/rows.tsx",
   "src/tools/mcp/rows.tsx",
-  "src/tools/memory/rows.tsx",
-  "src/tools/record-convention/rows.tsx",
   "src/tools/resume-crewmate/rows.tsx",
   "src/tools/rewind/RewindTool.tsx",
   "src/tools/skill/SkillTool.ts",

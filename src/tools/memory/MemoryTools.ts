@@ -41,12 +41,11 @@ import {
   RETAIN_TOOL_NAME,
 } from '../kit/names/memory.js'
 import {
-  renderCorrectResult,
-  renderMemoryToolUse,
-  renderRecallResult,
-  renderReflectResult,
-  renderRetainResult,
-} from './rows.js'
+  CORRECT_TOOL_META,
+  RECALL_TOOL_META,
+  REFLECT_TOOL_META,
+  RETAIN_TOOL_META,
+} from '../kit/meta/memory.js'
 
 function safeSession(): string {
   return String(getSessionId())
@@ -102,6 +101,7 @@ function ruleAnswerWords(via: RuleAuthority | undefined, verb: string, history: 
 
 export const RetainTool = buildTool({
   name: RETAIN_TOOL_NAME,
+  userFacingName: RETAIN_TOOL_META.userFacingName,
   searchHint: 'store requested facts and standing rules in project memory',
   searchKeywords: ['durable'],
   maxResultSizeChars: 20_000,
@@ -116,9 +116,7 @@ export const RetainTool = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly() {
-    return false
-  },
+  isReadOnly: RETAIN_TOOL_META.isReadOnly,
   async description() {
     return RETAIN_DESCRIPTION
   },
@@ -192,8 +190,6 @@ export const RetainTool = buildTool({
       ...(output.refused > 0 && output.stored === 0 ? { is_error: true } : {}),
     }
   },
-  renderToolUseMessage: input => renderMemoryToolUse('retain', input),
-  renderToolResultMessage: renderRetainResult,
 } satisfies ToolDef<RetainSchema, RetainOutput>)
 
 
@@ -215,6 +211,7 @@ export type RecallOutput =
 
 export const RecallTool = buildTool({
   name: RECALL_TOOL_NAME,
+  userFacingName: RECALL_TOOL_META.userFacingName,
   searchHint: 'search project memory with stable ids and provenance',
   maxResultSizeChars: RECALL_RESULT_CAP_CHARS,
   shouldDefer: true,
@@ -228,9 +225,7 @@ export const RecallTool = buildTool({
   isConcurrencySafe() {
     return true
   },
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: RECALL_TOOL_META.isReadOnly,
   async description() {
     return RECALL_DESCRIPTION
   },
@@ -279,8 +274,6 @@ export const RecallTool = buildTool({
       content: `${output.pointers.length} pointer(s) — a pointer carries no content: open one with read:"<id>" before you rely on it\n${output.ranking ? `ranked by ${output.ranking}\n` : ''}${cut === null ? '' : `${cut}\n`}${output.pointers.map(renderPointerLine).join('\n')}${catalog}`,
     }
   },
-  renderToolUseMessage: input => renderMemoryToolUse('recall', input),
-  renderToolResultMessage: renderRecallResult,
 } satisfies ToolDef<RecallSchema, RecallOutput>)
 
 
@@ -303,6 +296,7 @@ import { synthesisCitations } from '../../sessions/mneme/memoryCitations.js'
 
 export const ReflectTool = buildTool({
   name: REFLECT_TOOL_NAME,
+  userFacingName: REFLECT_TOOL_META.userFacingName,
   searchHint: 'synthesize an answer over recalled memory with citations',
   maxResultSizeChars: 40_000,
   shouldDefer: true,
@@ -316,9 +310,7 @@ export const ReflectTool = buildTool({
   isConcurrencySafe() {
     return true
   },
-  isReadOnly() {
-    return true
-  },
+  isReadOnly: REFLECT_TOOL_META.isReadOnly,
   async description() {
     return REFLECT_DESCRIPTION
   },
@@ -357,7 +349,7 @@ export const ReflectTool = buildTool({
     }
     const sheet = sheetLines.join('\n')
     try {
-      const { oneShotCompletion } = await import('../engines/eval-kernels/evalBridge.js')
+      const { oneShotCompletion } = await import('../engines/eval-kernels/oneShotCompletion.js')
       const answer = await oneShotCompletion({
         model: context.options.engineModel,
         system:
@@ -408,8 +400,6 @@ export const ReflectTool = buildTool({
       content: `[no synthesis — ${output.degradedReason}]\n${hits.length > 0 ? hits : '(nothing recalled; elidable)'}`,
     }
   },
-  renderToolUseMessage: input => renderMemoryToolUse('reflect', input),
-  renderToolResultMessage: renderReflectResult,
 } satisfies ToolDef<ReflectSchema, ReflectOutput>)
 
 
@@ -427,6 +417,7 @@ export type CorrectToolOutput = CorrectOutcome
 
 export const CorrectTool = buildTool({
   name: CORRECT_TOOL_NAME,
+  userFacingName: CORRECT_TOOL_META.userFacingName,
   searchHint: 'supersede, amend or retract one project memory record by id',
   searchKeywords: ['correct', 'supersede', 'amend', 'retract', 'memory'],
   maxResultSizeChars: 20_000,
@@ -441,9 +432,7 @@ export const CorrectTool = buildTool({
   isConcurrencySafe() {
     return false
   },
-  isReadOnly() {
-    return false
-  },
+  isReadOnly: CORRECT_TOOL_META.isReadOnly,
   async description() {
     return CORRECT_DESCRIPTION
   },
@@ -523,6 +512,4 @@ export const CorrectTool = buildTool({
       is_error: true,
     }
   },
-  renderToolUseMessage: input => renderMemoryToolUse('correct', input),
-  renderToolResultMessage: renderCorrectResult,
 } satisfies ToolDef<CorrectSchema, CorrectToolOutput>)

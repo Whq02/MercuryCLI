@@ -15,10 +15,7 @@ import {
   RECORD_CONVENTION_TOOL_NAME,
   buildRecordConventionPrompt,
 } from './prompt.js'
-import {
-  renderRecordConventionResultMessage,
-  renderRecordConventionToolUseMessage,
-} from './rows.js'
+import { RECORD_CONVENTION_TOOL_META } from '../kit/meta/recordConvention.js'
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -60,6 +57,8 @@ export function unansweredConventionNote(rule: string, path: string): string {
 
 export const RecordConventionTool = buildTool({
   name: RECORD_CONVENTION_TOOL_NAME,
+  userFacingName: RECORD_CONVENTION_TOOL_META.userFacingName,
+  isReadOnly: RECORD_CONVENTION_TOOL_META.isReadOnly,
   searchHint:
     'record a user-stated durable project convention into MERCURY.md or its pointed guide',
   maxResultSizeChars: 10_000,
@@ -91,9 +90,7 @@ export const RecordConventionTool = buildTool({
   getPath() {
     return resolveCaptureTargetPath(getCwd())
   },
-  getActivityDescription(input): string {
-    return input?.rule ? 'Recording a project convention' : 'Recording'
-  },
+  getActivityDescription: RECORD_CONVENTION_TOOL_META.getActivityDescription,
   async checkPermissions(input, context) {
     const plan = planProjectInstruction({ cwd: getCwd(), rule: input.rule, replaces: input.replaces })
     const leased = plan.write ? leaseDenialForWrite([plan.path]) : null
@@ -149,6 +146,4 @@ export const RecordConventionTool = buildTool({
   mapToolResultToToolResultBlockParam(output: RecordConventionOutput, toolUseID: string) {
     return { tool_use_id: toolUseID, type: 'tool_result', content: output.detail }
   },
-  renderToolUseMessage: renderRecordConventionToolUseMessage,
-  renderToolResultMessage: renderRecordConventionResultMessage,
 } satisfies ToolDef<InputSchema, RecordConventionOutput>)
