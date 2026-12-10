@@ -8,7 +8,7 @@ import { removeScratch } from '../lib/removeScratch.ts'
 
 const OPERATOR_OPS = ['shutdown', 'dispatch', 'reply', 'kill', 'reconfigure', 'sessionAdmit', 'concourseAdmit', 'concourseWithdraw', 'concourseWarm', 'sessionDispatch', 'concourseDispatch', 'sessionFileRestore', 'sessionRewind', 'sessionRelease', 'concourseRelease', 'restart-when-idle', 'processSweep', 'screen-presence']
 const KEYHOLDER_OPS = ['list', 'has', 'status', 'sessionList', 'concourseList', 'signIns', 'extensionsChanged', 'process-session']
-const OPERATOR_ACTIONS = ['answer-permission', 'set-permission-mode', 'grant-workflows', 'revoke-workflows', 'set-spawn-switch', 'send-now', 'board-post', 'set-model', 'set-effort', 'set-kit', 'set-schedule', 'set-title', 'focus', 'blur', 'pause', 'resume', 'attach', 'detach', 'park', 'park-all', 'stop', 'interrupt', 'leave', 'stop-agent', 'resume-agent', 'withdraw-send', 'background-shell', 'pause-gate', 'mcp-action']
+const OPERATOR_ACTIONS = ['answer-permission', 'answer-cloud-seat', 'set-permission-mode', 'grant-workflows', 'revoke-workflows', 'set-spawn-switch', 'send-now', 'board-post', 'set-model', 'set-effort', 'set-kit', 'set-schedule', 'set-title', 'focus', 'blur', 'pause', 'resume', 'attach', 'detach', 'park', 'park-all', 'stop', 'interrupt', 'leave', 'stop-agent', 'resume-agent', 'withdraw-send', 'background-shell', 'pause-gate', 'mcp-action']
 const KEYHOLDER_ACTIONS = ['session-facts', 'mcp-tools']
 const UNADVERTISED_ACTIONS = ['mcp-action', 'mcp-tools']
 

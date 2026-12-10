@@ -12,7 +12,7 @@ import { extractTextContent } from '../messages/messages.js'
 import type { Attachment } from '../attachment-shapes/attachmentTypes.js'
 import { fitCompletionCommands } from '../../crew/agent-results/summaryRoom.js'
 import type { Message } from '../message-shapes/message.js'
-import { swarmBoundary, swarmEventIds, swarmRoad } from '../../crew/board/seam.js'
+import { isRemoteCloudSeat, swarmBoundary, swarmBoundaryRemote, swarmEventIds, swarmRoad } from '../../crew/board/seam.js'
 
 async function buildImageContentBlocks(pastedContents: Record<number, PastedContent> | undefined): Promise<ImageBlockParam[]> {
   if (!pastedContents) return []
@@ -74,8 +74,13 @@ export function getAdvisorNoteAttachments(toolUseContext: Pick<ToolUseContext, '
   return notes.map(note => ({ type: 'queued_command' as const, prompt: note.text, origin: note.origin }))
 }
 
-export function getSwarmAttachments(toolUseContext: ToolUseContext, messages: readonly Message[], turnEnd = false): Attachment[] {
+export function getSwarmAttachments(toolUseContext: ToolUseContext, messages: readonly Message[], turnEnd = false): Attachment[] | Promise<Attachment[]> {
   const { agentId } = toolUseContext
+  if (isRemoteCloudSeat()) {
+    return swarmBoundaryRemote(swarmEventIds(messages), toolUseContext.abortController?.signal).then(packets =>
+      packets.map(packet => ({ type: 'queued_command', prompt: packet.text, boardEventIds: packet.eventIds, origin: { kind: 'task-notification' }, isMeta: true })),
+    )
+  }
   if (!swarmRoad(agentId) || (turnEnd && agentId === undefined)) return []
   const packets = swarmBoundary(agentId, swarmEventIds(messages), turnEnd)
   if (agentId !== undefined && packets.some(packet => packet.lead)) replyGoesToParent(agentId, toolUseContext.getAppState, toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState)

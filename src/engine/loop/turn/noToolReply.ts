@@ -843,7 +843,7 @@ async function* queuedMessage(run: RunCtx, iter: IterationState, reply: NoToolRe
   const { emit } = run
   const { toolUseContext, messagesForRequest, tracking, assistantMessages } = iter
   const { turnCount } = iter.state
-  const queued = getSwarmAttachments(toolUseContext, [...messagesForRequest, ...assistantMessages, ...iter.toolResults], true).map(attachment => createAttachmentMessage(attachment))
+  const queued = (await getSwarmAttachments(toolUseContext, [...messagesForRequest, ...assistantMessages, ...iter.toolResults], true)).map(attachment => createAttachmentMessage(attachment))
   if (queued.length > 0) {
     yield* appendTurnHistoryRows(iter.toolResults, queued, emit)
     const next: NextTurn = {

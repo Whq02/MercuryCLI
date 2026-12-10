@@ -61,6 +61,7 @@ function partyRow(event: ScreenEvent, seats: readonly BoardSeat[], turnId?: stri
     ...(event.team === undefined ? {} : { team: event.team }),
     ...(event.captain ? { captain: true } : {}),
     authorRole,
+    ...(event.target === undefined ? {} : { target: event.target }),
     kind,
     mentions: event.mentions,
     addresses: event.addresses ?? [],

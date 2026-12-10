@@ -115,6 +115,8 @@ export type PermissionRequestParams = z.infer<ReturnType<typeof PermissionReques
 export type PermissionAnswer = z.infer<ReturnType<(typeof METHODS)[typeof SESSION_VERBS.answerAsk.runner.name]['result']>>
 export type ElicitationRequestParams = z.infer<ReturnType<(typeof METHODS)[typeof SESSION_VERBS.elicitationRequest.runner.name]['params']>>
 export type ElicitationAnswer = z.infer<ReturnType<(typeof METHODS)[typeof SESSION_VERBS.elicitationRequest.runner.name]['result']>>
+export type CloudSeatAskParams = z.infer<ReturnType<(typeof METHODS)[typeof SESSION_VERBS.answerCloudSeatAsk.runner.name]['params']>>
+export type CloudSeatAskResult = z.infer<ReturnType<(typeof METHODS)[typeof SESSION_VERBS.answerCloudSeatAsk.runner.name]['result']>>
 export type SessionAppliedParams = z.infer<ReturnType<(typeof METHODS)[typeof SESSION_VERBS.sessionApplied.runner.name]['params']>>
 
 export type MethodName = keyof typeof METHODS

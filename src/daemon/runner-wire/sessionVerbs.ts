@@ -165,6 +165,25 @@ const elicitationAnswerShape = (k: RunnerSchemaKit) =>
     content: k.z.record(k.z.string(), k.z.unknown()).optional(),
   })
 
+const cloudSeatAskParamsShape = (k: RunnerSchemaKit) =>
+  k.z.object({
+    card: k.z.object({
+      title: k.z.string(),
+      subtitle: k.z.string(),
+      lines: k.z.array(k.z.string()),
+      yesLabel: k.z.string(),
+      cancelLabel: k.z.string(),
+      legend: k.z.string(),
+    }),
+  })
+
+const cloudSeatAskResultShape = (k: RunnerSchemaKit) =>
+  k.z.discriminatedUnion('outcome', [
+    k.z.object({ outcome: k.z.literal('approved') }),
+    k.z.object({ outcome: k.z.literal('declined'), reason: k.z.string() }),
+    k.z.object({ outcome: k.z.literal('no-screen'), reason: k.z.string() }),
+  ])
+
 const mcpToolsResultShape = (k: RunnerSchemaKit) =>
   k.z.object({
     server: k.z.string(),
@@ -381,6 +400,10 @@ export const SESSION_VERBS = {
   },
   elicitationRequest: {
     runner: { name: 'elicitation/request', from: 'runner', kind: 'request', scope: 'none', deadlineMs: null, capability: 'elicitation', params: elicitationRequestParamsShape, result: elicitationAnswerShape },
+  },
+  answerCloudSeatAsk: {
+    daemon: { op: 'sessionControl', action: 'answer-cloud-seat', bornAt: 21, caller: 'operator' },
+    runner: { name: 'cloud_seat/ask', from: 'runner', kind: 'request', scope: 'none', deadlineMs: null, params: cloudSeatAskParamsShape, result: cloudSeatAskResultShape },
   },
   fsReadTextFile: {
     runner: { name: 'fs/read_text_file', from: 'runner', kind: 'request', scope: 'none', deadlineMs: 30_000, capability: 'fs_read_text_file', params: k => k.z.object({ path: k.z.string(), line: k.z.number().int().positive().nullable().optional(), limit: k.z.number().int().positive().nullable().optional() }), result: k => k.z.object({ content: k.z.string() }) },
