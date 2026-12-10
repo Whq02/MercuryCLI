@@ -49,7 +49,7 @@ export function importsLeavingTheDaemonFile(root: string, src: string, entry: st
   for (let at = 0; at < queue.length; at++) {
     const path = queue[at]!
     for (const edge of edgesOf(path)) {
-      if (edge.kind === 'dynamic-import' && !loadsInFile(path)) continue
+      if (edge.kind === 'dynamic-import' && !loadsInFile(path) && !edge.to.startsWith(daemonFolder)) continue
       if (!own.has(edge.to)) {
         own.add(edge.to)
         queue.push(edge.to)
