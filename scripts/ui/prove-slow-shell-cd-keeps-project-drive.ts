@@ -1,7 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/platform/shell/shellExec.ts src/platform/shell/engineSession.ts src/tools/shell/BashTool.ts src/tools/shell/bashPermissions.ts src/tools/shell/readOnlyValidation.ts
-// gate-watch: src/daemon/runner/runnerAsks.ts src/daemon/session-seat/permissionAsks.ts src/engine/connector/seatProjections.ts src/engine/connector/daemonConnector.ts
-// gate-watch: src/permissions/cards/bash/ShellPermissionRequest.tsx src/permissions/cards/file-edit/FileEditPermissionRequest.tsx src/permissions/cards/PermissionRequest.tsx
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'

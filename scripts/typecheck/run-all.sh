@@ -11,6 +11,7 @@ if [ "${1:-}" = "--version" ]; then
   exec node "$TSC" --version
 fi
 [ -f "$CFG" ]  || { echo "❌ typecheck — $CFG missing"; exit 1; }
+bun scripts/lint/comments.ts || exit 1
 
 raw=$(mktemp) || { printf 'typecheck: cannot create temporary diagnostic file\n' >&2; exit 1; }
 trap 'rm -f "$raw"; suite_home_cleanup' EXIT

@@ -1,7 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/engine/attachment-shapes/dateAndModeNotices.ts src/engine/attachments/turnAttachments.ts
-// gate-watch: src/engine/messages/attachmentText.ts src/models/effort/thinking.ts src/models/effort/effort.ts
-// gate-watch: src/engine/loop/attachment-drain.ts
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { spawn } from 'node:child_process'

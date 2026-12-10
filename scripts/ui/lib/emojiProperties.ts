@@ -1,4 +1,3 @@
-
 export const EMOJI_DATA_UNICODE_VERSION = '17.0'
 
 export const TEXT_PRESENTATION_SELECTOR = 0xfe0e

@@ -1,10 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/commands/exit/exit.tsx src/commands/exit/ExitHandoff.tsx src/sessions/mneme/exitHandoff.ts src/sessions/mneme/handoffAsk.ts src/sessions/mneme/journal.ts
-// gate-watch: src/sessions/mneme/lineageSession.ts src/sessions/mneme/ledger.ts src/sessions/mneme/sessionClose.ts src/platform/processes/gracefulShutdown.ts src/daemon/runner/runHeadless.ts
-// gate-watch: src/daemon/control/main.ts src/daemon/session-seat/sessionSeat.ts src/daemon/control/protocol.ts src/daemon/runner-wire/methods.ts
-// gate-watch: src/engine/connector/daemonConnector.ts src/engine/connector/noSessionConnector.ts src/engine/connector/types.ts
-// gate-watch: src/daemon/switchboard/quitParksAll.ts src/platform/processes/processGroup.ts
-// gate-watch: scripts/streaming/artifactArena.ts scripts/lib/fixtureApi.ts
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'

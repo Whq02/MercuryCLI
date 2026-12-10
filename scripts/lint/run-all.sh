@@ -8,6 +8,7 @@ OXLINT="node_modules/.bin/oxlint"
 [ -x "$OXLINT" ] || { echo "❌ lint — $OXLINT missing (run: bun install)"; exit 1; }
 
 fail=0
+bun scripts/lint/comments.ts || fail=1
 if [ -z "${MERCURY_SUITE_MEMBER:-}" ]; then
   "$OXLINT" -c scripts/lint/oxlint.json --disable-nested-config --ignore-pattern 'src/integrations/extensions/bundled/**' src || fail=1
 fi

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# gate-class: cpu
-# gate-watch: src/**
-# gate-watch: scripts/lib/*
 # gate-env: MERCURY_CLOUD_PROOF_MACHINE MERCURY_CLOUD_PROOF_KEY
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"

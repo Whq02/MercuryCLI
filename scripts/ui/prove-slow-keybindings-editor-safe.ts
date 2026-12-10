@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/commands/keybindings/keybindings.ts src/platform/editor/externalEditor.ts src/screen/composer/promptEditor.ts src/platform/processes/process.ts src/platform/processes/gracefulShutdown.ts src/screen/renderer/screenInstance.tsx src/screen/renderer/elements/App.tsx
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'

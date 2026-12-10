@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/screen/messages/CollapsedReadSearchContent.tsx src/screen/messages/MessageRow.tsx src/screen/messages/Messages.tsx
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'

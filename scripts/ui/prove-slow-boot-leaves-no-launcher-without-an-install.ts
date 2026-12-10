@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// gate-watch: src/boot/main.tsx src/platform/update-channel/installLayout.ts src/boot/launchGraph.ts
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { firstPtyVisibility, requireDist, runArtifactArena, type ArenaRun } from '../streaming/artifactArena.ts'
