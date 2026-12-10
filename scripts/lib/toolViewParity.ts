@@ -56,7 +56,7 @@ const MIGRATED_PERMISSION_CARDS: readonly string[] = [
 const MIGRATED_PERMISSION_CARD_SET: ReadonlySet<string> = new Set(MIGRATED_PERMISSION_CARDS)
 
 const MIGRATED_VIEW_FILES_RE =
-  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage|BackgroundHint)\.tsx)$/
+  /^src\/screen\/tool-views\/(?:(?:grep|glob|read|edit|write|notebookEdit|bash|powershell|monitor|taskStop)\.tsx|kit\/(?:EditDiff|EditUpdatedMessage|FileEditToolUseRejectedMessage|NotebookEditRejectedMessage|BashToolResultMessage)\.tsx)$/
 const PRE_EXISTING_PLATFORM_SCREEN_UTILITIES: ReadonlySet<string> = new Set([
   'src/screen/cockpit/critterData.ts',
   'src/screen/cockpit/uiClock.ts',
@@ -937,7 +937,6 @@ export const STAGE0_TOOL_VIEW_RATCHET_BASELINE: ReadonlySet<string> = new Set([
   "src/tools/crewmate/CrewmateTool.tsx",
   "src/tools/crewmate/call/call.ts",
   "src/tools/crewmate/crewmateDoctrine.ts",
-  "src/tools/crewmate/foregroundExecution.tsx",
   "src/tools/crewmate/rows.tsx",
   "src/tools/cron/rows.tsx",
   "src/tools/debug/rows.tsx",

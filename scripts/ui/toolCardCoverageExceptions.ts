@@ -2496,20 +2496,6 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Screen wrapper rendering/formatting branch for alternate tool states not yet driven by static dump fixtures"
     }
   ],
-  "src/screen/tool-views/kit/BackgroundHint.tsx": [
-    {
-      "start": 13,
-      "end": 13,
-      "kind": "unrenderable",
-      "reason": "Default empty props destructuring fallback in BackgroundHint (React always passes a props object)"
-    },
-    {
-      "start": 17,
-      "end": 19,
-      "kind": "unrenderable",
-      "reason": "Interactive task:background keybinding callback in BackgroundHint"
-    }
-  ],
   "src/screen/tool-views/kit/bridgeToolRows.tsx": [
     {
       "start": 42,

@@ -100,7 +100,6 @@
     "src/tools/crewmate/CrewmateTool.tsx",
     "src/tools/crewmate/call/call.ts",
     "src/tools/crewmate/crewmateDoctrine.ts",
-    "src/tools/crewmate/foregroundExecution.tsx",
     "src/tools/crewmate/rows.tsx",
     "src/tools/cron/rows.tsx",
     "src/tools/debug/rows.tsx",

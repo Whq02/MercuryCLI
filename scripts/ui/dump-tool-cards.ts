@@ -75,7 +75,6 @@ export async function runToolCardDump(options: {
     const { MessageResponse } = await import('../../src/tools/kit/MessageResponse.js')
     const { FileEditToolUseRejectedMessage } = await import('../../src/screen/tool-views/kit/FileEditToolUseRejectedMessage.js')
     const { EditDiff } = await import('../../src/screen/tool-views/kit/EditDiff.js')
-    const { BackgroundHint } = await import('../../src/screen/tool-views/kit/BackgroundHint.js')
     const { setIsInteractive, getIsInteractive } = await import('../../src/boot/process-state/processState.js')
     const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.js')
     const { noSessionConnector } = await import('../../src/engine/connector/noSessionConnector.js')
@@ -526,7 +525,6 @@ export async function runToolCardDump(options: {
         ['PermissionRequest(NotebookEdit,insert)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-1', new_source: 'new_cell = True', cell_type: 'code', edit_mode: 'insert' }, 'pr-nb-ins'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(NotebookEdit,delete)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, { notebook_path: liveNbFile, cell_id: 'cell-2', new_source: '', cell_type: 'markdown', edit_mode: 'delete' }, 'pr-nb-del'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
         ['PermissionRequest(NotebookEdit,invalid-input)', () => React.createElement(PermissionRequest as any, { toolUseConfirm: makeConfirm(nbEditTool, {}, 'pr-nb-bad'), toolUseContext: fakeContext, onDone: () => {}, onReject: () => {}, verbose: false }), [120]],
-        ['Bash.BackgroundHint', () => React.createElement(BackgroundHint as any), [120]],
         ['Bash.renderToolUseMessage(fullscreen-comment-short)', () => {
           const prevInteractive = getIsInteractive()
           const prevFs = process.env.MERCURY_FULLSCREEN
