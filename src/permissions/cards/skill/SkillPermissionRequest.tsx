@@ -3,7 +3,6 @@ import { useMemo } from 'react'
 import { Box, Text } from '../../../screen/themedRenderer.js'
 import { getFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js'
 import { SKILL_TOOL_NAME } from '../../../tools/kit/names/skill.js'
-import { SkillTool } from '../../../tools/skill/SkillTool.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { shouldShowAlwaysAllowOptions } from '../../rules/permissionsLoader.js'
 import { PermissionDialog } from '../PermissionDialog.js'
@@ -24,7 +23,7 @@ export function SkillPermissionRequest({
 }: PermissionRequestProps): React.ReactNode {
   usePermissionRequestLogging(toolUseConfirm)
 
-  const parsed = SkillTool.inputSchema.safeParse(toolUseConfirm.input)
+  const parsed = toolUseConfirm.tool.inputSchema.safeParse(toolUseConfirm.input)
   let skill = ''
   if (parsed.success) {
     const raw = (parsed.data as { skill: string }).skill

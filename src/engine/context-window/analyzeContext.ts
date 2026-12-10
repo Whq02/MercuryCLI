@@ -24,7 +24,7 @@ import {
 import type { Tool, Tools, ToolPermissionContext, ToolUseContext } from '../../tools/kit/tool.js'
 import { findToolByName, toolMatchesName } from '../../tools/kit/tool.js'
 import { isBuiltInAgent, type AgentDefinition, type AgentDefinitionsResult } from '../../crew/agents/agentDefinition.js'
-import { SkillTool } from '../../tools/skill/SkillTool.js'
+import { SKILL_TOOL_NAME } from '../../tools/kit/names/skill.js'
 import { getSkillToolInfo, getLimitedSkillToolCommands } from '../../tools/skill/prompt.js'
 import { isDeferredToolFor, TOOL_SEARCH_TOOL_NAME } from '../../tools/tool-search/prompt.js'
 import type { Message } from '../message-shapes/message.js'
@@ -764,7 +764,7 @@ export async function analyzeContextUsage(
 
   const cwd = getCwd()
   const skillToolInfo = await getSkillToolInfo(cwd)
-  const skillTool = findToolByName(tools, SkillTool.name)
+  const skillTool = findToolByName(tools, SKILL_TOOL_NAME)
   const skillToolTokens =
     skillTool !== undefined
       ? await countToolDefinitionTokens([skillTool], getToolPermissionContext, agentDefinitions)

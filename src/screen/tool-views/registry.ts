@@ -41,6 +41,7 @@ import { resumeCrewmateToolView } from './resumeCrewmate.js'
 import { rewindToolView } from './rewind.js'
 import { scheduleWakeupToolView } from './scheduleWakeup.js'
 import { serviceToolView } from './service.js'
+import { skillToolView } from './skill.js'
 import { sleepToolView } from './sleep.js'
 import { structureToolView } from './structure.js'
 import { structuredOutputToolView } from './structuredOutput.js'
@@ -127,6 +128,7 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   changeSetToolView,
   askUserQuestionToolView,
   ...lspToolViews,
+  skillToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
