@@ -42,11 +42,11 @@ import type { CrashResumeStaged } from './crashResume.js';
 import type { FocusedInputDialog } from './focusedDialog.js';
 import { RECEIPT_TIMEOUT_MS } from './limits.js';
 import { passedOver } from '../../platform/errors/passedOver.js';
+import { refreshLocalDiscovery } from '../../models/roads/local/localDiscovery.js';
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js';
 
 const loadHopIntoSession = () => import('../../daemon/switchboard/hopIntoSession.js');
 const loadEnsureDaemon = () => import('../../daemon/switchboard/ensureDaemon.js');
-const loadContextWindowWarmup = () => import('../../engine/context-window/contextWindowWarmup.js');
 const loadDaemonHandshake = () => import('../../daemon/control/handshake.js');
 const loadProjectSnapshot = () => import('../../sessions/project-intel/snapshot.js');
 
@@ -143,9 +143,7 @@ export function useChatBootStart({
         .catch(passedOver);
     }, 0);
     startTimeout(() => {
-      void loadContextWindowWarmup()
-        .then(m => m.warmContextWindowSources())
-        .catch(passedOver);
+      void refreshLocalDiscovery().catch(passedOver);
     }, 0);
   }, []);
 
