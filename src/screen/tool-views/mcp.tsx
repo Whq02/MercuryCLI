@@ -6,6 +6,7 @@ import { GLYPH } from '../theme/glyphs.js'
 import { Ansi, Box, Text } from './kit/primitives.js'
 import type { ProgressMessage } from '../../engine/message-shapes/message.js'
 import type { MCPProgress } from '../../tools/kit/toolProgress.js'
+import { MCP_TOOL_NAME } from '../../tools/kit/names/mcp.js'
 import { safeUserFacingName } from '../../tools/kit/tool.js'
 import { isOutputLineTruncated } from '../../tools/kit/truncatedOutput.js'
 import { formatNumber } from '../../platform/text/format.js'
@@ -29,7 +30,7 @@ export function renderToolUseMessage(
   return entries.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(', ')
 }
 
-export function renderToolUseProgressMessage(
+function renderToolUseProgressMessage(
   progressMessages: ProgressMessage<MCPProgress>[],
 ): React.ReactNode {
   const latest = progressMessages[progressMessages.length - 1]?.data
@@ -216,9 +217,9 @@ export function renderToolResultMessage(
 }
 
 export const mcpToolView: ToolView = {
-  name: 'mcp',
+  name: MCP_TOOL_NAME,
   userFacingName(input?: unknown, tool?: ToolViewTarget): string {
-    return safeUserFacingName(tool ?? { name: 'mcp' }, input)
+    return safeUserFacingName(tool ?? { name: MCP_TOOL_NAME }, input)
   },
   renderToolUseMessage,
   renderToolUseProgressMessage,

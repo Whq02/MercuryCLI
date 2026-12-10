@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getTask, getTaskListId, isTaskToolsEnabled, TASK_STATUSES } from '../../engine/task-framework/tasks.js'
-import { TASK_GET_TOOL_NAME } from './constants.js'
+import { TASK_GET_TOOL_META } from '../kit/meta/taskGet.js'
 import { DESCRIPTION, PROMPT } from './prompt.js'
 
 const inputSchema = lazySchema(() => z.strictObject({ taskId: z.string().describe('The id of the task to retrieve') }))
@@ -33,14 +33,14 @@ function taskText(task: Output['task']): string {
 }
 
 export const TaskGetTool = buildTool({
-  name: TASK_GET_TOOL_NAME,
+  name: TASK_GET_TOOL_META.name,
   maxResultSizeChars: 100_000,
   shouldDefer: true,
   searchHint: 'retrieve a task by id from the task list',
   isEnabled: () => isTaskToolsEnabled(),
-  isReadOnly: () => true,
+  isReadOnly: TASK_GET_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
-  userFacingName: () => TASK_GET_TOOL_NAME,
+  userFacingName: TASK_GET_TOOL_META.userFacingName,
   get inputSchema(): InputSchema {
     return inputSchema()
   },
@@ -54,7 +54,6 @@ export const TaskGetTool = buildTool({
     return PROMPT
   },
   call: readTask,
-  renderToolUseMessage: () => null,
   mapToolResultToToolResultBlockParam(output, toolUseID) {
     return {
       type: 'tool_result',
