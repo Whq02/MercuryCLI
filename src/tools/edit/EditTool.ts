@@ -3,13 +3,15 @@ import { isRemotePath, remoteIdentity } from '../../platform/remote-file-target/
 import { getCwd } from '../../platform/files/cwd.js'
 import { hasControlCharacter } from '../../platform/files/path.js'
 import { windowsPathNeedsPermission } from '../../permissions/rules/windowsPath.js'
-import { expandStructuredTargetPath, hostPathOfWriteTarget, isSqliteRowTarget, sqliteRowRewindNote } from '../write/structuredTargets.js'
+import { expandStructuredTargetPath, hostPathOfWriteTarget } from '../../platform/files/sqliteTargetPreview.js'
+import { isSqliteRowTarget } from '../kit/sqliteRowTarget.js'
+import { sqliteRowRewindNote } from '../write/rowRewind.js'
 import { EDIT_TOOL_NAME } from '../kit/names/edit.js'
 import { EDIT_TOOL_META } from '../kit/meta/edit.js'
 import { getEditToolDescription } from './prompt.js'
 import { inputSchema, outputSchema, type FileEditInput } from './schema.js'
 import { areFileEditsInputsEquivalent, locateActualString } from './call/editMatching.js'
-import { EDIT_RESULT_CLOSE, editResultHead } from './editResult.js'
+import { EDIT_RESULT_CLOSE, editResultHead } from './editResultHead.js'
 import { HUNK_SPAN_ELISION, type Output, hasText, editMode } from './call/fileFacts.js'
 export type { Output }
 
