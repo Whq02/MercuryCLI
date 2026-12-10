@@ -246,6 +246,20 @@ permission mode, sovereign included: `rm` with or without `-r`, `Remove-Item`,
 `/c/Users/<other>` in any spelling; your own home and the folder the session
 started in are not that ward's business, and a listing or a read of another
 user's folder stays with the ordinary permission check.
+In a linked worktree, a delete that reaches through a link to outside the
+worktree is refused by its own ward (`no-linked-folder-delete`) in every
+permission mode. A worktree's dependency folders are links to the main
+checkout's (a junction on Windows when the account may not make a symlink), so
+`rm -rf node_modules/` there would empty the main checkout's own. The ward
+resolves each operand the way the delete would, and does not look for a slash.
+On POSIX and Git Bash the link is followed for a trailing slash, a path
+through it (`node_modules/pkg`), a wildcard under it (`node_modules/*`) and
+`find -H`/`-L`. PowerShell follows it for a path or wildcard under it, never
+for a trailing separator. In cmd, `rd /s` follows it for a trailing backslash,
+and `del` always does. A listing piped into a delete is judged the same way.
+The refusal names the link, the folder it points to, and the command that
+removes only the link: `rm node_modules`, `(Get-Item node_modules).Delete()` or
+`rmdir node_modules`.
 Reads stay clear
 (`git config --get`, `fdisk -l`, `diskutil list`), so does a recursive delete
 inside the project or a scratch directory, and so does a command that only
