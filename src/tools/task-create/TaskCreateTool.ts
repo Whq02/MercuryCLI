@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { createTask, getTaskListId, isTaskToolsEnabled } from '../../engine/task-framework/tasks.js'
-import { TASK_CREATE_TOOL_NAME } from '../kit/names/taskCreate.js'
+import { TASK_CREATE_TOOL_META } from '../kit/meta/taskCreate.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
 
 const inputSchema = lazySchema(() =>
@@ -44,12 +44,13 @@ async function addTask(input: Input, context: ToolUseContext): Promise<{ data: O
 }
 
 export const TaskCreateTool = buildTool({
-  name: TASK_CREATE_TOOL_NAME,
+  name: TASK_CREATE_TOOL_META.name,
   maxResultSizeChars: 100_000,
   shouldDefer: true,
   searchHint: 'create a new task in the task list',
   isEnabled: () => isTaskToolsEnabled(),
-  userFacingName: () => TASK_CREATE_TOOL_NAME,
+  isReadOnly: TASK_CREATE_TOOL_META.isReadOnly,
+  userFacingName: TASK_CREATE_TOOL_META.userFacingName,
   get inputSchema(): InputSchema {
     return inputSchema()
   },
@@ -63,7 +64,6 @@ export const TaskCreateTool = buildTool({
     return getPrompt()
   },
   call: addTask,
-  renderToolUseMessage: () => null,
   mapToolResultToToolResultBlockParam(output, toolUseID) {
     return {
       type: 'tool_result',

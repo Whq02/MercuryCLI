@@ -1,8 +1,5 @@
-import { TASK_GET_TOOL_NAME } from '../task-get/constants.js'
-import { TASK_LIST_TOOL_NAME } from '../task-list/constants.js'
-import { TASK_UPDATE_TOOL_NAME } from '../kit/names/taskUpdate.js'
-
-export { TASK_UPDATE_TOOL_NAME }
+import { TASK_GET_TOOL_NAME } from '../kit/names/taskGet.js'
+import { TASK_LIST_TOOL_NAME } from '../kit/names/taskList.js'
 
 export const DESCRIPTION = 'Change one task — edit its fields, resolve it, or delete it.'
 

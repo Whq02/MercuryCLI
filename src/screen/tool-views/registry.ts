@@ -40,7 +40,11 @@ import { serviceToolView } from './service.js'
 import { sleepToolView } from './sleep.js'
 import { structureToolView } from './structure.js'
 import { structuredOutputToolView } from './structuredOutput.js'
+import { taskCreateToolView } from './taskCreate.js'
+import { taskGetToolView } from './taskGet.js'
+import { taskListToolView } from './taskList.js'
 import { taskStopToolView } from './taskStop.js'
+import { taskUpdateToolView } from './taskUpdate.js'
 import { testToolView } from './test.js'
 import { testingPermissionToolView } from './testingPermission.js'
 import { transactionToolView } from './transaction.js'
@@ -119,6 +123,10 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   videoToolView,
   apolloReviewToolView,
   astSearchToolView,
+  taskCreateToolView,
+  taskGetToolView,
+  taskListToolView,
+  taskUpdateToolView,
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 

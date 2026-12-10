@@ -1,4 +1,4 @@
-import { TASK_GET_TOOL_NAME } from '../task-get/constants.js'
+import { TASK_GET_TOOL_NAME } from '../kit/names/taskGet.js'
 
 
 export const DESCRIPTION = 'Read the whole task list at a glance.'
