@@ -5,7 +5,7 @@ import type { UUID } from 'node:crypto'
 import { relative } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { buildTool, type ChangeIntentProjection, type ToolEffectOutcome, type ToolUseContext } from '../kit/tool.js'
-import type { InlineChangeViewData } from '../kit/InlineChangeView.js'
+import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
 import {
   ANCHOR_PATCH_TEACHING,
   anchorPatchEnabled,

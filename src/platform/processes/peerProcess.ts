@@ -2,6 +2,7 @@ import net from 'node:net'
 import { loadNativePack } from '../native/loader.js'
 import { nativeBuildCommandFor } from '../native/pack.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
+import { mercuryHomeIn } from '../environment/envUtils.js'
 
 export type PeerRead = { readonly pid: number; readonly startedAtMs: number } | { readonly unread: string }
 
@@ -46,4 +47,11 @@ export function readPeerProcess(sock: net.Socket): PeerRead {
   if (answer.uid !== process.getuid?.()) return { unread: `process ${answer.pid} runs as another user` }
   if (answer.startedAtMs === undefined) return { unread: `process ${answer.pid} ended before it could be read (${answer.reason ?? 'no reason given'})` }
   return { pid: answer.pid, startedAtMs: answer.startedAtMs + (Number(flagEnv('MERCURY_PEER_START_SHIFT_MS')) || 0) }
+}
+
+export function processHome(pid: number): string | null {
+  const load = loadNativePack('tty')
+  const variables = load.state === 'ok' ? load.addon.processEnvironment?.(pid).variables : undefined
+  if (variables === undefined) return null
+  return mercuryHomeIn(Object.fromEntries(variables.map(variable => [variable.slice(0, Math.max(variable.indexOf('='), 0)), variable.slice(variable.indexOf('=') + 1)])))
 }

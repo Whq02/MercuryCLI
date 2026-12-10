@@ -1,4 +1,3 @@
-import type { StructuredPatchHunk } from 'diff'
 import { basename } from 'node:path'
 import * as React from 'react'
 import { useTerminalSize } from '../../fullscreen-layout/useTerminalSize.js'
@@ -10,36 +9,7 @@ import { StructuredDiffList } from '../../structured-diff/StructuredDiffList.js'
 import { cardToneOf } from '../../widgets/toolCardGrammar.js'
 import { useMercuryTokens } from '../../widgets/useMercuryTokens.js'
 import { toolCardCountColor } from '../../widgets/toolCardMeta.js'
-
-export interface InlineChangeViewData {
-  state:
-    | 'proposed'
-    | 'applied'
-    | 'prepared'
-    | 'no-change'
-    | 'stale'
-    | 'failed'
-    | 'indeterminate'
-    | 'recovered'
-    | 'discarded'
-    | 'expired'
-  action: string
-  files: {
-    file: string
-    hunks: StructuredPatchHunk[]
-    omittedHunks?: number
-    changedLines: number
-    added?: number
-    removed?: number
-  }[]
-  matchCount?: number
-  diagnostics?: { planned: number } | { clean: number; failed: number }
-  refs: string[]
-  noChangePaths?: string[]
-  hunkCount?: number
-  planMeta?: { id: string; digest12: string; ageMs: number; expiresInMs?: number }
-  nextAction?: string
-}
+import type { InlineChangeViewData } from '../../../tools/kit/inlineChangeViewData.js'
 
 const STATE_TONE_KEY: Record<InlineChangeViewData['state'], string> = {
   proposed: 'queued',

@@ -618,7 +618,6 @@ async function routeControlRequest(
       return short === undefined ? undefined : { short, session: deps.roster.sessionOfRunner(short) }
     },
     serviceOf: serviceChildNamed,
-    daemonPids: () => deps.hello?.().predecessorPids ?? [],
     gatedHostOf: raw => deps.handover?.gatedHostOf(raw) ?? null,
   }
   const verdict = await gateControlRequest(gateNeeds, peer, op, raw)

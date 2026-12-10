@@ -1,5 +1,5 @@
 import { peerRoad, type PeerRead } from '../../platform/processes/peerProcess.js'
-import { judgePeer, processCommand, type PeerJudge, type PeerProcess } from '../../platform/processes/operatorCaller.js'
+import { judgePeer, processCommand, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { isOutsideReportOrigin, type OutsideReportOrigin } from '../../engine/message-shapes/outsideReport.js'
 import { SESSION_VERBS, type DaemonCaller, type DaemonOp, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { verifyControlAuth } from './controlSocket.js'
@@ -8,7 +8,6 @@ export type GateNeeds = {
   readonly controlKey: string
   readonly runnerOf: (pid: number) => { readonly short: string; readonly session: string | undefined } | undefined
   readonly serviceOf: (pid: number) => { readonly name: string; readonly session: string | undefined } | undefined
-  readonly daemonPids: () => readonly number[]
   readonly gatedHostOf: (raw: Record<string, unknown>) => number | null
 }
 
@@ -78,7 +77,7 @@ export async function gateControlRequest(needs: GateNeeds, peer: PeerRead, op: s
   }
   const key = `${peer.pid}:${peer.startedAtMs}`
   if (outside.has(key)) return { admit: true, passage: { pid: peer.pid, session: null } }
-  const judged = await judgePeer(peer, judgeOf(needs))
+  const judged = await judgePeer(peer, pid => needs.runnerOf(pid)?.session)
   if (judged.inside === null) {
     rememberOutside(key)
     return { admit: true, passage: { pid: peer.pid, session: null } }
@@ -89,12 +88,8 @@ export async function gateControlRequest(needs: GateNeeds, peer: PeerRead, op: s
   return refusal(verb, `process ${peer.pid} cannot be the operator — ${judged.inside}`, remedy)
 }
 
-function judgeOf(needs: GateNeeds): PeerJudge {
-  return { helpers: new Set([process.pid, ...needs.daemonPids()]), runnerSession: pid => needs.runnerOf(pid)?.session }
-}
-
 export async function sessionOfProcess(needs: GateNeeds, peer: PeerProcess): Promise<string | null> {
-  return (await judgePeer(peer, judgeOf(needs))).session
+  return (await judgePeer(peer, pid => needs.runnerOf(pid)?.session)).session
 }
 
 export async function stampedReport(origin: OutsideReportOrigin, passage: GatePassage): Promise<OutsideReportOrigin> {
