@@ -1,4 +1,5 @@
 export { askUserQuestionCall as AskUserQuestion } from '../ask-question/call.js'
+export { astEditCall as AstEdit } from '../ast-edit/call.js'
 export { astSearchCall as AstSearch } from '../ast-search/call.js'
 export { changeSetCall as ChangeSet } from '../change-set/call.js'
 export { checkpointCall as Checkpoint } from '../checkpoint/call.js'
