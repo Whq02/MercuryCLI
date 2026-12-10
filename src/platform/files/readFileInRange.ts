@@ -2,7 +2,7 @@ import { stat, type FileHandle } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
 
 import { formatFileSize } from '../text/format.js'
-import { openRegularFile } from '../../tools/read/regularFile.js'
+import { openRegularFile } from './regularFile.js'
 import { passedOverAs } from '../errors/passedOver.js'
 
 export type ReadFileRangeResult = {

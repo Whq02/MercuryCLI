@@ -7,7 +7,7 @@ import { handoffTurn, type FixtureApi, type ScriptedTurn } from '../lib/fixtureA
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const WHERE =
-  'single cut primitive in src/platform/text/cutOutput.ts; crewmate report & envelope in src/engine/tasks/local-agent/crewmateTask.tsx, src/crew/agent-results/normalize.ts, src/crew/agent-results/summaryRoom.ts; background shell in src/engine/tasks/local-shell/shellTask.tsx; foreground shell & persisted previews in src/tools/shell/BashTool.tsx, src/engine/tool-dispatch/toolResultStorage.ts; MCP in src/integrations/mcp/client/results.ts; Monitor in src/tools/monitor/MonitorTool.ts & watchMailbox.ts; Read in src/tools/read/call/windowText.ts; CrewBoard in src/crew/board/'
+  'single cut primitive in src/platform/text/cutOutput.ts; crewmate report & envelope in src/engine/tasks/local-agent/crewmateTask.tsx, src/crew/agent-results/normalize.ts, src/crew/agent-results/summaryRoom.ts; background shell in src/engine/tasks/local-shell/shellTask.ts; foreground shell & persisted previews in src/tools/shell/BashTool.ts, src/engine/tool-dispatch/toolResultStorage.ts; MCP in src/integrations/mcp/client/results.ts; Monitor in src/tools/monitor/MonitorTool.ts & watchMailbox.ts; Read in src/tools/read/call/windowText.ts; CrewBoard in src/crew/board/'
 
 let checks = 0
 let failures = 0

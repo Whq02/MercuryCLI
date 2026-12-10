@@ -8,7 +8,7 @@ import { sleep } from '../../../platform/async/sleep.js'
 import { shQuote as q } from '../../hosting/boxExecution.js'
 import { cloudChildEnv, execute, remote, runnerSshArgs, stripTerminalControls } from '../../hosting/compute/transport.js'
 import { publishRunnerPid } from '../../hosting/compute/workspace.js'
-import { sshArguments, type SshTarget } from '../../hosting/ssh.js'
+import { sshArguments, sshProgram, type SshTarget } from '../../hosting/ssh.js'
 
 const execSsh = promisify(execFile)
 export type RunnerPlace = { readonly id: string; readonly target: SshTarget; readonly workdir: string; readonly worktree: string }
@@ -67,7 +67,7 @@ function filterRelaySshConfig(resolved: string): string {
 }
 
 async function resolveRelaySshConfig(target: SshTarget, signal: AbortSignal): Promise<string> {
-  const { stdout } = await execSsh('ssh', ['-G', ...runnerSshArgs(target)], {
+  const { stdout } = await execSsh(sshProgram('ssh'), ['-G', ...runnerSshArgs(target)], {
     signal,
     encoding: 'utf8',
     maxBuffer: 1024 * 1024,

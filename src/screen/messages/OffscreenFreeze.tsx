@@ -1,6 +1,6 @@
 import React, { useContext, useRef } from 'react'
 import { Box, useTerminalViewport } from '../themedRenderer.js'
-import { InVirtualListContext } from './messageActions.js'
+import { InVirtualListContext } from './inVirtualListContext.js'
 
 export function OffscreenFreeze({
   children,

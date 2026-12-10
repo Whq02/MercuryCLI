@@ -2,7 +2,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { spawn } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 import { sleep } from '../../../platform/async/sleep.js'
-import { SSH_SAID_NOTHING, sshArguments, sshSaidNothing, type SshTarget } from '../ssh.js'
+import { SSH_SAID_NOTHING, sshArguments, sshProgram, sshSaidNothing, type SshTarget } from '../ssh.js'
 
 export const stripTerminalControls = (text: string): string =>
   text
@@ -27,7 +27,7 @@ export async function execute(bin: string, args: string[], options: RunInput): P
   const file = (path: string, flags: string) => { const fd = openSync(path, flags, 0o600); fds.push(fd); return fd }
   try {
     const held = process.platform !== 'win32'
-    const child = spawn(held ? 'sh' : bin, held ? ['-c', HELD_BY_A_PIPE, 'sh', bin, ...args] : args, { cwd: options.cwd, env: { ...cloudChildEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }, windowsHide: true, stdio: [options.inputFile ? file(options.inputFile, 'r') : 'ignore', options.outputFile ? file(options.outputFile, 'wx') : 'pipe', 'pipe', ...(held ? ['pipe' as const] : [])], signal: options.signal, killSignal: 'SIGKILL' })
+    const child = spawn(held ? 'sh' : sshProgram(bin), held ? ['-c', HELD_BY_A_PIPE, 'sh', bin, ...args] : args, { cwd: options.cwd, env: { ...cloudChildEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }, windowsHide: true, stdio: [options.inputFile ? file(options.inputFile, 'r') : 'ignore', options.outputFile ? file(options.outputFile, 'wx') : 'pipe', 'pipe', ...(held ? ['pipe' as const] : [])], signal: options.signal, killSignal: 'SIGKILL' })
     const letGo = (): void => { child.stdio[3]?.destroy() }
     options.signal.addEventListener('abort', letGo, { once: true })
     child.once('exit', () => { options.signal.removeEventListener('abort', letGo); letGo() })

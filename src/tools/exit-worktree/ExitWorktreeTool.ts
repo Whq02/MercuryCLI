@@ -22,7 +22,7 @@ import {
 import { foldLeftIn, foldLeftWords, foldReconcilerOf, foldVerdictLine, foldWaitingWords, foldWithSettings, sessionLeaseDoor, type FoldVerdict } from '../../crew/fold/door.js'
 import { EXIT_WORKTREE_TOOL_NAME } from './constants.js'
 import { getExitWorktreeToolPrompt } from './prompt.js'
-import { renderToolResultMessage, renderToolUseMessage } from './rows.js'
+import { EXIT_WORKTREE_TOOL_META } from '../kit/meta/exitWorktree.js'
 
 
 const inputSchema = z.strictObject({
@@ -105,14 +105,13 @@ export const ExitWorktreeTool = buildTool({
   shouldDefer: true,
   maxResultSizeChars: 100_000,
   searchHint: 'end the worktree session and return to the original directory',
-  userFacingName: () => 'exiting worktree',
-  getActivityDescription: () => 'Exiting worktree',
+  userFacingName: EXIT_WORKTREE_TOOL_META.userFacingName,
+  isReadOnly: EXIT_WORKTREE_TOOL_META.isReadOnly,
+  getActivityDescription: EXIT_WORKTREE_TOOL_META.getActivityDescription,
   isDestructive(input) {
     return input?.action === 'remove'
   },
-  getToolUseSummary(input) {
-    return input?.action ?? null
-  },
+  getToolUseSummary: EXIT_WORKTREE_TOOL_META.getToolUseSummary,
   inputSchema,
   outputSchema,
   async description() {
@@ -121,8 +120,6 @@ export const ExitWorktreeTool = buildTool({
   async prompt() {
     return getExitWorktreeToolPrompt()
   },
-  renderToolUseMessage,
-  renderToolResultMessage,
   async validateInput(input) {
     const session = getCurrentWorktreeSession()
     if (!session) {

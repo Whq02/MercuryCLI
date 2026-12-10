@@ -405,7 +405,7 @@ export default {
       createOnce(context) {
         const REACT_OR_YOGA_RE = /^(?:react|react-reconciler|yoga)(?:\/|$|-)/
         const ALLOWED_TOOL_LEAVES_RE =
-          /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress)(?:\.[cm]?[jt]sx?)?$/
+          /^src\/tools\/kit\/(?:names\/[^/]+|meta\/[^/]+|toolMeta|toolLimits|tool|toolUseIds|toolErrors|toolErrorReason|toolTable|commandDisplay|truncatedOutput|shellTools|toolProgress|pathPrefix|readResolvedNames|sqliteRowTarget)(?:\.[cm]?[jt]sx?)?$/
         const UI_SIDE_RE =
           /(?:^|\/)src\/(?:screen|permissions\/cards)\/|(?:^|\/)src\/boot\/main\/interactiveLaunch\.tsx?$|(?:^|\/)src\/.*\.tsx$/
         const resolveSpec = (fromFile, spec) => {

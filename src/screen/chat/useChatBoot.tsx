@@ -176,6 +176,27 @@ export function useChatBootStart({
     };
   }, []);
 
+  useLoad(signal => {
+    const key = 'daemon-start-wait';
+    let unsubscribe = (): void => {};
+    void loadEnsureDaemon()
+      .then(m => {
+        if (signal.aborted) return;
+        const paint = (): void => {
+          const wait = m.currentDaemonStartWait();
+          if (wait !== null) addNotification({ key, text: wait.line, priority: 'immediate', timeoutMs: Infinity });
+          else removeNotification(key);
+        };
+        paint();
+        unsubscribe = m.subscribeDaemonStartWait(paint);
+      })
+      .catch(passedOver);
+    return () => {
+      unsubscribe();
+      removeNotification(key);
+    };
+  }, []);
+
   usePublish(() => {
     if (submitCount !== 1) return;
     try {

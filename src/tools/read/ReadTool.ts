@@ -11,17 +11,10 @@ import { windowsPathNeedsPermission } from '../../permissions/rules/windowsPath.
 import { matchWildcardPattern } from '../../permissions/rules/shellRuleMatching.js'
 import { resolveModelCapabilities } from '../../models/facts/capabilities.js'
 import { DESCRIPTION, READ_TOOL_NAME, LINE_FORMAT_INSTRUCTION, renderPromptTemplate } from '../kit/names/read.js'
+import { READ_TOOL_META } from '../kit/meta/read.js'
 import { parseRichFormatTarget } from './readRichFormats.js'
 import { parseReadQueryTarget } from './readQueryTarget.js'
 import { classifyReadTarget, readTargetPromptLines, readTargetsEnabled } from './readTarget.js'
-import {
-  getToolUseSummary,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseTag,
-  userFacingName,
-} from './rows.js'
 import { inputSchema, type Input, outputSchema } from './call/schema.js'
 import { remoteAlso, splitPathRangeSelector } from './call/target.js'
 import { validateReadInput } from './call/validate.js'
@@ -37,9 +30,9 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 
 export const ReadTool = buildTool({
-  name: READ_TOOL_NAME,
+  name: READ_TOOL_META.name,
   strict: true,
-  isReadOnly: () => true,
+  isReadOnly: READ_TOOL_META.isReadOnly,
   isConcurrencySafe: () => true,
   maxResultSizeChars: Infinity,
   straightQuoteInputs: ['file_path'],
@@ -47,18 +40,11 @@ export const ReadTool = buildTool({
     return inputSchema()
   },
   outputSchema,
-  userFacingName,
-  getToolUseSummary,
-  getActivityDescription(input?: Partial<Input>) {
-    const summary = getToolUseSummary(input)
-    return summary ? `Reading ${summary}` : 'Reading a file'
-  },
-  isSearchOrReadCommand: () => ({ isSearch: false, isRead: true }),
+  userFacingName: READ_TOOL_META.userFacingName,
+  getToolUseSummary: READ_TOOL_META.getToolUseSummary,
+  getActivityDescription: READ_TOOL_META.getActivityDescription,
+  isSearchOrReadCommand: READ_TOOL_META.isSearchOrReadCommand,
   extractSearchText: () => '',
-  renderToolUseMessage,
-  renderToolUseTag,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
   mapToolResultToToolResultBlockParam,
   getPath(input?: { file_path?: string }): string {
     const raw = input?.file_path

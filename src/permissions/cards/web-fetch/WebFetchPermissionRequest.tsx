@@ -3,7 +3,6 @@ import { Box, Text } from '../../../screen/themedRenderer.js'
 import { viewMethodOf } from '../../../screen/tool-views/registry.js'
 import { Select } from '../../../screen/select/Select.js'
 import { resolveThemeName } from '../resolveThemeName.js'
-import { WebFetchTool } from '../../../tools/web-fetch/WebFetchTool.js'
 import { shouldShowAlwaysAllowOptions } from '../../rules/permissionsLoader.js'
 import { ConsentBodyText } from '../ConsentBodyText.js'
 import { PermissionDialog } from '../PermissionDialog.js'
@@ -13,12 +12,15 @@ import type { PermissionRequestProps } from '../PermissionRequest.js'
 
 type FetchOptionValue = 'yes' | 'yes-dont-ask-domain' | 'no'
 
-function domainRuleContent(input: unknown): string {
+type SafeParseSchema = {
+  safeParse: (value: unknown) => { success: true; data: { url?: string } } | { success: false }
+}
+
+function domainRuleContent(schema: SafeParseSchema, input: unknown): string {
   try {
-    const parsed = WebFetchTool.inputSchema.safeParse(input)
-    if (!parsed.success) return `input:${String(input)}`
-    const { url } = parsed.data as { url: string }
-    return `domain:${new URL(url).hostname}`
+    const parsed = schema.safeParse(input)
+    if (!parsed.success || typeof parsed.data.url !== 'string') return `input:${String(input)}`
+    return `domain:${new URL(parsed.data.url).hostname}`
   } catch {
     return `input:${String(input)}`
   }
@@ -32,7 +34,8 @@ export function WebFetchPermissionRequest({
 }: PermissionRequestProps): React.ReactNode {
   usePermissionRequestLogging(toolUseConfirm)
 
-  const parsedInput = WebFetchTool.inputSchema.safeParse(toolUseConfirm.input)
+  const schema = toolUseConfirm.tool.inputSchema as SafeParseSchema
+  const parsedInput = schema.safeParse(toolUseConfirm.input)
   const rawUrl = parsedInput.success ? parsedInput.data.url : undefined
   const hostname =
     rawUrl !== undefined && rawUrl !== '' ? (URL.parse(rawUrl)?.hostname ?? '') : ''
@@ -69,7 +72,7 @@ export function WebFetchPermissionRequest({
             rules: [
               {
                 toolName: toolUseConfirm.tool.name,
-                ruleContent: domainRuleContent(toolUseConfirm.input),
+                ruleContent: domainRuleContent(schema, toolUseConfirm.input),
               },
             ],
             behavior: 'allow',

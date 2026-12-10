@@ -80,7 +80,7 @@ else {
       resolveRun({ code, signal, out, err, ms: Date.now() - started })
     })
   })
-  check(`run from inside the payload with no --dir (the launcher's and the smoke's shape): the verdict names that dir and the process left in ${selfDir.ms} ms`, selfDir.signal === null && selfDir.out.includes(`"dir": "${payload}"`) && selfDir.code === EXIT_BY_STATE[state], `code=${String(selfDir.code)} out=${selfDir.out.slice(0, 200)}`)
+  check(`run from inside the payload with no --dir (the launcher's and the smoke's shape): the verdict names that dir and the process left in ${selfDir.ms} ms`, selfDir.signal === null && selfDir.out.includes(`"dir": ${JSON.stringify(payload)}`) && selfDir.code === EXIT_BY_STATE[state], `code=${String(selfDir.code)} out=${selfDir.out.slice(0, 200)}`)
   rmSync(scratch, { recursive: true, force: true })
 }
 
