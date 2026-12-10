@@ -256,7 +256,9 @@ own `settings.json`. A pattern without these, such as `secret.txt`,
 `./secret.txt` or `**/*.env`, is read from the folder Mercury started in. When
 a rule's single `/` names a folder that is not there but is a folder at the
 root of the file system, Mercury names the rule at start and gives its `//`
-spelling.
+spelling. On Windows the same holds for a path written the way Git Bash spells
+it: `Read(/c/Users/you/secret.txt)` is named, with
+`Read(//C:/Users/you/secret.txt)` as the spelling that reaches the file.
 
 ## Instructions, files and memory
 
