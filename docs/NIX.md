@@ -49,7 +49,7 @@ Alternatively, add `mercury.overlays.default` to your package set's overlays and
 
 ## Linux execution
 
-On a regular Linux distribution, the wrapper first starts the archive's own Node runtime; if it works, Mercury runs directly without a namespace. Where the host cannot start that runtime, as on an ordinary NixOS installation, it uses a package-owned FHS environment for Node and its bundled children. Neither road patches the signed payload, and neither changes the working directory or replaces the archive's bundled tools with Nix versions. Nix supplies git when the caller's PATH does not already supply it.
+On a regular Linux distribution, the wrapper first starts the archive's own Node runtime; if it works, Mercury runs directly without a namespace. The runtime brings the one library it needs beyond the C and C++ libraries in its own `lib` folder, so a distribution as it comes starts it. Where the host cannot start that runtime, as on an ordinary NixOS installation, it uses a package-owned FHS environment for Node and its bundled children. Neither road patches the signed payload, and neither changes the working directory or replaces the archive's bundled tools with Nix versions. Nix supplies git when the caller's PATH does not already supply it.
 
 The FHS road needs user namespaces and does not support setuid commands such as `sudo` inside Mercury's shell; run those commands in a terminal outside that environment.
 
