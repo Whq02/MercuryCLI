@@ -139,6 +139,7 @@ function writeProjectSlice(absolutePath: string, updater: SliceUpdater): void {
     }
     if (getErrnoCode(error) === 'ELOCKED') {
       noteConfigContentionRefusal('writeProjectSlice')
+      saveGlobalConfigDeferred(config => withRecordReplaced(config, absolutePath, updater) ?? config)
       return
     }
     refuse(`Failed to save config with lock: ${error}`)
