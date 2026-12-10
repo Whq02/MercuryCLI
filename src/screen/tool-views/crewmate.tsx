@@ -66,7 +66,6 @@ type CrewmateProgressData = {
   outcomeDrawing?: OutcomeDrawing
 }
 
-
 function formatDuration(ms: number): string {
   if (ms >= 60_000) {
     const minutes = Math.floor(ms / 60_000)
