@@ -20,7 +20,7 @@ import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
 
-const DAEMON_REFUSED = 'EREFUSED'
+const DAEMON_REFUSALS: ReadonlySet<string> = new Set(['EREFUSED', 'EOPERATOR'])
 const DAEMON_REFUSED_THE_SIZE = 'ETOOLARGE'
 
 function badParameter(message: string, ...paths: string[]): RpcError {
@@ -78,7 +78,7 @@ export async function projectQuery(input: ParamsOf<typeof SESSION_VERBS.projectQ
       if (reply.ok !== true) {
         const words = typeof reply.error === 'string' ? reply.error : 'The session did not take the message'
         if (reply.code === DAEMON_REFUSED_THE_SIZE) throw badParameter(words, 'message')
-        throw reply.code === DAEMON_REFUSED ? refused(words, 'project') : new Error(words)
+        throw DAEMON_REFUSALS.has(reply.code) ? refused(words, 'project') : new Error(words)
       }
       return { ...reply }
     }

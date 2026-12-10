@@ -483,6 +483,7 @@ export interface OutsideReportRow {
   type: 'outside-report'
   content: string
   sender: string
+  sent_by?: string
   id?: string
 }
 export type InputRow = PromptRow | ShellRow | NoteRow | OutsideReportRow
@@ -2589,6 +2590,11 @@ export const INPUT_ROW_SCHEMAS: Readonly<Record<InputRowType, JsonSchema>> = {
         "minLength": 1
       },
       "sender": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "sent_by": {
         "type": "string",
         "minLength": 1,
         "maxLength": 200

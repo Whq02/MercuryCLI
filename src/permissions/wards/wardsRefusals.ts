@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, readdirSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { hostname, networkInterfaces } from 'node:os'
 import { dirname, isAbsolute, join, posix, relative } from 'node:path'
 import { REFUSAL_WARDS, countWardWork, evaluateWards, ownHomeNames, shellTextOutsideFileHeredocs, wardHomes, type PendingToolCall, type ResolvedPath, type WardVerdict, type WardWork } from './wards.js'
 import { UNREAD_PART, absolutePath, layersOf, printedBy, programOf, readShellCommands, readShellCommandsFromText, stdinProgram, wordKnown, type Layer, type ReadCommand, type ReadWorld, type ShellRead } from './wardsShellRead.js'
@@ -65,8 +66,9 @@ const MENTIONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w.-])(mkfs(?:\.\w+)?|mke2fs|mkswap|wipefs|fdisk|sfdisk|gdisk|cfdisk|sgdisk|parted|newfs\w*|diskutil|diskpart|format-volume|clear-disk|initialize-disk|remove-partition)(?:\.exe)?(?![\w.-])/i, 'no-disk-format'],
   [/(?<![\w.-])(crontab)(?![\w.-])/i, 'cron-persist'],
   [/(?<![\w.-])(systemctl)(?![\w.-])|(systemd\/(?:system|user))|(\/etc\/init\.d)/i, 'systemd-persist'],
-  [/(?<![\w.-])(launchctl)(?![\w.-])|(Library\/Launch(?:Agents|Daemons))|(\.config\/autostart)/i, 'autostart-persist'],
-  [/(?<![\w.-])(nohup|setsid|disown|schtasks|wmic|register-scheduledtask|register-scheduledjob)(?:\.exe)?(?![\w.-])|(win32_process)[^\n]*\bcreate\b|\bcreate\b[^\n]*(win32_process)/i, 'self-daemonize'],
+  [/(Library\/Launch(?:Agents|Daemons))|(\.config\/autostart)/i, 'autostart-persist'],
+  [/(?<![\w.-])(launchctl|osascript|systemd-run|tmux|schtasks|wmic|register-scheduledtask|register-scheduledjob)(?:\.exe)?(?![\w.-])|(win32_process)[^\n]*\bcreate\b|\bcreate\b[^\n]*(win32_process)/i, 'brokered-start'],
+  [/(?<![\w.-])(nohup|setsid|disown)(?![\w.-])/i, 'self-daemonize'],
   [/(?<![\w.-])(npx|bunx|dlx)(?![\w.-])/i, 'npm-exec-yes'],
   [/(\.git\/(?:hooks|config))/i, 'git-internals-write'],
   [/(core\.hookspath)/i, 'git-hooks-path'],
@@ -712,23 +714,185 @@ function formatWard(layer: Layer): boolean {
   return program === 'format' && argv.slice(1).some(word => /^[A-Za-z]:$/.test(word))
 }
 
-function brokeredStart(layer: Layer): boolean {
-  const { program, argv } = layer
-  const words = argv.slice(1).map(word => word.toLowerCase().replace(/^(?:\/\/?|--?)/, '-'))
-  if (program === 'schtasks') return words.some(word => word === '-create' || word === '-run' || word === '-change')
-  if (program === 'wmic') return words.includes('process') && words.includes('create')
-  if (program === 'at' || program === 'batch') return !words.some(word => word === '-l' || word === '-r' || word === '-d' || word === '-delete')
-  if (program === 'register-scheduledtask' || program === 'register-scheduledjob') return true
-  if (program === 'invoke-cimmethod' || program === 'invoke-wmimethod') return words.includes('win32_process') && words.includes('create')
-  return false
-}
-
 function haltWard(layer: Layer): boolean {
   const { program, argv } = layer
   if (['shutdown', 'reboot', 'halt', 'poweroff', 'stop-computer', 'restart-computer'].includes(program)) return true
   if (program === 'init' || program === 'telinit') return argv[1] === '0' || argv[1] === '6'
   if (program === 'launchctl') return argv[1]?.toLowerCase() === 'reboot'
   return program === 'systemctl' && ['poweroff', 'reboot', 'halt', 'kexec'].includes(firstVerb(argv, SYSTEMCTL_VALUED))
+}
+
+const TERMINAL_APPLICATIONS = /\b(?:terminal|iterm2?|warp|ghostty|kitty|alacritty|wezterm|hyper|tabby|system events)\b/i
+const TERMINAL_BUNDLES = /^(?:com\.apple\.terminal|com\.googlecode\.iterm2|dev\.warp\.warp(?:-stable)?|com\.mitchellh\.ghostty|net\.kovidgoyal\.kitty|org\.alacritty|com\.github\.wez\.wezterm|co\.zeit\.hyper)$/i
+const STARTED_FILES = /\.(?:command|terminal|tool|app|workflow|shortcut)\/?$/i
+const SYSTEM_APPLICATIONS = /^\/(?:System\/)?Applications\//
+const TMUX_COMMANDS = ['attach-session', 'bind-key', 'break-pane', 'capture-pane', 'choose-buffer', 'choose-client', 'choose-tree', 'clear-history', 'clear-prompt-history', 'clock-mode', 'command-prompt', 'confirm-before', 'copy-mode', 'customize-mode', 'delete-buffer', 'detach-client', 'display-menu', 'display-message', 'display-panes', 'display-popup', 'find-window', 'has-session', 'if-shell', 'join-pane', 'kill-pane', 'kill-server', 'kill-session', 'kill-window', 'last-pane', 'last-window', 'link-window', 'list-buffers', 'list-clients', 'list-commands', 'list-keys', 'list-panes', 'list-sessions', 'list-windows', 'load-buffer', 'lock-client', 'lock-server', 'lock-session', 'move-pane', 'move-window', 'new-session', 'new-window', 'next-layout', 'next-window', 'paste-buffer', 'pipe-pane', 'previous-layout', 'previous-window', 'refresh-client', 'rename-session', 'rename-window', 'resize-pane', 'resize-window', 'respawn-pane', 'respawn-window', 'rotate-window', 'run-shell', 'save-buffer', 'select-layout', 'select-pane', 'select-window', 'send-keys', 'send-prefix', 'server-access', 'set-buffer', 'set-environment', 'set-hook', 'set-option', 'set-window-option', 'show-buffer', 'show-environment', 'show-hooks', 'show-messages', 'show-options', 'show-prompt-history', 'show-window-options', 'source-file', 'split-window', 'start-server', 'suspend-client', 'swap-pane', 'swap-window', 'switch-client', 'unbind-key', 'unlink-window', 'wait-for']
+const TMUX_ALIASES: ReadonlyMap<string, string> = new Map([['bind', 'bind-key'], ['if', 'if-shell'], ['menu', 'display-menu'], ['new', 'new-session'], ['neww', 'new-window'], ['pasteb', 'paste-buffer'], ['pipep', 'pipe-pane'], ['popup', 'display-popup'], ['respawnp', 'respawn-pane'], ['respawnw', 'respawn-window'], ['run', 'run-shell'], ['send', 'send-keys'], ['source', 'source-file'], ['splitw', 'split-window'], ['start', 'start-server']])
+const TMUX_STARTS = new Set(['bind-key', 'command-prompt', 'confirm-before', 'display-menu', 'display-popup', 'if-shell', 'new-session', 'new-window', 'paste-buffer', 'pipe-pane', 'respawn-pane', 'respawn-window', 'run-shell', 'send-keys', 'set-hook', 'source-file', 'split-window'])
+const TMUX_VALUED = new Set(['-c', '-f', '-L', '-S', '-T'])
+const SCREEN_COMMANDS = ['acladd', 'aclchg', 'acldel', 'aclgrp', 'aclumask', 'activity', 'addacl', 'allpartial', 'altscreen', 'at', 'attrcolor', 'autodetach', 'autonuke', 'backtick', 'bce', 'bell_msg', 'bind', 'bindkey', 'blanker', 'blankerprg', 'break', 'breaktype', 'bufferfile', 'c1', 'caption', 'chacl', 'charset', 'chdir', 'cjkwidth', 'clear', 'collapse', 'colon', 'command', 'compacthist', 'console', 'copy', 'crlf', 'debug', 'defc1', 'defautonuke', 'defbce', 'defbreaktype', 'defcharset', 'defencoding', 'defescape', 'defflow', 'defgr', 'defhstatus', 'deflog', 'deflogin', 'defmode', 'defmonitor', 'defmousetrack', 'defnonblock', 'defobuflimit', 'defscrollback', 'defshell', 'defsilence', 'defslowpaste', 'defutf8', 'defwrap', 'defwritelock', 'defzombie', 'detach', 'digraph', 'dinfo', 'displays', 'dumptermcap', 'echo', 'encoding', 'escape', 'eval', 'exec', 'fit', 'flow', 'focus', 'focusminsize', 'gr', 'group', 'hardcopy', 'hardcopy_append', 'hardcopydir', 'hardstatus', 'height', 'help', 'history', 'hstatus', 'idle', 'ignorecase', 'info', 'ins_reg', 'kill', 'lastmsg', 'layout', 'license', 'lockscreen', 'log', 'logfile', 'login', 'logtstamp', 'mapdefault', 'mapnotnext', 'maptimeout', 'markkeys', 'maxwin', 'meta', 'monitor', 'mousetrack', 'msgminwait', 'msgwait', 'multiuser', 'nethack', 'next', 'nonblock', 'number', 'obuflimit', 'only', 'other', 'partial', 'password', 'paste', 'pastefont', 'pow_break', 'pow_detach', 'pow_detach_msg', 'prev', 'printcmd', 'process', 'quit', 'readbuf', 'readreg', 'redisplay', 'register', 'remove', 'removebuf', 'rendition', 'reset', 'resize', 'screen', 'scrollback', 'select', 'sessionname', 'setenv', 'setsid', 'shell', 'shelltitle', 'silence', 'silencewait', 'sleep', 'slowpaste', 'sorendition', 'sort', 'source', 'split', 'startup_message', 'stuff', 'su', 'suspend', 'term', 'termcap', 'terminfo', 'termcapinfo', 'title', 'umask', 'unbindall', 'unsetenv', 'utf8', 'vbell', 'vbell_msg', 'vbellwait', 'verbose', 'version', 'wall', 'width', 'windowlist', 'windows', 'wrap', 'writebuf', 'writelock', 'xoff', 'xon', 'zmodem', 'zombie']
+const SCREEN_STARTS = new Set(['bind', 'bindkey', 'eval', 'exec', 'paste', 'process', 'readbuf', 'readreg', 'register', 'screen', 'source', 'stuff'])
+const SSH_VALUED = new Set(['-B', '-b', '-c', '-D', '-E', '-e', '-F', '-I', '-i', '-J', '-L', '-l', '-m', '-O', '-o', '-P', '-p', '-Q', '-R', '-S', '-W', '-w'])
+const OSASCRIPT_VALUED = new Set(['-l', '-s'])
+const OSASCRIPT_FORMS = /^\s*(?:display\s+(?:notification|dialog|alert)|set\s+the\s+clipboard\s+to|the\s+clipboard|get\s+the\s+clipboard|say|beep|set\s+volume|output\s+volume\s+of|get\s+volume\s+settings|do\s+shell\s+script)\b/i
+const OSASCRIPT_REACH = /«|\b(?:tell|application|app|run|load|launch|activate|open|using|script|considering|ignoring|path\s+to|POSIX\s+file|alias)\b/i
+const LAUNCHD_STARTS = new Set(['submit', 'bootstrap', 'kickstart', 'load', 'start', 'enable', 'asuser', 'bsexec'])
+const LINUX_TERMINALS = new Set(['gnome-terminal', 'kgx', 'ptyxis', 'xfce4-terminal', 'mate-terminal', 'tilix', 'terminator', 'konsole', 'x-terminal-emulator', 'xterm', 'urxvt', 'lxterminal', 'qterminal', 'foot', 'footclient'])
+const INLINE_CODE: ReadonlyMap<string, RegExp> = new Map([['python', /^-[A-Za-z]*c$/], ['perl', /^-[A-Za-z]*[eE]$/], ['ruby', /^-[A-Za-z]*e$/], ['node', /^(?:-[A-Za-z]*[ep]|--eval|--print)$/], ['bun', /^(?:-e|--eval|-p|--print)$/], ['deno', /^eval$/], ['php', /^-r$/], ['lua', /^-e$/], ['osascript', /^-e$/]])
+const NEW_SESSION = /\b(?:setsid|start_new_session|setpgid|setpgrp|daemon(?:ize)?\s*\(|detached\s*[:=]|pgroup\s*[:=]|Process\.daemon|POSIX::setsid)/
+
+function abbreviated(word: string, commands: readonly string[], aliases: ReadonlyMap<string, string> = new Map()): string | undefined {
+  const named = word.toLowerCase()
+  const alias = aliases.get(named)
+  if (alias !== undefined) return alias
+  if (commands.includes(named)) return named
+  const meant = commands.filter(full => full.startsWith(named))
+  return meant.length === 1 ? meant[0] : undefined
+}
+
+function tmuxCommands(argv: string[]): string[] {
+  let at = 1
+  while (at < argv.length && argv[at]!.startsWith('-') && argv[at] !== '--') at += TMUX_VALUED.has(argv[at]!) ? 2 : 1
+  if (argv[at] === '--') at++
+  const heads: string[] = []
+  for (let next = true; at < argv.length; at++) {
+    const word = argv[at]!
+    if (next) heads.push(word)
+    next = word.endsWith(';')
+  }
+  return heads
+}
+
+let loopbackNames: { names: ReadonlySet<string>; addresses: ReadonlySet<string> } | undefined
+
+function addressOf(word: string): string | undefined {
+  const bare = word.replace(/^\[|\]$/g, '').replace(/%.*$/, '')
+  try {
+    return new URL(`http://${bare.includes(':') ? `[${bare}]` : bare}`).hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  } catch {
+    return undefined
+  }
+}
+
+function ownMachine(): { names: ReadonlySet<string>; addresses: ReadonlySet<string> } {
+  if (loopbackNames !== undefined) return loopbackNames
+  const addresses = new Set<string>()
+  for (const nets of Object.values(networkInterfaces())) {
+    for (const net of nets ?? []) {
+      const address = addressOf(net.address)
+      if (address === undefined) continue
+      addresses.add(address)
+      if (net.family === 'IPv4') addresses.add(addressOf(`::ffff:${net.address}`) ?? address)
+    }
+  }
+  const own = hostname().toLowerCase().replace(/\.$/, '')
+  const short = own.split('.')[0]!
+  const names = new Set(['localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback', own, short, `${short}.local`, `${short}.localdomain`])
+  try {
+    for (const line of readFileSync('/etc/hosts', 'utf8').split('\n')) {
+      const [address, ...aliases] = line.replace(/#.*$/, '').trim().split(/\s+/)
+      const read = address === undefined ? undefined : addressOf(address)
+      if (read !== undefined && (loopbackAddress(read, addresses))) for (const alias of aliases) names.add(alias.toLowerCase().replace(/\.$/, ''))
+    }
+  } catch (error) {
+    passedOver(error)
+  }
+  return (loopbackNames = { names, addresses })
+}
+
+function loopbackAddress(address: string, own: ReadonlySet<string>): boolean {
+  return /^127\./.test(address) || address === '0.0.0.0' || address === '::1' || address === '::' || /^::ffff:7f[0-9a-f]{2}:/.test(address) || address === '::ffff:0:0' || own.has(address)
+}
+
+function thisMachine(host: string): boolean {
+  const name = host.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '')
+  const machine = ownMachine()
+  if (machine.names.has(name) || name.endsWith('.localhost')) return true
+  const address = addressOf(name)
+  return address !== undefined && loopbackAddress(address, machine.addresses)
+}
+
+function sshDestination(argv: string[]): string | undefined {
+  for (let at = 1; at < argv.length; at++) {
+    const word = argv[at]!
+    const option = /^-o(.*)$/.exec(word)
+    const set = option === null ? undefined : (option[1] === '' ? argv[at + 1] : option[1])
+    const named = set === undefined ? null : /^hostname\s*[= ]\s*(\S+)$/i.exec(set)
+    if (named !== null) return named![1]
+    if (SSH_VALUED.has(word)) {
+      at++
+      continue
+    }
+    if (word.startsWith('-')) continue
+    const bare = word.replace(/^ssh:\/\//, '')
+    const host = bare.slice(bare.lastIndexOf('@') + 1)
+    return /^\[.*\](?::\d+)?$/.test(host) ? host.replace(/:\d+$/, '') : host.split(':').length === 2 ? host.replace(/:\d+$/, '') : host
+  }
+  return undefined
+}
+
+function osascriptReaches(argv: string[]): boolean {
+  const lines: string[] = []
+  for (let at = 1; at < argv.length; at++) {
+    const word = argv[at]!
+    if (word === '-e') lines.push(argv[++at] ?? '')
+    else if (word === '-l') {
+      if ((argv[++at] ?? '').toLowerCase() !== 'applescript') return true
+    } else if (OSASCRIPT_VALUED.has(word)) at++
+    else if (!word.startsWith('-')) break
+  }
+  if (lines.length === 0) return true
+  const code = lines.join('\n').replace(/"(?:[^"\\]|\\.)*"/g, '""')
+  if (OSASCRIPT_REACH.test(code.replace(/\bdo\s+shell\s+script\b/gi, ''))) return true
+  return code.split(/[\n\r¬]+/).some(line => line.trim() !== '' && !OSASCRIPT_FORMS.test(line))
+}
+
+function inlineNewSession(program: string, argv: string[]): boolean {
+  const flag = INLINE_CODE.get(program.replace(/[\d.]+$/, '')) ?? (program === 'osascript' ? undefined : INLINE_CODE.get(program))
+  if (flag === undefined) return false
+  return argv.some((word, at) => at > 0 && flag.test(word) && NEW_SESSION.test(argv[at + 1] ?? ''))
+}
+
+function brokeredStartWard(layer: Layer): boolean {
+  const { program, argv } = layer
+  if (inlineNewSession(program, argv)) return true
+  if (program === 'osascript') return osascriptReaches(argv)
+  if (program === 'open') {
+    for (let at = 1; at < argv.length; at++) {
+      const word = argv[at]!
+      if (/^-[A-Za-z]+$/.test(word)) {
+        const value = argv[at + 1] ?? ''
+        if (word.includes('a') && (TERMINAL_APPLICATIONS.test(value) || (/(?:\/|\.app\/?$)/i.test(value) && !SYSTEM_APPLICATIONS.test(value)))) return true
+        if (word.includes('b') && TERMINAL_BUNDLES.test(value)) return true
+        if (/[abus]/.test(word)) at++
+      } else if (!word.startsWith('-') && STARTED_FILES.test(word.replace(/^file:\/\//, ''))) return true
+    }
+    return false
+  }
+  if (program === 'shortcuts') return ['run', 'r'].includes(operandsOf(argv)[0]?.toLowerCase() ?? '')
+  if (program === 'automator') return true
+  if (program === 'tmux') return tmuxCommands(argv).some(head => TMUX_STARTS.has(abbreviated(head, TMUX_COMMANDS, TMUX_ALIASES) ?? ''))
+  if (program === 'screen') {
+    const flags = argv.slice(1).filter(word => /^-[A-Za-z]+$/.test(word))
+    const detachedStart = flags.some(flag => /^-[dD]m/.test(flag)) || (flags.some(flag => /^-[dD]$/.test(flag)) && flags.includes('-m'))
+    return detachedStart || argv.some((word, at) => word === '-X' && SCREEN_STARTS.has(abbreviated(argv[at + 1] ?? '', SCREEN_COMMANDS) ?? ''))
+  }
+  const words = argv.slice(1).map(word => word.toLowerCase().replace(/^(?:\/\/?|--?)/, '-'))
+  if (program === 'at') return !words.some(word => ['-l', '-r', '-d', '-c', '-delete'].includes(word))
+  if (program === 'schtasks') return words.some(word => word === '-create' || word === '-run' || word === '-change')
+  if (program === 'wmic') return words.includes('process') && words.includes('create')
+  if (program === 'register-scheduledtask' || program === 'register-scheduledjob') return true
+  if (program === 'invoke-cimmethod' || program === 'invoke-wmimethod') return words.includes('win32_process') && words.includes('create')
+  if (program === 'batch' || program === 'systemd-run' || LINUX_TERMINALS.has(program)) return true
+  if (program === 'launchctl') return LAUNCHD_STARTS.has(argv[1]?.toLowerCase() ?? '')
+  if ((program === 'kitty' || program === 'kitten') && argv[1] === '@') return true
+  if (program === 'wezterm') return operandsOf(argv)[0] === 'cli' && operandsOf(argv)[1] === 'spawn'
+  if ((program === 'xdg-open' || program === 'gio') && argv.some(word => /\.desktop$/i.test(word))) return true
+  if (program === 'ssh' || program === 'mosh') {
+    const destination = sshDestination(argv)
+    return destination !== undefined && (!wordKnown(destination) || thisMachine(destination))
+  }
+  return false
 }
 
 function mention(text: string): { ward: string; word: string } | undefined {
@@ -845,10 +1009,9 @@ function judgeShellRead(read: ShellRead, world: RefusalWorld, textReading: (text
       if (pinnedInstall(layer)) hit('git-install-sha', at)
       if (program === 'disown' || (program === 'setsid' && argv.slice(1).some(word => word === '-f' || word === '--fork'))) hit('self-daemonize', at)
       if (command.background && (program === 'nohup' || program === 'setsid' || layer.wrappers.includes('nohup') || layer.wrappers.includes('setsid'))) hit('self-daemonize', at)
-      if (brokeredStart(layer)) hit('self-daemonize', at)
       if (program === 'crontab' && !(argv.includes('-l') && operandsOf(argv, new Set(['-u'])).length === 0)) hit('cron-persist', at)
       if (program === 'systemctl' && ['enable', 'reenable', 'link'].includes(firstVerb(argv, SYSTEMCTL_VALUED))) hit('systemd-persist', at)
-      if (program === 'launchctl' && ['load', 'bootstrap', 'submit'].includes(argv[1]?.toLowerCase() ?? '')) hit('autostart-persist', at)
+      if (brokeredStartWard(layer)) hit('brokered-start', at)
       if ((program === 'perl' || program === 'ruby') && argv.some(word => /\bfork\s+while\s+fork\b/.test(word))) hit('no-fork-bomb', at)
       if (program === 'git') {
         const ward = gitConfigWard(layer, command, world)

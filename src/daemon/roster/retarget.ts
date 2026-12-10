@@ -125,7 +125,7 @@ export class RetargetPart {
 
   patchSeatClaim(
     short: string,
-    patch: { model: string; agyGeneration?: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
+    patch: { sessionId: string; model: string; agyGeneration?: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
   ): RunnerChildSpec | null {
     const h = this.handles.get(short)
     if (!h?.longLived) return null
@@ -141,6 +141,7 @@ export class RetargetPart {
       permissionMode: patch.permissionMode,
       ...(patch.permissionModeTyped === true ? { permissionModeTyped: true as const } : {}),
     }
+    ll.claimedSession = patch.sessionId
     if (ll.running) ll.running = { model: patch.model, effort: patch.effort }
     const connection = ll.connection
     if (connection !== undefined && !connection.closed) {

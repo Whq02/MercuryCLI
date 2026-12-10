@@ -27,6 +27,10 @@ export function recordToolShellsWith(record: (pids: readonly number[]) => void):
   recordsToolShells = record
 }
 
+export function recordToolShellGroup(leader: number): void {
+  recordsToolShells?.([leader])
+}
+
 export function tellWhatTheShellGuardReads(say: (line: string) => void): void {
   saysWhatTheGuardRead = say
 }

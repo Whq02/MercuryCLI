@@ -213,6 +213,7 @@ export type SessionFactsResult = {
       kind: 'outside-report'
       sender: string
       via: 'mcp-server'
+      sentBy?: string
     }
     priority?: 'now' | 'next' | 'later'
     isMeta?: true
@@ -2473,6 +2474,11 @@ export const METHODS: Record<MethodName, MethodSchema> = {
               "minLength": 1
             },
             "sender": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "sent_by": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200

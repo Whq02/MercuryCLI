@@ -337,9 +337,18 @@ itself stays out of the conversation.
 
 The grant is held by the Mercury window you gave it in and ends with it. Only
 your keypress in `/cloud` makes or changes one; choose CI again to change the
-machine, the bound or the count, or to take the grant back. Each start the
-session attempts uses one of its runs, a start that fails included. A run that is not
-covered says why:
+machine, the bound or the count, or to take the grant back. The window binds
+the grant to the daemon that hosts the session at that moment: a daemon the
+window started itself, or one with no Mercury command above it in the system's
+list of processes other than a Mercury window. When that daemon runs under
+another Mercury command (a `mercury run`, a session's runner, a command a
+session started), nothing is granted: stop it from a terminal of your own with
+`mercury daemon stop`, send the session a prompt so the window starts its own
+daemon, then choose CI again. A window started with `MERCURY_TERMINAL_TITLE=0`
+shows in that list as a command, so a daemon it started is bound by that window
+alone. When the daemon ends or is replaced, the grant ends with it. Each start
+the session attempts uses one of its runs, a start that fails included. A run
+that is not covered says why:
 
 | It says | What to do |
 |---|---|
@@ -347,6 +356,7 @@ covered says why:
 | `grant is used up` | Choose CI again to grant more runs. |
 | `changed after the operator granted` | `.mercury/cloud-ci.json` is no longer the file you read. Read it, then choose CI again. |
 | `is another Mercury session’s` | A grant serves the session it was given to. Choose CI in this one. |
+| `is not the one that hosts this session` | The daemon the grant was bound to ended or was replaced, and the grant is void. Choose CI again. |
 | `above the $…/hr the operator granted` | Vast.ai's price rose past your ceiling. Choose CI again, or try later. |
 | `Cloud runners are off` | Turn them on under `MODE`. |
 

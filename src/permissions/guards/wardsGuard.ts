@@ -304,7 +304,8 @@ export function registerWardsGuard(
           }
         }
         const refusal = pending.shellCommand === undefined ? evaluateWards(REFUSAL_WARDS, pending, work) : await refusalOfShellCommand(pending, getCwd(), work)
-        if (!refusal.allow && level !== 'warn') {
+        const lifted = !refusal.allow && refusal.rule.name === 'brokered-start' && call.operatorAllows?.includes(`${pending.toolName}(${pending.shellCommand ?? ''})`) === true
+        if (!refusal.allow && !lifted && level !== 'warn') {
           noteWardFiring(sessionId, { ward: refusal.rule.name, tool: pending.toolName, call_id: call.callId, effect: 'refused' })
           return { allow: false, reason: buildWardDenial(withTheRoadOffered(refusal, call.offeredTools), pending.toolName) }
         }
@@ -314,7 +315,7 @@ export function registerWardsGuard(
           noteWardFiring(sessionId, { ward: nameWithheld ? 'project-rule' : verdict.rule.name, tool: pending.toolName, call_id: call.callId, effect: 'refused' })
           return { allow: false, reason: nameWithheld ? buildUntrustedFolderDenial(pending.toolName) : buildWardDenial(verdict, pending.toolName) }
         }
-        if (refusal.allow) return { allow: true }
+        if (refusal.allow || lifted) return { allow: true }
         logForDebugging(`wards: warn — ${buildWardDenial(refusal, pending.toolName)}`)
         noteWardFiring(sessionId, { ward: refusal.rule.name, tool: pending.toolName, call_id: call.callId, effect: 'warned' })
         return {

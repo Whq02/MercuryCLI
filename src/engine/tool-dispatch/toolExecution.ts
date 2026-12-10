@@ -61,6 +61,7 @@ import { withActingLeaseHolder } from '../../crew/leases/door.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { getEnabledSettingSources } from '../../platform/settings/settingSources.js'
 import { getScratchpadDir } from '../../permissions/rules/filesystem.js'
+import { exactOperatorAllows } from '../../permissions/rules/permissionSetup.js'
 
 
 export type MessageUpdateLazy<M = Message> = {
@@ -495,6 +496,7 @@ async function runTransactionBody(args: {
       offeredTools: toolUseContext.options.tools.map(offered => offered.name),
       toolRef: tool,
       asksAnswerable: canAnswerAsks() && permissionContext.shouldAvoidPermissionPrompts !== true,
+      operatorAllows: exactOperatorAllows(permissionContext),
     },
     signal,
   )
