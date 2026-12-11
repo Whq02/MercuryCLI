@@ -50,6 +50,10 @@ export function verbatimTailTokens(rows: readonly Message[], density = 1): numbe
   return Math.ceil(roughTokenCountEstimationForMessages(stripThinkingFromIndex([...rows], 0)) * scale)
 }
 
+export function workingRoundsTokens(messages: Message[], density?: number): number {
+  return verbatimTailTokens(groupMessagesByApiRound(messages).filter(group => group.some(row => row.type === 'assistant')).flat().filter(preservable), density)
+}
+
 export function computeVerbatimRecentTail(
   messages: Message[],
   opts: { tokenBudget: number; density?: number; maxRounds?: number; fits?: (keep: Message[]) => boolean; turnAsk?: TurnAsk | null },
