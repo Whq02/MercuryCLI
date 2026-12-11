@@ -318,9 +318,9 @@ export async function refusalOf(answer: Promise<unknown>): Promise<RunnerRefusal
   }
 }
 
-export async function withLiveRunner<T>(use: (runner: HostedRunner) => Promise<T>, opts: Drive & { argv?: string[]; initialize?: boolean; cwd?: string } = {}): Promise<T> {
+export async function withLiveRunner<T>(use: (runner: HostedRunner) => Promise<T>, opts: Drive & { argv?: string[]; initialize?: boolean; cwd?: string; world?: Scratch } = {}): Promise<T> {
   const dist = builtDist(opts.tree)
-  const made = scratch('run')
+  const made = opts.world ?? scratch('run')
   const runner = hostRunner({ dist, node: nodeBinPath(), cwd: opts.cwd ?? made.cwd, home: made.home, env: scratchEnv(made, opts.env), argv: opts.argv ?? [], report: () => {} })
   track(runner.child, made.cwd)
   try {
@@ -329,7 +329,7 @@ export async function withLiveRunner<T>(use: (runner: HostedRunner) => Promise<T
   } finally {
     await runner.stop()
     settled(runner.child)
-    dropScratch(made)
+    if (opts.world === undefined) dropScratch(made)
   }
 }
 
@@ -339,10 +339,10 @@ export async function liveFactsOf(runner: HostedRunner): Promise<SessionFactsAns
   return facts
 }
 
-export async function withFixtureRunner<T>(turns: ScriptedTurn[], use: (runner: HostedRunner, api: FixtureApi) => Promise<T>, opts: Drive & { model?: string | null; argv?: string[]; cwd?: string } = {}): Promise<T> {
-  const api = await startFixtureApi(turns)
+export async function withFixtureRunner<T>(turns: ScriptedTurn[], use: (runner: HostedRunner, api: FixtureApi) => Promise<T>, opts: Drive & { model?: string | null; argv?: string[]; cwd?: string; world?: Scratch; api?: Parameters<typeof startFixtureApi>[1] } = {}): Promise<T> {
+  const api = await startFixtureApi(turns, opts.api)
   try {
-    return await withLiveRunner(runner => use(runner, api), { argv: [...(opts.model === null ? [] : ['--model', opts.model ?? FIXTURE_MODEL]), ...(opts.argv ?? [])], env: fixtureEnv(api, opts.env), tree: opts.tree, cwd: opts.cwd })
+    return await withLiveRunner(runner => use(runner, api), { argv: [...(opts.model === null ? [] : ['--model', opts.model ?? FIXTURE_MODEL]), ...(opts.argv ?? [])], env: fixtureEnv(api, opts.env), tree: opts.tree, cwd: opts.cwd, world: opts.world })
   } finally {
     await api.close()
   }
