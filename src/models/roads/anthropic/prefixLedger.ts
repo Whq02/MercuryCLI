@@ -15,6 +15,7 @@ import { isDeadThinkingPlaceholder } from '../../facts/deadThinkingPlaceholder.j
 import { prefixLedgerPath } from './prefixRecordStore.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
+import { ATTRIBUTION_HEADER_NAME } from '../attributionHeader.js'
 
 export interface WirePrefixParts {
   system: unknown
@@ -206,6 +207,7 @@ function compareRecords(previous: PrefixRecord, current: PrefixRecord, lastThink
     if (was === undefined) return { part: `the system prompt (block ${b} added)`, path: `system[${b}] (added)`, after: excerpt(now!.text, 0) }
     if (now === undefined) return { part: `the system prompt (block ${b} removed)`, path: `system[${b}] (removed)`, before: excerpt(was.text, 0) }
     if (was.digest === now.digest) continue
+    if (was.text.startsWith(ATTRIBUTION_HEADER_NAME) && now.text.startsWith(ATTRIBUTION_HEADER_NAME)) continue
     if (was.text === now.text) return { part: `the system prompt (block ${b} fields)`, path: `system[${b}]` }
     const at = firstDiffAt(was.text, now.text)
     const section = [...was.sections].reverse().find(s => s.at <= at) ?? [...now.sections].reverse().find(s => s.at <= at)

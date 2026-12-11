@@ -1,5 +1,6 @@
 import { resolveBehaviourContract, splitContractByPrefix } from '../system-prompt/behaviourContract.js'
 import { isWholeRecordedComposition } from '../system-prompt/recordedComposition.js'
+import { ATTRIBUTION_HEADER_NAME } from '../../models/roads/attributionHeader.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import {
   fineGrainedToolStreamingEnabled,
@@ -39,15 +40,14 @@ function joinGroup(blocks: string[]): string {
 }
 
 export function splitSystemPromptBlocks(systemPrompt: readonly string[]): SystemPromptBlock[] {
-  const billingPrefix = 'x-anthropic-billing-header'
   if (isWholeRecordedComposition(systemPrompt)) {
-    return systemPrompt.map(text => ({ text, cached: !text.startsWith(billingPrefix) }))
+    return systemPrompt.map(text => ({ text, cached: !text.startsWith(ATTRIBUTION_HEADER_NAME) }))
   }
   let attribution: string | undefined
   const others: string[] = []
   for (const segment of systemPrompt) {
     if (!segment) continue
-    if (segment.startsWith(billingPrefix)) {
+    if (segment.startsWith(ATTRIBUTION_HEADER_NAME)) {
       attribution = segment
     } else {
       others.push(segment)
