@@ -968,7 +968,7 @@ export function powershellEntryContent(): string {
     `# ${SHIM_MARKER} - the stable Mercury command for PowerShell.`,
     '$root = $env:MERCURY_VERSIONS_DIR',
     'if (-not $root) {',
-    "  $mercuryHome = if ($env:MERCURY_CONFIG_DIR) { $env:MERCURY_CONFIG_DIR } elseif ($env:MERCURY_HOME) { $env:MERCURY_HOME } else { Join-Path $HOME '.mercury' }",
+    "  $mercuryHome = if ($env:MERCURY_CONFIG_DIR) { $env:MERCURY_CONFIG_DIR } elseif ($env:MERCURY_HOME) { $env:MERCURY_HOME } else { $env:USERPROFILE + '\\.mercury' }",
     "  $root = Join-Path $mercuryHome 'versions'",
     '}',
     "$pointer = Join-Path $root 'current.txt'",
