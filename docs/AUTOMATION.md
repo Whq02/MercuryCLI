@@ -293,11 +293,12 @@ valid JSON Schema, only that row is rejected and the session continues:
 message under `error.data.issues` (`path: ["schema"]`).
 
 Use `mercury run -` or pipe text into `mercury run` to read the whole prompt
-from stdin. Beside a prompt argument, piped text is appended as delimited
-context: the pipe is read until it closes or has been silent for one second,
-so a stream that keeps delivering is read to its end and a pipe that stays
-open and silent does not hold the run. With no prompt and a terminal on
-stdin, `run` prints its usage and exits 2.
+from stdin: it is read to its end, so the run starts when the pipe closes,
+however long that takes. Beside a prompt argument, piped text is appended as
+delimited context: the pipe is read until it closes or has been silent for
+one second, so a stream that keeps delivering is read to its end and a pipe
+that stays open and silent does not hold the run. With no prompt and a
+terminal on stdin, `run` prints its usage and exits 2.
 
 `--mode <mode>` selects the permission posture. `--sovereign` runs without
 permission prompts, and `--allow-sovereign` makes that posture available for
