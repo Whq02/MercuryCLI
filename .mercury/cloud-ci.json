@@ -40,7 +40,7 @@
     ".github/workflows/ci.yml": "0296519a1c4d6c40569e74ba1a981a29b1b787193c19b5a794d5977e1b1bf13f",
     ".github/workflows/private-release.yml": "508f93d7543e55719e8de179eb71a0dca4b41987f8efadd07cdd365d909d2b08",
     ".node-version": "8b63fe5b52bd454d83cf9b49e4327ffdd50378dbf5f7292e3b93c6ba13249743",
-    "Dockerfile": "b8ab91cbba64ac762ef18d9118c9e9d7d0db70bc5eb35b00f63e459cd7015b49"
+    "Dockerfile": "c884783b0e8ac77a06ff9098f1711b15e4c1d329414abd2274cd9c91785e8336"
   },
   "checked": [
     ".github/workflows/*.yml",
