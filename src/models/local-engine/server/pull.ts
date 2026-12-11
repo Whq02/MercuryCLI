@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFileSync, createReadStream, createWriteStream, existsSync, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { copyFileSync, createReadStream, createWriteStream, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
 import { Readable } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
@@ -42,10 +42,8 @@ export async function sha256OfFile(path: string): Promise<string> {
 
 function placeSnapshot(blob: string, snapshotFile: string): void {
   mkdirSync(dirname(snapshotFile), { recursive: true })
-  if (existsSync(snapshotFile)) {
-    if (statSync(snapshotFile).size === statSync(blob).size) return
-    rmSync(snapshotFile, { force: true })
-  }
+  if (statSync(snapshotFile, { throwIfNoEntry: false })?.size === statSync(blob).size) return
+  rmSync(snapshotFile, { force: true })
   try {
     linkSync(blob, snapshotFile)
     return
@@ -61,6 +59,13 @@ function placeSnapshot(blob: string, snapshotFile: string): void {
     void 0
   }
   copyFileSync(blob, snapshotFile)
+}
+
+export function ggufLaunchFile(root: string, gguf: GgufSource): string | undefined {
+  if (!ggufOnDisk(root, gguf).complete) return undefined
+  const paths = ggufPaths(root, gguf)
+  placeSnapshot(paths.blob, paths.snapshotFile)
+  return paths.snapshotFile
 }
 
 function ggufDownloadUrl(gguf: GgufSource, env: NodeJS.ProcessEnv = hostEnv()): string {
