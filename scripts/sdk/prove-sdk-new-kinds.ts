@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { assertCompleted, connect, isRetryableOutcome, MercuryOutcomeError, MercuryRefusal, MercuryWireError, outcomeFailed, parseRow, rowOf, run, validate, type StreamRow } from '../../sdk/src/index.ts'
@@ -143,6 +145,20 @@ await check('what the host sends is still held to the lists: a request, an input
 await check('a fixture is still held to the lists before it listens', async () => {
   await assert.rejects(startFixtureServer({ rows: [fixtureSessionRow(), { ...envelope, type: 'wait', state: 'warming' }] }), /invalid fixture row/)
   await assert.rejects(startFixtureServer({ methods: { 'session/set_mode': [{ result: { mode: 'orbit' } }] } }), /invalid fixture result/)
+})
+await check('a fixture server outlives a connection that is reset, as a process ended on Windows leaves it, and answers the next session', async () => {
+  const fixture = await startFixtureServer({ methods: { initialize: [{ result: init }] } })
+  const raised: unknown[] = []
+  const raise = (error: unknown): void => { raised.push(error) }
+  process.on('uncaughtException', raise)
+  try {
+    const socket = createConnection(Number(/net\.connect\((\d+),/.exec(fixture.mercury[2] ?? '')?.[1]), '127.0.0.1')
+    await once(socket, 'connect')
+    socket.resetAndDestroy()
+    const session = await connect({ mercury: fixture.mercury })
+    await session.close()
+    assert.deepEqual(raised.map(words), [])
+  } finally { process.off('uncaughtException', raise); await fixture.close() }
 })
 const faults: Array<[schema: Record<string, unknown>, value: unknown]> = [
   [{ type: 'string' }, 5], [{ type: ['string', 'null'] }, 5], [{ const: 'a' }, 'b'], [{ type: 'string', enum: ['a', 'b'] }, 'c'], [{ type: 'string', minLength: 2 }, 'x'], [{ type: 'string', maxLength: 1 }, 'xyz'],

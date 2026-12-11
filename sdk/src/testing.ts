@@ -20,6 +20,7 @@ export async function startFixtureServer(fixture: Fixture) {
   const server = createServer(socket => {
     sockets.add(socket); socket.once('close', () => sockets.delete(socket))
     const lines = createInterface({ input: socket, crlfDelay: Infinity })
+    lines.on('error', () => socket.destroy())
     const cursors: Record<string, number> = {}
     let door = ''
     let inputs = 0
