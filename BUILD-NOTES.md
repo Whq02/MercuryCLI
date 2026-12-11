@@ -74,7 +74,7 @@ A successful build writes, under `dist/`:
 
 | Truth | Value | Owner |
 |---|---|---|
-| Build runtime | Bun 1.4.4 (the CI workflows pin the exact version) | `build.ts`; `.github/workflows/*.yml` |
+| Build runtime | Bun 1.4.5 (the CI workflows pin the exact version) | `build.ts`; `.github/workflows/*.yml` |
 | Shipped-bundle runtime | Node, supported range `>=26.14.0 <27` | `src/platform/node-runtime/nodePolicy.ts` is the single policy owner; `package.json` `engines.node` is its machine-readable projection, held equal mechanically |
 | Calibration runtime | the exact patch in `.node-version` (development and CI reproduction; may advance within the major independently) | `.node-version` |
 

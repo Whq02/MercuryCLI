@@ -150,9 +150,9 @@ PATH Node it found) against the supported range. If the bundle refuses it, use t
 
 ---
 
-## 4. Install bun 1.4.4
+## 4. Install bun 1.4.5
 
-bun is the build tool. Mercury builds with **1.4.4**.
+bun is the build tool. Mercury builds with **1.4.5**.
 
 Check:
 
@@ -160,10 +160,10 @@ Check:
 bun --version
 ```
 
-Expect `1.4.4`. If bun is missing or prints a different version:
+Expect `1.4.5`. If bun is missing or prints a different version:
 
 ```powershell
-& ([scriptblock]::Create((irm https://bun.com/install.ps1))) -Version 1.4.4
+& ([scriptblock]::Create((irm https://bun.com/install.ps1))) -Version 1.4.5
 ```
 
 Close the terminal, open a new one, run the check again.
