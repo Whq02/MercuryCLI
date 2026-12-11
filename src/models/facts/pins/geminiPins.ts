@@ -13,9 +13,11 @@ interface GeminiPricePin extends GeminiPriceTier {
   source: string
   longPrompt?: GeminiPriceTier & { promptTokensAbove: number }
   announced?: GeminiPriceTier & { effectiveOn: string }
+  routedTo?: { effectiveOn: string; id: string }
 }
 
 const LONG_PROMPT_THRESHOLD = 200_000
+const GEMINI_DEPRECATIONS_PAGE = 'https://aistudio.google.com/docs/deprecations'
 
 export const GEMINI_PRICE_PINS: readonly GeminiPricePin[] = [
   { id: 'gemini-4-neon', observedAt: '2026-11-20', source: GEMINI_PRICING_PAGE, costInPerMtok: 3, costOutPerMtok: 15, cachedInPerMtok: 0.15 },
@@ -86,14 +88,21 @@ export const GEMINI_PRICE_PINS: readonly GeminiPricePin[] = [
     costOutPerMtok: 10,
     cachedInPerMtok: 0.125,
     longPrompt: { promptTokensAbove: LONG_PROMPT_THRESHOLD, costInPerMtok: 2.5, costOutPerMtok: 15, cachedInPerMtok: 0.25 },
+    routedTo: { effectiveOn: '2026-12-01', id: 'gemini-3.8-flash' },
   },
-  { id: 'gemini-2.5-flash', observedAt: '2026-10-31', source: GEMINI_PRICING_PAGE, costInPerMtok: 0.3, costOutPerMtok: 2.5, cachedInPerMtok: 0.03 },
+  { id: 'gemini-2.5-flash', observedAt: '2026-10-31', source: GEMINI_PRICING_PAGE, costInPerMtok: 0.3, costOutPerMtok: 2.5, cachedInPerMtok: 0.03, routedTo: { effectiveOn: '2026-12-01', id: 'gemini-3.5-flash-lite' } },
   { id: 'gemini-2.5-flash-lite', observedAt: '2026-10-31', source: GEMINI_PRICING_PAGE, costInPerMtok: 0.1, costOutPerMtok: 0.4, cachedInPerMtok: 0.01 },
 ]
 
 export function geminiPricePin(model: string): GeminiPricePin | undefined {
   const lower = model.trim().toLowerCase()
   return GEMINI_PRICE_PINS.find(p => p.id === lower)
+}
+
+export function geminiRoutedModelWords(model: string, today: string = new Date().toISOString().slice(0, 10)): string | undefined {
+  const routed = geminiPricePin(model)?.routedTo
+  if (routed === undefined || today < routed.effectiveOn) return undefined
+  return `Google routes ${model.trim().toLowerCase()} to ${routed.id} since ${routed.effectiveOn} and bills that model's rates (${GEMINI_DEPRECATIONS_PAGE}); /model ${routed.id} names it directly.`
 }
 
 const GEMINI_MODEL_GUIDES = 'https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides'
@@ -146,6 +155,8 @@ export function geminiPriceTierFor(
   promptTokens: number | undefined,
   today: string = new Date().toISOString().slice(0, 10),
 ): GeminiPriceTier {
+  const routed = pin.routedTo !== undefined && today >= pin.routedTo.effectiveOn ? geminiPricePin(pin.routedTo.id) : undefined
+  if (routed !== undefined) return geminiPriceTierFor(routed, promptTokens, today)
   const tierOf = (t: GeminiPriceTier): GeminiPriceTier => ({
     costInPerMtok: t.costInPerMtok,
     costOutPerMtok: t.costOutPerMtok,
