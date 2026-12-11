@@ -849,8 +849,11 @@ or referenced tool gets a `tool_schema_delta` attachment with its updated
 input schema. A tool that joins later (a connector
 that connects after the first request, a tool a setting turns on) rides
 deferred where the list can carry it that way; otherwise it is held out
-until the next compaction or `/clear`, and the model is told on its next
-turn which tools are held and that they cannot be called yet. When a
+until the next compaction or `/clear`, and the model is told at its next
+request which tools are held and that they cannot be called yet. Tools an MCP
+server adds while a turn runs (a call that brings tools, such as a Craft app's
+`craft_connect`) join that turn's next request, so the model loads and calls
+them, or hears that they are held, in the same turn. When a
 conversation compacts, the tools the session loaded (`ToolSearch`) stay
 loaded on every provider. On Anthropic models the tool list crosses the
 compaction byte for byte: the request after it names those tools again in a

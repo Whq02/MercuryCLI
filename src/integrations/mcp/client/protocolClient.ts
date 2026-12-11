@@ -33,9 +33,9 @@ export function onMcpListChanged(client: Client, kind: ListChangedKind, listener
 }
 
 function listChangedHandlers(lookup: () => Client | undefined): {
-  tools: { autoRefresh: false; onChanged: () => void }
-  prompts: { autoRefresh: false; onChanged: () => void }
-  resources: { autoRefresh: false; onChanged: () => void }
+  tools: { autoRefresh: false; debounceMs: 0; onChanged: () => void }
+  prompts: { autoRefresh: false; debounceMs: 0; onChanged: () => void }
+  resources: { autoRefresh: false; debounceMs: 0; onChanged: () => void }
 } {
   const signal =
     (kind: ListChangedKind) => (): void => {
@@ -44,9 +44,9 @@ function listChangedHandlers(lookup: () => Client | undefined): {
       listChangedListeners.get(client)?.[kind]?.()
     }
   return {
-    tools: { autoRefresh: false, onChanged: signal('tools') },
-    prompts: { autoRefresh: false, onChanged: signal('prompts') },
-    resources: { autoRefresh: false, onChanged: signal('resources') },
+    tools: { autoRefresh: false, debounceMs: 0, onChanged: signal('tools') },
+    prompts: { autoRefresh: false, debounceMs: 0, onChanged: signal('prompts') },
+    resources: { autoRefresh: false, debounceMs: 0, onChanged: signal('resources') },
   }
 }
 

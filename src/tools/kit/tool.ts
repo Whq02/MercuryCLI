@@ -215,7 +215,7 @@ type ToolSessionOptions = {
   agentDefinitions: AgentDefinitionsState
   maxThinkingTokens?: number
   thinkingConfig?: any
-  refreshTools?: () => Tools
+  refreshTools?: () => MaybePromise<Tools>
   mcpResources?: Record<string, any[]>
   hostHoldsAsks?: boolean
   runDeadline?: { at: number; limitMs: number }

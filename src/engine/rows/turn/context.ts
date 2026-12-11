@@ -15,6 +15,7 @@ function conversationOptions(config: ConversationConfig, model: string, thinking
     engineModel: model,
     thinkingConfig,
     tools: config.tools,
+    ...(config.refreshTools !== undefined ? { refreshTools: config.refreshTools } : {}),
     mcpClients: config.mcpClients,
     mcpResources: {},
     isNonInteractiveSession: true,

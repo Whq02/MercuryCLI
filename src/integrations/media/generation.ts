@@ -63,7 +63,7 @@ export async function readMediaGenerationDetails(kind: MediaKind, input: Record<
 
 export type MediaTestImage = { path: string; png: Buffer }
 export async function generateMediaTestImage(model: string, context: LocalJSXCommandContext, controller: AbortController, onStart?: () => void): Promise<MediaTestImage> {
-  const tool = (context.options.refreshTools?.() ?? context.options.tools).find(tool => mediaGenerationKind(tool) === 'image' && tool.mcpInfo?.toolName === 'image_generate')
+  const tool = ((await context.options.refreshTools?.()) ?? context.options.tools).find(tool => mediaGenerationKind(tool) === 'image' && tool.mcpInfo?.toolName === 'image_generate')
   if (!tool || !context.canUseTool) throw new Error('Turn on Local media in /config, then reopen /imagesetup in a session.')
   const input = { model, prompt: 'A red apple on a wooden table, soft daylight', width: 256, height: 256, wait: true, cwd: getCwd() }
   const id = randomUUID()

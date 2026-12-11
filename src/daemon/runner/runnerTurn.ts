@@ -221,6 +221,13 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
       }
       live.lastAnswerSchemaKey = answerSchemaKey
       const assembledTools = assembleTools(state, command.schema)
+      let turnTools = { from: state.mcp.tools, tools: assembledTools }
+      const refreshTools = async (): Promise<Tool[]> => {
+        await withDeadline(live.toolListRefresh, Number.POSITIVE_INFINITY, () => undefined, { signal: turnAbort.signal, onAbort: () => undefined })
+        const now = getAppState()
+        if (now.mcp.tools !== turnTools.from) turnTools = { from: now.mcp.tools, tools: assembleTools(now, command.schema) }
+        return turnTools.tools
+      }
       const mcpCommands = state.mcp.commands
       const dedupedCommands = [
         ...live.activeCommands,
@@ -258,6 +265,7 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
         ...(command.mode === 'bash' ? { promptMode: 'bash' as const } : {}),
         cwd: getCwd(),
         tools: assembledTools,
+        refreshTools,
         mcpClients: turnClients,
         thinkingConfig: live.thinkingConfig,
         maxTurns: options.maxTurns,

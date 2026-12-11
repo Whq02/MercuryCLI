@@ -28,6 +28,7 @@ type AgentDefinitions = ToolUseContext['options']['agentDefinitions']['activeAge
 export type ConversationConfig = {
   cwd: string
   tools: Tools
+  refreshTools?: ToolUseContext['options']['refreshTools']
   commands: Command[]
   mcpClients: McpClients
   agents: AgentDefinitions

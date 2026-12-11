@@ -16,10 +16,10 @@ import { appendTurnHistoryRow } from './turnHistory.js'
 const MAX_TURNS_CLOSING_TEXT =
   'The turn budget is spent: no further tool call will run. Answer in text only — what was done, what was found, and what remains.'
 
-function refreshTurnTools(context: ToolUseContext): ToolUseContext {
+async function refreshTurnTools(context: ToolUseContext): Promise<ToolUseContext> {
   const { options } = context
   if (!options.refreshTools) return context
-  const tools = options.refreshTools()
+  const tools = await options.refreshTools()
   if (tools === options.tools) return context
   return { ...context, options: { ...options, tools } }
 }
@@ -89,8 +89,9 @@ export async function* afterTools(run: RunCtx, iter: IterationState): AsyncGener
     return { kind: 'end', terminal: { reason: 'loop_stopped', cycle: iter.loopStoppedCycle } }
   }
   const said = run.params.settledAnswer !== undefined && standsClean(iter) ? run.params.settledAnswer(iter.assistantMessages, iter.toolResults) : undefined
+  const toolUseContext = await refreshTurnTools(iter.updatedToolUseContext)
   if (said !== undefined) {
-    return yield* yieldStands(run, { ...iter, toolUseContext: { ...refreshTurnTools(iter.updatedToolUseContext), callChain: iter.callChain } }, said)
+    return yield* yieldStands(run, { ...iter, toolUseContext: { ...toolUseContext, callChain: iter.callChain } }, said)
   }
 
   const rewind = buildRewindRecordIfSettled([...iter.messagesForRequest, ...iter.assistantMessages, ...iter.toolResults], iter.toolUseBlocks, iter.toolResults)
@@ -98,14 +99,14 @@ export async function* afterTools(run: RunCtx, iter: IterationState): AsyncGener
     yield* appendTurnHistoryRow(iter.toolResults, rewind, emit)
   }
   if (iter.tracking?.folded === true) iter.tracking.turnCounter++
-  yield* drainQueuedCommands(run, iter, iter.updatedToolUseContext)
+  yield* drainQueuedCommands(run, iter, toolUseContext)
 
   if (pastBudget) {
     yield* appendTurnHistoryRow(iter.toolResults, createUserMessage({ content: MAX_TURNS_CLOSING_TEXT, isMeta: true }), emit)
   }
   const next: NextTurn = {
     messages: [...iter.messagesForRequest, ...iter.assistantMessages, ...iter.toolResults],
-    toolUseContext: { ...refreshTurnTools(iter.updatedToolUseContext), callChain: iter.callChain },
+    toolUseContext: { ...toolUseContext, callChain: iter.callChain },
     turnCount: nextTurnCount,
     transition: { reason: 'next_turn' },
     stopHookActive: iter.state.stopHookActive,

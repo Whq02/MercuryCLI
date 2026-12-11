@@ -80,10 +80,14 @@ async function applyMcpClientLists(
 
 export function registerMcpListChanged(
   client: ConnectedMCPServer,
-  ports: Pick<RunnerPorts, 'getAppState' | 'setAppState' | 'serializeMcpChange'>,
+  ports: Pick<RunnerPorts, 'getAppState' | 'setAppState' | 'serializeMcpChange' | 'live'>,
 ): void {
+  const queued = new Set<(typeof LIST_CHANGED_KINDS)[number]>()
   const refresh = (kind: (typeof LIST_CHANGED_KINDS)[number]) => (): void => {
-    void ports.serializeMcpChange(async () => {
+    if (queued.has(kind)) return
+    queued.add(kind)
+    const applied = ports.serializeMcpChange(async () => {
+      queued.delete(kind)
       const current = ports.getAppState().mcp.clients.find(row => row.name === client.name)
       if (current?.type !== 'connected' || current.client !== client.client) return
       if (kind === 'tools') {
@@ -99,6 +103,7 @@ export function registerMcpListChanged(
         ports.setAppState(previous => ({ ...previous, mcp: { ...previous.mcp, resources: serverResourcesIn(previous.mcp.resources, client.name, resources) } }))
       }
     }).catch(passedOver)
+    if (kind === 'tools') ports.live.toolListRefresh = applied
   }
   for (const kind of LIST_CHANGED_KINDS) {
     onMcpListChanged(client.client, kind, refresh(kind))

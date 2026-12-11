@@ -107,6 +107,7 @@ type RunnerState = {
   bootModelRefusal: string | null
   openFold: { trigger: CompactionRow['trigger']; landing: boolean } | null
   mcpChangeChain: Promise<unknown>
+  toolListRefresh: Promise<unknown>
   readFileCache: FileStateCache
   buildBehindSeen: string | null
   buildBehindCheckedAt: number
@@ -159,6 +160,7 @@ export function createRunnerState(): RunnerState {
     bootModelRefusal: null,
     openFold: null,
     mcpChangeChain: Promise.resolve(),
+    toolListRefresh: Promise.resolve(),
     readFileCache: createFileStateCacheWithSizeLimit(READ_FILE_STATE_CACHE_SIZE),
     buildBehindSeen: null,
     buildBehindCheckedAt: 0,
