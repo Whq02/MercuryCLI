@@ -15,6 +15,7 @@
 - [Structured output](#structured-output)
 - [Launch options](#launch-options)
 - [How the SDK finds Mercury](#how-the-sdk-finds-mercury)
+- [Works with Mercury](#works-with-mercury)
 - [Test without a model](#test-without-a-model)
 - [Inspect rows and schemas](#inspect-rows-and-schemas)
 - [Errors](#errors)
@@ -168,7 +169,7 @@ try {
 
 `connect` asks the CLI to capture file checkpoints (`file_checkpoints: true` on `initialize`); `checkpoints: false` opts out. The CLI answers with what it does: `session.fileCheckpoints` (the `initialize` answer) and `(await session.facts()).file_checkpoints` carry `capture` and `source`, where `initialize` means the request is honoured, `setting` that the CLI's file-checkpoint setting turned it off, `headless` that nothing asked, and `seat` or `interactive` name the CLI's own sessions; `facts` adds `restorable`, the user-message ids a rewind can return to. `run` has no `initialize` and captures nothing.
 
-File checkpoints over `initialize` need Mercury 1.0.0-beta.41 or newer: an older runner answers no `file_checkpoints`, so `session.fileCheckpoints` is `undefined`, `session.supports.fileCheckpoints` is false and `facts().file_checkpoints` reads `capture: false` with no `source`.
+File checkpoints over `initialize` need a Mercury at or above their floor ([Works with Mercury](#works-with-mercury)): an older runner answers no `file_checkpoints`, so `session.fileCheckpoints` is `undefined`, `session.supports.fileCheckpoints` is false and `facts().file_checkpoints` reads `capture: false` with no `source`.
 
 ### Rewind
 
@@ -288,7 +289,7 @@ On `run` it is the `--schema` flag and shapes every turn; on `connect` it travel
 
 ### Per-turn schemas on an older Mercury
 
-A per-turn schema needs Mercury 1.0.0-beta.41 or newer: an older runner ignores the field, so the package refuses it before sending with ``MercuryError('per-turn schema needs Mercury 1.0.0-beta.41 or newer; this runner is 1.0.0-beta.40 — run `mercury update`')``, and `session.supports.perTurnSchema` beside `session.runnerVersion` says so in advance (`FEATURE_FLOORS` lists each floor; the version is read from the `initialize` answer, and an answer that already carries `file_checkpoints` counts as the newer wire).
+A per-turn schema needs a Mercury at or above its floor ([Works with Mercury](#works-with-mercury)): an older runner ignores the field, so the package refuses it before sending with ``MercuryError('per-turn schema needs Mercury 1.0.0-beta.41 or newer; this runner is 1.0.0-beta.40 — run `mercury update`')``, and `session.supports.perTurnSchema` beside `session.runnerVersion` says so in advance (`FEATURE_FLOORS` lists each floor; the version is read from the `initialize` answer, and an answer that already carries `file_checkpoints` counts as the newer wire).
 
 ### What is refused before a turn
 
@@ -317,6 +318,19 @@ No shell is involved: Mercury's managed command (`mercury`, `mercury.cmd`, `merc
 A relative executable with a slash (`./bin/mercury`) is resolved against `cwd`; on Windows the `env` keys are read without regard to case, so a spread of `process.env` (`Path`, `Pathext`) still resolves.
 
 A `.mjs`, `.cjs` or `.js` executable such as a built `mercury.mjs` runs on `MERCURY_NODE` when set (one that names no executable file is refused by name, as the launcher refuses it), else the runtime bundled beside it under `vendor/node`, else `node` from PATH.
+
+## Works with Mercury
+
+The package is versioned apart from Mercury CLI. Each release is built and tested with one Mercury, named in the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk/CHANGELOG.md), and speaks protocol 1 of the runner to any other. A session opens on an older Mercury too: `initialize` refuses nothing below a floor, `session.runnerVersion` is the Mercury that answered, and `session.supports` says which of these requests that runner honours. A version the package cannot parse is held below no floor.
+
+<!-- floors:start -->
+| Asked of the runner | Needs Mercury | `session.supports` | On an older Mercury |
+| --- | --- | --- | --- |
+| A schema on one prompt: `prompt(content, { schema })`, `steer`, `followUp` and the `schema` of a prompt row | 1.0.0-beta.41 | `perTurnSchema` | The package refuses the prompt before it is sent and names both versions |
+| File checkpoints asked for on `initialize`: `connect`, unless `checkpoints: false` | 1.0.0-beta.41 | `fileCheckpoints` | The runner captures none and its answer carries no `file_checkpoints` |
+<!-- floors:end -->
+
+`FEATURE_FLOORS` is this table as data. Two more things depend on the Mercury you run and are not requests of the package: model ids of the families `compat`, `local` and `huggingface` go through the CLI's resolver from Mercury 1.0.0-beta.42 ([Model selection](#model-selection)), and the Git Bash command file on Windows is written by Mercury 1.1.6. `mercury update` brings the newest Mercury; a newer one can send a member of a kind this package does not list, and the package reads on ([Rows](#rows)).
 
 ## Test without a model
 
@@ -475,13 +489,6 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 | `tool_input_delta` | `type`, `seq`, `timestamp`, `session_id`, `message_id`, `block`, `json` |
 | `retracted` | `type`, `seq`, `timestamp`, `session_id`, `message_id` |
 <!-- vocabulary:end -->
-
-<!-- floors:start -->
-| Asked of the runner | Needs Mercury | `session.supports` | On an older Mercury |
-| --- | --- | --- | --- |
-| A schema on one prompt: `prompt(content, { schema })`, `steer`, `followUp` and the `schema` of a prompt row | 1.0.0-beta.41 | `perTurnSchema` | The package refuses the prompt before it is sent and names both versions |
-| File checkpoints asked for on `initialize`: `connect`, unless `checkpoints: false` | 1.0.0-beta.41 | `fileCheckpoints` | The runner captures none and its answer carries no `file_checkpoints` |
-<!-- floors:end -->
 
 ## Moving from 0.2
 

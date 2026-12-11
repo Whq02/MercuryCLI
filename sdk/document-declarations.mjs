@@ -72,7 +72,7 @@ const docs = {
   schemaProblem: 'The first reason a value is not a JSON Schema the package can read (an unknown type, non-object properties, and the other keywords the reader indexes into), or undefined.',
   schemaRefusal: 'The CLI -32602 answer to a schema that is not a JSON Schema, as a MercurySchemaError; undefined for any other error.',
   validateOutcome: 'Validate a completed outcome structured output against schema and decode it when given a StructuredSchema.',
-  FEATURE_FLOORS: 'The Mercury version each version-gated request needs: per-turn schema and file checkpoints over initialize need 1.0.0-beta.41.',
+  FEATURE_FLOORS: 'The Mercury version each version-gated request needs.',
   RunnerFeature: 'A version-gated request name: perTurnSchema or fileCheckpoints.',
   RunnerSupport: 'Whether the connected runner honours each version-gated request, read from its initialize answer.',
   runnerSupport: 'Read which version-gated requests a runner honours from its initialize answer (runner.version and file_checkpoints).',
