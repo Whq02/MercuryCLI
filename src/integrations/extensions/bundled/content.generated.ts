@@ -3,12 +3,12 @@ import type { McpBootstrapManifest } from "../../mcp-shapes/mcpServerRecords.js"
 
 export const bundledMetadata: Record<string, { digest: string; contentHash: string; contributionsHash: string; manifest: ExtensionManifest; bootstrap?: McpBootstrapManifest; executables?: string[] }> = {
   "filmcraft": {
-    "digest": "290c74fd047cc1f9",
-    "contentHash": "sha256:2e425caeac2581b2f9ea98abecd2145801a3a6dbd70c01807f0d1efa73c418a5",
-    "contributionsHash": "sha256:c2fe609c82a22d3dd4a620b60e7f6d86e5abda948a6f36297059d791a9599ecd",
+    "digest": "2ec3d0184e8c5b4c",
+    "contentHash": "sha256:79fc1a26f6301ef56be26ddca8059b45a29c7dd940201ae3adbbbe26d89bdc8e",
+    "contributionsHash": "sha256:6e5d50eb389df48b2df63b6ed0f7854ec5f9184630308a9006af734149152f4c",
     "manifest": {
       "name": "filmcraft",
-      "version": "0.21.0",
+      "version": "0.21.1",
       "description": "Edit the open FilmCraft project through its command server.",
       "contributes": {
         "skills": [
@@ -34,7 +34,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     "bootstrap": {
       "serverInfo": {
         "name": "filmcraft-bootstrap",
-        "version": "0.21.0"
+        "version": "0.21.1"
       },
       "capabilities": {
         "tools": {
@@ -66,7 +66,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
         },
         {
           "name": "craft_install",
-          "description": "Install FilmCraft 0.21.0. Asks before downloading; does not open the app.",
+          "description": "Install FilmCraft 0.21.1. Asks before downloading; does not open the app.",
           "inputSchema": {
             "type": "object",
             "properties": {},
@@ -131,12 +131,12 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     }
   },
   "photocraft": {
-    "digest": "69265b85fe5ef996",
-    "contentHash": "sha256:db90a4ce521292173e362cbebbbea7e9fc3a0382fccb81f8cf441c933a82d45e",
-    "contributionsHash": "sha256:60d13e778704e101380f8826e3db7d50c8987a104d1c258da783933cdac1a815",
+    "digest": "0903eab4b287a908",
+    "contentHash": "sha256:56d5c75920d7bb9a4480b4ee1ade00e8340d7483f2b3a97660675cf12a1f52ab",
+    "contributionsHash": "sha256:927a9e5466098a74ede840c2d976b70a4fcf33ab218298ba2f0cb34f0ad243de",
     "manifest": {
       "name": "photocraft",
-      "version": "0.23.1",
+      "version": "0.24.6",
       "description": "Edit the open PhotoCraft document through its command server.",
       "contributes": {
         "skills": [
@@ -162,7 +162,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     "bootstrap": {
       "serverInfo": {
         "name": "photocraft-bootstrap",
-        "version": "0.23.1"
+        "version": "0.24.6"
       },
       "capabilities": {
         "tools": {
@@ -194,7 +194,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
         },
         {
           "name": "craft_install",
-          "description": "Install PhotoCraft 0.23.1. Asks before downloading; does not open the app.",
+          "description": "Install PhotoCraft 0.24.6. Asks before downloading; does not open the app.",
           "inputSchema": {
             "type": "object",
             "properties": {},

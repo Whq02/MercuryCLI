@@ -74,7 +74,7 @@ jobs:
         run: node scripts/release/releaseDocuments.mjs check
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: Linux verify setup (tools, lockfile deps, hash-verified vendor packs)
         run: bash scripts/ci/linux-verify-setup.sh
       - name: typecheck
@@ -128,7 +128,7 @@ jobs:
         run: node --version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: install (lockfile held — postinstall fetches the PLATFORM rg)
         run: bun install --frozen-lockfile
       - name: Cache vendor fetches
@@ -399,7 +399,7 @@ jobs:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: install (lockfile held)
         run: bun install --frozen-lockfile
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8

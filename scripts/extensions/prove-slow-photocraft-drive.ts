@@ -103,7 +103,7 @@ try {
   const checked = await checkInstall(adapter, { dataDir: dirs.data }); assert.equal(checked.state, 'installed', JSON.stringify(checked)); installation = checked.installation
   passed('offline archive identity, licences and tree digest', { fileCount: installation.manifest.fileCount, treeDigest: installation.manifest.treeDigest })
   const cliVersion = command(installation.cli, ['--version']), guiVersion = command(installation.gui, ['--version'])
-  assert.match(cliVersion.stdout!, /^photocraft-cli 0\.23\.1\b/); assert.match(guiVersion.stdout!, /^photocraft 0\.23\.1\b/i)
+  assert.match(cliVersion.stdout!, /^photocraft-cli 0\.24\.6\b/); assert.match(guiVersion.stdout!, /^photocraft 0\.24\.6\b/i)
   if (process.platform === 'darwin') assert(installation.cli.endsWith('/PhotoCraft.app/Contents/MacOS/photocraft-cli'), installation.cli)
   passed('app and command-line tool report the pinned release', { cli: cliVersion.stdout, gui: guiVersion.stdout })
   if (process.platform === 'darwin') {
@@ -122,8 +122,8 @@ try {
   async function discover(mcp: MCP) {
     const listed = await mcp.request('tools/list')
     const names = listed.result.tools.map((t: any) => t.name)
-    assert.equal(names.length, 29); assert(names.includes('ui_screenshot'), 'photocraft headless tools/list missing ui_screenshot'); assert(names.includes('doc_export_layers'), 'photocraft headless tools/list missing doc_export_layers'); assert(names.includes('doc_replace_smart_object'), 'photocraft headless tools/list missing doc_replace_smart_object')
-    const commands = await mcp.json('command_list'); assert(Array.isArray(commands), 'photocraft headless command_list was not an array'); assert(commands.length >= 1009, `photocraft headless command_list returned ${commands.length} commands (< 1009)`)
+    assert.equal(names.length, 23); assert(!names.some((name: string) => name.startsWith('ui_') || name === 'control_call'), 'photocraft headless tools/list names a window tool'); assert(names.includes('doc_export_layers'), 'photocraft headless tools/list missing doc_export_layers'); assert(names.includes('doc_replace_smart_object'), 'photocraft headless tools/list missing doc_replace_smart_object')
+    const commands = await mcp.json('command_list'); assert(Array.isArray(commands), 'photocraft headless command_list was not an array'); assert(commands.length >= 961, `photocraft headless command_list returned ${commands.length} commands (< 961)`)
     assert(commands.some((c: any) => c.id === 'image.crop' && c.params.includes('width')), 'photocraft headless command_list missing image.crop with width param')
     const resources = await mcp.request('resources/list'); assert(resources.result.resources.some((r: any) => r.uri === 'photocraft://document'), 'photocraft headless resources/list missing photocraft://document')
     passed('headless full upstream MCP discovery', { upstreamTools: names.length - 3, bootstrapTools: 3, commands: commands.length })
@@ -183,7 +183,7 @@ try {
       await mcp.refused('doc_save', { path: '../escape.png' }, /outside|traversal|escape|parent|root|relative/i)
       await mcp.refused('command_run', { id: 'file.saveAs', params: { path: join(scratch, 'escape.png') } }, /ambient|scoped|disabled/i)
       await mcp.refused('doc_save', { path: 'missing/export.png' }, /directory|No such file|not found|system cannot/i)
-      await mcp.refused('ui_screenshot', {}, /bridge|desktop|headless/i)
+      await mcp.refused('ui_screenshot', {}, /tool not found/i)
       await mcp.json('doc_open', { path: 'fixture.png' }); await mcp.json('command_run', { id: 'layer.smartObjects.convertToSmartObject', params: {} })
       await mcp.json('command_run', { id: 'filter.distort.displace', params: { horizontal: 0, vertical: 0, mapDocument: 0 } })
       const before = await mcp.json('doc_inspect')

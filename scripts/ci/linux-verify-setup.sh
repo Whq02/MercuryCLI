@@ -103,7 +103,7 @@ run_system_steps() {
     [ "$(node --version)" = "v$want_node" ] && command -v npm >/dev/null 2>&1 || die "step 3/10 (verify node v$want_node + npm)"
   fi
 
-  local want_bun="1.4.4"
+  local want_bun="1.4.5"
   if [ "$(id -u)" -eq 0 ] && [ -z "${BUN_INSTALL:-}" ]; then
     export BUN_INSTALL=/usr/local/bun
   fi
