@@ -1,5 +1,5 @@
 import { basename, dirname, join } from 'node:path'
-import { closeSync, fstatSync, lstatSync, openSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, lstatSync, openSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { nodeTranscriptReaderIo, rangeFromFd, transcriptLineBytes } from './transcriptBytes.js'
 
 const PREFIX = '{"annotations":{"historyPart":1,'
@@ -114,18 +114,16 @@ export function historyTail(file: string, limit: number): { bytes: Buffer; skipp
 }
 
 export function ownedHistoryParts(file: string): { dir: string; files: string[]; bytes: number } | undefined {
-  const head = historyHead(file)
-  if (!head.before) return undefined
   const dir = historyPartDir(file)
-  const kept = [...indexedParts(head)].flatMap(part => (part.there ? [part.path, `${part.path}.index`] : [`${part.path}.index`]))
-  if (kept.length === 0) return undefined
+  if (onDisk(() => lstatSync(dir)) === null) return undefined
   const expected = join(realpathSync(dirname(file)), basename(file, '.jsonl'), 'history')
   if (realpathSync(dir) !== expected) throw new Error(`History directory changed: ${dir}`)
+  const files = readdirSync(dir).map(name => join(dir, name))
   let bytes = 0
-  for (const name of kept) {
+  for (const name of files) {
     const st = lstatSync(name)
     if (!st.isFile()) throw new Error(`History part changed: ${name}`)
     bytes += st.size
   }
-  return { dir, files: kept, bytes }
+  return { dir, files, bytes }
 }

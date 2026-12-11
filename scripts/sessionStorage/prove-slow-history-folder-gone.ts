@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { dist as builtDist, sceneRoot } from '../hooks/lib/runDoor.ts'
 import { spawnDirect } from '../lib/cutRun.ts'
@@ -15,7 +15,7 @@ function check(label: string, ok: boolean, detail: string): void {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : `: ${detail}`}`)
 }
 const HINT_WALK = 'the walk over the sealed parts is sealedExtents in src/sessions/transcripts/historyParts.ts; every write of a record goes through it (scanRecordIds in src/sessions/transcripts/transcriptReader.ts)'
-const HINT_OWNED = 'what a deletion takes with the transcript is ownedHistoryParts in src/sessions/transcripts/historyParts.ts'
+const HINT_OWNED = 'what a deletion takes with the transcript is ownedHistoryParts in src/sessions/transcripts/historyParts.ts; the figure it reports is summed in operatorPruneTranscripts (src/daemon/switchboard/transcriptPruneDoor.ts)'
 const HINT_NOTICE = 'the line is untoldMissingHistoryLines in src/sessions/transcripts/missingHistory.ts, said with the first message in src/engine/user-input/processUserInput.ts'
 const NOTICE = 'Older history of this session is not on this computer'
 
@@ -26,7 +26,13 @@ const LATER = ['fourth', 'fifth', 'sixth', 'seventh']
 
 type Run = { code: number | null; wire: CapturedRequest[]; said: string }
 
-async function scene(name: string, lose: (historyDir: string) => void, then: 'go on' | 'delete'): Promise<void> {
+const filesUnder = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)])) : [])
+
+const bytesUnder = (path: string): string => (statSync(path).isDirectory() ? filesUnder(path) : [path]).map(file => `${file} ${createHash('sha256').update(readFileSync(file)).digest('hex')}`).sort().join('\n')
+
+type Linked = { link: string; outside: string }
+
+async function scene(name: string, lose: (historyDir: string, root: string) => Linked | void, then: 'go on' | 'delete', folds: 1 | 2 = 1): Promise<void> {
   const paths = sceneRoot('history-gone-')
   writeFileSync(join(paths.home, 'settings.json'), '{}')
   const fixture = await startFixtureApi([
@@ -78,10 +84,30 @@ async function scene(name: string, lose: (historyDir: string) => void, then: 'go
     const sealed = readFileSync(file, 'utf8').startsWith('{"annotations":{"historyPart":1,') && existsSync(historyDir) && readdirSync(historyDir).some(part => part.endsWith('.jsonl'))
     check(`${name}: the scene: two turns fold once, the live transcript names a sealed part and the part is in the history folder`, opened.code === 0 && second.code === 0 && folded.code === 0 && sealed, `rc ${opened.code}/${second.code}/${folded.code}; ${existsSync(historyDir) ? readdirSync(historyDir).join(', ') : 'no history folder'}; ${folded.said.slice(-300)}`)
 
-    lose(historyDir)
+    if (folds === 2) {
+      const more = [await run(resume, 'third prompt')]
+      for (const word of LATER) more.push(await run(resume, `${word} prompt`))
+      const again = await run(resume, '/compact')
+      const parts = readdirSync(historyDir).filter(part => part.endsWith('.jsonl'))
+      check(`${name}: the scene: five more turns fold a second time, so the history folder holds two parts`, more.every(turn => turn.code === 0) && again.code === 0 && parts.length === 2, `rc ${more.map(turn => turn.code).join('/')}/${again.code}; ${readdirSync(historyDir).join(', ')}; ${again.said.slice(-300)}`)
+    }
+    const linked = lose(historyDir, paths.root)
+    if (linked !== undefined) {
+      const before = bytesUnder(linked.outside)
+      const refused = await mercury(['sessions', 'delete', session, '--yes'])
+      check(`${name}: mercury sessions delete refuses the session, and what lies outside its own folder is as it was`, refused.code === 1 && refused.said.includes('was not deleted') && existsSync(file) && lstatSync(linked.link).isSymbolicLink() && bytesUnder(linked.outside) === before, `rc ${refused.code}; transcript ${existsSync(file) ? 'still there' : 'gone'}; outside ${bytesUnder(linked.outside) === before ? 'as it was' : 'CHANGED'}; ${refused.said.trim().slice(-300)}; ${HINT_OWNED}`)
+      return
+    }
     if (then === 'delete') {
+      const store = dirname(file)
+      const sizes = new Map(filesUnder(store).filter(path => path.slice(store.length + 1).startsWith(session)).map(path => [path, statSync(path).size]))
       const deleted = await mercury(['sessions', 'delete', session, '--yes'])
+      const stayed = [...sizes.keys()].filter(path => existsSync(path)).map(path => path.slice(store.length + 1))
+      const left = [...sizes].filter(([path]) => !existsSync(path)).reduce((sum, [, size]) => sum + size, 0)
+      const freed = /— (\d+) KB freed\./.exec(deleted.said)?.[1]
       check(`${name}: mercury sessions delete removes the session and what is left of its history folder`, deleted.code === 0 && !existsSync(file) && !existsSync(historyDir), `rc ${deleted.code}; transcript ${existsSync(file) ? 'still there' : 'gone'}; history folder ${existsSync(historyDir) ? readdirSync(historyDir).join(', ') : 'gone'}; ${deleted.said.trim().slice(-300)}; ${HINT_OWNED}`)
+      check(`${name}: it says "Deleted session" with no file of the session left on disk`, deleted.said.includes(`Deleted session ${session}`) && stayed.length === 0, `still on disk: ${stayed.join(', ') || 'nothing'}; ${deleted.said.trim().slice(-200)}; ${HINT_OWNED}`)
+      check(`${name}: the figure it gives as freed is what left the disk (${Math.max(1, Math.round(left / 1024))} KB)`, freed === String(Math.max(1, Math.round(left / 1024))), `it said ${freed === undefined ? 'no figure' : `${freed} KB`}; the session's files that are gone held ${left} bytes; ${HINT_OWNED}`)
       return
     }
     const bytesBefore = statSync(file).size
@@ -111,8 +137,32 @@ const loseParts = (historyDir: string): void => {
 }
 await scene('folder', loseFolder, 'go on')
 await scene('parts', loseParts, 'go on')
+const loseIndexes = (historyDir: string): void => {
+  for (const part of readdirSync(historyDir)) if (part.endsWith('.index')) rmSync(join(historyDir, part))
+}
+const loseNewestPart = (historyDir: string): void => {
+  const newest = Math.max(...readdirSync(historyDir).filter(part => part.endsWith('.jsonl')).map(part => parseInt(part, 10)))
+  rmSync(join(historyDir, `${newest}.jsonl`))
+  rmSync(join(historyDir, `${newest}.jsonl.index`))
+}
 await scene('folder, deleted', loseFolder, 'delete')
 await scene('parts, deleted', loseParts, 'delete')
+await scene('indexes, deleted', loseIndexes, 'delete')
+await scene('newest of two parts, deleted', loseNewestPart, 'delete', 2)
+await scene('nothing lost, deleted', () => {}, 'delete', 2)
+await scene('history is a link to a folder elsewhere', (historyDir, root) => {
+  const outside = join(root, 'elsewhere')
+  renameSync(historyDir, outside)
+  symlinkSync(outside, historyDir)
+  return { link: historyDir, outside }
+}, 'delete')
+await scene('a part is a link to a file elsewhere', (historyDir, root) => {
+  const link = join(historyDir, readdirSync(historyDir).find(name => name.endsWith('.jsonl'))!)
+  const outside = join(root, 'elsewhere.jsonl')
+  renameSync(link, outside)
+  symlinkSync(outside, link)
+  return { link, outside }
+}, 'delete')
 
 console.log(failed === 0 ? 'ALL PASS' : `${failed} FAILED`)
 process.exit(failed === 0 ? 0 : 1)

@@ -132,7 +132,7 @@ export async function operatorPruneTranscripts(offer: PruneOffer): Promise<Prune
         await fs.rmdir(parts.dir).catch(passedOver)
       }
       receipt.deleted++
-      receipt.bytesFreed += candidate.bytes
+      receipt.bytesFreed += candidate.bytes + (parts?.bytes ?? 0)
       receipt.deletedSessionIds.push(candidate.sessionId)
       removePrefixRecord(candidate.sessionId)
       try {
@@ -141,8 +141,10 @@ export async function operatorPruneTranscripts(offer: PruneOffer): Promise<Prune
         passedOver(error)
       }
       try {
+        const receiptsBytes = (await fs.stat(candidate.receiptsPath)).size
         await fs.unlink(candidate.receiptsPath)
         receipt.receiptsDeleted++
+        receipt.bytesFreed += receiptsBytes
       } catch (error) {
         passedOver(error)
       }
