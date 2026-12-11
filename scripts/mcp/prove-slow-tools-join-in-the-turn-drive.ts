@@ -1,14 +1,12 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { bindingDropsFor, startFixtureApi, type CapturedRequest, type ScriptedTurn } from '../lib/fixtureApi.ts'
-import { hostRunner, scratchHome } from '../lib/runnerHost.ts'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { builtWorld, withFixtureRunner } from '../lib/builtProduct.ts'
+import { bindingDropsFor, type CapturedRequest, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
-const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)))
-const DIST = process.env.MERCURY_PROOF_DIST ?? join(ROOT, 'dist', 'mercury.mjs')
-const FIXTURE = join(ROOT, 'scripts', 'mcp', '_fixture-connect-server.mjs')
+const FIXTURE = join(import.meta.dir, '_fixture-connect-server.mjs')
 const MODEL = 'claude-fable-5-1'
 const CONNECT = 'mcp__app__connect'
 const OPEN = 'mcp__app__document_open'
@@ -30,16 +28,6 @@ function section(title: string): void {
   console.log('\n' + '─'.repeat(76) + '\n' + title)
 }
 
-if (!existsSync(DIST)) {
-  console.log(`no bundle at ${DIST} — build first`)
-  process.exit(1)
-}
-const node = Bun.which('node')
-if (node === null) {
-  console.log('no node binary on PATH')
-  process.exit(1)
-}
-
 const guard = setTimeout(() => {
   console.log('\nTIMEOUT — the tools-join-in-the-turn drive exceeded 240s')
   process.exit(1)
@@ -57,50 +45,30 @@ const momentsOf = (log: string, word: string): number[] => log.split('\n').filte
 
 type Leg = { requests: CapturedRequest[]; outcomes: number; ledgerWritten: boolean; settled: boolean; log: string }
 
-async function runLeg(label: string, toolSearch: string, turns: ScriptedTurn[], paced = false): Promise<Leg> {
-  const scratch = scratchHome(`mcp-join-${label}-`)
-  const mcpFile = join(scratch.home, 'app.mcp.json')
-  const readsLog = join(scratch.home, 'reads.log')
+async function runLeg(toolSearch: string, turns: ScriptedTurn[], paced = false): Promise<Leg> {
+  const world = builtWorld()
+  const mcpFile = join(world.home, 'app.mcp.json')
+  const readsLog = join(world.home, 'reads.log')
   const readsSoFar = (): string => (existsSync(readsLog) ? readFileSync(readsLog, 'utf8') : '')
-  writeFileSync(mcpFile, JSON.stringify({ mcpServers: { app: { command: node, args: [FIXTURE], ...(paced ? { env: { MCP_FIXTURE_READS_FILE: readsLog } } : {}) } } }))
-  const api = await startFixtureApi(turns, { bindingCheck: true })
-  const host = hostRunner({
-    dist: DIST,
-    node: node!,
-    cwd: scratch.cwd,
-    home: scratch.home,
-    env: {
-      ...scratch.env,
-      ANTHROPIC_BASE_URL: api.url,
-      ANTHROPIC_API_KEY: 'fixture-key-000',
-      MERCURY_TOOL_SEARCH: toolSearch,
-      MERCURY_THINKING_BINDING: 'drop_block',
-      MERCURY_MCP_TIMEOUT_MS: '15000',
-      MERCURY_DESKTOP_DRIVER: 'none',
-      MERCURY_CREDENTIAL_STORE: 'file',
+  writeFileSync(mcpFile, JSON.stringify({ mcpServers: { app: { command: nodeBinPath(), args: [FIXTURE], ...(paced ? { env: { MCP_FIXTURE_READS_FILE: readsLog } } : {}) } } }))
+  return withFixtureRunner(
+    turns,
+    async (host, api) => {
+      await host.prompt('Open landscape.png in the app.')
+      const settled = await untilAsync(() => host.rows.some(row => row.type === 'outcome'), BOUND_MS, 50)
+      if (!settled && !paced) throw new Error('the turn did not settle')
+      const connectAt = momentsOf(readsSoFar(), 'connect')[0]
+      if (connectAt !== undefined) await Bun.sleep(Math.max(0, connectAt + WINDOW_MS + 300 - Date.now()))
+      return {
+        requests: api.messageRequests().filter(request => toolsOf(request).some(tool => tool.name === CONNECT)),
+        outcomes: host.rows.filter(row => row.type === 'outcome').length,
+        ledgerWritten: existsSync(join(world.home, '.mercury', 'preserved-thinking.json')),
+        settled,
+        log: readsSoFar(),
+      }
     },
-    argv: ['--model', MODEL, '--mode', 'sovereign', '--mcp', mcpFile, '--only-mcp'],
-  })
-  try {
-    await host.initialize({ holds_asks: true }, 90_000)
-    await host.prompt('Open landscape.png in the app.')
-    const settled = await untilAsync(() => host.rows.some(row => row.type === 'outcome'), BOUND_MS, 50)
-    if (!settled && !paced) throw new Error('the turn did not settle')
-    const connectAt = momentsOf(readsSoFar(), 'connect')[0]
-    if (connectAt !== undefined) await Bun.sleep(Math.max(0, connectAt + WINDOW_MS + 300 - Date.now()))
-    return {
-      requests: api.messageRequests().filter(request => toolsOf(request).some(tool => tool.name === CONNECT)),
-      outcomes: host.rows.filter(row => row.type === 'outcome').length,
-      ledgerWritten: existsSync(join(scratch.home, '.mercury', 'preserved-thinking.json')),
-      settled,
-      log: readsSoFar(),
-    }
-  } finally {
-    await host.stop().catch(() => {})
-    await api.close().catch(() => {})
-    rmSync(scratch.home, { recursive: true, force: true })
-    rmSync(scratch.cwd, { recursive: true, force: true })
-  }
+    { world, model: MODEL, argv: ['--mode', 'sovereign', '--mcp', mcpFile, '--only-mcp'], api: { bindingCheck: true }, env: { MERCURY_TOOL_SEARCH: toolSearch, MERCURY_THINKING_BINDING: 'drop_block', MERCURY_MCP_TIMEOUT_MS: '15000', MERCURY_DESKTOP_DRIVER: 'none' } },
+  )
 }
 
 function prefixHolds(leg: Leg, label: string): void {
@@ -128,12 +96,12 @@ const CONNECT_THEN_OPEN: ScriptedTurn[] = [
 
 try {
   const [defers, holds, read] = await Promise.all([
-    runLeg('defers', '1', CONNECT_THEN_OPEN),
-    runLeg('holds', '0', [
+    runLeg('1', CONNECT_THEN_OPEN),
+    runLeg('0', [
       { kind: 'tool_use', name: CONNECT, input: {}, preText: 'Connecting to the app.', thinking: 'connect first', model: MODEL },
       { kind: 'text', text: 'The document tools are held until /clear or the next compaction.', thinking: 'tell the person', model: MODEL },
     ]),
-    runLeg('paced', '1', CONNECT_THEN_OPEN, true),
+    runLeg('1', CONNECT_THEN_OPEN, true),
   ])
   section('§1 A route that defers: the first request connects, then loads and calls the new tool in the same turn')
   const [, afterConnect, afterSearch, afterOpen] = defers.requests
