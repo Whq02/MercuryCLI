@@ -1,18 +1,20 @@
 import { execFileNoThrow } from '../processes/execFileNoThrow.js'
 import { getDefaultBranch, getBranch, getIsGit } from './git.js'
+import { branchIsOnARemote } from './gitFilesystem.js'
 import { jsonParse } from '../logs/slowOperations.js'
 import { passedOver } from '../errors/passedOver.js'
 import { isRecord } from '../primitives/isRecord.js'
 
 export type PrReviewState = 'approved' | 'pending' | 'changes_requested' | 'draft' | 'merged' | 'closed'
 
-type PrStatus = { reviewState: PrReviewState; url: string; number: number }
+export type PrStatus = { reviewState: PrReviewState; url: string; number: number }
 
 export async function fetchPrStatus(): Promise<PrStatus | null> {
   try {
     if (!(await getIsGit())) return null
     const [branch, defaultBranch] = await Promise.all([getBranch(), getDefaultBranch()])
     if (branch === defaultBranch) return null
+    if (!(await branchIsOnARemote())) return null
     const { code, stdout } = await execFileNoThrow('gh', ['pr', 'view', '--json', 'number,url,reviewDecision,isDraft,headRefName,state'], {
       timeout: 5000,
       preserveOutputOnError: false,

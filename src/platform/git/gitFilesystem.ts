@@ -306,17 +306,15 @@ async function reattachBranchWatch(): Promise<void> {
   }
 }
 
+async function branchConfigValue(gitDir: string, commonDir: string | null, branch: string, key: string): Promise<string | null> {
+  const own = await parseGitConfigValue(gitDir, 'branch', branch, key)
+  if (own !== null || commonDir === null || commonDir === gitDir) return own
+  return parseGitConfigValue(commonDir, 'branch', branch, key)
+}
+
 async function upstreamRefPath(gitDir: string, refsDir: string, branch: string): Promise<string | null> {
-  const read = async (key: string): Promise<string | null> => {
-    const own = await parseGitConfigValue(gitDir, 'branch', branch, key)
-    if (own !== null) return own
-    if (watchedCommonDir !== null && watchedCommonDir !== gitDir) {
-      return parseGitConfigValue(watchedCommonDir, 'branch', branch, key)
-    }
-    return null
-  }
-  const remote = await read('remote')
-  const merge = await read('merge')
+  const remote = await branchConfigValue(gitDir, watchedCommonDir, branch, 'remote')
+  const merge = await branchConfigValue(gitDir, watchedCommonDir, branch, 'merge')
   if (remote === null || merge === null || !isSafeRefName(merge)) return null
   if (remote === '.') return join(refsDir, merge)
   if (!isSafeRefName(remote)) return null
@@ -473,6 +471,39 @@ export async function getCachedDefaultBranch(): Promise<string> {
       if (sha !== null) return candidate
     }
     return 'main'
+  })
+}
+
+const REMOTE_REFS = 'refs/remotes/'
+
+async function absentAs<T, U>(reading: Promise<T>, absent: U): Promise<T | U> {
+  try {
+    return await reading
+  } catch (error) {
+    const code = getErrnoCode(error)
+    if (code === 'ENOENT' || code === 'ENOTDIR') return absent
+    throw error
+  }
+}
+
+export async function branchIsOnARemote(): Promise<boolean> {
+  const gitDir = await resolveGitDir()
+  if (gitDir === null) return false
+  const head = await readGitHead(gitDir)
+  if (head === null || head.type !== 'branch') return false
+  const branch = head.name
+  const commonDir = await getCommonDir(gitDir)
+  const remote = await branchConfigValue(gitDir, commonDir, branch, 'remote')
+  if (remote !== null && remote !== '.' && (await branchConfigValue(gitDir, commonDir, branch, 'merge')) !== null) return true
+  const refsDir = commonDir ?? gitDir
+  for (const name of await absentAs(readdir(join(refsDir, 'refs', 'remotes')), [])) {
+    if ((await absentAs(stat(join(refsDir, 'refs', 'remotes', name, branch)), null))?.isFile() === true) return true
+  }
+  const packed = await absentAs(readFile(join(refsDir, 'packed-refs'), 'utf8'), '')
+  return packed.split('\n').some(line => {
+    const ref = line.slice(line.indexOf(' ') + 1).trim()
+    const branchAt = ref.indexOf('/', REMOTE_REFS.length)
+    return ref.startsWith(REMOTE_REFS) && branchAt !== -1 && ref.slice(branchAt + 1) === branch
   })
 }
 
