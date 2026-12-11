@@ -337,6 +337,7 @@ async function* localCall(params: CallModelParams, afterEngineDeath: boolean): C
     record = localRecordFor(params.options.model)
   }
   let confirmAfter = false
+  let loadNote: string | undefined
   if (record) {
     const application = localWindowApplication(record)
     const io: LocalDiscoveryIo = { signal: params.signal }
@@ -349,12 +350,13 @@ async function* localCall(params: CallModelParams, afterEngineDeath: boolean): C
       const decision = decideLocalWindow(record, estimate, setting, await ensureLocalWindowTruth(record, setting))
       logForDebugging(localWindowDecisionLine(record, decision))
       if (application === 'load') {
-        const refused = await ensureLmStudioWindow(record, io, decision.window)
+        const loaded = await ensureLmStudioWindow(record, io, decision.window)
         if (params.signal.aborted) return
-        if (refused !== undefined) {
-          yield createAssistantAPIErrorMessage({ content: refused, error: 'server_error', errorDetails: 'local-load' })
+        if (loaded.refused !== undefined) {
+          yield createAssistantAPIErrorMessage({ content: loaded.refused, error: 'server_error', errorDetails: 'local-load' })
           return
         }
+        loadNote = loaded.note
       } else {
         confirmAfter = await settleOllamaWindow(record, decision, Math.max(current, estimate), io)
       }
@@ -363,7 +365,7 @@ async function* localCall(params: CallModelParams, afterEngineDeath: boolean): C
     }
   }
   localTurnTakesTheServer(record)
-  const profile = record ? localLaneProfileFor(record) : undiscoveredProfile(params.options.model)
+  const profile = record ? { ...localLaneProfileFor(record), ...(loadNote !== undefined ? { leadingNotes: [loadNote] } : {}) } : undiscoveredProfile(params.options.model)
   if (record?.server === 'mercury') {
     const engine = record
     let died = false

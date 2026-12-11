@@ -682,15 +682,34 @@ function lmStudioServed(root: string, id: string, instances: readonly LmStudioIn
 
 export const LMSTUDIO_HELD_WINDOW_WORDS = 'the window LM Studio holds it at; Mercury sets the window only for a model it loads itself, so eject it in LM Studio or load it there with a larger context'
 
-function lmStudioLoadRefusal(id: string, numCtx: number | undefined, answer: { ok: boolean; body: unknown } | undefined): string {
+type LmStudioAnswer = { ok: boolean; body: unknown } | undefined
+
+function lmStudioLoadWhy(answer: LmStudioAnswer): string {
   const error = rec(answer?.body)?.error
-  const said = answer === undefined ? undefined : str(rec(error)?.message) ?? str(error) ?? str(rec(answer.body)?.message)
-  const asked = numCtx !== undefined ? ` at a ${numCtx}-token window` : ''
-  const why = answer === undefined ? 'the load did not answer' : said ?? 'the load was refused without a reason'
-  return `LM Studio did not load ${id}${asked}: ${why}. Nothing of it is loaded, so the request was not sent. ${numCtx !== undefined ? 'Choose a smaller window in /config → Local model window, or load the model in LM Studio.' : 'Load the model in LM Studio, then send again.'}`
+  return answer === undefined ? 'the load did not answer' : str(rec(error)?.message) ?? str(error) ?? str(rec(answer.body)?.message) ?? 'the load was refused without a reason'
 }
 
-async function settleLmStudio(root: string, id: string, numCtx: number | undefined, io: LocalDiscoveryIo): Promise<{ served: OllamaServed | null | undefined; refused?: string }> {
+const lmStudioWindowWords = (numCtx: number | undefined): string => (numCtx !== undefined ? `a ${numCtx}-token window` : "LM Studio's own window")
+
+function lmStudioLoadRefusal(id: string, numCtx: number | undefined, answer: LmStudioAnswer): string {
+  return `LM Studio did not load ${id} at ${lmStudioWindowWords(numCtx)}: ${lmStudioLoadWhy(answer)}. Nothing of it is loaded, so the request was not sent. ${numCtx !== undefined ? 'Choose a smaller window in /config → Local model window, or load the model in LM Studio.' : 'Load the model in LM Studio, then send again.'}`
+}
+
+type LmStudioLoad = { answer: LmStudioAnswer; after: LmStudioInstance[] | undefined; fresh?: { instanceId: string; tokens: number } }
+
+async function loadLmStudioInstance(root: string, id: string, numCtx: number | undefined, io: LocalDiscoveryIo, known: readonly LmStudioInstance[]): Promise<LmStudioLoad> {
+  const answer = await askJson(`${root}/api/v1/models/load`, io, { method: 'POST', timeoutMs: io.loadTimeoutMs ?? LOCAL_LOAD_TIMEOUT_MS, body: { model: id, ...(numCtx !== undefined ? { context_length: numCtx } : {}) } })
+  const after = await readLmStudioInstances(root, id, io)
+  const instanceId = answer?.ok === true ? str(rec(answer.body)?.instance_id) : undefined
+  const tokens = instanceId === undefined || known.some(instance => instance.id === instanceId) ? undefined : after?.find(instance => instance.id === instanceId)?.tokens
+  if (instanceId === undefined || tokens === undefined) return { answer, after }
+  lmStudioOwn.set(lmStudioKey(root, id), { instanceId, tokens, asked: numCtx })
+  return { answer, after, fresh: { instanceId, tokens } }
+}
+
+type LmStudioSettled = { served: OllamaServed | null | undefined; refused?: string; note?: string }
+
+async function settleLmStudio(root: string, id: string, numCtx: number | undefined, io: LocalDiscoveryIo): Promise<LmStudioSettled> {
   const before = await readLmStudioInstances(root, id, io)
   if (before === undefined) return { served: undefined }
   const key = lmStudioKey(root, id)
@@ -699,24 +718,38 @@ async function settleLmStudio(root: string, id: string, numCtx: number | undefin
   if (own === undefined) lmStudioOwn.delete(key)
   const replaced = mine === undefined ? [] : [mine]
   if (before.length > replaced.length || (own !== undefined && (own.asked === numCtx || (own.refused !== undefined && own.refused.numCtx === numCtx)))) return { served: lmStudioServed(root, id, before) }
-  const answer = await askJson(`${root}/api/v1/models/load`, io, { method: 'POST', timeoutMs: io.loadTimeoutMs ?? LOCAL_LOAD_TIMEOUT_MS, body: { model: id, ...(numCtx !== undefined ? { context_length: numCtx } : {}) } })
-  const after = await readLmStudioInstances(root, id, io)
-  if (after === undefined) return { served: undefined }
-  const instanceId = answer?.ok === true ? str(rec(answer.body)?.instance_id) : undefined
-  const fresh = instanceId === undefined || before.some(instance => instance.id === instanceId) ? undefined : after.find(instance => instance.id === instanceId)
-  if (instanceId === undefined || fresh?.tokens === undefined) {
-    if (after.length === 0) return io.signal?.aborted === true ? { served: null } : { served: null, refused: lmStudioLoadRefusal(id, numCtx, answer) }
-    if (own !== undefined) own.refused = { numCtx }
-    return { served: lmStudioServed(root, id, after) }
+  const beside = await loadLmStudioInstance(root, id, numCtx, io, before)
+  if (beside.fresh !== undefined) {
+    for (const old of replaced) await probeJson(`${root}/api/v1/models/unload`, io, { method: 'POST', body: { instance_id: old.id } })
+    return { served: beside.fresh }
   }
-  lmStudioOwn.set(key, { instanceId, tokens: fresh.tokens, asked: numCtx })
-  for (const old of replaced) await probeJson(`${root}/api/v1/models/unload`, io, { method: 'POST', body: { instance_id: old.id } })
-  return { served: { tokens: fresh.tokens, instanceId } }
+  if (beside.after === undefined) return { served: undefined }
+  if (beside.after.length === 0) return io.signal?.aborted === true ? { served: null } : { served: null, refused: lmStudioLoadRefusal(id, numCtx, beside.answer) }
+  const kept = { served: lmStudioServed(root, id, beside.after) }
+  if (own === undefined || mine === undefined) return kept
+  own.refused = { numCtx }
+  if (beside.after.length > 1 || lmStudioOwnInstance(root, id, beside.after) === undefined || io.signal?.aborted === true) return kept
+  if ((await probeJson(`${root}/api/v1/models/unload`, io, { method: 'POST', body: { instance_id: mine.id } })) === undefined) return kept
+  lmStudioOwn.delete(key)
+  const unheld = { ...io, signal: undefined }
+  const alone = await loadLmStudioInstance(root, id, numCtx, io, [])
+  if (alone.fresh !== undefined) return { served: alone.fresh }
+  const left = alone.after ?? (await readLmStudioInstances(root, id, unheld))
+  if (left === undefined) return { served: undefined }
+  if (left.length > 0) return { served: lmStudioServed(root, id, left) }
+  const back = await loadLmStudioInstance(root, id, own.asked, unheld, [])
+  if (back.fresh !== undefined) {
+    lmStudioOwn.set(key, { ...back.fresh, asked: own.asked, refused: { numCtx } })
+    return { served: back.fresh, note: `LM Studio did not load ${id} at ${lmStudioWindowWords(numCtx)}: ${lmStudioLoadWhy(alone.answer)}. It is loaded again at ${back.fresh.tokens} tokens, the window it had, and this turn runs on that.` }
+  }
+  if (back.after === undefined) return { served: undefined }
+  if (back.after.length > 0) return { served: lmStudioServed(root, id, back.after) }
+  return { served: null, refused: `LM Studio did not load ${id} at ${lmStudioWindowWords(numCtx)}: ${lmStudioLoadWhy(alone.answer)}. Loading it back at ${lmStudioWindowWords(own.asked)} failed too: ${lmStudioLoadWhy(back.answer)}. Nothing of it is loaded, so the request was not sent. Load the model in LM Studio, or choose a smaller window in /config → Local model window.` }
 }
 
 const lmStudioSettling = new Map<string, Promise<unknown>>()
 
-export async function ensureLmStudioWindow(record: LocalModelRecord, io: LocalDiscoveryIo, numCtx: number | undefined): Promise<string | undefined> {
+export async function ensureLmStudioWindow(record: LocalModelRecord, io: LocalDiscoveryIo, numCtx: number | undefined): Promise<{ refused?: string; note?: string }> {
   const root = record.baseUrl.replace(/\/v1$/, '')
   const key = lmStudioKey(root, record.id)
   const settling = (lmStudioSettling.get(key) ?? Promise.resolve()).then(() => settleLmStudio(root, record.id, numCtx, io))
@@ -727,7 +760,7 @@ export async function ensureLmStudioWindow(record: LocalModelRecord, io: LocalDi
   })
   if (settled.served === null) noteNotServed(record)
   else if (settled.served !== undefined) noteServedWindow(record, settled.served, io.now?.() ?? Date.now())
-  return settled.refused
+  return { ...(settled.refused !== undefined ? { refused: settled.refused } : {}), ...(settled.note !== undefined ? { note: settled.note } : {}) }
 }
 
 async function readServed(record: LocalModelRecord, io: LocalDiscoveryIo = {}, load?: ServedWindowLoad): Promise<OllamaServed | null | undefined> {
