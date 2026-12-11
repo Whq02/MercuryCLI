@@ -98,7 +98,7 @@ try {
   let took = 50
   let asks = 0
   let place = 'one\nrefs/heads/alpha'
-  let whileAsked = (): void => {}
+  let whileAsked = (): void | Promise<void> => {}
   const pulls: Record<string, number> = { 'one\nrefs/heads/alpha': 7, 'one\nrefs/heads/beta': 8, 'two\nrefs/heads/beta': 9 }
   const world = (): ReturnType<typeof prStatusPacing> =>
     prStatusPacing(
@@ -106,7 +106,7 @@ try {
         asks++
         clock += took
         const number = pulls[place]
-        whileAsked()
+        await whileAsked()
         return number === undefined ? null : { number, url: `https://example.invalid/pull/${number}`, reviewState: 'pending' as const }
       },
       () => clock,
@@ -195,6 +195,37 @@ try {
     'an answer that comes back after the branch changed is not shown, and the branch it changed to is asked at once',
     late.shown === null && late.wait === 0 && moved.status().number === 8 && asks === 5,
     JSON.stringify({ late, shownAfter: moved.status().number, asks }),
+  )
+
+  asks = 0
+  clock += PR_STATUS_POLL_MS
+  place = 'one\nrefs/heads/alpha'
+  const busy = world()
+  let wake = 0
+  busy.follow(() => wake++)
+  let answer = (): void => {}
+  whileAsked = () => (asks === 1 ? new Promise<void>(resolve => (answer = resolve)) : undefined)
+  await busy.arrive()
+  const first = busy.ask()
+  const waits: Array<number | null> = []
+  for (let arrival = 0; arrival < 10; arrival++) {
+    place = `one\nrefs/heads/branch-${arrival}`
+    pulls[place] = 100 + arrival
+    await busy.arrive()
+    waits.push(busy.wait())
+    await busy.ask()
+  }
+  const whileOneFlew = { asks, shown: busy.status().number }
+  whileAsked = () => {}
+  const wokenBefore = wake
+  answer()
+  await first
+  const landed = { shown: busy.status().number, wait: busy.wait(), woken: wake - wokenBefore }
+  await busy.ask()
+  check(
+    'ten arrivals on ten branches while one gh is in flight start no second one; when it returns its answer is not shown and the footers are woken, and one gh is started for the branch arrived at last, none for the nine left before',
+    whileOneFlew.asks === 1 && whileOneFlew.shown === null && waits.every(wait => wait !== null && wait > 0) && landed.shown === null && landed.wait === 0 && landed.woken === 1 && asks === 2 && busy.status().number === 109,
+    JSON.stringify({ whileOneFlew, waits, landed, asks, shownAfter: busy.status().number }),
   )
 } finally {
   process.chdir(tmpdir())

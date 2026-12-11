@@ -39,6 +39,7 @@ export function prStatusPacing(
   let status = EMPTY
   let askedFor: string | null = null
   let askedAt: number | null = null
+  let inFlight = false
   let interactionSeen = lastInteraction()
   let off = false
   const followers = new Set<() => void>()
@@ -54,7 +55,7 @@ export function prStatusPacing(
     if (here === askedFor) return
     askedFor = here
     if (status === EMPTY && askedAt === null) return
-    askedAt = null
+    if (!inFlight) askedAt = null
     status = EMPTY
     tell()
   }
@@ -77,13 +78,20 @@ export function prStatusPacing(
       const startedAt = now()
       const here = askedFor
       askedAt = startedAt
-      const found = await fetch()
+      inFlight = true
+      const found = await fetch().finally(() => {
+        inFlight = false
+      })
       if (now() - startedAt > PR_STATUS_SLOW_MS) {
         off = true
         return false
       }
       await arrive()
-      if (askedFor !== here) return true
+      if (askedFor !== here) {
+        askedAt = null
+        tell()
+        return true
+      }
       if (status.number !== (found?.number ?? null) || status.reviewState !== (found?.reviewState ?? null)) {
         status = found === null ? EMPTY : { number: found.number, url: found.url, reviewState: found.reviewState }
         tell()
