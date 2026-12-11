@@ -44,7 +44,7 @@ const spelt = (key: string): string => key.replace(/[_-]/g, '').toLowerCase()
 function agentProblems(given: unknown, at: string): Issue[] {
   let definition: unknown
   try { definition = JSON.parse(JSON.stringify(given) ?? 'null') }
-  catch (error) { return [{ path: at, message: `cannot be written as JSON (${clipped(error instanceof Error ? error.message : String(error))})` }] }
+  catch (error) { return [{ path: at, message: `cannot be written as JSON (${error instanceof Error ? error.message : String(error)})` }] }
   const issues = validate(AGENT_SCHEMA, definition, at)
   if (!isObject(definition)) return issues
   const place = (key: string): string => (at === '' ? key : `${at}.${key}`)
@@ -64,7 +64,7 @@ function agentProblems(given: unknown, at: string): Issue[] {
     let problem: string | undefined
     if (typeof output === 'string') {
       try { schema = JSON.parse(output) }
-      catch (error) { problem = `expected a JSON Schema object or one written as JSON text, and the text given does not parse (${clipped(error instanceof Error ? error.message : String(error))})` }
+      catch (error) { problem = `expected a JSON Schema object or one written as JSON text, and the text given does not parse (${error instanceof Error ? error.message : String(error)})` }
     }
     problem ??= schemaProblem(schema)
     if (problem !== undefined) issues.push({ path: place('outputSchema'), message: problem })

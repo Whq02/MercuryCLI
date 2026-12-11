@@ -46,6 +46,19 @@ def what_the_package_alone_refuses():
         assert said({'probe': {**BASE, key: 'kept aside'}}) == {'probe': {**BASE, key: 'kept aside'}}, f'{key} is a key set aside, not another spelling'
     unwritten = said({'probe': {**BASE, 'tools': {'Read'}}})
     assert isinstance(unwritten, str) and unwritten.startswith('an agent definition is not valid: agent_defs.probe: cannot be written as JSON ('), unwritten
+    def engine(work):
+        try: work()
+        except (TypeError, ValueError) as error: return str(error)
+        return ''
+    texts = ('{nope', '{"type": anIdentifierWhereTextIsMeantThatRunsOnWellPastSixtyCharactersOfItsOwn}')
+    assert any(len(engine(lambda: json.loads(text))) > 60 for text in texts), 'neither text gives words of the JSON engine longer than the cut'
+    for text in texts:
+        answer = said({'probe': {**BASE, 'outputSchema': text}})
+        assert answer == f'an agent definition is not valid: agent_defs.probe.outputSchema: expected a JSON Schema object or one written as JSON text, and the text given does not parse ({engine(lambda: json.loads(text))})', answer
+    class AValueOfTheCallersOwnMakingThatTheJsonEncoderDoesNotWrite: pass
+    held = AValueOfTheCallersOwnMakingThatTheJsonEncoderDoesNotWrite()
+    answer = said({'probe': {**BASE, 'tools': held}})
+    assert len(engine(lambda: json.dumps(held))) > 60 and answer == f'an agent definition is not valid: agent_defs.probe: cannot be written as JSON ({engine(lambda: json.dumps(held))})', answer
 
 
 def a_whole_number_written_as_a_float():
@@ -108,7 +121,7 @@ def tool_names_join_a_definition():
 
 
 check('every definition of the table is passed on as it came or refused at the key the table names', the_table)
-check('a known key in another spelling, a value that cannot be written as JSON, a value that is not a mapping of definitions, and two faults at once are refused with the place of each', what_the_package_alone_refuses)
+check('a known key in another spelling, a value that cannot be written as JSON and a text that does not parse with the words of the JSON engine whole, a value that is not a mapping of definitions, and two faults at once are refused with the place of each', what_the_package_alone_refuses)
 check('a tuple where a list is meant is taken and sent as a list', any_sequence_is_a_list)
 check('a whole number written as a float is taken', a_whole_number_written_as_a_float)
 check('define_agent says which key is missing or wrong and returns a copy with the keys it does not know', define_agent_says_its_own_words)

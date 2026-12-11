@@ -30,10 +30,16 @@ await check('every definition of the table is passed on as it came or refused at
     else assert(typeof answer === 'string' && answer.startsWith(`an agent definition is not valid: agentDefs.probe${at}: `), `${name}: ${JSON.stringify(answer)}`)
   }
 })
-await check('a known key in another spelling, a value that cannot be written as JSON, a value that is not an object of definitions, and two faults at once are refused with the place of each', () => {
+await check('a known key in another spelling, a value that cannot be written as JSON and a text that does not parse with the words of the JSON engine whole, a value that is not an object of definitions, and two faults at once are refused with the place of each', () => {
   for (const [key, right] of [['disallowed_tools', 'disallowedTools'], ['max_turns', 'maxTurns'], ['permission_mode', 'permissionMode'], ['output-schema', 'outputSchema'], ['maxturns', 'maxTurns'], ['Tools', 'tools'], ['MODEL', 'model']] as const) assert.equal(said({ probe: { ...base, [key]: ['Bash'] } }), `an agent definition is not valid: agentDefs.probe.${key}: the key is ${right}`)
   for (const key of ['_model', 'model_', '__tools__', '-skills', 'max_turns_']) assert.deepEqual(said({ probe: { ...base, [key]: 'kept aside' } }), { probe: { ...base, [key]: 'kept aside' } }, `${key} is a key set aside, not another spelling`)
   assert(String(said({ probe: { ...base, maxTurns: 3n } })).startsWith('an agent definition is not valid: agentDefs.probe: cannot be written as JSON ('), String(said({ probe: { ...base, maxTurns: 3n } })))
+  const engine = (work: () => unknown): string => { try { work() } catch (error) { return (error as Error).message } return '' }
+  const texts = ['{nope', '{"type": anIdentifierWhereTextIsMeantThatRunsOnWellPastSixtyCharactersOfItsOwn}']
+  assert(texts.some(text => engine(() => JSON.parse(text)).length > 60), 'neither text gives words of the JSON engine longer than the cut')
+  for (const text of texts) assert.equal(said({ probe: { ...base, outputSchema: text } }), `an agent definition is not valid: agentDefs.probe.outputSchema: expected a JSON Schema object or one written as JSON text, and the text given does not parse (${engine(() => JSON.parse(text))})`)
+  const unwritten = { ...base, toJSON: (): never => { throw new RangeError('this definition holds a value its own toJSON refuses to write out as JSON') } }
+  assert.equal(said({ probe: unwritten }), 'an agent definition is not valid: agentDefs.probe: cannot be written as JSON (this definition holds a value its own toJSON refuses to write out as JSON)')
   assert.equal(said('{"probe": {}}'), 'an agent definition is not valid: agentDefs: expected object, found string "{\\"probe\\": {}}"')
   assert.equal(said([base]), 'an agent definition is not valid: agentDefs: expected object, found array')
   assert.equal(said({ reader: { descripton: 'Reads', prompt: 'x' }, writer: { ...base, maxTurns: 'three' } }), 'an agent definition is not valid: agentDefs.reader.description: required (the definition has the keys descripton, prompt); agentDefs.writer.maxTurns: expected integer, found string "three"')
