@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 import sys
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping
@@ -40,11 +41,15 @@ class MercuryConnectionError(MercuryError):
     pass
 
 def _way_out(outcome: OutcomeRow) -> list[str]:
-    error_class = outcome.get('error', {}).get('class')
-    tools = list(dict.fromkeys(denial['tool'] for denial in outcome.get('denials', [])))
-    if error_class == 'blocked': return [f"from this package: pre-approve {'with allowed_tools=' + repr(tools) if tools else 'the tool with allowed_tools'}, choose a mode that does not stop there, or answer each ask yourself with connect(on_permission_request=...)"]
-    if error_class == 'auth': return ['from this package: sign in once in a terminal with `mercury auth login`; `mercury auth status` shows what Mercury holds, and `mercury models` lists the ids the model option takes']
-    return []
+    error = outcome.get('error', {})
+    if error.get('class') == 'auth': return ['from this package: sign in once in a terminal with `mercury auth login`; `mercury auth status` shows what Mercury holds, and `mercury models` lists the ids the model option takes']
+    if error.get('class') != 'blocked': return []
+    said = '\n'.join(error.get('detail', []))
+    named = re.search(r'--allowed-tools (\S+)', said)
+    tools = [tool for tool in (named.group(1) if named else '').split(',') if tool]
+    lines = ['from this package: answer the question yourself with connect(on_permission_request=...), allowing the ask of AskUserQuestion with input.answers, or put the answer in the prompt'] if 'the question is answered' in said else []
+    if tools: lines.append(f'from this package: pre-approve with allowed_tools={tools!r}, choose a mode that does not stop there, or answer each ask yourself with connect(on_permission_request=...)')
+    return lines or ['from this package: choose a mode that does not stop there, or answer each ask yourself with connect(on_permission_request=...)']
 
 
 class MercuryOutcomeError(MercuryError):
