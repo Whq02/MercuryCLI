@@ -2,11 +2,15 @@ use std::env;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use super::{
-    child, mint_launch_id, nonempty_env, prepare_cache, probe, read_payload, supported_version,
-    takeover, version_ask, Rung, NODE_MINIMUM, NODE_RANGE,
+    child, config_home, mint_launch_id, nonempty_env, prepare_cache, probe, read_payload,
+    supported_version, takeover, version_ask, Rung, NODE_MINIMUM, NODE_RANGE,
 };
+
+const STABLE_FOLDER: [&str; 2] = ["Mercury", "bin"];
+const VERSION_ENTRIES: [&str; 2] = ["mercury.exe", "mercury.cmd"];
 
 const RESET: &str = "\x1b[?2026l\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1007l\x1b[?1049l\x1b[?1004l\x1b[?25h\x1b]111\x07";
 
@@ -37,6 +41,76 @@ pub fn default_home() -> Option<PathBuf> {
 pub fn cache_usable(cache: &Path) -> bool {
     let text = cache.to_string_lossy();
     text.encode_utf16().count() <= 200 || text.starts_with("\\\\?\\")
+}
+
+fn stable_folder() -> Option<PathBuf> {
+    let local = nonempty_env("LOCALAPPDATA").map(PathBuf::from).or_else(|| {
+        nonempty_env("USERPROFILE")
+            .map(|profile| PathBuf::from(profile).join("AppData").join("Local"))
+    })?;
+    Some(STABLE_FOLDER.iter().fold(local, |path, part| path.join(part)))
+}
+
+pub fn stands_as_stable_command(dir: &Path) -> bool {
+    stable_folder()
+        .and_then(|folder| std::fs::canonicalize(folder).ok())
+        .is_some_and(|folder| folder == dir)
+}
+
+fn current_version(root: &Path) -> Result<String, String> {
+    let pointer = root.join("current.txt");
+    let text = std::fs::read_to_string(&pointer).map_err(|_| {
+        format!(
+            "mercury: no managed install at {} — run `mercury install` from an extracted release archive\n",
+            root.display()
+        )
+    })?;
+    let version = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line.replace('"', "").trim().to_owned())
+        .filter(|version| !version.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "mercury: {} is empty — run `mercury update`, or set it to an installed version directory name\n",
+                pointer.display()
+            )
+        })?;
+    if version.contains(['\\', '/']) || version.contains("..") {
+        return Err("mercury: current.txt must hold a version directory name, not a path — edit it to an installed version directory name\n".into());
+    }
+    Ok(version)
+}
+
+pub fn follow_current_version(args: &[OsString]) -> Result<i32, String> {
+    let root = nonempty_env("MERCURY_VERSIONS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            config_home()
+                .unwrap_or_else(|| PathBuf::from("\\.mercury"))
+                .join("versions")
+        });
+    let version = current_version(&root)?;
+    let dir = root.join(version);
+    let entry = VERSION_ENTRIES
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|path| path.is_file())
+        .ok_or_else(|| {
+            format!(
+                "mercury: current.txt does not name an installed version under {} — edit it to an installed version directory name\n",
+                root.display()
+            )
+        })?;
+    Command::new(&entry)
+        .args(args)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .status()
+        .map(|status| status.code().unwrap_or(1))
+        .map_err(|e| format!("mercury: could not start {}: {e}\n", entry.display()))
 }
 
 pub fn prepare() -> Result<(), String> {

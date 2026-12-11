@@ -609,3 +609,156 @@ fn install_dry_run_real_node_writes_no_cache() {
         .contains("mercury.mjs is missing"));
     assert_eq!(tree_stats(&missing_base), (0, 0));
 }
+
+#[cfg(windows)]
+struct Stable {
+    root: Fixture,
+    bin: PathBuf,
+    versions: PathBuf,
+    log: PathBuf,
+    node: PathBuf,
+    node_version: String,
+}
+
+#[cfg(windows)]
+impl Stable {
+    fn new(name: &str) -> Stable {
+        let (root, placed, _) = payload(name);
+        let versions = root.0.join("versions");
+        let version = versions.join("9.8.7");
+        fs::create_dir_all(&version).unwrap();
+        for member in ["mercury.exe", "mercury.mjs", "vendor"] {
+            fs::rename(root.0.join(member), version.join(member)).unwrap();
+        }
+        assert!(!placed.exists());
+        let node_version = supported_node_version();
+        fs::write(
+            version.join("manifest.json"),
+            format!(r#"{{"version":"9.8.7-proof","runtime":{{"vendored":true,"version":"{node_version}"}}}}"#),
+        )
+        .unwrap();
+        let bin = root.0.join("local").join("Mercury").join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_mercury"), bin.join("mercury.exe")).unwrap();
+        let log = root.0.join("starts.log");
+        let node = VENDORED_NODE.iter().fold(version, |path, part| path.join(part));
+        Stable { root, bin, versions, log, node, node_version }
+    }
+
+    fn point(&self, text: &str) {
+        fs::write(self.versions.join("current.txt"), text).unwrap();
+    }
+
+    fn run(&self, launcher: &Path, args: &[&str]) -> std::process::Output {
+        let _ = fs::remove_file(&self.log);
+        let mut cmd = Command::new(launcher);
+        cmd.current_dir(&self.root.0)
+            .args(args)
+            .env("LOCALAPPDATA", self.root.0.join("local"))
+            .env("MERCURY_VERSIONS_DIR", &self.versions)
+            .env("MERCURY_CONFIG_DIR", self.root.0.join("home"))
+            .env("STUB_STARTS", &self.log)
+            .env("STUB_NODE_VERSION", &self.node_version)
+            .env("STUB_NODE_EXIT", "7")
+            .stdin(Stdio::null());
+        for name in ["MERCURY_NODE", "MERCURY_HOME", "MERCURY_FEATURE_TRACE", "MERCURY_SA_STARTED", "NODE_COMPILE_CACHE", "NODE_DISABLE_COMPILE_CACHE"] {
+            cmd.env_remove(name);
+        }
+        cmd.output().unwrap()
+    }
+
+    fn refusal(&self, launcher: &Path) -> String {
+        let refused = self.run(launcher, &["run", "it"]);
+        assert_eq!(refused.status.code(), Some(1));
+        assert_eq!(String::from_utf8(refused.stdout).unwrap(), "");
+        assert!(starts(&self.log).iter().all(|line| !line.contains("mercury.mjs")), "{:?}", starts(&self.log));
+        String::from_utf8(refused.stderr).unwrap()
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn the_stable_command_follows_the_pointer_to_the_current_version() {
+    let stable = Stable::new("mercury stable command");
+    let command = stable.bin.join("mercury.exe");
+
+    stable.point("9.8.7\r\n");
+    let ran = stable.run(&command, &["run", "it"]);
+    assert_eq!(ran.status.code(), Some(7));
+    let started = starts(&stable.log);
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert!(started[0].ends_with("mercury.mjs\trun\tit"), "{started:?}");
+
+    stable.point("\u{feff}\r\n \"9.8.7\" \r\n1.0.0\r\n");
+    let answer = stable.run(&command, &["--version"]);
+    assert_eq!(answer.status.code(), Some(0));
+    assert_eq!(String::from_utf8(answer.stdout).unwrap(), "Mercury 9.8.7-proof\n");
+    assert_eq!(starts(&stable.log), Vec::<String>::new());
+
+    let scripted = stable.versions.join("1.0.1");
+    fs::create_dir_all(&scripted).unwrap();
+    fs::write(scripted.join("mercury.cmd"), "@echo off\r\necho scripted %*\r\nexit /b 5\r\n").unwrap();
+    stable.point("1.0.1");
+    let older = stable.run(&command, &["run", "it"]);
+    assert_eq!(older.status.code(), Some(5));
+    assert_eq!(String::from_utf8(older.stdout).unwrap().trim_end(), "scripted run it");
+
+    let root = stable.versions.display().to_string();
+    fs::remove_file(stable.versions.join("current.txt")).unwrap();
+    assert_eq!(stable.refusal(&command), format!("mercury: no managed install at {root} — run `mercury install` from an extracted release archive\n"));
+    stable.point(" \r\n\r\n");
+    assert_eq!(stable.refusal(&command), format!("mercury: {root}\\current.txt is empty — run `mercury update`, or set it to an installed version directory name\n"));
+    for path in ["..\\9.8.7", "a/9.8.7", "9.8.7\\.."] {
+        stable.point(path);
+        assert_eq!(stable.refusal(&command), "mercury: current.txt must hold a version directory name, not a path — edit it to an installed version directory name\n");
+    }
+    stable.point("9.9.9");
+    assert_eq!(stable.refusal(&command), format!("mercury: current.txt does not name an installed version under {root} — edit it to an installed version directory name\n"));
+
+    let home = stable.root.0.join("home");
+    let refused = Command::new(&command)
+        .args(["run", "it"])
+        .env("LOCALAPPDATA", stable.root.0.join("local"))
+        .env("MERCURY_CONFIG_DIR", &home)
+        .env_remove("MERCURY_VERSIONS_DIR")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(String::from_utf8(refused.stderr).unwrap(), format!("mercury: no managed install at {} — run `mercury install` from an extracted release archive\n", home.join("versions").display()));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_launcher_inside_a_version_folder_with_no_bundle_never_follows_the_pointer() {
+    let stable = Stable::new("mercury launcher keeps its place");
+    stable.point("9.8.7");
+    let bare = |folder: PathBuf| {
+        fs::create_dir_all(&folder).unwrap();
+        let launcher = folder.join("mercury.exe");
+        fs::copy(env!("CARGO_BIN_EXE_mercury"), &launcher).unwrap();
+        launcher
+    };
+    for launcher in [
+        bare(stable.versions.join("9.9.9")),
+        bare(stable.root.0.join("elsewhere").join("Mercury").join("bin")),
+    ] {
+        let _ = fs::remove_file(&stable.log);
+        let refused = Command::new(&launcher)
+            .args(["run", "it"])
+            .env("LOCALAPPDATA", stable.root.0.join("local"))
+            .env("MERCURY_VERSIONS_DIR", &stable.versions)
+            .env("MERCURY_CONFIG_DIR", stable.root.0.join("home"))
+            .env("MERCURY_NODE", &stable.node)
+            .env("STUB_STARTS", &stable.log)
+            .env("STUB_NODE_VERSION", &stable.node_version)
+            .env("STUB_NODE_EXIT", "7")
+            .env_remove("MERCURY_SA_STARTED")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(refused.status.code(), Some(1), "{}", launcher.display());
+        assert!(String::from_utf8(refused.stderr).unwrap().contains("mercury.mjs is missing beside this launcher"), "{}", launcher.display());
+        assert!(starts(&stable.log).iter().all(|line| !line.contains("mercury.mjs")), "{:?}", starts(&stable.log));
+    }
+}

@@ -180,6 +180,10 @@ fn launch() -> Result<i32, String> {
         .ok_or("mercury: the launcher has no parent folder\n")?;
     host::prepare()?;
     let args = env::args_os().skip(1).collect::<Vec<_>>();
+    #[cfg(windows)]
+    if host::stands_as_stable_command(dir) {
+        return host::follow_current_version(&args);
+    }
     let dry_run = install_dry_run(&args);
     let rung = node_rung(dir).ok_or_else(|| host::node_missing(dir))?;
     prepare_cache(dry_run, false);
