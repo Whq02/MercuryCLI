@@ -58,6 +58,11 @@ const blocksOf = (readme: string, lang: string): string[] => [...readme.matchAll
 const slugOf = (heading: string): string => heading.toLowerCase().replace(/[^a-z0-9 -]/g, '').replaceAll(' ', '-')
 const proseOf = (readme: string): string => readme.replace(/```[\s\S]*?```/g, '')
 const errorRowsOf = (readme: string): string[] => [...(/\n## Errors\n([\s\S]*?)\n## /.exec(readme)?.[1] ?? '').matchAll(/^\| `(\w+)` \|/gm)].map(match => match[1]!)
+type RunOption = { flag: string; help: string; field?: string }
+const cell = (words: string): string => words.replace(/[\\|*_<`[]/g, mark => `\\${mark}`)
+const tableOf = (readme: string, heading: string): string[] => (new RegExp(`\\n### ${heading}\\n([\\s\\S]*?)(?=\\n#|$)`).exec(proseOf(readme))?.[1] ?? '').split('\n').filter(line => line.startsWith('| `'))
+const flagRows = (options: RunOption[]): string[] => options.filter(option => option.field !== undefined).map(option => `| \`${option.field}\` | \`${option.flag}\` | ${cell(option.help)} |`)
+const namesOf = (rows: string[]): string[] => rows.map(row => /^\| `([^`]+)` \|/.exec(row)![1]!).sort()
 const quickstartOf = (readme: string, lang: string): { file: string; code: string; run: string[] } => {
   const match = new RegExp('Save this as `([^`]+)`:\\n\\n```' + lang + '\\n([\\s\\S]*?)```[\\s\\S]*?```sh\\n([^\\n]+)\\n```').exec(readme)
   assert(match, `the README names the Quickstart's file and the line that runs it`)
@@ -161,18 +166,26 @@ try {
   const checker = declarations.getTypeChecker()
   const undocumented: string[] = []
   let documented = 0
+  const optionTypes = new Map<string, Array<{ name: string; words: string }>>()
+  const wordsOf = (node: ts.Node): string => ts.getJSDocCommentsAndTags(node).filter(ts.isJSDoc).map(doc => ts.getTextOfJSDocComment(doc.comment) ?? '').join(' ')
   for (const exported of checker.getExportsOfModule(checker.getSymbolAtLocation(declarations.getSourceFile(join(shipped, 'dist/index.d.ts'))!)!)) {
     const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported
-    for (const declaration of symbol.declarations?.filter(ts.isClassDeclaration) ?? []) {
-      for (const member of declaration.members) {
-        if ((member.name !== undefined && ts.isPrivateIdentifier(member.name)) || ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Private) continue
-        if (ts.getJSDocCommentsAndTags(member).length > 0) documented++
-        else undocumented.push(`${exported.name}.${member.name?.getText() ?? 'constructor'}`)
+    for (const declaration of symbol.declarations ?? []) {
+      if (ts.isClassDeclaration(declaration)) {
+        for (const member of declaration.members) {
+          if ((member.name !== undefined && ts.isPrivateIdentifier(member.name)) || ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Private) continue
+          if (wordsOf(member) !== '') documented++
+          else undocumented.push(`${exported.name}.${member.name?.getText() ?? 'constructor'}`)
+        }
       }
+      const fields = ts.isInterfaceDeclaration(declaration) ? declaration.members : ts.isTypeAliasDeclaration(declaration) && ts.isTypeLiteralNode(declaration.type) ? declaration.type.members : undefined
+      if (fields === undefined || !exported.name.endsWith('Options')) continue
+      optionTypes.set(exported.name, fields.map(field => ({ name: field.name!.getText(), words: wordsOf(field) })))
     }
   }
-  assert.deepEqual(undocumented, [], 'every public member of every class the packed package exports carries a line an editor shows on hover')
-  console.log(`PASS the ${documented} public members of the classes the packed package exports each carry a line an editor shows on hover`)
+  const optionFields = [...optionTypes].flatMap(([type, fields]) => fields.map(field => ({ ...field, type })))
+  assert.deepEqual([...undocumented, ...optionFields.filter(field => field.words === '').map(field => `${field.type}.${field.name}`)], [], 'every public member of every class and every field of every options type the packed package exports carries a line an editor shows on hover')
+  console.log(`PASS the ${documented} public members of the classes the packed package exports and the ${optionFields.length} fields of its ${optionTypes.size} options types each carry a line an editor shows on hover`)
   const consumer = (name: string, manifest: object): string => {
     const dir = join(scratch, name)
     mkdirSync(join(dir, 'node_modules'), { recursive: true })
@@ -207,6 +220,16 @@ void main()
   command('node', [tsc, '-p', join(cjs, 'tsconfig.json')], cjs)
   assert.equal(command('node', [join(cjs, 'build/consumer.cjs')], cjs).trim(), `${pkg.version} required`)
   console.log('PASS a CommonJS file compiles against the packed package and require() loads it and its testing entry on this Node')
+
+  const tsOptions = JSON.parse(command('node', ['--input-type=module', '-e', `import { RUN_OPTIONS } from '${pkg.name}'; console.log(JSON.stringify(RUN_OPTIONS))`], esm)) as RunOption[]
+  const tsFlagFields = new Map(tsOptions.filter(option => option.field !== undefined).map(option => [option.field!, option]))
+  const runFields = optionTypes.get('RunOptions')!
+  assert.deepEqual(runFields.filter(field => tsFlagFields.has(field.name)).map(field => field.words), runFields.filter(field => tsFlagFields.has(field.name)).map(field => `${tsFlagFields.get(field.name)!.help} (${tsFlagFields.get(field.name)!.flag})`), 'a field of RunOptions that sets a flag shows that flag and its help line on hover')
+  assert.deepEqual(tableOf(tsReadme, 'Options that set a flag'), flagRows(tsOptions), 'sdk/README.md lists every option that sets a flag as the packed package tells it: the field, the flag and the help line')
+  const wordRows = (fields: Array<{ name: string; words: string }>): string[] => fields.map(field => `| \`${field.name}\` | ${cell(field.words)} |`).sort()
+  assert.deepEqual(tableOf(tsReadme, 'Options of the package').sort(), wordRows(runFields.filter(field => !tsFlagFields.has(field.name))), 'sdk/README.md lists every field of RunOptions that is not a flag, in the words an editor shows')
+  assert.deepEqual(tableOf(tsReadme, 'Options of a session').sort(), wordRows(optionTypes.get('ConnectOptions')!), 'sdk/README.md lists every option of connect alone, in the words an editor shows')
+  console.log(`PASS sdk/README.md lists the ${tsFlagFields.size} options that set a flag with the flag and help line the packed package carries, and the ${runFields.length - tsFlagFields.size} options of the package and the ${optionTypes.get('ConnectOptions')!.length} of a session in the words an editor shows`)
 
   const errorProbe = join(esm, 'errors.mjs')
   writeFileSync(errorProbe, `import * as sdk from '${pkg.name}'
@@ -343,6 +366,16 @@ asyncio.run(main())
   assert.deepEqual(errorRowsOf(pyReadme).sort(), [...pyErrors.exported].sort(), 'the Errors table of sdk-py/README.md has one row for each error class the installed wheel exports')
   assert.deepEqual([...pyErrors.exported].sort(), [...tsErrors.exported].sort(), 'the two languages export the same error classes')
   console.log(`PASS the ${tsErrors.exported.length} error classes each package exports are each raised by driving the installed package, and each README's Errors table has exactly those rows`)
+
+  const pyOptions = JSON.parse(command(python, ['-c', `import dataclasses, inspect, json
+import mercury_cli_sdk as sdk
+of_run = inspect.signature(sdk.run).parameters
+print(json.dumps({'options': sdk.RUN_OPTIONS, 'fields': [field.name for field in dataclasses.fields(sdk.RunOptions)], 'session': [name for name in inspect.signature(sdk.connect).parameters if name not in of_run]}))`])) as { options: RunOption[]; fields: string[]; session: string[] }
+  const pyFlagFields = new Set(pyOptions.options.flatMap(option => option.field ?? []))
+  assert.deepEqual(tableOf(pyReadme, 'Options that set a flag'), flagRows(pyOptions.options), 'sdk-py/README.md lists every option that sets a flag as the installed package tells it: the field, the flag and the help line')
+  assert.deepEqual(namesOf(tableOf(pyReadme, 'Options of the package')), pyOptions.fields.filter(name => !pyFlagFields.has(name)).sort(), 'sdk-py/README.md lists every field of RunOptions that is not a flag')
+  assert.deepEqual(namesOf(tableOf(pyReadme, 'Options of a session')), [...pyOptions.session].sort(), 'sdk-py/README.md lists every keyword connect names that run does not')
+  console.log(`PASS sdk-py/README.md lists the ${pyFlagFields.size} options that set a flag with the flag and help line the installed package carries, and names the ${pyOptions.fields.length - pyFlagFields.size} options of the package and the ${pyOptions.session.length} of a session`)
 
   const published = JSON.parse(readFileSync(join(root, 'scripts/sdk/python-names-0.2.0.json'), 'utf8')) as { version: string; union_members: Array<{ name: string; required: string[]; constants: Record<string, string[]> }> }
   const members = JSON.parse(command(python, ['-c', UNION_MEMBERS_PROBE])) as Record<string, { fields: string[]; constants: Record<string, string[]> }>

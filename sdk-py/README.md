@@ -327,7 +327,97 @@ A completed `structured` is decoded by the descriptor and read once more by the 
 
 ## Launch options
 
-`RunOptions` includes `replay_to`, `restore_files`, `worktree`, `reasoning_mode`, `brief_file`, `brief_add_file` and `debug`. The keyword options of `run`, `run_sync`, `connect`, `connect_sync` and `prewarm` are typed by `RunKwargs` and `ConnectKwargs`, so a type checker reports a wrong name or value. `send_prompt`, `send_shell`, `send_note` and `interrupt` take typed keywords too (`PromptRowOptions`, `ShellRowOptions`, `NoteRowOptions`), and `request` and `notify` take the methods the wire has. `argv_of` previews flags; `extra_args` passes additional flags. `env` replaces the child's environment; spread the host's to keep `PATH` and `HOME`: `env={**os.environ, 'MY_VAR': '1'}`.
+`run`, `run_sync`, `connect`, `connect_sync` and `prewarm` take their options as keywords, typed by `RunKwargs` and `ConnectKwargs`, so a type checker reports a wrong name or value. `options=RunOptions(...)` gives them as one object, and a keyword beside it replaces that field. `connect` and `connect_sync` take the same options except `prompt`, `stdin`, `input` and `cancel`, and the [options of a session](#options-of-a-session); `prewarm` is `connect` with `warm=True`. `argv_of(RunOptions(...))` returns the command line a set of options builds, without starting anything.
+
+`send_prompt`, `send_shell`, `send_note` and `interrupt` take typed keywords too (`PromptRowOptions`, `ShellRowOptions`, `NoteRowOptions`), and `request` and `notify` take the methods the wire has.
+
+### Options that set a flag
+
+Each of these sets one flag of the `mercury` command line, and the words beside it are the CLI's own for that flag. On a session, `partial` is asked for on `initialize` and is no flag. `RUN_OPTIONS` is the command line as data: each entry that has a `field` is a row of this table.
+
+| Option | Flag | What it does |
+| --- | --- | --- |
+| `debug` | `--debug` | Enable debug output (with an optional category filter) |
+| `log_file` | `--log-file` | Write debug output to a file |
+| `lean` | `--lean` | Minimal session: skips hooks, LSP, extensions, attribution, memory, background discovery, keychain reads and automatic project instructions. Supply context with --brief, --brief-add, --mcp and --allowed-tools; supply API-key settings with --config. |
+| `input` | `--input` | Read JSON-line rows from stdin with run |
+| `schema` | `--schema` | JSON schema for structured output |
+| `partial` | `--partial` | Include partial rows while run streams |
+| `sovereign` | `--sovereign` | Start in sovereign mode: no permission prompts at all (a deny rule still refuses) |
+| `allow_sovereign` | `--allow-sovereign` | Let the session switch into running without permission prompts (sovereign mode) later; it does not start there |
+| `reasoning_mode` | `--reasoning-mode` | Thinking mode |
+| `max_turns` | `--max-turns` | Maximum turns for a run |
+| `budget_usd` | `--budget` | The most a run may spend, in US dollars (2.50 is two dollars fifty); the turn ends when it is reached |
+| `max_time` | `--max-time` | The longest a run may take, in seconds or with a unit (600, 10m, 1h); once it is reached the turn ends at its next step and the outcome says so |
+| `allowed_tools` | `--allowed-tools` | Tools the model may use without asking, as rules: a tool name, or a tool with a pattern — Read, Bash(git \*), Edit(src/\*\*), mcp\_\_server\_\_tool |
+| `toolset` | `--toolset` | Base tool set |
+| `block_tools` | `--block-tools` | Tools the model may never use, in the same shape as --allowed-tools |
+| `mcp` | `--mcp` | MCP server configs (JSON or file paths) |
+| `only_mcp` | `--only-mcp` | Only use MCP servers from --mcp |
+| `brief` | `--brief` | Set the standing instructions the model reads before the conversation (the session system brief) |
+| `brief_file` | `--brief-file` | Read the session system brief from a file |
+| `default_brief` | `--default-brief` | Return a continued session to the default brief, forgetting the brief it was given |
+| `brief_add` | `--brief-add` | Append to the session system brief |
+| `brief_add_file` | `--brief-add-file` | Append to the session system brief from a file |
+| `mode` | `--mode` | Permission mode: default: asks before each action no rule already allows; dontAsk: never asks, what would have asked is refused; implement: file edits inside the project go ahead without asking; sovereign: no prompts at all, a deny rule still refuses; flow: everything runs except sudo, git push and history rewrites, publishing and deploying, and writes outside the project (the temp folders and this run's own scratch aside), which ask; apollo: the pre-flight interview, then one build on its own (apollo requires the cockpit or a host serving the session over mercury runner; mercury run alone refuses it) |
+| `continue_` | `--continue` | Continue the most recent conversation |
+| `resume` | `--resume` | Resume a session by its id (a UUID) or its .jsonl transcript path |
+| `fork` | `--fork` | Fork to a new session id on resume |
+| `ephemeral` | `--ephemeral` | Keep nothing of the run: no transcript, no lineage row, no note for the next session, no journal line |
+| `replay_to` | `--replay-to` | Truncate the resumed session at a message |
+| `restore_files` | `--restore-files` | Rewind files to a user message |
+| `model` | `--model` | The model for the session |
+| `advise` | `--advise` | Turn on the second model that advises the working model (the advisor) from the run's first turn (at birth) — the headless form of /advise on; the advisor's master switch in Mercury's home folder for this run (the config home) must be on |
+| `effort` | `--effort` | Reasoning effort level (low, medium, high, xhigh, max) |
+| `agent` | `--agent` | The agent to run as |
+| `provider_preview` | `--provider-preview` | Provider beta headers |
+| `backup_model` | `--backup-model` | Fallback model when the primary is overloaded |
+| `project` | `--project` | Start in this folder. Pass it before the command word (mercury --project \<dir> run …); later positions are refused |
+| `config` | `--config` | Extra settings (path or inline JSON) |
+| `session_id` | `--session-id` | Use a specific session id |
+| `title` | `--title` | Session title |
+| `agent_defs` | `--agent-defs` | Extra agent definitions (JSON) |
+| `config_layers` | `--config-layers` | Which settings sources may apply, comma-separated: user, project, local |
+| `extensions` | `--extension` | An extension folder approved for this session only (repeatable) |
+| `no_commands` | `--no-commands` | Disable all slash commands |
+| `worktree` | `--worktree` | Run inside a managed worktree |
+
+### Options of the package
+
+| Option | What it does |
+| --- | --- |
+| `prompt` | The prompt: text, a sequence of input blocks, or an async iterable of text and input rows. It is the first positional argument of `run` and `run_sync`. |
+| `stdin` | Text written to the standard input of the run before it is closed; not with `input='rows'`. |
+| `tools` | Inline tools, served to the run by a loopback MCP server the package owns. |
+| `auto_allow_tools` | Whether the inline tools are added to `allowed_tools` (the default); `False` leaves their permission to you. |
+| `mercury` | The Mercury executable, or a list such as `[node, script]`; without it the package finds the install. |
+| `cwd` | The working directory of the Mercury process. |
+| `env` | The whole environment of the Mercury process: it replaces the host environment, so merge `os.environ` to keep `PATH` and `HOME`. |
+| `max_rows` | The most rows kept in `rows` and in the unread buffer; the oldest are dropped and the `session` row is kept. |
+| `extra_args` | Flags added to the command line as they are. |
+| `cancel` | An `asyncio.Event`; setting it interrupts the run. |
+| `on_stderr` | Called with each chunk the process writes to standard error. |
+
+To add to the host's environment, merge it: `env={**os.environ, 'MY_VAR': '1'}`.
+
+`run_sync` alone takes `timeout`, in seconds: when it passes, the run is terminated and `MercuryTimeoutError` is raised. With `interrupt_on_timeout=True` the run is interrupted instead and its `interrupted` outcome is returned.
+
+### Options of a session
+
+`connect`, `connect_sync` and `prewarm` take these beside the options above.
+
+| Option | What it does |
+| --- | --- |
+| `timeout` | The limit on initialization in seconds: the protocol's deadline for `initialize` when absent; `None` waits without limit. |
+| `warm` | Start an unclaimed runner, to `claim()` before prompting. |
+| `checkpoints` | Ask the runner to capture file checkpoints (the default); `False` does not ask. |
+| `host` | The name and version of your host, sent on `initialize`. |
+| `capabilities` | Capabilities declared on `initialize`; they override what the handlers imply. |
+| `handlers` | Handlers for the requests the runner sends, keyed by method name. |
+| `on_permission_request` | Answers a permission ask; without it an ask is denied. |
+| `on_elicitation` | Answers an elicitation of an MCP server; without it an elicitation is declined. |
+| `on_read_text_file` | Serves the reads of the file tools from your buffers. |
+| `on_write_text_file` | Takes the writes of the file tools into your buffers. |
 
 ## How the SDK finds Mercury
 

@@ -302,7 +302,94 @@ A completed `structured` is decoded by the descriptor and read once more by the 
 
 ## Launch options
 
-`RunOptions` includes `replayTo`, `restoreFiles`, `worktree`, `reasoningMode`, `briefFile`, `briefAddFile` and `debug`. `argvOf` previews flags; `extraArgs` passes additional flags. `env` replaces the child's environment; spread the host's to keep `PATH` and `HOME`: `env: { ...process.env, MY_VAR: '1' }`.
+`run` takes one object, `RunOptions`. `connect` takes the same options except `prompt`, `stdin` and `input`, and the [options of a session](#options-of-a-session); `prewarm` is `connect` with `warm: true`. `argvOf(options)` returns the command line a set of options builds, without starting anything.
+
+### Options that set a flag
+
+Each of these sets one flag of the `mercury` command line, and the words beside it are the CLI's own for that flag. On a session, `partial` is asked for on `initialize` and is no flag. `RUN_OPTIONS` is the command line as data: each entry that has a `field` is a row of this table.
+
+| Option | Flag | What it does |
+| --- | --- | --- |
+| `debug` | `--debug` | Enable debug output (with an optional category filter) |
+| `logFile` | `--log-file` | Write debug output to a file |
+| `lean` | `--lean` | Minimal session: skips hooks, LSP, extensions, attribution, memory, background discovery, keychain reads and automatic project instructions. Supply context with --brief, --brief-add, --mcp and --allowed-tools; supply API-key settings with --config. |
+| `input` | `--input` | Read JSON-line rows from stdin with run |
+| `schema` | `--schema` | JSON schema for structured output |
+| `partial` | `--partial` | Include partial rows while run streams |
+| `sovereign` | `--sovereign` | Start in sovereign mode: no permission prompts at all (a deny rule still refuses) |
+| `allowSovereign` | `--allow-sovereign` | Let the session switch into running without permission prompts (sovereign mode) later; it does not start there |
+| `reasoningMode` | `--reasoning-mode` | Thinking mode |
+| `maxTurns` | `--max-turns` | Maximum turns for a run |
+| `budgetUsd` | `--budget` | The most a run may spend, in US dollars (2.50 is two dollars fifty); the turn ends when it is reached |
+| `maxTime` | `--max-time` | The longest a run may take, in seconds or with a unit (600, 10m, 1h); once it is reached the turn ends at its next step and the outcome says so |
+| `allowedTools` | `--allowed-tools` | Tools the model may use without asking, as rules: a tool name, or a tool with a pattern — Read, Bash(git \*), Edit(src/\*\*), mcp\_\_server\_\_tool |
+| `toolset` | `--toolset` | Base tool set |
+| `blockTools` | `--block-tools` | Tools the model may never use, in the same shape as --allowed-tools |
+| `mcp` | `--mcp` | MCP server configs (JSON or file paths) |
+| `onlyMcp` | `--only-mcp` | Only use MCP servers from --mcp |
+| `brief` | `--brief` | Set the standing instructions the model reads before the conversation (the session system brief) |
+| `briefFile` | `--brief-file` | Read the session system brief from a file |
+| `defaultBrief` | `--default-brief` | Return a continued session to the default brief, forgetting the brief it was given |
+| `briefAdd` | `--brief-add` | Append to the session system brief |
+| `briefAddFile` | `--brief-add-file` | Append to the session system brief from a file |
+| `mode` | `--mode` | Permission mode: default: asks before each action no rule already allows; dontAsk: never asks, what would have asked is refused; implement: file edits inside the project go ahead without asking; sovereign: no prompts at all, a deny rule still refuses; flow: everything runs except sudo, git push and history rewrites, publishing and deploying, and writes outside the project (the temp folders and this run's own scratch aside), which ask; apollo: the pre-flight interview, then one build on its own (apollo requires the cockpit or a host serving the session over mercury runner; mercury run alone refuses it) |
+| `continue` | `--continue` | Continue the most recent conversation |
+| `resume` | `--resume` | Resume a session by its id (a UUID) or its .jsonl transcript path |
+| `fork` | `--fork` | Fork to a new session id on resume |
+| `ephemeral` | `--ephemeral` | Keep nothing of the run: no transcript, no lineage row, no note for the next session, no journal line |
+| `replayTo` | `--replay-to` | Truncate the resumed session at a message |
+| `restoreFiles` | `--restore-files` | Rewind files to a user message |
+| `model` | `--model` | The model for the session |
+| `advise` | `--advise` | Turn on the second model that advises the working model (the advisor) from the run's first turn (at birth) — the headless form of /advise on; the advisor's master switch in Mercury's home folder for this run (the config home) must be on |
+| `effort` | `--effort` | Reasoning effort level (low, medium, high, xhigh, max) |
+| `agent` | `--agent` | The agent to run as |
+| `providerPreview` | `--provider-preview` | Provider beta headers |
+| `backupModel` | `--backup-model` | Fallback model when the primary is overloaded |
+| `project` | `--project` | Start in this folder. Pass it before the command word (mercury --project \<dir> run …); later positions are refused |
+| `config` | `--config` | Extra settings (path or inline JSON) |
+| `sessionId` | `--session-id` | Use a specific session id |
+| `title` | `--title` | Session title |
+| `agentDefs` | `--agent-defs` | Extra agent definitions (JSON) |
+| `configLayers` | `--config-layers` | Which settings sources may apply, comma-separated: user, project, local |
+| `extensions` | `--extension` | An extension folder approved for this session only (repeatable) |
+| `noCommands` | `--no-commands` | Disable all slash commands |
+| `worktree` | `--worktree` | Run inside a managed worktree |
+
+### Options of the package
+
+| Option | What it does |
+| --- | --- |
+| `prompt` | The prompt: text, input blocks, or an async iterable of text and input rows. |
+| `stdin` | Text written to the standard input of the run before it is closed; not with input: rows. |
+| `tools` | Inline tools, served to the run by a loopback MCP server the package owns. |
+| `autoAllowTools` | Whether the inline tools are added to allowedTools (the default); false leaves their permission to you. |
+| `mercury` | The Mercury executable, or an array such as \[node, script]; without it the package finds the install. |
+| `cwd` | The working directory of the Mercury process. |
+| `env` | The whole environment of the Mercury process: it replaces the host environment, so spread process.env to keep PATH and HOME. |
+| `maxRows` | The most rows kept in rows and in the unread buffer; the oldest are dropped and the session row is kept. |
+| `extraArgs` | Flags added to the command line as they are. |
+| `signal` | Aborting it interrupts the run. |
+| `onStderr` | Called with each chunk the process writes to standard error. |
+
+To add to the host's environment, spread it: `env: { ...process.env, MY_VAR: '1' }`.
+
+### Options of a session
+
+`connect` and `prewarm` take these beside the options above.
+
+| Option | What it does |
+| --- | --- |
+| `timeoutMs` | The limit on initialization in milliseconds: the protocol deadline for initialize when absent; null waits without limit. |
+| `signal` | Aborting it cancels a boot that never answers, and closes the session once it is connected. |
+| `warm` | Start an unclaimed runner, to claim() before prompting. |
+| `checkpoints` | Ask the runner to capture file checkpoints (the default); false does not ask. |
+| `host` | The name and version of your host, sent on initialize. |
+| `capabilities` | Capabilities declared on initialize; they override what the handlers imply. |
+| `handlers` | Handlers for the requests the runner sends, keyed by method name. |
+| `onPermissionRequest` | Answers a permission ask; without it an ask is denied. |
+| `onElicitation` | Answers an elicitation of an MCP server; without it an elicitation is declined. |
+| `onReadTextFile` | Serves the reads of the file tools from your buffers. |
+| `onWriteTextFile` | Takes the writes of the file tools into your buffers. |
 
 ## How the SDK finds Mercury
 

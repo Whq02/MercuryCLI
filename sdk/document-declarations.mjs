@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const docs = {
   validate: 'Check a value against one of the generated JSON Schemas and return every issue found.',
@@ -180,9 +181,39 @@ const members = {
   MercurySpawnError: { name: errorName, command: 'The executable that could not be started.', constructor: 'A failure to start command.' },
   MercuryWireError: { name: errorName, line: 'The line that was received, or the params that were to be sent, as text.', reason: 'Why it was not accepted.', rowType: 'The row type or method it claimed to be.', issues: 'Each path and what was wrong there.', sent: 'True when the message at fault is one the host was about to send.', constructor: 'A line or params the package does not accept.' },
   MercurySchemaError: { name: errorName, issues: 'Each path and what was wrong there.', outcome: 'The raw outcome row when its structured value does not match; null when the schema itself was refused.', constructor: 'A schema refusal or a structured value that does not match.' },
+  RunOptions: {
+    prompt: 'The prompt: text, input blocks, or an async iterable of text and input rows.',
+    stdin: 'Text written to the standard input of the run before it is closed; not with input: rows.',
+    tools: 'Inline tools, served to the run by a loopback MCP server the package owns.',
+    autoAllowTools: 'Whether the inline tools are added to allowedTools (the default); false leaves their permission to you.',
+    mercury: 'The Mercury executable, or an array such as [node, script]; without it the package finds the install.',
+    cwd: 'The working directory of the Mercury process.',
+    env: 'The whole environment of the Mercury process: it replaces the host environment, so spread process.env to keep PATH and HOME.',
+    maxRows: 'The most rows kept in rows and in the unread buffer; the oldest are dropped and the session row is kept.',
+    extraArgs: 'Flags added to the command line as they are.',
+    signal: 'Aborting it interrupts the run.',
+    onStderr: 'Called with each chunk the process writes to standard error.',
+  },
+  ConnectOptions: {
+    signal: 'Aborting it cancels a boot that never answers, and closes the session once it is connected.',
+    timeoutMs: 'The limit on initialization in milliseconds: the protocol deadline for initialize when absent; null waits without limit.',
+    warm: 'Start an unclaimed runner, to claim() before prompting.',
+    checkpoints: 'Ask the runner to capture file checkpoints (the default); false does not ask.',
+    host: 'The name and version of your host, sent on initialize.',
+    capabilities: 'Capabilities declared on initialize; they override what the handlers imply.',
+    handlers: 'Handlers for the requests the runner sends, keyed by method name.',
+    onPermissionRequest: 'Answers a permission ask; without it an ask is denied.',
+    onElicitation: 'Answers an elicitation of an MCP server; without it an elicitation is declined.',
+    onReadTextFile: 'Serves the reads of the file tools from your buffers.',
+    onWriteTextFile: 'Takes the writes of the file tools into your buffers.',
+  },
+  RequestOptions: { signal: 'Aborting it cancels the wait for the answer.', deadlineMs: 'Overrides the protocol deadline of the method, in milliseconds; null waits without limit.' },
+  PromptOptions: { signal: 'Aborting it cancels the wait, not the turn.', timeoutMs: 'Bounds the whole wait in milliseconds, queue acceptance included.', interruptOnAbort: 'Interrupt the turn when the wait is cancelled or times out.', schema: 'A schema for this turn alone; it overrides the schema of the session.' },
   StructuredSchema: { jsonSchema: 'The JSON Schema sent to Mercury.', decode: 'Turns the validated structured value into T.', constructor: 'Pair a JSON Schema with a decoder; structuredSchema(jsonSchema, decode) is the usual way in.' },
 }
 const dir = path.resolve(process.argv[2] ?? 'dist')
+const { RUN_OPTIONS } = await import(pathToFileURL(path.join(dir, 'door.js')).href)
+const flagWords = Object.fromEntries(RUN_OPTIONS.filter(option => option.field !== undefined).map(option => [option.field, option.help + ' (' + option.flag + ')']))
 const lead = '/' + '** '
 const nl = '\n'
 const prefixes = ['export declare function ', 'export declare const ', 'export declare class ', 'export interface ', 'export type ']
@@ -206,7 +237,7 @@ for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.d.ts'))) {
     const hit = prefixes.find(pr => line.startsWith(pr))
     if (hit) {
       const name = line.slice(hit.length).split(/[^A-Za-z0-9_]/)[0]
-      scope = line.trimEnd().endsWith('{') ? members[name] : undefined
+      scope = line.trimEnd().endsWith('{') ? name === 'RunOptions' ? { ...flagWords, ...members.RunOptions } : members[name] : undefined
       return docs[name] ? [lead + docs[name] + ' */', line] : [line]
     }
     if (line.startsWith('}')) scope = undefined

@@ -37,6 +37,7 @@ Built and tested with Mercury 1.1.6.
 - An issue of the package names the value found: `expected string, found number 5`.
 - Params or an input row that are not what the wire takes are refused before anything is sent, with a `MercuryWireError` whose `sent` is true and whose message names the method or the row, the place and the value: `turn/interrupt: the params are not what the method takes: hard: expected boolean, found string "yes"`.
 - On Linux, when Mercury's Node cannot start for want of the `libatomic` library, the error names the package to install.
+- Each entry of `RUN_OPTIONS` has `help`, the CLI's own line for the flag, and `field`, the option that sets it (`maxTurns` for `--max-turns`).
 - When a command is not found and the `env` option given has no `PATH`, the error says so and shows how to keep the host's environment.
 - The wire types follow Mercury 1.1.6: the `cloud_seat/ask` request a host may answer, the language-server facts, a seat's cloud target and the `cloud` author role.
 - On Windows, the `mercury` command file that Mercury 1.1.6 writes for Git Bash (`%LOCALAPPDATA%\Mercury\bin\mercury`), given as the `mercury` option or in `MERCURY_BIN`, resolves to the managed install.
@@ -44,7 +45,8 @@ Built and tested with Mercury 1.1.6.
 ### Documentation
 
 - The README opens with what a caller needs before starting, the install line and a Quickstart that names its file and the line that runs it. Errors are a table of when each is raised and what to do, and a list says what to check when a first run does not work.
-- Every public member of the run and session classes and of the error classes carries a line an editor shows on hover.
+- Every public member of the run and session classes and of the error classes, and every option of `run`, `connect`, `prompt` and `request`, carries a line an editor shows on hover; an option that sets a flag shows the flag and the CLI's own words for it.
+- "Launch options" lists every option: the ones that set a flag with the flag and the CLI's own words, the package's own, and the ones of a session.
 
 ## 0.2.0
 

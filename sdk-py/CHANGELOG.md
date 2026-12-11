@@ -38,6 +38,7 @@ Built and tested with Mercury 1.1.6.
 - A caller's schema: `patternProperties` beside `additionalProperties: false` refuses no key, and `prefixItems` is read by position.
 - Params or an input row that are not what the wire takes are refused before anything is sent, with a `MercuryWireError` whose `sent` is true and whose message names the method or the row, the place and the value: `turn/interrupt: the params are not what the method takes: hard: expected boolean, found string "yes"`.
 - On Linux, when Mercury's Node cannot start for want of the `libatomic` library, the error names the package to install.
+- Each entry of `RUN_OPTIONS` has `help`, the CLI's own line for the flag, and `field`, the option that sets it (`max_turns` for `--max-turns`).
 - When a command is not found and the `env` option given has no `PATH`, the error says so and shows how to keep the host's environment.
 - `text_block` returns `InputBlockText` and `image_block` returns `InputBlockImage`; `allow_permission` and `deny_permission` return `PermissionRequestResultAllow` and `PermissionRequestResultDeny`. A prompt of blocks may be any sequence: a tuple works.
 - A failed `run_sync` raises the error of the run alone.
@@ -48,6 +49,7 @@ Built and tested with Mercury 1.1.6.
 
 - The README opens with what a caller needs before starting, the install line and a Quickstart that names its file and the line that runs it. Errors are a table of when each is raised and what to do, and a list says what to check when a first run does not work.
 - The README's examples carry their annotations and are clean under a strict type checker as printed.
+- "Launch options" lists every option: the ones that set a flag with the flag and the CLI's own words, the package's own, and the ones of a session; it names `run_sync`'s `timeout` and `interrupt_on_timeout`.
 
 ### Package
 
