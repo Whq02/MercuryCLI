@@ -13,14 +13,12 @@ type PrStatusState = {
   number: number | null
   url: string | null
   reviewState: PrReviewState | null
-  lastUpdatedAt: number
 }
 
 const EMPTY: PrStatusState = {
   number: null,
   url: null,
   reviewState: null,
-  lastUpdatedAt: 0,
 }
 
 type PrStatusPacing = {
@@ -57,13 +55,12 @@ export function prStatusPacing(fetch: () => Promise<PrStatus | null>, now: () =>
       const startedAt = now()
       askedAt = startedAt
       const found = await fetch()
-      const endedAt = now()
-      if (endedAt - startedAt > PR_STATUS_SLOW_MS) {
+      if (now() - startedAt > PR_STATUS_SLOW_MS) {
         off = true
         return false
       }
       if (status.number !== (found?.number ?? null) || status.reviewState !== (found?.reviewState ?? null)) {
-        status = found === null ? EMPTY : { number: found.number, url: found.url, reviewState: found.reviewState, lastUpdatedAt: endedAt }
+        status = found === null ? EMPTY : { number: found.number, url: found.url, reviewState: found.reviewState }
         for (const heard of followers) heard()
       }
       return true
