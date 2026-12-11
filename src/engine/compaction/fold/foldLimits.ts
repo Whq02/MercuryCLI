@@ -16,7 +16,7 @@ export type NothingToFoldReason =
   | 'too-few-messages'
   | 'recent-turns-kept'
   | 'would-not-shrink'
-  | { keptSinceLastFold: number; keptWholeUpTo: number }
+  | { recentTurns: number; keptWholeUpTo: number }
 
 export function isNothingToFoldMessage(message: string): boolean {
   return (
@@ -30,7 +30,7 @@ export function isNothingToFoldMessage(message: string): boolean {
 export function nothingToFoldLine(contextTokens: number, reason: NothingToFoldReason): string {
   const tokens = formatTokens(contextTokens)
   if (typeof reason === 'object') {
-    return `${NOTHING_TO_FOLD_YET_KEY}the last fold holds what came before, and the recent turns are kept whole (${formatTokens(reason.keptSinceLastFold)} of the ${tokens} tokens). /compact folds again once they pass ${formatTokens(reason.keptWholeUpTo)} tokens.`
+    return `${NOTHING_TO_FOLD_YET_KEY}the last fold holds what came before, and the recent turns hold ${formatTokens(reason.recentTurns)} of the ${tokens} tokens. A fold keeps up to ${formatTokens(reason.keptWholeUpTo)} tokens of the newest turns whole and needs at least two model replies older than those.`
   }
   switch (reason) {
     case 'already-folded':

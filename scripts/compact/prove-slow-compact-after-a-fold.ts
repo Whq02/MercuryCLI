@@ -20,17 +20,18 @@ const HINT = 'the words are nothingToFoldLine in src/engine/compaction/fold/fold
 const paths = sceneRoot('compact-after-a-fold-')
 writeFileSync(join(paths.home, 'settings.json'), '{}')
 
-const long = (mark: string): string => `${Array.from({ length: 1024 }, (_, index) => createHash('sha256').update(`${mark}${index}`).digest('hex')).join('\n')}\n${mark}`
-const answer = (mark: string, inputTokens: number): ScriptedTurn => ({ kind: 'text', text: long(mark), usage: { input_tokens: inputTokens, output_tokens: 24_000 } })
+const lines = (mark: string, count: number): string => `${Array.from({ length: count }, (_, index) => createHash('sha256').update(`${mark}${index}`).digest('hex')).join('\n')}\n${mark}`
+const answer = (mark: string, inputTokens: number, count = 1024): ScriptedTurn => ({ kind: 'text', text: lines(mark, count), usage: { input_tokens: inputTokens, output_tokens: Math.round(count * 23.4) } })
 const summary = (words: string): ScriptedTurn => ({ kind: 'text', text: `Where Work Stands: ${words}`, usage: { input_tokens: 59_000, output_tokens: 40 } })
-const LATER = ['fourth', 'fifth', 'sixth', 'seventh']
 const fixture = await startFixtureApi([
   answer('FIRST-ANSWER', 35_000),
   answer('SECOND-ANSWER', 60_000),
   summary('two long answers were given; nothing is open.'),
   { kind: 'text', text: 'A SHORT THIRD ANSWER', usage: { input_tokens: 37_000, output_tokens: 30 } },
-  ...LATER.map((word, at) => answer(`${word.toUpperCase()}-ANSWER`, 84_000 + at * 24_000)),
-  summary('seven answers were given; nothing is open.'),
+  answer('FOURTH-ANSWER', 37_030, 600),
+  answer('FIFTH-ANSWER', 51_070, 300),
+  answer('SIXTH-ANSWER', 58_090),
+  summary('six answers were given; nothing is open.'),
 ])
 
 type Run = { code: number | null; requests: number; said: string }
@@ -74,14 +75,23 @@ try {
   console.log(`  /compact said: ${line.trim()}`)
   check('a short turn after the fold, then /compact: nothing is folded and no request is made', third.code === 0 && again.requests === 0 && line !== '', `rc ${third.code}/${again.code}; ${again.requests} request(s); ${again.said.slice(-400)}`)
   check('the words do not say the last fold holds the conversation: a turn came after it', !line.includes('already holds this conversation'), `${line} · ${HINT}`)
-  const figures = /the recent turns are kept whole \(([\d.]+k?) of the ([\d.]+k?) tokens\)\. \/compact folds again once they pass ([\d.]+k?) tokens\./.exec(line)
-  const [kept, context, limit] = [tokensOf(figures?.[1]), tokensOf(figures?.[2]), tokensOf(figures?.[3])]
-  check('they say the recent turns are kept whole, how much they hold, and when /compact folds again', figures !== null && kept > 0 && kept < limit && kept < context, `${line} · ${HINT}`)
+  const WORDS = /Nothing to compact yet: the last fold holds what came before, and the recent turns hold ([\d.]+k?) of the ([\d.]+k?) tokens\. A fold keeps up to ([\d.]+k?) tokens of the newest turns whole and needs at least two model replies older than those\./
+  const figures = WORDS.exec(line)
+  const [recent, context, limit] = [tokensOf(figures?.[1]), tokensOf(figures?.[2]), tokensOf(figures?.[3])]
+  check('they say how much the recent turns hold, how much of them a fold keeps whole, and what a fold needs', figures !== null && recent > 0 && recent < limit && recent < context, `${line} · ${HINT}`)
 
-  const later: Run[] = []
-  for (const word of LATER) later.push(await run(resume, `${word} prompt`))
+  const fourth = await run(resume, 'fourth prompt')
+  const fifth = await run(resume, 'fifth prompt')
+  const between = await run(resume, '/compact')
+  const betweenLine = between.said.split('\n').find(row => row.includes('Nothing to compact')) ?? ''
+  console.log(`  /compact said: ${betweenLine.trim()}`)
+  const passed = WORDS.exec(betweenLine)
+  check('two more turns take the recent turns past what a fold keeps whole, with one reply older than that: /compact folds nothing and says the same, with the new figures', fourth.code === 0 && fifth.code === 0 && between.requests === 0 && passed !== null && tokensOf(passed[1]) > tokensOf(passed[3]) && tokensOf(passed[1]) < tokensOf(passed[2]), `rc ${fourth.code}/${fifth.code}/${between.code}; ${between.requests} request(s); ${betweenLine || between.said.slice(-400)} · ${HINT}`)
+  check('it does not say a summary would not shrink the conversation', betweenLine !== '' && !betweenLine.includes('would not shrink'), `${betweenLine} · ${HINT}`)
+
+  const sixth = await run(resume, 'sixth prompt')
   const refolded = await run(resume, '/compact')
-  check('once the turns since the fold have passed that figure, /compact folds again', later.every(turn => turn.code === 0) && refolded.code === 0 && refolded.said.includes('Compacted') && refolded.requests === 1, `rc ${later.map(turn => turn.code).join('/')}/${refolded.code}; ${refolded.requests} request(s); ${refolded.said.slice(-400)}`)
+  check('one more long turn leaves replies older than what a fold keeps whole, and /compact folds again', sixth.code === 0 && refolded.code === 0 && refolded.said.includes('Compacted') && refolded.requests === 1, `rc ${sixth.code}/${refolded.code}; ${refolded.requests} request(s); ${refolded.said.slice(-400)}`)
 } finally {
   await fixture.close()
   removeScratch(paths.root)

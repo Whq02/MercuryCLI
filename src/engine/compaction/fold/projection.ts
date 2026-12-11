@@ -46,7 +46,7 @@ export function manualFoldHasNothingToFold(projection: ManualFoldProjection): bo
 export function nothingToFoldReason(projection: ManualFoldProjection, refold: boolean): NothingToFoldReason {
   if (refold && projection.workingRoundsFolded < MIN_HEAD_ROUNDS) {
     if (projection.recent === null || projection.totalRounds === 0) return 'already-folded'
-    if (projection.recent.tokens <= projection.recent.keptWholeUpTo) return { keptSinceLastFold: projection.recent.tokens, keptWholeUpTo: projection.recent.keptWholeUpTo }
+    return { recentTurns: projection.recent.tokens, keptWholeUpTo: projection.recent.keptWholeUpTo }
   }
   if (projection.kept > 0 && projection.keptTokens * 2 >= projection.context) return 'recent-turns-kept'
   if (!refold && projection.totalRounds <= MIN_HEAD_ROUNDS) return 'too-few-messages'
