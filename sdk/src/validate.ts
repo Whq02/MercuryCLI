@@ -10,6 +10,8 @@ const ASKED: Reading = { unlisted: () => true, listOfOne: false }
 const NO_FIELDS: ReadonlySet<string> = new Set()
 
 const typeWord = (value: unknown): string => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value)
+const clipped = (text: string): string => (text.length > 60 ? `${text.slice(0, 57)}…` : text)
+const found = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? `${typeof value} ${clipped(JSON.stringify(value))}` : typeWord(value))
 
 function matchesType(type: string, value: unknown): boolean {
   switch (type) {
@@ -82,7 +84,7 @@ function check(schema: unknown, value: unknown, path: string, issues: Issue[], r
   if (schema.type !== undefined) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type]
     if (!types.some(type => matchesType(type, value))) {
-      issues.push({ path, message: `expected ${types.join(' | ')}, found ${typeWord(value)}` })
+      issues.push({ path, message: `expected ${types.join(' | ')}, found ${found(value)}` })
       return issues
     }
   }

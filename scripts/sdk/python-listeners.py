@@ -3,7 +3,7 @@ import json
 import logging
 import sys
 import warnings
-from mercury_cli_sdk import MercuryError, MercuryExitError, connect, run
+from mercury_cli_sdk import MercuryError, MercuryExitError, client, connect, connect_sync, run
 from mercury_cli_sdk.testing import fixture_outcome_row, fixture_session_row, start_fixture_server
 
 ENVELOPE = {'seq': 2, 'timestamp': '2000-01-01T00:00:00.000Z', 'session_id': 'fixture-session'}
@@ -127,6 +127,33 @@ async def a_listener_still_running_at_the_end():
     assert logged == [], logged
 
 
+async def a_listener_that_never_ends():
+    async def endless(_):
+        await asyncio.sleep(600)
+    closes = []
+    rows = f'print({json.dumps(fixture_session_row())!r})\nprint({json.dumps(fixture_outcome_row(answer="ok"))!r})'
+    grace, client.LISTENER_GRACE = client.LISTENER_GRACE, 0.2
+    try:
+        task = await run('x', mercury=[sys.executable, '-c', rows])
+        task.on('session', endless)
+        task.on('outcome', lambda row: closes.append(asyncio.ensure_future(task.close())) or None)
+        assert (await task.outcome).get('status') == 'completed'
+        started = asyncio.get_running_loop().time()
+        await task.close()
+        assert asyncio.get_running_loop().time() - started < 2, 'close() waited on a listener that never ends'
+        await asyncio.wait_for(closes[0], 2)
+        def calls(mercury):
+            with connect_sync(mercury=mercury) as session:
+                session.on('row', endless)
+                session.send_prompt('x')
+        async with await start_fixture_server({'methods': {'initialize': [{'result': INIT}], 'queue/add': [{'result': {'accepted': True}, 'after': [{'jsonrpc': '2.0', 'method': 'row', 'params': TEXT}]}]}}) as fixture:
+            began = asyncio.get_running_loop().time()
+            await asyncio.to_thread(calls, fixture.mercury)
+            assert asyncio.get_running_loop().time() - began < 4, 'closing a synchronous session waited on a listener that never ends'
+    finally: client.LISTENER_GRACE = grace
+    assert logged.count('a listener for session was cancelled before it finished') == 1 and logged.count('a listener for row was cancelled before it finished') == 1, logged
+
+
 def a_listener_cut_by_the_end_of_the_loop():
     async def endless(_):
         await asyncio.sleep(60)
@@ -143,6 +170,7 @@ def a_listener_cut_by_the_end_of_the_loop():
 check('an async def row listener is run, and one that raises ends that run with the MercuryError a plain listener gives', an_async_listener_on_a_run)
 check('a task a plain listener started and returned is the caller\'s own: its failure does not end the run', a_task_the_listener_started_itself)
 check('close() waits for an async listener that is still running', a_listener_still_running_at_the_end)
+check('a listener that never ends holds close() no longer than the grace, on a run, from a listener that closes its own run, and on a synchronous session, and is logged', a_listener_that_never_ends)
 check('an async listener the end of the event loop cuts is logged', a_listener_cut_by_the_end_of_the_loop)
 check('an async def row listener that raises ends that session: the prompt, the error event and the next request carry the same MercuryError', an_async_listener_on_a_session)
 check('an async def stderr, end or error listener that raises, and one that raises after its run has ended, is logged', an_async_listener_beside_the_rows)

@@ -4,7 +4,7 @@ import { CUT_LINE, readLines, readText } from './framing.js'
 import { callListeners, capRows, endChild, missingCwd, track, unlimitedSignal } from './lifecycle.js'
 import { randomUUID } from 'node:crypto'
 import { argvOf, warmOptions, type RunOptions } from './client.js'
-import { MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryTimeoutError, MercuryUsageError, MercuryWireError, type RunExit } from './errors.js'
+import { inputRowError, MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryTimeoutError, MercuryUsageError, MercuryWireError, paramsError, textOf, type RunExit } from './errors.js'
 import { inputRowOf, rowOf, type StreamRow } from './parse.js'
 import type { InputRow, OutcomeRow, PromptRow, ShellRow, NoteRow } from './rows.js'
 import { METHODS, RUNNER_PROTOCOL, RPC_REFUSED, type HostRequestName, type HostNotificationName, type RunnerRequestName, type MethodName, type ParamsOf, type ResultOf } from './wire.js'
@@ -38,9 +38,6 @@ export type PromptOptions<T = unknown> = { signal?: AbortSignal; timeoutMs?: num
 type Pending = { method: HostRequestName; resolve: (value: unknown) => void; reject: (error: Error) => void; cleanup: () => void }
 type PromptWait = { id: string; fail: (error: Error) => void; timers: Array<ReturnType<typeof setTimeout>> }
 const FOLD_GRACE_MS = 5000
-const textOf = (value: unknown): string => {
-  try { return JSON.stringify(value) ?? String(value) } catch { return String(value) }
-}
 export const foldedPromptWords = (turn: number | undefined, status: string): string => `prompt: turn ${turn ?? '?'} ended ${status} and the runner holds this prompt neither queued nor in a turn; a prompt sent while a turn runs can be folded into that turn, so interrupt() it or await its outcome before prompting again`
 
 export class MercurySession implements AsyncIterable<StreamRow> {
@@ -139,9 +136,9 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     const spec = METHODS[method]
     if (!spec || spec.kind !== 'request' || spec.from === 'runner') return Promise.reject(new MercuryError(`not a host request: ${method}`, null))
     const input = method === 'queue/add' ? inputRowOf(params) : undefined
-    if (input && !input.ok) return Promise.reject(new MercuryWireError(JSON.stringify(params), input.reason, input.type, input.issues, null))
+    if (input && !input.ok) return Promise.reject(inputRowError(params, input))
     const issues = validate(spec.params, params)
-    if (issues.length) return Promise.reject(new MercuryWireError(JSON.stringify(params), 'invalid', method, issues, null))
+    if (issues.length) return Promise.reject(paramsError(method, params, issues))
     const id = ++this.#next
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -167,7 +164,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     const spec = METHODS[method]
     if (!spec || spec.kind !== 'notification' || spec.from === 'runner') throw new MercuryError(`not a host notification: ${method}`, null)
     const issues = validate(spec.params, params)
-    if (issues.length) throw new MercuryWireError(JSON.stringify(params), 'invalid', method, issues, null)
+    if (issues.length) throw paramsError(method, params, issues)
     this.#write({ jsonrpc: '2.0', method, params })
   }
 

@@ -33,9 +33,9 @@ await check('every definition of the table is passed on as it came or refused at
 await check('a known key in another spelling, a value that cannot be written as JSON, a value that is not an object of definitions, and two faults at once are refused with the place of each', () => {
   for (const [key, right] of [['disallowed_tools', 'disallowedTools'], ['max_turns', 'maxTurns'], ['permission_mode', 'permissionMode'], ['output-schema', 'outputSchema'], ['maxturns', 'maxTurns'], ['Tools', 'tools']] as const) assert.equal(said({ probe: { ...base, [key]: ['Bash'] } }), `an agent definition is not valid: agentDefs.probe.${key}: the key is ${right}`)
   assert(String(said({ probe: { ...base, maxTurns: 3n } })).startsWith('an agent definition is not valid: agentDefs.probe: cannot be written as JSON ('), String(said({ probe: { ...base, maxTurns: 3n } })))
-  assert.equal(said('{"probe": {}}'), 'an agent definition is not valid: agentDefs: expected object, found string')
+  assert.equal(said('{"probe": {}}'), 'an agent definition is not valid: agentDefs: expected object, found string "{\\"probe\\": {}}"')
   assert.equal(said([base]), 'an agent definition is not valid: agentDefs: expected object, found array')
-  assert.equal(said({ reader: { descripton: 'Reads', prompt: 'x' }, writer: { ...base, maxTurns: 'three' } }), 'an agent definition is not valid: agentDefs.reader.description: required (the definition has the keys descripton, prompt); agentDefs.writer.maxTurns: expected integer, found string')
+  assert.equal(said({ reader: { descripton: 'Reads', prompt: 'x' }, writer: { ...base, maxTurns: 'three' } }), 'an agent definition is not valid: agentDefs.reader.description: required (the definition has the keys descripton, prompt); agentDefs.writer.maxTurns: expected integer, found string "three"')
 })
 await check('defineAgent says which key is missing or wrong and returns a copy with the keys it does not know', () => {
   for (const [definition, words] of [
@@ -43,7 +43,7 @@ await check('defineAgent says which key is missing or wrong and returns a copy w
     [{}, 'an agent definition is not valid: description: required (the definition has no keys); prompt: required (the definition has no keys)'],
     [{ ...base, prompt: '' }, 'an agent definition is not valid: prompt: expected text, found an empty string'],
     [{ ...base, max_turns: 3 }, 'an agent definition is not valid: max_turns: the key is maxTurns'],
-    ['Reads', 'an agent definition is not valid: the definition: expected object, found string'],
+    ['Reads', 'an agent definition is not valid: the definition: expected object, found string "Reads"'],
     [{ ...base, maxTurns: 0 }, 'an agent definition is not valid: maxTurns: expected at least 1, found 0'],
   ] as const) assert.throws(() => defineAgent(definition as never), (error: unknown) => error instanceof Error && error.message === words, JSON.stringify(definition))
   const given = { ...base, colour: 'blue', outputSchema: { type: 'object' }, schemaMode: 'strict' as const }

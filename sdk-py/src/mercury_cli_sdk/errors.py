@@ -1,9 +1,10 @@
 from __future__ import annotations
+import json
 import re
 import sys
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping
-from .generated import ErrorClass, OutcomeRow
+from .generated import INPUT_ROW_TYPES, ErrorClass, OutcomeRow
 from .parse import Issue
 
 Door = Literal['run', 'runner']
@@ -88,7 +89,8 @@ class MercuryExitError(MercuryError):
         lines = _stderr_lines(exit)
         reason = lines[-1] if lines else fallback
         tail = f': {reason}' if reason else ''
-        super().__init__(f'mercury {door} {why} before {"an outcome row" if door == "run" else "the session was closed"}{tail}', exit)
+        library = ' (Mercury needs the libatomic library: install the package libatomic1 on Debian and Ubuntu with `apt-get install libatomic1`, libatomic on Fedora and RHEL)' if re.search(r'error while loading shared libraries: libatomic\.so\.1\b', exit.stderr) else ''
+        super().__init__(f'mercury {door} {why} before {"an outcome row" if door == "run" else "the session was closed"}{tail}{library}', exit)
         self.door = door
 
 
@@ -110,7 +112,7 @@ class MercurySpawnError(MercuryError):
 class MercuryWireError(MercuryError):
     """A message on the wire was not one the package knows; ``line``, ``reason`` and ``issues`` say what was wrong, and ``sent`` is true when the message at fault is one the host was about to send."""
     def __init__(self, line: str, reason: str, row_type: str | None = None, issues: list[Issue] | None = None, exit: RunExit | None = None, *, words: str | None = None, sent: bool = False):
-        detail = '; '.join(f'{issue.path or ("row" if words is None else "value")}: {issue.message}' for issue in (issues or [])[:3])
+        detail = '; '.join(f'{issue.path}: {issue.message}' if issue.path else f'row: {issue.message}' if words is None else issue.message for issue in (issues or [])[:3])
         opening = words if words is not None else f'a stdout line is not a row or message the package knows ({reason}{f" {row_type}" if row_type else ""})'
         super().__init__(f'{opening}{f": {detail}" if detail else ""}', exit)
         self.line = line
@@ -118,3 +120,13 @@ class MercuryWireError(MercuryError):
         self.row_type = row_type
         self.issues: list[Issue] = issues or []
         self.sent = sent
+
+
+def params_error(method: str, params: Any, issues: list[Issue]) -> MercuryWireError:
+    return MercuryWireError(json.dumps(params, default=repr), 'invalid', method, issues, words=f'{method}: the params are not what the method takes', sent=True)
+
+
+def input_row_error(row: Any, reason: str, type: str | None, issues: list[Issue]) -> MercuryWireError:
+    types = ', '.join(INPUT_ROW_TYPES)
+    words = f'the {type} row is not what Mercury takes' if reason == 'invalid' else f'{json.dumps(type)} is not a type of input row ({types})' if reason == 'unknown_type' else f'an input row is an object with a type ({types})'
+    return MercuryWireError(json.dumps(row, default=repr), reason, type, issues, words=words, sent=True)

@@ -13,7 +13,7 @@ import weakref
 from dataclasses import dataclass, field, replace
 from difflib import get_close_matches
 from typing import TYPE_CHECKING, Any, Callable, AsyncIterable, AsyncIterator, Literal, Generic, Mapping, Sequence, TypedDict, TypeVar, Unpack, cast, overload
-from .errors import MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryUsageError, MercuryWireError, RunExit
+from .errors import MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryUsageError, MercuryWireError, RunExit, input_row_error
 from .generated import InputRow, OutcomeRow, SessionRow, TypedOutcome, MAX_LINE_BYTES, PermissionMode, EffortLevel, InputBlock, PromptRowOptions, ShellRowOptions, NoteRowOptions
 from .framing import CUT_GRACE, CUT_LINE, read_lines
 from .executable import executable_of
@@ -548,7 +548,7 @@ class MercuryRun(Settles):
         """Write one input row to a run started with ``input='rows'``."""
         if 'exit' in self._settled or self.child.returncode is not None or self.options.input != 'rows' or self._stdin.is_closing(): raise MercuryError('input rows is not open')
         read = input_row_of(row)
-        if not read.ok: raise MercuryWireError(json.dumps(row), read.reason or 'invalid', read.type, read.issues)
+        if not read.ok: raise input_row_error(row, read.reason or 'invalid', read.type, read.issues)
         try:
             self._stdin.write((json.dumps(row) + '\n').encode())
             await self._stdin.drain()

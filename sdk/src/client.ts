@@ -7,7 +7,7 @@ import { readAgentDefs, serveTools, withTools, type AgentDefinition, type ToolDe
 import { callListeners, capRows, endChild, missingCwd, track, unlimitedSignal } from './lifecycle.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { EffortLevel, PermissionMode } from './door.js'
-import { MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryUsageError, MercuryWireError, type RunExit } from './errors.js'
+import { inputRowError, MercuryError, MercuryExitError, MercuryRefusal, MercurySpawnError, MercuryUsageError, MercuryWireError, type RunExit } from './errors.js'
 import { inputRowOf, isMainThread, mainThreadStep, parseRow, turnOpened, type StreamRow } from './parse.js'
 import type { InputBlock, InputRow, ModelUsageRow, PromptRow, ShellRow, NoteRow, OutcomeRow, SessionRow, TurnRow, Usage } from './rows.js'
 
@@ -322,7 +322,7 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
     await this.ready
     if (this.#settled || this.child.exitCode !== null || this.child.signalCode !== null || !this.#streaming || this.child.stdin!.writableEnded || this.child.stdin!.destroyed) return Promise.reject(new MercuryError('input rows is not open', null))
     const read = inputRowOf(row)
-    if (!read.ok) return Promise.reject(new MercuryWireError(JSON.stringify(row), read.reason, read.type, read.issues, null))
+    if (!read.ok) return Promise.reject(inputRowError(row, read))
     return new Promise((resolve, reject) => this.child.stdin!.write(JSON.stringify(row) + '\n', error => { if (error) reject(new MercuryError(error.message, null, { cause: error })); else { this.#sent++; resolve() } }))
   }
 

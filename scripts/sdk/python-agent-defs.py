@@ -36,9 +36,9 @@ def the_table():
 def what_the_package_alone_refuses():
     for agent_defs, words in (
         *(({'probe': {**BASE, key: ['Bash']}}, f'an agent definition is not valid: agent_defs.probe.{key}: the key is {right}') for key, right in (('disallowed_tools', 'disallowedTools'), ('max_turns', 'maxTurns'), ('permission_mode', 'permissionMode'), ('output-schema', 'outputSchema'), ('maxturns', 'maxTurns'), ('Tools', 'tools'))),
-        ('{"probe": {}}', 'an agent definition is not valid: agent_defs: expected object, found string'),
+        ('{"probe": {}}', 'an agent definition is not valid: agent_defs: expected object, found string "{\\"probe\\": {}}"'),
         ([BASE], 'an agent definition is not valid: agent_defs: expected object, found array'),
-        ({'reader': {'descripton': 'Reads', 'prompt': 'x'}, 'writer': {**BASE, 'maxTurns': 'three'}}, 'an agent definition is not valid: agent_defs.reader.description: required (the definition has the keys descripton, prompt); agent_defs.writer.maxTurns: expected integer, found string'),
+        ({'reader': {'descripton': 'Reads', 'prompt': 'x'}, 'writer': {**BASE, 'maxTurns': 'three'}}, 'an agent definition is not valid: agent_defs.reader.description: required (the definition has the keys descripton, prompt); agent_defs.writer.maxTurns: expected integer, found string "three"'),
     ):
         answer = said(agent_defs)
         assert answer == words, f'{json.dumps(agent_defs)}: {answer}'
@@ -59,7 +59,7 @@ def any_sequence_is_a_list():
 
 
 def define_agent_says_its_own_words():
-    for definition, words in (({'descripton': 'Reads', 'prompt': 'x'}, 'an agent definition is not valid: description: required (the definition has the keys descripton, prompt)'), ({}, 'an agent definition is not valid: description: required (the definition has no keys); prompt: required (the definition has no keys)'), ({**BASE, 'prompt': ''}, 'an agent definition is not valid: prompt: expected text, found an empty string'), ({**BASE, 'max_turns': 3}, 'an agent definition is not valid: max_turns: the key is maxTurns'), ('Reads', 'an agent definition is not valid: the definition: expected object, found string'), ({**BASE, 'maxTurns': 0}, 'an agent definition is not valid: maxTurns: expected at least 1, found 0')):
+    for definition, words in (({'descripton': 'Reads', 'prompt': 'x'}, 'an agent definition is not valid: description: required (the definition has the keys descripton, prompt)'), ({}, 'an agent definition is not valid: description: required (the definition has no keys); prompt: required (the definition has no keys)'), ({**BASE, 'prompt': ''}, 'an agent definition is not valid: prompt: expected text, found an empty string'), ({**BASE, 'max_turns': 3}, 'an agent definition is not valid: max_turns: the key is maxTurns'), ('Reads', 'an agent definition is not valid: the definition: expected object, found string "Reads"'), ({**BASE, 'maxTurns': 0}, 'an agent definition is not valid: maxTurns: expected at least 1, found 0')):
         try: define_agent(definition)
         except ValueError as error: assert str(error) == words, error
         else: raise AssertionError(f'define_agent took {definition}')
