@@ -6,7 +6,7 @@ import type { StreamRow } from './parse.js'
 
 const live = new Set<ChildProcess>()
 let hooked = false
-const SIDE_EVENTS = ['stderr', 'error', 'end']
+const SIDE_EVENTS = ['stderr', 'error', 'end', 'warning']
 
 const listenerError = (type: string, error: unknown): MercuryError => (error instanceof MercuryError && !SIDE_EVENTS.includes(type) ? error : new MercuryError(`a listener for ${type} raised ${error instanceof Error ? error.constructor.name : typeof error}: ${error instanceof Error ? error.message : String(error)}`, null, { cause: error }))
 

@@ -49,7 +49,9 @@ async def asked(asks, handler, drive, listen=True):
     async with await start_fixture_server({'validate': False, 'methods': {'initialize': [{'result': INIT}], 'session/facts': [{'result': {}, 'after': asks}, {'result': {'alive': True}}]}}) as fixture:
         async with await connect(mercury=fixture.mercury, on_permission_request=handler) as session:
             told = []
-            if listen: session.on('error', told.append)
+            failed = []
+            if listen: session.on('warning', told.append)
+            session.on('error', failed.append)
             await session.facts()
             ids = [ask['id'] for ask in asks]
             def answers(): return {message['id']: message for message in fixture.received if 'method' not in message and message.get('id') in ids}
@@ -58,6 +60,7 @@ async def asked(asks, handler, drive, listen=True):
                 await asyncio.sleep(0.01)
             drive(answers(), told)
             assert await settled(session.facts()) == {'alive': True}, 'the session no longer answers'
+            assert failed == [], f'the error event of a session that goes on was emitted: {failed}'
 
 
 async def an_echo_is_answered():
@@ -104,6 +107,25 @@ async def an_ask_the_package_does_not_know():
     await asked([tool(7, kind='command'), {'jsonrpc': '2.0', 'id': 8, 'method': 'host/teleport', 'params': {'to': 'orbit'}}], handler, drive)
 
 
+async def a_failure_that_ends_the_session():
+    broken = {'jsonrpc': '2.0', 'method': 'row', 'params': {'seq': 2, 'timestamp': '2000-01-01T00:00:00.000Z', 'session_id': 's', 'type': 'wait'}}
+    async with await start_fixture_server({'validate': False, 'methods': {'initialize': [{'result': INIT}], 'session/facts': [{'result': {}, 'after': [tool(7, kind='command')]}, {'result': {}, 'after': [broken]}]}}) as fixture:
+        session = await connect(mercury=fixture.mercury, on_permission_request=lambda request, context: {'outcome': 'deny', 'message': 'no'})
+        warned, failed = [], []
+        session.on('warning', warned.append)
+        session.on('error', failed.append)
+        await session.facts()
+        for _ in range(300):
+            if any('method' not in message and message.get('id') == 7 for message in fixture.received): break
+            await asyncio.sleep(0.01)
+        assert failed == [], failed
+        await session.facts()
+        await session.exit
+        assert len(warned) == 1 and isinstance(warned[0], MercuryWireError) and str(warned[0]).startswith('the runner sent a permission/request this package cannot read'), warned
+        assert len(failed) == 1 and isinstance(failed[0], MercuryWireError) and str(failed[0]).startswith('a stdout line is not a row or message the package knows (invalid wait)'), failed
+        assert await settled(session.facts()) is failed[0]
+
+
 async def a_list_of_one_reads_its_next_value():
     full = {'accepted': False, 'reason': 'full'}
     kit = {'applied': False, 'connected': [], 'disconnected': [], 'errors': {'docs': 'unreachable'}}
@@ -129,9 +151,10 @@ def the_reading_of_what_is_received():
 
 
 check('a handler that hands back the suggestions it was given is answered as it answered, a destination and a suggestion the package does not list among them', an_echo_is_answered)
-check('an answer that is not what the method takes is told to the runner and to the host, which hears it on the error event, and the session goes on', a_refused_answer_is_told)
-check('with no error listener a refused answer is a logged warning', with_no_listener_it_is_logged)
+check('an answer that is not what the method takes is told to the runner and to the host, which hears it on the warning event and never on error, and the session goes on', a_refused_answer_is_told)
+check('with no warning listener a refused answer is a logged warning', with_no_listener_it_is_logged)
 check('an ask of a kind the package does not know and a request it does not know never reach a handler, and the host hears that each came', an_ask_the_package_does_not_know)
+check('a failure that ends the session is heard on error and never on warning', a_failure_that_ends_the_session)
 check('a prompt that is not accepted for a reason the package does not list reads as not accepted, a constant that is a list of one reads its other value, and the session lives', a_list_of_one_reads_its_next_value)
 check('a constant of the protocol stays exact: a runner that answers another protocol ends connect', a_constant_of_the_protocol_stays_exact)
 check('the reading of what is received: every telling field of a union is weighed, a list of one beside it reads another value of its kind, and a number stays exact', the_reading_of_what_is_received)

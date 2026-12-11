@@ -24,18 +24,21 @@ const settled = <T>(promise: Promise<T>): Promise<unknown> => promise.then(value
 const tool = (id: number, extra: Record<string, unknown> = {}): FixtureMessage => ({ jsonrpc: '2.0', id, method: 'permission/request', params: { kind: 'tool', tool_use_id: `t${id}`, tool_name: 'Bash', input: { command: 'ls' }, ...extra } })
 const rule = (extra: Record<string, unknown>): Record<string, unknown> => ({ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'ls' }], behavior: 'allow', destination: 'localSettings', ...extra })
 type Answer = { id?: unknown; result?: unknown; error?: { code: number; message: string } }
-async function asked(asks: FixtureMessage[], options: Parameters<typeof connect>[0], drive: (session: MercurySession, answers: Map<unknown, Answer>, told: unknown[]) => void | Promise<void>, listen = true): Promise<void> {
+async function asked(asks: FixtureMessage[], options: Parameters<typeof connect>[0], drive: (session: MercurySession, answers: Map<unknown, Answer>, told: unknown[], failed: unknown[]) => void | Promise<void>, listen = true): Promise<void> {
   const fixture = await startFixtureServer({ validate: false, methods: { initialize: [{ result: init }], 'session/facts': [{ result: {}, after: asks }, { result: { alive: true } }] } } as Fixture)
   try {
     const session = await connect({ ...options, mercury: fixture.mercury })
     try {
       const told: unknown[] = []
-      if (listen) session.on('error', error => { told.push(error) })
+      const failed: unknown[] = []
+      if (listen) session.on('warning', warning => { told.push(warning) })
+      session.on('error', error => { failed.push(error) })
       await session.facts()
       const answers = (): Answer[] => fixture.received.filter(message => message.method === undefined && asks.some(ask => ask.id === message.id)) as Answer[]
       for (let i = 0; i < 300 && answers().length < asks.length; i++) await new Promise(done => setTimeout(done, 10))
-      await drive(session, new Map(answers().map(answer => [answer.id, answer])), told)
+      await drive(session, new Map(answers().map(answer => [answer.id, answer])), told, failed)
       assert.deepEqual(await settled(session.facts()), { alive: true }, 'the session no longer answers')
+      assert.deepEqual(failed.map(String), [], 'the error event of a session that goes on was emitted')
     } finally { await session.close() }
   } finally { await fixture.close() }
 }
@@ -48,7 +51,7 @@ await check('a handler that hands back the suggestions it was given is answered 
     assert.deepEqual(warnings, [])
   })
 })
-await check('an answer that is not what the method takes is told to the runner and to the host, which hears it on the error event, and the session goes on', async () => {
+await check('an answer that is not what the method takes is told to the runner and to the host, which hears it on the warning event and never on error, and the session goes on', async () => {
   const suggestions = [rule({ destination: 'managedSettings' })]
   const answers = [{ outcome: 'alow' }, { outcome: 'allow', rules: [rule({ destination: 'elsewhere' })] }, { outcome: 'allow', rules: [{ type: 'teleport' }] }]
   await asked(answers.map((_, index) => tool(7 + index, { suggestions })), { onPermissionRequest: (_, context) => answers[context.id - 7] as never }, (_, sent, told) => {
@@ -61,7 +64,7 @@ await check('an answer that is not what the method takes is told to the runner a
     assert.deepEqual(warnings, [])
   })
 })
-await check('with no error listener a refused answer is a warning of the process', async () => {
+await check('with no warning listener a refused answer is a warning of the process', async () => {
   await asked([tool(7)], { onPermissionRequest: () => ({ outcome: 'alow' }) as never }, (_, sent) => {
     assert.equal(sent.get(7)?.error?.code, -32603)
     assert(warnings.some(warning => warning.startsWith(`MercuryWireError: ${REFUSED}`)), JSON.stringify(warnings))
@@ -79,6 +82,27 @@ await check('an ask of a kind the package does not know and a request it does no
       'the runner asked host/teleport, which is not a request this package knows, and was told so',
     ])
   })
+})
+await check('a failure that ends the session is heard on error and never on warning', async () => {
+  const broken: FixtureMessage = { jsonrpc: '2.0', method: 'row', params: { seq: 2, timestamp: '2000-01-01T00:00:00.000Z', session_id: 's', type: 'wait' } }
+  const fixture = await startFixtureServer({ validate: false, methods: { initialize: [{ result: init }], 'session/facts': [{ result: {}, after: [tool(7, { kind: 'command' })] }, { result: {}, after: [broken] }] } } as Fixture)
+  try {
+    const session = await connect({ mercury: fixture.mercury, onPermissionRequest: () => ({ outcome: 'deny', message: 'no' }) })
+    const warned: unknown[] = []
+    const failed: unknown[] = []
+    session.on('warning', warning => { warned.push(warning) })
+    session.on('error', error => { failed.push(error) })
+    await session.facts()
+    for (let i = 0; i < 300 && !fixture.received.some(message => message.method === undefined && message.id === 7); i++) await new Promise(done => setTimeout(done, 10))
+    assert.deepEqual(failed.map(String), [])
+    await session.facts()
+    await session.exit
+    assert.equal(warned.length, 1, warned.map(String).join('\n'))
+    assert(warned[0] instanceof MercuryWireError && warned[0].message.startsWith('the runner sent a permission/request this package cannot read'), String(warned[0]))
+    assert.equal(failed.length, 1, failed.map(String).join('\n'))
+    assert(failed[0] instanceof MercuryWireError && failed[0].message.startsWith('a stdout line is not a row or message the package knows (invalid wait)'), String(failed[0]))
+    assert.equal(await settled(session.facts()), failed[0])
+  } finally { await fixture.close() }
 })
 await check('a prompt that is not accepted for a reason the package does not list reads as not accepted, a constant that is a list of one reads its other value, and the session lives', async () => {
   const full = { accepted: false, reason: 'full' }
@@ -133,4 +157,4 @@ if (failures.length > 0) {
   console.error(`FAIL these checks failed: ${JSON.stringify(failures)}; an ask is read and answered in sdk/src/runner.ts and sdk-py/src/mercury_cli_sdk/runner.py (_answer), by the readings of sdk/src/validate.ts and sdk-py/src/mercury_cli_sdk/parse.py`)
   process.exit(1)
 }
-console.log('PASS what a handler hands back of what the runner asked is read as it was received, an answer the package refuses and an ask it cannot read are told to the host, and a list of one reads its next value, in both languages')
+console.log('PASS what a handler hands back of what the runner asked is read as it was received, an answer the package refuses and an ask it cannot read are told to the host on the warning event while error stays the end of a session, and a list of one reads its next value, in both languages')

@@ -110,6 +110,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
   on(type: 'stderr', listener: (chunk: string) => void): this
   on(type: 'error', listener: (error: MercuryError) => void): this
   on(type: 'notification', listener: (message: { method: string; params: unknown }) => void): this
+  on(type: 'warning', listener: (warning: MercuryError) => void): this
   on(type: string, listener: (value: any) => void): this {
     if (!this.#listeners.has(type)) this.#listeners.set(type, new Set())
     this.#listeners.get(type)!.add(listener)
@@ -122,9 +123,9 @@ export class MercurySession implements AsyncIterable<StreamRow> {
       else this.#fail(error)
     })
   }
-  #tell(error: MercuryError): void {
-    if ((this.#listeners.get('error')?.size ?? 0) > 0) this.#emit('error', error)
-    else process.emitWarning(error)
+  #tell(warning: MercuryError): void {
+    if ((this.#listeners.get('warning')?.size ?? 0) > 0) this.#emit('warning', warning)
+    else process.emitWarning(warning)
   }
   #write(value: unknown): void {
     if (this.#closing) throw new MercuryConnectionError('session is closing or closed; connect a new session before sending requests', null)
