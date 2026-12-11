@@ -11,13 +11,18 @@ requireDist()
 const CAPTURE_DIR = process.env.MERCURY_WAITING_CALL_CAPTURE_DIR ?? null
 if (CAPTURE_DIR) mkdirSync(CAPTURE_DIR, { recursive: true })
 
+type Say = { check: (label: string, cond: boolean, detail?: string) => void; section: (title: string) => void }
 let failures = 0
-function check(label: string, cond: boolean, detail = ''): void {
-  if (!cond) failures++
-  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail.slice(0, 500)}` : ''}`)
-}
-function section(t: string): void {
-  console.log('\n' + '─'.repeat(76) + '\n' + t)
+async function told(leg: (say: Say) => Promise<void>): Promise<string> {
+  const lines: string[] = []
+  await leg({
+    check: (label, cond, detail = '') => {
+      if (!cond) failures++
+      lines.push(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail.slice(0, 500)}` : ''}`)
+    },
+    section: title => lines.push('\n' + '─'.repeat(76) + '\n' + title),
+  })
+  return lines.join('\n')
 }
 const flat = (rows: string[]): string => rows.map(r => r.replace(/\s+$/, '')).join('\n')
 const callRows = (rows: string[], words: string[]): string => rows.filter(r => words.some(w => r.includes(w))).map(r => r.trim().slice(0, 140)).join(' | ') || '(no such row)'
@@ -37,7 +42,7 @@ type Call = { name: string; input: Record<string, unknown> }
 
 const OLDER_CAUSE = 'a daemon from before tool_start rows writes its progress file with no `started`, and the screen must then read every call without a result as begun, as it did before: progressStarts in src/engine/connector/seatProjections.ts, read by LivePart in src/engine/connector/daemon/live.ts and by startedCallsOf in src/screen/concourse/workerTranscriptFold.ts'
 
-async function olderDaemonLeg(): Promise<void> {
+async function olderDaemonLeg({ check, section }: Say): Promise<void> {
   section('§ A daemon from before this change writes its progress file with no `started`: a call without a result reads as begun, with its clock and its progress line, in the live view and in the concourse mirror')
   const dir = mkdtempSync(join(tmpdir(), 'older-daemon-'))
   const previous = process.env.MERCURY_DAEMON_DIR
@@ -131,11 +136,12 @@ function arena(calls: Call[], samples: Array<{ ms: number }>, seconds: number): 
     ],
     anchor: null,
     seconds,
+    endOnWalk: true,
     keep: true,
   })
 }
 
-async function waitsLeg(): Promise<void> {
+async function waitsLeg({ check, section }: Say): Promise<void> {
   section(`§ ${COLS}x${ROWS}: Sleep 10s and a Bash call in one message; the Bash call waits behind the Sleep and must read as waiting, not running`)
   const run = await arena(
     [{ name: 'Sleep', input: { seconds: 10 } }, { name: 'Bash', input: { command: 'echo two-done > two.txt', description: 'Write two.txt' } }],
@@ -162,7 +168,7 @@ async function waitsLeg(): Promise<void> {
   }
 }
 
-async function clockLeg(): Promise<void> {
+async function clockLeg({ check, section }: Say): Promise<void> {
   section(`§ ${COLS}x${ROWS}: a twelve-second Bash call and Sleep 16s in one message; the Sleep waits, then its clock counts from its own start`)
   const run = await arena(
     [{ name: 'Bash', input: { command: 'sleep 12 && echo one-done > one.txt', description: 'Wait twelve seconds' } }, { name: 'Sleep', input: { seconds: 16 } }],
@@ -200,9 +206,8 @@ async function clockLeg(): Promise<void> {
   }
 }
 
-await olderDaemonLeg()
-await waitsLeg()
-await clockLeg()
+console.log(await told(olderDaemonLeg))
+console.log((await Promise.all([told(waitsLeg), told(clockLeg)])).join('\n'))
 
 console.log(`\n${failures === 0 ? '✅ waiting-call-says-it-waits PROVEN' : `❌ ${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)
