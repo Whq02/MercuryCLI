@@ -36,6 +36,10 @@ const END = '\x1b[F'
 const ENTER = '\r'
 const RULE = 'Bash(node -p 42)'
 const HINT = 'what to change: a start card is rendered with renderCard (src/screen/renderer/screenInstance.tsx) from showSetupDialog in src/boot/setupScreens.tsx and from src/screen/mcp/mcpServerApproval.tsx; the keys read before its first frame are dropped in src/screen/renderer/elements/AppInputLoop.ts'
+const HINT_LEAVE = 'what to change: dispatchBatch in src/screen/renderer/elements/AppInputLoop.ts hands Ctrl-C and Ctrl-D on while a card is unpainted (leavesMercury), so the card\'s exit chord hears them'
+const CTRL_C = '\x03'
+const CTRL_D = '\x04'
+const STOPPED = 'Setup stopped. Run mercury again to finish.'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -45,7 +49,7 @@ function check(label: string, cond: boolean, detail = ''): void {
 const section = (title: string): void => console.log('\n' + '─'.repeat(76) + '\n' + title)
 
 type Grid = Array<Array<{ c: string }>>
-type Start = { status: number | null; marks: Map<string, string[]>; final: string[] }
+type Start = { status: number | null; ended: string; marks: Map<string, string[]>; final: string[] }
 const rowsOf = (grid: Grid): string[] => grid.map(row => row.map(cell => cell.c || ' ').join('').replace(/\s+$/, ''))
 const shows = (rows: string[] | undefined, words: string): boolean => rows !== undefined && rows.some(row => row.includes(words))
 const shown = (rows: string[] | undefined): string => (rows ?? ['nothing captured']).filter(row => row !== '').join(' | ')
@@ -82,12 +86,12 @@ async function start(tag: string, home: string, cwd: string, sends: unknown[], r
       done(code)
     })
   })
-  const payload = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as { grid?: Grid; marks?: Array<{ label: string; grid: Grid }> }) : {}
+  const payload = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as { grid?: Grid; marks?: Array<{ label: string; grid: Grid }>; endReason?: string }) : {}
   const marks = new Map((payload.marks ?? []).map(mark => [mark.label, rowsOf(mark.grid)]))
   const final = payload.grid ? rowsOf(payload.grid) : []
   if (FRAMES !== null) for (const [label, rows] of [...marks, ['final', final] as const]) writeFileSync(join(FRAMES, `${tag}-${label}.txt`), rows.join('\n') + '\n')
   reapDaemonFoldersSync([join(home, 'daemon')])
-  return { status, marks, final }
+  return { status, ended: payload.endReason ?? 'no capture', marks, final }
 }
 
 type Card = { title: string; opensOn: string; typedAtOnce: string; typedLater: string; move: string; movedTo: string }
@@ -156,6 +160,16 @@ try {
     readCard('Enter', mcp, run)
     const written = join(at.cwd, '.mercury', 'settings.local.json')
     check('Enter: no MCP server is approved for the project', !existsSync(written), `.mercury/settings.local.json was written: ${existsSync(written) ? readFileSync(written, 'utf8').slice(0, 300) : ''} · ${HINT}`)
+  }
+
+  section('§4 the keys that leave are heard before the card is painted: Ctrl-C twice, or Ctrl-D twice, closes Mercury and trusts nothing')
+  for (const [name, key] of [['Ctrl-C twice', CTRL_C], ['Ctrl-D twice', CTRL_D]] as const) {
+    const at = world(`leave-${key === CTRL_C ? 'c' : 'd'}`, false)
+    const run = await start(`leave-${key === CTRL_C ? 'c' : 'd'}`, at.home, at.cwd, [{ requireAwait: true, awaitRaw: KEYS_READ, data: key + key, mark: 'typed-at-once' }], STOPPED, 100, true)
+    const config = readFileSync(join(at.home, '.mercury.json'), 'utf8')
+    check(`${name}: typed with no card on the screen yet`, run.marks.has('typed-at-once') && !shows(run.marks.get('typed-at-once'), 'Trust this folder?'), `the screen at the keys: ${shown(run.marks.get('typed-at-once'))}`)
+    check(`${name}: Mercury closes and says ${JSON.stringify(STOPPED)}`, run.ended === 'eof' && shows(run.final, STOPPED), `the capture ended by ${run.ended}; the last screen: ${shown(run.final).slice(0, 500)} · ${HINT_LEAVE}`)
+    check(`${name}: the folder is not trusted`, !config.includes('hasTrustDialogAccepted') && !config.includes(at.cwd), `the home's config: ${config.replace(/\s+/g, ' ').slice(0, 400)} · ${HINT_LEAVE}`)
   }
 } finally {
   removeScratch(scratch)

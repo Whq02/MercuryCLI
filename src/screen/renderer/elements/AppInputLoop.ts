@@ -87,6 +87,10 @@ function isActingNamedKey(atom: ParsedInput): boolean {
   return name !== 'wheelup' && name !== 'wheeldown' && name !== 'mouse'
 }
 
+function leavesMercury(key: ParsedKey): boolean {
+  return key.ctrl && !key.meta && (key.name === 'c' || key.name === 'd')
+}
+
 function isDragMotion(atom: ParsedInput): boolean {
   return (
     atom.kind === 'mouse' &&
@@ -348,7 +352,7 @@ export class AppInputLoop {
         this.host.onSuspend()
         continue
       }
-      if (chunkConsumed || unseen) continue
+      if (chunkConsumed || (unseen && !leavesMercury(item))) continue
 
       this.handleRawInput(atom)
       const alternateWheel = atom !== rawAtoms[i] && instance?.isMouseTrackingEnabled() === true
