@@ -1,7 +1,7 @@
 import { loadNativePack } from '../native/loader.js'
 import { ownSessionJob, sessionJobMaker, sessionJobPrefix, type SessionJobMaker } from './sessionJobName.js'
 
-export { ownSessionJob, sessionOfJob } from './sessionJobName.js'
+export { ownSessionJob, sessionJobMaker, sessionOfJob } from './sessionJobName.js'
 
 export type SessionJobs = { names: string[] } | { reason: string }
 

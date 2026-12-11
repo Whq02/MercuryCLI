@@ -9,7 +9,7 @@ import { processArguments, processHome } from './peerProcess.js'
 import { SHELL_PARENT_GUARD } from '../shell/parentGuard.js'
 import { powerShellPath } from '../shell/powershellDetection.js'
 import { inspectSessionArgs } from '../../boot/sessionArgs.js'
-import { sessionJobsHolding, sessionOfJob } from './sessionJob.js'
+import { sessionJobMaker, sessionJobsHolding, sessionOfJob } from './sessionJob.js'
 
 const ANCESTOR_DEPTH = 64
 const READ_TIMEOUT_MS = 5000
@@ -123,12 +123,33 @@ async function insideMercury(): Promise<string | null> {
   if (process.platform === 'win32') {
     const jobs = sessionJobsHolding(process.pid)
     if ('reason' in jobs) return `whether it runs under a Mercury session cannot be told (${jobs.reason})`
-    return jobs.names[0] === undefined ? null : `it runs under Mercury session ${sessionOfJob(jobs.names[0])}`
+    const holder = (await jobsAboveTheAnswerer(jobs.names))[0]
+    return holder === undefined ? null : `it runs under Mercury session ${sessionOfJob(holder)}`
   }
   const table = await processTable()
   if (table === null) return UNREADABLE
   const place = await answeredFrom(table)
   return (await underThisHome(table, place)) ?? insideOf(table, place)
+}
+
+function starterOnRecord(job: string): boolean {
+  const maker = sessionJobMaker(job)
+  const recorded = maker === null ? undefined : recordedSessionStarts().get(maker.pid)
+  if (maker === null || recorded === undefined || maker.madeAtMs > recorded.startedAt + START_CLOCK_SLACK_MS) return false
+  const held = sessionJobsHolding(maker.pid)
+  return 'names' in held && held.names.includes(job)
+}
+
+async function jobsAboveTheAnswerer(jobs: readonly string[]): Promise<readonly string[]> {
+  if (process.argv[1] === undefined || inspectSessionArgs(process.argv.slice(2)).command !== 'runner') return jobs
+  const host = process.ppid
+  const aboveHost = jobs.filter(job => sessionOfJob(job) !== host).sort((a, b) => (sessionJobMaker(b)?.madeAtMs ?? 0) - (sessionJobMaker(a)?.madeAtMs ?? 0))
+  if (aboveHost.length === jobs.length) return jobs
+  const argv = await processArgv(host)
+  const program = basename(process.argv[1])
+  const at = argv === null ? -1 : argv.findIndex(word => basename(word) === program)
+  if (argv === null || at < 0 || inspectSessionArgs(argv.slice(at + 1)).command !== 'daemon') return jobs
+  return aboveHost[0] !== undefined && starterOnRecord(aboveHost[0]) ? aboveHost.slice(1) : aboveHost
 }
 
 async function answeredFrom(table: Map<number, ProcessRow>): Promise<number> {
