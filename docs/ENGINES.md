@@ -374,11 +374,12 @@ itself as another client to reach it.
 Zen rows are persisted as `zen/<model-id>` and come from the gateway's live
 `GET /zen/v1/models` list, joined with Mercury's recorded pins (display name,
 context window, output ceiling, prices, effort vocabulary, observed from
-**2026-10-09** to **2026-12-09** on the vendor's [models page](https://opencode.ai/docs/console/models/) and
+**2026-10-09** to **2026-12-11** on the vendor's [models page](https://opencode.ai/docs/console/models/) and
 its model metadata). The vendor lists each model under one native API, and this
 build sends each row in that shape: its **chat-completions** shape (GLM, Kimi,
-DeepSeek, MiniMax, Mistral Large 4, Qwen3.8 Max, Amazon Ergo 1.0, Big Pickle
-and the free models) and its **Responses** shape (GPT, Grok, Muse Spark and Muse Wonder rows); rows
+DeepSeek, MiniMax, Mistral Large 4, Qwen3.8 Max and Omni Flash, Amazon Ergo 1.0,
+Big Pickle and the free models listed on it) and its **Responses** shape (GPT,
+Grok, Muse Ember with its free row, Muse Spark and Muse Wonder rows); rows
 native to the Anthropic Messages or Gemini APIs are not listed
 on this road, and an id outside the list is refused like any other unlisted
 id. A live-listed id without a pin rides the chat-completions shape under its
