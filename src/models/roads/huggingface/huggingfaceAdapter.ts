@@ -93,11 +93,6 @@ function resolveHuggingfaceModel(_modelClass: ProviderModelClass): ProviderModel
   return null
 }
 
-function buildHuggingfaceLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error(
-    'seat: provider huggingface has no SEAT runtime — roster seats stay Anthropic; Hugging Face specialists dispatch through the AgentTool engine path',
-  )
-}
 
 export const huggingfaceProviderAdapter: ProviderAdapter = {
   id: 'huggingface',
@@ -106,5 +101,4 @@ export const huggingfaceProviderAdapter: ProviderAdapter = {
   describe: describeHuggingfaceProvider,
   listModels: listHuggingfaceModels,
   resolveModel: resolveHuggingfaceModel,
-  buildLaunchPatch: buildHuggingfaceLaunchPatch,
 }

@@ -568,7 +568,12 @@ sent, so the server's model limit applies without reserving a large token
 estimate before the turn runs. Cached input has the same price as fresh
 input. `/usage` counts session tokens and spend and reports observed retry
 waits; account credits and limits are shown in the cloud console. Trial
-and paid accounts have different context and rate limits. Sources read
+and paid accounts have different context and rate limits, and the API does
+not say which a key is on: Mercury starts from the paid tier's context window
+(131,072 tokens; the Free Trial serves 65,536). On any provider, when a
+request is refused for length and the refusal states a limit, Mercury folds
+the conversation, sends the turn again, works within that limit on that model
+and credential until it restarts, and says so once. Sources read
 **2026-10-18**: [API reference](https://inference-docs.cerebras.ai/api-reference/chat-completions),
 [models](https://inference-docs.cerebras.ai/models/overview),
 [reasoning](https://inference-docs.cerebras.ai/capabilities/reasoning),
@@ -790,9 +795,10 @@ reason after the status, as every chat refusal is.
 
 A retired DeepSeek id resolves to its current one wherever a model id is
 read (a saved setting, `MERCURY_MODEL`, `/model`, or a crewmate's model)
-and paints as the current id: `deepseek-v4-flash` and
-`deepseek-v4-flash-vision-exp` are `deepseek-flash`, and
-the wire is sent the current id.
+and paints as the current id: `deepseek-v4-flash`,
+`deepseek-v4-flash-vision-exp`, `deepseek-chat` and `deepseek-reasoner` are
+`deepseek-flash`, and the wire is sent the current id. Thinking follows the
+session's own setting, as it did under the older names.
 
 ## Built-in key hosts
 

@@ -37,11 +37,8 @@ function resolveDevinModel(_modelClass: ProviderModelClass): ProviderModelRef | 
   return null
 }
 
-function buildDevinLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error('seat: provider devin has no SEAT runtime — Devin specialists dispatch through the AgentTool engine path')
-}
 
 export const devinProviderAdapter: ProviderAdapter = {
   id: 'devin', transport: 'devin-connect', status: devinStatus,
-  describe: describeDevinProvider, listModels: listDevinModels, resolveModel: resolveDevinModel, buildLaunchPatch: buildDevinLaunchPatch,
+  describe: describeDevinProvider, listModels: listDevinModels, resolveModel: resolveDevinModel,
 }

@@ -18,6 +18,7 @@ import { isTemporaryStreamFault } from '../../temporaryStreamError.js'
 import type { Options } from '../../anthropic/streamCore.js'
 import { type EffortStampV1 } from '../../../effort/effortStamp.js'
 import { isKimiK3WireModel, kimiReplayProjection } from '../kimiReplay.js'
+import { joinReasoningDetails, keepReasoningDetails } from '../../openrouter/openrouterReasoningDetails.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import { type ApiShapedTool } from '../../zai/zaiCodec.js'
 import {
@@ -72,6 +73,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
   const preserveKimi = isKimiK3WireModel(request.model)
   let kimiReasoning: string | undefined
   let kimiContent = ''
+  const reasoningDetails: Record<string, unknown>[] = []
   let served: string | undefined
   let fault: CompatFault | undefined
   let settledOnFault: CompatCompletedToolCall[] = []
@@ -91,6 +93,9 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
     switch (event.type) {
       case 'served-model':
         served = event.model
+        break
+      case 'reasoning-details':
+        if (profile.replaysReasoningDetails === true) joinReasoningDetails(reasoningDetails, event.details)
         break
       case 'reasoning-delta': {
         w.streamedCharacters += event.text.length
@@ -319,6 +324,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
         assistant: { role: 'assistant', content: kimiContent || (accepted.length ? null : ''), ...(kimiReasoning === undefined ? {} : { reasoning_content: kimiReasoning }), ...(accepted.length ? { tool_calls: accepted.map(({ call }) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.argumentsRaw } })) } : {}) },
       }
     }
+    if (!fault && w.finish && accepted.length === completed.length && ctx.apiKey !== undefined) keepReasoningDetails(minted, reasoningDetails, { model: request.model, endpoint: requestUrl, key: ctx.apiKey })
     transport?.settle?.(minted)
     yield lastMessage
     void settleTranscriptMessage(lastMessage)

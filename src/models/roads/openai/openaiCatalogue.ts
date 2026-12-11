@@ -18,6 +18,7 @@ export const OPENAI_ADAPTER_DIGEST = 'openai-responses-adapter@1:sse-fold@1:stat
 
 import {
   gptDisplayPin,
+  gptOtherEndpointOf,
   nearestSupportedWireEffort,
   parseGptModelId,
   stripGptServedWindowSuffix,
@@ -25,9 +26,8 @@ import {
   type GptDisplayPin,
   type GptModelIdentity,
 } from '../../facts/pins/gptPins.js'
-import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { withDeadline } from '../../../platform/async/deadline.js'
 
 export {
   GPT_DISPLAY_PINS,
@@ -45,7 +45,6 @@ export type { GptDisplayPin, GptModelIdentity } from '../../facts/pins/gptPins.j
 
 
 const OPENAI_CATALOGUE_TTL_MS = 5 * 60_000
-const OPENAI_ADMISSION_READ_BOUND_MS = 5_000
 
 export interface OpenaiCatalogueSnapshot {
   sourceKind: OpenaiAccountSourceKind
@@ -144,20 +143,6 @@ export function refreshOpenaiCatalogue(
   return work
 }
 
-export async function readOpenaiCatalogueIfPending(opts?: { boundMs?: number; force?: boolean }): Promise<boolean> {
-  const account = resolveOpenaiAccount()
-  if (!account || !catalogueTrafficVerdict('openai').allowed) return false
-  const cached = getCachedOpenaiCatalogue(account.kind)
-  if (cached && (cached.models.length > 0 || !cached.lastError)) return false
-  await withDeadline(
-    refreshOpenaiCatalogue(account.kind, { force: opts?.force === true }).catch(passedOverAs(null)),
-    opts?.boundMs ?? OPENAI_ADMISSION_READ_BOUND_MS,
-    () => undefined,
-    { unref: true },
-  )
-  return true
-}
-
 export function primeOpenaiCatalogue(
   snapshot: { sourceKind: OpenaiAccountSourceKind; models: OpenaiLiveModel[]; fetchedAtMs: number },
   env: NodeJS.ProcessEnv = hostEnv(),
@@ -221,6 +206,7 @@ export type GptDisqualification =
   | { reason: 'catalogue-unavailable'; detail?: string }
   | { reason: 'not-in-live-catalogue' }
   | { reason: 'hidden-or-retired'; detail: string }
+  | { reason: 'other-endpoint'; detail: string }
   | { reason: 'not-gpt-family' }
   | { reason: 'unparseable-id' }
   | { reason: 'effort-catalogue-undecodable' }
@@ -248,6 +234,8 @@ export function evaluateGptCandidate(
     }
   }
   if (!live) return { ok: false, why: { reason: 'not-in-live-catalogue' } }
+  const otherEndpoint = gptOtherEndpointOf(canonicalId)
+  if (otherEndpoint !== undefined) return { ok: false, why: { reason: 'other-endpoint', detail: otherEndpoint } }
   const VISIBLE = new Set(['list', 'visible', 'public'])
   if (live.visibility && !VISIBLE.has(live.visibility)) {
     return { ok: false, why: { reason: 'hidden-or-retired', detail: live.visibility } }
@@ -533,7 +521,8 @@ export function readOpenaiAccountAgain(env: NodeJS.ProcessEnv = hostEnv()): { fo
     if (noteOpenaiSourceIdentity(kind, openaiSourceIdentity(kind, env))) forgotten.push(kind)
   }
   const dropped = forgetDepartedOpenaiCatalogues(env)
-  void readOpenaiCatalogueIfPending().catch(passedOverAs(false))
+  const account = resolveOpenaiAccount(env)
+  if (account) void refreshOpenaiCatalogue(account.kind, { env }).catch(passedOver)
   return { forgotten, dropped }
 }
 

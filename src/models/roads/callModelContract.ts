@@ -4,6 +4,7 @@ import type {
   Message,
   StreamEvent,
   SystemAPIErrorMessage,
+  SystemInformationalMessage,
   SystemStreamCutMessage,
 } from '../../engine/message-shapes/message.js'
 import type { SystemPrompt } from '../../engine/system-prompt/systemPromptType.js'
@@ -18,7 +19,7 @@ export type CallModelParams = {
   options: Options
 }
 
-type CallModelYield = StreamEvent | AssistantMessage | SystemAPIErrorMessage | SystemStreamCutMessage
+type CallModelYield = StreamEvent | AssistantMessage | SystemAPIErrorMessage | SystemStreamCutMessage | SystemInformationalMessage
 
 export type CallModelStream = AsyncGenerator<CallModelYield, void>
 

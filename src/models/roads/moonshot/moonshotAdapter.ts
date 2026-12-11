@@ -80,11 +80,6 @@ function resolveMoonshotModel(
   return null
 }
 
-function buildMoonshotLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error(
-    'seat: provider moonshot has no SEAT runtime — roster seats stay Anthropic; Kimi specialists dispatch through the AgentTool engine path',
-  )
-}
 
 export const moonshotProviderAdapter: ProviderAdapter = {
   id: 'moonshot',
@@ -93,5 +88,4 @@ export const moonshotProviderAdapter: ProviderAdapter = {
   describe: describeMoonshotProvider,
   listModels: listMoonshotModels,
   resolveModel: resolveMoonshotModel,
-  buildLaunchPatch: buildMoonshotLaunchPatch,
 }

@@ -14,6 +14,7 @@ import { busyRefusalFact, takesBusyLadder } from '../busyRetry.js'
 import { EMPTY_STREAM_TRIES, emptyStreamSpentWords } from '../emptyStreamRetry.js'
 import { openTurnWaitClock } from '../streamFaultPolicy.js'
 import { replayKimiHistory } from './kimiReplay.js'
+import { replayReasoningDetails } from '../openrouter/openrouterReasoningDetails.js'
 import { recordLaneBillingRefusal, recordLaneTurnSettled } from '../laneBillingState.js'
 import { captureSignInRequest, observeSignInResponse } from '../signInRefusal.js'
 import { classifyCredentialWall, credentialWallLine } from '../credentialWall.js'
@@ -107,6 +108,7 @@ export async function* compatChatCallModel(
     }
     attemptStartedAtMs = Date.now()
     if (!toolsInPrompt) request.messages = replayKimiHistory(mappedMessages, preparedMessages, wireModel, credential.requestUrl ?? profile.requestUrl())
+    if (!toolsInPrompt && profile.replaysReasoningDetails === true && credential.apiKey !== undefined) request.messages = replayReasoningDetails(request.messages, preparedMessages, { model: wireModel, endpoint: credential.requestUrl ?? profile.requestUrl(), key: credential.apiKey })
     const signInRequest = captureSignInRequest(profile.lane, credential.apiKey)
     const notes = [...leadingNotes, ...credentialNotes(credential, messages, options.querySource)]
     const outcome = yield* streamOneCompatAttempt({

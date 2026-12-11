@@ -43,11 +43,13 @@ export type ZaiContentPart =
   | { type: 'image_url'; image_url: { url: string } }
   | { type: 'file'; file: { filename: string; file_data: string } }
   | { type: 'document_url'; document_url: string }
+  | { type: 'thinking'; thinking: Array<{ type: 'text'; text: string }> }
 
 export interface ZaiMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
   content: string | null | ZaiContentPart[]
   reasoning_content?: string
+  reasoning_details?: unknown[]
   tool_calls?: ZaiToolCall[]
   tool_call_id?: string
 }

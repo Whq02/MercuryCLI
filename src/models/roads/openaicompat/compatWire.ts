@@ -5,6 +5,7 @@ import {
   DEEPSEEK_EFFORTS,
 } from '../../facts/pins/deepseekPins.js'
 import { EFFORT_STAMP_THINKING_OFF, type EffortWireFact } from '../../effort/effortStamp.js'
+import { mintConversationCacheKey } from '../../../platform/cache-clock/cacheDomain.js'
 
 export function thinkingOffWireEffort(vocabulary: readonly string[]): string | undefined {
   if (vocabulary.length === 0) return undefined
@@ -57,6 +58,7 @@ export function buildMoonshotExtras(args: LaneExtrasArgs): Record<string, unknow
     ...(args.maxOutputTokensOverride !== undefined
       ? { max_completion_tokens: args.maxOutputTokensOverride }
       : {}),
+    ...(args.conversationKey !== undefined ? { prompt_cache_key: mintConversationCacheKey(args.conversationKey) } : {}),
   }
 }
 

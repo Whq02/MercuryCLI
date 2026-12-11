@@ -136,9 +136,6 @@ function resolveOpenaiModel(
   }
 }
 
-function buildOpenaiLaunchPatch(ref: ProviderModelRef): { model: string; effort: string } {
-  return { model: ref.model, effort: ref.effort }
-}
 
 export const openaiProviderAdapter: ProviderAdapter = {
   id: 'openai',
@@ -147,5 +144,4 @@ export const openaiProviderAdapter: ProviderAdapter = {
   describe: describeOpenaiProvider,
   listModels: listOpenaiModels,
   resolveModel: resolveOpenaiModel,
-  buildLaunchPatch: buildOpenaiLaunchPatch,
 }

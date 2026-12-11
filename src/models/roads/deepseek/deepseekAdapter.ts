@@ -112,11 +112,6 @@ function resolveDeepseekModel(
   return null
 }
 
-function buildDeepseekLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error(
-    'seat: provider deepseek has no SEAT runtime — roster seats stay Anthropic; DeepSeek specialists dispatch through the AgentTool engine path',
-  )
-}
 
 export const deepseekProviderAdapter: ProviderAdapter = {
   id: 'deepseek',
@@ -125,5 +120,4 @@ export const deepseekProviderAdapter: ProviderAdapter = {
   describe: describeDeepseekProvider,
   listModels: listDeepseekModels,
   resolveModel: resolveDeepseekModel,
-  buildLaunchPatch: buildDeepseekLaunchPatch,
 }

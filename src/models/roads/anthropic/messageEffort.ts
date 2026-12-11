@@ -2,13 +2,14 @@ import type { EffortLevel } from '../../effort/effortLadder.js'
 
 type MessageEffortStep = { after: number; effort: EffortLevel }
 
-let refusal: object | null = null
+const refusals = new Map<string, object>()
 
 export function messageEffortSteps(
+  model: string,
   rows: readonly { type: string; replyEffort?: EffortLevel }[],
   sessionEffort: string | null | undefined,
 ): MessageEffortStep[] {
-  if (refusal !== null) return []
+  if (refusals.has(model)) return []
   const steps: MessageEffortStep[] = []
   let standing = sessionEffort
   rows.forEach((row, after) => {
@@ -37,11 +38,17 @@ function isMessageEffortRow(row: unknown): boolean {
   return typeof row === 'object' && row !== null && 'role' in row && row.role === 'system' && 'output_config' in row
 }
 
-export function noteMessageEffortRefusal(messages: readonly unknown[], error: unknown): void {
-  if (typeof error !== 'object' || error === null || !('status' in error) || error.status !== 400) return
-  if (messages.some(isMessageEffortRow)) refusal = error
+function refusesTheField(error: unknown): error is object {
+  if (typeof error !== 'object' || error === null || !('status' in error) || error.status !== 400) return false
+  return 'message' in error && typeof error.message === 'string' && /\boutput_config\b/.test(error.message)
+}
+
+export function noteMessageEffortRefusal(model: string, messages: readonly unknown[], error: unknown): void {
+  if (refusals.has(model) || !refusesTheField(error) || !messages.some(isMessageEffortRow)) return
+  refusals.set(model, error)
 }
 
 export function messageEffortRefusedBy(error: unknown): boolean {
-  return refusal !== null && refusal === error
+  for (const refusal of refusals.values()) if (refusal === error) return true
+  return false
 }

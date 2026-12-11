@@ -11,12 +11,12 @@ import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { fireworksChatCompletionsUrl, resolveFireworksApiKey } from './fireworksAccounts.js'
 import { getCachedFireworksCatalogue, fireworksListedModel, fireworksOutputMaxFor } from './fireworksCatalogue.js'
-import { fireworksDisplayPin, fireworksEffortVocabulary, fireworksWireId, isFireworksModelId, isFireworksTextModelId } from '../../facts/pins/fireworksPins.js'
+import { fireworksDisplayPin, fireworksEffortVocabulary, fireworksWireEffort, fireworksWireId, isFireworksModelId, isFireworksTextModelId } from '../../facts/pins/fireworksPins.js'
 import { fireworksRecordHeaders } from './fireworksUsageState.js'
 
 function buildFireworksExtras(args: LaneExtrasArgs): Record<string, unknown> {
   const vocabulary = fireworksEffortVocabulary(args.wireModel)
-  const requested = args.effortValue === 'minimal' ? 'low' : args.effortValue
+  const requested = args.effortValue === undefined ? undefined : fireworksWireEffort(args.wireModel, args.effortValue === 'minimal' ? 'low' : args.effortValue)
   const effort = !args.thinkingEnabled ? thinkingOffWireEffort(vocabulary)
     : requested !== undefined && vocabulary.length > 0 ? nearestSupportedWireEffort(requested, vocabulary) : undefined
   const output = args.maxOutputTokensOverride ?? fireworksOutputMaxFor(args.wireModel)

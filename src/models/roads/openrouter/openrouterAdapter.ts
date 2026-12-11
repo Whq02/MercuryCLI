@@ -57,11 +57,6 @@ function resolveOpenrouterModel(
   return null
 }
 
-function buildOpenrouterLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error(
-    'seat: provider openrouter has no SEAT runtime — roster seats stay Anthropic; OpenRouter dispatch lands with the provider-wire fold',
-  )
-}
 
 export const openrouterProviderAdapter: ProviderAdapter = {
   id: 'openrouter',
@@ -70,5 +65,4 @@ export const openrouterProviderAdapter: ProviderAdapter = {
   describe: describeOpenrouterProvider,
   listModels: listOpenrouterModels,
   resolveModel: resolveOpenrouterModel,
-  buildLaunchPatch: buildOpenrouterLaunchPatch,
 }

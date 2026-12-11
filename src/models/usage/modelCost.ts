@@ -288,7 +288,8 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
   nous: (model, promptTokens) => nousCataloguePricing(model, promptTokens),
   zen: (model, promptTokens) => {
     const pin = zenDisplayPin(model)
-    return recorded(engineTier(pin?.longContext && promptTokens !== undefined && promptTokens > (pin.longContextThreshold ?? Infinity) ? pin.longContext : pin))
+    const { zenListedPrice } = require('../roads/zen/zenCatalogue.js') as typeof import('../roads/zen/zenCatalogue.js')
+    return recorded(engineTier(zenListedPrice(model) ?? (pin?.longContext && promptTokens !== undefined && promptTokens > (pin.longContextThreshold ?? Infinity) ? pin.longContext : pin)))
   },
   minimax: (model, promptTokens) => {
     const pin = minimaxDisplayPin(model)

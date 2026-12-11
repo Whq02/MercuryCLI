@@ -101,6 +101,7 @@ export interface ProviderCapabilities {
   cerebrasContextWindowFor(id: string): number | undefined
   fireworksContextWindowFor(id: string): number | undefined
   devinContextWindowFor(id: string): number | undefined
+  providerStatedWindow(model: string): number | undefined
   groqOutputMaxFor(model: string): number | undefined
   meliousOutputMaxFor(model: string): number | undefined
   cerebrasOutputMaxFor(model: string): number | undefined

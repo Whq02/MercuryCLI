@@ -115,7 +115,7 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
 
     const effortSteps =
       !betweenTools && modelSupportsMessageEffort(wire.options.model)
-        ? messageEffortSteps(wire.planned.messagesForAPI, outputConfig.effort)
+        ? messageEffortSteps(wire.options.model, wire.planned.messagesForAPI, outputConfig.effort)
         : []
     if (effortSteps.length > 0 && !requestBetas.includes(MESSAGE_EFFORT_BETA_HEADER)) {
       requestBetas.push(MESSAGE_EFFORT_BETA_HEADER)

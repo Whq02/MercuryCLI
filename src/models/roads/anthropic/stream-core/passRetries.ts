@@ -213,7 +213,7 @@ export function streamPassRetries(
             noteStrictResend(asked, options.model, error, { accepted: true })
             return stream
           }
-          noteMessageEffortRefusal(params.messages, error)
+          noteMessageEffortRefusal(options.model, params.messages, error)
           throw error
         }
       }

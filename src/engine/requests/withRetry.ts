@@ -353,7 +353,7 @@ export async function* withRetry<T>(
 
       if (messageEffortRefusedBy(error)) {
         logForDebugging(
-          `per-message effort: the provider refused the request that carried it (${errorMessage(error)}); this process sends it no more and the request goes out again without it`,
+          `per-message effort: the provider refused the field (${errorMessage(error)}); this model is sent it no more in this process and the request goes out again without it`,
           { level: 'warn' },
         )
         attempt--

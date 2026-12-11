@@ -141,5 +141,4 @@ export interface ProviderAdapter {
   describe(): ProviderDescription
   listModels(): ProviderModel[]
   resolveModel(modelClass: ProviderModelClass): ProviderModelRef | null
-  buildLaunchPatch(ref: ProviderModelRef): { model: string; effort: string }
 }

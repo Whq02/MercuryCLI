@@ -62,7 +62,6 @@ export function compatRoadAdapter(road: CompatRoadAdapterDescriptor): {
         ? catalogueEntries().map(entry => ({ ref: { provider: road.provider, model: entry.id, modelClass: road.modelClass, effort: 'high', contextWindow: entry.contextWindow ?? 0 }, displayLabel: entry.displayLabel }))
         : [],
       resolveModel: () => null,
-      buildLaunchPatch: () => { throw new Error(`seat: provider ${road.provider} has no SEAT runtime — ${road.specialists} specialists dispatch through the AgentTool engine path`) },
     },
   }
 }

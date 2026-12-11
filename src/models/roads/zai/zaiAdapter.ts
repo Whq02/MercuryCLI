@@ -110,11 +110,6 @@ function resolveZaiModel(
   return null
 }
 
-function buildZaiLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error(
-    'seat: provider zai has no SEAT runtime — roster seats stay Anthropic; GLM specialists dispatch through the AgentTool engine path',
-  )
-}
 
 export const zaiProviderAdapter: ProviderAdapter = {
   id: 'zai',
@@ -123,5 +118,4 @@ export const zaiProviderAdapter: ProviderAdapter = {
   describe: describeZaiProvider,
   listModels: listZaiModels,
   resolveModel: resolveZaiModel,
-  buildLaunchPatch: buildZaiLaunchPatch,
 }

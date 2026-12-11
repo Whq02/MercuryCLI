@@ -5,15 +5,39 @@ import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { resolveZenApiKey, zenApiBase, zenFetch } from './zenAccounts.js'
-import { zenDisplayName, zenDisplayPin, zenServedShapeOf, type ZenServedShape, type ZenWireShape } from '../../facts/pins/zenPins.js'
+import { zenDisplayName, zenDisplayPin, zenServedShapeOf, zenWireId, type ZenServedShape, type ZenWireShape } from '../../facts/pins/zenPins.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+
+interface ZenLivePrice {
+  costInPerMtok: number
+  costOutPerMtok: number
+  cachedInPerMtok?: number
+  cacheWritePerMtok?: number
+}
 
 interface ZenLiveModel {
   id: string
   created: number
   shape: ZenServedShape
   ownedBy?: string
+  price?: ZenLivePrice
+}
+
+function plainPriceOf(cost: unknown): ZenLivePrice | undefined {
+  if (typeof cost !== 'object' || cost === null || 'multipliers' in cost) return undefined
+  const text = (cost as { text?: { input?: Record<string, unknown>; output?: Record<string, unknown> } }).text
+  const input = text?.input
+  const output = text?.output
+  if (input === undefined || output === undefined || 'overrides' in input || 'overrides' in output) return undefined
+  const rate = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined)
+  const costInPerMtok = rate(input.price)
+  const costOutPerMtok = rate(output.price)
+  if (costInPerMtok === undefined || costOutPerMtok === undefined) return undefined
+  const cache = typeof input.cache === 'object' && input.cache !== null ? (input.cache as Record<string, unknown>) : {}
+  const cachedInPerMtok = rate(cache.read)
+  const cacheWritePerMtok = rate(cache.write)
+  return { costInPerMtok, costOutPerMtok, ...(cachedInPerMtok !== undefined ? { cachedInPerMtok } : {}), ...(cacheWritePerMtok !== undefined ? { cacheWritePerMtok } : {}) }
 }
 
 function decodeZenModel(raw: unknown): ZenLiveModel | undefined {
@@ -22,7 +46,8 @@ function decodeZenModel(raw: unknown): ZenLiveModel | undefined {
   if (typeof row.id !== 'string' || row.id.trim() === '' || row.id.includes('/')) return undefined
   const created = typeof row.created === 'number' && Number.isFinite(row.created) && row.created >= 0 ? row.created : 0
   const id = row.id.trim()
-  return { id, created, shape: zenServedShapeOf(id), ...(typeof row.owned_by === 'string' ? { ownedBy: row.owned_by } : {}) }
+  const price = plainPriceOf(row.cost)
+  return { id, created, shape: zenServedShapeOf(id), ...(typeof row.owned_by === 'string' ? { ownedBy: row.owned_by } : {}), ...(price !== undefined ? { price } : {}) }
 }
 
 class ZenCatalogueHttpError extends Error {
@@ -66,6 +91,11 @@ const road = compatRoadCatalogue({
 export const getCachedZenCatalogue = road.getCached
 export const refreshZenCatalogue = road.refresh
 export const cachedLiveIds = road.liveIds
+
+export function zenListedPrice(model: string, env: NodeJS.ProcessEnv = hostEnv()): ZenLivePrice | undefined {
+  const wire = zenWireId(model).toLowerCase()
+  return getCachedZenCatalogue(env)?.models.find(row => row.id.toLowerCase() === wire)?.price
+}
 
 function dispatchableZenModels(snapshot: ZenCatalogueSnapshot | null): ZenLiveModel[] {
   return (snapshot?.models ?? []).filter(model => model.shape === 'chat' || model.shape === 'responses')

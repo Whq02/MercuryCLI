@@ -86,6 +86,7 @@ const openrouterLaneProfile: CompatLaneProfile = {
     }),
     ...(args.conversationKey !== undefined ? { session_id: mintConversationCacheKey(args.conversationKey) } : {}),
   }),
+  replaysReasoningDetails: true,
   extraHeaders: () => ({ 'user-agent': getProductUserAgent(), 'HTTP-Referer': 'https://mercury-cli.ai', 'X-Title': 'Mercury CLI' }),
   streamTransport: (options, messages) => openrouterResponsesTransport(options, messages) ?? { events: streamCompatChat({ ...options, request: openrouterChatCache(options.request) }) },
   policyFaultNote: (fault, extra) =>
