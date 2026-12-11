@@ -1,7 +1,6 @@
 import * as React from 'react'
-import { useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import { Box, Text } from '../themedRenderer.js'
-import { useLoad } from '../effects/effects.js'
 import { useTerminalSize } from './useTerminalSize.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { compactBandForm } from '../widgets/geometry.js'
@@ -13,9 +12,8 @@ import { FailoverMark } from '../widgets/FailoverMark.js'
 import { GLYPH, branchChip } from '../theme/glyphs.js'
 import { SQUARE_DOCK_ART_LINES, critterDefForKey } from '../cockpit/critterData.js'
 import { useDisplayedSessionModel } from '../model-picker/useDisplayedSessionModel.js'
-import { useFocusedWorkspaceCwd } from '../focused-session/useFocusedWorkspaceCwd.js'
+import { useFocusedWorkspaceBranch } from '../focused-session/useFocusedWorkspaceBranch.js'
 import { pathTailLabel } from './pathLabel.js'
-import { gitSnapshot, type GitData, type Snapshot } from '../cockpit-gauges/index.js'
 import { contextPercentLabel } from '../../engine/context-window/contextFill.js'
 import {
   getLiveContextUsage,
@@ -73,15 +71,9 @@ export function CompactIdentityBand(): React.ReactNode {
   const crew = useCrewmateIdentity()
   const setAppState = useSetAppStateMaybe()
   const idle = crew === null && compactBandIdle(inFlight, landing)
-  const cwd = useFocusedWorkspaceCwd()
-  const [git, setGit] = useState<Snapshot<{ data: GitData }> | null>(null)
-  useLoad(signal => {
-    setGit(null)
-    gitSnapshot().then(snapshot => !signal.aborted && setGit(snapshot))
-  }, [cwd])
+  const { cwd, branch } = useFocusedWorkspaceBranch()
   if (form === 'none') return null
   const dir = pathTailLabel(cwd)
-  const branch = git?.data.git?.branchName ?? null
   const used = crew === null ? ctx.usedPct : crew.contextPercent
   const ctxColor = used !== null && used >= 90 ? tok.failure : used !== null && used >= 75 ? tok.warning : tok.textSecondary
   const modelFacts = (

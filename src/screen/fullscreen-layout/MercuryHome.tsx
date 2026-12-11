@@ -9,6 +9,7 @@ import { NOT_SIGNED_IN_WORDS, SIGN_IN_COMMAND } from '../../models/sign-in/accou
 import { Box, MotionParkContext, Text } from '../themedRenderer.js'
 import { CockpitActiveContext } from '../cockpit/cockpitActiveContext.js'
 import { useCwdState } from '../focused-session/useCwdState.js'
+import { useFocusedWorkspaceBranch } from '../focused-session/useFocusedWorkspaceBranch.js'
 import { findGitRoot } from '../../platform/git/git.js'
 import { isDeckPaneActive } from './fullscreen.js'
 import {
@@ -130,6 +131,7 @@ function MercuryHomeBody(): React.ReactNode {
   const signInGate = useSessionSignInGate(servedModel ?? getEngineModel())
   const cwd = useCwdState()
   const dir = pathTailLabel(cwd)
+  const { branch } = useFocusedWorkspaceBranch()
   const memoryRow = useMemoryAtStartRow()
 
   const [git, setGit] = useState<Snapshot<{ data: GitData }> | null>(null)
@@ -145,6 +147,8 @@ function MercuryHomeBody(): React.ReactNode {
   }, [cwd])
   useLoad(signal => {
     gitSnapshot().then(s => !signal.aborted && setGit(s))
+  }, [cwd, branch])
+  useLoad(signal => {
     traceSnapshot().then(s => !signal.aborted && setTrace(s))
     void import('../../sessions/instructions/instructionFiles.js')
       .then(engine => engine.getInstructionFiles())
@@ -170,7 +174,6 @@ function MercuryHomeBody(): React.ReactNode {
     onActivate: () => requestCommandDispatch(command),
   })
 
-  const branch = git?.data.git?.branchName
   const gitState = git == null ? '…' : git.data.git == null ? 'no git' : git.data.git.isClean ? 'clean' : 'uncommitted'
 
   const agents = 0
