@@ -16,9 +16,7 @@ import { validateGeminiModel, validateZaiModel, validateOrcarouterModel, validat
 import { validateXaiModel, validateMetaModel, validateMistralModel, validateZenModel, validateMinimaxModel, validateQwenModel, validateTogetherModel, validateCohereModel, validateGroqModel, validateMeliousModel, validateCerebrasModel, validateDevinModel, validateFireworksModel } from './validate-model/onDemandCatalogues.js'
 import type { ValidateModelResult } from './validate-model/result.js'
 
-const validatedModels = new Set<string>()
-
-const ROUTE_VALIDATORS: Record<Exclude<CallModelRoute, 'anthropic'>, (trimmed: string) => Promise<ValidateModelResult & { skipCache?: boolean }>> = {
+const ROUTE_VALIDATORS: Record<Exclude<CallModelRoute, 'anthropic'>, (trimmed: string) => Promise<ValidateModelResult>> = {
   openai: validateOpenaiModel,
   zai: validateZaiModel,
   moonshot: validateMoonshotModel,
@@ -49,7 +47,7 @@ const ROUTE_VALIDATORS: Record<Exclude<CallModelRoute, 'anthropic'>, (trimmed: s
 async function validateNonAnthropicModel(
   route: Exclude<CallModelRoute, 'anthropic'>,
   trimmed: string,
-): Promise<ValidateModelResult & { skipCache?: boolean }> {
+): Promise<ValidateModelResult> {
   if (route !== 'openrouter') {
     const verdict = canonicalWireModelId(trimmed)
     if (!verdict.ok) return { valid: false, error: verdict.reason }
@@ -72,7 +70,6 @@ export async function validateModel(model: string): Promise<ValidateModelResult>
   }
   if (isModelAlias(trimmed.toLowerCase())) return { valid: true }
   if (trimmed === flagEnv('MERCURY_CUSTOM_MODEL_OPTION')) return { valid: true }
-  if (validatedModels.has(trimmed)) return { valid: true }
 
   const early = classifyModelRoute(trimmed)
   if (early.kind === 'unrecognised' && !early.carrierShaped) {
@@ -81,9 +78,7 @@ export async function validateModel(model: string): Promise<ValidateModelResult>
   }
   const route = declaredRouteOf(trimmed)
   if (route !== null && route !== 'anthropic') {
-    const verdict = await validateNonAnthropicModel(route, trimmed)
-    if (verdict.valid && !verdict.skipCache) validatedModels.add(trimmed)
-    return { valid: verdict.valid, ...(verdict.error !== undefined ? { error: verdict.error } : {}) }
+    return validateNonAnthropicModel(route, trimmed)
   }
 
   const { homeLaneAdmissionRefusal } = await import(
@@ -125,7 +120,6 @@ export async function validateModel(model: string): Promise<ValidateModelResult>
       }
       return { valid: false, error: `Unable to validate model: ${said}` }
     }
-    validatedModels.add(trimmed)
     return { valid: true }
   } catch (error) {
     const mapped = mapValidationError(error)

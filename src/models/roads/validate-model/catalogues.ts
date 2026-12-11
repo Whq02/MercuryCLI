@@ -2,7 +2,7 @@ import type { ValidateModelResult } from './result.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { capitalize } from '../../../platform/text/strings.js'
 
-export async function validateHuggingfaceModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
+export async function validateHuggingfaceModel(trimmed: string): Promise<ValidateModelResult> {
   const { resolveHuggingfaceApiKey } = await import(
     '../huggingface/huggingfaceAccounts.js'
   )
@@ -17,7 +17,7 @@ export async function validateHuggingfaceModel(trimmed: string): Promise<Validat
   )
   await refreshHuggingfaceCatalogue().catch(passedOverAs(null))
   const snapshot = getCachedHuggingfaceCatalogue()
-  if (!snapshot || snapshot.models.length === 0) return { valid: true, skipCache: true }
+  if (!snapshot || snapshot.models.length === 0) return { valid: true }
   const { qualifiedWireId } = await import('../routeLaw.js')
   if (!huggingfaceLiveModel(qualifiedWireId(trimmed))) {
     return {
@@ -28,7 +28,7 @@ export async function validateHuggingfaceModel(trimmed: string): Promise<Validat
   return { valid: true }
 }
 
-export async function validateLocalModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
+export async function validateLocalModel(trimmed: string): Promise<ValidateModelResult> {
   const { localRecordFor } = await import('../local/localCatalogue.js')
   const { refreshLocalDiscovery } = await import('../local/localDiscovery.js')
   if (!localRecordFor(trimmed)) await refreshLocalDiscovery({ force: true }).catch(passedOverAs(null))
@@ -36,10 +36,10 @@ export async function validateLocalModel(trimmed: string): Promise<ValidateModel
     const { undiscoveredLocalHint } = await import('../local/localCallModel.js')
     return { valid: false, error: capitalize(undiscoveredLocalHint(trimmed)) }
   }
-  return { valid: true, skipCache: true }
+  return { valid: true }
 }
 
-export async function validateNousModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
+export async function validateNousModel(trimmed: string): Promise<ValidateModelResult> {
   const { resolveNousAccount } = await import('../nous/nousAccounts.js')
   if (!resolveNousAccount()) {
     return { valid: false, error: 'Nous Portal is unavailable — no API key (/logins nous stores one, or set NOUS_API_KEY).' }
@@ -57,10 +57,10 @@ export async function validateNousModel(trimmed: string): Promise<ValidateModelR
       return { valid: false, error: `Model "${trimmed}" is not listed by the live Nous Portal catalogue (${snapshot.models.length} models; nous/<vendor>/<model>).${hint}` }
     }
   }
-  return { valid: true, skipCache: true }
+  return { valid: true }
 }
 
-export async function validateOpenrouterModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
+export async function validateOpenrouterModel(trimmed: string): Promise<ValidateModelResult> {
   const { resolveOpenrouterAccount } = await import(
     '../openrouter/openrouterAccounts.js'
   )
@@ -94,10 +94,10 @@ export async function validateOpenrouterModel(trimmed: string): Promise<Validate
       }
     }
   }
-  return { valid: true, skipCache: true }
+  return { valid: true }
 }
 
-export async function validateMoonshotModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
+export async function validateMoonshotModel(trimmed: string): Promise<ValidateModelResult> {
   const { moonshotDispatchSource } = await import(
     '../moonshot/moonshotAccounts.js'
   )
@@ -109,10 +109,10 @@ export async function validateMoonshotModel(trimmed: string): Promise<ValidateMo
   }
   const { qualifyMoonshotModel } = await import('../moonshot/moonshotCatalogue.js')
   const verdict = await qualifyMoonshotModel(trimmed.toLowerCase())
-  return verdict.kind === 'refused' ? { valid: false, error: verdict.message } : { valid: true, skipCache: true }
+  return verdict.kind === 'refused' ? { valid: false, error: verdict.message } : { valid: true }
 }
 
-export async function validateOpenaiModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
+export async function validateOpenaiModel(trimmed: string): Promise<ValidateModelResult> {
   const { resolveOpenaiAccount } = await import(
     '../openai/openaiAccounts.js'
   )
@@ -132,7 +132,7 @@ export async function validateOpenaiModel(trimmed: string): Promise<ValidateMode
   if (evaluated.ok) return { valid: true }
   switch (evaluated.why.reason) {
     case 'catalogue-unavailable':
-      return { valid: true, skipCache: true }
+      return { valid: true }
     case 'not-in-live-catalogue':
       return {
         valid: false,
