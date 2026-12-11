@@ -4,8 +4,10 @@ import { cpSync, existsSync, mkdirSync, symlinkSync, mkdtempSync, rmSync, writeF
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { BUN } from './runtime.ts'
+import { ROW_SCHEMAS } from '../../sdk/src/index.ts'
 
 const root = resolve(import.meta.dir, '../..')
+const rowTypes = Object.keys(ROW_SCHEMAS).length
 const scratch = mkdtempSync(join(tmpdir(), 'sdk-bundlers-'))
 function run(command: string, args: string[], cwd = scratch) {
   const result = spawnSync(command, args, { cwd, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: 'none' }, encoding: 'utf8', timeout: 120000 })
@@ -29,7 +31,7 @@ const facts: SessionFactsResult = {
 };
 const fixture=await startFixtureServer({methods:{initialize:[{result:{protocol:1,runner:{version:'fixture',pid:1},session_id:'fixture'}}],'session/facts':[{result:facts}]}});
 try { const s=await connect({mercury:fixture.mercury}); try {if((await s.facts()).model.effective !== facts.model.effective) throw Error('facts')} finally {await s.close()} } finally {await fixture.close()}
-if(typeof run !== 'function'||Object.keys(ROW_SCHEMAS).length!==25)throw Error('exports');
+if(typeof run !== 'function'||Object.keys(ROW_SCHEMAS).length!==${rowTypes})throw Error('exports');
 console.log('bundled consumer passed');`)
   symlinkSync(join(root, 'node_modules/@types'), join(scratch, 'node_modules/@types'), 'junction')
   symlinkSync(join(root, 'node_modules/undici-types'), join(scratch, 'node_modules/undici-types'), 'junction')
