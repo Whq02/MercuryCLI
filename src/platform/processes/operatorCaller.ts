@@ -243,6 +243,31 @@ export const callerSessionId = (): Promise<string | null> => sessionOfProcess(pr
 
 const wordsOf = (line: string): string[] => [...line.trim().matchAll(/"([^"]*)"|(\S+)/g)].map(word => word[1] ?? word[2]!)
 
+function windowsArguments(line: string): string[] {
+  const words: string[] = []
+  let word: string | undefined
+  let quoted = false
+  for (let at = 0; at < line.length; at++) {
+    let slashes = 0
+    while (line[at + slashes] === '\\') slashes++
+    at += slashes
+    const char = line[at]
+    const quote = char === '"'
+    if (slashes > 0) word = (word ?? '') + '\\'.repeat(quote ? slashes >> 1 : slashes)
+    if (quote && (slashes % 2 === 1 || (quoted && line[at + 1] === '"'))) {
+      word = (word ?? '') + '"'
+      if (slashes % 2 === 0) at++
+    } else if (quote) {
+      quoted = !quoted
+      word ??= ''
+    } else if (char === undefined || (!quoted && (char === ' ' || char === '\t'))) {
+      if (word !== undefined) words.push(word)
+      word = undefined
+    } else word = (word ?? '') + char
+  }
+  return word === undefined ? words : [...words, word]
+}
+
 async function argvsOf(pids: readonly number[]): Promise<Map<number, readonly string[]>> {
   const argvs = new Map<number, readonly string[]>()
   if (process.platform === 'linux') {
@@ -322,7 +347,7 @@ async function makerHoldingASession(makers: readonly SessionJobMaker[]): Promise
   if (read.code !== 0) return 'the Mercury commands that made the jobs it runs in could not be read'
   const rows = read.stdout.split(/\r?\n/).flatMap(line => {
     const [, pid, ppid, startedAt, words = ''] = /^(\d+) (\d+) (\d+) ?(.*)$/.exec(line.trim()) ?? []
-    return pid === undefined ? [] : [{ pid: Number(pid), ppid: Number(ppid), startedAt: Number(startedAt), argv: wordsOf(words) }]
+    return pid === undefined ? [] : [{ pid: Number(pid), ppid: Number(ppid), startedAt: Number(startedAt), argv: windowsArguments(words) }]
   })
   let ended: number | undefined
   for (const maker of makers) {
