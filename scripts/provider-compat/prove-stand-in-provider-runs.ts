@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { builtRun, builtWorld } from '../lib/builtProduct.ts'
@@ -9,6 +10,8 @@ type Row = Record<string, unknown>
 type Env = Record<string, string>
 type World = ReturnType<typeof builtWorld>
 type Check = (label: string, ok: boolean, detail?: string) => void
+type Asked = { method: string; headers: Headers }
+type Answer = Response | { cutAfter: string }
 type Ran = { exit: number | null; stdout: string; stderr: string; rows: Row[] }
 type WireRow = { role?: string; content?: unknown; tool_calls?: unknown[]; tool_call_id?: string; reasoning_content?: unknown; reasoning_details?: unknown }
 
@@ -28,11 +31,25 @@ const bodyOf = (raw: string): Row => {
 }
 const outcomeOf = (ran: Ran): Row | undefined => ran.rows.find(row => row.type === 'outcome')
 
-const providers: Array<{ stop: (closeActiveConnections: boolean) => unknown }> = []
-function provider(answer: (request: Request, raw: string, path: string) => Response): string {
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 120, fetch: async (request: Request) => answer(request, await request.text(), new URL(request.url).pathname) })
+const providers: Server[] = []
+async function provider(answer: (request: Asked, raw: string, path: string) => Answer): Promise<string> {
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', piece => chunks.push(piece as Buffer))
+    req.on('end', async () => {
+      const said = answer({ method: req.method ?? '', headers: new Headers(req.headers as Record<string, string>) }, Buffer.concat(chunks).toString('utf8'), (req.url ?? '').split('?')[0] ?? '')
+      if (said instanceof Response) {
+        res.writeHead(said.status, Object.fromEntries(said.headers))
+        res.end(await said.text())
+        return
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(said.cutAfter, () => res.destroy())
+    })
+  })
   providers.push(server)
-  return `http://127.0.0.1:${server.port}`
+  await new Promise<void>(listening => server.listen(0, '127.0.0.1', listening))
+  return `http://127.0.0.1:${(server.address() as { port: number }).port}`
 }
 
 function world(): World {
@@ -68,7 +85,7 @@ async function replayed(model: string, call: string, listed: unknown, thought: u
   writeFileSync(join(made.cwd, 'notes.txt'), 'one line of notes\n')
   const asked: WireRow[][] = []
   const chunk = (delta: unknown, finish: string | null = null): string => sse({ id: 'gen-1', object: 'chat.completion.chunk', created: 0, model: model.replace(/^openrouter\//, ''), choices: [{ index: 0, delta, finish_reason: finish }] })
-  const base = provider((request, raw, path) => {
+  const base = await provider((request, raw, path) => {
     if (request.method !== 'POST' || !path.endsWith('/chat/completions')) return path.endsWith('/models') ? json(listed) : json({}, 404)
     const rows = (bodyOf(raw).messages ?? []) as WireRow[]
     asked.push(rows)
@@ -80,21 +97,21 @@ async function replayed(model: string, call: string, listed: unknown, thought: u
   return { ran, asked, continuation, replied: continuation.find(row => row.role === 'assistant' && Array.isArray(row.tool_calls)) }
 }
 
-function priced(listed: unknown, model: (id: string) => string, env: (base: string) => Env): (id: string) => Promise<{ exit: number | null; cost: unknown; stderr: string }> {
-  const base = provider((request, raw) => (request.method !== 'POST' ? json(listed) : chat(String(bodyOf(raw).model ?? ''), 'done', { prompt_tokens: 2 * MILLION, completion_tokens: MILLION, total_tokens: 3 * MILLION, prompt_tokens_details: { cached_tokens: MILLION } })))
+async function priced(listed: unknown, model: (id: string) => string, env: (base: string) => Env): Promise<(id: string) => Promise<{ exit: number | null; cost: unknown; stderr: string }>> {
+  const base = await provider((request, raw) => (request.method !== 'POST' ? json(listed) : chat(String(bodyOf(raw).model ?? ''), 'done', { prompt_tokens: 2 * MILLION, completion_tokens: MILLION, total_tokens: 3 * MILLION, prompt_tokens_details: { cached_tokens: MILLION } })))
   return async id => {
     const ran = await run(model(id), ['say done'], env(base))
     return { exit: ran.exit, cost: outcomeOf(ran)?.cost_usd, stderr: ran.stderr }
   }
 }
 
-const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<void> }> = {
+const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: string) => void) => Promise<void> }> = {
   'deepseek-retired-names': {
     hint: 'a saved DeepSeek name that DeepSeek has discontinued runs as the model DeepSeek routes it to: read DEEPSEEK_RETIRED_ALIASES in src/models/facts/pins/deepseekPins.ts',
     async prove(check) {
       const SERVED = ['deepseek-v4-pro', 'deepseek-flash']
       const sent: string[] = []
-      const base = provider((request, raw) => {
+      const base = await provider((request, raw) => {
         if (request.method !== 'POST') return json({ object: 'list', data: SERVED.map(id => ({ id, object: 'model', owned_by: 'deepseek' })) })
         const model = String(bodyOf(raw).model ?? '')
         sent.push(model)
@@ -132,7 +149,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
         { model: QWEN, asked: 'medium', tier: 'medium', why: 'Qwen3.8 Max: medium has its own budget' },
       ]
       const sent = new Map<string, unknown>()
-      const base = provider((request, raw) => {
+      const base = await provider((request, raw) => {
         if (request.method !== 'POST') return json({ object: 'list', data: [DEEPSEEK, KIMI, QWEN].map(id => ({ id, object: 'model', owned_by: 'fireworks', kind: 'HF_BASE_MODEL', supports_chat: true, supports_tools: true, context_length: 262_144 })) })
         const ask = ASKS.find(row => raw.includes(`EFFORT-ASK ${row.model} ${row.asked}.`))
         if (ask !== undefined) sent.set(`${ask.model} ${ask.asked}`, bodyOf(raw).reasoning_effort)
@@ -154,7 +171,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
         { id: 'gemini-2.5-pro', to: 'gemini-3.8-flash', cost: (0.75 + 3.75) / 10, was: (1.25 + 10) / 10 },
         { id: 'gemini-2.5-flash', to: 'gemini-3.5-flash-lite', cost: (0.3 + 2.5) / 10, was: (0.3 + 2.5) / 10 },
       ]
-      const base = provider((request, _raw, path) => {
+      const base = await provider((request, _raw, path) => {
         if (request.method !== 'POST') return json({ models: [...ROUTED.map(row => row.id), 'gemini-3.8-flash'].map(id => ({ name: `models/${id}`, displayName: id, inputTokenLimit: 1_048_576, outputTokenLimit: 65_536, supportedGenerationMethods: ['generateContent'] })) })
         const asked = /\/models\/([^/:]+):streamGenerateContent$/.exec(path)?.[1] ?? ''
         return events(sse({ candidates: [{ index: 0, content: { role: 'model', parts: [{ text: `${asked} answers` }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: TOKENS, candidatesTokenCount: TOKENS } }))
@@ -185,7 +202,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
       writeFileSync(join(config, '.sign-ins.json'), JSON.stringify({ version: 1, signIns: { moonshot: { kind: 'oauth', at: Date.now() } } }))
       writeFileSync(join(config, '.moonshot-auth.json'), JSON.stringify({ version: 1, region: 'global', tokens: { accessToken: TOKEN, refreshToken: 'fixture-refresh-plan', accessTokenExpiresAtMs: Date.now() + 86_400_000 } }), { mode: 0o600 })
       const sent: Array<{ said: string; key: unknown }> = []
-      const base = provider((request, raw, path) => {
+      const base = await provider((request, raw, path) => {
         if (request.headers.get('authorization') !== `Bearer ${TOKEN}`) return json({ error: { message: 'the stand-in refuses the credential' } }, 401)
         if (request.method === 'GET' && path === '/coding/v1/models') return json({ object: 'list', data: [{ id: MODEL, object: 'model', created: 1_790_000_000, owned_by: 'moonshot', context_length: 1_048_576, supports_reasoning: true }] })
         if (request.method !== 'POST' || path !== '/coding/v1/chat/completions') return json({}, 404)
@@ -249,7 +266,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
       for (let file = 1; file <= FILES; file++) writeFileSync(join(made.cwd, `part${file}.txt`), Array.from({ length: 1100 }, (_, line) => `part ${file} line ${line} holds a few plain words for the count`).join('\n'))
       const served: Array<{ tokens: number; refused: boolean; tools: boolean }> = []
       let asked = 0
-      const base = provider((request, raw) => {
+      const base = await provider((request, raw) => {
         if (request.method !== 'POST') return json({ object: 'list', data: [{ id: MODEL, object: 'model', created: 0, owned_by: 'Cerebras' }] })
         const tokens = Math.ceil(raw.length / 4)
         const body = bodyOf(raw)
@@ -291,7 +308,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
       const TEXT = ['gpt-5.6-sol', 'gpt-9-unheard']
       const asked = async (model: string): Promise<{ exit: number | null; answer: string; said: string; sent: string[] }> => {
         const sent: string[] = []
-        const base = provider((request, raw, path) => {
+        const base = await provider((request, raw, path) => {
           if (request.method === 'GET' && path.endsWith('/models')) return json({ object: 'list', data: [...TEXT, ...OTHERS.map(([id]) => id)].map(id => ({ id, object: 'model', created: 1_780_000_000, owned_by: 'openai' })) })
           if (request.method !== 'POST' || !path.endsWith('/responses')) return json({}, 404)
           const sentModel = String(bodyOf(raw).model ?? '')
@@ -324,7 +341,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
         { id: 'zai-org/GLM-5.3', fresh: 1.26, cached: 0.234, out: 3.96 },
         { id: 'zai-org/GLM-5.2', fresh: 1.4, cached: 0.26, out: 4.4 },
       ]
-      const costOf = priced(PRICED.map(row => ({ id: row.id, object: 'model', type: 'chat', context_length: 1_048_575 })), id => `together/${id}`, base => ({ TOGETHER_API_KEY: 'proof-key-together-not-real', MERCURY_TOGETHER_API_BASE: `${base}/v1` }))
+      const costOf = await priced(PRICED.map(row => ({ id: row.id, object: 'model', type: 'chat', context_length: 1_048_575 })), id => `together/${id}`, base => ({ TOGETHER_API_KEY: 'proof-key-together-not-real', MERCURY_TOGETHER_API_BASE: `${base}/v1` }))
       for (const row of PRICED) {
         const ran = await costOf(row.id)
         const expected = row.fresh + row.cached + row.out
@@ -338,7 +355,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
       const LISTED = { input: 0.28, read: 0.052, output: 0.88 }
       const PINNED = { input: 0.12, read: 0.0024, output: 0.48 }
       const row = (id: string, cost: unknown): unknown => ({ id, object: 'model', created: 1_796_986_318, owned_by: 'opencode', type: 'chat', limit: { context: 1_000_000, output: 131_072 }, cost })
-      const costOf = priced({ object: 'list', data: [
+      const costOf = await priced({ object: 'list', data: [
         row('glm-5.3', { text: { input: { price: LISTED.input, cache: { read: LISTED.read } }, output: { price: LISTED.output } } }),
         row('deepseek-v4.1-flash', { text: { input: { price: 9, cache: { read: 9 } }, output: { price: 9 } }, multipliers: [{ when: { service_tier: 'priority' }, factor: 2 }] }),
       ] }, id => `zen/${id}`, base => ({ OPENCODE_API_KEY: 'proof-key-zen-not-real', MERCURY_ZEN_API_BASE: `${base}/inference/v1` }))
@@ -348,6 +365,71 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
       const pinned = await costOf('deepseek-v4.1-flash')
       const pinnedCost = PINNED.input + PINNED.read + PINNED.output
       check(`deepseek-v4.1-flash, whose list row carries multipliers, costs $${pinnedCost.toFixed(4)}, the pin`, pinned.exit === 0 && typeof pinned.cost === 'number' && Math.abs(pinned.cost - pinnedCost) < 0.0005, `exit ${pinned.exit}, cost_usd ${JSON.stringify(pinned.cost)}; ${pinned.stderr.slice(-300)}`)
+    },
+  },
+  'advisor-cut-answer': {
+    hint: 'a settled model call that ends in an API error is that error, whatever text came before it: read settleAssistantTurn in src/models/roads/callModelRouter.ts and liveAdvisorCall in src/models/advisor/advisorCall.ts',
+    async prove(check, say) {
+      const QUESTION = 'May I delete the lock file now?'
+      const ARRIVED = 'Delete the lock file'
+      const REST = ' only after the migration has passed.'
+      const ASK_ID = 'toolu_ask_advisor'
+      const SEARCH_ID = 'toolu_load_advisor'
+      type Told = { type?: string; tool_use_id?: string; content?: unknown }
+      const event = (type: string, body: unknown): string => `event: ${type}\n${sse(body)}`
+      const agentReply = (seq: number, block: { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: unknown }): Response =>
+        events(
+          event('message_start', { type: 'message_start', message: { id: `msg_${seq}`, type: 'message', role: 'assistant', model: 'claude-sonnet-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 8, output_tokens: 1 } } }),
+          ...(block.type === 'text'
+            ? [event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }), event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: block.text } })]
+            : [event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: block.id, name: block.name, input: {} } }), event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } })]),
+          event('content_block_stop', { type: 'content_block_stop', index: 0 }),
+          event('message_delta', { type: 'message_delta', delta: { stop_reason: block.type === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null }, usage: { input_tokens: 8, output_tokens: 4 } }),
+          event('message_stop', { type: 'message_stop' }),
+        )
+      const chunk = (delta: unknown, finish: string | null, usage?: unknown): string => sse({ id: 'chat_advisor', object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [{ index: 0, delta, finish_reason: finish }], ...(usage === undefined ? {} : { usage }) })
+      const drive = async (cut: boolean): Promise<{ exit: number | null; rows: Row[]; advisorAsks: number; told: string; stderr: string }> => {
+        const made = world()
+        const stored = join(made.env.MERCURY_CONFIG_DIR!, '.mercury.json')
+        writeFileSync(stored, JSON.stringify({ ...JSON.parse(readFileSync(stored, 'utf8')), advisor: { enabled: true } }))
+        let seq = 0
+        let advisorAsks = 0
+        let told = ''
+        const base = await provider((request, raw, path) => {
+          if (request.method === 'GET') return json({ object: 'list', data: [{ id: 'deepseek-flash', object: 'model' }] })
+          if (path.endsWith('/count_tokens')) return json({ input_tokens: 10 })
+          if (path.endsWith('/chat/completions')) {
+            advisorAsks++
+            const arrived = chunk({ role: 'assistant', content: ARRIVED }, null)
+            return cut ? { cutAfter: arrived } : events(arrived, chunk({ content: REST }, null), chunk({}, 'stop', { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 }), 'data: [DONE]\n\n')
+          }
+          const asked = bodyOf(raw) as { tools?: Array<{ name?: string }>; messages?: Array<{ content?: unknown }> }
+          const results = (asked.messages ?? []).flatMap(message => (Array.isArray(message.content) ? (message.content as Told[]) : [])).filter(block => block.type === 'tool_result')
+          const answer = results.find(block => block.tool_use_id === ASK_ID)
+          if (answer !== undefined) {
+            told = typeof answer.content === 'string' ? answer.content : JSON.stringify(answer.content)
+            return agentReply(++seq, { type: 'text', text: 'done' })
+          }
+          if (results.some(block => block.tool_use_id === SEARCH_ID)) return agentReply(++seq, { type: 'tool_use', id: ASK_ID, name: 'AskAdvisor', input: { question: QUESTION } })
+          if ((asked.tools ?? []).some(tool => tool.name === 'ToolSearch')) return agentReply(++seq, { type: 'tool_use', id: SEARCH_ID, name: 'ToolSearch', input: { query: 'select:AskAdvisor' } })
+          return agentReply(++seq, { type: 'text', text: 'ok' })
+        })
+        const ran = await run('claude-sonnet-5', ['--mode', 'sovereign', '--advise', 'ask the advisor before you go on'], { MERCURY_AUTO_COMPACT: '0', ANTHROPIC_API_KEY: 'proof-key', ANTHROPIC_BASE_URL: base, DEEPSEEK_API_KEY: 'proof-key', MERCURY_DEEPSEEK_API_BASE: base, MERCURY_ADVISOR_MODEL: 'deepseek-flash' }, { world: made })
+        return { exit: ran.exit, rows: ran.rows, advisorAsks, told, stderr: ran.stderr }
+      }
+      const shown = (rows: Row[]): string => String(rows.find(row => row.type === 'tool_result' && row.call_id === ASK_ID)?.output ?? '')
+      const ended = (rows: Row[]): string => String(rows.find(row => row.type === 'outcome')?.status ?? '')
+      say("the advisor's provider drops the stream after part of the answer")
+      const cut = await drive(true)
+      check('the run ends completed', cut.exit === 0 && ended(cut.rows) === 'completed', `exit ${cut.exit}, outcome ${ended(cut.rows)}; ${cut.stderr.slice(-400)}`)
+      check('the advisor was asked once', cut.advisorAsks === 1, `asked ${cut.advisorAsks} times`)
+      check('the agent is told the advisor did not answer, with the provider\'s failure as the reason', cut.told.startsWith('The advisor did not answer: ') && /stream fault after partial content/.test(cut.told), `the agent was told: ${JSON.stringify(cut.told)}`)
+      check('the part that arrived is not handed to the agent as advice', !cut.told.includes(ARRIVED), `the agent was told: ${JSON.stringify(cut.told)}`)
+      check('the AskAdvisor row a program reads says the same', shown(cut.rows) === cut.told && cut.told !== '', `the row reads: ${JSON.stringify(shown(cut.rows))}`)
+      say("the advisor's provider finishes the answer")
+      const whole = await drive(false)
+      check('the run ends completed', whole.exit === 0 && ended(whole.rows) === 'completed', `exit ${whole.exit}, outcome ${ended(whole.rows)}; ${whole.stderr.slice(-400)}`)
+      check('the whole answer reaches the agent as the advisor\'s reply', whole.told === `${ARRIVED}${REST}` && shown(whole.rows) === whole.told, `the agent was told: ${JSON.stringify(whole.told)}`)
     },
   },
 }
@@ -363,12 +445,15 @@ try {
       checks++
       if (!ok) failures++
       lines.push(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${CLAIMS[name]!.hint}${detail ? ` | ${detail.slice(0, 900)}` : ''}`}`)
-    })
+    }, line => lines.push(` ${line}`))
     return [name, ...lines].join('\n')
   }))
   console.log(proven.join('\n'))
 } finally {
-  for (const server of providers) void server.stop(true)
+  for (const server of providers) {
+    server.closeAllConnections()
+    server.close()
+  }
 }
 console.log(`\n${names.length} claims, ${checks} checks, ${failures} failures`)
 process.exit(failures === 0 && names.length > 0 ? 0 : 1)
