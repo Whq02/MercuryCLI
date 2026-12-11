@@ -22,13 +22,6 @@ function failureWhere(label: string): string {
   if (/editor|receipt|refusal/.test(label)) return ' — to fix: the refusal and receipt wording in src/platform/editor/externalEditor.ts (editorRefusalLine) and src/commands/keybindings/keybindings.ts'
   return ' — to fix: the /keybindings command in src/commands/keybindings/keybindings.ts, or run the drive again with the built bundle (bun run build.ts)'
 }
-function check(label: string, cond: boolean, detail = ''): void {
-  if (!cond) failures++
-  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail.slice(0, 600)}` : ''}${cond ? '' : failureWhere(label)}`)
-}
-function section(t: string): void {
-  console.log('\n' + '─'.repeat(76) + '\n' + t)
-}
 const flat = (rows: string[] | undefined): string => (rows ?? []).map(r => r.replace(/\s+$/, '')).join('\n')
 const words = (rows: string[] | undefined): string => flat(rows).replace(/\s+/g, ' ')
 
@@ -51,7 +44,12 @@ function debugLines(run: ArenaRun, pattern: RegExp): string[] {
   return out
 }
 
-async function leg(tag: string, env: Record<string, string>, receipt: string): Promise<void> {
+async function leg(title: string, tag: string, env: Record<string, string>, receipt: string): Promise<string[]> {
+  const lines = ['\n' + '─'.repeat(76) + '\n' + title]
+  const check = (label: string, cond: boolean, detail = ''): void => {
+    if (!cond) failures++
+    lines.push(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail.slice(0, 600)}` : ''}${cond ? '' : failureWhere(label)}`)
+  }
   const refusedBeforeSpawn = env.MERCURY_EDITOR_HANDOVER_FAULT === undefined && env.EDITOR !== 'qedit'
   const run = await runArtifactArena({
     cols: COLS,
@@ -104,22 +102,22 @@ async function leg(tag: string, env: Record<string, string>, receipt: string): P
   } finally {
     run.cleanup()
   }
+  return lines
+}
+const say = (lines: string[]): void => {
+  for (const line of lines) console.log(line)
 }
 
-section('§1 VISUAL=true — the value Mercury\'s own tool shell hands to every child, the Windows box\'s F39W-14C-12: refused in words before any spawn; the session lives on')
-await leg('true', { VISUAL: 'true', EDITOR: 'true' }, 'VISUAL=true is not an editor — set VISUAL to an editor')
+say(await leg('§1 VISUAL=true — the value Mercury\'s own tool shell hands to every child, the Windows box\'s F39W-14C-12: refused in words before any spawn; the session lives on', 'true', { VISUAL: 'true', EDITOR: 'true' }, 'VISUAL=true is not an editor — set VISUAL to an editor'))
 
-section('§2 EDITOR names an executable that is nowhere — refused in words before any spawn')
-await leg('missing', { EDITOR: 'nosuch-editor-9000' }, 'EDITOR=nosuch-edito… is not on PATH — set EDITOR to an editor')
+say(await leg('§2 EDITOR names an executable that is nowhere — refused in words before any spawn', 'missing', { EDITOR: 'nosuch-editor-9000' }, 'EDITOR=nosuch-edito… is not on PATH — set EDITOR to an editor'))
 
-section('§3 EDITOR and VISUAL empty, no editor on PATH — read as unset; the by-hand road is named, nothing is spawned')
-await leg('empty', { EDITOR: '', VISUAL: '', PATH: searchPath(emptyBin, dirname(nodeBinPath())) }, 'EDITOR is unset — edit ~/.mercury/keybindings.json by hand')
+say(await leg('§3 EDITOR and VISUAL empty, no editor on PATH — read as unset; the by-hand road is named, nothing is spawned', 'empty', { EDITOR: '', VISUAL: '', PATH: searchPath(emptyBin, dirname(nodeBinPath())) }, 'EDITOR is unset — edit ~/.mercury/keybindings.json by hand'))
 
-section('§4 a script that exits at once (the Windows shape of a lent console: the child returns and the stdin reader dies with a read error) — the receipt names it; the session survives the fault and a fresh reader takes the next keys')
-await leg('quick-read-fault', { EDITOR: 'qedit', PATH: searchPath('/usr/bin', '/bin', dirname(nodeBinPath()), scratchBin), MERCURY_EDITOR_HANDOVER_FAULT: 'read' }, 'EDITOR=qedit returned at once; set an editor that waits')
-
-section('§5 the same script, the other fault shape (the raw-mode re-arm fails on the console after the hand-back) — the session survives and re-arms')
-await leg('quick-mode-fault', { EDITOR: 'qedit', PATH: searchPath('/usr/bin', '/bin', dirname(nodeBinPath()), scratchBin), MERCURY_EDITOR_HANDOVER_FAULT: 'mode' }, 'EDITOR=qedit returned at once; set an editor that waits')
+for (const lines of await Promise.all([
+  leg('§4 a script that exits at once (the Windows shape of a lent console: the child returns and the stdin reader dies with a read error) — the receipt names it; the session survives the fault and a fresh reader takes the next keys', 'quick-read-fault', { EDITOR: 'qedit', PATH: searchPath('/usr/bin', '/bin', dirname(nodeBinPath()), scratchBin), MERCURY_EDITOR_HANDOVER_FAULT: 'read' }, 'EDITOR=qedit returned at once; set an editor that waits'),
+  leg('§5 the same script, the other fault shape (the raw-mode re-arm fails on the console after the hand-back) — the session survives and re-arms', 'quick-mode-fault', { EDITOR: 'qedit', PATH: searchPath('/usr/bin', '/bin', dirname(nodeBinPath()), scratchBin), MERCURY_EDITOR_HANDOVER_FAULT: 'mode' }, 'EDITOR=qedit returned at once; set an editor that waits'),
+])) say(lines)
 
 console.log(`\n${failures === 0 ? '✅ keybindings-editor-safe PROVEN' : `❌ ${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)
