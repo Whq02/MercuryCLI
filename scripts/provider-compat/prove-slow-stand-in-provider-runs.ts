@@ -363,7 +363,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check(`deepseek-v4.1-flash, whose list row carries multipliers, costs $${pinnedCost.toFixed(4)}, the pin`, pinned.exit === 0 && typeof pinned.cost === 'number' && Math.abs(pinned.cost - pinnedCost) < 0.0005, `exit ${pinned.exit}, cost_usd ${JSON.stringify(pinned.cost)}; ${pinned.stderr.slice(-300)}`)
     },
   },
-  'exit-note-effort-refusal': {
+  'note-effort-refusal': {
     hint: 'per-message effort is dropped for a model only when the provider refuses the field itself (a 400 that names output_config): read noteMessageEffortRefusal in src/models/roads/anthropic/messageEffort.ts and its reader in src/engine/requests/withRetry.ts',
     async prove(check) {
       const NOTE = 'The note for the next session.'
@@ -389,7 +389,9 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         const made = world()
         const left = await withLiveRunner(async host => {
           await host.prompt('say ok')
-          await host.waitFor('the outcome row', row => row.type === 'outcome', 60_000)
+          await host.waitFor('the outcome of turn 1', row => row.type === 'outcome' && row.turn === 1, 60_000)
+          await host.prompt('/handoff')
+          await host.waitFor('the outcome of turn 2', row => row.type === 'outcome' && row.turn === 2, 60_000)
           host.end()
           return { exit: await host.exited, outcomes: host.rows.filter(row => row.type === 'outcome').length }
         }, { world: made, argv: ['--model', 'claude-opus-5-5'], env: { ...QUIET, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: 'http://api.anthropic.com', HTTP_PROXY: proxy, http_proxy: proxy } })
@@ -400,13 +402,13 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       for (const [index, at] of WORLDS.entries()) {
         const { asks, left, kept } = closed[index]!
         const shown = JSON.stringify(asks)
-        check(`${at.name}: the session answered and left`, left.exit === 0 && left.outcomes === 1, `exit ${left.exit}; ${left.outcomes} outcome rows`)
-        check(`${at.name}: the closing note is asked at low effort beside a session at high`, asks[0]?.rows === 1 && asks[0].beta && asks[0].top === 'high', shown)
+        check(`${at.name}: the session answered, was asked for its note by /handoff and left`, left.exit === 0 && left.outcomes === 2, `exit ${left.exit}; ${left.outcomes} outcome rows`)
+        check(`${at.name}: the note is asked at low effort beside a session at high`, asks[0]?.rows === 1 && asks[0].beta && asks[0].top === 'high', shown)
         if (at.field) {
           check(`${at.name}: the ask goes out once more without the field and the note is kept`, asks.length === 2 && asks[1]!.rows === 0 && !asks[1]!.beta && kept, shown)
         } else {
           check(`${at.name}: the ask is not sent again without the field, which the provider never refused`, asks.length === 1, shown)
-          check(`${at.name}: the session ends without a note`, !kept)
+          check(`${at.name}: no note is kept`, !kept)
         }
       }
     },

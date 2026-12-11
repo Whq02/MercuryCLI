@@ -8,6 +8,8 @@ import { untilAsync } from '../lib/untilAsync.ts'
 const MODEL = 'claude-fable-5-1'
 const BILLING = 'x-anthropic-billing-header'
 const NOTE = 'The prior session left this note for the next one.'
+const NOTE_REWRITTEN = 'The ledger was given this note before the runner was replaced.'
+const NOTE_AGAIN = 'The ledger was given this note before the unsettled session was taken.'
 const BOUND_MS = 60_000
 const HOSTED = { model: MODEL, argv: ['--mode', 'sovereign'], env: { MERCURY_THINKING_BINDING: 'drop_block', MERCURY_DESKTOP_DRIVER: 'none' } }
 const WAKE_CAUSE = "the billing tag in system block 0 is not part of the prefix the API caches or binds, so a wake turn's cc_workload=cron in it is no rewrite of sent history: compareRecords in src/models/roads/anthropic/prefixLedger.ts passes over that block"
@@ -157,7 +159,9 @@ try {
     if (ledger === undefined || prior.sessionId === undefined) throw new Error('the prior session left no lineage ledger')
     const entry = readFileSync(ledger, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { sessionId?: string }).filter(row => row.sessionId === prior.sessionId).at(-1)
     const now = new Date().toISOString()
-    appendFileSync(ledger, `${JSON.stringify({ ...entry, endedAt: now, outcome: 'closed', handoff: { text: NOTE, at: now } })}\n`)
+    const leaveNote = (text: string): void => appendFileSync(ledger, `${JSON.stringify({ ...entry, endedAt: now, outcome: 'closed', handoff: { text, at: now } })}\n`)
+    const noteIn = (request: CapturedRequest | undefined): string => [NOTE, NOTE_REWRITTEN, NOTE_AGAIN].find(note => systemText(request).includes(note)) ?? '(none of the three notes)'
+    leaveNote(NOTE)
 
     writeFileSync(join(world.cwd, 'notes.txt'), 'the first note\n')
     writeFileSync(join(world.cwd, 'more.txt'), 'the second note\n')
@@ -168,7 +172,7 @@ try {
     const written = transcriptOf(before.sessionId)
     const records = boundRecordsOf(written)
     const chain = chainOf(written)
-    await Bun.sleep(2500)
+    leaveNote(NOTE_REWRITTEN)
     const after = before.sessionId === undefined ? null : await runnerTurn('Now say what the notes held.', [{ kind: 'text', text: 'They held two lines.', thinking: 'recall the two notes', model: MODEL }], { claim: before.sessionId })
 
     const last = before.requests.at(-1)
@@ -182,9 +186,9 @@ try {
     )
     check('the runner that took the session after the restart claimed it and ran its turn', after !== null && after.settled && after.sessionId === before.sessionId && next !== undefined, `settled ${after?.settled}, session ${after?.sessionId} against ${before.sessionId}`)
     check(
-      'its first request carries the system prompt with the same bytes as the last request before the restart',
-      withoutCacheMarks(bodyOf(next).system) === withoutCacheMarks(bodyOf(last).system),
-      `${RESUME_CAUSE}. The note's tag before the restart: ${noteTagOf(last)} · after: ${noteTagOf(next)}`,
+      'its first request carries the system prompt with the same bytes as the last request before the restart, though the ledger holds another note by then',
+      withoutCacheMarks(bodyOf(next).system) === withoutCacheMarks(bodyOf(last).system) && noteIn(next) === NOTE,
+      `${RESUME_CAUSE}. The note before the restart: ${noteIn(last)} · after: ${noteIn(next)}`,
     )
     check(
       'its tools and every message the last request carried come again with the same bytes, so the whole prefix can be read from cache',
@@ -204,16 +208,16 @@ try {
     section('§ A session whose runner went before any reply settled: no bound_prefix record exists, so the next runner composes the system prompt afresh, and nothing was bound')
     const unsettled = await runnerTurn('Start a long answer.', [{ kind: 'hang', deltas: ['Starting'] }], { settle: false })
     const unbound = boundRecordsOf(transcriptOf(unsettled.sessionId))
-    await Bun.sleep(2500)
+    leaveNote(NOTE_AGAIN)
     const taken = unsettled.sessionId === undefined ? null : await runnerTurn('Answer it now.', [{ kind: 'text', text: 'Here it is.', thinking: 'answer now', model: MODEL }], { claim: unsettled.sessionId })
     const first = unsettled.requests[0]
     const resumed = taken?.requests[0]
     check('the first runner sent its request and went before the reply settled, leaving no bound_prefix record', first !== undefined && !unsettled.settled && unbound.length === 0, `request sent ${first !== undefined}, records ${unbound.length}`)
     check('the runner that took the session claimed it and ran its turn', taken !== null && taken.settled && resumed !== undefined, `settled ${taken?.settled}`)
     check(
-      "with no record to restore, it composed the system prompt afresh: the note's age is the one at its own request",
-      noteTagOf(resumed) !== noteTagOf(first) && withoutCacheMarks(bodyOf(resumed).system) !== withoutCacheMarks(bodyOf(first).system),
-      `before: ${noteTagOf(first)} · after: ${noteTagOf(resumed)}`,
+      'with no record to restore, it composed the system prompt afresh: it carries the note the ledger holds at its own request',
+      noteIn(first) === NOTE_REWRITTEN && noteIn(resumed) === NOTE_AGAIN,
+      `before: ${noteIn(first)} · after: ${noteIn(resumed)}`,
     )
     check('no thinking was bound before the restart, so the API drops none and Mercury records no drop for the session', resumed !== undefined && bindingDropsFor(resumed.body).length === 0 && keptFor(unsettled.sessionId) === null, `dropped: ${JSON.stringify(resumed === undefined ? null : bindingDropsFor(resumed.body))} · preserved-thinking.json: ${keptFor(unsettled.sessionId)}`)
   }
