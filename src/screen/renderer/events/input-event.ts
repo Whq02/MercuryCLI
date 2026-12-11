@@ -147,3 +147,13 @@ export function inputConsumedThroughSeq(): number {
 export function bumpInputEventSeqForMouse(): void {
   inputEventSeq++
 }
+
+let inputReadSeq = 0
+
+export function nextInputReadSeq(): number {
+  return ++inputReadSeq
+}
+
+export function currentInputReadSeq(): number {
+  return inputReadSeq
+}

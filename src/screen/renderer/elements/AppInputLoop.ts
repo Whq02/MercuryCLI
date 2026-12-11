@@ -4,7 +4,7 @@ import { logError } from '../../../platform/logs/errorLog.js'
 import { startImmediate, startTimeout, stopImmediate, stopTimeout } from '../../../platform/async/timers.js'
 import { terminalSupportsJobControl } from '../../../platform/host-os/terminal.js'
 import type { EventEmitter } from '../events/emitter.js'
-import { inputConsumedThroughSeq, InputEvent } from '../events/input-event.js'
+import { inputConsumedThroughSeq, InputEvent, nextInputReadSeq } from '../events/input-event.js'
 import { TerminalFocusEvent } from '../events/terminal-focus-event.js'
 import { finishSelection, type SelectionState } from '../geometry/selection.js'
 import {
@@ -87,6 +87,10 @@ function isActingNamedKey(atom: ParsedInput): boolean {
   return name !== 'wheelup' && name !== 'wheeldown' && name !== 'mouse'
 }
 
+function leavesMercury(key: ParsedKey): boolean {
+  return key.ctrl && !key.meta && (key.name === 'c' || key.name === 'd')
+}
+
 function isDragMotion(atom: ParsedInput): boolean {
   return (
     atom.kind === 'mouse' &&
@@ -116,11 +120,11 @@ type AppInputHost = {
 
 export class AppInputLoop {
   private keyParseState: KeyParseState = INITIAL_STATE
-  private readonly inputBatches: Array<{ atoms: ParsedInput[]; flush: boolean; unseen: boolean }> = []
+  private readonly inputBatches: Array<{ atoms: ParsedInput[]; flush: boolean; read: number }> = []
   private inputBatchIndex = 0
   private inputDrain: ReturnType<typeof setImmediate> | null = null
   private incompleteEscapeTimer: ReturnType<typeof setTimeout> | null = null
-  private incompleteReadUnseen = false
+  private lastRead = 0
   private loneEscapeGraceUsed = 0
   private lastMouseEventTime = 0
   private lastStdinTime = Date.now()
@@ -169,8 +173,11 @@ export class AppInputLoop {
   }
 
   private handleInput(chunk: string | Buffer | null): void {
-    if (chunk !== null) this.loneEscapeGraceUsed = 0
-    const unseen = chunk === null ? this.incompleteReadUnseen : instances.get(this.host.stdout())?.keysHeld() === true
+    if (chunk !== null) {
+      this.loneEscapeGraceUsed = 0
+      this.lastRead = nextInputReadSeq()
+    }
+    const read = this.lastRead
 
     const [atoms, nextState] = parseMultipleKeypresses(this.keyParseState, chunk)
     this.keyParseState = nextState
@@ -181,20 +188,20 @@ export class AppInputLoop {
     for (let i = 0; i < atoms.length; i++) {
       const wheel = isReportedWheel(atoms[i]!)
       if (!wheel && !isActingNamedKey(atoms[i]!)) continue
-      if (i > start) this.inputBatches.push({ atoms: atoms.slice(start, i), flush: true, unseen })
+      if (i > start) this.inputBatches.push({ atoms: atoms.slice(start, i), flush: true, read })
       if (wheel) {
         const gesture = coalesceWheelRun(atoms, i, this.host.rows() - 1)
         for (let step = 0; step < gesture.steps; step++) {
-          this.inputBatches.push({ atoms: [gesture.atom!], flush: true, unseen })
+          this.inputBatches.push({ atoms: [gesture.atom!], flush: true, read })
         }
         start = gesture.end
         i = gesture.end - 1
         continue
       }
-      this.inputBatches.push({ atoms: [atoms[i]!], flush: true, unseen })
+      this.inputBatches.push({ atoms: [atoms[i]!], flush: true, read })
       start = i + 1
     }
-    if (start < atoms.length) this.inputBatches.push({ atoms: atoms.slice(start), flush: false, unseen })
+    if (start < atoms.length) this.inputBatches.push({ atoms: atoms.slice(start), flush: false, read })
     if (this.inputDrain === null) this.drainInput()
 
     const state = this.keyParseState
@@ -204,7 +211,6 @@ export class AppInputLoop {
       state.mode === 'IN_PASTE' ||
       state.heldCR
     ) {
-      this.incompleteReadUnseen = unseen
       if (this.incompleteEscapeTimer) stopTimeout(this.incompleteEscapeTimer)
       this.incompleteEscapeTimer = startTimeout(
         this.handleIncompleteFlush,
@@ -224,7 +230,7 @@ export class AppInputLoop {
       }
       this.inputDrain = startImmediate(this.drainInput)
       try {
-        this.dispatchDiscrete(batch.atoms, batch.unseen)
+        this.dispatchDiscrete(batch.atoms, batch.read)
         if (batch.flush || !last) reconciler.flushSyncWork()
       } catch (error) {
         logError(error)
@@ -235,9 +241,9 @@ export class AppInputLoop {
     }
   }
 
-  private dispatchDiscrete(atoms: ParsedInput[], unseen: boolean): void {
+  private dispatchDiscrete(atoms: ParsedInput[], read: number): void {
     reconciler.discreteUpdates(
-      () => this.dispatchBatch(atoms, unseen),
+      () => this.dispatchBatch(atoms, read),
       undefined,
       undefined,
       undefined,
@@ -246,7 +252,7 @@ export class AppInputLoop {
   }
 
   pressEscape(): void {
-    this.dispatchDiscrete([ESCAPE_ATOM], false)
+    this.dispatchDiscrete([ESCAPE_ATOM], nextInputReadSeq())
     reconciler.flushSyncWork()
   }
 
@@ -280,9 +286,9 @@ export class AppInputLoop {
     this.handleInput(null)
   }
 
-  private dispatchBatch(rawAtoms: ParsedInput[], readUnseen: boolean): void {
+  private dispatchBatch(rawAtoms: ParsedInput[], read: number): void {
     const instance = instances.get(this.host.stdout())
-    const unseen = readUnseen || instance?.keysHeld() === true
+    const unseen = instance !== undefined && (instance.keysHeld() || read <= instance.keysUnseenThrough)
     if (rawAtoms.some(atom => isReportedWheel(atom) && atom.sequence?.startsWith('\x1b[<'))) {
       instance?.confirmWheelReporting()
     }
@@ -348,7 +354,7 @@ export class AppInputLoop {
         this.host.onSuspend()
         continue
       }
-      if (chunkConsumed || unseen) continue
+      if (chunkConsumed || (unseen && !leavesMercury(item))) continue
 
       this.handleRawInput(atom)
       const alternateWheel = atom !== rawAtoms[i] && instance?.isMouseTrackingEnabled() === true
