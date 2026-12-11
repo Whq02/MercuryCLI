@@ -40,6 +40,7 @@ import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { formatDuration } from '../../platform/text/format.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
 import type { AgentId } from '../../sessions/transcripts/ids.js'
+import { codeModeOfSession } from '../../sessions/transcripts/writer.js'
 import type { ToolUseContext } from '../kit/tool.js'
 import type { CrewmateToolInput, CrewmateToolOutput } from './call/schema.js'
 
@@ -394,6 +395,7 @@ async function startCloudSeatRun(args: {
         ...(team === undefined ? {} : { team }),
         ...(captainSeat === undefined ? {} : { captain: captainSeat.name }),
       },
+      ...(codeModeOfSession() ? { codeMode: true as const } : {}),
     }, lease.signal)
     rmSync(capabilityFile, { force: true })
     rmSync(scratch, { recursive: true, force: true })
