@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { captureEngineEntry, posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
@@ -52,18 +53,11 @@ function pidAlive(pid: number): boolean {
     return false
   }
 }
-async function untilGone(pid: number, dir: string, ceilingMs: number): Promise<void> {
-  if (!pidAlive(pid)) return
-  try {
-    for await (const _event of watch(dir, { signal: AbortSignal.timeout(ceilingMs) })) {
-      if (!pidAlive(pid)) return
-    }
-  } catch {
-  }
+async function untilGone(pid: number, ceilingMs: number): Promise<void> {
+  for (let waited = 0; waited < ceilingMs && pidAlive(pid); waited += 100) await sleep(100)
 }
 async function endOwnedDaemon(home: string): Promise<void> {
-  const dir = join(home, 'daemon')
-  const record = join(dir, 'daemon.json')
+  const record = join(home, 'daemon', 'daemon.json')
   if (!existsSync(record)) return
   let pid = 0
   try {
@@ -72,13 +66,13 @@ async function endOwnedDaemon(home: string): Promise<void> {
     return
   }
   if (!Number.isInteger(pid) || pid <= 1) return
-  await untilGone(pid, dir, vshotBudgetMs(10_000))
+  await untilGone(pid, vshotBudgetMs(10_000))
   if (!pidAlive(pid)) return
   try {
     process.kill(pid, 'SIGTERM')
   } catch {
   }
-  await untilGone(pid, dir, vshotBudgetMs(5_000))
+  await untilGone(pid, vshotBudgetMs(5_000))
 }
 type Hit = { method: string; url: string; auth: string; agent: string; body: string }
 function startFixture(): Promise<{ port: number; hits: Hit[]; close: () => void }> {
