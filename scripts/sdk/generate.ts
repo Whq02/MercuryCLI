@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { Command } from 'commander'
 import ts from 'typescript'
 import { RESULT_SCHEMA_SOURCES, resultSchemas } from './result-schemas.ts'
 
@@ -24,7 +25,8 @@ const VOCABULARY = 'src/engine/rows/vocabulary.ts'
 const PERMISSIONS = 'src/permissions/rules/permissions.ts'
 const EFFORT = 'src/models/effort/effortLadder.ts'
 const MAIN = 'src/boot/main.tsx'
-const MAIN_SOURCES = [MAIN, 'src/boot/main/rootOptions.ts', 'src/boot/main/cli.ts', 'src/boot/main/sessionDoors.ts', 'src/commands/verbs/subcommands.ts']
+const ROOT_OPTIONS = 'src/boot/main/rootOptions.ts'
+const MAIN_SOURCES = [MAIN, ROOT_OPTIONS, 'src/boot/main/cli.ts', 'src/boot/main/sessionDoors.ts', 'src/commands/verbs/subcommands.ts']
 const GENERATOR = 'scripts/sdk/generate.ts'
 const ROW = {
   assets: 'sdk/src/rows.ts sdk/src/door.ts sdk/src/wire.ts sdk-py/src/mercury_cli_sdk/generated.py sdk/README.md sdk-py/README.md',
@@ -183,7 +185,7 @@ unionMembers('InputRowSchema', inputSchemas)
 const mainSources = MAIN_SOURCES.map(path => ({ path, text: readFileSync(join(ROOT, path), 'utf8') }))
 const mainSource = mainSources.map(source => source.text).join('\n')
 let sourceBase = 0
-type Option = { flag: string; short?: string; value: 'none' | 'required' | 'optional' | 'variadic'; choices?: readonly string[]; hidden: boolean }
+type Option = { flag: string; short?: string; value: 'none' | 'required' | 'optional' | 'variadic'; choices?: readonly string[]; hidden: boolean; help?: string; field?: string }
 const text = (node: ts.Node): string | undefined => (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined)
 const parseFlags = (flags: string): Pick<Option, 'flag' | 'short' | 'value'> => {
   const m = /^(?:(-[A-Za-z]), )?(-{1,2}[A-Za-z][\w-]*)(?: (<[^>]+>|\[[^\]]+\]))?$/.exec(flags)
@@ -277,11 +279,29 @@ const interactiveBoot = constLists.get('INTERACTIVE_BOOT_OPTIONS')
 const runOutput = constLists.get('RUN_OUTPUT_OPTIONS')
 if (!interactiveBoot || !runOutput) fail('INTERACTIVE_BOOT_OPTIONS or RUN_OUTPUT_OPTIONS not read')
 for (const flag of [...interactiveBoot, ...runOutput]) if (!seen.has(flag)) fail(`${flag} is listed but never declared`)
-const headlessResume = [...mainSource.matchAll(/new Option\('(-r, --resume <value>)'/g)].map(m => m[1]!)[0]
-if (headlessResume === undefined) fail('the run resume option was not read')
+const headlessResume = /new Option\('(-r, --resume <value>)', '([^']+)'\)/.exec(mainSource)
+if (headlessResume === null) fail('the run resume option was not read')
+const rootProgram = new Command()
+;((await import(join(ROOT, ROOT_OPTIONS))) as { addRootOptions: (program: Command) => void }).addRootOptions(rootProgram)
+const helpLines = new Map(rootProgram.options.flatMap(option => [option.long, option.short].filter((flag): flag is string => flag != null).map(flag => [flag, option.description] as const)))
+helpLines.set('--resume', headlessResume[2]!)
+const SDK_CLIENT = 'sdk/src/client.ts'
+const optionFields = new Set<string>()
+ts.forEachChild(ts.createSourceFile(SDK_CLIENT, readFileSync(join(ROOT, SDK_CLIENT), 'utf8'), ts.ScriptTarget.Latest, true), node => {
+  if (ts.isInterfaceDeclaration(node) && node.name.text === 'RunOptions') for (const member of node.members) if (ts.isPropertySignature(member) && ts.isIdentifier(member.name)) optionFields.add(member.name.text)
+})
+if (optionFields.size === 0) fail(`no field of RunOptions was read from ${SDK_CLIENT}`)
+const ODD_FIELDS: Record<string, string> = { '--budget': 'budgetUsd', '--extension': 'extensions' }
+const fieldOf = (flag: string): string => ODD_FIELDS[flag] ?? flag.replace(/^-+/, '').replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())
 const runOptions: Option[] = programOptions
   .filter(option => !interactiveBoot.includes(option.flag))
-  .map(option => (option.flag === '--resume' ? { ...parseFlags(headlessResume), hidden: false } : option))
+  .map(option => (option.flag === '--resume' ? { ...parseFlags(headlessResume[1]!), hidden: false } : option))
+  .map(option => {
+    const help = helpLines.get(option.flag)
+    if (help === undefined || help === '') fail(`the option ${option.flag} has no help line in ${ROOT_OPTIONS}`)
+    return { ...option, help, ...(optionFields.has(fieldOf(option.flag)) ? { field: fieldOf(option.flag) } : {}) }
+  })
+for (const odd of Object.values(ODD_FIELDS)) if (!runOptions.some(option => option.field === odd)) fail(`RunOptions in ${SDK_CLIENT} has no field ${odd}, which the generator names for an option`)
 const formatOption = runOptions.find(option => option.flag === '--format')
 if (!formatOption?.choices?.includes('rows')) fail('--format does not offer rows')
 const modeOption = runOptions.find(option => option.flag === '--mode')
@@ -348,7 +368,7 @@ door.push('export type EffortLevel = (typeof EFFORT_LEVELS)[number]')
 door.push(constList('RUN_FORMATS', formatOption.choices!))
 door.push('export type RunFormat = (typeof RUN_FORMATS)[number]')
 door.push("export type RunOptionValue = 'none' | 'required' | 'optional' | 'variadic'")
-door.push('export type RunOption = { flag: string; short?: string; value: RunOptionValue; choices?: readonly string[]; hidden: boolean }')
+door.push('export type RunOption = { flag: string; short?: string; value: RunOptionValue; choices?: readonly string[]; hidden: boolean; help: string; field?: string }')
 door.push('export const RUN_OPTIONS = [')
 for (const option of runOptions) {
   const parts = [`flag: ${literal(option.flag)}`]
@@ -356,6 +376,8 @@ for (const option of runOptions) {
   parts.push(`value: ${literal(option.value)}`)
   if (option.choices !== undefined) parts.push(`choices: [${option.choices.map(literal).join(', ')}]`)
   parts.push(`hidden: ${option.hidden}`)
+  parts.push(`help: ${JSON.stringify(option.help)}`)
+  if (option.field !== undefined) parts.push(`field: ${literal(option.field)}`)
   door.push(`  { ${parts.join(', ')} },`)
 }
 door.push('] as const satisfies readonly RunOption[]')
@@ -481,7 +503,7 @@ for (const [method, spec] of Object.entries(methodSchemas)) {
 const pyData = { ROWS_SCHEMA: rowsSchema, ...listValues, OUTCOME_EXIT_CODES: exitCodes,
   ROW_SCHEMAS: Object.fromEntries([...rowSchemas].map(([type, name]) => [type, named.get(name)!.schema])),
   INPUT_ROW_SCHEMAS: Object.fromEntries([...inputSchemas].map(([type, name]) => [type, named.get(name)!.schema])),
-  PERMISSION_MODES: permissions.PERMISSION_MODES, EFFORT_LEVELS: effort.EFFORT_LEVELS, RUN_OPTIONS: runOptions,
+  PERMISSION_MODES: permissions.PERMISSION_MODES, EFFORT_LEVELS: effort.EFFORT_LEVELS, RUN_OPTIONS: runOptions.map(option => (option.field === undefined ? option : { ...option, field: option.field === 'continue' ? 'continue_' : snake(option.field) })),
   RUNNER_PROTOCOL: wireSource.RUNNER_PROTOCOL, METHODS: methodSchemas, FEATURE_FLOORS: Object.fromEntries(FLOORS.map(entry => [snake(entry.feature), entry.floor])),
   ...Object.fromEntries(Object.entries(wireErrors).filter(([n, v]) => /^(RPC_\w+|BAD_LINE_LIMIT|MAX_LINE_BYTES|REFUSAL_KINDS)$/.test(n) && typeof v !== 'function')) }
 py.push(`MethodSchema = TypedDict('MethodSchema', {'from': str, 'kind': str, 'scope': str, 'deadlineMs': int | None, 'capability': NotRequired[str], 'params': dict[str, Any], 'result': dict[str, Any]})`, '')
