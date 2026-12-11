@@ -31,7 +31,6 @@ import {
   createAssistantAPIErrorMessage,
   createUserMessage,
   createSystemMessage,
-  createCloseUsageMessage,
   createStreamCutMessage,
 } from '../../messages/messages.js'
 import { toolCallRefusalCorrection } from '../../../models/roads/toolCallGate.js'
@@ -55,13 +54,11 @@ import {
 } from '../../attachments/attachments.js'
 import { getModelMaxOutputTokens } from '../../../models/facts/capabilities.js'
 import { getTotalCostUSD } from '../../../boot/process-state/processState.js'
-import { ledgerMark, ledgerSpentSince } from '../../rows/turn/ledgerMark.js'
 import { handleStopHooks } from '../../turn-entry/stopHooks.js'
 import { announcesNextStep } from '../../run/completionEvaluator.js'
 import { NO_CONTENT_MESSAGE } from '../../message-shapes/noContentMessage.js'
 import { requestWaitLine } from '../../../models/roads/streamIdleBudget.js'
-import { createCacheSafeParams } from '../../../crew/agents/forkedAgent.js'
-import { askForHandoff, assistantText, handoffAskDue, handoffNotice } from '../../../sessions/mneme/handoffAsk.js'
+import { assistantText } from '../../../sessions/mneme/handoffAsk.js'
 import { finishMemorySignal } from '../../../sessions/mneme/mnemeSignal.js'
 import { emptyReplyEndedLine, emptyReplyKindOf, emptyReplyNoteOf, emptyReplyNoticeLine, type EmptyReplyKind } from '../../../models/roads/emptyReply.js'
 import { overflowSignalOf } from '../../requests/overflowSignal.js'
@@ -865,47 +862,8 @@ async function* queuedMessage(run: RunCtx, iter: IterationState, reply: NoToolRe
 }
 
 async function* replyStands(run: RunCtx, iter: IterationState): AsyncGenerator<RunEvent, SettledDecision> {
-  const { emit, querySource, memoryWriteLostEvent, systemPrompt, userContext, systemContext } = run
-  const { canUseTool } = run.params
-  const { toolUseContext, messagesForRequest, assistantMessages } = iter
-  await finishMemorySignal(assistantText(assistantMessages))
-  if (handoffAskDue({ agentId: toolUseContext.agentId, querySource })) {
-    let closeUsage: import('../../request-parts/emptyUsage.js').NonNullableUsage | undefined
-    const beforeNote = ledgerMark()
-    const note = await askForHandoff({
-      cacheSafeParams: createCacheSafeParams({
-        messages: [...messagesForRequest, ...assistantMessages, ...iter.toolResults],
-        systemPrompt,
-        userContext,
-        systemContext,
-        toolUseContext,
-        querySource,
-      }),
-      signal: toolUseContext.abortController.signal,
-      canUseTool,
-      onUsage: usage => { closeUsage = usage },
-    })
-    yield emit({
-      kind: 'notice',
-      message: createCloseUsageMessage({
-        closeState: note === null ? 'none' : note.stored ? 'stored' : 'skipped',
-        ...(note?.text !== undefined ? { noteChars: note.text.length } : {}),
-        ...(closeUsage !== undefined ? { usage: closeUsage } : {}),
-        spent: ledgerSpentSince(beforeNote),
-      }),
-    })
-    if (note?.stored === false) {
-      yield emit({
-        kind: 'notice',
-        message: createSystemMessage(
-          handoffNotice(note),
-          'warning',
-        ),
-      })
-    }
-  }
-
-  const lostAtEnd = memoryWriteLostEvent()
+  await finishMemorySignal(assistantText(iter.assistantMessages))
+  const lostAtEnd = run.memoryWriteLostEvent()
   if (lostAtEnd !== null) yield lostAtEnd
   const terminal: Terminal = { reason: 'completed' }
   return { kind: 'end', terminal }

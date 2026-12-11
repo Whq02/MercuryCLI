@@ -1113,7 +1113,7 @@ export interface MethodParams {
   "terminal/release": {
   terminal_id: string
 }
-  "row": Rows.SessionRow | Rows.TurnRow | Rows.TextRow | Rows.ReasoningRow | Rows.ToolCallRow | Rows.ToolStartRow | Rows.ToolResultRow | Rows.ToolUpdateRow | Rows.StepRow | Rows.OutcomeRow | Rows.CloseRow | Rows.WaitRow | Rows.HeartbeatRow | Rows.CompactionRow | Rows.ModeRow | Rows.RateLimitRow | Rows.TaskRow | Rows.NoticeRow | Rows.CommandOutputRow | Rows.MissionUpdatedRow | Rows.SamplesUpdatedRow | Rows.BlockStartRow | Rows.TextDeltaRow | Rows.ReasoningDeltaRow | Rows.ToolInputDeltaRow | Rows.RetractedRow
+  "row": Rows.SessionRow | Rows.TurnRow | Rows.TextRow | Rows.ReasoningRow | Rows.ToolCallRow | Rows.ToolStartRow | Rows.ToolResultRow | Rows.ToolUpdateRow | Rows.StepRow | Rows.OutcomeRow | Rows.WaitRow | Rows.HeartbeatRow | Rows.CompactionRow | Rows.ModeRow | Rows.RateLimitRow | Rows.TaskRow | Rows.NoticeRow | Rows.CommandOutputRow | Rows.MissionUpdatedRow | Rows.SamplesUpdatedRow | Rows.BlockStartRow | Rows.TextDeltaRow | Rows.ReasoningDeltaRow | Rows.ToolInputDeltaRow | Rows.RetractedRow
   "session/applied": {
   request_id: number
   verb: 'set_model' | 'set_effort' | 'set_spawn_switch'
@@ -1215,9 +1215,7 @@ export interface MethodResults {
   phase: string
 }
   "session/leave": {
-  note: 'stored' | 'skipped' | 'none'
   ledger: 'closed' | 'absent'
-  noteChars?: number
 }
   "queue/add": {
   accepted: true
@@ -2307,29 +2305,15 @@ export const METHODS: Record<MethodName, MethodSchema> = {
     "result": {
       "type": "object",
       "properties": {
-        "note": {
-          "type": "string",
-          "enum": [
-            "stored",
-            "skipped",
-            "none"
-          ]
-        },
         "ledger": {
           "type": "string",
           "enum": [
             "closed",
             "absent"
           ]
-        },
-        "noteChars": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
         }
       },
       "required": [
-        "note",
         "ledger"
       ]
     }
@@ -4863,142 +4847,6 @@ export const METHODS: Record<MethodName, MethodSchema> = {
             "usage",
             "models",
             "denials"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "close"
-            },
-            "seq": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            },
-            "timestamp": {
-              "type": "string"
-            },
-            "session_id": {
-              "type": "string"
-            },
-            "turn": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            },
-            "parent_call_id": {
-              "type": "string"
-            },
-            "state": {
-              "type": "string",
-              "enum": [
-                "stored",
-                "skipped",
-                "none"
-              ]
-            },
-            "note_chars": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
-            "usage": {
-              "type": "object",
-              "properties": {
-                "input_tokens": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "cached_input_tokens": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "cache_write_input_tokens": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "output_tokens": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "reasoning_output_tokens": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                }
-              },
-              "required": [
-                "input_tokens",
-                "cached_input_tokens",
-                "cache_write_input_tokens",
-                "output_tokens"
-              ]
-            },
-            "models": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "input_tokens": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "cached_input_tokens": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "cache_write_input_tokens": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "output_tokens": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "reasoning_output_tokens": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "cost_usd": {
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "web_searches": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "input_tokens",
-                  "cached_input_tokens",
-                  "cache_write_input_tokens",
-                  "output_tokens",
-                  "web_searches"
-                ]
-              }
-            }
-          },
-          "required": [
-            "type",
-            "seq",
-            "timestamp",
-            "session_id",
-            "state"
           ]
         },
         {

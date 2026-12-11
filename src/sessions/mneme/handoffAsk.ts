@@ -1,10 +1,8 @@
-import { getSessionId, isRunInputClosed } from '../../boot/process-state/processState.js'
+import { getSessionId } from '../../boot/process-state/processState.js'
 import type { CanUseToolFn } from '../../tools/kit/tool.js'
-import { getCommandQueue } from '../../engine/command-queue/commandQueue.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { PermissionDecision } from '../../permissions/rules/permissions.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { isUnattendedRun } from '../../engine/posture/runtimePosture.js'
 import { runForkedAgent, type CacheSafeParams, type ForkedAgentParams } from '../../crew/agents/forkedAgent.js'
 import { EMPTY_USAGE, type NonNullableUsage } from '../../engine/request-parts/emptyUsage.js'
 import { outageIsRefusal } from '../../engine/requests/reconnectLadder.js'
@@ -13,7 +11,7 @@ import { accumulateUsage } from '../../models/roads/anthropic/cacheAndUsage.js'
 import { createUserMessage } from '../../engine/message-shapes/factories.js'
 import { handoffReask, measureNovelty, noveltyRecord } from './handoffNovelty.js'
 import { stampToday } from './entryPage.js'
-import { HANDOFF_TEXT_CAP, lastThatAsked, ledgerEntryOf, noteGivenBy, readLedger, recordHandoff } from './ledger.js'
+import { HANDOFF_TEXT_CAP, lastThatAsked, noteGivenBy, readLedger, recordHandoff } from './ledger.js'
 import { lineageJoined } from './lineageSession.js'
 import { mnemeProjectKey } from './paths.js'
 import { sessionCloseAsks } from './sessionClose.js'
@@ -25,27 +23,6 @@ const HANDOFF_ASK =
   `Leave one note for the next session to orient itself just enough for the next session to know the repo\'s workings, nothing else. Include only what this session did or saw: leave out any statement about a file or about git that no tool call of this session showed — do not guess it or copy it from an earlier note — and if this session did and saw nothing, say so in one line. Keep prose concise, effective, and short. Reply with the note alone; it is stored exactly as written, up to ${inThousands(HANDOFF_TEXT_CAP)} characters.`
 
 export const HANDOFF_ASK_BUDGET_MS = 120_000
-
-const asked = new Set<string>()
-
-export function handoffAsked(sessionId: string): boolean {
-  return asked.has(sessionId)
-}
-
-function sessionEndsWithThisTurn(): boolean {
-  return isRunInputClosed() && !getCommandQueue().some(command => command.agentId === undefined)
-}
-
-export function handoffAskDue(input: { agentId?: string; querySource?: string; sessionId?: string }): boolean {
-  if (!lineageJoined() || isUnattendedRun()) return false
-  if (input.agentId !== undefined) return false
-  if (input.querySource !== 'sdk' && input.querySource !== 'main_thread') return false
-  const sessionId = input.sessionId ?? String(getSessionId())
-  if (asked.has(sessionId)) return false
-  if (!sessionEndsWithThisTurn()) return false
-  const entry = ledgerEntryOf(mnemeProjectKey(), sessionId)
-  return entry !== null && entry.handoff === null
-}
 
 function textOf(message: Message): string {
   if (message.type !== 'assistant' || message.isApiErrorMessage === true) return ''
@@ -94,15 +71,13 @@ export async function askForHandoff(input: {
   sessionId?: string
   signal?: AbortSignal
   localExit?: boolean
-  again?: boolean
   budgetMs?: number
   canUseTool?: CanUseToolFn
   run?: AskRunner
   onUsage?: (usage: NonNullableUsage) => void
 }): Promise<{ text: string; stored: boolean; reasked: boolean; overCap?: boolean } | null> {
   const sessionId = input.sessionId ?? String(getSessionId())
-  if (!lineageJoined() || (asked.has(sessionId) && input.again !== true)) return null
-  asked.add(sessionId)
+  if (!lineageJoined()) return null
   const abortController = new AbortController()
   const budget = startTimeout(() => abortController.abort(new Error('the handoff ask ran past its budget')), input.budgetMs ?? HANDOFF_ASK_BUDGET_MS)
   const onParentAbort = (): void => abortController.abort(input.signal?.reason)

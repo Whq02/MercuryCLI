@@ -565,7 +565,6 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 | `tool_update` | `type`, `seq`, `timestamp`, `session_id`, `call_id`, `tick`, `source` |
 | `step` | `type`, `seq`, `timestamp`, `session_id`, `message_id`, `model`, `usage` |
 | `outcome` | `type`, `seq`, `timestamp`, `session_id`, `turn`, `schema`, `turn_id`, `status`, `steps`, `wall_ms`, `usage`, `models`, `denials` |
-| `close` | `type`, `seq`, `timestamp`, `session_id`, `state` |
 | `wait` | `type`, `seq`, `timestamp`, `session_id`, `state` |
 | `heartbeat` | `type`, `seq`, `timestamp`, `session_id` |
 | `compaction` | `type`, `seq`, `timestamp`, `session_id`, `state`, `trigger` |

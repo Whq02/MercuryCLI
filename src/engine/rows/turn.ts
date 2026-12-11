@@ -17,7 +17,6 @@ import type { RowDraft, SessionFacts } from './project.js'
 import { ConversationState } from './turn/state.js'
 import { turnRows } from './turn/turnRows.js'
 
-export { closeRowOf } from './turn/close.js'
 
 type CanUseTool = ToolUseContext extends never ? never : TurnParams['canUseTool']
 type GetAppState = ToolUseContext['getAppState']

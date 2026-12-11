@@ -32,7 +32,6 @@ const inTheSession: LocalCommandCall = async (_args, context) => {
     sessionId: session.sessionId,
     signal: context.abortController.signal,
     localExit: session.engine.startsWith('local/') || session.engine.startsWith('compat/'),
-    again: true,
   })
   if (context.abortController.signal.aborted) return said('No note was kept: stopped before it was written.')
   if (note?.stored !== true) return said(handoffNotice(note))

@@ -25,8 +25,6 @@ import { CREWMATE_INTERRUPT_BY_OPERATOR, isCrewmateTask, queueOperatorMessage, C
 import { drainRows } from './sdkEventQueue.js'
 import { setRunInputClosed } from '../../boot/process-state/processState.js'
 import { gracefulShutdownSync } from '../../platform/processes/gracefulShutdown.js'
-import { leaveNoteBeforeExit, exitNoteCharsKept, HANDOFF_EXIT_BUDGET_MS } from '../../sessions/mneme/exitHandoff.js'
-import { noticeRow } from '../../engine/rows/project.js'
 import { closeLineageSession, lineageKept } from '../../sessions/mneme/lineageSession.js'
 import { getLastCacheSafeParams } from '../../crew/agents/forkedAgent.js'
 import type { ToolUseContext } from '../../tools/kit/tool.js'
@@ -41,7 +39,6 @@ const SEAT_VERB_AT = (held: boolean): 'now' | 'turn_end' => (held ? 'turn_end' :
 
 export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
   const { acceptInputRow, applySeatEffort, applySeatModel, asks, canUseTool, driver, enqueueRow, getAppState, getReadFileCache, interruptOutcomes, io, isConcourseWorker, isLocalShellTask, killTask, landSpawnSwitch, live, liveScope, messages, options, quiescence, relaunchContext, requestShellBackground, setAppState } = ports
-  let turnsAtLastLeave = 0
   return {
     [SESSION_VERBS.projectQuery.runner.name]: async params => {
       const { projectQuery } = await import('./projectQuery.js')
@@ -50,13 +47,12 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
     [SESSION_VERBS.interrupt.runner.name]: params => {
       if (params.op_id !== undefined && interruptOutcomes.has(params.op_id)) return { interrupted: interruptOutcomes.get(params.op_id)! }
       if (params.turn_id !== undefined && live.currentTurnId !== null && params.turn_id !== live.currentTurnId) return { interrupted: false }
-      const interrupted = live.inFlightAbort !== null || live.leaveAbort !== null
+      const interrupted = live.inFlightAbort !== null
       if (params.op_id !== undefined) {
         interruptOutcomes.set(params.op_id, interrupted)
         if (interruptOutcomes.size > INTERRUPT_DEDUPE_CAP) interruptOutcomes.delete(interruptOutcomes.keys().next().value!)
       }
       live.inFlightAbort?.abort(hostCutWords(isConcourseWorker))
-      live.leaveAbort?.abort(new Error('the handoff was skipped by ctrl-c'))
       driver.releaseHold()
       if (params.hard === true) {
         for (const task of Object.values(getAppState().tasks)) {
@@ -214,23 +210,9 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
       }
       return { token: answer.token, phase: answer.phase }
     },
-    [SESSION_VERBS.leave.runner.name]: async (_params, _ref, signal) => {
-      turnsAtLastLeave = live.turnsRun
-      if (live.inFlightAbort !== null || live.leaveAbort !== null) return { note: 'skipped', ledger: 'absent' }
-      const controller = new AbortController()
-      live.leaveAbort = controller
-      const onCancel = (): void => controller.abort(signal.reason)
-      signal.addEventListener('abort', onCancel, { once: true })
-      try {
-        const note = await leaveNoteBeforeExit({ budgetMs: HANDOFF_EXIT_BUDGET_MS, signal: controller.signal, onNotice: text => io.outbound.enqueue(noticeRow(liveScope(), 'warning', text)) })
-        const takenBack = live.inFlightAbort !== null || live.turnsRun !== turnsAtLastLeave
-        const closed = takenBack ? null : await closeLineageSession('quit')
-        const kept = note === 'stored' ? exitNoteCharsKept() : null
-        return { note, ledger: closed !== null && lineageKept() ? 'closed' : 'absent', ...(kept === null ? {} : { noteChars: kept }) }
-      } finally {
-        signal.removeEventListener('abort', onCancel)
-        if (live.leaveAbort === controller) live.leaveAbort = null
-      }
+    [SESSION_VERBS.leave.runner.name]: async () => {
+      const closed = live.inFlightAbort !== null ? null : await closeLineageSession('quit')
+      return { ledger: closed !== null && lineageKept() ? 'closed' : 'absent' }
     },
     'agent/resume': async (params, _ref, signal) => {
       const target = getAppState().tasks[params.agent_id]

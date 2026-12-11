@@ -154,7 +154,7 @@ const members = {
     mcpAction: 'Ask one MCP server of the session to authenticate, reconnect or cancel-auth; the answer is applied or refused.',
     pauseGate: 'Close or open the pause gate of the session; the answer carries paused, parked and changed.',
     quiesce: 'Take the session through a quiesce in steps (prepare, commit, cancel) under a token of yours; the answer names the phase.',
-    leave: 'Write the handoff note of the session; call it when no turn is running, before close().',
+    leave: 'Close the entry of the session in the lineage ledger; call it when no turn is running, before close().',
     setSpawnSwitch: 'Turn subagents or workflows on or off for the session; at says whether it applied now or applies when the running turn ends.',
     backgroundShell: 'Move the shell command running in the main conversation to the background; refused when none is running.',
     sendNow: 'Release the input queued behind the running turn into that turn at once.',

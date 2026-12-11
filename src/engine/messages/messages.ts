@@ -75,7 +75,6 @@ export {
   createFoldBoundaryMessage,
   createSystemAPIErrorMessage,
   createSeatReceiptMessage,
-  createCloseUsageMessage,
   createStreamCutMessage,
   createThinkingNoteMessage,
   createSystemMessage,

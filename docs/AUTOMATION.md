@@ -123,17 +123,6 @@ The output row types, by their `type` field:
 - `step`: one model call of the main thread: `message_id`, `model`, `usage`,
   and `stop` when the model said why it stopped.
 - `outcome`: the turn's result, described below.
-- `close`: on a `mercury runner` session, the note left for the next session
-  when the host closes its end without `session/leave`: `state` (`stored`,
-  `skipped` or `none`), the `usage` of the model calls that wrote it, and
-  `models`, those calls by model, each with its `cost_usd` where the model
-  has a price. It follows the last `outcome`, whose totals do not include it.
-  When the host closes its end while a turn is running, the note is written
-  as that turn ends and the row comes before that turn's `outcome`, whose
-  totals do not include it either: in both orders the note's calls are
-  counted once, on the `close` row. A `mercury run`
-  ends on the model's final answer and leaves no note, so its stream carries
-  no `close` row.
 - `wait`: a wait on the model: `state` (`first_byte`, `retry`, `silence`,
   `loading` or `done`) with the figures that state carries, such as
   `since_ms`, `attempt` and `of`, `delay_ms`, `reason` and `http_status`.
@@ -430,8 +419,8 @@ A run without `--ephemeral` is kept like any other session:
   `mercury sessions list`, `-c` and `-r <id>` find;
 - a row in the project's lineage ledger
   (`<config home>/projects/<project>/lineage/ledger.jsonl`), opened when the
-  run starts and closed when it ends, with no handoff note
-  ([MNEME.md](MNEME.md#the-journal)).
+  run starts and closed when it ends ([MNEME.md](MNEME.md#the-journal)). A run
+  writes no note for the next session unless its prompt is `/handoff`.
 
 Every later session of the project reads that ledger: the `# Lineage` page at
 its start counts the run among the sessions before it and names its model.
@@ -546,8 +535,11 @@ The host sends `initialize` first and waits for the answer before sending work:
   running background shells) to abort an active turn; the runner answers
   `{"interrupted":true}` and flushes an `outcome` row with
   `status: "interrupted"`. When no turn is running, send `session/leave` (`{}`)
-  to write the session's handoff note (`{"note":"stored"|"skipped"|"none","ledger":"closed"|"absent"}`),
-  then close `stdin` to exit the runner.
+  to close the session's entry in the lineage ledger
+  (`{"ledger":"closed"|"absent"}`), then close `stdin` to exit the runner. A
+  runner writes no note at its end. A host that wants one sends `/handoff` as a
+  prompt before it leaves: that turn's `outcome` carries the note's text as its
+  `answer`, and the session stays as it is.
 - **Errors:** Unknown methods answer `-32601`, invalid parameters `-32602`, an
   `id` that is not a positive integer `-32600`, a request before initialization
   `-32002`, cancelled requests `-32800`, and rule refusals `-32010` with a

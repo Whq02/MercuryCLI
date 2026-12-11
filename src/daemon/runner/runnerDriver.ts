@@ -10,9 +10,7 @@ import { dequeue, peek, getCommandQueue, enqueue } from './messageQueueManager.j
 import { notifyCommandLifecycle } from './commandLifecycle.js'
 import { isOutcome } from '../../engine/rows/read.js'
 import { OUTCOME_SENTENCES } from '../../engine/rows/vocabulary.js'
-import { type RowDraft, turnStartedRow, turnWaitingRow, noticeRow, outcomeRow } from '../../engine/rows/project.js'
-import { closeRowOf } from '../../engine/rows/turn.js'
-import { ledgerMark, ledgerSpentSince } from '../../engine/rows/turn/ledgerMark.js'
+import { type RowDraft, turnStartedRow, turnWaitingRow, outcomeRow } from '../../engine/rows/project.js'
 import { drainRows } from './sdkEventQueue.js'
 import { randomUUID } from 'node:crypto'
 import { getSessionId, getTotalAPIDuration } from '../../boot/process-state/processState.js'
@@ -20,8 +18,6 @@ import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { getRunningTasks, POLL_INTERVAL_MS } from '../../engine/task-framework/taskRegistry.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { crewmateNoticeOwed } from '../../tools/crewmate/crewmateLifecycle.js'
-import { leaveNoteBeforeExit } from '../../sessions/mneme/exitHandoff.js'
-import { HANDOFF_ASK_BUDGET_MS } from '../../sessions/mneme/handoffAsk.js'
 import { skillChangeDetector } from '../../integrations/skill-watch/skillChangeDetector.js'
 import { statusListeners } from '../../models/roads/anthropic/anthropicLimits.js'
 import { noteRunPhase, runPhaseReport } from '../../platform/logs/runPhases.js'
@@ -106,19 +102,6 @@ export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
     },
     settleIdle,
     wakeSettle: () => {},
-    beforeCloseOutput: async () => {
-      if (isConcourseWorker) return
-      const { exitNoteDue } = await import('../../sessions/mneme/exitHandoff.js')
-      const ranHere = exitNoteDue()
-      let closeUsage: import('../../engine/request-parts/emptyUsage.js').NonNullableUsage | undefined
-      const beforeNote = ledgerMark()
-      const outcome = await leaveNoteBeforeExit({
-        budgetMs: HANDOFF_ASK_BUDGET_MS,
-        onNotice: text => io.outbound.enqueue(noticeRow(liveScope(), 'warning', text)),
-        onUsage: usage => { closeUsage = usage },
-      })
-      if (ranHere) io.outbound.enqueue(closeRowOf(liveScope(), { closeState: outcome, ...(closeUsage !== undefined ? { usage: closeUsage } : {}), spent: ledgerSpentSince(beforeNote) }))
-    },
     closeOutput: async () => {
       const { endBackgroundHooks } = await import('../../integrations/event-hooks/background.js')
       await endBackgroundHooks().catch(passedOver)

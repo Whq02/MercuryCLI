@@ -72,7 +72,6 @@ export type TurnDriverPorts = {
   settleIdle(): Promise<'reenter' | 'close' | 'stay'>
   wakeSettle?(): void
   closeOutput(): Promise<void>
-  beforeCloseOutput?(): Promise<void>
 
   isShuttingDown(): boolean
   idleTimerStop(): void
@@ -287,7 +286,6 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
   const closeOutputOnce = async (): Promise<void> => {
     if (outputClosed) return
     outputClosed = true
-    if (state.anyTurnCompleted && !ports.isShuttingDown()) await ports.beforeCloseOutput?.()
     await ports.closeOutput()
   }
 

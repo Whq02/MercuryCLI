@@ -46,6 +46,12 @@ async def unknown_type():
     assert [row['type'] for row in rows] == ['session', 'unknown_row', 'outcome'], words(settled)
 
 
+async def older_close_row():
+    rows, settled = await rows_of({**ENVELOPE, 'type': 'close', 'state': 'stored', 'note_chars': 1649})
+    assert [row['type'] for row in rows] == ['session', 'unknown_row', 'outcome'], words(settled)
+    assert rows[1]['original_type'] == 'close'
+
+
 async def new_field():
     rows, settled = await rows_of({**ENVELOPE, 'type': 'wait', 'state': 'retry', 'warmth': 3})
     assert [row['type'] for row in rows] == ['session', 'wait', 'outcome'], words(settled)
@@ -163,6 +169,7 @@ async def same_words():
 
 async def main():
     await check('a row type the package does not know is delivered as unknown_row and the run completes', unknown_type)
+    await check('the close row an older Mercury sends at its end, which this package no longer names, is delivered as unknown_row and the run completes', older_close_row)
     await check('a known row with a field the package does not know is delivered whole', new_field)
     await check('a known row whose kind has a member the package does not list is delivered and the run completes', new_member)
     await check('an outcome whose status, error class or stop word the package does not list settles the run with that outcome: not completed, not retryable, and refused alone still raises a refusal', new_outcome_words)

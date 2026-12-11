@@ -37,6 +37,11 @@ await check('a row type the package does not know is delivered as unknown_row an
   const { rows, settled } = await rowsOf({ ...envelope, type: 'plan_update', entries: [] })
   assert.deepEqual(rows.map(row => row.type), ['session', 'unknown_row', 'outcome'], words(settled))
 })
+await check('the close row an older Mercury sends at its end, which this package no longer names, is delivered as unknown_row and the run completes', async () => {
+  const { rows, settled } = await rowsOf({ ...envelope, type: 'close', state: 'stored', note_chars: 1649 })
+  assert.deepEqual(rows.map(row => row.type), ['session', 'unknown_row', 'outcome'], words(settled))
+  assert.equal((rows[1] as unknown as { original_type: string }).original_type, 'close')
+})
 await check('a known row with a field the package does not know is delivered whole', async () => {
   const { rows, settled } = await rowsOf({ ...envelope, type: 'wait', state: 'retry', warmth: 3 })
   assert.deepEqual(rows.map(row => row.type), ['session', 'wait', 'outcome'], words(settled))

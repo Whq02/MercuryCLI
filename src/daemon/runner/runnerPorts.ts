@@ -81,7 +81,6 @@ type RunnerState = {
   activeCommands: Command[]
   inputClosed: boolean
   inFlightAbort: AbortController | null
-  leaveAbort: AbortController | null
   heldSeatModel: { requestId: number; model: string; words?: string; replacedDefault?: string } | null
   heldSeatEffort: { requestId: number; effort: string } | null
   deferredSpawnSwitches: Array<{ kind: 'subagents'; on: boolean; requestId: number }>
@@ -134,7 +133,6 @@ export function createRunnerState(): RunnerState {
     activeCommands: [],
     inputClosed: false,
     inFlightAbort: null,
-    leaveAbort: null,
     heldSeatModel: null,
     heldSeatEffort: null,
     deferredSpawnSwitches: [],

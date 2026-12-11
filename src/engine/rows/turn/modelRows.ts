@@ -6,7 +6,7 @@ import type { TurnParams } from '../../loop/turn-machine.js'
 import { retryReasonWords } from '../../../models/roads/streamIdleBudget.js'
 import { EMPTY_USAGE, type NonNullableUsage } from '../../request-parts/emptyUsage.js'
 import { accumulateUsage, updateUsage } from '../../../models/roads/anthropic/cacheAndUsage.js'
-import type { AssistantMessage, FoldMetadata, Message, SystemCloseUsageMessage } from '../../message-shapes/message.js'
+import type { AssistantMessage, FoldMetadata, Message } from '../../message-shapes/message.js'
 import type { ApiStreamEvent } from '../../message-shapes/wire.js'
 import { isBareMode } from '../../../platform/environment/envUtils.js'
 import { type getInMemoryErrors, logError } from '../../../platform/logs/errorLog.js'
@@ -26,7 +26,6 @@ import type { StepLedger } from './steps.js'
 import { cellCallRowsOf, type messageRowsOf } from './messageRows.js'
 import type { latestAnswerOf } from './answer.js'
 import type { openCallsCutter } from './cut.js'
-import { closeRowOf } from './close.js'
 import type { ConversationState } from './state.js'
 import type { ConversationConfig } from '../turn.js'
 import type { turnEnder } from './end.js'
@@ -244,12 +243,6 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
         }
         case 'system': {
           const systemMessage = message
-          if (systemMessage.subtype === 'close_usage') {
-            const close = systemMessage as SystemCloseUsageMessage
-            if (close.spent !== undefined) advanceLedgerMark(ledgerAtStart, close.spent)
-            yield closeRowOf(scope, close)
-            break
-          }
           if (systemMessage.subtype === 'api_error') {
             this.mutableMessages.push(systemMessage)
             turnMessages.push(systemMessage)
