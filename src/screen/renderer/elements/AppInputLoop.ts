@@ -116,10 +116,11 @@ type AppInputHost = {
 
 export class AppInputLoop {
   private keyParseState: KeyParseState = INITIAL_STATE
-  private readonly inputBatches: Array<{ atoms: ParsedInput[]; flush: boolean }> = []
+  private readonly inputBatches: Array<{ atoms: ParsedInput[]; flush: boolean; unseen: boolean }> = []
   private inputBatchIndex = 0
   private inputDrain: ReturnType<typeof setImmediate> | null = null
   private incompleteEscapeTimer: ReturnType<typeof setTimeout> | null = null
+  private incompleteReadUnseen = false
   private loneEscapeGraceUsed = 0
   private lastMouseEventTime = 0
   private lastStdinTime = Date.now()
@@ -169,6 +170,7 @@ export class AppInputLoop {
 
   private handleInput(chunk: string | Buffer | null): void {
     if (chunk !== null) this.loneEscapeGraceUsed = 0
+    const unseen = chunk === null ? this.incompleteReadUnseen : instances.get(this.host.stdout())?.keysHeld() === true
 
     const [atoms, nextState] = parseMultipleKeypresses(this.keyParseState, chunk)
     this.keyParseState = nextState
@@ -179,20 +181,20 @@ export class AppInputLoop {
     for (let i = 0; i < atoms.length; i++) {
       const wheel = isReportedWheel(atoms[i]!)
       if (!wheel && !isActingNamedKey(atoms[i]!)) continue
-      if (i > start) this.inputBatches.push({ atoms: atoms.slice(start, i), flush: true })
+      if (i > start) this.inputBatches.push({ atoms: atoms.slice(start, i), flush: true, unseen })
       if (wheel) {
         const gesture = coalesceWheelRun(atoms, i, this.host.rows() - 1)
         for (let step = 0; step < gesture.steps; step++) {
-          this.inputBatches.push({ atoms: [gesture.atom!], flush: true })
+          this.inputBatches.push({ atoms: [gesture.atom!], flush: true, unseen })
         }
         start = gesture.end
         i = gesture.end - 1
         continue
       }
-      this.inputBatches.push({ atoms: [atoms[i]!], flush: true })
+      this.inputBatches.push({ atoms: [atoms[i]!], flush: true, unseen })
       start = i + 1
     }
-    if (start < atoms.length) this.inputBatches.push({ atoms: atoms.slice(start), flush: false })
+    if (start < atoms.length) this.inputBatches.push({ atoms: atoms.slice(start), flush: false, unseen })
     if (this.inputDrain === null) this.drainInput()
 
     const state = this.keyParseState
@@ -202,6 +204,7 @@ export class AppInputLoop {
       state.mode === 'IN_PASTE' ||
       state.heldCR
     ) {
+      this.incompleteReadUnseen = unseen
       if (this.incompleteEscapeTimer) stopTimeout(this.incompleteEscapeTimer)
       this.incompleteEscapeTimer = startTimeout(
         this.handleIncompleteFlush,
@@ -221,7 +224,7 @@ export class AppInputLoop {
       }
       this.inputDrain = startImmediate(this.drainInput)
       try {
-        this.dispatchDiscrete(batch.atoms)
+        this.dispatchDiscrete(batch.atoms, batch.unseen)
         if (batch.flush || !last) reconciler.flushSyncWork()
       } catch (error) {
         logError(error)
@@ -232,9 +235,9 @@ export class AppInputLoop {
     }
   }
 
-  private dispatchDiscrete(atoms: ParsedInput[]): void {
+  private dispatchDiscrete(atoms: ParsedInput[], unseen: boolean): void {
     reconciler.discreteUpdates(
-      () => this.dispatchBatch(atoms),
+      () => this.dispatchBatch(atoms, unseen),
       undefined,
       undefined,
       undefined,
@@ -243,7 +246,7 @@ export class AppInputLoop {
   }
 
   pressEscape(): void {
-    this.dispatchDiscrete([ESCAPE_ATOM])
+    this.dispatchDiscrete([ESCAPE_ATOM], false)
     reconciler.flushSyncWork()
   }
 
@@ -277,8 +280,9 @@ export class AppInputLoop {
     this.handleInput(null)
   }
 
-  private dispatchBatch(rawAtoms: ParsedInput[]): void {
+  private dispatchBatch(rawAtoms: ParsedInput[], readUnseen: boolean): void {
     const instance = instances.get(this.host.stdout())
+    const unseen = readUnseen || instance?.keysHeld() === true
     if (rawAtoms.some(atom => isReportedWheel(atom) && atom.sequence?.startsWith('\x1b[<'))) {
       instance?.confirmWheelReporting()
     }
@@ -313,6 +317,7 @@ export class AppInputLoop {
         continue
       }
       if (atom.kind === 'mouse') {
+        if (unseen) continue
         const isClickClass = (atom.button & MOTION_BIT) === 0
         if (chunkConsumed && isClickClass) continue
         if (isDragMotion(atom) && i + 1 < atoms.length && isDragMotion(atoms[i + 1]!)) continue
@@ -343,7 +348,7 @@ export class AppInputLoop {
         this.host.onSuspend()
         continue
       }
-      if (chunkConsumed) continue
+      if (chunkConsumed || unseen) continue
 
       this.handleRawInput(atom)
       const alternateWheel = atom !== rawAtoms[i] && instance?.isMouseTrackingEnabled() === true

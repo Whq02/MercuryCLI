@@ -1,7 +1,7 @@
 import type { Command } from '../commands/catalogue/commands.js'
 import type { StatsStore } from '../platform/observability/stats.js'
 import type { Root } from '../screen/themedRenderer.js'
-import { SetupScreenHost } from './setupScreens.js'
+import { showSetupDialog } from './setupScreens.js'
 import type { AppState } from '../screen/app-state/AppStateStore.js'
 import { featureReached } from '../platform/substrate/featureReached.js'
 import type { Tool } from '../tools/kit/tool.js'
@@ -23,20 +23,15 @@ export async function launchInvalidSettingsDialog(
 ): Promise<void> {
   const [
     { InvalidSettingsDialog },
-    { AppStateProvider },
-    { KeybindingSetup },
     { removableUnknownKeys, removeUnknownKeys },
     { addBootNote },
   ] = await Promise.all([
     import('./first-run/InvalidSettingsDialog.js'),
-    import('../screen/app-state/AppState.js'),
-    import('../screen/keys/KeybindingProviderSetup.js'),
     import('../platform/settings/unknownKeyRemoval.js'),
     import('../platform/substrate/bootNotes.js'),
   ])
   const removals = removableUnknownKeys(settingsErrors)
-  const root = await ours
-  await new Promise<void>(resolve => {
+  await showSetupDialog<void>(ours, done => {
     const onRemove =
       removals.length === 0
         ? undefined
@@ -48,21 +43,15 @@ export async function launchInvalidSettingsDialog(
                 `settings: the unrecognized fields were not removed — ${fault.message}`,
               )
             }
-            resolve()
+            done()
           }
-    root.render(
-      <AppStateProvider>
-        <KeybindingSetup>
-          <SetupScreenHost>
-            <InvalidSettingsDialog
-              settingsErrors={settingsErrors}
-              onContinue={resolve}
-              onExit={onExit}
-              onRemove={onRemove}
-            />
-          </SetupScreenHost>
-        </KeybindingSetup>
-      </AppStateProvider>,
+    return (
+      <InvalidSettingsDialog
+        settingsErrors={settingsErrors}
+        onContinue={done}
+        onExit={onExit}
+        onRemove={onRemove}
+      />
     )
   })
 }

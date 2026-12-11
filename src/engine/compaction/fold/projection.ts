@@ -11,7 +11,7 @@ import { getFoldTailTokenBudget, getTurnReserveTokens } from '../../compaction-w
 import { groupMessagesByApiRound } from '../groupByApiRound.js'
 import { estimateContextTokens } from '../pruneToolResults.js'
 import { renderFoldedWork, summarySkeleton } from '../summariserPrompt.js'
-import { computeVerbatimRecentTail, foldLandingCeiling, foldableResults, foldedResultPlaceholder, isMercuryFoldKeepTailEnabled, MIN_HEAD_ROUNDS, withFoldedResults } from '../verbatimTail.js'
+import { computeVerbatimRecentTail, foldLandingCeiling, foldableResults, foldedResultPlaceholder, isMercuryFoldKeepTailEnabled, MIN_HEAD_ROUNDS, withFoldedResults, workingRoundsTokens } from '../verbatimTail.js'
 import { operatorTextOf } from '../../compaction-window/operatorMessages.js'
 import { stripThinkingFromIndex } from '../../messages/apiFilters.js'
 import { previewFoldMemoryText } from '../foldRetirement.js'
@@ -29,6 +29,7 @@ export type ManualFoldProjection = {
   restoreFiles: boolean
   kept: number
   keptTokens: number
+  recent: { tokens: number; keptWholeUpTo: number } | null
   folds: number
   totalRounds: number
   workingRoundsFolded: number
@@ -43,7 +44,10 @@ export function manualFoldHasNothingToFold(projection: ManualFoldProjection): bo
 }
 
 export function nothingToFoldReason(projection: ManualFoldProjection, refold: boolean): NothingToFoldReason {
-  if (refold && projection.workingRoundsFolded < MIN_HEAD_ROUNDS) return 'already-folded'
+  if (refold && projection.workingRoundsFolded < MIN_HEAD_ROUNDS) {
+    if (projection.recent === null || projection.totalRounds === 0) return 'already-folded'
+    return { recentTurns: projection.recent.tokens, keptWholeUpTo: projection.recent.keptWholeUpTo }
+  }
   if (projection.kept > 0 && projection.keptTokens * 2 >= projection.context) return 'recent-turns-kept'
   if (!refold && projection.totalRounds <= MIN_HEAD_ROUNDS) return 'too-few-messages'
   return 'would-not-shrink'
@@ -93,8 +97,10 @@ export async function projectManualFold(
     return meter.count([marker, summaryOf(keep), ...turnAskRows(turnAsk, keep), ...stripThinkingFromIndex(resultsFolded ? allFolded(keep) : keep, 0)]) < limit
   }
   let keep: Message[] = []
+  let recent: ManualFoldProjection['recent'] = null
   if (isMercuryFoldKeepTailEnabled()) {
     const tokenBudget = getFoldTailTokenBudget(context.options.engineModel)
+    recent = { tokens: workingRoundsTokens(messages, meter.gauge?.density.ratio), keptWholeUpTo: tokenBudget }
     let tail: ReturnType<typeof computeVerbatimRecentTail> | undefined
     for (const [limit, resultsFolded] of [[landing, false], [ceiling, false], [landing, true], [ceiling, true]] as const) {
       try {
@@ -131,5 +137,5 @@ export async function projectManualFold(
     after = meter.measureResult(projectedResult(withoutRestoredFiles(attachments)))
     restoreFiles = false
   }
-  return { context: meter.context, before: meter.before, after, afterWithFiles, restoreFiles, kept: keep.length, keptTokens, folds: head.length, totalRounds, workingRoundsFolded }
+  return { context: meter.context, before: meter.before, after, afterWithFiles, restoreFiles, kept: keep.length, keptTokens, recent, folds: head.length, totalRounds, workingRoundsFolded }
 }

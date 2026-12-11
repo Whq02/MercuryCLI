@@ -4,6 +4,8 @@ import { isMercurySubstrateProfileOn } from '../../platform/settings/config.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { isOperatorTurn } from '../../engine/message-shapes/operatorTurns.js'
+import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js'
+import { resultTextOf } from '../../engine/messages/lookups.js'
 
 
 export function isAwaySummaryEnabled(): boolean {
@@ -153,7 +155,7 @@ export function collectAwayWork(
     if (m.type !== 'user' || !Array.isArray(m.message.content)) continue
     for (const b of m.message.content) {
       if (b.type !== 'tool_result' || b.is_error !== true) continue
-      if (!excludedUuids.has(m.uuid)) toolFailures++
+      if (!excludedUuids.has(m.uuid) && !isDenialResultText(resultTextOf(b.content))) toolFailures++
       if (typeof b.tool_use_id === 'string' && b.tool_use_id.length > 0) failedToolUseIds.add(b.tool_use_id)
     }
   }

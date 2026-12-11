@@ -1,12 +1,15 @@
 #!/usr/bin/env bun
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { afterBootFace } from '../lib/bootFace.ts'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { HANDOFF_ASK_MARK, handoffTurn, isHandoffRequest, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { firstOutputTs, firstPtyVisibility, grabScreens, requireDist, runArtifactArena, type ArenaRun } from '../streaming/artifactArena.ts'
 
 posixPtyDriverOrSkip('exit-note-drive')
-requireDist()
+const distAt = process.argv.indexOf('--dist')
+const distPath = distAt < 0 ? undefined : process.argv[distAt + 1]
+if (distPath === undefined) requireDist()
 
 const REPLY = 'Settled and quiet.'
 const NOTE = 'The project is a throwaway for the exit proof; nothing is decided and nothing is still to do.'
@@ -27,6 +30,8 @@ function check(label: string, cond: boolean, detail = ''): void {
 const section = (t: string): void => console.log('\n' + '─'.repeat(76) + '\n' + t)
 const HINT_EXIT = 'what to change: the /exit note path, leaveNoteBeforeExit in src/sessions/mneme/exitHandoff.ts and askForHandoff in src/sessions/mneme/handoffAsk.ts'
 const HINT_NOTICE = 'what to change: HANDOFF_EXIT_NOTICE and its painting while the note is written, src/sessions/mneme/exitHandoff.ts'
+const HINT_BEHIND = 'what to change: the window waits HANDOFF_WAIT_AT_THE_SCREEN_MS in src/commands/exit/ExitHandoff.tsx and then leaves the note to the daemon (leaveNoteToDaemon in src/daemon/control/ownedDaemon.ts); a session that is writing its note is drained, not parked, by parkConcourseSession in src/daemon/concourse-workers/park.ts'
+const HINT_TAKEN_BACK = 'what to change: session/leave in src/daemon/runner/runnerArms.ts closes the ledger row (closeLineageSession) only when no turn is in flight; the next exit closes it'
 const HINT_JOURNAL = 'what to change: the journal line of the close ask, src/sessions/mneme/handoffAsk.ts (askForHandoff) and the memory.journal setting'
 
 type LedgerRow = { sessionId: string; endedAt: string | null; outcome: string | null; handoff: { text: string; at: string } | null }
@@ -94,6 +99,7 @@ async function leg(tag: string, opts: { journal: boolean; turn: boolean }): Prom
     rows: ROWS,
     keep: true,
     anchor: null,
+    ...(distPath === undefined ? {} : { distPath }),
     seedHome: dir => {
       configDir = dir
       writeFileSync(join(dir, 'settings.json'), JSON.stringify({ memory: { journal: opts.journal } }, null, 2) + '\n')
@@ -140,6 +146,134 @@ async function leg(tag: string, opts: { journal: boolean; turn: boolean }): Prom
   }
 }
 
+async function slowNote(): Promise<void> {
+  const NOTE_AFTER_MS = 8_000
+  let configDir = ''
+  let atExit: LedgerRow | null = null
+  let daemonPid = 0
+  let daemonGoneAfterMs = -1
+  const run = await runArtifactArena({
+    turns: [
+      { kind: 'text', text: REPLY, whenBody: 'say something settled' },
+      { kind: 'paced', deltas: [NOTE], gapMs: 10, startDelayMs: NOTE_AFTER_MS, whenBody: HANDOFF_ASK_MARK },
+    ],
+    sends: ['after:Type a prompt:1200:say something settled', 'after:Type a prompt:2200:\\r', `after:${REPLY}:1500:/exit`, `after:${REPLY}:2600:\\r`],
+    seconds: 75,
+    cols: COLS,
+    rows: ROWS,
+    keep: true,
+    anchor: null,
+    ...(distPath === undefined ? {} : { distPath }),
+    seedHome: dir => {
+      configDir = dir
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ memory: { journal: false } }, null, 2) + '\n')
+    },
+    afterWindow: async dir => {
+      atExit = lastRowOf(ledgerRows(dir))
+      const gone = Date.now()
+      try {
+        daemonPid = (JSON.parse(readFileSync(join(dir, '..', 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid
+      } catch {
+        daemonPid = 0
+      }
+      const running = (): boolean => {
+        try {
+          process.kill(daemonPid, 0)
+          return true
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code === 'EPERM'
+        }
+      }
+      const closed = (): boolean => {
+        const row = lastRowOf(ledgerRows(dir))
+        return row !== null && row.endedAt !== null
+      }
+      for (const until = gone + 40_000; Date.now() < until && daemonPid > 0 && (!closed() || running()); ) await Bun.sleep(250)
+      if (daemonPid > 0 && !running()) daemonGoneAfterMs = Date.now() - gone
+    },
+  })
+  try {
+    const left = atExit as LedgerRow | null
+    const last = lastRowOf(ledgerRows(configDir))
+    const asks = run.fixture.messageRequests().filter(isHandoffRequest)
+    const enter = run.sendLog.at(-1)
+    const lastRead = run.ptyReads[run.ptyReads.length - 1]
+    const heldMs = enter !== undefined && lastRead !== undefined ? lastRead.ts - enter.sent : -1
+    check('slow-note: the window handed the terminal back (/exit ended the pty before the deadline)', run.outcome.report !== null && run.outcome.report.ended === 'eof', `${HINT_EXIT} · ${run.outcome.reason ?? JSON.stringify(run.outcome.report)}`)
+    check(`slow-note: the terminal was back long before the model had written the note (${NOTE_AFTER_MS} ms)`, heldMs >= 0 && heldMs < NOTE_AFTER_MS - 3000, `${HINT_BEHIND} · the window stayed ${heldMs} ms after /exit`)
+    check('slow-note: the farewell says the note is still being written', painted(run, 'Session saved, and its note for the next session is being written.') !== undefined, `${HINT_BEHIND} · ${run.ptyReads.slice(-3).map(read => read.text).join('').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(-300)}`)
+    check('slow-note: when the window left, the note was not in the ledger yet', left !== null && left.handoff === null && left.endedAt === null, `the note was already stored, so this leg did not leave ahead of it · ${JSON.stringify(left)}`)
+    check('slow-note: the close ask reached the model once', asks.length === 1, `${HINT_EXIT} · ${asks.length} handoff requests`)
+    check('slow-note: the note is in the ledger afterwards exactly as the model wrote it', last?.handoff?.text === NOTE, `${HINT_BEHIND} · ${JSON.stringify(last?.handoff ?? null)}`)
+    check('slow-note: the ledger row is closed by the exit itself', last !== null && last.endedAt !== null && last.outcome === 'quit', `${HINT_BEHIND} · ${JSON.stringify(last)}`)
+    check('slow-note: the daemon that was still running when the window left stopped by itself once the note was stored', daemonGoneAfterMs >= 0, `${HINT_BEHIND} · ${daemonPid > 0 ? `its process ${daemonPid} was still running 40 s after the window left` : 'no daemon was recorded as running when the window left'}`)
+  } finally {
+    run.cleanup()
+  }
+}
+
+async function takenBack(): Promise<void> {
+  const NOTE_AFTER_MS = 16_000
+  const AGAIN = 'Second answer here.'
+  let configDir = ''
+  let project = ''
+  let atExit: LedgerRow | null = null
+  let second: ArenaRun | null = null
+  const first = await runArtifactArena({
+    turns: [
+      { kind: 'text', text: REPLY, whenBody: 'say something settled' },
+      { kind: 'paced', deltas: [NOTE], gapMs: 10, startDelayMs: NOTE_AFTER_MS, whenBody: HANDOFF_ASK_MARK },
+      { kind: 'paced', deltas: [AGAIN], gapMs: 10, startDelayMs: 12_000, whenBody: 'again please' },
+    ],
+    sends: ['after:Type a prompt:1200:say something settled', 'after:Type a prompt:2200:\\r', `after:${REPLY}:1500:/exit`, `after:${REPLY}:2600:\\r`],
+    seconds: 75,
+    cols: COLS,
+    rows: ROWS,
+    keep: true,
+    anchor: null,
+    ...(distPath === undefined ? {} : { distPath }),
+    seedHome: (dir, cwd) => {
+      configDir = dir
+      project = cwd
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ memory: { journal: false } }, null, 2) + '\n')
+    },
+    afterWindow: async dir => {
+      atExit = lastRowOf(ledgerRows(dir))
+      second = await runArtifactArena({
+        turns: [],
+        sends: [afterBootFace(900, '\\x1b[B'), 'after:❯ Continue Last Session:600:\\r', 'after:Type a prompt:1200:again please', 'after:again please:500:\\r', `after:${AGAIN}:1500:/exit`, `after:${AGAIN}:2600:\\r`],
+        seconds: 75,
+        cols: COLS,
+        rows: ROWS,
+        keep: true,
+        anchor: null,
+        world: { home: dirname(dir), cwd: project },
+        passBootFace: false,
+        ...(distPath === undefined ? {} : { distPath }),
+      })
+    },
+  })
+  try {
+    const left = atExit as LedgerRow | null
+    const two = second as ArenaRun | null
+    const rows = ledgerRows(configDir)
+    const last = lastRowOf(rows)
+    const enters = two?.sendLog.filter(send => Buffer.from(send.b64, 'base64').toString('latin1') === '\r') ?? []
+    const sent = enters[1]
+    const exited = enters[2]
+    const answered = two === null ? undefined : painted(two, AGAIN)
+    const noteAt = last?.handoff === null || last?.handoff === undefined ? NaN : Date.parse(last.handoff.at)
+    check('taken-back: when the first window left, the note was not in the ledger yet', left !== null && left.handoff === null && left.endedAt === null, `the note was already stored, so this leg did not leave ahead of it · ${JSON.stringify(left)}`)
+    check('taken-back: a second window continued the session and its turn began while the note was still being written', two !== null && painted(two, REPLY) !== undefined && sent !== undefined && sent.sent < noteAt, `the turn did not begin ahead of the note, so this leg shows nothing · prompt sent ${sent === undefined ? '-' : new Date(sent.sent).toISOString()} · note at ${last?.handoff?.at ?? '-'} · ${two?.outcome.reason ?? ''}`)
+    check('taken-back: the note was stored while that turn was running, exactly as the model wrote it, and the turn was answered', last?.handoff?.text === NOTE && answered !== undefined && noteAt < answered.ts, `${HINT_BEHIND} · note ${JSON.stringify(last?.handoff ?? null)} · answer painted ${answered === undefined ? 'never' : new Date(answered.ts).toISOString()}`)
+    check('taken-back: the ledger row is closed by the second exit, after the turn the session was taken back for', last !== null && last.endedAt !== null && last.outcome === 'quit' && answered !== undefined && exited !== undefined && Date.parse(last.endedAt) >= answered.ts && Date.parse(last.endedAt) >= exited.sent, `${HINT_TAKEN_BACK} · the row ended ${last?.endedAt ?? 'never'} (${last?.outcome ?? 'no outcome'}) · the turn's answer was painted ${answered === undefined ? 'never' : new Date(answered.ts).toISOString()} · the second /exit was entered ${exited === undefined ? 'never' : new Date(exited.sent).toISOString()}`)
+    check('taken-back: it is one session throughout, and the second window handed the terminal back', new Set(rows.map(row => row.sessionId)).size === 1 && two !== null && two.outcome.report !== null && two.outcome.report.ended === 'eof', `${HINT_TAKEN_BACK} · sessions ${[...new Set(rows.map(row => row.sessionId))].join(', ')} · ${two?.outcome.reason ?? JSON.stringify(two?.outcome.report ?? null)}`)
+  } finally {
+    ;(second as ArenaRun | null)?.cleanup()
+    first.cleanup()
+  }
+}
+
 section('§1 one turn, journal off: /exit shows the handoff line, asks once, stores the note, closes the ledger, then hands the terminal back')
 await leg('note', { journal: false, turn: true })
 
@@ -148,6 +282,12 @@ await leg('journal', { journal: true, turn: true })
 
 section('§3 no turn: /exit asks nothing and leaves as before')
 await leg('no-turn', { journal: false, turn: false })
+
+section('§4 a note the model takes eight seconds to write: the window leaves after two, the note is stored behind it and the daemon stops by itself')
+await slowNote()
+
+section('§5 a second window continues the session while the note is being written: the ledger row is closed by the second exit, after the turn it ran')
+await takenBack()
 
 console.log(`\nprove-exit-note-drive: ${failures === 0 ? 'ALL PASS' : `${failures} FAILED`}`)
 process.exit(failures === 0 ? 0 : 1)

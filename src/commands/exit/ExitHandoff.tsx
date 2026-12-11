@@ -6,14 +6,17 @@ import { getFocusedSessionConnector, hasFocusedSession } from '../../engine/conn
 import { closeLocalTitleAsk } from '../../screen/concourse-model/sessionTitleMint.js'
 import { FAINT } from '../../screen/theme/mercuryPalette.js'
 import { startTimeout } from '../../platform/async/timers.js'
+import { withDeadline } from '../../platform/async/deadline.js'
+import { leaveNoteToDaemon } from '../../daemon/control/ownedDaemon.js'
 
 const HANDOFF_SKIP_GRACE_MS = 1_500
+const HANDOFF_WAIT_AT_THE_SCREEN_MS = 2_000
 
 export function noteAskedAtExit(): boolean {
   return hasFocusedSession() || exitNoteDue()
 }
 
-export type ExitNoteReceipt = { note: ExitNoteOutcome; noteChars?: number; detail?: string }
+export type ExitNoteReceipt = { note: ExitNoteOutcome | 'writing'; noteChars?: number; detail?: string }
 
 async function leaveNoteAtExit(signal: AbortSignal): Promise<ExitNoteReceipt> {
   closeLocalTitleAsk('the session is being left')
@@ -22,11 +25,14 @@ async function leaveNoteAtExit(signal: AbortSignal): Promise<ExitNoteReceipt> {
     const kept = note === 'stored' ? exitNoteCharsKept() : null
     return { note, ...(kept === null ? {} : { noteChars: kept }) }
   }
-  const receipt = await getFocusedSessionConnector().leave({ signal })
+  const left = getFocusedSessionConnector().leave({ signal })
+  const receipt = await withDeadline(left, HANDOFF_WAIT_AT_THE_SCREEN_MS, () => null)
+  if (receipt === null && !signal.aborted && leaveNoteToDaemon()) return { note: 'writing' }
+  const settled = receipt ?? (await left)
   return {
-    note: receipt.note,
-    ...(receipt.noteChars === undefined ? {} : { noteChars: receipt.noteChars }),
-    ...(receipt.detail === undefined ? {} : { detail: receipt.detail }),
+    note: settled.note,
+    ...(settled.noteChars === undefined ? {} : { noteChars: settled.noteChars }),
+    ...(settled.detail === undefined ? {} : { detail: settled.detail }),
   }
 }
 

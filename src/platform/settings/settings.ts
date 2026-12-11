@@ -590,17 +590,20 @@ export type SettingsPatch = {
   [K in keyof SettingsJson]?: SettingsPatchValue<SettingsJson[K]> | undefined
 }
 
-function readSettingsWriteBase(source: EditableSettingSource, writePath: string): Record<string, unknown> | null {
-  let raw = ''
+function readTextOrNull(path: string): string | null {
   try {
-    raw = readFileSync(getSettingsFilePathForSource(source) ?? writePath)
+    return readFileSync(path)
   } catch (error) {
-    if (!isENOENT(error)) throw error
+    if (isENOENT(error)) return null
+    throw error
   }
-  if (raw.trim() === '') return {}
+}
+
+function settingsWriteBase(text: string | null, writePath: string): Record<string, unknown> | null {
+  if (text === null || text.trim() === '') return {}
   let parsed: unknown
   try {
-    parsed = JSON.parse(stripBOM(raw))
+    parsed = JSON.parse(stripBOM(text))
   } catch {
     logForDebugging(`settings write refused: ${writePath} is not parseable JSON (a file mid-edit is never overwritten)`, { level: 'error' })
     return null
@@ -610,15 +613,6 @@ function readSettingsWriteBase(source: EditableSettingSource, writePath: string)
     return null
   }
   return parsed
-}
-
-function readTextOrNull(path: string): string | null {
-  try {
-    return readFileSync(path)
-  } catch (error) {
-    if (isENOENT(error)) return null
-    throw error
-  }
 }
 
 function isReadOnlySource(source: SettingSource): boolean {
@@ -636,9 +630,9 @@ export function updateSettingsForSource(
   const release = acquireSettingsWriteLock(writePath)
   try {
     mkdirSync(dirname(writePath), { recursive: true })
-    const base = readSettingsWriteBase(source, writePath)
+    const before = readTextOrNull(writePath)
+    const base = settingsWriteBase(before, writePath)
     if (base === null) return { error: new Error(`Invalid JSON in ${writePath} — refusing to overwrite a file mid-edit`) }
-    const before = byOperator ? readTextOrNull(writePath) : null
     const patch = typeof partial === 'function' ? partial(structuredClone(base)) : partial
     applyWriteMerge(base, patch)
     const schemaPath = source === 'userSettings' ? ensureLocalSettingsSchema() : null
@@ -647,14 +641,7 @@ export function updateSettingsForSource(
     const text = `${jsonStringify(stored, null, 2)}\n`
     markInternalWrite(writePath)
     durableAtomicPublishSync(writePath, text)
-    if (byOperator) {
-      recordOperatorWrite(writePath, before, text, approved => {
-        const approvedBase = safeParseJSON(stripBOM(approved ?? '{}'), false)
-        const rebased = isRecord(approvedBase) ? approvedBase : {}
-        applyWriteMerge(rebased, patch)
-        return `${jsonStringify(rebased, null, 2)}\n`
-      })
-    }
+    if (byOperator) recordOperatorWrite(writePath, before, text)
     resetSettingsCache()
     if (source === 'localSettings') void addFileGlobRuleToGitignore(getRelativeSettingsFilePathForSource('localSettings'))
     return { error: null }

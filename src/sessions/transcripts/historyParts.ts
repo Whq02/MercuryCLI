@@ -1,5 +1,5 @@
 import { basename, dirname, join } from 'node:path'
-import { closeSync, fstatSync, lstatSync, openSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, lstatSync, openSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { nodeTranscriptReaderIo, rangeFromFd, transcriptLineBytes } from './transcriptBytes.js'
 
 const PREFIX = '{"annotations":{"historyPart":1,'
@@ -38,20 +38,44 @@ export function historyHead(file: string): HistoryExtent & { boundary?: string }
   return { path: file, before: row.before, start: nl + 1 + row.carry, end: size, ino, boundary: row.boundary }
 }
 
-export function sealedExtents(head: HistoryExtent): HistoryExtent[] {
-  const extents: HistoryExtent[] = []
+function onDisk<T>(read: () => T): T | null {
+  try {
+    return read()
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null
+    throw error
+  }
+}
+
+function* indexedParts(head: HistoryExtent): Generator<HistoryExtent & { there: boolean }> {
   let end = head.before
   while (end > 0) {
     const path = sealedFile(head.path, end)
-    const meta = nodeTranscriptReaderIo.readRangeSync(`${path}.index`, 0, 256)
+    const meta = onDisk(() => nodeTranscriptReaderIo.readRangeSync(`${path}.index`, 0, 256))
+    if (meta === null) return
     const line = meta.indexOf(10)
     if (line < 0) throw new Error(`Invalid history index at ${path}`)
     const [before, start, size] = JSON.parse(meta.toString('utf8', 0, line)) as number[]
     if (!Number.isSafeInteger(before) || !Number.isSafeInteger(start) || !Number.isSafeInteger(size) || before! < 0 || before! >= end || start! < 0 || size! - start! !== end - before!) throw new Error(`Invalid history extent at ${path}`)
-    extents.push({ path, before: before!, start: start!, end: size! })
+    yield { path, before: before!, start: start!, end: size!, there: onDisk(() => statSync(path)) !== null }
     end = before!
   }
+}
+
+export function sealedExtents(head: HistoryExtent): HistoryExtent[] {
+  const extents: HistoryExtent[] = []
+  for (const { there, ...extent } of indexedParts(head)) {
+    if (!there) break
+    extents.push(extent)
+  }
   return extents.reverse()
+}
+
+export function missingHistoryPart(file: string): string | null {
+  const head = historyHead(file)
+  const oldest = sealedExtents(head)[0]?.before ?? head.before
+  return oldest > 0 ? sealedFile(file, oldest) : null
 }
 
 export function* historyLines(file: string, from = 0, until = Infinity, head = historyHead(file)): Generator<Buffer> {
@@ -90,12 +114,11 @@ export function historyTail(file: string, limit: number): { bytes: Buffer; skipp
 }
 
 export function ownedHistoryParts(file: string): { dir: string; files: string[]; bytes: number } | undefined {
-  const head = historyHead(file)
-  if (!head.before) return undefined
   const dir = historyPartDir(file)
+  if (onDisk(() => lstatSync(dir)) === null) return undefined
   const expected = join(realpathSync(dirname(file)), basename(file, '.jsonl'), 'history')
   if (realpathSync(dir) !== expected) throw new Error(`History directory changed: ${dir}`)
-  const files = sealedExtents(head).flatMap(p => [p.path, `${p.path}.index`])
+  const files = readdirSync(dir).map(name => join(dir, name))
   let bytes = 0
   for (const name of files) {
     const st = lstatSync(name)

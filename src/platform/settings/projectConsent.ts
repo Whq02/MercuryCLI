@@ -257,7 +257,23 @@ export function sealProjectSettings(folder: string): void {
   save(repository, sealedRecord(repository, chainFiles(folder, repository.top)))
 }
 
-export function recordOperatorWrite(path: string, before: string | null, after: string, rebase: (approved: string | null) => string): void {
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
+
+function replayed(before: unknown, after: unknown, onto: unknown): unknown {
+  if (Array.isArray(after)) {
+    const was = Array.isArray(before) ? before : []
+    const kept = (Array.isArray(onto) ? onto : []).filter(entry => !was.some(old => sameValue(old, entry)) || after.some(now => sameValue(now, entry)))
+    return [...kept, ...after.filter(entry => !was.some(old => sameValue(old, entry)) && !kept.some(held => sameValue(held, entry)))]
+  }
+  if (!isRecord(after)) return after
+  const was = isRecord(before) ? before : {}
+  const out: Record<string, unknown> = isRecord(onto) ? { ...onto } : {}
+  for (const key of Object.keys(was)) if (!(key in after)) delete out[key]
+  for (const key of Object.keys(after)) if (!sameValue(was[key], after[key])) out[key] = replayed(was[key], after[key], out[key])
+  return out
+}
+
+export function recordOperatorWrite(path: string, before: string | null, after: string): void {
   const place = placeOf(path)
   if (place === null || !heldUnderConsent(place)) return
   const record = (): void => {
@@ -267,7 +283,7 @@ export function recordOperatorWrite(path: string, before: string | null, after: 
     }
     const found = recordOf(place)
     const approvedDigest = found.paths[place.at]?.digest ?? digestOf(null)
-    approve(found, place.at, approvedDigest === digestOf(before) ? after : rebase(approvedText(found, place.at)))
+    approve(found, place.at, approvedDigest === digestOf(before) ? after : `${JSON.stringify(replayed(parsedOf(before), parsedOf(after), parsedOf(approvedText(found, place.at))), null, 2)}\n`)
     save(place.repository, found)
   }
   const settled = settledCallerInsideMercury()

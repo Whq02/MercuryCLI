@@ -67,7 +67,7 @@ function countHookProgress(lookups: MessageLookups, row: ProgressMessage): void 
   counts.set(data.event, (counts.get(data.event) ?? 0) + 1)
 }
 
-function resultTextOf(content: unknown): string {
+export function resultTextOf(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content.map((item: { type?: string; text?: string | null }) => (item.type === 'text' ? item.text ?? '' : '')).join('\n')

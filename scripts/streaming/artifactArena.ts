@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -136,6 +137,8 @@ export interface ArenaOpts {
   extraEnv?: Record<string, string>
   anchor?: { needle: string; atMs: number } | null
   passBootFace?: boolean
+  world?: { home: string; cwd: string }
+  afterWindow?: (configDir: string) => Promise<void>
 }
 
 export function requireDist(): void {
@@ -153,8 +156,8 @@ export async function runArtifactArena(opts: ArenaOpts): Promise<ArenaRun> {
   }
   const nodeBin = nodeBinPath()
 
-  const home = mkdtempSync(join(tmpdir(), 'flux-arena-home-'))
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'flux-arena-cwd-')))
+  const home = opts.world?.home ?? mkdtempSync(join(tmpdir(), 'flux-arena-home-'))
+  const cwd = opts.world?.cwd ?? realpathSync(mkdtempSync(join(tmpdir(), 'flux-arena-cwd-')))
   for (const [rel, content] of Object.entries(opts.seedCwd ?? {})) {
     writeFileSync(join(cwd, rel), content)
   }
@@ -165,24 +168,28 @@ export async function runArtifactArena(opts: ArenaOpts): Promise<ArenaRun> {
     scripted,
   )
   const configDir = join(home, '.mercury')
-  mkdirSync(configDir, { recursive: true })
-  writeFileSync(
-    join(configDir, '.config.json'),
-    JSON.stringify({
-      theme: 'dark',
-      hasCompletedOnboarding: true,
-      showCritter: true,
-      customApiKeyResponses: { approved: [API_KEY.slice(-20)] },
-      projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
-      switchboardCapacity: { askedAt: 0, allowed: true, recommendedSeats: 5 },
-    }),
-  )
+  if (opts.world === undefined) {
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(
+      join(configDir, '.config.json'),
+      JSON.stringify({
+        theme: 'dark',
+        hasCompletedOnboarding: true,
+        showCritter: true,
+        customApiKeyResponses: { approved: [API_KEY.slice(-20)] },
+        projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+        switchboardCapacity: { askedAt: 0, allowed: true, recommendedSeats: 5 },
+      }),
+    )
+  }
   if (opts.seedHome) {
     await opts.seedHome(configDir, cwd)
   }
-  const tee = join(home, 'tee.jsonl')
-  const drive = join(home, 'drive.jsonl')
-  const probeTee = join(home, 'flux-probe.json')
+  const start = readdirSync(home).filter(name => /^drive(-\d+)?\.jsonl$/.test(name)).length
+  const nth = start === 0 ? '' : `-${start + 1}`
+  const tee = join(home, `tee${nth}.jsonl`)
+  const drive = join(home, `drive${nth}.jsonl`)
+  const probeTee = join(home, `flux-probe${nth}.json`)
 
   const sendArgs: string[] = []
   if (opts.passBootFace !== false) sendArgs.push(...arenaBootFacePass())
@@ -257,6 +264,7 @@ export async function runArtifactArena(opts: ArenaOpts): Promise<ArenaRun> {
   const outcome = driverOutcome({ exitCode, signal, killedByWall, elapsedMs, driverOut })
   if (!outcome.complete) console.error(`[arena] capture incomplete — ${outcome.reason}`)
 
+  if (opts.afterWindow) await opts.afterWindow(configDir)
   await fixture.close()
   reapDaemonFoldersSync([join(home, 'daemon')])
 

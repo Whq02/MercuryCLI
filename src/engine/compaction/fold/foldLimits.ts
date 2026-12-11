@@ -16,6 +16,7 @@ export type NothingToFoldReason =
   | 'too-few-messages'
   | 'recent-turns-kept'
   | 'would-not-shrink'
+  | { recentTurns: number; keptWholeUpTo: number }
 
 export function isNothingToFoldMessage(message: string): boolean {
   return (
@@ -26,11 +27,12 @@ export function isNothingToFoldMessage(message: string): boolean {
   )
 }
 
-export function nothingToFoldLine(contextTokens: number, reason: NothingToFoldReason | boolean = 'already-folded'): string {
-  const resolved: NothingToFoldReason =
-    reason === true ? 'already-folded' : reason === false ? 'too-few-messages' : reason
+export function nothingToFoldLine(contextTokens: number, reason: NothingToFoldReason): string {
   const tokens = formatTokens(contextTokens)
-  switch (resolved) {
+  if (typeof reason === 'object') {
+    return `${NOTHING_TO_FOLD_YET_KEY}the last fold holds what came before, and the recent turns hold ${formatTokens(reason.recentTurns)} of the ${tokens} tokens. A fold keeps up to ${formatTokens(reason.keptWholeUpTo)} tokens of the newest turns whole and needs at least two model replies older than those.`
+  }
+  switch (reason) {
     case 'already-folded':
       return `${NOTHING_TO_FOLD_KEY}the last fold already holds this conversation (${tokens} tokens)`
     case 'too-few-messages':

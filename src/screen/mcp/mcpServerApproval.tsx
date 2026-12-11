@@ -23,7 +23,7 @@ export async function handleProjectMcpServerApprovals(ours: Promise<Root>): Prom
       ) : (
         <MCPServerMultiselectDialog serverNames={names} configs={pending} onDone={() => resolve()} />
       )
-    root.render(
+    root.renderCard(
       <AppStateProvider>
         <KeybindingSetup>{dialog}</KeybindingSetup>
       </AppStateProvider>,

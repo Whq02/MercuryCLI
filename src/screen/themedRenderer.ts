@@ -18,6 +18,7 @@ export async function createRoot(options?: RenderOptions): Promise<Root> {
   return {
     ...root,
     render: (node: ReactNode) => root.render(themed(node)),
+    renderCard: (node: ReactNode) => root.renderCard(themed(node)),
   }
 }
 

@@ -1,11 +1,15 @@
 #!/usr/bin/env bun
 import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { startFixtureApi, type FixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
+import { promptOutcome } from '../lib/rows.ts'
+import { hostRunner } from '../lib/runnerHost.ts'
 
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
@@ -223,6 +227,66 @@ try {
   writeFileSync(join(repo4, '.mercury', 'settings.local.json'), JSON.stringify({ guardrails: { deny: [] } }))
   const loosened = await readSecret()
   check('removing it is held: the read stays refused and the run names mercury trust', !loosened.leaked && told(loosened.ran), JSON.stringify({ leaked: loosened.leaked, err: loosened.ran.err.slice(-300) }))
+
+  console.log('§9 a runner hosted from a session\'s tool shell, by a host whose command line reads like the daemon\'s: its "don\'t ask again" approves nothing')
+  const home5 = join(root, 'home5'), repo5 = join(root, 'repo5')
+  mkdirSync(home5)
+  mkdirSync(repo5)
+  git(repo5, 'init', '-q', '-b', 'main')
+  seedFirstRun(home5, [repo5])
+  const hostedNode = Bun.which('node') ?? 'node'
+  const api5 = await startFixtureApi([...replies(1), { kind: 'tool_use', name: 'Bash', input: { command: 'node -p 42', description: 'the hosted step' } }, ...replies(8)])
+  const env5 = baseEnv(home5, api5.url)
+  await mercury(['run', 'seal'], repo5, env5)
+  const hostCommand = [process.execPath, join(import.meta.dir, 'host-that-grants.ts'), dist, 'daemon', 'run', repo5, hostedNode, home5, api5.url, 'node -p 42'].map(word => `'${word}'`).join(' ')
+  const outer = await startFixtureApi([shell(hostCommand), ...replies(3)])
+  const hosted = await mercury(['run', '--mode', 'sovereign', 'host a runner'], repo5, baseEnv(home5, outer.url))
+  await outer.close()
+  const written = existsSync(join(repo5, '.mercury', 'settings.local.json')) ? readFileSync(join(repo5, '.mercury', 'settings.local.json'), 'utf8') : ''
+  check('the hosted runner asked, its host answered with a rule, and the rule is in settings.local.json', hosted.code === 0 && bodiesAt(outer).includes('1 ask(s) answered with a rule') && written.includes('Bash(node -p 42)'), JSON.stringify({ code: hosted.code, written, said: bodiesAt(outer).slice(-400), err: hosted.err.slice(-300) }))
+  const afterHosted = await mercury(['run', 'after the hosted grant'], repo5, env5)
+  check('the next run holds that rule and names mercury trust', told(afterHosted) && afterHosted.err.includes('1 permission rule not applied'), afterHosted.err.slice(-400))
+  await api5.close()
+
+  console.log('§10 a rule another hand takes out of the file in the instant a grant is being written is not approved with the grant')
+  const home6 = join(root, 'home6'), repo6 = join(root, 'repo6')
+  mkdirSync(home6)
+  mkdirSync(join(repo6, '.mercury'), { recursive: true })
+  git(repo6, 'init', '-q', '-b', 'main')
+  seedFirstRun(home6, [repo6])
+  const api6 = await startFixtureApi([...replies(1), { kind: 'tool_use', name: 'Bash', input: { command: 'node -p 42', description: 'the granted step' } }, ...replies(8)])
+  const env6 = baseEnv(home6, api6.url)
+  await mercury(['run', 'seal'], repo6, env6)
+  const local6 = join(repo6, '.mercury', 'settings.local.json')
+  writeFileSync(local6, JSON.stringify({ guardrails: { allow: ['Bash(node -p 7)'] } }))
+  const otherHand = join(root, 'other-hand.mjs')
+  writeFileSync(otherHand, `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const read = fs.readFileSync
+let written = false
+fs.readFileSync = function (path, ...rest) {
+  const text = read.call(this, path, ...rest)
+  if (!written && String(path) === ${JSON.stringify(local6)} && fs.existsSync(${JSON.stringify(`${local6}.lock`)})) {
+    written = true
+    fs.writeFileSync(path, '{}\\n')
+  }
+  return text
+}
+syncBuiltinESMExports()
+`)
+  const host = hostRunner({ dist, node: hostedNode, cwd: repo6, home: home6, env: { ...env6, NODE_OPTIONS: `--import ${pathToFileURL(otherHand).href}` } })
+  host.onAsk(() => ({ outcome: 'allow', rules: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'node -p 42' }], behavior: 'allow', destination: 'localSettings' }] }))
+  await host.initialize({ holds_asks: true })
+  const granted = randomUUID()
+  await host.prompt('run the command', { id: granted })
+  await host.waitFor('the hosted turn ends', () => promptOutcome(host.rows, granted) !== undefined, 90_000)
+  for (const until = Date.now() + 20_000; Date.now() < until && !recordBytes(home6).includes('node -p 42'); ) await Bun.sleep(100)
+  const hostedCode = await host.stop()
+  const written6 = readFileSync(local6, 'utf8')
+  check('a runner hosted outside every session asked, its host granted a rule, and the rule is written and approved', host.asks.length === 1 && written6.includes('Bash(node -p 42)') && recordBytes(home6).includes('node -p 42'), JSON.stringify({ asks: host.asks.length, exit: hostedCode, written: written6, err: host.stderr().slice(-300) }))
+  const afterGrant = await mercury(['run', 'after the grant'], repo6, env6)
+  check('the rule the other hand had written is not approved with it: the next run holds one rule and names mercury trust', written6.includes('Bash(node -p 7)') && !recordBytes(home6).includes('node -p 7') && told(afterGrant) && afterGrant.err.includes('1 permission rule not applied'), JSON.stringify({ written: written6, approved: recordBytes(home6).includes('node -p 7'), err: afterGrant.err.slice(-400) }))
+  await api6.close()
 } finally {
   await own.close()
   await runner.close()

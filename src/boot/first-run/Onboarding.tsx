@@ -384,7 +384,7 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
   })
   const notes = bootNotes()
 
-  const apiKeyNeedingApproval = useMemo(() => {
+  const [apiKeyNeedingApproval, setApiKeyNeedingApproval] = useState(() => {
     if (!hostEnv().ANTHROPIC_API_KEY) {
       return ''
     }
@@ -393,7 +393,7 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
       return truncated
     }
     return ''
-  }, [])
+  })
 
   const stepIds = useMemo(() => {
     const ids: StepId[] = ['theme']
@@ -407,6 +407,7 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
   const currentId = stepIds[stepIndex]
 
   function advance(): void {
+    if (stepIds[stepIndex + 1] === 'api-key' && getCustomApiKeyStatus(apiKeyNeedingApproval) !== 'new') setApiKeyNeedingApproval('')
     if (stepIndex < stepIds.length - 1) {
       setStepIndex(stepIndex + 1)
     } else {

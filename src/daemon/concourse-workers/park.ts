@@ -22,6 +22,19 @@ export type ConcourseParkOutcome =
   | { outcome: 'noop'; reason: 'already-parked' }
   | { outcome: 'refused'; reason: 'unknown-session' | 'no-kill-channel'; detail?: string }
 
+const leaving = new Set<string>()
+
+export const writingItsNote = (sessionId: string): boolean => leaving.has(sessionId)
+
+export async function whileItLeaves<T>(sessionId: string, leave: () => Promise<T>): Promise<T> {
+  leaving.add(sessionId)
+  try {
+    return await leave()
+  } finally {
+    leaving.delete(sessionId)
+  }
+}
+
 function keepParked(workers: Record<string, ConcourseWorkerRecordV1>, parked: ConcourseWorkerRecordV1): void {
   const standing = workers[parked.runnerId]
   if (standing !== undefined && standing.endedAt === undefined && standing.parkedAt === undefined) workers[parked.runnerId] = parked
@@ -49,7 +62,7 @@ export function parkConcourseSession(
       return
     }
     const alive = workerPidAlive(rec)
-    if (alive && !isNewbornRecord(rec) && turnInFlightOf(rec) && opts?.afterTurn !== false) {
+    if (alive && !isNewbornRecord(rec) && (turnInFlightOf(rec) || leaving.has(rec.sessionId)) && opts?.afterTurn !== false) {
       if (rec.parkRequestedAt === undefined) {
         rec.parkRequestedAt = Date.now()
         rec.parkRequestedBy = by
@@ -303,7 +316,7 @@ async function retireForRequest(
 ): Promise<boolean> {
   const rec = readSessionWorkers(dir)[runnerId]
   if (!rec || rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.parkRequestedAt === undefined) return false
-  if (stopOutranksPark(rec) || retirementFences.has(runnerId) || turnInFlightOf(rec) || !workerPidAlive(rec)) return false
+  if (stopOutranksPark(rec) || retirementFences.has(runnerId) || turnInFlightOf(rec) || leaving.has(rec.sessionId) || !workerPidAlive(rec)) return false
   const retired = await retireConcourseSession(rec.sessionId, rec.parkRequestedBy ?? 'daemon', roster, dir, {
     ...(rec.parkRequestedReason !== undefined ? { reason: rec.parkRequestedReason } : {}),
     ...(opts?.exitWaitMs !== undefined ? { exitWaitMs: opts.exitWaitMs } : {}),
