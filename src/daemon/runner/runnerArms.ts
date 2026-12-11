@@ -40,6 +40,7 @@ const SEAT_VERB_AT = (held: boolean): 'now' | 'turn_end' => (held ? 'turn_end' :
 
 export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
   const { acceptInputRow, applySeatEffort, applySeatModel, asks, canUseTool, driver, enqueueRow, getAppState, getReadFileCache, interruptOutcomes, io, isLocalShellTask, killTask, landSpawnSwitch, live, liveScope, messages, options, quiescence, relaunchContext, requestShellBackground, setAppState } = ports
+  let turnsAtLastLeave = 0
   return {
     [SESSION_VERBS.projectQuery.runner.name]: async params => {
       const { projectQuery } = await import('./projectQuery.js')
@@ -213,6 +214,7 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
       return { token: answer.token, phase: answer.phase }
     },
     [SESSION_VERBS.leave.runner.name]: async (_params, _ref, signal) => {
+      turnsAtLastLeave = live.turnsRun
       if (live.inFlightAbort !== null || live.leaveAbort !== null) return { note: 'skipped', ledger: 'absent' }
       const controller = new AbortController()
       live.leaveAbort = controller
@@ -220,7 +222,8 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
       signal.addEventListener('abort', onCancel, { once: true })
       try {
         const note = await leaveNoteBeforeExit({ budgetMs: HANDOFF_EXIT_BUDGET_MS, signal: controller.signal, onNotice: text => io.outbound.enqueue(noticeRow(liveScope(), 'warning', text)) })
-        const closed = await closeLineageSession('quit')
+        const takenBack = live.inFlightAbort !== null || live.turnsRun !== turnsAtLastLeave
+        const closed = takenBack ? null : await closeLineageSession('quit')
         const kept = note === 'stored' ? exitNoteCharsKept() : null
         return { note, ledger: closed !== null && lineageKept() ? 'closed' : 'absent', ...(kept === null ? {} : { noteChars: kept }) }
       } finally {
