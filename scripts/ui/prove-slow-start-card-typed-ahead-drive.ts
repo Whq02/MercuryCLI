@@ -58,10 +58,10 @@ const shown = (rows: string[] | undefined): string => (rows ?? ['nothing capture
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'start-card-typed-ahead-')))
 
-async function start(tag: string, home: string, cwd: string, sends: unknown[], readyText: string, total: number, slowPaint: boolean, environmentKey = true): Promise<Start> {
+async function start(tag: string, home: string, cwd: string, sends: unknown[], readyText: string | null, total: number, slowPaint: boolean, environmentKey = true): Promise<Start> {
   const out = join(scratch, `${tag}.json`)
   const cfgPath = join(scratch, `${tag}.cfg.json`)
-  writeFileSync(cfgPath, JSON.stringify({ argv: [NODE, DIST], cols: COLS, rows: ROWS, total, out, title: tag, sends, readyText, readySettleTicks: 1 }))
+  writeFileSync(cfgPath, JSON.stringify({ argv: [NODE, DIST], cols: COLS, rows: ROWS, total, out, title: tag, sends, ...(readyText === null ? {} : { readyText, readySettleTicks: 1 }) }))
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     MERCURY_CONFIG_DIR: home,
@@ -167,7 +167,7 @@ try {
   section('§4 the keys that leave are heard before the card is painted: Ctrl-C twice, or Ctrl-D twice, closes Mercury and trusts nothing')
   for (const [name, key] of [['Ctrl-C twice', CTRL_C], ['Ctrl-D twice', CTRL_D]] as const) {
     const at = world(`leave-${key === CTRL_C ? 'c' : 'd'}`, false)
-    const run = await start(`leave-${key === CTRL_C ? 'c' : 'd'}`, at.home, at.cwd, [{ requireAwait: true, awaitRaw: KEYS_READ, data: key + key, mark: 'typed-at-once' }], STOPPED, 100, true)
+    const run = await start(`leave-${key === CTRL_C ? 'c' : 'd'}`, at.home, at.cwd, [{ requireAwait: true, awaitRaw: KEYS_READ, data: key + key, mark: 'typed-at-once' }], null, 100, true)
     const config = readFileSync(join(at.home, '.mercury.json'), 'utf8')
     check(`${name}: typed with no card on the screen yet`, run.marks.has('typed-at-once') && !shows(run.marks.get('typed-at-once'), 'Trust this folder?'), `the screen at the keys: ${shown(run.marks.get('typed-at-once'))}`)
     check(`${name}: Mercury closes and says ${JSON.stringify(STOPPED)}`, run.ended === 'eof' && shows(run.final, STOPPED), `the capture ended by ${run.ended}; the last screen: ${shown(run.final).slice(0, 500)} · ${HINT_LEAVE}`)
