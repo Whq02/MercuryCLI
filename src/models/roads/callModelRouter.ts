@@ -54,19 +54,19 @@ export function settleAssistantTurn(
   settled: readonly AssistantMessage[],
   aborted: boolean,
 ): AssistantMessage {
-  const content = settled.filter(m => !m.isApiErrorMessage)
-  const pool = content.length > 0 ? content : settled
-  const last = pool.at(-1)
+  const last = settled.at(-1)
   if (!last) {
     if (aborted) throw new APIUserAbortError()
     throw new Error('No assistant message found')
   }
-  if (pool.length === 1) return last
+  if (last.isApiErrorMessage) return last
+  const answered = settled.filter(m => !m.isApiErrorMessage)
+  if (answered.length === 1) return last
   return {
     ...last,
     message: {
       ...last.message,
-      content: pool.flatMap(m => m.message.content),
+      content: answered.flatMap(m => m.message.content),
     },
   }
 }

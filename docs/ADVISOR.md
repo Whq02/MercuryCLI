@@ -47,7 +47,8 @@ model may be the same family as the agent or any other. With the advisor on
 but no model pinned, the advisor stays silent. A signed-out or refused model
 puts no error in the agent's context: the round shows as a muted `[advisor]`
 row, addressed to you, that says the advisor had nothing to say this round
-and why.
+and why. A note the provider cuts off part-way ends the same way: the part
+that arrived is not delivered as advice.
 
 ## What the agent sees
 
@@ -103,7 +104,9 @@ with one input: a question. The advisor answers with the same view (its
 memory of the conversation, the rows since its last look, and the question)
 in at most eight lines. Crewmates never have the tool.
 The reply is framed as advice from a model, not as an instruction from you
-or an approval.
+or an approval. When the advisor's provider fails, part-way through an answer
+included, the agent is told that the advisor did not answer and why, and
+decides with what it has.
 
 ## Its own memory, its own clock
 
