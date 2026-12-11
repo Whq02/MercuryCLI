@@ -184,6 +184,7 @@ interface RunCellRequest {
   owner: string
   cwd: string
   input: EvalCellInput
+  ranEarlier: boolean
   abortSignal: AbortSignal
   serveBridge: BridgeServer
   onLiveOutput?: (stream: 'stdout' | 'stderr', chunk: string) => void
@@ -321,9 +322,11 @@ class EvalKernelManager {
     cwd: string,
     interpreter: string,
     annotations: string[],
+    ranEarlier: boolean,
   ): Promise<KernelEntry | { spawnError: string }> {
     const key = this.key(owner, language, cwd, interpreter)
     const existing = this.kernels.get(key)
+    const said = annotations.length
     if (existing) {
       if (existing.kernel.alive) return existing
       this.kernels.delete(key)
@@ -338,6 +341,7 @@ class EvalKernelManager {
         `the retained ${language} kernel had been reaped after ${formatIdleNote(reapNote.idleMs)} idle — state was reset (re-run your setup cell)`,
       )
     }
+    if (ranEarlier && annotations.length === said) annotations.push(`a fresh ${language} kernel: earlier cells' variables are gone (re-run your setup cell)`)
     return this.spawnKernel(owner, language, cwd, interpreter)
   }
 
@@ -475,7 +479,7 @@ async function runCellOnceOf(
   retriesLeft: number,
 ): Promise<EvalCellOutcome> {
   const { owner, cwd, input, abortSignal, serveBridge } = request
-  const spawned = await this.getOrSpawn(owner, input.language, cwd, interpreter, annotations)
+  const spawned = await this.getOrSpawn(owner, input.language, cwd, interpreter, annotations, request.ranEarlier && input.reset !== true)
   if ('spawnError' in spawned) return refusalOutcome(spawned.spawnError, annotations)
   const entry = spawned
 

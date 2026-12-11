@@ -9,6 +9,7 @@ import { makeEvalBridgeServer, type BridgeScreenshot } from '../engines/eval-ker
 import type { EvalToolProgress } from '../kit/toolProgress.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import type { EvalToolInput, EvalToolOutput } from './EvalTool.js'
+import type { Message } from '../../engine/message-shapes/message.js'
 
 const PROGRESS_THROTTLE_MS = 300
 const RUNNING_TICK_MS = 1000
@@ -20,6 +21,14 @@ function bridgeToolsOf(made: ReadonlyArray<EvalBridgeCall & { started: number; s
   let other = 0
   const kept = calls.filter(call => (call.outcome === 'ok' ? finished++ : other++) < EVAL_KEPT_CALLS)
   return { calls: calls.length, elapsedMs: calls.reduce((sum, call) => sum + call.ms, 0), ...(kept.length > 0 ? { made: kept } : {}) }
+}
+
+function ranCellEarlier(messages: readonly Message[], language: EvalToolInput['language']): boolean {
+  return messages.some(message => {
+    if (message.type !== 'user') return false
+    const kept = message.toolUseResult as Partial<EvalToolOutput> | null | undefined
+    return typeof kept === 'object' && kept !== null && kept.language === language && (kept.executionCount ?? 0) > 0
+  })
 }
 
 export const evalCall: ToolCall<EvalToolInput, EvalToolOutput, EvalToolProgress> = async (input, context, canUseTool, _parent, onProgress) => {
@@ -99,6 +108,7 @@ export const evalCall: ToolCall<EvalToolInput, EvalToolOutput, EvalToolProgress>
     const outcome = await evalKernelManager.runCell({
       owner,
       cwd,
+      ranEarlier: ranCellEarlier(context.messages, input.language),
       input: {
         language: input.language,
         code: input.code,

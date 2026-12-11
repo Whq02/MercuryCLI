@@ -1,8 +1,11 @@
 #!/usr/bin/env bun
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { handoffTurn } from '../lib/fixtureApi.ts'
 import { toolVerdicts, type ToolCall, type ToolVerdict } from '../lib/toolVerdicts.ts'
 
 const distAt = process.argv.indexOf('--dist')
@@ -75,6 +78,25 @@ try {
     const kept = recorded.map(line => /"made":(\[[^\]]*\])/.exec(line)?.[1]).filter((made): made is string => made !== undefined).map(made => JSON.parse(made) as Array<{ tool: string; target: string; outcome: string; ms: number }>)
     const ofFailed = kept.find(made => made.some(call => call.target === unlike))
     check("the session's record keeps every call of both cells with its tool, target, outcome and time, which the model is not sent", kept.length === 2 && ofFailed !== undefined && ofFailed.map(call => `${call.tool} ${call.outcome}`).join(', ') === 'Read ok, Edit ok, Read ok, Edit ok, Read ok, Edit error' && ofFailed.every(call => Number.isInteger(call.ms) && call.ms >= 0) && !(failed?.said ?? '').includes('"ms"'), `${JSON.stringify(kept)} — ${RECORD}`)
+
+    const FRESH = 'getOrSpawn in src/tools/engines/eval-kernels/kernelManager.ts says a kernel is fresh when evalCall in src/tools/eval/call.ts finds an earlier cell of that language in the conversation and no other note says why the kernel is new'
+    const session = randomUUID()
+    const keeping: ToolCall = { name: 'Eval', input: { language: 'js', code: "globalThis.kept = 'KEPT'; console.log('SET')" } }
+    const reading: ToolCall = { name: 'Eval', input: { language: 'js', code: "console.log(typeof globalThis.kept === 'string' ? 'STILL-KEPT' : 'NOT-KEPT')" } }
+    const FRESH_NOTE = "[note] a fresh js kernel: earlier cells' variables are gone"
+    const fresh = (verdict: ToolVerdict | undefined): boolean => verdict?.said.includes(FRESH_NOTE) === true
+    const [[set], [same]] = await toolVerdicts([{ calls: [keeping] }, { calls: [reading] }], { cwd: project, argv: ['--sovereign', '--session-id', session], env: { MERCURY_CONFIG_DIR: home } })
+    check("a session's first cell and the next one on the same kernel say nothing of a fresh kernel", set?.said.startsWith('SET') === true && same?.said.startsWith('STILL-KEPT') === true && !fresh(set) && !fresh(same), `${set?.said} | ${same?.said} — ${FRESH}`)
+    const again = await withFixtureRunner(
+      [{ kind: 'tool_use', id: 'cell-after-resume', name: 'Eval', input: reading.input, whenSaid: 'AFTER-RESUME: read it.' }, { kind: 'text', text: 'AFTER-RESUME-DONE', whenBody: 'cell-after-resume' }, handoffTurn()],
+      async runner => {
+        await runner.prompt('AFTER-RESUME: read it.')
+        await runner.waitFor('the resumed turn ends', row => row.type === 'outcome', 60_000)
+        return String(runner.rows.find(row => row.type === 'tool_result' && row.call_id === 'cell-after-resume')?.output ?? '')
+      },
+      { cwd: project, argv: ['--sovereign', '--resume', session], env: { MERCURY_CONFIG_DIR: home } },
+    )
+    check("resumed, the session's next cell starts a new kernel and its result says that earlier cells' variables are gone", again.startsWith('NOT-KEPT') && again.includes(FRESH_NOTE), `${again} — ${FRESH}`)
   } finally {
     removeScratch(home)
   }
