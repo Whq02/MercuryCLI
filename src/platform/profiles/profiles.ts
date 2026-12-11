@@ -5,14 +5,14 @@ import { z } from 'zod/v4'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { errorMessage, isENOENT } from '../errors/errors.js'
 import { passedOver } from '../errors/passedOver.js'
-import { foldPathCase, pathModuleFor, stripExtendedLengthPrefixForPlatform, toNativeSeparators } from '../host-os/paths.js'
+import { foldPathCase, pathModuleFor, toNativeSeparators } from '../host-os/paths.js'
 import { envPathDirs } from '../host-os/programs.js'
 import { logError } from '../logs/errorLog.js'
 import { readSettingsFileUncached } from '../settings/settings.js'
 import { publishAtomicSync } from '../substrate/fileStore.js'
 import { flagEnv, flagPair } from '../substrate/flagRegistry.js'
 import { bootEnvPath, readBootEnvChoices, writeBootEnvChoice } from '../substrate/startupMenu.js'
-import { pathEntryEquals, readCurrentVersion, reconcileManagedShims, resolveLayoutRoots, runningPayloadDir, shimStatus, type LayoutRoots, type ShimSetOutcome } from '../update-channel/installLayout.js'
+import { pathEntryEquals, readCurrentVersion, reconcileManagedShims, resolveLayoutRoots, runsCurrentVersion, shimStatus, WIN32_NATIVE_COMMAND, WIN32_POWERSHELL_ENTRY, type LayoutRoots } from '../update-channel/installLayout.js'
 import { resolveInstallProvenance } from '../update-channel/installProvenance.js'
 import { realpathSafe } from '../update-channel/provenanceNotice.js'
 
@@ -190,7 +190,7 @@ export function commandFiles(found: Install, id: number, home: string): CommandF
     const spelt = toNativeSeparators(value, 'win32')
     return foldPathCase(spelt, 'win32').startsWith(foldPathCase(own, 'win32')) ? `%USERPROFILE%\\${spelt.slice(own.length).replace(/%/g, '%%')}` : value.replace(/%/g, '%%')
   }
-  const entry = '& (Join-Path $PSScriptRoot \'mercury.ps1\') @args'
+  const entry = '& $mercuryCommand @args'
   const set = (pairs: Array<[string, string]>): string[] => pairs.map(([name, value]) => `set "${name}=${batch(value)}"`)
   const sets = set(env)
   const points = (pairs: Array<[string, string]>): string[] => pairs.map(([name, value]) => `$env:${name} = ${ps(value)}`)
@@ -202,6 +202,8 @@ export function commandFiles(found: Install, id: number, home: string): CommandF
       pin: points(pinned).join('\r\n'),
       text: `\uFEFF${[
         `# ${mark}`,
+        `$mercuryCommand = Join-Path $PSScriptRoot '${WIN32_NATIVE_COMMAND}'`,
+        `if (-not (Test-Path -LiteralPath $mercuryCommand -PathType Leaf)) { $mercuryCommand = Join-Path $PSScriptRoot '${WIN32_POWERSHELL_ENTRY}' }`,
         ...env.map(([name]) => `$kept_${name} = $env:${name}`),
         ...points(env),
         `try { if ($MyInvocation.ExpectingInput) { $input | ${entry} } else { ${entry} } }`,
@@ -246,20 +248,11 @@ export function profileCommands(roots: LayoutRoots, profiles: readonly ProfileRo
     .map(file => file.path)
 }
 
-function sameDirectory(left: string, right: string, isWindows: boolean): boolean {
-  const clean = (dir: string): string => {
-    const resolved = stripExtendedLengthPrefixForPlatform(realpathSafe(dir), isWindows ? 'win32' : 'linux')
-    const trimmed = resolved.replace(isWindows ? /[\\/]+$/ : /\/+$/, '')
-    return foldPathCase(trimmed === '' ? resolved : trimmed, isWindows ? 'win32' : 'linux')
-  }
-  return clean(left) === clean(right)
-}
-
 function refreshManagedProfileCommands(roots: LayoutRoots): void {
   try {
     const current = readCurrentVersion(roots)
     if (current === null || shimStatus(roots) !== 'managed') return
-    if (!sameDirectory(runningPayloadDir(), join(roots.versionsDir, current), roots.isWindows)) return
+    if (!runsCurrentVersion(roots, current)) return
     const known = family()
     if ('ok' in known) return
     const ids = [...new Set(known.labels.map(row => row.id))].filter(id => id > 1).sort((a, b) => a - b)
@@ -289,10 +282,9 @@ function refreshManagedProfileCommands(roots: LayoutRoots): void {
   }
 }
 
-export function reconcileManagedCommands(roots: LayoutRoots = resolveLayoutRoots()): ShimSetOutcome | null {
-  const shims = reconcileManagedShims(roots)
-  if (shims !== null) refreshManagedProfileCommands(roots)
-  return shims
+export async function reconcileManagedCommands(roots: LayoutRoots = resolveLayoutRoots()): Promise<void> {
+  await reconcileManagedShims(roots)
+  refreshManagedProfileCommands(roots)
 }
 
 function inheritSavedMode(first: string, home: string): void {

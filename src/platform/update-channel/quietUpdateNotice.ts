@@ -262,7 +262,7 @@ export function scheduleQuietUpdateNotice(
   }
   const timer = startTimeout(() => {
     const roots = resolveLayoutRoots()
-    reconcileManagedCommands(roots)
+    void reconcileManagedCommands(roots)
     void runQuietUpdateCheck({
       check: () => checkForUpdate(roots, () => {}),
       readCache: () => readUpdateNoticeCache(),

@@ -33,7 +33,7 @@ function standInNode(path: string, version: string): void {
   chmodSync(path, 0o755)
 }
 
-function windowsHome(name: string): { roots: LayoutRoots; payload: string; gitBash: string; cmd: string; powershell: string } {
+function windowsHome(name: string): { roots: LayoutRoots; payload: string; gitBash: string; cmd: string; powershell: string; native: string } {
   const versionsDir = join(SCRATCH, name, 'versions')
   const binDir = join(SCRATCH, name, 'bin')
   const payload = join(versionsDir, VERSION)
@@ -45,11 +45,12 @@ function windowsHome(name: string): { roots: LayoutRoots; payload: string; gitBa
   const cmd = join(binDir, 'mercury.cmd')
   const gitBash = join(binDir, 'mercury')
   const powershell = join(binDir, 'mercury.ps1')
-  return { roots: { versionsDir, binDir, shimPath: cmd, shimSetPaths: [cmd, gitBash, powershell], isWindows: true }, payload, gitBash, cmd, powershell }
+  const native = join(binDir, 'mercury.exe')
+  return { roots: { versionsDir, binDir, shimPath: cmd, shimSetPaths: [cmd, gitBash, powershell, native], isWindows: true }, payload, gitBash, cmd, powershell, native }
 }
 
 const quiet = { readScriptPolicies: () => [], onNotice: () => {} }
-const leftovers = (dir: string): string[] => readdirSync(dir).filter(name => name.includes('.tmp.') || name.endsWith('.replaced'))
+const leftovers = (dir: string): string[] => readdirSync(dir).filter(name => name.includes('.tmp.') || /\.replaced(?:-\d+-[0-9a-f]+)?$/.test(name))
 
 function start(home: ReturnType<typeof windowsHome>, args: string[], env: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } {
   return spawnSync('/bin/sh', [home.gitBash, ...args], {
@@ -105,6 +106,7 @@ try {
   section('§2 whose file it is')
   check(`the Git Bash command carries its own marker and not the word ${EARLIER_WORD}, by which an earlier release takes a command file for its own and replaces it`, text.includes('mercury-managed-command') && !text.includes(EARLIER_WORD))
   check(`mercury.cmd and mercury.ps1 carry ${EARLIER_WORD}`, readFileSync(runs.cmd, 'utf8').includes(EARLIER_WORD) && readFileSync(runs.powershell, 'utf8').includes(EARLIER_WORD))
+  check('a version folder with no native launcher leaves mercury.exe unwritten and mercury.ps1 written', !existsSync(runs.native) && existsSync(runs.powershell))
   const owned = windowsHome('owned')
   writeFileSync(owned.gitBash, EARLIER_GIT_BASH)
   const taken = writeShimSet(owned.roots, quiet).members.find(member => member.path === owned.gitBash)
@@ -130,6 +132,10 @@ try {
   writeFileSync(`${held.gitBash}.replaced`, EARLIER_GIT_BASH)
   writeShimSet(held.roots, quiet)
   check('a moved-aside file that could not be removed then is removed by the next write', !existsSync(`${held.gitBash}.replaced`))
+  const ended = `${held.gitBash}.replaced-${spawnSync(process.execPath, ['-e', '']).pid}-00ff00ff`
+  writeFileSync(ended, EARLIER_GIT_BASH)
+  writeShimSet(held.roots, quiet)
+  check('an aside named for a process that has ended is removed by the next write', !existsSync(ended))
 
   section('§4 while an earlier release\'s updater runs its check of the version it has just switched to')
   const smoke = (home: ReturnType<typeof windowsHome>, roots: LayoutRoots): { status: number | null; stdout: string; stderr: string } =>

@@ -107,7 +107,7 @@ export async function installVerb(options: InstallCliOptions = {}): Promise<neve
         [
           `would install version: ${described.version ?? '(cannot determine — see note)'}`,
           `would install to:      ${described.wouldInstallTo}`,
-          `stable command:        ${described.shimPath}`,
+          `stable command:        ${described.nativePath === undefined ? described.shimPath : `${described.nativePath} if Windows starts it here, else ${described.shimPath} with mercury.ps1 beside it`}`,
           `runtime:               ${described.runtime}`,
           describePathOutcome(described.path, roots.isWindows),
           `note: ${described.note}`,
@@ -130,12 +130,13 @@ export async function installVerb(options: InstallCliOptions = {}): Promise<neve
       `signature: ${result.signature}${result.unsignedOverride ? ' (accepted by explicit --allow-unsigned)' : ''}`,
       ...(result.receiptPath ? [`receipt: ${result.receiptPath}`] : []),
     ]
+    const native = result.native.state === 'kept' ? `${result.native.path} (it starts here; ${result.shim.path} and the Git Bash mercury stand beside it)` : null
     switch (result.shim.state) {
       case 'written':
-        lines.push(`stable command: ${result.shim.path}${result.shim.backupPath ? ` (previous file kept at ${result.shim.backupPath})` : ''}`)
+        lines.push(`stable command: ${native ?? result.shim.path}${result.shim.backupPath ? ` (previous file kept at ${result.shim.backupPath})` : ''}`)
         break
       case 'current':
-        lines.push(`stable command: ${result.shim.path} (already current)`)
+        lines.push(`stable command: ${native ?? `${result.shim.path} (already current)`}`)
         break
       case 'refused-foreign':
         lines.push(`stable command NOT written: ${result.shim.note}`)

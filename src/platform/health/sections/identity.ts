@@ -96,7 +96,7 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
       id: 'command-on-path',
       label: 'Command on PATH',
       run: async () => {
-        const [{ resolveInstallProvenance }, { resolveLayoutRoots, readWindowsScriptPolicies, windowsScriptPolicyNotice, WIN32_POWERSHELL_ENTRY }, { commandOnPath, commandOnPathWarning, npmWrapperOnPath, staleStableCommandWarning }] = await Promise.all([
+        const [{ resolveInstallProvenance }, { foreignPowershellEntry, keptNativeCommand, resolveLayoutRoots, readWindowsScriptPolicies, windowsScriptPolicyNotice, WIN32_POWERSHELL_ENTRY }, { commandOnPath, commandOnPathWarning, npmWrapperOnPath, staleStableCommandWarning }] = await Promise.all([
           import('../../update-channel/installProvenance.js'),
           import('../../update-channel/installLayout.js'),
           import('../../update-channel/installPath.js'),
@@ -105,9 +105,14 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
         const roots = resolveLayoutRoots()
         const found = commandOnPath(roots)
         if (p.kind === 'managed') {
-          if (roots.isWindows && hostShellHint(hostEnv()) === 'powershell' && existsSync(join(roots.binDir, WIN32_POWERSHELL_ENTRY))) {
-            const notice = windowsScriptPolicyNotice(readWindowsScriptPolicies())
-            if (notice.length > 0) return { status: 'warn', evidence: notice[0]!, fix: notice.slice(1).join('\n') }
+          if (roots.isWindows && hostShellHint(hostEnv()) === 'powershell') {
+            const powershellEntry = join(roots.binDir, WIN32_POWERSHELL_ENTRY)
+            const foreign = foreignPowershellEntry(roots)
+            if (foreign !== null) return { status: 'warn', evidence: foreign, fix: `move ${powershellEntry} out of ${roots.binDir} if it is not yours to keep there` }
+            if (keptNativeCommand(roots) === null && existsSync(powershellEntry)) {
+              const notice = windowsScriptPolicyNotice(readWindowsScriptPolicies())
+              if (notice.length > 0) return { status: 'warn', evidence: notice[0]!, fix: notice.slice(1).join('\n') }
+            }
           }
           const wrapper = npmWrapperOnPath(found)
           if (wrapper !== null) {

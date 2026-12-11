@@ -13,12 +13,13 @@ const VERSION = '9.9.9'
 const GIT_BASH_COMMAND = '#!/bin/sh\n# mercury-managed-command v1 — the stable Mercury command.\nexit 9\n'
 const EARLIER_GIT_BASH_COMMAND = '#!/bin/sh\n# mercury-managed-shim v3 — the stable Mercury command.\nexit 9\n'
 const THE_CALLERS = '#!/bin/sh\necho the caller wrote this\n'
+const NATIVE_COMMAND = 'MZ a copy of the current version\'s launcher'
 const NO_INSTALL = "is Mercury's managed command, but the install it points at was not found"
 
 type Answer = { argv?: string[]; refusal?: string }
 type Home = { command: string; bundle: string[]; env: Record<string, string> }
 
-function windowsHome(name: string, text: string, installed = true): Home {
+function windowsHome(name: string, text: string, installed = true, file = 'mercury'): Home {
   const home = join(scratch, name, 'home')
   const bin = join(home, 'AppData', 'Local', 'Mercury', 'bin')
   const payload = join(home, '.mercury', 'versions', VERSION)
@@ -27,8 +28,8 @@ function windowsHome(name: string, text: string, installed = true): Home {
   writeFileSync(join(payload, 'mercury.mjs'), '')
   writeFileSync(join(payload, 'vendor', 'node', 'node.exe'), '')
   if (installed) writeFileSync(join(home, '.mercury', 'versions', 'current.txt'), `${VERSION}\n`)
-  writeFileSync(join(bin, 'mercury'), text)
-  return { command: join(bin, 'mercury'), bundle: [join(payload, 'vendor', 'node', 'node.exe'), join(payload, 'mercury.mjs')], env: { USERPROFILE: home, LOCALAPPDATA: join(home, 'AppData', 'Local'), PATH: bin, PATHEXT: '.COM;.EXE;.BAT;.CMD' } }
+  writeFileSync(join(bin, file), text)
+  return { command: join(bin, file), bundle: [join(payload, 'vendor', 'node', 'node.exe'), join(payload, 'mercury.mjs')], env: { USERPROFILE: home, LOCALAPPDATA: join(home, 'AppData', 'Local'), PATH: bin, PATHEXT: '.COM;.EXE;.BAT;.CMD' } }
 }
 
 const failures: string[] = []
@@ -37,11 +38,13 @@ try {
   const earlier = windowsHome('earlier', EARLIER_GIT_BASH_COMMAND)
   const callers = windowsHome('callers', THE_CALLERS)
   const emptied = windowsHome('emptied', GIT_BASH_COMMAND, false)
+  const native = windowsHome('native', NATIVE_COMMAND, true, 'mercury.exe')
   const expectations: [string, Home, (answer: Answer, home: Home) => boolean][] = [
     ['the Git Bash command of this release resolves to the installed bundle on the Node the version carries', current, (answer, home) => JSON.stringify(answer.argv) === JSON.stringify(home.bundle)],
     ['the Git Bash command an earlier release wrote resolves to the installed bundle', earlier, (answer, home) => JSON.stringify(answer.argv) === JSON.stringify(home.bundle)],
     ["a file of the caller's own under that name is started as named", callers, (answer, home) => JSON.stringify(answer.argv) === JSON.stringify([home.command])],
     ['the Git Bash command of this release with no install behind it is refused as the managed command it is', emptied, answer => answer.refusal?.includes(NO_INSTALL) === true],
+    ['the native stable command mercury.exe is started as named, since it follows the version pointer itself', native, (answer, home) => JSON.stringify(answer.argv) === JSON.stringify([home.command])],
   ]
   const roads: [string, (home: Home) => { executable: string | null; env: Record<string, string>; cwd: string }][] = [
     ['named as the executable', home => ({ executable: home.command, env: home.env, cwd: scratch })],

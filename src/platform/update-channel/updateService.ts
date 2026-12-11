@@ -38,15 +38,18 @@ import {
   installPayload,
   listInstalledVersions,
   listInstalledVersionsStrict,
+  nativeCommandPath,
   pathEntryEquals,
   PointerHeldError,
   pruneSupersededVersions,
   readCurrentVersion,
   readCurrentVersionState,
+  readNativeCommand,
   readPreviousVersion,
   releaseUpdateLock,
   restoreCurrent,
   runningPayloadDir,
+  settleNativeCommand,
   shimStatusStrict,
   smokeVersion,
   sweepUpdaterResidue,
@@ -55,6 +58,7 @@ import {
   versionDirIntact,
   writeShim,
   type LayoutRoots,
+  type NativeCommandState,
   type ShimOutcome,
 } from './installLayout.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
@@ -107,6 +111,7 @@ interface ChannelStatus {
   shim: 'absent' | 'managed' | 'foreign' | 'unreadable'
   shimReadError?: string
   shimPath: string
+  native: NativeCommandState
   runtime: RunningRuntime
   channelRepo: string
   access: ChannelAccess
@@ -130,6 +135,12 @@ export async function channelStatus(roots: LayoutRoots): Promise<ChannelStatus> 
     passedOver(error)
     shimReadError = error instanceof Error ? error.message : String(error)
   }
+  let native: NativeCommandState = { state: 'none' }
+  try {
+    native = readNativeCommand(roots)
+  } catch (error) {
+    passedOver(error)
+  }
   return {
     runningVersion: MACRO.VERSION,
     installedVersion: readCurrentVersion(roots),
@@ -141,6 +152,7 @@ export async function channelStatus(roots: LayoutRoots): Promise<ChannelStatus> 
     shim,
     ...(shimReadError !== undefined ? { shimReadError } : {}),
     shimPath: roots.shimPath,
+    native,
     runtime: runningRuntime(),
     channelRepo: slug,
     access: await checkChannelAccess(slug, parsePrivateVersion(installedVersionTruth(roots).version)),
@@ -148,6 +160,20 @@ export async function channelStatus(roots: LayoutRoots): Promise<ChannelStatus> 
 }
 
 export const statusRuntimeLine = (status: Pick<ChannelStatus, 'runtime'>): string => runtimeLine(status.runtime)
+
+export function statusStableCommandLine(status: Pick<ChannelStatus, 'shim' | 'shimPath' | 'shimReadError' | 'native'>): string {
+  const scripts = status.shimReadError !== undefined ? `the launcher at ${status.shimPath} could not be read (${status.shimReadError})` : `${status.shimPath} (${status.shim})`
+  switch (status.native.state) {
+    case 'kept':
+      return `${status.native.path} (managed) · beside it ${scripts}`
+    case 'refused':
+      return `${scripts} · ${status.native.path} is not kept: ${status.native.why}`
+    case 'untried':
+      return `${scripts} · ${status.native.path} is tried by the next Mercury window`
+    case 'none':
+      return scripts
+  }
+}
 
 async function livePayloadDirs(roots: LayoutRoots): Promise<string[]> {
   const live = [runningPayloadDir()]
@@ -636,6 +662,7 @@ async function acquireAndActivate(
         activeVersion: previous ?? from,
       }
     }
+    await settleNativeCommand(roots)
     const shim = writeShim(roots)
     const { removed: pruned, left } = await pruneAfterActivation(roots)
     progress('complete', check.version)
@@ -727,6 +754,7 @@ type InstallVerbOutcome =
       pruned: string[]
       left: string[]
       shim: ReturnType<typeof writeShim>
+      native: NativeCommandState
       binDirOnPath: boolean
       path: PathEntryOutcome
       signature: SignatureVerdict['state']
@@ -734,7 +762,7 @@ type InstallVerbOutcome =
       receiptPath?: string
     }
   | { state: 'refused'; stage?: UpdateStage; reason: string; remedy: string; signature?: SignatureVerdict['state']; unsignedOverride?: boolean; receiptPath?: string }
-  | { state: 'dry-run'; version: string | null; wouldInstallTo: string; shimPath: string; runtime: string; note: string; path: PathEntryOutcome }
+  | { state: 'dry-run'; version: string | null; wouldInstallTo: string; shimPath: string; nativePath?: string; runtime: string; note: string; path: PathEntryOutcome }
 
 export const pathEntryIo = (): PathEntryIo => realPathEntryIo({ powershell: resolveWindowsShell })
 
@@ -746,6 +774,7 @@ export function describeInstall(roots: LayoutRoots): InstallVerbOutcome {
     version: payload.state === 'ok' ? payload.version : null,
     wouldInstallTo: join(roots.versionsDir, payload.state === 'ok' ? payload.version : '<version>'),
     shimPath: roots.shimPath,
+    ...(roots.isWindows ? { nativePath: nativeCommandPath(roots) } : {}),
     runtime: payloadRuntimeLine(payloadDir),
     note:
       payload.state === 'ok'
@@ -813,6 +842,7 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
       restoreCurrent(roots, switched)
       return { state: 'refused', reason: `post-activation smoke failed: ${post.note}`, remedy: 'the previous pointer was restored' }
     }
+    const native = await settleNativeCommand(roots)
     const shim = writeShim(roots, { force: opts.force })
     const { removed: pruned, left } = await pruneAfterActivation(roots)
     const binDirOnPath = (hostEnv().PATH ?? '')
@@ -834,6 +864,7 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
       pruned,
       left,
       shim,
+      native,
       binDirOnPath,
       path,
       signature: provenance.verdict.state,

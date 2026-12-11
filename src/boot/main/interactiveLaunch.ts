@@ -268,7 +268,7 @@ function registerBootBackgroundNodes(args: { sessionTitle: string | undefined })
   })
   registerBackgroundNode('shim-reconcile', async () => {
     keepProfileMarker()
-    reconcileManagedCommands(resolveLayoutRoots())
+    await reconcileManagedCommands(resolveLayoutRoots())
   })
   registerBackgroundNode('deferred-prefetches', () => {
     startDeferredPrefetches()

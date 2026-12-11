@@ -21,6 +21,7 @@ import {
   performRollback,
   performUpdate,
   statusRuntimeLine,
+  statusStableCommandLine,
   type Progress,
 } from 'src/platform/update-channel/updateService.js'
 import { describeChannelRoad } from 'src/platform/update-channel/channelTransport.js'
@@ -262,7 +263,7 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
       `previous version:  ${status.previousVersion ?? '(none)'}`,
       `versions present:  ${status.versionsReadError !== undefined ? `installed versions could not be read (${status.versionsReadError})` : status.versionsPresent.join(', ') || '(none)'}`,
       `versions dir:      ${status.versionsDir}`,
-      `stable command:    ${status.shimReadError !== undefined ? `the launcher at ${status.shimPath} could not be read (${status.shimReadError})` : `${status.shimPath} (${status.shim})`}`,
+      `stable command:    ${statusStableCommandLine(status)}`,
       `runtime:           ${statusRuntimeLine(status)}`,
       `channel:           ${status.channelRepo} (GitHub releases — read anonymously, or through gh when it is signed in)`,
       `channel access:    ${status.access.state === 'ok' ? `ok (${describeChannelRoad(status.access.road)})` : `${status.access.state} — ${status.access.note}`}`,
@@ -283,7 +284,7 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
       return cliError(`rollback refused: ${sourceCheckoutReason}\n  ${remedy}`)
     }
     const rolled = await performRollback(roots, progress)
-    if (rolled.state === 'rolled-back') reconcileManagedShims(roots)
+    if (rolled.state === 'rolled-back') await reconcileManagedShims(roots)
     const daemon = rolled.state === 'rolled-back' ? await moveDaemonAfterUpdate() : null
     const openWindows = rolled.state === 'rolled-back' ? OPEN_WINDOWS_LINE : null
     if (options.json) {
@@ -351,7 +352,7 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
   if (ghWarning && !options.json) console.error(ghWarning)
   const installCurrent = result.state === 'updated' || (result.state === 'no-update' && result.check.state === 'current')
   if (installCurrent) {
-    reconcileManagedCommands(roots)
+    await reconcileManagedCommands(roots)
   }
   const daemon = installCurrent ? await moveDaemonAfterUpdate() : null
   const daemonLine = daemon === null ? '' : `\n${daemon.line}`

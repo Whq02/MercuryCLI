@@ -243,6 +243,7 @@ async function daemonRun(args: string[]): Promise<void> {
   )
   logForDebugging(`[daemon] starting — dir=${dir}, lockIdentity=${lockIdentity}`)
   sendPassedOverToDebugLog()
+  if (process.platform === 'win32') void import('../../platform/profiles/profiles.js').then(profiles => profiles.reconcileManagedCommands()).catch(passedOver)
 
   const MAX_INFLIGHT = (() => {
     const n = parseInt(flagEnv('MERCURY_DAEMON_MAX_INFLIGHT') ?? '', 10)
