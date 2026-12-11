@@ -45,17 +45,17 @@ function passOwnership(state: DaemonRunState, needs: OwnerNeeds, next: number): 
   void armOwnerWatch(state, needs, next, false)
 }
 
-function notYetParked(shorts: readonly string[]): ConcourseWorkerRecordV1[] {
+function stillToPark(shorts: readonly string[]): ConcourseWorkerRecordV1[] {
   const workers = readSessionWorkers()
-  return shorts.flatMap(short => workers[short] ?? []).filter(rec => rec.endedAt === undefined && rec.parkedAt === undefined)
+  return shorts.flatMap(short => workers[short] ?? []).filter(rec => rec.endedAt === undefined && rec.parkedAt === undefined && rec.parkRequestedAt !== undefined)
 }
 
 async function parkedWithin(shorts: readonly string[], ms: number): Promise<void> {
-  if (shorts.length > 0) await pollUntil(() => (notYetParked(shorts).length === 0 ? true : undefined), 100, ms, () => false)
+  if (shorts.length > 0) await pollUntil(() => (stillToPark(shorts).length === 0 ? true : undefined), 100, ms, () => false)
 }
 
 function endWhatStillStands(shorts: readonly string[], by: string, roster: DaemonRunState['roster'], reason: string | undefined, late: string): void {
-  for (const rec of notYetParked(shorts)) {
+  for (const rec of stillToPark(shorts)) {
     const ended = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, { afterTurn: false, ...(reason === undefined ? {} : { reason }) })
     console.error(`[daemon] ${rec.runnerId} ${late} — ${ended.outcome === 'applied' ? 'its runner is ended and it parks' : ended.outcome}`)
   }
@@ -92,20 +92,20 @@ async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, left: Op
 
 const goings = new Map<number | undefined, Promise<void>>()
 
-function aWindowWent(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, signal: string): Promise<void> {
+function aWindowWent(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, signal: string, by = `daemon:${signal}`): Promise<void> {
   const standing = goings.get(gone)
   if (standing !== undefined) return standing
-  const going = settleAfterAWindow(state, needs, gone, recordedWindow(gone), signal).finally(() => goings.delete(gone))
+  const going = settleAfterAWindow(state, needs, gone, recordedWindow(gone), signal, by).finally(() => goings.delete(gone))
   goings.set(gone, going)
   return going
 }
 
-async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, left: OpenWindow | undefined, signal: string): Promise<void> {
-  await stopWhatNoWindowHolds(state, `daemon:${signal}`, left, gone)
+async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, left: OpenWindow | undefined, signal: string, by: string): Promise<void> {
+  await stopWhatNoWindowHolds(state, by, left, gone)
   if (state.shuttingDown) return
   const owner = state.currentOwnerPid
-  if (owner === null || (owner !== gone && isProcessAlive(owner))) return
-  if (openWindows(gone).length === 0) await stopWhatNoWindowHolds(state, `daemon:${signal}`, undefined, gone)
+  if (state.persist || owner === null || (owner !== gone && isProcessAlive(owner))) return
+  if (openWindows(gone).length === 0) await stopWhatNoWindowHolds(state, by, undefined, gone)
   if (state.shuttingDown) return
   const next = nextLiveCockpitOwner(gone ?? null) ?? openWindows(gone)[0]?.pid
   if (next !== undefined) {
@@ -118,7 +118,7 @@ async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone
 }
 
 export function windowLeaves(state: DaemonRunState, needs: OwnerNeeds, by: string): void {
-  void aWindowWent(state, needs, stampedTerminalPid(by), 'window-left').then(() => {
+  void aWindowWent(state, needs, stampedTerminalPid(by), 'window-left', by).then(() => {
     if (!state.shuttingDown) parkAllConcourseSessions(by, state.roster ?? undefined, undefined, { exceptFocusedByLiveTerminal: true })
   })
 }
