@@ -730,7 +730,7 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
   let result: ToolResult<unknown> | undefined
   let failedShellOutcome: ToolTerminalEvent['shellOutcome']
   try {
-    observeToolStart({ owner, toolName: tool.name, toolUseId: toolUseID })
+    observeToolStart({ owner, toolName: tool.name, toolUseId: toolUseID, ...(toolUseContext.calledByProgram === true ? { parentToolUseId: toolUseContext.toolUseId } : {}) })
     executed = true
     if (tool.isMcp !== true) featureReached('tool', tool.name)
 

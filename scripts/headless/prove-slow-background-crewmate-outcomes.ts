@@ -134,6 +134,12 @@ async function cell(): Promise<void> {
     paired && spineOf(calls) === 'Eval called, Read called under the cell, answered ok under the cell, Edit called under the cell, answered ok under the cell, Read called under the cell, answered ok under the cell, answered ok',
     `rows: ${spineOf(calls)}`,
   )
+  const begun = rows.filter(row => row.type === 'tool_start')
+  held(
+    'the row that says a call has begun names a call that has a call row, and stands under the Eval call when its call row does',
+    begun.length === 4 && begun.every(row => calls.some(call => call.type === 'tool_call' && call.call_id === row.call_id && call.parent_call_id === row.parent_call_id)),
+    `begun: ${begun.map(row => `${String(row.call_id)}${own(row) ? '' : ' under the cell'}`).join(', ')} · calls: ${calls.filter(row => row.type === 'tool_call').map(row => `${String(row.call_id)}${own(row) ? '' : ' under the cell'}`).join(', ')} — runToolUse in src/engine/tool-dispatch/toolExecution.ts names the Eval call when a cell's call begins, and the runner's tool_start row carries it (src/daemon/runner/boot/sourceRows.ts)`,
+  )
   held("the turn's own rows hold one call, the Eval call, and no step is written for a call the cell made", calls.filter(row => own(row) && row.type === 'tool_call').length === 1 && !rows.some(row => row.type === 'step' && !own(row)), `rows: ${spineOf(calls)} · steps under a call: ${rows.filter(row => row.type === 'step' && !own(row)).length}`)
   held(
     "a call row carries the input the cell passed, whole, and a long result's row carries its first and last text around the mark a cut tool result carries",

@@ -37,6 +37,7 @@ interface ToolStartEvent {
   owner: OwnerKey
   toolName: string
   toolUseId: string | undefined
+  parentToolUseId?: string
 }
 
 type StartSubscriber = (event: ToolStartEvent) => void

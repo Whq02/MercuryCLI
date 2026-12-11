@@ -24,7 +24,7 @@ function run(ports: RunnerPorts): BootMade<'liveScope' | 'enqueueRow' | 'release
     if (event.toolUseId === undefined) return
     const owner = parseOwnerKey(event.owner)
     if (owner.lane !== MAIN_LANE || owner.sessionId !== String(getSessionId())) return
-    enqueueRow(toolStartRow(liveScope(), event.toolUseId))
+    enqueueRow(toolStartRow({ ...liveScope(), ...(event.parentToolUseId !== undefined ? { parent_call_id: event.parentToolUseId } : {}) }, event.toolUseId))
   })
   const foldRow = (fold: FoldStatusV1 | null): RowDraft | null => {
     if (fold !== null && fold.exit !== undefined) {
