@@ -8,7 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, AsyncIterator, Literal, Mapping, TypeVar, Unpack, cast, overload
 from .client import ConnectKwargs, Listener, RunOptions, Settles, argv_of, call_listeners, end_child, exit_of, prepare_tools, read_stderr, refuse_unknown_keywords, send_signal, settle_listeners, spawn, untrack, warm_options
-from .errors import MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal, MercuryTimeoutError, MercuryUsageError, MercuryWireError, RunExit
+from .errors import MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal, MercuryTimeoutError, MercuryUsageError, MercuryWireError, RunExit, input_row_error, params_error
 from .generated import InitializeResultFile_checkpoints, TypedOutcome, FsReadTextFileParams, FsReadTextFileResult, FsWriteTextFileParams, FsWriteTextFileResult, DEFAULT_TIMEOUT, METHODS, RUNNER_PROTOCOL, RPC_REFUSED, DefaultTimeout, TypedRequests, ElicitationRequestParams, ElicitationRequestResult, InitializeParams, InitializeParamsCapabilities, InitializeParamsHost, InputRow, OutcomeRow, InitializeResult, PermissionRequestParams, PermissionRequestResult, QueueAddResult, PromptRowOptions, ShellRowOptions, NoteRowOptions, SessionFactsResult, TurnInterruptParams, TurnInterruptResult, QueueWithdrawResult, SessionSetModelResult, SessionSetEffortResult, SessionSetModeResult, SessionSetKitResult, SessionRewindResult, AgentStopResult, AgentResumeResult, SessionClaimParams, SessionClaimResult, McpToolsResult, McpActionResult, SessionPauseGateResult, SessionQuiesceResult, SessionLeaveResult, SessionSetSpawnSwitchResult, ShellBackgroundResult, SessionSendNowResult
 from .framing import CUT_LINE, read_lines
 from .structured import MercurySchemaError, StructuredSchema, schema_object, schema_problem, schema_refusal, validate_outcome
@@ -142,9 +142,9 @@ class MercurySession(Settles, TypedRequests):
         params = {} if params is None else params
         if method == 'queue/add':
             read = input_row_of(params)
-            if not read.ok: raise MercuryWireError(json.dumps(params), read.reason or 'invalid', read.type, read.issues)
+            if not read.ok: raise input_row_error(params, read.reason or 'invalid', read.type, read.issues)
         issues = validate(spec['params'], params)
-        if issues: raise MercuryWireError(json.dumps(params), 'invalid', method, issues)
+        if issues: raise params_error(method, params, issues)
         self._next += 1
         id = self._next
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
@@ -171,7 +171,7 @@ class MercurySession(Settles, TypedRequests):
         if not spec or spec['kind'] != 'notification' or spec['from'] == 'runner': raise MercuryError(f'not a host notification: {method}')
         params = {} if params is None else params
         issues = validate(spec['params'], params)
-        if issues: raise MercuryWireError(json.dumps(params), 'invalid', method, issues)
+        if issues: raise params_error(method, params, issues)
         await self._write({'jsonrpc': '2.0', 'method': method, 'params': params})
 
     async def _answer(self, message: dict[str, Any], context: RequestContext) -> None:
@@ -347,7 +347,8 @@ class MercurySession(Settles, TypedRequests):
 
     async def send(self, row: InputRow) -> QueueAddResult:
         """Queue one input row (``queue/add``); a prompt row is given an id so its outcome can be matched."""
-        if row['type'] != 'prompt': return await self.request('queue/add', row)
+        given: Any = row
+        if not isinstance(given, dict) or row['type'] != 'prompt': return await self.request('queue/add', row)
         if self.session_id is None: raise MercuryError('session is unclaimed; call claim() before prompting')
         if row.get('schema') is not None and not self.supports['per_turn_schema']: raise unsupported_feature('per_turn_schema', self.runner_version or 'unknown')
         turn_schema = row.get('schema')

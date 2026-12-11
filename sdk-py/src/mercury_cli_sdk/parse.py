@@ -55,6 +55,12 @@ def _type_word(value: Any) -> str:
     return type(value).__name__
 
 
+def _found(value: Any) -> str:
+    if not isinstance(value, (bool, int, float, str)): return _type_word(value)
+    text = _json(value)
+    return f'{_type_word(value)} {text[:57] + "…" if len(text) > 60 else text}'
+
+
 def _json(value: Any) -> str:
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e21: return str(int(value))
     return json.dumps(value, separators=(',', ':'), ensure_ascii=False)
@@ -123,7 +129,7 @@ def _check(schema: Any, value: Any, path: str, reading: _Reading, told: Sequence
     if 'type' in schema:
         types = schema['type'] if isinstance(schema['type'], list) else [schema['type']]
         if not any(t in _TYPE_TESTS and _TYPE_TESTS[t](value) for t in types):
-            return [Issue(path, f'expected {" | ".join(types)}, found {_type_word(value)}')]
+            return [Issue(path, f'expected {" | ".join(types)}, found {_found(value)}')]
     if 'const' in schema and not _same(value, schema['const']) and not (reading.list_of_one and isinstance(schema['const'], (bool, str)) and type(value) is type(schema['const'])):
         return [Issue(path, f'expected the constant {_json(schema["const"])}, found {_json(value)}')]
     if 'enum' in schema and not any(_same(value, member) for member in schema['enum']) and not (reading.unlisted(value) and all(_type_word(member) == _type_word(value) for member in schema['enum'])):

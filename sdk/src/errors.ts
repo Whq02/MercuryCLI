@@ -1,4 +1,4 @@
-import type { ErrorClass, OutcomeRow } from './rows.js'
+import { INPUT_ROW_TYPES, type ErrorClass, type OutcomeRow } from './rows.js'
 import type { RowReadFailure } from './parse.js'
 import type { Issue } from './validate.js'
 
@@ -106,7 +106,7 @@ export class MercuryWireError extends MercuryError {
   readonly issues: readonly Issue[]
   readonly sent: boolean
   constructor(line: string, reason: RowReadFailure, rowType: string | undefined, issues: readonly Issue[], exit: RunExit | null, words?: string, sent = false) {
-    const detail = issues.length > 0 ? `: ${issues.slice(0, 3).map(issue => `${issue.path || (words === undefined ? 'row' : 'value')}: ${issue.message}`).join('; ')}` : ''
+    const detail = issues.length > 0 ? `: ${issues.slice(0, 3).map(issue => (issue.path !== '' ? `${issue.path}: ${issue.message}` : words === undefined ? `row: ${issue.message}` : issue.message)).join('; ')}` : ''
     super(`${words ?? `a stdout line is not a row or message the package knows (${reason}${rowType !== undefined ? ` ${rowType}` : ''})`}${detail}`, exit)
     this.line = line
     this.reason = reason
@@ -114,4 +114,18 @@ export class MercuryWireError extends MercuryError {
     this.issues = issues
     this.sent = sent
   }
+}
+
+export const textOf = (value: unknown): string => {
+  try { return JSON.stringify(value) ?? String(value) } catch { return String(value) }
+}
+
+export function paramsError(method: string, params: unknown, issues: readonly Issue[]): MercuryWireError {
+  return new MercuryWireError(textOf(params), 'invalid', method, issues, null, `${method}: the params are not what the method takes`, true)
+}
+
+export function inputRowError(row: unknown, read: { reason: RowReadFailure; type?: string; issues: readonly Issue[] }): MercuryWireError {
+  const types = INPUT_ROW_TYPES.join(', ')
+  const words = read.reason === 'invalid' ? `the ${read.type} row is not what Mercury takes` : read.reason === 'unknown_type' ? `${JSON.stringify(read.type)} is not a type of input row (${types})` : `an input row is an object with a type (${types})`
+  return new MercuryWireError(textOf(row), read.reason, read.type, read.issues, null, words, true)
 }
