@@ -39,11 +39,20 @@ class MercuryTimeoutError(MercuryError):
 class MercuryConnectionError(MercuryError):
     pass
 
+def _way_out(outcome: OutcomeRow) -> list[str]:
+    error_class = outcome.get('error', {}).get('class')
+    tools = list(dict.fromkeys(denial['tool'] for denial in outcome.get('denials', [])))
+    if error_class == 'blocked': return [f"from this package: pre-approve {'with allowed_tools=' + repr(tools) if tools else 'the tool with allowed_tools'}, choose a mode that does not stop there, or answer each ask yourself with connect(on_permission_request=...)"]
+    if error_class == 'auth': return ['from this package: sign in once in a terminal with `mercury auth login`; `mercury auth status` shows what Mercury holds, and `mercury models` lists the ids the model option takes']
+    return []
+
+
 class MercuryOutcomeError(MercuryError):
+    """A turn that did not complete; ``outcome`` is the row as it came, and for a blocked or signed-out turn the message ends with the way out in this package's own names."""
     def __init__(self, outcome: OutcomeRow):
         error = outcome.get('error')
         detail = list(error.get('detail', [])) if error is not None else []
-        super().__init__('\n'.join([error['message'] if error is not None else f"turn ended with status {outcome['status']}", *detail]))
+        super().__init__('\n'.join([error['message'] if error is not None else f"turn ended with status {outcome['status']}", *detail, *_way_out(outcome)]))
         self.outcome = outcome
         self.error_class: ErrorClass | None = error['class'] if error is not None else None
         self.detail = detail
