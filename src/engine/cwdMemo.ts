@@ -6,7 +6,7 @@ const DEFAULT_CWD_MEMO_CAP = 64
 
 type Box<V> = { value: V }
 
-type CwdMemoCache<V> = {
+export type CwdMemoCache<V> = {
   has(key: unknown): boolean
   get(key: unknown): V | undefined
   set(key: unknown, value: V): CwdMemoCache<V>

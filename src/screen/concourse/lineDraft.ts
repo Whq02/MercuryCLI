@@ -168,7 +168,7 @@ export function caretVerticalOp(
 
 type DraftEditKind = 'type' | 'delete' | 'paste' | 'clear'
 
-interface DraftUndo {
+export interface DraftUndo {
   stack: LineDraft[]
   lastKind: DraftEditKind | null
 }
