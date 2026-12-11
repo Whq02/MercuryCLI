@@ -9,12 +9,18 @@ import { startFixtureApi, type FixtureApi, type ScriptedTurn } from '../lib/fixt
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { noteProofSkip } from '../lib/captureDriver.ts'
+import { noteProofSkip, skipProof } from '../lib/captureDriver.ts'
 
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
 if (!existsSync(dist)) { console.error(`FAIL run bundle exists: ${dist}`); process.exit(1) }
 const windows = process.platform === 'win32'
+const addon = join(dist, '..', 'vendor', 'native', 'win32-x64', 'mercury_native.win32-x64.node')
+if (windows) {
+  const above = (createRequire(import.meta.url)(addon) as { tty: { jobsHolding: (pid: number, prefix: string) => { names?: string[]; reason?: string } } }).tty.jobsHolding(0, 'mercury-session-')
+  const holder = above.reason === undefined ? above.names?.[0] : `the list could not be read: ${above.reason}`
+  if (holder !== undefined) skipProof('operator-yes-under-sessions', `this proof plants process jobs under the name of its scratch home, and reads that name from the first Mercury job that holds a process it starts. A Mercury job already holds the shell it was started from (${holder}), so it would read another home's name and plant its jobs there. Nothing was started and nothing planted: start it from a terminal outside every Mercury session`)
+}
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : `: ${detail}`}`); if (!ok) failures++ }
 
@@ -142,7 +148,6 @@ if (windows) {
   const jobs = await import('../lib/windowsJobs.ts')
   const homeFile = statSync(realpathSync.native(home), { bigint: true })
   const prefix = `mercury-session-${createHash('sha256').update(`file:${homeFile.dev}:${homeFile.ino}`).digest('hex').slice(0, 12)}-`
-  const addon = join(dist, '..', 'vendor', 'native', 'win32-x64', 'mercury_native.win32-x64.node')
   const listed = (pid: number): string[] => createRequire(import.meta.url)(addon).tty.jobsHolding(pid, 'mercury-session-').names ?? []
   const bash = (command: string, extra: Record<string, unknown> = {}): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', input: { command, description: 'job probe', ...extra } })
   const runTurns = async (name: string, turns: ScriptedTurn[], extra: Record<string, string> = {}): Promise<FixtureApi> => {
