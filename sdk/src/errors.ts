@@ -44,7 +44,8 @@ function wayOut(outcome: OutcomeRow): string[] {
   if (outcome.error?.class === 'auth') return ['from this package: sign in once in a terminal with `mercury auth login`; `mercury auth status` shows what Mercury holds, and `mercury models` lists the ids the model option takes']
   if (outcome.error?.class !== 'blocked') return []
   const said = (outcome.error.detail ?? []).join('\n')
-  const tools = (/--allowed-tools (\S+)/.exec(said)?.[1] ?? '').split(',').filter(tool => tool !== '')
+  const denied = new Set((outcome.denials ?? []).map(denial => denial.tool))
+  const tools = (/--allowed-tools (\S+)/.exec(said)?.[1] ?? '').split(',').filter(tool => denied.has(tool))
   const lines = said.includes('the question is answered') ? ['from this package: answer the question yourself with connect({ onPermissionRequest }), allowing the ask of AskUserQuestion with input.answers, or put the answer in the prompt'] : []
   if (tools.length > 0) lines.push(`from this package: pre-approve with allowedTools: [${tools.map(tool => `'${tool}'`).join(', ')}], choose a mode that does not stop there, or answer each ask yourself with connect({ onPermissionRequest })`)
   return lines.length > 0 ? lines : ['from this package: choose a mode that does not stop there, or answer each ask yourself with connect({ onPermissionRequest })']

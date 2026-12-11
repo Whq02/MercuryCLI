@@ -102,6 +102,29 @@ async def an_async_listener_beside_the_rows():
     assert logged.count('a listener for stderr raised: boom') == 2, logged
 
 
+class Awaited:
+    def __init__(self, ran, fails=False):
+        self.ran, self.fails = ran, fails
+
+    def __await__(self):
+        yield from asyncio.sleep(0).__await__()
+        self.ran.append('awaited')
+        if self.fails: raise ValueError('boom')
+
+
+async def an_awaitable_that_is_no_coroutine():
+    ran = []
+    task = await run('x', mercury=slowly([fixture_session_row(), TEXT], 0.05, fixture_outcome_row(answer='ok')))
+    task.on('text', lambda row: Awaited(ran))
+    assert (await task.outcome).get('status') == 'completed'
+    assert ran == ['awaited'], f'an object with __await__ that a listener returned was run {len(ran)} times'
+    task = await run('x', mercury=slowly([fixture_session_row(), TEXT], 2, fixture_outcome_row(answer='ok')))
+    task.on('text', lambda row: Awaited(ran, fails=True))
+    error = await settled(task.outcome)
+    assert type(error) is MercuryError and str(error) == 'a listener for text raised ValueError: boom', repr(error)
+    await task.exit
+
+
 async def a_task_the_listener_started_itself():
     saved = []
     async def save(row):
@@ -168,6 +191,7 @@ def a_listener_cut_by_the_end_of_the_loop():
 
 
 check('an async def row listener is run, and one that raises ends that run with the MercuryError a plain listener gives', an_async_listener_on_a_run)
+check('an awaitable a listener returns that is neither a coroutine nor a future is run, and one that raises ends the run', an_awaitable_that_is_no_coroutine)
 check('a task a plain listener started and returned is the caller\'s own: its failure does not end the run', a_task_the_listener_started_itself)
 check('close() waits for an async listener that is still running', a_listener_still_running_at_the_end)
 check('a listener that never ends holds close() no longer than the grace, on a run, from a listener that closes its own run, and on a synchronous session, and is logged', a_listener_that_never_ends)

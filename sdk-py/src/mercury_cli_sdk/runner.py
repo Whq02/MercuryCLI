@@ -201,7 +201,7 @@ class MercurySession(Settles, TypedRequests):
             issues = validate_answer(spec['result'], value, message.get('params', {}))
             if issues:
                 refused = MercuryWireError(json.dumps(value, default=repr), 'invalid', method, issues, words=f'the answer of the {method} handler is not what {method} takes, and the runner was told the request failed', sent=True)
-                await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32603, 'message': str(refused)}})
+                await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32603, 'message': f"the host's answer is not what {method} takes (at {', '.join(dict.fromkeys(issue.path or 'its root' for issue in issues))})"}})
                 self._tell(refused)
                 return
             await self._write({'jsonrpc': '2.0', 'id': id, 'result': value})

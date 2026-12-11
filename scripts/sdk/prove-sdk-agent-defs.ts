@@ -31,7 +31,8 @@ await check('every definition of the table is passed on as it came or refused at
   }
 })
 await check('a known key in another spelling, a value that cannot be written as JSON, a value that is not an object of definitions, and two faults at once are refused with the place of each', () => {
-  for (const [key, right] of [['disallowed_tools', 'disallowedTools'], ['max_turns', 'maxTurns'], ['permission_mode', 'permissionMode'], ['output-schema', 'outputSchema'], ['maxturns', 'maxTurns'], ['Tools', 'tools']] as const) assert.equal(said({ probe: { ...base, [key]: ['Bash'] } }), `an agent definition is not valid: agentDefs.probe.${key}: the key is ${right}`)
+  for (const [key, right] of [['disallowed_tools', 'disallowedTools'], ['max_turns', 'maxTurns'], ['permission_mode', 'permissionMode'], ['output-schema', 'outputSchema'], ['maxturns', 'maxTurns'], ['Tools', 'tools'], ['MODEL', 'model']] as const) assert.equal(said({ probe: { ...base, [key]: ['Bash'] } }), `an agent definition is not valid: agentDefs.probe.${key}: the key is ${right}`)
+  for (const key of ['_model', 'model_', '__tools__', '-skills', 'max_turns_']) assert.deepEqual(said({ probe: { ...base, [key]: 'kept aside' } }), { probe: { ...base, [key]: 'kept aside' } }, `${key} is a key set aside, not another spelling`)
   assert(String(said({ probe: { ...base, maxTurns: 3n } })).startsWith('an agent definition is not valid: agentDefs.probe: cannot be written as JSON ('), String(said({ probe: { ...base, maxTurns: 3n } })))
   assert.equal(said('{"probe": {}}'), 'an agent definition is not valid: agentDefs: expected object, found string "{\\"probe\\": {}}"')
   assert.equal(said([base]), 'an agent definition is not valid: agentDefs: expected object, found array')

@@ -50,6 +50,8 @@ try {
   assert.equal(await barred('disallowed_tools'), true, `the built Mercury no longer starts an agent that carries the key disallowed_tools: it reads that spelling now, so the package's refusal of it is to be weighed again; ${READING}`)
   assert.throws(() => run({ mercury, cwd, env, prompt: 'x', agentDefs: { probe: { ...base, disallowed_tools: ['Bash'] } as never } }), (error: unknown) => error instanceof Error && error.message === 'an agent definition is not valid: agentDefs.probe.disallowed_tools: the key is disallowedTools')
   console.log('PASS the built Mercury does not read disallowed_tools (it starts the agent with a value there that ends the agent under disallowedTools), and the package refuses that spelling with the right one')
+  assert.equal(await loads({ extraArgs: ['--agent-defs', '{"probe": {"description": "Reads", "prompt": "Read and report.", "maxTurns": 3.0, "effort": 2.0}}'] }), true, `the built Mercury does not start an agent whose maxTurns and effort are whole numbers written as 3.0 and 2.0, which the Python package sends as they are given; ${READING}`)
+  console.log('PASS the built Mercury starts an agent whose whole numbers are written as floats, as the Python package sends them')
   const whole = AGENT_DEF_CASES[0]!.definition as NonNullable<RunOptions['agentDefs']>[string]
   assert.equal(await loads({ agentDefs: { probe: whole } }), true, `an agent given every key the package knows through agentDefs is not among the agents of the session row; ${READING}`)
   console.log('PASS an agent given every key the package knows through the agentDefs option is among the agents of the session')

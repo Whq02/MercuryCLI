@@ -75,9 +75,8 @@ async def a_refused_answer_is_told():
     suggestions = [rule(destination='managedSettings')]
     answers = [{'outcome': 'alow'}, {'outcome': 'allow', 'rules': [rule(destination='elsewhere')]}, {'outcome': 'allow', 'rules': [{'type': 'teleport'}]}]
     def drive(sent, told):
-        for index in range(len(answers)):
-            error = sent[7 + index].get('error') or {}
-            assert error.get('code') == -32603 and error.get('message', '').startswith(REFUSED), f'ask {7 + index} was answered {json.dumps(sent[7 + index])}'
+        told_the_runner = [sent[7 + index].get('error') for index in range(len(answers))]
+        assert told_the_runner == [{'code': -32603, 'message': "the host's answer is not what permission/request takes (at its root)"}] * 3, f'the runner is told that the request failed and where, and none of the values the handler answered: {told_the_runner}'
         assert len(told) == 3, told
         for error in told: assert isinstance(error, MercuryWireError) and error.sent and error.row_type == 'permission/request' and error.issues and str(error).startswith(REFUSED), error
         assert logged == [], logged
@@ -86,9 +85,9 @@ async def a_refused_answer_is_told():
 
 async def with_no_listener_it_is_logged():
     def drive(sent, told):
-        assert (sent[7].get('error') or {}).get('code') == -32603, sent[7]
+        assert sent[7].get('error') == {'code': -32603, 'message': "the host's answer is not what permission/request takes (at its root)"}, sent[7]
         assert any(line.startswith(REFUSED) for line in logged), logged
-    await asked([tool(7)], lambda request, context: {'outcome': 'alow'}, drive, listen=False)
+    await asked([tool(7)], lambda request, context: {'outcome': 'allow', 'input': 'a word of the host'}, drive, listen=False)
 
 
 async def an_ask_the_package_does_not_know():

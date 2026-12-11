@@ -260,7 +260,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
       const invalid = validateAnswer(spec.result, result, msg.params)
       if (invalid.length) {
         const refused = new MercuryWireError(textOf(result), 'invalid', method, invalid, null, `the answer of the ${method} handler is not what ${method} takes, and the runner was told the request failed`, true)
-        this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: refused.message } })
+        this.#write({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: `the host's answer is not what ${method} takes (at ${[...new Set(invalid.map(issue => issue.path || 'its root'))].join(', ')})` } })
         this.#tell(refused)
         return
       }
