@@ -66,7 +66,8 @@ for (const world of worlds) {
     total: full ? 200 : 120,
     out,
     liveSeat: true,
-    ...(full ? {} : { readyText: bornNeedle, readySettleTicks: 6 }),
+    readyText: full ? '← back' : bornNeedle,
+    readySettleTicks: 6,
     sends: [
       { requireAwait: true, awaitText: 'New Session', minTick: 8, awaitSettleTicks: 4, data: '\r', mark: 'face' },
       { requireAwait: true, awaitText: bornNeedle, minTick: 1, awaitSettleTicks: 4, data: '', mark: 'born' },
