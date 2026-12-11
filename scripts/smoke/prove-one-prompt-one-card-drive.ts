@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
 import { paintsBootFaceReady } from '../lib/bootFace.ts'
 import { posixPtyDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -22,6 +23,7 @@ const PROMPT = 'write the witness file'
 const COMPOSER = 'Type a prompt'
 const CARD = `Do you want to create ${WITNESS}?`
 const APPROVE = '1. Yes'
+const PAST_CARD_HOLD_MS = 1000
 const HOLE = /not built(?::\s*(\S+))?/g
 const COLS = 120
 const ROWS = 40
@@ -169,7 +171,10 @@ try {
     carded && absent,
     carded ? `the card is on the screen and ${WITNESS} already exists: the write ran before it was approved` : `the card never came up; the run stopped before ${reached}`,
   )
-  if (carded) pty.send('\r')
+  if (carded) {
+    await wait(PAST_CARD_HOLD_MS)
+    pty.send('\r')
+  }
   const written = carded && (await untilAsync(() => existsSync(witness) && readFileSync(witness, 'utf8') === CONTENT, vshotBudgetMs(30_000), 100))
   check(
     `(b) after the card is approved ${WITNESS} exists with the scripted content`,

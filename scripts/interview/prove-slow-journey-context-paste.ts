@@ -88,7 +88,7 @@ try {
   const answers = bodies.filter(b => b.includes('"tool_use_id":"auq_ctx"'))
   t.check(
     `an Enter and a 2 pressed in the 200 ms after the question card painted answered nothing: the first answer is the one the later keys gave (keys ${run.sendLog.some(s => s.step === 2) ? 'sent' : 'not all sent'}, ${answers.length} answer requests)`,
-    run.sendLog.some(s => s.step === 2) && (answers[0] ?? '').includes('pasted line 60'),
+    run.sendLog.some(s => s.step === 2) && /-> \\"Layered\\"\\n\s+notes: \\"\[Pasted context: \d+ lines\]/.test(answers[0] ?? ''),
   )
   t.check('a tool_result crossed after the submit', result.length > 0)
   t.check('the context block names its ref', result.includes('interview-context ref=') && result.includes('paste:'))
