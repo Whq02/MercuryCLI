@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -19,8 +20,10 @@ type Schema = Record<string, unknown>
 type ToolRow = { name: string; inputSchema: { properties: Record<string, Schema> } }
 type Pin = { name: string; version: string; tag: string; repository: string; licenseFiles: string[]; platforms: Record<string, unknown> }
 type Adapter = { id: string; title: string; version: string; pins: Pin[]; guiBasename: string; cliBasename: string }
+type Reply = { result?: { content?: Array<{ text?: string }>; isError?: boolean } }
 
 const CAUSE = "an app documents these arguments as JSON objects but gives them no type, so the model sends a string the app refuses; the bridge's rewrite of the forwarded tool list types each argument the app documents as an object: withObjectArguments in src/integrations/extensions/bundled/shared/bootstrap.mjs, keyed on each adapter's objectArguments"
+const LISTENING_CAUSE = "lsof ends with code 1 and prints nothing when no process listens on the port, and the attach passed that on as lsof's own failure line; the one lsof read answers with the bridge's sentence: lsofListeners in src/integrations/extensions/bundled/shared/control.mjs"
 const fixtures = join(import.meta.dir, 'fixtures', 'craft-tool-lists')
 const scratch = mkdtempSync(join(tmpdir(), 'craft-settings-'))
 let failures = 0
@@ -31,6 +34,14 @@ function check(label: string, cond: boolean, detail = ''): void {
 }
 
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
+
+async function freeEndpoint(): Promise<string> {
+  const server = createServer()
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as { port: number }
+  await new Promise<void>(done => server.close(() => done()))
+  return `127.0.0.1:${port}`
+}
 
 function standInServer(tools: string, calls: string): string {
   return `#!/usr/bin/env node
@@ -103,6 +114,13 @@ async function leg(id: 'photocraft' | 'filmcraft', fixture: string, objects: Arr
     return replies.get(at) ?? { error: `no reply to ${method}` }
   }
   await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'craft-settings-proof', version: '1' } })
+  if (process.platform === 'darwin') {
+    const endpoint = await freeEndpoint()
+    const attached = (await ask('tools/call', { name: 'craft_connect', arguments: { mode: 'attach', endpoint, readRoot: folders.read, writeRoot: folders.write } })) as Reply
+    const said = attached.result?.content?.[0]?.text ?? JSON.stringify(attached)
+    const words = id === 'filmcraft' ? `FilmCraft is not listening at ${endpoint}.` : `Nothing is listening at ${endpoint}.`
+    check(`${adapter.title}: an attach where nothing listens answers "${words}"`, said.startsWith(words), `${LISTENING_CAUSE}. It said: ${said}`)
+  }
   const connected = (await ask('tools/call', { name: 'craft_connect', arguments: { mode: 'headless', readRoot: folders.read, writeRoot: folders.write } })) as { result?: { content?: Array<{ text?: string }>; isError?: boolean } }
   check(`${adapter.title}: a headless craft_connect reaches the stand-in command server`, connected.result?.isError !== true, JSON.stringify(connected).slice(0, 300))
   const listed = (await ask('tools/list', {})) as { result?: { tools?: ToolRow[] } }
@@ -124,9 +142,20 @@ async function leg(id: 'photocraft' | 'filmcraft', fixture: string, objects: Arr
   await running
 }
 
+async function lightcraftNothingListening(): Promise<void> {
+  const delivered = shippedExtension('lightcraft', join(scratch, 'lightcraft', 'extension'))
+  const { adapter, verifyListener } = (await import(pathToFileURL(join(delivered, 'server', 'install.mjs')).href)) as { adapter: Adapter; verifyListener: (context: Record<string, unknown>) => Promise<unknown> }
+  console.log(`\n§ ${adapter.title} ${adapter.version}: its own listener check`)
+  const endpoint = await freeEndpoint()
+  const installation = { gui: process.execPath, cli: process.execPath, manifest: { version: adapter.version, guiSha256: 'a'.repeat(64), cliSha256: 'b'.repeat(64) } }
+  const said = await verifyListener({ endpoint, installation }).then(() => '(it answered)', (error: Error) => error.message)
+  check(`${adapter.title}: an attach where nothing listens answers "Nothing is listening at ${endpoint}."`, said === `Nothing is listening at ${endpoint}.`, `${LISTENING_CAUSE}. It said: ${said}`)
+}
+
 try {
   await leg('photocraft', 'photocraft-0.24.6.json', [['command_run', 'params']], [['doc_replace_smart_object', 'layer']])
   await leg('filmcraft', 'filmcraft-0.21.1.json', [['command_run', 'params'], ['ui_control', 'params'], ['ui_click', 'modifiers'], ['ui_drag', 'from'], ['ui_drag', 'to'], ['ui_drag', 'modifiers']], [])
+  if (process.platform === 'darwin') await lightcraftNothingListening()
 } finally {
   removeScratch(scratch)
 }

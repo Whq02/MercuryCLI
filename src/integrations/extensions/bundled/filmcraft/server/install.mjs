@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { promisify } from 'node:util'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { controlSession, loopbackEndpoint, verifyListener } from '../shared/control.mjs'
+import { NOT_LISTENING, controlSession, loopbackEndpoint, verifyListener } from '../shared/control.mjs'
 import { launchApp } from '../shared/launch.mjs'
 import { powershellEnvironment } from '../shared/powershell.mjs'
 
@@ -63,7 +63,7 @@ async function probe({ endpoint, installation, dataDir, signal, input = {} }) {
   let processIdentity
   try { processIdentity = await verifyListener(endpoint, installation.gui, { signal, expectedSha256: installation.manifest.guiSha256 }) }
   catch (error) {
-    if (error.code === 1) throw new Error(`FilmCraft is not listening at ${endpoint}. If it is open, save your work before restarting it with control enabled and FILMCRAFT_CONTROL_TOKEN set. The open window was not changed.`)
+    if (error.code === NOT_LISTENING) throw new Error(`FilmCraft is not listening at ${endpoint}. If it is open, save your work before restarting it with control enabled and FILMCRAFT_CONTROL_TOKEN set. The open window was not changed.`)
     throw error
   }
   const control = controlSession(endpoint, { signal, token: sessionToken(dataDir, input) })
