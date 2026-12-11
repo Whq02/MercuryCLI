@@ -46,7 +46,7 @@ import type { Props as ChatProps } from '../../screen/chat/Chat.js'
 import type { UUID } from 'node:crypto'
 import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { resolveLayoutRoots } from '../../platform/update-channel/installLayout.js'
-import { reconcileManagedCommands } from '../../platform/profiles/profiles.js'
+import { keepProfileMarker, reconcileManagedCommands } from '../../platform/profiles/profiles.js'
 import type { Root } from '../../screen/themedRenderer.js'
 import { validateUuid } from '../../platform/primitives/uuid.js'
 import { resolveSessionIdPrefix } from '../../sessions/resume/sessionIdentifier.js'
@@ -266,6 +266,7 @@ function registerBootBackgroundNodes(args: { sessionTitle: string | undefined })
     await ensureExtensionsLoaded().catch(passedOver)
   })
   registerBackgroundNode('shim-reconcile', async () => {
+    keepProfileMarker()
     reconcileManagedCommands(resolveLayoutRoots())
   })
   registerBackgroundNode('deferred-prefetches', () => {

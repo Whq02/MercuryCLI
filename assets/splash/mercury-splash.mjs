@@ -587,15 +587,30 @@ function computeModelLabel() {
     return 'default'
   }
 }
-function profileDefaultCritterKey() {
+function profileId() {
   try {
     const p = readJson(join(CONFIG_HOME, 'profile.json'))
-    if (p && typeof p.first === 'string' && p.first.length > 0 && Number.isInteger(p.id) && p.id >= 2) {
-      const keys = Object.keys(ACCENT_FAMILIES)
-      return keys[(p.id - 1) % keys.length] ?? DEFAULT_CRITTER
-    }
+    if (p && typeof p.first === 'string' && p.first.length > 0 && Number.isInteger(p.id) && p.id >= 2) return p.id
   } catch {}
-  return DEFAULT_CRITTER
+  const home = CONFIG_HOME.replace(/[\\/]+$/, '')
+  const digits = /[0-9]+$/.exec(home)?.[0] ?? ''
+  let beside = 1
+  for (let kept = digits.length - 1; kept >= 0; kept--) {
+    const first = home.slice(0, home.length - digits.length + kept)
+    const id = Number(digits.slice(kept))
+    if (digits[kept] === '0' || id < 2 || !Number.isSafeInteger(id) || /(?:^|[\\/])$/.test(first)) continue
+    try {
+      const rows = readJson(join(first, 'profiles.json')).profiles
+      if (!Array.isArray(rows)) continue
+      if (rows.some(row => row && row.id === id)) return id
+      if (beside === 1) beside = id
+    } catch {}
+  }
+  return beside
+}
+function profileDefaultCritterKey() {
+  const keys = Object.keys(ACCENT_FAMILIES)
+  return keys[(profileId() - 1) % keys.length] ?? DEFAULT_CRITTER
 }
 function computeCritterKey() {
   let c = (ENV.MERCURY_CRITTER ?? '').trim()

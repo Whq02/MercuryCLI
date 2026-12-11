@@ -27,9 +27,13 @@ type Said = { where: 'status' | 'pane'; text: string };
 
 const removable = (profile: ProfileRow): boolean => profile.id !== 1 && !profile.current;
 
-function startWords(profile: ProfileRow): string {
-  if (profile.current) return 'this session runs in it';
+function commandWords(profile: ProfileRow): string {
   return profile.command === null ? 'its command is missing' : `${profile.offPath ?? profile.command} starts it`;
+}
+
+function startWords(profile: ProfileRow): string {
+  if (!profile.current) return commandWords(profile);
+  return profile.unlisted ? 'this session runs in it; it is not in the list: n puts it back' : 'this session runs in it';
 }
 
 function skillsWords(answer: Awaited<ReturnType<typeof inheritSkills>>, from: string): string | null {
@@ -87,7 +91,7 @@ export function BootProfilesScreen({ onClose, fullScene }: { onClose: () => void
                 settle({ where: 'pane', text: made.reason });
                 return null;
               }
-              const created: Said = { where: 'status', text: `${made.profile.name} created — ${startWords(made.profile)}` };
+              const created: Said = { where: 'status', text: `${made.profile.name} ${made.profile.current ? 'is in the list again' : 'created'} — ${commandWords(made.profile)}` };
               const from = profiles.find(profile => profile.current)?.name ?? 'this profile';
               settle(created);
               void inheritSkills(made.profile.home)
@@ -183,7 +187,7 @@ export function BootProfilesScreen({ onClose, fullScene }: { onClose: () => void
       title: 'profiles',
       summaryRows: profiles.filter(profile => profile.current).map(profile => ({ key: 'This one', value: profile.name })),
       environment: bootEnvironment(mainModel, process.cwd()),
-      statusRight: !read.ok ? 'the profile list could not be read' : said?.where === 'status' ? said.text : `${profiles.length} profile${profiles.length === 1 ? '' : 's'}`,
+      statusRight: !read.ok ? 'the profiles cannot be listed' : said?.where === 'status' ? said.text : `${profiles.length} profile${profiles.length === 1 ? '' : 's'}`,
       noticeLine: said?.where === 'status' ? said.text : null,
       glowWord: wordGlow,
       legendMicro: read.ok ? `↑↓ · r rename${selected !== null && removable(selected) && asks({ kind: 'remove', profile: selected }) ? ' · ⌫ remove' : ''} · esc back` : 'esc back',

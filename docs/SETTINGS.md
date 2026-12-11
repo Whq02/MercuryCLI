@@ -49,9 +49,13 @@ shows Sovereign mode's launch warning each time it starts in Sovereign mode in
 a terminal, until you accept it there; a prompt run without a terminal shows
 none. Removing a profile there deletes its command; its folder, logins
 included, stays on disk until you delete it, and a profile created again over
-it keeps what it holds. Each profile
-command carries a managed marker so updates can refresh it; remove that marker
-line to keep a hand edit.
+it keeps what it holds. A profile is known by where its folder stands: beside
+the first home, under the first home's name with the profile's number on the
+end, and in the first home's list. A folder that is deleted and made again by
+its command is still that profile, and a folder there that the list does not
+hold shows on the Profiles page under its number, where `n` puts it back. Each
+profile command carries a managed marker so updates can refresh it; remove that
+marker line to keep a hand edit.
 
 Mercury writes an editor-schema pointer as `$schema` in your settings file.
 The schema at `<config home>/schema/settings.schema.json` belongs to the
