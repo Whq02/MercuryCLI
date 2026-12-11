@@ -63,28 +63,38 @@ _AGENT_SCHEMA: dict[str, Any] = {
         'isolation': {'type': 'string', 'enum': ['worktree']},
         'outputSchema': {'type': ['object', 'string']},
         'schemaMode': {'type': 'string', 'enum': ['permissive', 'strict']},
+        'hooks': {},
     },
 }
 
 
-def _agent_problems(definition: Any, at: str) -> list[Issue]:
+def _spelt(key: str) -> str:
+    return key.replace('_', '').replace('-', '').lower()
+
+
+def _agent_problems(given: Any, at: str) -> list[Issue]:
+    try: definition = json.loads(json.dumps(given))
+    except (TypeError, ValueError) as error: return [Issue(at, f'cannot be written as JSON ({error})')]
     issues = validate(_AGENT_SCHEMA, definition, at)
     if not isinstance(definition, dict): return issues
     agent = cast(dict[str, Any], definition)
+    known = _AGENT_SCHEMA['properties']
     def place(key: str) -> str: return key if at == '' else f'{at}.{key}'
     for key in ('description', 'prompt'):
-        if key not in agent: issues.append(Issue(place(key), f"required (the definition has {'the keys ' + ', '.join(map(str, agent)) if agent else 'no keys'})"))
-    for key in ('description', 'prompt', 'model'):
-        text = agent.get(key)
-        if isinstance(text, str) and text.strip() == '': issues.append(Issue(place(key), 'expected text, found a blank string'))
+        if key not in agent: issues.append(Issue(place(key), f"required (the definition has {'the keys ' + ', '.join(agent) if agent else 'no keys'})"))
+        elif agent[key] == '': issues.append(Issue(place(key), 'expected text, found an empty string'))
+    if isinstance(agent.get('model'), str) and agent['model'].strip() == '': issues.append(Issue(place('model'), 'expected text, found a blank string'))
+    for key in agent:
+        right = None if key in known else next((name for name in known if _spelt(name) == _spelt(key)), None)
+        if right is not None: issues.append(Issue(place(key), f'the key is {right}'))
     effort = agent.get('effort')
     if isinstance(effort, str) and effort not in EFFORT_LEVELS: issues.append(Issue(place('effort'), f"expected one of {', '.join(json.dumps(level) for level in EFFORT_LEVELS)} or a whole number, found {json.dumps(effort)}"))
-    given = agent.get('outputSchema')
-    if isinstance(given, (str, dict)):
-        schema: Any = given
+    output = agent.get('outputSchema')
+    if isinstance(output, (str, dict)):
+        schema: Any = output
         problem: str | None = None
-        if isinstance(given, str):
-            try: schema = json.loads(given)
+        if isinstance(output, str):
+            try: schema = json.loads(output)
             except ValueError as error: problem = f'expected a JSON Schema object or one written as JSON text, and the text given does not parse ({error})'
         if problem is None: problem = schema_problem(schema)
         if problem is not None: issues.append(Issue(place('outputSchema'), problem))
@@ -93,7 +103,7 @@ def _agent_problems(definition: Any, at: str) -> list[Issue]:
 
 def _agent_refusal(issues: list[Issue]) -> str | None:
     if not issues: return None
-    return 'an agent definition is not valid: ' + '; '.join(f'{issue.path}: {issue.message}' for issue in issues[:3]) + (f'; and {len(issues) - 3} more' if len(issues) > 3 else '')
+    return 'an agent definition is not valid: ' + '; '.join(f'{issue.path or "the definition"}: {issue.message}' for issue in issues[:3]) + (f'; and {len(issues) - 3} more' if len(issues) > 3 else '')
 
 
 def read_agent_defs(agent_defs: Any) -> dict[str, AgentDefinition]:

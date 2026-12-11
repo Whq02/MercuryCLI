@@ -34,28 +34,36 @@ const AGENT_SCHEMA = {
     isolation: { type: 'string', enum: ['worktree'] },
     outputSchema: { type: ['object', 'string'] },
     schemaMode: { type: 'string', enum: ['permissive', 'strict'] },
+    hooks: {},
   },
 }
+const AGENT_KEYS = Object.keys(AGENT_SCHEMA.properties)
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+const spelt = (key: string): string => key.replace(/[_-]/g, '').toLowerCase()
 
-function agentProblems(definition: unknown, at: string): Issue[] {
+function agentProblems(given: unknown, at: string): Issue[] {
+  let definition: unknown
+  try { definition = JSON.parse(JSON.stringify(given) ?? 'null') }
+  catch (error) { return [{ path: at, message: `cannot be written as JSON (${error instanceof Error ? error.message : String(error)})` }] }
   const issues = validate(AGENT_SCHEMA, definition, at)
   if (!isObject(definition)) return issues
   const place = (key: string): string => (at === '' ? key : `${at}.${key}`)
   const keys = Object.keys(definition)
   for (const key of ['description', 'prompt']) if (definition[key] === undefined) issues.push({ path: place(key), message: `required (the definition has ${keys.length > 0 ? `the keys ${keys.join(', ')}` : 'no keys'})` })
-  for (const key of ['description', 'prompt', 'model']) {
-    const text = definition[key]
-    if (typeof text === 'string' && text.trim() === '') issues.push({ path: place(key), message: 'expected text, found a blank string' })
+  for (const key of ['description', 'prompt']) if (definition[key] === '') issues.push({ path: place(key), message: 'expected text, found an empty string' })
+  if (typeof definition.model === 'string' && definition.model.trim() === '') issues.push({ path: place('model'), message: 'expected text, found a blank string' })
+  for (const key of keys) {
+    const known = AGENT_KEYS.includes(key) ? undefined : AGENT_KEYS.find(name => spelt(name) === spelt(key))
+    if (known !== undefined) issues.push({ path: place(key), message: `the key is ${known}` })
   }
   const effort = definition.effort
   if (typeof effort === 'string' && !(EFFORT_LEVELS as readonly string[]).includes(effort)) issues.push({ path: place('effort'), message: `expected one of ${EFFORT_LEVELS.map(level => JSON.stringify(level)).join(', ')} or a whole number, found ${JSON.stringify(effort)}` })
-  const given = definition.outputSchema
-  if (typeof given === 'string' || isObject(given)) {
-    let schema: unknown = given
+  const output = definition.outputSchema
+  if (typeof output === 'string' || isObject(output)) {
+    let schema: unknown = output
     let problem: string | undefined
-    if (typeof given === 'string') {
-      try { schema = JSON.parse(given) }
+    if (typeof output === 'string') {
+      try { schema = JSON.parse(output) }
       catch (error) { problem = `expected a JSON Schema object or one written as JSON text, and the text given does not parse (${error instanceof Error ? error.message : String(error)})` }
     }
     problem ??= schemaProblem(schema)
@@ -66,12 +74,12 @@ function agentProblems(definition: unknown, at: string): Issue[] {
 
 function agentRefusal(issues: readonly Issue[]): string | undefined {
   if (issues.length === 0) return undefined
-  return `an agent definition is not valid: ${issues.slice(0, 3).map(issue => `${issue.path}: ${issue.message}`).join('; ')}${issues.length > 3 ? `; and ${issues.length - 3} more` : ''}`
+  return `an agent definition is not valid: ${issues.slice(0, 3).map(issue => `${issue.path || 'the definition'}: ${issue.message}`).join('; ')}${issues.length > 3 ? `; and ${issues.length - 3} more` : ''}`
 }
 
 export function readAgentDefs(agentDefs: unknown): Record<string, AgentDefinition> {
   const shape = validate({ type: 'object' }, agentDefs, 'agentDefs')
-  const words = agentRefusal(shape.length > 0 ? shape : Object.entries(agentDefs as Record<string, unknown>).flatMap(([name, definition]) => agentProblems(definition, `agentDefs.${name}`)))
+  const words = agentRefusal(shape.length > 0 ? shape : Object.entries(agentDefs as Record<string, unknown>).filter(([, definition]) => definition !== undefined).flatMap(([name, definition]) => agentProblems(definition, `agentDefs.${name}`)))
   if (words !== undefined) throw new MercuryError(words, null)
   return agentDefs as Record<string, AgentDefinition>
 }

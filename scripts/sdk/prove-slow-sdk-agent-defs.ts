@@ -44,6 +44,12 @@ try {
   }
   assert.deepEqual(apart, [], `the package and the built Mercury read these agent definitions differently; ${READING}`)
   console.log(`PASS the built Mercury starts with each of the ${AGENT_DEF_CASES.filter(entry => entry.at === undefined).length} agent definitions the package passes on, and without each of the ${AGENT_DEF_CASES.filter(entry => entry.at !== undefined).length} it refuses`)
+  const base = { description: 'Reads', prompt: 'Read and report.', tools: ['Read', 'Bash'] }
+  const barred = (key: string): Promise<boolean> => loads({ extraArgs: ['--agent-defs', JSON.stringify({ probe: { ...base, [key]: 5 } })] })
+  assert.equal(await barred('disallowedTools'), false, 'the built Mercury starts an agent whose disallowedTools is a number')
+  assert.equal(await barred('disallowed_tools'), true, `the built Mercury no longer starts an agent that carries the key disallowed_tools: it reads that spelling now, so the package's refusal of it is to be weighed again; ${READING}`)
+  assert.throws(() => run({ mercury, cwd, env, prompt: 'x', agentDefs: { probe: { ...base, disallowed_tools: ['Bash'] } as never } }), (error: unknown) => error instanceof Error && error.message === 'an agent definition is not valid: agentDefs.probe.disallowed_tools: the key is disallowedTools')
+  console.log('PASS the built Mercury does not read disallowed_tools (it starts the agent with a value there that ends the agent under disallowedTools), and the package refuses that spelling with the right one')
   const whole = AGENT_DEF_CASES[0]!.definition as NonNullable<RunOptions['agentDefs']>[string]
   assert.equal(await loads({ agentDefs: { probe: whole } }), true, `an agent given every key the package knows through agentDefs is not among the agents of the session row; ${READING}`)
   console.log('PASS an agent given every key the package knows through the agentDefs option is among the agents of the session')
