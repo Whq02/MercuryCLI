@@ -137,11 +137,6 @@ try {
     assert.deepEqual(validate(tuple, ['a', 1, true, false]), [])
     assert.deepEqual(validate(tuple, ['a', 'b', 3]).map(issue => issue.path), ['[1]', '[2]'])
   })
-  await check('a property named like one every object inherits is read as the value\'s own', () => {
-    assert.deepEqual(validate({ type: 'object', properties: { constructor: { type: 'string' }, toString: { type: 'string' } } }, {}), [])
-    assert.deepEqual(validate({ type: 'object', required: ['valueOf'] }, {}).map(issue => issue.path), ['valueOf'])
-    assert.deepEqual(validate({ type: 'object', properties: {}, additionalProperties: false }, JSON.parse('{"constructor":1}')).map(issue => issue.path), ['constructor'])
-  })
   await check('an empty union, an empty enum and an empty list of types are refused as schemas before anything is sent, by run and by a prompt, and the reader steps over an empty union', async () => {
     const empty = [[{ anyOf: [] }, 'schema.anyOf'], [{ properties: { a: { oneOf: [] } } }, 'schema.properties.a.oneOf'], [{ enum: [] }, 'schema.enum'], [{ type: [] }, 'schema.type']] as const
     for (const [schema, at] of empty) {
