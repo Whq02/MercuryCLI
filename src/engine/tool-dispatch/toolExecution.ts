@@ -738,7 +738,13 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
     const answered = await settleUnderAbort(
       tool.call(
         callInput,
-        { ...toolUseContext, toolUseId: toolUseID, roundHandle: args.roundHandle, userModifiedInput: decision.userModified },
+        {
+          ...toolUseContext,
+          toolUseId: toolUseID,
+          roundHandle: args.roundHandle,
+          userModifiedInput: decision.userModified,
+          ...(toolUseContext.calledByProgram === true ? { readFileState: toolUseContext.readFileState.forProgram() } : {}),
+        },
         canUseTool,
         assistantMessage,
         progress => {
