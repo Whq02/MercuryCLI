@@ -206,8 +206,13 @@ against their checked-in lock files before a byte is consumed.
   condition.
 - **Node runtime** (optional at build, carried by every release archive). The
   host platform's official nodejs.org build — the runtime binary and its
-  LICENSE, nothing else — at the fixed path `dist/vendor/node/` (`bin/node`;
-  `node.exe` on Windows), so a release install needs no Node on the machine.
+  LICENSE — at the fixed path `dist/vendor/node/` (`bin/node`; `node.exe` on
+  Windows), so a release install needs no Node on the machine. A Linux pack
+  also carries `lib/libatomic.so.1` with its licence texts, and its `bin/node`
+  is nodejs.org's program with one dynamic entry added (`DT_RUNPATH
+  $ORIGIN/../lib`, written by `scripts/vendor/elfRunpath.ts`), so that it
+  finds that library wherever the pack lies; the lock records the program's
+  sha256 as the archive holds it and as the pack carries it.
   Truth is `vendor/node.lock.json` (one archive + sha256 per platform, every
   digest from that version's `SHASUMS256.txt`; the version equals
   `.node-version`); the cache is reproduced by
