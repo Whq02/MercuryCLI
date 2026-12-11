@@ -235,7 +235,7 @@ async function runRunnerOp(
     const out = await runRunnerProfile(profile, {
       from: anchor.from,
       argvOverride: sel.argv,
-      selectionLabel: `changed (${sel.changedCount} target(s))`,
+      selectionLabel: sel.label,
       provenance,
       ...(onOutput ? { onOutput } : {}),
       ...(signal ? { signal } : {}),
